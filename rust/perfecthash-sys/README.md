@@ -49,6 +49,15 @@ handling and thread pool behavior. The bundled Unix build leaves SIGINT
 to the application and starts solver workers only for submitted graphs.
 If a worker cannot start, the submitting thread completes that work.
 
+The bundled build clears its thread-local context on every CHM creation
+exit. Some external SDKs leave a pointer to stack storage in thread-local
+state on early creation failures, including invalid concurrency overrides.
+With these SDKs, isolate CHM creation on a fresh worker thread and join it
+before releasing handles on another thread. The safe crate does this for
+external SDKs. The bundled Windows build also skips the unused file pool.
+External Windows SDKs that allocate this pool without closing it can leak
+resources on repeated CHM builds. Use the bundled build or a corrected SDK.
+
 Check HRESULTs before reading outputs. Keep contexts alive through table
 release and serialize lifecycle operations. Concurrent lookups require
 a stable compiled table and separate output buffers. Never recompile or

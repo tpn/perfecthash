@@ -228,17 +228,18 @@ impl TableBuilder<'_> {
     pub fn compile<K: PerfectHashKey>(self, keys: &[K]) -> Result<Table<K>, Error> {
         self.mode.check_count(keys.len())?;
 
-        // CHM installs a pointer to stack-local native TLS during creation.
-        // Isolate even early initialization failures that bypass TLS cleanup.
+        // Older SDKs can leave a stack pointer in native TLS on early
+        // CHM failures. Isolate those calls until the worker exits. The
+        // bundled library clears its TLS on every creation exit.
         let mut table = match self.mode {
-            TableMode::Chm01 => std::thread::scope(|scope| {
+            TableMode::Chm01 if !sys::BUNDLED => std::thread::scope(|scope| {
                 std::thread::Builder::new()
                     .spawn_scoped(scope, || self.create(keys))
                     .map_err(|_| Error::WorkerUnavailable)?
                     .join()
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })?,
-            TableMode::CompactPilot => self.create(keys)?,
+            TableMode::Chm01 | TableMode::CompactPilot => self.create(keys)?,
         };
         // Both solvers can assign slots in a different order from the input.
         // Packed entries select the native prefetch producer for D32 exact lookup.

@@ -29,9 +29,32 @@ if(WIN32)
 endif()
 add_subdirectory("${PH_SOURCE}" ph EXCLUDE_FROM_ALL)
 
+get_target_property(sources PerfectHashOnlineCoreStatic SOURCES)
+
+# CHM installs stack-local TLS before allocating its components. Arm
+# both cleanup paths at installation so failures during setup cannot
+# leave the calling thread pointing into the returned stack frame.
+set(create_source "${PH_SOURCE}/src/PerfectHash/PerfectHashOnlineCreate.c")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${create_source}")
+file(READ "${create_source}" create)
+set(install_tls "TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);")
+set(arm_cleanup "TlsContextSet = TRUE;")
+string(FIND "${create}" "${install_tls}" install_pos)
+string(FIND "${create}" "${arm_cleanup}" arm_pos)
+if(NOT "PerfectHashOnlineCreate.c" IN_LIST sources OR
+   install_pos LESS 0 OR arm_pos LESS install_pos)
+    message(FATAL_ERROR "Cannot identify OnlineCore TLS setup")
+endif()
+string(REPLACE "${arm_cleanup}" "" create "${create}")
+string(REPLACE "${install_tls}" "${install_tls}\n    ${arm_cleanup}" create "${create}")
+string(REPLACE "#include \"stdafx.h\"" "#include <PerfectHash/stdafx.h>" create "${create}")
+set(create_copy "${CMAKE_CURRENT_BINARY_DIR}/OnlineCreateRust.c")
+file(CONFIGURE OUTPUT "${create_copy}" CONTENT "@create@" @ONLY)
+list(REMOVE_ITEM sources PerfectHashOnlineCreate.c)
+list(APPEND sources "${create_copy}")
+
 # The release archive stages Philox.c at the path expected by upstream.
 # Apply the same substitution to the development build without editing it.
-get_target_property(sources PerfectHashOnlineCoreStatic SOURCES)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
     if(NOT "RngPhilox4x32.c" IN_LIST sources)
         message(FATAL_ERROR "Cannot identify the solver RNG in OnlineCore")
@@ -64,6 +87,27 @@ if(WIN32)
     file(CONFIGURE OUTPUT "${rtl_dir}/RtlRust.c" CONTENT "@rtl@" @ONLY)
     list(REMOVE_ITEM sources Rtl.c)
     list(APPEND sources "${rtl_dir}/RtlRust.c")
+
+    # PH_ONLINE_ONLY forces NoFileIo on every solve. Avoid allocating an
+    # unused file pool (and one worker per CPU) that Windows rundown never
+    # closes. Priority setters still need an initialized callback environment.
+    file(READ "${rtl_dir}/PerfectHashContext.c" context)
+    string(FIND "${context}" "    // Create the File threadpool structures." first)
+    string(FIND "${context}" "    // Create the Finished and Error threadpools" last)
+    if(NOT "PerfectHashContext.c" IN_LIST sources OR first LESS 0 OR last LESS_EQUAL first)
+        message(FATAL_ERROR "Cannot identify the Windows file pool in OnlineCore")
+    endif()
+    string(SUBSTRING "${context}" 0 ${first} prefix)
+    string(SUBSTRING "${context}" ${last} -1 suffix)
+    file(CONFIGURE OUTPUT "${rtl_dir}/ContextRust.c" CONTENT
+"@prefix@    // Online solves submit no file work.
+    //
+    InitializeThreadpoolEnvironment(&Context->FileCallbackEnv);
+
+    //
+@suffix@" @ONLY)
+    list(REMOVE_ITEM sources PerfectHashContext.c)
+    list(APPEND sources "${rtl_dir}/ContextRust.c")
 endif()
 
 if(UNIX)

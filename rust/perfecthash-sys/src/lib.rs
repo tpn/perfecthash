@@ -9,12 +9,21 @@
 //! responsible for the allocation, alignment, lengths and lifetimes of
 //! buffers passed to these functions. See the C header for each contract.
 //!
+//! The bundled build clears thread-local state on every CHM creation
+//! failure. With an affected external SDK, isolate CHM creation on a fresh
+//! thread and join it before cleanup on another thread. Early failures in
+//! those SDKs can leave a dangling thread-local pointer. The safe crate
+//! handles this isolation automatically.
+//!
 //! The separate device-only API provided by PerfectHashCuda is excluded.
 
 #![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]
 
 use core::ffi::{c_char, c_void};
 use core::marker::{PhantomData, PhantomPinned};
+
+/// Whether this library uses the bundled native build with its host adaptations.
+pub const BUNDLED: bool = cfg!(perfecthash_bundled);
 
 /// An opaque handle obtained from [`PhOnlineJitOpen`].
 #[repr(C)]

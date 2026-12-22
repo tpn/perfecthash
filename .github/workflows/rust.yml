@@ -127,17 +127,22 @@ jobs:
           mkdir "$PERFECTHASH_PREFIX/lib"
           cp "$shared" "$PERFECTHASH_PREFIX/lib/"
           check_shared
-      - name: Ignore x86 assembly when using an AArch64 SDK
-        if: matrix.os == 'ubuntu-24.04-arm'
+      - name: Test a static SDK without assembly
+        if: matrix.os == 'ubuntu-24.04-arm' || runner.os == 'macOS'
         run: |
-          export PERFECTHASH_PREFIX="$RUNNER_TEMP/arm-sdk"
-          lib="$PERFECTHASH_PREFIX/lib/aarch64-linux-gnu"
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/static-sdk"
+          lib="$PERFECTHASH_PREFIX/lib"
+          if [ "$RUNNER_OS" = Linux ]; then
+            lib="$lib/aarch64-linux-gnu"
+          fi
           mkdir -p "$lib"
           cp -r ../include "$PERFECTHASH_PREFIX/include"
-          core=$(find target/debug/build -path '*/out/lib/libPerfectHashOnlineCore.a' -print -quit)
+          core=$(find target/debug/build -path '*/out/lib/libPerfectHashOnlineCore.a' -print | sed -n '1p')
           cp "$core" "$lib/"
-          # The link would fail if Cargo attempted to use this file.
-          echo 'wrong architecture' > "$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          # AArch64 must ignore x86 companions even at a multiarch root.
+          if [ "$RUNNER_ARCH" = ARM64 ]; then
+            echo 'wrong architecture' > "$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          fi
           CXXSTDLIB= cargo +stable test --workspace
       - name: Test the Windows static SDK layout
         if: runner.os == 'Windows'
@@ -265,3 +270,16 @@ jobs:
           cp "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR/"
           echo 'outside the SDK' > "$RUNNER_TEMP/isolated/libPerfectHashAsm.a"
           PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB= cargo +stable test --workspace
+          # Test both directions of a symlink between a system and a private path.
+          export PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB=
+          for pair in 'first/.local first/store' 'second/store second/.local'; do
+            read -r alias real <<< "$pair"
+            mkdir -p "$RUNNER_TEMP/$real/lib"
+            cp "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" "$RUNNER_TEMP/$real/lib/"
+            ln -s "$RUNNER_TEMP/$real" "$RUNNER_TEMP/$alias"
+            export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/$alias/lib"
+            cargo +stable build -p perfecthash-sys
+            touch "$PERFECTHASH_LIB_DIR/unrelated"
+            cargo +stable build -p perfecthash-sys --message-format=json |
+              jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          done

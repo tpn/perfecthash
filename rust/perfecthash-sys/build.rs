@@ -31,7 +31,7 @@ fn sdk(os: &str, arch: &str) -> Option<(PathBuf, Vec<PathBuf>)> {
             let lib64 = root.join("lib64");
             // With only lib64 installed, the first preferred library
             // directory can appear outside the current library tree.
-            if !lib.is_dir() && lib64.is_dir() {
+            if !lib.is_dir() && lib64.is_dir() && dedicated_sdk(&lib64) {
                 watch_sdk(&root);
             }
             let mut dirs = vec![lib, lib64];
@@ -217,20 +217,24 @@ fn find_asm(dir: &Path, name: &str, root: Option<&Path>) -> Option<PathBuf> {
 // Also notice new files (a missing assembly companion or a preferred
 // shared library) in a dedicated SDK. Cargo scans watched directories
 // recursively, so only track selected files in system library trees.
-fn watch_sdk(tree: &Path) {
-    let Ok(resolved) = tree.canonicalize() else {
-        return;
+fn dedicated_sdk(tree: &Path) -> bool {
+    // Either the public path or the destination of a symlink can be a
+    // shared package tree. Exclude both before asking Cargo to scan it.
+    let shared = |dir: &Path| {
+        let system = ["/usr", "/lib", "/lib64", "/opt/homebrew"];
+        dir.parent().is_none()
+            || system.iter().any(|path| dir.starts_with(path))
+            || dir.ancestors().any(|p| {
+                p.ends_with(".local") || p.ends_with(".linuxbrew") || p.join("conda-meta").is_dir()
+            })
     };
-    let system = ["/usr", "/lib", "/lib64", "/opt/homebrew"];
-    if resolved.parent().is_none()
-        || system.iter().any(|path| resolved.starts_with(path))
-        || resolved.ancestors().any(|p| {
-            p.ends_with(".local") || p.ends_with(".linuxbrew") || p.join("conda-meta").is_dir()
-        })
-    {
-        return;
+    !shared(tree) && tree.canonicalize().is_ok_and(|path| !shared(&path))
+}
+
+fn watch_sdk(tree: &Path) {
+    if dedicated_sdk(tree) {
+        watch(tree);
     }
-    watch(tree);
 }
 
 fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
@@ -372,6 +376,10 @@ fn main() {
     }
     let sdk = sdk(&os, &arch);
     let external = sdk.is_some();
+    println!("cargo:rustc-check-cfg=cfg(perfecthash_bundled)");
+    if !external {
+        println!("cargo:rustc-cfg=perfecthash_bundled");
+    }
     let (include, dirs) = sdk.unwrap_or_else(|| bundled(&os));
     let header = include.join(HEADER);
     watch(&header);
