@@ -29,7 +29,9 @@ Abstract:
 
 extern "C" int TestPhDictC(void);
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -92,6 +94,29 @@ using Image = std::vector<uint8_t>;
         throw std::runtime_error("PhDict test failed");                     \
     }                                                                      \
 } while (false)
+
+void CheckStagingCollision(const std::string &Directory)
+{
+#ifdef _WIN32
+    const unsigned Process = static_cast<unsigned>(_getpid());
+#else
+    const unsigned Process = static_cast<unsigned>(getpid());
+#endif
+    // Occupy the first per-process candidate before any other file writes.
+    char Name[32];
+    std::snprintf(Name, sizeof(Name), ".ph%08x", Process + 0x9e3779b9u);
+    const auto Sibling = Directory + "/" + Name;
+    const auto Path = Directory + "/index";
+    const uint32_t Key = 42;
+    CHECK(std::ofstream(Sibling) << "reserved");
+    PhDict::Build(&Key, 1).WriteFile(Path.c_str());
+    CHECK(PhDict::OpenFile(Path.c_str()).Find(Key) == 0);
+    std::string Contents;
+    CHECK(std::ifstream(Sibling) >> Contents);
+    CHECK(Contents == "reserved");
+    CHECK(std::filesystem::remove(Sibling));
+    CHECK(std::filesystem::remove(Path));
+}
 
 template<class T>
 T Read(const void *Bytes)
@@ -576,6 +601,7 @@ int main() try
             continue;
         }
         try {
+            CheckStagingCollision(Directory);
             const auto Path = Directory + "/phdict-\xc3\xa9.bin";
             RoundTrip<uint32_t>(Path.c_str());
             RoundTrip<uint64_t>(Path.c_str());

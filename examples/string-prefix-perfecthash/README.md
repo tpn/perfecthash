@@ -104,9 +104,11 @@ parallel length scan.
 
 On Windows the example stages the online core DLL next to the executable.
 Native x86-64 SDK builds also test AVX2 and AVX-512F when configure-time
-probes succeed. To enable AVX2 lookup with GCC or Clang add
-`-DCMAKE_CXX_FLAGS=-mavx2` when configuring the SDK build. A selection
-that fits entirely in one valid 16-byte window can use a byte shuffle.
+probes succeed. To select AVX2 lookup even on an AVX-512 host, configure
+the SDK with GCC or Clang and pass `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`
+and `-DCMAKE_CXX_FLAGS="-mavx2 -mno-avx512f"`.
+
+A selection that fits entirely in one valid 16-byte window can use a byte shuffle.
 All other selections read individual bytes. For groups larger than the
 sample, tied columns favor the ends. Even a constant byte there can
 reject a miss that mutates a shared prefix. This can also prevent a

@@ -23,6 +23,7 @@ Abstract:
 #endif
 #include <errno.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -32,7 +33,34 @@ Abstract:
 #include <string.h>
 #include "PhDictInternal.h"
 
-#define PH_DICT_TEMP_CAPACITY 32
+#define PH_DICT_TEMP_CAPACITY 12
+
+#if defined(_WIN32) || !(defined(__linux__) || defined(PH_DICT_HAVE_MKOSTEMP))
+//
+// Advance the candidate on every attempt, including the first. An odd
+// stride visits the whole 32-bit space. Exclusive creation resolves
+// collisions with other processes and leftover files.
+//
+static
+uint32_t
+PhDictNextTempId(
+    void
+    )
+{
+#ifdef _WIN32
+    static volatile LONG Serial;
+    uint32_t Next = (uint32_t)InterlockedIncrement(&Serial);
+    uint32_t Process = GetCurrentProcessId();
+#else
+    static atomic_uint Serial;
+    uint32_t Next = atomic_fetch_add_explicit(&Serial, 1,
+                                              memory_order_relaxed) + 1u;
+    uint32_t Process = (uint32_t)getpid();
+#endif
+
+    return Process + 0x9e3779b9u * Next;
+}
+#endif
 
 #ifdef _WIN32
 
@@ -232,8 +260,8 @@ PhDictWriteFile(
     *Base = *Base == L'.' ? L'-' : L'.';
     File = INVALID_HANDLE_VALUE;
     for (Index = 0; Index < 64; ++Index) {
-        if (swprintf_s(Base + 1, PH_DICT_TEMP_CAPACITY,
-                       L"phdict-%08lx-%02u", GetCurrentProcessId(), Index) < 0) {
+        if (swprintf_s(Base + 1, PH_DICT_TEMP_CAPACITY - 1,
+                       L"ph%08x", (unsigned)PhDictNextTempId()) < 0) {
             break;
         }
         File = CreateFileW(Temp, GENERIC_WRITE, 0, NULL, CREATE_NEW,
@@ -264,7 +292,7 @@ PhDictWriteFile(
     memcpy(Temp, Path, Length);
     Temp[Length++] = *Base == '.' ? '-' : '.';
 #if defined(__linux__) || defined(PH_DICT_HAVE_MKOSTEMP)
-    memcpy(Temp + Length, "phdict-XXXXXX", sizeof("phdict-XXXXXX"));
+    memcpy(Temp + Length, "phXXXXXX", sizeof("phXXXXXX"));
     File = mkostemp(Temp, O_CLOEXEC);
 #else
     {
@@ -275,8 +303,7 @@ PhDictWriteFile(
         File = -1;
         for (Index = 0; Index < 64; Index++) {
             Result = snprintf(Temp + Length, PH_DICT_TEMP_CAPACITY - 1,
-                              "phdict-%08lx-%02u",
-                              (unsigned long)getpid(), Index);
+                              "ph%08x", (unsigned)PhDictNextTempId());
             if (Result < 0 || Result >= PH_DICT_TEMP_CAPACITY - 1) {
                 break;
             }
