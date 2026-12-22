@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>13&nbsp; Byte Strings and Prefix Matching (PhString &amp; PhPrefix) – PerfectHash User Guide</title>
+<title>strings-and-prefixes – PerfectHash</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -70,7 +70,6 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-search/fuse.min.js"></script>
 <script src="site_libs/quarto-search/quarto-search.js"></script>
 <meta name="quarto:offset" content="./">
-<link href="./playbooks.html" rel="next">
 <link href="./cuda-gpu.html" rel="prev">
 <link href="./assets/favicon.ico" rel="icon">
 <script src="site_libs/quarto-html/quarto.js" type="module"></script>
@@ -84,8 +83,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-1ea431c9f333b8c2a027a5c9014ce667.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-d7a67cb7e2ca3fb3c5eb115a351bca97.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-b81820d7b8e34c0c7199d5c9030ff67e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-e820054110a7cca076a39d2be09c8d96.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -98,7 +97,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "/",
     "s"
   ],
-  "show-item-context": false,
+  "show-item-context": true,
   "language": {
     "search-no-results-text": "No results",
     "search-matching-documents-text": "matching documents",
@@ -303,27 +302,39 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
           <div class="collapse navbar-collapse" id="navbarCollapse">
             <ul class="navbar-nav navbar-nav-scroll me-auto">
   <li class="nav-item">
-    <a class="nav-link active" href="./advisor.html" aria-current="page"> 
-<span class="menu-text">Configuration Advisor</span></a>
+    <a class="nav-link" href="./install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="./algorithms.html" aria-current="page"> 
+<span class="menu-text">Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./advisor.html"> 
+<span class="menu-text">Advisor</span></a>
   </li>  
   <li class="nav-item">
     <a class="nav-link" href="./playbooks.html"> 
-<span class="menu-text">Domain Playbooks</span></a>
+<span class="menu-text">Examples</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
-<span class="menu-text">CLI Flag Builder</span></a>
+    <a class="nav-link" href="./reference.html"> 
+<span class="menu-text">Reference</span></a>
   </li>  
 </ul>
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
     <a class="nav-link" href="./llms.txt"> 
 <span class="menu-text">llms.txt</span></a>
   </li>  
-  <li class="nav-item">
-    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
 </i> 
-<span class="menu-text">Source</span></a>
+<span class="menu-text"></span></a>
   </li>  
 </ul>
           </div> <!-- /navcollapse -->
@@ -338,7 +349,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
         <i class="bi bi-layout-text-sidebar-reverse"></i>
       </button>
-        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Programming guides</a></li><li class="breadcrumb-item"><a href="./strings-and-prefixes.html"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</span></a></li></ol></nav>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="./strings-and-prefixes.html">Strings &amp; Prefixes</a></li></ol></nav>
         <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
         </a>
     </div>
@@ -350,34 +361,40 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
     <div class="sidebar-menu-container"> 
     <ul class="list-unstyled mt-1">
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./index.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text">Welcome</span></a>
-  </div>
-</li>
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-1-label">Get started</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Core Concepts</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
       </div>
       <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./install.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Install and Build Profiles</span></span></a>
+  <a href="./algorithms.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Algorithms &amp; Table Layouts</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./quickstart.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Five-Minute Quickstart</span></span></a>
+  <a href="./hash-functions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Hash Functions &amp; Seeds</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./advisor.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Interactive Configuration Advisor</span></span></a>
+  <a href="./key-widths.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Key Widths &amp; Downsizing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./checked-lookups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Exact Membership</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./cache-locality.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cache-Locality Search</span></a>
   </div>
 </li>
       </ul>
@@ -385,109 +402,37 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-2-label">Core concepts</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Interfaces &amp; Runtimes</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
       </div>
       <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./algorithms.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Algorithms and Table Layouts</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./hash-functions.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Curated Hash Functions and Seed Rules</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./key-widths.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Key Widths and Injective Downsizing</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./checked-lookups.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Pure Perfect Hash vs.&nbsp;Exact Membership</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./cache-locality.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Cache-Locality Search (<code>--FindBestGraph</code>)</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-3-label">Programming guides</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
   <a href="./offline-codegen.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Offline CLI and Generated Artifacts</span></span></a>
+ <span class="menu-text">Offline CLI &amp; Codegen</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./online-jit.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</span></span></a>
+ <span class="menu-text">Online Runtime &amp; JIT (C/C++)</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./python-guide.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Python CLI and Programmatic API</span></span></a>
+ <span class="menu-text">Python CLI &amp; API</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./cuda-gpu.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">CUDA GPU Solving and Device Lookups</span></span></a>
+ <span class="menu-text">CUDA GPU Solving &amp; Lookup</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./strings-and-prefixes.html" class="sidebar-item-text sidebar-link active">
- <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-4-label">Workload playbooks</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./playbooks.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Domain Playbooks and Example Walkthroughs</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-5-label">Appendices</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./agent-guide.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Agent &amp; Automation Integration</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./reference.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">B</span>&nbsp; <span class="chapter-title">CLI Flag, Header, and Error Reference</span></span></a>
+ <span class="menu-text">Strings &amp; Prefixes</span></a>
   </div>
 </li>
       </ul>
@@ -499,50 +444,39 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <!-- margin-sidebar -->
     <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
         <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
-    <h2 id="toc-title">Table of contents</h2>
+    <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#capabilities-and-guarantees" id="toc-capabilities-and-guarantees" class="nav-link active" data-scroll-target="#capabilities-and-guarantees"><span class="header-section-number">13.1</span> Capabilities and guarantees</a></li>
-  <li><a href="#exact-string-lookup-phstringfind" id="toc-exact-string-lookup-phstringfind" class="nav-link" data-scroll-target="#exact-string-lookup-phstringfind"><span class="header-section-number">13.2</span> Exact string lookup (<code>PhStringFind</code>)</a></li>
-  <li><a href="#longest-and-shortest-prefix-matching-phprefixlongest-shortest" id="toc-longest-and-shortest-prefix-matching-phprefixlongest-shortest" class="nav-link" data-scroll-target="#longest-and-shortest-prefix-matching-phprefixlongest-shortest"><span class="header-section-number">13.3</span> Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>Shortest</code>)</a></li>
-  <li><a href="#standalone-build-and-llm-tokenizer-showcase" id="toc-standalone-build-and-llm-tokenizer-showcase" class="nav-link" data-scroll-target="#standalone-build-and-llm-tokenizer-showcase"><span class="header-section-number">13.4</span> Standalone build and LLM tokenizer showcase</a></li>
+  <li><a href="#sec-strings-and-prefixes" id="toc-sec-strings-and-prefixes" class="nav-link active" data-scroll-target="#sec-strings-and-prefixes">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</a>
+  <ul class="collapse">
+  <li><a href="#capabilities-and-guarantees" id="toc-capabilities-and-guarantees" class="nav-link" data-scroll-target="#capabilities-and-guarantees">Capabilities and guarantees</a></li>
+  <li><a href="#exact-string-lookup-phstringfind" id="toc-exact-string-lookup-phstringfind" class="nav-link" data-scroll-target="#exact-string-lookup-phstringfind">Exact string lookup (<code>PhStringFind</code>)</a></li>
+  <li><a href="#longest-and-shortest-prefix-matching-phprefixlongest-shortest" id="toc-longest-and-shortest-prefix-matching-phprefixlongest-shortest" class="nav-link" data-scroll-target="#longest-and-shortest-prefix-matching-phprefixlongest-shortest">Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>Shortest</code>)</a></li>
+  <li><a href="#standalone-build-and-llm-tokenizer-showcase" id="toc-standalone-build-and-llm-tokenizer-showcase" class="nav-link" data-scroll-target="#standalone-build-and-llm-tokenizer-showcase">Standalone build and LLM tokenizer showcase</a></li>
+  </ul></li>
   </ul>
-</nav>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
     </div>
 <!-- main -->
-<main class="content" id="quarto-document-content" tabindex="-1">
-
-
-<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Programming guides</a></li><li class="breadcrumb-item"><a href="./strings-and-prefixes.html"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</span></a></li></ol></nav>
-<div class="quarto-title">
-<h1 class="title"><span id="sec-strings-and-prefixes" class="quarto-section-identifier"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</span></span></h1>
-</div>
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="./strings-and-prefixes.html">Strings &amp; Prefixes</a></li></ol></nav></header>
 
 
 
-<div class="quarto-title-meta">
-
-    
-  
-    
-  </div>
-  
 
 
-</header>
-
-
+<section id="sec-strings-and-prefixes" class="level1">
+<h1>Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</h1>
 <p>While core CHM and <code>CompactPilot</code> index fixed-width 32-, 64-, and 128-bit integer keys, <strong><code>PhString</code></strong> and <strong><code>PhPrefix</code></strong> (<code>examples/string-prefix-perfecthash/include/PerfectHash/PhString.h</code> and C++17 wrapper <code>PhString.hpp</code>) build immutable exact-match and prefix-match dictionaries over arbitrary variable-length byte spans.</p>
-<section id="capabilities-and-guarantees" class="level2" data-number="13.1">
-<h2 data-number="13.1" class="anchored" data-anchor-id="capabilities-and-guarantees"><span class="header-section-number">13.1</span> Capabilities and guarantees</h2>
+<section id="capabilities-and-guarantees" class="level2">
+<h2 class="anchored" data-anchor-id="capabilities-and-guarantees">Capabilities and guarantees</h2>
 <ul>
 <li><strong>Unpadded byte spans (<code>PH_STRING_VIEW{Data, Length}</code>)</strong>: Keys may be empty (<code>Length == 0</code>) and may contain embedded <code>'\0'</code> bytes—no NUL-termination or caller buffer padding is required.</li>
 <li><strong>Exact membership built in</strong>: All queries verify the candidate byte span and return either the zero-based build ordinal (<code>0 .. Count - 1</code>) or <strong><code>PH_STRING_MISS</code></strong> (<code>UINT32_MAX</code>).</li>
 <li><strong>Thread-safe concurrent reads</strong>: Once <code>PhStringCreate</code> returns, any number of threads can call <code>PhStringFind</code>, <code>PhPrefixLongest</code>, and <code>PhPrefixShortest</code> concurrently without locks until <code>PhStringDestroy</code>.</li>
 </ul>
 </section>
-<section id="exact-string-lookup-phstringfind" class="level2" data-number="13.2">
-<h2 data-number="13.2" class="anchored" data-anchor-id="exact-string-lookup-phstringfind"><span class="header-section-number">13.2</span> Exact string lookup (<code>PhStringFind</code>)</h2>
+<section id="exact-string-lookup-phstringfind" class="level2">
+<h2 class="anchored" data-anchor-id="exact-string-lookup-phstringfind">Exact string lookup (<code>PhStringFind</code>)</h2>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhString.h&gt;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;assert.h&gt;</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;string.h&gt;</span></span>
@@ -570,8 +504,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span></span>
 <span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
-<section id="longest-and-shortest-prefix-matching-phprefixlongest-shortest" class="level2" data-number="13.3">
-<h2 data-number="13.3" class="anchored" data-anchor-id="longest-and-shortest-prefix-matching-phprefixlongest-shortest"><span class="header-section-number">13.3</span> Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>Shortest</code>)</h2>
+<section id="longest-and-shortest-prefix-matching-phprefixlongest-shortest" class="level2">
+<h2 class="anchored" data-anchor-id="longest-and-shortest-prefix-matching-phprefixlongest-shortest">Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>Shortest</code>)</h2>
 <p>Tokenizer vocabularies (such as OpenAI <code>cl100k_base</code> and <code>o200k_base</code> BPE dictionaries with 100K–200K byte tokens), HTTP/URI routers, and protocol scanners frequently ask: <em>“Which token in my dictionary is the longest (or shortest) prefix of the remaining input byte stream?”</em></p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Given vocabulary {"a", "al", "alpha", "bet"} at indices 0, 1, 2, 3:</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>PH_STRING_VIEW Input <span class="op">=</span> <span class="op">{</span><span class="st">"alphabet"</span><span class="op">,</span> <span class="dv">8</span><span class="op">};</span></span>
@@ -580,8 +514,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> ShortestId <span class="op">=</span> PhPrefixShortest<span class="op">(</span>Table<span class="op">,</span> Input<span class="op">);</span> <span class="co">// returns 0 ("a")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Under the hood, <code>PhPrefix</code> organizes distinct token lengths into length-stratified perfect hash layers guarded by a <strong>root bloom filter</strong> over short prefixes, pruning candidate lengths that cannot match before probing per-length tables.</p>
 </section>
-<section id="standalone-build-and-llm-tokenizer-showcase" class="level2" data-number="13.4">
-<h2 data-number="13.4" class="anchored" data-anchor-id="standalone-build-and-llm-tokenizer-showcase"><span class="header-section-number">13.4</span> Standalone build and LLM tokenizer showcase</h2>
+<section id="standalone-build-and-llm-tokenizer-showcase" class="level2">
+<h2 class="anchored" data-anchor-id="standalone-build-and-llm-tokenizer-showcase">Standalone build and LLM tokenizer showcase</h2>
 <p>Build <code>string-prefix-perfecthash</code> or the full <code>cl100k</code>/<code>o200k</code> BPE tokenizer benchmark (<code>examples/llm-tokenizer-perfecthash</code>) against an installed <code>online-rawdog-jit</code> SDK prefix:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-sdk <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>online-rawdog-jit <span class="dt">\</span></span>
@@ -596,6 +530,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-strings <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
+</section>
 </section>
 
 </main> <!-- /main -->
@@ -1125,14 +1060,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </script>
 <nav class="page-navigation" aria-label="Page">
   <div class="nav-page nav-page-previous">
-      <a href="./cuda-gpu.html" class="pagination-link" aria-label="CUDA GPU Solving and Device Lookups">
-        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">CUDA GPU Solving and Device Lookups</span></span>
+      <a href="./cuda-gpu.html" class="pagination-link" aria-label="CUDA GPU Solving &amp; Lookup">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">CUDA GPU Solving &amp; Lookup</span>
       </a>          
   </div>
   <div class="nav-page nav-page-next">
-      <a href="./playbooks.html" class="pagination-link" aria-label="Domain Playbooks and Example Walkthroughs">
-        <span class="nav-page-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Domain Playbooks and Example Walkthroughs</span></span> <i class="bi bi-arrow-right-short"></i>
-      </a>
   </div>
 </nav>
 </div> <!-- /content -->
@@ -1143,10 +1075,31 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>   
     <div class="nav-footer-center">
       &nbsp;
-    </div>
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
     <div class="nav-footer-right">
-<p>Built with Quarto</p>
-</div>
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor-schema.json">
+<p>advisor-schema.json</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
   </div>
 </footer>
 

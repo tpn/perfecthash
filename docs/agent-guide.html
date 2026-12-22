@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>Appendix A — Agent &amp; Automation Integration – PerfectHash User Guide</title>
+<title>agent-guide – PerfectHash</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -70,8 +70,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="site_libs/quarto-search/fuse.min.js"></script>
 <script src="site_libs/quarto-search/quarto-search.js"></script>
 <meta name="quarto:offset" content="./">
-<link href="./reference.html" rel="next">
-<link href="./playbooks.html" rel="prev">
+<link href="./reference.html" rel="prev">
 <link href="./assets/favicon.ico" rel="icon">
 <script src="site_libs/quarto-html/quarto.js" type="module"></script>
 <script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
@@ -84,8 +83,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-1ea431c9f333b8c2a027a5c9014ce667.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-d7a67cb7e2ca3fb3c5eb115a351bca97.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-b81820d7b8e34c0c7199d5c9030ff67e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-e820054110a7cca076a39d2be09c8d96.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -98,7 +97,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "/",
     "s"
   ],
-  "show-item-context": false,
+  "show-item-context": true,
   "language": {
     "search-no-results-text": "No results",
     "search-matching-documents-text": "matching documents",
@@ -303,27 +302,39 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
           <div class="collapse navbar-collapse" id="navbarCollapse">
             <ul class="navbar-nav navbar-nav-scroll me-auto">
   <li class="nav-item">
-    <a class="nav-link active" href="./advisor.html" aria-current="page"> 
-<span class="menu-text">Configuration Advisor</span></a>
+    <a class="nav-link" href="./install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./algorithms.html"> 
+<span class="menu-text">Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./advisor.html"> 
+<span class="menu-text">Advisor</span></a>
   </li>  
   <li class="nav-item">
     <a class="nav-link" href="./playbooks.html"> 
-<span class="menu-text">Domain Playbooks</span></a>
+<span class="menu-text">Examples</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
-<span class="menu-text">CLI Flag Builder</span></a>
+    <a class="nav-link active" href="./reference.html" aria-current="page"> 
+<span class="menu-text">Reference</span></a>
   </li>  
 </ul>
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
     <a class="nav-link" href="./llms.txt"> 
 <span class="menu-text">llms.txt</span></a>
   </li>  
-  <li class="nav-item">
-    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
 </i> 
-<span class="menu-text">Source</span></a>
+<span class="menu-text"></span></a>
   </li>  
 </ul>
           </div> <!-- /navcollapse -->
@@ -338,7 +349,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
         <i class="bi bi-layout-text-sidebar-reverse"></i>
       </button>
-        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./agent-guide.html">Appendices</a></li><li class="breadcrumb-item"><a href="./agent-guide.html"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Agent &amp; Automation Integration</span></a></li></ol></nav>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./agent-guide.html">Agent &amp; JSON Automation</a></li></ol></nav>
         <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
         </a>
     </div>
@@ -352,146 +363,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     <ul class="list-unstyled mt-1">
         <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./index.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text">Welcome</span></a>
+  <a href="./reference.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CLI Flags, Headers &amp; Errors</span></a>
   </div>
 </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-1-label">Get started</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./install.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Install and Build Profiles</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./quickstart.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Five-Minute Quickstart</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./advisor.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Interactive Configuration Advisor</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-2-label">Core concepts</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./algorithms.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Algorithms and Table Layouts</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./hash-functions.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Curated Hash Functions and Seed Rules</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./key-widths.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Key Widths and Injective Downsizing</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./checked-lookups.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Pure Perfect Hash vs.&nbsp;Exact Membership</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./cache-locality.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Cache-Locality Search (<code>--FindBestGraph</code>)</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-3-label">Programming guides</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./offline-codegen.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Offline CLI and Generated Artifacts</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./online-jit.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./python-guide.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Python CLI and Programmatic API</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./cuda-gpu.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">CUDA GPU Solving and Device Lookups</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./strings-and-prefixes.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-4-label">Workload playbooks</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./playbooks.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Domain Playbooks and Example Walkthroughs</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-5-label">Appendices</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
+        <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./agent-guide.html" class="sidebar-item-text sidebar-link active">
- <span class="menu-text"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Agent &amp; Automation Integration</span></span></a>
+ <span class="menu-text">Agent &amp; JSON Automation</span></a>
   </div>
 </li>
-          <li class="sidebar-item">
+        <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./reference.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">B</span>&nbsp; <span class="chapter-title">CLI Flag, Header, and Error Reference</span></span></a>
+  <a href="https://perfecthash.trent.me/create/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CLI Flag Builder</span></a>
   </div>
 </li>
-      </ul>
-  </li>
     </ul>
     </div>
 </nav>
@@ -499,46 +386,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <!-- margin-sidebar -->
     <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
         <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
-    <h2 id="toc-title">Table of contents</h2>
+    <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#four-ways-an-agent-can-drive-the-advisor" id="toc-four-ways-an-agent-can-drive-the-advisor" class="nav-link active" data-scroll-target="#four-ways-an-agent-can-drive-the-advisor"><span class="header-section-number">A.1</span> Four ways an agent can drive the advisor</a></li>
-  <li><a href="#cli-automation-ph-advise---format-json" id="toc-cli-automation-ph-advise---format-json" class="nav-link" data-scroll-target="#cli-automation-ph-advise---format-json"><span class="header-section-number">A.2</span> 1. CLI automation (<code>ph advise --format json</code>)</a>
+  <li><a href="#sec-agent-guide" id="toc-sec-agent-guide" class="nav-link active" data-scroll-target="#sec-agent-guide">Agent &amp; Automation Integration</a>
   <ul class="collapse">
-  <li><a href="#json-response-contract" id="toc-json-response-contract" class="nav-link" data-scroll-target="#json-response-contract"><span class="header-section-number">A.2.1</span> JSON response contract</a></li>
+  <li><a href="#four-ways-an-agent-can-drive-the-advisor" id="toc-four-ways-an-agent-can-drive-the-advisor" class="nav-link" data-scroll-target="#four-ways-an-agent-can-drive-the-advisor">Four ways an agent can drive the advisor</a></li>
+  <li><a href="#cli-automation-ph-advise---format-json" id="toc-cli-automation-ph-advise---format-json" class="nav-link" data-scroll-target="#cli-automation-ph-advise---format-json">1. CLI automation (<code>ph advise --format json</code>)</a>
+  <ul class="collapse">
+  <li><a href="#json-response-contract" id="toc-json-response-contract" class="nav-link" data-scroll-target="#json-response-contract">JSON response contract</a></li>
   </ul></li>
-  <li><a href="#python-library-api-perfecthash.advisor" id="toc-python-library-api-perfecthash.advisor" class="nav-link" data-scroll-target="#python-library-api-perfecthash.advisor"><span class="header-section-number">A.3</span> 2. Python library API (<code>perfecthash.advisor</code>)</a></li>
-  <li><a href="#browser-webview-automation-window.perfecthashadvisor" id="toc-browser-webview-automation-window.perfecthashadvisor" class="nav-link" data-scroll-target="#browser-webview-automation-window.perfecthashadvisor"><span class="header-section-number">A.4</span> 3. Browser / Webview automation (<code>window.PerfectHashAdvisor</code>)</a></li>
-  <li><a href="#static-http-endpoints-on-github-pages" id="toc-static-http-endpoints-on-github-pages" class="nav-link" data-scroll-target="#static-http-endpoints-on-github-pages"><span class="header-section-number">A.5</span> 4. Static HTTP endpoints on GitHub Pages</a></li>
+  <li><a href="#python-library-api-perfecthash.advisor" id="toc-python-library-api-perfecthash.advisor" class="nav-link" data-scroll-target="#python-library-api-perfecthash.advisor">2. Python library API (<code>perfecthash.advisor</code>)</a></li>
+  <li><a href="#browser-webview-automation-window.perfecthashadvisor" id="toc-browser-webview-automation-window.perfecthashadvisor" class="nav-link" data-scroll-target="#browser-webview-automation-window.perfecthashadvisor">3. Browser / Webview automation (<code>window.PerfectHashAdvisor</code>)</a></li>
+  <li><a href="#static-http-endpoints-on-github-pages" id="toc-static-http-endpoints-on-github-pages" class="nav-link" data-scroll-target="#static-http-endpoints-on-github-pages">4. Static HTTP endpoints on GitHub Pages</a></li>
+  </ul></li>
   </ul>
-</nav>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
     </div>
 <!-- main -->
-<main class="content" id="quarto-document-content" tabindex="-1">
-
-
-<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./agent-guide.html">Appendices</a></li><li class="breadcrumb-item"><a href="./agent-guide.html"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Agent &amp; Automation Integration</span></a></li></ol></nav>
-<div class="quarto-title">
-<h1 class="title"><span id="sec-agent-guide" class="quarto-section-identifier">Appendix A — Agent &amp; Automation Integration</span></h1>
-</div>
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"></header>
 
 
 
-<div class="quarto-title-meta">
-
-    
-  
-    
-  </div>
-  
 
 
-</header>
-
-
-<p>The PerfectHash Configuration Advisor is designed from the ground up so <strong>AI coding agents, CI pipelines, and browser automations</strong> can query the exact same decision model that powers the human web UI (<a href="advisor.html" class="quarto-xref"><span>Chapter 3</span></a>), without scraping prose or guessing CLI flag combinations.</p>
-<section id="four-ways-an-agent-can-drive-the-advisor" class="level2" data-number="A.1">
-<h2 data-number="A.1" class="anchored" data-anchor-id="four-ways-an-agent-can-drive-the-advisor"><span class="header-section-number">A.1</span> Four ways an agent can drive the advisor</h2>
+<section id="sec-agent-guide" class="level1">
+<h1>Agent &amp; Automation Integration</h1>
+<p>The PerfectHash Configuration Advisor is designed from the ground up so <strong>AI coding agents, CI pipelines, and browser automations</strong> can query the exact same decision model that powers the human web UI (<a href="./advisor.html">Configuration Advisor</a>), without scraping prose or guessing CLI flag combinations.</p>
+<section id="four-ways-an-agent-can-drive-the-advisor" class="level2">
+<h2 class="anchored" data-anchor-id="four-ways-an-agent-can-drive-the-advisor">Four ways an agent can drive the advisor</h2>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -576,8 +452,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 </section>
-<section id="cli-automation-ph-advise---format-json" class="level2" data-number="A.2">
-<h2 data-number="A.2" class="anchored" data-anchor-id="cli-automation-ph-advise---format-json"><span class="header-section-number">A.2</span> 1. CLI automation (<code>ph advise --format json</code>)</h2>
+<section id="cli-automation-ph-advise---format-json" class="level2">
+<h2 class="anchored" data-anchor-id="cli-automation-ph-advise---format-json">1. CLI automation (<code>ph advise --format json</code>)</h2>
 <p>Agents with shell access can inspect the full 8-question schema first, or pass partial or complete workload constraints directly:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 1. Inspect every question, valid enum value, pipeline stage, and preset</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--schema</span></span>
@@ -598,8 +474,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>  <span class="at">--preset</span> gpu-columnar-join <span class="dt">\</span></span>
 <span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-count</span> 10000000 <span class="dt">\</span></span>
 <span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<section id="json-response-contract" class="level3" data-number="A.2.1">
-<h3 data-number="A.2.1" class="anchored" data-anchor-id="json-response-contract"><span class="header-section-number">A.2.1</span> JSON response contract</h3>
+<section id="json-response-contract" class="level3">
+<h3 class="anchored" data-anchor-id="json-response-contract">JSON response contract</h3>
 <p>Every <code>ph advise --format json</code> call returns an object with these top-level fields:</p>
 <ul>
 <li><code>headline</code>, <code>summary</code>, <code>schema_version</code>, <code>preset_id</code></li>
@@ -615,8 +491,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </ul>
 </section>
 </section>
-<section id="python-library-api-perfecthash.advisor" class="level2" data-number="A.3">
-<h2 data-number="A.3" class="anchored" data-anchor-id="python-library-api-perfecthash.advisor"><span class="header-section-number">A.3</span> 2. Python library API (<code>perfecthash.advisor</code>)</h2>
+<section id="python-library-api-perfecthash.advisor" class="level2">
+<h2 class="anchored" data-anchor-id="python-library-api-perfecthash.advisor">2. Python library API (<code>perfecthash.advisor</code>)</h2>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> advise_configuration, load_advisor_catalog</span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>catalog <span class="op">=</span> load_advisor_catalog()</span>
@@ -634,8 +510,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(rec.headline)</span>
 <span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(rec.snippets.c_cpp)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
-<section id="browser-webview-automation-window.perfecthashadvisor" class="level2" data-number="A.4">
-<h2 data-number="A.4" class="anchored" data-anchor-id="browser-webview-automation-window.perfecthashadvisor"><span class="header-section-number">A.4</span> 3. Browser / Webview automation (<code>window.PerfectHashAdvisor</code>)</h2>
+<section id="browser-webview-automation-window.perfecthashadvisor" class="level2">
+<h2 class="anchored" data-anchor-id="browser-webview-automation-window.perfecthashadvisor">3. Browser / Webview automation (<code>window.PerfectHashAdvisor</code>)</h2>
 <p>On <a href="./advisor.html"><code>advisor.html</code></a>, browser agents can drive or read the visualizer deterministically via three mechanisms:</p>
 <ol type="1">
 <li><p><strong>Direct URL query parameters</strong> (zero clicks needed):</p>
@@ -662,8 +538,8 @@ https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer</code></pre><
 </ul></li>
 </ol>
 </section>
-<section id="static-http-endpoints-on-github-pages" class="level2" data-number="A.5">
-<h2 data-number="A.5" class="anchored" data-anchor-id="static-http-endpoints-on-github-pages"><span class="header-section-number">A.5</span> 4. Static HTTP endpoints on GitHub Pages</h2>
+<section id="static-http-endpoints-on-github-pages" class="level2">
+<h2 class="anchored" data-anchor-id="static-http-endpoints-on-github-pages">4. Static HTTP endpoints on GitHub Pages</h2>
 <p>Remote agents without Python or a browser can fetch:</p>
 <ul>
 <li><a href="llms.txt"><code>/llms.txt</code></a>: Concise index of guide chapters, presets, and JSON endpoints.</li>
@@ -673,6 +549,7 @@ https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer</code></pre><
 </ul>
 
 
+</section>
 </section>
 
 </main> <!-- /main -->
@@ -1202,14 +1079,11 @@ https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer</code></pre><
   </script>
 <nav class="page-navigation" aria-label="Page">
   <div class="nav-page nav-page-previous">
-      <a href="./playbooks.html" class="pagination-link" aria-label="Domain Playbooks and Example Walkthroughs">
-        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Domain Playbooks and Example Walkthroughs</span></span>
+      <a href="./reference.html" class="pagination-link" aria-label="CLI Flags, Headers &amp; Errors">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">CLI Flags, Headers &amp; Errors</span>
       </a>          
   </div>
   <div class="nav-page nav-page-next">
-      <a href="./reference.html" class="pagination-link" aria-label="CLI Flag, Header, and Error Reference">
-        <span class="nav-page-text"><span class="chapter-number">B</span>&nbsp; <span class="chapter-title">CLI Flag, Header, and Error Reference</span></span> <i class="bi bi-arrow-right-short"></i>
-      </a>
   </div>
 </nav>
 </div> <!-- /content -->
@@ -1220,10 +1094,31 @@ https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer</code></pre><
 </div>   
     <div class="nav-footer-center">
       &nbsp;
-    </div>
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
     <div class="nav-footer-right">
-<p>Built with Quarto</p>
-</div>
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor-schema.json">
+<p>advisor-schema.json</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
   </div>
 </footer>
 

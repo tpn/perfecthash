@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>10&nbsp; Online Runtime and RawDog / LLVM JIT (C &amp; C++17) – PerfectHash User Guide</title>
+<title>online-jit – PerfectHash</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -84,8 +84,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-1ea431c9f333b8c2a027a5c9014ce667.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-d7a67cb7e2ca3fb3c5eb115a351bca97.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-b81820d7b8e34c0c7199d5c9030ff67e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-e820054110a7cca076a39d2be09c8d96.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -98,7 +98,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "/",
     "s"
   ],
-  "show-item-context": false,
+  "show-item-context": true,
   "language": {
     "search-no-results-text": "No results",
     "search-matching-documents-text": "matching documents",
@@ -303,27 +303,39 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
           <div class="collapse navbar-collapse" id="navbarCollapse">
             <ul class="navbar-nav navbar-nav-scroll me-auto">
   <li class="nav-item">
-    <a class="nav-link active" href="./advisor.html" aria-current="page"> 
-<span class="menu-text">Configuration Advisor</span></a>
+    <a class="nav-link" href="./install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="./algorithms.html" aria-current="page"> 
+<span class="menu-text">Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./advisor.html"> 
+<span class="menu-text">Advisor</span></a>
   </li>  
   <li class="nav-item">
     <a class="nav-link" href="./playbooks.html"> 
-<span class="menu-text">Domain Playbooks</span></a>
+<span class="menu-text">Examples</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
-<span class="menu-text">CLI Flag Builder</span></a>
+    <a class="nav-link" href="./reference.html"> 
+<span class="menu-text">Reference</span></a>
   </li>  
 </ul>
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
     <a class="nav-link" href="./llms.txt"> 
 <span class="menu-text">llms.txt</span></a>
   </li>  
-  <li class="nav-item">
-    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
 </i> 
-<span class="menu-text">Source</span></a>
+<span class="menu-text"></span></a>
   </li>  
 </ul>
           </div> <!-- /navcollapse -->
@@ -338,7 +350,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
         <i class="bi bi-layout-text-sidebar-reverse"></i>
       </button>
-        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Programming guides</a></li><li class="breadcrumb-item"><a href="./online-jit.html"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</span></a></li></ol></nav>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="./online-jit.html">Online Runtime &amp; JIT (C/C++)</a></li></ol></nav>
         <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
         </a>
     </div>
@@ -350,34 +362,40 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
     <div class="sidebar-menu-container"> 
     <ul class="list-unstyled mt-1">
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./index.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text">Welcome</span></a>
-  </div>
-</li>
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-1-label">Get started</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Core Concepts</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
       </div>
       <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./install.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Install and Build Profiles</span></span></a>
+  <a href="./algorithms.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Algorithms &amp; Table Layouts</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./quickstart.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Five-Minute Quickstart</span></span></a>
+  <a href="./hash-functions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Hash Functions &amp; Seeds</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./advisor.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Interactive Configuration Advisor</span></span></a>
+  <a href="./key-widths.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Key Widths &amp; Downsizing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./checked-lookups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Exact Membership</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./cache-locality.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cache-Locality Search</span></a>
   </div>
 </li>
       </ul>
@@ -385,109 +403,37 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-2-label">Core concepts</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Interfaces &amp; Runtimes</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
       </div>
       <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./algorithms.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Algorithms and Table Layouts</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./hash-functions.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Curated Hash Functions and Seed Rules</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./key-widths.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Key Widths and Injective Downsizing</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./checked-lookups.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Pure Perfect Hash vs.&nbsp;Exact Membership</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./cache-locality.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Cache-Locality Search (<code>--FindBestGraph</code>)</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-3-label">Programming guides</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
   <a href="./offline-codegen.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Offline CLI and Generated Artifacts</span></span></a>
+ <span class="menu-text">Offline CLI &amp; Codegen</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./online-jit.html" class="sidebar-item-text sidebar-link active">
- <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</span></span></a>
+ <span class="menu-text">Online Runtime &amp; JIT (C/C++)</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./python-guide.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Python CLI and Programmatic API</span></span></a>
+ <span class="menu-text">Python CLI &amp; API</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./cuda-gpu.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">CUDA GPU Solving and Device Lookups</span></span></a>
+ <span class="menu-text">CUDA GPU Solving &amp; Lookup</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./strings-and-prefixes.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-4-label">Workload playbooks</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./playbooks.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Domain Playbooks and Example Walkthroughs</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-5-label">Appendices</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./agent-guide.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Agent &amp; Automation Integration</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./reference.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">B</span>&nbsp; <span class="chapter-title">CLI Flag, Header, and Error Reference</span></span></a>
+ <span class="menu-text">Strings &amp; Prefixes</span></a>
   </div>
 </li>
       </ul>
@@ -499,42 +445,31 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <!-- margin-sidebar -->
     <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
         <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
-    <h2 id="toc-title">Table of contents</h2>
+    <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#choosing-a-public-header" id="toc-choosing-a-public-header" class="nav-link active" data-scroll-target="#choosing-a-public-header"><span class="header-section-number">10.1</span> Choosing a public header</a></li>
-  <li><a href="#rawdog-jit-vs.-llvm-mcjit" id="toc-rawdog-jit-vs.-llvm-mcjit" class="nav-link" data-scroll-target="#rawdog-jit-vs.-llvm-mcjit"><span class="header-section-number">10.2</span> RawDog JIT vs.&nbsp;LLVM MCJIT</a></li>
-  <li><a href="#vector-widths-isa-caps-and-software-prefetching" id="toc-vector-widths-isa-caps-and-software-prefetching" class="nav-link" data-scroll-target="#vector-widths-isa-caps-and-software-prefetching"><span class="header-section-number">10.3</span> Vector widths, ISA caps, and software prefetching</a></li>
-  <li><a href="#concurrency-and-lifecycle-rules" id="toc-concurrency-and-lifecycle-rules" class="nav-link" data-scroll-target="#concurrency-and-lifecycle-rules"><span class="header-section-number">10.4</span> Concurrency and lifecycle rules</a></li>
+  <li><a href="#sec-online-jit" id="toc-sec-online-jit" class="nav-link active" data-scroll-target="#sec-online-jit">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</a>
+  <ul class="collapse">
+  <li><a href="#choosing-a-public-header" id="toc-choosing-a-public-header" class="nav-link" data-scroll-target="#choosing-a-public-header">Choosing a public header</a></li>
+  <li><a href="#rawdog-jit-vs.-llvm-mcjit" id="toc-rawdog-jit-vs.-llvm-mcjit" class="nav-link" data-scroll-target="#rawdog-jit-vs.-llvm-mcjit">RawDog JIT vs.&nbsp;LLVM MCJIT</a></li>
+  <li><a href="#vector-widths-isa-caps-and-software-prefetching" id="toc-vector-widths-isa-caps-and-software-prefetching" class="nav-link" data-scroll-target="#vector-widths-isa-caps-and-software-prefetching">Vector widths, ISA caps, and software prefetching</a></li>
+  <li><a href="#concurrency-and-lifecycle-rules" id="toc-concurrency-and-lifecycle-rules" class="nav-link" data-scroll-target="#concurrency-and-lifecycle-rules">Concurrency and lifecycle rules</a></li>
+  </ul></li>
   </ul>
-</nav>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
     </div>
 <!-- main -->
-<main class="content" id="quarto-document-content" tabindex="-1">
-
-
-<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Programming guides</a></li><li class="breadcrumb-item"><a href="./online-jit.html"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</span></a></li></ol></nav>
-<div class="quarto-title">
-<h1 class="title"><span id="sec-online-jit" class="quarto-section-identifier"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</span></span></h1>
-</div>
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="./online-jit.html">Online Runtime &amp; JIT (C/C++)</a></li></ol></nav></header>
 
 
 
-<div class="quarto-title-meta">
-
-    
-  
-    
-  </div>
-  
 
 
-</header>
-
-
+<section id="sec-online-jit" class="level1">
+<h1>Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</h1>
 <p>When your key set is discovered at runtime—from a database dimension scan, symbol table, configuration payload, or network control plane—use the <strong>Online Runtime</strong> to construct and JIT-compile specialized machine code in memory with zero external compiler toolchain.</p>
-<section id="choosing-a-public-header" class="level2" data-number="10.1">
-<h2 data-number="10.1" class="anchored" data-anchor-id="choosing-a-public-header"><span class="header-section-number">10.1</span> Choosing a public header</h2>
+<section id="choosing-a-public-header" class="level2">
+<h2 class="anchored" data-anchor-id="choosing-a-public-header">Choosing a public header</h2>
 <p>PerfectHash exposes two clean, zero-Windows-macro <code>&lt;stdint.h&gt;</code> headers under <code>include/PerfectHash/</code>:</p>
 <table class="caption-top table">
 <colgroup>
@@ -563,8 +498,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 </section>
-<section id="rawdog-jit-vs.-llvm-mcjit" class="level2" data-number="10.2">
-<h2 data-number="10.2" class="anchored" data-anchor-id="rawdog-jit-vs.-llvm-mcjit"><span class="header-section-number">10.2</span> RawDog JIT vs.&nbsp;LLVM MCJIT</h2>
+<section id="rawdog-jit-vs.-llvm-mcjit" class="level2">
+<h2 class="anchored" data-anchor-id="rawdog-jit-vs.-llvm-mcjit">RawDog JIT vs.&nbsp;LLVM MCJIT</h2>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 25%">
@@ -602,8 +537,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tbody>
 </table>
 </section>
-<section id="vector-widths-isa-caps-and-software-prefetching" class="level2" data-number="10.3">
-<h2 data-number="10.3" class="anchored" data-anchor-id="vector-widths-isa-caps-and-software-prefetching"><span class="header-section-number">10.3</span> Vector widths, ISA caps, and software prefetching</h2>
+<section id="vector-widths-isa-caps-and-software-prefetching" class="level2">
+<h2 class="anchored" data-anchor-id="vector-widths-isa-caps-and-software-prefetching">Vector widths, ISA caps, and software prefetching</h2>
 <p>Call <code>PhOnlineJitCompileTableEx</code> after creating a table to install specialized scalar and batch entry points:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_BACKEND EffectiveBackend <span class="op">=</span> PhOnlineJitBackendAuto<span class="op">;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> EffectiveWidth <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
@@ -625,8 +560,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><strong>ARM64 SVE2</strong>: Pass <code>PhOnlineJitMaxIsaSve2</code> explicitly on SVE2-capable AArch64 hosts to opt into SVE2 gather emission (default <code>Auto</code> selects battle-tested NEON).</li>
 </ul>
 </section>
-<section id="concurrency-and-lifecycle-rules" class="level2" data-number="10.4">
-<h2 data-number="10.4" class="anchored" data-anchor-id="concurrency-and-lifecycle-rules"><span class="header-section-number">10.4</span> Concurrency and lifecycle rules</h2>
+<section id="concurrency-and-lifecycle-rules" class="level2">
+<h2 class="anchored" data-anchor-id="concurrency-and-lifecycle-rules">Concurrency and lifecycle rules</h2>
 <div class="callout callout-style-default callout-important callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -646,6 +581,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>See <code>examples/cpp-console-online-rawdog-jit</code>, <code>examples/cpp-console-online-jit</code>, and <code>examples/sqlite-online-jit</code> for standalone CMake consumers.</p>
 
 
+</section>
 </section>
 
 </main> <!-- /main -->
@@ -1175,13 +1111,13 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   </script>
 <nav class="page-navigation" aria-label="Page">
   <div class="nav-page nav-page-previous">
-      <a href="./offline-codegen.html" class="pagination-link" aria-label="Offline CLI and Generated Artifacts">
-        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Offline CLI and Generated Artifacts</span></span>
+      <a href="./offline-codegen.html" class="pagination-link" aria-label="Offline CLI &amp; Codegen">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Offline CLI &amp; Codegen</span>
       </a>          
   </div>
   <div class="nav-page nav-page-next">
-      <a href="./python-guide.html" class="pagination-link" aria-label="Python CLI and Programmatic API">
-        <span class="nav-page-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Python CLI and Programmatic API</span></span> <i class="bi bi-arrow-right-short"></i>
+      <a href="./python-guide.html" class="pagination-link" aria-label="Python CLI &amp; API">
+        <span class="nav-page-text">Python CLI &amp; API</span> <i class="bi bi-arrow-right-short"></i>
       </a>
   </div>
 </nav>
@@ -1193,10 +1129,31 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>   
     <div class="nav-footer-center">
       &nbsp;
-    </div>
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
     <div class="nav-footer-right">
-<p>Built with Quarto</p>
-</div>
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor-schema.json">
+<p>advisor-schema.json</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
   </div>
 </footer>
 

@@ -276,21 +276,26 @@
       `# Consumer CMake target_link_libraries:\n` +
       `# target_link_libraries(app PRIVATE ${linkTarget})`;
 
+    const createFlags = [];
+    if (compact_pilot) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT");
+    else if (fast_range) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE");
+    else if (bipartite) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE");
+    if (algorithm === "Chm02") createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE");
+    const flagExpr = createFlags.length ? createFlags.join(" | ") : "0u";
+
     let cCpp;
     if (algorithm === "PhString" || algorithm === "PhPrefix") {
       const queryFn = algorithm === "PhPrefix" ? "PhPrefixLongest" : "PhStringFind";
+      const queryArg = algorithm === "PhPrefix" ? '{"alphabet", 8}' : '{"alpha", 5}';
       cCpp =
         `#include <PerfectHash/PhString.h>\n\n` +
         `PH_STRING_VIEW Vocab[] = {{"alpha", 5}, {"beta", 4}};\n` +
         `PPH_STRING_TABLE Table = PhStringCreate(Vocab, 2);\n` +
-        `uint32_t Id = ${queryFn}(Table, (PH_STRING_VIEW){"alphabet", 8});\n` +
+        `uint32_t Id = ${queryFn}(Table, (PH_STRING_VIEW)${queryArg});\n` +
         `// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\n` +
         `PhStringDestroy(Table);`;
     } else if (key_domain === "u128-wide") {
       const projBits = compact_pilot ? "64" : "32";
-      const createFlag = compact_pilot
-        ? "PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT"
-        : "PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE";
       cCpp =
         `#include <PerfectHash/PerfectHashOnlineJit.h>\n\n` +
         `PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n` +
@@ -300,17 +305,11 @@
         `PhDownsizeKeys128(Ctx, Keys128, Count, ${projBits}, &Plan, ProjectedKeys);\n` +
         `PhOnlineJitCreateTable${projBits}Ex(\n` +
         `    Ctx, PhOnlineJitHash${hash_function}, ProjectedKeys, Count,\n` +
-        `    ${createFlag}, &Table);\n` +
+        `    ${flagExpr}, &Table);\n` +
         `PhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n` +
         `// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.`;
     } else {
       const width = is64 ? "64" : "32";
-      const createFlags = [];
-      if (compact_pilot) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT");
-      else if (fast_range) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE");
-      else if (bipartite) createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE");
-      if (algorithm === "Chm02") createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE");
-      const flagExpr = createFlags.length ? createFlags.join(" | ") : "0u";
       let compileFlags = "0u";
       if (compact_pilot && (probe_pattern === "vector-batch" || key_count >= 250000)) {
         compileFlags = "PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH";
@@ -634,16 +633,6 @@
           rationale.push(
             "PhOnlineJitCreateTableFromDeviceKeys*Ex constructs a CompactPilot MPHF directly from device columns using CUB and cudaMallocAsync with zero PCIe key or table transfers."
           );
-        } else if (isCuda) {
-          solverId = "cpu-pilot";
-          runtimeId = priority === "scalar-latency" ? "cuda-nvrtc" : "cuda-runtime";
-          primaryHeader = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh";
-          cmakeProfile = "full";
-          docs.push("cuda-gpu.html", "algorithms.html");
-          examples.push("examples/cpp-console-online-cuda-nvrtc");
-          rationale.push(
-            "CompactPilot packs the MPHF to ~2.68 bits/key so Pilots (or the entire table) fit in GPU shared memory or L2 cache."
-          );
         } else if (lifecycle === "persistent-mmap") {
           solverId = "cpu-pilot";
           runtimeId = "mmap-view";
@@ -653,6 +642,16 @@
           examples.push("examples/persistent-columnar-and-elf");
           rationale.push(
             "Writing the immutable CompactPilot descriptor + Remap/Pilots + OrderedKeys image lets readers mmap and probe immediately with zero startup build or JIT."
+          );
+        } else if (isCuda) {
+          solverId = "cpu-pilot";
+          runtimeId = priority === "scalar-latency" ? "cuda-nvrtc" : "cuda-runtime";
+          primaryHeader = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh";
+          cmakeProfile = "full";
+          docs.push("cuda-gpu.html", "algorithms.html");
+          examples.push("examples/cpp-console-online-cuda-nvrtc");
+          rationale.push(
+            "CompactPilot packs the MPHF to ~2.68 bits/key so Pilots (or the entire table) fit in GPU shared memory or L2 cache."
           );
         } else {
           solverId = "cpu-pilot";
@@ -1010,6 +1009,9 @@
         const kNum = Number(kParam);
         if (Number.isFinite(kNum) && kNum >= 1 && kNum <= 4294967295) {
           state.key_count = Math.floor(kNum);
+          if (!params.get("key_count_band")) {
+            state.answers.key_count_band = bandForCount(state.key_count);
+          }
         }
       }
       const mParam = params.get("mode");
@@ -1722,29 +1724,75 @@
         recommendation: latestRec,
       }),
       setState: (patch = {}) => {
-        if (patch.preset) {
+        if (!patch || typeof patch !== "object") {
+          throw new Error("setState() expects an object patch.");
+        }
+        let nextPreset = state.preset;
+        const nextAnswers = Object.assign({}, state.answers);
+        let nextKeyCount = state.key_count;
+        let nextMode = state.mode;
+        let nextStep = state.step;
+        let nextTab = state.tab;
+
+        if (patch.preset !== undefined && patch.preset !== null) {
           const p = catalog.presets.find((item) => item.id === patch.preset);
           if (!p) throw new Error(`Unknown preset '${patch.preset}'.`);
-          state.preset = p.id;
-          Object.assign(state.answers, p.answers);
-          state.key_count = p.key_count;
+          nextPreset = p.id;
+          Object.assign(nextAnswers, p.answers);
+          nextKeyCount = p.key_count;
+        } else if (patch.preset === null) {
+          nextPreset = null;
         }
-        if (patch.answers) {
-          state.preset = patch.preset || null;
+        if (patch.answers !== undefined) {
+          if (!patch.answers || typeof patch.answers !== "object") {
+            throw new Error("answers must be an object.");
+          }
+          nextPreset = patch.preset || null;
           for (const [k, v] of Object.entries(patch.answers)) {
-            if (!questionsById[k]) throw new Error(`Unknown question '${k}'.`);
-            state.answers[k] = v;
+            const qDef = questionsById[k];
+            if (!qDef) throw new Error(`Unknown question '${k}'.`);
+            if (!qDef.choices.some((c) => c.value === v)) {
+              throw new Error(`Invalid value '${v}' for question '${k}'.`);
+            }
+            nextAnswers[k] = v;
           }
         }
         if (patch.key_count != null) {
-          state.key_count = Math.max(1, Math.floor(Number(patch.key_count)));
+          const rawCount = Number(patch.key_count);
+          if (!Number.isFinite(rawCount) || Math.floor(rawCount) < 1 || Math.floor(rawCount) > 4294967295) {
+            throw new Error("key_count must be between 1 and 4,294,967,295.");
+          }
+          nextKeyCount = Math.floor(rawCount);
           if (!patch.answers || !patch.answers.key_count_band) {
-            state.answers.key_count_band = bandForCount(state.key_count);
+            nextAnswers.key_count_band = bandForCount(nextKeyCount);
           }
         }
-        if (patch.mode) state.mode = patch.mode;
-        if (patch.step != null) state.step = Number(patch.step);
-        if (patch.tab) state.tab = patch.tab;
+        if (patch.mode !== undefined) {
+          if (!["wizard", "presets", "matrix"].includes(patch.mode)) {
+            throw new Error(`Invalid mode '${patch.mode}'.`);
+          }
+          nextMode = patch.mode;
+        }
+        if (patch.step != null) {
+          const s = Number(patch.step);
+          if (!Number.isInteger(s) || s < 0 || s >= questions.length) {
+            throw new Error(`step must be an integer between 0 and ${questions.length - 1}.`);
+          }
+          nextStep = s;
+        }
+        if (patch.tab !== undefined) {
+          if (!tabsMeta.some((t) => t.id === patch.tab)) {
+            throw new Error(`Invalid tab '${patch.tab}'.`);
+          }
+          nextTab = patch.tab;
+        }
+
+        state.preset = nextPreset;
+        Object.assign(state.answers, nextAnswers);
+        state.key_count = nextKeyCount;
+        state.mode = nextMode;
+        state.step = nextStep;
+        state.tab = nextTab;
         refresh();
         return latestRec;
       },

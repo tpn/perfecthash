@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 
-<title>12&nbsp; CUDA GPU Solving and Device Lookups – PerfectHash User Guide</title>
+<title>cuda-gpu – PerfectHash</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -84,8 +84,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-1ea431c9f333b8c2a027a5c9014ce667.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-d7a67cb7e2ca3fb3c5eb115a351bca97.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-b81820d7b8e34c0c7199d5c9030ff67e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-e820054110a7cca076a39d2be09c8d96.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -98,7 +98,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
     "/",
     "s"
   ],
-  "show-item-context": false,
+  "show-item-context": true,
   "language": {
     "search-no-results-text": "No results",
     "search-matching-documents-text": "matching documents",
@@ -332,27 +332,39 @@ window.Quarto = {
           <div class="collapse navbar-collapse" id="navbarCollapse">
             <ul class="navbar-nav navbar-nav-scroll me-auto">
   <li class="nav-item">
-    <a class="nav-link active" href="./advisor.html" aria-current="page"> 
-<span class="menu-text">Configuration Advisor</span></a>
+    <a class="nav-link" href="./install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="./algorithms.html" aria-current="page"> 
+<span class="menu-text">Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./advisor.html"> 
+<span class="menu-text">Advisor</span></a>
   </li>  
   <li class="nav-item">
     <a class="nav-link" href="./playbooks.html"> 
-<span class="menu-text">Domain Playbooks</span></a>
+<span class="menu-text">Examples</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
-<span class="menu-text">CLI Flag Builder</span></a>
+    <a class="nav-link" href="./reference.html"> 
+<span class="menu-text">Reference</span></a>
   </li>  
 </ul>
             <ul class="navbar-nav navbar-nav-scroll ms-auto">
   <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
     <a class="nav-link" href="./llms.txt"> 
 <span class="menu-text">llms.txt</span></a>
   </li>  
-  <li class="nav-item">
-    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img">
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
 </i> 
-<span class="menu-text">Source</span></a>
+<span class="menu-text"></span></a>
   </li>  
 </ul>
           </div> <!-- /navcollapse -->
@@ -367,7 +379,7 @@ window.Quarto = {
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
         <i class="bi bi-layout-text-sidebar-reverse"></i>
       </button>
-        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Programming guides</a></li><li class="breadcrumb-item"><a href="./cuda-gpu.html"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">CUDA GPU Solving and Device Lookups</span></a></li></ol></nav>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="./cuda-gpu.html">CUDA GPU Solving &amp; Lookup</a></li></ol></nav>
         <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
         </a>
     </div>
@@ -379,34 +391,40 @@ window.Quarto = {
   <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
     <div class="sidebar-menu-container"> 
     <ul class="list-unstyled mt-1">
-        <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./index.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text">Welcome</span></a>
-  </div>
-</li>
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" aria-controls="quarto-sidebar-section-1" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-1-label">Get started</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+ <span class="menu-text" id="quarto-sidebar-section-1-label">Core Concepts</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
       </div>
       <ul id="quarto-sidebar-section-1" aria-labelledby="quarto-sidebar-section-1-label" class="collapse list-unstyled sidebar-section depth1 show">  
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./install.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">1</span>&nbsp; <span class="chapter-title">Install and Build Profiles</span></span></a>
+  <a href="./algorithms.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Algorithms &amp; Table Layouts</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./quickstart.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">2</span>&nbsp; <span class="chapter-title">Five-Minute Quickstart</span></span></a>
+  <a href="./hash-functions.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Hash Functions &amp; Seeds</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./advisor.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">3</span>&nbsp; <span class="chapter-title">Interactive Configuration Advisor</span></span></a>
+  <a href="./key-widths.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Key Widths &amp; Downsizing</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./checked-lookups.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Exact Membership</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./cache-locality.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cache-Locality Search</span></a>
   </div>
 </li>
       </ul>
@@ -414,109 +432,37 @@ window.Quarto = {
         <li class="sidebar-item sidebar-item-section">
       <div class="sidebar-item-container"> 
             <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" aria-controls="quarto-sidebar-section-2" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-2-label">Core concepts</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+ <span class="menu-text" id="quarto-sidebar-section-2-label">Interfaces &amp; Runtimes</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
       </div>
       <ul id="quarto-sidebar-section-2" aria-labelledby="quarto-sidebar-section-2-label" class="collapse list-unstyled sidebar-section depth1 show">  
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
-  <a href="./algorithms.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">4</span>&nbsp; <span class="chapter-title">Algorithms and Table Layouts</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./hash-functions.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">5</span>&nbsp; <span class="chapter-title">Curated Hash Functions and Seed Rules</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./key-widths.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">6</span>&nbsp; <span class="chapter-title">Key Widths and Injective Downsizing</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./checked-lookups.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">7</span>&nbsp; <span class="chapter-title">Pure Perfect Hash vs.&nbsp;Exact Membership</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./cache-locality.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">8</span>&nbsp; <span class="chapter-title">Cache-Locality Search (<code>--FindBestGraph</code>)</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" aria-controls="quarto-sidebar-section-3" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-3-label">Programming guides</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-3" aria-labelledby="quarto-sidebar-section-3-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
   <a href="./offline-codegen.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">9</span>&nbsp; <span class="chapter-title">Offline CLI and Generated Artifacts</span></span></a>
+ <span class="menu-text">Offline CLI &amp; Codegen</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./online-jit.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">10</span>&nbsp; <span class="chapter-title">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</span></span></a>
+ <span class="menu-text">Online Runtime &amp; JIT (C/C++)</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./python-guide.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Python CLI and Programmatic API</span></span></a>
+ <span class="menu-text">Python CLI &amp; API</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./cuda-gpu.html" class="sidebar-item-text sidebar-link active">
- <span class="menu-text"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">CUDA GPU Solving and Device Lookups</span></span></a>
+ <span class="menu-text">CUDA GPU Solving &amp; Lookup</span></a>
   </div>
 </li>
           <li class="sidebar-item">
   <div class="sidebar-item-container"> 
   <a href="./strings-and-prefixes.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" aria-controls="quarto-sidebar-section-4" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-4-label">Workload playbooks</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-4" aria-labelledby="quarto-sidebar-section-4-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./playbooks.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">14</span>&nbsp; <span class="chapter-title">Domain Playbooks and Example Walkthroughs</span></span></a>
-  </div>
-</li>
-      </ul>
-  </li>
-        <li class="sidebar-item sidebar-item-section">
-      <div class="sidebar-item-container"> 
-            <button type="button" class="sidebar-item-text sidebar-item-toggle sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-5" aria-controls="quarto-sidebar-section-5" aria-expanded="true">
- <span class="menu-text" id="quarto-sidebar-section-5-label">Appendices</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
-      </div>
-      <ul id="quarto-sidebar-section-5" aria-labelledby="quarto-sidebar-section-5-label" class="collapse list-unstyled sidebar-section depth1 show">  
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./agent-guide.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">A</span>&nbsp; <span class="chapter-title">Agent &amp; Automation Integration</span></span></a>
-  </div>
-</li>
-          <li class="sidebar-item">
-  <div class="sidebar-item-container"> 
-  <a href="./reference.html" class="sidebar-item-text sidebar-link">
- <span class="menu-text"><span class="chapter-number">B</span>&nbsp; <span class="chapter-title">CLI Flag, Header, and Error Reference</span></span></a>
+ <span class="menu-text">Strings &amp; Prefixes</span></a>
   </div>
 </li>
       </ul>
@@ -528,42 +474,31 @@ window.Quarto = {
 <!-- margin-sidebar -->
     <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
         <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
-    <h2 id="toc-title">Table of contents</h2>
+    <h2 id="toc-title">On this page</h2>
    
   <ul>
-  <li><a href="#choosing-your-gpu-workflow" id="toc-choosing-your-gpu-workflow" class="nav-link active" data-scroll-target="#choosing-your-gpu-workflow"><span class="header-section-number">12.1</span> Choosing your GPU workflow</a></li>
-  <li><a href="#zero-copy-device-compactpilot-and-static_mphf_ref" id="toc-zero-copy-device-compactpilot-and-static_mphf_ref" class="nav-link" data-scroll-target="#zero-copy-device-compactpilot-and-static_mphf_ref"><span class="header-section-number">12.2</span> 1. Zero-copy device <code>CompactPilot</code> and <code>static_mphf_ref</code></a></li>
-  <li><a href="#precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh" id="toc-precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh" class="nav-link" data-scroll-target="#precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh"><span class="header-section-number">12.3</span> 2. Precompiled CUDA runtime plans (<code>PerfectHashOnlineJitCudaRuntime.cuh</code>)</a></li>
-  <li><a href="#gpu-chm02-solving-and-multi-process---cuattemptshard" id="toc-gpu-chm02-solving-and-multi-process---cuattemptshard" class="nav-link" data-scroll-target="#gpu-chm02-solving-and-multi-process---cuattemptshard"><span class="header-section-number">12.4</span> 3. GPU <code>Chm02</code> solving and multi-process <code>--CuAttemptShard</code></a></li>
+  <li><a href="#sec-cuda-gpu" id="toc-sec-cuda-gpu" class="nav-link active" data-scroll-target="#sec-cuda-gpu">CUDA GPU Solving and Device Lookups</a>
+  <ul class="collapse">
+  <li><a href="#choosing-your-gpu-workflow" id="toc-choosing-your-gpu-workflow" class="nav-link" data-scroll-target="#choosing-your-gpu-workflow">Choosing your GPU workflow</a></li>
+  <li><a href="#zero-copy-device-compactpilot-and-static_mphf_ref" id="toc-zero-copy-device-compactpilot-and-static_mphf_ref" class="nav-link" data-scroll-target="#zero-copy-device-compactpilot-and-static_mphf_ref">1. Zero-copy device <code>CompactPilot</code> and <code>static_mphf_ref</code></a></li>
+  <li><a href="#precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh" id="toc-precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh" class="nav-link" data-scroll-target="#precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh">2. Precompiled CUDA runtime plans (<code>PerfectHashOnlineJitCudaRuntime.cuh</code>)</a></li>
+  <li><a href="#gpu-chm02-solving-and-multi-process---cuattemptshard" id="toc-gpu-chm02-solving-and-multi-process---cuattemptshard" class="nav-link" data-scroll-target="#gpu-chm02-solving-and-multi-process---cuattemptshard">3. GPU <code>Chm02</code> solving and multi-process <code>--CuAttemptShard</code></a></li>
+  </ul></li>
   </ul>
-</nav>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
     </div>
 <!-- main -->
-<main class="content" id="quarto-document-content" tabindex="-1">
-
-
-<header id="title-block-header" class="quarto-title-block default"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Programming guides</a></li><li class="breadcrumb-item"><a href="./cuda-gpu.html"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">CUDA GPU Solving and Device Lookups</span></a></li></ol></nav>
-<div class="quarto-title">
-<h1 class="title"><span id="sec-cuda-gpu" class="quarto-section-identifier"><span class="chapter-number">12</span>&nbsp; <span class="chapter-title">CUDA GPU Solving and Device Lookups</span></span></h1>
-</div>
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./offline-codegen.html">Interfaces &amp; Runtimes</a></li><li class="breadcrumb-item"><a href="./cuda-gpu.html">CUDA GPU Solving &amp; Lookup</a></li></ol></nav></header>
 
 
 
-<div class="quarto-title-meta">
-
-    
-  
-    
-  </div>
-  
 
 
-</header>
-
-
-<p>PerfectHash treats <strong>where you solve the table</strong> and <strong>where you probe the table</strong> independently. Build with <code>-DPERFECTHASH_USE_CUDA=ON</code> (<a href="install.html" class="quarto-xref"><span>Chapter 1</span></a>) to unlock GPU graph solving (<code>Chm02</code>), zero-copy GPU <code>CompactPilot</code> construction, and three CUDA C++17 kernel lookup paths.</p>
-<section id="choosing-your-gpu-workflow" class="level2" data-number="12.1">
-<h2 data-number="12.1" class="anchored" data-anchor-id="choosing-your-gpu-workflow"><span class="header-section-number">12.1</span> Choosing your GPU workflow</h2>
+<section id="sec-cuda-gpu" class="level1">
+<h1>CUDA GPU Solving and Device Lookups</h1>
+<p>PerfectHash treats <strong>where you solve the table</strong> and <strong>where you probe the table</strong> independently. Build with <code>-DPERFECTHASH_USE_CUDA=ON</code> (<a href="./install.html">Install &amp; Build Profiles</a>) to unlock GPU graph solving (<code>Chm02</code>), zero-copy GPU <code>CompactPilot</code> construction, and three CUDA C++17 kernel lookup paths.</p>
+<section id="choosing-your-gpu-workflow" class="level2">
+<h2 class="anchored" data-anchor-id="choosing-your-gpu-workflow">Choosing your GPU workflow</h2>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 25%">
@@ -607,8 +542,8 @@ window.Quarto = {
 </tbody>
 </table>
 </section>
-<section id="zero-copy-device-compactpilot-and-static_mphf_ref" class="level2" data-number="12.2">
-<h2 data-number="12.2" class="anchored" data-anchor-id="zero-copy-device-compactpilot-and-static_mphf_ref"><span class="header-section-number">12.2</span> 1. Zero-copy device <code>CompactPilot</code> and <code>static_mphf_ref</code></h2>
+<section id="zero-copy-device-compactpilot-and-static_mphf_ref" class="level2">
+<h2 class="anchored" data-anchor-id="zero-copy-device-compactpilot-and-static_mphf_ref">1. Zero-copy device <code>CompactPilot</code> and <code>static_mphf_ref</code></h2>
 <p>When keys already reside in GPU memory (such as a <code>uint64_t</code> dimension column or KV-cache block table), build a <code>CompactPilot</code> table directly on the active <code>cudaStream_t</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashCudaDeviceView.cuh&gt;</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
@@ -635,8 +570,8 @@ window.Quarto = {
 </ul>
 <p>Order <code>PhOnlineJitReleaseCudaTable(GpuTable, stream)</code> after the last kernel reading table-owned device buffers.</p>
 </section>
-<section id="precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh" class="level2" data-number="12.3">
-<h2 data-number="12.3" class="anchored" data-anchor-id="precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh"><span class="header-section-number">12.3</span> 2. Precompiled CUDA runtime plans (<code>PerfectHashOnlineJitCudaRuntime.cuh</code>)</h2>
+<section id="precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh" class="level2">
+<h2 class="anchored" data-anchor-id="precompiled-cuda-runtime-plans-perfecthashonlinejitcudaruntime.cuh">2. Precompiled CUDA runtime plans (<code>PerfectHashOnlineJitCudaRuntime.cuh</code>)</h2>
 <p>If you construct a table via <code>PerfectHashOnlineJit.h</code> on the host (either CHM or <code>CompactPilot</code>) and want to launch GPU batch lookups <strong>without</strong> invoking NVRTC at runtime:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh&gt;</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
@@ -658,8 +593,8 @@ window.Quarto = {
 <span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>Prepare()</code> inspects <code>Desc</code> once on the host and selects a shape-specialized precompiled kernel (specializing hash function, <code>Assigned16</code> vs <code>Assigned32</code>, <code>And</code> vs <code>Bipartite</code> vs <code>FastRange</code>, and 64-bit downsize <code>Runs1..4</code> vs <code>Prefix</code>).</p>
 </section>
-<section id="gpu-chm02-solving-and-multi-process---cuattemptshard" class="level2" data-number="12.4">
-<h2 data-number="12.4" class="anchored" data-anchor-id="gpu-chm02-solving-and-multi-process---cuattemptshard"><span class="header-section-number">12.4</span> 3. GPU <code>Chm02</code> solving and multi-process <code>--CuAttemptShard</code></h2>
+<section id="gpu-chm02-solving-and-multi-process---cuattemptshard" class="level2">
+<h2 class="anchored" data-anchor-id="gpu-chm02-solving-and-multi-process---cuattemptshard">3. GPU <code>Chm02</code> solving and multi-process <code>--CuAttemptShard</code></h2>
 <p>To accelerate CHM graph construction on GPU:</p>
 <ul>
 <li><strong>In-process Online API</strong>: Set <code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code> on <code>PhOnlineJitCreateTable*Ex</code> (optionally tuning device ordinal, concurrency, and resize attempt threshold via <code>PhOnlineJitSetCudaSolveOptions</code>).</li>
@@ -673,6 +608,7 @@ window.Quarto = {
 <p>Rank <span class="math inline">\(R\)</span> deterministically evaluates global attempts <span class="math inline">\(1 + R + (L - 1)W\)</span>, preserving exact single-process seed reproducibility across distributed GPU fleets.</p>
 
 
+</section>
 </section>
 
 </main> <!-- /main -->
@@ -1202,13 +1138,13 @@ window.Quarto = {
   </script>
 <nav class="page-navigation" aria-label="Page">
   <div class="nav-page nav-page-previous">
-      <a href="./python-guide.html" class="pagination-link" aria-label="Python CLI and Programmatic API">
-        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text"><span class="chapter-number">11</span>&nbsp; <span class="chapter-title">Python CLI and Programmatic API</span></span>
+      <a href="./python-guide.html" class="pagination-link" aria-label="Python CLI &amp; API">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Python CLI &amp; API</span>
       </a>          
   </div>
   <div class="nav-page nav-page-next">
-      <a href="./strings-and-prefixes.html" class="pagination-link" aria-label="Byte Strings and Prefix Matching (PhString &amp; PhPrefix)">
-        <span class="nav-page-text"><span class="chapter-number">13</span>&nbsp; <span class="chapter-title">Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</span></span> <i class="bi bi-arrow-right-short"></i>
+      <a href="./strings-and-prefixes.html" class="pagination-link" aria-label="Strings &amp; Prefixes">
+        <span class="nav-page-text">Strings &amp; Prefixes</span> <i class="bi bi-arrow-right-short"></i>
       </a>
   </div>
 </nav>
@@ -1220,10 +1156,31 @@ window.Quarto = {
 </div>   
     <div class="nav-footer-center">
       &nbsp;
-    </div>
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
     <div class="nav-footer-right">
-<p>Built with Quarto</p>
-</div>
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor-schema.json">
+<p>advisor-schema.json</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
   </div>
 </footer>
 
