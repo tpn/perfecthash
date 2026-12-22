@@ -400,7 +400,7 @@ typedef struct _CHM01_NATIVE_HASH {
     ULONG Shift1;
     ULONG Shift2;
     ULONG Mask;
-    BOOLEAN SharedShift;
+    BOOL SharedShift;
 } CHM01_NATIVE_HASH, *PCHM01_NATIVE_HASH;
 typedef const CHM01_NATIVE_HASH *PCCHM01_NATIVE_HASH;
 

@@ -720,7 +720,7 @@ PhSeedsForceCycle(
     BOOLEAN Forced = TRUE;
     CHM01_NATIVE_HASH NativeHash;
     BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
-    BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
+    BOOLEAN HasCompleteOrbit = (Keys->State.ProjectionHasCompleteOrbit != 0);
     ULONGLONG Remaining;
     ULONGLONG PairedClasses = 0;
     ULONG PairedKeys = 0;

@@ -17,6 +17,7 @@ Abstract:
 #pragma once
 
 #include "stdafx.h"
+#include <stdint.h>
 #ifndef PH_WINDOWS
 #include "bsthreadpool.h"
 #endif
