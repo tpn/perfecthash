@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Reproduce a late seed failure during a Windows CHM01 resize and
-    verify low-memory cancellation precedes the file preparation wait.
+    Exercise Windows CHM01 cancellation on a late seed failure,
+    low memory during file preparation and Ctrl-C before worker entry.
     Only this executable overrides the static library's threadpool imports.
 
 --*/
@@ -29,6 +29,7 @@ static HANDLE Draining;
 static DWORD Coordinator;
 static PTP_WORK Pending;
 static BOOLEAN Inject;
+static BOOLEAN Interrupt;
 static BOOL Released;
 static PTP_WORK Preparation;
 static PPERFECT_HASH_CONTEXT LowMemory;
@@ -109,6 +110,19 @@ TestSubmit(
                 return;
             }
 
+            Entry = Context->MainWorkList->ListHead.Flink;
+            Graph = CONTAINING_RECORD(Entry, GRAPH, ListEntry);
+            if (Interrupt) {
+                // Only the worker can publish the stop before this wait.
+                CtrlCPressed = TRUE;
+                SubmitWork(Work);
+                WaitWork(Work, FALSE);
+                Cancelled = StopSolving(Context) &&
+                            Context->RemainingSolverLoops == 0 &&
+                            !Graph->Flags.IsInfoLoaded;
+                return;
+            }
+
             //
             // The sole graph is queued but has not been submitted yet.
             // Its vtable is private to this graph. Force the resize limit
@@ -117,8 +131,6 @@ TestSubmit(
 
             Pending = Work;
             Context->NumberOfTableResizeEvents = Context->ResizeLimit;
-            Entry = Context->MainWorkList->ListHead.Flink;
-            Graph = CONTAINING_RECORD(Entry, GRAPH, ListEntry);
             Graph->Vtbl->LoadNewSeeds = FailLoadNewSeeds;
         }
     }
@@ -188,6 +200,7 @@ CheckDrain(
     uint32_t Keys[] = { 1, 3, 5, 7, 11, 13, 17, 19 };
     uint32_t Index;
     uint32_t Slot;
+    ULONG SavedCtrlC;
     int32_t Status;
 
     if (PhOnlineJitSetMaxConcurrency(Context, 1) != S_OK) {
@@ -226,6 +239,22 @@ CheckDrain(
                 (unsigned)Status, Cancelled, Released);
         PhOnlineJitReleaseTable(Table);
         return 8;
+    }
+
+    SavedCtrlC = CtrlCPressed;
+    Inject = TRUE;
+    Interrupt = TRUE;
+    Cancelled = FALSE;
+    Status = PhOnlineJitCreateTable32(Context,
+                                      PhOnlineJitHashXorShiftMultiplyRX,
+                                      Keys,
+                                      ARRAYSIZE(Keys),
+                                      &Table);
+    CtrlCPressed = SavedCtrlC;
+    Interrupt = FALSE;
+    if (!Cancelled || Status != PH_E_CTRL_C_PRESSED || Table) {
+        PhOnlineJitReleaseTable(Table);
+        return 9;
     }
 
     //

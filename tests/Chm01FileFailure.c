@@ -113,6 +113,62 @@ FailGraphAllocation(
     return E_OUTOFMEMORY;
 }
 
+//
+// FastRange needs one, two, then two large-page counters. Skip the middle
+// load and observe the allocation directly, before Reset clears the array.
+//
+
+static _Thread_local PASSIGNED_LARGE_PAGE_COUNT Counters;
+
+PVOID
+STDAPICALLTYPE
+AllocatorAlignedReAlloc(
+    _In_ PALLOCATOR Allocator,
+    _Frees_ptr_opt_ PVOID Address,
+    _In_ SIZE_T Size,
+    _In_ SIZE_T Alignment
+    )
+{
+    PALLOCATOR_ALIGNED_REALLOC Resize =
+        dlsym(RTLD_NEXT, "AllocatorAlignedReAlloc");
+
+    if (Counters && Address == Counters) {
+        Counters = NULL;
+        if (Size == 2 * sizeof(*Counters)) {
+            fputs("PH_TEST_COUNTERS_RESIZED\n", stderr);
+        }
+    }
+    return Resize ? Resize(Allocator, Address, Size, Alignment) : NULL;
+}
+
+static
+VOID
+SkipResize(
+    _Inout_ PVOID Argument
+    )
+{
+    HRESULT Result = S_OK;
+    PGRAPH Graph = Argument;
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PASSIGNED_MEMORY_COVERAGE Coverage = &Graph->AssignedMemoryCoverage;
+
+    if (Context->NumberOfTableResizeEvents != 1) {
+        if (Coverage->TotalNumberOfLargePages == 1 && Graph->Info->PrevInfo &&
+            Graph->Info->PrevInfo->AssignedArrayNumberOfLargePages == 2) {
+            Counters = Coverage->NumberOfAssignedPerLargePage;
+        }
+        AcquireGraphLockExclusive(Graph);
+        Result = Graph->Vtbl->LoadInfo(Graph);
+        ReleaseGraphLockExclusive(Graph);
+        Counters = NULL;
+    }
+    if (SUCCEEDED(Result)) {
+        SetEvent(Context->TryLargerTableSizeEvent);
+    }
+    SetStopSolving(Context);
+    GraphCallbackChm01Compat(Argument);
+}
+
 int
 ThreadpoolTryAddWork(
     _In_ PTHREADPOOL Pool,
@@ -127,6 +183,8 @@ ThreadpoolTryAddWork(
     if (Function == GraphCallbackChm01Compat) {
         if (FailAt("timeout") || FailAt("deadline")) {
             Function = ExpireOnResize;
+        } else if (FailAt("coverage")) {
+            Function = SkipResize;
         } else if (FailAt("allocation") || FailAt("allocation_timeout")) {
             ((PGRAPH)Argument)->Vtbl->LoadInfo = FailGraphAllocation;
         }

@@ -1744,6 +1744,10 @@ Return Value:
         SetStopSolving(Context);
     }
 
+    if (CtrlCPressed) {
+        SetStopSolving(Context);
+    }
+
     //
     // A peer can also stop the solve while this worker is queued.
     //
