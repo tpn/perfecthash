@@ -76,6 +76,8 @@ typedef union _PERFECT_HASH_KEYS_STATE {
 C_ASSERT(sizeof(PERFECT_HASH_KEYS_STATE) == sizeof(ULONG));
 typedef PERFECT_HASH_KEYS_STATE *PPERFECT_HASH_KEYS_STATE;
 
+#ifndef PH_CUDA
+
 //
 // Odd multipliers permute keys with the same number of trailing
 // zeros. A complete class gives both legs the same vertex set under
@@ -112,6 +114,8 @@ PhHasCompleteOrbit(
     }
     return FALSE;
 }
+
+#endif // PH_CUDA
 
 #define IsLoadedKeys(Keys) ((Keys)->State.Loaded == TRUE)
 #define SkipKeysVerification(Keys) \

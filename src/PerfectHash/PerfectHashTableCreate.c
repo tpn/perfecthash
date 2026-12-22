@@ -189,6 +189,7 @@ PhSeedsForceCycle(
     ULONG Count;
     ULONG Values[5] = { 0 };
     ULONG Mask = ~0u;
+    ULONG MinimumShift;
     ULONG_BYTES Counts;
     BYTE First = 0;
     BYTE Second = 0;
@@ -258,13 +259,27 @@ PhSeedsForceCycle(
     }
 
     //
-    // A forest needs more vertices than edges. A common RX shift
-    // can restrict the graph to too few vertices regardless of the
-    // multipliers. Growth cannot recover the discarded bits.
+    // A forest needs more vertices than edges. With independent
+    // shifts the smaller shift gives the larger vertex range. Use
+    // the smallest admissible count on either leg, including weights.
     //
 
-    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
-        Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - (Counts.Byte1 & 31u)))) {
+    MinimumShift = Counts.Byte1 & 31u;
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        ULONG OtherShift = Counts.Byte2 & 31u;
+
+        if (Byte1Choices) {
+            MinimumShift = PhTrailingZeros32NonZero(Byte1Choices);
+        }
+        if (Byte2Choices) {
+            OtherShift = PhTrailingZeros32NonZero(Byte2Choices);
+        }
+        if (OtherShift < MinimumShift) {
+            MinimumShift = OtherShift;
+        }
+    }
+    if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+        Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - MinimumShift))) {
         return TRUE;
     }
 
@@ -409,9 +424,14 @@ PhSeedsForceCycle(
     // factors. It forms a complete trailing-zero class on its own.
     //
 
-    if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
-        if (!NormalizedOnly || !TwoMultiplies ||
-            !HasCompleteOrbit) {
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        if ((!Values[0] || !Values[1]) &&
+            !Counts.Byte1 && !Counts.Byte2 &&
+            !Byte1Choices && !Byte2Choices) {
+            return FALSE;
+        }
+    } else if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
+        if (!NormalizedOnly || !TwoMultiplies || !HasCompleteOrbit) {
             return FALSE;
         }
         HighBitOnly = TRUE;
@@ -550,6 +570,7 @@ PhSeedsForceCycle(
         }
         for (SecondCount = 0; SecondCount < 32; SecondCount++) {
             ULONG TrialMask = Mask;
+            ULONGLONG VariableBits = 0;
 
             if (!(SecondChoices & (1u << SecondCount))) {
                 continue;
@@ -572,22 +593,46 @@ PhSeedsForceCycle(
             }
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
+
+            //
+            // The product of a key and any multiplier is divisible by
+            // the key's lowest set bit. Even an unpinned multiplier
+            // must yield vertex zero when every selected product bit
+            // falls below that bit. Native keys use the upper word.
+            //
+
+            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                if (!Values[0]) {
+                    VariableBits |= TrialMask << (Values[2] & 31u);
+                }
+                if (!Values[1]) {
+                    VariableBits |= TrialMask << ((Values[2] >> 8) & 31u);
+                }
+            }
             if (Native) {
                 PhChm01PrepareHash64(Table, Values, &NativeHash);
                 NativeHash.Mask = TrialMask;
+                VariableBits <<= 32;
             }
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
                 if (Native) {
-                    Pair.QuadPart = PhChm01HashPair64(Table,
-                                                      WideWords[Index],
-                                                      &NativeHash);
-                    if (Pair.LowPart == Pair.HighPart) {
-                        break;
+                    ULONGLONG Key = WideWords[Index];
+                    ULONGLONG Lowest = Key & (~Key + 1ULL);
+
+                    if (!VariableBits || Lowest > VariableBits) {
+                        Pair.QuadPart = PhChm01HashPair64(Table,
+                                                          Key,
+                                                          &NativeHash);
+                        if (Pair.LowPart == Pair.HighPart) {
+                            break;
+                        }
                     }
                 } else {
                     ULONG Word = Words[Index];
+                    ULONG Lowest = Word & (~Word + 1u);
 
-                    if ((!HighBitOnly || Word == 0x80000000u) &&
+                    if ((!VariableBits || Lowest > VariableBits) &&
+                        (!HighBitOnly || Word == 0x80000000u) &&
                         (FirstPinned || !(Word * Values[0] & FirstMask)) &&
                         (SecondPinned || !(Word * Values[1] & SecondMask))) {
                         Pair.QuadPart = Hash(Word, Values, TrialMask);

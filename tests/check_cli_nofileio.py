@@ -525,9 +525,19 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Shift 31 leaves just two vertices for two edges, even when the
     # second multiplier is free. The pinned first leg separates the keys.
-    pinned_keys.write_text("0x100000000\n0x8000000000000000\n")
+    pinned_keys.write_text("0x100000000\n0x9000000000000000\n")
     solve(create, pinned_keys, root / "native-capacity", *native_flags,
           "--Seeds=1,0,31", "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
+    # Independent pinned shifts can leave the same two-vertex domain.
+    pinned_keys.write_text("0x2000000000000000\n0xa000000000000000\n")
+    solve(create, pinned_keys, root / "native-r-capacity", *native_flags,
+          "--Seeds=1,5,7967", "--FixedAttempts=1")
+
+    # Both masks discard the high key, even with a free multiplier.
+    pinned_keys.write_text("0x200000000\n0x8000000000000000\n")
+    solve(create, pinned_keys, root / "native-r-masked", *native_flags,
+          "--Seeds=1,0,513", "--FixedAttempts=1")
 
     # Multiplying by three swaps these keys, so the ordinary graph
     # contains the same undirected edge twice at either key width.
