@@ -483,11 +483,14 @@ window.Quarto = {
 <i class="callout-icon"></i>
 </div>
 <div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>Interactive &amp; CLI Fit Check
+<span class="screen-reader-only">Tip</span>Interactive Fit Check &amp; Glossary
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>Both the <a href="./advisor.html">Interactive Configuration Advisor</a> and <code>ph advise --format json</code> evaluate these boundaries in Step 1 (<code>--workload-fit</code>) and emit <code>fit_verdict</code> (<code>"recommended"</code>, <code>"caution"</code>, or <code>"prefer-alternative"</code>) alongside structured <code>better_alternatives</code>.</p>
+<ul>
+<li>Both the <a href="./advisor.html">Interactive Configuration Advisor</a> and <code>ph advise --format json</code> evaluate these boundaries in Step 1 (<code>--workload-fit</code>) and emit <code>fit_verdict</code> (<code>"recommended"</code>, <code>"caution"</code>, or <code>"prefer-alternative"</code>) alongside structured <code>better_alternatives</code>.</li>
+<li>New to terms like <strong><code>K*</code></strong> (break-even pass count), <strong><code>bpk</code></strong> (bits per key), <strong><code>II = 1</code></strong>, <strong>order-preserving vs.&nbsp;<code>Perm[]</code></strong>, or <strong>SwissTable <code>H2</code> tags</strong>? See the <strong><a href="./glossary.html">Glossary &amp; Notation</a></strong> reference.</li>
+</ul>
 </div>
 </div>
 <hr>
@@ -657,7 +660,7 @@ window.Quarto = {
 </section>
 <section id="the-build-vs-probe-amortization-rule-k" class="level3">
 <h3 class="anchored" data-anchor-id="the-build-vs-probe-amortization-rule-k">1. The Build-vs-Probe Amortization Rule (<span class="math inline">\(K^*\)</span>)</h3>
-<p>Whenever keys are discovered <strong>at runtime</strong> rather than compiled offline or memory-mapped from disk, compute the break-even pass count <span class="math inline">\(K^*\)</span> against your fastest open-addressed baseline:</p>
+<p>Whenever keys are discovered <strong>at runtime</strong> rather than compiled offline or memory-mapped from disk, compute the break-even pass count <span class="math inline">\(K^*\)</span> (<a href="./glossary.html#sec-glossary-k-star">Glossary: <code>K</code> and <code>K*</code></a>) against your fastest open-addressed baseline:</p>
 <p><span class="math display">\[
 K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil
 \]</span></p>

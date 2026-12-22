@@ -20,6 +20,7 @@
 - Byte strings & longest-prefix BPE tokenizers: `PhString` / `PhPrefix` ([Strings & Prefixes](https://perfecthash.trent.me/strings-and-prefixes.html))
 - GPU solving (`Chm02`) & zero-copy CUDA device tables: `PerfectHashCudaDeviceView.cuh` ([CUDA GPU Solving & Lookup](https://perfecthash.trent.me/cuda-gpu.html))
 - Cache-line & GPU-sector graph search: `--FindBestGraph` ([Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html))
+- Definitions of K* (break-even pass count), bpk, CHM peeling, CompactPilot, RawDog JIT, and SOTA baselines: [Glossary & Notation](https://perfecthash.trent.me/glossary.html)
 
 ## Guide Chapters
 - [Home & Execution Model Overview](https://perfecthash.trent.me/index.html)
@@ -44,6 +45,7 @@
 - [Examples: HPC Sparse/k-mers, Game Engines & Persistent Mmap](https://perfecthash.trent.me/examples-hpc-systems.html)
 - [Agent & Automation Integration](https://perfecthash.trent.me/agent-guide.html)
 - [CLI Flag, Header, and Error Reference](https://perfecthash.trent.me/reference.html)
+- [Glossary of Terms, Metrics (K*, bpk, II), and SOTA Notation](https://perfecthash.trent.me/glossary.html)
 
 ## Workload Presets (`ph advise --preset <id> --format json`)
 - `compiler-keywords` (Compiler Keywords & Static Dispatch, ~512 keys): Zero-overhead static keyword/opcode index compiled directly into C, C++17, or Rust. [Preset link](https://perfecthash.trent.me/advisor.html?preset=compiler-keywords)

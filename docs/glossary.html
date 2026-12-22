@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.11.9">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>glossary – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+</style>
+
+
+<script src="site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="site_libs/clipboard/clipboard.min.js"></script>
+<script src="site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="site_libs/quarto-search/fuse.min.js"></script>
+<script src="site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="./">
+<link href="./agent-guide.html" rel="next">
+<link href="./reference.html" rel="prev">
+<link href="./assets/favicon.ico" rel="icon">
+<script src="site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
+<script src="site_libs/quarto-html/popper.min.js"></script>
+<script src="site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="site_libs/quarto-html/anchor.min.js"></script>
+<link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-0501c58ac5561fe4e07c276001290a79.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="site_libs/bootstrap/bootstrap-17bce02341032dbed149d57d37198dae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-c67233e620c576ea1a233030bb33c913.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script src="assets/site-analytics.js" defer=""></script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-dark"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
+        setTimeout(() => {
+          window.scrollTo(0, scrollY);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="./index.html">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="./install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./when-to-use.html"> 
+<span class="menu-text">Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./advisor.html"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./playbooks.html"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="./reference.html" aria-current="page"> 
+<span class="menu-text">Reference</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
+</div>
+            <div id="quarto-search" class="" title="Search"></div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./glossary.html">Glossary &amp; Notation</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./reference.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CLI Flags, Headers &amp; Errors</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./glossary.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Glossary &amp; Notation</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="./agent-guide.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Agent &amp; JSON Automation</span></a>
+  </div>
+</li>
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="https://perfecthash.trent.me/create/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CLI Flag Builder</span></a>
+  </div>
+</li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#glossary-notation" id="toc-glossary-notation" class="nav-link active" data-scroll-target="#glossary-notation">Glossary &amp; Notation</a>
+  <ul class="collapse">
+  <li><a href="#benchmarking-amortization-metrics" id="toc-benchmarking-amortization-metrics" class="nav-link" data-scroll-target="#benchmarking-amortization-metrics">Benchmarking &amp; Amortization Metrics</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-k-star" id="toc-sec-glossary-k-star" class="nav-link" data-scroll-target="#sec-glossary-k-star"><code>K</code> and <code>K*</code> (Break-Even Pass Count)</a></li>
+  <li><a href="#sec-glossary-bpk" id="toc-sec-glossary-bpk" class="nav-link" data-scroll-target="#sec-glossary-bpk"><code>bpk</code> (Bits Per Key)</a></li>
+  <li><a href="#sec-glossary-ii" id="toc-sec-glossary-ii" class="nav-link" data-scroll-target="#sec-glossary-ii"><code>II</code> (Initiation Interval)</a></li>
+  <li><a href="#sec-glossary-mlp" id="toc-sec-glossary-mlp" class="nav-link" data-scroll-target="#sec-glossary-mlp">MLP &amp; Software Prefetch Ring (<code>D16</code> / <code>D32</code>)</a></li>
+  </ul></li>
+  <li><a href="#perfect-hashing-graph-layouts" id="toc-perfect-hashing-graph-layouts" class="nav-link" data-scroll-target="#perfect-hashing-graph-layouts">Perfect Hashing &amp; Graph Layouts</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-mphf" id="toc-sec-glossary-mphf" class="nav-link" data-scroll-target="#sec-glossary-mphf">PHF vs.&nbsp;MPHF (Perfect vs.&nbsp;Minimal Perfect Hash Function)</a></li>
+  <li><a href="#sec-glossary-order-preserving" id="toc-sec-glossary-order-preserving" class="nav-link" data-scroll-target="#sec-glossary-order-preserving">Order-Preserving MPHF vs.&nbsp;Arbitrary-Order MPHF (<code>Perm[]</code>)</a></li>
+  <li><a href="#sec-glossary-chm" id="toc-sec-glossary-chm" class="nav-link" data-scroll-target="#sec-glossary-chm">CHM (<code>Chm01</code> and <code>Chm02</code>) &amp; Hypergraph Peeling</a></li>
+  <li><a href="#sec-glossary-bipartite" id="toc-sec-glossary-bipartite" class="nav-link" data-scroll-target="#sec-glossary-bipartite">Bipartite 2-Graph (<code>--UseBipartiteGraph</code>)</a></li>
+  <li><a href="#sec-glossary-fastrange" id="toc-sec-glossary-fastrange" class="nav-link" data-scroll-target="#sec-glossary-fastrange">FastRange (<code>--UseFastRange</code>)</a></li>
+  <li><a href="#sec-glossary-assigned16" id="toc-sec-glossary-assigned16" class="nav-link" data-scroll-target="#sec-glossary-assigned16"><code>Assigned16</code> (<code>Hash16</code>) vs.&nbsp;<code>Assigned32</code></a></li>
+  <li><a href="#sec-glossary-compact-pilot" id="toc-sec-glossary-compact-pilot" class="nav-link" data-scroll-target="#sec-glossary-compact-pilot"><code>CompactPilot</code> (<code>PilotMphf</code>)</a></li>
+  </ul></li>
+  <li><a href="#membership-projection-runtimes" id="toc-membership-projection-runtimes" class="nav-link" data-scroll-target="#membership-projection-runtimes">Membership, Projection &amp; Runtimes</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-membership" id="toc-sec-glossary-membership" class="nav-link" data-scroll-target="#sec-glossary-membership">Unchecked (Pure) Lookup vs.&nbsp;Checked (Exact Membership)</a></li>
+  <li><a href="#sec-glossary-downsizing" id="toc-sec-glossary-downsizing" class="nav-link" data-scroll-target="#sec-glossary-downsizing">Injective Downsizing &amp; Projection Alias (<code>PEXT</code>, <code>PhDownsizeKeys128</code>)</a></li>
+  <li><a href="#sec-glossary-tag8" id="toc-sec-glossary-tag8" class="nav-link" data-scroll-target="#sec-glossary-tag8"><code>Tag8</code> (<code>PH_ONLINE_JIT_TAG8</code>)</a></li>
+  <li><a href="#sec-glossary-rawdog" id="toc-sec-glossary-rawdog" class="nav-link" data-scroll-target="#sec-glossary-rawdog"><code>RawDog</code> JIT vs.&nbsp;LLVM JIT vs.&nbsp;AOT</a></li>
+  <li><a href="#sec-glossary-device-view" id="toc-sec-glossary-device-view" class="nav-link" data-scroll-target="#sec-glossary-device-view"><code>DeviceView</code> (<code>static_mphf_ref</code>) &amp; Shared-Memory Staging (<code>SMEM</code>)</a></li>
+  <li><a href="#sec-glossary-locality" id="toc-sec-glossary-locality" class="nav-link" data-scroll-target="#sec-glossary-locality">Endpoint-True Locality &amp; <code>+33</code> Cache-Line Skew (<code>--FindBestGraph</code>)</a></li>
+  </ul></li>
+  <li><a href="#sota-alternative-data-structures-referenced-in-guides" id="toc-sota-alternative-data-structures-referenced-in-guides" class="nav-link" data-scroll-target="#sota-alternative-data-structures-referenced-in-guides">SOTA Alternative Data Structures Referenced in Guides</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"></header>
+
+
+
+
+
+<section id="glossary-notation" class="level1">
+<h1>Glossary &amp; Notation</h1>
+<p>This glossary defines the benchmarking notation, perfect-hashing terminology, runtime/hardware concepts, and state-of-the-art (SOTA) baseline structures referenced across the PerfectHash documentation and <a href="./advisor.html">Configuration Advisor</a>.</p>
+<hr>
+<section id="benchmarking-amortization-metrics" class="level2">
+<h2 class="anchored" data-anchor-id="benchmarking-amortization-metrics">Benchmarking &amp; Amortization Metrics</h2>
+<section id="sec-glossary-k-star" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-k-star"><code>K</code> and <code>K*</code> (Break-Even Pass Count)</h3>
+<ul>
+<li><strong><code>K</code></strong> is the number of lookup passes (or query batches) executed against a table after constructing it once.</li>
+<li><strong><code>K*</code></strong> (“K-star”) is the <strong>break-even pass count</strong>—the minimum number of passes required for PerfectHash’s faster lookup speed to pay back its extra upfront construction cost relative to a fast-building baseline (such as <code>absl::flat_hash_map</code> or <code>cuco::static_map</code>): <span class="math display">\[
+K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil
+\]</span>
+<ul>
+<li><strong><code>K* = 1</code></strong>: PerfectHash wins on the very first pass—either because the table was built ahead of time (<code>PerfectHashCreate</code> AOT codegen or a persistent <code>mmap</code> sidecar, so runtime <span class="math inline">\(T_{\text{build, reader}} = 0\)</span>), or because <code>build + 1 pass</code> already beats 1 baseline pass (e.g., vs.&nbsp;a SQLite B-tree scan on a sparse dimension).</li>
+<li><strong><code>K* = ∞</code> (“never”)</strong>: The baseline’s per-lookup time is already equal to or faster than PerfectHash (for example, a direct flat array <code>arr[key - min]</code> on dense integer IDs), so running more passes never amortizes build cost.</li>
+<li><em>(Note: CS optimization and online ski-rental literature uses star superscripts like <span class="math inline">\(k^*\)</span> or <span class="math inline">\(n^*\)</span> for critical crossover thresholds; PerfectHash benchmarks use uppercase <span class="math inline">\(K^*\)</span> specifically for full probe-stream passes to distinguish pass count from individual scalar query count.)</em></li>
+</ul></li>
+</ul>
+</section>
+<section id="sec-glossary-bpk" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-bpk"><code>bpk</code> (Bits Per Key)</h3>
+<p>Memory footprint divided by the number of distinct build keys <span class="math inline">\(N\)</span>:</p>
+<p><span class="math display">\[
+\text{bpk} = \frac{\text{Bytes} \times 8}{N}
+\]</span></p>
+<p>PerfectHash distinguishes two <code>bpk</code> figures in the <a href="./advisor.html">Configuration Advisor</a>:</p>
+<ul>
+<li><strong>Index <code>bpk</code></strong>: Size of the PerfectHash routing structure alone (e.g., <code>~2.65–2.68 bpk</code> for <code>CompactPilot</code>, or <code>~33.6 bpk</code> for 16-bit <code>Chm01 --UseFastRange</code>).</li>
+<li><strong>Total <code>bpk</code></strong>: Index bytes plus any slot-ordered <code>OrderedKeys[]</code> verification array (<code>+32</code>, <code>+64</code>, or <code>+128 bpk</code>) and optional <code>SlotToRowId[]</code> (<code>+32 bpk</code>) or <code>Tag8[]</code> (<code>+8 bpk</code>) columns used for exact membership and row remapping.</li>
+</ul>
+</section>
+<section id="sec-glossary-ii" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-ii"><code>II</code> (Initiation Interval)</h3>
+<p>In FPGA / ASIC hardware pipelines (<code>examples/hft-ticker-routing/router.sv</code>), the number of clock cycles between accepting consecutive lookup keys. <code>II = 1</code> with a 5-cycle pipeline latency means the circuit accepts <strong>one new key every clock cycle</strong> and emits one verified result every clock cycle (5 cycles after entry) with zero stall states.</p>
+</section>
+<section id="sec-glossary-mlp" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-mlp">MLP &amp; Software Prefetch Ring (<code>D16</code> / <code>D32</code>)</h3>
+<p><strong>Memory-Level Parallelism (MLP)</strong> is the number of concurrent cache/DRAM line fills a CPU core or GPU warp keeps in flight at once. When a table exceeds L2/L3 cache, <code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code> (<code>D32</code>) maintains a 32-key circular lookahead buffer: Stage 1 hashes key <code>i + 32</code> and prefetches <code>Pilots[bucket]</code>; Stage 2 resolves the slot for key <code>i + 16</code> and prefetches <code>OrderedKeys[slot]</code>; Stage 3 verifies key <code>i</code> from L1 cache—hiding 80–120 ns DRAM latency across the batch.</p>
+<hr>
+</section>
+</section>
+<section id="perfect-hashing-graph-layouts" class="level2">
+<h2 class="anchored" data-anchor-id="perfect-hashing-graph-layouts">Perfect Hashing &amp; Graph Layouts</h2>
+<section id="sec-glossary-mphf" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-mphf">PHF vs.&nbsp;MPHF (Perfect vs.&nbsp;Minimal Perfect Hash Function)</h3>
+<ul>
+<li><strong>Perfect Hash Function (PHF)</strong>: Maps a static set <span class="math inline">\(S\)</span> of <span class="math inline">\(N\)</span> distinct keys into <span class="math inline">\([0, M)\)</span> (<span class="math inline">\(M \ge N\)</span>) with <strong>zero collisions</strong>.</li>
+<li><strong>Minimal Perfect Hash Function (MPHF)</strong>: A PHF with <span class="math inline">\(M = N\)</span> (<span class="math inline">\(100\%\)</span> load factor), mapping <span class="math inline">\(S\)</span> bijectively onto <span class="math inline">\([0, N)\)</span> with zero empty slots (<code>CompactPilot</code>, or order-preserving <code>Chm01</code>/<code>Chm02</code> returning <code>[0, N)</code>).</li>
+</ul>
+</section>
+<section id="sec-glossary-order-preserving" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-order-preserving">Order-Preserving MPHF vs.&nbsp;Arbitrary-Order MPHF (<code>Perm[]</code>)</h3>
+<ul>
+<li><strong>Order-preserving (prescribed-ID) MPHF (<code>Chm01</code> / <code>Chm02</code>)</strong>: Returns the key’s exact input array ordinal (<code>0..N-1</code>) directly from <code>Assigned[v1] + Assigned[v2]</code>.</li>
+<li><strong>Arbitrary-order MPHF (<code>CompactPilot</code>, <code>PtrHash</code>, <code>PTHash</code>, <code>RecSplit</code>)</strong>: Bijects <span class="math inline">\(S\)</span> onto <span class="math inline">\([0, N)\)</span>, but each key lands at whichever slot its bucket pilot selects. Payloads stored in <strong>slot order</strong> need no extra indirection; mapping back to <strong>original input row IDs</strong> requires a <code>uint32_t SlotToRowId[slot]</code> (<code>Perm[]</code>) array (<code>+32 bpk</code> and one extra load).</li>
+</ul>
+</section>
+<section id="sec-glossary-chm" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-chm">CHM (<code>Chm01</code> and <code>Chm02</code>) &amp; Hypergraph Peeling</h3>
+<p>Named after <strong>Czech, Havas, and Majewski (1992)</strong>. Each key <span class="math inline">\(x \in S\)</span> hashes to two vertices <span class="math inline">\((v_1(x), v_2(x))\)</span> forming an edge labeled with <span class="math inline">\(x\)</span>’s target index. <strong>Peeling</strong> (2-core reduction) iteratively strips degree-1 vertices; if all <span class="math inline">\(N\)</span> edges peel away, the graph is <strong>acyclic</strong> (a forest), and walking edges in reverse peel order assigns <code>Assigned[]</code> values so <code>(Assigned[v1] + Assigned[v2]) mod M</code> recovers every target index in two independent array reads:</p>
+<ul>
+<li><strong><code>Chm01</code></strong>: CPU solver (<code>--GraphImpl=3</code> array-based XOR-edge peeling—using 16-bit <code>Hash16</code> state on <code>Assigned16</code> tables and packed 32-bit <code>(Degree8 &lt;&lt; 24) | XorEdge24</code> vertex words on 32-bit tables with <span class="math inline">\(N &lt; 2^{24}\)</span>—paired with AVX2/AVX-512/NEON <code>GraphHashKeys</code>).</li>
+<li><strong><code>Chm02</code></strong>: CUDA GPU solver screening waves of up to 128 candidate Philox graphs concurrently per GPU.</li>
+</ul>
+</section>
+<section id="sec-glossary-bipartite" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-bipartite">Bipartite 2-Graph (<code>--UseBipartiteGraph</code>)</h3>
+<p>Partitions the CHM vertex array into two disjoint banks—<span class="math inline">\(v_1(x) \in [0, V/2)\)</span> and <span class="math inline">\(v_2(x) \in [V/2, V)\)</span>—making self-loops (<span class="math inline">\(v_1 == v_2\)</span>) and odd-length cycles structurally impossible. Required whenever literal key <code>0</code> (or a downsized zero projection) can appear, because pure multiplicative/rotate hashes send <code>0</code> to <code>(0, 0)</code> in a non-bipartite graph.</p>
+</section>
+<section id="sec-glossary-fastrange" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-fastrange">FastRange (<code>--UseFastRange</code>)</h3>
+<p>Daniel Lemire’s division-free range map <span class="math inline">\(\lfloor (h \cdot R) / 2^{32} \rfloor\)</span>, replacing power-of-two bitmasking (<code>And</code>). In PerfectHash, <code>--UseFastRange</code> implies <code>--UseBipartiteGraph</code>, sizes <span class="math inline">\(V \approx 2.10 N\)</span> smoothly instead of rounding up to the next power of two (eliminating <span class="math inline">\(4\times\)</span> memory cliffs right past <span class="math inline">\(2^k\)</span>), and extends 2-byte <code>Assigned16</code> tables from <code>16,384</code> keys up to <strong><code>65,536</code> keys</strong>.</p>
+</section>
+<section id="sec-glossary-assigned16" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-assigned16"><code>Assigned16</code> (<code>Hash16</code>) vs.&nbsp;<code>Assigned32</code></h3>
+<p>Automatic vertex-width specialization in CHM tables: when vertex/index bounds fit in <code>uint16_t</code> (<span class="math inline">\(\le 16,384\)</span> keys with <code>And</code>, or <span class="math inline">\(\le 65,536\)</span> keys with <code>--UseFastRange</code>), <code>Assigned[]</code> stores 2 bytes per vertex instead of 4 bytes, halving L1/L2 cache footprint.</p>
+</section>
+<section id="sec-glossary-compact-pilot" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-compact-pilot"><code>CompactPilot</code> (<code>PilotMphf</code>)</h3>
+<p>PerfectHash’s bucket-pilot MPHF (<code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code> in C/C++, <code>algorithm="pilot_mphf"</code> in Python, <code>PhOnlineJitCreateTableFromDeviceKeys*Ex</code> on CUDA). Keys partition into shards and buckets sorted from highest to lowest occupancy; an 8-bit <code>uint8_t Pilot</code> per bucket steers all keys in that bucket onto unclaimed slots in <span class="math inline">\([0, S)\)</span> (<span class="math inline">\(S \approx 1.01 N\)</span>), and a small <code>uint32_t Remap[]</code> array folds slots <span class="math inline">\(\ge N\)</span> back into open holes in <span class="math inline">\([0, N)\)</span>—achieving <strong>~2.65–2.68 index bits/key</strong> and native full-entropy 64-bit support.</p>
+<hr>
+</section>
+</section>
+<section id="membership-projection-runtimes" class="level2">
+<h2 class="anchored" data-anchor-id="membership-projection-runtimes">Membership, Projection &amp; Runtimes</h2>
+<section id="sec-glossary-membership" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-membership">Unchecked (Pure) Lookup vs.&nbsp;Checked (Exact Membership)</h3>
+<p>Because any hash formula evaluates to <em>some</em> integer slot even for a non-member key <span class="math inline">\(q \notin S\)</span>, <strong>unchecked lookup</strong> (<code>Index(q)</code>) is valid only when upstream logic guarantees <span class="math inline">\(q \in S\)</span>. <strong>Checked lookup</strong> (<code>PhOnlineJitLookupExact32/64</code>, <code>PhOnlineJitFind64/128</code>, <code>static_mphf_ref::find</code>) compares <code>OrderedKeys[slot] == q</code> at the full original key width and returns <strong><code>UINT32_MAX</code></strong> (<code>0xFFFFFFFFu</code>) on a miss.</p>
+</section>
+<section id="sec-glossary-downsizing" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-downsizing">Injective Downsizing &amp; Projection Alias (<code>PEXT</code>, <code>PhDownsizeKeys128</code>)</h3>
+<p>Extracting <span class="math inline">\(\le 32\)</span> (or <span class="math inline">\(\le 64\)</span>) discriminative bits from 64-bit or 128-bit (<code>PH_KEY128</code>) build keys so every member of <span class="math inline">\(S\)</span> remains distinct (using x86 BMI2 <code>PEXT</code>, ARMv9 <code>SVE2</code> bit-extract, contiguous bit-run shifts, or a collision-checked seeded fold <code>PhFoldKey128</code>). A <strong>projection alias</strong> is an external non-member key <span class="math inline">\(q \notin S\)</span> whose extracted bits match a valid member <span class="math inline">\(k \in S\)</span>; comparing the full original 64- or 128-bit key in <code>OrderedKeys[slot]</code> eliminates projection aliases.</p>
+</section>
+<section id="sec-glossary-tag8" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-tag8"><code>Tag8</code> (<code>PH_ONLINE_JIT_TAG8</code>)</h3>
+<p>An optional 1-byte secondary hash fingerprint stored per slot (<code>Verify.Tags</code>). During miss-heavy checked batch lookups, checking <code>Tags[slot] == Tag8(query)</code> filters ~<code>99.6%</code> (<code>255/256</code>) of non-member queries before touching the wider <code>OrderedKeys[]</code> and <code>SlotToRowId[]</code> arrays.</p>
+</section>
+<section id="sec-glossary-rawdog" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-rawdog"><code>RawDog</code> JIT vs.&nbsp;LLVM JIT vs.&nbsp;AOT</h3>
+<ul>
+<li><strong>AOT (Ahead-of-Time)</strong>: Offline C, header-only C++17, Rust, CUDA, or SystemVerilog source generated by <code>PerfectHashCreate</code> and compiled into your binary at build time.</li>
+<li><strong><code>RawDog</code> JIT</strong>: PerfectHash’s built-in zero-dependency machine-code generator (<code>PerfectHashOnlineCore</code>), emitting native x86-64 (scalar/AVX2/AVX-512) and ARM64 (scalar/NEON/SVE2) lookup routines in <code>18–58 µs</code> warm (<code>&lt; 100 µs</code> interleaved) with table pointers and seeds baked in as immediates.</li>
+<li><strong>LLVM JIT</strong>: Optional online LLVM MCJIT backend (<code>online-rawdog-and-llvm-jit</code> profile) that compiles generated LLVM IR at runtime (<code>~1–6 ms</code>).</li>
+</ul>
+</section>
+<section id="sec-glossary-device-view" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-device-view"><code>DeviceView</code> (<code>static_mphf_ref</code>) &amp; Shared-Memory Staging (<code>SMEM</code>)</h3>
+<p><code>PerfectHashCudaDeviceView.cuh</code> wraps a GPU-resident <code>CompactPilot</code> table in a lightweight C++17 value type (<code>perfecthash::cuda::static_mphf_ref&lt;Key, Stage&gt;</code>) for custom CUDA kernels. When a table’s ~2.68 bpk index fits in per-block CUDA dynamic shared memory (<code>staging::table</code> up to ~160 KiB / ~450K keys, or <code>staging::pilots</code> up to ~900K keys), threads probe single-cycle on-chip <code>SMEM</code> instead of global HBM.</p>
+</section>
+<section id="sec-glossary-locality" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-locality">Endpoint-True Locality &amp; <code>+33</code> Cache-Line Skew (<code>--FindBestGraph</code>)</h3>
+<p>Multi-attempt offline CHM search (<code>--FindBestGraph</code>) scoring candidate acyclic graphs by the actual cache lines or 32B GPU memory sectors touched by <code>(v1, v2)</code> pairs (including <code>0</code>-valued tree roots), paired with an odd <code>+33</code> cache-line inter-bank offset (<code>Assigned2Base</code>) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets and way predictors.</p>
+<hr>
+</section>
+</section>
+<section id="sota-alternative-data-structures-referenced-in-guides" class="level2">
+<h2 class="anchored" data-anchor-id="sota-alternative-data-structures-referenced-in-guides">SOTA Alternative Data Structures Referenced in Guides</h2>
+<ul>
+<li><strong>SwissTable (<code>absl::flat_hash_map</code>, Rust <code>hashbrown</code>)</strong>: SIMD open-addressed hash table using 1-byte <code>H2</code> control metadata per slot to probe 16 slots in parallel and reject misses in a single cache-line read; preferred for <strong>mutable</strong> key sets and <strong>100%-miss unbatched</strong> CPU lookups.</li>
+<li><strong>Robin Hood Hashing (<code>ankerl::unordered_dense</code>, flat Robin Hood)</strong>: Open-addressed hash table minimizing probe-distance variance; at low load factors under abundant L3 cache, resolves single dependent probes in 1 memory access.</li>
+<li><strong><code>cuCollections</code> (<code>cuco::static_map</code>, <code>cuco::static_multiset</code>, <code>cuco::dynamic_map</code>)</strong>: NVIDIA’s header-only CUDA open-addressed GPU hash tables (<code>&lt; 1 ms</code> build at 1.5M keys); preferred on GPU for <strong>low-reuse ephemeral joins</strong> (<span class="math inline">\(K &lt; K^*\)</span>), <strong>1-to-many duplicate keys</strong> (<code>static_multiset</code>), and <strong>mutable GPU tables</strong> (<code>dynamic_map</code>).</li>
+<li><strong>Multibit Tries (<code>DIR-24-8</code>, <code>8-4-4</code>, Poptrie, ART)</strong>: Prefix trees stepping 4–24 bits per hop; preferred over hashing for <strong>hierarchical IPv4/IPv6 CIDR longest-prefix match (LPM)</strong>.</li>
+<li><strong>Sparse Morton Brick Trees (<code>NanoVDB</code> / <code>OpenVDB</code>)</strong>: Hierarchical 3D Z-order/octree grids preserving spatial <code>(x, y, z)</code> warp locality; preferred over hashing for <strong>3D voxel grids and GPU ray marching</strong>.</li>
+<li><strong>Spectrum-Preserving String Sets — SPSS (<code>SSHash</code>, <code>Fulgor</code>, <code>SBWT</code>)</strong>: Bioinformatics indexes compressing <span class="math inline">\((k-1)\)</span>-base overlaps along de Bruijn unitigs into <code>4–12 bits/k-mer</code>; preferred for <strong>contiguous biological <span class="math inline">\(k\)</span>-mer spectra</strong> (vs.&nbsp;general arbitrary 64-bit integer sets).</li>
+<li><strong>Peer CPU MPHFs (<code>PtrHash</code>, <code>PTHash</code>, <code>SIMDRecSplit</code>, <code>PHOBIC</code>, <code>LeMonHash</code>)</strong>: Static CPU MPHF constructions—<code>PtrHash</code> targets fast Rust streamed lookups (<code>~2.1–3.0 bpk</code>), <code>SIMDRecSplit</code> / <code>PHOBIC</code> approach the <span class="math inline">\(1.44\text{ bpk}\)</span> space lower bound (<code>~1.56–2.10 bpk</code>), and <code>LeMonHash</code> exploits monotone key distributions for rank queries.</li>
+<li><strong>Binary Fuse, Xor, &amp; Ribbon Filters</strong>: Static probabilistic filters answering approximate boolean membership (<code>probably_contains(k)</code> with false-positive rate <span class="math inline">\(\epsilon\)</span>, no <code>[0, N)</code> slot index) in <strong>~9–10 bits/key</strong> total without storing <code>OrderedKeys</code>.</li>
+</ul>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+          if (!link.classList.contains('no-external-icon')) {
+          }
+        }
+      }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
+          if (lineIds.length > 0) {
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
+            }
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
+            }
+            placeBand(gutterDiv, el, lastEl);
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
+  <div class="nav-page nav-page-previous">
+      <a href="./reference.html" class="pagination-link" aria-label="CLI Flags, Headers &amp; Errors">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">CLI Flags, Headers &amp; Errors</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="./agent-guide.html" class="pagination-link" aria-label="Agent &amp; JSON Automation">
+        <span class="nav-page-text">Agent &amp; JSON Automation</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./advisor-schema.json">
+<p>advisor-schema.json</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="./llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>
