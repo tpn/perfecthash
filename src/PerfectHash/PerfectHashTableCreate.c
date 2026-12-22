@@ -882,6 +882,30 @@ PhSeedsForceCycle(
     }
 
     //
+    // GraphApplyUserSeeds checks a byte before GraphApplySeedMasks
+    // reduces it to five bits. A nonzero byte can pin a zero count.
+    //
+
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        First = Counts.Byte1;
+        Second = Counts.Byte2;
+    } else if (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) {
+        First = Counts.Byte2;
+        Second = Counts.Byte3;
+    }
+
+    //
+    // With a free multiplier and no constraints on either shift or
+    // rotation, the orbit scan cannot rule out any more layouts.
+    //
+
+    if ((!Values[0] || !Values[1]) && !First && !Second && !Byte2Choices &&
+        (Rotate || (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
+                    !Byte1Choices))) {
+        goto Inconclusive;
+    }
+
+    //
     // Only odd multipliers permute the class. Two even multipliers
     // collapse a high-bit pair to the same edge on either graph.
     // Let the solver report that failure. The per-word test below
@@ -952,18 +976,6 @@ PhSeedsForceCycle(
             return TRUE;
         }
     } else {
-        //
-        // GraphApplyUserSeeds checks a byte before GraphApplySeedMasks
-        // reduces it to five bits. A nonzero byte can pin a zero count.
-        //
-
-        if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-            First = Counts.Byte1;
-            Second = Counts.Byte2;
-        } else {
-            First = Counts.Byte2;
-            Second = Counts.Byte3;
-        }
         if (!Split && First && Second && (TwoMultiplies || XorShift) &&
             PhHasTransformedOrbit(Keys,
                                   Values,
@@ -1045,9 +1057,6 @@ PhSeedsForceCycle(
                 goto Inconclusive;
             }
             TestPinnedLeg = TRUE;
-        } else if (!First && !Second && !Byte2Choices &&
-                   (Rotate || !Byte1Choices)) {
-            goto Inconclusive;
         }
         if (FirstFree && !TestPinnedLeg) {
             Values[0] = 1;
