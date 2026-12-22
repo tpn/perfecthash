@@ -9,12 +9,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-source, directory, *options = sys.argv[1:]
+source, directory, name, *options = sys.argv[1:]
 table = Path(directory)
 lines = Path(source).read_text().splitlines()
 keys = sorted(int(line.partition("#")[0], 16) for line in lines)
 
-(python_file,) = table.glob("*_Python.py")
+python_file = table / f"{name}_Python.py"
 module = runpy.run_path(str(python_file))
 if module["KEYS"] != keys:
     raise AssertionError("Python KEYS differ from the sorted text input")
@@ -26,7 +26,7 @@ for rank, key in enumerate(keys):
         )
 
 # Check the embedded CUDA keys even on hosts without a CUDA device.
-(cuda_file,) = table.glob("*.cu")
+cuda_file = table / f"{name}.cu"
 array = re.search(r"\bkeys\[number_of_keys\]\s*=\s*\{([^}]*)\}", cuda_file.read_text())
 if not array:
     raise AssertionError(f"Missing CUDA keys in {cuda_file}")

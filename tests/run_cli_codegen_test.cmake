@@ -211,7 +211,7 @@ if(DEFINED TEST_KEY_MODE)
     list(APPEND configure_options "-DCHECK_TEXT_OUTPUTS=ON")
     execute_process(
       COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/check_text_codegen.py"
-              "${input}" "${gen_dir}" "${TEST_CARGO}"
+              "${input}" "${gen_dir}" "${table_name}" "${TEST_CARGO}"
       COMMAND_ERROR_IS_FATAL ANY
     )
   endif()
