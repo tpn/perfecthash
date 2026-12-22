@@ -206,6 +206,12 @@ in January 2022.
 
 ## Other asset provenance
 
+- `docs/guide/assets/favicon.ico` is a PNG identical to the
+  [2018 trent.me favicon](https://github.com/tpn/website/blob/b5e3ebd9ef92041b8fa1a408d8189a7a2415c8a8/favicon.ico).
+  Its silhouette matches Dave Gandy's [Font Awesome 4 fighter-jet](https://fontawesome.com/v4/icon/fighter-jet).
+  The [font](https://fontawesome.com/v4/license/) uses OFL 1.1. The
+  exact font version and rendering tool are unrecorded. The PNG has
+  no separate license notice.
 - `ui/src/assets/images/parallelopedia-ui-bg-light1.png` came with the
   [UI import](https://github.com/tpn/perfecthash/commit/b393f793ba188f0e4c12f0827c942c6238be3da4).
   Its C2PA metadata identifies ChatGPT and GPT-4o. No separate copyright
