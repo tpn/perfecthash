@@ -20,7 +20,7 @@ export default function UserCreate() {
   const runnerUrl = import.meta.env.VITE_RUNNER_URL;
   const previewOnly = !runnerUrl && platformInfo &&
     windows !== (form.shell === "powershell");
-  const runDisabled = waitingForShell || (!runnerUrl && !platformInfo) || previewOnly ||
+  const runDisabled = waitingForShell || (!runnerUrl && (!platformInfo || command.missingCli)) || previewOnly ||
     Boolean(command.error) || busy;
 
   const update = (changes) => {
@@ -323,6 +323,11 @@ export default function UserCreate() {
         <div role="status">
           {waitingForShell && <p className="status">Detecting runner platform…</p>}
           {!runnerUrl && platformError && <p className="status">{platformError}</p>}
+          {!runnerUrl && command.missingCli && (
+            <p className="status">
+              Online profiles omit CLI tools. Choose a Full build directory or enter an executable path.
+            </p>
+          )}
           {previewOnly && (
             <p className="status">Preview only. Select {windows ? "Windows PowerShell" : "POSIX shell"} to run locally.</p>
           )}

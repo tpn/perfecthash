@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { formatCommand } from "../../command.js";
+import { buildDirectoryKey, formatCommand } from "../../command.js";
 import { usePlatform } from "../../usePlatform.js";
 import TerminalSession, { useTerminalSession } from "../../components/TerminalSession.jsx";
 
@@ -34,7 +34,7 @@ const multiConfigGenerators = new Set([
 ]);
 
 export default function DeveloperBuild() {
-  const { platformInfo, platformError, windows, pending } = usePlatform();
+  const { platformInfo, platformError, retryPlatform, windows } = usePlatform();
   const [sourceDir, setSourceDir] = useState(".");
   const [buildDir, setBuildDir] = useState(
     readStorageValue(BUILD_DIR_KEY, "build")
@@ -54,13 +54,14 @@ export default function DeveloperBuild() {
       return {};
     }
   });
-  const settings = profiles[buildDir] ?? {};
+  const profileKey = buildDirectoryKey(buildDir, windows);
+  const settings = profiles[profileKey] ?? {};
   const { profile = "full", restoreDefaults = false } = settings;
   const generator = settings.generator || (windows ? "Visual Studio 17 2022" : "Ninja");
   const updateSettings = (changes) => {
     setProfiles((current) => ({
       ...current,
-      [buildDir]: { ...current[buildDir], ...changes }
+      [profileKey]: { ...current[profileKey], ...changes }
     }));
   };
   const [enableGBench, setEnableGBench] = useState(false);
@@ -268,7 +269,14 @@ export default function DeveloperBuild() {
           Configure and build with CMake. Pick a generator, build type, and
           common PerfectHash options before compiling or installing.
         </p>
-        {platformError && <p className="status">{platformError}</p>}
+        {platformError && (
+          <p className="status">
+            {platformError}{" "}
+            <button type="button" className="button ghost" onClick={retryPlatform}>
+              Retry connection
+            </button>
+          </p>
+        )}
         {actionStatus && <p className="status">{actionStatus}</p>}
       </section>
 
@@ -281,7 +289,7 @@ export default function DeveloperBuild() {
           <button
             type="button"
             className="button"
-            disabled={pending || busy}
+            disabled={busy}
             onClick={handleConfigure}
           >
             Configure
@@ -513,7 +521,7 @@ export default function DeveloperBuild() {
           <button
             type="button"
             className="button"
-            disabled={pending || busy}
+            disabled={busy}
             onClick={handleBuild}
           >
             Build
@@ -598,7 +606,7 @@ export default function DeveloperBuild() {
           <button
             type="button"
             className="button"
-            disabled={pending || busy}
+            disabled={busy}
             onClick={handleInstall}
           >
             Install

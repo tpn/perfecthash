@@ -1,6 +1,14 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 
+// Compare directory spellings without resolving symlinks or changing argv.
+export function buildDirectoryKey(dir, windows) {
+  const path = windows ? dir.replaceAll("\\", "/") : dir;
+  const root = path.match(/^(?:[a-z]:\/|\/\/|\/)/i)?.[0] ?? "";
+  const parts = path.slice(root.length).split("/").filter((part) => part && part !== ".");
+  return root + parts.join("/") || ".";
+}
+
 // The runner passes argv directly to spawn. Quote only the copyable preview.
 export function formatCommand(command, args, windows = false, pathCount = 0) {
   const literal = (value) => {
@@ -58,7 +66,8 @@ export function parseExtraArgs(value) {
 export function formatPrerequisites(command, args, windows, env) {
   const preview = formatCommand(command, args, windows);
   if (!env?.WITH_RUST) return preview;
-  if (!windows) return "WITH_RUST=1 " + preview;
-  return "$savedRust = $env:WITH_RUST\ntry { $env:WITH_RUST = '1'\n" +
+  const rust = env.WITH_RUST === "1" ? "1" : "0";
+  if (!windows) return "WITH_RUST=" + rust + " " + preview;
+  return "$savedRust = $env:WITH_RUST\ntry { $env:WITH_RUST = '" + rust + "'\n" +
     preview + "\n} finally { $env:WITH_RUST = $savedRust }";
 }

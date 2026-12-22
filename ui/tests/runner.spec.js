@@ -29,8 +29,8 @@ for (const bulk of [false, true]) {
       await page.goto("/user/create");
       if (bulk) await page.getByRole("button", { name: "Bulk Create" }).click();
       await page.getByLabel(bulk ? "Keys directory" : "Keys path")
-        .fill(bulk ? "keys" : "keys/HologramWorld-31016.keys");
-      await page.getByLabel("Output directory").fill(output);
+        .fill(bulk ? "keys/" : "keys/HologramWorld-31016.keys");
+      await page.getByLabel("Output directory").fill(output + "/");
       await page.getByLabel("Executable path").fill(join(bin, name));
       await page.getByLabel("Max concurrency").fill("1");
       await page.getByLabel("Artifacts").selectOption("--NoFileIo");
@@ -146,6 +146,9 @@ test("a dropped Create request keeps the runner busy until the writer exits", as
   const data = { executable, args: [dir] };
   const release = join(dir, "release");
   try {
+    const missing = await request.post("/api/run", { data });
+    expect(missing.status()).toBe(500);
+    expect(await missing.json()).toMatchObject({ started: false });
     await writeFile(executable, [
       "#!/bin/sh",
       'echo started > "$1/ready"',
@@ -177,4 +180,18 @@ test("a dropped Create request keeps the runner busy until the writer exits", as
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("a terminal killed by a signal does not report success", async ({ page, request }) => {
+  test.skip(process.platform === "win32", "Windows PTYs do not report POSIX signals.");
+  await page.goto("/");
+  const response = await request.post("/api/terminal/start", {
+    data: { command: "sh", args: ["-c", "trap '' INT TERM; exec sleep 10"] }
+  });
+  expect(response.ok()).toBe(true);
+  const { id } = await response.json();
+  const stop = await request.post("/api/terminal/stop", { data: { id } });
+  expect(stop.ok()).toBe(true);
+  await expect(readSession(page, id)).rejects.toThrow(/Terminal command failed/);
+  expect((await request.get("/api/health")).ok()).toBe(true);
 });

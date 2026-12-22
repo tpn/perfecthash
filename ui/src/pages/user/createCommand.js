@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 
-import { formatCommand, parseExtraArgs } from "../../command.js";
+import { buildDirectoryKey, formatCommand, parseExtraArgs } from "../../command.js";
 
 export const objectives = [
   ["HighestNumberOfEmptyCacheLines", "Most empty cache lines"],
@@ -42,11 +42,16 @@ function buildDirectory(windows) {
     const dir = window.localStorage.getItem("perfecthash.buildDir") || "build";
     const config = window.localStorage.getItem("perfecthash.buildConfig") || "Release";
     const profiles = JSON.parse(window.localStorage.getItem("perfecthash.buildProfiles") || "{}");
-    const generator = profiles?.[dir]?.generator;
+    const settings = profiles?.[buildDirectoryKey(dir, windows)];
+    const generator = settings?.generator;
     const multi = generator ? /Multi-Config|Visual Studio/.test(generator) : windows;
-    return dir + "/bin/" + (multi ? config + "/" : "");
+    const separator = dir.endsWith("/") || (windows && dir.endsWith("\\")) ? "" : "/";
+    return {
+      bin: dir + separator + "bin/" + (multi ? config + "/" : ""),
+      online: settings?.profile?.startsWith("online-") ?? false
+    };
   } catch {
-    return windows ? "build/bin/Release/" : "build/bin/";
+    return { bin: windows ? "build/bin/Release/" : "build/bin/", online: false };
   }
 }
 
@@ -58,19 +63,22 @@ export function createCommand(form) {
   const bulk = form.mode === "bulk";
   const gpu = form.algorithm === "Chm02";
   const name = bulk ? "PerfectHashBulkCreate" : "PerfectHashCreate";
-  const defaultExe = buildDirectory(windows) + name + (windows ? ".exe" : "");
+  const { bin, online } = buildDirectory(windows);
+  const defaultExe = bin + name + (windows ? ".exe" : "");
   const executable = form.executable.trim() || defaultExe;
   const extra = parseExtraArgs(form.extra);
   // The POSIX parser searches for a separator after the first character.
-  const pathArg = (value, placeholder) => {
+  const pathArg = (value, placeholder, directory) => {
     if (!value) return placeholder;
     if (windows || /^(?:[a-z]:|\\\\)/i.test(value)) return value;
+    // The native CSV path builder rejects trailing directory separators.
+    if (directory) value = value.replace(/\/+$/, "") || "/";
     if (value.indexOf("/", 1) >= 0) return value;
     return value.startsWith("/") ? "/." + value : "./" + value;
   };
   const args = [
-    pathArg(form.keys, bulk ? "<keys-directory>" : "<keys-path>"),
-    pathArg(form.output, "<output-dir>"),
+    pathArg(form.keys, bulk ? "<keys-directory>" : "<keys-path>", bulk),
+    pathArg(form.output, "<output-dir>", true),
     form.algorithm,
     form.hash,
     "And",
@@ -121,5 +129,8 @@ export function createCommand(form) {
     error = "Close the quote in extra arguments.";
   }
 
-  return { executable, defaultExe, args, preview: formatCommand(executable, args, windows, 2), error };
+  return {
+    executable, defaultExe, args, preview: formatCommand(executable, args, windows, 2),
+    error, missingCli: online && !form.executable.trim()
+  };
 }

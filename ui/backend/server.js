@@ -219,7 +219,7 @@ const createSession = ({ id, command, args, cwd, env }) => {
       state: "exit",
       exitCode,
       signal,
-      ok: exitCode === 0
+      ok: exitCode === 0 && !signal
     };
     broadcast(session, "status", session.exitInfo);
 

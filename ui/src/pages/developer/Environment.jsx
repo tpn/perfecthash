@@ -73,7 +73,7 @@ const buildCondaPackages = ({
 };
 
 export default function DeveloperEnvironment() {
-  const { platformInfo, platformError, windows } = usePlatform();
+  const { platformInfo, platformError, retryPlatform, windows } = usePlatform();
   const [condaTool, setCondaTool] = useState("mamba");
   const [pythonChoice, setPythonChoice] = useState("3.13");
   const [cudaChoice, setCudaChoice] = useState("none");
@@ -126,10 +126,7 @@ export default function DeveloperEnvironment() {
     return platformInfo.install;
   }, [platformInfo]);
 
-  const systemEnv = useMemo(() => {
-    if (!includeRust) return null;
-    return { WITH_RUST: "1" };
-  }, [includeRust]);
+  const systemEnv = { WITH_RUST: includeRust ? "1" : "0" };
 
   const handleInstallPrereqs = async () => {
     if (!systemCommand) return;
@@ -264,7 +261,14 @@ export default function DeveloperEnvironment() {
             Install
           </button>
         </div>
-        {platformError && <p className="status">{platformError}</p>}
+        {platformError && (
+          <p className="status">
+            {platformError}{" "}
+            <button type="button" className="button ghost" onClick={retryPlatform}>
+              Retry connection
+            </button>
+          </p>
+        )}
         {platformInfo && (
           <div className="env-meta">
             <div>
@@ -283,6 +287,13 @@ export default function DeveloperEnvironment() {
                   ? platformInfo.install.label
                   : "No matching script"}
               </p>
+              {windows && (
+                <p className="env-muted">
+                  Bootstrap needs the selected Conda tool on the runner’s PATH.
+                  For a first install, use Install, restart the runner from a
+                  shell with Mamba available, then use Create below.
+                </p>
+              )}
               {platformInfo.requiresSudo && systemCommand && (
                 <p className="env-muted">
                   Install and Bootstrap use noninteractive sudo. If you need a

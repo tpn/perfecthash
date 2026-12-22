@@ -55,6 +55,14 @@ test("cmake configure preview updates", async ({ page }) => {
   await expect(preview).toContainText("-DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit");
   await page.reload();
   await expect(page.getByLabel("Build profile")).toHaveValue("online-rawdog-jit");
+  await page.getByRole("link", { name: "User" }).click();
+  await page.getByLabel("Keys path").fill("example.keys");
+  await expect(page.getByText(/Online profiles omit CLI tools/)).toBeVisible();
+  const run = page.getByRole("button", { name: "Run locally" });
+  await expect(run).toBeDisabled();
+  await page.getByLabel("Executable path").fill("full/bin/PerfectHashCreate");
+  await expect(run).toBeEnabled();
+  await page.goto("/developer/build");
   await page.getByLabel("Google Benchmark suites").check();
   await expect(preview).toContainText("-DBUILD_TESTING=ON");
   await expect(preview).toContainText("-DPERFECTHASH_ENABLE_GBENCH=ON");
@@ -71,9 +79,11 @@ test("cmake configure preview updates", async ({ page }) => {
   await buildDirInput.fill("build.second");
   await generatorSelect.selectOption("Ninja");
   await page.getByRole("link", { name: "Test", exact: true }).click();
-  await buildDirInput.fill("build.dev");
+  const ctest = page.locator("section", { has: page.getByRole("heading", { name: "CTest" }) });
+  await ctest.getByLabel("Build directory").fill("./build.dev/");
+  await expect(ctest.locator("pre.command-preview")).toContainText("./build.dev/");
   await page.getByRole("link", { name: "User" }).click();
-  await expect(page.getByTestId("command-preview")).toContainText("build.dev/bin/Release/PerfectHashCreate");
+  await expect(page.getByTestId("command-preview")).toContainText("./build.dev/bin/Release/PerfectHashCreate");
 });
 
 test("test page honors build defaults", async ({ page }) => {
@@ -186,6 +196,8 @@ test("a closed bootstrap stream stops before creating the environment", async ({
   });
   await page.goto("/developer/environment");
   const bootstrap = page.getByRole("button", { name: "Bootstrap" });
+  await page.getByRole("button", { name: "No", exact: true }).click();
+  await expect(page.getByText("WITH_RUST=0 mock")).toBeVisible();
   await page.getByRole("button", { name: "Yes", exact: true }).click();
   await expect(page.getByText("WITH_RUST=1 mock")).toBeVisible();
   await bootstrap.click();
@@ -318,4 +330,18 @@ test("a rejected request before launch leaves Test available for retry", async (
   await expect(page.getByText(/Runner rejected/)).toBeVisible();
   await expect(run).toBeEnabled();
   await expect(page.getByTitle("running")).toHaveCount(0);
+});
+
+test("Test can reconnect to the runner without losing its filter", async ({ page }) => {
+  await page.route("**/api/platform", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/developer/test");
+  const run = page.getByRole("button", { name: "Run", exact: true });
+  await page.getByLabel("Test regex").fill("my-test");
+  await expect(run).toBeDisabled();
+  const retry = page.getByRole("button", { name: "Retry connection" });
+  await expect(retry).toBeVisible();
+  await page.unroute("**/api/platform");
+  await retry.click();
+  await expect(run).toBeEnabled();
+  await expect(page.getByLabel("Test regex")).toHaveValue("my-test");
 });

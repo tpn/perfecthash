@@ -35,7 +35,7 @@ const readStorageValue = (key, fallback) => {
 };
 
 export default function DeveloperTest() {
-  const { platformInfo, platformError, windows } = usePlatform();
+  const { platformInfo, platformError, retryPlatform, windows } = usePlatform();
   const [buildDir, setBuildDir] = useState(() =>
     readStorageValue(BUILD_DIR_KEY, "build")
   );
@@ -84,7 +84,14 @@ export default function DeveloperTest() {
           Run CTest, CLI regression checks, and UI test suites. Defaults track
           the build directory and config selected on the Build page.
         </p>
-        {platformError && <p className="status">{platformError}</p>}
+        {platformError && (
+          <p className="status">
+            {platformError}{" "}
+            <button type="button" className="button ghost" onClick={retryPlatform}>
+              Retry connection
+            </button>
+          </p>
+        )}
         {actionStatus && <p className="status">{actionStatus}</p>}
       </section>
 

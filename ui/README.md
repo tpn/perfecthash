@@ -32,7 +32,9 @@ to see the latest 1 MiB of output. The runner keeps completed sessions
 for five minutes. After a runner restart or session expiry, verify the
 process has stopped before dismissing the session. Leaving the page
 can lose the controls while the command keeps running. The local runner
-accepts one Create or Bulk Create command at a time.
+accepts one Create or Bulk Create request at a time through `/api/run`.
+Other shells and build scripts can start their own processes. Give each
+writer a separate destination.
 
 The terminal is output-only. On Linux, Install and Bootstrap use
 noninteractive sudo. If sudo needs a password, run the displayed
