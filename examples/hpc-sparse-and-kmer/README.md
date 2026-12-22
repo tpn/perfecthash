@@ -349,11 +349,16 @@ Repeating both 50M pairs with the **process order reversed** gave
 67.1 / 48.9 Mqueries/s on hits for packed two-stage lookup. The
 estimated crossover moved from batch 125 to batch 47. On half misses
 the ordering flipped to 73.5 / 79.8 Mqueries/s, with both processes
-receiving 99.98% CPU time. The benchmark lock serialized cooperating
-benchmarks, but other work varied. Two pairs at 50M, one per input at
-smaller sizes and a fixed layout order limit what we can infer.
-The single-worker sweep cannot establish a winner at the older
-64-thread, 500M scale.
+receiving 99.98% CPU time.
+
+We repeated the sweep in its original order after adding the D32
+exit code. At 50M, packed two-stage rates were 62.9 / 41.0 on hits
+and 44.7 / 90.2 on half misses. CPU time as a share of elapsed time
+was 97.5% / 91.6% and 95.1% / 84.5% respectively. At 10M, PtrHash
+again led both packed two-stage pairs. The lock serialized cooperating
+benchmarks, but other work varied. These few single-worker trials with
+fixed layout order cannot establish a winner at the older 64-thread,
+500M scale.
 
 ### What transfers to other workloads
 

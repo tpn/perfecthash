@@ -102,6 +102,7 @@ def main():
         if len(matches) != 1:
             parser.error("expected one baseline")
         pairs = [(r, matches[0]) for r in rows]
+    sys.stdout.reconfigure(newline="")
     out = csv.writer(sys.stdout)
     columns = ["method", "bits_per_key", "build_Mkeys_s", "pass_Gprobes_s",
                "first_strict_win", "last_strict_win"]
