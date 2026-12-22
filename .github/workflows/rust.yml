@@ -1,0 +1,730 @@
+name: rust
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crates:
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          # GitHub retired macos-14. Keep its deployment target on both Macs.
+          - macos-15
+          - macos-15-intel
+          - windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      RUSTDOCFLAGS: -D warnings
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - name: Test the default Visual Studio generator
+        if: runner.os == 'Windows'
+        run: |
+          $env:CARGO_TARGET_DIR = Join-Path $env:RUNNER_TEMP 'vs'
+          cargo +stable test --workspace
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "CMAKE_GENERATOR=Ninja" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=$env:RUNNER_TEMP\ph out" >> $env:GITHUB_ENV
+      - name: Check minimum Rust version
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          cargo +1.85.0 test --workspace --locked
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --workspace --all-targets -- -D warnings
+      - run: cargo +stable test --workspace
+      - run: cargo +stable doc --workspace --no-deps
+      - name: Keep the bundled build independent of SDK search paths
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+
+          decoy = Path(os.environ["RUNNER_TEMP"]) / "competing-sdk"
+          decoy.mkdir()
+          for lib in ("PerfectHashOnlineCore", "PerfectHashAsm"):
+              name = f"{lib}.lib" if os.name == "nt" else f"lib{lib}.a"
+              (decoy / name).write_bytes(b"stale")
+          os.environ["CARGO_ENCODED_RUSTFLAGS"] = f"-Lnative={decoy}"
+          subprocess.run(["cargo", "+stable", "test", "--workspace"], check=True)
+      - name: Test an installed shared SDK
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          if ! command -v nasm >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y nasm
+          fi
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/sdk"
+          cmake -S .. -B "$RUNNER_TEMP/shared" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PERFECTHASH_PREFIX" -DBUILD_TESTING=OFF \
+            -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+            -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF -DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF
+          cmake --build "$RUNNER_TEMP/shared" --target install --parallel 4
+          LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib" RUSTFLAGS="--check-cfg=cfg() -Dwarnings" \
+            cargo +stable test --workspace
+          multiarch="$PERFECTHASH_PREFIX/lib/$(gcc -print-multiarch)"
+          mkdir -p "$multiarch"
+          mv "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so" "$multiarch/"
+          LD_LIBRARY_PATH="$multiarch" cargo +stable test --workspace
+      - name: Test a Unix SDK with separate static archives
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cmake --build "$RUNNER_TEMP/shared" --target PerfectHashOnlineCoreStatic --parallel 4
+          export PERFECTHASH_INCLUDE_DIR="$RUNNER_TEMP/sdk/include"
+          export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/static/lib/static/Release"
+          mkdir -p "$PERFECTHASH_LIB_DIR"
+          cp "$RUNNER_TEMP/shared/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR"
+          # The competing archive is complete on its own. Verify it links
+          # before testing that it cannot mask the missing dependency.
+          other="$RUNNER_TEMP/competing"
+          mkdir "$other"
+          core=$(find "${CARGO_TARGET_DIR:-target}/debug/build" \
+            -path '*/out/lib/libPerfectHashRustBundledCore.a' -print -quit)
+          cp "$core" "$other/libPerfectHashOnlineCore.a"
+          PERFECTHASH_LIB_DIR="$other" cargo +stable test -p perfecthash --test tables
+          # A nested standalone Core may use a runtime at the library root.
+          root="$RUNNER_TEMP/standalone/lib"
+          mkdir -p "$root/static/Release"
+          cp "$core" "$root/static/Release/libPerfectHashOnlineCore.a"
+          echo 'stale' > "$root/libm.so"
+          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
+            cargo +stable test -p perfecthash --test tables
+          echo 'INPUT(-lstdc++)' > "$root/libph_test_cxx.so"
+          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB=ph_test_cxx \
+            cargo +stable test -p perfecthash --test tables
+          # A script can pull a working archive from an unrelated -L.
+          # Require the actual SDK artifact, even when that link would work.
+          echo 'INPUT(-lPerfectHashOnlineCore)' > "$root/static/Release/libPerfectHashOnlineCore.a"
+          if PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-Lnative=$other" \
+            cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/script.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Expected a PerfectHash archive' "$RUNNER_TEMP/script.log"
+          if RUSTFLAGS="--emit=llvm-ir -Lnative=$other" \
+            cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Cannot link the x86_64 PerfectHash SDK' "$RUNNER_TEMP/shadow.log"
+          grep -E 'Rtl(Copy|Fill)Pages.*AVX2' "$RUNNER_TEMP/shadow.log"
+          # Retry without cleaning or changing the SDK environment.
+          if cargo +stable test --workspace --no-run > "$RUNNER_TEMP/incomplete.log" 2>&1; then
+            exit 1
+          fi
+          grep -E 'Rtl(Copy|Fill)Pages.*AVX2' "$RUNNER_TEMP/incomplete.log"
+          cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
+          (set -o pipefail; cargo +stable test --workspace 2>&1 | tee "$RUNNER_TEMP/sdk.log")
+          nm -g --defined-only "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a" > "$RUNNER_TEMP/sdk.nm"
+          if grep -E ' (scalbn|__ieee754_pow|__ieee754_sqrt)$' "$RUNNER_TEMP/sdk.nm"; then
+            grep -F 'defines fdlibm symbols' "$RUNNER_TEMP/sdk.log"
+          fi
+          # Check final executables, including a merged archive where the
+          # NASM replacement is a member of Core itself.
+          check_memset() {
+            binary=$(cargo +stable test -p perfecthash --test tables --no-run --message-format=json |
+              jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") | .executable')
+            nm -D "$binary" | grep -E ' U memset(@|$)'
+          }
+          check_memset
+          # GNU ld needs the local static C++ runtime after both archives.
+          # A private name prevents fallback to the system runtime.
+          cp "$(g++ -print-file-name=libstdc++.a)" "$PERFECTHASH_LIB_DIR/libph_local_cxx.a"
+          CXXSTDLIB=ph_local_cxx RUSTFLAGS="-C link-arg=-fuse-ld=bfd" check_memset
+          rm "$PERFECTHASH_LIB_DIR/libph_local_cxx.a"
+          # Two assembly candidates share one core. A second build while
+          # the preferred companion is broken must retain its file watch.
+          preferred="$PERFECTHASH_LIB_DIR/libPerfectHashAsm.a"
+          alternate="$RUNNER_TEMP/static/lib/libPerfectHashAsm.a"
+          object="$RUNNER_TEMP/preferred-asm.a"
+          cp "$alternate" "$object"
+          ln -s "$object" "$preferred"
+          check_asm() {
+            cargo +stable build -p perfecthash-sys --message-format=json > "$RUNNER_TEMP/asm.json"
+            out=$(jq -r 'select(.reason=="build-script-executed" and
+              (.package_id | contains("perfecthash-sys"))) | .out_dir' "$RUNNER_TEMP/asm.json")
+            grep -F "$1" "$out/sdk/libPerfectHashRustAsm.a"
+          }
+          check_asm "$preferred"
+          echo 'stale' > "$object"
+          # Preserve the backing-file watch across a runtime change.
+          CXXSTDLIB=dylib=stdc++ check_asm "$alternate"
+          touch "$preferred"
+          CXXSTDLIB=dylib=stdc++ check_asm "$alternate"
+          cp "$alternate" "$object"
+          CXXSTDLIB=dylib=stdc++ check_asm "$preferred"
+          rm "$preferred"
+          # A conflicting archive must not shadow the chosen SDK during
+          # the final link. Resolve a custom runtime from the SDK itself.
+          echo 'stale' > "$other/libPerfectHashOnlineCore.a"
+          echo 'stale' > "$other/libPerfectHashAsm.a"
+          echo 'INPUT(-lstdc++)' > "$PERFECTHASH_LIB_DIR/libph_test_cxx.so"
+          CXXSTDLIB=ph_test_cxx RUSTFLAGS="-Lnative=$other" \
+            cargo +stable test -p perfecthash --test tables
+          # A stale runtime next to the core must not hide a working one
+          # at the library root. Neither directory belongs on the global -L.
+          cp "$PERFECTHASH_LIB_DIR/libph_test_cxx.so" "$RUNNER_TEMP/static/lib/"
+          # The linker can reject a script before reporting its inputs.
+          # Repair only the external file after the first failed probe.
+          runtime="$PERFECTHASH_LIB_DIR/libph_test_cxx.so"
+          backing="$RUNNER_TEMP/first-runtime.a"
+          printf 'INPUT("%s" -lstdc++)\n' "$backing" > "$runtime"
+          check_runtime() {
+            CXXSTDLIB=ph_test_cxx cargo +stable build -p perfecthash-sys \
+              --message-format=json > "$RUNNER_TEMP/runtime.json"
+            out=$(jq -r 'select(.reason=="build-script-executed" and
+              (.package_id | contains("perfecthash-sys"))) | .out_dir' "$RUNNER_TEMP/runtime.json")
+            grep -F "$1" "$out/sdk/libPerfectHashRustCxx_so.so"
+          }
+          check_runtime "$RUNNER_TEMP/static/lib/libph_test_cxx.so"
+          ar rcs "$backing"
+          check_runtime "$runtime"
+          CXXSTDLIB=ph_test_cxx cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          CXXSTDLIB=ph_test_cxx cargo +stable test -p perfecthash --test tables
+          mv "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/static/"
+          # The standalone probe used the root script. Once assembly
+          # is found, its adjacent runtime wins and stays fresh.
+          mv "$runtime" "$RUNNER_TEMP/static/lib/static/"
+          check_runtime "$RUNNER_TEMP/static/lib/static/libph_test_cxx.so"
+          CXXSTDLIB=ph_test_cxx cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          # If no SDK runtime works, the platform default can still link.
+          echo 'stale' > "$PERFECTHASH_LIB_DIR/libstdc++.so"
+          CXXSTDLIB=stdc++ cargo +stable test --workspace
+          multiarch="$RUNNER_TEMP/static/lib/$(gcc -print-multiarch)"
+          mkdir -p "$multiarch"
+          mv "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a" "$multiarch/"
+          mv "$RUNNER_TEMP/static/lib/static/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/"
+          cp -r "$PERFECTHASH_INCLUDE_DIR" "$RUNNER_TEMP/static/include"
+          unset PERFECTHASH_INCLUDE_DIR PERFECTHASH_LIB_DIR
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/static"
+          export LD_LIBRARY_PATH="$multiarch"
+          cargo +stable test --workspace
+          # Installing a preferred .so must update the existing Cargo build.
+          check_shared() {
+            cargo +stable test -p perfecthash --test tables --no-run \
+              --message-format=json > "$RUNNER_TEMP/tests.json"
+            exe=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") |
+              .executable' "$RUNNER_TEMP/tests.json")
+            readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'
+            "$exe"
+          }
+          shared="$RUNNER_TEMP/sdk/lib/$(gcc -print-multiarch)/libPerfectHashOnlineCore.so"
+          cp "$shared" "$multiarch/"
+          check_shared
+
+          # A Cargo target inside a project SDK must not invalidate itself.
+          nested="$RUNNER_TEMP/project"
+          mkdir -p "$nested/lib"
+          cp -r "$RUNNER_TEMP/sdk/include" "$nested/"
+          cp "$shared" "$nested/lib/"
+          ln -s "$nested" "$RUNNER_TEMP/project-sdk"
+          (
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/project-sdk"
+            cargo +stable build -p perfecthash-sys --target-dir "$nested/target"
+            cargo +stable build -p perfecthash-sys --target-dir "$nested/target" --message-format=json |
+              jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          )
+
+          # Retire a runtime from a previously working installation.
+          # A dependency report from the old link must not keep the
+          # fallback stale once both the script and its input disappear.
+          (
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/retire" CXXSTDLIB=ph_test_cxx
+            mkdir -p "$PERFECTHASH_PREFIX/lib" "$PERFECTHASH_PREFIX/lib64"
+            cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+            for dir in lib lib64; do
+              cp "$core" "$PERFECTHASH_PREFIX/$dir/libPerfectHashOnlineCore.a"
+            done
+            script="$PERFECTHASH_PREFIX/lib/libph_test_cxx.so"
+            ar rcs "$RUNNER_TEMP/retire.a"
+            printf 'INPUT("%s" -lstdc++)\n' "$RUNNER_TEMP/retire.a" > "$script"
+            echo 'INPUT(-lstdc++)' > "$PERFECTHASH_PREFIX/lib64/libph_test_cxx.so"
+            check_runtime "$script"
+            rm "$script" "$RUNNER_TEMP/retire.a"
+            check_runtime "$PERFECTHASH_PREFIX/lib64/libph_test_cxx.so"
+            cargo +stable build -p perfecthash-sys --message-format=json |
+              jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          )
+
+          # A misleading .so script must not outrank a real shared
+          # library, even if it could link the standalone static Core.
+          mv "$multiarch/libPerfectHashOnlineCore.so" "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so.2"
+          ln -s libPerfectHashOnlineCore.so.2 "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so"
+          printf 'INPUT("%s")\n' "$(realpath "$core")" > "$multiarch/libPerfectHashOnlineCore.so"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
+          check_shared
+          # Also cover a prefix where the entire lib directory is new.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/alternate"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
+          mkdir -p "$PERFECTHASH_PREFIX/lib64"
+          cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+          cp "$multiarch/libPerfectHashOnlineCore.a" "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" \
+            "$PERFECTHASH_PREFIX/lib64/"
+          cargo +stable test -p perfecthash --test tables
+          mkdir "$PERFECTHASH_PREFIX/lib"
+          cp "$shared" "$PERFECTHASH_PREFIX/lib/"
+          check_shared
+
+          # A multiarch archive without its assembly dependency must not
+          # hide a usable shared library elsewhere in the same SDK.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/mixed"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
+          mixed="$PERFECTHASH_PREFIX/lib/$(gcc -print-multiarch)"
+          mkdir -p "$mixed"
+          cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+          cp "$multiarch/libPerfectHashOnlineCore.a" "$mixed/"
+          cp "$shared" "$PERFECTHASH_PREFIX/lib/"
+          check_shared
+
+          # With no shared library available, prefer a complete archive pair.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/paired"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib64"
+          mkdir -p "$PERFECTHASH_PREFIX/lib64"
+          cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+          cp -r "$RUNNER_TEMP/alternate/lib64/." "$PERFECTHASH_PREFIX/lib64/"
+          mkdir "$PERFECTHASH_PREFIX/lib"
+          cp -r "$mixed" "$PERFECTHASH_PREFIX/lib/"
+          # A valid runtime beside an incomplete Core must not cause
+          # repeated rebuilds of the working pair in lib64.
+          echo 'INPUT(-lstdc++)' > "$PERFECTHASH_PREFIX/lib/libstdc++.so"
+          cargo +stable test -p perfecthash --test tables
+          cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          rm "$PERFECTHASH_PREFIX/lib/libstdc++.so"
+
+          # A standalone archive may contain the assembly definitions or
+          # use the C fallbacks. Both must outrank an incomplete archive.
+          mkdir "$RUNNER_TEMP/no-nm"
+          printf '%s\n' '#!/bin/sh' 'exit 1' > "$RUNNER_TEMP/no-nm/nm"
+          chmod +x "$RUNNER_TEMP/no-nm/nm"
+          for kind in merged portable; do
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/$kind"
+            mkdir -p "$PERFECTHASH_PREFIX/lib64"
+            cp -r "$RUNNER_TEMP/paired/lib" "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+            if [ "$kind" = merged ]; then
+              (
+                cd "$RUNNER_TEMP/alternate/lib64"
+                printf '%s\n' 'create merged.a' 'addlib libPerfectHashOnlineCore.a' \
+                  'addlib libPerfectHashAsm.a' save end | ar -M
+                mv merged.a "$PERFECTHASH_PREFIX/lib64/libPerfectHashOnlineCore.a"
+              )
+            else
+              core=$(find "${CARGO_TARGET_DIR:-target}/debug/build" \
+                -path '*/out/lib/libPerfectHashRustBundledCore.a' -print -quit)
+              cp "$core" "$PERFECTHASH_PREFIX/lib64/libPerfectHashOnlineCore.a"
+            fi
+            PATH="$RUNNER_TEMP/no-nm:$PATH" cargo +stable test -p perfecthash --test tables
+            check_memset
+          done
+
+          # Each standalone core must also work alone, beside an unusable
+          # assembly archive and a shared library for the wrong machine.
+          for kind in merged portable; do
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/$kind-only"
+            lib="$PERFECTHASH_PREFIX/lib"
+            core_dir="$lib/$(gcc -print-multiarch)"
+            mkdir -p "$core_dir"
+            cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+            cp "$RUNNER_TEMP/$kind/lib64/libPerfectHashOnlineCore.a" "$core_dir/"
+            echo 'stale' > "$core_dir/libPerfectHashAsm.a"
+            cp "$shared" "$lib/"
+            # Mark this copy as EM_AARCH64 in the ELF header.
+            printf '\267\000' | dd of="$lib/libPerfectHashOnlineCore.so" bs=1 seek=18 conv=notrunc
+            cargo +stable test -p perfecthash --test tables
+          done
+
+          # When an archive does require assembly, skip a stale companion
+          # beside it in favour of the working one at the SDK library root.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/split"
+          cp -r "$RUNNER_TEMP/merged-only" "$PERFECTHASH_PREFIX"
+          cp "$multiarch/libPerfectHashOnlineCore.a" "$PERFECTHASH_PREFIX/lib/$(gcc -print-multiarch)/"
+          cp "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$PERFECTHASH_PREFIX/lib/"
+          chmod a-w "$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          cargo +stable test -p perfecthash --test tables
+          # Rebuild in the same OUT_DIR with a read-only source archive.
+          CXXSTDLIB=stdc++ cargo +stable test -p perfecthash --test tables
+
+          # A valid assembly archive can contain a bitcode member too.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/bitcode"
+          cp -r "$RUNNER_TEMP/split" "$PERFECTHASH_PREFIX"
+          asm="$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          chmod u+w "$asm"
+          echo 'int Marker;' | clang -flto -x c -c -o "$RUNNER_TEMP/opaque.o" -
+          "$(clang -print-prog-name=llvm-ar)" rcs "$asm" "$RUNNER_TEMP/opaque.o"
+          cargo +stable test -p perfecthash --test tables
+
+          # Start with only lib, then add a preferred shared library in lib64.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/reverse"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib64"
+          mkdir -p "$PERFECTHASH_PREFIX/lib"
+          cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+          cp -r "$RUNNER_TEMP/alternate/lib64/." "$PERFECTHASH_PREFIX/lib/"
+          cargo +stable test -p perfecthash --test tables
+          mkdir "$PERFECTHASH_PREFIX/lib64"
+          cp "$shared" "$PERFECTHASH_PREFIX/lib64/"
+          check_shared
+      - name: Recheck thin archive members outside the SDK
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/thin/lib" PERFECTHASH_INCLUDE_DIR="$PWD/../include"
+          mkdir -p "$PERFECTHASH_LIB_DIR" "$RUNNER_TEMP/objects"
+          cp "$RUNNER_TEMP/shared/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR/"
+          (
+            cd "$RUNNER_TEMP/objects"
+            ar x "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a"
+            ar crsT ../thin/lib/libPerfectHashAsm.a ./*.o
+          )
+          cargo +stable test -p perfecthash --test tables
+          cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          # Change the objects without rewriting the archive or SDK.
+          for obj in "$RUNNER_TEMP/objects/"*.o; do echo 'stale' > "$obj"; done
+          if cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/thin.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Cannot link the x86_64 PerfectHash SDK' "$RUNNER_TEMP/thin.log"
+          # In a non-recursive SDK, a rejected archive with missing members
+          # must not keep invalidating a working sibling on every build.
+          sdk="$RUNNER_TEMP/.local/lib"
+          mkdir -p "$sdk/static"
+          cp "$PERFECTHASH_LIB_DIR/"*.a "$sdk/static/"
+          cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$sdk/"
+          # Watch the backing archive of a runtime linker script too.
+          backing="$RUNNER_TEMP/custom runtime.a"
+          ar rcs "$backing"
+          printf 'INPUT("%s" -lstdc++)\n' "$backing" > "$sdk/libph_test_cxx.so"
+          export PERFECTHASH_LIB_DIR="$sdk/static" CXXSTDLIB=ph_test_cxx
+          cargo +stable build -p perfecthash-sys
+          cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          echo 'stale' > "$backing"
+          if cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/backing.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'custom runtime.a' "$RUNNER_TEMP/backing.log"
+          mv "$backing" "$RUNNER_TEMP/stale.a"
+          ar rcs "$backing"
+          cargo +stable build -p perfecthash-sys
+          # Replacing the custom runtime alone must invalidate the build.
+          echo 'stale' > "$sdk/libph_test_cxx.so"
+          if cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/runtime.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'libph_test_cxx.so' "$RUNNER_TEMP/runtime.log"
+      - name: Link a GCC slim-LTO SDK with the GNU linker
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cmake -S .. -B "$RUNNER_TEMP/lto" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_FLAGS="-flto=2 -fno-fat-lto-objects" \
+            -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DBUILD_TESTING=OFF \
+            -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF -DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF
+          cmake --build "$RUNNER_TEMP/lto" --target PerfectHashOnlineCoreStatic --parallel 4
+          export PERFECTHASH_INCLUDE_DIR="$PWD/../include" PERFECTHASH_LIB_DIR="$RUNNER_TEMP/lto/lib"
+          RUSTFLAGS="-C link-arg=-fuse-ld=bfd" cargo +stable test -p perfecthash --test tables
+      - name: Test a static SDK without assembly
+        if: matrix.os == 'ubuntu-24.04-arm' || runner.os == 'macOS'
+        run: |
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/static-sdk"
+          lib="$PERFECTHASH_PREFIX/lib"
+          if [ "$RUNNER_OS" = Linux ]; then
+            lib="$lib/aarch64-linux-gnu"
+          fi
+          mkdir -p "$lib"
+          cp -r ../include "$PERFECTHASH_PREFIX/include"
+          core=$(find target/debug/build -path '*/out/lib/libPerfectHashRustBundledCore.a' -print | sed -n '1p')
+          cp "$core" "$lib/libPerfectHashOnlineCore.a"
+          # AArch64 must ignore x86 companions even at a multiarch root.
+          if [ "$RUNNER_ARCH" = ARM64 ]; then
+            echo 'wrong architecture' > "$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            # A dylib of the opposite architecture cannot serve this target.
+            other=arm64
+            if [ "$RUNNER_ARCH" = ARM64 ]; then other=x86_64; fi
+            mkdir "$PERFECTHASH_PREFIX/lib64"
+            mv "$lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_PREFIX/lib64/"
+            echo 'int PhOnlineJitOpen(void) { return 0; }' |
+              clang -arch "$other" -dynamiclib -x c - -o "$lib/libPerfectHashOnlineCore.dylib"
+          fi
+          CXXSTDLIB= cargo +stable test --workspace
+      - name: Test the Windows static SDK layout
+        if: runner.os == 'Windows'
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'ph-sdk'
+          $lib = Join-Path $sdk 'lib/static/Release'
+          New-Item -ItemType Directory -Path $lib -Force
+          Copy-Item ../include $sdk -Recurse
+          $build = cargo +stable build -p perfecthash-sys --offline --message-format=json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $output = $build | ConvertFrom-Json | Where-Object {
+            $_.reason -eq 'build-script-executed' -and $_.package_id -match 'perfecthash-sys'
+          }
+          $core = Get-Item (Join-Path $output.out_dir 'lib/PerfectHashRustBundledCore.lib')
+          "PH_BUNDLED_OUT=$($output.out_dir)" >> $env:GITHUB_ENV
+          Copy-Item $core.FullName "$lib/PerfectHashOnlineCore.lib"
+          Copy-Item (Join-Path $core.DirectoryName 'PerfectHashRustBundledAsm.lib') "$sdk/lib/PerfectHashAsm.lib"
+          $members = dumpbin /nologo /linkermember:1 "$sdk/lib/PerfectHashAsm.lib"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($members -match '\s+memset\s*$') { throw "Unexpected CRT replacement" }
+          # Hosted runners might lack the privilege entirely. Also check
+          # that the archive cannot call the token adjustment API.
+          $symbols = dumpbin /nologo /symbols $core.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($symbols -match 'AdjustTokenPrivileges') { throw "Unexpected privilege adjustment" }
+          # Native exception handling must work before PhOnlineJitOpen.
+          cl /nologo /MD /GS- /O2 /DPERFECT_HASH_ONLINE_JIT_STATIC /I../include `
+            perfecthash-sys/tests/Exception.c "/Fo$sdk/probe.obj" "/Fe$sdk/probe.exe" `
+            "$lib/PerfectHashOnlineCore.lib" "$sdk/lib/PerfectHashAsm.lib" `
+            rpcrt4.lib advapi32.lib kernel32.lib user32.lib ucrt.lib vcruntime.lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$sdk/probe.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Exercise the CRT check independently of the upstream SEH override.
+          $env:PERFECTHASH_PREFIX = $sdk
+          Move-Item "$sdk/lib/PerfectHashAsm.lib" "$sdk/pages.lib"
+          ml64 /nologo /c /I../include/PerfectHash "/Fo$sdk/memset.obj" ../src/PerfectHash/memset_x64.asm
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          lib.exe /nologo "/OUT:$sdk/lib/PerfectHashAsm.lib" "$sdk/pages.lib" "$sdk/memset.obj"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
+          if (!$LASTEXITCODE -or $log -notmatch 'Custom memset') {
+            throw "Expected rejection of the CRT replacement. $log"
+          }
+          # A split SDK can put the SEH trampoline in the companion.
+          @('.code', '__C_specific_handler PROC PUBLIC', 'ret', '__C_specific_handler ENDP', 'END') |
+            Set-Content -Encoding ascii "$sdk/handler.asm"
+          ml64 /nologo /c "/Fo$sdk/handler.obj" "$sdk/handler.asm"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          lib.exe /nologo "/OUT:$sdk/lib/PerfectHashAsm.lib" "$sdk/pages.lib" "$sdk/handler.obj"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
+          if (!$LASTEXITCODE -or $log -notmatch 'custom __C_specific_handler') {
+            throw "Expected rejection of the assembly handler. $log"
+          }
+          Move-Item -Force "$sdk/pages.lib" "$sdk/lib/PerfectHashAsm.lib"
+          # An unusable adjacent archive must not hide the valid one in lib.
+          Set-Content "$lib/PerfectHashAsm.lib" 'stale'
+          # In a managed SDK, watch even malformed Core candidates.
+          New-Item -ItemType Directory -Path "$sdk/conda-meta"
+          $preferred = "$sdk/lib/PerfectHashOnlineCore.lib"
+          Set-Content $preferred 'stale'
+          cargo +stable test --workspace
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          function Test-CoreFreshness([bool] $expected) {
+            $build = cargo +stable build -p perfecthash-sys --message-format=json
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $crate = $build | ConvertFrom-Json | Where-Object { $_.target.name -eq 'perfecthash_sys' }
+            if ($crate.fresh -ne $expected) { throw "Unexpected Cargo freshness for Core" }
+          }
+          cargo +stable build -p perfecthash-sys
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Test-CoreFreshness $true
+          Copy-Item $core.FullName $preferred -Force
+          (Get-Item $preferred).LastWriteTimeUtc = [DateTime]::UtcNow
+          Test-CoreFreshness $false
+          Remove-Item $preferred
+          Remove-Item Env:PERFECTHASH_PREFIX
+          Move-Item "$sdk/lib/PerfectHashAsm.lib" "$sdk/lib/static/"
+          Rename-Item $lib 'RelWithDebInfo'
+          $env:PERFECTHASH_LIB_DIR = Join-Path $sdk 'lib/STATIC/relwithdebinfo'
+          $env:PERFECTHASH_INCLUDE_DIR = "$sdk/include"
+          cargo +stable test --workspace
+      - name: Check Windows import library detection
+        if: runner.os == 'Windows'
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'shared'
+          # Keep the message compiler's generated headers in the CMake copy.
+          $source = Get-Item (Join-Path $env:PH_BUNDLED_OUT 'build/source')
+          # Some SDK versions install the two root notices.
+          if (Test-Path ../THIRD-PARTY-NOTICES.md) {
+            Copy-Item ../LICENSE,../THIRD-PARTY-NOTICES.md $source.FullName
+          }
+          cmake -S $source.FullName -B "$sdk/build" -G Ninja "-DCMAKE_INSTALL_PREFIX=$sdk" `
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF `
+            -DPERFECTHASH_NASM_EXECUTABLE= -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit `
+            -DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build "$sdk/build" --target install --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PERFECTHASH_PREFIX = $sdk
+          $env:PATH = "$sdk/bin;$env:PATH"
+          cargo +stable test --workspace
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PERFECTHASH_STATIC = '1'
+          $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
+          if (!$LASTEXITCODE -or $log -notmatch 'requires a static PerfectHashOnlineCore') {
+            throw "Expected a static SDK diagnostic. $log"
+          }
+          # The upstream static build supplies the CRT-free SEH override.
+          cmake --build "$sdk/build" --target PerfectHashOnlineCoreStatic --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:PERFECTHASH_PREFIX
+          $env:PERFECTHASH_INCLUDE_DIR = "$sdk/include"
+          $env:PERFECTHASH_LIB_DIR = "$sdk/build/lib/static"
+          foreach ($mode in '1', '') {
+            $env:PERFECTHASH_STATIC = $mode
+            if (!$mode) { Remove-Item Env:PERFECTHASH_STATIC -ErrorAction SilentlyContinue }
+            $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
+            if (!$LASTEXITCODE -or $log -notmatch 'custom __C_specific_handler') {
+              throw "Expected rejection of the custom Windows handler. $log"
+            }
+          }
+          exit 0
+      - name: Reject local changes to package inputs
+        if: matrix.os == 'ubuntu-24.04' || runner.os == 'Windows'
+        shell: bash
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: status.showUntrackedFiles
+          GIT_CONFIG_VALUE_0: 'no'
+        run: |
+          expect_dirty() {
+            if python scripts/stage-vendor.py --package > "$RUNNER_TEMP/dirty.log" 2>&1; then
+              exit 1
+            fi
+            grep -F 'Commit the Rust workspace changes' "$RUNNER_TEMP/dirty.log"
+          }
+          for prefix in extra build; do
+            extra=$(mktemp --suffix=.rs "perfecthash-sys/tests/$prefix-XXXXXX")
+            expect_dirty
+            mv "$extra" "$RUNNER_TEMP/"
+          done
+          cp scripts/stage-vendor.py "$RUNNER_TEMP/original.py"
+          echo '# local edit' >> scripts/stage-vendor.py
+          expect_dirty
+          cp "$RUNNER_TEMP/original.py" scripts/stage-vendor.py
+          # The repository ignores build-* and the sys manifest excludes it.
+          touch perfecthash-sys/build-scratch.tmp
+          git check-ignore -v perfecthash-sys/build-scratch.tmp
+      - name: Build and test both crates from their archives
+        env:
+          RUSTUP_TOOLCHAIN: stable
+          CARGO_TARGET_DIR: ${{ runner.temp }}/ph
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          subprocess.run([sys.executable, "scripts/stage-vendor.py", "--package"], check=True)
+          # Cargo verifies rlibs. Link and run tests from the unpacked sources too.
+          packages = Path(os.environ["CARGO_TARGET_DIR"]) / "package"
+          (ffi,) = packages.glob("perfecthash-sys-*/Cargo.toml")
+          (safe,) = packages.glob("perfecthash-[0-9]*/Cargo.toml")
+          if (ffi.parent / "build-scratch.tmp").exists():
+              raise RuntimeError("Packaged an ignored scratch file")
+          patch = "patch.crates-io.perfecthash-sys.path=" + json.dumps(ffi.parent.as_posix())
+          def test(manifest):
+              return ["cargo", "test", "--offline", "--manifest-path", manifest,
+                      "--config", patch]
+
+          for manifest in (ffi, safe):
+              subprocess.run(test(manifest), check=True)
+
+          # Only the revision marker changes. The previous build must
+          # become stale even with a populated Cargo target directory.
+          marker = ffi.parent / "vendor/.perfecthash-source"
+          original = marker.read_bytes()
+          try:
+              marker.write_bytes(b"0" * 40)
+              result = subprocess.run(test(ffi), capture_output=True)
+              if not result.returncode or b"Stale PerfectHash sources" not in result.stderr:
+                  raise RuntimeError(f"Expected stale revision rejection: {result.stderr!r}")
+          finally:
+              marker.write_bytes(original)
+          subprocess.run(test(ffi), check=True)
+      - name: Check the bundled generator and thread limits
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cmake -S perfecthash-sys/native -B "$RUNNER_TEMP/solver" \
+            -DPH_SOURCE="$PWD/perfecthash-sys/vendor" \
+            -DCMAKE_ASM_NASM_COMPILER="$(command -v nasm)" \
+            -DPERFECTHASH_NASM_EXECUTABLE="$(command -v nasm)" \
+            -DCMAKE_BUILD_TYPE=Release -DPH_RUST_NATIVE_TESTS=ON
+          cmake --build "$RUNNER_TEMP/solver" --parallel 4
+          test ! -e "$RUNNER_TEMP/solver/lib/libPerfectHashAsm.a"
+          # Static libm calls its own internal pow and sqrt helpers.
+          nm -g --defined-only "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" > "$RUNNER_TEMP/core.nm"
+          if grep -E ' (scalbn|__ieee754_pow|__ieee754_sqrt)$' "$RUNNER_TEMP/core.nm"; then
+            exit 1
+          fi
+          ctest --test-dir "$RUNNER_TEMP/solver" --output-on-failure --no-tests=error
+          # An explicit directory named static is not necessarily part of an SDK tree.
+          export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/isolated/static"
+          mkdir -p "$PERFECTHASH_LIB_DIR"
+          # The lifecycle test must link without private factory exports.
+          objcopy --localize-symbol=PerfectHashDllCanUnloadNow \
+            "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" \
+            "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a"
+          echo 'outside the SDK' > "$RUNNER_TEMP/isolated/libPerfectHashAsm.a"
+          (set -o pipefail; PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB= \
+            cargo +stable test --workspace 2>&1 | tee "$RUNNER_TEMP/isolated.log")
+          if grep -F 'avoid collisions with scalbn' "$RUNNER_TEMP/isolated.log"; then
+            exit 1
+          fi
+          # The external archive must link with a host defining scalbn.
+          cc -Iperfecthash-sys/vendor/include perfecthash-sys/tests/Threadpool.c "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a" \
+            -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=get_nprocs,--wrap=pthread_key_create \
+            -lm -ldl -lpthread -o "$RUNNER_TEMP/scalbn"
+          "$RUNNER_TEMP/scalbn"
+          # Use the adapted archive as an external SDK. Deny native
+          # thread creation inside a child process after its Rust worker starts.
+          export PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB=
+          # Cargo can put each dependency in its own output directory.
+          manifest="$RUNNER_TEMP/sdk-build.json"
+          cargo +stable build --offline -p perfecthash --message-format=json > "$manifest"
+          rlib() {
+            jq -er --arg name "$1" 'select(.reason=="compiler-artifact" and
+              .target.name==$name) | .filenames[] | select(endswith(".rlib"))' "$manifest"
+          }
+          safe=$(rlib perfecthash)
+          sys=$(rlib perfecthash_sys)
+          lib=$(jq -er 'select(.reason=="build-script-executed" and
+            (.package_id | contains("perfecthash-sys"))) | .linked_paths[] |
+            select(startswith("native=")) | ltrimstr("native=")' "$manifest")
+          rustc +stable --edition=2021 --extern perfecthash="$safe" \
+            -L dependency="$(dirname "$sys")" -L native="$lib" \
+            -C link-arg=-Wl,--wrap=pthread_create,--wrap=get_nprocs \
+            scripts/thread_budget.rs -o "$RUNNER_TEMP/thread_budget"
+          PERFECT_HASH_ONLINE_MAX_CONCURRENCY=4 "$RUNNER_TEMP/thread_budget"
+          # Test both directions of a symlink between a system and a private path.
+          for pair in 'first/.local first/store' 'second/store second/.local'; do
+            read -r alias real <<< "$pair"
+            mkdir -p "$RUNNER_TEMP/$real/lib"
+            cp "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" "$RUNNER_TEMP/$real/lib/"
+            ln -s "$RUNNER_TEMP/$real" "$RUNNER_TEMP/$alias"
+            export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/$alias/lib"
+            cargo +stable build -p perfecthash-sys
+            touch "$PERFECTHASH_LIB_DIR/unrelated"
+            cargo +stable build -p perfecthash-sys --message-format=json |
+              jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          done

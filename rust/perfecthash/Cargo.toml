@@ -1,0 +1,14 @@
+[package]
+name = "perfecthash"
+description = "Runtime perfect hash tables with SIMD batch indexing and exact membership"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["perfect-hash", "mphf", "simd", "jit", "lookup"]
+categories = ["data-structures", "api-bindings"]
+
+[dependencies]
+perfecthash-sys = { path = "../perfecthash-sys", version = "=0.1.0" }

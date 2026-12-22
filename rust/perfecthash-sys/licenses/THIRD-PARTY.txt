@@ -1,0 +1,295 @@
+Bundled native source notices for perfecthash-sys
+=================================================
+
+The PerfectHash BSD 3-Clause license is in vendor/LICENSE. The four files
+listed under apache-2-0-files in Cargo.toml carry Apache-2.0 identifiers.
+The license text is in licenses/Apache-2.0.txt.
+
+NetBSD nbperf
+-------------
+vendor/src/PerfectHash/GraphImpl2.c
+vendor/src/PerfectHash/GraphImpl3.c
+
+Copyright (c) 2009 The NetBSD Foundation, Inc.
+All rights reserved.
+
+This code is derived from software contributed to The NetBSD Foundation
+by Joerg Sonnenberger.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in
+   the documentation and/or other materials provided with the
+   distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE
+COPYRIGHT HOLDERS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
+OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGE.
+
+Decimal conversion
+------------------
+vendor/src/PerfectHash/_dtoa.c
+
+This file credits Mark E. T. Dickinson and Eric V. Smith for modifications
+to dtoa.c for CPython.
+
+PerfectHash adapted CPython's copy of David M. Gay's dtoa.c. It replaced
+Python runtime dependencies with project headers, allocator calls and
+local definitions.
+
+https://www.netlib.org/fp/dtoa.c
+https://github.com/python/cpython/blob/895c9c1d438367722f74f437fda96767d770662b/Python/dtoa.c
+
+The author of this software is David M. Gay.
+
+Copyright (c) 1991, 2000, 2001 by Lucent Technologies.
+
+Permission to use, copy, modify, and distribute this software for any
+purpose without fee is hereby granted, provided that this entire notice
+is included in all copies of any software which is or includes a copy
+or modification of this software and in all copies of the supporting
+documentation for such software.
+
+THIS SOFTWARE IS BEING PROVIDED "AS IS", WITHOUT ANY EXPRESS OR IMPLIED
+WARRANTY.  IN PARTICULAR, NEITHER THE AUTHOR NOR LUCENT MAKES ANY
+REPRESENTATION OR WARRANTY OF ANY KIND CONCERNING THE MERCHANTABILITY
+OF THIS SOFTWARE OR ITS FITNESS FOR ANY PARTICULAR PURPOSE.
+
+https://github.com/python/cpython/blob/895c9c1d438367722f74f437fda96767d770662b/LICENSE
+
+PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2
+--------------------------------------------
+
+1. This LICENSE AGREEMENT is between the Python Software Foundation
+("PSF"), and the Individual or Organization ("Licensee") accessing and
+otherwise using this software ("Python") in source or binary form and
+its associated documentation.
+
+2. Subject to the terms and conditions of this License Agreement, PSF
+hereby grants Licensee a nonexclusive, royalty-free, world-wide
+license to reproduce, analyze, test, perform and/or display publicly,
+prepare derivative works, distribute, and otherwise use Python alone
+or in any derivative version, provided, however, that PSF's License
+Agreement and PSF's notice of copyright, i.e., "Copyright (c) 2001,
+2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012,
+2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020 Python Software
+Foundation; All Rights Reserved" are
+retained in Python alone or in any derivative version prepared by
+Licensee.
+
+3. In the event Licensee prepares a derivative work that is based on
+or incorporates Python or any part thereof, and wants to make
+the derivative work available to others as provided herein, then
+Licensee hereby agrees to include in any such work a brief summary of
+the changes made to Python.
+
+4. PSF is making Python available to Licensee on an "AS IS"
+basis.  PSF MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PSF MAKES NO AND
+DISCLAIMS ANY REPRESENTATION OR WARRANTY OF MERCHANTABILITY OR FITNESS
+FOR ANY PARTICULAR PURPOSE OR THAT THE USE OF PYTHON WILL NOT
+INFRINGE ANY THIRD PARTY RIGHTS.
+
+5. PSF SHALL NOT BE LIABLE TO LICENSEE OR ANY OTHER USERS OF PYTHON
+FOR ANY INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES OR LOSS AS
+A RESULT OF MODIFYING, DISTRIBUTING, OR OTHERWISE USING PYTHON,
+OR ANY DERIVATIVE THEREOF, EVEN IF ADVISED OF THE POSSIBILITY THEREOF.
+
+6. This License Agreement will automatically terminate upon a material
+breach of its terms and conditions.
+
+7. Nothing in this License Agreement shall be deemed to create any
+relationship of agency, partnership, or joint venture between PSF and
+Licensee.  This License Agreement does not grant permission to use PSF
+trademarks or trade name in a trademark sense to endorse or promote
+products or services of Licensee, or any third party.
+
+8. By copying, installing or otherwise using Python, Licensee
+agrees to be bound by the terms and conditions of this License
+Agreement.
+
+vendor/src/PerfectHash/_strtod.c
+
+Adapted from Sprite strtod.
+https://github.com/OSPreservProject/sprite/blob/master/src/lib/c/stdlib/strtod.c
+
+Copyright 1988 Regents of the University of California
+Permission to use, copy, modify, and distribute this
+software and its documentation for any purpose and without
+fee is hereby granted, provided that the above copyright
+notice appear in all copies.  The University of California
+makes no representations about the suitability of this
+software for any purpose.  It is provided "as is" without
+express or implied warranty.
+
+fdlibm
+------
+vendor/src/PerfectHash/_pow.c
+
+The square root commentary credits a May 1986 draft by W. Kahan and
+K. C. Ng. The math routines come from https://www.netlib.org/fdlibm/.
+
+e_sqrt.c, s_copysign.c and s_scalbn.c
+
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+e_pow.c
+
+Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
+
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+Portable Snippets
+-----------------
+vendor/include/PerfectHash/debugbreak.h
+
+Portable Snippets - https://github.com/nemequ/portable-snippets
+Created by Evan Nemerson <evan@nemerson.com>
+
+  To the extent possible under law, the authors have waived all
+  copyright and related or neighboring rights to this code.  For
+  details, see the Creative Commons Zero 1.0 Universal license at
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+Microsoft headers
+-----------------
+vendor/include/PerfectHash/no_sal2.h
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+vendor/include/PerfectHash/PerfectHashEvents.h
+Copyright (c) Microsoft Corporation. All Rights Reserved.
+
+These headers contain copyright notices without separate license terms.
+
+The first header supplies SAL compatibility macros. The second is Message
+Compiler output from vendor/src/PerfectHash/PerfectHashEvents.man.
+
+https://learn.microsoft.com/en-us/cpp/code-quality/understanding-sal
+https://learn.microsoft.com/en-us/windows/win32/wes/message-compiler--mc-exe-
+
+vendor/src/PerfectHash/Rtl.h
+
+The doubly linked list helpers are identified as an excerpt from
+Microsoft's ntddk.h in the Windows Driver Kit.
+https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/
+
+NVIDIA CUDA Driver API
+----------------------
+vendor/src/PerfectHash/Cu.h
+vendor/src/PerfectHash/CuDeviceAttributes.h
+
+Cu.h contains result code descriptions from NVIDIA's CUDA Driver API.
+CuDeviceAttributes.h maps device attribute identifiers.
+
+https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TYPES.html
+https://docs.nvidia.com/cuda/eula/index.html
+
+Tracer (MIT license)
+--------------------
+vendor/src/PerfectHash/SymbolLoader.c
+
+Source project https://github.com/tpn/tracer
+Copyright (c) 2017 Trent Nelson <trent@trent.me>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Additional attribution
+----------------------
+vendor/src/PerfectHash/Graph.c
+
+This 53-bit fraction calculation adapts Isaku Wada's genrand_res53
+from mt19937ar.c.
+https://www.math.sci.hiroshima-u.ac.jp/m-mat/MT/MT2002/CODES/mt19937ar.c
+
+Copyright (C) 1997 - 2002, Makoto Matsumoto and Takuji Nishimura,
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+ 3. The names of its contributors may not be used to endorse or promote
+    products derived from this software without specific prior written
+    permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Other source credits
+--------------------
+vendor/src/PerfectHash/NtThreadpool.h
+
+This header describes private NT thread pool structures. The header and
+the commit that added it identify no upstream source or separate license.
+https://github.com/tpn/perfecthash/commit/a293e15dfe79284b5431fe546ce5d470968e1dff
+
+vendor/include/PerfectHash/PerfectHash.h
+vendor/include/PerfectHash/CompiledPerfectHash.h
+vendor/include/PerfectHash/PerfectHash.inc
+vendor/src/PerfectHash/CompiledPerfectHash_CHeader_RawCString.h
+
+These files use the historical Intel IACA start and end marker conventions.
+The crate includes neither the analyzer nor its marker header.
+https://github.com/tpn/perfecthash/commit/549b69c16d118f57284de5b84943d5835fa58693
+
+vendor/src/PerfectHash/RngPhilox4x32.c
+tests/Philox.c
+
+The crate's independent implementation of Philox-4x32-10 follows section
+4.3 of Salmon et al., "Parallel Random Numbers: As Easy as 1, 2, 3" (SC11).
+The test credits Random123 for the first four words of the zero stream.
+https://www.thesalmons.org/john/random123/papers/random123sc11.pdf
+https://github.com/DEShawResearch/random123/blob/main/tests/kat_vectors

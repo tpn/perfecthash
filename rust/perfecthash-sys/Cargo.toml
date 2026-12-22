@@ -1,0 +1,36 @@
+[package]
+name = "perfecthash-sys"
+description = "Native PerfectHash OnlineJit bindings and bundled RawDog JIT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# This field describes the Rust bindings. The package also includes
+# Apache-2.0 and other native code under the terms in licenses/.
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["perfect-hash", "mphf", "simd", "jit", "ffi"]
+categories = ["external-ffi-bindings", "data-structures"]
+links = "PerfectHashOnlineCore"
+# The staging script places native/Philox.c directly in the vendor tree.
+include = [
+    "src/**", "native/CMakeLists.txt", "native/CtrlC.c",
+    "native/Threadpool.c", "native/RtlOnline.c", "native/Random.c", "tests/**",
+    "build.rs", "LICENSE", "licenses/**", "README.md", "vendor/**",
+]
+
+[package.metadata.perfecthash]
+bundled-source-notices = "licenses/THIRD-PARTY.txt"
+apache-2-0-files = [
+    "vendor/src/PerfectHash/Downsize128.c",
+    "vendor/src/PerfectHash/PerfectHashCompatView.h",
+    "vendor/include/PerfectHash/PerfectHashCudaDeviceView.cuh",
+    "vendor/include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh",
+]
+
+[build-dependencies]
+cmake = "0.1"
+object = { version = "0.41", default-features = false, features = ["read_core", "archive"] }
+
+[dev-dependencies]
+cc = "1"

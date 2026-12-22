@@ -1,0 +1,527 @@
+// Copyright (c) 2026 Trent Nelson <trent@trent.me>
+// SPDX-License-Identifier: BSD-3-Clause
+
+#![doc = include_str!("../README.md")]
+
+mod error;
+mod key;
+
+use error::check;
+pub use error::Error;
+use perfecthash_sys as sys;
+use std::mem::size_of;
+use std::ptr::{self, NonNull};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Exact lookup result for a nonmember.
+pub const MISS: u32 = u32::MAX;
+
+/// The two supported original key widths. This trait is sealed.
+pub trait PerfectHashKey: key::Native {}
+impl PerfectHashKey for u32 {}
+impl PerfectHashKey for u64 {}
+
+/// A table over 32-bit keys.
+pub type Table32 = Table<u32>;
+/// A table over 64-bit keys.
+pub type Table64 = Table<u64>;
+
+/// CHM hash selection. CompactPilot records this ID but uses its own hash.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum HashFunction {
+    MultiplyShiftR = sys::PhOnlineJitHashMultiplyShiftR,
+    MultiplyShiftRX = sys::PhOnlineJitHashMultiplyShiftRX,
+    Mulshrolate2RX = sys::PhOnlineJitHashMulshrolate2RX,
+    Mulshrolate4RX = sys::PhOnlineJitHashMulshrolate4RX,
+    XorShiftMultiplyRX = sys::PhOnlineJitHashXorShiftMultiplyRX,
+    MultiplyXorShiftMultiplyRX = sys::PhOnlineJitHashMultiplyXorShiftMultiplyRX,
+}
+
+/// Table construction algorithm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableMode {
+    /// Bipartite CHM supports zero. 64-bit keys must downsize to 32 bits.
+    Chm01,
+    /// Bucket and pilot solver with full-width 64-bit support.
+    CompactPilot,
+}
+
+impl TableMode {
+    fn solver_concurrency(self, requested: u32) -> u32 {
+        // Unadapted CompactPilot pools may create detached workers when
+        // the host overrides pthread defaults. A failed join would then
+        // let them access the solver's stack after table creation returns.
+        match self {
+            // CHM workers race on shared graph and context state.
+            Self::Chm01 => 1,
+            Self::CompactPilot if cfg!(unix) && !sys::BUNDLED => 1,
+            Self::CompactPilot => requested,
+        }
+    }
+
+    fn check_count(self, count: usize) -> Result<(), Error> {
+        // CHM rounds the number of edges up to a power of two and uses
+        // twice as many vertices. Both counts must fit in native u32s.
+        let max = match self {
+            Self::Chm01 => 1 << 30,
+            Self::CompactPilot => u32::MAX as usize,
+        };
+        match count {
+            0 => Err(Error::EmptyKeys),
+            n if n > max => Err(Error::TooManyKeys),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[test]
+fn construction_limits_follow_solver_and_sdk() {
+    for requested in [0, 1, 4] {
+        let pilot = if sys::BUNDLED || cfg!(windows) {
+            requested
+        } else {
+            1
+        };
+        assert_eq!(TableMode::CompactPilot.solver_concurrency(requested), pilot);
+        assert_eq!(TableMode::Chm01.solver_concurrency(requested), 1);
+    }
+}
+
+#[test]
+fn key_count_limits() {
+    for (mode, limit) in [
+        (TableMode::Chm01, 1 << 30),
+        (TableMode::CompactPilot, u32::MAX as usize),
+    ] {
+        assert_eq!(mode.check_count(0), Err(Error::EmptyKeys));
+        assert_eq!(mode.check_count(limit), Ok(()));
+        assert_eq!(mode.check_count(limit + 1), Err(Error::TooManyKeys));
+    }
+}
+
+/// Native JIT selection. The bundled build supports RawDog. Explicit LLVM
+/// requests fail for bipartite Chm01 and CompactPilot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Backend {
+    Auto = sys::PhOnlineJitBackendAuto,
+    RawDog = sys::PhOnlineJitBackendRawDogJit,
+    Llvm = sys::PhOnlineJitBackendLlvmJit,
+}
+
+/// Logical keys per batch. Instruction width depends on the target CPU.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum VectorWidth {
+    /// Native default (scalar for Chm01, 16 for CompactPilot).
+    Auto = 0,
+    Scalar = 1,
+    X2 = 2,
+    X4 = 4,
+    X8 = 8,
+    X16 = 16,
+}
+
+/// Combine flags with `|`. The default is empty.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CompileFlags(u32);
+
+impl CompileFlags {
+    /// Reject an unsupported logical width instead of accepting a narrower one.
+    pub const STRICT_VECTOR_WIDTH: Self = Self(sys::PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH);
+    /// Request software prefetch for batches.
+    pub const PREFETCH_BATCH: Self = Self(sys::PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH);
+    /// Require the CompactPilot D32 ring (Auto or X16, AVX2/AVX-512 or NEON).
+    pub const DEEP_PREFETCH_BATCH: Self = Self(sys::PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH);
+}
+
+impl std::ops::BitOr for CompileFlags {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+// ComponentRelease tears down shared components only when the first
+// factory closes. Retain that factory until the last overlapping context
+// (including all of its tables) has gone away. Count ContextInner objects,
+// not Arc references, so the last drop and a concurrent open are serialized.
+struct Factories {
+    first: Option<NonNull<sys::PH_ONLINE_JIT_CONTEXT>>,
+    live: usize,
+}
+
+// SAFETY: handles are thread independent and only accessed under the lock.
+unsafe impl Send for Factories {}
+
+// Queries only read a stable table and never acquire this lock.
+fn lifecycle() -> MutexGuard<'static, Factories> {
+    static LOCK: Mutex<Factories> = Mutex::new(Factories {
+        first: None,
+        live: 0,
+    });
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct ContextInner(NonNull<sys::PH_ONLINE_JIT_CONTEXT>);
+
+// SAFETY: The native handles have no thread affinity. Every access to this
+// context, including destruction on the last owner's thread, holds lifecycle().
+unsafe impl Send for ContextInner {}
+unsafe impl Sync for ContextInner {}
+
+impl Drop for ContextInner {
+    fn drop(&mut self) {
+        let mut factories = lifecycle();
+        factories.live -= 1;
+        if factories.first != Some(self.0) {
+            // SAFETY: last Arc, all dependent tables have been released.
+            unsafe { sys::PhOnlineJitClose(self.0.as_ptr()) }
+        }
+        if factories.live == 0 {
+            // SAFETY: no context can use this retained handle again.
+            let first = factories.first.take().unwrap();
+            unsafe { sys::PhOnlineJitClose(first.as_ptr()) }
+        }
+    }
+}
+
+/// Owns the native factory. Compiled tables keep it alive independently.
+pub struct Context(Arc<ContextInner>);
+
+impl Context {
+    /// Open a factory and check the native hash ABI.
+    pub fn new() -> Result<Self, Error> {
+        let mut factories = lifecycle();
+        // SAFETY: no inputs or preconditions.
+        let version = unsafe { sys::PhOnlineJitGetHashAbiVersion() };
+        if version != sys::PH_ONLINE_JIT_HASH_ABI_VERSION {
+            return Err(Error::IncompatibleAbi(version));
+        }
+        let mut context = ptr::null_mut();
+        // SAFETY: writable out pointer, transferred to exactly one owner.
+        check(unsafe { sys::PhOnlineJitOpen(&mut context) })?;
+        let handle = NonNull::new(context).ok_or(Error::InvalidTable)?;
+        factories.first.get_or_insert(handle);
+        factories.live += 1;
+        Ok(Self(Arc::new(ContextInner(handle))))
+    }
+
+    /// Start with Chm01, MultiplyShiftRX, RawDog and a requested width of 16.
+    pub fn builder(&mut self) -> TableBuilder<'_> {
+        TableBuilder {
+            context: &self.0,
+            mode: TableMode::Chm01,
+            hash: HashFunction::MultiplyShiftRX,
+            backend: Backend::RawDog,
+            width: VectorWidth::X16,
+            flags: CompileFlags::default(),
+            max_concurrency: 0,
+        }
+    }
+}
+
+/// Exclusively borrows its context until compilation finishes.
+#[must_use]
+pub struct TableBuilder<'a> {
+    context: &'a Arc<ContextInner>,
+    mode: TableMode,
+    hash: HashFunction,
+    backend: Backend,
+    width: VectorWidth,
+    flags: CompileFlags,
+    max_concurrency: u32,
+}
+
+impl TableBuilder<'_> {
+    /// Choose the solver.
+    pub fn mode(mut self, mode: TableMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    /// Select a curated hash.
+    pub fn hash_function(mut self, hash: HashFunction) -> Self {
+        self.hash = hash;
+        self
+    }
+
+    /// Choose the compilation backend.
+    pub fn backend(mut self, backend: Backend) -> Self {
+        self.backend = backend;
+        self
+    }
+
+    /// Set the requested logical batch width.
+    pub fn vector_width(mut self, width: VectorWidth) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Replace the set of compile flags.
+    pub fn compile_flags(mut self, flags: CompileFlags) -> Self {
+        self.flags = flags;
+        self
+    }
+
+    /// Cap CompactPilot construction workers (zero selects the native default).
+    /// Chm01 always uses a single solver to avoid shared graph races.
+    /// External Unix SDKs also use one CompactPilot worker because the host
+    /// can override thread join behavior. This cap never limits queries.
+    pub fn max_concurrency(mut self, limit: u32) -> Self {
+        self.max_concurrency = limit;
+        self
+    }
+
+    /// Solve and compile a nonempty set of distinct keys. The returned table
+    /// owns its verification data and has no borrow of the input or context.
+    ///
+    /// For external Unix SDKs, Chm01 requires failure-safe thread pools.
+    /// Legacy pools may terminate the process under thread limits before
+    /// the requested solver concurrency takes effect.
+    pub fn compile<K: PerfectHashKey>(self, keys: &[K]) -> Result<Table<K>, Error> {
+        self.mode.check_count(keys.len())?;
+
+        // Older SDKs can leave a stack pointer in native TLS on early
+        // CHM failures. Isolate those calls until the worker exits. The
+        // bundled library clears its TLS on every creation exit.
+        let mut table = match self.mode {
+            TableMode::Chm01 if !sys::BUNDLED => std::thread::scope(|scope| {
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, || self.create(keys))
+                    .map_err(|_| Error::WorkerUnavailable)?
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })?,
+            TableMode::Chm01 | TableMode::CompactPilot => self.create(keys)?,
+        };
+        // Both solvers can assign slots in a different order from the input.
+        // Packed entries select the native prefetch producer for D32 exact lookup.
+        table
+            .entries
+            .try_reserve_exact(keys.len())
+            .map_err(|_| Error::AllocationFailed)?;
+        table.entries.resize(keys.len(), keys[0].entry(MISS));
+        let mut slots = [0; 512];
+        for chunk in keys.chunks(slots.len()) {
+            table.batch(chunk, &mut slots[..chunk.len()])?;
+            for (&key, &slot) in chunk.iter().zip(&slots) {
+                let entry = table
+                    .entries
+                    .get_mut(slot as usize)
+                    .ok_or(Error::InvalidTable)?;
+                if K::slot(entry) != MISS {
+                    return Err(Error::InvalidTable);
+                }
+                *entry = key.entry(slot);
+            }
+        }
+        Ok(table)
+    }
+
+    fn create<K: PerfectHashKey>(&self, keys: &[K]) -> Result<Table<K>, Error> {
+        let flags = match self.mode {
+            TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+            TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+        };
+        let concurrency = self.mode.solver_concurrency(self.max_concurrency);
+        let lock = lifecycle();
+        let context = self.context.0.as_ptr();
+        let mut raw = ptr::null_mut();
+        // SAFETY: exclusive lifecycle access, valid original-width keys for
+        // the entire call. Neither solver retains the input slice.
+        unsafe {
+            check(sys::PhOnlineJitSetMaxConcurrency(context, concurrency))?;
+            check(K::CREATE(
+                context,
+                self.hash as u32,
+                keys.as_ptr(),
+                keys.len() as u64,
+                flags,
+                &mut raw,
+            ))?;
+        }
+        let mut table = Table {
+            raw: NonNull::new(raw).ok_or(Error::InvalidTable)?,
+            _context: Arc::clone(self.context),
+            entries: Vec::new(),
+            backend: Backend::Auto,
+            width: VectorWidth::Auto,
+        };
+        let (mut backend, mut width) = (0, 0);
+        // SAFETY: uniquely owned, unpublished table and writable outputs.
+        let status = unsafe {
+            sys::PhOnlineJitCompileTableEx(
+                context,
+                raw,
+                self.backend as u32,
+                self.width as u32,
+                sys::PhOnlineJitMaxIsaAuto,
+                self.flags.0,
+                &mut backend,
+                &mut width,
+            )
+        };
+        // Release before propagating errors: Table::drop takes the same lock.
+        drop(lock);
+        check(status)?;
+        table.width = match width {
+            1 => VectorWidth::Scalar,
+            2 => VectorWidth::X2,
+            4 => VectorWidth::X4,
+            8 => VectorWidth::X8,
+            16 => VectorWidth::X16,
+            _ => return Err(Error::InvalidTable),
+        };
+        table.backend = match backend {
+            sys::PhOnlineJitBackendAuto => Backend::Auto,
+            sys::PhOnlineJitBackendRawDogJit => Backend::RawDog,
+            sys::PhOnlineJitBackendLlvmJit => Backend::Llvm,
+            _ => return Err(Error::InvalidTable),
+        };
+        Ok(table)
+    }
+}
+
+/// Immutable JIT code and packed slot verification data, safe to share across threads.
+pub struct Table<K: PerfectHashKey> {
+    raw: NonNull<sys::PH_ONLINE_JIT_TABLE>,
+    _context: Arc<ContextInner>,
+    entries: Vec<K::Entry>,
+    backend: Backend,
+    width: VectorWidth,
+}
+
+// SAFETY: PerfectHashOnlineJit.h permits concurrent lookups on stable
+// tables. Compilation finishes before publication. There is no recompile,
+// the verification entries are immutable, and Drop requires exclusive access.
+// Native per-query scratch lives on the calling thread's stack.
+unsafe impl<K: PerfectHashKey> Send for Table<K> {}
+unsafe impl<K: PerfectHashKey> Sync for Table<K> {}
+
+impl<K: PerfectHashKey> Drop for Table<K> {
+    fn drop(&mut self) {
+        let _lock = lifecycle();
+        // SAFETY: sole owner, no outstanding queries. The context Arc is
+        // dropped after this method returns and releases the lock.
+        unsafe { sys::PhOnlineJitReleaseTable(self.raw.as_ptr()) }
+    }
+}
+
+impl<K: PerfectHashKey> Table<K> {
+    /// Effective logical width selected by the native compiler.
+    pub fn vector_width(&self) -> VectorWidth {
+        self.width
+    }
+
+    /// Effective backend. Auto indicates portable CompactPilot lookup.
+    pub fn backend(&self) -> Backend {
+        self.backend
+    }
+
+    fn batch(&self, keys: &[K], out: &mut [u32]) -> Result<(), Error> {
+        if keys.len() != out.len() {
+            return Err(Error::LengthMismatch);
+        }
+        if keys.is_empty() {
+            return Ok(());
+        }
+        // SAFETY: matching key width, equal lengths, disjoint slices.
+        check(unsafe {
+            K::BATCH(
+                self.raw.as_ptr(),
+                keys.as_ptr(),
+                keys.len(),
+                out.as_mut_ptr(),
+            )
+        })
+    }
+
+    /// Write the slot for each member and [`MISS`] otherwise. Both slices
+    /// must have the same length. Compares full original keys, even for CHM
+    /// projections. Calls PhOnlineJitLookupExact32 or PhOnlineJitLookupExact64.
+    pub fn lookup_exact(&self, keys: &[K], out: &mut [u32]) -> Result<(), Error> {
+        if keys.len() != out.len() {
+            return Err(Error::LengthMismatch);
+        }
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let verify = sys::PH_ONLINE_JIT_VERIFY {
+            SizeOfStruct: size_of::<sys::PH_ONLINE_JIT_VERIFY>() as u32,
+            NumberOfSlots: self.entries.len(),
+            Entries: self.entries.as_ptr().cast(),
+            ..Default::default()
+        };
+        // SAFETY: sealed K selects matching entry layout, verification
+        // data spans all slots and lives through this synchronous call.
+        check(unsafe {
+            K::LOOKUP(
+                self.raw.as_ptr(),
+                keys.as_ptr(),
+                keys.len(),
+                &verify,
+                out.as_mut_ptr(),
+            )
+        })
+    }
+
+    /// Return a member's slot or `None` for a miss.
+    pub fn lookup_one(&self, key: K) -> Result<Option<u32>, Error> {
+        let mut out = [MISS];
+        self.lookup_exact(&[key], &mut out)?;
+        Ok((out[0] != MISS).then_some(out[0]))
+    }
+}
+
+impl Table32 {
+    /// Width-specific spelling of [`Self::lookup_exact`].
+    #[inline]
+    pub fn lookup_exact_32(&self, keys: &[u32], out: &mut [u32]) -> Result<(), Error> {
+        self.lookup_exact(keys, out)
+    }
+
+    /// Fast index for a known member. For arbitrary keys use [`Self::lookup_one`].
+    /// A nonmember can alias a member or yield an out-of-range slot.
+    #[inline]
+    pub fn index(&self, key: u32) -> u32 {
+        let mut slot = MISS;
+        // SAFETY: stable 32-bit table and writable slot.
+        let status = unsafe { sys::PhOnlineJitIndex32(self.raw.as_ptr(), key, &mut slot) };
+        if status < 0 {
+            MISS
+        } else {
+            slot
+        }
+    }
+
+    /// Index known members without allocating. OnlineJit dispatches to
+    /// the compiled batch kernel (x16/x8/x4/x2 plus a scalar tail) in a
+    /// single call so that prefetch can look ahead across vector boundaries.
+    pub fn index_many(&self, keys: &[u32], out: &mut [u32]) -> Result<(), Error> {
+        self.batch(keys, out)
+    }
+}
+
+impl Table64 {
+    /// Width-specific spelling of [`Self::lookup_exact`].
+    #[inline]
+    pub fn lookup_exact_64(&self, keys: &[u64], out: &mut [u32]) -> Result<(), Error> {
+        self.lookup_exact(keys, out)
+    }
+
+    /// Index a known member. Use [`Self::lookup_one`] to check membership.
+    #[inline]
+    pub fn index64(&self, key: u64) -> Result<u32, Error> {
+        let mut slot = MISS;
+        // SAFETY: stable 64-bit table and writable slot.
+        check(unsafe { sys::PhOnlineJitIndex64(self.raw.as_ptr(), key, &mut slot) })?;
+        Ok(slot)
+    }
+
+    /// Index known members through the native 64-bit batch kernel.
+    pub fn index_many(&self, keys: &[u64], out: &mut [u32]) -> Result<(), Error> {
+        self.batch(keys, out)
+    }
+}
