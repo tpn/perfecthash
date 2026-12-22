@@ -173,6 +173,30 @@ jobs:
             PATH="$RUNNER_TEMP/no-nm:$PATH" cargo +stable test -p perfecthash --test tables
           done
 
+          # Each standalone core must also work alone, beside an unusable
+          # assembly archive and a shared library for the wrong machine.
+          for kind in merged portable; do
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/$kind-only"
+            lib="$PERFECTHASH_PREFIX/lib"
+            core_dir="$lib/$(gcc -print-multiarch)"
+            mkdir -p "$core_dir"
+            cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+            cp "$RUNNER_TEMP/$kind/lib64/libPerfectHashOnlineCore.a" "$core_dir/"
+            echo 'stale' > "$core_dir/libPerfectHashAsm.a"
+            cp "$shared" "$lib/"
+            # Mark this copy as EM_AARCH64 in the ELF header.
+            printf '\267\000' | dd of="$lib/libPerfectHashOnlineCore.so" bs=1 seek=18 conv=notrunc
+            cargo +stable test -p perfecthash --test tables
+          done
+
+          # When an archive does require assembly, skip a stale companion
+          # beside it in favour of the working one at the SDK library root.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/split"
+          cp -r "$RUNNER_TEMP/merged-only" "$PERFECTHASH_PREFIX"
+          cp "$multiarch/libPerfectHashOnlineCore.a" "$PERFECTHASH_PREFIX/lib/$(gcc -print-multiarch)/"
+          cp "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$PERFECTHASH_PREFIX/lib/"
+          cargo +stable test -p perfecthash --test tables
+
           # Start with only lib, then add a preferred shared library in lib64.
           export PERFECTHASH_PREFIX="$RUNNER_TEMP/reverse"
           export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib64"

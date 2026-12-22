@@ -185,8 +185,14 @@ fn sdk_root(dir: &Path) -> &Path {
 
 // PerfectHashAsm is built only on x86-64. SDKs can keep it beside Core,
 // in a sibling configuration or at the root of a multiarch library tree.
-fn find_asm(dir: &Path, name: &str, root: Option<&Path>) -> Option<PathBuf> {
-    if dir.join(name).is_file() {
+fn find_asm(
+    dir: &Path,
+    name: &str,
+    root: Option<&Path>,
+    accept: impl Fn(&Path) -> bool,
+) -> Option<PathBuf> {
+    let usable = |path: &Path| path.join(name).is_file() && accept(&path.join(name));
+    if usable(dir) {
         return Some(dir.to_owned());
     }
     let root = root?;
@@ -201,7 +207,7 @@ fn find_asm(dir: &Path, name: &str, root: Option<&Path>) -> Option<PathBuf> {
     if lib != root {
         paths.extend(sdk_dirs(root, true));
     }
-    paths.into_iter().find(|p| p.join(name).is_file())
+    paths.into_iter().find(|p| usable(p))
 }
 
 // Also notice new files (a missing assembly companion or a preferred
@@ -227,10 +233,38 @@ fn watch_sdk(tree: &Path) {
     }
 }
 
-// Resolve references across all members of a Linux x86-64 SDK. Either a
+fn matches_linux_target(file: object::Architecture, arch: &str) -> bool {
+    matches!(
+        (file, arch),
+        (object::Architecture::X86_64, "x86_64") | (object::Architecture::Aarch64, "aarch64")
+    )
+}
+
+fn linux_shared(path: &Path, arch: &str) -> bool {
+    use object::read::elf::ElfFile64;
+    use object::{Object, ObjectSymbol};
+
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(file) = ElfFile64::<object::LittleEndian>::parse(&*bytes) else {
+        return false;
+    };
+    file.kind() == object::ObjectKind::Dynamic
+        && matches_linux_target(file.architecture(), arch)
+        && file.dynamic_symbols().any(|symbol| {
+            symbol.is_global()
+                && !symbol.is_undefined()
+                && symbol
+                    .name_bytes()
+                    .is_ok_and(|name| name == b"PhOnlineJitOpen")
+        })
+}
+
+// Resolve references across all members of a Linux SDK. Either a
 // companion or the core archive itself can define the assembly routines.
 // Leave unknown formats (such as LTO bitcode) available as fallbacks.
-fn complete_sdk(core: &Path, companion: Option<&Path>) -> Option<bool> {
+fn complete_sdk(core: &Path, companion: Option<&Path>, arch: &str) -> Option<bool> {
     use object::read::elf::ElfFile64;
     use object::{Object, ObjectSymbol};
     use std::collections::HashSet;
@@ -243,7 +277,7 @@ fn complete_sdk(core: &Path, companion: Option<&Path>) -> Option<bool> {
         for member in archive.members() {
             let data = member.ok()?.data(&*bytes).ok()?;
             let file = ElfFile64::<object::LittleEndian>::parse(data).ok()?;
-            if file.architecture() != object::Architecture::X86_64 {
+            if !matches_linux_target(file.architecture(), arch) {
                 return Some(false);
             }
             for symbol in file.symbols().filter(|s| s.is_global()) {
@@ -304,7 +338,11 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             vec![dir.to_owned(), dir.join("static")]
         };
         for subdir in paths {
-            if !windows && external && subdir.join(shared).is_file() {
+            if !windows
+                && external
+                && subdir.join(shared).is_file()
+                && (os != "linux" || linux_shared(&subdir.join(shared), arch))
+            {
                 watch(&subdir.join(shared));
                 println!("cargo:rustc-link-search=native={}", subdir.display());
                 println!("cargo:rustc-link-lib=dylib=PerfectHashOnlineCore");
@@ -315,19 +353,43 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             }
         }
     }
-    if external && os == "linux" && arch == "x86_64" && archives.len() > 1 {
-        archives.sort_by_cached_key(|(dir, root)| {
-            let companion = find_asm(dir, asm, *root).map(|path| path.join(asm));
-            let rank = match complete_sdk(&dir.join(archive), companion.as_deref()) {
-                Some(true) => 0,
-                None => 1,
-                Some(false) => 2,
+    // Prefer a fully resolved ELF installation over an opaque archive.
+    // Look for assembly only when the core actually needs it.
+    let mut candidates = Vec::new();
+    for (dir, root) in archives {
+        if external && os == "linux" {
+            let core = dir.join(archive);
+            match complete_sdk(&core, None, arch) {
+                Some(true) => candidates.push((false, dir, None)),
+                Some(false) if arch == "x86_64" => {
+                    if let Some(pair) = find_asm(&dir, asm, root, |path| {
+                        complete_sdk(&core, Some(path), arch) == Some(true)
+                    }) {
+                        candidates.push((false, dir, Some(pair)));
+                    }
+                }
+                Some(false) => {}
+                None => {
+                    let pair = if arch == "x86_64" {
+                        find_asm(&dir, asm, root, |_| true)
+                    } else {
+                        None
+                    };
+                    candidates.push((true, dir, pair));
+                }
+            }
+        } else {
+            let pair = if windows {
+                find_asm(&dir, asm, root, |_| true)
+            } else {
+                None
             };
-            (rank, companion.is_none())
-        });
+            candidates.push((false, dir, pair));
+        }
     }
+    candidates.sort_by_key(|(opaque, _, _)| *opaque);
     let mut missing_asm = false;
-    for (subdir, root) in archives {
+    for (_, subdir, asm_dir) in candidates {
         let import = if windows && external {
             let Some(import) = windows_import(&subdir.join(archive)) else {
                 continue;
@@ -338,11 +400,6 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             import
         } else {
             false
-        };
-        let asm_dir = if !import && arch == "x86_64" {
-            find_asm(&subdir, asm, root)
-        } else {
-            None
         };
         if windows && !import && asm_dir.is_none() {
             missing_asm = true;
@@ -361,8 +418,18 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             if external {
                 watch(&asm_dir.join(asm));
             }
-            println!("cargo:rustc-link-search=native={}", asm_dir.display());
-            println!("cargo:rustc-link-lib=static=PerfectHashAsm");
+            if os == "linux" && subdir != asm_dir && subdir.join(asm).is_file() {
+                // The linker would otherwise take a rejected archive in
+                // the core's search directory before the validated one.
+                let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+                std::fs::copy(asm_dir.join(asm), out.join("libPerfectHashAsmRust.a"))
+                    .expect("Cannot stage the selected assembly archive");
+                println!("cargo:rustc-link-search=native={}", out.display());
+                println!("cargo:rustc-link-lib=static=PerfectHashAsmRust");
+            } else {
+                println!("cargo:rustc-link-search=native={}", asm_dir.display());
+                println!("cargo:rustc-link-lib=static=PerfectHashAsm");
+            }
         }
         // Only external Unix archives may use the upstream C++ pool.
         if external && !windows {
@@ -394,6 +461,9 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
         !missing_asm,
         "The x64 MSVC archive requires PerfectHashAsm.lib"
     );
+    if os == "linux" {
+        panic!("No usable {arch} OnlineCore library in {dirs:?}. Check the ELF architecture and any PerfectHashAsm dependency (RtlCopyPages_AVX2).");
+    }
     match force_static {
         Some(true) => {
             panic!("PERFECTHASH_STATIC=1 requires a static PerfectHashOnlineCore.lib in {dirs:?}")

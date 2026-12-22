@@ -37,9 +37,10 @@ a library to such a tree, use `cargo clean -p perfecthash-sys` to repeat
 discovery.
 
 On Unix, a shared library in any eligible SDK directory takes precedence
-over static archives. When multiple Linux x86-64 static archives are
-available, discovery inspects ELF symbols to prefer archives whose
-assembly dependencies are satisfied. Use
+over static archives. On Linux use ELF libraries for the target
+architecture. Discovery checks for the OnlineJit entry point and
+links assembly only when required by the selected native objects.
+Unrecognized archive formats are considered last. Use
 `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to point to a
 separate static installation.
 
