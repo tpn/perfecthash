@@ -41,6 +41,14 @@ unsafe extern "C" fn __wrap_pthread_create(
 fn main() -> Result<(), Error> {
     let mut context = Context::new()?;
     let keys: Vec<u32> = (0..257).collect();
+    // Exhaust the allowance before spawning the scoped Rust worker.
+    // Restore it and reuse the very same context after the failed build.
+    ATTEMPTS.store(1, SeqCst);
+    assert!(matches!(
+        context.builder().compile(&keys),
+        Err(Error::WorkerUnavailable)
+    ));
+    assert_eq!(ATTEMPTS.load(SeqCst), 2);
     for (limit, expected) in [(1, 1), (4, 2)] {
         ATTEMPTS.store(0, SeqCst);
         let table = context.builder().max_concurrency(limit).compile(&keys)?;

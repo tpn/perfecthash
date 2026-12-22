@@ -219,7 +219,16 @@ fn dedicated_sdk(tree: &Path) -> bool {
                 p.ends_with(".local") || p.ends_with(".linuxbrew") || p.join("conda-meta").is_dir()
             })
     };
-    !shared(tree) && tree.canonicalize().is_ok_and(|path| !shared(&path))
+    // A project may install the SDK alongside Cargo's target directory.
+    // Never watch our own outputs, including through a prefix symlink.
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    if shared(tree) || out.starts_with(tree) {
+        return false;
+    }
+    match (tree.canonicalize(), out.canonicalize()) {
+        (Ok(path), Ok(out)) => !shared(&path) && !out.starts_with(path),
+        _ => false,
+    }
 }
 
 fn watch_sdk(tree: &Path) {
@@ -648,7 +657,6 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     // Repacking a GCC slim-LTO archive into an rlib loses the plugin's
     // symbol index. Let the target linker consume external Unix SDKs intact.
     let kind = if windows { "static" } else { "static:-bundle" };
-    let mut failed_scripts = std::collections::HashSet::new();
     let mut failures = String::new();
     for (import, dir, root) in candidates {
         let (filename, name, linkage) = if import {
@@ -685,6 +693,9 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 }
                 link.libs.push(format!("{kind}=PerfectHashRustAsm"));
             }
+            // A failed standalone or wrong-architecture Core says
+            // nothing about the runtime of another archive pair.
+            let mut retry_runtime = false;
             let requested = runtime.as_deref().filter(|_| !import);
             for runtime in runtimes(os, root, &dir, companion.as_deref(), requested) {
                 let mut probe = link.clone();
@@ -702,17 +713,12 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 if let Some(path) = &dependencies {
                     track_probe(&out, (&core, &companion), &runtime, path, result.is_ok());
                     if let Runtime::Local(file) = &runtime {
-                        if result.is_ok() {
-                            // A later companion may satisfy the same script.
-                            failed_scripts.remove(file);
-                        } else if runtime_script(file) {
-                            failed_scripts.insert(file.clone());
-                        }
+                        retry_runtime |= result.is_err() && runtime_script(file);
                     }
                 }
                 match result {
                     Ok(()) => {
-                        if !failed_scripts.is_empty() {
+                        if retry_runtime {
                             // A missing path makes Cargo retry discovery until
                             // the preferred runtime works or is removed.
                             watch(&out.join("retry-runtime-discovery"));

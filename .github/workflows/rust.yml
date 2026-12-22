@@ -186,8 +186,16 @@ jobs:
           check_runtime "$RUNNER_TEMP/static/lib/libph_test_cxx.so"
           ar rcs "$backing"
           check_runtime "$runtime"
+          CXXSTDLIB=ph_test_cxx cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
           CXXSTDLIB=ph_test_cxx cargo +stable test -p perfecthash --test tables
           mv "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/static/"
+          # The standalone probe used the root script. Once assembly
+          # is found, its adjacent runtime wins and stays fresh.
+          mv "$runtime" "$RUNNER_TEMP/static/lib/static/"
+          check_runtime "$RUNNER_TEMP/static/lib/static/libph_test_cxx.so"
+          CXXSTDLIB=ph_test_cxx cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
           # If no SDK runtime works, the platform default can still link.
           echo 'stale' > "$PERFECTHASH_LIB_DIR/libstdc++.so"
           CXXSTDLIB=stdc++ cargo +stable test --workspace
@@ -212,6 +220,19 @@ jobs:
           shared="$RUNNER_TEMP/sdk/lib/$(gcc -print-multiarch)/libPerfectHashOnlineCore.so"
           cp "$shared" "$multiarch/"
           check_shared
+
+          # A Cargo target inside a project SDK must not invalidate itself.
+          nested="$RUNNER_TEMP/project"
+          mkdir -p "$nested/lib"
+          cp -r "$RUNNER_TEMP/sdk/include" "$nested/"
+          cp "$shared" "$nested/lib/"
+          ln -s "$nested" "$RUNNER_TEMP/project-sdk"
+          (
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/project-sdk"
+            cargo +stable build -p perfecthash-sys --target-dir "$nested/target"
+            cargo +stable build -p perfecthash-sys --target-dir "$nested/target" --message-format=json |
+              jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          )
 
           # A misleading .so script must not outrank a real shared
           # library, even if it could link the standalone static Core.
@@ -251,7 +272,13 @@ jobs:
           cp -r "$RUNNER_TEMP/alternate/lib64/." "$PERFECTHASH_PREFIX/lib64/"
           mkdir "$PERFECTHASH_PREFIX/lib"
           cp -r "$mixed" "$PERFECTHASH_PREFIX/lib/"
+          # A valid runtime beside an incomplete Core must not cause
+          # repeated rebuilds of the working pair in lib64.
+          echo 'INPUT(-lstdc++)' > "$PERFECTHASH_PREFIX/lib/libstdc++.so"
           cargo +stable test -p perfecthash --test tables
+          cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          rm "$PERFECTHASH_PREFIX/lib/libstdc++.so"
 
           # A standalone archive may contain the assembly definitions or
           # use the C fallbacks. Both must outrank an incomplete archive.

@@ -40,9 +40,10 @@ If a prefix contains only one of `lib` and `lib64`, this includes the
 prefix itself to detect creation of the other directory. Updates to
 unrelated files there can also trigger rebuilds. Use an explicit library
 directory to narrow the search. Under `/usr`, system library directories, Homebrew, Conda and
-`~/.local`, Cargo watches the selected libraries individually. After adding
-a library to such a tree, use `cargo clean -p perfecthash-sys` to repeat
-discovery.
+`~/.local`, Cargo watches the selected libraries individually. It also
+skips recursive watches of directories containing Cargo build output.
+After adding a library to an unwatched directory, use
+`cargo clean -p perfecthash-sys` to repeat discovery.
 
 For an installed SDK, the build script asks the target Rust linker to
 resolve all host symbols. It never executes the probe. Unix discovery
@@ -58,9 +59,10 @@ of Core or Asm are skipped. The build uses GNU linker
 C++ runtimes may use platform linker scripts with normal linker search
 rules. Linkers with `--dependency-file` also let Cargo watch their backing
 files. Replacing one with older linkers may require cleaning the sys crate.
-If a local runtime script fails and another runtime works, Cargo repeats
-discovery on subsequent builds until the script is repaired. Failed
-links may leave no record of the script's dependencies.
+If a local runtime script fails but a different runtime works with the
+same archives, Cargo retries discovery on later builds until repair.
+For rejected archive combinations, rerun discovery after repairing
+external inputs. Failed links may leave no record of those dependencies.
 LTO archives need a compatible target linker.
 For example, on GNU/Linux with GCC slim LTO, set both `RUSTFLAGS` and
 `RUSTDOCFLAGS` to `-C link-arg=-fuse-ld=bfd` when using the GCC driver.
