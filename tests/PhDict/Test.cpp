@@ -40,11 +40,19 @@ extern "C" int TestPhDictC(void);
 #include <fcntl.h>
 #include <sys/stat.h>
 
+// Older glibc and large-file builds redirect lstat to other symbols.
+#if defined(__GLIBC__) && !defined(__USE_FILE_OFFSET64)
+#if __GLIBC_PREREQ(2, 33)
+#define PH_DICT_TEST_LSTAT
+#endif
+#endif
+
 static bool FailMetadata;
 extern "C" int __real_lstat(const char *, struct stat *);
 extern "C" int __wrap_lstat(const char *Path, struct stat *Info)
 {
     if (FailMetadata) {
+        FailMetadata = false;
         errno = EIO;
         return -1;
     }
@@ -533,15 +541,9 @@ void RoundTrip(const char *Path)
         CHECK(PhDictWriteFile(Built.Get(), MissingParent.c_str()) ==
               PH_DICT_IO_ERROR);
 #ifndef _WIN32
-        // A dangling symlink is an existing directory entry. Neither a
-        // successful metadata check nor an I/O failure may replace it.
+        // A dangling symlink is an existing directory entry.
         std::filesystem::create_symlink("absent", Name);
         CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
-#ifdef PH_DICT_TEST_RETRY
-        FailMetadata = true;
-        CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
-        FailMetadata = false;
-#endif
         CHECK(std::filesystem::read_symlink(Name) == "absent");
         CHECK(std::filesystem::remove(Name));
 #endif
@@ -549,6 +551,13 @@ void RoundTrip(const char *Path)
         PH_DICT *Bad = Built.Get();
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);
 #ifdef PH_DICT_TEST_RETRY
+#ifdef PH_DICT_TEST_LSTAT
+        // This regular file is replaceable. The injected error must be
+        // consumed and the original bytes must survive both failures.
+        FailMetadata = true;
+        CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
+        CHECK(!FailMetadata);
+#endif
         CloseOnExec = false;
         FailWrite = true;
         CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);

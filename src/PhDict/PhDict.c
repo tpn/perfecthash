@@ -433,6 +433,8 @@ PhDictBuild(
     Dict->Bytes = Data;
     memcpy(Data, &Header, sizeof(Header));
     memcpy(Data + Dict->Table, Packed, PackedSize);
+    PhOnlineJitFreeCudaTableData(Packed);
+    Packed = NULL;
 
     for (Index = 0; Index < Count; Index++) {
         Row = Rows ? Rows[Index] : (uint32_t)Index;

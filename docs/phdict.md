@@ -47,15 +47,17 @@ equality, including after a tag match.
 blob. Keep that entire span valid and unchanged until `PhDictClose`.
 `PhDictOpenFile` owns a read-only mapping. Never modify or truncate a
 mapped file in place. `PhDictWriteFile` stages a sibling and replaces
-the destination by rename. Replacement can fail on an open file on
-Windows. On POSIX an existing destination must be a regular file.
-Publication rejects symbolic links and other file types with
-`PH_DICT_IO_ERROR`. The new file is owner-only (0600 subject to umask),
-including when replacing an existing file. Set access permissions after
-publication if other users need to read it. This operation requires a
-trusted, writable parent directory and does not guarantee crash durability.
-Keep the path stable during publication. The type check and rename are
-separate operations.
+the destination by rename. Use a trusted, writable parent directory
+and keep the path stable during publication. Publication does not
+guarantee crash durability.
+
+- On POSIX, the writer checks the destination before renaming. An existing
+  entry must be a regular file. A symlink or other file type causes
+  `PH_DICT_IO_ERROR`. The replacement is owner-only (0600 subject to umask).
+  Set access permissions after publication if other users need to read it.
+- On Windows, the staged file inherits permissions from the directory.
+  The writer uses `MoveFileExW` without the POSIX file type check.
+  Replacement can fail on an open file.
 
 Open checks the header and exact image size in constant time. It neither
 scans the payload nor solves or compiles anything. CPU probes bound
