@@ -968,15 +968,28 @@ with tempfile.TemporaryDirectory() as tmp:
                   f"--{limit}={budget}", hash_name="MultiplyShiftRX",
                   workers=2, expected_draws=(budget, budget))
 
-    # Pinned RX products collide at 512 vertices per bank. The default
-    # retry limit must permit growth before the first coverage improvement.
+    # Pinned RX products collide at 512 vertices per bank. After one
+    # resize every key maps to its own pair, so no second improvement
+    # is possible. The downsized keys are i, and (2**22 + 1) * i gives
+    # the same top ten bits as the native product i << 54.
     pinned_keys.write_text("".join(f"{i << 54}\n" for i in range(1, 513)))
-    count = solve(create, pinned_keys, root / "native-best", *native_flags,
-                  "--Seeds=1,1", "--FindBestGraph", "--BestCoverageAttempts=1",
-                  "--BestCoverageType=HighestNumberOfEmptyCacheLines",
-                  "--MaxNumberOfTableResizes=1", hash_name="MultiplyShiftRX")
-    if count != 2048:
-        raise AssertionError(count)
+    projected_flags = ["--NoFileIo", "--KeySizeInBytes=8",
+                       "--DoNotTryUseHash16Impl"]
+    for name, flags, seed, best, draws in (
+        ("native-best", native_flags, 1, 1, 1),
+        ("native-tied", native_flags, 1, 2, 4096),
+        ("projected-tied", projected_flags, (1 << 22) + 1, 2, 4096),
+        ("native-limit", [*native_flags, "--MaxNumberOfEqualBestGraphs=3"],
+         1, 2, 4),
+    ):
+        count = solve(create, pinned_keys, root / name, *flags,
+                      f"--Seeds={seed},{seed}", "--FindBestGraph",
+                      f"--BestCoverageAttempts={best}",
+                      "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+                      "--MaxNumberOfTableResizes=1", hash_name="MultiplyShiftRX",
+                      expected_draws=(draws, draws))
+        if count != 2048:
+            raise AssertionError((name, count))
 
     # A 33rd mandatory position leaves a full-width key buffer.
     # Never feed halves of those records to a 32-bit CHM solver.

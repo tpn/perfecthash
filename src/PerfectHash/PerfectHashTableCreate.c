@@ -2495,6 +2495,7 @@ Return Value:
     Table->ValueType = LongType;
     Table->CuAttemptRank = 0;
     Table->CuAttemptStride = 0;
+    Context->MaxAttempts = 0;
     Context->FixedAttempts = 0;
     Context->InitialResizes = 0;
     Context->SolveDeadlineMilliseconds = 0;
@@ -3216,6 +3217,32 @@ Return Value:
     Table->State.AutoResize = SawAutoResize;
     if (!SawAutoResize) {
         Table->AutoResizeWhenKeysToEdgesRatioExceeds = 0.0;
+    }
+
+    //
+    // After the first solution the resize threshold no longer stops
+    // new attempts. A pinned graph can repeat forever without a second
+    // improvement or a match for a coverage target. Use the ordinary
+    // attempt limit so workers drain and retain the best solution.
+    //
+
+    if (Constrained && FindBestMemoryCoverage(Context) &&
+        !Context->FixedAttempts && !Context->MaxAttempts &&
+        !Context->MaxNumberOfEqualBestGraphs &&
+        !Table->MaxSolveTimeInSeconds) {
+        ULONG Threshold = Context->ResizeTableThreshold;
+        ULONGLONG Budget = max(Threshold,
+                               BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD);
+
+        //
+        // Chm01 resets the attempt count on growth. Chm02 counts all
+        // sizes together, so leave room for every permitted resize.
+        //
+
+        if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
+            Budget += (ULONGLONG)Threshold * Context->ResizeLimit;
+        }
+        Context->MaxAttempts = (ULONG)min(Budget, 0xFFFFFFFFULL);
     }
 
     //

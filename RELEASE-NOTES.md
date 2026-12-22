@@ -180,6 +180,12 @@
   returns `(CPHINDEX)-1` for a miss. Check for this value before indexing
   a payload array. Index-only builds also provide this function when
   the library includes keys.
+- With the seed overrides described above, best-graph searches now
+  have a default attempt limit. Repeating a solved graph can no longer
+  block creation while waiting for another improvement. See
+  `--AttemptsBeforeTableResize` for the budgets and overrides.
+- CSV bitmap statistics recognize contiguous runs that reach bit 31
+  of a 32-bit key or bit 63 of a 64-bit key.
 - CMake now honors explicit `-mcpu` and `-march` flags in C and C++ builds.
   This prevents the default `-march=native` from enabling instructions
   unavailable on the target CPU when building on a different machine.
