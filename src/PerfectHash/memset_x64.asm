@@ -21,6 +21,7 @@ include PerfectHash.inc
 
         NESTED_ENTRY memset, _TEXT$00
         mov         qword ptr [rsp + 8], rdi        ; Home rdi.
+        .savereg    rdi, 8
         END_PROLOGUE
         mov         r9, rcx
         mov         rdi, rcx

@@ -49,9 +49,6 @@
     <Link>
       <ModuleDefinitionFile>FunctionHook.def</ModuleDefinitionFile>
     </Link>
-    <MASM>
-      <IncludePaths>../../include</IncludePaths>
-    </MASM>
   </ItemDefinitionGroup>
   <ItemGroup>
     <None Include="FunctionHook.def" />

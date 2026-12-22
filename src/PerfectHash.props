@@ -170,7 +170,7 @@
     </ResourceCompile>
 
     <MASM>
-      <IncludePaths>$(SolutionDir)\..\include</IncludePaths>
+      <IncludePaths>$(MSBuildThisFileDirectory)..\include\PerfectHash;$(MSBuildThisFileDirectory)..\include;%(IncludePaths)</IncludePaths>
     </MASM>
 
   </ItemDefinitionGroup>

@@ -44,6 +44,12 @@ endif()
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
+# Ninja does not discover ml64 INCLUDE dependencies.
+set(PERFECTHASH_MASM_INCLUDES
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHash.inc"
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashMasm.inc"
+)
+
 if(PERFECTHASH_ENABLE_PENTER)
     add_subdirectory(FunctionHook)
 endif()

@@ -1291,6 +1291,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                                 "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                                 --input "${BIN}" --output "${HDR}" --symbol "${SYMBOL}"
                         DEPENDS
+                            ${PERFECTHASH_MASM_INCLUDES}
                             "${RAWDOG_M4RX_ASM}"
                             "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                         COMMENT "Generating RawDog JIT blob for ${BLOB} (MASM)..."
@@ -1317,6 +1318,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSR_INDEX32X4_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRIndex32x4_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSR_INDEX32X4_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR Index32x4 (MASM)..."
@@ -1340,6 +1342,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSR16_INDEX32X4_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftR16Index32x4_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSR16_INDEX32X4_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR16 Index32x4 (MASM)..."
@@ -1363,6 +1366,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSR_INDEX32X4_AVX2_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRIndex32x4Avx2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSR_INDEX32X4_AVX2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR Index32x4 Avx2 (MASM)..."
@@ -1386,6 +1390,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSR16_INDEX32X4_AVX2_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftR16Index32x4Avx2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSR16_INDEX32X4_AVX2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR16 Index32x4 Avx2 (MASM)..."
@@ -1409,6 +1414,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSR_INDEX32X8_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRIndex32x8_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSR_INDEX32X8_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR Index32x8 (MASM)..."
@@ -1432,6 +1438,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSR16_INDEX32X8_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftR16Index32x8_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSR16_INDEX32X8_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR16 Index32x8 (MASM)..."
@@ -1455,6 +1462,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSR_INDEX32X16_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRIndex32x16_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSR_INDEX32X16_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR Index32x16 (MASM)..."
@@ -1478,6 +1486,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSR16_INDEX32X16_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftR16Index32x16_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSR16_INDEX32X16_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftR16 Index32x16 (MASM)..."
@@ -1501,6 +1510,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSRX_INDEX32X4_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRXIndex32x4_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSRX_INDEX32X4_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX Index32x4 (MASM)..."
@@ -1524,6 +1534,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSRX16_INDEX32X4_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRX16Index32x4_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSRX16_INDEX32X4_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX16 Index32x4 (MASM)..."
@@ -1547,6 +1558,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSRX_INDEX32X4_AVX2_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRXIndex32x4Avx2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSRX_INDEX32X4_AVX2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX Index32x4 Avx2 (MASM)..."
@@ -1570,6 +1582,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSRX16_INDEX32X4_AVX2_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRX16Index32x4Avx2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSRX16_INDEX32X4_AVX2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX16 Index32x4 Avx2 (MASM)..."
@@ -1593,6 +1606,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSRX_INDEX32X8_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRXIndex32x8_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSRX_INDEX32X8_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX Index32x8 (MASM)..."
@@ -1616,6 +1630,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSRX16_INDEX32X8_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRX16Index32x8_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSRX16_INDEX32X8_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX16 Index32x8 (MASM)..."
@@ -1639,6 +1654,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSRX_INDEX32X16_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRXIndex32x16_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSRX_INDEX32X16_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX Index32x16 (MASM)..."
@@ -1662,6 +1678,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_MSRX16_INDEX32X16_HDR}"
                         --symbol PerfectHashJitRawDogMultiplyShiftRX16Index32x16_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_MSRX16_INDEX32X16_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for MultiplyShiftRX16 Index32x16 (MASM)..."
@@ -1685,6 +1702,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX_INDEX32X4_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RXIndex32x4_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX_INDEX32X4_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX Index32x4 (MASM)..."
@@ -1708,6 +1726,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX16_INDEX32X4_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RX16Index32x4_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX16_INDEX32X4_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 Index32x4 (MASM)..."
@@ -1731,6 +1750,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX_INDEX32X4_AVX2_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RXIndex32x4Avx2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX_INDEX32X4_AVX2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX Index32x4 Avx2 (MASM)..."
@@ -1754,6 +1774,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX16_INDEX32X4_AVX2_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RX16Index32x4Avx2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX16_INDEX32X4_AVX2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 Index32x4 Avx2 (MASM)..."
@@ -1777,6 +1798,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2_AVX2_V1_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RXAvx2_v1_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2_AVX2_V1_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX AVX2 v1 (MASM)..."
@@ -1800,6 +1822,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2_AVX2_V2_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RXAvx2_v2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2_AVX2_V2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX AVX2 v2 (MASM)..."
@@ -1823,6 +1846,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2_AVX2_V3_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RXAvx2_v3_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2_AVX2_V3_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX AVX2 v3 (MASM)..."
@@ -1846,6 +1870,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX16_AVX2_V1_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RX16Avx2_v1_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX16_AVX2_V1_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 AVX2 v1 (MASM)..."
@@ -1869,6 +1894,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX16_AVX2_V2_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RX16Avx2_v2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX16_AVX2_V2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 AVX2 v2 (MASM)..."
@@ -1892,6 +1918,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX16_AVX2_V3_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RX16Avx2_v3_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX16_AVX2_V3_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 AVX2 v3 (MASM)..."
@@ -1915,6 +1942,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2_AVX512_V1_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RXAvx512_v1_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2_AVX512_V1_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX AVX-512 v1 (MASM)..."
@@ -1938,6 +1966,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2_AVX512_V2_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RXAvx512_v2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2_AVX512_V2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX AVX-512 v2 (MASM)..."
@@ -1961,6 +1990,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX16_AVX512_V1_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RX16Avx512_v1_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX16_AVX512_V1_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 AVX-512 v1 (MASM)..."
@@ -1984,6 +2014,7 @@ if(PERFECTHASH_HAS_RAWDOG_JIT AND PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS AND
                         --output "${RAWDOG_M2RX16_AVX512_V2_HDR}"
                         --symbol PerfectHashJitRawDogMulshrolate2RX16Avx512_v2_x64
                 DEPENDS
+                    ${PERFECTHASH_MASM_INCLUDES}
                     "${RAWDOG_M2RX16_AVX512_V2_ASM}"
                     "${PERFECTHASH_ROOT_DIR}/scripts/generate_rawdog_jit_header.py"
                 COMMENT "Generating RawDog JIT blob for Mulshrolate2RX16 AVX-512 v2 (MASM)..."

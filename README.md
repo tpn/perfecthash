@@ -9,6 +9,9 @@
 - **[Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)** (9-step decision tree with SOTA exit-ramps, 12 workload presets, memory/cache estimator, and CLI/agent JSON API via `ph advise`)
 - **[Helper Utility for Generating Command Line Syntax](https://perfecthash.trent.me/create/)** (`ui/`, companion web UI for low-level CLI flag construction; see [ui/README.md](ui/README.md))
 
+See [Third-party notices](THIRD-PARTY-NOTICES.md) for the sources and
+license terms of materials distributed with PerfectHash.
+
 ## Project Status (2026)
 
 - Cross-platform CMake builds and CI are active for Linux, macOS, and Windows.
@@ -100,7 +103,7 @@ add     eax, ecx
 ret
 ```
 
-The IACA profile reports 8 uops:
+The historical IACA profile reports 8 uops:
 
 ```
 Intel(R) Architecture Code Analyzer Version -  v3.0-28-g1ba2cbb build date: 2017-10-23;17:30:24
@@ -180,6 +183,12 @@ use `msbuild` from a Visual Studio 2022 command prompt:
 ```
 msbuild /nologo /m /t:Rebuild /p:Configuration=Release;Platform=x64
 ```
+
+On x64, CMake prefers NASM for `PerfectHashAsm`. To select MASM, configure
+a fresh build directory with `cmake --preset ninja-multi -B build-masm
+-DPERFECTHASH_NASM_EXECUTABLE=`. The Visual Studio projects and the Windows
+x64 RawDog JIT templates use MASM. The assembler includes are in
+`include/PerfectHash` and require no Windows Driver Kit.
 
 For a native Windows ARM64 CMake build, enter an ARM64 developer PowerShell
 (for example, with Visual Studio 2026 installed):
@@ -494,7 +503,7 @@ Assuming you have built a `Release` version of the library, from a Visual Studio
 ```
 mkdir c:\Temp\ph.out
 cd c:\src\perfecthash\src
-..\bin\timemem.exe x64\Release\PerfectHashCreate.exe c:\src\perfecthash\keys\HologramWorld-31016.keys c:\Temp\ph.out Chm01 MultiplyShiftR And 0 --Compile
+x64\Release\PerfectHashCreate.exe c:\src\perfecthash\keys\HologramWorld-31016.keys c:\Temp\ph.out Chm01 MultiplyShiftR And 0 --Compile
 ```
 
 On Linux this would look like:
@@ -506,7 +515,7 @@ time ../x64/Release/PerfectHashCreateExe $HOME/src/perfecthash-keys/sys32/Hologr
 
 This should result in some output that looks like this:
 ```
-c:\src\perfecthash\src>..\bin\timemem x64\Release\PerfectHashCreate.exe c:\src\perfecthash\keys\HologramWorld-31016.keys c:\Temp\ph.out Chm01 MultiplyShiftR And 0 --Compile
+c:\src\perfecthash\src>x64\Release\PerfectHashCreate.exe c:\src\perfecthash\keys\HologramWorld-31016.keys c:\Temp\ph.out Chm01 MultiplyShiftR And 0 --Compile
 
 Keys File Name:                                    HologramWorld-31016.keys
 Number of Keys:                                    31016
@@ -534,15 +543,6 @@ Vertex Collision to Cyclic Graph Failure Ratio:    0.99145693835142
 Highest Deleted Edges Count:                       31008
 [r] Refresh [f] Finish [e] Resize [c] Toggle Callback [?] More Help
 .
-Exit code      : 0
-Elapsed time   : 2.89
-Kernel time    : 0.00 (0.0%)
-User time      : 2.97 (102.7%)
-page fault #   : 6504
-Working set    : 24164 KB
-Paged pool     : 167 KB
-Non-paged pool : 52 KB
-Page file size : 32280 KB
 ```
 N.B. Console output isn't supported on Linux yet.
 
@@ -616,29 +616,16 @@ C:.
 
 The main library implementing the perfect hash table is the `.dll` file.  There
 are three helper `.exe` utilities also compiled for benchmarking and testing.
-You can assess the performance of just the `Index()` routine via:
-`BenchmarkIndex_HologramWorld_31016_Chm01_MultiplyShiftR_And.exe`:
+To measure just the `Index()` routine in a Windows command prompt, run
+the benchmark and read its exit code on the next line.
 
-```
+```bat
 cd /d c:\Temp\ph.out\x64\Release
-c:\src\perfecthash\bin\timemem.exe BenchmarkIndex_HologramWorld_31016_Chm01_MultiplyShiftR_And.exe
+BenchmarkIndex_HologramWorld_31016_Chm01_MultiplyShiftR_And.exe
+echo %ERRORLEVEL%
 ```
 
-On Windows, the output will look like this:
-```
-C:\Temp\ph.out\x64\Release>c:\src\perfecthash\bin\timemem.exe BenchmarkIndex_HologramWorld_31016_Chm01_MultiplyShiftR_And.exe
-Exit code      : 7106
-Elapsed time   : 0.01
-Kernel time    : 0.00 (0.0%)
-User time      : 0.00 (0.0%)
-page fault #   : 849
-Working set    : 3220 KB
-Paged pool     : 22 KB
-Non-paged pool : 5 KB
-Page file size : 520 KB
-```
-
-The exit code, 7106 in this case, is the minimum number of cycles it took, out
+The exit code (for example, 7106) is the minimum number of cycles it took, out
 of 1000 attempts, to do 1000 calls to the `Index()` routine.  So, you can
 divide by 1000 to get the approximate number of cycles per call, in this case,
 about 7.
@@ -650,71 +637,16 @@ of 100 attempts, to do 10 iterations of the following:
 - For each key, call `Value = Lookup(Key)`.
 - For each key, call `Previous = Delete(Key)`.
 
-```
-C:\Temp\ph.out\x64\Release>c:\src\perfecthash\bin\timemem.exe BenchmarkFull_HologramWorld_31016_Chm01_MultiplyShiftR_And.exe
-Exit code      : 7321346
-Elapsed time   : 0.28
-Kernel time    : 0.00 (0.0%)
-User time      : 0.16 (55.7%)
-page fault #   : 1036
-Working set    : 3832 KB
-Paged pool     : 31 KB
-Non-paged pool : 5 KB
-Page file size : 564 KB
+```bat
+BenchmarkFull_HologramWorld_31016_Chm01_MultiplyShiftR_And.exe
+echo %ERRORLEVEL%
 ```
 
-The `.dll` files are compiled with special `IACA` versions of each `Index()`
-routine (i.e. `IndexIaca()`), so you can call `iaca.exe` on them to get an
-analysis of the generated code, e.g.:
-
-```
-C:\Temp\ph.out\x64\Release>c:\src\perfecthash\bin\iaca.exe HologramWorld_31016_Chm01_MultiplyShiftR_And.dll
-Intel(R) Architecture Code Analyzer Version -  v3.0-28-g1ba2cbb build date: 2017-10-23;17:30:24
-Analyzed File -  HologramWorld_31016_Chm01_MultiplyShiftR_And.dll
-Binary Format - 64Bit
-Architecture  -  SKL
-Analysis Type - Throughput
-
-Throughput Analysis Report
---------------------------
-Block Throughput: 8.93 Cycles       Throughput Bottleneck: Backend
-Loop Count:  30
-Port Binding In Cycles Per Iteration:
---------------------------------------------------------------------------------------------------
-|  Port  |   0   -  DV   |   1   |   2   -  D    |   3   -  D    |   4   |   5   |   6   |   7   |
---------------------------------------------------------------------------------------------------
-| Cycles |  1.0     0.0  |  1.0  |  1.0     1.0  |  1.0     1.0  |  0.0  |  1.0  |  1.0  |  0.0  |
---------------------------------------------------------------------------------------------------
-
-DV - Divider pipe (on port 0)
-D - Data fetch pipe (on ports 2 and 3)
-F - Macro Fusion with the previous instruction occurred
-* - instruction micro-ops not bound to a port
-^ - Micro Fusion occurred
-# - ESP Tracking sync uop was issued
-@ - SSE instruction followed an AVX256/AVX512 instruction, dozens of cycles penalty is expected
-X - instruction not supported, was not accounted in Analysis
-
-| Num Of   |                    Ports pressure in cycles                         |      |
-|  Uops    |  0  - DV    |  1   |  2  -  D    |  3  -  D    |  4   |  5   |  6   |  7   |
------------------------------------------------------------------------------------------
-|   1      |             | 1.0  |             |             |      |      |      |      | imul ecx, ecx, 0xff8d672d
-|   1      | 1.0         |      |             |             |      |      |      |      | shr rax, 0x9
-|   1*     |             |      |             |             |      |      |      |      | movzx edx, ax
-|   1      |             |      |             |             |      |      | 1.0  |      | shr rcx, 0xd
-|   1      |             |      | 1.0     1.0 |             |      |      |      |      | movzx eax, word ptr [r8+rdx*2]
-|   1*     |             |      |             |             |      |      |      |      | movzx edx, cx
-|   1      |             |      |             | 1.0     1.0 |      |      |      |      | movzx ecx, word ptr [r8+rdx*2]
-|   1      |             |      |             |             |      | 1.0  |      |      | add eax, ecx
-Total Num Of Uops: 8
-Analysis Notes:
-Backend allocation was stalled due to unavailable allocation resources.
-```
-
-Although note that this isn't an exact science, sometimes the compiler
-reorders the `IACA_VC_START()` and `IACA_VC_END()` markers such that you end up
-missing a couple of instructions in the analysis.  In the example above, the
-actual assembly for the `Index()` routine is as follows:
+For static throughput estimates, use [llvm-mca](https://llvm.org/docs/CommandGuide/llvm-mca.html)
+with assembly input or [uiCA](https://github.com/andreas-abel/uiCA) with an
+isolated x86 basic block. The historical Intel IACA markers can move during
+optimization. Check the instructions in the compiled `Index()` routine
+before selecting the block to analyze.
 
 ```
 C:\Temp\ph.out\x64\Release>dumpbin /disasm HologramWorld_31016_Chm01_MultiplyShiftR_And.dll

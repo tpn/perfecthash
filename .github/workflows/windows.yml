@@ -22,8 +22,11 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Configure
-        run: cmake --preset ninja-multi
+      - name: Configure with NASM
+        shell: pwsh
+        run: |
+          $nasm = (Get-Command nasm.exe -ErrorAction Stop).Source
+          cmake --preset ninja-multi "-DPERFECTHASH_NASM_EXECUTABLE=$nasm"
       - name: Build (Release)
         run: cmake --build --preset ninja-release --parallel
       - name: Test (Release)
@@ -116,6 +119,56 @@ jobs:
             $sqlite = & "$scratch/sqlite-online-jit/$config/sqlite-online-jit.exe" --backend rawdog-jit --vector-width 1 --dim-size 512 --fact-size 4096 --iterations 1
             if (!($sqlite -match 'jit enabled:\s+1$')) { throw "SQLite example did not use the JIT. $sqlite" }
           }
+
+  masm:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Ninja
+        run: choco install ninja -y
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build with MASM and check x64 unwind records
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake --preset ninja-multi -DPERFECTHASH_NASM_EXECUTABLE=
+          if (!(Select-String -Quiet -Path build/CMakeCache.txt -Pattern '^PERFECTHASH_HAS_RAWDOG_JIT_BLOBS:BOOL=ON$')) {
+            throw 'Expected preassembled RawDog JIT templates'
+          }
+          cmake --build --preset ninja-release --parallel
+          # FunctionHook is optional and exercises stack allocation in both hooks.
+          ml64 /nologo /c /Iinclude/PerfectHash /Fobuild/penter.obj src/FunctionHook/_penter_x64.asm
+          $hooks = llvm-readobj --unwind build/penter.obj
+          if (($hooks -match 'ALLOC_SMALL size=120').Count -ne 2) {
+            throw 'Missing _penter stack allocations'
+          }
+          $archive = 'build/lib/Release/PerfectHashAsm.lib'
+          $library = llvm-readobj --unwind $archive
+          if (!($library -match 'SAVE_NONVOL reg=RDI, offset=0x8')) {
+            throw 'Missing MASM memset register save'
+          }
+          # Each public label pair must bracket one patchable instruction.
+          $labels = @{}
+          foreach ($line in (llvm-nm --extern-only --defined-only $archive)) {
+            if ($line -cmatch '^([0-9a-fA-F]+) T PatchInstruction(\w+)$') {
+              $labels[$Matches[2]] = [Convert]::ToInt32($Matches[1], 16)
+            }
+          }
+          foreach ($name in 'Seed1', 'Seed2', 'Seed3', 'HashMask', 'IndexMask') {
+            $start = $labels[$name + 'Begin']
+            $end = $labels[$name + 'End']
+            $size = if ($name -eq 'Seed2') { 6 } else { 5 }
+            if ($null -eq $start -or $null -eq $end -or ($end - $start) -ne $size) {
+              throw "Invalid MASM patch labels for $name"
+            }
+          }
+      - name: Test (Release)
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 300
 
   arm64-jit:
     runs-on: windows-11-arm

@@ -15,7 +15,7 @@
 ;
 ;--
 
-include ksamd64.inc
+include PerfectHashMasm.inc
 
 IACA_VC_START macro Name
 

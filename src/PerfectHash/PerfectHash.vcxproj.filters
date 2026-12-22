@@ -689,6 +689,12 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <None Include="..\..\include\PerfectHash\PerfectHash.inc">
+      <Filter>Private Header Files</Filter>
+    </None>
+    <None Include="..\..\include\PerfectHash\PerfectHashMasm.inc">
+      <Filter>Private Header Files</Filter>
+    </None>
     <None Include="PerfectHash.def">
       <Filter>Resource Files</Filter>
     </None>

@@ -2,6 +2,8 @@ set(target FunctionHook)
 
 if(WIN32)
     enable_language(ASM_MASM)
+    set_source_files_properties(_penter_x64.asm PROPERTIES
+        OBJECT_DEPENDS "${PERFECTHASH_MASM_INCLUDES}")
 endif()
 
 ################################################################################
