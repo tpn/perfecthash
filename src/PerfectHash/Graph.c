@@ -754,8 +754,8 @@ GraphReserveBelowLimit(
 Routine Description:
 
     Return the next one-based ordinal, or zero when the budget is full.
-    Reserve before doing any work so neither counter includes a sentinel
-    or a concurrent reservation beyond the limit.
+    Admit at most the requested number of acyclic solutions even when
+    several threads finish peeling at the limit.
 
 --*/
 {
@@ -778,7 +778,7 @@ Routine Description:
                                         &Previous,
                                         Previous + 1,
                                         FALSE,
-                                        __ATOMIC_RELAXED,
+                                        __ATOMIC_RELEASE,
                                         __ATOMIC_RELAXED)) {
             return Previous + 1;
         }
@@ -1065,7 +1065,11 @@ Return Value:
     // solving code and let the other thread finish up (i.e. perform the
     // assignment step and then persist the result).
     //
+    // The console expects a nonzero most recent acyclic attempt as soon
+    // as the first solution is visible, including on a bounded search.
+    //
 
+    Context->MostRecentSolvedAttempt = Graph->Attempt;
     if (GraphHasSolutionLimit(Context)) {
         FinishedCount = GraphReserveBelowLimit(
             &Context->FinishedCount,
@@ -1078,7 +1082,6 @@ Return Value:
         FinishedCount = InterlockedIncrement64(&Context->FinishedCount);
     }
 
-    Context->MostRecentSolvedAttempt = Graph->Attempt;
     Graph->SolutionNumber = FinishedCount;
 
     if (FirstSolvedGraphWins(Context)) {
@@ -6076,9 +6079,14 @@ Return Value:
     // A Chm02 worker can create an index-zero CPU oracle mid-search.
     //
 
-    if (Graph->Index == 0 && Info->PrevInfo && Info->Context &&
+    if (Graph->Index == 0 && Info->Context &&
         Info->Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
-        PPERFECT_HASH_TABLE Table = Info->Context->Table;
+        PPERFECT_HASH_CONTEXT Context;
+        PPERFECT_HASH_TABLE Table;
+
+        Context = Info->Context;
+        Table = Context->Table;
+        Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
 
         //
         // A completion callback can copy coverage while the coordinator
@@ -6086,11 +6094,13 @@ Return Value:
         // 16-bit coverage structure for either width.
         //
 
-        if (Info->Context->FinishedCount && Table && Table->Coverage16) {
-            Table->State.CoverageUsesAssigned16 = FALSE;
-            ZeroStructPointerInline(Table->Coverage16);
+        if (Info->PrevInfo) {
+            if (Context->FinishedCount && Table && Table->Coverage16) {
+                Table->State.CoverageUsesAssigned16 = FALSE;
+                ZeroStructPointerInline(Table->Coverage16);
+            }
+            PerfectHashContextResetBestGraph(Context);
         }
-        PerfectHashContextResetBestGraph(Info->Context);
     }
 
     Graph->Info = Info;
@@ -6350,6 +6360,24 @@ End:
         Context = Graph->Context;
         EnterCriticalSection(&Context->BestGraphCriticalSection);
         UpdateRunningSolutionsFoundRatio(Context);
+
+        //
+        // Exhaustion closes admission only.  Finish the budget after
+        // the last draw, before the outer Chm01 callback can signal
+        // success or failure.  For projected keys the callback itself
+        // already performs this step.
+        //
+
+        if (--Context->RemainingBestGraphWorkers == 0 &&
+            !Context->Table->Keys->State.HasNewProjection &&
+            PhFinishProjectedAttempts(Context)) {
+            if (SetEvent(Context->TryLargerTableSizeEvent)) {
+                SetStopSolving(Context);
+            } else {
+                SYS_ERROR(SetEvent);
+            }
+        }
+
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
     }
 
@@ -7106,60 +7134,18 @@ Return Value:
     }
 #endif
 
-    if (Context->Table->Keys && Context->Table->Keys->State.HasNewProjection) {
+    if ((Context->Table->Keys &&
+         Context->Table->Keys->State.HasNewProjection) ||
+        (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+         FindBestMemoryCoverage(Context))) {
         Graph->Attempt = PhReserveProjectedAttempt(Context);
         if (!Graph->Attempt) {
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
-    } else if (FindBestMemoryCoverage(Context) &&
-               (Context->FixedAttempts || Context->MaxAttempts)) {
-        ULONG Limit;
-        BOOLEAN Resize;
-
-        Limit = (Context->FixedAttempts ?
-                 Context->FixedAttempts : Context->MaxAttempts);
-        Graph->Attempt = GraphReserveBelowLimit(&Context->Attempts, Limit);
-        if (!Graph->Attempt) {
-
-            //
-            // Several workers can observe exhaustion together.  Elect
-            // one to signal it.  With no winner a coincident resize
-            // still takes precedence, as on the unbounded path below.
-            //
-
-            EnterCriticalSection(&Context->BestGraphCriticalSection);
-            if (StopSolving(Context)) {
-                LeaveCriticalSection(&Context->BestGraphCriticalSection);
-                return PH_S_GRAPH_SOLVING_STOPPED;
-            }
-            Resize = (Limit == Context->ResizeTableThreshold &&
-                      !PhLoadSolverCounter(&Context->FinishedCount));
-            SetStopSolving(Context);
-            if (!Resize) {
-                if (Context->FixedAttempts) {
-                    Context->State.FixedAttemptsReached = TRUE;
-                    Result = PH_S_FIXED_ATTEMPTS_REACHED;
-                } else {
-                    Context->State.MaxAttemptsReached = TRUE;
-                    Result = PH_S_MAX_ATTEMPTS_REACHED;
-                }
-                CONTEXT_END_TIMERS(Solve);
-            }
-            LeaveCriticalSection(&Context->BestGraphCriticalSection);
-
-            if (Resize) {
-                if (!SetEvent(Context->TryLargerTableSizeEvent)) {
-                    SYS_ERROR(SetEvent);
-                    return PH_E_SYSTEM_CALL_FAILED;
-                }
-                return PH_S_TABLE_RESIZE_IMMINENT;
-            }
-            SubmitThreadpoolWork(Context->FinishedWork);
-            return Result;
-        }
-    } else {
-        Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
+        goto ResetBuffers;
     }
+
+    Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
 
     if ((Context->FinishedCount == 0) &&
         Graph->Attempt - 1 == Context->ResizeTableThreshold) {
@@ -7509,7 +7495,7 @@ End:
 
 
 //
-// Called only by the last projected Chm01 worker. All admitted
+// Called by the last projected or best-graph Chm01 worker. All admitted
 // attempts have finished. As in GraphResetForAttempt, a resize
 // takes precedence over an equal attempt cap when no graph won.
 //

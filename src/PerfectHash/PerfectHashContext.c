@@ -230,6 +230,25 @@ Routine Description:
 
 --*/
 {
+    PERFECT_HASH_CONTEXT_STATE Clear;
+
+    //
+    // Preserve concurrent console requests when discarding stop reasons
+    // for the previous geometry.  The configured target still applies.
+    // Leave MostRecentSolvedAttempt intact until the next solution as a
+    // console reader may have sampled the previous FinishedCount.
+    //
+
+    Clear.AsLong = 0;
+    Clear.FixedAttemptsReached = TRUE;
+    Clear.MaxAttemptsReached = TRUE;
+    Clear.BestCoverageTargetValueFound = TRUE;
+#ifdef PH_WINDOWS
+    InterlockedAnd(&Context->State.AsLong, ~Clear.AsLong);
+#else
+    __atomic_fetch_and(&Context->State.AsLong, ~Clear.AsLong, __ATOMIC_RELAXED);
+#endif
+
     _Benign_race_begin_
     Context->BestGraphShadowGeometry = 0;
     Context->BestGraphShadowValueBits = 0;
@@ -241,7 +260,6 @@ Routine Description:
     Context->EqualBestGraphCount = 0;
     Context->CurrentBestGraphEqualCount = 0;
     Context->FirstAttemptSolved = 0;
-    Context->MostRecentSolvedAttempt = 0;
     Context->RunningSolutionsFoundRatio = 0.0;
     ZeroArrayInline(Context->BestGraphInfo);
     _Benign_race_end_
@@ -373,6 +391,7 @@ Return Value:
     Context->State.AsULong = 0;
     ClearStopSolving(Context);
     Context->Flags.AsULong = 0;
+    Context->MostRecentSolvedAttempt = 0;
     PerfectHashContextResetBestGraph(Context);
 
     //
@@ -1329,9 +1348,7 @@ Return Value:
     Context->LowMemoryObserved = 0;
     Context->State.AllGraphsFailedMemoryAllocation = FALSE;
     Context->State.SolveTimeoutExpired = FALSE;
-    Context->State.FixedAttemptsReached = FALSE;
-    Context->State.MaxAttemptsReached = FALSE;
-    Context->State.BestCoverageTargetValueFound = FALSE;
+    Context->MostRecentSolvedAttempt = 0;
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
     Context->BestCoverageType = BestCoverageTypeNullId;

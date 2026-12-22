@@ -914,6 +914,13 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     volatile LONG StopRequested;
 
     //
+    // Count down under BestGraphCriticalSection before the callbacks
+    // decrement RemainingSolverLoops and signal the coordinator.
+    //
+
+    LONG RemainingBestGraphWorkers;
+
+    //
     // N.B. All events are created as named events, using the random object
     //      name generation helper Rtl->CreateRandomObjectNames().  This will
     //      fill out an array of PUNICODE_STRING pointers.  The next field
@@ -1674,7 +1681,7 @@ PhProjectedChm01Concurrency(
 }
 
 //
-// Reserve a projected Chm01 attempt, or return zero to retire this
+// Reserve a projected or best-graph Chm01 attempt, or retire this
 // worker. Reaching a budget stops admission only. A peer may still
 // publish a solution and continue a fixed or best-graph search.
 //
