@@ -117,7 +117,7 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         // The stop request now occupies a separate atomic word.
         //
 
-        USHORT ReservedStopSolving:1;
+        USHORT ReservedStopBit:1;
 
         //
         // When set, indicates a bulk create operation is active.  This can be
@@ -687,7 +687,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     CRITICAL_SECTION BestGraphCriticalSection;
 
     //
-    // Order attempt admission, bounded solution admission and stopping.
+    // Order bounded solutions and final timed completions with stops.
     // Never acquire the winner lock while holding this one.
     //
 
@@ -934,8 +934,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     volatile LONGLONG Attempts;
 
     //
-    // Untimed Chm01 draws without a solution cap reserve ordinals
-    // here. Closing this cursor never puts a sentinel in Attempts.
+    // Chm01 reserves projected and retained draws here. Closing
+    // this cursor never puts a sentinel in Attempts.
     //
 
     volatile LONGLONG AttemptCursor;
@@ -1324,11 +1324,23 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     SRWLOCK CommandLineLock;
 
+    //
+    // Accepted draws in a timed, finite search. A failed draw can
+    // still owe its diagnostic counters when the last draw completes.
+    //
+
+    volatile LONGLONG TimedCompletions;
+
 } PERFECT_HASH_CONTEXT;
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
 
 VOID
 PerfectHashContextEndVerifyTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+VOID
+PerfectHashContextCloseAttemptCursor(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 
@@ -1843,16 +1855,32 @@ PhTryReserveProjectedAttempt(
     // that another worker may already have passed.
     //
 
-    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-        !Context->SolveDeadlineMilliseconds &&
-        !GraphHasSolutionLimit(Context)) {
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
         LONGLONG Observed;
 
         Previous = PhLoadSolverCounter(&Context->AttemptCursor);
         while (Previous >= 0 && (!Limit || Previous < Limit)) {
-            if (StopSolving(Context) ||
-                (Previous >= Context->ResizeTableThreshold &&
-                 !PhLoadSolverCounter(&Context->FinishedCount))) {
+            if (StopSolving(Context)) {
+                break;
+            }
+            if (Context->SolveDeadlineMilliseconds &&
+                GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+
+                //
+                // A peer may have closed the cursor or reserved the
+                // last draw while we were sampling the clock.
+                //
+
+                Observed = PhLoadSolverCounter(&Context->AttemptCursor);
+                if (Observed != Previous) {
+                    Previous = Observed;
+                    continue;
+                }
+                *Expired = TRUE;
+                break;
+            }
+            if (Previous >= Context->ResizeTableThreshold &&
+                !PhLoadSolverCounter(&Context->FinishedCount)) {
                 break;
             }
             Observed = PhCompareExchangeAttempt(&Context->AttemptCursor,
@@ -1868,17 +1896,14 @@ PhTryReserveProjectedAttempt(
     }
 
     //
-    // Order timed and solution-limited draws with completion. Decide
-    // why admission closed here so a retiring worker cannot infer a
-    // timeout from a later clock sample.
+    // Standalone callers without a Chm01 generation use Attempts
+    // directly. They do not initialize a separate cursor.
     //
 
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
     Previous = PhLoadSolverCounter(&Context->Attempts);
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
     if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
-        (GraphHasSolutionLimit(Context) &&
-         Finished >= Context->TargetNumberOfSolutions) ||
         (Limit && Previous >= Limit)) {
         Attempt = 0;
     } else if (Context->SolveDeadlineMilliseconds &&

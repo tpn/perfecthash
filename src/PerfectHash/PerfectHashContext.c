@@ -267,7 +267,7 @@ PerfectHashContextBudgetComplete(
     LONGLONG Failed;
 
     //
-    // Called with admission closed by the caller's lock. Reservations
+    // The caller excludes the last timed completion. Reservations
     // alone are insufficient. Count only draws accepted by GraphSolve.
     // An unsolved resize still has priority over an equal attempt limit.
     //
@@ -277,8 +277,33 @@ PerfectHashContextBudgetComplete(
     Attempts = PhLoadSolverCounter(&Context->Attempts);
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
     Failed = PhLoadSolverCounter(&Context->FailedAttempts);
-    return (Limit && Attempts == Limit && Attempts - Failed == Finished &&
+    return (Limit && Attempts == Limit &&
+            (Attempts - Failed == Finished ||
+             PhLoadSolverCounter(&Context->TimedCompletions) == Limit) &&
             (Finished || Attempts != Context->ResizeTableThreshold));
+}
+
+VOID
+PerfectHashContextCloseAttemptCursor(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    LONGLONG Last;
+
+    //
+    // Invalidate pending reservations and publish any ordinal whose
+    // owner paused after reserving it. Only a drained generation can
+    // reopen admission.
+    //
+
+#ifdef PH_WINDOWS
+    Last = InterlockedExchange64(&Context->AttemptCursor, -1);
+#else
+    Last = __atomic_exchange_n(&Context->AttemptCursor, -1, __ATOMIC_ACQ_REL);
+#endif
+    if (Last > 0) {
+        PhPublishAttempt(Context, Last);
+    }
 }
 
 static
@@ -375,32 +400,15 @@ Routine Description:
             }
         }
     }
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+        PerfectHashContextCloseAttemptCursor(Context);
+    }
     if (Expired && !SetEvent(Context->SolveTimeoutExpiredEvent)) {
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
         SYS_ERROR(SetEvent);
         PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
     }
 
-    //
-    // Close untimed admission before publishing a stop or timer end.
-    // Include reservations whose owners have yet to update Attempts.
-    // Reopening requires a full drain in the coordinator.
-    //
-
-    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
-        LONGLONG Last;
-
-#ifdef PH_WINDOWS
-        Last = InterlockedExchange64(&Context->AttemptCursor, -1);
-#else
-        Last = __atomic_exchange_n(&Context->AttemptCursor,
-                                   -1,
-                                   __ATOMIC_ACQ_REL);
-#endif
-        if (Last > 0) {
-            PhPublishAttempt(Context, Last);
-        }
-    }
     if (RequestStop) {
         InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
     }
@@ -506,6 +514,7 @@ Routine Description:
         }
         _Benign_race_begin_
         Context->AttemptCursor = Context->Attempts;
+        Context->TimedCompletions = 0;
         Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
         Context->WaitingBestGraphWorkers = 0;
         _Benign_race_end_
@@ -1564,6 +1573,7 @@ Return Value:
 
     Context->Attempts = 0;
     Context->AttemptCursor = 0;
+    Context->TimedCompletions = 0;
     Context->MinAttempts = 0;
     Context->MaxAttempts = 0;
     Context->ResizeLimit = 0;

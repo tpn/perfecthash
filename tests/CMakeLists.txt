@@ -413,6 +413,9 @@ target_link_libraries(FindBestGraphPerfTest PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(FindBestGraphPerfTest PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
 target_include_directories(FindBestGraphPerfTest PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
 add_test(NAME perfecthash_unit_tests.FindBestGraphPerfTest COMMAND FindBestGraphPerfTest)
+set_tests_properties(perfecthash_unit_tests.FindBestGraphPerfTest PROPERTIES
+    PROCESSORS 8
+    TIMEOUT 300)
 
 add_executable(perfecthash_keys_stats_test KeysStatsTest.c)
 target_link_libraries(perfecthash_keys_stats_test PRIVATE PerfectHashOnlineCoreStatic)

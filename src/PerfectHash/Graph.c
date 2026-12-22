@@ -918,6 +918,7 @@ Return Value:
     PPERFECT_HASH_CONTEXT Context;
     BOOLEAN DebugCudaSolve;
     BOOLEAN TimedSearch;
+    BOOLEAN LockedFailure;
 
     //
     // Initialize aliases.
@@ -1044,12 +1045,26 @@ Return Value:
             PerfectHashContextExpireSolve(Context);
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
-        if (GraphHasSolutionLimit(Context) &&
-            Context->FinishedCount >= Context->TargetNumberOfSolutions) {
-            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-            return PH_S_GRAPH_SOLVING_STOPPED;
+        if (GraphHasSolutionLimit(Context)) {
+            if (Context->FinishedCount >= Context->TargetNumberOfSolutions) {
+                LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+                return PH_S_GRAPH_SOLVING_STOPPED;
+            }
+
+            //
+            // Deny new draws before publishing the limiting solution.
+            // Its registration still owns the stop and timestamp.
+            //
+
+            if (Context->FinishedCount + 1 ==
+                Context->TargetNumberOfSolutions) {
+                PerfectHashContextCloseAttemptCursor(Context);
+            }
         }
         FinishedCount = GraphCountSolution(Graph);
+        if (TimedSearch && (Context->FixedAttempts || Context->MaxAttempts)) {
+            InterlockedIncrement64(&Context->TimedCompletions);
+        }
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
     } else {
         FinishedCount = GraphCountSolution(Graph);
@@ -1192,22 +1207,51 @@ End:
 Failed:
 
     //
-    // Keep the deadline decision and both counts together. Otherwise
-    // a timer could cancel queued callbacks between accepting the
-    // final failed draw and making that completion visible.
+    // Only the last accepted draw must exclude the timer. A reservation
+    // alone cannot identify it because workers finish out of order.
+    // Retry the clock sample if another completion wins the ticket.
     //
 
+    LockedFailure = FALSE;
     if (TimedSearch) {
-        EnterCriticalSection(&Context->SolveLimitCriticalSection);
-        if (GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-            PerfectHashContextExpireSolve(Context);
-            return PH_S_GRAPH_SOLVING_STOPPED;
+        ULONG Limit;
+        LONGLONG Previous;
+        LONGLONG Observed;
+
+        Limit = (Context->FixedAttempts ?
+                 Context->FixedAttempts : Context->MaxAttempts);
+        Previous = (Limit ? PhLoadSolverCounter(&Context->TimedCompletions) : 0);
+        for (;;) {
+            if (Limit && Previous + 1 == Limit) {
+                EnterCriticalSection(&Context->SolveLimitCriticalSection);
+                LockedFailure = TRUE;
+            }
+            if (GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+                if (LockedFailure) {
+                    LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+                }
+                PerfectHashContextExpireSolve(Context);
+                return PH_S_GRAPH_SOLVING_STOPPED;
+            }
+            if (!Limit) {
+                break;
+            }
+            if (LockedFailure) {
+                InterlockedIncrement64(&Context->TimedCompletions);
+                break;
+            }
+            Observed = PhCompareExchangeAttempt(&Context->TimedCompletions,
+                                                Previous + 1,
+                                                Previous);
+            if (Observed == Previous) {
+                break;
+            }
+            Previous = Observed;
         }
     }
     InterlockedIncrement64(FailureCounter);
     InterlockedIncrement64(&Context->FailedAttempts);
-    if (TimedSearch) {
+    if (LockedFailure) {
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
     }
 
@@ -6114,6 +6158,7 @@ GraphBudgetExhausted(
     )
 {
     ULONG Limit;
+    LONGLONG Cursor;
 
     if (StopSolving(Context)) {
         return TRUE;
@@ -6123,22 +6168,12 @@ GraphBudgetExhausted(
              Context->FixedAttempts : Context->MaxAttempts);
 
     //
-    // For untimed draws, avoid loading a spare while the last worker
-    // is between reserving its ordinal and publishing Attempts.
+    // A peer can be between reserving and publishing its ordinal.
+    // The limiting solution also closes this cursor before assignment.
     //
 
-    if (!Context->SolveDeadlineMilliseconds &&
-        !GraphHasSolutionLimit(Context)) {
-        LONGLONG Cursor;
-
-        Cursor = PhLoadSolverCounter(&Context->AttemptCursor);
-        return (Cursor < 0 || (Limit && Cursor >= Limit));
-    }
-
-    return ((Limit && PhLoadSolverCounter(&Context->Attempts) >= Limit) ||
-            (GraphHasSolutionLimit(Context) &&
-             PhLoadSolverCounter(&Context->FinishedCount) >=
-                 Context->TargetNumberOfSolutions));
+    Cursor = PhLoadSolverCounter(&Context->AttemptCursor);
+    return (Cursor < 0 || (Limit && Cursor >= Limit));
 }
 
 GRAPH_ENTER_SOLVING_LOOP GraphEnterSolvingLoop;
