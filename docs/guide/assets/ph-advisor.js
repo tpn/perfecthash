@@ -16,7 +16,9 @@
 
   // PerfectHashKeys.h limits the input before CHM graph sizing.
   const MAXIMUM_CHM_KEYS = 2000000000;
-  class OfflineKeyLimitError extends RangeError {}
+  // And doubles the next power of two into a uint32 vertex count.
+  const MAXIMUM_AND_KEYS = 1 << 30;
+  class ChmKeyLimitError extends RangeError {}
 
   const QUESTION_ORDER = [
     "workload_fit",
@@ -195,7 +197,9 @@
     if (!andOverflow) {
       raw.push(["chm-and", "CHM Power-of-Two (And)", andIndexBytes]);
     }
-    raw.push(["chm-fastrange", "CHM Bipartite FastRange (~2.10N)", frIndexBytes]);
+    if (selectedId === "string-layered" || n <= MAXIMUM_CHM_KEYS) {
+      raw.push(["chm-fastrange", "CHM Bipartite FastRange (~2.10N)", frIndexBytes]);
+    }
     raw.push(["compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilotIndexBytes]);
     if (selectedId === "string-layered") {
       raw.push(["string-layered", "PhString / PhPrefix Layered Index", stringIndexBytes]);
@@ -315,7 +319,7 @@
         "# Export a CompactPilot index from unique little-endian uint64 keys.\n" +
         "# Choose an unused output path.\n" +
         `dictionary build ${keysFile} index.ph`;
-    } else if (offlineDense && compact_pilot) {
+    } else if (compact_pilot && (offlineDense || key_count > MAXIMUM_AND_KEYS)) {
       cCli = "# Online CompactPilot does not emit offline C. Use the C/C++ runtime API.";
     } else if (algorithm === "CompactPilot" || algorithm === "PhString" || algorithm === "PhPrefix") {
       cCli = `# Note: ${algorithm} uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\n${cCli}`;
@@ -611,16 +615,7 @@
 
     const isCuda = platform === "cuda" || lifecycle === "gpu-device" || host_language === "cuda-cpp";
     const isString = key_domain === "byte-strings" || key_domain === "string-prefixes";
-    const offlineNumeric = lifecycle === "offline-codegen" && !isString;
-    if (offlineNumeric && effectiveCount > MAXIMUM_CHM_KEYS) {
-      throw new OfflineKeyLimitError(
-        `Offline CHM accepts at most ${formatInt(MAXIMUM_CHM_KEYS)} keys per table. ` +
-          "Split the input into smaller tables."
-      );
-    }
-
-    // And doubles the next power of two into a uint32 vertex count.
-    const andOverflow = offlineNumeric && effectiveCount > (1 << 30);
+    const andOverflow = !isString && effectiveCount > MAXIMUM_AND_KEYS;
     const dictionaryExport = lifecycle === "persistent-mmap" && key_domain === "u64-dense";
     const offlineDense = lifecycle === "offline-codegen" && key_domain === "u64-dense";
     const requestedCheck = membership === "checked-exact" || isString;
@@ -990,6 +985,17 @@
             : checked
             ? "checked-keys"
             : "unchecked-index";
+      }
+    }
+
+    if (algorithm === "Chm01" || algorithm === "Chm02") {
+      const limit = fastRange ? MAXIMUM_CHM_KEYS : MAXIMUM_AND_KEYS;
+      if (effectiveCount > limit) {
+        const layout = fastRange ? "FastRange" : "power-of-two";
+        throw new ChmKeyLimitError(
+          `CHM with ${layout} sizing accepts at most ${formatInt(limit)} keys per table. ` +
+            "Split the input into smaller tables."
+        );
       }
     }
 
@@ -1643,7 +1649,7 @@
           key_count: state.key_count,
         });
       } catch (error) {
-        if (!(error instanceof OfflineKeyLimitError)) throw error;
+        if (!(error instanceof ChmKeyLimitError)) throw error;
         latestRec = null;
         limitMessage = error.message;
       }
@@ -1660,7 +1666,7 @@
         q("[data-rec-badges]").replaceChildren();
         q("[data-code-view]").textContent = "";
         q("[data-result-banner]").dataset.verdict = "caution";
-        q("[data-rec-eyebrow]").textContent = "Offline code generation";
+        q("[data-rec-eyebrow]").textContent = "CHM table size";
         q("[data-rec-headline]").textContent = "Too many keys for one table";
         q("[data-rec-summary]").textContent = limitMessage;
         return;

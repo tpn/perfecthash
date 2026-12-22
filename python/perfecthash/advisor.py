@@ -36,6 +36,8 @@ FitVerdict = Literal["recommended", "caution", "prefer-alternative"]
 
 # PerfectHashKeys.h limits the input before CHM graph sizing.
 _MAXIMUM_CHM_KEYS = 2_000_000_000
+# And doubles the next power of two into a uint32 vertex count.
+_MAXIMUM_AND_KEYS = 1 << 30
 
 
 class PipelineNode(BaseModel):
@@ -290,9 +292,10 @@ def _compute_footprints(
     raw_variants = []
     if not and_overflow:
         raw_variants.append(("chm-and", "CHM Power-of-Two (And)", and_index_bytes))
-    raw_variants.append(
-        ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes)
-    )
+    if selected_id == "string-layered" or n <= _MAXIMUM_CHM_KEYS:
+        raw_variants.append(
+            ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes)
+        )
     raw_variants.append(
         ("compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilot_index_bytes)
     )
@@ -424,15 +427,7 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
-    offline_numeric = lifecycle == "offline-codegen" and not is_string
-    if offline_numeric and effective_count > _MAXIMUM_CHM_KEYS:
-        raise ValueError(
-            f"Offline CHM accepts at most {_MAXIMUM_CHM_KEYS:,} keys per table. "
-            "Split the input into smaller tables."
-        )
-
-    # And doubles the next power of two into a uint32 vertex count.
-    and_overflow = offline_numeric and effective_count > (1 << 30)
+    and_overflow = not is_string and effective_count > _MAXIMUM_AND_KEYS
     dictionary_export = lifecycle == "persistent-mmap" and key_domain == "u64-dense"
     offline_dense = lifecycle == "offline-codegen" and key_domain == "u64-dense"
     requested_check = membership == "checked-exact" or is_string
@@ -880,6 +875,15 @@ def advise_configuration(
                 else ("checked-keys" if checked else "unchecked-index")
             )
 
+    if algorithm in {"Chm01", "Chm02"}:
+        limit = _MAXIMUM_CHM_KEYS if fast_range else _MAXIMUM_AND_KEYS
+        if effective_count > limit:
+            layout = "FastRange" if fast_range else "power-of-two"
+            raise ValueError(
+                f"CHM with {layout} sizing accepts at most {limit:,} keys per table. "
+                "Split the input into smaller tables."
+            )
+
     if host_language == "python":
         docs.append("python-guide.html")
     if checked and "checked-lookups.html" not in docs:
@@ -1213,7 +1217,7 @@ def _build_snippets(
             "# Choose an unused output path.\n"
             f"dictionary build {keys_file} index.ph"
         )
-    elif offline_dense and compact_pilot:
+    elif compact_pilot and (offline_dense or key_count > _MAXIMUM_AND_KEYS):
         c_cli = (
             "# Online CompactPilot does not emit offline C. "
             "Use the C/C++ runtime API."

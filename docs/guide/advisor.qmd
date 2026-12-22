@@ -70,6 +70,6 @@ Walk through the 9 multiple-choice questions below—starting with an upfront **
 - **6-Stage Execution Pipeline**: Highlights the active choice across *Key Projection*, *Solver Engine*, *Table Layout*, *Hash / Mixer*, *Lookup Tier*, and *Membership Check*. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.
 - **Memory Footprint & Cache Residency**: Compares your active layout against `CHM Power-of-Two (And)`, `CHM Bipartite FastRange (~2.10N)`, and `CompactPilot MPHF (~2.68 bits/key)` at your exact key count. Try clicking **`65,537 (2^16+1 cliff)`** in the quick-pick bar to observe how `--UseFastRange` and `CompactPilot` avoid the $4\times$ power-of-two jump from `uint16_t` to `uint32_t` vertices.
 - **Share a recommendation** by copying the page URL. Each valid selection updates the query parameters and the JSON in `#ph-advisor-output` and `window.PerfectHashAdvisor.getState()`. Use `ph advise --format json` for the same result in a terminal. See [Agent & JSON Automation](agent-guide.qmd).
-- **Offline numeric tables accept up to 2,000,000,000 distinct keys each.** Split larger inputs into smaller tables. Above this limit, `ph advise` reports an input error and the browser sets the recommendation JSON to `null`.
+- **CHM table sizes.** FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, `ph advise` reports an input error and the browser sets the recommendation JSON to `null`.
 
 :::

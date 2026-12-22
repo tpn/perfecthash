@@ -42,7 +42,14 @@ main(
 
 #elif defined(CHECK_INDEX_ONLY)
 
-#if defined(FULL_FIRST)
+#if defined(EXPLICIT_INDEX_ONLY)
+#include "@TEST_FULL_TABLE@.h"
+#define CPH_INDEX_ONLY
+#include "@TEST_NATIVE_TABLE@.h"
+#if !defined(CPH_INDEX_ONLY) || defined(LOOKUP_ROUTINE)
+#error The native table ignored the explicit index-only request
+#endif
+#elif defined(FULL_FIRST)
 #include "@TEST_NATIVE_TABLE@.h"
 #include "@TEST_FULL_TABLE@.h"
 #elif defined(TYPES_FIRST)
@@ -72,7 +79,7 @@ main(
 typedef CPHDKEY PROJECTED_KEY;
 typedef PCPHDKEY PPROJECTED_KEY;
 
-#ifndef FULL_FIRST
+#if !defined(FULL_FIRST) && !defined(EXPLICIT_INDEX_ONLY)
 #include "@TEST_FULL_TABLE@.h"
 #ifdef CPH_INDEX_ONLY
 #error The full table inherited index-only mode

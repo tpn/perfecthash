@@ -306,7 +306,7 @@ if(DEFINED TEST_KEY_MODE AND NOT check_projected_text)
   if(index_only EQUAL -1)
     list(APPEND build_command "BenchmarkFull_${table_name}")
   else()
-    list(APPEND build_command CheckBsearch CheckFullFirst CheckTypesFirst)
+    list(APPEND build_command CheckBsearch CheckFullFirst CheckTypesFirst CheckExplicit)
   endif()
 endif()
 

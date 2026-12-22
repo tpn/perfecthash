@@ -39,6 +39,8 @@ If the original values cannot be projected into 32 bits, Chm01 can use full-widt
 
 The output directory ends in `_Native64`. Use the [generated C interfaces](offline-codegen.qmd) for full-width lookups. The runtime cannot reload native 64-bit Chm01 tables.
 
+Post-create verification checks every original key against its expected rank. The runtime benchmark takes 32-bit keys, so native creation skips it. Zero benchmark iterations in the CSV mean that timing is unavailable. Run the generated C benchmark to measure full-width lookups.
+
 ## Full-width 64-bit keys with `CompactPilot`
 
 Random or cryptographic 64-bit keys with $N \gtrsim 2^{16}$ frequently require more than 32 bits to separate all pairs (by the birthday bound). Rather than failing with projection exhaustion, **`CompactPilot`** hashes all 64 bits natively:

@@ -23,7 +23,36 @@ if(CHECK_MIXED_HEADERS)
 endif()
 configure_file("${CMAKE_CURRENT_LIST_DIR}/CheckUnity.c.in" CheckUnity.c @ONLY)
 add_executable(CheckUnity "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c")
-foreach(target SelfTest OmitKeys CheckUnity)
+set(unity_targets SelfTest OmitKeys CheckUnity)
+set(callers "$<TARGET_FILE:SelfTest>\n$<TARGET_FILE:CheckUnity>\n")
+if(CHECK_PROJECTED_TEXT AND NOT MSVC AND NOT CMAKE_CROSSCOMPILING AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+  include(CMakePushCheckState)
+  include(CheckCSourceRuns)
+  cmake_push_check_state(RESET)
+  set(CMAKE_REQUIRED_FLAGS "-mbmi2")
+  check_c_source_runs([=[
+#if !defined(__BMI2__) || !defined(__x86_64__)
+#error Missing BMI2 support
+#endif
+int
+main(
+    void
+    )
+{
+    return !__builtin_cpu_supports("bmi2");
+}
+]=] CAN_RUN_BMI2)
+  cmake_pop_check_state()
+  if(CAN_RUN_BMI2)
+    target_compile_options(CheckUnity PRIVATE -mno-bmi2)
+    add_executable(CheckBmi2 "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c")
+    target_compile_options(CheckBmi2 PRIVATE -mbmi2)
+    list(APPEND unity_targets CheckBmi2)
+    string(APPEND callers "$<TARGET_FILE:CheckBmi2>\n")
+  endif()
+endif()
+foreach(target IN LISTS unity_targets)
   set_target_properties(${target} PROPERTIES
       C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
   if(MSVC)
@@ -34,7 +63,6 @@ foreach(target SelfTest OmitKeys CheckUnity)
         -O3 -Wall -Wextra -Wpedantic -Werror -Werror=declaration-after-statement)
   endif()
 endforeach()
-set(callers "$<TARGET_FILE:SelfTest>\n$<TARGET_FILE:CheckUnity>\n")
 if(CHECK_PROJECTED_TEXT)
   configure_file("${CMAKE_CURRENT_LIST_DIR}/CheckUnity.c.in" CheckProjected.cpp @ONLY)
   add_executable(CheckProjected "${CMAKE_CURRENT_BINARY_DIR}/CheckProjected.cpp")
@@ -59,7 +87,7 @@ if(CHECK_MIXED_HEADERS)
   set_source_files_properties("${PROJECT_NAME}.cpp" PROPERTIES
       COMPILE_DEFINITIONS "CPH_INDEX_ONLY="
       COMPILE_OPTIONS "${redefinition_error}")
-  foreach(target CheckBsearch CheckFullFirst CheckTypesFirst)
+  foreach(target CheckBsearch CheckFullFirst CheckTypesFirst CheckExplicit)
     add_executable(${target} "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c"
                    "${PROJECT_NAME}_Keys.c")
     # Inline callers on Windows need definitions for the table arrays.
@@ -74,6 +102,7 @@ if(CHECK_MIXED_HEADERS)
     target_compile_options(${target} PRIVATE "${redefinition_error}")
     string(APPEND callers "$<TARGET_FILE:${target}>\n")
   endforeach()
+  target_compile_definitions(CheckExplicit PRIVATE EXPLICIT_INDEX_ONLY)
   target_compile_definitions(CheckFullFirst PRIVATE FULL_FIRST)
   target_compile_definitions(CheckTypesFirst PRIVATE TYPES_FIRST)
 endif()

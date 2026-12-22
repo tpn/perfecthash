@@ -272,14 +272,25 @@ def test_offline_numeric_limits(domain: str, membership: str) -> None:
         advise_configuration(answers=answers, key_count=2_000_000_001)
 
 
-def test_offline_numeric_limit_cli(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize(
+    ("lifecycle", "domain"),
+    [
+        ("offline-codegen", "u64-dense"),
+        ("online-jit", "u32-nonzero"),
+        ("persistent-mmap", "u32-nonzero"),
+        ("gpu-device", "u32-nonzero"),
+    ],
+)
+def test_chm_limit_cli(
+    lifecycle: str, domain: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     result = main(
         [
             "advise",
             "--lifecycle",
-            "offline-codegen",
+            lifecycle,
             "--key-domain",
-            "u64-dense",
+            domain,
             "--key-count",
             "2000000001",
             "--format",
@@ -290,6 +301,30 @@ def test_offline_numeric_limit_cli(capsys: pytest.CaptureFixture[str]) -> None:
     assert result == 2
     assert captured.out == ""
     assert "2,000,000,000" in captured.err
+
+
+def test_chm_limits_follow_layout() -> None:
+    # The And-only RTL profile cannot switch to FastRange.
+    rtl = {"lifecycle": "hardware-rtl", "key_domain": "u32-nonzero"}
+    rec = advise_configuration(answers=rtl, key_count=1 << 30)
+    assert rec.layout == "chm-and"
+    with pytest.raises(ValueError, match="1,073,741,824"):
+        advise_configuration(answers=rtl, key_count=(1 << 30) + 1)
+
+    for lifecycle in ("online-jit", "persistent-mmap"):
+        answers = {"lifecycle": lifecycle, "host_language": "rust"}
+        rec = advise_configuration(answers=answers, key_count=2_000_000_000)
+        assert rec.fast_range and "--UseFastRange" in rec.snippets.c_cli
+        assert all(fp.id != "chm-and" for fp in rec.footprints)
+
+    # The online CompactPilot builder bypasses the CHM vertex arrays.
+    rec = advise_configuration(
+        answers={"lifecycle": "online-jit", "priority": "memory-footprint"},
+        key_count=2_000_000_001,
+    )
+    assert rec.compact_pilot and "--algorithm pilot_mphf" in rec.snippets.python_cli
+    assert "PerfectHashCreate" not in rec.snippets.c_cli
+    assert all(fp.id == "compact-pilot" for fp in rec.footprints)
 
 
 def test_offline_sparse_u64_width() -> None:
@@ -584,6 +619,14 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        {
+            "answers": {"lifecycle": "online-jit", "priority": "memory-footprint"},
+            "key_count": 2_000_000_001,
+        },
+        {
+            "answers": {"lifecycle": "persistent-mmap", "host_language": "rust"},
+            "key_count": 2_000_000_000,
+        },
         *[
             {
                 "answers": {
@@ -760,6 +803,12 @@ def test_javascript_engine_matches_python_engine() -> None:
         "  assert.throws(() => adv.recommend({answers, key_count:2000000001}),\n"
         "                /2,000,000,000/);\n"
         "}\n"
+        "for (const lifecycle of ['online-jit', 'persistent-mmap', 'gpu-device']) {\n"
+        "  assert.throws(() => adv.recommend({answers: {lifecycle}, "
+        "key_count: 2000000001}), /2,000,000,000/);\n"
+        "}\n"
+        "assert.throws(() => adv.recommend({answers: {lifecycle: 'hardware-rtl'}, "
+        "key_count: 1073741825}), /1,073,741,824/);\n"
         "const out = cases.map((c) => adv.recommend(c));\n"
         "process.stdout.write(JSON.stringify(out));\n"
     )

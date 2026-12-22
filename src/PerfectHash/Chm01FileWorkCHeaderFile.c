@@ -281,7 +281,10 @@ PrepareCHeaderFileChm01(
     OUTPUT_RAW("#ifdef CPH_DEFINE_TABLE_ROUTINES\n"
                "#undef CPH_DEFINE_TABLE_ROUTINES\n"
                "#undef CPH_DEFINE_TEST_AND_BENCHMARKING_ROUTINES\n"
+               "#ifdef CPH_PREVIOUS_INDEX_ONLY\n"
+               "#undef CPH_PREVIOUS_INDEX_ONLY\n"
                "#undef CPH_INDEX_ONLY\n"
+               "#endif\n"
                "#undef CPH_TABLENAME\n"
                "#undef CPH_TABLENAME_UPPER\n"
                "#undef CPH_HAS_KEYS\n"
@@ -323,7 +326,15 @@ PrepareCHeaderFileChm01(
                    "#endif\n\n");
     }
 
-    OUTPUT_RAW("#ifndef CPH_TABLENAME\n"
+    //
+    // Remember the effective mode. A caller can request index-only
+    // declarations between two otherwise full table headers.
+    //
+
+    OUTPUT_RAW("#ifdef CPH_INDEX_ONLY\n"
+               "#define CPH_PREVIOUS_INDEX_ONLY 1\n"
+               "#endif\n\n"
+               "#ifndef CPH_TABLENAME\n"
                "#define CPH_TABLENAME ");
     OUTPUT_STRING(Name);
 
@@ -370,7 +381,8 @@ PrepareCHeaderFileChm01(
     OUTPUT_RAW("_TableData[];\n");
 
     if (!IsIndexOnly(Table)) {
-        OUTPUT_RAW("extern CPHVALUE ");
+        OUTPUT_RAW("#ifndef CPH_INDEX_ONLY\n"
+                   "extern CPHVALUE ");
         OUTPUT_STRING(Name);
         OUTPUT_RAW("_TableValues[];\n");
 
@@ -380,7 +392,8 @@ PrepareCHeaderFileChm01(
 
         OUTPUT_RAW("extern const ULONG ");
         OUTPUT_STRING(Name);
-        OUTPUT_RAW("_NumberOfTableValues;\n\n");
+        OUTPUT_RAW("_NumberOfTableValues;\n"
+                   "#endif\n\n");
     }
 
     OUTPUT_RAW("extern const CPHKEY ");

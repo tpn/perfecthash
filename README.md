@@ -573,7 +573,9 @@ The C filenames and API symbols stay the same. Use the generated C
 functions for full-width lookups. The runtime `Index` interface takes
 only 32-bit keys. The runtime cannot reload native 64-bit tables.
 Binary-only output, JIT hashing, original seeded routines and subset
-scoring are unavailable in this mode.
+scoring are unavailable in this mode. Post-create verification checks
+each native key's rank. It skips the 32-bit runtime benchmark, so zero
+benchmark iterations indicate that no timing was measured.
 
 `PerfectHashBulkCreate` scans `.keys` by default. Pass `--TextKeys` to
 scan only `.txt` files, including mixed-case extensions. The batch fails
