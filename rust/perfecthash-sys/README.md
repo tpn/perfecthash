@@ -8,7 +8,7 @@ For ownership, error handling, and safe concurrent queries, use
 The default build compiles the static `online-rawdog-jit` profile from the
 repository in development or the packaged sources on crates.io. It uses the
 built-in RawDog emitter without LLVM, CUDA or a network source download.
-Install CMake 3.20+ and a C/C++ toolchain. Supported targets are x86_64 and
+Install Rust 1.85+, CMake 3.20+ and a C/C++ toolchain. Supported targets are x86_64 and
 aarch64 on Linux and macOS, and x86_64 MSVC on Windows. On Windows use an
 x64 Developer Command Prompt with the Windows SDK and MASM installed.
 Use a short Cargo target path to avoid Windows path length limits.
@@ -29,3 +29,12 @@ release and serialize lifecycle operations. Concurrent lookups require
 a stable compiled table and separate output buffers. Never recompile or
 release a table with outstanding queries. The separate device API in
 PerfectHashCuda is outside the scope of these bindings.
+
+## Bundled sources
+
+The crate uses an independent implementation of the Philox-4x32-10
+solver RNG in place of the upstream implementation. The package stages
+it as `vendor/src/PerfectHash/RngPhilox4x32.c`. Native files retain their
+individual notices. The `licenses` directory includes Apache-2.0 for the
+files marked with that identifier and the MIT license for
+[BS::thread_pool_light](https://github.com/bshoshany/thread-pool).

@@ -58,7 +58,7 @@ require no locking or allocation in Rust.
 
 ## Build
 
-Install CMake 3.20+ and C/C++ build tools. The bundled build needs neither
+Install Rust 1.85+ and CMake 3.20+ with C/C++ build tools. The bundled build needs neither
 LLVM nor CUDA. Linux and macOS support x86_64 and aarch64. Windows uses
 x64 MSVC and the Windows SDK. See
 [perfecthash-sys](https://crates.io/crates/perfecthash-sys) for SDK overrides.

@@ -16,9 +16,13 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT = ROOT / "rust/perfecthash-sys/vendor"
 MARKER = ".perfecthash-source"
 
+RNG = "src/PerfectHash/RngPhilox4x32.c"
+PHILOX = "rust/perfecthash-sys/native/Philox.c"
+
 # CMake checks source lists even for targets excluded from the default build.
 # Keep their sources, but omit tests, CLI projects and preassembled JIT blobs.
 SOURCES = [
+    f":(exclude){RNG}",
     "LICENSE",
     "CMakeLists.txt",
     "cmake/*.cmake",
@@ -45,15 +49,23 @@ def main():
         parser.error(f"Refusing to replace unmanaged directory {output}")
 
     # Use Git blobs, independent of local build products and autocrlf.
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, text=True
+    ).strip()
     archive = subprocess.check_output(
-        ["git", "archive", "--format=zip", "HEAD", "--", *SOURCES], cwd=ROOT
+        ["git", "archive", "--format=zip", revision, "--", *SOURCES], cwd=ROOT
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         staged = Path(tmp) / "vendor"
         with zipfile.ZipFile(io.BytesIO(archive)) as files:
             files.extractall(staged)
-            (staged / MARKER).write_bytes(files.comment + b"\n")
+        # The upstream implementation carries a redistribution restriction.
+        # Use the crate's independent implementation of the same generator.
+        (staged / RNG).write_bytes(subprocess.check_output(
+            ["git", "show", f"{revision}:{PHILOX}"], cwd=ROOT
+        ))
+        (staged / MARKER).write_text(revision + "\n", encoding="ascii")
         if output.exists():
             shutil.rmtree(output)
         staged.rename(output)

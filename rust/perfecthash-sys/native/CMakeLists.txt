@@ -29,14 +29,21 @@ if(WIN32)
 endif()
 add_subdirectory("${PH_SOURCE}" ph EXCLUDE_FROM_ALL)
 
+# The release archive stages Philox.c at the path expected by upstream.
+# Apply the same substitution to the development build without editing it.
+get_target_property(sources PerfectHashOnlineCoreStatic SOURCES)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
+    list(REMOVE_ITEM sources RngPhilox4x32.c)
+    list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
+endif()
+
 if(UNIX)
     # The native CLI constructor takes over SIGINT before main(). Retain
     # the solver's flag without modifying the embedding process's signals.
-    get_target_property(sources PerfectHashOnlineCoreStatic SOURCES)
     list(REMOVE_ITEM sources dllmain.c)
-    set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
-    target_sources(PerfectHashOnlineCoreStatic PRIVATE CtrlC.c)
+    list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/CtrlC.c")
 endif()
+set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
 
 # The upstream online profile installs the shared target only. Export its
 # static counterpart to a fixed location for single- and multi-config builds.

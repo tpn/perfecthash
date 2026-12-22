@@ -172,7 +172,7 @@ pub struct PH_ONLINE_JIT_ENTRY64 {
 pub type PPH_ONLINE_JIT_ENTRY64 = *mut PH_ONLINE_JIT_ENTRY64;
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct PH_ONLINE_JIT_VERIFY {
     pub SizeOfStruct: u32,
     pub Reserved: u32,
@@ -183,6 +183,20 @@ pub struct PH_ONLINE_JIT_VERIFY {
     pub Tags: *const u8,
 }
 pub type PPH_ONLINE_JIT_VERIFY = *mut PH_ONLINE_JIT_VERIFY;
+
+impl Default for PH_ONLINE_JIT_VERIFY {
+    fn default() -> Self {
+        Self {
+            SizeOfStruct: 0,
+            Reserved: 0,
+            NumberOfSlots: 0,
+            Keys: core::ptr::null(),
+            Rows: core::ptr::null(),
+            Entries: core::ptr::null(),
+            Tags: core::ptr::null(),
+        }
+    }
+}
 
 /// The header's inline fold for a seeded 128-bit projection.
 pub const fn PhFoldKey128(Key: PH_KEY128, Seed: u64) -> u64 {

@@ -3,13 +3,18 @@ name = "perfecthash-sys"
 description = "Native PerfectHash OnlineJit bindings and bundled RawDog JIT"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
 keywords = ["perfect-hash", "mphf", "simd", "jit", "ffi"]
 categories = ["external-ffi-bindings", "data-structures"]
 links = "PerfectHashOnlineCore"
-include = ["src/**", "native/**", "tests/**", "build.rs", "LICENSE", "README.md", "vendor/**"]
+# The staging script places native/Philox.c directly in the vendor tree.
+include = [
+    "src/**", "native/CMakeLists.txt", "native/CtrlC.c", "tests/**",
+    "build.rs", "LICENSE", "licenses/**", "README.md", "vendor/**",
+]
 
 [build-dependencies]
 cmake = "0.1"
