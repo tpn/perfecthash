@@ -1,126 +1,141 @@
-/*
- * COPYRIGHT:         See COPYING in the top level directory
- * PROJECT:           ReactOS system libraries
- * PURPOSE:           Unicode Conversion Routines
- * FILE:              lib/rtl/unicode.c
- * PROGRAMMER:        Alex Ionescu (alex@relsoft.net)
- *                    Emanuele Aliberti
- *                    Gunnar Dalsnes
- */
+/*++
 
-/* INCLUDES *****************************************************************/
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: BSD-3-Clause
+
+Module Name:
+
+    unicode.c
+
+Abstract:
+
+    POSIX helpers for counted wide strings and numeric CLI arguments.
+
+--*/
 
 #include "stdafx.h"
+#include <string.h>
 
-/* GLOBALS *******************************************************************/
+BOOLEAN
+NTAPI
+RtlEqualUnicodeString(
+    _In_ PCUNICODE_STRING Left,
+    _In_ PCUNICODE_STRING Right,
+    _In_ BOOLEAN IgnoreCase
+    )
+{
+    return !IgnoreCase && Left->Length == Right->Length &&
+           (!Left->Length ||
+            !memcmp(Left->Buffer, Right->Buffer, Left->Length));
+}
 
+//
+// Parse only the counted characters. CLI callers can pass a slice of a
+// comma-separated list without a terminator. Stop at the first non-digit,
+// return zero for no digits and wrap to the requested output width.
+//
 
-/* FUNCTIONS *****************************************************************/
+static
+NTSTATUS
+ParseInteger(
+    _In_ PCUNICODE_STRING String,
+    _In_ ULONG Base,
+    _Out_ PULONGLONG Number,
+    _Out_opt_ PWSTR *EndPointer
+    )
+{
+    PWSTR Text;
+    SIZE_T Count;
+    SIZE_T Index;
+    SIZE_T FirstDigit;
+    BOOLEAN Negative;
+    ULONGLONG Value;
+    WCHAR Character;
+    ULONG Digit;
 
+    if (Base != 0 && Base != 2 && Base != 8 && Base != 10 && Base != 16) {
+        return STATUS_INVALID_PARAMETER;
+    }
+
+    Text = String->Buffer;
+    Count = String->Length / sizeof(*Text);
+    Index = 0;
+    while (Index < Count && Text[Index] <= L' ') {
+        Index++;
+    }
+
+    Negative = Index < Count && Text[Index] == L'-';
+    if (Negative || (Index < Count && Text[Index] == L'+')) {
+        Index++;
+    }
+
+    //
+    // Only automatic base selection consumes a prefix. Leading zeroes
+    // alone do not select octal, and the prefixes are lowercase.
+    //
+
+    if (!Base) {
+        Base = 10;
+        if (Index + 1 < Count && Text[Index] == L'0') {
+            switch (Text[Index + 1]) {
+                case L'b': Base = 2;  break;
+                case L'o': Base = 8;  break;
+                case L'x': Base = 16; break;
+            }
+            if (Base != 10) {
+                Index += 2;
+            }
+        }
+    }
+
+    FirstDigit = Index;
+    Value = 0;
+    for (; Index < Count; Index++) {
+        Character = Text[Index];
+        if (Character >= L'0' && Character <= L'9') {
+            Digit = Character - L'0';
+        } else if (Character >= L'a' && Character <= L'f') {
+            Digit = Character - L'a' + 10;
+        } else if (Character >= L'A' && Character <= L'F') {
+            Digit = Character - L'A' + 10;
+        } else {
+            break;
+        }
+
+        if (Digit >= Base) {
+            break;
+        }
+        Value = Value * Base + Digit;
+    }
+
+    *Number = Negative ? 0ULL - Value : Value;
+    if (EndPointer) {
+        *EndPointer = Index == FirstDigit ? Text : Text + Index;
+    }
+    return STATUS_SUCCESS;
+}
 
 NTSTATUS
 NTAPI
 RtlUnicodeStringToInteger(
-    const UNICODE_STRING *str, /* [I] Unicode string to be converted */
-    ULONG base,                /* [I] Number base for conversion (allowed 0, 2, 8, 10 or 16) */
-    ULONG *value)              /* [O] Destination for the converted value */
+    _In_ PCUNICODE_STRING String,
+    _In_ ULONG Base,
+    _Out_ PULONG Value
+    )
 {
-    LPWSTR lpwstr = str->Buffer;
-    USHORT CharsRemaining = str->Length / sizeof(WCHAR);
-    WCHAR wchCurrent;
-    int digit;
-    ULONG RunningTotal = 0;
-    char bMinus = 0;
+    ULONGLONG Parsed;
+    NTSTATUS Status;
 
-    while (CharsRemaining >= 1 && *lpwstr <= ' ')
-    {
-        lpwstr++;
-        CharsRemaining--;
-    }
-
-    if (CharsRemaining >= 1)
-    {
-        if (*lpwstr == '+')
-        {
-            lpwstr++;
-            CharsRemaining--;
-        }
-        else if (*lpwstr == '-')
-        {
-            bMinus = 1;
-            lpwstr++;
-            CharsRemaining--;
-        }
-    }
-
-    if (base == 0)
-    {
-        base = 10;
-
-        if (CharsRemaining >= 2 && lpwstr[0] == '0')
-        {
-            if (lpwstr[1] == 'b')
-            {
-                lpwstr += 2;
-                CharsRemaining -= 2;
-                base = 2;
-            }
-            else if (lpwstr[1] == 'o')
-            {
-                lpwstr += 2;
-                CharsRemaining -= 2;
-                base = 8;
-            }
-            else if (lpwstr[1] == 'x')
-            {
-                lpwstr += 2;
-                CharsRemaining -= 2;
-                base = 16;
-            }
-        }
-    }
-    else if (base != 2 && base != 8 && base != 10 && base != 16)
-    {
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    if (value == NULL)
-    {
+    if (!Value) {
         return STATUS_ACCESS_VIOLATION;
     }
 
-    while (CharsRemaining >= 1)
-    {
-        wchCurrent = *lpwstr;
-
-        if (wchCurrent >= '0' && wchCurrent <= '9')
-        {
-            digit = wchCurrent - '0';
-        }
-        else if (wchCurrent >= 'A' && wchCurrent <= 'Z')
-        {
-            digit = wchCurrent - 'A' + 10;
-        }
-        else if (wchCurrent >= 'a' && wchCurrent <= 'z')
-        {
-            digit = wchCurrent - 'a' + 10;
-        }
-        else
-        {
-            digit = -1;
-        }
-
-        if (digit < 0 || (ULONG)digit >= base) break;
-
-        RunningTotal = RunningTotal * base + digit;
-        lpwstr++;
-        CharsRemaining--;
+    Status = ParseInteger(String, Base, &Parsed, NULL);
+    if (Status == STATUS_SUCCESS) {
+        *Value = (ULONG)Parsed;
     }
-
-    *value = bMinus ? (0 - RunningTotal) : RunningTotal;
-    return STATUS_SUCCESS;
+    return Status;
 }
-
 
 NTSTATUS
 NTAPI
@@ -131,214 +146,44 @@ RtlUnicodeStringToInt64(
     _Out_opt_ PWSTR *EndPointer
     )
 {
-    LPWSTR lpwstr = String->Buffer;
-    USHORT CharsRemaining = String->Length / sizeof(WCHAR);
-    WCHAR wchCurrent;
-    int digit;
-    ULONG64 RunningTotal = 0;
-    char bMinus = 0;
+    ULONGLONG Parsed;
+    NTSTATUS Status;
 
-    //
-    // We don't support endPointer.
-    //
-
-    ASSERT(EndPointer == NULL);
-
-    while (CharsRemaining >= 1 && *lpwstr <= ' ')
-    {
-        lpwstr++;
-        CharsRemaining--;
-    }
-
-    if (CharsRemaining >= 1)
-    {
-        if (*lpwstr == '+')
-        {
-            lpwstr++;
-            CharsRemaining--;
-        }
-        else if (*lpwstr == '-')
-        {
-            bMinus = 1;
-            lpwstr++;
-            CharsRemaining--;
-        }
-    }
-
-    if (Base == 0)
-    {
-        Base = 10;
-
-        if (CharsRemaining >= 2 && lpwstr[0] == '0')
-        {
-            if (lpwstr[1] == 'b')
-            {
-                lpwstr += 2;
-                CharsRemaining -= 2;
-                Base = 2;
-            }
-            else if (lpwstr[1] == 'o')
-            {
-                lpwstr += 2;
-                CharsRemaining -= 2;
-                Base = 8;
-            }
-            else if (lpwstr[1] == 'x')
-            {
-                lpwstr += 2;
-                CharsRemaining -= 2;
-                Base = 16;
-            }
-        }
-    }
-    else if (Base != 2 && Base != 8 && Base != 10 && Base != 16)
-    {
-        return STATUS_INVALID_PARAMETER;
-    }
-
-    if (Number == NULL)
-    {
+    if (!Number) {
         return STATUS_ACCESS_VIOLATION;
     }
 
-    while (CharsRemaining >= 1)
-    {
-        wchCurrent = *lpwstr;
-
-        if (wchCurrent >= '0' && wchCurrent <= '9')
-        {
-            digit = wchCurrent - '0';
-        }
-        else if (wchCurrent >= 'A' && wchCurrent <= 'Z')
-        {
-            digit = wchCurrent - 'A' + 10;
-        }
-        else if (wchCurrent >= 'a' && wchCurrent <= 'z')
-        {
-            digit = wchCurrent - 'a' + 10;
-        }
-        else
-        {
-            digit = -1;
-        }
-
-        if (digit < 0 || (ULONG)digit >= Base) break;
-
-        RunningTotal = RunningTotal * Base + digit;
-        lpwstr++;
-        CharsRemaining--;
+    Status = ParseInteger(String, Base, &Parsed, EndPointer);
+    if (Status == STATUS_SUCCESS) {
+        *Number = (LONG64)Parsed;
     }
-
-    *Number = bMinus ? (0 - RunningTotal) : RunningTotal;
-    return STATUS_SUCCESS;
+    return Status;
 }
 
-/*
- * @implemented
- *
- * NOTES
- *  If src->length is zero dest is unchanged.
- *  Dest is never nullterminated.
- */
-NTSTATUS
-NTAPI
-RtlAppendStringToString(IN PSTRING Destination,
-                        IN const STRING *Source)
-{
-    USHORT SourceLength = Source->Length;
-
-    if (SourceLength)
-    {
-        if (Destination->Length + SourceLength > Destination->MaximumLength)
-        {
-            return STATUS_BUFFER_TOO_SMALL;
-        }
-
-        RtlMoveMemory(&Destination->Buffer[Destination->Length],
-                      Source->Buffer,
-                      SourceLength);
-
-        Destination->Length += SourceLength;
-    }
-
-    return STATUS_SUCCESS;
-}
-
-/*
- * @implemented
- *
- * NOTES
- *  If src->length is zero dest is unchanged.
- *  Dest is nullterminated when the MaximumLength allowes it.
- *  When dest fits exactly in MaximumLength characters the nullterm is ommitted.
- */
 NTSTATUS
 NTAPI
 RtlAppendUnicodeStringToString(
-    IN OUT PUNICODE_STRING Destination,
-    IN PCUNICODE_STRING Source)
+    _Inout_ PUNICODE_STRING Destination,
+    _In_ PCUNICODE_STRING Source
+    )
 {
-    USHORT SourceLength = Source->Length;
-    PWCHAR Buffer = &Destination->Buffer[Destination->Length / sizeof(WCHAR)];
+    SIZE_T Length;
 
-    if (SourceLength)
-    {
-        if ((SourceLength + Destination->Length) > Destination->MaximumLength)
-        {
-            return STATUS_BUFFER_TOO_SMALL;
-        }
-
-        RtlMoveMemory(Buffer, Source->Buffer, SourceLength);
-        Destination->Length += SourceLength;
-
-        /* append terminating '\0' if enough space */
-        if (Destination->MaximumLength > Destination->Length)
-        {
-            Buffer[SourceLength / sizeof(WCHAR)] = UNICODE_NULL;
-        }
+    if (!Source->Length) {
+        return STATUS_SUCCESS;
     }
 
+    Length = Destination->Length + Source->Length;
+    if (Length > Destination->MaximumLength) {
+        return STATUS_BUFFER_TOO_SMALL;
+    }
+
+    memmove((PBYTE)Destination->Buffer + Destination->Length,
+            Source->Buffer,
+            Source->Length);
+    Destination->Length = (USHORT)Length;
+    if (Length + sizeof(WCHAR) <= Destination->MaximumLength) {
+        memset((PBYTE)Destination->Buffer + Length, 0, sizeof(WCHAR));
+    }
     return STATUS_SUCCESS;
 }
-
-LONG
-NTAPI
-RtlCompareUnicodeString(
-    IN PCUNICODE_STRING s1,
-    IN PCUNICODE_STRING s2,
-    IN BOOLEAN  CaseInsensitive)
-{
-    unsigned int len;
-    LONG ret = 0;
-    LPCWSTR p1, p2;
-
-    len = min(s1->Length, s2->Length) / sizeof(WCHAR);
-    p1 = s1->Buffer;
-    p2 = s2->Buffer;
-
-    ASSERT(CaseInsensitive == FALSE);
-
-    while (!ret && len--) ret = *p1++ - *p2++;
-
-    if (!ret) ret = s1->Length - s2->Length;
-
-    return ret;
-}
-
-/*
- * @implemented
- *
- * RETURNS
- *  TRUE if strings are equal.
- */
-BOOLEAN
-NTAPI
-RtlEqualUnicodeString(
-    IN CONST UNICODE_STRING *s1,
-    IN CONST UNICODE_STRING *s2,
-    IN BOOLEAN  CaseInsensitive)
-{
-    if (s1->Length != s2->Length) return FALSE;
-    return !RtlCompareUnicodeString(s1, s2, CaseInsensitive );
-}
-

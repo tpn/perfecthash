@@ -416,11 +416,9 @@ if(UNIX)
     if(NOT "dllmain.c" IN_LIST sources)
         message(FATAL_ERROR "Cannot identify the CLI signal handler in OnlineCore")
     endif()
-    list(REMOVE_ITEM sources dllmain.c thpool.c bsthreadpool.cpp
-                             bitmap.c mem.c unicode.c)
+    list(REMOVE_ITEM sources dllmain.c thpool.c bsthreadpool.cpp)
     list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/CtrlC.c"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/RtlOnline.c")
+                        "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c")
 endif()
 set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
 
