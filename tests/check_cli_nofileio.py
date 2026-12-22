@@ -310,10 +310,26 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # An even initial factor on either leg forces the opposite one
     # to be odd, including after raw draws become available.
-    for seeds in ("0,2,0x01011c,2,1", "2,0,0x01011c,1,2"):
+    for seeds in ("0,2,0x01011c,2,1", "2,0,0x01011c,1,2",
+                  "0,2,0x012000,1,1", "2,0,0x200100,1,1",
+                  "1,2,0x012000,0,1", "2,1,0x200100,1,0"):
         solve(create, orbit, root / f"raw-pair-{seeds}", "--NoFileIo",
               f"--Seeds={seeds}", "--MaxNumberOfTableResizes=0",
               hash_name="Mulshrolate4RX", expected_draws=(1, 1))
+
+    # The even products either all reach zero after the common shift
+    # or fill a subset of the four vertices used by the other leg.
+    orbit.write_text("0x20000000\n0x60000000\n0xa0000000\n0xe0000000\n")
+    for name, suffix in (("Mulshrolate2RX", ""), ("Mulshrolate4RX", ",1,1")):
+        for seeds in ("0,2,0x03011d", "2,0,0x01031d",
+                      "0,2,0x02011c", "2,0,0x01021c"):
+            solve(create, orbit, root / f"shift-{name}-{seeds}", "--NoFileIo",
+                  f"--Seeds={seeds}{suffix}", "--MaxAttempts=1",
+                  hash_name=name, expected_draws=(1, 1))
+
+        solve(create, orbit, root / f"disjoint-{name}", "--NoFileIo",
+              f"--Seeds=0,2,0x01011c{suffix}", "--MaxAttempts=1",
+              "--GraphImpl=1", hash_name=name, expected_draws=(1, 1))
 
     # An even product compensates for the extra shift. An odd
     # opposite leg includes the fixed endpoint, and two even factors
@@ -331,6 +347,18 @@ with tempfile.TemporaryDirectory() as tmp:
         solve(create, orbit, root / f"separate-{width}", "--NoFileIo",
               *native, "--Seeds=2,0,0x1d1f", "--FixedAttempts=1",
               "--MaxNumberOfTableResizes=0", expected_draws=(1, 1))
+
+        # Even an incomplete class can fill the entire vertex range
+        # available to the free leg. Keep a case outside it as a control.
+        for low in (1, 3):
+            first = low << (width - 3)
+            second = first | (1 << (width - 1))
+            orbit.write_text(f"{first:#x}\n{second:#x}\n")
+            classic = ["--GraphImpl=1"] if low == 3 and width == 32 else []
+            for seeds in ("0,2,0x1e1f", "2,0,0x1f1e"):
+                solve(create, orbit, root / f"partial-{width}-{low}-{seeds}",
+                      "--NoFileIo", *native, *classic, f"--Seeds={seeds}",
+                      "--FixedAttempts=1", expected_draws=(1, 1))
 
     # The final even factor discards all variable bits of the shifted
     # odd product. The first leg also always leaves the high bit alone.

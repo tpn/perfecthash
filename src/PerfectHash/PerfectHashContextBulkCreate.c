@@ -472,8 +472,8 @@ Return Value:
     PWSTR Dest;
     PWSTR Source;
     ULONG LastError;
-    USHORT Length;
-    USHORT BaseLength;
+    SIZE_T PathSize;
+    SIZE_T BaseLength;
     USHORT NumberOfPages;
     ULONG ReferenceCount;
     ULONG NumberOfKeysFiles = 0;
@@ -489,7 +489,6 @@ Return Value:
     HRESULT CleanupResult;
     HRESULT BatchResult = S_OK;
     HRESULT TableCreateResult;
-    PCHAR Buffer;
     PCHAR BaseBuffer = NULL;
     PCHAR RowBuffer = NULL;
     PALLOCATOR Allocator;
@@ -502,10 +501,8 @@ Return Value:
     ULONGLONG BufferSize = 0;
     ULONGLONG RowBufferSize = 0;
     LONGLONG CsvRowSize = 0;
-    LONG_INTEGER AllocSize;
     ULONG BytesWritten = 0;
     WIN32_FIND_DATAW FindData;
-    UNICODE_STRING WildcardPath;
     UNICODE_STRING KeysPathString;
     LARGE_INTEGER CompletedCsvEndOfFile = { 0 };
     PLARGE_INTEGER EndOfFile;
@@ -583,7 +580,8 @@ Return Value:
 
     if (!ARGUMENT_PRESENT(KeysDirectory)) {
         return E_POINTER;
-    } else if (!IsValidMinimumDirectoryUnicodeString(KeysDirectory)) {
+    } else if (!IsValidMinimumDirectoryUnicodeString(KeysDirectory) ||
+               KeysDirectory->Length % sizeof(WCHAR) != 0) {
         return E_INVALIDARG;
     }
 
@@ -674,8 +672,6 @@ Return Value:
         goto Error;
     }
 
-    Buffer = BaseBuffer;
-
     //
     // Create a "row buffer" we can use for the CSV file.
     //
@@ -719,77 +715,31 @@ Return Value:
     OutputHandle = Context->OutputHandle;
 
     //
-    // Calculate the size required for a new concatenated wide string buffer
-    // that combines the keys directory with the selected wildcard.  The
-    // `sizeof(WCHAR) * 2` accounts for the joining slash and trailing NULL.
+    // Keep the directory and separator in place for both searches and
+    // every file. Include the terminator in the guarded buffer and
+    // UNICODE_STRING limits before narrowing any length to USHORT.
     //
 
-    AllocSize.LongPart = KeysDirectory->Length;
-    AllocSize.LongPart += Suffix->Length + (sizeof(WCHAR) * 2);
-
-    //
-    // Sanity check we haven't overflowed.
-    //
-
-    if (AllocSize.HighPart) {
+    BaseLength = KeysDirectory->Length + sizeof(WCHAR);
+    PathSize = BaseLength + Suffix->Length + sizeof(WCHAR);
+    if (PathSize > BufferSize || PathSize > UINT16_MAX) {
         Result = PH_E_STRING_BUFFER_OVERFLOW;
-        PH_ERROR(PerfectHashContextBulkCreate_AllocSize, Result);
+        PH_ERROR(PerfectHashContextBulkCreate_Wildcard, Result);
         goto Error;
     }
 
-
-    WildcardPath.Buffer = (PWSTR)Buffer;
-
-    if (!WildcardPath.Buffer) {
-        goto Error;
-    }
-
-    //
-    // Copy incoming keys directory name.
-    //
-
-    Length = KeysDirectory->Length;
-    CopyInline(WildcardPath.Buffer,
-               KeysDirectory->Buffer,
-               Length);
-
-    //
-    // Advance our Dest pointer to the end of the directory name, write a
-    // slash, then copy the suffix over.
-    //
-
-    Dest = (PWSTR)RtlOffsetToPointer(WildcardPath.Buffer, Length);
+    KeysPathString.Buffer = (PWSTR)BaseBuffer;
+    CopyMemory(BaseBuffer, KeysDirectory->Buffer, KeysDirectory->Length);
+    Dest = (PWSTR)RtlOffsetToPointer(BaseBuffer, KeysDirectory->Length);
     *Dest++ = PATHSEP;
-    CopyInline(Dest, Suffix->Buffer, Suffix->Length);
-
-    //
-    // Wire up the search path length and maximum length variables.
-    // The max length will be our AllocSize, length will be this value
-    // minus sizeof(*Dest) to account for the trailing NULL.
-    //
-
-    WildcardPath.MaximumLength = AllocSize.LowPart;
-    WildcardPath.Length = AllocSize.LowPart - sizeof(*Dest);
-    ASSERT(RTL_LAST_CHAR(&WildcardPath) == L'\0');
-
-    //
-    // Advance the buffer past this string allocation, up to the next 16-byte
-    // boundary.
-    //
-
-    Buffer = (PSTR)(
-        RtlOffsetToPointer(
-            Buffer,
-            ALIGN_UP(WildcardPath.MaximumLength, 16)
-        )
-    );
+    CopyMemory(Dest, Suffix->Buffer, PathSize - BaseLength);
 
     //
     // Count matching keys files before creating the CSV to reserve space
     // for one row per file. Include space for each text name and pointer.
     //
 
-    FindHandle = FindFirstFileW(WildcardPath.Buffer, &FindData);
+    FindHandle = FindFirstFileW(KeysPathString.Buffer, &FindData);
 
     if (!IsValidHandle(FindHandle)) {
 
@@ -892,7 +842,7 @@ Return Value:
     // Scan again to collect the text names or stream the binary inputs.
     //
 
-    FindHandle = FindFirstFileW(WildcardPath.Buffer, &FindData);
+    FindHandle = FindFirstFileW(KeysPathString.Buffer, &FindData);
 
     if (!IsValidHandle(FindHandle)) {
 
@@ -1046,29 +996,6 @@ Return Value:
     }
 
     //
-    // Initialize the fully-qualified keys path.
-    //
-
-    KeysPathString.Buffer = (PWSTR)Buffer;
-    CopyInline(KeysPathString.Buffer, KeysDirectory->Buffer, Length);
-
-    //
-    // Advance our Dest pointer to the end of the directory name, then write
-    // a slash.
-    //
-
-    Dest = (PWSTR)RtlOffsetToPointer(KeysPathString.Buffer, Length);
-    *Dest++ = PATHSEP;
-
-    //
-    // Update the length to account for the slash we just wrote, then make a
-    // copy of it in the variable BaseLength.
-    //
-
-    Length += sizeof(*Dest);
-    BaseLength = Length;
-
-    //
     // Initialize the key size based on keys load flags or table create params.
     // We pass this value to Keys->Vtbl->Load().
     //
@@ -1112,22 +1039,24 @@ Return Value:
         }
 
         //
-        // Copy the filename over to the fully-qualified keys path.
+        // Neither search needs the wildcard any longer. Replace just
+        // the suffix with the current filename and its terminator.
+        // PerfectHashPathCopy also stores the pointer-aligned maximum
+        // length in a USHORT for the basename buffers.
         //
 
-        Dest = (PWSTR)RtlOffsetToPointer(KeysPathString.Buffer, BaseLength);
         Source = TextKeys ? TextNames[TextIndex] : FindData.cFileName;
-
-        while (*Source) {
-            *Dest++ = *Source++;
+        PathSize = BaseLength + (wcslen(Source) + 1) * sizeof(WCHAR);
+        if (PathSize > BufferSize || ALIGN_UP_POINTER(PathSize) > UINT16_MAX) {
+            Result = PH_E_STRING_BUFFER_OVERFLOW;
+            PH_ERROR(PerfectHashContextBulkCreate_KeysPath, Result);
+            goto Error;
         }
-        *Dest = L'\0';
 
-        Length = (USHORT)RtlPointerToOffset(KeysPathString.Buffer, Dest);
-        KeysPathString.Length = Length;
-        KeysPathString.MaximumLength = Length + sizeof(*Dest);
+        CopyMemory(Dest, Source, PathSize - BaseLength);
+        KeysPathString.Length = (USHORT)(PathSize - sizeof(WCHAR));
+        KeysPathString.MaximumLength = (USHORT)PathSize;
         ASSERT(RTL_LAST_CHAR(&KeysPathString) == L'\0');
-        ASSERT(&RTL_LAST_CHAR(&KeysPathString) == Dest);
 
         Result = Context->Vtbl->CreateInstance(Context,
                                                NULL,

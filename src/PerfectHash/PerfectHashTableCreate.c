@@ -330,7 +330,8 @@ PhPinnedVertexRoot(
     _Inout_updates_(Capacity) PPINNED_VERTEX Nodes,
     _In_ ULONG Capacity,
     _In_ ULONG Trial,
-    _In_ ULONG Vertex
+    _In_ ULONG Vertex,
+    _Inout_opt_ PULONG Occupied
     )
 {
     ULONG Slot;
@@ -350,10 +351,64 @@ PhPinnedVertexRoot(
         }
     }
 
+    if (Occupied) {
+        (*Occupied)++;
+    }
     Nodes[Slot].Trial = Trial;
     Nodes[Slot].Vertex = Vertex;
     Nodes[Slot].Parent = Slot;
     return Slot;
+}
+
+//
+// A free odd multiplier permutes each complete class. Even when both
+// endpoints vary, their two sets are therefore fixed. Count the union
+// with a representative multiplier of one. Each class uses its own
+// trial number above the 32 * 32 shift pairs reserved by the edge scan.
+//
+
+static
+BOOLEAN
+PhClassFillsVertices(
+    _Inout_updates_(Capacity) PPINNED_VERTEX Nodes,
+    _In_ ULONG Capacity,
+    _In_ ULONG Trial,
+    _In_ ULONG Classes,
+    _In_ PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash,
+    _In_reads_(5) PULONG Seeds,
+    _In_ BOOLEAN Split
+    )
+{
+    while (Classes) {
+        ULONG Zeros = PhTrailingZeros32NonZero(Classes);
+        ULONG Size = 0x80000000u >> Zeros;
+        ULONG Tag = Trial + ((Zeros + 1) * 32 * 32);
+        ULONG Occupied = 0;
+        ULONG Index;
+        ULARGE_INTEGER Pair;
+
+        Classes &= Classes - 1;
+        if (Size > Capacity / 3) {
+            continue;
+        }
+        for (Index = 0; Index < Size; Index++) {
+            ULONG Key = ((2u * Index) + 1u) << Zeros;
+
+            Pair.QuadPart = Hash(Key, Seeds, ~0u);
+            if (Split) {
+                Pair.HighPart |= 0x80000000u;
+            }
+            PhPinnedVertexRoot(Nodes, Capacity, Tag, Pair.LowPart, &Occupied);
+            PhPinnedVertexRoot(Nodes, Capacity, Tag, Pair.HighPart, &Occupied);
+            if (Occupied > Size) {
+                break;
+            }
+        }
+        if (Occupied <= Size) {
+            return TRUE;
+        }
+    }
+    return FALSE;
 }
 
 //
@@ -491,48 +546,28 @@ PhHasTransformedOrbit(
 }
 
 //
-// The odd leg permutes the complete class. Losing its top bit gives
-// duplicate edges on both layouts. With fewer vertices than keys on
-// that leg, each leg supplies at most half as many vertices as edges.
-//
-// In a shared bank a compensating shift places all even endpoints
-// among the odd ones. When the odd leg fills its range, also test
-// whether the even products fit in that range or vanish entirely
-// during multiplication or masking.
+// The factors commute across a pinned zero rotation. Put a free
+// factor first so that the same input-class analysis applies to
+// either order. When both are pinned, put an even factor first to
+// expose pairs collapsed by the product.
 //
 
 static
-BOOLEAN
-PhPairedKeysForceCycle(
-    _In_ ULONG Keys,
-    _In_ ULONG OddCount,
-    _In_ ULONG EvenCount,
-    _In_ ULONG EvenShift,
-    _In_ ULONG Mask,
-    _In_ BOOLEAN Split
+VOID
+PhOrderZeroRotationFactors(
+    _Inout_ PULONG Initial,
+    _Inout_ PULONG Final
     )
 {
-    ULONGLONG OddRange = 1ULL << (32 - OddCount);
-    ULONGLONG EvenRange = 1ULL << (32 - EvenCount);
-    ULONGLONG Scale = 1ULL << EvenShift;
-    ULONGLONG LowestBit;
+    if (!*Final) {
+        *Final = *Initial ? *Initial : 1;
+        *Initial = 0;
+    } else if ((*Initial & 1u) && !(*Final & 1u)) {
+        ULONG Value = *Initial;
 
-    if (OddRange > Mask + 1ULL || OddRange < Keys) {
-        return TRUE;
+        *Initial = *Final;
+        *Final = Value;
     }
-    if (Split) {
-        return FALSE;
-    }
-    if (Keys >= Scale && EvenCount == OddCount + EvenShift) {
-        return TRUE;
-    }
-    if (OddRange != Keys) {
-        return FALSE;
-    }
-
-    LowestBit = (EvenRange * Scale) / (2ULL * Keys);
-    return (Keys < Scale || EvenRange <= Keys || Mask + 1ULL == Keys ||
-            LowestBit > Mask);
 }
 
 //
@@ -574,7 +609,7 @@ PhSeedsForceCycle(
     CHM01_NATIVE_HASH NativeHash;
     BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
     BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
-    ULONGLONG PermutedClasses = 0;
+    ULONGLONG PairedClasses = 0;
     ULONG PairedKeys = 0;
     ULONG EvenShift = 0;
     ULARGE_INTEGER Pair;
@@ -683,20 +718,12 @@ PhSeedsForceCycle(
         ((Threshold && Threshold < 68) || (Cap && Cap < 68))
     );
 
-    //
-    // Multiplication commutes across a fixed zero rotation. If only
-    // the last multiplier is pinned, put it first so that the zero
-    // product test below also works for a free initial multiplier.
-    //
-
     if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
-        if (!Values[0] && Counts.Byte2 && !(Counts.Byte2 & 31u)) {
-            Values[0] = Values[3];
-            Values[3] = 0;
+        if (Counts.Byte2 && !(Counts.Byte2 & 31u)) {
+            PhOrderZeroRotationFactors(&Values[0], &Values[3]);
         }
-        if (!Values[1] && Counts.Byte3 && !(Counts.Byte3 & 31u)) {
-            Values[1] = Values[4];
-            Values[4] = 0;
+        if (Counts.Byte3 && !(Counts.Byte3 & 31u)) {
+            PhOrderZeroRotationFactors(&Values[1], &Values[4]);
         }
     }
 
@@ -772,7 +799,10 @@ PhSeedsForceCycle(
             // unchanged. Include these edges in the fixed-edge scan.
             //
 
-            PermutedClasses = Classes & (~0ULL << (HighBit - EvenShift));
+            PairedClasses = Classes;
+            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                PairedClasses &= ~0ULL << (HighBit - EvenShift);
+            }
         }
     } else if (!Split && !Keys->State.HasNewProjection &&
                HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
@@ -1008,6 +1038,22 @@ PhSeedsForceCycle(
     }
 
     //
+    // Share the vertex map between the class counts and the edge scan.
+    // Each class reuses the slots of the preceding class.
+    //
+
+    if (TrackEdges && PairedKeys && (Rotate || TwoMultiplies)) {
+        ULONG Limit = MAX_PINNED_VERTEX_BYTES / (3 * sizeof(*Nodes));
+        ULONG Size = min(PairedKeys, Limit);
+
+        Capacity = 3 * Size;
+        Nodes = Allocator->Vtbl->Calloc(Allocator, Capacity, sizeof(*Nodes));
+        if (Nodes) {
+            MaxEdges = Size;
+        }
+    }
+
+    //
     // Different words can rule out different shift pairs. Stop at the
     // first pair without a forced cycle. Start each scan at the last
     // conflicting word so a persistent self-loop costs one hash per pair.
@@ -1026,8 +1072,10 @@ PhSeedsForceCycle(
             BOOLEAN Skipped;
             BYTE FirstShift = First;
             ULONG Fixed;
+            ULONG FreeRange = 0;
             ULONG TrialMask = Mask;
             ULONG Trial = 1 + (FirstCount * 32) + SecondCount;
+            ULONGLONG PermutedClasses = PairedClasses;
             ULONGLONG VariableBits = 0;
             ULONG VariableClasses = 0;
 
@@ -1071,14 +1119,24 @@ PhSeedsForceCycle(
                     ULONG Max2 = TrialMask & (~0u >> Shift2);
                     ULONGLONG Vertices;
 
-                    if (PairedKeys > 1 &&
-                        PhPairedKeysForceCycle(PairedKeys,
-                                               FirstFree ? Shift1 : Shift2,
-                                               FirstFree ? Shift2 : Shift1,
-                                               EvenShift,
-                                               TrialMask,
-                                               Split)) {
-                        continue;
+                    //
+                    // The odd leg must retain the top bit to break
+                    // the pair, and cover at least the complete class.
+                    // A compensating shift puts the even endpoints
+                    // among the odd ones in a shared bank.
+                    //
+
+                    if (PairedKeys) {
+                        ULONG OddCount = FirstFree ? Shift1 : Shift2;
+                        ULONG EvenCount = FirstFree ? Shift2 : Shift1;
+                        ULONGLONG OddRange = 1ULL << (32 - OddCount);
+
+                        if (OddRange > TrialMask + 1ULL ||
+                            OddRange < PairedKeys ||
+                            (!Split && PairedKeys >= (1u << EvenShift) &&
+                             EvenCount == OddCount + EvenShift)) {
+                            continue;
+                        }
                     }
 
                     //
@@ -1090,6 +1148,13 @@ PhSeedsForceCycle(
                         Vertices = (ULONGLONG)Max1 + Max2 + 2;
                     } else {
                         Vertices = (Max1 > Max2 ? Max1 : Max2) + 1ULL;
+                        if (FirstFree != SecondFree) {
+                            ULONG Last = FirstFree ? Max1 : Max2;
+
+                            if (Last < Keys->NumberOfKeys.LowPart) {
+                                FreeRange = Last + 1;
+                            }
+                        }
                         if (BothOdd && HasCompleteOrbit && Shift1 == Shift2) {
                             continue;
                         }
@@ -1145,9 +1210,68 @@ PhSeedsForceCycle(
                     );
                 }
             }
+            if (PairedClasses && (Rotate || TwoMultiplies)) {
+                ULONG Shift = (Values[2] >> (FirstFree ? 16 : 8)) & 31u;
+                ULONG Final = Rotate ? 1 : Values[FirstFree ? 4 : 3];
+                ULONG Variable;
+
+                //
+                // The even product visits a complete class whose low
+                // bit is EvenShift places higher. A rotation or the
+                // vertex shift can discard all its variation. Map the
+                // varying classes back to the original input bits.
+                //
+
+                Variable = PhVariableKeyClasses(Final,
+                                                Shift,
+                                                Values[2] & 31u,
+                                                XorShift,
+                                                TRUE);
+                Variable >>= EvenShift;
+                if (Nodes &&
+                    PhClassFillsVertices(Nodes,
+                                         Capacity,
+                                         Trial,
+                                         (ULONG)PairedClasses & Variable,
+                                         Hash,
+                                         Values,
+                                         Split)) {
+                    continue;
+                }
+                PermutedClasses &= ~(ULONGLONG)Variable;
+            }
             if (Native) {
                 PhChm01PrepareHash64(Table, Values, &NativeHash);
                 NativeHash.Mask = TrialMask;
+            }
+
+            //
+            // The free leg cannot leave its vertex range. If N
+            // fixed endpoints also land in that range of N vertices,
+            // those N edges force a cycle, even on a partial class.
+            //
+
+            if (FreeRange) {
+                ULONG Inside = 0;
+
+                for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
+                    ULONG Vertex;
+
+                    if (Native) {
+                        Pair.QuadPart = PhChm01HashPair64(Table,
+                                                          WideWords[Count],
+                                                          &NativeHash);
+                    } else {
+                        Pair.QuadPart = Hash(Words[Count], Values, TrialMask);
+                    }
+                    Vertex = FirstFree ? Pair.HighPart : Pair.LowPart;
+                    if (Vertex < FreeRange && ++Inside == FreeRange) {
+                        break;
+                    }
+                }
+                if (Inside == FreeRange) {
+                    continue;
+                }
             }
 
 ScanEdges:
@@ -1222,11 +1346,13 @@ ScanEdges:
                         A = PhPinnedVertexRoot(Nodes,
                                                Capacity,
                                                Trial,
-                                               Pair.LowPart);
+                                               Pair.LowPart,
+                                               NULL);
                         B = PhPinnedVertexRoot(Nodes,
                                                Capacity,
                                                Trial,
-                                               Pair.HighPart);
+                                               Pair.HighPart,
+                                               NULL);
                         if (A == B) {
                             break;
                         }
