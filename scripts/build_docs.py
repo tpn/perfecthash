@@ -463,6 +463,23 @@ def check_site(output_dir: Path) -> None:
     if "data-ph-advisor" not in advisor_html:
         raise RuntimeError("advisor.html is missing data-ph-advisor mount container.")
 
+    # Verify GA4 loader is included once on every guide page and omitted on redirects
+    analytics_pattern = re.compile(
+        r"""<script\b[^>]*\ssrc=["']([^"']*site-analytics\.js)["']"""
+    )
+    redirect_files = {
+        (output_abs / "when-not-to-use.html").resolve(),
+        (output_abs / "documentation" / "index.html").resolve(),
+        (output_abs / "functions" / "index.html").resolve(),
+    }
+    for redir in sorted(redirect_files):
+        if not redir.is_file():
+            rel_redir = redir.relative_to(output_abs)
+            raise RuntimeError(f"Missing redirect stub: {rel_redir}")
+        if analytics_pattern.findall(redir.read_text(encoding="utf-8")):
+            rel_redir = redir.relative_to(output_abs)
+            raise RuntimeError(f"Redirect stub {rel_redir} must not load tracker.")
+
     # Fail on any unresolved Quarto cross-references and index HTML anchor IDs
     xref_pattern = re.compile(r"\?@(?:sec|tbl|fig|eq)-[A-Za-z0-9_-]+")
     id_pattern = re.compile(r'\bid="([^"]+)"')
@@ -470,6 +487,12 @@ def check_site(output_dir: Path) -> None:
     unresolved_xrefs: list[str] = []
     for html_file in sorted(output_abs.glob("*.html")):
         text = html_file.read_text(encoding="utf-8")
+        if html_file.resolve() not in redirect_files and analytics_pattern.findall(
+            text
+        ) != ["assets/site-analytics.js"]:
+            raise RuntimeError(
+                f"{html_file.name} must load assets/site-analytics.js exactly once."
+            )
         html_ids[html_file.resolve()] = set(id_pattern.findall(text))
         for xref in xref_pattern.findall(text):
             unresolved_xrefs.append(f"{html_file.name}: {xref}")

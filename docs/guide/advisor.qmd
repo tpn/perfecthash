@@ -7,10 +7,10 @@ page-layout: full
 format:
   html:
     include-in-header:
-      text: |
-        <link rel="stylesheet" href="assets/ph-advisor.css" />
-        <script src="assets/advisor-data.js" defer></script>
-        <script src="assets/ph-advisor.js" defer></script>
+      - text: |
+          <link rel="stylesheet" href="assets/ph-advisor.css" />
+          <script src="assets/advisor-data.js" defer></script>
+          <script src="assets/ph-advisor.js" defer></script>
 ---
 
 ::: {.ph-landing}

@@ -26,7 +26,7 @@ website:
       - text: "Get Started"
         href: install.qmd
       - text: "Guide"
-        href: algorithms.qmd
+        href: when-to-use.qmd
       - text: "Advisor"
         href: advisor.qmd
       - text: "Examples"
@@ -136,6 +136,6 @@ format:
     number-sections: false
     code-copy: true
     code-overflow: wrap
+    # A list lets pages add header scripts without replacing this one.
     include-in-header:
-      text: |
-        <script src="assets/site-analytics.js" defer></script>
+      - text: <script src="assets/site-analytics.js" defer></script>
