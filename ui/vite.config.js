@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -18,7 +19,21 @@ export default defineConfig(({ mode }) => {
     parseAllowedHosts(env.VITE_ALLOWED_HOSTS);
 
   return {
-    plugins: [react()],
+    plugins: [
+      react(),
+      {
+        name: "perfecthash-notices",
+        generateBundle() {
+          for (const fileName of ["LICENSE", "THIRD-PARTY-NOTICES.md"]) {
+            this.emitFile({
+              type: "asset",
+              fileName,
+              source: readFileSync(new URL(`../${fileName}`, import.meta.url))
+            });
+          }
+        }
+      }
+    ],
     server: {
       host: "127.0.0.1",
       allowedHosts,

@@ -138,7 +138,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $nasm = (Get-Command nasm.exe -ErrorAction Stop).Source
           cmake --preset ninja-multi -B build-hook "-DPERFECTHASH_NASM_EXECUTABLE=$nasm" -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_TESTS=OFF
-          cmake --build build-hook --config Release --target FunctionHook PerfectHashAsm --parallel
+          cmake --build build-hook --config Release --parallel `
+            --target FunctionHook PerfectHashAsm PerfectHash PerfectHashOnline PerfectHashOnlineCore
           $hook = Get-ChildItem build-hook/src/FunctionHook -Recurse -Filter _penter_x64.asm.obj
           if ($hook.Count -ne 1) { throw 'Expected the FunctionHook assembly object' }
           $hooks = llvm-readobj --unwind $hook.FullName
