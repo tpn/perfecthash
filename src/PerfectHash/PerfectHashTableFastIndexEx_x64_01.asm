@@ -20,16 +20,16 @@ include PerfectHash.inc
 ; Forward declaration of addresses we'll be patching.
 ;
 
-altentry PatchInstructionSeed1Begin
-altentry PatchInstructionSeed1End
-altentry PatchInstructionSeed2Begin
-altentry PatchInstructionSeed2End
-altentry PatchInstructionSeed3Begin
-altentry PatchInstructionSeed3End
-altentry PatchInstructionHashMaskBegin
-altentry PatchInstructionHashMaskEnd
-altentry PatchInstructionIndexMaskBegin
-altentry PatchInstructionIndexMaskEnd
+public PatchInstructionSeed1Begin
+public PatchInstructionSeed1End
+public PatchInstructionSeed2Begin
+public PatchInstructionSeed2End
+public PatchInstructionSeed3Begin
+public PatchInstructionSeed3End
+public PatchInstructionHashMaskBegin
+public PatchInstructionHashMaskEnd
+public PatchInstructionIndexMaskBegin
+public PatchInstructionIndexMaskEnd
 
 ;++
 ;
@@ -162,7 +162,7 @@ ALTERNATE_ENTRY PatchInstructionIndexMaskEnd
         mov     edx, dword ptr [rcx + rdx * 4]  ; Load vertex 2.
 
         add     rax, rdx                        ; Add the two vertices.
-        and     rax, IndexMask                  ; Mask the index.
+        and     eax, IndexMask                  ; Mask the index.
 
         ;IACA_VC_END
 
@@ -218,7 +218,7 @@ ALTERNATE_ENTRY PatchInstructionIndexMaskEnd
         mov     edx, dword ptr [rcx + rdx * 4]  ; Load vertex 2.
 
         add     rax, rdx                        ; Add the two vertices.
-        and     rax, IndexMask                  ; Mask the index.
+        and     eax, IndexMask                  ; Mask the index.
 
         ;IACA_VC_END
 

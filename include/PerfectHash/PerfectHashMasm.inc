@@ -72,12 +72,8 @@ SectionName ends
         endm
 
 ;
-; Export the exact byte boundaries of patchable instructions.
+; Mark the exact byte boundaries of patchable instructions.
 ;
-
-altentry macro PatchPoint
-        public PatchPoint
-        endm
 
 ALTERNATE_ENTRY macro PatchPoint
 PatchPoint label byte
