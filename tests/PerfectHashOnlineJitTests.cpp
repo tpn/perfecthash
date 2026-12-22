@@ -234,6 +234,20 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     tags[s] = PH_ONLINE_JIT_TAG8(keys[i]);
   }
 
+  std::vector<Entry> prepared(count);
+  ASSERT_EQ(PhOnlineJitPrepareExactEntries(raw, keys.data(), count,
+                                           sizeof(Key), prepared.data()), S_OK);
+  for (size_t i = 0; i < count; ++i) {
+    ASSERT_EQ(prepared[i].Key, ordered[i]);
+    ASSERT_EQ(prepared[i].Row, i);
+  }
+  EXPECT_EQ(PhOnlineJitPrepareExactEntries(raw, keys.data(), count - 1,
+                                           sizeof(Key), prepared.data()), E_INVALIDARG);
+  EXPECT_EQ(PhOnlineJitPrepareExactEntries(raw, keys.data(), count,
+                                           sizeof(Key) == 4 ? 8 : 4,
+                                           prepared.data()),
+            E_INVALIDARG);
+
   // Find a genuine nonmember with the right slot tag. On downsized CHM
   // the upper bits disappear before hashing, so it also aliases keys[0].
   Key collision = 0;

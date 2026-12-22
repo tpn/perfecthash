@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 from array import array
 from pathlib import Path
 
@@ -375,10 +376,10 @@ def test_stale_pre_cull_shared_library_is_rejected(
     dummy_so = tmp_path / "libStalePerfectHash.so"
     dummy_so.write_bytes(b"placeholder")
 
-    monkeypatch.setattr(rawdog_mod.ctypes, "CDLL", lambda _p: FakeUnversionedLib())
+    monkeypatch.setattr(ctypes, "CDLL", lambda _p: FakeUnversionedLib())
     with pytest.raises(OnlineLibraryNotFoundError, match="predates RawDog hash ABI v2"):
         rawdog_mod._load_library(dummy_so)
 
-    monkeypatch.setattr(rawdog_mod.ctypes, "CDLL", lambda _p: FakeV1Lib())
+    monkeypatch.setattr(ctypes, "CDLL", lambda _p: FakeV1Lib())
     with pytest.raises(OnlineLibraryNotFoundError, match="reports RawDog hash ABI v1"):
         rawdog_mod._load_library(dummy_so)

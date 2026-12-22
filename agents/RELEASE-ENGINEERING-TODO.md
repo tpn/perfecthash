@@ -42,6 +42,7 @@
   - Completed: full profile matrix tag run (`v0.70.5`) succeeded on Linux/macOS/Windows publish path.
 
 ## GitHub Release Workflow
+- [x] Repair full-profile Python wheels and check their platform tags and installed APIs in CI.
 - [x] Extend release workflow with generated release notes from commits since previous tag.
 - [x] Add support for curated notes integration (`RELEASE-NOTES.md` sections).
 - [x] Ensure release artifacts and checksums are uploaded in consistent layout.

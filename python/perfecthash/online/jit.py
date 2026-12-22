@@ -7,10 +7,19 @@ import weakref
 from array import array
 from collections.abc import Buffer, Iterable, Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Literal, overload
 
 from perfecthash.discovery import installed_library_dirs, source_checkout_root
 from perfecthash.hash_functions import GoodHashFunction
+
+from ._batch import (
+    IndexBatch,
+    KeyArray,
+    Keys,
+    Out,
+    _coerce_key_array,
+    _validate_int_key,
+)
 
 _ContextPointer = ctypes.c_void_p
 _TablePointer = ctypes.c_void_p
@@ -28,6 +37,7 @@ PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH = 1 << 0
 PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH = 1 << 1
 PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH = 1 << 2
 
+E_INVALIDARG = 0x80070057 - (1 << 32)
 PH_E_NOT_IMPLEMENTED = 0xE0040230 - (1 << 32)
 PH_E_LLVM_BACKEND_NOT_FOUND = 0xE004041C - (1 << 32)
 _EXPECTED_AUTO_COMPILE_FALLBACK_RESULTS = (
@@ -337,6 +347,16 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
         ]
         library.PhOnlineJitIndex64BatchPrefetch.restype = ctypes.c_int32
 
+    if hasattr(library, "PhOnlineJitPrepareExactEntries"):
+        library.PhOnlineJitPrepareExactEntries.argtypes = [
+            _TablePointer,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.c_size_t,
+            ctypes.c_void_p,
+        ]
+        library.PhOnlineJitPrepareExactEntries.restype = ctypes.c_int32
+
     if hasattr(library, "PhOnlineJitLookupExact32"):
         library.PhOnlineJitLookupExact32.argtypes = [
             _TablePointer,
@@ -390,100 +410,6 @@ def _check_hresult(name: str, result: int) -> None:
         raise RuntimeError(f"{name} failed with HRESULT 0x{result & 0xFFFFFFFF:08X}")
 
 
-def _validate_int_key(key: object, *, max_value: int, range_name: str) -> int:
-    if isinstance(key, bool) or not isinstance(key, int):
-        raise TypeError(f"key must be an int, got {type(key).__name__}")
-    if key < 0 or key > max_value:
-        raise ValueError(f"key out of {range_name} range: {key}")
-    return key
-
-
-def _try_extract_uint_buffer(
-    keys: object,
-    *,
-    itemsize: Literal[4, 8],
-) -> tuple[ctypes.Array[ctypes.c_uint32] | ctypes.Array[ctypes.c_uint64], int] | None:
-    if isinstance(keys, (list, tuple, bytes, bytearray, str)):
-        return None
-    if not isinstance(keys, Buffer):
-        return None
-
-    try:
-        view = memoryview(keys)
-    except TypeError:
-        return None
-
-    if view.ndim != 1 or not view.contiguous or view.itemsize != itemsize:
-        return None
-
-    valid_formats = (
-        ("I", "L", "=I", "<I", "=L", "<L")
-        if itemsize == 4
-        else ("Q", "L", "=Q", "<Q", "=L", "<L")
-    )
-    if sys.byteorder != "little" and view.format.startswith("<"):
-        return None
-    if view.format not in valid_formats:
-        return None
-
-    count = len(view)
-    if itemsize == 4:
-        arr_type_32 = ctypes.c_uint32 * count
-        buf_32 = (
-            arr_type_32.from_buffer_copy(view)
-            if view.readonly
-            else arr_type_32.from_buffer(view)
-        )
-        return buf_32, count
-
-    arr_type_64 = ctypes.c_uint64 * count
-    buf_64 = (
-        arr_type_64.from_buffer_copy(view)
-        if view.readonly
-        else arr_type_64.from_buffer(view)
-    )
-    return buf_64, count
-
-
-def _coerce_key_array(
-    keys: Sequence[int] | Iterable[int] | Buffer,
-    *,
-    key_size_bytes: Literal[4, 8],
-    allow_empty: bool = False,
-) -> tuple[
-    ctypes.Array[ctypes.c_uint32] | ctypes.Array[ctypes.c_uint64],
-    int,
-    tuple[int, ...] | None,
-]:
-    fast_buf = _try_extract_uint_buffer(keys, itemsize=key_size_bytes)
-    if fast_buf is not None:
-        c_buf, count = fast_buf
-        if count == 0 and not allow_empty:
-            raise ValueError("keys must not be empty")
-        return c_buf, count, None
-
-    if not isinstance(keys, Iterable):
-        raise TypeError("keys must be an iterable of ints or a 1D uint buffer")
-
-    max_value = 0xFFFFFFFF if key_size_bytes == 4 else 0xFFFFFFFFFFFFFFFF
-    range_name = "uint32" if key_size_bytes == 4 else "uint64"
-    validated = [
-        _validate_int_key(k, max_value=max_value, range_name=range_name) for k in keys
-    ]
-    count = len(validated)
-    if count == 0 and not allow_empty:
-        raise ValueError("keys must not be empty")
-
-    if key_size_bytes == 4:
-        packed_32 = array("I", validated)
-        c_arr_32 = (ctypes.c_uint32 * count).from_buffer(packed_32)
-        return c_arr_32, count, tuple(validated)
-
-    packed_64 = array("Q", validated)
-    c_arr_64 = (ctypes.c_uint64 * count).from_buffer(packed_64)
-    return c_arr_64, count, tuple(validated)
-
-
 def _cleanup_jit_handles(
     library: ctypes.CDLL,
     context_value: int | None,
@@ -495,7 +421,7 @@ def _cleanup_jit_handles(
         library.PhOnlineJitClose(_ContextPointer(context_value))
 
 
-class OnlineJitTable:
+class OnlineJitTable(IndexBatch):
     def __init__(
         self,
         *,
@@ -517,6 +443,7 @@ class OnlineJitTable:
         self._closed = False
         self._key_count = key_count
         self._keys_snapshot = keys_snapshot
+        self._entries: array[int] | None = None
         self.key_size_bytes: Literal[4, 8] = key_size_bytes
         self.hash_function = hash_function
         self.preserve_order = preserve_order
@@ -583,6 +510,7 @@ class OnlineJitTable:
             self._context.value,
             self._table.value,
         )
+        self._entries = None
         self._table = _TablePointer()
         self._context = _ContextPointer()
 
@@ -611,103 +539,75 @@ class OnlineJitTable:
             _check_hresult("PhOnlineJitIndex64", result)
         return int(result_index.value)
 
-    def index_into(
-        self,
-        keys: Sequence[int] | Iterable[int] | Buffer,
-        out: Buffer,
-    ) -> int:
-        self._ensure_open()
-        out_view = memoryview(out)
-        if out_view.readonly:
-            raise ValueError("output buffer must be writable")
-        if (
-            out_view.ndim != 1
-            or not out_view.contiguous
-            or out_view.itemsize != 4
-            or out_view.format not in ("I", "L", "=I", "<I", "=L", "<L")
-        ):
-            raise ValueError("output buffer must be a 1D contiguous uint32 buffer")
+    def _prepare_exact(self, keys: KeyArray) -> None:
+        width = self.key_size_bytes
+        if not hasattr(self._library, f"PhOnlineJitLookupExact{8 * width}"):
+            return
+        # Packed (key, slot) entries also select the compiled CompactPilot
+        # producer for exact lookups. A 64-bit entry ends in a reserved word.
+        count = self.key_count
+        entries = array("I" if width == 4 else "Q", [0, 0]) * count
+        prepare = getattr(self._library, "PhOnlineJitPrepareExactEntries", None)
+        if prepare is not None:
+            result = prepare(self._table, keys, count, width, entries.buffer_info()[0])
+            _check_hresult("PhOnlineJitPrepareExactEntries", result)
+        else:
+            # ABI-v2 libraries predating the packing helper. Only construction
+            # needs the scatter. Lookups still make one native call.
+            slots = (ctypes.c_uint32 * count)()
+            self._dispatch_batch(keys, count, slots, False)
+            for key, slot in zip(keys, slots, strict=True):
+                entries[2 * slot] = key
+                entries[2 * slot + 1] = slot
+        self._entries = entries
 
-        c_keys, count, _ = _coerce_key_array(
-            keys,
-            key_size_bytes=self.key_size_bytes,
-            allow_empty=True,
-        )
-        if len(out_view) < count:
-            raise ValueError(
-                f"output buffer too small: need {count} elements, got {len(out_view)}"
+    @overload
+    def lookup_exact_many(self, keys: Keys, *, out: None = None) -> list[int]: ...
+
+    @overload
+    def lookup_exact_many(self, keys: Keys, *, out: Out) -> Out: ...
+
+    def lookup_exact_many(
+        self, keys: Keys, *, out: Buffer | None = None
+    ) -> list[int] | Buffer:
+        """Return verified slots, using 0xFFFFFFFF for each nonmember."""
+        if self._entries is None:
+            self._ensure_open()
+            raise NotImplementedError(
+                "Exact lookup requires a compatible library and exact=True"
             )
-        if count == 0:
-            return 0
-
-        out_buf = (ctypes.c_uint32 * count).from_buffer(out_view, 0)
-        self._dispatch_batch(c_keys, count, out_buf)
-        return count
+        return self._batch(keys, out, exact=True)[0]
 
     def _dispatch_batch(
         self,
-        c_keys: ctypes.Array[ctypes.c_uint32] | ctypes.Array[ctypes.c_uint64],
+        keys: KeyArray,
         count: int,
-        out_buf: ctypes.Array[ctypes.c_uint32],
+        out: ctypes.Array[ctypes.c_uint32],
+        exact: bool,
     ) -> None:
-        if self.key_size_bytes == 4:
-            keys_ptr_32 = ctypes.cast(c_keys, ctypes.POINTER(ctypes.c_uint32))
-            if hasattr(self._library, "PhOnlineJitIndex32Batch"):
-                result = self._library.PhOnlineJitIndex32Batch(
-                    self._table,
-                    keys_ptr_32,
-                    ctypes.c_size_t(count),
-                    out_buf,
-                )
-                _check_hresult("PhOnlineJitIndex32Batch", result)
-                return
-
-            result_index = ctypes.c_uint32()
-            for idx in range(count):
-                result = self._library.PhOnlineJitIndex32(
-                    self._table,
-                    keys_ptr_32[idx],
-                    ctypes.byref(result_index),
-                )
-                _check_hresult("PhOnlineJitIndex32", result)
-                out_buf[idx] = result_index.value
+        bits = 8 * self.key_size_bytes
+        if exact:
+            entries = self._entries
+            assert entries is not None
+            verify = _PhOnlineJitVerify(
+                SizeOfStruct=ctypes.sizeof(_PhOnlineJitVerify),
+                NumberOfSlots=self.key_count,
+                Entries=entries.buffer_info()[0],
+            )
+            name = f"PhOnlineJitLookupExact{bits}"
+            lookup = getattr(self._library, name)
+            _check_hresult(
+                name, lookup(self._table, keys, count, ctypes.byref(verify), out)
+            )
             return
 
-        keys_ptr_64 = ctypes.cast(c_keys, ctypes.POINTER(ctypes.c_uint64))
-        if hasattr(self._library, "PhOnlineJitIndex64Batch"):
-            result = self._library.PhOnlineJitIndex64Batch(
-                self._table,
-                keys_ptr_64,
-                ctypes.c_size_t(count),
-                out_buf,
-            )
-            _check_hresult("PhOnlineJitIndex64Batch", result)
-            return
-
-        result_index = ctypes.c_uint32()
-        for idx in range(count):
-            result = self._library.PhOnlineJitIndex64(
-                self._table,
-                keys_ptr_64[idx],
-                ctypes.byref(result_index),
-            )
-            _check_hresult("PhOnlineJitIndex64", result)
-            out_buf[idx] = result_index.value
-
-    def indexes(self, keys: Sequence[int] | Iterable[int] | Buffer) -> list[int]:
-        self._ensure_open()
-        c_keys, count, _ = _coerce_key_array(
-            keys,
-            key_size_bytes=self.key_size_bytes,
-            allow_empty=True,
-        )
-        if count == 0:
-            return []
-
-        out_array = array("I", [0]) * count
-        out_buf = (ctypes.c_uint32 * count).from_buffer(out_array)
-        self._dispatch_batch(c_keys, count, out_buf)
-        return out_array.tolist()
+        name = f"PhOnlineJitIndex{bits}Batch"
+        batch = getattr(self._library, name, None)
+        if batch is not None:
+            _check_hresult(name, batch(self._table, keys, count, out))
+        else:
+            for idx, key in enumerate(keys):
+                out[idx] = self.index(key)
 
     def __enter__(self) -> OnlineJitTable:
         return self
@@ -730,6 +630,8 @@ def build_jit_table(
     disable_odd_seeds: bool = False,
     compact_pilot: bool = False,
     prefetch: bool = False,
+    deep_prefetch_batch: bool = True,
+    exact: bool = True,
     key_size_bytes: Literal[4, 8] = 4,
     compile_jit: bool = True,
     library_path: str | Path | None = None,
@@ -780,8 +682,7 @@ def build_jit_table(
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
     elif fast_range:
         create_flags |= (
-            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
-            | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
+            PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
         )
     elif bipartite:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
@@ -790,6 +691,9 @@ def build_jit_table(
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS
 
     compile_flags = PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH if prefetch else 0
+
+    if compact_pilot and deep_prefetch_batch and vector_width in (0, 16):
+        compile_flags |= PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH
 
     context = _ContextPointer()
     result = library.PhOnlineJitOpen(ctypes.byref(context))
@@ -801,12 +705,11 @@ def build_jit_table(
 
     try:
         if key_size_bytes == 4:
-            keys_ptr_32 = ctypes.cast(c_keys, ctypes.POINTER(ctypes.c_uint32))
             if hasattr(library, "PhOnlineJitCreateTable32Ex"):
                 result = library.PhOnlineJitCreateTable32Ex(
                     context,
                     _JIT_HASH_FUNCTIONS[hash_function],
-                    keys_ptr_32,
+                    c_keys,
                     ctypes.c_uint64(count),
                     ctypes.c_uint32(create_flags),
                     ctypes.byref(table),
@@ -827,18 +730,17 @@ def build_jit_table(
                 result = library.PhOnlineJitCreateTable32(
                     context,
                     _JIT_HASH_FUNCTIONS[hash_function],
-                    keys_ptr_32,
+                    c_keys,
                     ctypes.c_uint64(count),
                     ctypes.byref(table),
                 )
                 _check_hresult("PhOnlineJitCreateTable32", result)
         else:
-            keys_ptr_64 = ctypes.cast(c_keys, ctypes.POINTER(ctypes.c_uint64))
             if hasattr(library, "PhOnlineJitCreateTable64Ex"):
                 result = library.PhOnlineJitCreateTable64Ex(
                     context,
                     _JIT_HASH_FUNCTIONS[hash_function],
-                    keys_ptr_64,
+                    c_keys,
                     ctypes.c_uint64(count),
                     ctypes.c_uint32(create_flags),
                     ctypes.byref(table),
@@ -859,23 +761,41 @@ def build_jit_table(
                 result = library.PhOnlineJitCreateTable64(
                     context,
                     _JIT_HASH_FUNCTIONS[hash_function],
-                    keys_ptr_64,
+                    c_keys,
                     ctypes.c_uint64(count),
                     ctypes.byref(table),
                 )
                 _check_hresult("PhOnlineJitCreateTable64", result)
 
         if compile_jit:
-            compile_result = library.PhOnlineJitCompileTableEx(
-                context,
-                table,
-                ctypes.c_int32(backend_id),
-                ctypes.c_uint32(vector_width),
-                ctypes.c_int32(PH_ONLINE_JIT_MAX_ISA_AUTO),
-                ctypes.c_uint32(compile_flags),
-                ctypes.byref(effective_backend),
-                ctypes.byref(effective_vector_width),
-            )
+
+            def compile_with(flags: int) -> int:
+                return int(
+                    library.PhOnlineJitCompileTableEx(
+                        context,
+                        table,
+                        ctypes.c_int32(backend_id),
+                        ctypes.c_uint32(vector_width),
+                        ctypes.c_int32(PH_ONLINE_JIT_MAX_ISA_AUTO),
+                        ctypes.c_uint32(flags),
+                        ctypes.byref(effective_backend),
+                        ctypes.byref(effective_vector_width),
+                    )
+                )
+
+            compile_result = compile_with(compile_flags)
+            # Earlier ABI-v2 libraries reject the new flag. CPUs without
+            # D32 may still have a usable ordinary RawDog implementation.
+            deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH
+            if (
+                compile_flags & deep
+                and compile_result < 0
+                and (
+                    backend_id == PH_ONLINE_JIT_BACKEND_AUTO
+                    or compile_result in (E_INVALIDARG, PH_E_NOT_IMPLEMENTED)
+                )
+            ):
+                compile_result = compile_with(compile_flags & ~deep)
             if backend_id != PH_ONLINE_JIT_BACKEND_AUTO:
                 _check_hresult("PhOnlineJitCompileTableEx", compile_result)
             elif compile_result != 0:
@@ -890,7 +810,7 @@ def build_jit_table(
             library.PhOnlineJitClose(context)
         raise
 
-    return OnlineJitTable(
+    online = OnlineJitTable(
         library=library,
         context=context,
         table=table,
@@ -903,3 +823,10 @@ def build_jit_table(
         effective_vector_width=int(effective_vector_width.value),
         library_path=resolved_library_path,
     )
+    if exact:
+        try:
+            online._prepare_exact(c_keys)
+        except BaseException:
+            online.close()
+            raise
+    return online

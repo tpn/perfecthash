@@ -78,6 +78,8 @@ def installed_library_dirs() -> tuple[Path, ...]:
     candidates = [package_native_root() / "lib"]
     if sys.platform == "win32":
         candidates.append(package_native_root() / "bin")
+        # Native CLI subprocesses need the DLLs vendored by delvewheel too.
+        candidates.append(package_native_root().parent.parent / "tpn_perfecthash.libs")
 
     for prefix in install_prefixes():
         if sys.platform == "win32":

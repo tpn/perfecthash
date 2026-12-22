@@ -3,8 +3,9 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from importlib.metadata import PackageNotFoundError, version as package_version
 from functools import lru_cache
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as package_version
 from pathlib import Path
 
 FALLBACK_VERSION = "0.63.0"
@@ -57,12 +58,16 @@ def _git_output(root: Path, *args: str) -> str | None:
 
 
 def _resolve_version_from_git(root: Path) -> str | None:
-    exact_tag = _git_output(root, "describe", "--tags", "--exact-match", "--match", "v[0-9]*")
+    exact_tag = _git_output(
+        root, "describe", "--tags", "--exact-match", "--match", "v[0-9]*"
+    )
     normalized = _normalize_version(exact_tag)
     if normalized is not None:
         return normalized
 
-    latest_tag = _git_output(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
+    latest_tag = _git_output(
+        root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"
+    )
     return _normalize_version(latest_tag)
 
 

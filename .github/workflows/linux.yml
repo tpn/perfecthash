@@ -150,19 +150,23 @@ jobs:
         if: matrix.name == 'linux-x86_64-py313'
         shell: bash -l {0}
         run: |
-          release_version="$(git describe --tags --abbrev=0 --match 'v[0-9]*' | sed 's/^v//')"
           prefix="${GITHUB_WORKSPACE}/${{ matrix.build_dir }}/python-prefix"
           export PERFECTHASH_PREFIX="${prefix}"
           micromamba run -n "${{ matrix.env_name }}" python -m pip install '.[dev]'
           micromamba run -n "${{ matrix.env_name }}" env -u PYTHONPATH pytest -q python/tests
-          micromamba run -n "${{ matrix.env_name }}" python -m pip install build
-          micromamba run -n "${{ matrix.env_name }}" env -u PYTHONPATH python scripts/build-python-release.py \
-            --version "${release_version}" \
-            --native-root "${prefix}" \
-            --dist-dir "${GITHUB_WORKSPACE}/${{ matrix.build_dir }}/python-dist" \
-            --build-sdist --smoke-test-wheel
 
-      - name: Check installed and packaged notices
+      - name: Build and test manylinux_2_28 Python wheel
+        if: endsWith(matrix.name, '-py313')
+        run: |
+          version="$(git describe --tags --abbrev=0 --match 'v[0-9]*')"
+          mkdir -p "$RUNNER_TEMP/wheel"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            -v "$RUNNER_TEMP/wheel:/work" \
+            "quay.io/pypa/manylinux_2_28_$(uname -m)" \
+            ci/build-manylinux-wheel.sh "$version" /work
+          python3 scripts/check-package-notices.py "$RUNNER_TEMP/wheel/dist"
+
+      - name: Check installed notices and archive validation
         if: matrix.name == 'linux-x86_64-py313'
         shell: bash -l {0}
         run: |
@@ -171,4 +175,3 @@ jobs:
             cmp "$file" "${{ matrix.build_dir }}/python-prefix/share/doc/PerfectHash/$file"
           done
           micromamba run -n "${{ matrix.env_name }}" python tests/check_package_notices.py
-          python3 scripts/check-package-notices.py "${{ matrix.build_dir }}/python-dist"

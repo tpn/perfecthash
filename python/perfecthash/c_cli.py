@@ -7,7 +7,11 @@ import sys
 from pathlib import Path
 
 from .c_argv import render_bulk_create_c_argv, render_create_c_argv
-from .discovery import installed_binary_dirs, installed_library_dirs, source_checkout_root
+from .discovery import (
+    installed_binary_dirs,
+    installed_library_dirs,
+    source_checkout_root,
+)
 from .models import BulkCreateRequest, CreateRequest
 
 

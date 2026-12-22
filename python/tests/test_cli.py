@@ -468,7 +468,9 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
     )
     assert res_oor.exit_code == 1
     assert "out of [0, key_count) range" in res_oor.output
-    assert captured_kwargs["hash_function"] == cli_mod.GoodHashFunction.Mulshrolate2RX
+    assert (
+        captured_kwargs["hash_function"] == perfecthash.GoodHashFunction.Mulshrolate2RX
+    )
 
     captured_kwargs.clear()
     runner.invoke(
@@ -476,4 +478,6 @@ def test_cli_bipartite_fastrange_flags_and_build_online(
         ["build-online", str(oor_keys), "--fast-range"],
     )
     assert captured_kwargs["algorithm"] == TableAlgorithm.Chm01
-    assert captured_kwargs["hash_function"] == cli_mod.GoodHashFunction.Mulshrolate2RX
+    assert (
+        captured_kwargs["hash_function"] == perfecthash.GoodHashFunction.Mulshrolate2RX
+    )

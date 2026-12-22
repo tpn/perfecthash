@@ -3386,7 +3386,9 @@ endif()
 
 if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
     if(PERFECTHASH_IS_MAC)
-        set(ph_sibling_rpath "@loader_path")
+        # Keep the dlopen search path when delocate strips non-relative
+        # rpaths. Its sanitizer recognizes @loader_path/ with a slash.
+        set(ph_sibling_rpath "@loader_path/.")
     else()
         set(ph_sibling_rpath "$ORIGIN")
     endif()

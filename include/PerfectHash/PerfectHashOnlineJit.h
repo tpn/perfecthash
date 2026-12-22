@@ -955,10 +955,32 @@ typedef struct _PH_ONLINE_JIT_VERIFY {
 #define PH_ONLINE_JIT_DEFINED_IN_READS_OPT
 #define _In_reads_opt_(Count)
 #endif
+#ifndef _Out_writes_bytes_
+#define PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
+#define _Out_writes_bytes_(Count)
+#endif
 #ifndef _Out_writes_opt_
 #define PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
 #define _Out_writes_opt_(Count)
 #endif
+
+//
+// Build packed verification entries once, with Row equal to the slot.
+// Supply the original set of distinct member keys in any order and a
+// separate, aligned array of PH_ONLINE_JIT_ENTRY32 or PH_ONLINE_JIT_ENTRY64
+// with NumberOfKeys elements matching KeySizeInBytes. The table alone
+// cannot verify the supplied set.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitPrepareExactEntries(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ const void *Keys,
+    _In_ size_t NumberOfKeys,
+    _In_ size_t KeySizeInBytes,
+    _Out_writes_bytes_(NumberOfKeys * KeySizeInBytes * 2) void *Entries
+    );
 
 PH_ONLINE_JIT_API
 int32_t
@@ -980,6 +1002,10 @@ PhOnlineJitLookupExact64(
     _Out_writes_opt_(NumberOfKeys) uint32_t *Rows
     );
 
+#ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
+#undef _Out_writes_bytes_
+#undef PH_ONLINE_JIT_DEFINED_OUT_WRITES_BYTES
+#endif
 #ifdef PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT
 #undef _Out_writes_opt_
 #undef PH_ONLINE_JIT_DEFINED_OUT_WRITES_OPT

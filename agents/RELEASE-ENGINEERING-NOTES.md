@@ -1,5 +1,10 @@
 # Release Engineering Notes
 
+## Python wheel policy
+Build Python assets for the full profile only. Follow the
+[wheel platform matrix and repair instructions](../docs/packaging.md#github-release-wheels).
+Linux host binaries are intended for the native release tarballs only.
+
 ## Mission
 Establish a robust, low-friction, highly automated release process for PerfectHash using existing GitHub CI as the backbone.
 

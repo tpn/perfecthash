@@ -63,30 +63,17 @@ jobs:
         run: |
           micromamba run -n "${{ matrix.env_name }}" ci/release-linux.sh --profile "${{ env.RELEASE_PROFILE }}" --clean
 
-      - name: Install Python build tooling
+      - name: Build and test manylinux_2_28 Python wheel
         if: env.RELEASE_PROFILE == 'full'
-        shell: bash -l {0}
         run: |
-          micromamba run -n "${{ matrix.env_name }}" python -m pip install build
-
-      - name: Build bundled Python wheel
-        if: env.RELEASE_PROFILE == 'full'
-        shell: bash -l {0}
-        run: |
-          release_version="${RELEASE_VERSION#v}"
-          platform="linux-${{ matrix.arch }}"
-          native_root="${GITHUB_WORKSPACE}/out/release/${release_version}/${RELEASE_PROFILE}/${platform}/install"
-          dist_dir="${GITHUB_WORKSPACE}/out/release/${release_version}/${RELEASE_PROFILE}/${platform}/dist"
-          args=(
-            --version "${release_version}"
-            --native-root "${native_root}"
-            --dist-dir "${dist_dir}"
-            --smoke-test-wheel
-          )
-          if [ "${{ matrix.arch }}" = "x86_64" ]; then
-            args+=(--build-sdist)
-          fi
-          micromamba run -n "${{ matrix.env_name }}" python scripts/build-python-release.py "${args[@]}"
+          version="${RELEASE_VERSION#v}"
+          dist="out/release/$version/full/linux-${{ matrix.arch }}/dist"
+          mkdir -p "$RUNNER_TEMP/wheel"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            -v "$RUNNER_TEMP/wheel:/work" \
+            "quay.io/pypa/manylinux_2_28_$(uname -m)" \
+            ci/build-manylinux-wheel.sh "$version" /work
+          cp "$RUNNER_TEMP/wheel/dist/"* "$dist/"
 
       - name: Check packaged notices
         shell: bash
@@ -106,7 +93,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-14
+            runner: macos-15
             env_file: conda/environments/dev-macos_os-macos_arch-arm64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-macos_os-macos_arch-arm64_py-313_cuda-none_compiler-llvm
           - arch: x86_64
@@ -114,6 +101,8 @@ jobs:
             env_file: conda/environments/dev-macos_os-macos_arch-x86_64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-macos_os-macos_arch-x86_64_py-313_cuda-none_compiler-llvm
     env:
+      PERFECTHASH_ENABLE_NATIVE_ARCH: "OFF"
+      WHEEL_MACOS_TARGET: "14.0"
       RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
@@ -134,13 +123,13 @@ jobs:
       - name: Build release
         shell: bash -l {0}
         run: |
-          micromamba run -n "${{ matrix.env_name }}" ci/release-macos.sh --profile "${{ env.RELEASE_PROFILE }}" --arch "${{ matrix.arch }}" --clean
+          micromamba run -n "${{ matrix.env_name }}" env MACOSX_DEPLOYMENT_TARGET="$WHEEL_MACOS_TARGET" ci/release-macos.sh --profile "${{ env.RELEASE_PROFILE }}" --arch "${{ matrix.arch }}" --clean
 
       - name: Install Python build tooling
         if: env.RELEASE_PROFILE == 'full'
         shell: bash -l {0}
         run: |
-          micromamba run -n "${{ matrix.env_name }}" python -m pip install build
+          micromamba run -n "${{ matrix.env_name }}" python -m pip install build 'delocate>=0.13'
 
       - name: Build bundled Python wheel
         if: env.RELEASE_PROFILE == 'full'
@@ -150,11 +139,11 @@ jobs:
           platform="macos-${{ matrix.arch }}"
           native_root="${GITHUB_WORKSPACE}/out/release/${release_version}/${RELEASE_PROFILE}/${platform}/install"
           dist_dir="${GITHUB_WORKSPACE}/out/release/${release_version}/${RELEASE_PROFILE}/${platform}/dist"
-          micromamba run -n "${{ matrix.env_name }}" python scripts/build-python-release.py \
+          micromamba run -n "${{ matrix.env_name }}" env MACOSX_DEPLOYMENT_TARGET="$WHEEL_MACOS_TARGET" python scripts/build-python-release.py \
             --version "${release_version}" \
             --native-root "${native_root}" \
             --dist-dir "${dist_dir}" \
-            --smoke-test-wheel
+            --repair-wheel --smoke-test-wheel
 
       - name: Check packaged notices
         shell: bash
@@ -204,7 +193,7 @@ jobs:
         if: env.RELEASE_PROFILE == 'full'
         shell: pwsh
         run: |
-          python -m pip install build
+          python -m pip install build 'delvewheel>=1.13'
 
       - name: Build bundled Python wheel
         if: env.RELEASE_PROFILE == 'full'
@@ -218,7 +207,7 @@ jobs:
             --version $releaseVersion `
             --native-root $nativeRoot `
             --dist-dir $distDir `
-            --smoke-test-wheel
+            --repair-wheel --smoke-test-wheel
 
       - name: Check packaged notices
         shell: bash
@@ -287,7 +276,7 @@ jobs:
           while IFS= read -r -d '' wheel; do
             cp "$wheel" python-dist/
           done < <(find artifacts -type f -name '*.whl' -print0 | sort -z)
-          if ! find python-dist -maxdepth 1 -type f -name '*.whl' | grep -q .; then
+          if ! compgen -G 'python-dist/*.whl' > /dev/null; then
             echo "No PerfectHash wheels found in workflow artifacts." >&2
             exit 1
           fi
@@ -335,7 +324,7 @@ jobs:
           while IFS= read -r -d '' wheel; do
             cp "$wheel" python-dist/
           done < <(find artifacts -type f -name '*.whl' -print0 | sort -z)
-          if ! find python-dist -maxdepth 1 -type f -name '*.whl' | grep -q .; then
+          if ! compgen -G 'python-dist/*.whl' > /dev/null; then
             echo "No PerfectHash wheels found in workflow artifacts." >&2
             exit 1
           fi

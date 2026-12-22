@@ -12,6 +12,15 @@
 ## Unreleased
 
 ### Added
+- Python tables accept reusable uint32 output buffers for `index_many`
+  and `lookup_exact_many`. Exact lookup checks original 32-bit or 64-bit
+  keys and returns `0xFFFFFFFF` on misses. Use `exact=False` to skip the
+  extra verification storage on index-only tables.
+- Release wheels now target manylinux 2.28 on x86-64 and Arm64, macOS 14
+  on Intel and Apple Silicon, and Windows x64. CI checks repaired wheels
+  in fresh Python environments.
+- The Linux conda recipes now share build scripts and check that the
+  Python package uses the matching full native runtime.
 - Added `--CuAttemptShard=R,W` to split a fixed-size Chm02 Philox search
   across independent GPU processes. [Each rank searches every Wth attempt](docs/chm02-cuda-mainline.md#splitting-a-search-across-independent-processes).
 - Added `--BinaryOnly` to create and bulk create. It saves the table and

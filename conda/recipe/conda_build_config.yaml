@@ -1,0 +1,5 @@
+# Supply the Linux sysroot variant normally provided by conda-forge-pinning.
+c_stdlib:
+  - sysroot  # [linux]
+c_stdlib_version:
+  - "2.28"  # [linux]

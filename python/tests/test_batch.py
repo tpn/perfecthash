@@ -1,0 +1,175 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+from __future__ import annotations
+
+import ctypes
+from array import array
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+
+from perfecthash import GoodHashFunction, build_table
+from perfecthash.online import (
+    build_jit_table,
+    build_rawdog_table,
+    find_default_jit_library_path,
+    jit,
+)
+
+pytestmark = pytest.mark.skipif(
+    find_default_jit_library_path() is None,
+    reason="PerfectHash shared library not found for batch tests.",
+)
+
+
+@pytest.mark.parametrize("algorithm", ["chm01", "pilot_mphf"])
+@pytest.mark.parametrize("bits", [32, 64])
+def test_batch_slots_and_misses(algorithm: str, bits: int) -> None:
+    high = 1 << (bits - 1)
+    keys = [high + 2 * i + 1 for i in range(257, 0, -1)]
+    if algorithm == "pilot_mphf":
+        keys[-2:] = [0, (1 << bits) - 1]
+    source = array("I" if bits == 32 else "Q", keys)
+    with build_table(
+        source, algorithm=algorithm, key_size_bytes=4 if bits == 32 else 8
+    ) as table:
+        slots = [table.index(k) for k in keys]
+        assert table.index_many(memoryview(source)) == slots
+        assert table.index_many(iter(keys)) == slots
+
+        # This miss aliases a member after CHM downsizing. Verify the full key
+        # and preserve the original members even if the source buffer changes.
+        miss = keys[0] ^ (high >> 1)
+        source[0] = miss
+        probes = array(source.typecode, [miss, *keys, keys[0]])
+        expected = [0xFFFFFFFF, *slots, slots[0]]
+        out = array("I", [99]) * (len(probes) + 1)
+        assert table.lookup_exact_many(probes, out=out) is out
+        assert out.tolist() == [*expected, 99]
+        assert table.lookup_exact_many(iter(probes)) == expected
+
+
+@pytest.mark.parametrize("bits", [32, 64])
+def test_single_native_call_without_copies(
+    bits: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = np.arange(1, 8196, 2, dtype=np.uint32 if bits == 32 else np.uint64)
+    out = np.empty(keys.size, dtype=np.uint32)
+    with build_jit_table(
+        keys, key_size_bytes=4 if bits == 32 else 8, preserve_order=True
+    ) as table:
+        keys.flags.writeable = False
+        for query, name in (
+            (table.index_many, f"PhOnlineJitIndex{bits}Batch"),
+            (table.lookup_exact_many, f"PhOnlineJitLookupExact{bits}"),
+        ):
+            native = Mock(wraps=getattr(table._library, name))
+            monkeypatch.setattr(table._library, name, native)
+            out.fill(0xFFFFFFFF)
+            assert query(keys, out=out) is out
+            native.assert_called_once()
+            args = native.call_args.args
+            assert ctypes.cast(args[1], ctypes.c_void_p).value == keys.ctypes.data
+            assert ctypes.cast(args[-1], ctypes.c_void_p).value == out.ctypes.data
+            np.testing.assert_array_equal(out, np.arange(keys.size))
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_pilot_deep_prefetch_flag(
+    enabled: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    compile_table = Mock(wraps=library.PhOnlineJitCompileTableEx)
+    monkeypatch.setattr(library, "PhOnlineJitCompileTableEx", compile_table)
+
+    with build_table(
+        range(1, 258), algorithm="pilot_mphf", deep_prefetch_batch=enabled
+    ) as table:
+        flags = compile_table.call_args_list[0].args[5].value
+        assert (
+            bool(flags & jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH) is enabled
+        )
+        assert table.lookup_exact_many([1, 258]) == [table.index(1), 0xFFFFFFFF]
+
+
+def test_batch_buffers_and_lifetime() -> None:
+    keys = np.arange(1, 9, dtype=np.uint32)
+    with build_table(keys) as table:
+        for query in (table.index_many, table.lookup_exact_many):
+            assert query(keys[:0]) == []
+            assert query([], out=keys) is keys
+            for bad in (
+                keys[::2],
+                keys.reshape(2, 4),
+                keys.view(np.int32),
+                keys.view(np.uint64),
+                keys.view(keys.dtype.newbyteorder()),
+                np.frombuffer(bytearray(33), dtype=np.uint32, offset=1),
+            ):
+                with pytest.raises(ValueError):
+                    query(bad)
+                with pytest.raises(ValueError):
+                    query([1], out=bad)
+            with pytest.raises(ValueError):
+                query(keys, out=memoryview(keys.copy()).toreadonly())
+            with pytest.raises(ValueError):
+                query(keys, out=keys[:-1].copy())
+            with pytest.raises(ValueError):
+                query(keys[:-1], out=keys[1:])
+    with pytest.raises(RuntimeError, match="closed"):
+        table.lookup_exact_many([])
+
+
+def test_exact_opt_out_and_legacy_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    keys = array("I", [37, 13, 1, 53, 7, 19, 41, 3])
+    with build_table(keys, exact=False) as table:
+        with pytest.raises(NotImplementedError, match="exact=True"):
+            table.lookup_exact_many(keys)
+        assert table.index_many(keys) == [table.index(k) for k in keys]
+
+    with build_jit_table(keys) as online:
+        monkeypatch.setattr(online._library, "PhOnlineJitIndex32Batch", None)
+        assert online.index_many(keys) == [online.index(k) for k in keys]
+
+
+def test_rawdog_batch() -> None:
+    keys = array("I", [37, 13, 1, 53, 7, 19, 41, 3])
+    out = memoryview(array("I", [0]) * len(keys))
+    with build_rawdog_table(keys, GoodHashFunction.MultiplyShiftR) as table:
+        assert table.index_many(keys, out=out) is out
+        assert out.tolist() == table.indexes(keys) == [table.index(k) for k in keys]
+
+
+@pytest.mark.parametrize("error", [jit.E_INVALIDARG, jit.PH_E_NOT_IMPLEMENTED])
+def test_pilot_legacy_prefetch(error: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    compile_table = library.PhOnlineJitCompileTableEx
+
+    def legacy(*args: object) -> int:
+        flags = args[5]
+        assert isinstance(flags, ctypes.c_uint32)
+        if flags.value & jit.PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH:
+            return error
+        assert flags.value == jit.PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH
+        return int(compile_table(*args))
+
+    monkeypatch.setattr(library, "PhOnlineJitCompileTableEx", legacy)
+    monkeypatch.setattr(library, "PhOnlineJitPrepareExactEntries", None, raising=False)
+    with build_jit_table(range(1, 258), compact_pilot=True, prefetch=True) as table:
+        assert table.effective_vector_width == 16
+        assert table.lookup_exact_many([1, 258]) == [table.index(1), 0xFFFFFFFF]
+
+
+def test_arrow_buffers() -> None:
+    arrow = pytest.importorskip("pyarrow")
+    keys = array("Q", [2**48 + i for i in range(1, 34)])
+    probes = arrow.py_buffer(keys.tobytes())
+    out = arrow.allocate_buffer(4 * len(keys))
+    with build_table(keys, key_size_bytes=8, preserve_order=True) as table:
+        assert table.lookup_exact_many(probes, out=out) is out
+        assert memoryview(out).cast("I").tolist() == list(range(len(keys)))
+        with pytest.raises(ValueError):
+            table.index_many(probes.slice(0, probes.size - 1))

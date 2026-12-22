@@ -32,6 +32,8 @@ build-*
 !scripts/build-pgo.py
 !scripts/build-python-release.py
 !conda/recipe/build-python.sh
+!conda/staged-recipes/recipes/perfecthash/build-python.sh
+!ci/build-manylinux-wheel.sh
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake

@@ -1,5 +1,12 @@
 # Packaging Log
 
+## 2026-12-21
+- Aligned the Linux recipes and included the Python installation script
+  in the staged payload. Checked all six output names, native plugin
+  selection and the unbundled Python dependency on the exact full build.
+- Added installed-wheel checks for the bundled distribution and documented
+  the release platform tags and conda-forge bootstrap status.
+
 ## 2026-03-01
 - Created packaging ledgers:
   - `agents/PACKAGING-NOTES.md`
