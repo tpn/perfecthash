@@ -36,6 +36,18 @@ if(NOT WIN32 AND TARGET PerfectHashOnlineCoreStatic)
         add_test(NAME perfecthash.phstring.no_workers COMMAND string-tls no-workers)
         set_tests_properties(perfecthash.phstring.no_workers PROPERTIES
             ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=4" TIMEOUT 30)
+
+        add_executable(string-pool TestPool.c)
+        set_property(TARGET string-pool PROPERTY LINKER_LANGUAGE CXX)
+        target_compile_definitions(string-pool PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(string-pool PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        target_link_libraries(string-pool PRIVATE PerfectHashOnlineCoreStatic)
+        target_link_options(string-pool PRIVATE "LINKER:--wrap=pthread_create"
+            "LINKER:--wrap=pthread_join" "LINKER:--wrap=ThreadpoolTryAddWork")
+        add_test(NAME perfecthash.phstring.pool_failures COMMAND string-pool)
+        set_tests_properties(perfecthash.phstring.pool_failures PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=2"
+            SKIP_RETURN_CODE 77 TIMEOUT 30)
     endif()
 else()
     target_link_libraries(string-tls PRIVATE PerfectHash::PhString)
@@ -45,11 +57,27 @@ set_tests_properties(perfecthash.phstring.tls PROPERTIES
     ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=invalid" TIMEOUT 30)
 
 if(WIN32)
-    add_executable(string-console TestConsole.c)
+    function(ph_string_console_test target suffix)
+        add_executable(${target} TestConsole.c)
+        target_include_directories(${target} PRIVATE "${PERFECTHASH_SRC_DIR}")
+        add_test(NAME perfecthash.phstring.no_console${suffix} COMMAND ${target})
+        add_test(NAME perfecthash.phstring.queued_input${suffix} COMMAND ${target} queued)
+        set_tests_properties(perfecthash.phstring.queued_input${suffix}
+            PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+        set_tests_properties(perfecthash.phstring.no_console${suffix} PROPERTIES TIMEOUT 30)
+    endfunction()
+
+    ph_string_console_test(string-console "")
     target_link_libraries(string-console PRIVATE PerfectHash::PhString)
-    add_test(NAME perfecthash.phstring.no_console COMMAND string-console)
-    add_test(NAME perfecthash.phstring.queued_input COMMAND string-console queued)
-    set_tests_properties(perfecthash.phstring.queued_input PROPERTIES SKIP_RETURN_CODE 77)
+    if(TARGET PerfectHash)
+        # Use the same SDK archive and resolve the online API in the
+        # full DLL without pulling in OnlineCore as a second provider.
+        ph_string_console_test(string-console-full .full)
+        add_dependencies(string-console-full PhString)
+        set_property(TARGET string-console-full PROPERTY LINKER_LANGUAGE CXX)
+        target_link_libraries(string-console-full PRIVATE
+            "$<TARGET_FILE:PhString>" PerfectHash)
+    endif()
 endif()
 
 # These tests require recompiling the implementation with a forced

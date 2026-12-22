@@ -9,14 +9,83 @@ Module Name:
 
 Abstract:
 
-    Exercise Windows PhString construction without standard handles and
-    verify that solving leaves pending input in a private console untouched.
+    Exercise PhString without standard handles and raw online creation
+    with stdout. Both must leave queued input in a private console alone.
 
 --*/
 
-#include <windows.h>
 #include <string.h>
+#include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include <PerfectHash/PerfectHashOnlineJitPrivate.h>
 #include <PerfectHash/PhString.h>
+
+static
+int
+CheckRawTable(
+    void
+    )
+{
+    ULONG Index;
+    ULONG Keys[64];
+    HANDLE Output;
+    HANDLE Saved;
+    int32_t Status;
+    void *Raw = NULL;
+    PPERFECT_HASH_TABLE_VTBL Vtbl;
+    PH_ONLINE_JIT_CONTEXT *Context;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+
+    //
+    // A valid stdout and explicit non-quiet flags used to request solver
+    // statistics that referenced a nonexistent keys file.
+    //
+
+    Saved = GetStdHandle(STD_OUTPUT_HANDLE);
+    Output = CreateFileW(L"NUL", GENERIC_WRITE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                         OPEN_EXISTING, 0, NULL);
+    if (Output == INVALID_HANDLE_VALUE) {
+        return 10;
+    }
+    if (!SetStdHandle(STD_OUTPUT_HANDLE, Output)) {
+        CloseHandle(Output);
+        return 11;
+    }
+
+    for (Index = 0; Index < ARRAYSIZE(Keys); Index++) {
+        Keys[Index] = Index + 1;
+    }
+    Flags.Quiet = FALSE;
+    Status = PhOnlineJitOpen(&Context);
+    if (Status == S_OK) {
+        Status = PhOnlineCreateRawTableWithConcurrency(
+            Context->Online,
+            PerfectHashChm01AlgorithmId,
+            PerfectHashHashMultiplyShiftRFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(Keys[0]),
+            ARRAYSIZE(Keys),
+            Keys,
+            NULL,
+            &Flags,
+            NULL,
+            1,
+            &Raw
+        );
+        if (Raw) {
+            Vtbl = *(PPERFECT_HASH_TABLE_VTBL *)Raw;
+            Vtbl->Release((PPERFECT_HASH_TABLE)Raw);
+        } else if (Status == S_OK) {
+            Status = E_FAIL;
+        }
+        PhOnlineJitClose(Context);
+    }
+
+    SetStdHandle(STD_OUTPUT_HANDLE, Saved);
+    CloseHandle(Output);
+    return Status == S_OK ? 0 : 12;
+}
 
 static
 int
@@ -42,7 +111,7 @@ CheckTable(
     }
     Row = PhStringFind(Table, Keys[17]);
     PhStringDestroy(Table);
-    return Row == 17 ? 0 : 2;
+    return Row == 17 ? CheckRawTable() : 2;
 }
 
 static

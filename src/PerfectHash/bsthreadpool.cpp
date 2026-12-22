@@ -1,8 +1,5 @@
 #include "bsthreadpool.h"
 #include "BS_thread_pool_light.hpp"
-#if defined(__GLIBC__) && defined(_GNU_SOURCE)
-#include <pthread.h>
-#endif
 
 EXTERN_C
 PTHREADPOOL
@@ -10,24 +7,6 @@ ThreadpoolInit (
     int NumberOfThreads
     )
 {
-#if defined(__GLIBC__) && defined(_GNU_SOURCE)
-#if __GLIBC_PREREQ(2, 18)
-    // std::thread expects to join every worker. Reject detached host
-    // defaults before creating a pool whose destructor could terminate.
-    pthread_attr_t Attributes;
-    int State;
-    int Status;
-
-    if (pthread_getattr_default_np(&Attributes) != 0) {
-        return nullptr;
-    }
-    Status = pthread_attr_getdetachstate(&Attributes, &State);
-    pthread_attr_destroy(&Attributes);
-    if (Status != 0 || State != PTHREAD_CREATE_JOINABLE) {
-        return nullptr;
-    }
-#endif
-#endif
     try {
         return (PTHREADPOOL) new BS::thread_pool_light(NumberOfThreads);
     } catch (...) {
@@ -45,6 +24,26 @@ ThreadpoolAddWork(
     )
 {
     ((BS::thread_pool_light*)Threadpool)->push_task(Function, Argument);
+}
+
+EXTERN_C
+int
+ThreadpoolTryAddWork(
+    _In_ PTHREADPOOL Threadpool,
+    _In_ PTHREADPOOL_CALLBACK Function,
+    _In_opt_ void *Argument
+    )
+{
+    if (!Threadpool || !Function) {
+        return 0;
+    }
+    try {
+        ((BS::thread_pool_light*)Threadpool)->push_task(Function, Argument);
+        return 1;
+    } catch (...) {
+        // The C caller must drain previously submitted tasks on failure.
+        return 0;
+    }
 }
 
 EXTERN_C

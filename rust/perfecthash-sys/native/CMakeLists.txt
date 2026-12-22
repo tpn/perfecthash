@@ -40,27 +40,6 @@ if(WIN32)
         message(FATAL_ERROR "Cannot identify the upstream MASM include flags")
     endif()
     file(WRITE "${asm_file}" "${asm}")
-    # Even with a single solver, the Windows coordinator and console
-    # callback can access the stop flag concurrently. Give the flag a
-    # separate, naturally aligned word in the private context structure.
-    file(READ "${PH_SOURCE}/src/PerfectHash/PerfectHashContext.h" header)
-    set(stop [=[#define StopSolving(Context) (Context->State.StopSolving != FALSE)
-
-#define SetStopSolving(Context) (Context->State.StopSolving = TRUE)
-#define ClearStopSolving(Context) (Context->State.StopSolving = FALSE)]=])
-    string(FIND "${header}" "${stop}" pos)
-    string(FIND "${header}" "ULONG Padding3;" padding)
-    if(pos LESS 0 OR padding LESS 0)
-        message(FATAL_ERROR "Cannot identify the Windows solver stop flag")
-    endif()
-    string(REPLACE "ULONG Padding3;" "volatile LONG RustStopSolving;" header "${header}")
-    string(REPLACE "${stop}" [=[#define StopSolving(Context) \
-    (InterlockedCompareExchange(&(Context)->RustStopSolving, 0, 0) != 0)
-#define SetStopSolving(Context) \
-    InterlockedExchange(&(Context)->RustStopSolving, TRUE)
-#define ClearStopSolving(Context) \
-    InterlockedExchange(&(Context)->RustStopSolving, FALSE)]=] header "${header}")
-    file(WRITE "${copy}/src/PerfectHash/PerfectHashContext.h" "${header}")
     set(PH_SOURCE "${copy}")
 endif()
 add_subdirectory("${PH_SOURCE}" ph EXCLUDE_FROM_ALL)
@@ -224,41 +203,6 @@ if(WIN32)
     file(CONFIGURE OUTPUT "${rtl_dir}/PagesRust.c" CONTENT "@pages@" @ONLY)
     list(REMOVE_ITEM sources RtlLargePages.c RtlPrivilege.c)
     list(APPEND sources "${rtl_dir}/PagesRust.c")
-
-    # PH_ONLINE_ONLY forces NoFileIo on every solve. Avoid allocating an
-    # unused file pool and one worker per CPU. Priority setters still
-    # need an initialized callback environment.
-    file(READ "${rtl_dir}/PerfectHashContext.c" context)
-    # Reserve no workers on the main pool until OnlineCreateRust.c calls
-    # SetMaximumConcurrency. Leave that setter and both helper pools intact.
-    set(eager [=[    if (!SetThreadpoolThreadMinimum(Threadpool, ThreadpoolConcurrency)) {
-        SYS_ERROR(SetThreadpoolThreadMinimum);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
-
-]=])
-    string(FIND "${context}" "${eager}" pos)
-    if(pos LESS 0)
-        message(FATAL_ERROR "Cannot identify the initial Windows worker reservation")
-    endif()
-    string(REPLACE "${eager}" "" context "${context}")
-    string(FIND "${context}" "    // Create the File threadpool structures." first)
-    string(FIND "${context}" "    // Create the Finished and Error threadpools" last)
-    if(NOT "PerfectHashContext.c" IN_LIST sources OR first LESS 0 OR last LESS_EQUAL first)
-        message(FATAL_ERROR "Cannot identify the Windows file pool in OnlineCore")
-    endif()
-    string(SUBSTRING "${context}" 0 ${first} prefix)
-    string(SUBSTRING "${context}" ${last} -1 suffix)
-    file(CONFIGURE OUTPUT "${rtl_dir}/ContextRust.c" CONTENT
-"@prefix@    // Online solves submit no file work.
-    //
-    InitializeThreadpoolEnvironment(&Context->FileCallbackEnv);
-
-    //
-@suffix@" @ONLY)
-    list(REMOVE_ITEM sources PerfectHashContext.c)
-    list(APPEND sources "${rtl_dir}/ContextRust.c")
 endif()
 
 if(UNIX)

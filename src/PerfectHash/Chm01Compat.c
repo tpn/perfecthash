@@ -32,7 +32,7 @@ Abstract:
 
 VOID
 GraphCallbackChm01Compat(
-    PGRAPH Graph
+    _Inout_ PVOID Argument
     );
 
 
@@ -744,26 +744,22 @@ RetryWithLargerTableSize:
         ASSERT(NumberOfGraphs - 1 == Concurrency);
     }
 
-#ifdef PH_ONLINE_ONLY
     //
-    // Online callers such as PhString request a single solver. Run it
-    // on this thread after releasing the graph lock. Only a parallel
-    // solve needs the context-owned worker pool.
+    // CLI contexts already own a pool. Online solves run a single graph
+    // inline, or allocate a pool sized to this solve after applying all
+    // concurrency limits. Reuse that pool across resize attempts.
     //
 
-    if (Concurrency > 1) {
-        if (!Context->MainThreadpool) {
-            Context->MainThreadpool = ThreadpoolInit(Concurrency);
-            if (!Context->MainThreadpool) {
+    if (!GraphThreadpool) {
+        GraphThreadpool = Context->MainThreadpool;
+        if (!GraphThreadpool && Concurrency > 1) {
+            GraphThreadpool = ThreadpoolInit(Concurrency);
+            if (!GraphThreadpool) {
                 Result = PH_E_SYSTEM_CALL_FAILED;
                 goto Error;
             }
         }
-        GraphThreadpool = Context->MainThreadpool;
     }
-#else
-    GraphThreadpool = Context->MainThreadpool;
-#endif
 
     for (Index = 0; Index < NumberOfGraphs; Index++) {
 
@@ -815,9 +811,12 @@ RetryWithLargerTableSize:
         } else {
             Graph->Flags.IsSpare = FALSE;
             if (GraphThreadpool) {
-                ThreadpoolAddWork(GraphThreadpool,
-                                  GraphCallbackChm01Compat,
-                                  Graph);
+                if (!ThreadpoolTryAddWork(GraphThreadpool,
+                                          GraphCallbackChm01Compat,
+                                          Graph)) {
+                    Result = PH_E_SYSTEM_CALL_FAILED;
+                    goto Error;
+                }
             } else {
                 GraphCallbackChm01Compat(Graph);
             }
@@ -1444,6 +1443,7 @@ Error:
         Result = E_UNEXPECTED;
     }
 
+    SetStopSolving(Context);
     SetEvent(Context->ShutdownEvent);
     if (GraphThreadpool) {
         ThreadpoolWait(GraphThreadpool);
@@ -1457,6 +1457,10 @@ Error:
     //
 
 End:
+
+    if (GraphThreadpool && GraphThreadpool != Context->MainThreadpool) {
+        ThreadpoolDestroy(GraphThreadpool);
+    }
 
     if (Result == E_OUTOFMEMORY) {
 
@@ -1607,7 +1611,7 @@ ReleaseGraphs:
 _Use_decl_annotations_
 VOID
 GraphCallbackChm01Compat(
-    PGRAPH Graph
+    PVOID Argument
     )
 /*++
 
@@ -1619,7 +1623,7 @@ Routine Description:
 
 Arguments:
 
-    Graph - Supplies a pointer to the graph instance for this callback.
+    Argument - Supplies a pointer to the graph instance for this callback.
 
 Return Value:
 
@@ -1627,6 +1631,7 @@ Return Value:
 
 --*/
 {
+    PGRAPH Graph = Argument;
     HRESULT Result;
     PHANDLE Event;
     ULONG WaitResult;

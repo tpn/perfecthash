@@ -719,13 +719,13 @@ RetryWithLargerTableSize:
     Context->ActiveSolvingLoops = 0;
     ClearStopSolving(Context);
 
-#ifndef PH_ONLINE_ONLY
     //
-    // Only the command-line solver may read or flush console input.
+    // Online contexts have no input handle, including in the full DLL.
     //
 
-    SubmitThreadpoolWork(Context->ConsoleWork);
-#endif
+    if (IsValidHandle(Context->InputHandle)) {
+        SubmitThreadpoolWork(Context->ConsoleWork);
+    }
 
     //
     // For each graph instance, set the graph info, and, if we haven't reached
@@ -1164,7 +1164,7 @@ FinishedSolution:
 
     ASSERT(Context->FinishedCount > 0);
 
-    if (!TableCreateFlags.Quiet && IsValidHandle(Context->OutputHandle)) {
+    if (!TableCreateFlags.Quiet) {
         Result = PrintCurrentContextStatsChm01(Context);
         if (FAILED(Result)) {
             PH_ERROR(PrintCurrentContextStatsChm01, Result);
@@ -2303,8 +2303,13 @@ Return Value:
     OUTPUT_CHR('\n');
 
     //
-    // Fast-path exit if we're not in quiet mode.
+    // The statistics include the keys file name. An in-memory solve has
+    // no keys file, even if the caller requests statistics and has stdout.
     //
+
+    if (!Context->Table->Keys->File || !IsValidHandle(Context->OutputHandle)) {
+        return S_OK;
+    }
 
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
 
@@ -2648,16 +2653,16 @@ Return Value:
     //
 
     InputHandle = Context->InputHandle;
+    if (!IsValidHandle(InputHandle)) {
+        return;
+    }
+
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
     SetFunctionEntryCallback = Context->SetFunctionEntryCallback;
     ClearFunctionEntryCallback = Context->ClearFunctionEntryCallback;
     IsFunctionEntryCallbackEnabled = Context->IsFunctionEntryCallbackEnabled;
-    HasConsoleInput = FALSE;
     ConsoleMode = 0;
-
-    if (InputHandle && InputHandle != INVALID_HANDLE_VALUE) {
-        HasConsoleInput = GetConsoleMode(InputHandle, &ConsoleMode);
-    }
+    HasConsoleInput = GetConsoleMode(InputHandle, &ConsoleMode);
 
     //
     // Initialize the event handles upon which we will wait.

@@ -269,6 +269,8 @@ Return Value:
     SECURITY_ATTRIBUTES SecurityAttributes;
     SECURITY_DESCRIPTOR SecurityDescriptor;
     PSECURITY_ATTRIBUTES Attributes;
+    PPERFECT_HASH_TLS_CONTEXT TlsContext;
+    BOOLEAN Online;
 
     //
     // Validate arguments.
@@ -277,6 +279,9 @@ Return Value:
     if (!ARGUMENT_PRESENT(Context)) {
         return E_POINTER;
     }
+
+    TlsContext = PerfectHashTlsGetContext();
+    Online = TlsContext && TlsContext->Flags.CreatingOnlineContext;
 
     InitializeSRWLock(&Context->CommandLineLock);
 
@@ -428,6 +433,7 @@ Return Value:
 
     Context->SizeOfStruct = sizeof(*Context);
     Context->State.AsULong = 0;
+    ClearStopSolving(Context);
     Context->Flags.AsULong = 0;
 
     InitializeSRWLock(&Context->Lock);
@@ -582,7 +588,13 @@ Return Value:
         goto Error;
     }
 
-    if (!SetThreadpoolThreadMinimum(Threadpool, ThreadpoolConcurrency)) {
+    //
+    // The online factory applies the caller's concurrency cap after
+    // initialization. Avoid reserving a worker per processor before then.
+    //
+
+    if (!Online &&
+        !SetThreadpoolThreadMinimum(Threadpool, ThreadpoolConcurrency)) {
         SYS_ERROR(SetThreadpoolThreadMinimum);
         Result = PH_E_SYSTEM_CALL_FAILED;
         goto Error;
@@ -657,76 +669,60 @@ Return Value:
 #endif
 
     //
-    // Create the File threadpool structures.  Automatically clamp the min/max
-    // threads for this threadpool to the number of system processors.
-    //
-
-    Threadpool = Context->FileThreadpool = CreateThreadpool(NULL);
-    if (!Threadpool) {
-        SYS_ERROR(CreateThreadpool);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
-
-    //
-    // N.B. When debugging, it can be helpful to set the max concurrency here
-    //      to 1 so that only one thread will be hitting file work callbacks
-    //      at any given time.  Change the #if 0 to #if 1 to toggle this
-    //      behavior.
-    //
-
-#ifdef _DBG
-#if 0
-    MaximumConcurrency = 1;
-#endif
-#endif
-
-    SetThreadpoolThreadMaximum(Threadpool, MaximumConcurrency);
-
-    if (!SetThreadpoolThreadMinimum(Threadpool, MaximumConcurrency)) {
-        SYS_ERROR(SetThreadpoolThreadMinimum);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
-
-    SetThreadpoolThreadMaximum(Threadpool, MaximumConcurrency);
-
-    //
-    // Initialize the File threadpool environment and associate it with the
-    // File threadpool.
+    // Priority setters use this environment even for online solves.
+    // Only file-backed contexts need a pool, cleanup group and work item.
     //
 
     InitializeThreadpoolEnvironment(&Context->FileCallbackEnv);
-    SetThreadpoolCallbackPool(&Context->FileCallbackEnv,
-                              Context->FileThreadpool);
+    if (!Online) {
+        Threadpool = Context->FileThreadpool = CreateThreadpool(NULL);
+        if (!Threadpool) {
+            SYS_ERROR(CreateThreadpool);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
 
-    //
-    // Create a cleanup group for the File threadpool and register it.
-    //
+        SetThreadpoolThreadMaximum(Threadpool, MaximumConcurrency);
 
-    Context->FileCleanupGroup = CreateThreadpoolCleanupGroup();
-    if (!Context->FileCleanupGroup) {
-        SYS_ERROR(CreateThreadpoolCleanupGroup);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
+        if (!SetThreadpoolThreadMinimum(Threadpool, MaximumConcurrency)) {
+            SYS_ERROR(SetThreadpoolThreadMinimum);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
 
-    SetThreadpoolCallbackCleanupGroup(&Context->FileCallbackEnv,
-                                      Context->FileCleanupGroup,
-                                      CleanupCallback);
+        SetThreadpoolThreadMaximum(Threadpool, MaximumConcurrency);
 
-    //
-    // Create a work object for the File threadpool.
-    //
+        SetThreadpoolCallbackPool(&Context->FileCallbackEnv,
+                                  Context->FileThreadpool);
 
-    Context->FileWork = CreateThreadpoolWork(FileWorkCallback,
-                                             Context,
-                                             &Context->FileCallbackEnv);
+        //
+        // Create a cleanup group for the File threadpool and register it.
+        //
 
-    if (!Context->FileWork) {
-        SYS_ERROR(CreateThreadpoolWork);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
+        Context->FileCleanupGroup = CreateThreadpoolCleanupGroup();
+        if (!Context->FileCleanupGroup) {
+            SYS_ERROR(CreateThreadpoolCleanupGroup);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+
+        SetThreadpoolCallbackCleanupGroup(&Context->FileCallbackEnv,
+                                          Context->FileCleanupGroup,
+                                          CleanupCallback);
+
+        //
+        // Create a work object for the File threadpool.
+        //
+
+        Context->FileWork = CreateThreadpoolWork(FileWorkCallback,
+                                                 Context,
+                                                 &Context->FileCallbackEnv);
+
+        if (!Context->FileWork) {
+            SYS_ERROR(CreateThreadpoolWork);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
     }
 
     //
@@ -795,25 +791,27 @@ Return Value:
         Result = PH_E_SYSTEM_CALL_FAILED;
         goto Error;
     }
-#elif !defined(PH_ONLINE_ONLY)
+#else
 
     //
     // Online CHM has no file work. It decides whether it needs a pool
     // after applying the caller's concurrency limit in Chm01Compat.
     //
 
-    Context->FileThreadpool = ThreadpoolInit(MaximumConcurrency);
-    if (!Context->FileThreadpool) {
-        SYS_ERROR(ThreadpoolInit_FileWork);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
+    if (!Online) {
+        Context->FileThreadpool = ThreadpoolInit(MaximumConcurrency);
+        if (!Context->FileThreadpool) {
+            SYS_ERROR(ThreadpoolInit_FileWork);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
 
-    Context->MainThreadpool = ThreadpoolInit(ThreadpoolConcurrency);
-    if (!Context->MainThreadpool) {
-        SYS_ERROR(ThreadpoolInit_Main);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
+        Context->MainThreadpool = ThreadpoolInit(ThreadpoolConcurrency);
+        if (!Context->MainThreadpool) {
+            SYS_ERROR(ThreadpoolInit_Main);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
     }
 
 #endif
@@ -852,43 +850,36 @@ Return Value:
     ASSERT(ComputerName->Length < MAX_COMPUTERNAME_LENGTH);
     ComputerName->Length = (USHORT)ComputerNameLength;
 
-#if defined(PH_WINDOWS) && defined(PH_ONLINE_ONLY)
-
     //
     // Online clients own their console and may have no standard handles.
-    // Keep stdout optional for callers requesting final solver statistics.
     //
 
-    Context->InputHandle = NULL;
-    Context->OutputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
-#else
+    if (Online) {
+        Context->InputHandle = NULL;
+        Context->OutputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
+    } else {
+        Context->InputHandle = GetStdHandle(STD_INPUT_HANDLE);
+        if (Context->InputHandle == INVALID_HANDLE_VALUE) {
+            SYS_ERROR(GetStdHandle_InvalidInputHandle);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        } else if (Context->InputHandle == NULL) {
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            PH_ERROR(GetStdHandle_NoStdInputHandle, Result);
+            goto Error;
+        }
 
-    //
-    // Obtain stdin and stdout handles.
-    //
-
-    Context->InputHandle = GetStdHandle(STD_INPUT_HANDLE);
-    if (Context->InputHandle == INVALID_HANDLE_VALUE) {
-        SYS_ERROR(GetStdHandle_InvalidInputHandle);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    } else if (Context->InputHandle == NULL) {
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        PH_ERROR(GetStdHandle_NoStdInputHandle, Result);
-        goto Error;
+        Context->OutputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
+        if (Context->OutputHandle == INVALID_HANDLE_VALUE) {
+            SYS_ERROR(GetStdHandle_InvalidOutputHandle);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        } else if (Context->OutputHandle == NULL) {
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            PH_ERROR(GetStdHandle_NoStdOutputHandle, Result);
+            goto Error;
+        }
     }
-
-    Context->OutputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
-    if (Context->OutputHandle == INVALID_HANDLE_VALUE) {
-        SYS_ERROR(GetStdHandle_InvalidOutputHandle);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    } else if (Context->OutputHandle == NULL) {
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        PH_ERROR(GetStdHandle_NoStdOutputHandle, Result);
-        goto Error;
-    }
-#endif
 
     //
     // Create a temporary buffer that can be used to construct console output.
@@ -1524,8 +1515,9 @@ Return Value:
     Context = (PPERFECT_HASH_CONTEXT)Ctx;
 
     CONTEXT_END_TIMERS(Solve);
-    // Publish the deadline before workers can finish; packed state bits can
-    // lose concurrent updates from StopSolving and other worker state.
+    //
+    // Publish the deadline before asking the workers to stop.
+    //
     if (!SetEvent(Context->SolveTimeoutExpiredEvent)) {
         SYS_ERROR(SetEvent);
         PH_RAISE(PH_E_SYSTEM_CALL_FAILED);

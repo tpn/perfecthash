@@ -19,7 +19,9 @@
 #include <future>             // std::future, std::promise
 #include <memory>             // std::make_shared, std::make_unique, std::shared_ptr, std::unique_ptr
 #include <mutex>              // std::mutex, std::scoped_lock, std::unique_lock
+#include <pthread.h>          // pthread_create, pthread_join
 #include <queue>              // std::queue
+#include <system_error>       // std::system_error
 #include <thread>             // std::thread
 #include <type_traits>        // std::common_type_t, std::decay_t, std::invoke_result_t, std::is_void_v
 #include <utility>            // std::forward, std::move, std::swap
@@ -46,7 +48,7 @@ public:
      *
      * @param thread_count_ The number of threads to use. The default value is the total number of hardware threads available, as reported by the implementation. This is usually determined by the number of cores in the CPU. If a core is hyperthreaded, it will count as two threads.
      */
-    thread_pool_light(const concurrency_t thread_count_ = 0) : thread_count(determine_thread_count(thread_count_)), threads(std::make_unique<std::thread[]>(determine_thread_count(thread_count_)))
+    thread_pool_light(const concurrency_t thread_count_ = 0) : thread_count(determine_thread_count(thread_count_)), threads(std::make_unique<pthread_t[]>(thread_count))
     {
         try
         {
@@ -147,9 +149,9 @@ public:
         std::function<void()> task_function = std::bind(std::forward<F>(task), std::forward<A>(args)...);
         {
             const std::scoped_lock tasks_lock(tasks_mutex);
-            tasks.push(task_function);
+            tasks.push(std::move(task_function));
+            ++tasks_total;
         }
-        ++tasks_total;
         task_available_cv.notify_one();
     }
 
@@ -218,11 +220,28 @@ private:
      */
     void create_threads()
     {
+        // The host may change the default detach state at any time.
+        // Request joinable workers explicitly and count only successful starts.
         running = true;
-        for (concurrency_t i = 0; i < thread_count; ++i)
+        pthread_attr_t attributes;
+        int status = pthread_attr_init(&attributes);
+        if (status == 0)
         {
-            threads[i] = std::thread(&thread_pool_light::worker, this);
+            status = pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_JOINABLE);
+            while (status == 0 && started_threads < thread_count)
+            {
+                status = pthread_create(&threads[started_threads], &attributes, [](void* pool) -> void*
+                {
+                    static_cast<thread_pool_light*>(pool)->worker();
+                    return nullptr;
+                }, this);
+                if (status == 0)
+                    ++started_threads;
+            }
+            pthread_attr_destroy(&attributes);
         }
+        if (status != 0)
+            throw std::system_error(status, std::generic_category());
     }
 
     /**
@@ -236,12 +255,17 @@ private:
             running = false;
         }
         task_available_cv.notify_all();
-        for (concurrency_t i = 0; i < thread_count; ++i)
+        bool join_failed = false;
+        for (concurrency_t i = 0; i < started_threads; ++i)
         {
-            if (threads[i].joinable())
-            {
-                threads[i].join();
-            }
+            if (pthread_join(threads[i], nullptr) != 0)
+                join_failed = true;
+        }
+        if (join_failed)
+        {
+            // Never release pool storage while a worker can still touch it.
+            std::unique_lock<std::mutex> tasks_lock(tasks_mutex);
+            task_done_cv.wait(tasks_lock, [this] { return finished_threads == started_threads; });
         }
     }
 
@@ -286,6 +310,10 @@ private:
                     task_done_cv.notify_one();
             }
         }
+        // Acknowledge the last use of this pool under its mutex.
+        const std::scoped_lock tasks_lock(tasks_mutex);
+        ++finished_threads;
+        task_done_cv.notify_one();
     }
 
     // ============
@@ -330,7 +358,9 @@ private:
     /**
      * @brief A smart pointer to manage the memory allocated for the threads.
      */
-    std::unique_ptr<std::thread[]> threads = nullptr;
+    std::unique_ptr<pthread_t[]> threads = nullptr;
+    concurrency_t started_threads = 0;
+    concurrency_t finished_threads = 0;
 
     /**
      * @brief An atomic variable indicating that wait_for_tasks() is active and expects to be notified whenever a task is done.

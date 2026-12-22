@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef _In_
+#include <PerfectHash/no_sal2.h>
+#endif
+
 #ifndef EXTERN_C
 #define EXTERN_C extern "C"
 #endif
@@ -23,6 +27,17 @@ ThreadpoolAddWork(
     PTHREADPOOL Threadpool,
     PTHREADPOOL_CALLBACK Function,
     void* Argument
+    );
+
+//
+// Return 1 if the task was queued, 0 if submission failed.
+//
+
+int
+ThreadpoolTryAddWork(
+    _In_ PTHREADPOOL Threadpool,
+    _In_ PTHREADPOOL_CALLBACK Function,
+    _In_opt_ void *Argument
     );
 
 void

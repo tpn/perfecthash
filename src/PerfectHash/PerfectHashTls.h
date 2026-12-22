@@ -46,10 +46,16 @@ typedef union _PERFECT_HASH_TLS_CONTEXT_FLAGS {
         ULONG GlobalComponentLockAcquired:1;
 
         //
+        // The online factory is creating a context for memory-backed keys.
+        //
+
+        ULONG CreatingOnlineContext:1;
+
+        //
         // Unused bits.  (Consume these before the Unused2 bits.)
         //
 
-        ULONG Unused1:3;
+        ULONG Unused1:2;
 
         //
         // The following bits, when set, prevent the global component logic

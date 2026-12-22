@@ -202,6 +202,8 @@ Return Value:
     PPERFECT_HASH_KEYS Keys = NULL;
     PPERFECT_HASH_TABLE Table = NULL;
     PPERFECT_HASH_CONTEXT Context = NULL;
+    PPERFECT_HASH_CONTEXT PrevContext;
+    BOOLEAN PrevCreatingOnlineContext;
     BOOLEAN AllocatorOverrideSet = FALSE;
     BOOLEAN PrevDisableGlobalAllocator = FALSE;
     PALLOCATOR PrevAllocator = NULL;
@@ -304,6 +306,7 @@ Return Value:
     //
 
     TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
+    PrevContext = TlsContext->Context;
 
     if (TableCreateParameters->Allocator) {
         AllocatorOverride = TableCreateParameters->Allocator;
@@ -331,10 +334,18 @@ Return Value:
         goto Error;
     }
 
+    //
+    // Both the full library and OnlineCore expose this factory. Only
+    // contexts created here are guaranteed never to submit file work.
+    //
+
+    PrevCreatingOnlineContext = (BOOLEAN)TlsContext->Flags.CreatingOnlineContext;
+    TlsContext->Flags.CreatingOnlineContext = TRUE;
     Result = Online->Vtbl->CreateInstance(Online,
                                           NULL,
                                           &IID_PERFECT_HASH_CONTEXT,
                                           PPV(&Context));
+    TlsContext->Flags.CreatingOnlineContext = PrevCreatingOnlineContext;
 
     if (FAILED(Result)) {
         PH_ERROR(PerfectHashContextCreateInstance, Result);
@@ -472,6 +483,7 @@ Return Value:
         AllocatorOverrideSet = FALSE;
     }
 
+    TlsContext->Context = PrevContext;
     PerfectHashTlsClearContextIfActive(&LocalTlsContext);
 
     //
@@ -494,6 +506,7 @@ Error:
         AllocatorOverrideSet = FALSE;
     }
 
+    TlsContext->Context = PrevContext;
     PerfectHashTlsClearContextIfActive(&LocalTlsContext);
 
     RELEASE(Table);
