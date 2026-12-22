@@ -33,9 +33,19 @@ set(CMAKE_CXX_FLAGS_DEBUG "")
 set(CMAKE_C_FLAGS_RELEASE "-DPH_RELEASE ${TEST_RELEASE}")
 set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE ${TEST_CPP_RELEASE}")
 if(TEST_INTERFACE)
-    add_library(cpu_options INTERFACE IMPORTED)
+    if(TEST_INTERFACE STREQUAL "local")
+        add_library(cpu_options INTERFACE)
+    elseif(TEST_INTERFACE STREQUAL "fallback")
+        add_library(cpu_options STATIC IMPORTED)
+        target_compile_options(cpu_options INTERFACE "$<$<CONFIG:Release>:-DPH_FALLBACK>")
+        set_target_properties(cpu_options PROPERTIES
+            IMPORTED_CONFIGURATIONS RELEASE
+            IMPORTED_LOCATION_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/libcpu.a")
+    else()
+        add_library(cpu_options INTERFACE IMPORTED)
+    endif()
     target_compile_options(cpu_options INTERFACE "${TEST_OPTION}")
-    if(TEST_INTERFACE STREQUAL "mapped")
+    if(TEST_INTERFACE STREQUAL "mapped" OR TEST_INTERFACE STREQUAL "local")
         set_property(TARGET cpu_options PROPERTY MAP_IMPORTED_CONFIG_DEBUG Release)
     endif()
     if(TEST_INTERFACE STREQUAL "property")
@@ -130,7 +140,7 @@ def main():
                 is_release = "-DPH_RELEASE" in flags
                 seen.add((suffix, is_release))
                 inputs = shlex.split(f"{arg1} {c}" if suffix == ".c" else cpp)
-                expected = [f for f in inputs if f and not f.startswith("-D")]
+                expected = [f for f in inputs if f and not f.startswith(("-D", "-I"))]
                 if is_release:
                     expected.extend(shlex.split(release if suffix == ".c" else cpp_release))
                 applies = (is_release or not release_only or debug_flags) and (
@@ -140,6 +150,10 @@ def main():
                 default = native or ((release or cpp_release or release_only) and not is_release)
                 if default and interface:
                     expected.append("-march=native")
+                # Imported location fallback differs across CMake versions.
+                # In either case the project must not add a native default.
+                if interface == "fallback":
+                    applies = "-DPH_FALLBACK" in flags
                 if option and applies:
                     selected = option_flags if is_release or debug_flags is None else debug_flags
                     expected.extend(shlex.split(selected))
@@ -163,6 +177,8 @@ def main():
         check(True)
         check(False, enabled="OFF")
         check(False, c="-mcpu=cortex-a78ae")
+        check(False, c=r"-Iinc\\ -march=armv8.2-a")
+        check(False, option=r"SHELL:-Iinc\\ -march=armv8.2-a")
         check(False, c="-DOPEN=[ -march=armv8.2-a -DCLOSE=]")
         check(False, arg1="-mcpu=cortex-a78ae")
         check(False, c="-Xlinker -rpath -Xlinker '' -march=armv8.2-a")
@@ -177,14 +193,25 @@ def main():
             check(True, release="-mcpu=cortex-a78ae", build_type="")
         check(False, option="-march=armv8.2-a")
         check(False, option="-march=armv8.2-a", boundary="backslash")
+        check(False, option="$<LOWER_CASE:-MARCH=ARMV8.2-A>")
+        check(False, option="-m$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,cpu=x,arch=armv8.2-a>")
+        check(True, option="$<$<BOOL:$<TARGET_PROPERTY:POSITION_INDEPENDENT_CODE>>:-Wall>",
+              option_flags="")
         check(False, option="-march=armv8.2-a", interface=True)
-        check(False, option="-march=armv8.2-a", interface="conditional", release_only=True)
         check(False, option="-march=armv8.2-a", interface="property")
         check(False, option="-march=armv8.2-a", interface="guarded")
-        check(False, option="-march=armv8.2-a", interface="negated", release_only=True)
-        check(False, option="$<$<CONFIG:Release>:-march=armv8.2-a>", interface="mapped")
-        check(True, option="$<$<CONFIG:Release>:-O3>;-Wa,-march=armv8-a",
-              interface="mapped", option_flags="-Wa,-march=armv8-a")
+        configs = ("Release",) if generator == "Ninja Multi-Config" else ("Debug", "Release")
+        for config in configs:
+            for mode in ("conditional", "negated"):
+                check(False, option="-march=armv8.2-a", interface=mode,
+                      release_only=True, build_type=config)
+            guarded_arch = "$<$<CONFIG:Release>:-march=armv8.2-a>"
+            check(False, option=guarded_arch, interface="local", release_only=True,
+                  build_type=config)
+            check(False, option=guarded_arch, interface="mapped", build_type=config)
+            check(False, option=guarded_arch, interface="fallback", build_type=config)
+            check(True, option="$<$<CONFIG:Release>:-O3>;-Wa,-march=armv8-a",
+                  interface="mapped", option_flags="-Wa,-march=armv8-a", build_type=config)
         check(False, option="SHELL:-O2 -march=armv8.2-a")
         check(False, option="SHELL:-O2 -march=armv8.2-a", boundary="brackets")
         check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=>-march=armv8.2-a")

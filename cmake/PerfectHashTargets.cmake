@@ -332,12 +332,15 @@ function(perfecthash_has_cpu_target output lang config)
     set(${output} FALSE PARENT_SCOPE)
     get_directory_property(active COMPILE_OPTIONS)
     # A parent can also set directory-wide flags via link_libraries().
+    set(fallback_options)
     get_directory_property(libraries LINK_LIBRARIES)
     perfecthash_resolve_cpu_guards(libraries "${lang}" "${config}")
     if(libraries MATCHES "\\$<")
         # A remaining guard may still name a target, including a namespace.
+        set(guarded "${libraries}")
+        list(FILTER guarded INCLUDE REGEX "\\$<")
         string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*"
-            candidates "${libraries}")
+            candidates "${guarded}")
         list(APPEND libraries ${candidates})
         list(REMOVE_DUPLICATES libraries)
     endif()
@@ -345,11 +348,20 @@ function(perfecthash_has_cpu_target output lang config)
         if(TARGET "${library}")
             get_target_property(usage "${library}" INTERFACE_COMPILE_OPTIONS)
             if(usage)
-                # Config guards on imported targets also match mapped names.
-                get_property(mapped TARGET "${library}"
-                    PROPERTY "MAP_IMPORTED_CONFIG_${config}")
-                if(mapped)
-                    perfecthash_resolve_cpu_guards(usage "${lang}" "${config}" ${mapped})
+                get_target_property(imported "${library}" IMPORTED)
+                if(imported AND usage MATCHES "\\$<CONFIG:")
+                    get_property(mapped TARGET "${library}"
+                        PROPERTY "MAP_IMPORTED_CONFIG_${config}")
+                    if(mapped)
+                        perfecthash_resolve_cpu_guards(usage "${lang}" "${config}" ${mapped})
+                    else()
+                        # CMake can use another imported configuration's
+                        # location and flags when this one is unavailable.
+                        get_property(available TARGET "${library}" PROPERTY IMPORTED_CONFIGURATIONS)
+                        if(available)
+                            list(APPEND fallback_options "${usage}")
+                        endif()
+                    endif()
                 endif()
                 list(APPEND active "${usage}")
             endif()
@@ -368,11 +380,14 @@ function(perfecthash_has_cpu_target output lang config)
     # The property cannot distinguish an escaped semicolon from an
     # option ending in a backslash followed by another option. As with
     # unresolved expressions, protect possible CPU selections.
-    if(active MATCHES "\\$<|%3B")
-        set(possible "${active}")
+    if(fallback_options OR active MATCHES "\\$<|%3B")
+        set(possible "${active};${fallback_options}")
         list(FILTER possible EXCLUDE REGEX "^-Wa,[^$%<>]*$")
         list(FILTER possible EXCLUDE REGEX "^SHELL:-Xassembler[ \t]+[^ \t$%<>]+$")
-        if(possible MATCHES "\\$<TARGET_PROPERTY:|-m(cpu|arch)([=,>$]|$)")
+        # A property used solely as a boolean cannot supply an option.
+        string(REGEX REPLACE "\\$<BOOL:\\$<TARGET_PROPERTY:[^<>]+>>" "?" possible "${possible}")
+        string(TOLOWER "${possible}" possible)
+        if(possible MATCHES "\\$<target_property:|-m([a-z]*\\$<|(cpu|arch)([=,>$]|$))")
             set(${output} TRUE PARENT_SCOPE)
             return()
         endif()
@@ -395,6 +410,14 @@ function(perfecthash_has_cpu_target output lang config)
             list(APPEND options "${option}")
         endif()
     endforeach()
+
+    # separate_arguments() can also put a trailing backslash immediately
+    # before a list separator, hiding the following compiler argument.
+    string(FIND "${options}" "\\;" escaped)
+    if(NOT escaped EQUAL -1 AND options MATCHES "-m(cpu|arch)(=|;|$)")
+        set(${output} TRUE PARENT_SCOPE)
+        return()
+    endif()
 
     # Skip arguments forwarded to other tools.
     set(forwarded FALSE)
