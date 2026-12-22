@@ -33,7 +33,7 @@ function(_perfecthash_map_config target)
         if(mapped)
             continue()
         endif()
-        # Debug and custom configurations require matching static archives.
+        # MSVC Debug and custom builds require matching static archives.
         set(candidates "${name}")
         if(name MATCHES "^(RELEASE|MINSIZEREL|RELWITHDEBINFO|NOCONFIG)$")
             list(APPEND candidates RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG)
@@ -41,7 +41,7 @@ function(_perfecthash_map_config target)
         # Preserve CMake's fallback for existing shared C ABI consumers,
         # including multi-config projects using a Release-only prefix.
         # The transitive x64 assembly archive is CRT independent.
-        if(NOT type STREQUAL "STATIC_LIBRARY" OR
+        if(NOT MSVC OR NOT type STREQUAL "STATIC_LIBRARY" OR
            target STREQUAL "PerfectHash::PerfectHashAsm")
             list(APPEND candidates ${available})
         endif()
@@ -65,6 +65,10 @@ if(MSVC)
     foreach(_ph_target IN ITEMS @PERFECTHASH_EXPORT_TARGETS@)
         _perfecthash_map_config("PerfectHash::${_ph_target}")
     endforeach()
+else()
+    # Prefer Release over Debug for optimized clients when both are
+    # installed. Retain the normal fallback for single-configuration SDKs.
+    _perfecthash_map_config(PerfectHash::PhString)
 endif()
 
 check_required_components(PerfectHash)

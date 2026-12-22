@@ -24,9 +24,11 @@ ctest --test-dir build-strings -C Release --output-on-failure
 ## Consume the installed library
 
 Use the same SDK for headers, archives and the online core shared library.
-On MSVC, build and install each configuration you consume with matching
-runtime and iterator debug settings. For a Release-only installation with
-a multi-config generator, configure the consumer with
+PhString installs a separate archive for each configuration. Match the
+C++ standard library ABI in the archive and client, including iterator
+debug settings such as `_GLIBCXX_DEBUG`. On MSVC, also match the runtime
+and install each configuration you consume. For a Release-only installation
+with a multi-config generator, configure the consumer with
 `-DCMAKE_CONFIGURATION_TYPES=Release`.
 
 Enable C++ for linking even if the entry point is C. For example, to

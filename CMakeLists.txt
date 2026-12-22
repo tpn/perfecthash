@@ -149,8 +149,12 @@ if(PERFECTHASH_ENABLE_INSTALL)
     endif()
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)
         set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}")
-        if(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
-                     ph_install_target STREQUAL "PerfectHashOnlineCoreStatic"))
+        if(NOT MSVC AND ph_install_target STREQUAL "PhString")
+            # Preserve the standalone package layout. Debug iterators can
+            # change the ABI of the std::vector accepted by PhString.
+            string(APPEND ph_archive_dir "/PhString/$<CONFIG>")
+        elseif(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
+                         ph_install_target STREQUAL "PerfectHashOnlineCoreStatic"))
             # These archives share their names with the DLL import libraries.
             string(APPEND ph_archive_dir "/static")
         endif()

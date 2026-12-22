@@ -85,21 +85,31 @@ jobs:
           client="$RUNNER_TEMP/sdk-client"
           cxx_runtime="$(micromamba run -n "${{ matrix.env_name }}" c++ -print-file-name=libstdc++.so.6)"
           linker_flags="-Wl,-rpath-link,$(dirname "$cxx_runtime")"
-          micromamba run -n "${{ matrix.env_name }}" cmake -G Ninja \
+          configs=(Release)
+          if [[ "${{ matrix.sdk_profile }}" == online-rawdog-jit ]]; then
+            # Install both before linking either client. Debug iterators
+            # give PhString a different std::vector ABI on libstdc++.
+            configs+=(Debug)
+          fi
+          options=(-G "Ninja Multi-Config" -DCMAKE_CXX_FLAGS_DEBUG=-D_GLIBCXX_DEBUG
+                   -DCMAKE_EXE_LINKER_FLAGS="$linker_flags")
+          micromamba run -n "${{ matrix.env_name }}" cmake "${options[@]}" \
             -S examples/cmake-fetchcontent-consumer -B "$sdk" \
             -DFETCHCONTENT_SOURCE_DIR_PERFECTHASH="$GITHUB_WORKSPACE" \
             -DPERFECTHASH_BUILD_PROFILE="${{ matrix.sdk_profile }}" \
-            -DCMAKE_EXE_LINKER_FLAGS="$linker_flags" \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix"
-          micromamba run -n "${{ matrix.env_name }}" cmake --build "$sdk" --parallel
-          micromamba run -n "${{ matrix.env_name }}" cmake --install "$sdk"
+            -DCMAKE_INSTALL_PREFIX="$prefix"
+          for config in "${configs[@]}"; do
+            micromamba run -n "${{ matrix.env_name }}" cmake --build "$sdk" --config "$config" --parallel
+            micromamba run -n "${{ matrix.env_name }}" cmake --install "$sdk" --config "$config"
+          done
           for c_only in ON OFF; do
-            micromamba run -n "${{ matrix.env_name }}" cmake -G Ninja -S tests/installed-sdk \
-              -DCMAKE_EXE_LINKER_FLAGS="$linker_flags" -DPH_SDK_C_ONLY="$c_only" \
-              -B "$client-$c_only" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix"
-            micromamba run -n "${{ matrix.env_name }}" cmake --build "$client-$c_only"
-            micromamba run -n "${{ matrix.env_name }}" ctest --test-dir "$client-$c_only" \
-              --no-tests=error --output-on-failure
+            micromamba run -n "${{ matrix.env_name }}" cmake "${options[@]}" -S tests/installed-sdk \
+              -DPH_SDK_C_ONLY="$c_only" -B "$client-$c_only" -DCMAKE_PREFIX_PATH="$prefix"
+            for config in "${configs[@]}"; do
+              micromamba run -n "${{ matrix.env_name }}" cmake --build "$client-$c_only" --config "$config"
+              micromamba run -n "${{ matrix.env_name }}" ctest --test-dir "$client-$c_only" \
+                -C "$config" --no-tests=error --output-on-failure
+            done
           done
 
       - name: Test installed ARM64 JIT libraries
