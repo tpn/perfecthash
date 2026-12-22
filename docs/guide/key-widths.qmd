@@ -11,15 +11,17 @@ An injective projection guarantees $p(k_1) \neq p(k_2)$ for all distinct build k
 
 | Input key width | Entropy / bit structure | Best path | Primary API / Flag |
 |---|---|---|---|
+| `uint8_t` or `uint16_t` (1 or 2 B) | Narrow unsigned values | Offline C keeps the original key type and widens to 32 bits for solving | `--KeySizeInBytes=1` or `--KeySizeInBytes=2` |
 | `uint32_t` (4 B) | No literal `0` | Native 32-bit CHM (`And` or `FastRange`) or `CompactPilot` | Default (`KeySizeInBytes=4`) |
 | `uint32_t` (4 B) | May contain literal `0` | `--UseBipartiteGraph`, `--UseFastRange`, or `CompactPilot` | `--UseFastRange` / `FASTRANGE` |
 | `uint64_t` (8 B) | $\le 32$ separating bits (pointers, packed tickers, structured IDs) | Automatic 64→32 bit-run or parallel-prefix downsizing into CHM | `--KeySizeInBytes=8` / `PhOnlineJitCreateTable64Ex` |
+| `uint64_t` (8 B) | Full-width offline C lookups | Chm01 with `MultiplyShiftR` or `MultiplyShiftRX` | `--KeySizeInBytes=8 --DisableImplicitKeyDownsizing` |
 | `uint64_t` (8 B) | $> 32$ separating bits (random 64-bit hashes, k-mers, dense IDs) | Native full-width 64-bit **`CompactPilot`** (no downsizing needed!) | `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` / `PhOnlineJitCreateTableFromDeviceKeys64Ex` |
 | `PH_KEY128` (16 B) | UUIDs, IPv6 routes, 128-bit asset GUIDs | `PhDownsizeKeys128` onto 32 bits (CHM) or 64 bits (`CompactPilot`) | `PhDownsizeKeys128` + `OrderedKeys128` check |
 
 ## Automatic 64-bit to 32-bit downsizing
 
-When you load 64-bit keys into CHM (`--KeySizeInBytes=8`, `--TryInferKeySizeFromKeysFilename` on `*64.keys`, or `PhOnlineJitCreateTable64Ex` without `COMPACT_PILOT`), the key loader automatically searches for a `uint64_t DownsizeBitmap` with at most 32 set bits that keeps every key distinct:
+When you load 64-bit keys into CHM (`--KeySizeInBytes=8`, `--TryInferKeySizeFromKeysFilename` with a final numeric suffix of `64`, or `PhOnlineJitCreateTable64Ex` without `COMPACT_PILOT`), the key loader automatically searches for a `uint64_t DownsizeBitmap` with at most 32 set bits that keeps every key distinct:
 
 1. If the bitwise OR of all keys already has `popcount <= 32`, that mask is used directly.
 2. Otherwise, constant bits across the set are dropped and separating bit positions between sorted neighbors are selected (joining adjacent bit runs where budget permits and avoiding introducing an unnecessary zero projection).
@@ -28,8 +30,14 @@ When you load 64-bit keys into CHM (`--KeySizeInBytes=8`, `--TryInferKeySizeFrom
    - **CUDA (`PerfectHashOnlineJitCudaRuntime.cuh`)**: `Prepare()` specializes the kernel template by exact contiguous bit-run count (`EXTRACTION::Runs1` through `Runs4`) or parallel prefix compaction (`EXTRACTION::Prefix`), avoiding loop overhead on GPU.
 
 ::: {.callout-note}
-Because bit extraction can map a non-zero 64-bit key to `0u`, prefer `--UseBipartiteGraph` or `--UseFastRange` whenever building CHM tables over downsized 64-bit keys. To force native full-width 64-bit hashing without downsizing, use `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` or `--DisableImplicitKeyDownsizing` where supported).
+Because bit extraction can map a non-zero 64-bit key to `0u`, prefer `--UseBipartiteGraph` or `--UseFastRange` whenever building CHM tables over downsized 64-bit keys.
 :::
+
+## Native 64-bit offline C {#sec-native-offline}
+
+If the original values cannot be projected into 32 bits, Chm01 can use full-width multiplication with `MultiplyShiftR` or `MultiplyShiftRX`. Use `--DisableImplicitKeyDownsizing` to force this path with 8-byte inputs. Keep the default GraphImpl 3 and hash-all-keys-first settings. The Python CLI flags are `--key-size-bytes 8 --disable-implicit-key-downsizing`.
+
+The output directory ends in `_Native64`. Use the [generated C interfaces](offline-codegen.qmd) for full-width lookups. The runtime cannot reload native 64-bit Chm01 tables.
 
 ## Full-width 64-bit keys with `CompactPilot`
 

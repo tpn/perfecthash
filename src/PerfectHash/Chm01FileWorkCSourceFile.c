@@ -57,7 +57,7 @@ PrepareCSourceFileChm01(
     BaseName = &Path->BaseNameA;
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfoOnDisk = Table->TableInfoOnDisk;
+    TableInfoOnDisk = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     NumberOfSeeds = TableInfoOnDisk->NumberOfSeeds;
 
     Algo.Buffer = (PSTR)(

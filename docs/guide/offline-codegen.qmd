@@ -1,6 +1,20 @@
 # Offline CLI and Generated Artifacts {#sec-offline-codegen}
 
-Use **`PerfectHashCreate`** (single `.keys` file) or **`PerfectHashBulkCreate`** (directory of `.keys` files) when your key set is known at build or asset-cook time and you want zero runtime solver or JIT dependencies.
+Use **`PerfectHashCreate`** with a binary `.keys` file or an integer `.txt` file when the key set is known at build time. **`PerfectHashBulkCreate`** scans a directory for `.keys` files by default. Pass `--TextKeys` to select only text files, including mixed-case extensions. The Python equivalents are `ph create` and `ph bulk-create --text-keys`.
+
+## From text to a standalone C table
+
+Write one unsigned decimal or `0x` hexadecimal integer per line. The loader sorts the keys, skips blank lines and comments beginning with `#` or `//`, and rejects duplicates. Text input selects 4 or 8 bytes according to the largest value. Use `--KeySizeInBytes` to require a specific width.
+
+```bash
+mkdir -p tables
+printf '0x100000007\n42 # decimal\n3\n' > Sample.txt
+PerfectHashCreate "$PWD/Sample.txt" "$PWD/tables" Chm01 MultiplyShiftRX And 1
+cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST tables/*/*_Unity.c -o check
+./check
+```
+
+Paste `<Table>_Unity.c` into Compiler Explorer in C mode. It uses standard C headers only. Use `<Table>_Index` or `<Table>_IndexBatch` for known members. For arbitrary probes, `<Table>_Lookup` compares the original key and returns `UINT32_MAX` on a miss. Defining `CPH_OMIT_KEYS` excludes the keys and lookup function from the build. Remove the guarded key array from the source before sharing private data.
 
 ## Command syntax
 
@@ -17,7 +31,7 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 
 ## Output modes
 
-Choose one of three file-emission modes depending on what your build pipeline consumes:
+The default output includes `_Unity.c` for the six curated hashes. [Native 64-bit Chm01](key-widths.qmd#sec-native-offline) targets compiled C. In this mode the generator omits the language-specific C++ header, Rust, Python and CUDA outputs, and `--BinaryOnly` is unavailable.
 
 | Mode flag | Files written | Use case |
 |---|---|---|

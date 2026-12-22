@@ -2028,15 +2028,11 @@ typedef union _PERFECT_HASH_KEYS_LOAD_FLAGS {
         ULONG DisableImplicitKeyDownsizing:1;
 
         //
-        // When set, attempts to infer the key size, in bits, from the last
-        // digits in the .keys file name.  By default, the default key size is
-        // assumed to be 32-bit (4 bytes; ULONG); when this flag is present, if
-        // 64 appears prior to the final period preceding the file name (e.g.
-        // "foo64.keys"), it has the same effect as specifying the table create
-        // parameter --KeySizeInBytes=8.
-        //
-        // This flag is most useful when using the bulk-create command against
-        // a directory of key files that have differing key sizes.
+        // For binary input, interpret the entire final run of digits
+        // before the extension as a bit width if it is 8, 16, 32 or 64.
+        // Other names default to 32 bits. For example, Ids1-64.keys
+        // selects 64 bits and Ids164.keys selects 32. This flag takes
+        // precedence over --KeySizeInBytes and has no effect on text.
         //
 
         ULONG TryInferKeySizeFromKeysFilename:1;

@@ -126,21 +126,19 @@ OutputCompiledIndexMacros(
     _Inout_ PCHAR Output
     )
 {
-    PTABLE_INFO_ON_DISK Info;
     ULONG Bank1;
     ULONG Bank2;
 
-    Info = Table->TableInfoOnDisk;
-    Bank1 = Info->HashModulus;
-    Bank2 = Table->State.UsingFastRange ? Info->HashMask : Bank1;
+    Bank1 = Table->HashModulus;
+    Bank2 = Table->State.UsingFastRange ? Table->HashMask : Bank1;
     OUTPUT_RAW("\n#define ");
     OUTPUT_STRING(Upper);
     OUTPUT_RAW("_HASH_MASK 0x");
-    OUTPUT_HEX_RAW(Info->HashMask);
+    OUTPUT_HEX_RAW(Table->HashMask);
     OUTPUT_RAW("\n#define ");
     OUTPUT_STRING(Upper);
     OUTPUT_RAW("_INDEX_MASK 0x");
-    OUTPUT_HEX_RAW(Info->IndexMask);
+    OUTPUT_HEX_RAW(Table->IndexMask);
     OUTPUT_RAW("\n#define ");
     OUTPUT_STRING(Upper);
     OUTPUT_RAW("_BANK1_ELEMENTS 0x");
@@ -211,7 +209,7 @@ PrepareCHeaderFileChm01(
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfoOnDisk = Table->TableInfoOnDisk;
+    TableInfoOnDisk = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     NumberOfSeeds = TableInfoOnDisk->NumberOfSeeds;
 
     Base = (PCHAR)File->BaseAddress;
@@ -370,7 +368,6 @@ SaveCHeaderFileChm01(
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_PATH Path;
     PPERFECT_HASH_TABLE Table;
-    PTABLE_INFO_ON_DISK TableInfo;
 
     //
     // Initialize aliases.
@@ -382,7 +379,6 @@ SaveCHeaderFileChm01(
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     Graph = (PGRAPH)Context->SolvedContext;
     NumberOfSeeds = Graph->NumberOfSeeds;
     Source = Graph->Assigned;

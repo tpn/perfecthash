@@ -108,6 +108,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
 
     for stem, width, fmt in (("K8", 1, "B"), ("K16", 2, "H"),
                              ("K32", 4, "I"), ("K64", 8, "Q"),
+                             ("Ids164", 4, "I"), ("Ids1-64", 8, "Q"),
                              ("Keys-31016", 4, "I"), ("K", 4, "I")):
         binary = root / f"{stem}.keys"
         binary.write_bytes(struct.pack(f"<4{fmt}", 1, 3, 7, 9))

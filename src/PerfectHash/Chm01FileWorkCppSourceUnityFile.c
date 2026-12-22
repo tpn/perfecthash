@@ -113,7 +113,7 @@ PrepareCppSourceUnityFileChm01(
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
-    TableInfoOnDisk = Table->TableInfoOnDisk;
+    TableInfoOnDisk = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     NumberOfSeeds = TableInfoOnDisk->NumberOfSeeds;
     TotalNumberOfElements = TableInfoOnDisk->NumberOfTableElements.QuadPart;
     if (Table->State.UsingFastRange != FALSE) {

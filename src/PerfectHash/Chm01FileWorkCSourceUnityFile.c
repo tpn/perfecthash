@@ -321,13 +321,15 @@ SaveCSourceUnityFileChm01(
     PGRAPH Graph;
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_TABLE Table;
+    PTABLE_INFO_ON_DISK Info;
 
     Table = Context->Table;
     Graph = (PGRAPH)Context->SolvedContext;
     File = *Item->FilePointer;
     Name = &GetActivePath(File)->TableNameA;
     Base = Output = (PCHAR)File->BaseAddress;
-    Count = Table->TableInfoOnDisk->NumberOfTableElements.QuadPart;
+    Info = &Context->GraphInfoOnDisk->TableInfoOnDisk;
+    Count = Info->NumberOfTableElements.QuadPart;
 
     OUTPUT_RAW("/*++\n\n"
                "    Standalone perfect hash table. Compile as C11.\n"

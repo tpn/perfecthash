@@ -594,6 +594,22 @@ with tempfile.TemporaryDirectory() as tmp:
                   "--DisableImplicitKeyDownsizing", "--Seeds=1,3,28",
                   "--FixedAttempts=1", hash_name="MultiplyShiftRX")
 
+    # Neither rotation can move the high bit into the selected
+    # vertex bits, even with a free multiplier on the second leg.
+    pinned_keys.write_text("0x80\n0x80000000\n")
+    solve(create, pinned_keys, root / "rotate-variable", "--NoFileIo",
+          "--Seeds=1,0,0x090800", "--AttemptsBeforeTableResize=2",
+          "--MaxNumberOfTableResizes=0", hash_name="Mulshrolate2RX")
+
+    # Free multipliers cannot create a four-edge forest when each
+    # bank has only two reachable vertices.
+    pinned_keys.write_text("1\n2\n3\n4\n")
+    for suffix, shifts in (("R", 7967), ("RX", 31)):
+        solve(create, pinned_keys, root / f"split-free-{suffix}",
+              "--NoFileIo", "--GraphImpl=1", f"--Seeds=0,0,{shifts}",
+              "--AttemptsBeforeTableResize=2", "--MaxNumberOfTableResizes=0",
+              hash_name=f"MultiplyShift{suffix}", expected_error=0x60040082)
+
     # The 16-vertex graph can draw shifts through 28. Only the
     # split graph can draw 29 and separate the two second vertices.
     pinned_keys.write_text("0x01000000\n0x81000000\n")

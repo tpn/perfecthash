@@ -99,6 +99,10 @@
 - Loading an And table with inconsistent mask dimensions now returns
   `PH_E_INVARIANT_CHECK_FAILED`. A seed count that disagrees with the
   hash function returns `PH_E_INVALID_NUMBER_OF_SEEDS`.
+- `--TryInferKeySizeFromKeysFilename` now matches the entire trailing
+  number. `Ids164.keys` defaults to 32 bits. Use `Ids1-64.keys` or pass
+  `--KeySizeInBytes=8` without inference for 64-bit binary data. The
+  loader rejects partial keys at the end of a binary file.
 - With `--SkipKeysVerification` and pinned or weighted seeds for a
   curated hash, binary inputs now default to 4,096 attempts before a
   permitted resize, including during best-graph search. Set

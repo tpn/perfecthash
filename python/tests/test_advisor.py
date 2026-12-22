@@ -92,20 +92,31 @@ def test_python_batch_advice(domain: str, width: int) -> None:
     assert offline.selected_footprint.verify_bytes == 2500 * width
 
 
-def test_python_portable_pilot_fallback() -> None:
+@pytest.mark.parametrize(
+    "lifecycle,algorithm,entry_bytes,api",
+    [
+        ("online-jit", "CompactPilot", 16, "table.lookup_exact_many(keys)"),
+        ("offline-codegen", "Chm01", 8, "run_create_command"),
+    ],
+)
+def test_python_portable_dense_u64(
+    lifecycle: str, algorithm: str, entry_bytes: int, api: str
+) -> None:
     rec = advise_configuration(
         answers={
             "host_language": "python",
             "platform": "portable",
-            "lifecycle": "offline-codegen",
+            "lifecycle": lifecycle,
             "membership": "checked-exact",
             "probe_pattern": "vector-batch",
             "key_domain": "u64-dense",
         },
         key_count=75000,
     )
-    assert rec.compact_pilot
-    assert rec.selected_footprint.verify_bytes == 75000 * 16
+    assert rec.algorithm == algorithm
+    assert rec.compact_pilot == (algorithm == "CompactPilot")
+    assert rec.selected_footprint.verify_bytes == 75000 * entry_bytes
+    assert api in rec.snippets.python_api
     assert rec.active_pipeline["verification"] == "checked-keys"
 
 
@@ -117,6 +128,39 @@ def test_python_host_keeps_mapped_footprint() -> None:
     )
     assert mapped.active_pipeline["runtime"] == "mmap-view"
     assert mapped.selected_footprint == native.selected_footprint
+
+
+@pytest.mark.parametrize(
+    ("count", "membership", "hash_name", "probe"),
+    [
+        (4096, "guaranteed-member", "MultiplyShiftRX", "Index"),
+        (500_000, "checked-exact", "MultiplyShiftR", "Lookup"),
+    ],
+)
+def test_offline_native_u64(
+    count: int, membership: str, hash_name: str, probe: str
+) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "key_domain": "u64-dense",
+            "membership": membership,
+            "probe_pattern": "vector-batch",
+        },
+        key_count=count,
+    )
+    assert rec.algorithm == "Chm01" and not rec.compact_pilot
+    assert rec.hash_function == hash_name
+    assert rec.active_pipeline["runtime"] == "aot-compiled"
+    assert rec.bipartite and rec.fast_range == (count == 500_000)
+    assert "--KeySizeInBytes=8" in rec.snippets.c_cli
+    assert "--DisableImplicitKeyDownsizing" in rec.snippets.c_cli
+    assert rec.snippets.python_cli.startswith("ph create ")
+    assert "--key-size-bytes 8" in rec.snippets.python_cli
+    assert "--disable-implicit-key-downsizing" in rec.snippets.python_cli
+    assert f"_Native64/input64_Chm01_{hash_name}_And_Unity.c" in rec.snippets.c_cpp
+    assert f"_{probe}(Key)" in rec.snippets.c_cpp
+    assert "run_create_command" in rec.snippets.python_api
 
 
 def test_zero_key_and_fastrange_sizing_rules() -> None:
@@ -376,6 +420,21 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        *[
+            {
+                "answers": {
+                    "lifecycle": "offline-codegen",
+                    "key_domain": "u64-dense",
+                    "membership": membership,
+                    "probe_pattern": "vector-batch",
+                },
+                "key_count": count,
+            }
+            for count, membership in (
+                (4096, "guaranteed-member"),
+                (500_000, "checked-exact"),
+            )
+        ],
         {
             "answers": {
                 "host_language": "python",

@@ -47,7 +47,7 @@ PrepareCSourceTableValuesFileChm01(
     File = *Item->FilePointer;
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
-    TableInfo = Table->TableInfoOnDisk;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     TotalNumberOfElements = TableInfo->NumberOfTableElements.QuadPart;
     if (Table->State.UsingFastRange != FALSE) {
         NumberOfElements = Table->Keys->NumberOfKeys.QuadPart;

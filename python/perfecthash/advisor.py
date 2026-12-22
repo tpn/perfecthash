@@ -530,17 +530,15 @@ def advise_configuration(
         )
 
         if choose_pilot and lifecycle == "offline-codegen":
-            if key_domain == "u64-dense":
+            if key_domain == "u64-dense" and (is_cuda or host_language == "rust"):
                 notes.append(
                     AdvisorNote(
                         severity="warning",
-                        code="offline-u64-dense-requires-online-pilot",
+                        code="offline-u64-dense-c-only",
                         message=(
-                            "Offline PerfectHashCreate C/Rust codegen targets "
-                            "32-bit or <=32-bit downsizeable 64-bit keys. "
-                            "Full-entropy 64-bit keys require Online "
-                            "CompactPilot (PerfectHashOnlineJit.h or "
-                            "persistent CompactPilot export)."
+                            "Native 64-bit offline generation supports CPU C "
+                            "with Chm01. For Rust or CUDA, the fallback shown "
+                            "here uses online CompactPilot."
                         ),
                     )
                 )
@@ -639,6 +637,7 @@ def advise_configuration(
 
             needs_zero_safe = key_domain in {
                 "u32-with-zero",
+                "u64-dense",
                 "u64-sparse",
                 "u128-wide",
             }
@@ -673,7 +672,14 @@ def advise_configuration(
                     "single shift/mask for minimum ALU latency."
                 )
 
-            if fast_range:
+            if key_domain == "u64-dense":
+                hash_function = "MultiplyShiftR" if fast_range else "MultiplyShiftRX"
+                rationale.append(
+                    "Chm01 generates native 64-bit C with MultiplyShiftR or "
+                    "MultiplyShiftRX. The standalone _Unity.c file provides "
+                    "Index for known keys and Lookup for exact membership."
+                )
+            elif fast_range:
                 if (
                     key_domain in {"u64-sparse", "u128-wide"}
                     or effective_count >= 250_000
@@ -821,7 +827,9 @@ def advise_configuration(
 
             verification_id = (
                 "checked-tag-rows"
-                if (checked and probe_pattern == "vector-batch")
+                if checked
+                and probe_pattern == "vector-batch"
+                and key_domain != "u64-dense"
                 else ("checked-keys" if checked else "unchecked-index")
             )
 
@@ -1059,7 +1067,14 @@ def _build_snippets(
         c_flags.append("--UseBipartiteGraph")
     if is_64:
         c_flags.append("--KeySizeInBytes=8")
-    if lifecycle == "persistent-mmap":
+    native_c = (
+        lifecycle == "offline-codegen"
+        and key_domain == "u64-dense"
+        and algorithm == "Chm01"
+    )
+    if native_c:
+        c_flags.append("--DisableImplicitKeyDownsizing")
+    elif lifecycle == "persistent-mmap":
         c_flags.append("--BinaryOnly")
     elif not checked and lifecycle == "offline-codegen":
         c_flags.append("--IndexOnly")
@@ -1071,6 +1086,52 @@ def _build_snippets(
                 f"--BestCoverageType={best_coverage_type}",
             ]
         )
+    if native_c:
+        table = f"input64_Chm01_{hash_function}_And"
+        directory = f"out/{table}_Native64"
+        paths = f'"$PWD/{keys_file}" "$PWD/out"'
+        mode = "fast-range" if fast_range else "bipartite"
+        option = "use_fast_range" if fast_range else "use_bipartite_graph"
+        probe = "Lookup" if checked else "Index"
+        prefix = (
+            "// Lookup returns UINT32_MAX on a miss."
+            if checked
+            else "#define CPH_OMIT_KEYS"
+        )
+        return AdvisorSnippets(
+            c_cli=(
+                f"PerfectHashCreate {paths} Chm01 {hash_function} And 1 "
+                f"{' '.join(c_flags)}"
+            ),
+            python_cli=(
+                f"ph create {paths} --hash-function {hash_function} "
+                f"--maximum-concurrency 1 --graph-impl 3 --{mode} "
+                "--key-size-bytes 8 --disable-implicit-key-downsizing"
+            ),
+            cmake=(
+                f"cmake -S {directory} -B build -DCMAKE_BUILD_TYPE=Release\n"
+                f"cmake --build build --config Release --target Test_{table}"
+            ),
+            c_cpp=(
+                f'{prefix}\n#include "{directory}/{table}_Unity.c"\n\n'
+                "uint32_t\nProbe(\n    uint64_t Key\n    )\n{\n"
+                f"    return {table}_{probe}(Key);\n}}"
+            ),
+            python_api=(
+                "from pathlib import Path\n"
+                "from perfecthash.c_cli import run_create_command\n"
+                "from perfecthash.models import CreateRequest\n\n"
+                "run_create_command(CreateRequest(\n"
+                f'    keys_path=Path("{keys_file}").resolve(),\n'
+                '    output_dir=Path("out").resolve(),\n'
+                f'    hash_function="{hash_function}", key_size_bytes=8,\n'
+                f"    {option}=True, graph_impl=3,\n"
+                "    disable_implicit_key_downsizing=True, maximum_concurrency=1,\n"
+                ")).check_returncode()"
+            ),
+            cuda_cpp="// Native 64-bit Chm01 generates C for the CPU only.",
+        )
+
     concurrency_arg = "1" if c_algo == "Chm02" else "0"
     c_cli = (
         f"PerfectHashCreate {keys_file} out \\\n"

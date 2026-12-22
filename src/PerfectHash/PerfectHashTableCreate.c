@@ -178,12 +178,23 @@ ULONGLONG
 PhVariableProductBits(
     _In_ ULONG Mask,
     _In_ ULONG Shift,
+    _In_ BOOLEAN Rotate,
     _In_ BOOLEAN Native,
     _In_ BOOLEAN Odd
     )
 {
-    ULONGLONG Bits = (ULONGLONG)(Mask << Shift);
+    ULONGLONG Bits;
 
+    //
+    // Trace the selected vertex bits back to the product, before
+    // rotating it right or shifting it down to the vertex mask.
+    //
+
+    if (Rotate) {
+        Bits = Shift ? RotateLeft32(Mask, Shift) : Mask;
+    } else {
+        Bits = (ULONGLONG)(Mask << Shift);
+    }
     if (Native) {
         Bits <<= 32;
     }
@@ -279,6 +290,7 @@ PhSeedsForceCycle(
     BOOLEAN BothOdd;
     BOOLEAN FirstFree = FALSE;
     BOOLEAN SecondFree = FALSE;
+    BOOLEAN Rotate;
     BOOLEAN TwoMultiplies;
     BOOLEAN FirstErased = FALSE;
     BOOLEAN SecondErased = FALSE;
@@ -303,6 +315,7 @@ PhSeedsForceCycle(
     // cycle among multiple fixed edges can rule out a shift pair.
     //
 
+    Rotate = (HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId);
     TrackEdges = (Keys->File && Keys->NumberOfKeys.LowPart > 1 &&
                   Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
                   PhHasSeedOverride(Table));
@@ -351,10 +364,16 @@ PhSeedsForceCycle(
     // pair because some pairs can force loops and others lack capacity.
     //
 
-    if (!Split && HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
-        Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
-        Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - (Counts.Byte1 & 31u)))) {
-        return TRUE;
+    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
+        ULONGLONG Vertices = 1ULL << (32 - (Counts.Byte1 & 31u));
+
+        if (Split) {
+            Vertices *= 2;
+        }
+        if (Keys->NumberOfKeys.QuadPart >= Vertices) {
+            return TRUE;
+        }
     }
 
     //
@@ -498,12 +517,11 @@ PhSeedsForceCycle(
     // factors. It forms a complete trailing-zero class on its own.
     //
 
-    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+    if (Rotate || HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
         FirstFree = (Values[0] == 0);
         SecondFree = (Values[1] == 0);
         if ((FirstFree || SecondFree) &&
-            !Counts.Byte1 && !Counts.Byte2 &&
-            !Byte1Choices && !Byte2Choices) {
+            !First && !Second && !Byte2Choices && (Rotate || !Byte1Choices)) {
             return FALSE;
         }
 
@@ -599,6 +617,9 @@ PhSeedsForceCycle(
         // Weighted and explicit bytes override normalization.
         //
 
+        if (Split && Bits <= 1) {
+            return FALSE;
+        }
         if (NormalizedOnly) {
             if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
                 ULONG Minimum = Initial < 31 - Bits ? Bits + Initial : 31;
@@ -692,17 +713,36 @@ PhSeedsForceCycle(
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
 
-            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-                ULONG Shift1 = Values[2] & 31u;
-                ULONG Shift2 = (Values[2] >> 8) & 31u;
-                ULONG Smaller = Shift1 < Shift2 ? Shift1 : Shift2;
-                ULONG MaxVertex = TrialMask & (~0u >> Smaller);
+            if (Rotate ||
+                HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+                ULONG Shift1 = (Values[2] >> Offset) & 31u;
+                ULONG Shift2 = (Values[2] >> (Offset + 8)) & 31u;
+                ULONG Selected = TrialMask;
                 BOOLEAN Alternate;
 
-                if (!Split &&
-                    (Keys->NumberOfKeys.QuadPart > MaxVertex ||
-                     (BothOdd && HasCompleteOrbit && Shift1 == Shift2))) {
-                    continue;
+                if (Rotate) {
+                    Selected = ~0u << (Counts.Byte1 & 31u);
+                } else {
+                    ULONG Max1 = TrialMask & (~0u >> Shift1);
+                    ULONG Max2 = TrialMask & (~0u >> Shift2);
+                    ULONGLONG Vertices;
+
+                    //
+                    // A classic graph shares the larger vertex range.
+                    // Disjoint banks contribute both ranges.
+                    //
+
+                    if (Split) {
+                        Vertices = (ULONGLONG)Max1 + Max2 + 2;
+                    } else {
+                        Vertices = (Max1 > Max2 ? Max1 : Max2) + 1ULL;
+                        if (BothOdd && HasCompleteOrbit && Shift1 == Shift2) {
+                            continue;
+                        }
+                    }
+                    if (Keys->NumberOfKeys.QuadPart >= Vertices) {
+                        continue;
+                    }
                 }
 
                 //
@@ -715,16 +755,18 @@ PhSeedsForceCycle(
                              (Values[0] & Values[1] & 1u) != 0);
                 if (FirstFree) {
                     VariableBits = PhVariableProductBits(
-                        TrialMask,
+                        Selected,
                         Shift1,
+                        Rotate,
                         Native,
                         NormalizedOnly && (!Alternate || SecondFree)
                     );
                 }
                 if (SecondFree) {
                     VariableBits |= PhVariableProductBits(
-                        TrialMask,
+                        Selected,
                         Shift2,
+                        Rotate,
                         Native,
                         NormalizedOnly && !Alternate
                     );

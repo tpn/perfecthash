@@ -228,11 +228,47 @@
     if (fast_range) cFlags.push("--UseFastRange");
     else if (bipartite) cFlags.push("--UseBipartiteGraph");
     if (is64) cFlags.push("--KeySizeInBytes=8");
-    if (lifecycle === "persistent-mmap") cFlags.push("--BinaryOnly");
+    const nativeC =
+      lifecycle === "offline-codegen" && key_domain === "u64-dense" && algorithm === "Chm01";
+    if (nativeC) cFlags.push("--DisableImplicitKeyDownsizing");
+    else if (lifecycle === "persistent-mmap") cFlags.push("--BinaryOnly");
     else if (!checked && lifecycle === "offline-codegen") cFlags.push("--IndexOnly");
     if (find_best_graph && best_coverage_type) {
       cFlags.push("--FindBestGraph", "--BestCoverageAttempts=8", `--BestCoverageType=${best_coverage_type}`);
     }
+    if (nativeC) {
+      const table = `input64_Chm01_${hash_function}_And`;
+      const directory = `out/${table}_Native64`;
+      const paths = `"$PWD/${keysFile}" "$PWD/out"`;
+      const mode = fast_range ? "fast-range" : "bipartite";
+      const option = fast_range ? "use_fast_range" : "use_bipartite_graph";
+      const probe = checked ? "Lookup" : "Index";
+      const prefix = checked ? "// Lookup returns UINT32_MAX on a miss." : "#define CPH_OMIT_KEYS";
+      return {
+        c_cli: `PerfectHashCreate ${paths} Chm01 ${hash_function} And 1 ${cFlags.join(" ")}`,
+        python_cli: `ph create ${paths} --hash-function ${hash_function} --maximum-concurrency 1 --graph-impl 3 --${mode} --key-size-bytes 8 --disable-implicit-key-downsizing`,
+        cmake:
+          `cmake -S ${directory} -B build -DCMAKE_BUILD_TYPE=Release\n` +
+          `cmake --build build --config Release --target Test_${table}`,
+        c_cpp:
+          `${prefix}\n#include "${directory}/${table}_Unity.c"\n\n` +
+          "uint32_t\nProbe(\n    uint64_t Key\n    )\n{\n" +
+          `    return ${table}_${probe}(Key);\n}`,
+        python_api:
+          "from pathlib import Path\n" +
+          "from perfecthash.c_cli import run_create_command\n" +
+          "from perfecthash.models import CreateRequest\n\n" +
+          "run_create_command(CreateRequest(\n" +
+          `    keys_path=Path("${keysFile}").resolve(),\n` +
+          '    output_dir=Path("out").resolve(),\n' +
+          `    hash_function="${hash_function}", key_size_bytes=8,\n` +
+          `    ${option}=True, graph_impl=3,\n` +
+          "    disable_implicit_key_downsizing=True, maximum_concurrency=1,\n" +
+          ")).check_returncode()",
+        cuda_cpp: "// Native 64-bit Chm01 generates C for the CPU only.",
+      };
+    }
+
     const concurrencyArg = cAlgo === "Chm02" ? "1" : "0";
     let cCli = `PerfectHashCreate ${keysFile} out \\\n  ${cAlgo} ${hash_function} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
     if (algorithm === "CompactPilot" || algorithm === "PhString" || algorithm === "PhPrefix") {
@@ -636,12 +672,12 @@
             (effectiveCount >= 1000000 && priority === "batch-throughput")));
 
       if (choosePilot && lifecycle === "offline-codegen") {
-        if (key_domain === "u64-dense") {
+        if (key_domain === "u64-dense" && (isCuda || host_language === "rust")) {
           notes.push({
             severity: "warning",
-            code: "offline-u64-dense-requires-online-pilot",
+            code: "offline-u64-dense-c-only",
             message:
-              "Offline PerfectHashCreate C/Rust codegen targets 32-bit or <=32-bit downsizeable 64-bit keys. Full-entropy 64-bit keys require Online CompactPilot (PerfectHashOnlineJit.h or persistent CompactPilot export).",
+              "Native 64-bit offline generation supports CPU C with Chm01. For Rust or CUDA, the fallback shown here uses online CompactPilot.",
           });
         } else {
           choosePilot = false;
@@ -725,6 +761,7 @@
 
         const needsZeroSafe =
           key_domain === "u32-with-zero" ||
+          key_domain === "u64-dense" ||
           key_domain === "u64-sparse" ||
           key_domain === "u128-wide";
         const wantsFastrange =
@@ -752,7 +789,12 @@
           );
         }
 
-        if (fastRange) {
+        if (key_domain === "u64-dense") {
+          hashFunction = fastRange ? "MultiplyShiftR" : "MultiplyShiftRX";
+          rationale.push(
+            "Chm01 generates native 64-bit C with MultiplyShiftR or MultiplyShiftRX. The standalone _Unity.c file provides Index for known keys and Lookup for exact membership."
+          );
+        } else if (fastRange) {
           if (
             key_domain === "u64-sparse" ||
             key_domain === "u128-wide" ||
@@ -873,7 +915,7 @@
         }
 
         verificationId =
-          checked && probe_pattern === "vector-batch"
+          checked && probe_pattern === "vector-batch" && key_domain !== "u64-dense"
             ? "checked-tag-rows"
             : checked
             ? "checked-keys"

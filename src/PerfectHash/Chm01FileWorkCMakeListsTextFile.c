@@ -50,7 +50,7 @@ PrepareCMakeListsTextFileChm01(
     Path = GetActiveDirPath(ParentDirectory);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfoOnDisk = Table->TableInfoOnDisk;
+    TableInfoOnDisk = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     NumberOfSeeds = TableInfoOnDisk->NumberOfSeeds;
     IncludeKeys = (Table->TableCreateFlags.IncludeKeysInCompiledDll != FALSE);
 
