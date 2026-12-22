@@ -67,11 +67,14 @@ loop at 64 keys per call if the installed producer lacks prefetch
 instructions or prefetches just one SVE2 vector ahead. Without a prefetch
 request, indexing keeps the installed producer.
 
-The following table shows the paths for a compiled SVE2 table.
+For a compiled SVE2 table, a `BatchPrefetch` call requests prefetch
+without changing the installed code. A short call can therefore run
+without hints if the table was compiled without them.
 
 | Operation | 1–63 keys | 64 or more keys |
 |---|---|---|
-| Index with ordinary prefetch | SVE2, one vector ahead | Portable prefetch loop, 32 keys ahead |
+| Index with ordinary prefetch compiled in | SVE2, up to one vector ahead | Portable prefetch loop, 32 keys ahead |
+| `BatchPrefetch` without compiled hints | SVE2 without hints | Portable prefetch loop, 32 keys ahead |
 | Index with D32 | SVE2 D32 | SVE2 D32 |
 | Exact lookup | Installed SVE2 producer | Installed SVE2 producer |
 
