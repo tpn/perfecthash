@@ -63,4 +63,65 @@ fn link_all_host_symbols() {
         PhOnlineJitLookupExact64 as *const (),
         PhOnlineJitReleaseTable as *const (),
     ]);
+    #[cfg(perfecthash_pilot_import)]
+    std::hint::black_box(PhOnlineJitImportCompactPilot as *const ());
+}
+
+#[cfg(all(test, perfecthash_pilot_import))]
+#[test]
+fn compact_pilot_import_round_trip() {
+    use std::ptr::null_mut;
+
+    let keys = [1u32, 3, 5, 7, 11, 13, 17, 19];
+    let mut original = keys.map(|_| u32::MAX);
+    let mut restored = keys.map(|_| 0);
+    let mut context = null_mut();
+    let mut table = null_mut();
+    let mut imported = null_mut();
+    let mut descriptor = PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR {
+        SizeOfStruct: std::mem::size_of::<PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR>() as u32,
+        ..Default::default()
+    };
+    let mut data = null_mut();
+    let mut size = 0;
+
+    // SAFETY: The descriptor and bytes come from the same live table.
+    // Import copies the bytes. Each output array spans the key count.
+    unsafe {
+        assert_eq!(PhOnlineJitOpen(&mut context), 0);
+        assert_eq!(PhOnlineJitSetMaxConcurrency(context, 1), 0);
+        assert_eq!(
+            PhOnlineJitCreateTable32Ex(
+                context,
+                PhOnlineJitHashMultiplyShiftR,
+                keys.as_ptr(),
+                keys.len() as u64,
+                PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                &mut table,
+            ),
+            0
+        );
+        assert_eq!(PhOnlineJitGetCudaTableDescriptor(table, &mut descriptor), 0);
+        assert_eq!(
+            PhOnlineJitGetCudaTableData(table, &mut data, &mut size, null_mut(), null_mut()),
+            0
+        );
+        assert_eq!(
+            PhOnlineJitImportCompactPilot(&descriptor, data, size, &mut imported),
+            0
+        );
+        PhOnlineJitFreeCudaTableData(data);
+        assert_eq!(
+            PhOnlineJitIndex32Batch(table, keys.as_ptr(), keys.len(), original.as_mut_ptr()),
+            0
+        );
+        PhOnlineJitReleaseTable(table);
+        assert_eq!(
+            PhOnlineJitIndex32Batch(imported, keys.as_ptr(), keys.len(), restored.as_mut_ptr()),
+            0
+        );
+        PhOnlineJitReleaseTable(imported);
+        PhOnlineJitClose(context);
+    }
+    assert_eq!(restored, original);
 }

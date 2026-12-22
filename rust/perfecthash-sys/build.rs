@@ -275,7 +275,7 @@ struct Libraries {
 }
 
 impl Libraries {
-    fn check(&self, out: &Path, deps: Option<&Path>) -> Result<(), String> {
+    fn check(&self, out: &Path, deps: Option<&Path>, pilot_import: bool) -> Result<(), String> {
         let mut rustc = std::process::Command::new(env::var_os("RUSTC").unwrap());
         rustc
             .arg("tests/link.rs")
@@ -297,7 +297,10 @@ impl Libraries {
         }
         // A direct rustc invocation does not get Cargo's test and
         // build-script cfg declarations, even with --check-cfg in RUSTFLAGS.
-        rustc.arg("--check-cfg=cfg(test,perfecthash_bundled)");
+        rustc.arg("--check-cfg=cfg(test,perfecthash_bundled,perfecthash_pilot_import)");
+        if pilot_import {
+            rustc.arg("--cfg=perfecthash_pilot_import");
+        }
         // Additional --emit values in RUSTFLAGS are cumulative.
         rustc.arg("--emit=link");
         for dir in &self.dirs {
@@ -328,7 +331,7 @@ impl Libraries {
         // Only retry if the driver or linker rejected the extra flag.
         // An ordinary unresolved symbol must not trigger a second probe.
         if deps.is_some() && linker::unsupported_dependency_flag(&error) {
-            self.check(out, None)
+            self.check(out, None, pilot_import)
         } else {
             Err(error.into_owned())
         }
@@ -624,7 +627,7 @@ fn static_libs(os: &str) -> Vec<String> {
     libs
 }
 
-fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
+fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool, pilot_import: bool) {
     let windows = os == "windows";
     // Only external Unix archives may use the upstream C++ pool.
     let runtime = if external && !windows {
@@ -787,7 +790,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 if !import {
                     probe.libs.extend_from_slice(&system);
                 }
-                let result = probe.check(&out, dependencies.as_deref());
+                let result = probe.check(&out, dependencies.as_deref(), pilot_import);
                 if let Some(path) = &dependencies {
                     track_probe(&out, (&core, &companion), &runtime, path, result.is_ok());
                     if let Runtime::Local(file) = &runtime {
@@ -869,10 +872,17 @@ fn main() {
             && declarations.contains("PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH"),
         "PerfectHash SDK lacks D32 or exact lookup support"
     );
+    // CompactPilot import was added without changing the hash ABI. Require
+    // it in the link probe only when the selected SDK header declares it.
+    let pilot_import = declarations.contains("PhOnlineJitImportCompactPilot(");
+    println!("cargo:rustc-check-cfg=cfg(perfecthash_pilot_import)");
+    if pilot_import {
+        println!("cargo:rustc-cfg=perfecthash_pilot_import");
+    }
     println!(
         "cargo:rustc-env=PERFECTHASH_HEADER_DIR={}",
         include.display()
     );
     println!("cargo:rustc-env=PERFECTHASH_TARGET={target}");
-    link(&os, &arch, &dirs, external);
+    link(&os, &arch, &dirs, external, pilot_import);
 }

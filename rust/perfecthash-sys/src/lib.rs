@@ -369,6 +369,13 @@ unsafe extern "C" {
         Table: *mut PH_ONLINE_JIT_TABLE,
         Descriptor: *mut PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR,
     ) -> i32;
+    #[cfg(perfecthash_pilot_import)]
+    pub fn PhOnlineJitImportCompactPilot(
+        Descriptor: *const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR,
+        TableData: *const c_void,
+        TableDataSize: usize,
+        TablePointer: *mut *mut PH_ONLINE_JIT_TABLE,
+    ) -> i32;
     pub fn PhOnlineJitGetTableInfo(
         Table: *mut PH_ONLINE_JIT_TABLE,
         TableInfo: *mut PH_ONLINE_JIT_TABLE_INFO,

@@ -135,6 +135,20 @@ main(
                                                &IID_PERFECT_HASH_CONTEXT,
                                                PPV(&Context));
         if (SUCCEEDED(Result)) {
+            ULONG Before;
+            ULONG After;
+            HRESULT Zero;
+            HRESULT Overflow;
+
+            Result = Context->Vtbl->GetMaximumConcurrency(Context, &Before);
+            Zero = Context->Vtbl->SetMaximumConcurrency(Context, 0);
+            Overflow = Context->Vtbl->SetMaximumConcurrency(Context, UINT32_MAX);
+            if (FAILED(Result) || Zero != E_INVALIDARG ||
+                Overflow != E_INVALIDARG ||
+                FAILED(Context->Vtbl->GetMaximumConcurrency(Context, &After)) ||
+                Before == 0 || Before != After) {
+                Result = E_FAIL;
+            }
             Context->Vtbl->Release(Context);
         }
         Factory->Vtbl->Release(Factory);

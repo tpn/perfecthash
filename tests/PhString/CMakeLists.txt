@@ -80,6 +80,19 @@ if(WIN32)
         target_link_libraries(string-console-full PRIVATE
             "$<TARGET_FILE:PhString>" PerfectHash)
     endif()
+    if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND TARGET PerfectHashOnlineCoreStatic)
+        # Use test-local Windows import pointers to control worker ordering.
+        add_executable(string-drain TestDrain.c)
+        target_compile_definitions(string-drain PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(string-drain PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        target_link_libraries(string-drain PRIVATE PerfectHashOnlineCoreStatic)
+        get_target_property(core_runtime PerfectHashOnlineCoreStatic MSVC_RUNTIME_LIBRARY)
+        if(core_runtime)
+            set_property(TARGET string-drain PROPERTY MSVC_RUNTIME_LIBRARY "${core_runtime}")
+        endif()
+        add_test(NAME perfecthash.phstring.drain COMMAND string-drain)
+        set_tests_properties(perfecthash.phstring.drain PROPERTIES TIMEOUT 30)
+    endif()
 endif()
 
 # These tests require recompiling the implementation with a forced

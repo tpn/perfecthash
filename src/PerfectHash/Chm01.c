@@ -720,10 +720,11 @@ RetryWithLargerTableSize:
     ClearStopSolving(Context);
 
     //
-    // Online contexts have no input handle, including in the full DLL.
+    // Only CLI contexts have a console buffer. They can still report
+    // progress when stdin is redirected.
     //
 
-    if (IsValidHandle(Context->InputHandle)) {
+    if (Context->ConsoleBuffer) {
         SubmitThreadpoolWork(Context->ConsoleWork);
     }
 
@@ -1035,7 +1036,6 @@ RetryWithLargerTableSize:
 
     if (!Success && !CtrlCPressed) {
 
-        BOOL CancelPending = TRUE;
         BOOLEAN FailedEventSet;
         BOOLEAN ShutdownEventSet;
         BOOLEAN LowMemoryEventSet = FALSE;
@@ -1089,33 +1089,8 @@ RetryWithLargerTableSize:
         ASSERT(StopSolving(Context));
 
         //
-        // Wait for the main thread work group members.  This will block until
-        // all the worker threads have returned.  We need to put this in place
-        // prior to jumping to the End: label as that step will release all the
-        // graph references and verify the resulting reference count for each
-        // one is 0.  This won't be the case if any threads are still working.
-        //
-
-        WaitForThreadpoolWorkCallbacks(Context->MainWork, CancelPending);
-
-        //
-        // Wait for the console thread.
-        //
-
-        WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-
-        //
-        // Wait for the solve timeout, if applicable.
-        //
-
-        SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-        WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
-
-        //
-        // Perform the same operation for the file work threadpool.  Note that
-        // the only work item type we've dispatched to this pool at this point
-        // is file preparation work.
+        // Solver callbacks were drained before the resize decision.
+        // File preparation may still be in progress.
         //
 
         if (!NoFileIo(Table)) {
@@ -1143,12 +1118,6 @@ RetryWithLargerTableSize:
     //
 
 FinishedSolution:
-
-    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
     if (CtrlCPressed) {
         Result = PH_E_CTRL_C_PRESSED;
@@ -2649,17 +2618,20 @@ Return Value:
     // Initialize aliases.
     //
 
-    InputHandle = Context->InputHandle;
-    if (!IsValidHandle(InputHandle)) {
+    if (!Context->ConsoleBuffer) {
         return;
     }
 
+    InputHandle = Context->InputHandle;
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
     SetFunctionEntryCallback = Context->SetFunctionEntryCallback;
     ClearFunctionEntryCallback = Context->ClearFunctionEntryCallback;
     IsFunctionEntryCallbackEnabled = Context->IsFunctionEntryCallbackEnabled;
     ConsoleMode = 0;
-    HasConsoleInput = GetConsoleMode(InputHandle, &ConsoleMode);
+    HasConsoleInput = FALSE;
+    if (IsValidHandle(InputHandle)) {
+        HasConsoleInput = GetConsoleMode(InputHandle, &ConsoleMode);
+    }
 
     //
     // Initialize the event handles upon which we will wait.

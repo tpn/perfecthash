@@ -334,7 +334,6 @@ Return Value:
     Context->State.AsULong = 0;
     ClearStopSolving(Context);
     Context->Flags.AsULong = 0;
-    InitializeSRWLock(&Context->Lock);
 
     //
     // Create guarded lists.
@@ -1875,6 +1874,8 @@ Return Value:
 
     E_POINTER - Context parameter is NULL.
 
+    E_INVALIDARG - No solver would run or the worker count would overflow.
+
     PH_E_CONTEXT_LOCKED - The context is locked.
 
     PH_E_SET_MAXIMUM_CONCURRENCY_FAILED - The call to
@@ -1893,14 +1894,20 @@ Return Value:
         return E_POINTER;
     }
 
+    //
+    // At least one solver must signal completion. Reserve room for the
+    // two callbacks counted by GetMainThreadpoolConcurrency().
+    //
+
+    if (MaximumConcurrency == 0 || MaximumConcurrency > INT32_MAX - 2) {
+        return E_INVALIDARG;
+    }
+
     if (!TryAcquirePerfectHashContextLockExclusive(Context)) {
         return PH_E_CONTEXT_LOCKED;
     }
 
     Rtl = Context->Rtl;
-
-    Context->MaximumConcurrency = MaximumConcurrency;
-    Context->MinimumConcurrency = MaximumConcurrency;
 
 #ifdef PH_WINDOWS
     if (!Context->MainThreadpool) {
@@ -1914,9 +1921,18 @@ Return Value:
 
     if (!SetThreadpoolThreadMinimum(Threadpool, ThreadpoolConcurrency)) {
         SYS_ERROR(SetThreadpoolThreadMinimum);
+        ThreadpoolConcurrency = GetMainThreadpoolConcurrency(
+            Context->MaximumConcurrency
+        );
+        SetThreadpoolThreadMaximum(Threadpool, ThreadpoolConcurrency);
         Result = PH_E_SET_MAXIMUM_CONCURRENCY_FAILED;
     }
 #endif
+
+    if (SUCCEEDED(Result)) {
+        Context->MaximumConcurrency = MaximumConcurrency;
+        Context->MinimumConcurrency = MaximumConcurrency;
+    }
 
     ReleasePerfectHashContextLockExclusive(Context);
 

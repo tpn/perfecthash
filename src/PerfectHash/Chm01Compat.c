@@ -35,6 +35,14 @@ GraphCallbackChm01Compat(
     _Inout_ PVOID Argument
     );
 
+static
+VOID
+Chm01FileWorkCallback(
+    _Inout_ PVOID Argument
+    )
+{
+    FileWorkItemCallbackChm01(Argument);
+}
 
 _Use_decl_annotations_
 HRESULT
@@ -668,9 +676,12 @@ RetryWithLargerTableSize:
     ZeroStructInline(Verb##Name);                     \
     Verb##Name.FileWorkId = FileWork##Verb##Name##Id; \
     Verb##Name.Context = Context;                     \
-    ThreadpoolAddWork(FileWorkThreadpool,             \
-                      FileWorkItemCallbackChm01,      \
-                      &Verb##Name);
+    if (!ThreadpoolTryAddWork(FileWorkThreadpool,     \
+                              Chm01FileWorkCallback,  \
+                              &Verb##Name)) {         \
+        Result = PH_E_SYSTEM_CALL_FAILED;             \
+        goto Error;                                   \
+    }
 
 #define SUBMIT_PREPARE_FILE_WORK() \
     PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
@@ -1459,6 +1470,13 @@ Error:
         ThreadpoolWait(GraphThreadpool);
     }
     if (!NoFileIo(Table) && FileWorkThreadpool) {
+
+        //
+        // The info-stream save may already be waiting for verification
+        // when submission of a later save fails. Release it before draining.
+        //
+
+        SetEvent(Context->VerifiedTableEvent);
         ThreadpoolWait(FileWorkThreadpool);
     }
 
@@ -1494,7 +1512,8 @@ End:
     //
     // Close all files.  If we weren't successful in finding a solution, pass
     // an end-of-file value of 0 to each Close() call, which will delete the
-    // file.
+    // file. Close callbacks have no event dependencies, so a rejected
+    // submission can run inline without changing the original result.
     //
 
     if (Result != S_OK) {
@@ -1513,9 +1532,11 @@ End:
     Verb##Name.FileWorkId = FileWork##Verb##Name##Id; \
     Verb##Name.EndOfFile = EndOfFile;                 \
     Verb##Name.Context = Context;                     \
-    ThreadpoolAddWork(FileWorkThreadpool,             \
-                      FileWorkItemCallbackChm01,      \
-                      &Verb##Name);
+    if (!ThreadpoolTryAddWork(FileWorkThreadpool,     \
+                              Chm01FileWorkCallback,  \
+                              &Verb##Name)) {         \
+        FileWorkItemCallbackChm01(&Verb##Name);       \
+    }
 
 #define SUBMIT_CLOSE_FILE_WORK() \
     CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_CLOSE_FILE_WORK)
