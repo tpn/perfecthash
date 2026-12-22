@@ -3,8 +3,9 @@
 Perfect hashing trades **upfront static construction work** over a known set of distinct keys $S$ for **collision-free, branch-free $O(1)$ lookups and dense `[0, N)` indexing**. Understanding both sides of that trade-off—where PerfectHash **beats or matches state-of-the-art (SOTA) alternatives**, and where another data structure is the better engineering choice—lets you pick the right tool before writing any integration code.
 
 ::: {.callout-tip}
-## Interactive & CLI Fit Check
-Both the [Interactive Configuration Advisor](advisor.qmd) and `ph advise --format json` evaluate these boundaries in Step 1 (`--workload-fit`) and emit `fit_verdict` (`"recommended"`, `"caution"`, or `"prefer-alternative"`) alongside structured `better_alternatives`.
+## Interactive Fit Check & Glossary
+- Both the [Interactive Configuration Advisor](advisor.qmd) and `ph advise --format json` evaluate these boundaries in Step 1 (`--workload-fit`) and emit `fit_verdict` (`"recommended"`, `"caution"`, or `"prefer-alternative"`) alongside structured `better_alternatives`.
+- New to terms like **`K*`** (break-even pass count), **`bpk`** (bits per key), **`II = 1`**, **order-preserving vs. `Perm[]`**, or **SwissTable `H2` tags**? See the **[Glossary & Notation](glossary.qmd)** reference.
 :::
 
 ---
@@ -58,7 +59,7 @@ PerfectHash is the **wrong tool** when keys mutate incrementally, already form a
 
 ### 1. The Build-vs-Probe Amortization Rule ($K^*$)
 
-Whenever keys are discovered **at runtime** rather than compiled offline or memory-mapped from disk, compute the break-even pass count $K^*$ against your fastest open-addressed baseline:
+Whenever keys are discovered **at runtime** rather than compiled offline or memory-mapped from disk, compute the break-even pass count $K^*$ ([Glossary: `K` and `K*`](glossary.qmd#sec-glossary-k-star)) against your fastest open-addressed baseline:
 
 $$
 K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil

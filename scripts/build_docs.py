@@ -173,6 +173,11 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             "CLI Flag, Header, and Error Reference",
             GUIDE_DIR / "reference.qmd",
         ),
+        (
+            "glossary.html",
+            "Glossary of Terms, Metrics (K*, bpk, II), and SOTA Notation",
+            GUIDE_DIR / "glossary.qmd",
+        ),
     ]
 
     llms_lines = [
@@ -255,6 +260,11 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
         (
             "- Cache-line & GPU-sector graph search: `--FindBestGraph` "
             f"([Cache-Locality Search]({base}/cache-locality.html))"
+        ),
+        (
+            "- Definitions of K* (break-even pass count), bpk, CHM peeling, "
+            "CompactPilot, RawDog JIT, and SOTA baselines: "
+            f"[Glossary & Notation]({base}/glossary.html)"
         ),
         "",
         "## Guide Chapters",
@@ -430,6 +440,7 @@ def check_site(output_dir: Path) -> None:
         "examples-hpc-systems.html",
         "agent-guide.html",
         "reference.html",
+        "glossary.html",
         "advisor-schema.json",
         "advisor-presets.json",
         "llms.txt",

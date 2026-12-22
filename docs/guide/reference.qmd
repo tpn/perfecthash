@@ -1,6 +1,6 @@
 # CLI Flag, Header, and Error Reference {#sec-reference}
 
-This appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes.
+This appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes. For definitions of benchmarking metrics (`K*`, `bpk`, `II = 1`), graph/MPHF terminology, and SOTA baseline structures, see **[Glossary & Notation](glossary.qmd)**.
 
 ## High-leverage `PerfectHashCreate` / `BulkCreate` flags
 

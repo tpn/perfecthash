@@ -105,6 +105,8 @@ website:
       contents:
         - text: "CLI Flags, Headers & Errors"
           href: reference.qmd
+        - text: "Glossary & Notation"
+          href: glossary.qmd
         - text: "Agent & JSON Automation"
           href: agent-guide.qmd
         - text: "CLI Flag Builder"
