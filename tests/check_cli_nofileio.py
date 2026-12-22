@@ -509,6 +509,36 @@ with tempfile.TemporaryDirectory() as tmp:
     solve(create, pinned_keys, root / "native-odd", *native_flags,
           "--Seeds=1,3", "--FixedAttempts=1", hash_name="MultiplyShiftRX")
 
+    # Distinct RX products for the first key become identical after
+    # applying the graph shift, even at the largest default size.
+    pinned_keys.write_text("0x100000000\n0x4000000000000000\n")
+    solve(create, pinned_keys, root / "native-graph-shift", *native_flags,
+          "--Seeds=1,3", "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
+    # Both available shifts map the first key to zero on either leg.
+    weights = ",".join(["0", "1", "1"] + ["0"] * 29)
+    pinned_keys.write_text("0x100000000\n0x800000000\n")
+    solve(create, pinned_keys, root / "native-shift-pairs", *native_flags,
+          "--Seeds=1,1", "--FixedAttempts=1",
+          f"--Seed3Byte1MaskCounts={weights}",
+          f"--Seed3Byte2MaskCounts={weights}")
+
+    # Shift 31 leaves just two vertices for two edges, even when the
+    # second multiplier is free. The pinned first leg separates the keys.
+    pinned_keys.write_text("0x100000000\n0x8000000000000000\n")
+    solve(create, pinned_keys, root / "native-capacity", *native_flags,
+          "--Seeds=1,0,31", "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
+    # Multiplying by three swaps these keys, so the ordinary graph
+    # contains the same undirected edge twice at either key width.
+    for width in (4, 8):
+        key = 1 << (8 * width - 2)
+        pinned_keys.write_text(f"{key:#x}\n{3 * key:#x}\n")
+        solve(create, pinned_keys, root / f"reversed-edge-{width}",
+              "--NoFileIo", f"--KeySizeInBytes={width}",
+              "--DisableImplicitKeyDownsizing", "--Seeds=1,3",
+              "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
     # Pinned RX products collide at 512 vertices per bank. The default
     # retry limit must permit growth before the first coverage improvement.
     pinned_keys.write_text("".join(f"{i << 54}\n" for i in range(1, 513)))

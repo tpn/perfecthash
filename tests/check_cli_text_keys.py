@@ -17,6 +17,7 @@ PH_E_NUM_KEYS_IS_ZERO = 0xE004020B
 PH_E_KEYS_FILE_SIZE_NOT_MULTIPLE_OF_KEY_SIZE = 0xE004020F
 PH_E_DUPLICATE_KEYS_DETECTED = 0xE0040211
 PH_E_INVALID_KEY_SIZE = 0xE004021D
+PH_E_NO_KEYS_FOUND_IN_DIRECTORY = 0xE0040344
 PH_E_DUPLICATE_DETECTED = 0xE0040350
 PH_E_INVALID_TEXT_KEY = 0xE0040426
 PH_E_TEXT_KEY_OVERFLOW = 0xE0040427
@@ -144,9 +145,11 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     keys = root / "keys"
     keys.mkdir()
     (keys / "A.keys").write_bytes(struct.pack("<4I", 1, 3, 5, 7))
+    (keys / "Directory.txt").mkdir()
+    solve(bulk, keys, root / "no-text", "--TextKeys", "--NoFileIo",
+          error=PH_E_NO_KEYS_FOUND_IN_DIRECTORY)
     (keys / "A.txt").write_bytes(b"3\n5\n1")
     (keys / "B.tXt").write_bytes(b"6\n0x100000006\n9\n3\n10")
-    (keys / "Directory.txt").mkdir()
     if sys.platform != "win32":
         (keys / "Missing.keys").symlink_to("Absent")
         (keys / "Missing.txt").symlink_to("Absent")

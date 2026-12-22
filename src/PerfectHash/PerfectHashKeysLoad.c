@@ -1419,31 +1419,10 @@ Return Value:
                              (uint64_t)Projection,
                              DownsizedKeyArray);
 
-        //
-        // Odd multipliers permute all words with the same number of
-        // trailing zeros. If every word of one such class is present,
-        // a common shift gives both legs the same vertices. There are at
-        // most as many vertices as edges, so an ordinary graph cannot
-        // peel. The smallest classes are {0x80000000} and the pair
-        // {0x40000000, 0xc0000000}. Preserve legacy graph choices.
-        //
-
         if (PopCount > 32 && Rtl->PopulationCount64(Projection) == 32) {
-            ULONG Counts[32] = { 0 };
-            ULONG Word;
-            ULONG Zeros;
-
-            for (Index = 0; Index < NumberOfKeys; Index++) {
-                Word = DownsizedKeyArray[Index];
-                if (!Word) {
-                    continue;
-                }
-                Zeros = PhTrailingZeros32NonZero(Word);
-                if (++Counts[Zeros] == (1u << (31 - Zeros))) {
-                    HasCompleteOrbit = TRUE;
-                    break;
-                }
-            }
+            HasCompleteOrbit = PhHasCompleteOrbit(DownsizedKeyArray,
+                                                  NumberOfKeys,
+                                                  FALSE);
         }
 
         //

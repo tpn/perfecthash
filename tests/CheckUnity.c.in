@@ -33,11 +33,11 @@ main(void)
 
 #ifdef DOWNSIZE_BITMAP
         //
-        // The sparse fixture leaves bit 63 unused. Flipping it gives a
-        // nonmember with exactly the same extracted key as the member.
+        // Flip the lowest discarded bit. This nonmember extracts to the
+        // same word as the member, even if the mask keeps the high bit.
         //
 
-        Key ^= UINT64_C(1) << 63;
+        Key ^= ~DOWNSIZE_BITMAP & (DOWNSIZE_BITMAP + UINT64_C(1));
         if (@PROJECT_NAME@_Index(Key) != Index ||
             @PROJECT_NAME@_Lookup(Key) != UINT32_MAX) {
             return 2;

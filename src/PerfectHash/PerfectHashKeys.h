@@ -76,6 +76,43 @@ typedef union _PERFECT_HASH_KEYS_STATE {
 C_ASSERT(sizeof(PERFECT_HASH_KEYS_STATE) == sizeof(ULONG));
 typedef PERFECT_HASH_KEYS_STATE *PPERFECT_HASH_KEYS_STATE;
 
+//
+// Odd multipliers permute keys with the same number of trailing
+// zeros. A complete class gives both legs the same vertex set under
+// a common shift, so the graph has at most as many vertices as edges.
+// The smallest classes are the high bit and the pair at one and three
+// quarters of the key domain. The input contains distinct keys.
+//
+
+static
+inline
+BOOLEAN
+PhHasCompleteOrbit(
+    _In_ const VOID *Array,
+    _In_ ULONGLONG Count,
+    _In_ BOOLEAN Native
+    )
+{
+    ULONGLONG Index;
+    ULONG Counts[64] = { 0 };
+    ULONG HighBit = Native ? 63 : 31;
+    ULONG Zeros;
+    ULONGLONG Key;
+
+    for (Index = 0; Index < Count; Index++) {
+        Key = Native ? ((const ULONGLONG *)Array)[Index] :
+                       ((const ULONG *)Array)[Index];
+        if (!Key) {
+            continue;
+        }
+        Zeros = PhTrailingZeros64NonZero(Key);
+        if (++Counts[Zeros] == (1ULL << (HighBit - Zeros))) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 #define IsLoadedKeys(Keys) ((Keys)->State.Loaded == TRUE)
 #define SkipKeysVerification(Keys) \
     ((Keys)->LoadFlags.SkipKeysVerification == TRUE)

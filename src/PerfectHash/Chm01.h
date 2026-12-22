@@ -399,6 +399,7 @@ typedef struct _CHM01_NATIVE_HASH {
     ULONGLONG Multiplier2;
     ULONG Shift1;
     ULONG Shift2;
+    ULONG Mask;
     BOOLEAN SharedShift;
 } CHM01_NATIVE_HASH, *PCHM01_NATIVE_HASH;
 typedef const CHM01_NATIVE_HASH *PCCHM01_NATIVE_HASH;
@@ -411,6 +412,7 @@ PhChm01PrepareHash64(
     _Out_ PCHM01_NATIVE_HASH Hash
     )
 {
+    Hash->Mask = Table->HashMask;
     Hash->Multiplier1 = PhChm01NativeMultiplier(Seeds[0]);
     Hash->Multiplier2 = PhChm01NativeMultiplier(Seeds[1]);
     Hash->SharedShift = (Table->HashFunctionId ==
@@ -443,8 +445,8 @@ PhChm01HashPair64(
         Pair.HighPart = Table->HashModulus +
                         PhFastRange32(U2, Table->HashMask);
     } else {
-        Pair.LowPart = (U1 >> Hash->Shift1) & Table->HashMask;
-        Pair.HighPart = (U2 >> Hash->Shift2) & Table->HashMask;
+        Pair.LowPart = (U1 >> Hash->Shift1) & Hash->Mask;
+        Pair.HighPart = (U2 >> Hash->Shift2) & Hash->Mask;
         if (Table->State.UsingBipartite) {
             Pair.HighPart += Table->HashModulus;
         }

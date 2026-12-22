@@ -169,29 +169,63 @@ PhWeightedSeedByte(
     return 0;
 }
 
+//
+// A complete trailing-zero class forces a cycle when both products
+// cover the same set and the remaining transforms are identical.
+// Leave the ordinary graph available when the seed search can break
+// the cycle. Callers can also request a bipartite graph explicitly.
+//
+
 static
-VOID
-PhResolveSeedOverrides(
-    _In_ PPERFECT_HASH_TABLE Table,
-    _Out_writes_(5) PULONG Values,
-    _Out_ PULONG Byte1Choices,
-    _Out_ PULONG Byte2Choices
+BOOLEAN
+PhSeedsForceCycle(
+    _In_ PPERFECT_HASH_TABLE Table
     )
 {
+    PPERFECT_HASH_KEYS Keys = Table->Keys;
+    PPERFECT_HASH_CONTEXT Context = Table->Context;
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
     ULONG Index;
     ULONG Count;
+    ULONG Values[5] = { 0 };
+    ULONG Mask = ~0u;
     ULONG_BYTES Counts;
-    PPERFECT_HASH_CONTEXT Context = Table->Context;
+    BYTE First = 0;
+    BYTE Second = 0;
+    PULONG Words;
+    PULONGLONG WideWords;
+    CHM01_NATIVE_HASH NativeHash;
+    BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
+    BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
+    ULARGE_INTEGER Pair;
+    ULONG Cap = Context->FixedAttempts ?
+                Context->FixedAttempts : Context->MaxAttempts;
+    ULONG Threshold = Context->ResizeTableThreshold;
+    BOOLEAN NormalizedOnly;
+    BOOLEAN BothOdd;
+    BOOLEAN TwoMultiplies;
+    BOOLEAN FirstErased = FALSE;
+    BOOLEAN SecondErased = FALSE;
+    BOOLEAN FirstPinned = TRUE;
+    BOOLEAN SecondPinned = TRUE;
+    BOOLEAN HighBitOnly = FALSE;
+    ULONG FirstMask = ~0u;
+    ULONG SecondMask = ~0u;
+    ULONG Byte1Choices = 0;
+    ULONG Byte2Choices = 0;
+    ULONG FirstChoices = 1;
+    ULONG SecondChoices = 1;
+    ULONG Draws = ~0u;
+    ULONG FirstCount;
+    ULONG SecondCount;
+    ULONG Offset = 0;
     PVALUE_ARRAY Seeds = Context->UserSeeds;
-    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
+    PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
 
-    RtlZeroMemory(Values, 5 * sizeof(*Values));
-    *Byte1Choices = 0;
-    *Byte2Choices = 0;
     if (Seeds && Seeds->Values && Seeds->ValueSizeInBytes == sizeof(ULONG)) {
         Count = Seeds->NumberOfValues;
-        if (Count > 5) {
-            Count = 5;
+        if (Count > ARRAYSIZE(Values)) {
+            Count = ARRAYSIZE(Values);
         }
         for (Index = 0; Index < Count; Index++) {
             Values[Index] = Seeds->Values[Index];
@@ -209,7 +243,7 @@ PhResolveSeedOverrides(
                 Context->Seed3Byte1MaskCounts,
                 1,
                 HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId,
-                Byte1Choices
+                &Byte1Choices
             );
         }
         if (!Counts.Byte2) {
@@ -217,107 +251,11 @@ PhResolveSeedOverrides(
                 Context->Seed3Byte2MaskCounts,
                 2,
                 FALSE,
-                Byte2Choices
+                &Byte2Choices
             );
         }
         Values[2] = Counts.AsULong;
     }
-}
-
-//
-// A common right shift preserves equal high words, even for distinct
-// pinned multipliers. For independent shifts a leg must be pinned or
-// already zero. A nonzero count byte can encode a fixed zero shift.
-//
-
-static
-BOOLEAN
-PhNativeSeedsForceLoop(
-    _In_ PPERFECT_HASH_TABLE Table
-    )
-{
-    ULONG Index;
-    ULONG First;
-    ULONG Second;
-    ULONG Values[5];
-    ULONG Byte1Choices;
-    ULONG Byte2Choices;
-    ULONG_BYTES Counts;
-    CHM01_NATIVE_HASH Hash;
-    PPERFECT_HASH_KEYS Keys = Table->Keys;
-    PULONGLONG Words = (PULONGLONG)Keys->KeyArrayBaseAddress;
-
-    PhResolveSeedOverrides(Table, Values, &Byte1Choices, &Byte2Choices);
-    if (!Values[0] || !Values[1]) {
-        return FALSE;
-    }
-
-    Counts.AsULong = Values[2];
-    PhChm01PrepareHash64(Table, Values, &Hash);
-    for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
-        First = (ULONG)((Words[Index] * Hash.Multiplier1) >> 32);
-        Second = (ULONG)((Words[Index] * Hash.Multiplier2) >> 32);
-        if (!Hash.SharedShift &&
-            ((!Counts.Byte1 && First) || (!Counts.Byte2 && Second))) {
-            continue;
-        }
-        if ((First >> Hash.Shift1) == (Second >> Hash.Shift2)) {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-//
-// A complete trailing-zero class forces a cycle when both products
-// cover the same set and the remaining transforms are identical.
-// Leave the ordinary graph available when the seed search can break
-// the cycle. Callers can also request a bipartite graph explicitly.
-//
-
-static
-BOOLEAN
-PhWordSeedsForceCycle(
-    _In_ PPERFECT_HASH_TABLE Table
-    )
-{
-    PPERFECT_HASH_KEYS Keys = Table->Keys;
-    PPERFECT_HASH_CONTEXT Context = Table->Context;
-    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
-    ULONG Index;
-    ULONG Count;
-    ULONG Values[5];
-    ULONG Mask = ~0u;
-    ULONG_BYTES Counts;
-    BYTE First = 0;
-    BYTE Second = 0;
-    PULONG Words;
-    ULARGE_INTEGER Pair;
-    ULONG Cap = Context->FixedAttempts ?
-                Context->FixedAttempts : Context->MaxAttempts;
-    ULONG Threshold = Context->ResizeTableThreshold;
-    BOOLEAN NormalizedOnly;
-    BOOLEAN BothOdd;
-    BOOLEAN TwoMultiplies;
-    BOOLEAN FirstErased = FALSE;
-    BOOLEAN SecondErased = FALSE;
-    BOOLEAN FirstPinned = TRUE;
-    BOOLEAN SecondPinned = TRUE;
-    BOOLEAN HighBitOnly = FALSE;
-    ULONG FirstMask = ~0u;
-    ULONG SecondMask = ~0u;
-    ULONG Byte1Choices;
-    ULONG Byte2Choices;
-    ULONG FirstChoices = 1;
-    ULONG SecondChoices = 1;
-    ULONG Draws = ~0u;
-    ULONG FirstCount;
-    ULONG SecondCount;
-    ULONG Offset = 0;
-    PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
-
-    PhResolveSeedOverrides(Table, Values, &Byte1Choices, &Byte2Choices);
-    Counts.AsULong = Values[2];
 
     //
     // A forest needs more vertices than edges. A common RX shift
@@ -391,8 +329,20 @@ PhWordSeedsForceCycle(
     } else {
         BothOdd = ((Values[0] & Values[1] & 1u) != 0);
     }
+
+    //
+    // The projection loader caches this property. Check decoded words
+    // and native keys only when the seed constraints make it relevant.
+    //
+
+    if (!Keys->State.HasNewProjection &&
+        (BothOdd || (NormalizedOnly && TwoMultiplies))) {
+        HasCompleteOrbit = PhHasCompleteOrbit(Keys->KeyArrayBaseAddress,
+                                              Keys->NumberOfKeys.LowPart,
+                                              Native);
+    }
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        if (BothOdd && Keys->State.ProjectionHasCompleteOrbit) {
+        if (BothOdd && HasCompleteOrbit) {
             return TRUE;
         }
     } else {
@@ -412,7 +362,7 @@ PhWordSeedsForceCycle(
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
 
         if (First && Second && BothOdd &&
-            Keys->State.ProjectionHasCompleteOrbit &&
+            HasCompleteOrbit &&
             ((First ^ Second) & 31u) == 0 &&
             HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
             //
@@ -461,7 +411,7 @@ PhWordSeedsForceCycle(
 
     if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
         if (!NormalizedOnly || !TwoMultiplies ||
-            !Keys->State.ProjectionHasCompleteOrbit) {
+            !HasCompleteOrbit) {
             return FALSE;
         }
         HighBitOnly = TRUE;
@@ -592,6 +542,7 @@ PhWordSeedsForceCycle(
 
     Index = 0;
     Words = (PULONG)Keys->KeyArrayBaseAddress;
+    WideWords = (PULONGLONG)Keys->KeyArrayBaseAddress;
     Hash = SeededHashExRoutines[HashFunctionId];
     for (FirstCount = 0; FirstCount < 32; FirstCount++) {
         if (!(FirstChoices & (1u << FirstCount))) {
@@ -621,15 +572,28 @@ PhWordSeedsForceCycle(
             }
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
+            if (Native) {
+                PhChm01PrepareHash64(Table, Values, &NativeHash);
+                NativeHash.Mask = TrialMask;
+            }
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
-                ULONG Word = Words[Index];
-
-                if ((!HighBitOnly || Word == 0x80000000u) &&
-                    (FirstPinned || !(Word * Values[0] & FirstMask)) &&
-                    (SecondPinned || !(Word * Values[1] & SecondMask))) {
-                    Pair.QuadPart = Hash(Word, Values, TrialMask);
+                if (Native) {
+                    Pair.QuadPart = PhChm01HashPair64(Table,
+                                                      WideWords[Index],
+                                                      &NativeHash);
                     if (Pair.LowPart == Pair.HighPart) {
                         break;
+                    }
+                } else {
+                    ULONG Word = Words[Index];
+
+                    if ((!HighBitOnly || Word == 0x80000000u) &&
+                        (FirstPinned || !(Word * Values[0] & FirstMask)) &&
+                        (SecondPinned || !(Word * Values[1] & SecondMask))) {
+                        Pair.QuadPart = Hash(Word, Values, TrialMask);
+                        if (Pair.LowPart == Pair.HighPart) {
+                            break;
+                        }
                     }
                 }
                 if (++Index == Keys->NumberOfKeys.LowPart) {
@@ -1215,8 +1179,7 @@ Return Value:
     //
 
     if (CheckCycles && !Table->State.UsingBipartite &&
-        (Keys->KeySizeInBytes == sizeof(ULONGLONG) ?
-         PhNativeSeedsForceLoop(Table) : PhWordSeedsForceCycle(Table))) {
+        PhSeedsForceCycle(Table)) {
         if (Table->GraphImpl != 3 ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
