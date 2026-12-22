@@ -138,7 +138,11 @@ jobs:
           fi
           grep -E 'Rtl(Copy|Fill)Pages.*AVX2' "$RUNNER_TEMP/incomplete.log"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
-          cargo +stable test --workspace
+          (set -o pipefail; cargo +stable test --workspace 2>&1 | tee "$RUNNER_TEMP/sdk.log")
+          nm -g --defined-only "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a" > "$RUNNER_TEMP/sdk.nm"
+          if grep -E ' T scalbn$' "$RUNNER_TEMP/sdk.nm"; then
+            grep -F 'avoid collisions with scalbn' "$RUNNER_TEMP/sdk.log"
+          fi
           # Check final executables, including a merged archive where the
           # NASM replacement is a member of Core itself.
           check_memset() {
@@ -477,7 +481,13 @@ jobs:
           $lib = Join-Path $sdk 'lib/static/Release'
           New-Item -ItemType Directory -Path $lib -Force
           Copy-Item ../include $sdk -Recurse
-          $core = Get-ChildItem "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/lib/PerfectHashRustBundledCore.lib" | Select-Object -First 1
+          $build = cargo +stable build -p perfecthash-sys --offline --message-format=json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $output = $build | ConvertFrom-Json | Where-Object {
+            $_.reason -eq 'build-script-executed' -and $_.package_id -match 'perfecthash-sys'
+          }
+          $core = Get-Item (Join-Path $output.out_dir 'lib/PerfectHashRustBundledCore.lib')
+          "PH_BUNDLED_OUT=$($output.out_dir)" >> $env:GITHUB_ENV
           Copy-Item $core.FullName "$lib/PerfectHashOnlineCore.lib"
           Copy-Item (Join-Path $core.DirectoryName 'PerfectHashRustBundledAsm.lib') "$sdk/lib/PerfectHashAsm.lib"
           $members = dumpbin /nologo /linkermember:1 "$sdk/lib/PerfectHashAsm.lib"
@@ -540,7 +550,7 @@ jobs:
         run: |
           $sdk = Join-Path $env:RUNNER_TEMP 'shared'
           # Keep the message compiler's generated headers in the CMake copy.
-          $source = Get-Item "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/build/source" | Select-Object -First 1
+          $source = Get-Item (Join-Path $env:PH_BUNDLED_OUT 'build/source')
           # Some SDK versions install the two root notices.
           if (Test-Path ../THIRD-PARTY-NOTICES.md) {
             Copy-Item ../LICENSE,../THIRD-PARTY-NOTICES.md $source.FullName
@@ -647,16 +657,28 @@ jobs:
           cp "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR/"
           echo 'outside the SDK' > "$RUNNER_TEMP/isolated/libPerfectHashAsm.a"
           PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB= cargo +stable test --workspace
+          # The external archive must link with a host defining scalbn.
+          cc -Iperfecthash-sys/vendor/include perfecthash-sys/tests/Threadpool.c "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a" \
+            -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=get_nprocs,--wrap=pthread_key_create \
+            -lm -ldl -lpthread -o "$RUNNER_TEMP/scalbn"
+          "$RUNNER_TEMP/scalbn"
           # Use the adapted archive as an external SDK. Deny native
           # thread creation inside a child process after its Rust worker starts.
           export PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB=
-          build="${CARGO_TARGET_DIR:-target}/debug"
-          cargo +stable build --offline -p perfecthash --message-format=json > "$RUNNER_TEMP/sdk-build.json"
-          lib=$(jq -r 'select(.reason=="build-script-executed" and
+          # Cargo can put each dependency in its own output directory.
+          manifest="$RUNNER_TEMP/sdk-build.json"
+          cargo +stable build --offline -p perfecthash --message-format=json > "$manifest"
+          rlib() {
+            jq -er --arg name "$1" 'select(.reason=="compiler-artifact" and
+              .target.name==$name) | .filenames[] | select(endswith(".rlib"))' "$manifest"
+          }
+          safe=$(rlib perfecthash)
+          sys=$(rlib perfecthash_sys)
+          lib=$(jq -er 'select(.reason=="build-script-executed" and
             (.package_id | contains("perfecthash-sys"))) | .linked_paths[] |
-            select(startswith("native=")) | ltrimstr("native=")' "$RUNNER_TEMP/sdk-build.json")
-          rustc +stable --edition=2021 --extern perfecthash="$build/libperfecthash.rlib" \
-            -L dependency="$build/deps" -L native="$lib" \
+            select(startswith("native=")) | ltrimstr("native=")' "$manifest")
+          rustc +stable --edition=2021 --extern perfecthash="$safe" \
+            -L dependency="$(dirname "$sys")" -L native="$lib" \
             -C link-arg=-Wl,--wrap=pthread_create,--wrap=get_nprocs \
             scripts/thread_budget.rs -o "$RUNNER_TEMP/thread_budget"
           PERFECT_HASH_ONLINE_MAX_CONCURRENCY=4 "$RUNNER_TEMP/thread_budget"

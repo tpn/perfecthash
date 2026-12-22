@@ -136,6 +136,39 @@ fn windows_import(path: &Path) -> Option<bool> {
     found.then_some(false)
 }
 
+// Some CRT-free SDKs put all three fdlibm exports in one object. Even
+// if the application only calls CHM, pulling in pow also defines scalbn.
+// A successful link probe cannot tell whether the host supplies its own.
+fn check_math_exports(path: &Path) {
+    let exports = || -> Option<bool> {
+        let bytes = std::fs::read(path).ok()?;
+        let archive = ArchiveFile::parse(&*bytes).ok()?;
+        for symbol in archive.symbols().ok()?? {
+            if matches!(
+                symbol.ok()?.name(),
+                b"scalbn"
+                    | b"_scalbn"
+                    | b"__ieee754_pow"
+                    | b"___ieee754_pow"
+                    | b"__ieee754_sqrt"
+                    | b"___ieee754_sqrt"
+            ) {
+                return Some(true);
+            }
+        }
+        Some(false)
+    };
+    let reason = match exports() {
+        Some(false) => return,
+        Some(true) => "defines fdlibm symbols",
+        None => "has an unreadable symbol index",
+    };
+    println!(
+        "cargo:warning={} {reason}. To avoid collisions with scalbn or static libm, use the bundled build or a namespaced SDK.",
+        path.display()
+    );
+}
+
 const CONFIGS: [&str; 4] = ["Release", "RelWithDebInfo", "MinSizeRel", "Debug"];
 
 // Accept both lib/static/<config> (SDK) and lib/<config>/static (CMake).
@@ -768,6 +801,9 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                             // A missing path makes Cargo retry discovery until
                             // the preferred runtime works or is removed.
                             watch(&out.join("retry-runtime-discovery"));
+                        }
+                        if !import {
+                            check_math_exports(&core);
                         }
                         probe.emit();
                         return;

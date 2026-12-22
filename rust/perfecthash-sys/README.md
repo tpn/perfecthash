@@ -35,6 +35,13 @@ ambiguous. Static SDKs need `PerfectHashAsm.lib` and must use the CRT's
 use the DLL or the bundled build. The latter includes only the page-copy
 and page-fill assembly helpers.
 
+Some external SDKs export `scalbn`, `__ieee754_pow` and `__ieee754_sqrt`.
+These can supersede the host math library or cause a duplicate definition
+at link time. The build warns when it finds these names in a selected
+static Core archive or cannot inspect its index. For applications providing
+these functions or linking static libm, use the bundled build or an SDK
+with private math symbols. Shared SDKs retain their own exported symbols.
+
 Cargo recursively watches dedicated SDK library directories for additions.
 If a prefix contains only one of `lib` and `lib64`, this includes the
 prefix itself to detect creation of the other directory. Updates to
