@@ -22,7 +22,9 @@ To use an existing compatible SDK instead, set either
 Use matching headers and binaries with hash ABI 2, exact lookup and D32
 support. For shared libraries, configure the platform loader to find
 PerfectHashOnlineCore at runtime. An external SDK retains its own signal
-handling behavior. The bundled Unix build leaves SIGINT to the application.
+handling and thread pool behavior. The bundled Unix build leaves SIGINT
+to the application and starts solver workers only for submitted graphs.
+If a worker cannot start, the submitting thread completes that work.
 
 Check HRESULTs before reading outputs. Keep contexts alive through table
 release and serialize lifecycle operations. Concurrent lookups require
@@ -35,6 +37,6 @@ PerfectHashCuda is outside the scope of these bindings.
 The crate uses an independent implementation of the Philox-4x32-10
 solver RNG in place of the upstream implementation. The package stages
 it as `vendor/src/PerfectHash/RngPhilox4x32.c`. Native files retain their
-individual notices. The `licenses` directory includes Apache-2.0 for the
-files marked with that identifier and the MIT license for
-[BS::thread_pool_light](https://github.com/bshoshany/thread-pool).
+individual notices. See `licenses` for the Apache-2.0 text and the
+ReactOS COPYING and COPYING.ARM files referenced by the Unix compatibility
+sources (`bitmap.c`, `mem.c` and `unicode.c`).

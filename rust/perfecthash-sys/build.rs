@@ -69,6 +69,39 @@ fn bundled(os: &str) -> (PathBuf, Vec<PathBuf>) {
     (source.join("include"), vec![config.build().join("lib")])
 }
 
+// MSVC names both the import library and the static archive
+// PerfectHashOnlineCore.lib. A static directory is unambiguous even when
+// a DLL is installed next to the SDK.
+fn windows_import(dir: &Path) -> bool {
+    if dir.ends_with("static") || dir.ends_with("static/Release") {
+        return false;
+    }
+    let lib = if dir.ends_with("Release") {
+        dir.parent().unwrap()
+    } else {
+        dir
+    };
+    let bin = lib.join("../bin");
+    !dir.join("PerfectHashAsm.lib").is_file()
+        || [dir, &bin, &bin.join("Release")]
+            .iter()
+            .any(|path| path.join("PerfectHashOnlineCore.dll").is_file())
+}
+
+fn asm_dir(dir: &Path, name: &str) -> Option<PathBuf> {
+    // CMake builds use lib/Release/static, while static-only SDKs can
+    // place the same archive in lib/static/Release. Match the build
+    // configuration before looking for an installed, unversioned ASM.
+    let mut paths = vec![dir.to_owned()];
+    if dir.ends_with("Release/static") || dir.ends_with("static/Release") {
+        let lib = dir.parent()?.parent()?;
+        paths.extend([lib.join("Release"), lib.to_owned()]);
+    } else if dir.ends_with("static") {
+        paths.push(dir.parent()?.to_owned());
+    }
+    paths.into_iter().find(|path| path.join(name).is_file())
+}
+
 fn link(os: &str, dirs: &[PathBuf]) {
     let shared = match os {
         "windows" => "PerfectHashOnlineCore.lib",
@@ -81,32 +114,28 @@ fn link(os: &str, dirs: &[PathBuf]) {
         ("libPerfectHashOnlineCore.a", "libPerfectHashAsm.a")
     };
     for dir in dirs {
-        // A Windows import library and a static archive have identical names.
-        // CMake installs the static archive in lib/static and ASM in lib.
-        let import = os == "windows"
-            && !dir.ends_with("static")
-            && (dir.join("../bin/PerfectHashOnlineCore.dll").is_file()
-                || dir.join("PerfectHashOnlineCore.dll").is_file()
-                || !dir.join(asm).is_file());
-        if dir.join(shared).is_file() && (os != "windows" || import) {
-            watch(&dir.join(shared));
-            println!("cargo:rustc-link-search=native={}", dir.display());
-            println!("cargo:rustc-link-lib=dylib=PerfectHashOnlineCore");
-            return;
+        let mut paths = vec![dir.to_owned(), dir.join("static")];
+        if os == "windows" {
+            paths.extend([
+                dir.join("Release"),
+                dir.join("Release/static"),
+                dir.join("static/Release"),
+            ]);
         }
-        for subdir in [dir.clone(), dir.join("static")] {
+        for subdir in paths {
+            if subdir.join(shared).is_file() && (os != "windows" || windows_import(&subdir)) {
+                watch(&subdir.join(shared));
+                println!("cargo:rustc-link-search=native={}", subdir.display());
+                println!("cargo:rustc-link-lib=dylib=PerfectHashOnlineCore");
+                return;
+            }
             if !subdir.join(archive).is_file() {
                 continue;
             }
             watch(&subdir.join(archive));
             println!("cargo:rustc-link-search=native={}", subdir.display());
             println!("cargo:rustc-link-lib=static=PerfectHashOnlineCore");
-            let asm_dir = if subdir.ends_with("static") && !subdir.join(asm).is_file() {
-                subdir.parent().unwrap()
-            } else {
-                &subdir
-            };
-            if asm_dir.join(asm).is_file() {
+            if let Some(asm_dir) = asm_dir(&subdir, asm) {
                 watch(&asm_dir.join(asm));
                 println!("cargo:rustc-link-search=native={}", asm_dir.display());
                 println!("cargo:rustc-link-lib=static=PerfectHashAsm");

@@ -1,0 +1,132 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: BSD-3-Clause
+
+Module Name:
+
+    Threadpool.c
+
+Abstract:
+
+    Simulate a four-CPU Linux process with a limited thread budget.
+    Linker wrapping affects only this executable.
+
+--*/
+
+#define _POSIX_C_SOURCE 200809L
+#include <PerfectHash/no_sal2.h>
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static unsigned Budget;
+static unsigned Started;
+static unsigned Denied;
+
+int
+__wrap_get_nprocs(
+    void
+    )
+{
+    return 4;
+}
+
+int
+__real_pthread_create(
+    _Out_ pthread_t *Thread,
+    _In_opt_ const pthread_attr_t *Attributes,
+    _In_ void *(*Start)(void *),
+    _In_opt_ void *Argument
+    );
+
+int
+__wrap_pthread_create(
+    _Out_ pthread_t *Thread,
+    _In_opt_ const pthread_attr_t *Attributes,
+    _In_ void *(*Start)(void *),
+    _In_opt_ void *Argument
+    )
+{
+    int Result;
+
+    if (Started == Budget) {
+        Denied++;
+        return EAGAIN;
+    }
+
+    Result = __real_pthread_create(Thread, Attributes, Start, Argument);
+    if (!Result) {
+        Started++;
+    }
+    return Result;
+}
+
+static
+int
+CheckSolve(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ unsigned Concurrency,
+    _In_ unsigned Available
+    )
+{
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+    uint32_t Keys[257];
+    uint32_t Index;
+    uint32_t Slot;
+    int32_t Result;
+
+    for (Index = 0; Index < 257; Index++) {
+        Keys[Index] = Index;
+    }
+
+    Started = Denied = 0;
+    Budget = Available;
+    Result = PhOnlineJitSetMaxConcurrency(Context, Concurrency);
+    if (!Result) {
+        Result = PhOnlineJitCreateTable32Ex(
+            Context,
+            PhOnlineJitHashMultiplyShiftRX,
+            Keys,
+            257,
+            PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+            &Table
+        );
+    }
+    for (Index = 0; !Result && Index < 257; Index++) {
+        Result = PhOnlineJitIndex32(Table, Keys[Index], &Slot);
+        if (!Result && Slot != Index) {
+            Result = -1;
+        }
+    }
+    PhOnlineJitReleaseTable(Table);
+
+    if (Result || Started != Available ||
+        (Denied != 0) != (Available + 1 < Concurrency)) {
+        fprintf(stderr, "cap=%u budget=%u started=%u denied=%u status=%08x\n",
+                Concurrency, Available, Started, Denied, (unsigned)Result);
+        return 1;
+    }
+    return 0;
+}
+
+int
+main(
+    void
+    )
+{
+    PH_ONLINE_JIT_CONTEXT *Context;
+    int Failed;
+
+    if (setenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "4", 1) ||
+        PhOnlineJitOpen(&Context)) {
+        return 1;
+    }
+    Failed = CheckSolve(Context, 1, 0) ||
+             CheckSolve(Context, 4, 0) ||
+             CheckSolve(Context, 4, 1);
+    PhOnlineJitClose(Context);
+    return Failed;
+}

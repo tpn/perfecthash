@@ -15,6 +15,14 @@ fn linked_hash_abi_version() {
     );
 }
 
+#[test]
+fn fold_matches_native_vectors() {
+    // Same pair and seed as tests/PilotDeviceBuildTests.cu.
+    for (low, expected) in [(6742, 0x6f2088bb9e9d221e), (41951, 0xe87b89ad9e9d221e)] {
+        assert_eq!(PhFoldKey128(PH_KEY128 { Low: low, High: 0 }, 42), expected);
+    }
+}
+
 // Make the target C compiler check Rust's layouts and constants against
 // the actual header, including the SDK when an override is in use.
 #[test]

@@ -53,7 +53,32 @@ jobs:
       - run: cargo +stable clippy --workspace --all-targets -- -D warnings
       - run: cargo +stable test --workspace
       - run: cargo +stable doc --workspace --no-deps
+      - name: Test the Windows static SDK layout
+        if: runner.os == 'Windows'
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'ph-sdk'
+          $lib = Join-Path $sdk 'lib/static/Release'
+          New-Item -ItemType Directory -Path $lib -Force
+          Copy-Item ../include $sdk -Recurse
+          $core = Get-ChildItem "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/lib/PerfectHashOnlineCore.lib" | Select-Object -First 1
+          Copy-Item $core.FullName $lib
+          Copy-Item (Join-Path $core.DirectoryName 'PerfectHashAsm.lib') "$sdk/lib"
+          $env:PERFECTHASH_PREFIX = $sdk
+          cargo +stable test --workspace
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:PERFECTHASH_PREFIX
+          $env:PERFECTHASH_LIB_DIR = $lib
+          $env:PERFECTHASH_INCLUDE_DIR = "$sdk/include"
+          cargo +stable test --workspace
       - name: Build and verify both crates from their archives
         run: |
           python scripts/stage-vendor.py
           cargo +stable package --workspace --allow-dirty
+      - name: Check the bundled generator and thread limits
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cmake -S perfecthash-sys/native -B "$RUNNER_TEMP/solver" \
+            -DPH_SOURCE="$PWD/perfecthash-sys/vendor" \
+            -DCMAKE_BUILD_TYPE=Release -DPH_RUST_NATIVE_TESTS=ON
+          cmake --build "$RUNNER_TEMP/solver" --parallel 4
+          ctest --test-dir "$RUNNER_TEMP/solver" --output-on-failure --no-tests=error

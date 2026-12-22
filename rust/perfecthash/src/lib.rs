@@ -265,8 +265,6 @@ impl TableBuilder<'_> {
             raw: NonNull::new(raw).ok_or(Error::InvalidTable)?,
             _context: Arc::clone(self.context),
             entries: Vec::new(),
-            mode: self.mode,
-            flags: self.flags,
             backend: Backend::Auto,
             width: VectorWidth::Auto,
         };
@@ -310,8 +308,6 @@ pub struct Table<K: PerfectHashKey> {
     raw: NonNull<sys::PH_ONLINE_JIT_TABLE>,
     _context: Arc<ContextInner>,
     entries: Vec<K::Entry>,
-    mode: TableMode,
-    flags: CompileFlags,
     backend: Backend,
     width: VectorWidth,
 }
@@ -419,37 +415,11 @@ impl Table32 {
         }
     }
 
-    /// Index known members without allocating. Uses the effective CHM
-    /// vector entry point and a scalar tail. Streaming prefetch and pilot
-    /// kernels receive the whole slice to preserve lookahead.
+    /// Index known members without allocating. OnlineJit dispatches to
+    /// the compiled batch kernel (x16/x8/x4/x2 plus a scalar tail) in a
+    /// single call so that prefetch can look ahead across vector boundaries.
     pub fn index_many(&self, keys: &[u32], out: &mut [u32]) -> Result<(), Error> {
-        if keys.len() != out.len() {
-            return Err(Error::LengthMismatch);
-        }
-        if self.mode == TableMode::CompactPilot
-            || self.flags.0 & CompileFlags::PREFETCH_BATCH.0 != 0
-        {
-            return self.batch(keys, out);
-        }
-        let width = self.width as usize;
-        let kernel = match self.width {
-            VectorWidth::X16 => sys::PhOnlineJitIndex32x16,
-            VectorWidth::X8 => sys::PhOnlineJitIndex32x8,
-            VectorWidth::X4 => sys::PhOnlineJitIndex32x4,
-            VectorWidth::X2 => sys::PhOnlineJitIndex32x2,
-            _ => return self.batch(keys, out),
-        };
-        let mut chunks = keys.chunks_exact(width);
-        let mut outputs = out.chunks_exact_mut(width);
-        for (input, output) in chunks.by_ref().zip(outputs.by_ref()) {
-            // SAFETY: each disjoint slice spans exactly the selected width.
-            check(unsafe { kernel(self.raw.as_ptr(), input.as_ptr(), output.as_mut_ptr()) })?;
-        }
-        for (&key, slot) in chunks.remainder().iter().zip(outputs.into_remainder()) {
-            // SAFETY: one writable result per remaining key.
-            check(unsafe { sys::PhOnlineJitIndex32(self.raw.as_ptr(), key, slot) })?;
-        }
-        Ok(())
+        self.batch(keys, out)
     }
 }
 

@@ -40,8 +40,9 @@ endif()
 if(UNIX)
     # The native CLI constructor takes over SIGINT before main(). Retain
     # the solver's flag without modifying the embedding process's signals.
-    list(REMOVE_ITEM sources dllmain.c)
-    list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/CtrlC.c")
+    list(REMOVE_ITEM sources dllmain.c thpool.c bsthreadpool.cpp)
+    list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/CtrlC.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c")
 endif()
 set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
 
@@ -51,4 +52,21 @@ add_custom_target(archives ALL DEPENDS PerfectHashOnlineCoreStatic)
 install(TARGETS PerfectHashOnlineCoreStatic ARCHIVE DESTINATION lib)
 if(TARGET PerfectHashAsm)
     install(TARGETS PerfectHashAsm ARCHIVE DESTINATION lib)
+endif()
+
+# Exercise the bundled solver independently of the Rust integration tests.
+if(PH_RUST_NATIVE_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    enable_testing()
+    foreach(test IN ITEMS Philox Threadpool)
+        add_executable(${test}Test "../tests/${test}.c")
+        target_link_libraries(${test}Test PRIVATE PerfectHashOnlineCoreStatic)
+        target_include_directories(${test}Test PRIVATE
+            "$<TARGET_PROPERTY:PerfectHashOnlineCoreStatic,INCLUDE_DIRECTORIES>")
+        target_compile_definitions(${test}Test PRIVATE
+            "$<TARGET_PROPERTY:PerfectHashOnlineCoreStatic,COMPILE_DEFINITIONS>")
+        add_test(NAME ${test} COMMAND ${test}Test)
+        set_tests_properties(${test} PROPERTIES TIMEOUT 30)
+    endforeach()
+    target_link_options(ThreadpoolTest PRIVATE
+        -Wl,--wrap=pthread_create -Wl,--wrap=get_nprocs)
 endif()

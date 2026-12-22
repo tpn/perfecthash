@@ -19,10 +19,21 @@ MARKER = ".perfecthash-source"
 RNG = "src/PerfectHash/RngPhilox4x32.c"
 PHILOX = "rust/perfecthash-sys/native/Philox.c"
 
+# These files belong to the CLI and thread pools excluded by our CMake shim.
+OMIT = {
+    "Makefile_Makefile_RawCString.h",
+    "no_sal2_CHeader_RawCString.h",
+    "BS_thread_pool_light.hpp",
+    "bsthreadpool.cpp",
+    "thpool.c",
+    "thpool.h",
+}
+
 # CMake checks source lists even for targets excluded from the default build.
 # Keep their sources, but omit tests, CLI projects and preassembled JIT blobs.
 SOURCES = [
     f":(exclude){RNG}",
+    *[f":(exclude)src/PerfectHash/{name}" for name in sorted(OMIT)],
     "LICENSE",
     "CMakeLists.txt",
     "cmake/*.cmake",
@@ -64,6 +75,12 @@ def main():
         # Use the crate's independent implementation of the same generator.
         (staged / RNG).write_bytes(subprocess.check_output(
             ["git", "show", f"{revision}:{PHILOX}"], cwd=ROOT
+        ))
+        cmake = staged / "src/PerfectHash/CMakeLists.txt"
+        excluded = {f'"{name}"'.encode() for name in OMIT}
+        cmake.write_bytes(b"".join(
+            line for line in cmake.read_bytes().splitlines(keepends=True)
+            if line.strip() not in excluded
         ))
         (staged / MARKER).write_text(revision + "\n", encoding="ascii")
         if output.exists():
