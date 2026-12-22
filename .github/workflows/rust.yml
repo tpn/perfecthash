@@ -100,7 +100,16 @@ jobs:
           mv "$RUNNER_TEMP/static/lib/static/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/"
           cp -r "$PERFECTHASH_INCLUDE_DIR" "$RUNNER_TEMP/static/include"
           unset PERFECTHASH_INCLUDE_DIR PERFECTHASH_LIB_DIR
-          PERFECTHASH_PREFIX="$RUNNER_TEMP/static" cargo +stable test --workspace
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/static"
+          export LD_LIBRARY_PATH="$multiarch"
+          cargo +stable test --workspace
+          # Installing a preferred .so must update the existing Cargo build.
+          cp "$RUNNER_TEMP/sdk/lib/$(gcc -print-multiarch)/libPerfectHashOnlineCore.so" "$multiarch/"
+          cargo +stable test -p perfecthash --test tables --no-run --message-format=json > "$RUNNER_TEMP/tests.json"
+          exe=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") |
+            .executable' "$RUNNER_TEMP/tests.json")
+          readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'
+          "$exe"
       - name: Ignore x86 assembly when using an AArch64 SDK
         if: matrix.os == 'ubuntu-24.04-arm'
         run: |
@@ -162,6 +171,20 @@ jobs:
           if (!$LASTEXITCODE -or $log -notmatch 'requires a static PerfectHashOnlineCore') {
             throw "Expected a static SDK diagnostic. $log"
           }
+          # The upstream static build supplies the CRT-free SEH override.
+          cmake --build "$sdk/build" --target PerfectHashOnlineCoreStatic --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item Env:PERFECTHASH_PREFIX
+          $env:PERFECTHASH_INCLUDE_DIR = "$sdk/include"
+          $env:PERFECTHASH_LIB_DIR = "$sdk/build/lib/static"
+          foreach ($mode in '1', '') {
+            $env:PERFECTHASH_STATIC = $mode
+            if (!$mode) { Remove-Item Env:PERFECTHASH_STATIC -ErrorAction SilentlyContinue }
+            $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
+            if (!$LASTEXITCODE -or $log -notmatch 'custom __C_specific_handler') {
+              throw "Expected rejection of the custom Windows handler. $log"
+            }
+          }
           exit 0
       - name: Reject local changes to package inputs
         if: matrix.os == 'ubuntu-24.04'
@@ -219,5 +242,9 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DPH_RUST_NATIVE_TESTS=ON
           cmake --build "$RUNNER_TEMP/solver" --parallel 4
           ctest --test-dir "$RUNNER_TEMP/solver" --output-on-failure --no-tests=error
-          PERFECTHASH_LIB_DIR="$RUNNER_TEMP/solver/lib" PERFECTHASH_INCLUDE_DIR="$PWD/../include" \
-            CXXSTDLIB= cargo +stable test --workspace
+          # An explicit directory named static is not necessarily part of an SDK tree.
+          export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/isolated/static"
+          mkdir -p "$PERFECTHASH_LIB_DIR"
+          cp "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR/"
+          echo 'outside the SDK' > "$RUNNER_TEMP/isolated/libPerfectHashAsm.a"
+          PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB= cargo +stable test --workspace

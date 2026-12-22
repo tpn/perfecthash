@@ -170,52 +170,59 @@ fn sdk_layout(dir: &Path) -> (&Path, &str) {
     (lib, config)
 }
 
+// Only traverse above an explicit library directory when it is a known
+// layout under lib or lib64. An arbitrary directory named "static" or
+// "Release" does not confer permission to link objects from its parent.
+fn sdk_root(dir: &Path) -> &Path {
+    let (base, _) = sdk_layout(dir);
+    let lib = if base.ends_with("x86_64-linux-gnu") || base.ends_with("aarch64-linux-gnu") {
+        base.parent().unwrap()
+    } else {
+        base
+    };
+    match lib.file_name().and_then(|name| name.to_str()) {
+        Some(name) if name.eq_ignore_ascii_case("lib") || name.eq_ignore_ascii_case("lib64") => lib,
+        _ => dir,
+    }
+}
+
 // PerfectHashAsm is built only on x86-64. SDKs can keep it beside Core,
 // in a sibling configuration or at the root of a multiarch library tree.
-fn find_asm(dir: &Path, name: &str, external: bool) -> Option<PathBuf> {
+fn find_asm(dir: &Path, name: &str, root: Option<&Path>) -> Option<PathBuf> {
     if dir.join(name).is_file() {
         return Some(dir.to_owned());
     }
-    if !external {
-        return None;
-    }
-
-    let (lib, config) = sdk_layout(dir);
+    let root = root?;
+    let (base, config) = sdk_layout(dir);
+    let lib = if base.starts_with(root) { base } else { root };
     let mut paths = Vec::new();
     if dir != lib {
         paths.push(dir.parent()?.to_owned());
     }
     paths.push(lib.join(config));
     paths.extend(sdk_dirs(lib, true));
-    let root = lib
-        .parent()
-        .filter(|p| p.ends_with("lib") || p.ends_with("lib64"));
-    if let Some(root) = root {
+    if lib != root {
         paths.extend(sdk_dirs(root, true));
     }
-    let found = paths.into_iter().find(|p| p.join(name).is_file());
-    if found.is_none() {
-        // A NASM-enabled SDK may be partially installed. Only watch the
-        // library tree while the companion is absent. Never recurse over
-        // a system library tree, where unrelated files change frequently.
-        let tree = root.unwrap_or(lib);
-        if [
-            "/usr/lib",
-            "/usr/lib64",
-            "/usr/local/lib",
-            "/usr/local/lib64",
-            "/lib",
-            "/lib64",
-        ]
-        .iter()
-        .any(|path| tree.starts_with(path))
-        {
-            watch(&dir.join(name));
-        } else if tree.parent().is_some() {
-            watch(tree);
-        }
+    paths.into_iter().find(|p| p.join(name).is_file())
+}
+
+// Also notice new files (a missing assembly companion or a preferred
+// shared library) in a dedicated SDK. Cargo scans watched directories
+// recursively, so only track selected files in system library trees.
+fn watch_sdk(tree: &Path) {
+    let system = [
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/local/lib",
+        "/usr/local/lib64",
+        "/lib",
+        "/lib64",
+        "/opt/homebrew/lib",
+    ];
+    if tree.parent().is_some() && !system.iter().any(|path| tree.starts_with(path)) {
+        watch(tree);
     }
-    found
 }
 
 fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
@@ -243,7 +250,12 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     };
     let mut missing_asm = false;
     for dir in dirs {
-        let paths = if external {
+        if !dir.is_dir() {
+            continue;
+        }
+        let root = external.then(|| sdk_root(dir));
+        let paths = if let Some(root) = root {
+            watch_sdk(root);
             sdk_dirs(dir, false)
         } else {
             vec![dir.to_owned(), dir.join("static")]
@@ -264,7 +276,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 !windows && subdir.join(shared).is_file()
             };
             let asm_dir = if !import && arch == "x86_64" {
-                find_asm(&subdir, asm, external)
+                find_asm(&subdir, asm, root)
             } else {
                 None
             };
