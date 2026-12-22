@@ -40,9 +40,14 @@ endif()
 if(UNIX)
     # The native CLI constructor takes over SIGINT before main(). Retain
     # the solver's flag without modifying the embedding process's signals.
-    list(REMOVE_ITEM sources dllmain.c thpool.c bsthreadpool.cpp)
+    if(NOT "dllmain.c" IN_LIST sources)
+        message(FATAL_ERROR "Cannot identify the CLI signal handler in OnlineCore")
+    endif()
+    list(REMOVE_ITEM sources dllmain.c thpool.c bsthreadpool.cpp
+                             bitmap.c mem.c unicode.c)
     list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/CtrlC.c"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c")
+                        "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c"
+                        "${CMAKE_CURRENT_SOURCE_DIR}/RtlOnline.c")
 endif()
 set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
 
@@ -57,7 +62,7 @@ endif()
 # Exercise the bundled solver independently of the Rust integration tests.
 if(PH_RUST_NATIVE_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     enable_testing()
-    foreach(test IN ITEMS Philox Threadpool)
+    foreach(test IN ITEMS Bitmap Philox Threadpool)
         add_executable(${test}Test "../tests/${test}.c")
         target_link_libraries(${test}Test PRIVATE PerfectHashOnlineCoreStatic)
         target_include_directories(${test}Test PRIVATE

@@ -10,14 +10,19 @@ repository in development or the packaged sources on crates.io. It uses the
 built-in RawDog emitter without LLVM, CUDA or a network source download.
 Install Rust 1.85+, CMake 3.20+ and a C/C++ toolchain. Supported targets are x86_64 and
 aarch64 on Linux and macOS, and x86_64 MSVC on Windows. On Windows use an
-x64 Developer Command Prompt with the Windows SDK and MASM installed.
+x64 Developer Command Prompt with the Windows SDK, MASM and the default
+dynamic MSVC runtime.
 Use a short Cargo target path to avoid Windows path length limits.
 
-To use an existing compatible SDK instead, set either
+To use an existing compatible SDK, use absolute paths and set either
 
 - `PERFECTHASH_PREFIX` to its install prefix, or
 - both `PERFECTHASH_INCLUDE_DIR` and `PERFECTHASH_LIB_DIR` to the directories
   containing `PerfectHash/PerfectHashOnlineJit.h` and the OnlineCore library.
+
+On Windows, set `PERFECTHASH_STATIC=1` for a static SDK or
+`PERFECTHASH_STATIC=0` for an import library if automatic detection is
+ambiguous. Static SDKs also need `PerfectHashAsm.lib`.
 
 Use matching headers and binaries with hash ABI 2, exact lookup and D32
 support. For shared libraries, configure the platform loader to find
@@ -36,7 +41,11 @@ PerfectHashCuda is outside the scope of these bindings.
 
 The crate uses an independent implementation of the Philox-4x32-10
 solver RNG in place of the upstream implementation. The package stages
-it as `vendor/src/PerfectHash/RngPhilox4x32.c`. Native files retain their
-individual notices. See `licenses` for the Apache-2.0 text and the
-ReactOS COPYING and COPYING.ARM files referenced by the Unix compatibility
-sources (`bitmap.c`, `mem.c` and `unicode.c`).
+it as `vendor/src/PerfectHash/RngPhilox4x32.c`. The online Unix build supplies
+its own bitmap operations for graph verification and key statistics.
+It omits the upstream CLI, file handling helpers and their ReactOS imports.
+
+The Rust bindings use BSD-3-Clause. The bundled native sources retain
+their individual notices. The archive includes the Apache-2.0 text in
+`licenses`. The manifest lists those files under
+`package.metadata.perfecthash`.

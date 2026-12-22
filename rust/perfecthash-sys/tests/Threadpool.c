@@ -19,6 +19,7 @@ Abstract:
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -119,6 +120,19 @@ main(
 {
     PH_ONLINE_JIT_CONTEXT *Context;
     int Failed;
+    struct sigaction Initial;
+    struct sigaction Final;
+
+    //
+    // CTest starts a fresh executable. Any application-owned SIGINT
+    // handler would have been reset by exec, but SIG_IGN is inherited.
+    //
+
+    if (sigaction(SIGINT, NULL, &Initial) ||
+        (Initial.sa_handler != SIG_DFL && Initial.sa_handler != SIG_IGN)) {
+        fprintf(stderr, "SIGINT handler installed before main\n");
+        return 1;
+    }
 
     if (setenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "4", 1) ||
         PhOnlineJitOpen(&Context)) {
@@ -126,7 +140,13 @@ main(
     }
     Failed = CheckSolve(Context, 1, 0) ||
              CheckSolve(Context, 4, 0) ||
-             CheckSolve(Context, 4, 1);
+             CheckSolve(Context, 4, 1) ||
+             CheckSolve(Context, 4, 3);
     PhOnlineJitClose(Context);
+    if (sigaction(SIGINT, NULL, &Final) ||
+        Final.sa_handler != Initial.sa_handler) {
+        fprintf(stderr, "SIGINT disposition changed during solve\n");
+        return 1;
+    }
     return Failed;
 }

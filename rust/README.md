@@ -22,13 +22,14 @@ after any change of revision. Development builds continue to use the parent
 source tree. Unset SDK overrides to test the bundled sources.
 
 ```sh
-python3 scripts/stage-vendor.py
+python3 scripts/stage-vendor.py --package
 cargo package --workspace --list --allow-dirty
-cargo package --workspace --allow-dirty
 ```
 
-The explicit manifest include list picks up the staged files. Check the
-package list for the native sources and license. Cargo verifies both archives
+The helper checks the Rust workspace for uncommitted changes, then passes
+`--allow-dirty` because Cargo counts the ignored vendor files as changes.
+The packaged build checks the staged revision against Cargo's Git metadata
+when present. Cargo verifies both archives
 together using a temporary registry for the unpublished sys dependency.
 Neither command uploads anything. Keep the exact dependency in sync and
 release perfecthash-sys first.

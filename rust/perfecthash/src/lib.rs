@@ -47,6 +47,34 @@ pub enum TableMode {
     CompactPilot,
 }
 
+impl TableMode {
+    fn check_count(self, count: usize) -> Result<(), Error> {
+        // CHM rounds the number of edges up to a power of two and uses
+        // twice as many vertices. Both counts must fit in native u32s.
+        let max = match self {
+            Self::Chm01 => 1 << 30,
+            Self::CompactPilot => u32::MAX as usize,
+        };
+        match count {
+            0 => Err(Error::EmptyKeys),
+            n if n > max => Err(Error::TooManyKeys),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[test]
+fn key_count_limits() {
+    for (mode, limit) in [
+        (TableMode::Chm01, 1 << 30),
+        (TableMode::CompactPilot, u32::MAX as usize),
+    ] {
+        assert_eq!(mode.check_count(0), Err(Error::EmptyKeys));
+        assert_eq!(mode.check_count(limit), Ok(()));
+        assert_eq!(mode.check_count(limit + 1), Err(Error::TooManyKeys));
+    }
+}
+
 /// Native JIT selection. The bundled build supports RawDog. Explicit LLVM
 /// requests fail for bipartite Chm01 and CompactPilot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,12 +226,7 @@ impl TableBuilder<'_> {
     /// Solve and compile a nonempty set of distinct keys. The returned table
     /// owns its verification data and has no borrow of the input or context.
     pub fn compile<K: PerfectHashKey>(self, keys: &[K]) -> Result<Table<K>, Error> {
-        if keys.is_empty() {
-            return Err(Error::EmptyKeys);
-        }
-        if keys.len() > u32::MAX as usize {
-            return Err(Error::TooManyKeys);
-        }
+        self.mode.check_count(keys.len())?;
 
         // CHM installs a pointer to stack-local native TLS during creation.
         // Isolate even early initialization failures that bypass TLS cleanup.
@@ -219,7 +242,11 @@ impl TableBuilder<'_> {
         };
         // Both solvers can assign slots in a different order from the input.
         // Packed entries select the native prefetch producer for D32 exact lookup.
-        table.entries = vec![keys[0].entry(MISS); keys.len()];
+        table
+            .entries
+            .try_reserve_exact(keys.len())
+            .map_err(|_| Error::AllocationFailed)?;
+        table.entries.resize(keys.len(), keys[0].entry(MISS));
         let mut slots = [0; 512];
         for chunk in keys.chunks(slots.len()) {
             table.batch(chunk, &mut slots[..chunk.len()])?;

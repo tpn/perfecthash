@@ -9,6 +9,7 @@ use std::fmt;
 pub enum Error {
     EmptyKeys,
     TooManyKeys,
+    AllocationFailed,
     LengthMismatch,
     IncompatibleAbi(u32),
     WorkerUnavailable,
@@ -21,7 +22,8 @@ impl Error {
     pub fn description(&self) -> &'static str {
         match *self {
             Self::EmptyKeys => "a table needs at least one key",
-            Self::TooManyKeys => "too many keys for a 32-bit slot",
+            Self::TooManyKeys => "too many keys for the selected table mode",
+            Self::AllocationFailed => "could not allocate slot verification data",
             Self::LengthMismatch => "query and output lengths differ",
             Self::IncompatibleAbi(_) => "incompatible PerfectHash hash ABI",
             Self::WorkerUnavailable => "could not start table creation thread",

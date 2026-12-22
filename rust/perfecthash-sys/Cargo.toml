@@ -12,9 +12,20 @@ categories = ["external-ffi-bindings", "data-structures"]
 links = "PerfectHashOnlineCore"
 # The staging script places native/Philox.c directly in the vendor tree.
 include = [
-    "src/**", "native/CMakeLists.txt", "native/CtrlC.c", "native/Threadpool.c",
-    "tests/**",
+    "src/**", "native/CMakeLists.txt", "native/CtrlC.c",
+    "native/Threadpool.c", "native/RtlOnline.c", "tests/**",
     "build.rs", "LICENSE", "licenses/**", "README.md", "vendor/**",
+]
+
+# The bindings use the workspace BSD license. Preserve the separate
+# terms of the native sources in the archive and in Cargo metadata.
+[package.metadata.perfecthash]
+bundled-source-licenses = "BSD-3-Clause AND Apache-2.0"
+apache-2-0-files = [
+    "vendor/src/PerfectHash/Downsize128.c",
+    "vendor/src/PerfectHash/PerfectHashCompatView.h",
+    "vendor/include/PerfectHash/PerfectHashCudaDeviceView.cuh",
+    "vendor/include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh",
 ]
 
 [build-dependencies]

@@ -19,7 +19,7 @@ MARKER = ".perfecthash-source"
 RNG = "src/PerfectHash/RngPhilox4x32.c"
 PHILOX = "rust/perfecthash-sys/native/Philox.c"
 
-# These files belong to the CLI and thread pools excluded by our CMake shim.
+# Skip CLI templates and the Unix implementations replaced by the crate.
 OMIT = {
     "Makefile_Makefile_RawCString.h",
     "no_sal2_CHeader_RawCString.h",
@@ -27,6 +27,9 @@ OMIT = {
     "bsthreadpool.cpp",
     "thpool.c",
     "thpool.h",
+    "bitmap.c",
+    "mem.c",
+    "unicode.c",
 }
 
 # CMake checks source lists even for targets excluded from the default build.
@@ -55,7 +58,17 @@ SOURCES = [
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT)
-    output = parser.parse_args().output
+    parser.add_argument("--package", action="store_true",
+                        help="Stage and verify both Cargo archives in one step")
+    args = parser.parse_args()
+    output = args.output
+    if args.package:
+        if output != DEFAULT:
+            parser.error("--package requires the default vendor directory")
+        if subprocess.check_output(
+            ["git", "status", "--porcelain", "--", "rust"], cwd=ROOT
+        ):
+            parser.error("Commit the Rust workspace changes before packaging")
     if output.is_symlink() or (output.exists() and not (output / MARKER).is_file()):
         parser.error(f"Refusing to replace unmanaged directory {output}")
 
@@ -64,7 +77,8 @@ def main():
         ["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, text=True
     ).strip()
     archive = subprocess.check_output(
-        ["git", "archive", "--format=zip", revision, "--", *SOURCES], cwd=ROOT
+        ["git", "-c", "core.autocrlf=false", "archive", "--format=zip",
+         revision, "--", *SOURCES], cwd=ROOT
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -86,7 +100,11 @@ def main():
         if output.exists():
             shutil.rmtree(output)
         staged.rename(output)
-    print(f"Staged PerfectHash sources in {output}")
+    print(f"Staged PerfectHash sources in {output}", flush=True)
+    if args.package:
+        # Cargo counts the explicitly included, ignored vendor files as dirty.
+        subprocess.run(["cargo", "package", "--workspace", "--allow-dirty"],
+                       cwd=ROOT / "rust", check=True)
 
 
 if __name__ == "__main__":
