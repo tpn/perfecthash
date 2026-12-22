@@ -28,6 +28,11 @@ PH_BEGIN_CODE macro SectionName
 SectionName segment align(16) alias('.text$mn$00') 'CODE'
         endm
 
+;
+; Static leaves preserve RSP and nonvolatile registers.  They need no
+; unwind record.  Align their entries without a six-byte hotpatch pad.
+;
+
 LEAF_ENTRY macro Routine, SectionName, OmitPadding
         PH_BEGIN_CODE SectionName
         ifb <OmitPadding>
