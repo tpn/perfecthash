@@ -22,6 +22,7 @@ Abstract:
 
 #include "stdafx.h"
 #include "bsthreadpool.h"
+#include <stdint.h>
 
 //
 // Forward definition of various callbacks we implement in this module.
