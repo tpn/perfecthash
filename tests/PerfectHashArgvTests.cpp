@@ -397,8 +397,26 @@ TEST_F(PerfectHashArgvTests, Native64IndexDispatch) {
   PERFECT_HASH_KEYS_LOAD_FLAGS LoadFlags = {};
   LoadFlags.DisableImplicitKeyDownsizing = TRUE;
   ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
-  for (bool Force32 : {false, true}) {
-    SCOPED_TRACE(::testing::Message() << "Force32=" << Force32);
+  // The multipliers expand to 0x910a2dec00000001 and 0x31b49c251c000001.
+  // Pin both seeds and check the actual vertices for key 1, including
+  // the second-bank offset for each disjoint layout.
+  const struct _NATIVE_HASH_CASE {
+    PERFECT_HASH_HASH_FUNCTION_ID Hash;
+    bool Force32;
+    bool Bipartite;
+    bool FastRange;
+    ULONG Shift;
+    ULONG First;
+    ULONG Second;
+  } Cases[] = {
+      {PerfectHashHashMultiplyShiftRXFunctionId, false, false, false, 28, 9, 3},
+      {PerfectHashHashMultiplyShiftRXFunctionId, true, false, false, 28, 9, 3},
+      {PerfectHashHashMultiplyShiftRXFunctionId, true, true, false, 29, 4, 9},
+      {PerfectHashHashMultiplyShiftRFunctionId, false, true, true, 0x1c1c, 1, 17},
+  };
+  for (const auto &Case : Cases) {
+    SCOPED_TRACE(::testing::Message() << "Force32=" << Case.Force32
+                                      << " Shift=" << Case.Shift);
     ASSERT_NO_FATAL_FAILURE(OpenRetryTable(File, sizeof(ULONGLONG), &LoadFlags));
     PERFECT_HASH_KEYS_FLAGS KeyFlags = {};
     ASSERT_EQ(S_OK, retryKeys_->Vtbl->GetFlags(retryKeys_, sizeof(KeyFlags),
@@ -410,23 +428,45 @@ TEST_F(PerfectHashArgvTests, Native64IndexDispatch) {
     Flags.NoFileIo = TRUE;
     Flags.Quiet = TRUE;
     Flags.HashAllKeysFirst = TRUE;
-    Flags.DoNotTryUseHash16Impl = Force32;
+    Flags.DoNotTryUseHash16Impl = Case.Force32;
+    Flags.UseBipartiteGraph = Case.Bipartite;
+    Flags.UseFastRange = Case.FastRange;
+    ULONG Seeds[] = {1, 0x1c000001, Case.Shift};
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[2] = {};
+    Params[0].Id = TableCreateParameterSeedsId;
+    Params[0].AsValueArray.Values = Seeds;
+    Params[0].AsValueArray.NumberOfValues = 3;
+    Params[0].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+    Params[1].Id = TableCreateParameterFixedAttemptsId;
+    Params[1].AsULong = 1;
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters = {};
+    Parameters.SizeOfStruct = sizeof(Parameters);
+    Parameters.NumberOfElements = 2;
+    Parameters.Params = Params;
     ASSERT_EQ(S_OK, Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
-                                 PerfectHashHashMultiplyShiftRXFunctionId,
-                                 PerfectHashAndMaskFunctionId, retryKeys_,
-                                 &Flags, nullptr));
+                                 Case.Hash, PerfectHashAndMaskFunctionId,
+                                 retryKeys_, &Flags, &Parameters));
 
     PERFECT_HASH_TABLE_FLAGS Actual = {};
     ASSERT_EQ(S_OK, Vtbl->GetFlags(retryTable_, sizeof(Actual), &Actual));
-    EXPECT_EQ(Actual.AssignedElementSizeInBits << 3, Force32 ? 32u : 16u);
+    EXPECT_EQ(Actual.AssignedElementSizeInBits << 3, Case.Force32 ? 32u : 16u);
     ASSERT_NE(Vtbl->Index, nullptr);
     EXPECT_EQ(Vtbl->FastIndex, nullptr);
-    EXPECT_EQ(Vtbl->SlowIndex, Force32 ? Vtbl->Index : nullptr);
+    EXPECT_EQ(Vtbl->SlowIndex, Case.Force32 ? Vtbl->Index : nullptr);
 
-    // The public Index method accepts only the representable members.
+    const ULONGLONG Expected = (ULONGLONG{Case.Second} << 32) | Case.First;
+    EXPECT_EQ(Expected, Vtbl->HashEx(retryTable_, 1));
+
+    // The public runtime methods take only representable members.
     ULONG Rank = 0;
     for (ULONG Member : Members) {
       ULONG Index = ~0u;
+      ULONGLONG Hash = 0;
+      ULONGLONG Seeded = 0;
+      ASSERT_EQ(S_OK, Vtbl->Hash(retryTable_, Member, &Hash));
+      EXPECT_EQ(Hash, Vtbl->HashEx(retryTable_, Member));
+      ASSERT_EQ(S_OK, Vtbl->SeededHash(retryTable_, Member, 3, Seeds, &Seeded));
+      EXPECT_EQ(Hash, Seeded);
       ASSERT_EQ(S_OK, Vtbl->Index(retryTable_, Member, &Index));
       EXPECT_EQ(Index, Rank);
       ++Rank;

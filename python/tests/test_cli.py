@@ -145,22 +145,29 @@ def test_offline_text_key_options(command: str, width: int | None) -> None:
 
 
 @pytest.mark.parametrize("command", ["create", "bulk-create"])
-def test_offline_width_rejects_invalid_values(command: str) -> None:
-    result = runner.invoke(
-        app,
-        [
-            command,
-            "keys",
-            "out",
-            "--hash-function",
-            "MultiplyShiftR",
-            "--key-size-bytes",
-            "3",
-            "--emit-c-argv",
-        ],
-    )
-    assert result.exit_code == 2
-    assert "must be 1, 2, 4 or 8" in result.output
+@pytest.mark.parametrize("width", ["3", "0", "-1", "4294967300", "no", None])
+def test_offline_width_rejects_invalid_values(
+    command: str, width: str | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [
+        command,
+        "keys",
+        "out",
+        "--hash-function",
+        "MultiplyShiftR",
+        "--emit-c-argv",
+        "--key-size-bytes",
+    ]
+    if width is not None:
+        args.append(width)
+    assert main(args) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "--key-size-bytes" in captured.err
+    if width == "no":
+        assert "integer" in captured.err
+    elif width is not None:
+        assert "must be 1, 2, 4 or 8" in captured.err
 
 
 def test_create_dry_run_renders_resolved_command(

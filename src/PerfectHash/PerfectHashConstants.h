@@ -153,6 +153,9 @@ extern const STRING NtTypeNames[];
 
 extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexImplChm01;
 extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndex16ImplChm01;
+extern PERFECT_HASH_TABLE_HASH PerfectHashTableHashNative64ImplChm01;
+extern PERFECT_HASH_TABLE_HASH_EX PerfectHashTableHashExNative64ImplChm01;
+extern PERFECT_HASH_TABLE_SEEDED_HASH PerfectHashTableSeededHashNative64Chm01;
 extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexNative64ImplChm01;
 extern const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE BipartiteIndexImplStringTuples[];
 extern const BYTE NumberOfBipartiteIndexImplStrings;
@@ -250,6 +253,9 @@ CompletePerfectHashTableInitialization(
             MaskFunctionId == PerfectHashAndMaskFunctionId &&
             (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
              HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId)) {
+            Vtbl->Hash = PerfectHashTableHashNative64ImplChm01;
+            Vtbl->HashEx = PerfectHashTableHashExNative64ImplChm01;
+            Vtbl->SeededHash = PerfectHashTableSeededHashNative64Chm01;
             Vtbl->Index = PerfectHashTableIndexNative64ImplChm01;
             if (Table->State.UsingAssigned16 == FALSE) {
                 Vtbl->SlowIndex = Vtbl->Index;

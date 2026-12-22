@@ -776,13 +776,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args == []:
         args = ["--help"]
 
-    result: object = app(
-        prog_name="ph",
-        args=args,
-        standalone_mode=False,
-    )
-
-    if isinstance(result, int):
-        return result
-
+    # Let Typer render usage errors, including options with missing values.
+    # The console script and callers of main() both expect an integer.
+    try:
+        app(prog_name="ph", args=args)
+    except SystemExit as exc:
+        if isinstance(exc.code, int):
+            return exc.code
+        raise
     return 0
