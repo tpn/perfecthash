@@ -238,16 +238,18 @@ def test_persistent_dense_u64_export(
 @pytest.mark.parametrize(
     ("count", "and_bytes", "range_bytes"),
     [
-        # Initial Assigned sizes from native bipartite and FastRange builds.
-        (4, 32, 64),
-        (7, 32, 64),
-        (8, 32, 128),
-        (9, 64, 128),
-        (22, 128, 128),
-        (23, 128, 192),
+        # Initial byte sizes of generated C arrays before any resize.
+        (4, 16, 64),
+        (7, 16, 64),
+        (8, 16, 128),
+        (9, 32, 128),
+        (22, 64, 128),
+        (23, 64, 192),
+        (128, 256, 576),
+        (129, 1024, 576),
         (32_767, 131_072, 137_664),
-        (32_768, 262_144, 137_664),
-        (65_536, 524_288, 275_328),
+        (32_768, 131_072, 137_664),
+        (65_536, 262_144, 275_328),
         (65_537, 1_048_576, 550_656),
     ],
 )
@@ -264,6 +266,18 @@ def test_offline_native_u64_dimensions(
     assert rec.selected_footprint.index_bytes == (
         range_bytes if rec.fast_range else and_bytes
     )
+
+
+@pytest.mark.parametrize(
+    "count,size",
+    [(128, 512), (32_767, 131_072), (32_768, 262_144), (65_536, 524_288)],
+)
+def test_runtime_and_storage(count: int, size: int) -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "online-jit", "key_domain": "u32-nonzero"},
+        key_count=count,
+    )
+    assert next(fp.index_bytes for fp in rec.footprints if fp.id == "chm-and") == size
 
 
 @pytest.mark.parametrize(
@@ -677,7 +691,18 @@ def test_javascript_engine_matches_python_engine() -> None:
                 "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-dense"},
                 "key_count": count,
             }
-            for count in (4, 8, 23, 32_767, 32_768, 2_000_000_000)
+            for count in (
+                4,
+                8,
+                23,
+                128,
+                129,
+                32_767,
+                32_768,
+                65_536,
+                65_537,
+                2_000_000_000,
+            )
         ],
         {
             "answers": {

@@ -175,16 +175,20 @@
   }
 
   function computeFootprints(
-    keyCount, keyDomain, checked, selectedId, isCuda, pythonTable, dictionaryExport, andOverflow
+    keyCount, keyDomain, checked, selectedId, isCuda, pythonTable,
+    offlineCodegen, dictionaryExport, andOverflow
   ) {
     const n = Math.max(1, keyCount);
     let verifyElem = checked ? keyVerifyWidth(keyDomain) : 0;
     if (pythonTable) verifyElem *= 2;
     const verifyBytes = n * verifyElem;
 
-    const andVertices = 2 * nextPowerOfTwo(n);
-    const andElem = n <= 32767 ? 2 : 4;
-    const andIndexBytes = andVertices * andElem;
+    const edges = nextPowerOfTwo(n);
+    // Generated C uses GetContainingType on the initial edge count.
+    const andElem = offlineCodegen
+      ? (edges <= 128 ? 1 : edges <= 65536 ? 2 : 4)
+      : (n <= 32767 ? 2 : 4);
+    const andIndexBytes = 2 * edges * andElem;
 
     const frVertices = fastrangeVertices(n);
     const frElem = n <= 65536 ? 2 : 4;
@@ -1121,6 +1125,7 @@
       layoutId,
       isCuda,
       pythonTable,
+      lifecycle === "offline-codegen",
       dictionaryExport,
       andOverflow
     );

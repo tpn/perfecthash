@@ -268,6 +268,7 @@ def _compute_footprints(
     selected_id: str,
     is_cuda: bool,
     python_table: bool,
+    offline_codegen: bool,
     dictionary_export: bool,
     and_overflow: bool,
 ) -> list[FootprintVariant]:
@@ -278,9 +279,13 @@ def _compute_footprints(
         verify_elem *= 2
     verify_bytes = n * verify_elem
 
-    and_vertices = 2 * _next_power_of_two(n)
-    and_elem = 2 if n <= 32_767 else 4
-    and_index_bytes = and_vertices * and_elem
+    edges = _next_power_of_two(n)
+    if offline_codegen:
+        # Generated C uses GetContainingType on the initial edge count.
+        and_elem = 1 if edges <= 128 else 2 if edges <= 65_536 else 4
+    else:
+        and_elem = 2 if n <= 32_767 else 4
+    and_index_bytes = 2 * edges * and_elem
 
     fr_vertices = _fastrange_vertices(n)
     fr_elem = 2 if n <= 65536 else 4
@@ -982,6 +987,7 @@ def advise_configuration(
         selected_id=layout_id,
         is_cuda=is_cuda,
         python_table=python_table,
+        offline_codegen=lifecycle == "offline-codegen",
     )
     selected_fp = next((fp for fp in footprints if fp.selected), footprints[0])
 

@@ -6,9 +6,9 @@ PerfectHash provides two complementary algorithm families—2-part acyclic hyper
 
 | Layout | Output slot range | Typical index size | Supports key `0`? | Native full-width `uint64_t`? | Best when |
 |---|---|---|---|---|---|
-| `Chm01` / `Chm02` Classic (`And`) |Order-preserved `[0, N)` (or `[0, 2^k)`) | $2 \times \text{pow2}(N)$ elements (`uint16_t` $\le 16\text{K}$ keys, else `uint32_t`) | Only if `0` does not self-loop | Via $\le 32$-bit downsizing | Small static tables ($\le 16,384$ non-zero keys) needing ~6-cycle scalar latency |
-| `Chm01` / `Chm02` `--UseBipartiteGraph` | Order-preserved `[0, N)` | $2 \times \text{pow2}(N)$ elements | **Yes** | Via $\le 32$-bit downsizing | Power-of-two masking where literal `0` can appear or odd cycles/self-loops hurt solve rate |
-| `Chm01` / `Chm02` `--UseFastRange` | Order-preserved `[0, N)` | $\approx 2.10 N$ elements (`uint16_t` up to **$65,536$ keys**, else `uint32_t`) | **Yes** (implies bipartite) | Via $\le 32$-bit downsizing | General CHM default above 16K keys; eliminates $4\times$ power-of-two memory cliffs |
+| `Chm01` / `Chm02` Classic (`And`) |Order-preserved `[0, N)` (or `[0, 2^k)`) | $2 \times \text{pow2}(N)$ elements | Only if `0` does not self-loop | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | Small static tables ($\le 16,384$ non-zero keys) needing ~6-cycle scalar latency |
+| `Chm01` / `Chm02` `--UseBipartiteGraph` | Order-preserved `[0, N)` | $2 \times \text{pow2}(N)$ elements | **Yes** | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | Power-of-two masking where literal `0` can appear or odd cycles/self-loops hurt solve rate |
+| `Chm01` / `Chm02` `--UseFastRange` | Order-preserved `[0, N)` | $\approx 2.10 N$ elements (`uint16_t` up to **$65,536$ keys**, else `uint32_t`) | **Yes** (implies bipartite) | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | General CHM default above 16K keys; eliminates $4\times$ power-of-two memory cliffs |
 | `CompactPilot` (`PilotMphf`) | Dense minimal `[0, N)` | **~2.65–2.68 bits/key** (`uint8_t Pilots[]` + `uint32_t Remap[]`) | **Yes** | **Yes** (full 64-bit entropy) | Large key sets, full-entropy 64-bit keys, GPU shared-memory/L2 tables, and persistent `mmap` |
 
 : PerfectHash table layouts and trade-offs. {#tbl-algorithms}
@@ -31,7 +31,7 @@ Every lookup executes two independent array loads with zero pointer chasing and 
 In classic CHM (`And` without bipartite partitioning), $v_1$ and $v_2$ both draw from $[0, V)$. Two subtleties follow:
 
 1. **Literal key `0`**: Purely multiplicative/shift/rotate hashes map `0` to `(0, 0)`, creating an immediate self-loop ($v_1 == v_2$).
-2. **`Assigned16` boundary**: Because internal `GraphImpl=3` reserves sentinel `USHORT` values above `65,534`, power-of-two `And` uses 2-byte `uint16_t` assignments up to $V = 32,768$ ($N \le 16,384$ keys), jumping to 4-byte `uint32_t` assignments at $N = 16,385$.
+2. **Entry width** depends on the output. With default settings and no resize, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.
 
 Adding **`--UseBipartiteGraph`** (`--Bipartite`, or `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`) splits the vertex array into two disjoint halves:
 
@@ -43,9 +43,9 @@ Self-loops ($v_1 == v_2$) and odd-length cycles become structurally impossible, 
 
 ### Eliminating power-of-two cliffs with `--UseFastRange`
 
-Power-of-two sizing suffers a sharp **$4\times$ memory cliff** right past powers of two. At $N = 65,537 = 2^{16} + 1$ keys:
+Consider the generated C index arrays for $N = 65,537 = 2^{16} + 1$ keys, before any resize.
 
-- Classic `And` rounds up to $2^{17} = 131,072$, doubles to $V = 262,144$ vertices, and widens from `uint16_t` to `uint32_t`—jumping from **64 KiB** (at 16,384 keys) and **512 KiB** (at 65,536 keys) to **1,024 KiB** (`128 bits/key`).
+- Classic `And` rounds up to $2^{17} = 131,072$ edges and doubles that to $V = 262,144$ vertices. The entry width also doubles. Adding one key increases the array from **256 KiB** to **1,024 KiB**.
 - **`--UseFastRange`** (`--FastRange`, or `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE`) replaces power-of-two bitmasks with Lemire's `FastRange32` high-multiply range reduction:
   $$
   v_1(x) = \left\lfloor \frac{h_1(x) \cdot (V/2)}{2^{32}} \right\rfloor, \qquad v_2(x) = \frac{V}{2} + \left\lfloor \frac{h_2(x) \cdot (V/2)}{2^{32}} \right\rfloor
