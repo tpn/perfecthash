@@ -4,7 +4,10 @@
 add_library(PhDict STATIC PhDict.c Lookup.c File.c PhDictInternal.h)
 add_library(PerfectHash::PhDict ALIAS PhDict)
 set_target_properties(PhDict PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_compile_features(PhDict INTERFACE cxx_std_17)
+# Older CMake versions reject a C++ feature in a C-only project. Check
+# the consumer's compiler at generation time, including late enable_language.
+target_compile_features(PhDict INTERFACE
+    "$<$<BOOL:$<CXX_COMPILER_ID>>:cxx_std_17>")
 target_link_libraries(PhDict PUBLIC PerfectHashOnlineCore)
 
 if(UNIX AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
