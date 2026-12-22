@@ -41,7 +41,7 @@ jobs:
             env_file: conda/environments/dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm
     env:
-      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -103,7 +103,7 @@ jobs:
     env:
       PERFECTHASH_ENABLE_NATIVE_ARCH: "OFF"
       WHEEL_MACOS_TARGET: "14.0"
-      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -161,7 +161,7 @@ jobs:
     name: windows-x86_64-${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     runs-on: windows-latest
     env:
-      RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -225,7 +225,7 @@ jobs:
     name: github-release
     runs-on: ubuntu-24.04
     needs: [linux, macos, windows]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
     steps:
@@ -253,7 +253,7 @@ jobs:
     name: publish-testpypi
     runs-on: ubuntu-24.04
     needs: [linux, macos, windows]
-    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.profile == 'full')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.profile == 'full')
     environment:
       name: testpypi
       url: https://test.pypi.org/project/tpn-perfecthash/
@@ -301,7 +301,7 @@ jobs:
     name: publish-pypi
     runs-on: ubuntu-24.04
     needs: [publish_testpypi]
-    if: startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     environment:
       name: pypi
       url: https://pypi.org/project/tpn-perfecthash/

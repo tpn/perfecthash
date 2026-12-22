@@ -105,13 +105,13 @@ The release workflow now has two Python publication jobs:
 
 Behavior:
 
-- `publish-testpypi` runs for release tags and for manual `workflow_dispatch`
+- `publish-testpypi` runs for release tag pushes and for manual `workflow_dispatch`
   runs of the `full` profile.
 - Manual builds require an explicit version (`vX.Y.Z` or `X.Y.Z`) so native
   archives and wheels share the same staging directory. Use a unique version
-  for TestPyPI.
-- `publish-pypi` runs only for release tags, and only after `publish-testpypi`
-  succeeds.
+  for TestPyPI. Manually selecting a tag still uses the supplied version.
+- Only release tag pushes create a GitHub release or run `publish-pypi`.
+  The PyPI job requires `publish-testpypi` to succeed first.
 - Both jobs publish bundled wheels only.
 - `publish-pypi` uses the GitHub `pypi` environment; require manual approval on
   that environment.
