@@ -125,57 +125,63 @@ static void  bsem_wait(struct bsem *bsem_p);
 
 
 /* Initialise thread pool */
-struct thpool_* thpool_init(int num_threads){
+struct thpool_ *
+thpool_init(
+    int NumberOfThreads
+    )
+{
+    thpool_ *Pool;
+    int Index;
 
-	threads_on_hold   = 0;
-	threads_keepalive = 1;
+    threads_on_hold   = 0;
+    threads_keepalive = 1;
 
-	if (num_threads < 0){
-		num_threads = 0;
-	}
+    if (NumberOfThreads < 0) {
+        NumberOfThreads = 0;
+    }
 
-	/* Make new thread pool */
-	thpool_* thpool_p;
-	thpool_p = (struct thpool_*)malloc(sizeof(struct thpool_));
-	if (thpool_p == NULL){
-		err("thpool_init(): Could not allocate memory for thread pool\n");
-		return NULL;
-	}
-	thpool_p->num_threads_alive   = 0;
-	thpool_p->num_threads_working = 0;
+    /* Make new thread pool */
+    Pool = (struct thpool_*)malloc(sizeof(struct thpool_));
+    if (Pool == NULL) {
+        err("thpool_init(): Could not allocate memory for thread pool\n");
+        return NULL;
+    }
+    Pool->num_threads_alive   = 0;
+    Pool->num_threads_working = 0;
 
-	/* Initialise the job queue */
-	if (jobqueue_init(&thpool_p->jobqueue) == -1){
-		err("thpool_init(): Could not allocate memory for job queue\n");
-		free(thpool_p);
-		return NULL;
-	}
+    /* Initialise the job queue */
+    if (jobqueue_init(&Pool->jobqueue) == -1) {
+        err("thpool_init(): Could not allocate memory for job queue\n");
+        free(Pool);
+        return NULL;
+    }
 
-	/* Make threads in pool */
-	thpool_p->threads = (struct thread**)malloc(num_threads * sizeof(struct thread *));
-	if (thpool_p->threads == NULL){
-		err("thpool_init(): Could not allocate memory for threads\n");
-		jobqueue_destroy(&thpool_p->jobqueue);
-		free(thpool_p);
-		return NULL;
-	}
+    /* Make threads in pool */
+    Pool->threads = (struct thread **)malloc(NumberOfThreads *
+                                             sizeof(struct thread *));
+    if (Pool->threads == NULL) {
+        err("thpool_init(): Could not allocate memory for threads\n");
+        jobqueue_destroy(&Pool->jobqueue);
+        free(Pool);
+        return NULL;
+    }
 
-	pthread_mutex_init(&(thpool_p->thcount_lock), NULL);
-	pthread_cond_init(&thpool_p->threads_all_idle, NULL);
+    pthread_mutex_init(&(Pool->thcount_lock), NULL);
+    pthread_cond_init(&Pool->threads_all_idle, NULL);
 
-	/* Thread init */
-	int n;
-	for (n=0; n<num_threads; n++){
-		thread_init(thpool_p, &thpool_p->threads[n], n);
+    /* Thread init */
+    for (Index = 0; Index < NumberOfThreads; Index++) {
+        thread_init(Pool, &Pool->threads[Index], Index);
 #if THPOOL_DEBUG
-			printf("THPOOL_DEBUG: Created thread %d in pool \n", n);
+        printf("THPOOL_DEBUG: Created thread %d in pool \n", Index);
 #endif
-	}
+    }
 
-	/* Wait for threads to initialize */
-	while (thpool_p->num_threads_alive != num_threads) {}
+    /* Wait for threads to initialize */
+    while (Pool->num_threads_alive != NumberOfThreads) {
+    }
 
-	return thpool_p;
+    return Pool;
 }
 
 
@@ -211,41 +217,52 @@ void thpool_wait(thpool_* thpool_p){
 
 
 /* Destroy the threadpool */
-void thpool_destroy(thpool_* thpool_p){
-	/* No need to destroy if it's NULL */
-	if (thpool_p == NULL) return ;
+void
+thpool_destroy(
+    thpool_ *Pool
+    )
+{
+    volatile int ThreadCount;
+    double Timeout;
+    time_t Start;
+    time_t End;
+    double Elapsed;
+    int Index;
 
-	volatile int threads_total = thpool_p->num_threads_alive;
+    /* No need to destroy if it's NULL */
+    if (Pool == NULL) {
+        return;
+    }
 
-	/* End each thread 's infinite loop */
-	threads_keepalive = 0;
+    ThreadCount = Pool->num_threads_alive;
 
-	/* Give one second to kill idle threads */
-	double TIMEOUT = 1.0;
-	time_t start, end;
-	double tpassed = 0.0;
-	time (&start);
-	while (tpassed < TIMEOUT && thpool_p->num_threads_alive){
-		bsem_post_all(thpool_p->jobqueue.has_jobs);
-		time (&end);
-		tpassed = difftime(end,start);
-	}
+    /* End each thread 's infinite loop */
+    threads_keepalive = 0;
 
-	/* Poll remaining threads */
-	while (thpool_p->num_threads_alive){
-		bsem_post_all(thpool_p->jobqueue.has_jobs);
-		sleep(1);
-	}
+    /* Give one second to kill idle threads */
+    Timeout = 1.0;
+    Elapsed = 0.0;
+    time(&Start);
+    while (Elapsed < Timeout && Pool->num_threads_alive) {
+        bsem_post_all(Pool->jobqueue.has_jobs);
+        time(&End);
+        Elapsed = difftime(End, Start);
+    }
 
-	/* Job queue cleanup */
-	jobqueue_destroy(&thpool_p->jobqueue);
-	/* Deallocs */
-	int n;
-	for (n=0; n < threads_total; n++){
-		thread_destroy(thpool_p->threads[n]);
-	}
-	free(thpool_p->threads);
-	free(thpool_p);
+    /* Poll remaining threads */
+    while (Pool->num_threads_alive) {
+        bsem_post_all(Pool->jobqueue.has_jobs);
+        sleep(1);
+    }
+
+    /* Job queue cleanup */
+    jobqueue_destroy(&Pool->jobqueue);
+    /* Deallocs */
+    for (Index = 0; Index < ThreadCount; Index++) {
+        thread_destroy(Pool->threads[Index]);
+    }
+    free(Pool->threads);
+    free(Pool);
 }
 
 
@@ -321,73 +338,79 @@ static void thread_hold(int sig_id) {
 * @param  thread        thread that will run this function
 * @return nothing
 */
-static void* thread_do(struct thread* thread_p){
+static
+void *
+thread_do(
+    struct thread *Thread
+    )
+{
+    char ThreadName[16] = {0};
+    thpool_ *Pool;
+    struct sigaction Action;
 
-	/* Set thread name for profiling and debugging */
-	char thread_name[16] = {0};
-	snprintf(thread_name, 16, "thpool-%d", thread_p->id);
+    /* Set thread name for profiling and debugging */
+    snprintf(ThreadName, 16, "thpool-%d", Thread->id);
 
 #if defined(__linux__)
-	/* Use prctl instead to prevent using _GNU_SOURCE flag and implicit declaration */
-	prctl(PR_SET_NAME, thread_name);
+    /* Use prctl instead to prevent using _GNU_SOURCE flag and implicit declaration */
+    prctl(PR_SET_NAME, ThreadName);
 #elif defined(__APPLE__) && defined(__MACH__)
-	pthread_setname_np(thread_name);
+    pthread_setname_np(ThreadName);
 #else
-	err("thread_do(): pthread_setname_np is not supported on this system");
+    err("thread_do(): pthread_setname_np is not supported on this system");
 #endif
 
-	/* Assure all threads have been created before starting serving */
-	thpool_* thpool_p = thread_p->thpool_p;
+    Pool = Thread->thpool_p;
 
-	/* Register signal handler */
-	struct sigaction act;
-	sigemptyset(&act.sa_mask);
-	act.sa_flags = 0;
-	act.sa_handler = thread_hold;
-	if (sigaction(SIGUSR1, &act, NULL) == -1) {
-		err("thread_do(): cannot handle SIGUSR1");
-	}
+    /* Register signal handler */
+    sigemptyset(&Action.sa_mask);
+    Action.sa_flags = 0;
+    Action.sa_handler = thread_hold;
+    if (sigaction(SIGUSR1, &Action, NULL) == -1) {
+        err("thread_do(): cannot handle SIGUSR1");
+    }
 
-	/* Mark thread as alive (initialized) */
-	pthread_mutex_lock(&thpool_p->thcount_lock);
-	thpool_p->num_threads_alive += 1;
-	pthread_mutex_unlock(&thpool_p->thcount_lock);
+    /* Mark thread as alive (initialized) */
+    pthread_mutex_lock(&Pool->thcount_lock);
+    Pool->num_threads_alive += 1;
+    pthread_mutex_unlock(&Pool->thcount_lock);
 
-	while(threads_keepalive){
+    while (threads_keepalive) {
 
-		bsem_wait(thpool_p->jobqueue.has_jobs);
+        bsem_wait(Pool->jobqueue.has_jobs);
 
-		if (threads_keepalive){
+        if (threads_keepalive) {
+            void (*Function)(void *);
+            void *Argument;
+            job *Job;
 
-			pthread_mutex_lock(&thpool_p->thcount_lock);
-			thpool_p->num_threads_working++;
-			pthread_mutex_unlock(&thpool_p->thcount_lock);
+            pthread_mutex_lock(&Pool->thcount_lock);
+            Pool->num_threads_working++;
+            pthread_mutex_unlock(&Pool->thcount_lock);
 
-			/* Read job from queue and execute it */
-			void (*func_buff)(void*);
-			void*  arg_buff;
-			job* job_p = jobqueue_pull(&thpool_p->jobqueue);
-			if (job_p) {
-				func_buff = job_p->function;
-				arg_buff  = job_p->arg;
-				func_buff(arg_buff);
-				free(job_p);
-			}
+            /* Read job from queue and execute it */
+            Job = jobqueue_pull(&Pool->jobqueue);
+            if (Job) {
+                Function = Job->function;
+                Argument = Job->arg;
+                Function(Argument);
+                free(Job);
+            }
 
-			pthread_mutex_lock(&thpool_p->thcount_lock);
-			thpool_p->num_threads_working--;
-			if (!thpool_p->num_threads_working) {
-				pthread_cond_signal(&thpool_p->threads_all_idle);
-			}
-			pthread_mutex_unlock(&thpool_p->thcount_lock);
+            pthread_mutex_lock(&Pool->thcount_lock);
+            Pool->num_threads_working--;
+            if (!Pool->num_threads_working) {
+                pthread_cond_signal(&Pool->threads_all_idle);
+            }
+            pthread_mutex_unlock(&Pool->thcount_lock);
 
-		}
-	}
-	pthread_mutex_lock(&thpool_p->thcount_lock);
-	thpool_p->num_threads_alive --;
-	pthread_mutex_unlock(&thpool_p->thcount_lock);
+        }
+    }
+    pthread_mutex_lock(&Pool->thcount_lock);
+    Pool->num_threads_alive--;
+    pthread_mutex_unlock(&Pool->thcount_lock);
 
-	return NULL;
+    return NULL;
 }
 
 
@@ -465,32 +488,38 @@ static void jobqueue_push(jobqueue* jobqueue_p, struct job* newjob){
 /* Get first job from queue(removes it from queue)
  * Notice: Caller MUST hold a mutex
  */
-static struct job* jobqueue_pull(jobqueue* jobqueue_p){
+static
+struct job *
+jobqueue_pull(
+    jobqueue *Queue
+    )
+{
+    job *Job;
 
-	pthread_mutex_lock(&jobqueue_p->rwmutex);
-	job* job_p = jobqueue_p->front;
+    pthread_mutex_lock(&Queue->rwmutex);
+    Job = Queue->front;
 
-	switch(jobqueue_p->len){
+    switch (Queue->len) {
 
-		case 0:  /* if no jobs in queue */
-		  			break;
+        case 0:  /* if no jobs in queue */
+            break;
 
-		case 1:  /* if one job in queue */
-					jobqueue_p->front = NULL;
-					jobqueue_p->rear  = NULL;
-					jobqueue_p->len = 0;
-					break;
+        case 1:  /* if one job in queue */
+            Queue->front = NULL;
+            Queue->rear  = NULL;
+            Queue->len = 0;
+            break;
 
-		default: /* if >1 jobs in queue */
-					jobqueue_p->front = job_p->prev;
-					jobqueue_p->len--;
-					/* more than one job in queue -> post it */
-					bsem_post(jobqueue_p->has_jobs);
+        default: /* if >1 jobs in queue */
+            Queue->front = Job->prev;
+            Queue->len--;
+            /* more than one job in queue -> post it */
+            bsem_post(Queue->has_jobs);
 
-	}
+    }
 
-	pthread_mutex_unlock(&jobqueue_p->rwmutex);
-	return job_p;
+    pthread_mutex_unlock(&Queue->rwmutex);
+    return Job;
 }
 
 
