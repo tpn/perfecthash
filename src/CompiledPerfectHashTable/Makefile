@@ -59,9 +59,10 @@ endif
 # Expand the fragment's settings now, leaving automatic variables and
 # user-supplied command flags for make to expand when it runs the recipe.
 define table_rules
+ifeq ($(filter $(CLEAN_ONLY),$(TARGET)),)
 all: $(TARGET_DIR)/$(TARGET)
 
-$(BUILD_DIR)/$(TARGET)/%.o: %.c Makefile main.mk $(1)
+$(objdir)/%.o: %.c Makefile main.mk $(1)
 	@mkdir -p "$$(@D)"
 	$$(CC) $$(CPPFLAGS) $$(CFLAGS) $(TGT_CFLAGS) \
 	    $(addprefix -I,$(INCDIRS) $(SRC_INCDIRS)) -MMD -MP -c "$$<" -o "$$@"
@@ -69,18 +70,25 @@ $(BUILD_DIR)/$(TARGET)/%.o: %.c Makefile main.mk $(1)
 $(TARGET_DIR)/$(TARGET): $(objects) $(addprefix $(TARGET_DIR)/,$(TGT_PREREQS))
 	@mkdir -p "$$(@D)"
 ifeq ($(suffix $(TARGET)),.a)
-	$$(AR) $$(ARFLAGS) "$$@" $(objects)
+	$$(RM) "$$@.tmp"
+	$$(AR) $$(ARFLAGS) "$$@.tmp" $(objects)
+	mv -f "$$@.tmp" "$$@"
 else
 	$$(CC) $$(LDFLAGS) $(TGT_LDFLAGS) $(if $(filter %.so,$(TARGET)),$(shared_flags)) \
 	    -o "$$@" $(objects) $(libraries) $$(LDLIBS)
 endif
 
+-include $(objects:.o=.d)
+endif
+
+# A previous generation can have extra objects, e.g. table values.
 .PHONY: clean_$(TARGET)
 clean: clean_$(TARGET)
 clean_$(TARGET):
-	$$(RM) "$(TARGET_DIR)/$(TARGET)" $(objects) $(objects:.o=.d)
-
--include $(objects:.o=.d)
+	$$(RM) "$(TARGET_DIR)/$(TARGET)" "$(objdir)"/*.o "$(objdir)"/*.d
+ifeq ($(suffix $(TARGET)),.a)
+	$$(RM) "$(TARGET_DIR)/$(TARGET).tmp"
+endif
 endef
 
 define load_fragment
@@ -89,7 +97,8 @@ $(eval TGT_LDFLAGS :=)
 $(eval TGT_LDLIBS :=)
 $(eval TGT_PREREQS :=)
 $(eval include $(1))
-$(eval objects := $(addprefix $(BUILD_DIR)/$(TARGET)/,$(SOURCES:.c=.o)))
+$(eval objdir := $(BUILD_DIR)/$(TARGET).objs)
+$(eval objects := $(addprefix $(objdir)/,$(SOURCES:.c=.o)))
 $(eval $(call table_rules,$(1)))
 endef
 

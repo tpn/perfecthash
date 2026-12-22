@@ -84,6 +84,17 @@ PrepareMakefileMainMkFileChm01(
                          "-Wall"
                          "\n\n");
 
+    //
+    // Include every fragment for clean, even when regenerating a full
+    // project in place without the operations used by these programs.
+    //
+
+    OUTPUT_RAW("CLEAN_ONLY :=");
+    if (IsIndexOnly(Table)) {
+        OUTPUT_RAW(" Test_% BenchmarkFull_%");
+    }
+    OUTPUT_RAW("\n\n");
+
     OUTPUT_RAW("SUBMAKEFILES :=");
 
     //
@@ -92,18 +103,14 @@ PrepareMakefileMainMkFileChm01(
     // prepare event failed, in which case, we immediately exit this routine.
     //
 
-#define EXPAND_AS_WRITE_SUBMAKEFILE(Verb, VUpper, Name, Upper)              \
-    SubMakefileFile = Table->Name;                                          \
-    if (!SubMakefileFile) {                                                 \
-        goto Error;                                                         \
-    }                                                                       \
-    if (!IsIndexOnly(Table) ||                                              \
-        (SubMakefileFile->FileId != FileMakefileTestMkFileId &&             \
-         SubMakefileFile->FileId != FileMakefileBenchmarkFullMkFileId)) {   \
-        SubMakefilePath = GetActivePath(SubMakefileFile);                   \
-        OUTPUT_RAW(" \\\n\t");                                              \
-        OUTPUT_UNICODE_STRING_FAST(&SubMakefilePath->FileName);             \
-    }
+#define EXPAND_AS_WRITE_SUBMAKEFILE(Verb, VUpper, Name, Upper) \
+    SubMakefileFile = Table->Name;                             \
+    if (!SubMakefileFile) {                                    \
+        goto Error;                                            \
+    }                                                          \
+    SubMakefilePath = GetActivePath(SubMakefileFile);          \
+    OUTPUT_RAW(" \\\n\t");                                     \
+    OUTPUT_UNICODE_STRING_FAST(&SubMakefilePath->FileName);
 
     SUBMAKEFILE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_WRITE_SUBMAKEFILE);
 

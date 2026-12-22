@@ -218,55 +218,85 @@ execute_process(
 if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
   # Exercise the generated Makefile itself, independently of CMake's generator.
   find_program(gnu_make NAMES gmake make REQUIRED)
-  function(check_make directory index_only)
-    set(products lib${table_name}.so lib${table_name}.a BenchmarkIndex_${table_name})
-    if(NOT index_only)
-      list(APPEND products Test_${table_name} BenchmarkFull_${table_name})
-    endif()
-    set(make_args BUILD_DIR=build TARGET_DIR=.)
+  find_program(archiver NAMES ar llvm-ar REQUIRED)
+  set(products lib${table_name}.so lib${table_name}.a BenchmarkIndex_${table_name})
+  set(full_products ${products} Test_${table_name} BenchmarkFull_${table_name})
+  set(make_command "${CMAKE_COMMAND}" -E env --unset=BUILD_DIR --unset=TARGET_DIR
+                   "${gnu_make}" -j2)
+
+  function(run_make directory)
     execute_process(
-      COMMAND "${gnu_make}" -j2 ${make_args}
+      COMMAND ${make_command} ${ARGN}
       WORKING_DIRECTORY "${directory}"
       COMMAND_ERROR_IS_FATAL ANY
     )
-    foreach(product IN LISTS products)
-      require_file("${directory}/${product}")
-    endforeach()
-    if(NOT index_only)
-      set(library_path "${directory}")
-      if(NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
-        string(APPEND library_path ":$ENV{LD_LIBRARY_PATH}")
-      endif()
-      execute_process(
-        COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${library_path}"
-                "./Test_${table_name}"
-        WORKING_DIRECTORY "${directory}"
-        COMMAND_ERROR_IS_FATAL ANY
-      )
-    endif()
-    execute_process(
-      COMMAND "${gnu_make}" ${make_args} clean
-      WORKING_DIRECTORY "${directory}"
-      COMMAND_ERROR_IS_FATAL ANY
-    )
-    foreach(product IN LISTS products)
+  endfunction()
+
+  function(check_clean directory)
+    foreach(product IN LISTS full_products)
       if(EXISTS "${directory}/${product}")
         message(FATAL_ERROR "make clean left ${product}")
       endif()
     endforeach()
+    file(GLOB_RECURSE leftovers "${directory}/*.o" "${directory}/*.d")
+    if(leftovers)
+      message(FATAL_ERROR "make clean left ${leftovers}")
+    endif()
   endfunction()
 
-  check_make("${gen_dir}" FALSE)
-
-  # Index-only tables omit the operations used by Test and BenchmarkFull.
-  set(index_output "${test_output_native}/index-only")
-  file(MAKE_DIRECTORY "${index_output}")
+  run_make("${gen_dir}")
+  foreach(product IN LISTS full_products)
+    require_file("${gen_dir}/${product}")
+  endforeach()
+  # Empty overrides must resolve to the same paths as the defaults.
+  run_make("${gen_dir}" -q BUILD_DIR= TARGET_DIR=)
+  set(library_path "${gen_dir}")
+  if(NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
+    string(APPEND library_path ":$ENV{LD_LIBRARY_PATH}")
+  endif()
   execute_process(
-    COMMAND "${test_exe_native}" "${test_keys_native}" "${index_output}"
-            ${args_list} --Quiet --IndexOnly --InitialNumberOfTableResizes=2
+    COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${library_path}"
+            "./Test_${table_name}"
+    WORKING_DIRECTORY "${gen_dir}"
     COMMAND_ERROR_IS_FATAL ANY
   )
-  check_make("${index_output}/${table_name}" TRUE)
+  run_make("${gen_dir}" clean)
+  check_clean("${gen_dir}")
+
+  # Regenerate a full table in place as index-only without cleaning first.
+  # The two builds also exercise a shared output and intermediate directory.
+  set(regen_output "${test_output_native}/regenerate")
+  set(regen_dir "${regen_output}/${table_name}")
+  set(target_dir "${regen_dir}/build")
+  set(make_dirs BUILD_DIR=build TARGET_DIR=build)
+  file(MAKE_DIRECTORY "${regen_output}")
+  foreach(mode IN ITEMS "" "--IndexOnly")
+    execute_process(
+      COMMAND "${test_exe_native}" "${test_keys_native}" "${regen_output}"
+              ${args_list} --Quiet --InitialNumberOfTableResizes=2 ${mode}
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    run_make("${regen_dir}" ${make_dirs})
+    foreach(product IN LISTS products)
+      require_file("${target_dir}/${product}")
+    endforeach()
+    execute_process(
+      COMMAND "${archiver}" t "${target_dir}/lib${table_name}.a"
+      OUTPUT_VARIABLE members
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    if(mode STREQUAL "")
+      require_file("${target_dir}/Test_${table_name}")
+      require_file("${target_dir}/BenchmarkFull_${table_name}")
+      if(NOT members MATCHES "_TableValues[.]o")
+        message(FATAL_ERROR "Full archive is missing table values")
+      endif()
+    elseif(members MATCHES "_TableValues[.]o")
+      message(FATAL_ERROR "Index-only archive retained table values")
+    endif()
+  endforeach()
+  run_make("${regen_dir}" ${make_dirs} clean)
+  check_clean("${target_dir}")
 endif()
 
 if(NOT CMAKE_HOST_WIN32)

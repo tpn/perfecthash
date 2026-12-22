@@ -57,13 +57,16 @@ elseif (IS_WINDOWS)
         #/FR         # Generate browse info
     )
 
-    target_compile_options_config(Debug /ZI /Od /Ob0)
-    target_compile_options_not_config(Debug /Zi)
+    target_compile_options(${PROJECT_NAME} PRIVATE
+        "$<$<CONFIG:Debug>:/ZI;/Od;/Ob0>"
+        "$<$<NOT:$<CONFIG:Debug>>:/Zi>"
+    )
 
     target_compile_definitions(${PROJECT_NAME} PUBLIC _WINDOWS _UNICODE UNICODE)
 
-    target_compile_definitions_config(Debug _DEBUG)
-    target_compile_definitions_not_config(Debug NDEBUG)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        "$<IF:$<CONFIG:Debug>,_DEBUG,NDEBUG>"
+    )
 
     # Link options.
     target_link_options(
@@ -77,14 +80,8 @@ elseif (IS_WINDOWS)
         #libcmtd.lib             # Link with libcmtd.lib
     )
 
-    target_link_options_not_config(
-        Debug
-        /LTCG           # Link-time code generation
-        /PROFILE        # Allow profiling
-        /OPT:REF        # References
-        /OPT:ICF        # Enable COMDAT folding
-        /RELEASE        # Set checksum
-        /MANIFESTUAC    # Enable UAC
+    target_link_options(${PROJECT_NAME} PRIVATE
+        "$<$<NOT:$<CONFIG:Debug>>:/LTCG;/PROFILE;/OPT:REF;/OPT:ICF;/RELEASE;/MANIFESTUAC>"
     )
 
 else()
