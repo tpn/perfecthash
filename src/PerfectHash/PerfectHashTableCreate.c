@@ -1909,6 +1909,17 @@ Return Value:
         return PH_E_CONTEXT_LOCKED;
     }
 
+    //
+    // Check the destination before opening a writable size cache or
+    // submitting a solve. In-memory creation needs no output directory.
+    //
+
+    if (!TableCreateFlags.NoFileIo && Keys->File &&
+        (!Context->BaseOutputDirectory || !Context->BaseOutputDirectory->Path)) {
+        ReleasePerfectHashContextLockExclusive(Context);
+        return PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET;
+    }
+
     if (!TryAcquirePerfectHashTableLockExclusive(Table)) {
         ReleasePerfectHashContextLockExclusive(Context);
         return PH_E_TABLE_LOCKED;

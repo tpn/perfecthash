@@ -538,7 +538,8 @@ duplicates, malformed lines and values outside the chosen width.
 mkdir -p tables
 printf '0x100000007\n42 # decimal\n3\n' > Sample.txt
 PerfectHashCreate "$PWD/Sample.txt" "$PWD/tables" Chm01 MultiplyShiftRX And 1
-cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST tables/*/*_Unity.c -o check
+table=Sample_Chm01_MultiplyShiftRX_And
+cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "tables/$table/${table}_Unity.c" -o check
 ./check
 ```
 

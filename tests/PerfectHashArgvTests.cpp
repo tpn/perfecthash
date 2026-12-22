@@ -586,6 +586,63 @@ TEST_F(PerfectHashArgvTests, BinaryPublicationCountsUtf8Bytes) {
 }
 #endif
 
+TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-retry-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto RetryFile = Root / "Retry.txt";
+  std::ofstream(RetryFile) << "1\n3\n5\n7\n";
+#ifndef PH_WINDOWS
+  // A writable sidecar cannot be opened here. The missing destination
+  // must be reported before attempting to access the size cache.
+  ASSERT_TRUE(std::filesystem::create_directory(
+      RetryFile.string() + ":Chm01_MultiplyShiftR_And.TableSize"));
+#endif
+  ASSERT_NO_FATAL_FAILURE(OpenRetryTable(RetryFile));
+  ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+  auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.Quiet = TRUE;
+  Flags.HashAllKeysFirst = TRUE;
+  EXPECT_EQ(PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET,
+            Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                         PerfectHashHashMultiplyShiftRFunctionId,
+                         PerfectHashAndMaskFunctionId, retryKeys_, &Flags, nullptr));
+
+  auto Name = Root.wstring();
+  UNICODE_STRING Output = {};
+  Output.Buffer = Name.data();
+  Output.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+  Output.MaximumLength = Output.Length + sizeof(WCHAR);
+  ASSERT_EQ(S_OK, context_->Vtbl->SetBaseOutputDirectory(context_, &Output));
+
+  // Neither rejected operation may release the configured output path.
+  PPERFECT_HASH_DIRECTORY Directory = nullptr;
+  PPERFECT_HASH_PATH Path = nullptr;
+  PPERFECT_HASH_PATH Original = nullptr;
+  ASSERT_EQ(S_OK, context_->Vtbl->GetBaseOutputDirectory(context_, &Directory));
+  ASSERT_EQ(S_OK, Directory->Vtbl->GetPath(Directory, &Original));
+  EXPECT_EQ(PH_E_DIRECTORY_ALREADY_SET,
+            Directory->Vtbl->Create(Directory, Original, nullptr));
+  EXPECT_EQ(PH_E_DIRECTORY_ALREADY_SET,
+            Directory->Vtbl->Open(Directory, Original, nullptr));
+  EXPECT_EQ(S_OK, Directory->Vtbl->GetPath(Directory, &Path));
+  EXPECT_EQ(Original, Path);
+  if (Path) {
+    Path->Vtbl->Release(Path);
+  }
+  PPERFECT_HASH_DIRECTORY Reopened = nullptr;
+  ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+      classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_DIRECTORY),
+      reinterpret_cast<void **>(&Reopened)));
+  EXPECT_EQ(S_OK, Reopened->Vtbl->Open(Reopened, Original, nullptr));
+  Reopened->Vtbl->Release(Reopened);
+  Original->Vtbl->Release(Original);
+  Directory->Vtbl->Release(Directory);
+}
+
 TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
   std::random_device Entropy;
   const auto Root = std::filesystem::temp_directory_path() /
@@ -616,18 +673,6 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
   EXPECT_EQ(PH_E_INVALID_PATH, SetOutput(Invalid));
   EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
             SetOutput(DirectoryName + L"/\ufffd/child"));
-  const auto RetryFile = Root / "Retry.txt";
-  std::ofstream(RetryFile) << "1\n3\n5\n7\n";
-  ASSERT_NO_FATAL_FAILURE(OpenRetryTable(RetryFile));
-  ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
-  auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
-  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
-  Flags.Quiet = TRUE;
-  Flags.HashAllKeysFirst = TRUE;
-  EXPECT_EQ(PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET,
-            Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
-                         PerfectHashHashMultiplyShiftRFunctionId,
-                         PerfectHashAndMaskFunctionId, retryKeys_, &Flags, nullptr));
   EXPECT_EQ(S_OK, SetOutput(DirectoryName));
   EXPECT_TRUE(std::filesystem::is_regular_file(Replacement));
 
