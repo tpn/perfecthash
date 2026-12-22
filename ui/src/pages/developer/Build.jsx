@@ -26,16 +26,13 @@ const generatorOptions = [
   { value: "Visual Studio 17 2022", label: "Visual Studio 17 2022" }
 ];
 
-const multiConfigGenerators = new Set([
-  "Ninja Multi-Config",
-  "Visual Studio 17 2022"
-]);
-
 export default function DeveloperBuild() {
-  const { platformInfo, platformError, retryPlatform, windows } = usePlatform();
+  const { platformInfo, platformError, retryPlatform, windows, pending } = usePlatform();
   const [sourceDir, setSourceDir] = useState(".");
-  const { buildDir, setBuildDir, settings, updateSettings, buildConfig, setBuildConfig } =
-    useBuildSettings(windows);
+  const {
+    buildDir, setBuildDir, settings, updateSettings, buildConfig, setBuildConfig,
+    generator, isMultiConfig
+  } = useBuildSettings(windows);
   const [installPrefix, setInstallPrefix] = useState(
     readStorageValue(INSTALL_PREFIX_KEY, "install")
   );
@@ -44,7 +41,6 @@ export default function DeveloperBuild() {
   );
   const [enableNativeArch, setEnableNativeArch] = useState(true);
   const { profile = "full", restoreDefaults = false } = settings;
-  const generator = settings.generator || (windows ? "Visual Studio 17 2022" : "Ninja");
   const [enableGBench, setEnableGBench] = useState(false);
   const [enableTests, setEnableTests] = useState(true);
   const [enableInstall, setEnableInstall] = useState(true);
@@ -80,11 +76,6 @@ export default function DeveloperBuild() {
       // Ignore storage errors.
     }
   }, [cargoExecutable]);
-
-  const isMultiConfig = useMemo(
-    () => multiConfigGenerators.has(generator),
-    [generator]
-  );
 
   const configureArgs = useMemo(() => {
     const args = ["-S", sourceDir, "-B", buildDir];
@@ -267,6 +258,7 @@ export default function DeveloperBuild() {
             Build directory
             <input
               type="text"
+              disabled={pending}
               value={buildDir}
               onChange={(event) => setBuildDir(event.target.value)}
             />
@@ -274,6 +266,7 @@ export default function DeveloperBuild() {
           <label>
             Generator
             <select
+              disabled={pending}
               value={generator}
               onChange={(event) => updateSettings({ generator: event.target.value })}
             >
@@ -289,7 +282,7 @@ export default function DeveloperBuild() {
             <select
               value={buildConfig}
               onChange={(event) => setBuildConfig(event.target.value)}
-              disabled={isMultiConfig}
+              disabled={pending || isMultiConfig}
             >
               {buildTypes.map((type) => (
                 <option key={type} value={type}>
@@ -491,6 +484,7 @@ export default function DeveloperBuild() {
             Build directory
             <input
               type="text"
+              disabled={pending}
               value={buildDir}
               onChange={(event) => setBuildDir(event.target.value)}
             />
@@ -500,7 +494,7 @@ export default function DeveloperBuild() {
             <select
               value={buildConfig}
               onChange={(event) => setBuildConfig(event.target.value)}
-              disabled={!isMultiConfig}
+              disabled={pending || !isMultiConfig}
             >
               {buildTypes.map((type) => (
                 <option key={type} value={type}>
@@ -577,6 +571,7 @@ export default function DeveloperBuild() {
             Build directory
             <input
               type="text"
+              disabled={pending}
               value={buildDir}
               onChange={(event) => setBuildDir(event.target.value)}
             />
@@ -586,7 +581,7 @@ export default function DeveloperBuild() {
             <select
               value={buildConfig}
               onChange={(event) => setBuildConfig(event.target.value)}
-              disabled={!isMultiConfig}
+              disabled={pending || !isMultiConfig}
             >
               {buildTypes.map((type) => (
                 <option key={type} value={type}>

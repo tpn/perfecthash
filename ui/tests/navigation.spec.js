@@ -361,7 +361,6 @@ test("Test and Create use the configuration for the selected build tree", async 
   await generator.selectOption("Ninja Multi-Config");
   await page.getByLabel("Build config").first().selectOption("Release");
   await dir.fill("debug.single");
-  await generator.selectOption("Ninja");
   await page.getByLabel("Build type").selectOption("Debug");
 
   const preview = other.locator("pre.command-preview").first();
@@ -377,6 +376,7 @@ test("Test and Create use the configuration for the selected build tree", async 
   await page.getByLabel("Build config").selectOption("RelWithDebInfo");
   await page.goto("/developer/build");
   await expect(page.getByLabel("Build config").first()).toHaveValue("RelWithDebInfo");
+  await expect(other.getByLabel("Build config")).toHaveValue("RelWithDebInfo");
   await dir.fill("./debug.single/");
   await expect(page.getByLabel("Build type")).toHaveValue("Debug");
   await expect(page.locator("pre.command-preview").first()).toContainText("-DCMAKE_BUILD_TYPE=Debug");
@@ -420,4 +420,20 @@ test("terminal replay replaces writes still queued before reconnect", async ({ p
 
   await expect(rows).toContainText("end-of-replay");
   expect((await rows.textContent()).match(/build-diagnostic/g)).toHaveLength(1);
+});
+
+test("Create shows the submitted command when another tab changes trees", async ({ page }) => {
+  const other = await page.context().newPage();
+  await other.goto("/developer/test");
+  await page.goto("/user/create");
+  await page.getByLabel("Keys path").fill("sample.keys");
+  await page.route("**/api/run", async (route) => {
+    await other.getByLabel("Build directory").fill("other.build");
+    await route.fulfill({ json: { exitCode: 0, durationMs: 1 } });
+  });
+  const start = page.waitForRequest("**/api/run");
+  await page.getByRole("button", { name: "Run locally" }).click();
+  const { executable } = (await start).postDataJSON();
+  await expect(page.getByText(/Process exit code 0/)).toBeVisible();
+  await expect(page.getByTestId("command-preview")).toContainText(executable);
 });

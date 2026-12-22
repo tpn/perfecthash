@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 
-import { buildDirectoryKey, formatCommand, parseExtraArgs } from "../../command.js";
+import { buildDirectoryKey, buildLayout, formatCommand, parseExtraArgs } from "../../command.js";
 
 export const objectives = [
   ["HighestNumberOfEmptyCacheLines", "Most empty cache lines"],
@@ -43,11 +43,10 @@ function buildDirectory(windows) {
     const profiles = JSON.parse(window.localStorage.getItem("perfecthash.buildProfiles") || "{}");
     const settings = profiles?.[buildDirectoryKey(dir, windows)];
     const config = settings?.config || window.localStorage.getItem("perfecthash.buildConfig") || "Release";
-    const generator = settings?.generator;
-    const multi = generator ? /Multi-Config|Visual Studio/.test(generator) : windows;
+    const { isMultiConfig } = buildLayout(settings, windows);
     const separator = dir.endsWith("/") || (windows && dir.endsWith("\\")) ? "" : "/";
     return {
-      bin: dir + separator + "bin/" + (multi ? config + "/" : ""),
+      bin: dir + separator + "bin/" + (isMultiConfig ? config + "/" : ""),
       online: settings?.profile?.startsWith("online-") ?? false
     };
   } catch {

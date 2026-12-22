@@ -15,7 +15,9 @@ export default function UserCreate() {
   useRunningCommand(busy);
   const bulk = form.mode === "bulk";
   const gpu = form.algorithm === "Chm02";
-  const command = createCommand(form);
+  // Another tab may change the selected build while this request is running.
+  const [submitted, setSubmitted] = useState(null);
+  const command = submitted ?? createCommand(form);
   const waitingForShell = pending && !values.shell;
   const runnerUrl = import.meta.env.VITE_RUNNER_URL;
   const previewOnly = !runnerUrl && platformInfo &&
@@ -25,6 +27,7 @@ export default function UserCreate() {
 
   const update = (changes) => {
     setCopyStatus("");
+    setSubmitted(null);
     setResult(null);
     setForm({ ...values, ...changes });
   };
@@ -62,6 +65,7 @@ export default function UserCreate() {
 
   const handleRun = async () => {
     if (runDisabled) return;
+    setSubmitted(command);
     setRunState("running");
     setResult(null);
     try {

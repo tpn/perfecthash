@@ -10,6 +10,11 @@ export function buildDirectoryKey(dir, windows) {
   return windows ? key.toLowerCase() : key;
 }
 
+export function buildLayout(settings, windows) {
+  const generator = settings?.generator || (windows ? "Visual Studio 17 2022" : "Ninja");
+  return { generator, isMultiConfig: /Multi-Config|Visual Studio/.test(generator) };
+}
+
 // The runner passes argv directly to spawn. Quote only the copyable preview.
 export function formatCommand(command, args, windows = false, pathCount = 0) {
   const literal = (value) => {
