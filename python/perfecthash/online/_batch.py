@@ -79,18 +79,27 @@ def _coerce_key_array(
     if (
         isinstance(keys, Buffer)
         and not isinstance(keys, (bytes, bytearray))
-        and not (isinstance(keys, (array, memoryview)) and keys.itemsize == 1)
+        and not (isinstance(keys, array) and keys.itemsize == 1)
+        and not (
+            isinstance(keys, memoryview)
+            and keys.ndim == 1
+            and keys.c_contiguous
+            and keys.format in ("b", "B")
+        )
     ):
         view = _uint_view(keys, width)
     else:
         maximum = (1 << (8 * width)) - 1
         name = f"uint{8 * width}"
-        packed = array(
-            "I" if width == 4 else "Q",
-            (_validate_int_key(k, max_value=maximum, range_name=name) for k in keys),
+        validated = (
+            _validate_int_key(k, max_value=maximum, range_name=name) for k in keys
         )
         if not allow_empty:
-            snapshot = tuple(packed)
+            snapshot = tuple(validated)
+        packed = array(
+            "I" if width == 4 else "Q",
+            validated if snapshot is None else snapshot,
+        )
         view = memoryview(packed)
 
     count = len(view)

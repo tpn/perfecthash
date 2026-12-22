@@ -120,6 +120,8 @@
   import package and CLI entry point remain `perfecthash` and `ph`.
 
 ### Fixed
+- The CLI aligns guard pages to the runtime page size so an Arm64 build
+  made on a 4 KiB system can write CSV rows on a larger-page kernel.
 - CMake now honors explicit `-mcpu` and `-march` flags in C and C++ builds.
   This prevents the default `-march=native` from enabling instructions
   unavailable on the target CPU when building on a different machine.

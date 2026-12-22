@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import struct
 import sys
 import weakref
 from array import array
@@ -565,8 +566,10 @@ class OnlineJitTable(IndexBatch):
             slots = (ctypes.c_uint32 * count)()
             self._dispatch_batch(keys, count, slots, False)
             for key, slot in zip(keys, slots, strict=True):
-                entries[2 * slot] = key
-                entries[2 * slot + 1] = slot
+                if width == 4:
+                    struct.pack_into("=II", entries, slot * 8, key, slot)
+                else:
+                    struct.pack_into("=QII", entries, slot * 16, key, slot, 0)
         self._entries = entries
 
     @overload

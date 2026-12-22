@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import os
 import platform
+import struct
 import subprocess
 import sys
 import tempfile
@@ -126,6 +128,13 @@ def smoke_test_wheel(
 
         smoke(sys.executable, "-m", "venv", venv_dir)
         smoke(python_exe, "-m", "pip", "install", wheel)
+        if sys.platform == "win32":
+            # The native LLVM loader also searches PATH. Hide build tools
+            # so a missing DLL cannot be supplied by the runner.
+            windows = Path(smoke_env["SYSTEMROOT"])
+            smoke_env["PATH"] = os.pathsep.join(
+                map(str, (python_exe.parent, windows / "System32", windows))
+            )
         smoke(
             python_exe,
             "-c",
@@ -176,6 +185,34 @@ if sys.argv[1] == "1":
 """,
             "1" if expect_llvm else "0",
         )
+        if sys.platform == "linux":
+            # Exercise the CLI's guard-paged CSV buffers in the wheel.
+            keys = Path(temporary) / "First.keys"
+            keys.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
+            output = Path(temporary) / "out"
+            subprocess.run(
+                [
+                    ph_exe,
+                    "create",
+                    keys,
+                    output,
+                    "--hash-function",
+                    "MultiplyShiftR",
+                    "--maximum-concurrency",
+                    "1",
+                    "--binary-only",
+                    "--skip-test-after-create",
+                ],
+                env=smoke_env,
+                check=True,
+                timeout=30,
+            )
+            (report,) = output.glob("*.csv")
+            with report.open(newline="") as stream:
+                results = [row["TableCreateResult"] for row in csv.DictReader(stream)]
+            if results != ["S_OK"]:
+                raise RuntimeError(f"Unexpected CLI results: {results}")
+
         if pytest:
             smoke(python_exe, "-m", "pip", "install", "pytest", "numpy")
             smoke(

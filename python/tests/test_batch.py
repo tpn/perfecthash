@@ -150,6 +150,26 @@ def test_exact_opt_out_and_legacy_index(monkeypatch: pytest.MonkeyPatch) -> None
         assert online.index_many(keys) == [online.index(k) for k in keys]
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        memoryview(b"abcd").cast("B", shape=(2, 2)),
+        memoryview(b"abcd")[::2],
+        memoryview(b"a").cast("B", shape=()),
+    ],
+)
+def test_invalid_byte_view(bad: memoryview) -> None:
+    with pytest.raises(ValueError, match="1D contiguous"):
+        build_table(bad)
+    with pytest.raises(ValueError, match="1D contiguous"):
+        build_rawdog_table(bad, GoodHashFunction.MultiplyShiftR)
+    with build_table(range(1, 34)) as table:
+        with pytest.raises(ValueError, match="1D contiguous"):
+            table.index_many(bad)
+        with pytest.raises(ValueError, match="1D contiguous"):
+            table.lookup_exact_many(bad)
+
+
 def test_invalid_output_does_not_consume_keys() -> None:
     with build_table(range(1, 34)) as table:
         for query in (table.index_many, table.lookup_exact_many):
@@ -218,6 +238,16 @@ def test_pilot_legacy_prefetch(error: int, monkeypatch: pytest.MonkeyPatch) -> N
         else:
             assert table.effective_vector_width == 16
         assert table.lookup_exact_many([1, 258]) == [table.index(1), 0xFFFFFFFF]
+
+
+def test_legacy_exact_wide_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    monkeypatch.setattr(library, "PhOnlineJitPrepareExactEntries", None, raising=False)
+    keys = [(1 << 45) + i for i in range(1, 34)]
+    with build_jit_table(keys, key_size_bytes=8, preserve_order=True) as table:
+        assert table.keys[-1] is keys[-1]
+        assert table.lookup_exact_many([keys[-1], keys[4], 5]) == [32, 4, 0xFFFFFFFF]
 
 
 def test_arrow_buffers() -> None:

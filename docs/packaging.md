@@ -89,7 +89,8 @@ in a fresh environment, exercise `ph --help` and `ph create --dry-run`,
 launch the bundled native CLI and test native batch queries. Linux and
 macOS builds require the LLVM plugin. The Windows build uses LLVM when
 the native toolchain provides it. Each wheel must load any plugin included
-in the native installation.
+in the native installation. The Windows check excludes build tools from
+`PATH`. The Linux check creates a small table and verifies its CSV result.
 
 Linux x86-64 also produces a source distribution for the GitHub release.
 It requires a separately installed native runtime. Only repaired wheels
