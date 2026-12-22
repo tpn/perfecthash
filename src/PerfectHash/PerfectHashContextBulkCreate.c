@@ -283,9 +283,8 @@ IsBulkKeysFile(
 }
 
 //
-// Match the uppercase C prefix produced by PerfectHashPathCreate. This
-// also protects case-insensitive destinations when the inputs are on a
-// different filesystem.
+// Compare the generated C prefixes using ASCII case folding. On POSIX
+// the wide characters can be individual bytes of a UTF-8 filename.
 //
 
 static
@@ -892,6 +891,14 @@ Return Value:
             }
             Bytes = (wcslen(FindData.cFileName) + 1) * sizeof(WCHAR);
             if (Count == NumberOfKeysFiles || Bytes > Remaining) {
+                static const CHAR Message[] =
+                    "Text keys directory changed during scan. Retry.\n";
+
+                WriteFile(GetStdHandle(STD_ERROR_HANDLE),
+                          Message,
+                          sizeof(Message) - 1,
+                          &BytesWritten,
+                          NULL);
                 Result = PH_E_STRING_BUFFER_OVERFLOW;
                 goto Error;
             }

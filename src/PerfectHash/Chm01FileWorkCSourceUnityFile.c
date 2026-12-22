@@ -343,7 +343,13 @@ SaveCSourceUnityFileChm01(
                "typedef uint");
     OUTPUT_INT(Table->Keys->OriginalKeySizeInBytes * 8);
     OUTPUT_RAW("_t CPHKEY;\n\nstatic const uint");
-    OUTPUT_INT(Table->State.UsingAssigned16 ? 16 : 32);
+
+    //
+    // Use the same storage width as the compiled C table. The solver
+    // can require wider entries than the final masked indices.
+    //
+
+    OUTPUT_INT(8u << Table->TableDataArrayType);
     OUTPUT_RAW("_t TableData[] = {\n");
     for (Index = 0; Index < Count; Index++) {
         if (Index % 5 == 0) {

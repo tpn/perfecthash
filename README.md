@@ -594,8 +594,9 @@ can share a translation unit if the value types match.
 
 `PerfectHashBulkCreate` scans `.keys` by default. Pass `--TextKeys` to
 scan only `.txt` files, including mixed-case extensions. The batch fails
-before table creation if two names share the same uppercase C prefix
-after replacing punctuation. This protects case-insensitive destinations.
+before table creation if two names share the same C prefix after
+replacing punctuation and folding ASCII letters to uppercase. Use ASCII
+names when writing to a case-insensitive destination.
 
 The Python CLI takes absolute paths. Its width options are
 `--key-size-bytes` and `--disable-implicit-key-downsizing`.

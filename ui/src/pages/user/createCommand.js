@@ -61,10 +61,10 @@ export function createCommand(form) {
   const { bin, online } = buildDirectory(windows);
   const defaultExe = bin + name + (windows ? ".exe" : "");
   const executable = form.executable.trim() || defaultExe;
-  const extra = parseExtraArgs(form.extra);
-  const text = bulk
-    ? extra?.some((arg) => arg.toLowerCase() === "--textkeys")
-    : /\.txt$/i.test(form.keys);
+  const extra = parseExtraArgs(form.extra)?.map((arg) =>
+    bulk && arg.toLowerCase() === "--textkeys" ? "--TextKeys" : arg
+  );
+  const text = bulk ? extra?.includes("--TextKeys") : /\.txt$/i.test(form.keys);
   const width = text && form.width === "infer" ? "auto" : form.width;
   const canSkipVerification = !text && (width === "auto" || width === "32");
   // The POSIX parser searches for a separator after the first character.

@@ -55,6 +55,35 @@ describe("PerfectHash UI", () => {
     expect(createCommand(scan).args).toContain("--TextKeys");
     expect(createCommand(scan).preview).not.toContain("KeySize");
     expect(createCommand({ ...scan, width: "32" }).args).toContain("--KeySizeInBytes=4");
+    const lower = createCommand({ ...form, extra: "--textkeys" });
+    expect(lower.args).toEqual(createCommand(scan).args);
+    expect(lower.text).toBe(true);
+    expect(lower.canSkipVerification).toBe(false);
+  });
+
+  it("skips verification only while the selected input is 32-bit binary", async () => {
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const keys = screen.getByLabelText("Keys path");
+    const preview = screen.getByTestId("command-preview");
+    const skip = "Skip verification of presorted keys";
+    await user.click(screen.getByText("Advanced options"));
+    await user.type(keys, "sample.keys");
+    await user.click(screen.getByLabelText(skip));
+    expect(preview).toHaveTextContent("--SkipKeysVerification");
+
+    await user.clear(keys);
+    await user.type(keys, "sample.TxT");
+    expect(screen.queryByLabelText(skip)).not.toBeInTheDocument();
+    expect(preview).not.toHaveTextContent("--SkipKeysVerification");
+
+    await user.clear(keys);
+    await user.type(keys, "sample.keys");
+    expect(screen.getByLabelText(skip)).toBeChecked();
+    expect(preview).toHaveTextContent("--SkipKeysVerification");
+    await user.selectOptions(screen.getByLabelText("Key width"), "64");
+    expect(screen.queryByLabelText(skip)).not.toBeInTheDocument();
+    expect(preview).not.toHaveTextContent("--SkipKeysVerification");
   });
 
   it("defaults to a Windows Release build when storage is blocked", () => {

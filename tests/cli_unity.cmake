@@ -11,6 +11,22 @@ foreach(line IN LISTS includes)
   endif()
 endforeach()
 
+# A power-of-two graph may solve with 32-bit assignments even when
+# the generated C arrays need only one or two bytes per vertex.
+file(STRINGS "${PROJECT_NAME}_TableData.c" data_decl LIMIT_COUNT 1
+     REGEX "^const (BYTE|USHORT|ULONG) [^ ]+_TableData\\[")
+set(bits_BYTE 8)
+set(bits_USHORT 16)
+set(bits_ULONG 32)
+if(NOT data_decl MATCHES "^const ([A-Z]+) ")
+  message(FATAL_ERROR "Missing table data declaration in ${PROJECT_NAME}")
+endif()
+set(bits "${bits_${CMAKE_MATCH_1}}")
+file(READ "${unity}" prefix LIMIT 512)
+if(NOT prefix MATCHES "static const uint${bits}_t TableData\\[")
+  message(FATAL_ERROR "Expected ${bits}-bit table entries in ${unity}")
+endif()
+
 add_executable(SelfTest "${unity}")
 target_compile_definitions(SelfTest PRIVATE CPH_STANDALONE_SELFTEST)
 add_library(OmitKeys OBJECT "${unity}")
