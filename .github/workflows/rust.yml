@@ -171,7 +171,21 @@ jobs:
           # A stale runtime next to the core must not hide a working one
           # at the library root. Neither directory belongs on the global -L.
           cp "$PERFECTHASH_LIB_DIR/libph_test_cxx.so" "$RUNNER_TEMP/static/lib/"
-          echo 'stale' > "$PERFECTHASH_LIB_DIR/libph_test_cxx.so"
+          # The linker can reject a script before reporting its inputs.
+          # Repair only the external file after the first failed probe.
+          runtime="$PERFECTHASH_LIB_DIR/libph_test_cxx.so"
+          backing="$RUNNER_TEMP/first-runtime.a"
+          printf 'INPUT("%s" -lstdc++)\n' "$backing" > "$runtime"
+          check_runtime() {
+            CXXSTDLIB=ph_test_cxx cargo +stable build -p perfecthash-sys \
+              --message-format=json > "$RUNNER_TEMP/runtime.json"
+            out=$(jq -r 'select(.reason=="build-script-executed" and
+              (.package_id | contains("perfecthash-sys"))) | .out_dir' "$RUNNER_TEMP/runtime.json")
+            grep -F "$1" "$out/sdk/libPerfectHashRustCxx_so.so"
+          }
+          check_runtime "$RUNNER_TEMP/static/lib/libph_test_cxx.so"
+          ar rcs "$backing"
+          check_runtime "$runtime"
           CXXSTDLIB=ph_test_cxx cargo +stable test -p perfecthash --test tables
           mv "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/static/"
           # If no SDK runtime works, the platform default can still link.
@@ -203,7 +217,7 @@ jobs:
           # library, even if it could link the standalone static Core.
           mv "$multiarch/libPerfectHashOnlineCore.so" "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so.2"
           ln -s libPerfectHashOnlineCore.so.2 "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so"
-          printf 'INPUT("%s")\n' "$core" > "$multiarch/libPerfectHashOnlineCore.so"
+          printf 'INPUT("%s")\n' "$(realpath "$core")" > "$multiarch/libPerfectHashOnlineCore.so"
           export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
           check_shared
           # Also cover a prefix where the entire lib directory is new.

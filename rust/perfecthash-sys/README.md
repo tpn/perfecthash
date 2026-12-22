@@ -50,14 +50,17 @@ prefers shared libraries, then standalone archives, then archives with
 a separate assembly dependency within each static installation. Use
 `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to select a separate
 static installation. On Linux, use the artifacts installed by PerfectHash
-CMake or symlinks to them. Core and Asm must be ELF shared libraries or
-regular or thin archives, with the corresponding file extension. Custom
-linker scripts in their place are skipped. The build uses GNU linker
+CMake or symlinks to them. Core can be an ELF shared object (`.so`) or
+an archive (`.a`). A separate Asm library must be an archive. Both
+regular and thin archives are supported. Custom linker scripts in place
+of Core or Asm are skipped. The build uses GNU linker
 `INPUT` directives to pin the selected paths, supported by GNU ld and LLD.
 C++ runtimes may use platform linker scripts with normal linker search
 rules. Linkers with `--dependency-file` also let Cargo watch their backing
 files. Replacing one with older linkers may require cleaning the sys crate.
-Missing inputs can cause repeated discovery until repaired.
+If a local runtime script fails and another runtime works, Cargo repeats
+discovery on subsequent builds until the script is repaired. Failed
+links may leave no record of the script's dependencies.
 LTO archives need a compatible target linker.
 For example, on GNU/Linux with GCC slim LTO, set both `RUSTFLAGS` and
 `RUSTDOCFLAGS` to `-C link-arg=-fuse-ld=bfd` when using the GCC driver.

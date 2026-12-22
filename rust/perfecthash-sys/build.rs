@@ -455,6 +455,20 @@ enum Runtime<'a> {
     System(&'a str),
 }
 
+// A failed link can leave no record of a runtime script's inputs.
+// Treat unknown formats as scripts rather than parsing linker syntax.
+fn runtime_script(path: &Path) -> bool {
+    use std::io::Read;
+    let mut magic = [0; 8];
+    if std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_err()
+    {
+        return true;
+    }
+    !magic.starts_with(b"\x7fELF") && &magic != b"!<arch>\n" && &magic != b"!<thin>\n"
+}
+
 // Each installed runtime needs the same link check as a Core or Asm
 // archive. A nearby file might belong to another architecture.
 fn runtimes<'a>(
@@ -634,6 +648,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     // Repacking a GCC slim-LTO archive into an rlib loses the plugin's
     // symbol index. Let the target linker consume external Unix SDKs intact.
     let kind = if windows { "static" } else { "static:-bundle" };
+    let mut failed_scripts = std::collections::HashSet::new();
     let mut failures = String::new();
     for (import, dir, root) in candidates {
         let (filename, name, linkage) = if import {
@@ -686,9 +701,22 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 let result = probe.check(&out, dependencies.as_deref());
                 if let Some(path) = &dependencies {
                     track_probe(&out, (&core, &companion), &runtime, path, result.is_ok());
+                    if let Runtime::Local(file) = &runtime {
+                        if result.is_ok() {
+                            // A later companion may satisfy the same script.
+                            failed_scripts.remove(file);
+                        } else if runtime_script(file) {
+                            failed_scripts.insert(file.clone());
+                        }
+                    }
                 }
                 match result {
                     Ok(()) => {
+                        if !failed_scripts.is_empty() {
+                            // A missing path makes Cargo retry discovery until
+                            // the preferred runtime works or is removed.
+                            watch(&out.join("retry-runtime-discovery"));
+                        }
                         probe.emit();
                         return;
                     }
