@@ -80,6 +80,18 @@ typedef CPHDKEY PROJECTED_KEY;
 typedef PCPHDKEY PPROJECTED_KEY;
 
 #if !defined(FULL_FIRST) && !defined(EXPLICIT_INDEX_ONLY)
+#ifndef TYPES_FIRST
+//
+// Request a second index-only view, this time of a full table, then
+// let the last header return to its default mode.
+//
+#undef CPH_INDEX_ONLY
+#define CPH_INDEX_ONLY 1
+#include "@TEST_NATIVE_TABLE@.h"
+#if !defined(CPH_INDEX_ONLY) || defined(LOOKUP_ROUTINE)
+#error Expected the repeated index-only request to take effect
+#endif
+#endif
 #include "@TEST_FULL_TABLE@.h"
 #ifdef CPH_INDEX_ONLY
 #error The full table inherited index-only mode

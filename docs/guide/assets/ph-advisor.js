@@ -197,7 +197,7 @@
     if (!andOverflow) {
       raw.push(["chm-and", "CHM Power-of-Two (And)", andIndexBytes]);
     }
-    if (selectedId === "string-layered" || n <= MAXIMUM_CHM_KEYS) {
+    if (n <= MAXIMUM_CHM_KEYS) {
       raw.push(["chm-fastrange", "CHM Bipartite FastRange (~2.10N)", frIndexBytes]);
     }
     raw.push(["compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilotIndexBytes]);
@@ -321,7 +321,9 @@
         `dictionary build ${keysFile} index.ph`;
     } else if (compact_pilot && (offlineDense || key_count > MAXIMUM_AND_KEYS)) {
       cCli = "# Online CompactPilot does not emit offline C. Use the C/C++ runtime API.";
-    } else if (algorithm === "CompactPilot" || algorithm === "PhString" || algorithm === "PhPrefix") {
+    } else if (algorithm === "PhString" || algorithm === "PhPrefix") {
+      cCli = `# Use the ${algorithm} C/C++ API in PerfectHash/PhString.h.`;
+    } else if (algorithm === "CompactPilot") {
       cCli = `# Note: ${algorithm} uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\n${cCli}`;
     }
 
@@ -615,7 +617,7 @@
 
     const isCuda = platform === "cuda" || lifecycle === "gpu-device" || host_language === "cuda-cpp";
     const isString = key_domain === "byte-strings" || key_domain === "string-prefixes";
-    const andOverflow = !isString && effectiveCount > MAXIMUM_AND_KEYS;
+    const andOverflow = effectiveCount > MAXIMUM_AND_KEYS;
     const dictionaryExport = lifecycle === "persistent-mmap" && key_domain === "u64-dense";
     const offlineDense = lifecycle === "offline-codegen" && key_domain === "u64-dense";
     const requestedCheck = membership === "checked-exact" || isString;

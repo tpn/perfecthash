@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - "ui/**"
+      - "docs/guide/assets/advisor-data.js"
+      - "docs/guide/assets/ph-advisor.*"
       - "LICENSE"
       - "THIRD-PARTY-NOTICES.md"
       - "scripts/install-deps/**"
@@ -23,6 +25,8 @@ on:
     branches: [main]
     paths:
       - "ui/**"
+      - "docs/guide/assets/advisor-data.js"
+      - "docs/guide/assets/ph-advisor.*"
       - "LICENSE"
       - "THIRD-PARTY-NOTICES.md"
       - "scripts/install-deps/**"

@@ -276,15 +276,23 @@ PrepareCHeaderFileChm01(
     //
     // A second generated header can use the same key and value types.
     // Release the previous table's short names before binding this one.
+    // Only an inherited CPH_INDEX_ONLY follows CPH_TABLE_INDEX_ONLY
+    // from 1 to 0. Preserve a fresh caller definition, even an empty one.
     //
 
     OUTPUT_RAW("#ifdef CPH_DEFINE_TABLE_ROUTINES\n"
                "#undef CPH_DEFINE_TABLE_ROUTINES\n"
                "#undef CPH_DEFINE_TEST_AND_BENCHMARKING_ROUTINES\n"
-               "#ifdef CPH_PREVIOUS_INDEX_ONLY\n"
-               "#undef CPH_PREVIOUS_INDEX_ONLY\n"
+               "#if defined(CPH_TABLE_INDEX_ONLY) && defined(CPH_INDEX_ONLY)\n"
+               "#if (CPH_INDEX_ONLY + 0) == 1\n"
+               "#undef CPH_TABLE_INDEX_ONLY\n"
+               "#define CPH_TABLE_INDEX_ONLY 0\n"
+               "#if (CPH_INDEX_ONLY + 0) == 0\n"
                "#undef CPH_INDEX_ONLY\n"
                "#endif\n"
+               "#endif\n"
+               "#endif\n"
+               "#undef CPH_TABLE_INDEX_ONLY\n"
                "#undef CPH_TABLENAME\n"
                "#undef CPH_TABLENAME_UPPER\n"
                "#undef CPH_HAS_KEYS\n"
@@ -321,18 +329,16 @@ PrepareCHeaderFileChm01(
     OUTPUT_RAW("\n\n");
 
     if (IsIndexOnly(Table)) {
-        OUTPUT_RAW("#ifndef CPH_INDEX_ONLY\n"
-                   "#define CPH_INDEX_ONLY 1\n"
-                   "#endif\n\n");
+        OUTPUT_RAW("#define CPH_TABLE_INDEX_ONLY 1\n");
+    } else {
+        OUTPUT_RAW("#ifdef CPH_INDEX_ONLY\n"
+                   "#define CPH_TABLE_INDEX_ONLY 1\n"
+                   "#endif\n");
     }
 
-    //
-    // Remember the effective mode. A caller can request index-only
-    // declarations between two otherwise full table headers.
-    //
-
-    OUTPUT_RAW("#ifdef CPH_INDEX_ONLY\n"
-               "#define CPH_PREVIOUS_INDEX_ONLY 1\n"
+    OUTPUT_RAW("#ifdef CPH_TABLE_INDEX_ONLY\n"
+               "#undef CPH_INDEX_ONLY\n"
+               "#define CPH_INDEX_ONLY CPH_TABLE_INDEX_ONLY\n"
                "#endif\n\n"
                "#ifndef CPH_TABLENAME\n"
                "#define CPH_TABLENAME ");

@@ -414,6 +414,18 @@ def test_cache_locality_objectives_select_valid_predicates() -> None:
     assert any(n.code == "findbest-min-keys" for n in rec_tiny.notes)
 
 
+@pytest.mark.parametrize("domain", ["byte-strings", "string-prefixes"])
+def test_string_chm_comparisons(domain: str) -> None:
+    for count in ((1 << 30) + 1, 2_000_000_001):
+        rec = advise_configuration(answers={"key_domain": domain}, key_count=count)
+        assert "PerfectHashCreate" not in rec.snippets.c_cli
+        assert "PhString.h" in rec.snippets.c_cli
+        layouts = {fp.id for fp in rec.footprints}
+        assert "chm-and" not in layouts
+        assert ("chm-fastrange" in layouts) == (count <= 2_000_000_000)
+        assert "string-layered" in layouts
+
+
 def test_string_and_gpu_join_paths() -> None:
     rec_prefix = advise_configuration(preset="llm-bpe-tokenizer")
     assert rec_prefix.algorithm == "PhPrefix"
@@ -619,6 +631,11 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        *[
+            {"answers": {"key_domain": domain}, "key_count": count}
+            for domain in ("byte-strings", "string-prefixes")
+            for count in ((1 << 30) + 1, 2_000_000_001)
+        ],
         {
             "answers": {"lifecycle": "online-jit", "priority": "memory-footprint"},
             "key_count": 2_000_000_001,

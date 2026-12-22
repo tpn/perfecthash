@@ -292,7 +292,7 @@ def _compute_footprints(
     raw_variants = []
     if not and_overflow:
         raw_variants.append(("chm-and", "CHM Power-of-Two (And)", and_index_bytes))
-    if selected_id == "string-layered" or n <= _MAXIMUM_CHM_KEYS:
+    if n <= _MAXIMUM_CHM_KEYS:
         raw_variants.append(
             ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes)
         )
@@ -427,7 +427,7 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
-    and_overflow = not is_string and effective_count > _MAXIMUM_AND_KEYS
+    and_overflow = effective_count > _MAXIMUM_AND_KEYS
     dictionary_export = lifecycle == "persistent-mmap" and key_domain == "u64-dense"
     offline_dense = lifecycle == "offline-codegen" and key_domain == "u64-dense"
     requested_check = membership == "checked-exact" or is_string
@@ -1222,7 +1222,9 @@ def _build_snippets(
             "# Online CompactPilot does not emit offline C. "
             "Use the C/C++ runtime API."
         )
-    elif algorithm in {"CompactPilot", "PhString", "PhPrefix"}:
+    elif algorithm in {"PhString", "PhPrefix"}:
+        c_cli = f"# Use the {algorithm} C/C++ API in PerfectHash/PhString.h."
+    elif algorithm == "CompactPilot":
         c_cli = (
             f"# Note: {algorithm} uses the Online SDK / C++17 or Python "
             "runtime API.\n"

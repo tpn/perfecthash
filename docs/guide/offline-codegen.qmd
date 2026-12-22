@@ -16,6 +16,10 @@ cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST tables/*/*_Unity.c -o check
 
 Paste `<Table>_Unity.c` into Compiler Explorer in C mode. It uses standard C headers only. Use `<Table>_Index` or `<Table>_IndexBatch` for known members. For arbitrary probes, `<Table>_Lookup` compares the original key and returns `UINT32_MAX` on a miss. Defining `CPH_OMIT_KEYS` excludes the keys and lookup function from the build. Remove the guarded key array from the source before sharing private data.
 
+Compile each standalone file as its own translation unit. For the multi-file C library, generated headers share `CPHKEY` and `CPHVALUE`. Use separate translation units when either public width differs, for example when combining byte and 16-bit tables. Two tables with the same public types may use different internal widths, including projected and native 64-bit keys.
+
+A generated `--IndexOnly` header selects index-only declarations for that table. To request the same view of a full table, define `CPH_INDEX_ONLY` immediately before its header. To repeat the request for another header, undefine the switch and define it again before that include.
+
 ## Command syntax
 
 ```bash

@@ -577,6 +577,11 @@ scoring are unavailable in this mode. Post-create verification checks
 each native key's rank. It skips the 32-bit runtime benchmark, so zero
 benchmark iterations indicate that no timing was measured.
 
+Generated library headers share the public key and value typedefs.
+Use separate C translation units when the tables have different input
+or value widths. A projected 64-bit table and a native 64-bit table
+can share a translation unit if the value types match.
+
 `PerfectHashBulkCreate` scans `.keys` by default. Pass `--TextKeys` to
 scan only `.txt` files, including mixed-case extensions. The batch fails
 before table creation if two names share the same uppercase C prefix
