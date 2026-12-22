@@ -399,11 +399,17 @@ PhOnlineJitFind128Batch(
 // architecture selects the integer probe. On ARM64, request
 // PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
 //
-// PREFETCH_BATCH requests software prefetch for batch calls. Large tables
-// also enable it automatically. If the native probe lacks lookahead
-// prefetch (including scalar probes), these requests and explicit
-// BatchPrefetch calls use the portable pipeline for batches of at least
-// 64 keys. Shorter batches can use the native probe.
+// PREFETCH_BATCH requests software prefetch for PhOnlineJitIndex32Batch
+// and PhOnlineJitIndex64Batch. CHM tables use the portable prefetch
+// pipeline when requested and supported.
+//
+// Large CompactPilot tables also request prefetch automatically. When
+// prefetch is requested and the native CompactPilot probe lacks lookahead,
+// these calls and their BatchPrefetch variants use the portable pipeline
+// for 64 or more keys. Shorter batches can use the native probe.
+// PhOnlineJitLookupExact32 and PhOnlineJitLookupExact64 use the installed
+// batch producer when available, regardless of its prefetch support.
+//
 // Finish all lookups before recompiling the same table. During a successful
 // recompile the old entry point is freed. A failure leaves it installed.
 //

@@ -5216,6 +5216,13 @@ PhLookupBatch(
             return PH_E_NOT_IMPLEMENTED;
         }
         NumberOfSlots = Info->NumberOfKeys.QuadPart;
+        //
+        // RawDog handles tails in its pointer batch. For vector-only
+        // batches the scalar tail calls the installed JIT index. Both
+        // RawDogTableIndexJit and PerfectHashTableIndexJit return a
+        // candidate even for self-loops. The verifier rejects the miss.
+        //
+
         Jit = Table->Table->Jit;
         Compiled = Jit && Jit->Flags.Valid &&
                    ((Jit->Flags.Index32BatchCompiled &&
