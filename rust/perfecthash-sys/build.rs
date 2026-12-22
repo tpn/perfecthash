@@ -635,7 +635,11 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             }
             if subdir.join(archive).is_file() {
                 let import = if windows {
-                    let Some(import) = windows_import(&subdir.join(archive)) else {
+                    // A malformed library can be repaired in place even in
+                    // a shared prefix where directory watches are disabled.
+                    let path = subdir.join(archive);
+                    watch(&path);
+                    let Some(import) = windows_import(&path) else {
                         continue;
                     };
                     if force_static == Some(import) {

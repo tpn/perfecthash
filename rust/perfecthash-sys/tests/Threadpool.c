@@ -30,6 +30,22 @@ static unsigned Started;
 static unsigned Joined;
 static unsigned Denied;
 
+//
+// No constructor should require a pthread key before main. Simulate
+// exhaustion for all calls from the bundled static library.
+//
+
+int
+__wrap_pthread_key_create(
+    _Out_ pthread_key_t *Key,
+    _In_opt_ void (*Destructor)(void *)
+    )
+{
+    (void)Key;
+    (void)Destructor;
+    return EAGAIN;
+}
+
 int
 __wrap_get_nprocs(
     void

@@ -476,9 +476,26 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # An unusable adjacent archive must not hide the valid one in lib.
           Set-Content "$lib/PerfectHashAsm.lib" 'stale'
+          # In a managed SDK, watch even malformed Core candidates.
+          New-Item -ItemType Directory -Path "$sdk/conda-meta"
+          $preferred = "$sdk/lib/PerfectHashOnlineCore.lib"
+          Set-Content $preferred 'stale'
           $env:PERFECTHASH_PREFIX = $sdk
           cargo +stable test --workspace
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          function Test-CoreFreshness([bool] $expected) {
+            $build = cargo +stable build -p perfecthash-sys --message-format=json
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $crate = $build | ConvertFrom-Json | Where-Object { $_.target.name -eq 'perfecthash_sys' }
+            if ($crate.fresh -ne $expected) { throw "Unexpected Cargo freshness for Core" }
+          }
+          cargo +stable build -p perfecthash-sys
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Test-CoreFreshness $true
+          Copy-Item $core.FullName $preferred -Force
+          (Get-Item $preferred).LastWriteTimeUtc = [DateTime]::UtcNow
+          Test-CoreFreshness $false
+          Remove-Item $preferred
           Remove-Item Env:PERFECTHASH_PREFIX
           Move-Item "$sdk/lib/PerfectHashAsm.lib" "$sdk/lib/static/"
           Rename-Item $lib 'RelWithDebInfo'
