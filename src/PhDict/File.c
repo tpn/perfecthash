@@ -250,10 +250,15 @@ PhDictWriteFile(
     }
     memcpy(Temp, Path, Length);
     memcpy(Temp + Length, Suffix, sizeof(Suffix));
-#ifdef __linux__
+#if defined(__linux__) || defined(PH_DICT_HAVE_MKOSTEMP)
     File = mkostemp(Temp, O_CLOEXEC);
 #else
     File = mkstemp(Temp);
+    if (File >= 0 && fcntl(File, F_SETFD, FD_CLOEXEC) < 0) {
+        close(File);
+        unlink(Temp);
+        File = -1;
+    }
 #endif
     if (File < 0) {
         free(Temp);

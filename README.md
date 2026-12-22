@@ -480,10 +480,10 @@ target_link_libraries(my_target PRIVATE PerfectHash::PerfectHashOnlineCore)
 All profiles also install two static companion libraries that link the
 shared online core.
 
-- [PerfectHash::PhString](examples/string-prefix-perfecthash/README.md)
+- [PerfectHash::PhString](https://github.com/tpn/perfecthash/blob/main/examples/string-prefix-perfecthash/README.md)
   provides exact byte-string and longest/shortest prefix queries in C
   and C++17. Enable C++ in the consumer project even for the C API.
-- [PerfectHash::PhDict](docs/phdict.md) builds and memory-maps verified
+- [PerfectHash::PhDict](https://github.com/tpn/perfecthash/blob/main/docs/phdict.md) builds and memory-maps verified
   integer dictionaries. Its C API supports scalar and batched lookups,
   with a C++17 owner for buffers and mappings.
 
@@ -495,7 +495,7 @@ Install Release last when packaging a Release wheel from a shared prefix.
 For a Release-only SDK, pass `-DCMAKE_CONFIGURATION_TYPES=Release` when
 configuring a Visual Studio or Ninja Multi-Config consumer.
 
-The [FetchContent example](examples/cmake-fetchcontent-consumer) enables
+The [FetchContent example](https://github.com/tpn/perfecthash/tree/main/examples/cmake-fetchcontent-consumer) enables
 installation, so the default build produces every exported library in the
 selected profile. To build only linked dependencies in your own project,
 set `PERFECTHASH_ENABLE_INSTALL=OFF` before adding PerfectHash.

@@ -498,6 +498,20 @@ void RoundTrip(const char *Path)
         }
         CHECK(std::filesystem::remove(Name));
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);
+
+        // Build the smallest v2 image with a non-ordinal payload.
+        auto Single = PhDict::Build(Keys.data(), 1, Layout, Rows.data());
+        CheckWire<Key>(Single.Bytes(), Layout, {Keys.front()});
+        Single.WriteFile(Path);
+        {
+            auto Mapped = PhDict::OpenFile(Path);
+            uint32_t Output[2]{};
+            CHECK(Mapped.Find(Queries[0]) == Rows[0]);
+            CHECK(Mapped.Find(Queries[1]) == PhDict::Miss);
+            Mapped.FindBatch(Queries.data(), 2, Output);
+            CHECK(Output[0] == Rows[0] && Output[1] == PhDict::Miss);
+        }
+        CHECK(std::filesystem::remove(Name));
     }
 }
 
