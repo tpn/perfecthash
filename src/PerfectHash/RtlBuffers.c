@@ -35,7 +35,8 @@ RtlCreateBuffer(
     HANDLE ProcessHandle;
     ULONG ProtectionFlags;
     ULONG OldProtectionFlags;
-    ULARGE_INTEGER TotalNumberOfPages;
+    ULONG PageSize;
+    SYSTEM_INFO SystemInfo;
     ULARGE_INTEGER AllocSizeInBytes;
     ULARGE_INTEGER UsableSizeInBytes;
 
@@ -68,16 +69,24 @@ RtlCreateBuffer(
         *BufferAddress = NULL;
     }
 
-    TotalNumberOfPages.QuadPart = (ULONGLONG)NumberOfPages + 1;
-
     //
-    // Convert total number of pages into total number of bytes (alloc size)
-    // and verify it hasn't overflowed either (thus, 4GB is the current maximum
-    // size allowed by this routine).
+    // The build and runtime page sizes can differ on Arm64.  Preserve the
+    // requested capacity and start the guard on a runtime page boundary.
+    // Otherwise mprotect can also make the last data page inaccessible.
     //
 
-    AllocSizeInBytes.QuadPart = TotalNumberOfPages.QuadPart;
-    AllocSizeInBytes.QuadPart <<= (ULONGLONG)PAGE_SHIFT;
+    GetSystemInfo(&SystemInfo);
+    PageSize = SystemInfo.dwPageSize;
+    if (!PageSize || (PageSize & (PageSize - 1))) {
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    UsableSizeInBytes.QuadPart = (ULONGLONG)NumberOfPages << PAGE_SHIFT;
+    if (UsableSizeInBytes.QuadPart + (2ULL * PageSize) - 1 > SIZE_MAX) {
+        return E_OUTOFMEMORY;
+    }
+    UsableSizeInBytes.QuadPart = ALIGN_UP(UsableSizeInBytes.QuadPart, PageSize);
+    AllocSizeInBytes.QuadPart = UsableSizeInBytes.QuadPart + PageSize;
 
     ProtectionFlags = PAGE_READWRITE;
     if (ARGUMENT_PRESENT(AdditionalProtectionFlags)) {
@@ -100,28 +109,16 @@ RtlCreateBuffer(
     }
 
     //
-    // Buffer was successfully allocated.  Any failures after this point should
-    // `goto Error` to ensure the memory is freed.
+    // Protect the trailing page.  Free the allocation on failure.
     //
-    // Calculate the usable size and corresponding unusable address.
-    //
-
-    UsableSizeInBytes.QuadPart = (
-        (ULONGLONG)NumberOfPages <<
-        (ULONGLONG)PAGE_SHIFT
-    );
 
     Unusable = (PBYTE)Buffer;
     Unusable += UsableSizeInBytes.QuadPart;
 
-    //
-    // Change the protection of the trailing page to PAGE_NOACCESS.
-    //
-
     ProtectionFlags = PAGE_NOACCESS;
     Success = VirtualProtectEx(ProcessHandle,
                                Unusable,
-                               PAGE_SIZE,
+                               PageSize,
                                ProtectionFlags,
                                &OldProtectionFlags);
 

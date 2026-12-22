@@ -14,7 +14,9 @@
    - `ci/cut-release.sh --version X.Y.Z --push`
 3. GitHub `release.yml` builds Linux/macOS/Windows native artifacts.
 4. For the `full` profile, the workflow also builds bundled standalone Python
-   wheels per platform plus a source distribution.
+   [wheels per platform](packaging.md#github-release-wheels) and a Linux
+   x86_64 source distribution. Check that Linux wheels target manylinux
+   2.28 on each architecture before approving publication.
 5. Workflow publishes bundled Python wheels to TestPyPI.
 6. Workflow publishes bundled Python wheels to PyPI after `pypi` environment
    approval.
@@ -22,7 +24,10 @@
 
 ## Versioning Model
 
-- Source of truth: git tags matching `v*`.
+- Release tags use a `v` prefix and two to four numeric components.
+  Use `v1.2.3` or `v1.2.0` for example. Leading zeros in a component
+  would change the wheel version during Python version normalization.
+  The tag helper and both release workflows reject them.
 - Reserve patch (`X.Y.Z`) bumps for release-oriented non-functional fixes only.
 - Use a minor or major bump for shipped functional changes, new features, or
   other user-visible behavior changes.

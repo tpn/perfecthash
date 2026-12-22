@@ -43,6 +43,21 @@ jobs:
         run: cmake --build --preset ninja-release --parallel
       - name: Test (Release)
         run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+      - name: Setup Python for wheel checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Repair and test bundled Python wheel
+        shell: pwsh
+        run: |
+          $version = git describe --tags --abbrev=0 --match 'v[0-9]*'
+          $prefix = Join-Path $env:RUNNER_TEMP "wheel-prefix"
+          cmake --install build --config Release --prefix $prefix
+          python -m pip install build 'delvewheel>=1.13'
+          python scripts/build-python-release.py `
+            --version $version --native-root $prefix --dist-dir "$env:RUNNER_TEMP/wheel" `
+            --repair-wheel --smoke-test-wheel
+
       - name: Examples (RawDog JIT + LLVM JIT + sqlite-online-jit)
         shell: pwsh
         run: |

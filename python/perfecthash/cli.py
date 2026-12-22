@@ -516,7 +516,9 @@ def build_online(
             fast_range=fast_range,
             disable_odd_seeds=disable_odd_seeds,
             prefetch=prefetch,
+            deep_prefetch_batch=False,
             key_size_bytes=width_lit,
+            exact=False,
         ) as table:
             indexes = table.index_many(memoryview(key_buf))
             if len(indexes) != len(set(indexes)):

@@ -3,6 +3,10 @@
 ## 2026-12-21
 - Include third-party notices with the license in native archives,
   CMake installs, Python distributions and conda packages.
+- Separated Linux wheel compilation from host release tarballs. Both Linux
+  architectures now use manylinux 2.28 images and auditwheel.
+- Added macOS and Windows repair and installed-wheel checks. Release and
+  pull request jobs share the same tag and batch lookup checks.
 
 ## 2026-03-13
 - Added GitHub OIDC trusted publishing to `.github/workflows/release.yml` for

@@ -13,7 +13,7 @@ There are currently five Python-facing workflows:
 2. Offline CLI workflow via `ph create` (supports `--bipartite`, `--fast-range`, and `--disable-odd-seeds`)
 3. Offline CLI workflow via `ph bulk-create` (supports `--bipartite`, `--fast-range`, and `--disable-odd-seeds`)
 4. Online verification CLI workflow via `ph build-online` (`--algorithm chm01|pilot_mphf`, `--bipartite`, `--fast-range`, `--disable-odd-seeds`, `--prefetch`, `--key-size-bytes 4|8`)
-5. In-process programmatic workflow via `build_table()` (`TableAlgorithm.Chm01` and compact ~2.6 bits/key `TableAlgorithm.PilotMphf`, 32-bit/64-bit keys, `preserve_order`, `bipartite`, `fast_range`, `disable_odd_seeds`, `prefetch`, `index_many()`, `index_into()`)
+5. In-process programmatic workflow via `build_table()` (`TableAlgorithm.Chm01` and compact ~2.6 bits/key `TableAlgorithm.PilotMphf`, 32-bit/64-bit keys, `preserve_order`, `bipartite`, `fast_range`, `disable_odd_seeds`, `prefetch`, `index_many()`, `lookup_exact_many()`, `index_into()`)
 
 These are intentionally different:
 
@@ -46,14 +46,14 @@ env -u PYTHONPATH uv run python -m perfecthash create \
   out \
   --hash-function MultiplyShiftR \
   --graph-impl 3 \
-  --create-binary /home/trentn/src/perfecthash/build/bin/PerfectHashCreate \
+  --create-binary build/bin/PerfectHashCreate \
   --dry-run
 ```
 
 Current output:
 
 ```text
-/home/trentn/src/perfecthash/build/bin/PerfectHashCreate keys/example.keys out Chm01 MultiplyShiftR And 0 --GraphImpl=3
+<checkout>/build/bin/PerfectHashCreate keys/example.keys out Chm01 MultiplyShiftR And 0 --GraphImpl=3
 ```
 
 Useful control flags:
@@ -118,8 +118,80 @@ MultiplyShiftR
 5
 ```
 
-This path keeps the hot table implementation native and is the foundation for
-the future programmatic Python API.
+### Batch lookup
+
+Use `index_many` for known members. A perfect hash can give a nonmember
+the same slot as a member. Use `lookup_exact_many` when membership is
+uncertain. It checks the full original key and returns `0xFFFFFFFF` on a miss.
+
+```python
+from array import array
+from perfecthash import build_table
+
+keys = array("I", [37, 13, 1, 53, 7, 19, 41, 3])
+with build_table(keys, preserve_order=True) as table:
+    assert table.index_many(keys) == list(range(len(keys)))
+    probes = array("I", [7, 9, 37])
+    out = array("I", [0]) * len(probes)
+    table.lookup_exact_many(memoryview(probes), out=out)
+    assert out.tolist() == [4, 0xFFFFFFFF, 0]
+```
+
+Both methods return a list by default. Pass a writable uint32 buffer
+as `out=` to reuse storage and avoid creating Python integers. The method
+returns that same buffer and writes one slot per key, leaving any extra
+capacity untouched. For a raw PyArrow input, the key count is the buffer
+size in bytes divided by `key_size_bytes`. `index_into(keys, out)` returns
+the number written.
+
+- Use aligned, one-dimensional, contiguous, native-endian unsigned buffers.
+  Examples include `array("I")`, `memoryview` and NumPy `uint32` arrays.
+  Set `key_size_bytes=8` and use `array("Q")` or `uint64` for wide keys.
+  Raw PyArrow CPU buffers are interpreted at the table's key width, or
+  as uint32 for output. Slice the buffer to the intended elements first.
+- Read-only inputs work. Keep buffers separate and stable during the call.
+  Finish all queries before closing the table. Other integer iterables are
+  validated and packed once. For compatibility, each element of a `bytes`,
+  `bytearray`, byte-sized integer `array` or contiguous 1-D `memoryview`
+  of signed or unsigned bytes is one key.
+  NumPy and PyArrow are optional.
+- Slots are table indexes. Chm01 with `preserve_order=True` returns input
+  positions. CompactPilot assigns its own permutation. Chm01 requires
+  64-bit keys to downsize to 32 bits. Use `algorithm="pilot_mphf"` for
+  full-width keys.
+- By default the table builds packed verification entries once. They cost
+  8 bytes per 32-bit key or 16 bytes per 64-bit key in addition to the
+  hash structure measured by `table_size_bytes` and `bits_per_key`.
+  Set `exact=False` for an index-only table to omit that storage.
+- Each nonempty buffer query uses one native batch call on current libraries.
+  For CompactPilot at width 16 or automatic width, `deep_prefetch_batch=True`
+  requests the RawDog D32 prefetch schedule. If unavailable the binding
+  retries ordinary compilation. Use `deep_prefetch_batch=False` to disable
+  the request. Older libraries without batch indexing use scalar indexing.
+  Exact lookup requires the corresponding native exact lookup export.
+
+### Batch throughput
+
+These are medians of five runs after one warm-up on one pinned Linux
+x86-64 core with AVX-512 and CPython 3.13.5. Each run queried one million
+distinct members in an `array("I")`, generated as `i * 2654435761 & 0xffffffff`
+for `i` from 1 to 1,000,000. Both tables used RawDog, MultiplyShiftR and
+vector width 16 with deep prefetch requested for CompactPilot.
+
+| Table | Query | ns/key | Mkeys/s | Speedup |
+| --- | --- | ---: | ---: | ---: |
+| CompactPilot | Python loop | 1257.89 | 0.79 | 1× |
+| CompactPilot | `index_many` | 2.26 | 441.84 | 556× |
+| CompactPilot | `lookup_exact_many` | 5.21 | 191.91 | 241× |
+| Chm01 | Python loop | 1168.32 | 0.86 | 1× |
+| Chm01 | `index_many` | 2.33 | 428.51 | 501× |
+| Chm01 | `lookup_exact_many` | 7.57 | 132.09 | 154× |
+
+All three paths wrote to a preallocated uint32 array and produced identical
+slots. Speedups use the unchecked Python loop `out[i] = table.index(key)`
+as the baseline. Exact lookup also verifies membership. Timings exclude
+table construction, input generation and result checks. Query order rotated
+between runs. Results depend on hardware, table layout and hit rate.
 
 ## Curated Hash Functions
 

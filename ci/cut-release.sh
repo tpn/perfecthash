@@ -90,8 +90,8 @@ if ! command -v git >/dev/null 2>&1; then
 fi
 
 version="${version#v}"
-if ! printf '%s' "$version" | grep -Eq '^[0-9]+(\.[0-9]+){1,3}$'; then
-  die "invalid version '$version' (expected X.Y, X.Y.Z, or X.Y.Z.W)"
+if [[ ! "$version" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}$ ]]; then
+  die "invalid version '$version' (expected X.Y, X.Y.Z, or X.Y.Z.W without leading zeros)"
 fi
 tag="v${version}"
 

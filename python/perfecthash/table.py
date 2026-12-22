@@ -3,11 +3,12 @@ from __future__ import annotations
 from collections.abc import Buffer, Iterable, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal, overload
 
 from pydantic import BaseModel, ConfigDict
 
 from .hash_functions import GoodHashFunction
+from .online._batch import Keys, Out
 from .online.jit import (
     PH_ONLINE_JIT_BACKEND_AUTO,
     PH_ONLINE_JIT_BACKEND_LLVM_JIT,
@@ -73,50 +74,17 @@ class BuildTableOptions(BaseModel):
     fast_range: bool = False
     disable_odd_seeds: bool = False
     prefetch: bool = False
+    deep_prefetch_batch: bool = True
+    exact: bool = True
     vector_width: int = 16
     key_size_bytes: Literal[4, 8] = 4
     library_path: Path | None = None
 
 
-class _TableImpl(Protocol):
-    @property
-    def hash_function(self) -> GoodHashFunction: ...
-
-    @property
-    def key_count(self) -> int: ...
-
-    @property
-    def table_size_bytes(self) -> int: ...
-
-    @property
-    def bits_per_key(self) -> float: ...
-
-    @property
-    def library_path(self) -> Path: ...
-
-    @property
-    def preserve_order(self) -> bool: ...
-
-    @property
-    def effective_vector_width(self) -> int: ...
-
-    def close(self) -> None: ...
-
-    def index(self, key: int) -> int: ...
-
-    def index_into(
-        self,
-        keys: Sequence[int] | Iterable[int] | Buffer,
-        out: Buffer,
-    ) -> int: ...
-
-    def indexes(self, keys: Sequence[int] | Iterable[int] | Buffer) -> list[int]: ...
-
-
 class Table:
     def __init__(
         self,
-        impl: _TableImpl,
+        impl: OnlineJitTable,
         *,
         algorithm: TableAlgorithm = TableAlgorithm.Chm01,
         backend: TableBackend,
@@ -155,11 +123,27 @@ class Table:
     def index(self, key: int) -> int:
         return self._impl.index(key)
 
+    @overload
+    def index_many(self, keys: Keys, *, out: None = None) -> list[int]: ...
+
+    @overload
+    def index_many(self, keys: Keys, *, out: Out) -> Out: ...
+
     def index_many(
-        self,
-        keys: Sequence[int] | Iterable[int] | Buffer,
-    ) -> list[int]:
-        return self._impl.indexes(keys)
+        self, keys: Keys, *, out: Buffer | None = None
+    ) -> list[int] | Buffer:
+        return self._impl.index_many(keys, out=out)
+
+    @overload
+    def lookup_exact_many(self, keys: Keys, *, out: None = None) -> list[int]: ...
+
+    @overload
+    def lookup_exact_many(self, keys: Keys, *, out: Out) -> Out: ...
+
+    def lookup_exact_many(
+        self, keys: Keys, *, out: Buffer | None = None
+    ) -> list[int] | Buffer:
+        return self._impl.lookup_exact_many(keys, out=out)
 
     def index_into(
         self,
@@ -188,6 +172,8 @@ def build_table(
     fast_range: bool = False,
     disable_odd_seeds: bool = False,
     prefetch: bool = False,
+    deep_prefetch_batch: bool = True,
+    exact: bool = True,
     vector_width: int = 16,
     key_size_bytes: Literal[4, 8] = 4,
     library_path: str | Path | None = None,
@@ -229,6 +215,8 @@ def build_table(
         fast_range=fast_range if not is_pilot else False,
         disable_odd_seeds=disable_odd_seeds if not is_pilot else False,
         prefetch=prefetch,
+        deep_prefetch_batch=deep_prefetch_batch,
+        exact=exact,
         vector_width=vector_width,
         key_size_bytes=key_size_bytes,
         library_path=normalized_library_path,
@@ -250,14 +238,18 @@ def build_table(
         disable_odd_seeds=options.disable_odd_seeds,
         compact_pilot=is_pilot,
         prefetch=options.prefetch,
+        deep_prefetch_batch=options.deep_prefetch_batch,
+        exact=options.exact,
         key_size_bytes=options.key_size_bytes,
         library_path=options.library_path,
     )
     resolved_backend = _NATIVE_TO_BACKEND.get(
         impl.effective_backend_id,
-        TableBackend.RawdogJit
-        if options.backend == TableBackend.Auto
-        else options.backend,
+        (
+            TableBackend.RawdogJit
+            if options.backend == TableBackend.Auto
+            else options.backend
+        ),
     )
     return Table(
         impl,

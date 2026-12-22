@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-profile="${PERFECTHASH_BUILD_PROFILE:-full}"
+# conda-build runs build.sh once before setting up output dependencies.
+# Only the per-profile invocations have a compiler and a target prefix.
+if [ -z "${PERFECTHASH_BUILD_PROFILE:-}" ]; then
+  exit 0
+fi
+
+profile="${PERFECTHASH_BUILD_PROFILE}"
 version_override="${PERFECTHASH_VERSION_OVERRIDE:-${PKG_VERSION:-${PERFECTHASH_CONDA_VERSION:-0.0.0}}}"
 
 case "$profile" in
@@ -18,12 +24,17 @@ build_dir="build-conda-${profile}"
 echo "==> Building conda output for profile: ${profile}"
 echo "==> Using version override: ${version_override}"
 
+# Keep the conda toolchain flags, including the sysroot for cross builds.
+read -r -a toolchain_args <<< "${CMAKE_ARGS:-}"
 cmake_args=(
+  "${toolchain_args[@]}"
   -S .
   -B "${build_dir}"
   -G Ninja
   -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_INSTALL_PREFIX="$PREFIX"
+  -DCMAKE_INSTALL_LIBDIR=lib
+  -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF
   -DPERFECTHASH_BUILD_PROFILE="$profile"
   -DPERFECTHASH_VERSION_OVERRIDE="${version_override}"
   -DPERFECTHASH_ENABLE_TESTS=OFF
@@ -39,7 +50,11 @@ elif [ -n "${BUILD_PREFIX:-}" ] && [ -x "${BUILD_PREFIX}/bin/nasm" ]; then
   cmake_args+=("-DCMAKE_ASM_NASM_COMPILER=${BUILD_PREFIX}/bin/nasm")
 fi
 
+if [ "$profile" != online-rawdog-jit ]; then
+  cmake_args+=("-DLLVM_DIR=${PREFIX}/lib/cmake/llvm")
+fi
+
 cmake "${cmake_args[@]}"
 
-cmake --build "${build_dir}" --parallel
+cmake --build "${build_dir}" --parallel "${CPU_COUNT:-1}"
 cmake --install "${build_dir}"

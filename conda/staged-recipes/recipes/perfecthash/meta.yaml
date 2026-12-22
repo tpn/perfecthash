@@ -1,8 +1,8 @@
-{% set version = "0.73.0" %}
-{% set sha256 = "dd5045adddb8e0ce1d2fdd13ffa0a10839e435eeb66c0c68c82bef3f4d98d293" %}
+{% set version = "0.74.0" %}
+{% set sha256 = "fdb1571d341933ee2db65a633b6edd25ec50eb096ba44afd3b6a1016f55a3f74" %}
 
 package:
-  name: perfecthash
+  name: perfecthash-suite
   version: {{ version }}
 
 source:
@@ -13,17 +13,8 @@ build:
   number: 0
   skip: true  # [not linux]
 
-requirements:
-  run:
-    - {{ pin_subpackage('perfecthash-full', exact=True) }}
-    - {{ pin_subpackage('perfecthash-python', exact=True) }}
-
-test:
-  commands:
-    - test -f $PREFIX/include/PerfectHash/PerfectHash.h
-    - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
-    - ph --version
-
+# The 0.74.0 sources contain unguarded AVX2 and CRC intrinsics. The level
+# package sets -march=x86-64-v3 and exports the matching CPU requirement.
 outputs:
   - name: perfecthash-online-rawdog-jit
     build:
@@ -41,7 +32,9 @@ outputs:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
+        - x86_64-microarch-level 3  # [linux64]
         - cmake >=3.20
+        - python
         - ninja
         - nasm
         - make
@@ -53,6 +46,8 @@ outputs:
     test:
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
+        - test ! -e $PREFIX/lib/libPerfectHashLLVM.so
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-online-rawdog-and-llvm-jit
@@ -71,22 +66,27 @@ outputs:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
+        - x86_64-microarch-level 3  # [linux64]
         - cmake >=3.20
+        - python
         - ninja
         - nasm
         - make
         - pkg-config
       host:
         - llvmdev >=15
-      run:
-        - llvmdev >=15
+        - llvm >=15  # Exports the linked libLLVM ABI pin.
       run_constrained:
         - perfecthash-full <0a0
         - perfecthash-online-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-online-llvm-jit
@@ -105,22 +105,27 @@ outputs:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
+        - x86_64-microarch-level 3  # [linux64]
         - cmake >=3.20
+        - python
         - ninja
         - nasm
         - make
         - pkg-config
       host:
         - llvmdev >=15
-      run:
-        - llvmdev >=15
+        - llvm >=15  # Exports the linked libLLVM ABI pin.
       run_constrained:
         - perfecthash-full <0a0
         - perfecthash-online-rawdog-and-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-full
@@ -140,22 +145,27 @@ outputs:
         - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
+        - x86_64-microarch-level 3  # [linux64]
         - cmake >=3.20
+        - python
         - ninja
         - nasm
         - make
         - pkg-config
       host:
         - llvmdev >=15
-      run:
-        - llvmdev >=15
+        - llvm >=15  # Exports the linked libLLVM ABI pin.
       run_constrained:
         - perfecthash-online-llvm-jit <0a0
         - perfecthash-online-rawdog-and-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-python
@@ -183,14 +193,33 @@ outputs:
         - ph --version
         - ph create keys/example.keys out --hash-function MultiplyShiftR --dry-run
         - python -c "import perfecthash; assert perfecthash.__version__ == '{{ version }}'"
-        - python -c "from perfecthash import build_table; keys=[1, 3, 5, 7, 11, 13, 17, 19]; table = build_table(keys, hash_function='MultiplyShiftR'); indexes = table.index_many(keys); assert len(indexes) == len(keys); table.close()"
+        - python -c "from pathlib import Path; import perfecthash; assert not Path(perfecthash.__file__).with_name('_native').exists()"
+        - >-
+          python -c "from array import array; from perfecthash import build_table;
+          keys = array('I', [1, 3, 5, 7, 11, 13, 17, 19]);
+          table = build_table(keys, hash_function='MultiplyShiftR');
+          assert sorted(table.index_many(keys)) == list(range(len(keys)));
+          table.close()"
+
+  - name: perfecthash
+    build:
+      skip: true  # [not linux]
+    requirements:
+      run:
+        - {{ pin_subpackage('perfecthash-full', exact=True) }}
+        - {{ pin_subpackage('perfecthash-python', exact=True) }}
+    test:
+      commands:
+        - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - ph --version
 
 about:
   home: https://github.com/tpn/perfecthash
   summary: Perfect hash table generation and online JIT runtime libraries.
   description: |
     PerfectHash builds fast perfect hash table generation/runtime libraries with
-    profile-aware native outputs and a bundled Python CLI/runtime layer.
+    profile-aware native outputs and a separate Python CLI/runtime layer.
   license: BSD-3-Clause
   license_file: LICENSE
 

@@ -87,6 +87,23 @@ if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
     target_link_libraries(perfecthash_unit_tests PRIVATE Threads::Threads)
 endif()
 
+if(PERFECTHASH_IS_LINUX AND PERFECTHASH_PAGE_SHIFT LESS 16)
+    # Override only the allocator's page-size query in this executable.
+    add_executable(perfecthash_guarded_buffer
+        GuardedBufferTest.c
+        "${PERFECTHASH_SRC_DIR}/PerfectHash/RtlBuffers.c"
+    )
+    perfecthash_apply_common_definitions(perfecthash_guarded_buffer)
+    target_compile_definitions(perfecthash_guarded_buffer PRIVATE
+        _PERFECT_HASH_INTERNAL_BUILD GetSystemInfo=TestGetSystemInfo)
+    target_include_directories(perfecthash_guarded_buffer PRIVATE
+        "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    # Like the CLI, the C test links to a library with a C++ runtime.
+    set_target_properties(perfecthash_guarded_buffer PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(perfecthash_guarded_buffer PRIVATE PerfectHash)
+    add_test(NAME perfecthash.cli.guard-page-size COMMAND perfecthash_guarded_buffer)
+endif()
+
 set_source_files_properties(ContextTest.c PROPERTIES
     COMPILE_DEFINITIONS _PERFECT_HASH_INTERNAL_BUILD
     INCLUDE_DIRECTORIES "${PERFECTHASH_SRC_DIR}/PerfectHash"

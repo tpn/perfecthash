@@ -108,23 +108,15 @@ with build_table(keys, hash_function="MultiplyShiftR") as table:
     print(table.index_many(keys))
 ```
 
-Current behavior:
+Use `table.lookup_exact_many(probes)` to distinguish misses from valid
+slots. Both batch methods accept a preallocated uint32 `out=` buffer.
+See the [batch examples](../README-python.md#batch-lookup) for key widths,
+verification storage, aliasing rules and return values.
 
-- The fast path stays native.
-- Python is mostly coordinating input normalization and object lifetime.
-- The current implementation uses the `rawdog_jit` online runtime path.
-
-Current `Table` surface is intentionally small:
-
-- `index()`
-- `index_many()`
-- `close()`
-- context-manager support
-- metadata:
-  - `backend`
-  - `hash_function`
-  - `key_count`
-  - `library_path`
+`perfecthash.online.build_jit_table` exposes the same batch methods.
+The legacy `build_rawdog_table` wrapper uses a separate 32-bit native
+interface and supports unchecked `index_many` and `index_into`. Use
+`build_table(..., backend="rawdog_jit")` for checked RawDog lookups.
 
 ## Hash Functions
 
@@ -144,14 +136,13 @@ These names are preserved exactly as they appear in the C codebase.
 Offline CLI:
 
 - Not all C create options are exposed yet.
-- Binary/library discovery is better aligned with installed prefixes now, but
-  packaged distribution layout still needs to be finalized.
+- Offline commands need native CLI binaries from the bundled wheel or a
+  full native installation.
 
 Programmatic API:
 
-- Current backend is `rawdog_jit`.
-- Current binding path is ABI-level `ctypes`.
-- Current key support is focused on Python integer sequences and 32-bit keys.
+- The binding uses `ctypes`. CompactPilot supports RawDog and the portable
+  path. LLVM JIT requires a compatible Chm01 table and the LLVM plugin.
 - The API is still missing higher-level conveniences such as value binding and
   richer input normalization.
 

@@ -12,6 +12,15 @@
 ## Unreleased
 
 ### Added
+- Python tables accept reusable uint32 output buffers for `index_many`
+  and `lookup_exact_many`. Exact lookup checks original 32-bit or 64-bit
+  keys and returns `0xFFFFFFFF` on misses. Use `exact=False` to skip the
+  extra verification storage on index-only tables.
+- Release wheels now target manylinux 2.28 on x86-64 and Arm64, macOS 14
+  on Intel and Apple Silicon, and Windows x64. CI checks repaired wheels
+  in fresh Python environments.
+- The Linux conda recipes now share build scripts and check that the
+  Python package uses the matching full native runtime.
 - Added `--CuAttemptShard=R,W` to split a fixed-size Chm02 Philox search
   across independent GPU processes. [Each rank searches every Wth attempt](docs/chm02-cuda-mainline.md#splitting-a-search-across-independent-processes).
 - Added `--BinaryOnly` to create and bulk create. It saves the table and
@@ -53,6 +62,11 @@
   tree no longer bundles IACA, pdbex, timemem or deviceQuery.
 - Native archives, CMake installs, Python distributions and conda packages
   include `THIRD-PARTY-NOTICES.md` alongside the project license.
+- Python table construction and batch queries now reject misaligned,
+  non-contiguous, signed or incorrectly sized typed buffers. Use an aligned
+  native uint32 or uint64 buffer matching the table, or pass an iterable
+  of Python integers. Byte sequences and byte-sized Python arrays and
+  memoryviews retain their one-key-per-element behavior.
 - CUDA `Chm02` can screen wider batches during long FastRange searches
   on small graphs when the first solution wins and coverage is skipped.
   A single search using two to eight GPUs can now screen up to 128
@@ -106,6 +120,8 @@
   import package and CLI entry point remain `perfecthash` and `ph`.
 
 ### Fixed
+- The CLI aligns guard pages to the runtime page size so an Arm64 build
+  made on a 4 KiB system can write CSV rows on a larger-page kernel.
 - CMake now honors explicit `-mcpu` and `-march` flags in C and C++ builds.
   This prevents the default `-march=native` from enabling instructions
   unavailable on the target CPU when building on a different machine.

@@ -20,10 +20,11 @@ from perfecthash.hash_functions import GoodHashFunction
 from perfecthash.models import BulkCreateRequest, CreateRequest
 
 
-def test_candidate_roots_include_repo_root() -> None:
-    roots = _candidate_roots()
-
+def test_candidate_roots_include_repo_root(monkeypatch: pytest.MonkeyPatch) -> None:
     expected_root = Path(__file__).resolve().parents[2]
+    module_path = expected_root / "python" / "perfecthash" / "c_cli.py"
+    monkeypatch.setattr("perfecthash.c_cli.__file__", str(module_path))
+    roots = _candidate_roots()
     assert roots[0] == expected_root
     assert (roots[0] / "pyproject.toml").is_file()
     assert (roots[0] / "python" / "perfecthash").is_dir()
@@ -135,6 +136,9 @@ def test_find_default_create_binary_path_prefix_override(
     monkeypatch.delenv("PERFECTHASH_CREATE_BINARY", raising=False)
     monkeypatch.delenv("PERFECTHASH_CREATE_EXE", raising=False)
     monkeypatch.setenv("PERFECTHASH_PREFIX", str(tmp_path))
+    monkeypatch.setattr(
+        "perfecthash.discovery.package_native_root", lambda: tmp_path / "_native"
+    )
 
     assert find_default_create_binary_path() == create_binary.resolve()
 
@@ -229,5 +233,8 @@ def test_find_default_bulk_create_binary_path_prefix_override(
     monkeypatch.delenv("PERFECTHASH_BULK_CREATE_BINARY", raising=False)
     monkeypatch.delenv("PERFECTHASH_BULK_CREATE_EXE", raising=False)
     monkeypatch.setenv("PERFECTHASH_PREFIX", str(tmp_path))
+    monkeypatch.setattr(
+        "perfecthash.discovery.package_native_root", lambda: tmp_path / "_native"
+    )
 
     assert find_default_bulk_create_binary_path() == bulk_create_binary.resolve()

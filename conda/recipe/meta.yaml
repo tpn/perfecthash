@@ -17,18 +17,7 @@ source:
 
 build:
   number: 0
-
-about:
-  home: https://github.com/tpn/perfecthash
-  summary: Perfect hash table generation and online JIT runtime libraries.
-  license: BSD-3-Clause
-  license_file:
-    - LICENSE
-    - THIRD-PARTY-NOTICES.md
-
-description: |
-  PerfectHash builds fast perfect hash table generation/runtime libraries with
-  profile-aware CMake outputs and release automation.
+  skip: true  # [not linux]
 
 outputs:
   - name: perfecthash-online-rawdog-jit
@@ -44,9 +33,11 @@ outputs:
       - lib/cmake/PerfectHash/*
     requirements:
       build:
+        - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
         - cmake >=3.20
+        - python
         - ninja
         - nasm
         - make
@@ -58,6 +49,8 @@ outputs:
     test:
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
+        - test ! -e $PREFIX/lib/libPerfectHashLLVM.so
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-online-rawdog-and-llvm-jit
@@ -73,24 +66,29 @@ outputs:
       - lib/cmake/PerfectHash/*
     requirements:
       build:
+        - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
         - cmake >=3.20
+        - python
         - ninja
         - nasm
         - make
         - pkg-config
       host:
         - llvmdev >=15
-      run:
-        - llvmdev >=15
+        - llvm >=15  # Exports the linked libLLVM ABI pin.
       run_constrained:
         - perfecthash-full <0a0
         - perfecthash-online-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-online-llvm-jit
@@ -106,24 +104,29 @@ outputs:
       - lib/cmake/PerfectHash/*
     requirements:
       build:
+        - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
         - cmake >=3.20
+        - python
         - ninja
         - nasm
         - make
         - pkg-config
       host:
         - llvmdev >=15
-      run:
-        - llvmdev >=15
+        - llvm >=15  # Exports the linked libLLVM ABI pin.
       run_constrained:
         - perfecthash-full <0a0
         - perfecthash-online-rawdog-and-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-full
@@ -140,24 +143,29 @@ outputs:
       - lib/cmake/PerfectHash/*
     requirements:
       build:
+        - {{ stdlib("c") }}
         - {{ compiler('c') }}
         - {{ compiler('cxx') }}
         - cmake >=3.20
+        - python
         - ninja
         - nasm
         - make
         - pkg-config
       host:
         - llvmdev >=15
-      run:
-        - llvmdev >=15
+        - llvm >=15  # Exports the linked libLLVM ABI pin.
       run_constrained:
         - perfecthash-online-llvm-jit <0a0
         - perfecthash-online-rawdog-and-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
+        - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-python
@@ -185,7 +193,13 @@ outputs:
         - ph --version
         - ph create keys/example.keys out --hash-function MultiplyShiftR --dry-run
         - python -c "import perfecthash; assert perfecthash.__version__ == '{{ version }}'"
-        - python -c "from perfecthash import build_table; keys=[1, 3, 5, 7, 11, 13, 17, 19]; table = build_table(keys, hash_function='MultiplyShiftR'); indexes = table.index_many(keys); assert len(indexes) == len(keys); table.close()"
+        - python -c "from pathlib import Path; import perfecthash; assert not Path(perfecthash.__file__).with_name('_native').exists()"
+        - >-
+          python -c "from array import array; from perfecthash import build_table;
+          keys = array('I', [1, 3, 5, 7, 11, 13, 17, 19]);
+          table = build_table(keys, hash_function='MultiplyShiftR');
+          assert sorted(table.index_many(keys)) == list(range(len(keys)));
+          table.close()"
 
   - name: perfecthash
     build:
@@ -199,6 +213,17 @@ outputs:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
         - ph --version
+
+about:
+  home: https://github.com/tpn/perfecthash
+  summary: Perfect hash table generation and online JIT runtime libraries.
+  description: |
+    PerfectHash builds fast perfect hash table generation/runtime libraries with
+    profile-aware native outputs and a separate Python CLI/runtime layer.
+  license: BSD-3-Clause
+  license_file:
+    - LICENSE
+    - THIRD-PARTY-NOTICES.md
 
 extra:
   recipe-maintainers:

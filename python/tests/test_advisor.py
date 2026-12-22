@@ -67,6 +67,58 @@ def test_partial_answers_report_next_questions_for_agents() -> None:
     assert "PhOnlineJitLookupExact64" in rec.snippets.c_cpp
 
 
+@pytest.mark.parametrize("domain,width", [("u32-nonzero", 4), ("u64-sparse", 8)])
+def test_python_batch_advice(domain: str, width: int) -> None:
+    answers = {
+        "key_domain": domain,
+        "membership": "checked-exact",
+        "host_language": "python",
+        "priority": "scalar-latency",
+        "probe_pattern": "vector-batch",
+    }
+    online = advise_configuration(
+        answers={**answers, "lifecycle": "online-jit"}, key_count=2500
+    )
+    assert online.active_pipeline["verification"] == "checked-keys"
+    assert online.selected_footprint.verify_bytes == 2500 * width * 2
+    assert f"{2 * width} bytes per key" in online.snippets.python_api
+    assert "table.lookup_exact_many(keys)" in online.snippets.python_api
+    if width == 8:
+        assert "CPU L2" in online.summary
+
+    offline = advise_configuration(
+        answers={**answers, "lifecycle": "offline-codegen"}, key_count=2500
+    )
+    assert offline.selected_footprint.verify_bytes == 2500 * width
+
+
+def test_python_portable_pilot_fallback() -> None:
+    rec = advise_configuration(
+        answers={
+            "host_language": "python",
+            "platform": "portable",
+            "lifecycle": "offline-codegen",
+            "membership": "checked-exact",
+            "probe_pattern": "vector-batch",
+            "key_domain": "u64-dense",
+        },
+        key_count=75000,
+    )
+    assert rec.compact_pilot
+    assert rec.selected_footprint.verify_bytes == 75000 * 16
+    assert rec.active_pipeline["verification"] == "checked-keys"
+
+
+def test_python_host_keeps_mapped_footprint() -> None:
+    preset = "persistent-columnar-elf"
+    native = advise_configuration(preset=preset, key_count=75000)
+    mapped = advise_configuration(
+        preset=preset, answers={"host_language": "python"}, key_count=75000
+    )
+    assert mapped.active_pipeline["runtime"] == "mmap-view"
+    assert mapped.selected_footprint == native.selected_footprint
+
+
 def test_zero_key_and_fastrange_sizing_rules() -> None:
     rec_zero_small = advise_configuration(
         answers={
@@ -77,6 +129,8 @@ def test_zero_key_and_fastrange_sizing_rules() -> None:
         },
         key_count=4096,
     )
+    assert "exact=False" in rec_zero_small.snippets.python_api
+    assert "table.index_many(keys)" in rec_zero_small.snippets.python_api
     assert rec_zero_small.bipartite is True
     assert rec_zero_small.fast_range is False
 
@@ -322,6 +376,32 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        {
+            "answers": {
+                "host_language": "python",
+                "platform": "portable",
+                "lifecycle": "offline-codegen",
+                "membership": "checked-exact",
+                "probe_pattern": "vector-batch",
+                "key_domain": "u64-dense",
+            },
+            "key_count": 75000,
+        },
+        {
+            "preset": "persistent-columnar-elf",
+            "answers": {"host_language": "python"},
+            "key_count": 75000,
+        },
+        {
+            "answers": {
+                "host_language": "python",
+                "probe_pattern": "vector-batch",
+                "membership": "checked-exact",
+                "key_domain": "u64-sparse",
+                "lifecycle": "online-jit",
+            },
+            "key_count": 2500,
+        },
         {
             "answers": {
                 "lifecycle": "offline-codegen",

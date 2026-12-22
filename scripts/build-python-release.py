@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import os
+import platform
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from zipfile import ZipFile
 
 PACKAGE_DISTRIBUTION_NAME = "tpn-perfecthash"
 
 
 def run(cmd: list[str], *, env: dict[str, str] | None = None) -> None:
-    print("+", " ".join(cmd))
+    print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, env=env)
 
 
@@ -24,87 +28,209 @@ def build_env(*, version: str, native_root: Path | None) -> dict[str, str]:
     if native_root is None:
         env.pop("PERFECTHASH_PYTHON_NATIVE_ROOT", None)
     else:
-        env["PERFECTHASH_PYTHON_NATIVE_ROOT"] = str(native_root)
+        env["PERFECTHASH_PYTHON_NATIVE_ROOT"] = str(native_root.resolve())
     return env
 
 
-def artifact_prefixes(version: str) -> tuple[str, ...]:
-    normalized_name = re.sub(r"[-_.]+", "-", PACKAGE_DISTRIBUTION_NAME).lower()
-    wheel_name = normalized_name.replace("-", "_")
-    return (
-        f"{normalized_name}-{version}",
-        f"{wheel_name}-{version}",
-    )
-
-
-def find_built_artifact(dist_dir: Path, suffix: str, version: str) -> Path:
-    prefixes = artifact_prefixes(version)
-    matches = sorted(
-        path
-        for path in dist_dir.iterdir()
-        if path.name.startswith(prefixes) and path.name.endswith(suffix)
-    )
-    if not matches:
-        raise FileNotFoundError(
-            f"Unable to find built artifact with suffix {suffix!r} in {dist_dir}"
-        )
-    if len(matches) > 1:
-        raise RuntimeError(f"Expected exactly one artifact matching *{suffix}, found: {matches}")
+def find_wheel(dist_dir: Path, version: str) -> Path:
+    prefix = PACKAGE_DISTRIBUTION_NAME.replace("-", "_")
+    matches = sorted(dist_dir.glob(f"{prefix}-{version}-*.whl"))
+    if len(matches) != 1:
+        raise RuntimeError(f"Expected one {version} wheel in {dist_dir}, got {matches}")
     return matches[0]
 
 
-def smoke_test_wheel(*, wheel: Path, version: str, root_dir: Path) -> None:
-    with tempfile.TemporaryDirectory(prefix="perfecthash-wheel-smoke-") as temp_dir_name:
-        temp_dir = Path(temp_dir_name)
-        venv_dir = temp_dir / "venv"
-        python_exe = venv_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+def repair_wheel(wheel: Path, dist_dir: Path, version: str) -> Path:
+    arch = platform.machine()
+    output = ["-w", str(dist_dir), str(wheel)]
+    if sys.platform == "linux":
+        tag = f"manylinux_2_28_{arch}"
+        run(["auditwheel", "show", str(wheel)])
+        run(
+            [
+                "auditwheel",
+                "repair",
+                "--plat",
+                tag,
+                "--only-plat",
+                "--strip",
+                *output,
+            ]
+        )
+    elif sys.platform == "darwin":
+        target = os.environ.get("MACOSX_DEPLOYMENT_TARGET")
+        if target not in {"14", "14.0", "14.0.0"}:
+            raise SystemExit(
+                "macOS release wheels require MACOSX_DEPLOYMENT_TARGET=14.0"
+            )
+        tag = f"macosx_14_0_{arch}"
+        run(["delocate-wheel", "--require-archs", arch, *output])
+    elif sys.platform == "win32":
+        tag = "win_amd64"
+        # The wheel contains DLLs and standalone EXEs, no .pyd extension.
+        run(
+            [
+                "delvewheel",
+                "repair",
+                "--ignore-existing",
+                "--analyze-existing",
+                "--analyze-existing-exes",
+                "--no-diagnostic",
+                *output,
+            ]
+        )
+    else:
+        raise SystemExit(f"Unsupported release platform: {sys.platform}")
+
+    repaired = find_wheel(dist_dir, version)
+    expected = f"py3-none-{tag}"
+    with ZipFile(repaired) as archive:
+        (metadata,) = (n for n in archive.namelist() if n.endswith(".dist-info/WHEEL"))
+        tags = [
+            line.removeprefix("Tag: ")
+            for line in archive.read(metadata).decode().splitlines()
+            if line.startswith("Tag: ")
+        ]
+    if not repaired.name.endswith(f"-{expected}.whl") or tags != [expected]:
+        raise RuntimeError(f"Expected {expected}, got {repaired.name} with tags {tags}")
+
+    if sys.platform == "linux":
+        run(["auditwheel", "show", str(repaired)])
+    elif sys.platform == "darwin":
+        # delocate-listdeps omits system libraries and prints paths relative
+        # to the wheel for vendored dependencies.
+        dependencies = subprocess.check_output(
+            ["delocate-listdeps", str(repaired)], text=True
+        ).splitlines()
+        if external := [path for path in dependencies if Path(path).is_absolute()]:
+            raise RuntimeError(f"External wheel dependencies: {external}")
+    return repaired
+
+
+def smoke_test_wheel(
+    *, wheel: Path, version: str, root_dir: Path, pytest: bool, expect_llvm: bool
+) -> None:
+    with tempfile.TemporaryDirectory(prefix="perfecthash-wheel-smoke-") as temporary:
+        venv_dir = Path(temporary) / "venv"
+        python_exe = venv_dir / (
+            "Scripts/python.exe" if sys.platform == "win32" else "bin/python"
+        )
         ph_exe = venv_dir / ("Scripts/ph.exe" if sys.platform == "win32" else "bin/ph")
 
-        run([sys.executable, "-m", "venv", str(venv_dir)])
-        run([str(python_exe), "-m", "pip", "install", str(wheel)])
+        excluded = {
+            "PYTHONHOME",
+            "PYTHONOPTIMIZE",
+            "PYTHONPATH",
+            "CONDA_PREFIX",
+            "LD_LIBRARY_PATH",
+        }
+        smoke_env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in excluded and not key.startswith(("PERFECTHASH_", "DYLD_"))
+        }
 
-        smoke_env = os.environ.copy()
-        smoke_env.pop("PYTHONPATH", None)
+        def smoke(*args: str | Path) -> None:
+            run([str(arg) for arg in args], env=smoke_env)
 
-        run(
-            [
-                str(python_exe),
-                "-c",
-                (
-                    "from perfecthash import __version__;"
-                    f" assert __version__ == {version!r}, __version__"
-                ),
-            ],
-            env=smoke_env,
+        smoke(sys.executable, "-m", "venv", venv_dir)
+        smoke(python_exe, "-m", "pip", "install", wheel)
+        if sys.platform == "win32":
+            # The native LLVM loader also searches PATH. Hide build tools
+            # so a missing DLL cannot be supplied by the runner.
+            windows = Path(smoke_env["SYSTEMROOT"])
+            smoke_env["PATH"] = os.pathsep.join(
+                map(str, (python_exe.parent, windows / "System32", windows))
+            )
+        smoke(
+            python_exe,
+            "-c",
+            f"import perfecthash; assert perfecthash.__version__ == {version!r}",
         )
-        run([str(ph_exe), "--version"], env=smoke_env)
-        run(
-            [
-                str(ph_exe),
-                "create",
-                str(root_dir / "keys" / "HologramWorld-31016.keys"),
-                "out",
-                "--hash-function",
-                "MultiplyShiftR",
-                "--dry-run",
-            ],
-            env=smoke_env,
+        smoke(ph_exe, "--version")
+        smoke(ph_exe, "--help")
+        smoke(
+            ph_exe,
+            "create",
+            root_dir / "keys" / "HologramWorld-31016.keys",
+            "out",
+            "--hash-function",
+            "MultiplyShiftR",
+            "--dry-run",
         )
-        run(
-            [
-                str(python_exe),
-                "-c",
-                "\n".join(
-                    [
-                        "from perfecthash import build_table",
-                        "keys = [1, 3, 5, 7, 11, 13, 17, 19]",
-                        "with build_table(keys, hash_function='MultiplyShiftR') as table:",
-                        "    assert len(table.index_many(keys)) == len(keys)",
-                    ]
-                ),
-            ],
-            env=smoke_env,
+        smoke(
+            python_exe,
+            "-c",
+            """
+import subprocess
+import sys
+from array import array
+from perfecthash import build_table
+from perfecthash.c_cli import find_default_create_binary_path, _augment_subprocess_env
+from perfecthash.discovery import package_native_root
+binary = find_default_create_binary_path()
+assert binary and binary.is_relative_to(package_native_root())
+# With no arguments the native CLI prints usage and returns an error code.
+result = subprocess.run(
+    [binary], env=_augment_subprocess_env(), capture_output=True, timeout=60
+)
+# PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS. POSIX keeps the low byte.
+assert result.returncode == (0xE0040349 if sys.platform == "win32" else 0x49), result
+assert b"PerfectHashCreate.exe Usage:" in result.stdout + result.stderr, result
+keys = array("I", range(1, 34))
+out = array("I", [0]) * len(keys)
+with build_table(keys, preserve_order=True, backend="rawdog_jit") as table:
+    assert table.library_path.is_relative_to(package_native_root())
+    table.index_many(keys, out=out)
+    assert list(out) == list(range(len(keys)))
+    assert table.lookup_exact_many([1, 34]) == [0, 0xffffffff]
+if sys.argv[1] == "1":
+    assert any(package_native_root().glob("*/*PerfectHashLLVM.*"))
+    with build_table(keys, backend="llvm_jit", vector_width=1) as table:
+        assert table.library_path.is_relative_to(package_native_root())
+        assert table.index_many([1]) == [table.index(1)]
+""",
+            "1" if expect_llvm else "0",
         )
+        if sys.platform == "linux":
+            # Exercise the CLI's guard-paged CSV buffers in the wheel.
+            keys = Path(temporary) / "First.keys"
+            keys.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
+            output = Path(temporary) / "out"
+            subprocess.run(
+                [
+                    ph_exe,
+                    "create",
+                    keys,
+                    output,
+                    "--hash-function",
+                    "MultiplyShiftR",
+                    "--maximum-concurrency",
+                    "1",
+                    "--binary-only",
+                    "--skip-test-after-create",
+                ],
+                env=smoke_env,
+                check=True,
+                timeout=30,
+            )
+            (report,) = output.glob("*.csv")
+            with report.open(newline="") as stream:
+                results = [row["TableCreateResult"] for row in csv.DictReader(stream)]
+            if results != ["S_OK"]:
+                raise RuntimeError(f"Unexpected CLI results: {results}")
+
+        if pytest:
+            smoke(python_exe, "-m", "pip", "install", "pytest", "numpy")
+            smoke(
+                python_exe,
+                "-m",
+                "pytest",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                root_dir / "python" / "tests",
+            )
 
 
 def parse_args() -> argparse.Namespace:
@@ -118,9 +244,19 @@ def parse_args() -> argparse.Namespace:
         help="Also build a source distribution.",
     )
     parser.add_argument(
+        "--repair-wheel",
+        action="store_true",
+        help="Repair native dependencies and verify release tags.",
+    )
+    parser.add_argument(
         "--smoke-test-wheel",
         action="store_true",
         help="Install the built wheel in a clean venv and smoke-test it.",
+    )
+    parser.add_argument(
+        "--pytest-wheel",
+        action="store_true",
+        help="Also run the Python suite in the wheel smoke-test venv.",
     )
     return parser.parse_args()
 
@@ -128,44 +264,45 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     root_dir = Path(__file__).resolve().parents[1]
-    version = args.version.strip().removeprefix("v")
-    if not version:
-        raise SystemExit("error: --version must not be empty")
+    version = args.version.removeprefix("v")
+    if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}", version):
+        raise SystemExit("error: expected a numeric --version such as v1.2.3")
     dist_dir = args.dist_dir.resolve()
     dist_dir.mkdir(parents=True, exist_ok=True)
 
     env = build_env(version=version, native_root=args.native_root)
 
-    run(
-        [
-            sys.executable,
-            "-m",
-            "build",
-            "--wheel",
-            "--outdir",
-            str(dist_dir),
-        ],
-        env=env,
+    expect_llvm = args.native_root is not None and any(
+        path.suffix.lower() in {".dll", ".so", ".dylib"}
+        for path in args.native_root.glob("*/*PerfectHashLLVM.*")
     )
+
+    # Keep intermediate host-tagged wheels out of artifact upload globs.
+    with tempfile.TemporaryDirectory(prefix="perfecthash-wheel-") as temporary:
+        output = Path(temporary) if args.repair_wheel else dist_dir
+        run(
+            [sys.executable, "-m", "build", "--wheel", "--outdir", str(output)],
+            env=env,
+        )
+        wheel = find_wheel(output, version)
+        if args.repair_wheel:
+            wheel = repair_wheel(wheel, dist_dir, version)
 
     if args.build_sdist:
         run(
-            [
-                sys.executable,
-                "-m",
-                "build",
-                "--sdist",
-                "--outdir",
-                str(dist_dir),
-            ],
+            [sys.executable, "-m", "build", "--sdist", "--outdir", str(dist_dir)],
             env=env,
         )
 
-    wheel = find_built_artifact(dist_dir, ".whl", version)
     print(f"Built wheel: {wheel}")
-
-    if args.smoke_test_wheel:
-        smoke_test_wheel(wheel=wheel, version=version, root_dir=root_dir)
+    if args.smoke_test_wheel or args.pytest_wheel:
+        smoke_test_wheel(
+            wheel=wheel,
+            version=version,
+            root_dir=root_dir,
+            pytest=args.pytest_wheel,
+            expect_llvm=expect_llvm,
+        )
 
     return 0
 

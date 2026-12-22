@@ -5181,6 +5181,97 @@ PhLookupBatch(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineJitPrepareExactEntries(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ const void *Keys,
+    _In_ size_t NumberOfKeys,
+    _In_ size_t KeySizeInBytes,
+    _Out_writes_bytes_(NumberOfKeys * KeySizeInBytes * 2) void *Entries
+    )
+{
+    PH_ONLINE_JIT_TABLE_INFO Info;
+    uint32_t Slots[256];
+    SIZE_T Offset;
+    SIZE_T Index;
+    SIZE_T Count;
+    HRESULT Result;
+    const uint32_t *Keys32 = (const uint32_t *)Keys;
+    const uint64_t *Keys64 = (const uint64_t *)Keys;
+    PPH_ONLINE_JIT_ENTRY32 Packed32 = Entries;
+    PPH_ONLINE_JIT_ENTRY64 Packed64 = Entries;
+
+    if (!Table || !Keys || !Entries) {
+        return E_INVALIDARG;
+    }
+    if (Table->Count128) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    if ((KeySizeInBytes != sizeof(*Keys32) &&
+         KeySizeInBytes != sizeof(*Keys64)) ||
+        NumberOfKeys > SIZE_MAX / (KeySizeInBytes * 2)) {
+        return E_INVALIDARG;
+    }
+    Result = PhOnlineJitGetTableInfo(Table, &Info);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    if (Info.NumberOfKeys != NumberOfKeys ||
+        Info.OriginalKeySizeInBytes != KeySizeInBytes) {
+        return E_INVALIDARG;
+    }
+
+    Result = PhLookupBatch(Table, NULL, 0, KeySizeInBytes, NULL, NULL);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    //
+    // Mark empty rows with the miss sentinel so that two keys mapping to
+    // the same slot cannot leave an unwritten entry in a successful build.
+    // Stage a block of slots at a time to bound temporary storage.
+    //
+
+    memset(Entries, 0xff, NumberOfKeys * KeySizeInBytes * 2);
+
+    for (Offset = 0; Offset < NumberOfKeys; Offset += Count) {
+        Count = min(ARRAYSIZE(Slots), NumberOfKeys - Offset);
+        if (KeySizeInBytes == sizeof(*Keys32)) {
+            Result = PhOnlineJitIndex32Batch(Table, Keys32 + Offset,
+                                             Count, Slots);
+        } else {
+            Result = PhOnlineJitIndex64Batch(Table, Keys64 + Offset,
+                                             Count, Slots);
+        }
+        if (FAILED(Result)) {
+            return Result;
+        }
+        for (Index = 0; Index < Count; Index++) {
+            uint32_t Slot = Slots[Index];
+
+            if (Slot >= NumberOfKeys) {
+                return E_INVALIDARG;
+            }
+            if (KeySizeInBytes == sizeof(*Keys32)) {
+                if (Packed32[Slot].Row != UINT32_MAX) {
+                    return E_INVALIDARG;
+                }
+                Packed32[Slot].Key = Keys32[Offset + Index];
+                Packed32[Slot].Row = Slot;
+            } else {
+                if (Packed64[Slot].Row != UINT32_MAX) {
+                    return E_INVALIDARG;
+                }
+                Packed64[Slot].Key = Keys64[Offset + Index];
+                Packed64[Slot].Row = Slot;
+                Packed64[Slot].Reserved = 0;
+            }
+        }
+    }
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitLookupExact32(
     _In_ PH_ONLINE_JIT_TABLE *Table,
     _In_reads_opt_(NumberOfKeys) const uint32_t *Keys,

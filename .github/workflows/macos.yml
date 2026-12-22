@@ -8,6 +8,8 @@ jobs:
   build-test:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
+    env:
+      WHEEL_MACOS_TARGET: "14.0"
     strategy:
       fail-fast: false
       matrix:
@@ -46,7 +48,7 @@ jobs:
       - name: Configure
         shell: bash -l {0}
         run: |
-          micromamba run -n "${{ matrix.env_name }}" cmake --preset "${{ matrix.build_preset }}" ${{ matrix.cmake_args }}
+          micromamba run -n "${{ matrix.env_name }}" env MACOSX_DEPLOYMENT_TARGET="$WHEEL_MACOS_TARGET" cmake --preset "${{ matrix.build_preset }}" -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF ${{ matrix.cmake_args }}
 
       - name: Build (Release)
         shell: bash -l {0}
@@ -57,6 +59,19 @@ jobs:
         shell: bash -l {0}
         run: |
           micromamba run -n "${{ matrix.env_name }}" ctest --test-dir "${{ matrix.build_dir }}" --output-on-failure -C Release
+
+      - name: Repair and test bundled Python wheel
+        shell: bash -l {0}
+        run: |
+          set -euo pipefail
+          version="$(git describe --tags --abbrev=0 --match 'v[0-9]*')"
+          prefix="$RUNNER_TEMP/wheel-prefix"
+          micromamba run -n "${{ matrix.env_name }}" cmake --install "${{ matrix.build_dir }}" --config Release --prefix "$prefix"
+          test -f "$prefix/lib/libPerfectHashLLVM.dylib"
+          micromamba run -n "${{ matrix.env_name }}" python -m pip install build 'delocate>=0.13'
+          micromamba run -n "${{ matrix.env_name }}" env MACOSX_DEPLOYMENT_TARGET="$WHEEL_MACOS_TARGET" python scripts/build-python-release.py \
+            --version "$version" --native-root "$prefix" --dist-dir "$RUNNER_TEMP/wheel" \
+            --repair-wheel --smoke-test-wheel
 
       - name: Exercise installed ARM64 shared and static JIT clients
         if: matrix.name == 'macos-arm64'

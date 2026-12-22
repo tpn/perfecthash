@@ -242,9 +242,13 @@ def _compute_footprints(
     checked: bool,
     selected_id: str,
     is_cuda: bool,
+    python_table: bool,
 ) -> list[FootprintVariant]:
     n = max(1, key_count)
     verify_elem = _key_verify_width(key_domain) if checked else 0
+    if python_table:
+        # Python packs each original key with its slot and alignment padding.
+        verify_elem *= 2
     verify_bytes = n * verify_elem
 
     and_vertices = 2 * _next_power_of_two(n)
@@ -886,12 +890,25 @@ def advise_configuration(
     docs = list(dict.fromkeys(docs))
     examples = list(dict.fromkeys(examples))
 
+    python_table = (
+        host_language == "python"
+        and not is_cuda
+        and (
+            lifecycle == "online-jit"
+            or (compact_pilot and lifecycle == "offline-codegen")
+        )
+        and _key_verify_width(key_domain) in (4, 8)
+    )
+    if python_table and checked:
+        verification_id = "checked-keys"
+
     footprints = _compute_footprints(
         key_count=effective_count,
         key_domain=key_domain,
         checked=checked,
         selected_id=layout_id,
         is_cuda=is_cuda,
+        python_table=python_table,
     )
     selected_fp = next((fp for fp in footprints if fp.selected), footprints[0])
 
@@ -1231,11 +1248,19 @@ def _build_snippets(
         py_kwargs.append("key_size_bytes=8")
     if probe_pattern == "vector-batch" or key_count >= 250_000:
         py_kwargs.append("prefetch=True")
+    if checked and key_domain != "u128-wide":
+        entry_bytes = 16 if is_64 else 8
+        query = (
+            f"    # Packed verification uses {entry_bytes} bytes per key.\n"
+            "    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss"
+        )
+    else:
+        py_kwargs.append("exact=False")
+        query = "    slots = table.index_many(keys)"
     python_api = (
         "from perfecthash import build_table\n\n"
         f"with build_table(keys, {', '.join(py_kwargs)}) as table:\n"
-        "    slot = table.index(keys[0])\n"
-        "    slots = table.index_many(keys)"
+        f"{query}"
     )
     if algorithm in {"PhString", "PhPrefix"}:
         python_api = (
@@ -1247,9 +1272,8 @@ def _build_snippets(
     elif key_domain == "u128-wide":
         python_api = (
             "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n"
-            "# Project 128-bit keys via PhDownsizeKeys128 (C/C++17) or pass "
-            "pre-projected integers:\n"
-            f"{python_api}"
+            "# For projected inputs use PhDownsizeKeys128 (C/C++17).\n"
+            "# Exact membership requires checking the original 128-bit keys."
         )
     elif algorithm == "Chm02":
         python_api = (

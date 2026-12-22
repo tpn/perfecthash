@@ -49,12 +49,12 @@
 - [x] Add meta-package output `perfecthash` that depends on chosen default profile output.
 
 ## CI and Release Integration
-- [ ] Keep local `conda/recipe` in sync with feedstock recipe source-of-truth policy.
+- [x] Compare build scripts and render the local and staged conda recipes in CI.
 - [x] Expand local conda workflow to validate all profiles on pull requests.
   - Completed via Linux multi-output recipe build in one run.
 - [x] Add release-time validation check that expected source tarball URL/checksum pattern is bot-friendly.
   - Completed: tag-triggered conda workflow now resolves GitHub tarball URL + SHA256 and builds from archive source.
-- [ ] Document expected end-to-end release path:
+- [x] Document expected end-to-end release path:
   - tag push -> bot PR -> feedstock CI -> automerge -> conda-forge availability.
 
 ## Optional Upstream-Driven Feedstock PR Automation
@@ -74,9 +74,7 @@
   - Remaining: register the trusted publishers on PyPI/TestPyPI and create the
     matching GitHub environments.
 - [x] Add publish workflow gated on release tags.
-- [ ] Decide wheel strategy for native runtime/profile distribution:
-  - Python-only first, native wheels second; or
-  - native wheels from day one via `cibuildwheel`.
+- [x] Bundle and repair the full-profile runtime in standalone Python wheels.
 - [ ] Align pip package naming/extras with conda profile model.
 
 ## Documentation and Operations
