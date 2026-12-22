@@ -118,6 +118,20 @@ def test_string_and_gpu_join_paths() -> None:
     rec_wide = advise_configuration(preset="ipv6-xdp-routing")
     assert "PhDownsizeKeys128" in rec_wide.snippets.python_cli
     assert "PhDownsizeKeys128" in rec_wide.snippets.python_api
+    assert "PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE" in rec_wide.snippets.c_cpp
+
+    rec_wide_small = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "membership": "guaranteed-member",
+            "key_domain": "u128-wide",
+        },
+        key_count=300,
+    )
+    assert rec_wide_small.bipartite is True
+    assert rec_wide_small.fast_range is False
+    assert "PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE" in rec_wide_small.snippets.c_cpp
+    assert "PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE" not in rec_wide_small.snippets.c_cpp
 
     rec_chm02 = advise_configuration(
         answers={

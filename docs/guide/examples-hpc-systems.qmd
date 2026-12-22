@@ -13,7 +13,7 @@ Large scientific simulations, game asset pipelines, and zero-copy file formats p
 
 In finite-element (`hex` / `tet`) assembly, Matrix Market coordinate ingestion, and canonical 31-mer (`62-bit`) genomics indexing, tables easily reach $10^7+$ distinct 64-bit keys:
 
-- `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) compresses the 10M-key index to **~3.35 MiB** (~2.68 bits/key), keeping pilot metadata inside L3 cache while traditional hash tables spill hundreds of megabytes into main DRAM.
+- `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) compresses the 10M-key index to **~3.2 MiB** (~3.35 MB at ~2.68 bits/key), keeping pilot metadata inside L3 cache while traditional hash tables spill hundreds of megabytes into main DRAM.
 - Compiling with `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` activates RawDog's 32-key software prefetch ring (`PhOnlineJitLookupExact64`), overlapping DRAM loads across batch streams.
 
 ```bash

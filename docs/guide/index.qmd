@@ -40,7 +40,7 @@ from perfecthash import build_table
 
 keys = [0x9E3779B97F4A7C15 ^ i for i in range(1_000_000)]
 
-# ~2.68 bits/key minimal perfect hash (~335 KiB for 1M 64-bit keys)
+# ~2.68 bits/key minimal perfect hash (~327 KiB for 1M 64-bit keys)
 with build_table(
     keys,
     algorithm="pilot_mphf",

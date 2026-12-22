@@ -1042,6 +1042,17 @@ def _build_snippets(
         f"# target_link_libraries(app PRIVATE {link_target})"
     )
 
+    create_flags: list[str] = []
+    if compact_pilot:
+        create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT")
+    elif fast_range:
+        create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE")
+    elif bipartite:
+        create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE")
+    if algorithm == "Chm02":
+        create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE")
+    flag_expr = " | ".join(create_flags) if create_flags else "0u"
+
     if algorithm in {"PhString", "PhPrefix"}:
         query_fn = "PhPrefixLongest" if algorithm == "PhPrefix" else "PhStringFind"
         c_cpp = (
@@ -1054,11 +1065,6 @@ def _build_snippets(
         )
     elif key_domain == "u128-wide":
         proj_bits = "64" if compact_pilot else "32"
-        create_flag = (
-            "PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT"
-            if compact_pilot
-            else "PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE"
-        )
         c_cpp = (
             "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
             "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
@@ -1069,7 +1075,7 @@ def _build_snippets(
             "&Plan, ProjectedKeys);\n"
             f"PhOnlineJitCreateTable{proj_bits}Ex(\n"
             f"    Ctx, PhOnlineJitHash{hash_function}, ProjectedKeys, Count,\n"
-            f"    {create_flag}, &Table);\n"
+            f"    {flag_expr}, &Table);\n"
             "PhOnlineJitCompileTable("
             "Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
             "// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 "
@@ -1077,16 +1083,6 @@ def _build_snippets(
         )
     else:
         width = "64" if is_64 else "32"
-        create_flags: list[str] = []
-        if compact_pilot:
-            create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT")
-        elif fast_range:
-            create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE")
-        elif bipartite:
-            create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE")
-        if algorithm == "Chm02":
-            create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE")
-        flag_expr = " | ".join(create_flags) if create_flags else "0u"
 
         is_big_batch = probe_pattern == "vector-batch" or key_count >= 250_000
         compile_flags = "0u"
