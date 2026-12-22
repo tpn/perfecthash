@@ -32,17 +32,31 @@ with build_table(
 
     # Write batch results directly into a preallocated uint32 buffer without list allocation
     out = array("I", [0]) * len(keys)
-    table.index_into(memoryview(keys), memoryview(out))
+    table.index_many(keys, out=out)
+    table.lookup_exact_many(array("I", [35, 36]), out=out)
+    assert out[0] == single_slot and out[1] == 0xFFFFFFFF
 ```
+
+Use `index_many` when all probes are members. For possible misses,
+`lookup_exact_many` checks the original key and writes `0xFFFFFFFF` on a miss.
+Use aligned, one-dimensional, contiguous buffers in native byte order. Match
+the input type to the table's key width (uint32 or uint64). Pass a separate
+writable uint32 buffer as `out=` to avoid allocating a result list. It needs
+at least one element per probe.
 
 ### Choosing `chm01` vs. `pilot_mphf` in Python
 
 | Parameter | `algorithm="chm01"` | `algorithm="pilot_mphf"` (`CompactPilot`) |
 |---|---|---|
-| Typical memory | ~33–68 bits/key (`fast_range=True`) | **~2.65–2.68 bits/key** |
+| Typical index memory | ~33–68 bits/key (`fast_range=True`) | **~2.65–2.68 bits/key** |
 | 64-bit keys (`key_size_bytes=8`) | Requires $\le 32$ separating bits (auto-downsized) | **Full 64-bit entropy supported** |
 | Slot ordering | Preserves sorted key rank (`preserve_order=True` optional) | Dense `[0, key_count)` permutation |
 | Best for | Lowest scalar point-lookup latency & small/medium sets | Large tables ($\ge 250\text{K}$ keys) & arbitrary 64-bit hashes |
+
+The table sizes above and the `table_size_bytes` and `bits_per_key` properties
+measure the index. By default Python also stores packed verification entries
+for exact lookups. Budget another 8 bytes per uint32 key or 16 bytes per
+uint64 key. Use `exact=False` for an index-only table if all probes are members.
 
 ### Table metadata properties
 

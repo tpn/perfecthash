@@ -334,11 +334,20 @@ def test_exact_unsupported_table(monkeypatch: pytest.MonkeyPatch) -> None:
             online.lookup_exact_many([1])
 
 
-@pytest.mark.parametrize("stage", ["rawdog", "jit", "exact"])
+@pytest.mark.parametrize(
+    ("rawdog", "stage"),
+    [
+        (True, "open"),
+        (False, "open"),
+        (True, "compile"),
+        (False, "compile"),
+        (False, "exact"),
+    ],
+)
 def test_interrupt_releases_handles(
-    stage: str, monkeypatch: pytest.MonkeyPatch
+    rawdog: bool, stage: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    if stage == "rawdog":
+    if rawdog:
         library = rawdog_jit._load_library()
         monkeypatch.setattr(rawdog_jit, "_load_library", Mock(return_value=library))
         prefix = "PhOnlineRawdog"
@@ -354,17 +363,29 @@ def test_interrupt_releases_handles(
     monkeypatch.setattr(library, prefix + "ReleaseTable", release)
     monkeypatch.setattr(library, prefix + "Close", close)
     interrupt = Mock(side_effect=KeyboardInterrupt)
-    if stage == "exact":
+    if stage == "open":
+        open_context = getattr(library, prefix + "Open")
+
+        def interrupt_open(pointer: object) -> None:
+            result = open_context(pointer)
+            assert result == 0
+            interrupt()
+
+        monkeypatch.setattr(library, prefix + "Open", interrupt_open)
+    elif stage == "exact":
         monkeypatch.setattr(jit.OnlineJitTable, "_prepare_exact", interrupt)
     else:
-        compile_name = "CompileTable" if stage == "rawdog" else "CompileTableEx"
+        compile_name = "CompileTable" if rawdog else "CompileTableEx"
         monkeypatch.setattr(library, prefix + compile_name, interrupt, raising=False)
 
     with pytest.raises(KeyboardInterrupt):
-        if stage == "rawdog":
+        if rawdog:
             build_rawdog_table(range(1, 34), GoodHashFunction.MultiplyShiftR)
         else:
             build_jit_table(range(1, 34))
     interrupt.assert_called_once()
-    release.assert_called_once()
+    if stage == "open":
+        release.assert_not_called()
+    else:
+        release.assert_called_once()
     close.assert_called_once()

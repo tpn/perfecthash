@@ -139,9 +139,10 @@
     return Math.round(v * 100) / 100;
   }
 
-  function computeFootprints(keyCount, keyDomain, checked, selectedId, isCuda) {
+  function computeFootprints(keyCount, keyDomain, checked, selectedId, isCuda, pythonHost) {
     const n = Math.max(1, keyCount);
-    const verifyElem = checked ? keyVerifyWidth(keyDomain) : 0;
+    let verifyElem = checked ? keyVerifyWidth(keyDomain) : 0;
+    if (pythonHost && (verifyElem === 4 || verifyElem === 8)) verifyElem *= 2;
     const verifyBytes = n * verifyElem;
 
     const andVertices = 2 * nextPowerOfTwo(n);
@@ -348,11 +349,20 @@
     }
     if (is64) pyKwargs.push("key_size_bytes=8");
     if (probe_pattern === "vector-batch" || key_count >= 250000) pyKwargs.push("prefetch=True");
+    let query;
+    if (checked && key_domain !== "u128-wide") {
+      const entryBytes = is64 ? 16 : 8;
+      query =
+        `    # Packed verification uses ${entryBytes} bytes per key.\n` +
+        "    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss";
+    } else {
+      pyKwargs.push("exact=False");
+      query = "    slots = table.index_many(keys)";
+    }
     let pythonApi =
       `from perfecthash import build_table\n\n` +
       `with build_table(keys, ${pyKwargs.join(", ")}) as table:\n` +
-      `    slot = table.index(keys[0])\n` +
-      `    slots = table.index_many(keys)`;
+      query;
     if (algorithm === "PhString" || algorithm === "PhPrefix") {
       pythonApi =
         `# Note: ${algorithm} byte-span/prefix dictionaries use PhString.h (C/C++17).\n` +
@@ -360,8 +370,8 @@
     } else if (key_domain === "u128-wide") {
       pythonApi =
         `# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n` +
-        `# Project 128-bit keys via PhDownsizeKeys128 (C/C++17) or pass pre-projected integers:\n` +
-        pythonApi;
+        `# For projected inputs use PhDownsizeKeys128 (C/C++17).\n` +
+        `# Exact membership requires checking the original 128-bit keys.`;
     } else if (algorithm === "Chm02") {
       pythonApi =
         `# Note: Python build_table() solves on CPU (Chm01 / CompactPilot).\n` +
@@ -929,7 +939,8 @@
       key_domain,
       checked,
       layoutId,
-      isCuda
+      isCuda,
+      host_language === "python" && !isCuda && (lifecycle === "online-jit" || compactPilot)
     );
     const selectedFp = footprints.find((f) => f.selected) || footprints[0];
 
