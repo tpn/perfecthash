@@ -42,9 +42,11 @@ git grep -l 'SPDX-License-Identifier:[ ]*Apache-2.0'
   Microsoft Corporation, all rights reserved.
 - `src/PerfectHash/Rtl.h` identifies the doubly linked list helpers as
   an excerpt from Microsoft's [ntddk.h](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/).
-  Check the applicable Microsoft SDK, WDK or tool license for each of
-  these items. The files contain no explicit permissive grant for the
-  Microsoft material.
+
+Check the applicable Microsoft SDK, WDK or tool license for each of
+these three items. The files contain no explicit permissive grant for
+the Microsoft material.
+
 - `src/PerfectHash/Cu.h` contains result code descriptions from the
   [CUDA Driver API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TYPES.html).
   `src/PerfectHash/CuDeviceAttributes.h` maps device attribute identifiers.
