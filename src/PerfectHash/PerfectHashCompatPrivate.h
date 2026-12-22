@@ -162,6 +162,11 @@ IsEscapedPosixByte(
     return (Code >= 0xdc80 && Code <= 0xdcff);
 }
 
+SIZE_T
+GetPosixStringLengthInBytes(
+    _In_ PCUNICODE_STRING String
+    );
+
 PCHAR
 AppendPosixString(
     _Out_writes_bytes_(Capacity) PCHAR Output,

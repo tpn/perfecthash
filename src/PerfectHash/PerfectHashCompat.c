@@ -51,6 +51,45 @@ IsInvalidPosixCharacter(
             (Code >= 0xd800 && Code <= 0xdfff && !IsEscapedPosixByte(Code)));
 }
 
+static
+SIZE_T
+GetPosixCharacterWidth(
+    _In_ ULONG Code
+    )
+{
+    if (Code < 0x80 || IsEscapedPosixByte(Code)) {
+        return 1;
+    }
+    if (Code < 0x800) {
+        return 2;
+    }
+    if (Code < 0x10000 || Code > 0x10ffff) {
+        return 3;
+    }
+    return 4;
+}
+
+//
+// Count bytes as encoded by AppendPosixString, excluding the terminator.
+// A counted string can also be a slice of a larger path.
+//
+
+SIZE_T
+GetPosixStringLengthInBytes(
+    _In_ PCUNICODE_STRING String
+    )
+{
+    SIZE_T Index;
+    SIZE_T Length = 0;
+    SIZE_T Count = String->Length / sizeof(WCHAR);
+
+    for (Index = 0; Index < Count; Index++) {
+        Length += GetPosixCharacterWidth((ULONG)String->Buffer[Index]);
+    }
+
+    return Length;
+}
+
 //
 // Decode escaped bytes and encode native wide input as UTF-8. The
 // caller reserves four bytes per character, except for diagnostics
@@ -74,16 +113,10 @@ AppendPosixString(
     for (Index = 0; Index < Count; Index++) {
         ULONG Code = (ULONG)Source[Index];
 
-        if (IsEscapedPosixByte(Code)) {
-            Width = 1;
-        } else {
-            if (IsInvalidPosixCharacter(Code)) {
-                Code = 0xfffd;
-            }
-            Width = (Code < 0x80 ? 1 :
-                     Code < 0x800 ? 2 :
-                     Code < 0x10000 ? 3 : 4);
+        if (IsInvalidPosixCharacter(Code)) {
+            Code = 0xfffd;
         }
+        Width = GetPosixCharacterWidth(Code);
         if (Width > Capacity) {
             return Output;
         }

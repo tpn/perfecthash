@@ -183,15 +183,24 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     solve(bulk, keys, root / "budget", *budget, error_file="A.txt",
           error=PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED)
     if sys.platform != "win32":
-        args = [bulk, keys, root / "budget", "Chm01", "MultiplyShiftR",
-                "And", "1", "--Quiet", *budget]
+        def check_closed_pipe(command, status):
+            reader, writer = os.pipe()
+            os.close(reader)
+            with os.fdopen(writer, "wb") as pipe:
+                result = subprocess.run(command, stderr=pipe, timeout=60)
+            if result.returncode != status:
+                raise AssertionError(
+                    f"Closed diagnostic pipe returned {result.returncode}, "
+                    f"expected {status} for {command}"
+                )
+
+        common = [root / "budget", "Chm01", "MultiplyShiftR", "And", "1", "--Quiet"]
+        source.write_bytes(b"0x\n")
+        check_closed_pipe([create, source, *common, "--NoFileIo",
+                           "--DisableCsvOutputFile"], PH_E_INVALID_TEXT_KEY & 0xff)
+        args = [bulk, keys, *common, *budget]
         expected = PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED & 0xff
-        reader, writer = os.pipe()
-        os.close(reader)
-        with os.fdopen(writer, "wb") as pipe:
-            result = subprocess.run(args, stderr=pipe, timeout=60)
-        if result.returncode != expected:
-            raise AssertionError(f"Closed diagnostic pipe returned {result.returncode}")
+        check_closed_pipe(args, expected)
         if sys.platform == "linux" and Path("/dev/full").is_char_device():
             with open("/dev/full", "r+b", buffering=0) as full:
                 result = subprocess.run(args, stderr=full, timeout=60)

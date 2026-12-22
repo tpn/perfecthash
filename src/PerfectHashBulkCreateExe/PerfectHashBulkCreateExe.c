@@ -496,7 +496,7 @@ main(
     //
 
     if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
-        return (INT)PH_E_SYSTEM_CALL_FAILED;
+        ExitProcess((ULONG)PH_E_SYSTEM_CALL_FAILED);
     }
 
     Result = PerfectHashBootstrap(&ClassFactory,

@@ -2532,6 +2532,7 @@ Return Value:
                                      &DirectoryCreateFlags);
 
     if (FAILED(Result)) {
+        RELEASE(Context->BaseOutputDirectory);
         PH_ERROR(PerfectHashDirectoryCreate, Result);
         goto Error;
     }

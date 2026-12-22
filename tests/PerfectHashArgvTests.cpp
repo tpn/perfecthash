@@ -5,6 +5,7 @@
 #include <PerfectHash/PerfectHashPcoreSelect.h>
 
 #include <cerrno>
+#include <climits>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -545,6 +546,46 @@ TEST_F(PerfectHashArgvTests, Native64ContextFlags) {
   }
 }
 
+#ifdef PH_LINUX
+TEST_F(PerfectHashArgvTests, BinaryPublicationCountsUtf8Bytes) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-wide-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto File = Root / "WidePath.txt";
+  std::ofstream(File) << "1\n3\n5\n7\n";
+
+  // U+0141 takes two bytes but one WCHAR. Only the published metadata
+  // path exceeds the limit, by one byte including its terminator.
+  const std::string Table = "WidePath_Chm01_MultiplyShiftR_And";
+  const auto Tail = "/" + Table + "/" + Table + ".pht1:Info";
+  const auto Limit = PATH_MAX - Tail.size();
+  auto Parent = Root;
+  ASSERT_GT(Limit, Parent.native().size() + 3);
+  while (Limit - Parent.native().size() > 240) {
+    Parent /= std::string(199, 'd');
+  }
+  const auto Fill = Limit - Parent.native().size() - 3;
+  const auto Output = Parent / ("\xc5\x81" + std::string(Fill, 'z'));
+  ASSERT_TRUE(std::filesystem::create_directories(Output));
+
+  std::vector<std::wstring> Args = {
+      L"PerfectHashCreate", File.wstring(),
+      Parent.wstring() + L"/\u0141" + std::wstring(Fill, L'z'),
+      L"Chm01", L"MultiplyShiftR", L"And", L"1", L"--Quiet",
+      L"--BinaryOnly", L"--DisableCsvOutputFile"};
+  std::vector<PWSTR> Argv;
+  for (auto &Arg : Args) {
+    Argv.push_back(Arg.data());
+  }
+  WCHAR Command[] = L"probe";
+  EXPECT_EQ(PH_E_STRING_BUFFER_OVERFLOW, context_->Vtbl->TableCreateArgvW(
+      context_, static_cast<ULONG>(Argv.size()), Argv.data(), Command));
+  EXPECT_TRUE(std::filesystem::is_empty(Output));
+}
+#endif
+
 TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
   std::random_device Entropy;
   const auto Root = std::filesystem::temp_directory_path() /
@@ -562,6 +603,18 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
   auto Invalid = DirectoryName + L"/" + static_cast<WCHAR>(0xd800);
   EXPECT_FALSE(DeleteFileW(Invalid.c_str()));
   EXPECT_EQ(GetLastError(), static_cast<DWORD>(EILSEQ));
+  EXPECT_TRUE(std::filesystem::is_regular_file(Replacement));
+
+  // Test the first conversion, before mkdir, and retry on the same context.
+  auto SetOutput = [&](std::wstring Name) {
+    UNICODE_STRING Path = {};
+    Path.Buffer = Name.data();
+    Path.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+    Path.MaximumLength = Path.Length + sizeof(WCHAR);
+    return context_->Vtbl->SetBaseOutputDirectory(context_, &Path);
+  };
+  EXPECT_EQ(PH_E_INVALID_PATH, SetOutput(Invalid));
+  EXPECT_EQ(S_OK, SetOutput(DirectoryName));
   EXPECT_TRUE(std::filesystem::is_regular_file(Replacement));
 
   // Truncating U+0141 to one byte selects the duplicate-key decoy.

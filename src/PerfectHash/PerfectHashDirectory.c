@@ -152,7 +152,7 @@ Return Value:
     // Close the directory if necessary.
     //
 
-    if (!IsDirectoryClosed(Directory)) {
+    if (IsDirectorySet(Directory) && !IsDirectoryClosed(Directory)) {
         Result = Directory->Vtbl->Close(Directory);
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashDirectoryClose, Result);
@@ -637,8 +637,7 @@ Return Value:
         if (LastError == ERROR_ALREADY_EXISTS) {
             goto OpenDirectory;
         } else if (LastError != ERROR_PATH_NOT_FOUND) {
-            SYS_ERROR(CreateDirectoryW);
-            goto Error;
+            goto CreateDirectoryError;
         }
     } else {
         Directory->State.WasCreatedByUs = TRUE;
@@ -675,8 +674,7 @@ Return Value:
     if (!CreateDirectoryW(Directory->Path->FullPath.Buffer, NULL)) {
         LastError = GetLastError();
         if (LastError != ERROR_ALREADY_EXISTS) {
-            SYS_ERROR(CreateDirectoryW);
-            goto Error;
+            goto CreateDirectoryError;
         }
     } else {
         Directory->State.WasCreatedByUs = TRUE;
@@ -723,7 +721,6 @@ OpenDirectory:
         Result = PH_E_SYSTEM_CALL_FAILED;
         goto Error;
     }
-    FREE_PTR(&AnsiPath);
 
 #endif
 
@@ -735,6 +732,21 @@ OpenDirectory:
     //
 
     goto End;
+
+CreateDirectoryError:
+
+#ifndef PH_WINDOWS
+    if (LastError == EILSEQ) {
+        Result = PH_E_INVALID_PATH;
+        goto Error;
+    }
+    if (LastError == ENOMEM) {
+        Result = E_OUTOFMEMORY;
+        goto Error;
+    }
+#endif
+
+    SYS_ERROR(CreateDirectoryW);
 
 Error:
 
@@ -749,6 +761,10 @@ Error:
     //
 
 End:
+
+#ifndef PH_WINDOWS
+    FREE_PTR(&AnsiPath);
+#endif
 
     ReleasePerfectHashPathLockExclusive(SourcePath);
     ReleasePerfectHashDirectoryLockExclusive(Directory);
@@ -1475,7 +1491,7 @@ Return Value:
         }
 
 #if !defined(PH_WINDOWS) && defined(PATH_MAX)
-        if (Paths[Index]->FullPath.Length / sizeof(WCHAR) >= PATH_MAX) {
+        if (GetPosixStringLengthInBytes(&Paths[Index]->FullPath) >= PATH_MAX) {
             Result = PH_E_STRING_BUFFER_OVERFLOW;
             goto Error;
         }

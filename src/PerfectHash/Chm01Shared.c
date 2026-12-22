@@ -1460,8 +1460,10 @@ PrepareTableOutputDirectory(
     //
 
     if (Table->TableCreateFlags.BinaryOnly) {
-        SIZE_T Length = (OutputPath->FullPath.Length +
-                         OutputPath->BaseName.Length) / sizeof(WCHAR);
+        SIZE_T Length;
+
+        Length = GetPosixStringLengthInBytes(&OutputPath->FullPath);
+        Length += GetPosixStringLengthInBytes(&OutputPath->BaseName);
 
         if (Length + sizeof("/.pht1:Info") > PATH_MAX) {
             Result = PH_E_STRING_BUFFER_OVERFLOW;
