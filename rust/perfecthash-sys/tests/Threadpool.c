@@ -20,10 +20,25 @@ Abstract:
 #include <PerfectHash/no_sal2.h>
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+
+//
+// A host can provide its own implementation of this C library symbol.
+// A second strong definition inside the CHM archive would fail to link.
+//
+
+double
+scalbn(
+    _In_ double Value,
+    _In_ int Exponent
+    )
+{
+    return ldexp(Value, Exponent);
+}
 
 static unsigned Budget;
 static unsigned Started;

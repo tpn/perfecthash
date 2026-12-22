@@ -45,6 +45,17 @@ add_subdirectory("${PH_SOURCE}" ph EXCLUDE_FROM_ALL)
 
 get_target_property(sources PerfectHashOnlineCoreStatic SOURCES)
 
+# The CRT-free core includes fdlibm. Its global names would replace
+# the host's scalbn and even the pow/sqrt helpers in static libm.
+if(NOT "_pow.c" IN_LIST sources)
+    message(FATAL_ERROR "Cannot identify the OnlineCore math provider")
+endif()
+target_compile_definitions(PerfectHashOnlineCoreStatic PRIVATE
+    __ieee754_pow=PerfectHashRustPow __ieee754_sqrt=PerfectHashRustSqrt)
+set_property(SOURCE "${PH_SOURCE}/src/PerfectHash/_pow.c"
+             TARGET_DIRECTORY PerfectHashOnlineCoreStatic
+             APPEND PROPERTY COMPILE_DEFINITIONS scalbn=PerfectHashRustScalbn)
+
 # CHM installs stack-local TLS before allocating its components. Arm
 # both cleanup paths at installation so failures during setup cannot
 # leave the calling thread pointing into the returned stack frame.
@@ -77,6 +88,36 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
     list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
 endif()
 
+# OnlineJit reports failures through HRESULT. A duplicate key should
+# not print native source paths to an embedding application's stderr.
+# Keep the original signature shared by the Windows and Unix printers.
+function(quiet_online_errors code)
+    set(signature [=[PerfectHashPrintError(
+    PCSZ FunctionName,
+    PCSZ FileName,
+    ULONG LineNumber,
+    ULONG Error
+    )
+{]=])
+    string(FIND "${${code}}" "${signature}" start)
+    if(start LESS 0)
+        message(FATAL_ERROR "Cannot identify the OnlineCore error printer")
+    endif()
+    string(SUBSTRING "${${code}}" 0 ${start} before)
+    string(SUBSTRING "${${code}}" ${start} -1 body)
+    string(FIND "${body}" "\n}\n" end)
+    if(end LESS 0)
+        message(FATAL_ERROR "Cannot identify the end of the OnlineCore error printer")
+    endif()
+    string(SUBSTRING "${body}" ${end} -1 after)
+    set(${code} "${before}${signature}
+    UNREFERENCED_PARAMETER(FunctionName);
+    UNREFERENCED_PARAMETER(FileName);
+    UNREFERENCED_PARAMETER(LineNumber);
+    UNREFERENCED_PARAMETER(Error);
+    return S_OK;${after}" PARENT_SCOPE)
+endfunction()
+
 if(WIN32)
     # The CRT-free DLL defines an SEH trampoline that is unusable until
     # RtlInitialize. A static consumer needs the CRT handler even before
@@ -101,6 +142,26 @@ if(WIN32)
     file(CONFIGURE OUTPUT "${rtl_dir}/RtlRust.c" CONTENT "@rtl@" @ONLY)
     list(REMOVE_ITEM sources Rtl.c)
     list(APPEND sources "${rtl_dir}/RtlRust.c")
+
+    file(READ "${rtl_dir}/PerfectHashErrorHandling.c" errors)
+    quiet_online_errors(errors)
+    file(CONFIGURE OUTPUT "${rtl_dir}/ErrorsRust.c" CONTENT "@errors@" @ONLY)
+    list(REMOVE_ITEM sources PerfectHashErrorHandling.c)
+    list(APPEND sources "${rtl_dir}/ErrorsRust.c")
+
+    # Opening a context must not change the host's token privileges.
+    # Let the existing initializer install all three ordinary-page
+    # callbacks without attempting to enable SeLockMemoryPrivilege.
+    file(READ "${rtl_dir}/RtlLargePages.c" pages)
+    set(enable "EnableLockMemoryPrivilege(Rtl) == S_OK ? TRUE : FALSE")
+    string(FIND "${pages}" "${enable}" pos)
+    if(NOT "RtlLargePages.c" IN_LIST sources OR pos LESS 0)
+        message(FATAL_ERROR "Cannot identify the Windows large-page policy")
+    endif()
+    string(REPLACE "${enable}" "FALSE" pages "${pages}")
+    file(CONFIGURE OUTPUT "${rtl_dir}/PagesRust.c" CONTENT "@pages@" @ONLY)
+    list(REMOVE_ITEM sources RtlLargePages.c RtlPrivilege.c)
+    list(APPEND sources "${rtl_dir}/PagesRust.c")
 
     # PH_ONLINE_ONLY forces NoFileIo on every solve. Avoid allocating an
     # unused file pool (and one worker per CPU) that Windows rundown never
@@ -224,6 +285,7 @@ if(UNIX)
     list(APPEND sources "${tls_copy}")
 
     file(READ "${compat_source}" compat)
+    quiet_online_errors(compat)
     string(FIND "${compat}" "TLS_KEY_TYPE PerfectHashTlsIndex;" first)
     string(FIND "${compat}" "// Misc Rtl." last)
     if(first LESS 0 OR last LESS_EQUAL first)

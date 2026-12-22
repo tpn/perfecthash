@@ -10,11 +10,14 @@ fn early_chm_failure_preserves_the_caller() -> Result<(), Error> {
     // with the bundled build and with SDKs requiring thread isolation.
     const LIMIT: &str = "PERFECT_HASH_ONLINE_MAX_CONCURRENCY";
     if env::var(LIMIT).as_deref() != Ok("invalid") {
-        let status = Command::new(env::current_exe().unwrap())
+        let output = Command::new(env::current_exe().unwrap())
             .env(LIMIT, "invalid")
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success());
+        assert!(output.status.success(), "{output:?}");
+        if perfecthash_sys::BUNDLED {
+            assert!(output.stderr.is_empty(), "{output:?}");
+        }
         return Ok(());
     }
 

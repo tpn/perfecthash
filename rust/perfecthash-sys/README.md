@@ -89,8 +89,10 @@ alone. The bundled solver stores its context in compiler-managed
 thread-local storage. External Unix builds with a pthread key
 constructor can terminate the host if all keys are in use.
 The bundled Windows build requires no standard handles and
-leaves console input to the host. External SDKs may reseed the C
-random generator on Unix or read and flush console input on Windows.
+leaves console input to the host. It uses ordinary pages without
+enabling token privileges. External SDKs may reseed the C random
+generator on Unix, or read console input and enable the lock-memory
+privilege on Windows.
 
 Both bundled Unix solvers explicitly create joinable workers. When using
 an external Unix SDK that inherits detached thread defaults, set the
