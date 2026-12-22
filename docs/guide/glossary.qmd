@@ -56,7 +56,7 @@ In FPGA / ASIC hardware pipelines (`examples/hft-ticker-routing/router.sv`), the
 
 Named after **Czech, Havas, and Majewski (1992)**. Each key $x \in S$ hashes to two vertices $(v_1(x), v_2(x))$ forming an edge labeled with $x$'s target index. **Peeling** (2-core reduction) iteratively strips degree-1 vertices; if all $N$ edges peel away, the graph is **acyclic** (a forest), and walking edges in reverse peel order assigns `Assigned[]` values so `(Assigned[v1] + Assigned[v2]) mod M` recovers every target index in two independent array reads:
 
-- **`Chm01`**: CPU solver (`--GraphImpl=3` packed 32-bit `(Degree8 << 24) | XorEdge24` peeling + AVX2/AVX-512/NEON `GraphHashKeys`).
+- **`Chm01`**: CPU solver (`--GraphImpl=3` array-based XOR-edge peeling—using 16-bit `Hash16` state on `Assigned16` tables and packed 32-bit `(Degree8 << 24) | XorEdge24` vertex words on 32-bit tables with $N < 2^{24}$—paired with AVX2/AVX-512/NEON `GraphHashKeys`).
 - **`Chm02`**: CUDA GPU solver screening waves of up to 128 candidate Philox graphs concurrently per GPU.
 
 ### Bipartite 2-Graph (`--UseBipartiteGraph`) {#sec-glossary-bipartite}
