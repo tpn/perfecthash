@@ -25,6 +25,11 @@ cmake -S . -B build \
 cmake --build build --parallel
 ```
 
+On MSVC, match the configurations installed in the prefix. For a
+Release-only SDK with Visual Studio or Ninja Multi-Config, add
+`-DCMAKE_CONFIGURATION_TYPES=Release` when configuring and
+`--config Release` when building.
+
 ## Switching Build Profiles
 
 - `online-rawdog-jit`: online/rawdog libraries without LLVM and without CLI exes.

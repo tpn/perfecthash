@@ -78,6 +78,8 @@ def test_build_rawdog_table_raises_if_library_missing(
         ("darwin", "lib/libPerfectHash.dylib"),
         ("linux", "lib/libPerfectHash.so"),
         ("win32", "Library/bin/PerfectHash.dll"),
+        ("win32", "bin/RelWithDebInfo/PerfectHashOnlineCore.dll"),
+        ("win32", "Library/bin/Debug/PerfectHashOnlineCore.dll"),
     ],
 )
 def test_find_default_rawdog_jit_library_path_prefix_override(
@@ -99,3 +101,8 @@ def test_find_default_rawdog_jit_library_path_prefix_override(
     monkeypatch.setenv("PERFECTHASH_PREFIX", str(tmp_path))
 
     assert find_default_library_path() == library_path.resolve()
+    if platform == "win32" and "Debug" in library_path.parts:
+        release = tmp_path / "bin" / "PerfectHashOnlineCore.dll"
+        release.parent.mkdir(exist_ok=True)
+        release.touch()
+        assert find_default_library_path() == release.resolve()

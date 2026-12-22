@@ -292,18 +292,23 @@ jobs:
           }
           cmake --preset ninja-multi -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DLLVM_DIR=$env:LLVM_DIR" -DPERFECTHASH_STATIC_LLVM=OFF -DPERFECTHASH_ENABLE_GBENCH=ON -DPERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD=ON
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build --config Release --parallel
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $PSNativeCommandUseErrorActionPreference = $true
           $prefix = "$env:RUNNER_TEMP/perfecthash-installed"
-          $client = "$env:RUNNER_TEMP/perfecthash-client"
-          cmake --install build --config Release --prefix $prefix
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake -S tests/installed-online-jit -B $client -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_PREFIX_PATH=$prefix"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build $client
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:PATH = "$prefix/bin;$env:PATH"
-          ctest --test-dir $client --no-tests=error --output-on-failure
+          $configs = 'Release', 'RelWithDebInfo'
+          foreach ($config in $configs) {
+            cmake --build build --config $config --parallel
+            cmake --install build --config $config --prefix $prefix
+          }
+          $originalPath = $env:PATH
+          foreach ($config in $configs) {
+            $client = "$env:RUNNER_TEMP/perfecthash-client-$config"
+            cmake -S tests/installed-online-jit -B $client -G Ninja "-DCMAKE_BUILD_TYPE=$config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_PREFIX_PATH=$prefix"
+            cmake --build $client
+            $bin = if ($config -eq 'Release') { "$prefix/bin" } else { "$prefix/bin/$config" }
+            $env:PATH = "$bin;$originalPath"
+            ctest --test-dir $client --no-tests=error --output-on-failure
+            $env:PATH = $originalPath
+          }
       - name: Run ARM64 unit tests and exercise both JITs
         shell: pwsh
         env:

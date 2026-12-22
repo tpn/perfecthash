@@ -487,9 +487,15 @@ shared online core.
   integer dictionaries. Its C API supports scalar and batched lookups,
   with a C++17 owner for buffers and mappings.
 
-FetchContent/CPM-style consumer example:
+On MSVC, install the configurations the consumer will build. DLLs and
+plugins share `bin` for Release and `bin/<config>` for other configurations.
+For a Release-only installation, pass `-DCMAKE_CONFIGURATION_TYPES=Release`
+when configuring a Visual Studio or Ninja Multi-Config consumer.
 
-- `examples/cmake-fetchcontent-consumer`
+The [FetchContent example](examples/cmake-fetchcontent-consumer) enables
+installation, so the default build produces every exported library in the
+selected profile. To build only linked dependencies in your own project,
+set `PERFECTHASH_ENABLE_INSTALL=OFF` before adding PerfectHash.
 
 ### Usage
 

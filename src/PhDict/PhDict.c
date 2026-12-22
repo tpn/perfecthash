@@ -39,10 +39,15 @@ typedef struct _PH_DICT_HEADER {
 #define PH_DICT_ENDIAN 0x01020304u
 #define PH_DICT_HASH_ABI 2u
 
-_Static_assert(offsetof(PH_DICT_HEADER, Layout) == 56, "v1 prefix");
-_Static_assert(offsetof(PH_DICT_HEADER, Checksum) == 120, "v2 checksum");
-_Static_assert(sizeof(PH_DICT_HEADER) == 128, "v2 size");
-_Static_assert(PH_DICT_HASH_ABI == PH_ONLINE_JIT_HASH_ABI_VERSION, "hash ABI");
+// Check the wire ABI even when MSVC compiles in legacy C mode.
+typedef char PH_DICT_CHECK_V1[offsetof(PH_DICT_HEADER, Layout) == 56 ? 1 : -1];
+typedef char PH_DICT_CHECK_V2[
+    offsetof(PH_DICT_HEADER, Checksum) == 120 &&
+    sizeof(PH_DICT_HEADER) == 128 ? 1 : -1
+];
+typedef char PH_DICT_CHECK_ABI[
+    PH_DICT_HASH_ABI == PH_ONLINE_JIT_HASH_ABI_VERSION ? 1 : -1
+];
 
 static
 int

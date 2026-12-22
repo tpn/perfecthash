@@ -135,28 +135,25 @@ if(PERFECTHASH_ENABLE_INSTALL)
     install(FILES LICENSE THIRD-PARTY-NOTICES.md DESTINATION "${_perfecthash_docdir}")
     install(DIRECTORY "${PERFECTHASH_ROOT_DIR}/include/" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
+    # Preserve the flat Release paths. Keep each other MSVC configuration
+    # together so DLLs find their plugins and all imports use the same CRT.
+    set(ph_config_dir "")
+    if(MSVC)
+        set(ph_config_dir "$<$<NOT:$<CONFIG:Release>>:/$<CONFIG>>")
+    endif()
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)
-        set(ph_runtime_dir "${CMAKE_INSTALL_BINDIR}")
         set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}")
-        if(MSVC AND ph_install_target MATCHES "^(PhString|PhDict)$")
-            set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}/${ph_install_target}/$<CONFIG>")
-        elseif(MSVC AND ph_install_target STREQUAL "PerfectHashOnlineCore")
-            # Keep the flat Release SDK paths. Installing another runtime
-            # must not overwrite the DLL or its corresponding import library.
-            set(config_dir "$<$<NOT:$<CONFIG:Release>>:/$<CONFIG>>")
-            string(APPEND ph_runtime_dir "${config_dir}")
-            string(APPEND ph_archive_dir "${config_dir}")
-        elseif(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
+        if(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
                      ph_install_target STREQUAL "PerfectHashOnlineCoreStatic"))
             # These archives share their names with the DLL import libraries.
-            set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}/static")
+            string(APPEND ph_archive_dir "/static")
         endif()
         install(
             TARGETS ${ph_install_target}
             EXPORT PerfectHashTargets
-            RUNTIME DESTINATION "${ph_runtime_dir}"
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            ARCHIVE DESTINATION "${ph_archive_dir}"
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}${ph_config_dir}"
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}${ph_config_dir}"
+            ARCHIVE DESTINATION "${ph_archive_dir}${ph_config_dir}"
         )
     endforeach()
 

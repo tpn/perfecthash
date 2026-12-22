@@ -56,6 +56,20 @@ def install_prefixes() -> tuple[Path, ...]:
     return _dedupe_paths(candidates)
 
 
+def _windows_config_dirs(prefix: Path) -> Iterable[Path]:
+    # MSVC installs Release in the existing flat directories.
+    for config in (
+        "RelWithDebInfo",
+        "MinSizeRel",
+        "Debug",
+        "PGOptimize",
+        "PGUpdate",
+        "PGInstrument",
+    ):
+        yield prefix / "bin" / config
+        yield prefix / "Library" / "bin" / config
+
+
 def installed_binary_dirs() -> tuple[Path, ...]:
     candidates = [package_native_root() / "bin"]
 
@@ -68,6 +82,7 @@ def installed_binary_dirs() -> tuple[Path, ...]:
                     prefix / "Library" / "bin",
                 ]
             )
+            candidates.extend(_windows_config_dirs(prefix))
         else:
             candidates.append(prefix / "bin")
 
@@ -90,6 +105,7 @@ def installed_library_dirs() -> tuple[Path, ...]:
                     prefix / "Lib",
                 ]
             )
+            candidates.extend(_windows_config_dirs(prefix))
         else:
             candidates.append(prefix / "lib")
 

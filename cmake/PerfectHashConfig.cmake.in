@@ -35,9 +35,9 @@ function(_perfecthash_map_config target)
 endfunction()
 
 if(MSVC)
-    _perfecthash_map_config(PerfectHash::PhString)
-    _perfecthash_map_config(PerfectHash::PhDict)
-    _perfecthash_map_config(PerfectHash::PerfectHashOnlineCore)
+    foreach(_ph_target IN ITEMS @PERFECTHASH_EXPORT_TARGETS@)
+        _perfecthash_map_config("PerfectHash::${_ph_target}")
+    endforeach()
 endif()
 
 check_required_components(PerfectHash)
