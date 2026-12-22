@@ -276,6 +276,8 @@ PerfectHashCreate.exe Usage:
 
 Keep the saved command on one line. The limit is 32,766 UTF-16 code units
 on Windows or 32,766 bytes on POSIX, including the program name.
+On POSIX, each option is limited to 16,382 bytes including its name and
+leading dashes. Input and output paths are also subject to system limits.
 
 Create and Bulk Create Flags:
 

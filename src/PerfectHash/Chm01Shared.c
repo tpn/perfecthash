@@ -1327,14 +1327,7 @@ CreateBinaryStagingDirectory(
                                 NULL);
     if (SUCCEEDED(Result)) {
         Result = Directory->Vtbl->Create(Directory, Path, NULL);
-        if (FAILED(Result)) {
-            if (DirectoryWasCreatedByUs(Directory)) {
-                ULONG Error = GetLastError();
-
-                RemoveDirectoryW(Path->FullPath.Buffer);
-                SetLastError(Error);
-            }
-        } else if (!DirectoryWasCreatedByUs(Directory)) {
+        if (SUCCEEDED(Result) && !DirectoryWasCreatedByUs(Directory)) {
             //
             // Never reuse a directory that predates this create.
             //

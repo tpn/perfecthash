@@ -101,7 +101,7 @@ PerfectHashTableIndexNative64ImplChm01(
                             Key,
                             &NativeHash,
                             Table->TableDataBaseAddress,
-                            Table->State.UsingAssigned16);
+                            (Table->State.UsingAssigned16 != FALSE));
     if (*Index >= TableInfo->NumberOfKeys.QuadPart) {
         *Index = 0;
         return E_FAIL;

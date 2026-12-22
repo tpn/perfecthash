@@ -172,18 +172,58 @@ Return Value:
     return;
 }
 
-#ifndef PH_WINDOWS
-
 //
-// CloseDirectory() needs a DIR stream for both Open() and Create().
+// Keep Open and Create consistent. Windows accepts an ordinary file
+// with FILE_FLAG_BACKUP_SEMANTICS. Check the handle before publishing
+// it. POSIX CloseDirectory requires a DIR stream from opendir.
 //
 
 static
 HRESULT
-OpenPosixDirectory(
+OpenPerfectHashDirectoryHandle(
     _Inout_ PPERFECT_HASH_DIRECTORY Directory
     )
 {
+#ifdef PH_WINDOWS
+    HANDLE Handle;
+    ULONG Error;
+    ULONG ShareMode;
+    ULONG DesiredAccess;
+    BY_HANDLE_FILE_INFORMATION Information;
+
+    DesiredAccess = GENERIC_READ;
+    if (!IsDirectoryReadOnly(Directory)) {
+        DesiredAccess |= GENERIC_WRITE;
+    }
+    ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    Handle = CreateFileW(Directory->Path->FullPath.Buffer,
+                         DesiredAccess,
+                         ShareMode,
+                         NULL,
+                         OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS,
+                         NULL);
+
+    if (!IsValidHandle(Handle)) {
+        SYS_ERROR(CreateFileW);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    if (!GetFileInformationByHandle(Handle, &Information)) {
+        Error = GetLastError();
+    } else if (!(Information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        Error = ERROR_DIRECTORY;
+    } else {
+        Directory->DirectoryHandle = Handle;
+        return S_OK;
+    }
+
+    if (!CloseHandle(Handle)) {
+        SYS_ERROR(CloseHandle);
+    }
+    SetLastError(Error);
+    return PH_E_SYSTEM_CALL_FAILED;
+#else
     PSTR AnsiPath;
     INT Error;
 
@@ -202,9 +242,8 @@ OpenPosixDirectory(
     }
 
     return S_OK;
-}
-
 #endif
+}
 
 PERFECT_HASH_DIRECTORY_OPEN PerfectHashDirectoryOpen;
 
@@ -254,11 +293,6 @@ Return Value:
 
 --*/
 {
-#ifdef PH_WINDOWS
-    ULONG ShareMode;
-    ULONG DesiredAccess;
-    ULONG FlagsAndAttributes;
-#endif
     HRESULT Result = S_OK;
     BOOLEAN Opened = FALSE;
     PERFECT_HASH_DIRECTORY_OPEN_FLAGS DirectoryOpenFlags = { 0 };
@@ -336,32 +370,10 @@ Return Value:
     // Open a handle.
     //
 
-#ifdef PH_WINDOWS
-    DesiredAccess = GENERIC_READ;
-    ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-    FlagsAndAttributes = FILE_FLAG_BACKUP_SEMANTICS;
-
-    Directory->DirectoryHandle = CreateFileW(Directory->Path->FullPath.Buffer,
-                                             DesiredAccess,
-                                             ShareMode,
-                                             NULL,
-                                             OPEN_EXISTING,
-                                             FlagsAndAttributes,
-                                             NULL);
-
-    if (!IsValidHandle(Directory->DirectoryHandle)) {
-        Directory->DirectoryHandle = NULL;
-        SYS_ERROR(CreateFileW);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
-
-#else
-    Result = OpenPosixDirectory(Directory);
+    Result = OpenPerfectHashDirectoryHandle(Directory);
     if (FAILED(Result)) {
         goto Error;
     }
-#endif
 
     Opened = TRUE;
     SetDirectoryOpened(Directory);
@@ -578,11 +590,6 @@ Return Value:
 --*/
 {
     ULONG LastError;
-#ifdef PH_WINDOWS
-    ULONG ShareMode;
-    ULONG DesiredAccess;
-    ULONG FlagsAndAttributes;
-#endif
     BOOLEAN CreateIntermediates = TRUE;
     HRESULT Result = S_OK;
     BOOLEAN Opened = FALSE;
@@ -729,35 +736,10 @@ OpenDirectory:
     // Open the directory using the newly created path.
     //
 
-#ifdef PH_WINDOWS
-
-    DesiredAccess = GENERIC_READ | GENERIC_WRITE;
-    ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-    FlagsAndAttributes = FILE_FLAG_BACKUP_SEMANTICS;
-
-    Directory->DirectoryHandle = CreateFileW(Directory->Path->FullPath.Buffer,
-                                             DesiredAccess,
-                                             ShareMode,
-                                             NULL,
-                                             OPEN_EXISTING,
-                                             FlagsAndAttributes,
-                                             NULL);
-
-    if (!IsValidHandle(Directory->DirectoryHandle)) {
-        Directory->DirectoryHandle = NULL;
-        SYS_ERROR(CreateFileW);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
-
-#else
-
-    Result = OpenPosixDirectory(Directory);
+    Result = OpenPerfectHashDirectoryHandle(Directory);
     if (FAILED(Result)) {
         goto Error;
     }
-
-#endif
 
     Opened = TRUE;
     SetDirectoryCreated(Directory);
@@ -788,6 +770,19 @@ Error:
 
     if (Result == S_OK) {
         Result = E_UNEXPECTED;
+    }
+
+    //
+    // If mkdir succeeded but the handle could not be opened, undo
+    // this attempt's creation while we still own the path reference.
+    // RemoveDirectoryW only succeeds for an empty directory.
+    //
+
+    if (DirectoryWasCreatedByUs(Directory) && !Opened) {
+        LastError = GetLastError();
+        RemoveDirectoryW(Directory->Path->FullPath.Buffer);
+        Directory->State.WasCreatedByUs = FALSE;
+        SetLastError(LastError);
     }
 
     RELEASE(Directory->Path);

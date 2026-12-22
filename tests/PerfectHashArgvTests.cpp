@@ -611,11 +611,23 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
                          PerfectHashHashMultiplyShiftRFunctionId,
                          PerfectHashAndMaskFunctionId, retryKeys_, &Flags, nullptr));
 
+  auto AsString = [](std::wstring &Name) {
+    UNICODE_STRING String = {};
+    String.Buffer = Name.data();
+    String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+    String.MaximumLength = String.Length + sizeof(WCHAR);
+    return String;
+  };
+  const auto File = Root / "Existing.txt";
+  std::ofstream(File) << "keep";
+  ASSERT_TRUE(std::filesystem::is_regular_file(File));
+  auto FileName = File.wstring();
+  auto Invalid = AsString(FileName);
+  EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
+            context_->Vtbl->SetBaseOutputDirectory(context_, &Invalid));
+  EXPECT_TRUE(std::filesystem::is_regular_file(File));
   auto Name = Root.wstring();
-  UNICODE_STRING Output = {};
-  Output.Buffer = Name.data();
-  Output.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
-  Output.MaximumLength = Output.Length + sizeof(WCHAR);
+  auto Output = AsString(Name);
   ASSERT_EQ(S_OK, context_->Vtbl->SetBaseOutputDirectory(context_, &Output));
 
   // Neither rejected operation may release the configured output path.
@@ -633,10 +645,22 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   if (Path) {
     Path->Vtbl->Release(Path);
   }
+  PCPERFECT_HASH_PATH_PARTS Parts = nullptr;
+  EXPECT_EQ(PH_E_PATH_ALREADY_SET,
+            Original->Vtbl->Copy(Original, &Invalid, nullptr, nullptr));
+  EXPECT_EQ(S_OK, Original->Vtbl->GetParts(Original, &Parts));
   PPERFECT_HASH_DIRECTORY Reopened = nullptr;
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_DIRECTORY),
       reinterpret_cast<void **>(&Reopened)));
+  PPERFECT_HASH_PATH FilePath = nullptr;
+  ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+      classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_PATH),
+      reinterpret_cast<void **>(&FilePath)));
+  ASSERT_EQ(S_OK, FilePath->Vtbl->Copy(FilePath, &Invalid, nullptr, nullptr));
+  EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
+            Reopened->Vtbl->Open(Reopened, FilePath, nullptr));
+  FilePath->Vtbl->Release(FilePath);
   EXPECT_EQ(S_OK, Reopened->Vtbl->Open(Reopened, Original, nullptr));
   Reopened->Vtbl->Release(Reopened);
   Original->Vtbl->Release(Original);

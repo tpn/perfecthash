@@ -20,9 +20,26 @@ Abstract:
 static
 PCHAR
 OutputUnityDownsize(
-    _In_ PCHAR Output,
+    _Out_ PCHAR Output,
     _In_ ULONGLONG Bitmap
     )
+/*++
+
+Routine Description:
+
+    Emit the bitmap and the BMI2 and portable key extraction paths.
+
+Arguments:
+
+    Output - Receives the generated C source at the current file position.
+
+    Bitmap - Selects the original key bits used by the solver.
+
+Return Value:
+
+    The next output position.
+
+--*/
 {
     OUTPUT_RAW("#define DOWNSIZE_BITMAP ");
     OUTPUT_HEX64(Bitmap);
@@ -58,11 +75,32 @@ OutputUnityDownsize(
 static
 PCHAR
 OutputUnityIndex(
-    _In_ PCHAR Output,
+    _Out_ PCHAR Output,
     _In_ PCSTRING Name,
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ PGRAPH Graph
     )
+/*++
+
+Routine Description:
+
+    Emit the seeds and the scalar and batch index routines.
+
+Arguments:
+
+    Output - Receives the generated C source at the current file position.
+
+    Name - Supplies the table name used for exported symbols.
+
+    Table - Supplies the key width, layout and hash function.
+
+    Graph - Supplies the winning seeds.
+
+Return Value:
+
+    The next output position.
+
+--*/
 {
     ULONG Index;
     ULONG Shift1;
@@ -219,10 +257,29 @@ OutputUnityIndex(
 static
 PCHAR
 OutputUnityLookup(
-    _In_ PCHAR Output,
+    _Out_ PCHAR Output,
     _In_ PCSTRING Name,
     _In_ PPERFECT_HASH_KEYS Keys
     )
+/*++
+
+Routine Description:
+
+    Emit the optional original key array, exact lookup and self-test.
+
+Arguments:
+
+    Output - Receives the generated C source at the current file position.
+
+    Name - Supplies the table name used for exported symbols.
+
+    Keys - Supplies the original keys and their width.
+
+Return Value:
+
+    The next output position.
+
+--*/
 {
     ULONG Index;
     PVOID Source;

@@ -1736,7 +1736,7 @@ Return Value:
     PCSEED_MASKS SeedMasks;
     BOOLEAN CheckCycles;
     BOOLEAN CanSplit;
-    BOOLEAN Incomplete;
+    BOOLEAN Incomplete = FALSE;
     BOOLEAN CustomBanks;
     ULONG ParameterIndex;
     PH_FAST_RANGE_OPTIONS Banks = { 0 };
@@ -1914,10 +1914,15 @@ Return Value:
     // submitting a solve. In-memory creation needs no output directory.
     //
 
-    if (!TableCreateFlags.NoFileIo && Keys->File &&
-        (!Context->BaseOutputDirectory || !Context->BaseOutputDirectory->Path)) {
-        ReleasePerfectHashContextLockExclusive(Context);
-        return PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET;
+    if (!TableCreateFlags.NoFileIo && Keys->File) {
+        PPERFECT_HASH_DIRECTORY Directory = Context->BaseOutputDirectory;
+
+        if (!Directory || !Directory->Path || !IsPathSet(Directory->Path) ||
+            !IsValidMinimumDirectoryNullTerminatedUnicodeString(
+                &Directory->Path->FullPath)) {
+            ReleasePerfectHashContextLockExclusive(Context);
+            return PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET;
+        }
     }
 
     if (!TryAcquirePerfectHashTableLockExclusive(Table)) {

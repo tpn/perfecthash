@@ -772,7 +772,7 @@ Return Value:
 
     if (IsPathSet(Path)) {
         Result = PH_E_PATH_ALREADY_SET;
-        goto Error;
+        goto End;
     }
 
     //
@@ -1035,7 +1035,7 @@ Return Value:
 
     if (IsPathSet(Path)) {
         Result = PH_E_PATH_ALREADY_SET;
-        goto Error;
+        goto End;
     }
 
     //

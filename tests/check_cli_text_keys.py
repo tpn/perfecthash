@@ -276,7 +276,11 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         # Exercise quote expansion near the saved command limit. POSIX
         # records the concatenation of the original argument bytes.
         output = root / "large-remark"
-        remark = '\u0100\U0001f600' + '"' * 15000
+        prefix = '\u0100\U0001f600'
+        size = 16382 - len(f"--Remark={prefix}".encode())
+        remark = prefix + '"' * size
+        solve(create, quoted, root / "too-long-option", "--NoFileIo",
+              f"--Remark={remark}x", error=E_INVALIDARG)
         flags = ["--NoFileIo", f"--Remark={remark}"]
         args = [create, quoted, output, "Chm01", "MultiplyShiftR", "And",
                 "1", "--Quiet", *flags]
