@@ -377,6 +377,7 @@ ExpireAfterWinner(
 
         Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
         if (PhReserveProjectedAttempt(Graph->Context) ||
+            GraphShouldWeContinueTryingToSolve(Graph) ||
             !StopSolving(Graph->Context) ||
             WaitForSingleObject(Graph->Context->SolveTimeoutExpiredEvent,
                                 0) != WAIT_OBJECT_0) {
@@ -502,6 +503,7 @@ typedef enum _PEER_WAIT {
 
 static volatile LONG Peels;
 static volatile LONG ResizeWriters;
+static volatile LONG ResizeFailures;
 static volatile LONG Timeouts;
 static PGRAPH_IS_ACYCLIC OriginalPeel[2];
 
@@ -568,10 +570,13 @@ SolveAfterResize(
         //
         // Simulate the console and the target winner publishing
         // their flags concurrently.  The last writer checks both
-        // before the coordinator drains the old generation.
+        // before the coordinator drains the old generation.  For
+        // every other predicate, leave both flags clear so that
+        // only automatic exhaustion can request a resize.
         //
 
-        if (Graph->Attempt <= 2) {
+        if (Context->BestCoverageType == BestCoverageTypeHighestRankId &&
+            Graph->Attempt <= 2) {
             InterlockedIncrement(&ResizeWriters);
             WaitForPeer(Graph, PeerAtResize);
             if (Graph->Attempt == 1) {
@@ -588,6 +593,7 @@ SolveAfterResize(
             }
         }
         InterlockedIncrement64(&Context->FailedAttempts);
+        InterlockedIncrement(&ResizeFailures);
         return PH_S_CONTINUE_GRAPH_SOLVING;
     }
     return GraphSolve(Graph, NewGraph);
@@ -839,6 +845,7 @@ Search(
     Attempts = 0;
     Peels = 0;
     ResizeWriters = 0;
+    ResizeFailures = 0;
     Timeouts = 0;
     Assignments = 0;
     Registrations = 0;
@@ -1015,7 +1022,8 @@ Search(
     if (Solve != SolveEager) {
         if ((Solve == ObserveSolve && Context->Attempts != Attempts) ||
             (Solve == SolveAfterResize &&
-             (Timeouts || ResizeWriters != 4 ||
+             (Timeouts || ResizeFailures != 64 ||
+              ResizeWriters != (Type == BestCoverageTypeHighestRankId ? 4 : 0) ||
               Context->State.UserRequestedResize ||
               Context->State.BestCoverageTargetValueFound ||
               Context->NumberOfTableResizeEvents != 1 ||

@@ -558,6 +558,16 @@ Return Value:
 // Implement main vtbl routines.
 //
 
+static
+VOID
+GraphExpireSolveDeadline(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    SetEvent(Context->SolveTimeoutExpiredEvent);
+    SetStopSolving(Context);
+}
+
 GRAPH_SHOULD_WE_CONTINUE_TRYING_TO_SOLVE GraphShouldWeContinueTryingToSolve;
 
 _Use_decl_annotations_
@@ -695,16 +705,9 @@ GraphCalculateSolvedCoverage(
     }
 }
 
-//
-// The only mutable payload is a single atomic word.  Publish it before
-// the geometry on the first win.  Subsequent stores can only improve the
-// threshold, so comparing against an older word is conservative.  The
-// coordinator drains workers before changing geometry or predicate.
-//
-
 FORCEINLINE
 VOID
-GraphStoreShadow(
+GraphStoreSolverValue(
     _Inout_ volatile LONGLONG *Slot,
     _In_ LONGLONG Value
     )
@@ -715,6 +718,28 @@ GraphStoreShadow(
     __atomic_store_n(Slot, Value, __ATOMIC_RELEASE);
 #endif
 }
+
+FORCEINLINE
+LONGLONG
+GraphCountSolution(
+    _In_ PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+
+    GraphStoreSolverValue(
+        (volatile LONGLONG *)&Context->MostRecentSolvedAttempt,
+        (LONGLONG)Graph->Attempt
+    );
+    return InterlockedIncrement64(&Context->FinishedCount);
+}
+
+//
+// The only mutable payload is a single atomic word.  Publish it before
+// the geometry on the first win.  Subsequent stores can only improve the
+// threshold, so comparing against an older word is conservative.  The
+// coordinator drains workers before changing geometry or predicate.
+//
 
 FORCEINLINE
 LONGLONG
@@ -776,9 +801,9 @@ GraphPublishBestValue(
     } else {
         GraphCopyShadowBits(&Bits, &Value);
     }
-    GraphStoreShadow(&Context->BestGraphShadowValueBits, Bits);
-    GraphStoreShadow(&Context->BestGraphShadowGeometry,
-                     GraphShadowGeometry(Graph));
+    GraphStoreSolverValue(&Context->BestGraphShadowValueBits, Bits);
+    GraphStoreSolverValue(&Context->BestGraphShadowGeometry,
+                          GraphShadowGeometry(Graph));
 }
 
 static
@@ -1026,12 +1051,10 @@ Return Value:
             LeaveCriticalSection(&Context->SolveLimitCriticalSection);
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
-        Context->MostRecentSolvedAttempt = Graph->Attempt;
-        FinishedCount = InterlockedIncrement64(&Context->FinishedCount);
+        FinishedCount = GraphCountSolution(Graph);
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
     } else {
-        Context->MostRecentSolvedAttempt = Graph->Attempt;
-        FinishedCount = InterlockedIncrement64(&Context->FinishedCount);
+        FinishedCount = GraphCountSolution(Graph);
     }
 
     Graph->SolutionNumber = FinishedCount;
@@ -5930,8 +5953,8 @@ Return Value:
             }
         }
 
-        GraphStoreShadow(&Context->BestGraphShadowGeometry,
-                         GraphShadowGeometry(Graph));
+        GraphStoreSolverValue(&Context->BestGraphShadowGeometry,
+                              GraphShadowGeometry(Graph));
     }
 
     //
@@ -6980,6 +7003,23 @@ End:
 
 static
 ULONGLONG
+GraphReserveAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    ULONGLONG Attempt;
+
+    Attempt = PhReserveProjectedAttempt(Context);
+    if (!Attempt && Context->SolveDeadlineMilliseconds &&
+        !StopSolving(Context) &&
+        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+        GraphExpireSolveDeadline(Context);
+    }
+    return Attempt;
+}
+
+static
+ULONGLONG
 GraphRetryAfterResizeThreshold(
     _Inout_ PGRAPH Graph
     )
@@ -7036,7 +7076,7 @@ Routine Description:
     if (!GraphShouldWeContinueTryingToSolve(Graph)) {
         return 0;
     }
-    return PhReserveProjectedAttempt(Context);
+    return GraphReserveAttempt(Context);
 }
 
 #ifndef PH_USE_CUDA
@@ -7139,7 +7179,7 @@ Return Value:
     if ((Context->Table->Keys &&
          Context->Table->Keys->State.HasNewProjection) ||
         GraphRetainsCpuWinner(Context)) {
-        Graph->Attempt = PhReserveProjectedAttempt(Context);
+        Graph->Attempt = GraphReserveAttempt(Context);
         if (!Graph->Attempt && GraphRetainsCpuWinner(Context)) {
             Graph->Attempt = GraphRetryAfterResizeThreshold(Graph);
         }
@@ -9849,8 +9889,8 @@ Return Value:
             }
         }
 
-        GraphStoreShadow(&Context->BestGraphShadowGeometry,
-                         GraphShadowGeometry(Graph));
+        GraphStoreSolverValue(&Context->BestGraphShadowGeometry,
+                              GraphShadowGeometry(Graph));
     }
 
     //

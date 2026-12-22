@@ -1727,16 +1727,6 @@ GraphHasSolutionLimit(
 
 #ifndef __CUDA_ARCH__
 
-FORCEINLINE
-VOID
-GraphExpireSolveDeadline(
-    _Inout_ PPERFECT_HASH_CONTEXT Context
-    )
-{
-    SetEvent(Context->SolveTimeoutExpiredEvent);
-    SetStopSolving(Context);
-}
-
 //
 // Reserve a projected or best-graph Chm01 attempt, or retire this
 // worker. Reaching a budget stops admission only. A peer may still
@@ -1761,20 +1751,16 @@ PhReserveProjectedAttempt(
     //
 
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
-    if (StopSolving(Context) || Context->SolveEndCounter.QuadPart) {
-        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-        return 0;
-    }
 
     //
-    // The deadline may have passed while waiting for admission.
-    // Release the lock before publishing a timeout and stopping.
+    // Recheck the deadline while admitting the draw.  The graph
+    // publishes a timeout after we release the admission lock.
     //
 
-    if (Context->SolveDeadlineMilliseconds &&
-        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+    if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
+        (Context->SolveDeadlineMilliseconds &&
+         GetTickCount64() >= Context->SolveDeadlineMilliseconds)) {
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-        GraphExpireSolveDeadline(Context);
         return 0;
     }
 
