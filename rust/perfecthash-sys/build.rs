@@ -229,7 +229,7 @@ fn watch_sdk(tree: &Path) {
 // infer linkability for LTO, universal libraries or split static archives.
 // This builds a probe but never runs it, including during cross compilation.
 struct Libraries {
-    dir: PathBuf,
+    dirs: Vec<PathBuf>,
     libs: Vec<String>,
 }
 
@@ -259,9 +259,9 @@ impl Libraries {
         rustc.arg("--check-cfg=cfg(test,perfecthash_bundled)");
         // Additional --emit values in RUSTFLAGS are cumulative.
         rustc.arg("--emit=link");
-        rustc
-            .arg("-L")
-            .arg(format!("native={}", self.dir.display()));
+        for dir in &self.dirs {
+            rustc.arg("-L").arg(format!("native={}", dir.display()));
+        }
         for name in &self.libs {
             rustc.arg("-l").arg(name);
         }
@@ -276,11 +276,36 @@ impl Libraries {
     }
 
     fn emit(&self) {
-        println!("cargo:rustc-link-search=native={}", self.dir.display());
+        for dir in &self.dirs {
+            println!("cargo:rustc-link-search=native={}", dir.display());
+        }
         for lib in &self.libs {
             println!("cargo:rustc-link-lib={lib}");
         }
     }
+}
+
+// A thin archive stores paths, not object bytes. A member can change
+// without altering the archive or any directory inside the SDK.
+fn watch_thin_members(path: &Path) -> std::io::Result<()> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut magic = [0; 8];
+    if file.read_exact(&mut magic).is_err() || &magic != b"!<thin>\n" {
+        return Ok(());
+    }
+    let mut bytes = magic.to_vec();
+    file.read_to_end(&mut bytes)?;
+    let archive = ArchiveFile::parse(&*bytes).map_err(std::io::Error::other)?;
+    for entry in archive.members() {
+        let entry = entry.map_err(std::io::Error::other)?;
+        let name = std::str::from_utf8(entry.name()).map_err(std::io::Error::other)?;
+        if name.contains(['\n', '\r']) {
+            return Err(std::io::Error::other("Invalid archive member path"));
+        }
+        watch(&path.parent().unwrap().join(name));
+    }
+    Ok(())
 }
 
 // Give the selected files private names so neither another -L path nor a
@@ -292,6 +317,9 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str) -> std::io::Result<()> {
     let prefix = if os == "windows" { "" } else { "lib" };
     let alias = dir.join(format!("{prefix}{name}.{ext}"));
     if os == "linux" {
+        if ext == "a" {
+            watch_thin_members(path)?;
+        }
         // A GNU linker script preserves relative thin-archive references
         // and the runtime path for a shared library without a SONAME.
         let path = path
@@ -343,7 +371,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
         }
         libs.extend(system);
         Libraries {
-            dir: dirs[0].clone(),
+            dirs: dirs.to_vec(),
             libs,
         }
         .emit();
@@ -439,9 +467,14 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
         }
         for companion in companions {
             let mut link = Libraries {
-                dir: stage_dir.clone(),
+                dirs: vec![stage_dir.clone()],
                 libs: vec![format!("{linkage}={name}")],
             };
+            // Keep the core and assembly pinned to their aliases, but let
+            // a Unix SDK supply its own C++ runtime in either directory.
+            if !windows && !import {
+                link.dirs.push(dir.clone());
+            }
             if let Some(asm_dir) = companion {
                 let path = asm_dir.join(asm);
                 if let Err(error) = stage(os, &stage_dir, &path, "PerfectHashRustAsm") {
@@ -449,6 +482,9 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                     continue;
                 }
                 link.libs.push(format!("{kind}=PerfectHashRustAsm"));
+                if !windows && asm_dir != dir {
+                    link.dirs.push(asm_dir);
+                }
             }
             if !import {
                 link.libs.extend_from_slice(&system);

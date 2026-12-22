@@ -27,6 +27,15 @@ if(WIN32)
     file(COPY "${PH_SOURCE}/src/CMakeLists.txt" "${PH_SOURCE}/src/PerfectHash"
               "${PH_SOURCE}/src/PerfectHashAsm" "${PH_SOURCE}/src/PerfectHashVersion.rc"
          DESTINATION "${copy}/src" NO_SOURCE_PERMISSIONS)
+    # The upstream MASM flags include two raw /I arguments as well as
+    # target options. Quote the raw arguments in this private copy.
+    set(asm_file "${copy}/src/PerfectHashAsm/CMakeLists.txt")
+    file(READ "${asm_file}" asm)
+    string(REPLACE
+        [=[ /I${PERFECTHASH_ROOT_DIR}/include /I${PERFECTHASH_ROOT_DIR}/include/PerfectHash]=]
+        [=[ /I\"${PERFECTHASH_ROOT_DIR}/include\" /I\"${PERFECTHASH_ROOT_DIR}/include/PerfectHash\"]=]
+        asm "${asm}")
+    file(WRITE "${asm_file}" "${asm}")
     set(PH_SOURCE "${copy}")
 endif()
 add_subdirectory("${PH_SOURCE}" ph EXCLUDE_FROM_ALL)

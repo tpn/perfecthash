@@ -49,7 +49,7 @@ jobs:
           cargo +stable test --workspace
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "CMAKE_GENERATOR=Ninja" >> $env:GITHUB_ENV
-          "CARGO_TARGET_DIR=$env:RUNNER_TEMP\ph" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=$env:RUNNER_TEMP\ph out" >> $env:GITHUB_ENV
       - name: Check minimum Rust version
         if: matrix.os == 'ubuntu-24.04'
         run: |
@@ -86,9 +86,15 @@ jobs:
           export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/static/lib/static/Release"
           mkdir -p "$PERFECTHASH_LIB_DIR"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR"
-          # Extra emit modes must still link. Another -L directory contains
-          # a complete SDK and must not satisfy this incomplete candidate.
-          if RUSTFLAGS="--emit=llvm-ir -Lnative=$RUNNER_TEMP/shared/lib" \
+          # The competing archive is complete on its own. Verify it links
+          # before testing that it cannot mask the missing dependency.
+          other="$RUNNER_TEMP/competing"
+          mkdir "$other"
+          core=$(find "${CARGO_TARGET_DIR:-target}/debug/build" \
+            -path '*/out/lib/libPerfectHashOnlineCore.a' -print -quit)
+          cp "$core" "$other/"
+          PERFECTHASH_LIB_DIR="$other" cargo +stable test -p perfecthash --test tables
+          if RUSTFLAGS="--emit=llvm-ir -Lnative=$other" \
             cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
             exit 1
           fi
@@ -101,6 +107,15 @@ jobs:
           grep -E 'Rtl(Copy|Fill)Pages.*AVX2' "$RUNNER_TEMP/incomplete.log"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
           cargo +stable test --workspace
+          # A conflicting archive must not shadow the chosen SDK during
+          # the final link. Resolve a custom runtime from the SDK itself.
+          echo 'stale' > "$other/libPerfectHashOnlineCore.a"
+          echo 'stale' > "$other/libPerfectHashAsm.a"
+          echo 'INPUT(-lstdc++)' > "$PERFECTHASH_LIB_DIR/libph_test_cxx.so"
+          CXXSTDLIB=ph_test_cxx RUSTFLAGS="-Lnative=$other" \
+            cargo +stable test -p perfecthash --test tables
+          mv "$PERFECTHASH_LIB_DIR/libph_test_cxx.so" "$RUNNER_TEMP/static/lib/"
+          CXXSTDLIB=ph_test_cxx cargo +stable test -p perfecthash --test tables
           mv "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/static/"
           CXXSTDLIB=stdc++ cargo +stable test --workspace
           multiarch="$RUNNER_TEMP/static/lib/$(gcc -print-multiarch)"
@@ -228,6 +243,26 @@ jobs:
           mkdir "$PERFECTHASH_PREFIX/lib64"
           cp "$shared" "$PERFECTHASH_PREFIX/lib64/"
           check_shared
+      - name: Recheck thin archive members outside the SDK
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/thin/lib" PERFECTHASH_INCLUDE_DIR="$PWD/../include"
+          mkdir -p "$PERFECTHASH_LIB_DIR" "$RUNNER_TEMP/objects"
+          cp "$RUNNER_TEMP/shared/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR/"
+          (
+            cd "$RUNNER_TEMP/objects"
+            ar x "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a"
+            ar crsT ../thin/lib/libPerfectHashAsm.a ./*.o
+          )
+          cargo +stable test -p perfecthash --test tables
+          cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          # Change the objects without rewriting the archive or SDK.
+          for obj in "$RUNNER_TEMP/objects/"*.o; do echo 'stale' > "$obj"; done
+          if cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/thin.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Cannot link the x86_64 PerfectHash SDK' "$RUNNER_TEMP/thin.log"
       - name: Link a GCC slim-LTO SDK with the GNU linker
         if: matrix.os == 'ubuntu-24.04'
         run: |
