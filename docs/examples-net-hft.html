@@ -307,7 +307,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span class="menu-text">Get Started</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="./algorithms.html"> 
+    <a class="nav-link" href="./when-to-use.html"> 
 <span class="menu-text">Guide</span></a>
   </li>  
   <li class="nav-item">
@@ -510,7 +510,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <ul>
 <li><strong>Hierarchical IPv4/IPv6 CIDR Longest-Prefix Match (LPM)</strong>: On RouteViews hierarchical IPv6 FIBs, an <strong>8-4-4 multibit trie</strong> beat <code>PhPrefix</code> by <strong>6.6×</strong> (<code>39.3</code> vs.&nbsp;<code>5.94 Mq/s</code>) in smaller memory (<code>8.86</code> vs.&nbsp;<code>13.75 MB</code>). Use multibit tries (<code>DIR-24-8</code>, Poptrie, ART) for nested CIDR LPM, and reserve PerfectHash for exact <code>/128</code> host routes or high-hit-rate flow rules.</li>
 <li><strong>Miss-dominated flow caches &amp; abundant-RAM dependent p99</strong>: On 100%-miss 104-bit flow traffic, <code>absl::flat_hash_map + XXH3</code> beat <code>CompactPilot</code> by <strong>2.03×</strong> (SwissTable’s 1-byte SIMD <code>H2</code> tag filters misses in 1 load vs.&nbsp;2 loads). Similarly, low-load (<code>~0.24</code>) Robin Hood edges <code>CompactPilot</code> on serial dependent single-probe p99 when a 4× larger table fits comfortably inside L3 cache; <code>CompactPilot</code> wins once L3 cache pressure punishes larger open-addressed tables.</li>
-<li><strong>Rule-update lifecycle</strong>: The reference <code>router.sv</code> ROM and <code>classifier.bpf.c</code> macro templates bake static seeds at build time (verified in Verilator and user-space <code>uBPF</code>); live control-plane rule updates without recompilation/resynthesis require dual-port writable BRAM + seed registers in RTL or <code>BPF_MAP_TYPE_ARRAY_OF_MAPS</code> RCU indirection in kernel XDP. See <a href="./when-not-to-use.html">When Not to Use PerfectHash</a>.</li>
+<li><strong>Rule-update lifecycle</strong>: The reference <code>router.sv</code> ROM and <code>classifier.bpf.c</code> macro templates bake static seeds at build time (verified in Verilator and user-space <code>uBPF</code>); live control-plane rule updates without recompilation/resynthesis require dual-port writable BRAM + seed registers in RTL or <code>BPF_MAP_TYPE_ARRAY_OF_MAPS</code> RCU indirection in kernel XDP. See <a href="./when-to-use.html">When &amp; When Not to Use PerfectHash</a>.</li>
 </ul>
 </div>
 </div>

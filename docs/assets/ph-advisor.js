@@ -893,7 +893,7 @@
         code: `exit-ramp-${workload_fit}`,
         message: `${ramp.headline_prefix}: ${ramp.reason} Recommended alternative: ${ramp.alternative_name}.`,
       });
-      docs.unshift("when-not-to-use.html");
+      docs.unshift("when-to-use.html");
     } else {
       if (isCuda && lifecycle !== "persistent-mmap" && cautionRules["gpu-amortization"]) {
         betterAlternatives.push(Object.assign({}, cautionRules["gpu-amortization"]));
@@ -917,7 +917,7 @@
       }
       if (betterAlternatives.length > 0) {
         fitVerdict = "caution";
-        docs.push("when-not-to-use.html");
+        docs.push("when-to-use.html");
       }
     }
 
@@ -1515,8 +1515,8 @@
             ? "Stop / Exit-Ramp: Another SOTA Data Structure Fits Better Here"
             : "SOTA Crossover & Amortization Check";
         const guideLink = document.createElement("a");
-        guideLink.href = "when-not-to-use.html";
-        guideLink.textContent = "Read: When Not to Use PerfectHash →";
+        guideLink.href = "when-to-use.html#sec-when-not-to-use";
+        guideLink.textContent = "Read: When & When Not to Use →";
         headerRow.append(titleEl, guideLink);
         fitAlert.append(headerRow);
 

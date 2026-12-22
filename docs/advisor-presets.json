@@ -352,7 +352,7 @@
         "cuda-gpu.html",
         "checked-lookups.html",
         "key-widths.html",
-        "when-not-to-use.html"
+        "when-to-use.html"
       ],
       "relevant_examples": [
         "examples/cpp-cuda-device-view-join-remap",
@@ -612,7 +612,7 @@
         "cuda-gpu.html",
         "checked-lookups.html",
         "key-widths.html",
-        "when-not-to-use.html"
+        "when-to-use.html"
       ],
       "relevant_examples": [
         "examples/cpp-cuda-device-view-join-remap",
@@ -1109,7 +1109,7 @@
         "algorithms.html",
         "checked-lookups.html",
         "key-widths.html",
-        "when-not-to-use.html"
+        "when-to-use.html"
       ],
       "relevant_examples": [
         "examples/hpc-sparse-and-kmer"

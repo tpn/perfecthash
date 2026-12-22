@@ -9,7 +9,7 @@
 - Local CLI equivalent: `ph advise --schema` or `ph advise --preset <id> --format json`
 
 ## Task Router & 6-Stage Architecture
-- Candid fit & SOTA exit-ramps (mutable sets, dense IDs, one-shot joins, IPv6 CIDR LPM, 3D voxels, boolean filters): `ph advise --workload-fit ...` ([When Not to Use PerfectHash](https://perfecthash.trent.me/when-not-to-use.html))
+- When & when not to use PerfectHash (SOTA wins, crossover K*, and exit-ramps for mutable sets, dense IDs, one-shot joins, IPv6 LPM, 3D voxels, boolean filters): `ph advise --workload-fit ...` ([When & When Not to Use PerfectHash](https://perfecthash.trent.me/when-to-use.html))
 - Ahead-of-time C/C++17/Rust/binary/RTL codegen: `PerfectHashCreate` / `ph create` ([Offline CLI & Codegen](https://perfecthash.trent.me/offline-codegen.html))
 - Runtime in-memory x86-64/ARM64 RawDog or LLVM JIT: `PerfectHashOnlineJit.h` ([Online Runtime & JIT](https://perfecthash.trent.me/online-jit.html))
 - Python in-process native tables: `perfecthash.build_table()` ([Python CLI & API](https://perfecthash.trent.me/python-guide.html))
@@ -26,8 +26,8 @@
 - [Install and Build Profiles](https://perfecthash.trent.me/install.html)
 - [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
 - [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
+- [When & When Not to Use PerfectHash (SOTA Wins & Alternatives)](https://perfecthash.trent.me/when-to-use.html)
 - [Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)](https://perfecthash.trent.me/algorithms.html)
-- [When Not to Use PerfectHash & SOTA Alternatives](https://perfecthash.trent.me/when-not-to-use.html)
 - [Curated Hash Functions and Odd Seed Rules](https://perfecthash.trent.me/hash-functions.html)
 - [Key Widths and Injective 64/128-bit Downsizing](https://perfecthash.trent.me/key-widths.html)
 - [Pure Perfect Hash vs. Exact Membership Verification](https://perfecthash.trent.me/checked-lookups.html)

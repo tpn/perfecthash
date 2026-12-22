@@ -307,7 +307,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span class="menu-text">Get Started</span></a>
   </li>  
   <li class="nav-item">
-    <a class="nav-link" href="./algorithms.html"> 
+    <a class="nav-link" href="./when-to-use.html"> 
 <span class="menu-text">Guide</span></a>
   </li>  
   <li class="nav-item">
@@ -519,7 +519,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="callout-body-container callout-body">
 <ul>
 <li><strong>Pre-tokenization regex dominates if unaccelerated</strong>: In naive Python BPE pipelines, UTF-8 regex splitting consumes <code>&gt;98%</code> of total runtime before piece dictionary lookup even runs—always pair <code>PhPrefix</code> with the native C++ Unicode piece splitter in <code>examples/llm-tokenizer-perfecthash</code> (or use stock multi-threaded Rust <code>tiktoken</code> if you do not need custom vocabulary/GPU integration).</li>
-<li><strong>Mutating live KV-cache tables</strong>: <code>CompactPilot</code> shared-memory views shine on immutable or epoch-snapshotted prefix blocks, speculative draft trees, DFA state tables, and hot embedding subsets. For per-token dynamically inserted/evicted KV-cache entries without batch snapshot boundaries, use a mutable open-addressed GPU table (<code>cuco::dynamic_map</code> or paged block tables). See <a href="./when-not-to-use.html">When Not to Use PerfectHash</a>.</li>
+<li><strong>Mutating live KV-cache tables</strong>: <code>CompactPilot</code> shared-memory views shine on immutable or epoch-snapshotted prefix blocks, speculative draft trees, DFA state tables, and hot embedding subsets. For per-token dynamically inserted/evicted KV-cache entries without batch snapshot boundaries, use a mutable open-addressed GPU table (<code>cuco::dynamic_map</code> or paged block tables). See <a href="./when-to-use.html">When &amp; When Not to Use PerfectHash</a>.</li>
 </ul>
 </div>
 </div>
