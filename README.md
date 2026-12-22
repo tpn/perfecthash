@@ -556,7 +556,13 @@ Remove the guarded key section before sharing a table with private inputs.
 
 Text keys receive indices in ascending numeric order. In the example,
 `3` maps to 0, `42` to 1 and `0x100000007` to 2. Arrange any parallel
-payload array in that order. Binary `.keys` inputs keep their file order.
+payload array in that order.
+
+The CLI keeps binary `.keys` inputs in file order and requires strictly
+increasing, unique keys by default. To use unsorted binary keys, first
+ensure they are unique, then pass `--SkipKeysVerification`. For 8-byte
+binary keys this also skips projection, so use one of the native hashes
+described below.
 
 Binary `.keys` files default to 4 bytes per key. Text input selects 4 or
 8 bytes based on the largest value. Use `--KeySizeInBytes=1`, `2`, `4` or

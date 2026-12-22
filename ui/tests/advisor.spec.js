@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 
 test("the advisor clears an oversized CHM request and recovers", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
   const assets = new URL("../../docs/guide/assets/", import.meta.url);
   await page.route("**/advisor?*", route => route.fulfill({
     contentType: "text/html",
@@ -30,7 +31,9 @@ test("the advisor clears an oversized CHM request and recovers", async ({ page }
       const table = `input64_Chm01_${rec.hash_function}_And`;
       expect(rec.primary_header).toBe(`out/${table}_Native64/${table}_Unity.c`);
       expect(rec.snippets.c_cpp).toContain(`#include "${rec.primary_header}"`);
-      await expect(page.locator("[data-rec-badges]")).toContainText(rec.primary_header);
+      const badges = page.locator("[data-rec-badges]");
+      await expect(badges).toContainText(rec.primary_header);
+      expect(await badges.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(false);
     }
     const json = await page.locator("#ph-advisor-output").textContent();
     expect(JSON.parse(json)).toEqual(state.recommendation);
