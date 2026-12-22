@@ -86,9 +86,16 @@ can reject misses before loading records. A tag match still requires a
 [full key comparison](checked-lookups.qmd). Tables without a compiled batch
 producer use the portable pipeline.
 
-The [sparse matrix and k-mer example](examples-hpc-systems.qmd) uses D32.
-Its `pilot-packed-2` control calls `PhOnlineJitLookupExact64`. The other
-three controls call `PhOnlineJitIndex64Batch` and verify slots themselves.
+After [building the sparse matrix and k-mer example](examples-hpc-systems.qmd),
+run its `pipeline` command from the repository root to compare four D32
+configurations on a supported CPU.
+
+```sh
+PERFECT_HASH_PILOT_CUDA=0 ./build/sparse/sparse-bench pipeline 262145 8193 50
+```
+
+Only `pilot-packed-2` calls `PhOnlineJitLookupExact64`. The other three
+controls call `PhOnlineJitIndex64Batch` and verify slots themselves.
 
 ## Concurrency and lifecycle rules
 
