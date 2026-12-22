@@ -43,8 +43,20 @@ def solve(exe, source, output, *flags, error=0, error_file=None,
     if error:
         return
     report, = output.glob("*.csv")
+    if b"\0" in report.read_bytes():
+        raise AssertionError(f"Embedded NUL in {report}")
     with report.open(newline="") as stream:
         rows = list(csv.DictReader(stream))
+    unchecked = ("--SkipKeysVerification" in flags and
+                 "--TextKeys" not in flags and source.suffix.lower() != ".txt")
+    for row in rows:
+        for bits in (32, 64):
+            bitmap = row[f"KeysBitmapString{bits}"]
+            if unchecked:
+                if bitmap:
+                    raise AssertionError(f"Unexpected bitmap in {report}")
+            elif not re.fullmatch(rf"0b[01]{{{bits}}}", bitmap):
+                raise AssertionError(f"Invalid {bits}-bit bitmap in {report}")
     if not rows or any(row["TableCreateResult"] != "S_OK" for row in rows):
         raise AssertionError(f"Unsolved input in {report}")
     return sorted((row["KeysName"], int(row["NumberOfKeys"])) for row in rows)
@@ -163,6 +175,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         (keys / "Missing.txt").symlink_to("Absent")
     if solve(bulk, keys, root / "binary", "--NoFileIo") != [("A", 4)]:
         raise AssertionError("Default bulk discovery must use binary keys only")
+    solve(bulk, keys, root / "unchecked", "--NoFileIo", "--SkipKeysVerification")
     rows = solve(bulk, keys, root / "text", "--TextKeys", "--NoFileIo")
     if rows != [("A", 3), ("B", 5)]:
         raise AssertionError(f"Incorrect text bulk selection: {rows}")

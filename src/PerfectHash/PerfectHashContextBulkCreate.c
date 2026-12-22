@@ -1308,16 +1308,19 @@ Return Value:
     ReleaseKeys:
 
         if (FAILED(Result) && Result != PH_E_CTRL_C_PRESSED) {
-            PCHAR Output = RowBuffer;
+            PCHAR Output;
+            PCHAR Limit = RowBuffer + RowBufferSize - 1;
 
             //
-            // Reuse the idle CSV buffer to report the failing path without
-            // writing raw wide characters to a byte stream.
+            // Use the idle CSV buffer to report the failing path. If the
+            // full UTF-8 path won't fit, identify the file within this
+            // directory by name.
             //
 
-            Output = AppendBulkKeysPath(KeysPathString.Buffer,
-                                        Output,
-                                        Output + RowBufferSize - 1);
+            Output = AppendBulkKeysPath(KeysPathString.Buffer, RowBuffer, Limit);
+            if (Output == RowBuffer) {
+                Output = AppendBulkKeysPath(Source, RowBuffer, Limit);
+            }
             if (Output != RowBuffer) {
                 OUTPUT_CHR('\n');
                 WriteFile(GetStdHandle(STD_ERROR_HANDLE),
