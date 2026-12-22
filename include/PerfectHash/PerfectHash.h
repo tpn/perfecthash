@@ -2683,10 +2683,16 @@ typedef union _PERFECT_HASH_CONTEXT_BULK_CREATE_FLAGS {
         ULONG MonitorLowMemory:1;
 
         //
+        // Enumerate only .txt inputs. The default scan selects .keys files.
+        //
+
+        ULONG TextKeys:1;
+
+        //
         // Unused bits.
         //
 
-        ULONG Unused:29;
+        ULONG Unused:28;
     };
 
     LONG AsLong;

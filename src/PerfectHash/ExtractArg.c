@@ -166,12 +166,14 @@ TryExtractArgContextBulkCreateFlags(
     DECL_ARG(SkipTestAfterCreate);
     DECL_ARG(Compile);
     DECL_ARG(MonitorLowMemory);
+    DECL_ARG(TextKeys);
 
     UNREFERENCED_PARAMETER(Allocator);
 
     SET_FLAG_AND_RETURN_IF_EQUAL(SkipTestAfterCreate);
     SET_FLAG_AND_RETURN_IF_EQUAL(Compile);
     SET_FLAG_AND_RETURN_IF_EQUAL(MonitorLowMemory);
+    SET_FLAG_AND_RETURN_IF_EQUAL(TextKeys);
 
     return S_FALSE;
 }
@@ -1547,7 +1549,22 @@ Return Value:
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(BestCoverageAttempts);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(KeySizeInBytes);
+    //
+    // A wrapped width or a partially parsed option could reinterpret all
+    // binary input or relax the caller's explicit text key limit.
+    //
+
+    if (IS_EQUAL(KeySizeInBytes)) {
+        ULONGLONG Width;
+
+        if (!TryParseULongLongFromUnicodeString(ValueString, &Width) ||
+            (Width != 1 && Width != 2 && Width != 4 && Width != 8)) {
+            return PH_E_INVALID_KEY_SIZE;
+        }
+        SET_PARAM_ID(KeySizeInBytes);
+        LocalParam.AsULong = (ULONG)Width;
+        goto AddParam;
+    }
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(ValueSizeInBytes);
 

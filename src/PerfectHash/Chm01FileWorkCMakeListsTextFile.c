@@ -200,6 +200,10 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_FILE4(".cpp");
     OUTPUT_RAW(")\n\n");
 
+    if (Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        goto End;
+    }
+
     //
     // C++23 header-only implementation and test.
     //
@@ -384,6 +388,8 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_RAW("        )\n");
     OUTPUT_RAW("    endif()\n");
     OUTPUT_RAW("endif()\n\n");
+
+End:
 
     //
     // We're done, update number of bytes written and finish up.

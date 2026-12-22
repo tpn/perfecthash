@@ -482,5 +482,15 @@ with tempfile.TemporaryDirectory() as tmp:
     prefix = 0xfffffffe00000000
     wide.write_bytes(struct.pack("<34Q", prefix,
                                  *(prefix | (1 << i) for i in range(33))))
+    solve(create, wide, root / "native", "--NoFileIo", "--KeySizeInBytes=8")
     solve(create, wide, root / "too-wide", "--NoFileIo",
-          "--KeySizeInBytes=8", expected_error=0xE0040230)
+          "--KeySizeInBytes=8", hash_name="Mulshrolate2RX",
+          expected_error=0xE0040230)
+    for name, flags in (
+        ("graph1", ["--GraphImpl=1"]),
+        ("jit", ["--TryUseJitHashFunction"]),
+        ("binary", ["--BinaryOnly"]),
+        ("original", ["--DoNotHashAllKeysFirst", "--UseOriginalSeededHashRoutines"]),
+    ):
+        solve(create, wide, root / f"native-{name}", "--KeySizeInBytes=8",
+              *flags, expected_error=0xE0040230)

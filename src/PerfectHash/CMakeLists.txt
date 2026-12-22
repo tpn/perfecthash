@@ -169,6 +169,7 @@ set(Source_Files
     "Chm01FileWorkCSourceBenchmarkIndexFile.c"
     "Chm01FileWorkCSourceDownsizedKeysFile.c"
     "Chm01FileWorkCSourceFile.c"
+    "Chm01FileWorkCSourceUnityFile.c"
     "Chm01FileWorkCSourceKeysFile.c"
     "Chm01FileWorkCSourceStdAfxFile.c"
     "Chm01FileWorkCSourceSupportFile.c"

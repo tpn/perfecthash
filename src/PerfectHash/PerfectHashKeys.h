@@ -27,6 +27,26 @@ Abstract:
 #define DEFAULT_KEY_TYPE LongType
 #define PH_MAXIMUM_CHM_KEYS 2000000000u
 
+FORCEINLINE
+BOOLEAN
+IsTextKeysPath(
+    _In_ PCUNICODE_STRING KeysPath
+    )
+{
+    PCWSTR Suffix;
+    SIZE_T Length = KeysPath->Length / sizeof(WCHAR);
+
+    if (Length < 4) {
+        return FALSE;
+    }
+
+    Suffix = KeysPath->Buffer + Length - 4;
+    return (Suffix[0] == L'.' &&
+            (Suffix[1] == L't' || Suffix[1] == L'T') &&
+            (Suffix[2] == L'x' || Suffix[2] == L'X') &&
+            (Suffix[3] == L't' || Suffix[3] == L'T'));
+}
+
 //
 // Define the PERFECT_HASH_KEYS_FLAGS structure.
 //
@@ -170,11 +190,11 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_KEYS {
     PPERFECT_HASH_FILE File;
 
     //
-    // Pointer to the base address of the key array.  If no downsizing has
-    // occurred, this will be equivalent to File->BaseAddress.  Otherwise,
-    // it will be heap-allocated chunk of memory.
+    // Original file keys (mapped or decoded) and active solver keys.
+    // Only a successful projection introduces a second allocation.
     //
 
+    PVOID OriginalKeyArrayBaseAddress;
     PVOID KeyArrayBaseAddress;
 
     //
@@ -307,5 +327,10 @@ extern PERFECT_HASH_KEYS_GET_BITMAP PerfectHashKeysGetBitmap;
 extern PERFECT_HASH_KEYS_GET_FILE PerfectHashKeysGetFile;
 extern PERFECT_HASH_KEYS_COPY_TO_CU_DEVICE PerfectHashKeysCopyToCuDevice;
 #endif
+
+VOID
+ReleaseKeysData(
+    _Inout_ PPERFECT_HASH_KEYS Keys
+    );
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

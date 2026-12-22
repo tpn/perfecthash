@@ -201,6 +201,98 @@ GraphSelectSimdHashKeysRoutine(
 }
 
 //
+// Native 64-bit keys use the same edge storage, peeling and assignment
+// routines as 32-bit keys. Only the pass producing vertex pairs and the
+// verification pass consume the original keys.
+//
+
+static GRAPH_HASH_KEYS GraphHashKeysNative64;
+static GRAPH_VERIFY GraphVerifyNative64;
+
+_Use_decl_annotations_
+static
+HRESULT
+GraphHashKeysNative64(
+    PGRAPH Graph,
+    ULONG NumberOfKeys,
+    PKEY Keys
+    )
+{
+    ULONG Edge;
+    VERTEX_PAIR Pair;
+    PULONGLONG Source;
+    HRESULT Result = S_OK;
+    PPERFECT_HASH_TABLE Table;
+
+    DECL_GRAPH_COUNTER_LOCAL_VARS();
+
+    //
+    // The shared HashKeys callback uses PKEY (32 bits). Obtain the
+    // full-width buffer from the keys instance instead.
+    //
+
+    UNREFERENCED_PARAMETER(Keys);
+    Table = Graph->Context->Table;
+    Source = (PULONGLONG)Table->Keys->KeyArrayBaseAddress;
+    START_GRAPH_COUNTER();
+
+    for (Edge = 0; Edge < NumberOfKeys; Edge++) {
+        Pair.AsULongLong = PhChm01HashPair64(Table,
+                                             Source[Edge],
+                                             &Graph->FirstSeed);
+        if (Pair.Vertex1 == Pair.Vertex2) {
+            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+            break;
+        }
+        if (IsUsingAssigned16(Graph)) {
+            Graph->Vertex16Pairs[Edge].Vertex1 = (USHORT)Pair.Vertex1;
+            Graph->Vertex16Pairs[Edge].Vertex2 = (USHORT)Pair.Vertex2;
+        } else {
+            Graph->VertexPairs[Edge] = Pair;
+        }
+    }
+
+    STOP_GRAPH_COUNTER(HashKeys);
+
+    return GraphPostHashKeys(Result, Graph);
+}
+
+_Use_decl_annotations_
+static
+HRESULT
+GraphVerifyNative64(
+    PGRAPH Graph
+    )
+{
+    ULONG Edge;
+    ULONG Index;
+    PULONGLONG Keys;
+    PPERFECT_HASH_TABLE Table;
+
+    if (!ARGUMENT_PRESENT(Graph)) {
+        return E_POINTER;
+    }
+    if (SkipGraphVerification(Graph)) {
+        return PH_S_GRAPH_VERIFICATION_SKIPPED;
+    }
+
+    Table = Graph->Context->Table;
+    Keys = (PULONGLONG)Table->Keys->KeyArrayBaseAddress;
+
+    for (Edge = 0; Edge < Graph->NumberOfKeys; Edge++) {
+        Index = PhChm01Index64(Table,
+                               Keys[Edge],
+                               &Graph->FirstSeed,
+                               Graph->Assigned,
+                               IsUsingAssigned16(Graph));
+        if (Index != Edge) {
+            return PH_E_COLLISIONS_ENCOUNTERED_DURING_GRAPH_VERIFICATION;
+        }
+    }
+    return S_OK;
+}
+
+//
 // COM scaffolding routines for initialization and rundown.
 //
 
@@ -7663,6 +7755,13 @@ Return Value:
     //
 
 SkipGraphVtblHackery:
+
+    if (Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        Graph->Flags.UsedAvx2HashFunction = FALSE;
+        Graph->Flags.UsedAvx512HashFunction = FALSE;
+        Graph->Vtbl->HashKeys = GraphHashKeysNative64;
+        Graph->Vtbl->Verify = GraphVerifyNative64;
+    }
 
     //
     // Allocate (or reallocate) arrays.

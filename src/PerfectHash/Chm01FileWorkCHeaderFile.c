@@ -61,6 +61,120 @@ extern const STRING CompiledPerfectHashTableRoutinesPreCSourceRawCString;
 extern const STRING CompiledPerfectHashTableRoutinesCSourceRawCString;
 extern const STRING CompiledPerfectHashTableRoutinesPostCSourceRawCString;
 
+//
+// Keep the C header and C++ unity copy of the C implementation in sync.
+// Rotation in the test and benchmark harnesses acts on the external key,
+// while all arithmetic after DOWNSIZE_KEY uses the solver's width.
+//
+
+PCHAR
+OutputCompiledKeyMacros(
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ PCSTRING Upper,
+    _Inout_ PCHAR Output
+    )
+{
+    if (KeysWereDownsized(Keys)) {
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_KEY_DOWNSIZE_BITMAP 0x");
+        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
+        OUTPUT_RAW("ULL\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((CPHDKEY)ExtractBits64(Key, 0x");
+        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
+        OUTPUT_RAW("ULL))\n");
+    } else {
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((CPHDKEY)(Key))\n");
+    }
+
+    OUTPUT_RAW("#define ");
+    OUTPUT_STRING(Upper);
+    if (Keys->OriginalKeySizeType == LongLongType) {
+        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft64\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight64\n\n");
+    } else if (Keys->OriginalKeySizeType == LongType) {
+        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft32\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight32\n\n");
+    } else {
+        OUTPUT_RAW("_ROTATE_KEY_LEFT(Key, Count) "
+                   "((CPHKEY)(((ULONG)(Key) << ((Count) & CPH_KEY_MASK)) | "
+                   "((ULONG)(Key) >> ((0u - (Count)) & CPH_KEY_MASK))))\n");
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_ROTATE_KEY_RIGHT(Key, Count) "
+                   "((CPHKEY)(((ULONG)(Key) >> ((Count) & CPH_KEY_MASK)) | "
+                   "((ULONG)(Key) << ((0u - (Count)) & CPH_KEY_MASK))))\n");
+        OUTPUT_RAW("#define CPH_KEY_MASK (sizeof(CPHKEY) * 8u - 1u)\n\n");
+    }
+    return Output;
+}
+
+PCHAR
+OutputCompiledIndexMacros(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ PGRAPH Graph,
+    _In_ PCSTRING Upper,
+    _Inout_ PCHAR Output
+    )
+{
+    PTABLE_INFO_ON_DISK Info;
+    ULONG Bank1;
+    ULONG Bank2;
+
+    Info = Table->TableInfoOnDisk;
+    Bank1 = Info->HashModulus;
+    Bank2 = Table->State.UsingFastRange ? Info->HashMask : Bank1;
+    OUTPUT_RAW("\n#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_HASH_MASK 0x");
+    OUTPUT_HEX_RAW(Info->HashMask);
+    OUTPUT_RAW("\n#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_INDEX_MASK 0x");
+    OUTPUT_HEX_RAW(Info->IndexMask);
+    OUTPUT_RAW("\n#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_BANK1_ELEMENTS 0x");
+    OUTPUT_HEX_RAW(Bank1);
+    OUTPUT_RAW("u\n#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_BANK2_ELEMENTS 0x");
+    OUTPUT_HEX_RAW(Bank2);
+    OUTPUT_RAW("u\n\n");
+
+    if (Table->Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        BOOLEAN SharedShift;
+        ULONG Shift1;
+        ULONG Shift2;
+
+        SharedShift = (Table->HashFunctionId ==
+                       PerfectHashHashMultiplyShiftRXFunctionId);
+        Shift1 = Graph->Seed3Bytes.Byte1 & 31u;
+        Shift2 = SharedShift ? Shift1 : (Graph->Seed3Bytes.Byte2 & 31u);
+        if (Table->State.UsingFastRange && SharedShift) {
+            Shift1 = Shift2 = 0;
+        }
+
+        OUTPUT_RAW("#define CPH_MULTIPLIER1 0x");
+        OUTPUT_HEX64_RAW(Graph->Seeds[0] * PH_CHM01_NATIVE_SEED_MULTIPLIER);
+        OUTPUT_RAW("ULL\n#define CPH_MULTIPLIER2 0x");
+        OUTPUT_HEX64_RAW(Graph->Seeds[1] * PH_CHM01_NATIVE_SEED_MULTIPLIER);
+        OUTPUT_RAW("ULL\n#define CPH_SHIFT1 ");
+        OUTPUT_INT(Shift1);
+        OUTPUT_RAW("\n#define CPH_SHIFT2 ");
+        OUTPUT_INT(Shift2);
+        OUTPUT_RAW("\n#define CPH_SECOND_OFFSET ");
+        OUTPUT_INT(Table->State.UsingBipartite ? Bank1 : 0);
+        OUTPUT_RAW("u\n\n");
+    }
+    return Output;
+}
+
 _Use_decl_annotations_
 HRESULT
 PrepareCHeaderFileChm01(
@@ -217,56 +331,7 @@ PrepareCHeaderFileChm01(
         OUTPUT_RAW("#define CPH_HAS_KEYS 1\n\n");
     }
 
-    //
-    // If key downsizing has occurred, output the bitmap that was used.
-    //
-
-    if (KeysWereDownsized(Keys)) {
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_KEY_DOWNSIZE_BITMAP 0x");
-        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((CPHDKEY)ExtractBits64(Key, 0x");
-        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("))\n");
-
-        //
-        // Write the left and right key rotation macros.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft64\n");
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight64\n\n");
-
-    } else {
-
-        //
-        // No downsizing occurred; output a dummy key downsize macro.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) (Key)\n");
-
-        //
-        // Write the left and right key rotation macros.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft32\n");
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight32\n\n");
-    }
+    Output = OutputCompiledKeyMacros(Keys, Upper, Output);
 
     OUTPUT_RAW("#include <CompiledPerfectHashMacroGlue.h>\n");
 
@@ -434,25 +499,7 @@ SaveCHeaderFileChm01(
     // Write masks and FastRange bank sizes.
     //
 
-    OUTPUT_RAW("\n#define ");
-    OUTPUT_STRING(Upper);
-    OUTPUT_RAW("_HASH_MASK 0x");
-    OUTPUT_HEX_RAW(TableInfo->HashMask);
-    if (TableInfo->Flags.UsingFastRange) {
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_BANK1_ELEMENTS 0x");
-        OUTPUT_HEX_RAW(TableInfo->Bank1Elements);
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_BANK2_ELEMENTS 0x");
-        OUTPUT_HEX_RAW(TableInfo->Bank2Elements);
-    }
-    OUTPUT_RAW("\n#define ");
-    OUTPUT_STRING(Upper);
-    OUTPUT_RAW("_INDEX_MASK 0x");
-    OUTPUT_HEX_RAW(TableInfo->IndexMask);
-    OUTPUT_RAW("\n\n");
+    Output = OutputCompiledIndexMacros(Table, Graph, Upper, Output);
 
     //
     // Write inline routines.

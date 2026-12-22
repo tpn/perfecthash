@@ -413,7 +413,7 @@ SaveCudaSourceFileChm01(
 
     OUTPUT_RAW("static const original_key_type keys[number_of_keys] = {\n");
 
-    if (Keys->OriginalKeySizeType == LongType) {
+    if (Keys->OriginalKeySizeType <= LongType) {
 
         PULONG SourceKeys;
 
@@ -441,7 +441,7 @@ SaveCudaSourceFileChm01(
 
         PULONGLONG SourceKeys;
 
-        SourceKeys = (PULONGLONG)Keys->File->BaseAddress;
+        SourceKeys = (PULONGLONG)Keys->OriginalKeyArrayBaseAddress;
 
         for (Index = 0, Count = 0; Index < NumberOfKeys; Index++) {
 

@@ -807,14 +807,29 @@ Return Value:
     }
 
     //
-    // Both CHM solvers consume 32-bit keys. Reject a full-width 64-bit
-    // array before it can be interpreted as a sequence of 32-bit words.
+    // Full-width keys require file-backed Chm01 and the native hash
+    // pass. Never dispatch a 32-bit solver, JIT or CUDA kernel on them.
     //
 
     if ((AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
         Keys->KeySizeInBytes != sizeof(ULONG)) {
-        return PH_E_NOT_IMPLEMENTED;
+        if (!Keys->File || Keys->KeySizeInBytes != sizeof(ULONGLONG) ||
+            AlgorithmId != PerfectHashChm01AlgorithmId ||
+            MaskFunctionId != PerfectHashAndMaskFunctionId ||
+            (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+             HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) ||
+            (TableCreateFlagsPointer && !TableCreateFlags.HashAllKeysFirst) ||
+            TableCreateFlags.BinaryOnly ||
+            TableCreateFlags.TryUseJitHashFunction ||
+            TableCreateFlags.UseOriginalSeededHashRoutines) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+
+        TableCreateFlags.HashAllKeysFirst = TRUE;
+        if (Keys->Stats.KeysBitmap.Flags.HasZero) {
+            TableCreateFlags.UseBipartiteGraph = TRUE;
+        }
     }
 
     if (!TryAcquirePerfectHashContextLockExclusive(Context)) {
@@ -914,7 +929,11 @@ Return Value:
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
         IsGoodPerfectHashHashFunctionId(HashFunctionId)
     );
-    if (CheckProjection && Keys->Stats.KeysBitmap.Flags.HasZero) {
+    if (Keys->Stats.KeysBitmap.Flags.HasZero &&
+        (CheckProjection ||
+         (Keys->File && IsTextKeysPath(&Keys->File->Path->FullPath) &&
+          AlgorithmId == PerfectHashChm01AlgorithmId &&
+          IsGoodPerfectHashHashFunctionId(HashFunctionId)))) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 
@@ -2063,6 +2082,11 @@ Return Value:
 
     if (GraphImpl != 1 && GraphImpl != 2 && GraphImpl != 3) {
         Result = PH_E_INVALID_GRAPH_IMPL;
+        goto Error;
+    }
+    if (Table->Keys->KeySizeInBytes == sizeof(ULONGLONG) &&
+        (GraphImpl != 3 || Context->KeysSubset)) {
+        Result = PH_E_NOT_IMPLEMENTED;
         goto Error;
     }
     if ((Table->State.UsingBipartite != FALSE ||

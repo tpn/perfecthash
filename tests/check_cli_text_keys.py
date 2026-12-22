@@ -1,0 +1,133 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
+"""Check text loading through both native CLIs and the emitted C key arrays."""
+
+import csv
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+PH_E_NUM_KEYS_IS_ZERO = 0xE004020B
+PH_E_DUPLICATE_KEYS_DETECTED = 0xE0040211
+PH_E_INVALID_KEY_SIZE = 0xE004021D
+PH_E_INVALID_TEXT_KEY = 0xE0040426
+PH_E_TEXT_KEY_OVERFLOW = 0xE0040427
+
+
+def solve(exe, source, output, *flags, error=0, error_file=None):
+    output.mkdir()
+    args = [exe, source, output, "Chm01", "MultiplyShiftR", "And", "1",
+            "--Quiet", *flags]
+    result = subprocess.run(args, timeout=60, stderr=subprocess.PIPE)
+    expected = error if sys.platform == "win32" else error & 0xff
+    if result.returncode != expected:
+        raise AssertionError(
+            f"{args} returned {result.returncode:#x}, expected {expected:#x}: "
+            f"{result.stderr!r}"
+        )
+    if error_file and error_file.encode() not in result.stderr:
+        raise AssertionError(f"Missing failing input {error_file} in {result.stderr!r}")
+    if error:
+        return
+    report, = output.glob("*.csv")
+    with report.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    if not rows or any(row["TableCreateResult"] != "S_OK" for row in rows):
+        raise AssertionError(f"Unsolved input in {report}")
+    return sorted((row["KeysName"], int(row["NumberOfKeys"])) for row in rows)
+
+
+def check_keys(source, output, width, expected, *flags):
+    solve(create, source, output, *flags)
+    path, = output.glob("*/*_Keys.c")
+    text = path.read_text()
+    if f"_OriginalKeySizeInBytes = {width};" not in text:
+        raise AssertionError(f"Expected {width}-byte keys in {path}")
+    words = [int(key, 16) for key in re.findall(r"0x[\da-fA-F]+", text)]
+    fmt = {1: "B", 2: "H", 4: "I", 8: "Q"}[width]
+    if struct.pack(f"<{len(words)}{fmt}", *words) != expected:
+        raise AssertionError(f"Incorrect key values or ordering in {path}")
+
+
+create, bulk, data = sys.argv[1:]
+with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
+    root = Path(tmp)
+    source = root / "Test.TxT"
+    shutil.copyfile(Path(data) / "mshtml-37209.txt", source)
+    check_keys(source, root / "sample", 4,
+               (Path(data) / "mshtml-37209.keys").read_bytes())
+
+    source.write_bytes(
+        b"\xef\xbb\xbf\t# comment\r\n \t\n\t0Xff\t// 255\n // 42\r\n"
+        b"0010# decimal\r\n  0xFFFFFFFF \r\n0\n0x1\t"
+    )
+    values = (0, 1, 10, 255, 0xffffffff)
+    check_keys(source, root / "small", 4, struct.pack("<5I", *values))
+    check_keys(source, root / "wide", 8, struct.pack("<5Q", *values),
+               "--KeySizeInBytes=8")
+
+    for invalid in ("0", "4294967300", "4garbage"):
+        solve(create, source, root / f"width{invalid}",
+              f"--KeySizeInBytes={invalid}", error=PH_E_INVALID_KEY_SIZE)
+
+    source.write_bytes(b"3\n4294967296\n18446744073709551615\n0X100000003")
+    check_keys(source, root / "auto", 8,
+               struct.pack("<4Q", 3, 1 << 32, (1 << 32) + 3, (1 << 64) - 1))
+    solve(create, source, root / "narrow", "--KeySizeInBytes=4",
+          error=PH_E_TEXT_KEY_OVERFLOW)
+
+    for width, fmt in ((1, "B"), (2, "H")):
+        flag = f"--KeySizeInBytes={width}"
+        limit = 1 << (8 * width)
+        binary = root / "Narrow.keys"
+        binary.write_bytes(struct.pack(f"<4{fmt}", 1, 3, 8, limit - 1))
+        check_keys(binary, root / f"bin{width}", width, binary.read_bytes(), flag)
+        source.write_text(f"1\n{limit}\n")
+        solve(create, source, root / f"overflow{width}", flag,
+              error=PH_E_TEXT_KEY_OVERFLOW)
+
+    for index, (payload, error) in enumerate((
+        (b" \t # empty\r\n// no keys", PH_E_NUM_KEYS_IS_ZERO),
+        (b"1\n-2\n3", PH_E_INVALID_TEXT_KEY),
+        (b"0x\n", PH_E_INVALID_TEXT_KEY),
+        (b"0X // no digits", PH_E_INVALID_TEXT_KEY),
+        (b"1234junk", PH_E_INVALID_TEXT_KEY),
+        (b"12\x003", PH_E_INVALID_TEXT_KEY),
+        (b"1 2", PH_E_INVALID_TEXT_KEY),
+        (b"2/3", PH_E_INVALID_TEXT_KEY),
+        (b"0x10000000000000000", PH_E_TEXT_KEY_OVERFLOW),
+        (b"18446744073709551616", PH_E_TEXT_KEY_OVERFLOW),
+        (b"12\n9\n0xc", PH_E_DUPLICATE_KEYS_DETECTED),
+        (b"0x100000000\n1\n4294967296", PH_E_DUPLICATE_KEYS_DETECTED),
+    )):
+        source.write_bytes(payload)
+        solve(create, source, root / f"bad{index}", "--NoFileIo", error=error)
+
+    # Text input must still reject duplicates with the binary fast path set.
+    source.write_bytes(b"7\n8\n7")
+    solve(create, source, root / "skip", "--SkipKeysVerification",
+          "--NoFileIo", error=PH_E_DUPLICATE_KEYS_DETECTED)
+
+    # Overlapping stems must be processed only once per invocation.
+    keys = root / "keys"
+    keys.mkdir()
+    (keys / "A.keys").write_bytes(struct.pack("<4I", 1, 3, 5, 7))
+    (keys / "A.txt").write_bytes(b"3\n5\n1")
+    (keys / "B.tXt").write_bytes(b"6\n0x100000006\n9\n3\n10")
+    (keys / "Directory.txt").mkdir()
+    if sys.platform != "win32":
+        (keys / "Missing.keys").symlink_to("Absent")
+        (keys / "Missing.txt").symlink_to("Absent")
+    if solve(bulk, keys, root / "binary", "--NoFileIo") != [("A", 4)]:
+        raise AssertionError("Default bulk discovery must use binary keys only")
+    rows = solve(bulk, keys, root / "text", "--TextKeys", "--NoFileIo")
+    if rows != [("A", 3), ("B", 5)]:
+        raise AssertionError(f"Incorrect text bulk selection: {rows}")
+    solve(bulk, keys, root / "bulk4", "--TextKeys", "--KeySizeInBytes=4",
+          "--NoFileIo", error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")

@@ -358,6 +358,7 @@ Return Value:
 
     Result = PerfectHashContextInitializeKeySize(&KeysLoadFlags,
                                                  TableCreateParameters,
+                                                 IsTextKeysPath(KeysPath),
                                                  &KeySizeInBytes);
     if (FAILED(Result)) {
         PH_ERROR(PerfectHashContextInitializeKeySize, Result);

@@ -249,6 +249,39 @@ typedef PREPARE_BULK_CREATE_CSV_FILE *PPREPARE_BULK_CREATE_CSV_FILE;
 extern PREPARE_BULK_CREATE_CSV_FILE PrepareBulkCreateCsvFile;
 
 //
+// Both scans must use the same selection, including on Windows where a
+// wildcard can match a short alias for a file with a different extension.
+//
+
+static
+BOOLEAN
+IsBulkKeysFile(
+    _In_ PWIN32_FIND_DATAW FindData,
+    _In_ BOOLEAN TextKeys
+    )
+{
+    UNICODE_STRING Name;
+
+    if (FindData->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+        return FALSE;
+    }
+
+    if (!TextKeys) {
+        return TRUE;
+    }
+
+    //
+    // Windows can enumerate case-sensitive directories. Check the long
+    // file name explicitly so all spellings of .txt are accepted.
+    //
+
+    Name.Buffer = FindData->cFileName;
+    Name.Length = (USHORT)(wcslen(Name.Buffer) * sizeof(WCHAR));
+    Name.MaximumLength = (USHORT)(Name.Length + sizeof(WCHAR));
+    return IsTextKeysPath(&Name);
+}
+
+//
 // Method implementations.
 //
 
@@ -351,6 +384,7 @@ Return Value:
     USHORT NumberOfPages;
     ULONG ReferenceCount;
     ULONG NumberOfKeysFiles = 0;
+    BOOLEAN TextKeys;
     BOOLEAN Silent;
     BOOLEAN Terminate;
     BOOLEAN FindBestGraph;
@@ -387,7 +421,12 @@ Return Value:
     PPERFECT_HASH_DIRECTORY BaseOutputDir = NULL;
     PERFECT_HASH_KEYS_FLAGS KeysFlags;
     PERFECT_HASH_KEYS_BITMAP KeysBitmap;
-    PCUNICODE_STRING Suffix = &KeysWildcardSuffix;
+#ifdef PH_WINDOWS
+    const UNICODE_STRING TextSuffix = RTL_CONSTANT_STRING(L"*");
+#else
+    const UNICODE_STRING TextSuffix = RTL_CONSTANT_STRING(L"*.txt");
+#endif
+    PCUNICODE_STRING Suffix;
     PERFECT_HASH_CONTEXT_BULK_CREATE_FLAGS ContextBulkCreateFlags;
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
@@ -489,6 +528,8 @@ Return Value:
     // Arguments have been validated, proceed.
     //
 
+    TextKeys = (ContextBulkCreateFlags.TextKeys != FALSE);
+    Suffix = TextKeys ? &TextSuffix : &KeysWildcardSuffix;
     Silent = (TableCreateFlags.Silent != FALSE);
     FindBestGraph = (TableCreateFlags.FindBestGraph != FALSE);
     ZeroStruct(EmptyCoverage);
@@ -583,7 +624,7 @@ Return Value:
 
     //
     // Calculate the size required for a new concatenated wide string buffer
-    // that combines the test data directory with the "*.keys" suffix.  The
+    // that combines the keys directory with the selected wildcard.  The
     // `sizeof(WCHAR) * 2` accounts for the joining slash and trailing NULL.
     //
 
@@ -648,11 +689,8 @@ Return Value:
     );
 
     //
-    // Create a find handle for the <keys dir>\*.keys search pattern we
-    // created.  Note that we actually do this twice; the first time, below,
-    // is used to count the number of *.keys file in the target directory,
-    // which allows us to size our .csv file relative to the number rows we'll
-    // be appending to it.
+    // Count matching keys files before creating the CSV to reserve space
+    // for one row per file. The second scan loads the keys.
     //
 
     FindHandle = FindFirstFileW(WildcardPath.Buffer, &FindData);
@@ -661,7 +699,7 @@ Return Value:
 
         //
         // Check to see if we failed because there were no files matching the
-        // wildcard *.keys in the test directory.  In this case, GetLastError()
+        // wildcard in the keys directory.  In this case, GetLastError()
         // will report ERROR_FILE_NOT_FOUND.
         //
 
@@ -686,7 +724,9 @@ Return Value:
     NumberOfKeysFiles = 0;
 
     do {
-        NumberOfKeysFiles++;
+        if (IsBulkKeysFile(&FindData, TextKeys)) {
+            NumberOfKeysFiles++;
+        }
     } while (FindNextFileW(FindHandle, &FindData));
 
     if (GetLastError() != ERROR_NO_MORE_FILES) {
@@ -696,7 +736,7 @@ Return Value:
     }
 
     //
-    // Sanity check we saw at least one *.keys file.
+    // Sanity check we saw at least one matching input.
     //
 
     if (NumberOfKeysFiles == 0) {
@@ -719,7 +759,7 @@ Return Value:
 #ifdef PH_LINUX
     Descriptor = getenv("PH_BULK_BOUND_FD");
     if (Descriptor) {
-        if (AlgorithmId != PerfectHashChm02AlgorithmId ||
+        if (TextKeys || AlgorithmId != PerfectHashChm02AlgorithmId ||
             !TableCreateParameters || !TableCreateFlags.NoFileIo ||
             TableCreateFlags.SkipGraphVerification ||
             TableCreateFlags.DisableCsvOutputFile ||
@@ -743,7 +783,7 @@ Return Value:
 #endif
 
     //
-    // Now that we know how many *.keys files to expect in the target directory,
+    // Now that we know how many inputs to expect in the target directory,
     // ignoring the unlikely case where keys are being added/deleted from the
     // directory whilst this routine is running, we can prepare our .csv file,
     // if applicable.
@@ -857,6 +897,7 @@ Return Value:
 
     Result = PerfectHashContextInitializeKeySize(&KeysLoadFlags,
                                                  TableCreateParameters,
+                                                 TextKeys,
                                                  &KeySizeInBytes);
     if (FAILED(Result)) {
         PH_ERROR(PerfectHashContextInitializeKeySize, Result);
@@ -887,6 +928,10 @@ Return Value:
         Result = PH_E_CTRL_C_PRESSED; \
         goto ReleaseTable;            \
     }
+
+        if (!IsBulkKeysFile(&FindData, TextKeys)) {
+            goto NextFile;
+        }
 
         //
         // Copy the filename over to the fully-qualified keys path.
@@ -923,8 +968,39 @@ Return Value:
                                   KeySizeInBytes);
 
         if (FAILED(Result)) {
+            ULONG Bytes;
+
+            //
+            // Reuse the idle CSV buffer to report the failing path without
+            // writing raw wide characters to a byte stream.
+            //
+
             PH_KEYS_ERROR(PerfectHashKeysLoad, Result);
-            PRINT_WSTR(KeysPathString.Buffer);
+#ifdef PH_WINDOWS
+            Bytes = (ULONG)WideCharToMultiByte(CP_UTF8,
+                                                0,
+                                                KeysPathString.Buffer,
+                                                Length / sizeof(WCHAR),
+                                                RowBuffer,
+                                                (INT)RowBufferSize - 1,
+                                                NULL,
+                                                NULL);
+#else
+            Bytes = Length / sizeof(WCHAR);
+            if (Bytes < RowBufferSize) {
+                PCHAR Output = RowBuffer;
+
+                OUTPUT_UNICODE_STRING_FAST(&KeysPathString);
+            }
+#endif
+            if (Bytes && Bytes < RowBufferSize) {
+                RowBuffer[Bytes++] = '\n';
+                WriteFile(GetStdHandle(STD_ERROR_HANDLE),
+                          RowBuffer,
+                          Bytes,
+                          &BytesWritten,
+                          NULL);
+            }
             Terminate = TRUE;
             goto ReleaseKeys;
         }
@@ -1137,6 +1213,8 @@ Return Value:
         if (BatchResult == S_OK || (SUCCEEDED(BatchResult) && FAILED(Result))) {
             BatchResult = Result;
         }
+
+    NextFile:
 
         if (Terminate || CtrlCPressed) {
             break;

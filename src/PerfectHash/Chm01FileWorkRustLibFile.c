@@ -326,7 +326,7 @@ SaveRustLibFileChm01(
 
     OUTPUT_RAW("pub const KEYS: [OriginalKeyType; NUMBER_OF_KEYS] = [\n");
 
-    if (Keys->OriginalKeySizeType == LongType) {
+    if (Keys->OriginalKeySizeType <= LongType) {
 
         PULONG SourceKeys;
 
@@ -354,7 +354,7 @@ SaveRustLibFileChm01(
 
         PULONGLONG SourceKeys;
 
-        SourceKeys = (PULONGLONG)Keys->File->BaseAddress;
+        SourceKeys = (PULONGLONG)Keys->OriginalKeyArrayBaseAddress;
 
         for (Index = 0, Count = 0; Index < NumberOfKeys; Index++) {
 

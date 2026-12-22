@@ -51,28 +51,23 @@ DECLARE_INDEX_BSEARCH_ROUTINE()
     CPHINDEX Low;
     CPHINDEX High;
     CPHINDEX Middle;
-    CPHDKEY Value;
+    CPHKEY Value;
 
     Low = 0;
-    High = NUMBER_OF_KEYS - 1;
-    Middle = (Low + High) / 2;
-
-    while (Low <= High) {
-
+    High = NUMBER_OF_KEYS;
+    while (Low < High) {
+        Middle = Low + ((High - Low) >> 1);
         Value = KEYS[Middle];
-
         if (Value == Key) {
-            break;
+            return Middle;
         } else if (Value < Key) {
             Low = Middle + 1;
         } else {
-            High = Middle - 1;
+            High = Middle;
         }
-
-        Middle = (Low + High) / 2;
     }
 
-    return Middle;
+    return (CPHINDEX)-1;
 }
 #endif
 

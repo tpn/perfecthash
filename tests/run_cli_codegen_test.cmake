@@ -1,7 +1,7 @@
 if(NOT DEFINED TEST_EXE)
   message(FATAL_ERROR "TEST_EXE is required")
 endif()
-if(NOT DEFINED TEST_KEYS)
+if(NOT DEFINED TEST_KEYS AND NOT DEFINED TEST_KEY_MODE)
   message(FATAL_ERROR "TEST_KEYS is required")
 endif()
 if(NOT DEFINED TEST_OUTPUT)
@@ -53,7 +53,43 @@ endif()
 
 file(REMOVE_RECURSE "${test_output_native}")
 file(MAKE_DIRECTORY "${test_output_native}")
-include("${CMAKE_CURRENT_LIST_DIR}/copy_cli_test_keys.cmake")
+if(DEFINED TEST_KEY_MODE)
+  if(TEST_KEY_MODE STREQUAL "unsorted")
+    set(input "${TEST_OUTPUT}/K.keys")
+  else()
+    set(input "${TEST_OUTPUT}/K.txt")
+  endif()
+  file(TO_NATIVE_PATH "${input}" test_keys_native)
+  execute_process(
+    COMMAND "${TEST_PYTHON}" -c [=[
+import sys
+from pathlib import Path
+
+mode, path = sys.argv[1:]
+if mode == "unsorted":
+    # The standalone self-test must accept the stored binary key order.
+    import struct
+    Path(path).write_bytes(struct.pack("<5I", 4, 1, 3, 2, 5))
+    sys.exit(0)
+if mode in ("byte", "short"):
+    keys = [1, 7, 33, 45, 89, 123, 200, 255 if mode == "byte" else 65535]
+elif mode == "downsized":
+    # Non-contiguous mask, high bits necessary for uniqueness.
+    keys = [(1 << 61) | ((i >> 7) << 40) | ((i & 127) << 9) | 3
+            for i in range(1, 258)]
+elif mode == "native":
+    # Repeated low words ensure that truncating to uint32_t cannot work.
+    keys = [(i * 0x9e3779b97f4a7c15) & ((1 << 64) - 1) for i in range(1, 257)]
+    keys.append(keys[0] ^ (1 << 43))
+else:
+    raise ValueError(mode)
+Path(path).write_text("".join(f"0x{k:X} # {k}\n" for k in reversed(keys)))
+]=] "${TEST_KEY_MODE}" "${input}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+else()
+  include("${CMAKE_CURRENT_LIST_DIR}/copy_cli_test_keys.cmake")
+endif()
 
 execute_process(
   COMMAND ${emu_cmd} "${test_exe_native}" "${test_keys_native}"
@@ -133,6 +169,34 @@ endif()
 list(GET cmake_lists 0 gen_cmake)
 get_filename_component(gen_dir "${gen_cmake}" DIRECTORY)
 
+file(READ "${gen_cmake}" cmake_text)
+string(REGEX MATCH "project\\(([^)]+)\\)" _project_match "${cmake_text}")
+if(NOT CMAKE_MATCH_1)
+  message(FATAL_ERROR "Failed to find project() name in ${gen_cmake}")
+endif()
+
+set(table_name "${CMAKE_MATCH_1}")
+
+set(configure_options
+    "-DCMAKE_PROJECT_${table_name}_INCLUDE=${CMAKE_CURRENT_LIST_DIR}/cli_unity.cmake")
+if(DEFINED TEST_KEY_MODE)
+  list(APPEND configure_options "-DCMAKE_CUDA_COMPILER=NOTFOUND")
+  set(original_unsorted ULONG)
+  set(original_byte BYTE)
+  set(original_short USHORT)
+  set(original_downsized ULONGLONG)
+  set(original_native ULONGLONG)
+  set(working ULONG)
+  if(TEST_KEY_MODE STREQUAL "native")
+    set(working ULONGLONG)
+  endif()
+  file(READ "${gen_dir}/${table_name}_Types.h" types)
+  if(NOT types MATCHES "typedef ${original_${TEST_KEY_MODE}} CPHKEY;" OR
+     NOT types MATCHES "typedef ${working} CPHDKEY;")
+    message(FATAL_ERROR "Incorrect C key widths for ${TEST_KEY_MODE}")
+  endif()
+endif()
+
 set(build_dir "${test_output_native}/_build")
 file(MAKE_DIRECTORY "${build_dir}")
 
@@ -162,7 +226,7 @@ if(TEST_VERILATOR)
 endif()
 
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -S "${gen_dir}" -B "${build_dir}" ${sv_config_args}
+  COMMAND "${CMAKE_COMMAND}" -S "${gen_dir}" -B "${build_dir}" ${configure_options} ${sv_config_args}
   RESULT_VARIABLE result
   OUTPUT_VARIABLE stdout
   ERROR_VARIABLE stderr
@@ -179,14 +243,6 @@ if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
   list(APPEND build_command --config "${TEST_BUILD_CONFIG}")
 endif()
 
-file(READ "${gen_cmake}" cmake_text)
-string(REGEX MATCH "project\\(([^)]+)\\)" _project_match "${cmake_text}")
-if(NOT CMAKE_MATCH_1)
-  message(FATAL_ERROR "Failed to find project() name in ${gen_cmake}")
-endif()
-
-set(table_name "${CMAKE_MATCH_1}")
-
 # Exercise the prefetch threshold without compiling every large table copy.
 if(TEST_BATCH_ONLY)
   set(target "CppHeaderOnlyTest_${table_name}")
@@ -196,6 +252,12 @@ if(TEST_BATCH_ONLY)
                NO_DEFAULT_PATH REQUIRED)
   execute_process(COMMAND "${batch_test}" COMMAND_ERROR_IS_FATAL ANY)
   return()
+endif()
+
+if(DEFINED TEST_KEY_MODE)
+  list(APPEND build_command --target SelfTest OmitKeys CheckUnity
+       "Test_${table_name}" "Unity_${table_name}"
+       "BenchmarkIndex_${table_name}" "BenchmarkFull_${table_name}")
 endif()
 
 execute_process(
@@ -210,6 +272,15 @@ if(NOT result EQUAL 0)
   message(STATUS "stderr: ${stderr}")
   message(FATAL_ERROR "CMake build failed with exit code ${result}")
 endif()
+
+set(unity_tests "${build_dir}/unity-${TEST_BUILD_CONFIG}.txt")
+if(NOT EXISTS "${unity_tests}")
+  set(unity_tests "${build_dir}/unity-.txt")
+endif()
+file(STRINGS "${unity_tests}" executables)
+foreach(exe IN LISTS executables)
+  execute_process(COMMAND "${exe}" COMMAND_ERROR_IS_FATAL ANY)
+endforeach()
 
 require_file("${test_output_native}/CompiledPerfectHash.h")
 require_file("${test_output_native}/CompiledPerfectHashMacroGlue.h")
@@ -252,14 +323,22 @@ require_file("${gen_dir}/${table_name}_BenchmarkIndex.c")
 require_file("${gen_dir}/${table_name}_BenchmarkIndexExe.c")
 require_file("${gen_dir}/${table_name}_BenchmarkFull.c")
 require_file("${gen_dir}/${table_name}_BenchmarkFullExe.c")
-require_file("${gen_dir}/${table_name}_CppHeaderOnlyTest.cpp")
-require_file("${gen_dir}/${table_name}_CppHeaderOnly.hpp")
-require_file("${gen_dir}/${table_name}_Python.py")
-require_file("${gen_dir}/${table_name}_RustLib.rs")
-require_file("${gen_dir}/${table_name}_RustTest.rs")
-require_file("${gen_dir}/${table_name}_RustBench.rs")
-require_file("${gen_dir}/${table_name}.cu")
-require_file("${gen_dir}/${table_name}.sv")
+if(NOT TEST_KEY_MODE STREQUAL "native")
+  require_file("${gen_dir}/${table_name}_CppHeaderOnlyTest.cpp")
+  require_file("${gen_dir}/${table_name}_CppHeaderOnly.hpp")
+  require_file("${gen_dir}/${table_name}_Python.py")
+  require_file("${gen_dir}/${table_name}_RustLib.rs")
+  require_file("${gen_dir}/${table_name}_RustTest.rs")
+  require_file("${gen_dir}/${table_name}_RustBench.rs")
+  require_file("${gen_dir}/Cargo.toml")
+  require_file("${gen_dir}/${table_name}.cu")
+  require_file("${gen_dir}/${table_name}.sv")
+  require_file("${gen_dir}/${table_name}_SvTest.cpp")
+elseif(EXISTS "${gen_dir}/${table_name}.sv" OR
+       EXISTS "${gen_dir}/${table_name}_SvTest.cpp" OR
+       cmake_text MATCHES "SvLint_|SvTest_")
+  message(FATAL_ERROR "Native C tables must omit unsupported RTL artifacts")
+endif()
 
 if(TEST_TUNED_OUTPUT)
   # Pin the TABLE_INFO_ON_DISK offsets independently of the loader. Generated
@@ -299,10 +378,9 @@ for suffix, seed_field, array_field in [
     message(FATAL_ERROR "Inconsistent tuned table output")
   endif()
 endif()
-require_file("${gen_dir}/${table_name}_SvTest.cpp")
+
 require_file("${gen_dir}/Makefile")
 require_file("${gen_dir}/main.mk")
-require_file("${gen_dir}/Cargo.toml")
 require_glob("${gen_dir}/*.vcxproj" "Visual Studio projects")
 require_glob("${gen_dir}/*_Lib.mk" "Lib makefile fragment")
 require_glob("${gen_dir}/*_So.mk" "Shared object makefile fragment")
@@ -431,121 +509,140 @@ for field, value in (("BANK1_ELEMENTS", m1), ("BANK2_ELEMENTS", m2), ("DATA_BITS
   )
 endif()
 
-# Exercise the RTL contract even when the HDL tools are absent.
-file(READ "${gen_dir}/${table_name}.sv" sv_text)
-set(sv_required "module ${table_name}" CHECK_KEY LATENCY_CYCLES
-                USING_ASSIGNED16 BANK1_ELEMENTS BANK2_ELEMENTS)
-if(TEST_EXPECT_ASYMMETRIC OR TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
-  list(APPEND sv_required tag_rom bank1_data bank2_data PH_RELOADABLE)
-else()
-  list(APPEND sv_required tag_rom table_data)
-endif()
-if(TEST_EXPECT_ASYMMETRIC)
-  list(APPEND sv_required "SUPPORTED = 1'b1" "USING_FASTRANGE = 1'b1"
-       HASH_MASK1 HASH_MASK2 LUTRAM_MAX_ELEMENTS)
-  file(READ "${gen_dir}/${table_name}_SvTest.cpp" scoreboard)
-  if(NOT scoreboard MATCHES "Table::kSupported" OR NOT scoreboard MATCHES "Table::index")
-    message(FATAL_ERROR "Expected asymmetric RTL checks against the C++ lookup")
+if(NOT DEFINED TEST_KEY_MODE)
+  # Exercise the RTL contract even when the HDL tools are absent.
+  file(READ "${gen_dir}/${table_name}.sv" sv_text)
+  set(sv_required "module ${table_name}" CHECK_KEY LATENCY_CYCLES
+                  USING_ASSIGNED16 BANK1_ELEMENTS BANK2_ELEMENTS)
+  if(TEST_EXPECT_ASYMMETRIC OR TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
+    list(APPEND sv_required tag_rom bank1_data bank2_data PH_RELOADABLE)
+  else()
+    list(APPEND sv_required tag_rom table_data)
   endif()
-endif()
-if(TEST_EXPECT_ASSIGNED32)
-  list(APPEND sv_required "USING_ASSIGNED16 = 1'b0" "DATA_BITS = 32")
-endif()
-foreach(field IN LISTS sv_required)
-  string(FIND "${sv_text}" "${field}" position)
-  if(position EQUAL -1)
-    message(FATAL_ERROR "Missing '${field}' in ${table_name}.sv")
-  endif()
-endforeach()
-unset(sv_text)
-
-if(TEST_VERILATOR)
-  set(sv_targets "SvLint_${table_name}")
-  if(NOT TEST_CROSSCOMPILING)
-    list(APPEND sv_targets "SvTest_${table_name}")
-  endif()
-  execute_process(
-    COMMAND ${build_command} --target ${sv_targets}
-    COMMAND_ERROR_IS_FATAL ANY
-  )
-
-  # Replay offline And and asymmetric solves through the AXI loader in
-  # the online HFT example. The generated project already checked the
-  # compiler, make and path prerequisites for the static model.
-  if(TEST_HASH STREQUAL "MultiplyShiftRX" AND NOT TEST_CROSSCOMPILING AND
-     NOT TEST_CXX_COMPILER_ARG1 AND
-     ((TEST_EXPECT_ASYMMETRIC AND TEST_EXPECT_ASSIGNED16) OR
-      TEST_FLAGS MATCHES "--UseBipartiteGraph") AND
-     EXISTS "${build_dir}/sv_obj/VPerfectHashSv")
-    set(hft "${CMAKE_CURRENT_LIST_DIR}/../examples/hft-ticker-routing")
-    set(model "${build_dir}/sv_reload")
-    load_cache("${build_dir}" READ_WITH_PREFIX replay_
-               CMAKE_CXX_COMPILER SV_CXX_STANDARD_FLAG SV_MAKE)
-    execute_process(
-      COMMAND "${CMAKE_COMMAND}" -E env "MAKE=${replay_SV_MAKE}"
-              "${TEST_VERILATOR}" --cc --exe --build --build-jobs 4 -Wall
-              --language 1800-2012 --top-module "${table_name}"
-              --prefix Vreload_router --Mdir "${model}" -DPH_RELOADABLE
-              "-I${hft}" "${gen_dir}/${table_name}.sv"
-              "${hft}/reload_lane.sv" "${hft}/reload_mul.sv"
-              "${hft}/reload_memory.sv" "${hft}/reload_test.cpp"
-              -MAKEFLAGS "CXX=${replay_CMAKE_CXX_COMPILER}"
-              -MAKEFLAGS "LINK=${replay_CMAKE_CXX_COMPILER}"
-              -CFLAGS "${replay_SV_CXX_STANDARD_FLAG}"
-      COMMAND_ERROR_IS_FATAL ANY)
-
-    function(replay_image source name)
-      execute_process(
-        COMMAND "${replay_CMAKE_CXX_COMPILER}" "${replay_SV_CXX_STANDARD_FLAG}"
-                -DPH_RELOAD_IMAGE "${source}" -o "${build_dir}/sv_export"
-        COMMAND_ERROR_IS_FATAL ANY)
-      execute_process(
-        COMMAND "${build_dir}/sv_export" OUTPUT_FILE "${build_dir}/${name}.txt"
-        COMMAND_ERROR_IS_FATAL ANY)
-      execute_process(
-        COMMAND "${model}/Vreload_router" --image "${build_dir}/${name}.txt"
-        COMMAND_ERROR_IS_FATAL ANY)
-    endfunction()
-    replay_image("${gen_dir}/${table_name}_SvTest.cpp" reload)
-    if(TEST_FLAGS MATCHES "--UseBipartiteGraph")
-      # The 64-bit singleton zero key has an empty downsize bitmap.
-      set(zero "${build_dir}/singleton")
-      file(MAKE_DIRECTORY "${zero}")
-      execute_process(
-        COMMAND "${TEST_PYTHON}" -c "import sys; sys.stdout.buffer.write(bytes(8))"
-        OUTPUT_FILE "${zero}/Zero.keys" COMMAND_ERROR_IS_FATAL ANY)
-      execute_process(
-        COMMAND "${TEST_EXE}" "${zero}/Zero.keys" "${zero}"
-                Chm01 MultiplyShiftRX And 1 --UseBipartiteGraph
-                --KeySizeInBytes=8 --Quiet
-        COMMAND_ERROR_IS_FATAL ANY)
-      file(GLOB singleton "${zero}/*/*_SvTest.cpp")
-      replay_image("${singleton}" zero)
+  if(TEST_EXPECT_ASYMMETRIC)
+    list(APPEND sv_required "SUPPORTED = 1'b1" "USING_FASTRANGE = 1'b1"
+         HASH_MASK1 HASH_MASK2 LUTRAM_MAX_ELEMENTS)
+    file(READ "${gen_dir}/${table_name}_SvTest.cpp" scoreboard)
+    if(NOT scoreboard MATCHES "Table::kSupported" OR NOT scoreboard MATCHES "Table::index")
+      message(FATAL_ERROR "Expected asymmetric RTL checks against the C++ lookup")
     endif()
   endif()
-
-  # Exercise native 64-bit inputs with pre-solved graphs. Keep the CLI
-  # project's files intact for the remaining software tests.
-  if(TEST_DIRECT64 AND NOT TEST_CROSSCOMPILING)
-    set(direct_dir "${test_output_native}/d64")
-    file(COPY "${gen_dir}/" DESTINATION "${direct_dir}")
-    execute_process(
-      COMMAND "${TEST_DIRECT64}" "${TEST_HASH}" "${table_name}"
-      WORKING_DIRECTORY "${direct_dir}"
-      COMMAND_ERROR_IS_FATAL ANY
-    )
-    execute_process(
-      COMMAND "${CMAKE_COMMAND}" -S "${direct_dir}" -B "${direct_dir}/b" ${sv_config_args}
-      COMMAND_ERROR_IS_FATAL ANY
-    )
-    execute_process(
-      COMMAND "${CMAKE_COMMAND}" --build "${direct_dir}/b" --target ${sv_targets}
-      COMMAND_ERROR_IS_FATAL ANY
-    )
+  if(TEST_EXPECT_ASSIGNED32)
+    list(APPEND sv_required "USING_ASSIGNED16 = 1'b0" "DATA_BITS = 32")
   endif()
+  foreach(field IN LISTS sv_required)
+    string(FIND "${sv_text}" "${field}" position)
+    if(position EQUAL -1)
+      message(FATAL_ERROR "Missing '${field}' in ${table_name}.sv")
+    endif()
+  endforeach()
+  unset(sv_text)
+
+  if(TEST_VERILATOR)
+    set(sv_targets "SvLint_${table_name}")
+    if(NOT TEST_CROSSCOMPILING)
+      list(APPEND sv_targets "SvTest_${table_name}")
+    endif()
+    execute_process(
+      COMMAND ${build_command} --target ${sv_targets}
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+
+    # Replay offline And and asymmetric solves through the AXI loader in
+    # the online HFT example. The generated project already checked the
+    # compiler, make and path prerequisites for the static model.
+    if(TEST_HASH STREQUAL "MultiplyShiftRX" AND NOT TEST_CROSSCOMPILING AND
+       NOT TEST_CXX_COMPILER_ARG1 AND
+       ((TEST_EXPECT_ASYMMETRIC AND TEST_EXPECT_ASSIGNED16) OR
+        TEST_FLAGS MATCHES "--UseBipartiteGraph") AND
+       EXISTS "${build_dir}/sv_obj/VPerfectHashSv")
+      set(hft "${CMAKE_CURRENT_LIST_DIR}/../examples/hft-ticker-routing")
+      set(model "${build_dir}/sv_reload")
+      load_cache("${build_dir}" READ_WITH_PREFIX replay_
+                 CMAKE_CXX_COMPILER SV_CXX_STANDARD_FLAG SV_MAKE)
+      execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E env "MAKE=${replay_SV_MAKE}"
+                "${TEST_VERILATOR}" --cc --exe --build --build-jobs 4 -Wall
+                --language 1800-2012 --top-module "${table_name}"
+                --prefix Vreload_router --Mdir "${model}" -DPH_RELOADABLE
+                "-I${hft}" "${gen_dir}/${table_name}.sv"
+                "${hft}/reload_lane.sv" "${hft}/reload_mul.sv"
+                "${hft}/reload_memory.sv" "${hft}/reload_test.cpp"
+                -MAKEFLAGS "CXX=${replay_CMAKE_CXX_COMPILER}"
+                -MAKEFLAGS "LINK=${replay_CMAKE_CXX_COMPILER}"
+                -CFLAGS "${replay_SV_CXX_STANDARD_FLAG}"
+        COMMAND_ERROR_IS_FATAL ANY)
+
+      function(replay_image source name)
+        execute_process(
+          COMMAND "${replay_CMAKE_CXX_COMPILER}" "${replay_SV_CXX_STANDARD_FLAG}"
+                  -DPH_RELOAD_IMAGE "${source}" -o "${build_dir}/sv_export"
+          COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(
+          COMMAND "${build_dir}/sv_export" OUTPUT_FILE "${build_dir}/${name}.txt"
+          COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(
+          COMMAND "${model}/Vreload_router" --image "${build_dir}/${name}.txt"
+          COMMAND_ERROR_IS_FATAL ANY)
+      endfunction()
+      replay_image("${gen_dir}/${table_name}_SvTest.cpp" reload)
+      if(TEST_FLAGS MATCHES "--UseBipartiteGraph")
+        # The 64-bit singleton zero key has an empty downsize bitmap.
+        set(zero "${build_dir}/singleton")
+        file(MAKE_DIRECTORY "${zero}")
+        execute_process(
+          COMMAND "${TEST_PYTHON}" -c "import sys; sys.stdout.buffer.write(bytes(8))"
+          OUTPUT_FILE "${zero}/Zero.keys" COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(
+          COMMAND "${TEST_EXE}" "${zero}/Zero.keys" "${zero}"
+                  Chm01 MultiplyShiftRX And 1 --UseBipartiteGraph
+                  --KeySizeInBytes=8 --Quiet
+          COMMAND_ERROR_IS_FATAL ANY)
+        file(GLOB singleton "${zero}/*/*_SvTest.cpp")
+        replay_image("${singleton}" zero)
+      endif()
+    endif()
+
+    # Exercise native 64-bit inputs with pre-solved graphs. Keep the CLI
+    # project's files intact for the remaining software tests.
+    if(TEST_DIRECT64 AND NOT TEST_CROSSCOMPILING)
+      set(direct_dir "${test_output_native}/d64")
+      file(COPY "${gen_dir}/" DESTINATION "${direct_dir}")
+      execute_process(
+        COMMAND "${TEST_DIRECT64}" "${TEST_HASH}" "${table_name}"
+        WORKING_DIRECTORY "${direct_dir}"
+        COMMAND_ERROR_IS_FATAL ANY
+      )
+      execute_process(
+        COMMAND "${CMAKE_COMMAND}" -S "${direct_dir}" -B "${direct_dir}/b" ${sv_config_args}
+        COMMAND_ERROR_IS_FATAL ANY
+      )
+      execute_process(
+        COMMAND "${CMAKE_COMMAND}" --build "${direct_dir}/b" --target ${sv_targets}
+        COMMAND_ERROR_IS_FATAL ANY
+      )
+    endif()
+  endif()
+elseif(NOT TEST_KEY_MODE STREQUAL "native" AND
+       NOT TEST_KEY_MODE STREQUAL "unsorted")
+  set(sv_width_byte 8)
+  set(sv_width_full_byte 8)
+  set(sv_width_short 16)
+  set(sv_width_downsized 64)
+  execute_process(
+    COMMAND "${TEST_PYTHON}" -c [=[
+import re, sys
+from pathlib import Path
+
+keys = sorted(int(line.split()[0], 0) for line in Path(sys.argv[1]).read_text().splitlines())
+tags = re.findall(r"tag_rom\[\d+\] = (\d+)'h([0-9a-fA-F]+);", Path(sys.argv[2]).read_text())
+assert [(int(bits), int(val, 16)) for bits, val in tags] == [(int(sys.argv[3]), k) for k in keys]
+]=] "${input}" "${gen_dir}/${table_name}.sv" "${sv_width_${TEST_KEY_MODE}}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
 endif()
 
-if(NOT CMAKE_HOST_WIN32)
+if(NOT CMAKE_HOST_WIN32 AND NOT DEFINED TEST_KEY_MODE)
   set(make_build_dir "${test_output_native}/_build_make")
   file(MAKE_DIRECTORY "${make_build_dir}")
 
@@ -621,6 +718,11 @@ if(NOT result EQUAL 0)
   message(STATUS "stdout: ${stdout}")
   message(STATUS "stderr: ${stderr}")
   message(FATAL_ERROR "Generated test executable failed with exit code ${result}")
+endif()
+
+if(DEFINED TEST_KEY_MODE)
+  # Text cases target the compiled C interface and its standalone equivalent.
+  return()
 endif()
 
 set(cpp_header_test_path "")

@@ -240,56 +240,7 @@ PrepareCppSourceUnityFileChm01(
         OUTPUT_RAW("#define CPH_HAS_KEYS 1\n\n");
     }
 
-    //
-    // If key downsizing has occurred, output the bitmap that was used.
-    //
-
-    if (KeysWereDownsized(Keys)) {
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_KEY_DOWNSIZE_BITMAP 0x");
-        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((CPHDKEY)ExtractBits64(Key, 0x");
-        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("))\n");
-
-        //
-        // Write the left and right key rotation macros.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft64\n");
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight64\n\n");
-
-    } else {
-
-        //
-        // No downsizing occurred; output a dummy key downsize macro.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) (Key)\n");
-
-        //
-        // Write the left and right key rotation macros.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft32\n");
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight32\n\n");
-    }
+    Output = OutputCompiledKeyMacros(Keys, Upper, Output);
 
     OUTPUT_STRING(&CompiledPerfectHashMacroGlueCHeaderRawCString);
 
@@ -357,7 +308,7 @@ PrepareCppSourceUnityFileChm01(
     OUTPUT_RAW("const ULONG ");
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_DownsizedKeySizeInBytes = ");
-    OUTPUT_INT(4);
+    OUTPUT_INT(Keys->KeySizeInBytes);
     OUTPUT_RAW(";\n");
 
     OUTPUT_RAW("const CPHKEY ");
@@ -366,7 +317,7 @@ PrepareCppSourceUnityFileChm01(
     OUTPUT_INT(NumberOfKeys);
     OUTPUT_RAW("] = {\n");
 
-    if (Keys->OriginalKeySizeType == LongType) {
+    if (Keys->OriginalKeySizeType <= LongType) {
 
         ULONG Key;
         PULONG SourceKeys;
@@ -398,7 +349,7 @@ PrepareCppSourceUnityFileChm01(
         ULONGLONG Key;
         PULONGLONG SourceKeys;
 
-        SourceKeys = (PULONGLONG)Keys->File->BaseAddress;
+        SourceKeys = (PULONGLONG)Keys->OriginalKeyArrayBaseAddress;
 
         for (Index = 0, Count = 0; Index < NumberOfKeys; Index++) {
 
@@ -616,25 +567,7 @@ SaveCppSourceUnityFileChm01(
     // Write masks and FastRange bank sizes.
     //
 
-    OUTPUT_RAW("\n#define ");
-    OUTPUT_STRING(Upper);
-    OUTPUT_RAW("_HASH_MASK 0x");
-    OUTPUT_HEX_RAW(TableInfo->HashMask);
-    if (TableInfo->Flags.UsingFastRange) {
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_BANK1_ELEMENTS 0x");
-        OUTPUT_HEX_RAW(TableInfo->Bank1Elements);
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_BANK2_ELEMENTS 0x");
-        OUTPUT_HEX_RAW(TableInfo->Bank2Elements);
-    }
-    OUTPUT_RAW("\n#define ");
-    OUTPUT_STRING(Upper);
-    OUTPUT_RAW("_INDEX_MASK 0x");
-    OUTPUT_HEX_RAW(TableInfo->IndexMask);
-    OUTPUT_RAW("\n\n");
+    Output = OutputCompiledIndexMacros(Table, Graph, Upper, Output);
 
     //
     // Write table data.

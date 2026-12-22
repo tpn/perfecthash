@@ -292,6 +292,26 @@ Create and Bulk Create Flags:
              to work.  (The current error message if this isn't the case is
              quite cryptic.)
 
+Input keys:
+
+    PerfectHashCreate accepts .keys binary files or .txt text files. For
+    .txt (case insensitive), write one unsigned decimal or 0x-prefixed
+    hexadecimal value per line. Leading zeroes are decimal. A UTF-8 BOM,
+    LF or CRLF, spaces, tabs, blank lines and # or // comments are allowed.
+    Text keys are sorted on load. Duplicates and overflow are errors.
+
+    --TextKeys
+
+        PerfectHashBulkCreate scans only .keys files by default. Use
+        --TextKeys to scan only .txt files, even in a mixed directory.
+
+    --KeySizeInBytes=<1|2|4|8>
+
+        Binary inputs default to 4 bytes per key. Text inputs default to 4
+        bytes or 8 if any value exceeds 4294967295. An explicit width limits
+        every input value to that unsigned range. Chm01 handles 1- and
+        2-byte keys using a 32-bit graph key.
+
 Keys Load Flags:
 
     --TryLargePagesForKeysData
@@ -314,14 +334,14 @@ Keys Load Flags:
         join adjacent runs or keep a nonzero key from becoming zero.
         The loader allocates a new array for the extracted 32-bit keys.
         A newly introduced zero can require a bipartite CHM graph.
-        Specify this flag to keep the original 64-bit keys.
+        Specify this flag to keep the original 64-bit keys. Native 64-bit
+        Chm01 C output supports MultiplyShiftR and MultiplyShiftRX.
 
     --TryInferKeySizeFromKeysFilename
 
-        The default key size is 32-bit (4 bytes).  When this flag is present,
-        if the keys file name ends with "64.keys" (e.g. "foo64.keys"), the key
-        size will be interpreted as 64-bit (8 bytes).  This flag takes
-        precedence over the table create parameter --KeySizeInBytes.
+        For binary files, use a trailing 8, 16, 32 or 64 in the base name
+        as the key width in bits (e.g. foo64.keys). Otherwise use 32 bits.
+        This flag overrides --KeySizeInBytes for binary inputs only.
 
 Table Create Flags:
 
@@ -4953,6 +4973,46 @@ Facility=ITF
 SymbolicName=PH_E_ERROR_DURING_CLOSE_SYSTEM_VERILOG_TEST_FILE
 Language=English
 Error closing SystemVerilog test file.
+.
+
+MessageId=0x426
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_INVALID_TEXT_KEY
+Language=English
+Expected an unsigned decimal or 0x-prefixed hexadecimal key.
+.
+
+MessageId=0x427
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_TEXT_KEY_OVERFLOW
+Language=English
+The text key exceeds the selected unsigned key width.
+.
+
+MessageId=0x428
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_PREPARE_C_SOURCE_UNITY_FILE
+Language=English
+Prepare failed for the standalone C source file.
+.
+
+MessageId=0x429
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_SAVE_C_SOURCE_UNITY_FILE
+Language=English
+Save failed for the standalone C source file.
+.
+
+MessageId=0x42A
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_CLOSE_C_SOURCE_UNITY_FILE
+Language=English
+Close failed for the standalone C source file.
 .
 
 ;// Failure counterparts for informational online solve outcomes.

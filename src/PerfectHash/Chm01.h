@@ -366,6 +366,81 @@ PhFastRange32(
     return (ULONG)(((ULONGLONG)Hash * (ULONGLONG)Range) >> 32ULL);
 }
 
+//
+// Expand each existing 32-bit seed to a full-width multiplier.  The odd
+// constant preserves parity and gives small keys entropy in the high word.
+// The high word then uses the same shift/rotate and range reduction as a
+// 32-bit product.  No projection or truncation of input keys is involved.
+//
+
+#define PH_CHM01_NATIVE_SEED_MULTIPLIER 0x9e3779b97f4a7c15ULL
+
+FORCEINLINE
+ULONGLONG
+PhChm01HashPair64(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONGLONG Key,
+    _In_reads_(3) PULONG Seeds
+    )
+{
+    ULONG U1;
+    ULONG U2;
+    ULONG Shift1;
+    ULONG Shift2;
+    BOOLEAN SharedShift;
+    ULARGE_INTEGER Pair;
+
+    U1 = (ULONG)((Key * (Seeds[0] * PH_CHM01_NATIVE_SEED_MULTIPLIER)) >> 32);
+    U2 = (ULONG)((Key * (Seeds[1] * PH_CHM01_NATIVE_SEED_MULTIPLIER)) >> 32);
+    SharedShift = (Table->HashFunctionId ==
+                   PerfectHashHashMultiplyShiftRXFunctionId);
+    Shift1 = Seeds[2] & 31u;
+    Shift2 = SharedShift ? Shift1 : ((Seeds[2] >> 8) & 31u);
+
+    if (Table->State.UsingFastRange) {
+        if (!SharedShift) {
+            U1 = RotateRight32(U1, Shift1);
+            U2 = RotateRight32(U2, Shift2);
+        }
+        Pair.LowPart = PhFastRange32(U1, Table->HashModulus);
+        Pair.HighPart = Table->HashModulus +
+                        PhFastRange32(U2, Table->HashMask);
+    } else {
+        Pair.LowPart = (U1 >> Shift1) & Table->HashMask;
+        Pair.HighPart = (U2 >> Shift2) & Table->HashMask;
+        if (Table->State.UsingBipartite) {
+            Pair.HighPart += Table->HashModulus;
+        }
+    }
+
+    return Pair.QuadPart;
+}
+
+FORCEINLINE
+ULONG
+PhChm01Index64(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONGLONG Key,
+    _In_reads_(3) PULONG Seeds,
+    _In_ PVOID Assigned,
+    _In_ BOOLEAN UsingAssigned16
+    )
+{
+    ULONG ValueHigh;
+    ULONG ValueLow;
+    ULARGE_INTEGER Pair;
+
+    Pair.QuadPart = PhChm01HashPair64(Table, Key, Seeds);
+    if (UsingAssigned16) {
+        ValueHigh = ((PUSHORT)Assigned)[Pair.HighPart];
+        ValueLow = ((PUSHORT)Assigned)[Pair.LowPart];
+    } else {
+        ValueHigh = ((PULONG)Assigned)[Pair.HighPart];
+        ValueLow = ((PULONG)Assigned)[Pair.LowPart];
+    }
+    return (ValueLow + ValueHigh) & Table->IndexMask;
+}
+
 FORCEINLINE
 ULONGLONG
 PhChm01HashPair32(

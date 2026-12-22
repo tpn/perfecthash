@@ -117,6 +117,52 @@ def test_binary_only_rejects_source_compilation(command: str) -> None:
     assert "cannot be combined" in result.output
 
 
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+@pytest.mark.parametrize("width", [None, 1, 2, 4, 8])
+def test_offline_text_key_options(command: str, width: int | None) -> None:
+    source = ["input.TxT"] if command == "create" else ["keys", "--text-keys"]
+    result = runner.invoke(
+        app,
+        [
+            command,
+            *source,
+            "out",
+            "--hash-function",
+            "MultiplyShiftRX",
+            *(["--key-size-bytes", str(width)] if width else []),
+            "--disable-implicit-key-downsizing",
+            "--emit-c-argv",
+        ],
+    )
+    assert result.exit_code == 0
+    args = result.stdout.split()
+    assert args[1] == source[0]
+    assert ("--TextKeys" in args) == (command == "bulk-create")
+    assert [arg for arg in args if arg.startswith("--KeySizeInBytes")] == (
+        [f"--KeySizeInBytes={width}"] if width else []
+    )
+    assert "--DisableImplicitKeyDownsizing" in args
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+def test_offline_width_rejects_invalid_values(command: str) -> None:
+    result = runner.invoke(
+        app,
+        [
+            command,
+            "keys",
+            "out",
+            "--hash-function",
+            "MultiplyShiftR",
+            "--key-size-bytes",
+            "3",
+            "--emit-c-argv",
+        ],
+    )
+    assert result.exit_code == 2
+    assert "must be 1, 2, 4 or 8" in result.output
+
+
 def test_create_dry_run_renders_resolved_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -2659,17 +2659,15 @@ HRESULT
 PerfectHashContextInitializeKeySize(
     PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags,
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters,
+    BOOLEAN TextKeys,
     PULONG KeySizeInBytes
     )
 /*++
 
 Routine Description:
 
-    Initializes a key size based on either keys load flags or table create
-    parameters.  If the flag TryInferKeySizeFromKeysFilename is passed, the
-    KeySizeInBytes parameter will be set to 0.  Otherwise, an attempt will
-    be made to search for the KeySizeInBytes table create parameter.  If that
-    is not present, the default key size (4) will be used.
+    Selects the input key width. Zero asks the loader to infer the width
+    from text values or, when requested, from a binary file name.
 
     This is an internal routine that is used by the table create and bulk
     create functions; it is assumed KeysLoadFlags and TableCreateParameters
@@ -2681,6 +2679,8 @@ Arguments:
 
     TableCreateParameters - Optionally supplies a pointer to the table create
         parameters, if applicable.
+
+    TextKeys - Indicates that the input contains text keys.
 
     KeySizeInBytes - Receives a key size suitable for passing to the keys
         Load() function.
@@ -2695,20 +2695,15 @@ Return Value:
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
     PERFECT_HASH_TABLE_CREATE_PARAMETER_ID ParamId;
 
-    if (KeysLoadFlags->TryInferKeySizeFromKeysFilename) {
+    if (!TextKeys && KeysLoadFlags->TryInferKeySizeFromKeysFilename) {
         *KeySizeInBytes = 0;
-        return Result;
+        return S_OK;
     }
 
-    if (TableCreateParameters == NULL) {
-        *KeySizeInBytes = DEFAULT_KEY_SIZE_IN_BYTES;
-        return Result;
+    *KeySizeInBytes = TextKeys ? 0 : DEFAULT_KEY_SIZE_IN_BYTES;
+    if (!TableCreateParameters) {
+        return S_OK;
     }
-
-    //
-    // Query the table create parameters for the key size in bytes parameter;
-    // if it's present, use it, otherwise, default to ULONG.
-    //
 
     Param = NULL;
     ParamId = TableCreateParameterKeySizeInBytesId;
@@ -2722,19 +2717,15 @@ Return Value:
     }
 
     if (Result == S_OK) {
+        if (!Param->AsULong) {
+            return PH_E_INVALID_KEY_SIZE;
+        }
         *KeySizeInBytes = Param->AsULong;
     } else {
-
-        //
-        // No such parameter found; use the default.
-        //
-
         ASSERT(Result == PH_S_TABLE_CREATE_PARAMETER_NOT_FOUND);
-        Result = S_OK;
-        *KeySizeInBytes = DEFAULT_KEY_SIZE_IN_BYTES;
     }
 
-    return Result;
+    return S_OK;
 }
 
 PERFECT_HASH_CONTEXT_INITIALIZE_RNG PerfectHashContextInitializeRng;

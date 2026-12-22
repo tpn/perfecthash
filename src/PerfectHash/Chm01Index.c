@@ -55,6 +55,18 @@ Return Value:
     ULONGLONG Combined;
     ULARGE_INTEGER Hash;
 
+    if (Table->TableInfoOnDisk->KeySizeInBytes == sizeof(ULONGLONG)) {
+        *Index = PhChm01Index64(Table,
+                                Key,
+                                &Table->TableInfoOnDisk->FirstSeed,
+                                Table->Assigned,
+                                FALSE);
+        if (*Index >= Table->TableInfoOnDisk->NumberOfKeys.QuadPart) {
+            goto Error;
+        }
+        return S_OK;
+    }
+
     if (Table->State.UsingBipartite != FALSE ||
         Table->State.UsingFastRange != FALSE) {
         PTABLE_INFO_ON_DISK TableInfo = Table->TableInfoOnDisk;
@@ -138,6 +150,18 @@ Routine Description:
     PPERFECT_HASH_TABLE_SEEDED_HASH16_EX SeededHashEx;
 
     TableInfo = Table->TableInfoOnDisk;
+    if (TableInfo->KeySizeInBytes == sizeof(ULONGLONG)) {
+        *Index = PhChm01Index64(Table,
+                                Key,
+                                &TableInfo->FirstSeed,
+                                Table->Assigned16,
+                                TRUE);
+        if (*Index >= Table->TableInfoOnDisk->NumberOfKeys.QuadPart) {
+            goto Error;
+        }
+        return S_OK;
+    }
+
     if (Table->State.UsingBipartite != FALSE ||
         Table->State.UsingFastRange != FALSE) {
         ULARGE_INTEGER Pair32;

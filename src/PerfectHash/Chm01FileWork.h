@@ -15,6 +15,21 @@ Abstract:
 
 #include "stdafx.h"
 
+PCHAR
+OutputCompiledKeyMacros(
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ PCSTRING Upper,
+    _Inout_ PCHAR Output
+    );
+
+PCHAR
+OutputCompiledIndexMacros(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ PGRAPH Graph,
+    _In_ PCSTRING Upper,
+    _Inout_ PCHAR Output
+    );
+
 #define EXPAND_AS_CALLBACK_DECL(                      \
     Verb, VUpper, Name, Upper,                        \
     EofType, EofValue,                                \
@@ -42,6 +57,7 @@ SystemVerilogFileSize(
 #define PrepareTableFileChm01 NULL
 #define PrepareTableInfoStreamChm01 NULL
 #define PrepareCSourceTableDataFileChm01 NULL
+#define PrepareCSourceUnityFileChm01 NULL
 #define PreparePythonFileChm01 NULL
 #define PreparePythonTestFileChm01 NULL
 #define PrepareCppHeaderOnlyFileChm01 NULL

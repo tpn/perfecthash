@@ -3,7 +3,7 @@ from __future__ import annotations
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 import typer
 
@@ -55,11 +55,33 @@ def callback(
     del version
 
 
+OfflineKeySize = Annotated[
+    int | None,
+    typer.Option(
+        "--key-size-bytes",
+        help="Input width (1, 2, 4 or 8). Defaults to 4 for binary, auto for text.",
+    ),
+]
+DisableKeyDownsizing = Annotated[
+    bool,
+    typer.Option(
+        "--disable-implicit-key-downsizing",
+        help="Keep native 64-bit keys for MultiplyShiftR or MultiplyShiftRX.",
+    ),
+]
+
+
+def _offline_key_size(size: int | None) -> Literal[1, 2, 4, 8] | None:
+    if size not in (None, 1, 2, 4, 8):
+        raise typer.BadParameter("--key-size-bytes must be 1, 2, 4 or 8")
+    return cast(Literal[1, 2, 4, 8] | None, size)
+
+
 @app.command()
 def create(
     keys_path: Annotated[
         Path,
-        typer.Argument(help="Path to the input .keys file."),
+        typer.Argument(help="Path to a binary .keys file or a text .txt file."),
     ],
     output_dir: Annotated[
         Path,
@@ -84,6 +106,8 @@ def create(
             help="Maps to the C CLI MaximumConcurrency positional argument.",
         ),
     ] = 0,
+    key_size_bytes: OfflineKeySize = None,
+    disable_implicit_key_downsizing: DisableKeyDownsizing = False,
     compile_: Annotated[
         bool,
         typer.Option(
@@ -186,6 +210,8 @@ def create(
         output_dir=output_dir,
         hash_function=hash_function,
         maximum_concurrency=maximum_concurrency,
+        key_size_bytes=_offline_key_size(key_size_bytes),
+        disable_implicit_key_downsizing=disable_implicit_key_downsizing,
         compile=compile_,
         binary_only=binary_only,
         skip_test_after_create=skip_test_after_create,
@@ -226,7 +252,7 @@ def create(
 def bulk_create(
     keys_dir: Annotated[
         Path,
-        typer.Argument(help="Directory containing input .keys files."),
+        typer.Argument(help="Directory of .keys files (.txt with --text-keys)."),
     ],
     output_dir: Annotated[
         Path,
@@ -251,6 +277,12 @@ def bulk_create(
             help="Maps to the C CLI MaximumConcurrency positional argument.",
         ),
     ] = 0,
+    text_keys: Annotated[
+        bool,
+        typer.Option("--text-keys", help="Scan only .txt files."),
+    ] = False,
+    key_size_bytes: OfflineKeySize = None,
+    disable_implicit_key_downsizing: DisableKeyDownsizing = False,
     compile_: Annotated[
         bool,
         typer.Option(
@@ -371,9 +403,12 @@ def bulk_create(
         raise typer.BadParameter("--binary-only cannot be combined with --compile")
     request = BulkCreateRequest(
         keys_dir=keys_dir,
+        text_keys=text_keys,
         output_dir=output_dir,
         hash_function=hash_function,
         maximum_concurrency=maximum_concurrency,
+        key_size_bytes=_offline_key_size(key_size_bytes),
+        disable_implicit_key_downsizing=disable_implicit_key_downsizing,
         compile=compile_,
         binary_only=binary_only,
         skip_test_after_create=skip_test_after_create,

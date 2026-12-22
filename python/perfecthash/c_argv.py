@@ -3,6 +3,17 @@ from __future__ import annotations
 from .models import BulkCreateRequest, CreateRequest
 
 
+def _key_options(request: CreateRequest | BulkCreateRequest) -> list[str]:
+    flags = []
+    if isinstance(request, BulkCreateRequest) and request.text_keys:
+        flags.append("--TextKeys")
+    if request.key_size_bytes is not None:
+        flags.append(f"--KeySizeInBytes={request.key_size_bytes}")
+    if request.disable_implicit_key_downsizing:
+        flags.append("--DisableImplicitKeyDownsizing")
+    return flags
+
+
 def render_create_c_argv(request: CreateRequest) -> list[str]:
     argv = [
         "PerfectHashCreate",
@@ -12,6 +23,7 @@ def render_create_c_argv(request: CreateRequest) -> list[str]:
         request.hash_function.value,
         request.mask_function,
         str(request.maximum_concurrency),
+        *_key_options(request),
     ]
 
     if request.compile:
@@ -55,6 +67,7 @@ def render_bulk_create_c_argv(request: BulkCreateRequest) -> list[str]:
         request.hash_function.value,
         request.mask_function,
         str(request.maximum_concurrency),
+        *_key_options(request),
     ]
 
     if request.compile:

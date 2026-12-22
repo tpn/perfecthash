@@ -9,7 +9,7 @@ Module Name:
 Abstract:
 
     This is the module for the PERFECT_HASH_KEYS component of the perfect
-    hash table library.  Keys refer to the set of ULONGs for which a perfect
+    hash table library. Keys are the unsigned integers for which a perfect
     hash table is to be generated.  Routines are provided for initialization,
     rundown, getting flags, getting the base address, and getting the bitmap
     of all key values.
@@ -109,6 +109,37 @@ End:
     return Result;
 }
 
+_Use_decl_annotations_
+VOID
+ReleaseKeysData(
+    PPERFECT_HASH_KEYS Keys
+    )
+{
+    PALLOCATOR Allocator = Keys->Allocator;
+
+    //
+    // The active array can be a projection, a heap copy from LoadFromArray
+    // or the original file keys. Never free a mapping or an alias twice.
+    //
+
+    if (Keys->KeyArrayBaseAddress &&
+        Keys->KeyArrayBaseAddress != Keys->OriginalKeyArrayBaseAddress &&
+        (KeysWereDownsized(Keys) || KeysKeyArrayWasHeapAllocated(Keys))) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&Keys->KeyArrayBaseAddress));
+    }
+    Keys->KeyArrayBaseAddress = NULL;
+    if (Keys->OriginalKeyArrayBaseAddress && KeysKeyArrayWasHeapAllocated(Keys)) {
+        Allocator->Vtbl->FreePointer(Allocator,
+                                     PPV(&Keys->OriginalKeyArrayBaseAddress));
+    }
+    Keys->OriginalKeyArrayBaseAddress = NULL;
+    RELEASE(Keys->File);
+    Keys->Flags.AsULong = 0;
+    Keys->State.AsULong = 0;
+    Keys->DownsizeBitmap = 0;
+    ZeroStruct(Keys->Stats);
+}
+
 PERFECT_HASH_KEYS_RUNDOWN PerfectHashKeysRundown;
 
 _Use_decl_annotations_
@@ -133,9 +164,6 @@ Return Value:
 
 --*/
 {
-    HRESULT Result;
-    PALLOCATOR Allocator;
-
     //
     // Validate arguments.
     //
@@ -150,80 +178,7 @@ Return Value:
 
     ASSERT(Keys->SizeOfStruct == sizeof(*Keys));
 
-    if (Keys->File && Keys->File->BaseAddress) {
-
-        Allocator = Keys->Allocator;
-
-        //
-        // Invariant check: if downsizing has occurred, the file's base address
-        // should not match Keys->KeyArrayBaseAddress.  If no downsizing has
-        // occurred, the addresses should match.
-        //
-
-        if (KeysWereDownsized(Keys)) {
-
-            //
-            // Downsizing occurred; addresses should differ.
-            //
-
-            if (Keys->File->BaseAddress == Keys->KeyArrayBaseAddress) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                PH_ERROR(KeysRelease_EqualBaseAddressesAfterDownsizing, Result);
-                PH_RAISE(Result);
-            }
-
-            //
-            // Release the heap-allocated key array.
-            //
-
-            Allocator->Vtbl->FreePointer(Allocator,
-                                         PPV(&Keys->KeyArrayBaseAddress));
-
-        } else {
-
-            //
-            // No downsizing occurred; addresses should be the same.
-            //
-
-            if (Keys->File->BaseAddress != Keys->KeyArrayBaseAddress) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                PH_ERROR(KeysRelease_UnequalBaseAddressesNoDownsizing, Result);
-                PH_RAISE(Result);
-            }
-
-            //
-            // Clear the key array pointer; we don't have to explicitly free
-            // the memory as in the downsizing case above.
-            //
-
-            Keys->KeyArrayBaseAddress = NULL;
-        }
-    } else if (Keys->KeyArrayBaseAddress) {
-
-        if (KeysKeyArrayWasHeapAllocated(Keys)) {
-            Allocator = Keys->Allocator;
-            Allocator->Vtbl->FreePointer(Allocator,
-                                         PPV(&Keys->KeyArrayBaseAddress));
-        } else {
-            Keys->KeyArrayBaseAddress = NULL;
-        }
-    }
-
-    //
-    // Invariant check: Keys->KeyArrayBaseAddress should be NULL here.
-    //
-
-    if (Keys->KeyArrayBaseAddress != NULL) {
-        Result = PH_E_INVARIANT_CHECK_FAILED;
-        PH_ERROR(KeysRelease_KeyArrayBaseAddressNotNull, Result);
-        PH_RAISE(Result);
-    }
-
-    //
-    // Release COM references, if applicable.
-    //
-
-    RELEASE(Keys->File);
+    ReleaseKeysData(Keys);
     RELEASE(Keys->Allocator);
     RELEASE(Keys->Rtl);
 

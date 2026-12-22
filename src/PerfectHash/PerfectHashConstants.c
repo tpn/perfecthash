@@ -371,8 +371,7 @@ DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMultiplyShiftRAnd,
     " & HASH_MASK);\n"
     "    V2 = (CPHDKEY32)(((DownsizedKey * SEED2) >> SEED3_BYTE2)"
     " & HASH_MASK);\n"
-    "    ValueHigh = (CPHDKEY32)(TABLE_DATA +"
-    " ((CPHDKEY64)(CPHDKEY32)HASH_MASK + 1u))[V2];\n"
+    "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"
     "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"
     "    Index = (CPHINDEX)((ValueLow + ValueHigh) & (CPHDKEY32)INDEX_MASK);\n"
 );
@@ -386,8 +385,7 @@ DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMultiplyShiftRXAnd,
     "    DownsizedKey = DOWNSIZE_KEY(Key);\n"
     "    V1 = (CPHDKEY32)((DownsizedKey * SEED1) >> SEED3_BYTE1);\n"
     "    V2 = (CPHDKEY32)((DownsizedKey * SEED2) >> SEED3_BYTE1);\n"
-    "    ValueHigh = (CPHDKEY32)(TABLE_DATA +"
-    " ((CPHDKEY64)(CPHDKEY32)HASH_MASK + 1u))[V2];\n"
+    "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"
     "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"
     "    Index = (CPHINDEX)((ValueLow + ValueHigh) & (CPHDKEY32)INDEX_MASK);\n"
 );
@@ -403,8 +401,7 @@ DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMulshrolate2RXAnd,
     " >> SEED3_BYTE1;\n"
     "    V2 = RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3)"
     " >> SEED3_BYTE1;\n"
-    "    ValueHigh = (CPHDKEY32)(TABLE_DATA +"
-    " ((CPHDKEY64)(CPHDKEY32)HASH_MASK + 1u))[V2];\n"
+    "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"
     "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"
     "    Index = (CPHINDEX)((ValueLow + ValueHigh) & (CPHDKEY32)INDEX_MASK);\n"
 );
@@ -420,8 +417,7 @@ DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMulshrolate4RXAnd,
     " * (CPHDKEY32)SEED4) >> SEED3_BYTE1;\n"
     "    V2 = (RotateRight32(DKey32 * (CPHDKEY32)SEED2, SEED3_BYTE3)"
     " * (CPHDKEY32)SEED5) >> SEED3_BYTE1;\n"
-    "    ValueHigh = (CPHDKEY32)(TABLE_DATA +"
-    " ((CPHDKEY64)(CPHDKEY32)HASH_MASK + 1u))[V2];\n"
+    "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"
     "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"
     "    Index = (CPHINDEX)((ValueLow + ValueHigh) & (CPHDKEY32)INDEX_MASK);\n"
 );
@@ -437,8 +433,7 @@ DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteXorShiftMultiplyRXAnd,
     " * (CPHDKEY32)SEED1) >> SEED3_BYTE1;\n"
     "    V2 = ((DKey32 ^ (DKey32 >> (SEED3_BYTE3 & 31u)))"
     " * (CPHDKEY32)SEED2) >> SEED3_BYTE1;\n"
-    "    ValueHigh = (CPHDKEY32)(TABLE_DATA +"
-    " ((CPHDKEY64)(CPHDKEY32)HASH_MASK + 1u))[V2];\n"
+    "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"
     "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"
     "    Index = (CPHINDEX)((ValueLow + ValueHigh) & (CPHDKEY32)INDEX_MASK);\n"
 );
@@ -458,8 +453,7 @@ DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMultiplyXorShiftMultiplyRXAnd,
     " * (CPHDKEY32)SEED4) >> SEED3_BYTE1;\n"
     "    V2 = ((P2 ^ (P2 >> (SEED3_BYTE3 & 31u)))"
     " * (CPHDKEY32)SEED5) >> SEED3_BYTE1;\n"
-    "    ValueHigh = (CPHDKEY32)(TABLE_DATA +"
-    " ((CPHDKEY64)(CPHDKEY32)HASH_MASK + 1u))[V2];\n"
+    "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"
     "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"
     "    Index = (CPHINDEX)((ValueLow + ValueHigh) & (CPHDKEY32)INDEX_MASK);\n"
 );
@@ -475,6 +469,36 @@ DEFINE_PH_RAW_INDEX_CSTR(PhChm01BipartiteMultiplyXorShiftMultiplyRXAnd,
     "    ValueHigh = (CPHDKEY32)TABLE_DATA[BANK1_ELEMENTS + V2];\n"        \
     "    ValueLow = (CPHDKEY32)TABLE_DATA[V1];\n"                          \
     "    Index = (CPHINDEX)((ValueLow + ValueHigh) & (CPHDKEY32)INDEX_MASK);\n"
+
+DEFINE_PH_RAW_INDEX_CSTR(PhChm01Native64And,
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n"
+    "    CPHDKEY32 ValueLow;\n"
+    "    CPHDKEY32 ValueHigh;\n",
+    "    V1 = (CPHDKEY32)((Key * CPH_MULTIPLIER1) >> (32 + CPH_SHIFT1));\n"
+    "    V2 = (CPHDKEY32)((Key * CPH_MULTIPLIER2) >> (32 + CPH_SHIFT2));\n"
+    "    ValueHigh = TABLE_DATA[CPH_SECOND_OFFSET + (V2 & HASH_MASK)];\n"
+    "    ValueLow = TABLE_DATA[V1 & HASH_MASK];\n"
+    "    Index = (CPHINDEX)((ValueLow + ValueHigh) & INDEX_MASK);\n"
+);
+
+DEFINE_PH_RAW_INDEX_CSTR(PhChm01Native64FastRangeAnd,
+    "    CPHDKEY32 U1;\n"
+    "    CPHDKEY32 U2;\n"
+    "    CPHDKEY32 V1;\n"
+    "    CPHDKEY32 V2;\n"
+    "    CPHDKEY32 ValueLow;\n"
+    "    CPHDKEY32 ValueHigh;\n",
+    "    U1 = (CPHDKEY32)((Key * CPH_MULTIPLIER1) >> 32);\n"
+    "    U2 = (CPHDKEY32)((Key * CPH_MULTIPLIER2) >> 32);\n"
+    "    U1 = RotateRight32(U1, CPH_SHIFT1);\n"
+    "    U2 = RotateRight32(U2, CPH_SHIFT2);\n"
+    PH_FAST_RANGE_INDEX_SUFFIX
+);
+
+const PCSTRING Native64IndexImplString = &PhChm01Native64AndCString;
+const PCSTRING Native64FastRangeIndexImplString =
+    &PhChm01Native64FastRangeAndCString;
 
 DEFINE_PH_RAW_INDEX_CSTR(PhChm01FastRangeMultiplyShiftRAnd,
     "    CPHDKEY32 DKey32;\n"

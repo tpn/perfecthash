@@ -190,8 +190,7 @@ OutputSystemVerilogTagRom(
     PVOID Originals;
 
     Count = Keys->NumberOfKeys.QuadPart;
-    Originals = KeysWereDownsized(Keys) ? Keys->File->BaseAddress :
-                                         Keys->KeyArrayBaseAddress;
+    Originals = Keys->OriginalKeyArrayBaseAddress;
     OUTPUT_RAW("        (* ram_style = \"block\" *)\n"
                "        logic [ORIGINAL_KEY_BITS-1:0] tag_rom "
                "[0:TAG_DEPTH-1];\n"
@@ -203,8 +202,9 @@ OutputSystemVerilogTagRom(
         OUTPUT_RAW("] = ");
         if (Index >= Count) {
             OUTPUT_RAW("'0");
-        } else if (Keys->OriginalKeySizeType == LongType) {
-            OUTPUT_RAW("32'h");
+        } else if (Keys->OriginalKeySizeType <= LongType) {
+            OUTPUT_INT(Keys->OriginalKeySizeInBytes * 8);
+            OUTPUT_RAW("'h");
             OUTPUT_HEX_RAW(((PULONG)Originals)[Index]);
         } else {
             OUTPUT_RAW("64'h");
@@ -230,7 +230,7 @@ OutputSystemVerilogProjection(
 
     OUTPUT_RAW("    logic [KEY_BITS-1:0] downsized;\n");
     if (!Bitmap) {
-        OUTPUT_RAW("    assign downsized = key_in[KEY_BITS-1:0];\n\n");
+        OUTPUT_RAW("    assign downsized = KEY_BITS'(key_in);\n\n");
         return Output;
     }
 

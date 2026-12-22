@@ -95,7 +95,7 @@ PrepareCSourceKeysFileChm01(
     OUTPUT_RAW("const ULONG ");
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_DownsizedKeySizeInBytes = ");
-    OUTPUT_INT(4);
+    OUTPUT_INT(Keys->KeySizeInBytes);
     OUTPUT_RAW(";\n");
 
     OUTPUT_RAW("const CPHKEY ");
@@ -104,7 +104,7 @@ PrepareCSourceKeysFileChm01(
     OUTPUT_INT(NumberOfKeys);
     OUTPUT_RAW("] = {\n");
 
-    if (Keys->OriginalKeySizeType == LongType) {
+    if (Keys->OriginalKeySizeType <= LongType) {
 
         ULONG Key;
         PULONG SourceKeys;
@@ -136,7 +136,7 @@ PrepareCSourceKeysFileChm01(
         ULONGLONG Key;
         PULONGLONG SourceKeys;
 
-        SourceKeys = (PULONGLONG)Keys->File->BaseAddress;
+        SourceKeys = (PULONGLONG)Keys->OriginalKeyArrayBaseAddress;
 
         for (Index = 0, Count = 0; Index < NumberOfKeys; Index++) {
 

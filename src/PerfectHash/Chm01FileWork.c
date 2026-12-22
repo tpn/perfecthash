@@ -186,9 +186,35 @@ Return Value:
     // callback normally so waiters still receive each file event.
     //
 
+    if (FileId == FileCSourceUnityFileId &&
+        (Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+         !IsGoodPerfectHashHashFunctionId(Table->HashFunctionId))) {
+        goto End;
+    }
+
     if (Table->TableCreateFlags.BinaryOnly &&
         FileId != FileTableFileId &&
         FileId != FileTableInfoStreamId) {
+        goto End;
+    }
+
+    //
+    // These generators only implement 32-bit products. Full-width keys
+    // use the C implementation (also embedded by the C++ unity file).
+    //
+
+    if (Keys->KeySizeInBytes == sizeof(ULONGLONG) &&
+        (FileId == FileCudaSourceFileId ||
+         FileId == FilePythonFileId ||
+         FileId == FilePythonTestFileId ||
+         FileId == FileCppHeaderOnlyFileId ||
+         FileId == FileCppHeaderOnlyTestFileId ||
+         FileId == FileRustCargoTomlFileId ||
+         FileId == FileRustLibFileId ||
+         FileId == FileRustTestFileId ||
+         FileId == FileRustBenchFileId ||
+         FileId == FileSystemVerilogFileId ||
+         FileId == FileSystemVerilogTestFileId)) {
         goto End;
     }
 

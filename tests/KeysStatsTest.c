@@ -154,6 +154,48 @@ End:
     return Success;
 }
 
+//
+// A failed verification must drop both the heap allocation and its ownership
+// flag before another load can install a new array or a mapped file.
+//
+
+static
+BOOLEAN
+CheckLoadRetry(
+    _In_ PICLASSFACTORY Factory
+    )
+{
+    ULONG Values[] = { 1, 1 };
+    HRESULT Result;
+    BOOLEAN Success = FALSE;
+    PPERFECT_HASH_KEYS Keys;
+
+    Result = Factory->Vtbl->CreateInstance(Factory, NULL,
+                                           &IID_PERFECT_HASH_KEYS, PPV(&Keys));
+    if (FAILED(Result)) {
+        return FALSE;
+    }
+
+    Result = PerfectHashKeysLoadFromArray(Keys, NULL, sizeof(ULONG), 2, Values);
+    if (Result != PH_E_DUPLICATE_KEYS_DETECTED || Keys->State.Loaded ||
+        Keys->KeyArrayBaseAddress || Keys->OriginalKeyArrayBaseAddress ||
+        Keys->Flags.KeyArrayIsHeapAllocated) {
+        goto End;
+    }
+
+    Values[1] = 2;
+    Result = PerfectHashKeysLoadFromArray(Keys, NULL, sizeof(ULONG), 2, Values);
+    Success = (Result == S_OK && Keys->State.Loaded &&
+               Keys->Flags.KeyArrayIsHeapAllocated &&
+               Keys->NumberOfKeys.QuadPart == 2 &&
+               !memcmp(Keys->KeyArrayBaseAddress, Values, sizeof(Values)));
+
+End:
+
+    Keys->Vtbl->Release(Keys);
+    return Success;
+}
+
 int
 main(
     VOID
@@ -183,6 +225,11 @@ main(
     if (FAILED(Result)) {
         Factory->Vtbl->Release(Factory);
         return 1;
+    }
+
+    if (!CheckLoadRetry(Factory)) {
+        fprintf(stderr, "Failed to release keys and retry a load.\n");
+        goto End;
     }
 
     //

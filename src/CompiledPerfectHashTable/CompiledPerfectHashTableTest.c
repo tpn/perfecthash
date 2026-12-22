@@ -57,6 +57,19 @@ Return Value:
     ULONG NumberOfErrors = 0;
     const CPHKEY *Source;
 
+    //
+    // Check the complete key before using an index for a value access.
+    // Distinct 64-bit keys can produce identical 32-bit test values.
+    //
+
+    FOR_EACH_KEY {
+        Key = *Source++;
+        ASSERT(INDEX_ROUTINE(Key) == Index);
+        if (NumberOfErrors) {
+            return NumberOfErrors;
+        }
+    }
+
     Key = *KEYS;
 
     //

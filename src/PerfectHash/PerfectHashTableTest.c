@@ -145,6 +145,39 @@ Return Value:
     NumberOfKeys = Keys->NumberOfKeys.LowPart;
 
     //
+    // The public Index vtable takes ULONG. Verify the full-width keys
+    // directly against the emitted table and its persisted seeds.
+    //
+
+    if (!Table->TableInfoOnDisk || !Table->TableDataBaseAddress) {
+        return PH_E_SELF_TEST_OF_HASH_TABLE_FAILED;
+    }
+    if (Keys->KeySizeInBytes != Table->TableInfoOnDisk->KeySizeInBytes) {
+        return PH_E_INVALID_KEY_SIZE;
+    }
+    if (NumberOfKeys != Table->TableInfoOnDisk->NumberOfKeys.QuadPart) {
+        return PH_E_NUM_KEYS_MISMATCH_BETWEEN_HEADER_AND_KEYS;
+    }
+    if (Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        PULONGLONG Source64;
+        BOOLEAN UsingAssigned16;
+
+        UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
+        Source64 = (PULONGLONG)Keys->KeyArrayBaseAddress;
+        for (Index = 0; Index < NumberOfKeys; Index++) {
+            ValueIndex = PhChm01Index64(Table,
+                                        Source64[Index],
+                                        &Table->TableInfoOnDisk->FirstSeed,
+                                        Table->Assigned,
+                                        UsingAssigned16);
+            if (ValueIndex != Index) {
+                return PH_E_SELF_TEST_OF_HASH_TABLE_FAILED;
+            }
+        }
+        return S_OK;
+    }
+
+    //
     // Calculate the space required for a bitmap buffer that allows us to set
     // a bit for each unique key index.
     //
