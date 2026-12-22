@@ -60,7 +60,7 @@ RngPhilox43210Init(
     //
 
     Rng = STATE_TO_RNG(State);
-    ZeroMemory(State, sizeof(*State));
+    memset(State, 0, sizeof(*State));
     State->Key.X = (ULONG)Rng->Seed;
     State->Key.Y = (ULONG)(Rng->Seed >> 32);
     State->Counter.X = (ULONG)(Rng->Offset >> 2);
