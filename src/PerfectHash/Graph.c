@@ -6480,10 +6480,8 @@ End:
         // Exhaustion closes admission only.  Finish the budget after
         // the last draw, before the outer Chm01 callback can signal
         // success or failure.  For projected keys the callback itself
-        // already performs this step.  If a callback never enters
-        // the loop due to a stop, the stop path has already closed
-        // admission and recorded the time.  In that case there is
-        // no budget or resize left to finalize.
+        // already performs this step. If a late callback skips the
+        // loop, the last callback finalizes any completed timed budget.
         //
 
         if (--Context->RemainingBestGraphWorkers == 0 &&
@@ -7705,6 +7703,8 @@ PhFinishProjectedAttempts(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
+    BOOLEAN BudgetReached;
+
     if (StopSolving(Context)) {
         return FALSE;
     }
@@ -7742,9 +7742,16 @@ PhFinishProjectedAttempts(
         }
     }
 
-    if (Context->FinishedCount ||
-        Context->State.FixedAttemptsReached ||
-        Context->State.MaxAttemptsReached) {
+    //
+    // Publish the stop before the last callback wakes the console
+    // with a success or failure event. All admitted draws have retired.
+    //
+
+    BudgetReached = (Context->State.FixedAttemptsReached ||
+                     Context->State.MaxAttemptsReached);
+    if (BudgetReached && GraphRetainsCpuWinner(Context)) {
+        SetStopSolving(Context);
+    } else if (BudgetReached || Context->FinishedCount) {
         PerfectHashContextEndSolveTimers(Context);
     }
     return FALSE;

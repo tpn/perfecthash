@@ -325,6 +325,7 @@ Routine Description:
 --*/
 {
     BOOLEAN LastCallback;
+    BOOLEAN DeferTimer = FALSE;
 
     //
     // Standalone graph registration has no live solve, admission lock
@@ -350,12 +351,13 @@ Routine Description:
                     !InterlockedCompareExchange(&Context->RemainingSolverLoops,
                                                 0,
                                                 0));
-    if ((Expired || (LastCallback && Context->SolveDeadlineMilliseconds)) &&
+    if ((Expired || (RequestStop && Context->SolveDeadlineMilliseconds)) &&
         GraphRetainsCpuWinner(Context) &&
         !Context->State.UserRequestedResize &&
         WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
             WAIT_TIMEOUT) {
         BOOLEAN Complete;
+        BOOLEAN LateTimeout;
 
         Complete = PerfectHashContextBudgetComplete(Context);
         if (Expired && (Complete || Context->SolveEndCounter.QuadPart)) {
@@ -373,10 +375,18 @@ Routine Description:
         // reached on the last draw, just as in an untimed search.
         //
 
-        if (!Expired && Complete &&
-            (!StopSolving(Context) ||
-             WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
-                 WAIT_OBJECT_0)) {
+        LateTimeout = (Complete &&
+                       WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
+                                           0) == WAIT_OBJECT_0);
+
+        //
+        // Acceptance precedes assignment. Close admission immediately,
+        // but leave the clock running until the winner is ready.
+        //
+
+        DeferTimer = (LateTimeout && !LastCallback);
+        if (LastCallback && Complete &&
+            (!StopSolving(Context) || LateTimeout)) {
             if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
                 LeaveCriticalSection(&Context->SolveLimitCriticalSection);
                 SYS_ERROR(ResetEvent);
@@ -413,7 +423,8 @@ Routine Description:
         InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
     }
 
-    if ((!RequestStop || Expired || !FirstSolvedGraphWins(Context)) &&
+    if (!DeferTimer &&
+        (!RequestStop || Expired || !FirstSolvedGraphWins(Context)) &&
         Context->Frequency.QuadPart &&
         !Context->SolveEndCounter.QuadPart) {
         CONTEXT_CAPTURE_TIMERS(Solve);
@@ -1948,6 +1959,16 @@ Return Value:
     //
 
     WaitForThreadpoolWorkCallbacks(Context->MainWork, CancelPending);
+
+    //
+    // A ranking stop can cancel queued callbacks, so the last active
+    // worker may never see RemainingSolverLoops reach zero. Finish
+    // any deferred timer now that all assignments have completed.
+    //
+
+    if (Context->SolveDeadlineMilliseconds && GraphRetainsCpuWinner(Context)) {
+        PerfectHashContextEndSolveTimers(Context);
+    }
 
     //
     // Chm02 reserves a solution number before GPU assignment. A worker

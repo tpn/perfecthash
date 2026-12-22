@@ -819,7 +819,7 @@ UnexpectedLoadInfo(
 static
 HRESULT
 STDAPICALLTYPE
-CheckExpiredWinner(
+CheckDeadlineExit(
     _In_ PGRAPH Graph
     )
 {
@@ -828,9 +828,17 @@ CheckExpiredWinner(
 
     Context = Graph->Info->Context;
     Result = GraphEnterSolvingLoop(Graph);
+
+    //
+    // The outer callback can wake the console as soon as we return.
+    // A completed budget must already have published the stop, while
+    // a winner that ran out of time must also signal the timeout.
+    //
+
     if (!StopSolving(Context) ||
-        WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
-            WAIT_OBJECT_0) {
+        (DeadlineMode == DeadlineAfterWinner &&
+         WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
+             WAIT_OBJECT_0)) {
         InterlockedIncrement(&Timeouts);
     }
     return Result;
@@ -895,6 +903,9 @@ DelaySecondWorker(
             InterlockedIncrement(&Timeouts);
         }
         SetStopSolving(Graph->Context);
+        if (Graph->Context->SolveEndCounter.QuadPart) {
+            InterlockedIncrement(&Timeouts);
+        }
     } else if (GraphShouldWeContinueTryingToSolve(Graph)) {
         InterlockedIncrement(&Timeouts);
     }
@@ -1250,8 +1261,10 @@ Search(
     OriginalEnter = GraphInterface.EnterSolvingLoop;
     if (Solve == FailAtDeadline && Context->MaximumConcurrency == 2) {
         GraphInterface.EnterSolvingLoop = DelaySecondWorker;
-    } else if (Mode == DeadlineAfterWinner) {
-        GraphInterface.EnterSolvingLoop = CheckExpiredWinner;
+    } else if (Mode == DeadlineAfterWinner ||
+               (Mode == DeadlineAfterFailure &&
+                !Keys->State.HasNewProjection)) {
+        GraphInterface.EnterSolvingLoop = CheckDeadlineExit;
     }
     OriginalSolve = GraphInterface.Solve;
     GraphInterface.Solve = (Mode == ResizeAfterWinner &&
@@ -1288,6 +1301,7 @@ Search(
     if (Mode == DeadlineAfterFailure) {
         if (UnexpectedAdmission || Timeouts ||
             (Context->MaximumConcurrency == 2 && Entries != 2) ||
+            !Context->SolveEndCounter.QuadPart ||
             Result != PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ||
             !Context->State.FixedAttemptsReached ||
             Context->Attempts != 1 || Context->FailedAttempts != 1 ||
