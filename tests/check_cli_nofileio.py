@@ -265,17 +265,23 @@ with tempfile.TemporaryDirectory() as tmp:
               "--GraphImpl=1", "--AttemptsBeforeTableResize=64",
               "--Rng=Philox43210", "--RngSeed=2", hash_name=name)
 
-    # A fixed XOR shift or rotation produces 0x40000000 and 0xc0000000.
-    # Any odd final factor permutes the pair, forcing a loop or a
-    # repeated undirected edge unless the two banks are disjoint.
+    # Both legs present 0x40000000 and 0xc0000000 to an odd final
+    # factor. Each leg permutes the pair, forcing a loop or repeated
+    # undirected edge unless the two banks are disjoint.
     orbit = root / "Orbit.txt"
-    for name, factors, first in (("XorShiftMultiplyRX", "0,0", 0x7fffffff),
-                                 ("MultiplyXorShiftMultiplyRX", "1,1", 0x7fffffff),
-                                 ("Mulshrolate4RX", "1,1", 0x80000000)):
-        orbit.write_text(f"{first:#x}\n{first + 1:#x}\n")
-        solve(create, orbit, root / f"orbit-{name}", "--NoFileIo",
-              f"--Seeds={factors},0x010100", "--FixedAttempts=1",
-              hash_name=name, expected_draws=(1, 1))
+    cases = (
+        ("XorShiftMultiplyRX", "0,0,0x010100", 0x7fffffff, 0x80000000, 1),
+        ("XorShiftMultiplyRX", "0,0,0x010100", 0x7fffffff, 0x80000000, 2),
+        ("MultiplyXorShiftMultiplyRX", "1,1,0x010100", 0x7fffffff, 0x80000000, 1),
+        ("Mulshrolate4RX", "1,1,0x010100", 0x80000000, 0x80000001, 1),
+        ("MultiplyXorShiftMultiplyRX", "2,2,0x040400", 0x22222222, 0x66666666, 1),
+        ("Mulshrolate4RX", "2,6,0x202000", 0x20000000, 0x60000000, 1),
+    )
+    for case, (name, seeds, first, second, attempts) in enumerate(cases):
+        orbit.write_text(f"{first:#x}\n{second:#x}\n")
+        solve(create, orbit, root / f"orbit-{case}", "--NoFileIo",
+              f"--Seeds={seeds}", f"--FixedAttempts={attempts}",
+              hash_name=name, expected_draws=(attempts, attempts))
 
     # The final even factor discards all variable bits of the shifted
     # odd product. The first leg also always leaves the high bit alone.

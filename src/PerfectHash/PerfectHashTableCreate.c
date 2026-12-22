@@ -412,17 +412,20 @@ PhFinalProductIsFixed(
 }
 
 //
-// A shared odd multiplier followed by a fixed nonzero XOR shift or
-// rotation preserves distinct keys. Check the classes presented to
-// the final multipliers, which can differ from the input classes.
+// Count edges whose two inputs to the final odd multipliers have
+// the same lowest set bit. Both endpoints then come from the same
+// bounded class. This also holds for even first multipliers, which
+// may have mapped multiple keys to the same pair of inputs.
 //
 
 static
 BOOLEAN
 PhHasTransformedOrbit(
     _In_ PPERFECT_HASH_KEYS Keys,
-    _In_ ULONG Multiplier,
-    _In_ ULONG Shift,
+    _In_ ULONG Multiplier1,
+    _In_ ULONG Multiplier2,
+    _In_ ULONG Shift1,
+    _In_ ULONG Shift2,
     _In_ BOOLEAN XorShift
     )
 {
@@ -431,14 +434,18 @@ PhHasTransformedOrbit(
     PULONG Words = (PULONG)Keys->KeyArrayBaseAddress;
 
     for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
-        ULONG Word = Words[Index] * Multiplier;
+        ULONG Word1 = Words[Index] * Multiplier1;
+        ULONG Word2 = Words[Index] * Multiplier2;
 
         if (XorShift) {
-            Word ^= Word >> Shift;
+            Word1 ^= Word1 >> Shift1;
+            Word2 ^= Word2 >> Shift2;
         } else {
-            Word = RotateRight32(Word, Shift);
+            Word1 = RotateRight32(Word1, Shift1);
+            Word2 = RotateRight32(Word2, Shift2);
         }
-        if (PhCompletesOrbit(Word, 31, Counts)) {
+        if ((Word1 & (0u - Word1)) == (Word2 & (0u - Word2)) &&
+            PhSaturatesOrbit(Word1, 31, Counts)) {
             return TRUE;
         }
     }
@@ -676,27 +683,26 @@ PhSeedsForceCycle(
         FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
 
-        if (!Split && First && Second && BothOdd &&
-            ((First ^ Second) & 31u) == 0) {
-            ULONG Shift = First & 31u;
-            ULONG Multiplier = TwoMultiplies ? Values[0] : 1;
-            BOOLEAN SameInput = (TwoMultiplies ?
-                                 (Multiplier && Multiplier == Values[1]) :
-                                 XorShift);
-            BOOLEAN FinalOdd = (
-                !TwoMultiplies ||
+        if (!Split && First && Second) {
+            BOOLEAN FinalOdd = (TwoMultiplies ?
                 (((Values[3] & 1u) || (!Values[3] && NormalizedOnly)) &&
-                 ((Values[4] & 1u) || (!Values[4] && NormalizedOnly)))
+                 ((Values[4] & 1u) || (!Values[4] && NormalizedOnly))) :
+                BothOdd
             );
 
             //
-            // XorShiftMultiplyRX starts with the key. A two-product
-            // hash needs the same pinned first multiplier on both legs
-            // to present identical inputs to the final multipliers.
+            // XorShiftMultiplyRX starts with the key itself. With two
+            // products, the first factor on each leg must be pinned.
             //
 
-            if (Shift && SameInput && FinalOdd &&
-                PhHasTransformedOrbit(Keys, Multiplier, Shift, XorShift)) {
+            if (FinalOdd &&
+                (TwoMultiplies ? (Values[0] && Values[1]) : XorShift) &&
+                PhHasTransformedOrbit(Keys,
+                                      TwoMultiplies ? Values[0] : 1,
+                                      TwoMultiplies ? Values[1] : 1,
+                                      First & 31u,
+                                      Second & 31u,
+                                      XorShift)) {
                 return TRUE;
             }
 
@@ -706,9 +712,10 @@ PhSeedsForceCycle(
             // final multipliers can differ if both are odd.
             //
 
-            if (HasCompleteOrbit &&
+            if (BothOdd && HasCompleteOrbit &&
+                ((First ^ Second) & 31u) == 0 &&
                 HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
-                if (TwoMultiplies && !XorShift && !Shift) {
+                if (TwoMultiplies && !XorShift && !(First & 31u)) {
                     if (FinalOdd) {
                         return TRUE;
                     }

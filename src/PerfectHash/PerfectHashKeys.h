@@ -83,13 +83,14 @@ typedef PERFECT_HASH_KEYS_STATE *PPERFECT_HASH_KEYS_STATE;
 // zeros. A complete class gives both legs the same vertex set under
 // a common shift, so the graph has at most as many vertices as edges.
 // The smallest classes are the high bit and the pair at one and three
-// quarters of the key domain. The input contains distinct keys.
+// quarters of the key domain. Repeated inputs to a multiplier also
+// count as separate edges and cannot increase the vertex bound.
 //
 
 static
 inline
 BOOLEAN
-PhCompletesOrbit(
+PhSaturatesOrbit(
     _In_ ULONGLONG Key,
     _In_ ULONG HighBit,
     _Inout_updates_(HighBit + 1) PULONG Counts
@@ -121,7 +122,7 @@ PhHasCompleteOrbit(
     for (Index = 0; Index < Count; Index++) {
         Key = Native ? ((const ULONGLONG *)Array)[Index] :
                        ((const ULONG *)Array)[Index];
-        if (PhCompletesOrbit(Key, HighBit, Counts)) {
+        if (PhSaturatesOrbit(Key, HighBit, Counts)) {
             return TRUE;
         }
     }
