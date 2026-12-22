@@ -58,7 +58,9 @@ typedef enum _SEARCH_MODE {
     SolutionLimit,
     DeadlineAfterWinner,
     DeadlineAfterFailure,
+    DeadlineBeforeHash,
     DeadlineAtPublication,
+    DeadlineAtResize,
     ResizeAfterWinner
 } SEARCH_MODE;
 
@@ -292,7 +294,7 @@ static PGRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE OriginalCoverage;
 static BOOLEAN FirstWinnerUses16;
 static BOOLEAN ResizeFlagsCleared;
 static BOOLEAN UnexpectedAdmission;
-static BOOLEAN ExpireAtPeel;
+static SEARCH_MODE DeadlineMode;
 static ULONG Attempts;
 static LONG Assignments;
 static LONG Registrations;
@@ -441,6 +443,23 @@ ObserveSolve(
     return Result;
 }
 
+static
+HRESULT
+STDAPICALLTYPE
+UnexpectedAddKeys(
+    _In_ PGRAPH Graph,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) PKEY Keys
+    )
+{
+    UNREFERENCED_PARAMETER(Graph);
+    UNREFERENCED_PARAMETER(NumberOfKeys);
+    UNREFERENCED_PARAMETER(Keys);
+
+    UnexpectedAdmission = TRUE;
+    return PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+}
+
 static GRAPH_IS_ACYCLIC DeadlinePeel;
 static PGRAPH_IS_ACYCLIC OriginalDeadlinePeel;
 
@@ -455,19 +474,33 @@ FailAtDeadline(
     HRESULT Result;
 
     //
-    // Expire either during the peel or after the failed draw but
-    // before the next iteration of the loop.
+    // Expire just after seed loading, during the peel, or after
+    // the failed draw but before the next iteration of the loop.
     //
+
+    if (DeadlineMode == DeadlineBeforeHash) {
+        PGRAPH_ADD_KEYS AddKeys;
+
+        AddKeys = Graph->Vtbl->AddKeys;
+        Graph->Vtbl->AddKeys = UnexpectedAddKeys;
+        Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
+        Result = GraphSolve(Graph, NewGraph);
+        Graph->Vtbl->AddKeys = AddKeys;
+        return Result;
+    }
 
     Graph->Context->SolveDeadlineMilliseconds = GetTickCount64() + 60000ULL;
     OriginalDeadlinePeel = Graph->Vtbl->IsAcyclic;
     Graph->Vtbl->IsAcyclic = DeadlinePeel;
     Result = GraphSolve(Graph, NewGraph);
     Graph->Vtbl->IsAcyclic = OriginalDeadlinePeel;
-    if (ExpireAtPeel) {
+    if (DeadlineMode == DeadlineAtPublication) {
         return Result;
     }
     Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
+    if (DeadlineMode == DeadlineAtResize) {
+        return Result;
+    }
     if (PerfectHashContextExpireSolve(Graph->Context) ||
         WaitForSingleObject(Graph->Context->SolveTimeoutExpiredEvent, 0) !=
             WAIT_TIMEOUT) {
@@ -749,7 +782,7 @@ DeadlinePeel(
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
     HRESULT Result = PH_E_GRAPH_CYCLIC_FAILURE;
 
-    if (ExpireAtPeel) {
+    if (DeadlineMode == DeadlineAtPublication) {
         if (Context->MaximumConcurrency == 1) {
             Context->SolveDeadlineMilliseconds = GetTickCount64();
         } else {
@@ -820,7 +853,7 @@ DelaySecondWorker(
         WaitForPeer(Graph, PeerEntered);
         return GraphEnterSolvingLoop(Graph);
     }
-    if (ExpireAtPeel) {
+    if (DeadlineMode == DeadlineAtPublication) {
         PPERFECT_HASH_CONTEXT Context = Graph->Context;
 
         WaitForPeer(Graph, PeerPublishing);
@@ -1158,6 +1191,10 @@ Search(
 
         Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
         Params[8].AsULong = 2;
+    } else if (Mode == DeadlineAtResize) {
+        Params[6].AsULong = 1;
+        Params[8].Id = TableCreateParameterMaxNumberOfTableResizesId;
+        Params[8].AsULong = 0;
     } else if (Mode == ResizeAfterWinner && Solve == SolveEager) {
         Params[8].Id = TableCreateParameterInitialNumberOfTableResizesId;
         Params[8].AsULong = 1;
@@ -1208,7 +1245,7 @@ Search(
     FullScans = 0;
     Timestamps = 0;
     FirstAssignmentElapsed = 0;
-    ExpireAtPeel = (Mode == DeadlineAtPublication);
+    DeadlineMode = Mode;
     Entries = 0;
     OriginalEnter = GraphInterface.EnterSolvingLoop;
     if (Solve == FailAtDeadline && Context->MaximumConcurrency == 2) {
@@ -1230,11 +1267,16 @@ Search(
                                  &Create);
     GraphInterface.Solve = OriginalSolve;
     GraphInterface.EnterSolvingLoop = OriginalEnter;
-    if (Mode == DeadlineAtPublication) {
-        if (Timeouts || Result != PH_I_SOLVE_TIMEOUT_EXPIRED ||
+    if (Mode == DeadlineAtPublication || Mode == DeadlineBeforeHash ||
+        Mode == DeadlineAtResize) {
+        LONGLONG Failures = (Mode == DeadlineAtResize ? 1 : 0);
+
+        if (UnexpectedAdmission || Timeouts ||
+            Result != PH_I_SOLVE_TIMEOUT_EXPIRED ||
             (Context->MaximumConcurrency == 2 && Peels != 2) ||
             Context->State.FixedAttemptsReached || Context->Attempts != 1 ||
-            Context->FailedAttempts || Context->CyclicGraphFailures ||
+            Context->FailedAttempts != Failures ||
+            Context->CyclicGraphFailures != Failures ||
             Context->VertexCollisionFailures || Context->FinishedCount) {
             fprintf(stderr, "Expired draw affected the result counts\n");
             Result = E_UNEXPECTED;
@@ -1538,6 +1580,18 @@ CheckLimits(
 
     Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
     if (FAILED(Result)) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    FailAtDeadline, DeadlineBeforeHash, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    FailAtDeadline, DeadlineAtResize, &Actual);
+    if (Result != S_OK) {
         return Result;
     }
     Result = Search(Context, Keys, Geometry,

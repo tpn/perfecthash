@@ -5097,7 +5097,8 @@ GraphFinalizeCandidate(
     _Inout_ PGRAPH Graph,
     _Inout_ PBOOLEAN Deferred,
     _In_ BOOLEAN Winner,
-    _In_ BOOLEAN Equal
+    _In_ BOOLEAN Equal,
+    _Out_ PULONGLONG ElapsedMilliseconds
     )
 /*++
 
@@ -5153,7 +5154,18 @@ Routine Description:
     }
 
     if (Winner && !Graph->SolvedTime.AsULongLong) {
-        return GraphCaptureSolvedTime(Graph);
+        Result = GraphCaptureSolvedTime(Graph);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
+
+    *ElapsedMilliseconds = 0;
+    if (Winner ||
+        (!*Deferred && (EventEnabledGraphFoundEvent() ||
+                        (Equal && EventEnabledGraphFoundEqualBestEvent())))) {
+        *ElapsedMilliseconds = GetTickCount64() -
+                               Graph->Context->StartMilliseconds;
     }
     return S_OK;
 }
@@ -5436,13 +5448,12 @@ End:
     Result = GraphFinalizeCandidate(Graph,
                                     &Deferred,
                                     FoundBestGraph,
-                                    FoundEqualBestGraph);
+                                    FoundEqualBestGraph,
+                                    &ElapsedMilliseconds);
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         return Result;
     }
-    ElapsedMilliseconds = (Deferred ? 0ULL :
-                           GetTickCount64() - Context->StartMilliseconds);
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
@@ -7714,6 +7725,19 @@ PhFinishProjectedAttempts(
     if (Context->Attempts - Context->FailedAttempts == Context->FinishedCount) {
         if (!Context->FinishedCount &&
             Context->Attempts == Context->ResizeTableThreshold) {
+
+            //
+            // The last draw can retire without another loop check.
+            // An unsolved resize keeps the deadline live even when
+            // that draw also used the last attempt.
+            //
+
+            if (GraphRetainsCpuWinner(Context) &&
+                Context->SolveDeadlineMilliseconds &&
+                GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+                PerfectHashContextExpireSolve(Context);
+                return FALSE;
+            }
             return TRUE;
         }
         if (Context->FixedAttempts &&
@@ -9412,13 +9436,12 @@ End:
     Result = GraphFinalizeCandidate(Graph,
                                     &Deferred,
                                     FoundBestGraph,
-                                    FoundEqualBestGraph);
+                                    FoundEqualBestGraph,
+                                    &ElapsedMilliseconds);
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         return Result;
     }
-    ElapsedMilliseconds = (Deferred ? 0ULL :
-                           GetTickCount64() - Context->StartMilliseconds);
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
