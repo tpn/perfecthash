@@ -252,7 +252,14 @@
     <ClCompile Include="PerfectHashOnlineJit.c" />
     <ClCompile Include="PerfectHashOnlineRawdog.c" />
     <ClCompile Include="ChmOnline01RawDogEmit.c" />
-    <ClCompile Include="PilotMphf.c" />
+    <ClCompile Include="PilotMphf.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsCpp</CompileAs>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ExceptionHandling>false</ExceptionHandling>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <AdditionalOptions>/Zc:threadSafeInit- %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
     <ClCompile Include="PerfectHashNames.c" />
     <ClCompile Include="PerfectHashPath.c" />
     <ClCompile Include="PerfectHashPrimes.c" />

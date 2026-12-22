@@ -429,6 +429,18 @@ if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_ARM64 AND PERFECTHASH_HAS_RAWDOG_JI
     endforeach()
 endif()
 
+add_executable(perfecthash_pilot_parity_test PilotMphfParityTest.c)
+target_link_libraries(perfecthash_pilot_parity_test PRIVATE
+    PerfectHashOnlineCoreStatic)
+target_include_directories(perfecthash_pilot_parity_test PRIVATE
+    "${PERFECTHASH_SRC_DIR}/PerfectHash")
+# PerfectHashProject.cmake rejects 32-bit Windows before adding tests.
+# The library's /Gz calling convention only affects x86.
+add_test(NAME perfecthash_unit_tests.PilotMphfParity
+    COMMAND perfecthash_pilot_parity_test)
+set_tests_properties(perfecthash_unit_tests.PilotMphfParity PROPERTIES
+    LABELS fast ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+
 add_executable(perfecthash_pilot_concurrency_test PilotMphfConcurrencyTest.c)
 target_link_libraries(perfecthash_pilot_concurrency_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_pilot_concurrency_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)

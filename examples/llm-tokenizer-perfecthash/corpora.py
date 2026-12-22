@@ -46,7 +46,7 @@ def main():
     rows = [dict(i=i, raw=line) for i, line in enumerate(test.splitlines())]
     files["min.json"] = json.dumps(
         rows, ensure_ascii=False, separators=(",", ":")).encode()
-    paths = ["src/PerfectHash/PilotMphf.c", "src/PerfectHashCuda/PilotMphfCuda.cu",
+    paths = ["src/PerfectHash/PilotMphf.cpp", "src/PerfectHashCuda/PilotMphfCuda.cu",
              "examples/cpp-cuda-device-view-join-remap/src/main.cu",
              "examples/llm-tokenizer-perfecthash/verify.py"]
     files["code.txt"] = b"\n".join((root / p).read_bytes() for p in paths)

@@ -4,7 +4,7 @@ Copyright (c) 2026 Trent Nelson <trent@trent.me>
 
 Module Name:
 
-    PilotMphf.c
+    PilotMphf.cpp
 
 Abstract:
 
@@ -18,7 +18,36 @@ Abstract:
 
 --*/
 
+//
+// The SDK and shared C headers use C-only alignment and conversion
+// conventions, volatile fields, unused inline helpers and getenv().
+//
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4365 4505 4514 4996 5029 5220)
+#if _MSC_VER >= 1950
+// Older toolsets reject the SDK enum migration warning number.
+#pragma warning(disable: 4865)
+#endif
+#endif
+
+#include <PerfectHash/PerfectHash.h>
+
+#ifndef EXTERN_C_BEGIN
+#define EXTERN_C_BEGIN extern "C" {
+#define EXTERN_C_END }
+#endif
+
+EXTERN_C_BEGIN
 #include "PilotMphf.h"
+EXTERN_C_END
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+// Preserve the inlining and Spectre warning policy from PerfectHash.h.
+#pragma warning(disable: 4710 4711 5045)
+#endif
 
 #include <errno.h>
 #include <stdlib.h>
@@ -32,10 +61,12 @@ Abstract:
 #endif
 
 #if defined(__GNUC__) || defined(__clang__)
+#define PH_PILOT_NOINLINE __attribute__((noinline))
 #define PH_PILOT_LIKELY(Expr)   __builtin_expect(!!(Expr), 1)
 #define PH_PILOT_UNLIKELY(Expr) __builtin_expect(!!(Expr), 0)
 #define PH_PILOT_PREFETCH_L1(Addr) __builtin_prefetch((const void *)(Addr), 0, 3)
 #elif defined(_MSC_VER)
+#define PH_PILOT_NOINLINE __declspec(noinline)
 #define PH_PILOT_LIKELY(Expr)   (Expr)
 #define PH_PILOT_UNLIKELY(Expr) (Expr)
 #if defined(_M_X64) || defined(_M_IX86)
@@ -50,6 +81,7 @@ Abstract:
 #define PH_PILOT_PREFETCH_L1(Addr) ((void)(Addr))
 #endif
 #else
+#define PH_PILOT_NOINLINE
 #define PH_PILOT_LIKELY(Expr)   (Expr)
 #define PH_PILOT_UNLIKELY(Expr) (Expr)
 #define PH_PILOT_PREFETCH_L1(Addr) ((void)(Addr))
@@ -123,7 +155,7 @@ PhPilotMix64(
     return Value;
 }
 
-FORCEINLINE
+static constexpr
 uint64_t
 PhPilotCoeff64(
     _In_ uint8_t Pilot
@@ -133,6 +165,48 @@ PhPilotCoeff64(
     X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
     return X | 1ULL;
 }
+
+typedef struct _PH_PILOT_COEFF_TABLE {
+    uint64_t Values[256];
+} PH_PILOT_COEFF_TABLE;
+
+static constexpr
+PH_PILOT_COEFF_TABLE
+PhPilotMakeCoeffTable(
+    VOID
+    )
+{
+    PH_PILOT_COEFF_TABLE Table = {};
+    uint32_t Index = 0u;
+
+    for (; Index < ARRAYSIZE(Table.Values); Index++) {
+        Table.Values[Index] = PhPilotCoeff64((uint8_t)Index);
+    }
+    return Table;
+}
+
+alignas(64) static constexpr PH_PILOT_COEFF_TABLE PhPilotCoeffs =
+    PhPilotMakeCoeffTable();
+
+static constexpr
+bool
+PhPilotCoeffsAreOdd(
+    VOID
+    )
+{
+    uint32_t Index = 0u;
+
+    for (; Index < ARRAYSIZE(PhPilotCoeffs.Values); Index++) {
+        if ((PhPilotCoeffs.Values[Index] & 1ULL) == 0ULL) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static_assert(PhPilotCoeffs.Values[0] == 0x6F68261B57E7A771ULL);
+static_assert(PhPilotCoeffs.Values[255] == 0x43E4EEE575DE77D5ULL);
+static_assert(PhPilotCoeffsAreOdd());
 
 FORCEINLINE
 uint32_t
@@ -179,79 +253,108 @@ PhPilotHashSlotWithCoeff(
     return (uint32_t)(((uint64_t)Mix32 * (uint64_t)SlotsPerPart) >> 32);
 }
 
+template<bool SingleShard>
 FORCEINLINE
-VOID
+uint64_t
+PhPilotPartProduct(
+    _In_ uint64_t Hx,
+    _In_ uint32_t NumParts
+    )
+{
+    const uint64_t Top = Hx >> 32;
+
+    if constexpr (SingleShard) {
+        return Top;
+    } else {
+        return Top * NumParts;
+    }
+}
+
+//
+// The high half selects the shard.  Apply the quadratic skew to the low
+// half to concentrate keys in early buckets, placed while slots are free.
+//
+
+template<bool SingleShard>
+FORCEINLINE
+uint32_t
 PhPilotExtractPartAndBucket(
     _In_ uint64_t Hx,
     _In_ uint32_t NumParts,
     _In_ uint32_t BucketsPerPart,
-    _Out_ uint32_t *OutPart,
-    _Out_ uint32_t *OutRelBucket
+    _Out_ uint32_t *Part
     )
 {
-    const uint32_t HTop = (uint32_t)(Hx >> 32);
+    const uint64_t Product = PhPilotPartProduct<SingleShard>(Hx, NumParts);
+    const uint32_t Rem = (uint32_t)Product;
+    const uint32_t Sq = (uint32_t)(((uint64_t)Rem * Rem) >> 32);
+    const uint32_t Skew = Sq - (Sq >> 2) + (Rem >> 2);
+
+    *Part = (uint32_t)(Product >> 32);
+    return (uint32_t)(((uint64_t)Skew * BucketsPerPart) >> 32);
+}
+
+template<bool SingleShard>
+FORCEINLINE
+uint32_t
+PhPilotExtractRelBucket(
+    _In_ uint64_t Hx,
+    _In_ uint32_t NumParts,
+    _In_ uint32_t BucketsPerPart
+    )
+{
     uint32_t Part;
-    uint32_t Rem;
-    uint32_t Sq;
-    uint32_t Skew;
 
-    if (NumParts == 1u) {
-        Part = 0u;
-        Rem = HTop;
-    } else {
-        const uint64_t PartProd = (uint64_t)HTop * (uint64_t)NumParts;
-        Part = (uint32_t)(PartProd >> 32);
-        Rem = (uint32_t)PartProd;
-    }
+    return PhPilotExtractPartAndBucket<SingleShard>(
+        Hx, NumParts, BucketsPerPart, &Part
+    );
+}
 
-    //
-    // PtrHash-style branch-free skewed bucket mapping: y = 0.75 * x^2 + 0.25 * x
-    // concentrates ~60% of keys into early dense buckets (placed when the shard
-    // is mostly empty) while leaving late buckets sparse (mostly size 1-2).
-    //
+template<bool SingleShard, typename KeyType>
+FORCEINLINE
+PH_PILOT_RING_ENTRY
+PhPilotLocate(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ KeyType Key
+    )
+{
+    const uint64_t Hx = PhPilotMix64(Key ^ Table->GlobalSeed);
+    uint32_t Part;
+    const uint32_t Bucket = PhPilotExtractPartAndBucket<SingleShard>(
+        Hx,
+        Table->NumParts,
+        Table->BucketsPerPart,
+        &Part
+    );
+    const uint64_t GlobalBucket =
+        (uint64_t)Part * Table->BucketsPerPart + Bucket;
 
-    Sq = (uint32_t)(((uint64_t)Rem * (uint64_t)Rem) >> 32);
-    Skew = Sq - (Sq >> 2) + (Rem >> 2);
-    *OutPart = Part;
-    *OutRelBucket =
-        (uint32_t)(((uint64_t)Skew * (uint64_t)BucketsPerPart) >> 32);
+    return { Hx, GlobalBucket, Part, 0u };
 }
 
 FORCEINLINE
 uint32_t
-PhPilotLookupCore(
+PhPilotResolve(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
-    _In_ uint64_t Key64
+    _In_ const PH_PILOT_RING_ENTRY *Entry
     )
 {
-    uint32_t Part;
-    uint32_t RelBucket;
-    uint64_t GlobalBucket;
-    uint8_t Pilot;
-    uint32_t RelSlot;
-    uint64_t GlobalSlot;
-    const uint64_t Hx = PhPilotMix64(Key64 ^ Table->GlobalSeed);
+    const uint8_t Pilot = Table->Pilots[Entry->GlobalBucket];
+    const uint32_t Relative = PhPilotHashSlotWithCoeff(
+        Entry->Hx,
+        PhPilotCoeffs.Values[Pilot],
+        Table->SlotsPerPart
+    );
+    const uint64_t Slot =
+        (uint64_t)Entry->Part * Table->SlotsPerPart + Relative;
 
-    PhPilotExtractPartAndBucket(Hx,
-                                Table->NumParts,
-                                Table->BucketsPerPart,
-                                &Part,
-                                &RelBucket);
-
-    GlobalBucket =
-        (uint64_t)Part * (uint64_t)Table->BucketsPerPart + (uint64_t)RelBucket;
-    Pilot = Table->Pilots[GlobalBucket];
-    RelSlot = PhPilotHashSlotWithCoeff(Hx,
-                                       PhPilotCoeff64(Pilot),
-                                       Table->SlotsPerPart);
-    GlobalSlot =
-        (uint64_t)Part * (uint64_t)Table->SlotsPerPart + (uint64_t)RelSlot;
-
-    if (PH_PILOT_LIKELY(GlobalSlot < Table->NumberOfKeys)) {
-        return (uint32_t)GlobalSlot;
+    if (PH_PILOT_LIKELY(Slot < Table->NumberOfKeys)) {
+        return (uint32_t)Slot;
     }
-    return Table->Remap[GlobalSlot - Table->NumberOfKeys];
+    return Table->Remap[Slot - Table->NumberOfKeys];
 }
+
+EXTERN_C_BEGIN
 
 uint32_t
 PhPilotResolveConcurrency(
@@ -297,6 +400,8 @@ PhPilotSelectProcessorGroupWeighted(
 
     return BestGroup;
 }
+
+EXTERN_C_END
 
 static
 VOID
@@ -386,12 +491,11 @@ VOID
 typedef struct _PH_PILOT_BUILD_SHARED {
     const void *Keys;
     uint64_t NumberOfKeys;
-    uint32_t KeySizeInBytes;
     uint32_t NumParts;
     uint32_t BucketsPerPart;
     uint32_t SlotsPerPart;
     uint32_t ThreadCount;
-    uint32_t RowStride;
+    size_t RowStride;
     uint64_t GlobalSeed;
     uint32_t *ThreadPartCounts;
     uint32_t *ThreadPartOffsets;
@@ -399,11 +503,19 @@ typedef struct _PH_PILOT_BUILD_SHARED {
     uint64_t *AllPartHx;
     uint8_t *Pilots;
     uint64_t *GlobalOccupiedWords;
+#ifdef _MSC_VER
+    // Workers share this state by address. No implicit copies are used.
+#pragma warning(push)
+#pragma warning(disable: 5220)
+#endif
     volatile LONG NextPart;
     volatile LONG AbortFlag;
     volatile LONG FirstError;
     volatile LONG ObservedGroupMaskLo;
     volatile LONG ObservedGroupMaskHi;
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
     uint32_t Generation;
     uint32_t Pending;
     uint32_t Reserved;
@@ -554,31 +666,191 @@ PhPilotHasDuplicates(
     return FALSE;
 }
 
+typedef struct _PH_PILOT_BUCKET {
+    const uint64_t *Hx;
+    uint64_t *Occupied;
+    uint32_t *Owners;
+    uint32_t SlotsPerPart;
+    uint32_t Bucket;
+    uint32_t Size;
+    uint32_t StartPilot;
+} PH_PILOT_BUCKET, *PPH_PILOT_BUCKET;
+
+FORCEINLINE
+BOOLEAN
+PhPilotSlotOccupied(
+    _In_ const PH_PILOT_BUCKET *Probe,
+    _In_ uint32_t Slot
+    )
+{
+    return (Probe->Occupied[Slot >> 6] & (1ULL << (Slot & 63u))) != 0;
+}
+
+FORCEINLINE
+VOID
+PhPilotClaimSlot(
+    _In_ const PH_PILOT_BUCKET *Probe,
+    _In_ uint32_t Slot
+    )
+{
+    Probe->Occupied[Slot >> 6] |= 1ULL << (Slot & 63u);
+    Probe->Owners[Slot] = Probe->Bucket;
+}
+
 //
-// Solve a single shard.  The histogram has already rejected overflowing
-// shards.  S_FALSE asks the caller to retry with a new global seed.
+// Keep the hashes live across failed probes.  Only publish slots after
+// checking both the occupancy bitmap and collisions within this bucket.
+//
+
+template<uint32_t FixedSz>
+FORCEINLINE
+BOOLEAN
+PhPilotTryPlaceFixedBucket(
+    _In_ const PH_PILOT_BUCKET *Probe,
+    _Inout_ uint8_t *PlacedPilot
+    )
+{
+    static_assert(FixedSz >= 1u && FixedSz <= 4u);
+    const uint64_t Hx0 = Probe->Hx[0];
+    const uint64_t Hx1 = FixedSz >= 2u ? Probe->Hx[1] : 0;
+    const uint64_t Hx2 = FixedSz >= 3u ? Probe->Hx[2] : 0;
+    const uint64_t Hx3 = FixedSz >= 4u ? Probe->Hx[3] : 0;
+    const uint32_t Slots = Probe->SlotsPerPart;
+    uint32_t Step;
+
+    for (Step = 0; Step < 256u; Step++) {
+        const uint8_t Pilot = (uint8_t)(Probe->StartPilot + Step);
+        const uint64_t Coeff = PhPilotCoeffs.Values[Pilot];
+        const uint32_t Slot0 = PhPilotHashSlotWithCoeff(Hx0, Coeff, Slots);
+        uint32_t Slot1;
+        uint32_t Slot2;
+        uint32_t Slot3;
+
+        if (PhPilotSlotOccupied(Probe, Slot0)) {
+            continue;
+        }
+        if constexpr (FixedSz >= 2u) {
+            Slot1 = PhPilotHashSlotWithCoeff(Hx1, Coeff, Slots);
+            if (PhPilotSlotOccupied(Probe, Slot1) || Slot1 == Slot0) {
+                continue;
+            }
+        }
+        if constexpr (FixedSz >= 3u) {
+            Slot2 = PhPilotHashSlotWithCoeff(Hx2, Coeff, Slots);
+            if (PhPilotSlotOccupied(Probe, Slot2) ||
+                Slot2 == Slot0 || Slot2 == Slot1) {
+                continue;
+            }
+        }
+        if constexpr (FixedSz >= 4u) {
+            Slot3 = PhPilotHashSlotWithCoeff(Hx3, Coeff, Slots);
+            if (PhPilotSlotOccupied(Probe, Slot3) ||
+                Slot3 == Slot0 || Slot3 == Slot1 || Slot3 == Slot2) {
+                continue;
+            }
+        }
+
+        PhPilotClaimSlot(Probe, Slot0);
+        if constexpr (FixedSz >= 2u) {
+            PhPilotClaimSlot(Probe, Slot1);
+        }
+        if constexpr (FixedSz >= 3u) {
+            PhPilotClaimSlot(Probe, Slot2);
+        }
+        if constexpr (FixedSz >= 4u) {
+            PhPilotClaimSlot(Probe, Slot3);
+        }
+        *PlacedPilot = Pilot;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+//
+// Keep the caller's eviction state out of the probe loop's register set.
+//
+
+static
+PH_PILOT_NOINLINE
+BOOLEAN
+PhPilotTryPlaceBucket(
+    _In_ const PH_PILOT_BUCKET *Probe,
+    _Inout_ uint8_t *PlacedPilot
+    )
+{
+    const uint32_t Size = Probe->Size;
+    uint32_t CandSlots[PH_PILOT_MAX_BUCKET_KEYS];
+    uint32_t Step;
+    uint32_t Index;
+    uint32_t Previous;
+
+    switch (Size) {
+        case 1:
+            return PhPilotTryPlaceFixedBucket<1>(Probe, PlacedPilot);
+        case 2:
+            return PhPilotTryPlaceFixedBucket<2>(Probe, PlacedPilot);
+        case 3:
+            return PhPilotTryPlaceFixedBucket<3>(Probe, PlacedPilot);
+        case 4:
+            return PhPilotTryPlaceFixedBucket<4>(Probe, PlacedPilot);
+    }
+
+    for (Step = 0; Step < 256u; Step++) {
+        const uint8_t Pilot = (uint8_t)(Probe->StartPilot + Step);
+        const uint64_t Coeff = PhPilotCoeffs.Values[Pilot];
+
+        for (Index = 0; Index < Size; Index++) {
+            const uint32_t Slot = PhPilotHashSlotWithCoeff(
+                Probe->Hx[Index],
+                Coeff,
+                Probe->SlotsPerPart
+            );
+
+            if (PhPilotSlotOccupied(Probe, Slot)) {
+                break;
+            }
+            for (Previous = 0; Previous < Index; Previous++) {
+                if (PH_PILOT_UNLIKELY(CandSlots[Previous] == Slot)) {
+                    break;
+                }
+            }
+            if (Previous != Index) {
+                break;
+            }
+            CandSlots[Index] = Slot;
+        }
+
+        if (Index == Size) {
+            for (Index = 0; Index < Size; Index++) {
+                PhPilotClaimSlot(Probe, CandSlots[Index]);
+            }
+            *PlacedPilot = Pilot;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
+// Keep the placement and eviction search shared by both shard layouts.
 //
 
 static
 HRESULT
-PhPilotSolvePart(
+PhPilotPlaceBuckets(
     _Inout_ PPH_PILOT_THREAD_TASK Task,
     _In_ uint32_t PartIndex,
-    _In_reads_(PartKeyCount) const uint64_t *PartHx,
-    _In_ uint32_t PartKeyCount,
-    _Out_writes_(Task->Shared->BucketsPerPart) uint8_t *PartPilots,
-    _Out_writes_((Task->Shared->SlotsPerPart + 63u) / 64u)
+    _In_ uint32_t MaxBucketSize,
+    _Inout_updates_(Task->Shared->BucketsPerPart) uint8_t *PartPilots,
+    _Inout_updates_((Task->Shared->SlotsPerPart + 63u) / 64u)
         uint64_t *PartOccupiedWords
     )
 {
     PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
-    const uint32_t NumParts = Shared->NumParts;
     const uint32_t BucketsPerPart = Shared->BucketsPerPart;
     const uint32_t SlotsPerPart = Shared->SlotsPerPart;
     const uint64_t GlobalSeed = Shared->GlobalSeed;
-    const size_t OccWordCount = (size_t)((SlotsPerPart + 63u) / 64u);
-    uint32_t *BucketOffsets = Task->BucketOffsets;
-    uint32_t *BucketCursor = Task->BucketCursor;
+    const uint32_t *BucketOffsets = Task->BucketOffsets;
     uint64_t *SortedHx = Task->SortedHx;
     uint32_t *SortedBuckets = Task->SortedBuckets;
     uint32_t *SlotOwner = Task->SlotOwner;
@@ -586,16 +858,15 @@ PhPilotSolvePart(
     uint32_t *EvictQueue = Task->EvictQueue;
     uint32_t SizeHist[PH_PILOT_MAX_BUCKET_KEYS + 2];
     uint32_t SizeOffsets[PH_PILOT_MAX_BUCKET_KEYS + 2];
-    uint32_t TabuRing[8] = {
-        0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu,
-        0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu
-    };
-    uint32_t Index;
+    uint32_t TabuRing[8];
+    uint32_t *Weights = Task->BucketCursor;
+    constexpr uint32_t Recent = 1u << 16;
+    static_assert(PH_PILOT_MAX_BUCKET_KEYS * PH_PILOT_MAX_BUCKET_KEYS <
+                  Recent);
     uint32_t BucketIndex;
     uint32_t Outer;
     uint32_t Inner;
     uint32_t TargetSize;
-    uint32_t MaxBucketSize;
     uint32_t NonEmptyBuckets;
     uint32_t Running;
     uint32_t QueueCap;
@@ -604,61 +875,6 @@ PhPilotSolvePart(
     uint64_t RngState;
     uint32_t TabuPos;
     uint32_t OrderIdx;
-    uint64_t Coeffs[256];
-
-    memset(PartPilots, 0, BucketsPerPart * sizeof(uint8_t));
-    memset(PartOccupiedWords, 0, OccWordCount * sizeof(uint64_t));
-
-    if (PartKeyCount == 0u) {
-        return S_OK;
-    }
-
-    memset(BucketOffsets, 0, (BucketsPerPart + 1u) * sizeof(uint32_t));
-    memset(BucketPlaced, 0, BucketsPerPart * sizeof(uint8_t));
-
-    //
-    // Pass 1: Histogram bucket sizes within this shard.
-    //
-
-    for (Index = 0; Index < PartKeyCount; Index++) {
-        uint32_t PartIgnored;
-        uint32_t RelBucket;
-        PhPilotExtractPartAndBucket(PartHx[Index],
-                                    NumParts,
-                                    BucketsPerPart,
-                                    &PartIgnored,
-                                    &RelBucket);
-        BucketOffsets[RelBucket + 1u]++;
-    }
-
-    MaxBucketSize = 0u;
-    for (BucketIndex = 0; BucketIndex < BucketsPerPart; BucketIndex++) {
-        const uint32_t Sz = BucketOffsets[BucketIndex + 1u];
-        if (Sz > MaxBucketSize) {
-            MaxBucketSize = Sz;
-        }
-        BucketOffsets[BucketIndex + 1u] += BucketOffsets[BucketIndex];
-    }
-
-    memcpy(BucketCursor,
-           BucketOffsets,
-           ((size_t)BucketsPerPart + 1u) * sizeof(uint32_t));
-
-    //
-    // Pass 2: Group keys contiguously by bucket.
-    //
-
-    for (Index = 0; Index < PartKeyCount; Index++) {
-        uint32_t PartIgnored;
-        uint32_t RelBucket;
-        const uint64_t Hx = PartHx[Index];
-        PhPilotExtractPartAndBucket(Hx,
-                                    NumParts,
-                                    BucketsPerPart,
-                                    &PartIgnored,
-                                    &RelBucket);
-        SortedHx[BucketCursor[RelBucket]++] = Hx;
-    }
 
     //
     // PhPilotMix64 is bijective.  Check for exact duplicates even when
@@ -686,6 +902,7 @@ PhPilotSolvePart(
                 }
             }
         }
+        Weights[BucketIndex] = Sz * Sz;
         SizeHist[Sz]++;
         NonEmptyBuckets++;
     }
@@ -702,15 +919,6 @@ PhPilotSolvePart(
         if (Sz > 0u) {
             SortedBuckets[SizeOffsets[Sz]++] = BucketIndex;
         }
-    }
-
-    //
-    // All candidate pilots use the same 256 coefficients.  Cache them
-    // for the search instead of multiplying on every probe.
-    //
-
-    for (Index = 0; Index < 256u; Index++) {
-        Coeffs[Index] = PhPilotCoeff64((uint8_t)Index);
     }
 
     memset(SlotOwner, 0xFF, (size_t)SlotsPerPart * sizeof(uint32_t));
@@ -745,12 +953,10 @@ PhPilotSolvePart(
             uint32_t Start;
             uint32_t Sz;
             const uint64_t *BHx;
-            uint8_t StartPilot;
-            BOOLEAN Placed;
+            PH_PILOT_BUCKET Probe;
             uint32_t BestCost;
             uint8_t BestPilot;
             uint32_t BestSlots[PH_PILOT_MAX_BUCKET_KEYS];
-            BOOLEAN FoundValidPilot;
             uint8_t EvictStartPilot;
             uint32_t Step;
             uint32_t KeyOffset;
@@ -767,82 +973,12 @@ PhPilotSolvePart(
             Sz = BucketOffsets[Bucket + 1u] - Start;
             BHx = &SortedHx[Start];
 
-            RngState = RngState * 6364136223846793005ULL + 1442695040888963407ULL;
-            StartPilot = (uint8_t)(RngState >> 56);
-            Placed = FALSE;
-
-            if (Sz == 1u) {
-                //
-                // Fast path for size-1 buckets (~40% of buckets, >80% of tail).
-                //
-                const uint64_t Hx0 = BHx[0];
-                for (Step = 0; Step < 256u; Step++) {
-                    const uint8_t Pilot = (uint8_t)(StartPilot + Step);
-                    const uint32_t Slot = PhPilotHashSlotWithCoeff(
-                        Hx0,
-                        Coeffs[Pilot],
-                        SlotsPerPart
-                    );
-                    const uint64_t Mask = 1ULL << (Slot & 63u);
-                    if ((PartOccupiedWords[Slot >> 6] & Mask) == 0ULL) {
-                        PartOccupiedWords[Slot >> 6] |= Mask;
-                        SlotOwner[Slot] = Bucket;
-                        PartPilots[Bucket] = Pilot;
-                        BucketPlaced[Bucket] = 1u;
-                        TabuRing[TabuPos++ & 7u] = Bucket;
-                        Placed = TRUE;
-                        break;
-                    }
-                }
-            } else {
-                uint32_t CandSlots[PH_PILOT_MAX_BUCKET_KEYS];
-                uint32_t PrevOffset;
-
-                for (Step = 0; Step < 256u; Step++) {
-                    const uint8_t Pilot = (uint8_t)(StartPilot + Step);
-                    const uint64_t Coeff = Coeffs[Pilot];
-                    BOOLEAN Ok = TRUE;
-
-                    for (KeyOffset = 0; KeyOffset < Sz; KeyOffset++) {
-                        const uint32_t Slot = PhPilotHashSlotWithCoeff(
-                            BHx[KeyOffset],
-                            Coeff,
-                            SlotsPerPart
-                        );
-                        if ((PartOccupiedWords[Slot >> 6] &
-                             (1ULL << (Slot & 63u))) != 0ULL) {
-                            Ok = FALSE;
-                            break;
-                        }
-                        for (PrevOffset = 0; PrevOffset < KeyOffset; PrevOffset++) {
-                            if (PH_PILOT_UNLIKELY(CandSlots[PrevOffset] == Slot)) {
-                                Ok = FALSE;
-                                break;
-                            }
-                        }
-                        if (!Ok) {
-                            break;
-                        }
-                        CandSlots[KeyOffset] = Slot;
-                    }
-
-                    if (Ok) {
-                        for (KeyOffset = 0; KeyOffset < Sz; KeyOffset++) {
-                            const uint32_t Slot = CandSlots[KeyOffset];
-                            PartOccupiedWords[Slot >> 6] |= (1ULL << (Slot & 63u));
-                            SlotOwner[Slot] = Bucket;
-                        }
-                        PartPilots[Bucket] = Pilot;
-                        BucketPlaced[Bucket] = 1u;
-                        TabuRing[TabuPos++ & 7u] = Bucket;
-                        Placed = TRUE;
-                        break;
-                    }
-                }
-            }
-
-            if (Placed) {
-                continue;
+            RngState = RngState * 6364136223846793005ULL +
+                       1442695040888963407ULL;
+            Probe = { BHx, PartOccupiedWords, SlotOwner, SlotsPerPart,
+                      Bucket, Sz, (uint8_t)(RngState >> 56) };
+            if (PhPilotTryPlaceBucket(&Probe, &PartPilots[Bucket])) {
+                goto Placed;
             }
 
             //
@@ -857,86 +993,70 @@ PhPilotSolvePart(
                 return S_FALSE;
             }
 
-            BestCost = 0xFFFFFFFFu;
+            BestCost = UINT32_MAX;
             BestPilot = 0u;
-            FoundValidPilot = FALSE;
 
-            RngState = RngState * 6364136223846793005ULL + 1442695040888963407ULL;
+            RngState = RngState * 6364136223846793005ULL +
+                       1442695040888963407ULL;
             EvictStartPilot = (uint8_t)(RngState >> 56);
 
             for (Step = 0; Step < 256u; Step++) {
                 const uint8_t Pilot = (uint8_t)(EvictStartPilot + Step);
-                const uint64_t Coeff = Coeffs[Pilot];
+                const uint64_t Coeff = PhPilotCoeffs.Values[Pilot];
                 uint32_t CandSlots[PH_PILOT_MAX_BUCKET_KEYS];
                 uint32_t SeenOwners[PH_PILOT_MAX_BUCKET_KEYS];
-                uint32_t SeenOwnerCount = 0u;
                 uint32_t Cost = 0u;
-                BOOLEAN SelfCollision = FALSE;
-                uint32_t PrevOffset;
+                uint32_t Previous;
 
                 for (KeyOffset = 0; KeyOffset < Sz; KeyOffset++) {
-                    uint32_t Owner;
                     const uint32_t Slot = PhPilotHashSlotWithCoeff(
                         BHx[KeyOffset],
                         Coeff,
                         SlotsPerPart
                     );
-                    for (PrevOffset = 0; PrevOffset < KeyOffset; PrevOffset++) {
-                        if (CandSlots[PrevOffset] == Slot) {
-                            SelfCollision = TRUE;
+                    const uint32_t Owner = SlotOwner[Slot];
+                    BOOLEAN Charge = Owner != UINT32_MAX;
+
+                    //
+                    // A repeated slot invalidates this pilot.  Distinct
+                    // slots of the same victim incur its cost only once.
+                    //
+
+                    for (Previous = 0; Previous < KeyOffset; Previous++) {
+                        if (PH_PILOT_UNLIKELY(CandSlots[Previous] == Slot)) {
+                            break;
+                        }
+                        if (SeenOwners[Previous] == Owner) {
+                            Charge = FALSE;
+                        }
+                    }
+                    if (Previous != KeyOffset) {
+                        break;
+                    }
+                    if (Charge) {
+                        const uint32_t Weight = Weights[Owner];
+
+                        Cost += (Weight & (Recent - 1u)) +
+                                (Weight >= Recent ? 256u : 0u);
+                        if (Cost >= BestCost) {
                             break;
                         }
                     }
-                    if (SelfCollision) {
-                        break;
-                    }
                     CandSlots[KeyOffset] = Slot;
-
-                    Owner = SlotOwner[Slot];
-                    if (Owner != 0xFFFFFFFFu) {
-                        BOOLEAN DupOwner = FALSE;
-                        uint32_t OwnerOffset;
-
-                        for (OwnerOffset = 0;
-                             OwnerOffset < SeenOwnerCount;
-                             OwnerOffset++) {
-                            if (SeenOwners[OwnerOffset] == Owner) {
-                                DupOwner = TRUE;
-                                break;
-                            }
-                        }
-                        if (!DupOwner) {
-                            const uint32_t OwnerSz =
-                                BucketOffsets[Owner + 1u] - BucketOffsets[Owner];
-                            uint32_t TabuOffset;
-
-                            SeenOwners[SeenOwnerCount++] = Owner;
-                            Cost += OwnerSz * OwnerSz;
-                            for (TabuOffset = 0; TabuOffset < 8u; TabuOffset++) {
-                                if (TabuRing[TabuOffset] == Owner) {
-                                    Cost += 256u;
-                                    break;
-                                }
-                            }
-                            if (Cost >= BestCost) {
-                                break;
-                            }
-                        }
-                    }
+                    SeenOwners[KeyOffset] = Owner;
                 }
 
-                if (!SelfCollision && Cost < BestCost) {
+                if (KeyOffset == Sz && Cost < BestCost) {
                     BestCost = Cost;
                     BestPilot = Pilot;
                     memcpy(BestSlots, CandSlots, Sz * sizeof(uint32_t));
-                    FoundValidPilot = TRUE;
                     if (BestCost == 1u) {
                         break;
                     }
                 }
             }
 
-            if (!FoundValidPilot) {
+            if (BestCost == UINT32_MAX) {
                 return S_FALSE;
             }
 
@@ -951,11 +1071,11 @@ PhPilotSolvePart(
                 uint32_t VEnd;
                 uint32_t VictimKeyIndex;
 
-                if (Victim == 0xFFFFFFFFu) {
+                if (Victim == UINT32_MAX) {
                     continue;
                 }
 
-                VictimCoeff = Coeffs[PartPilots[Victim]];
+                VictimCoeff = PhPilotCoeffs.Values[PartPilots[Victim]];
                 VStart = BucketOffsets[Victim];
                 VEnd = BucketOffsets[Victim + 1u];
                 for (VictimKeyIndex = VStart;
@@ -967,7 +1087,7 @@ PhPilotSolvePart(
                         SlotsPerPart
                     );
                     PartOccupiedWords[VSlot >> 6] &= ~(1ULL << (VSlot & 63u));
-                    SlotOwner[VSlot] = 0xFFFFFFFFu;
+                    SlotOwner[VSlot] = UINT32_MAX;
                 }
                 BucketPlaced[Victim] = 0u;
                 EvictQueue[QTail] = Victim;
@@ -982,17 +1102,116 @@ PhPilotSolvePart(
             //
 
             for (KeyOffset = 0; KeyOffset < Sz; KeyOffset++) {
-                const uint32_t Slot = BestSlots[KeyOffset];
-                PartOccupiedWords[Slot >> 6] |= (1ULL << (Slot & 63u));
-                SlotOwner[Slot] = Bucket;
+                PhPilotClaimSlot(&Probe, BestSlots[KeyOffset]);
             }
             PartPilots[Bucket] = BestPilot;
-            BucketPlaced[Bucket] = 1u;
+
+Placed:
+            //
+            // Reuse the scatter cursors for squared bucket sizes.  Count
+            // occurrences in the last eight placements in the upper half.
+            // A reinserted bucket can occur twice but pays the penalty once.
+            //
+
+            if (TabuPos >= 8u) {
+                Weights[TabuRing[TabuPos & 7u]] -= Recent;
+            }
+            Weights[Bucket] += Recent;
             TabuRing[TabuPos++ & 7u] = Bucket;
+            BucketPlaced[Bucket] = 1u;
         }
     }
 
     return S_OK;
+}
+
+//
+// Solve a single shard.  The histogram has already rejected overflowing
+// shards.  S_FALSE asks the caller to retry with a new global seed.
+//
+
+template<bool SingleShard>
+static
+HRESULT
+PhPilotSolvePart(
+    _Inout_ PPH_PILOT_THREAD_TASK Task,
+    _In_ uint32_t PartIndex,
+    _In_reads_(PartKeyCount) const uint64_t *PartHx,
+    _In_ uint32_t PartKeyCount,
+    _Out_writes_(Task->Shared->BucketsPerPart) uint8_t *PartPilots,
+    _Out_writes_((Task->Shared->SlotsPerPart + 63u) / 64u)
+        uint64_t *PartOccupiedWords
+    )
+{
+    PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
+    const uint32_t NumParts = Shared->NumParts;
+    const uint32_t BucketsPerPart = Shared->BucketsPerPart;
+    const uint32_t SlotsPerPart = Shared->SlotsPerPart;
+    const size_t OccWordCount = (size_t)((SlotsPerPart + 63u) / 64u);
+    uint32_t *BucketOffsets = Task->BucketOffsets;
+    uint32_t *BucketCursor = Task->BucketCursor;
+    uint64_t *SortedHx = Task->SortedHx;
+    uint32_t Index;
+    uint32_t BucketIndex;
+    uint32_t MaxBucketSize;
+
+    memset(PartPilots, 0, BucketsPerPart * sizeof(uint8_t));
+    memset(PartOccupiedWords, 0, OccWordCount * sizeof(uint64_t));
+
+    if (PartKeyCount == 0u) {
+        return S_OK;
+    }
+
+    memset(BucketOffsets, 0, (BucketsPerPart + 1u) * sizeof(uint32_t));
+    memset(Task->BucketPlaced, 0, BucketsPerPart * sizeof(uint8_t));
+
+    //
+    // Pass 1: Histogram bucket sizes within this shard.
+    //
+
+    for (Index = 0; Index < PartKeyCount; Index++) {
+        const uint32_t RelBucket = PhPilotExtractRelBucket<SingleShard>(
+            PartHx[Index],
+            NumParts,
+            BucketsPerPart
+        );
+
+        BucketOffsets[RelBucket + 1u]++;
+    }
+
+    MaxBucketSize = 0u;
+    for (BucketIndex = 0; BucketIndex < BucketsPerPart; BucketIndex++) {
+        const uint32_t Sz = BucketOffsets[BucketIndex + 1u];
+        if (Sz > MaxBucketSize) {
+            MaxBucketSize = Sz;
+        }
+        BucketOffsets[BucketIndex + 1u] += BucketOffsets[BucketIndex];
+    }
+
+    memcpy(BucketCursor,
+           BucketOffsets,
+           ((size_t)BucketsPerPart + 1u) * sizeof(uint32_t));
+
+    //
+    // Pass 2: Group keys contiguously by bucket.
+    //
+
+    for (Index = 0; Index < PartKeyCount; Index++) {
+        const uint64_t Hx = PartHx[Index];
+        const uint32_t RelBucket = PhPilotExtractRelBucket<SingleShard>(
+            Hx,
+            NumParts,
+            BucketsPerPart
+        );
+
+        SortedHx[BucketCursor[RelBucket]++] = Hx;
+    }
+
+    return PhPilotPlaceBuckets(Task,
+                               PartIndex,
+                               MaxBucketSize,
+                               PartPilots,
+                               PartOccupiedWords);
 }
 
 FORCEINLINE
@@ -1074,94 +1293,42 @@ PhPilotRecordWorkerError(
 #endif
 }
 
+//
+// Both phases partition the same key range.  The histogram counts entries
+// per shard and scatter consumes the corresponding prefix sums as cursors.
+//
+
+template<typename KeyType, bool Scatter>
 static
 VOID
-PhPilotHistogramWorker(
+PhPilotPartitionWorker(
     _Inout_ PPH_PILOT_THREAD_TASK Task
     )
 {
     PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
+    const KeyType *Keys = (const KeyType *)Shared->Keys;
     const uint32_t NumParts = Shared->NumParts;
-    const uint32_t BucketsPerPart = Shared->BucketsPerPart;
     const uint64_t GlobalSeed = Shared->GlobalSeed;
-    const size_t Row = (size_t)Task->ThreadIndex * Shared->RowStride;
-    uint32_t *Counts = &Shared->ThreadPartCounts[Row];
+    uint64_t *const AllPartHx = Shared->AllPartHx;
+    const size_t Row = Task->ThreadIndex * Shared->RowStride;
+    uint32_t *Entries = Scatter ? Shared->ThreadPartOffsets + Row :
+                                  Shared->ThreadPartCounts + Row;
     uint64_t Index;
 
-    memset(Counts, 0, (size_t)NumParts * sizeof(uint32_t));
-    PhPilotRecordWorkerProcessorGroup(Shared);
-
-    if (Shared->KeySizeInBytes == sizeof(uint32_t)) {
-        const uint32_t *Keys32 = (const uint32_t *)Shared->Keys;
-        for (Index = Task->KeyBegin; Index < Task->KeyEnd; Index++) {
-            uint32_t Part;
-            uint32_t RelBucket;
-            const uint64_t Hx = PhPilotMix64((uint64_t)Keys32[Index] ^ GlobalSeed);
-            PhPilotExtractPartAndBucket(Hx,
-                                        NumParts,
-                                        BucketsPerPart,
-                                        &Part,
-                                        &RelBucket);
-            Counts[Part]++;
-        }
-    } else {
-        const uint64_t *Keys64 = (const uint64_t *)Shared->Keys;
-        for (Index = Task->KeyBegin; Index < Task->KeyEnd; Index++) {
-            uint32_t Part;
-            uint32_t RelBucket;
-            const uint64_t Hx = PhPilotMix64(Keys64[Index] ^ GlobalSeed);
-            PhPilotExtractPartAndBucket(Hx,
-                                        NumParts,
-                                        BucketsPerPart,
-                                        &Part,
-                                        &RelBucket);
-            Counts[Part]++;
-        }
+    if constexpr (!Scatter) {
+        memset(Entries, 0, (size_t)NumParts * sizeof(uint32_t));
     }
-}
-
-static
-VOID
-PhPilotScatterWorker(
-    _Inout_ PPH_PILOT_THREAD_TASK Task
-    )
-{
-    PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
-    const uint32_t NumParts = Shared->NumParts;
-    const uint32_t BucketsPerPart = Shared->BucketsPerPart;
-    const uint64_t GlobalSeed = Shared->GlobalSeed;
-    const size_t Row = (size_t)Task->ThreadIndex * Shared->RowStride;
-    uint32_t *Cursors = &Shared->ThreadPartOffsets[Row];
-    uint64_t *AllPartHx = Shared->AllPartHx;
-    uint64_t Index;
-
     PhPilotRecordWorkerProcessorGroup(Shared);
 
-    if (Shared->KeySizeInBytes == sizeof(uint32_t)) {
-        const uint32_t *Keys32 = (const uint32_t *)Shared->Keys;
-        for (Index = Task->KeyBegin; Index < Task->KeyEnd; Index++) {
-            uint32_t Part;
-            uint32_t RelBucket;
-            const uint64_t Hx = PhPilotMix64((uint64_t)Keys32[Index] ^ GlobalSeed);
-            PhPilotExtractPartAndBucket(Hx,
-                                        NumParts,
-                                        BucketsPerPart,
-                                        &Part,
-                                        &RelBucket);
-            AllPartHx[Cursors[Part]++] = Hx;
-        }
-    } else {
-        const uint64_t *Keys64 = (const uint64_t *)Shared->Keys;
-        for (Index = Task->KeyBegin; Index < Task->KeyEnd; Index++) {
-            uint32_t Part;
-            uint32_t RelBucket;
-            const uint64_t Hx = PhPilotMix64(Keys64[Index] ^ GlobalSeed);
-            PhPilotExtractPartAndBucket(Hx,
-                                        NumParts,
-                                        BucketsPerPart,
-                                        &Part,
-                                        &RelBucket);
-            AllPartHx[Cursors[Part]++] = Hx;
+    for (Index = Task->KeyBegin; Index < Task->KeyEnd; Index++) {
+        const uint64_t Hx = PhPilotMix64(Keys[Index] ^ GlobalSeed);
+        const uint32_t Part =
+            (uint32_t)(PhPilotPartProduct<false>(Hx, NumParts) >> 32);
+
+        if constexpr (Scatter) {
+            AllPartHx[Entries[Part]++] = Hx;
+        } else {
+            Entries[Part]++;
         }
     }
 }
@@ -1214,7 +1381,7 @@ PhPilotSolveShardsWorker(
             break;
         }
 
-        Hr = PhPilotSolvePart(
+        Hr = PhPilotSolvePart<false>(
             Task,
             Part,
             &Shared->AllPartHx[Start],
@@ -1425,6 +1592,8 @@ PhPilotProcessHasCustomPlacementPolicy(
     return FALSE;
 }
 
+EXTERN_C_BEGIN
+
 uint32_t
 PhPilotQueryProcessorGroups(
     _Out_writes_(PH_PILOT_MAX_PROCESSOR_GROUPS) uint32_t *GroupWeights,
@@ -1533,6 +1702,8 @@ PhPilotQueryProcessorGroups(
     *OutActiveGroupCount = ActiveGroups;
     return GroupCount;
 }
+
+EXTERN_C_END
 #endif
 
 static
@@ -1841,20 +2012,20 @@ PhPilotPrepareScatter(
 // the scatter buffer to distinguish bad input from a failed search.
 //
 
+template<typename KeyType>
 static
 HRESULT
 PhPilotDiagnoseFailure(
     _Inout_ PPH_PILOT_BUILD_SHARED Shared
     )
 {
+    const KeyType *Keys = (const KeyType *)Shared->Keys;
     uint64_t *Values = Shared->AllPartHx;
     size_t Count = (size_t)Shared->NumberOfKeys;
     size_t Index;
 
     for (Index = 0; Index < Count; Index++) {
-        Values[Index] = (Shared->KeySizeInBytes == sizeof(uint32_t)) ?
-                        ((const uint32_t *)Shared->Keys)[Index] :
-                        ((const uint64_t *)Shared->Keys)[Index];
+        Values[Index] = Keys[Index];
         if (Index && Values[Index] == Values[Index - 1u]) {
             return PH_E_DUPLICATE_KEYS_DETECTED;
         }
@@ -1863,12 +2034,12 @@ PhPilotDiagnoseFailure(
            PH_E_DUPLICATE_KEYS_DETECTED : E_FAIL;
 }
 
+template<typename KeyType>
 static
 HRESULT
 PhPilotMphfCreateInternal(
-    _In_ const void *Keys,
+    _In_reads_(NumberOfKeys) const KeyType *Keys,
     _In_ uint64_t NumberOfKeys,
-    _In_ uint32_t KeySizeInBytes,
     _In_ uint32_t MaximumConcurrency,
     _In_ uint64_t BaseSeed,
     _Outptr_ PPH_PILOT_MPHF_TABLE *TablePointer
@@ -1902,9 +2073,7 @@ PhPilotMphfCreateInternal(
     *TablePointer = NULL;
 
     if (!ARGUMENT_PRESENT(Keys) || NumberOfKeys == 0ULL ||
-        NumberOfKeys > (uint64_t)UINT32_MAX ||
-        (KeySizeInBytes != sizeof(uint32_t) &&
-         KeySizeInBytes != sizeof(uint64_t))) {
+        NumberOfKeys > (uint64_t)UINT32_MAX) {
         return E_INVALIDARG;
     }
 
@@ -1912,7 +2081,7 @@ PhPilotMphfCreateInternal(
     if (IsCudaPilotMphfEnabled()) {
         return CuCreatePilotMphf(Keys,
                                  NumberOfKeys,
-                                 KeySizeInBytes,
+                                 sizeof(KeyType),
                                  BaseSeed,
                                  TablePointer);
     }
@@ -1964,7 +2133,6 @@ PhPilotMphfCreateInternal(
     memset(&Shared, 0, sizeof(Shared));
     Shared.Keys = Keys;
     Shared.NumberOfKeys = NumberOfKeys;
-    Shared.KeySizeInBytes = KeySizeInBytes;
     Shared.NumParts = NumParts;
     Shared.BucketsPerPart = BucketsPerPart;
     Shared.SlotsPerPart = SlotsPerPart;
@@ -2013,36 +2181,29 @@ PhPilotMphfCreateInternal(
                 Result = E_OUTOFMEMORY;
                 break;
             }
-            if (KeySizeInBytes == sizeof(uint32_t)) {
-                const uint32_t *Keys32 = (const uint32_t *)Keys;
-                for (Index = 0; Index < NumberOfKeys; Index++) {
-                    AllPartHx[Index] =
-                        PhPilotMix64((uint64_t)Keys32[Index] ^ GlobalSeed);
-                }
-            } else {
-                const uint64_t *Keys64 = (const uint64_t *)Keys;
-                for (Index = 0; Index < NumberOfKeys; Index++) {
-                    AllPartHx[Index] = PhPilotMix64(Keys64[Index] ^ GlobalSeed);
-                }
+            for (Index = 0; Index < NumberOfKeys; Index++) {
+                AllPartHx[Index] = PhPilotMix64(Keys[Index] ^ GlobalSeed);
             }
             PhPilotRecordWorkerProcessorGroup(&Shared);
-            Result = PhPilotSolvePart(Tasks,
-                                      0u,
-                                      AllPartHx,
-                                      (uint32_t)NumberOfKeys,
-                                      Pilots,
-                                      GlobalOccupiedWords);
+            Result = PhPilotSolvePart<true>(Tasks,
+                                            0u,
+                                            AllPartHx,
+                                            (uint32_t)NumberOfKeys,
+                                            Pilots,
+                                            GlobalOccupiedWords);
         } else {
             //
             // The phase barrier publishes all worker writes before we
             // inspect their results or reset state for the next attempt.
             //
 
-            PhPilotRunParallelPhase(Tasks, PhPilotHistogramWorker);
+            PhPilotRunParallelPhase(Tasks,
+                                    PhPilotPartitionWorker<KeyType, false>);
             if (!PhPilotPrepareScatter(&Shared)) {
                 continue;
             }
-            PhPilotRunParallelPhase(Tasks, PhPilotScatterWorker);
+            PhPilotRunParallelPhase(Tasks,
+                                    PhPilotPartitionWorker<KeyType, true>);
             PhPilotRunParallelPhase(Tasks, PhPilotSolveShardsWorker);
             Result = (HRESULT)Shared.FirstError;
         }
@@ -2062,7 +2223,7 @@ PhPilotMphfCreateInternal(
 
     PhPilotStopPool(Tasks, ThreadCount);
     if (Result == S_FALSE) {
-        Result = PhPilotDiagnoseFailure(&Shared);
+        Result = PhPilotDiagnoseFailure<KeyType>(&Shared);
     }
     if (Result != S_OK) {
         goto Error;
@@ -2078,7 +2239,7 @@ PhPilotMphfCreateInternal(
     }
 
     Table->NumberOfKeys = NumberOfKeys;
-    Table->KeySizeInBytes = KeySizeInBytes;
+    Table->KeySizeInBytes = sizeof(KeyType);
     Table->NumParts = NumParts;
     Table->BucketsPerPart = BucketsPerPart;
     Table->SlotsPerPart = SlotsPerPart;
@@ -2107,6 +2268,8 @@ Error:
     return Result;
 }
 
+EXTERN_C_BEGIN
+
 HRESULT
 PhPilotMphfCreate32(
     _In_reads_(NumberOfKeys) const uint32_t *Keys,
@@ -2118,7 +2281,6 @@ PhPilotMphfCreate32(
 {
     return PhPilotMphfCreateInternal(Keys,
                                      NumberOfKeys,
-                                     sizeof(uint32_t),
                                      MaximumConcurrency,
                                      BaseSeed,
                                      TablePointer);
@@ -2135,7 +2297,6 @@ PhPilotMphfCreate64(
 {
     return PhPilotMphfCreateInternal(Keys,
                                      NumberOfKeys,
-                                     sizeof(uint64_t),
                                      MaximumConcurrency,
                                      BaseSeed,
                                      TablePointer);
@@ -2154,13 +2315,124 @@ PhPilotMphfDestroy(
     free(Table);
 }
 
+EXTERN_C_END
+
+template<typename KeyType>
+FORCEINLINE
+uint32_t
+PhPilotLookupCore(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ KeyType Key
+    )
+{
+    const PH_PILOT_RING_ENTRY Entry = Table->NumParts == 1u ?
+        PhPilotLocate<true>(Table, Key) : PhPilotLocate<false>(Table, Key);
+
+    return PhPilotResolve(Table, &Entry);
+}
+
+template<bool SingleShard, typename KeyType>
+static
+VOID
+PhPilotLocateKeys(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_reads_(Count) const KeyType *Keys,
+    _In_ size_t Count,
+    _Out_writes_(Count) PPH_PILOT_RING_ENTRY Ring
+    )
+{
+    size_t Index;
+
+    for (Index = 0; Index < Count; Index++) {
+        Ring[Index] = PhPilotLocate<SingleShard>(Table, Keys[Index]);
+        PH_PILOT_PREFETCH_L1(&Table->Pilots[Ring[Index].GlobalBucket]);
+    }
+}
+
+template<bool SingleShard, typename KeyType>
+static
+VOID
+PhPilotIndexBatch(
+    _In_ bool Prefetch,
+    _In_ const PH_PILOT_MPHF_TABLE *Source,
+    _In_reads_(Count) const KeyType *Keys,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Indexes
+    )
+{
+    //
+    // Snapshot the lookup fields once.  Stores through Indexes could
+    // otherwise force reloads of the 32-bit table fields for each key.
+    //
+
+    const PH_PILOT_MPHF_TABLE Snapshot = *Source;
+    const PH_PILOT_MPHF_TABLE *Table = &Snapshot;
+    PH_PILOT_RING_ENTRY Ring[PH_PILOT_PREFETCH_DISTANCE];
+    size_t MainLimit;
+    size_t Index;
+
+    if (!Prefetch || Count < PH_PILOT_PREFETCH_DISTANCE * 2u) {
+        for (Index = 0; Index < Count; Index++) {
+            const PH_PILOT_RING_ENTRY Entry =
+                PhPilotLocate<SingleShard>(Table, Keys[Index]);
+
+            Indexes[Index] = PhPilotResolve(Table, &Entry);
+        }
+        return;
+    }
+
+    PhPilotLocateKeys<SingleShard>(Table,
+                                   Keys,
+                                   PH_PILOT_PREFETCH_DISTANCE,
+                                   Ring);
+    MainLimit = Count - PH_PILOT_PREFETCH_DISTANCE;
+    for (Index = 0; Index < MainLimit; Index++) {
+        const size_t Slot = Index & PH_PILOT_PREFETCH_MASK;
+        const PH_PILOT_RING_ENTRY Current = Ring[Slot];
+        const PH_PILOT_RING_ENTRY Next = PhPilotLocate<SingleShard>(
+            Table,
+            Keys[Index + PH_PILOT_PREFETCH_DISTANCE]
+        );
+
+        PH_PILOT_PREFETCH_L1(&Table->Pilots[Next.GlobalBucket]);
+        Ring[Slot] = Next;
+        Indexes[Index] = PhPilotResolve(Table, &Current);
+    }
+
+    for (Index = MainLimit; Index < Count; Index++) {
+        const size_t Slot = Index & PH_PILOT_PREFETCH_MASK;
+
+        Indexes[Index] = PhPilotResolve(Table, &Ring[Slot]);
+    }
+}
+
+template<typename KeyType>
+FORCEINLINE
+VOID
+PhPilotIndexKeys(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_reads_(Count) const KeyType *Keys,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Indexes,
+    _In_ bool Prefetch
+    )
+{
+    if (Table->NumParts == 1u) {
+        PhPilotIndexBatch<true>(Prefetch, Table, Keys, Count, Indexes);
+    } else {
+        PhPilotIndexBatch<false>(Prefetch, Table, Keys, Count, Indexes);
+    }
+}
+
+EXTERN_C_BEGIN
+
 uint32_t
 PhPilotMphfIndex32(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ uint32_t Key
     )
 {
-    return PhPilotLookupCore(Table, (uint64_t)Key);
+    return PhPilotLookupCore(Table, Key);
 }
 
 uint32_t
@@ -2180,11 +2452,7 @@ PhPilotMphfIndex32BatchScalar(
     _Out_writes_(Count) uint32_t *Indexes
     )
 {
-    size_t Index;
-
-    for (Index = 0; Index < Count; Index++) {
-        Indexes[Index] = PhPilotLookupCore(Table, (uint64_t)Keys[Index]);
-    }
+    PhPilotIndexKeys(Table, Keys, Count, Indexes, false);
 }
 
 VOID
@@ -2195,17 +2463,30 @@ PhPilotMphfIndex64BatchScalar(
     _Out_writes_(Count) uint32_t *Indexes
     )
 {
-    size_t Index;
-
-    for (Index = 0; Index < Count; Index++) {
-        Indexes[Index] = PhPilotLookupCore(Table, Keys[Index]);
-    }
+    PhPilotIndexKeys(Table, Keys, Count, Indexes, false);
 }
 
-//
-// Prepare and retire one block of the checked pipeline. Keep the exact
-// construction arithmetic here, including the full 64-bit overflow slot.
-//
+VOID
+PhPilotMphfIndex32BatchPrefetch(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_reads_(Count) const uint32_t *Keys,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Indexes
+    )
+{
+    PhPilotIndexKeys(Table, Keys, Count, Indexes, true);
+}
+
+VOID
+PhPilotMphfIndex64BatchPrefetch(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_reads_(Count) const uint64_t *Keys,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Indexes
+    )
+{
+    PhPilotIndexKeys(Table, Keys, Count, Indexes, true);
+}
 
 VOID
 PhPilotLocateBatch(
@@ -2215,29 +2496,22 @@ PhPilotLocateBatch(
     _Out_writes_(Count) PPH_PILOT_RING_ENTRY Ring
     )
 {
-    SIZE_T Index;
+    if (Table->KeySizeInBytes == sizeof(uint32_t)) {
+        const uint32_t *Keys32 = (const uint32_t *)Keys;
 
-    for (Index = 0; Index < Count; Index++) {
-        uint64_t Key;
-        uint64_t Hx;
-        uint32_t Part;
-        uint32_t Bucket;
-        uint64_t GlobalBucket;
+        if (Table->NumParts == 1u) {
+            PhPilotLocateKeys<true>(Table, Keys32, Count, Ring);
+        } else {
+            PhPilotLocateKeys<false>(Table, Keys32, Count, Ring);
+        }
+    } else {
+        const uint64_t *Keys64 = (const uint64_t *)Keys;
 
-        Key = Table->KeySizeInBytes == sizeof(uint32_t) ?
-              ((const uint32_t *)Keys)[Index] :
-              ((const uint64_t *)Keys)[Index];
-        Hx = PhPilotMix64(Key ^ Table->GlobalSeed);
-        PhPilotExtractPartAndBucket(Hx,
-                                    Table->NumParts,
-                                    Table->BucketsPerPart,
-                                    &Part,
-                                    &Bucket);
-        GlobalBucket = (uint64_t)Part * Table->BucketsPerPart + Bucket;
-        PH_PILOT_PREFETCH_L1(&Table->Pilots[GlobalBucket]);
-        Ring[Index].Hx = Hx;
-        Ring[Index].GlobalBucket = GlobalBucket;
-        Ring[Index].Part = Part;
+        if (Table->NumParts == 1u) {
+            PhPilotLocateKeys<true>(Table, Keys64, Count, Ring);
+        } else {
+            PhPilotLocateKeys<false>(Table, Keys64, Count, Ring);
+        }
     }
 }
 
@@ -2252,238 +2526,10 @@ PhPilotResolveBatch(
     SIZE_T Index;
 
     for (Index = 0; Index < Count; Index++) {
-        uint8_t Pilot;
-        uint32_t Relative;
-        uint64_t Slot;
-
-        Pilot = Table->Pilots[Ring[Index].GlobalBucket];
-        Relative = PhPilotHashSlotWithCoeff(Ring[Index].Hx,
-                                            PhPilotCoeff64(Pilot),
-                                            Table->SlotsPerPart);
-        Slot = (uint64_t)Ring[Index].Part * Table->SlotsPerPart + Relative;
-        Slots[Index] = PH_PILOT_LIKELY(Slot < Table->NumberOfKeys) ?
-                       (uint32_t)Slot :
-                       Table->Remap[Slot - Table->NumberOfKeys];
+        Slots[Index] = PhPilotResolve(Table, &Ring[Index]);
     }
 }
 
-VOID
-PhPilotMphfIndex32BatchPrefetch(
-    _In_ const PH_PILOT_MPHF_TABLE *Table,
-    _In_reads_(Count) const uint32_t *Keys,
-    _In_ size_t Count,
-    _Out_writes_(Count) uint32_t *Indexes
-    )
-{
-    PH_PILOT_RING_ENTRY Ring[PH_PILOT_PREFETCH_DISTANCE];
-    uint64_t GlobalSeed;
-    uint32_t NumParts;
-    uint32_t BucketsPerPart;
-    uint32_t SlotsPerPart;
-    uint64_t NumberOfKeys;
-    const uint8_t *Pilots;
-    const uint32_t *Remap;
-    size_t MainLimit;
-    size_t Index;
-
-    if (Count < PH_PILOT_PREFETCH_DISTANCE * 2u) {
-        PhPilotMphfIndex32BatchScalar(Table, Keys, Count, Indexes);
-        return;
-    }
-
-    GlobalSeed = Table->GlobalSeed;
-    NumParts = Table->NumParts;
-    BucketsPerPart = Table->BucketsPerPart;
-    SlotsPerPart = Table->SlotsPerPart;
-    NumberOfKeys = Table->NumberOfKeys;
-    Pilots = Table->Pilots;
-    Remap = Table->Remap;
-
-    for (Index = 0; Index < PH_PILOT_PREFETCH_DISTANCE; Index++) {
-        uint32_t Part;
-        uint32_t RelBucket;
-        uint64_t GBucket;
-        const uint64_t Hx = PhPilotMix64((uint64_t)Keys[Index] ^ GlobalSeed);
-
-        PhPilotExtractPartAndBucket(Hx,
-                                    NumParts,
-                                    BucketsPerPart,
-                                    &Part,
-                                    &RelBucket);
-        GBucket =
-            (uint64_t)Part * (uint64_t)BucketsPerPart + (uint64_t)RelBucket;
-        PH_PILOT_PREFETCH_L1(&Pilots[GBucket]);
-        Ring[Index].Hx = Hx;
-        Ring[Index].GlobalBucket = GBucket;
-        Ring[Index].Part = Part;
-    }
-
-    MainLimit = Count - PH_PILOT_PREFETCH_DISTANCE;
-    for (Index = 0; Index < MainLimit; Index++) {
-        uint32_t NextPart;
-        uint32_t NextRelBucket;
-        uint64_t NextGBucket;
-        size_t SlotIdx;
-        PH_PILOT_RING_ENTRY Cur;
-        uint8_t Pilot;
-        uint32_t RelSlot;
-        uint64_t GlobalSlot;
-        const uint64_t NextHx = PhPilotMix64(
-            (uint64_t)Keys[Index + PH_PILOT_PREFETCH_DISTANCE] ^ GlobalSeed
-        );
-
-        PhPilotExtractPartAndBucket(NextHx,
-                                    NumParts,
-                                    BucketsPerPart,
-                                    &NextPart,
-                                    &NextRelBucket);
-        NextGBucket =
-            (uint64_t)NextPart * (uint64_t)BucketsPerPart +
-            (uint64_t)NextRelBucket;
-        PH_PILOT_PREFETCH_L1(&Pilots[NextGBucket]);
-
-        SlotIdx = Index & PH_PILOT_PREFETCH_MASK;
-        Cur = Ring[SlotIdx];
-        Ring[SlotIdx].Hx = NextHx;
-        Ring[SlotIdx].GlobalBucket = NextGBucket;
-        Ring[SlotIdx].Part = NextPart;
-
-        Pilot = Pilots[Cur.GlobalBucket];
-        RelSlot = PhPilotHashSlotWithCoeff(
-            Cur.Hx,
-            PhPilotCoeff64(Pilot),
-            SlotsPerPart
-        );
-        GlobalSlot =
-            (uint64_t)Cur.Part * (uint64_t)SlotsPerPart + (uint64_t)RelSlot;
-        Indexes[Index] = PH_PILOT_LIKELY(GlobalSlot < NumberOfKeys)
-                             ? (uint32_t)GlobalSlot
-                             : Remap[GlobalSlot - NumberOfKeys];
-    }
-
-    for (Index = MainLimit; Index < Count; Index++) {
-        const PH_PILOT_RING_ENTRY Cur = Ring[Index & PH_PILOT_PREFETCH_MASK];
-        const uint8_t Pilot = Pilots[Cur.GlobalBucket];
-        const uint32_t RelSlot = PhPilotHashSlotWithCoeff(
-            Cur.Hx,
-            PhPilotCoeff64(Pilot),
-            SlotsPerPart
-        );
-        const uint64_t GlobalSlot =
-            (uint64_t)Cur.Part * (uint64_t)SlotsPerPart + (uint64_t)RelSlot;
-        Indexes[Index] = PH_PILOT_LIKELY(GlobalSlot < NumberOfKeys)
-                             ? (uint32_t)GlobalSlot
-                             : Remap[GlobalSlot - NumberOfKeys];
-    }
-}
-
-VOID
-PhPilotMphfIndex64BatchPrefetch(
-    _In_ const PH_PILOT_MPHF_TABLE *Table,
-    _In_reads_(Count) const uint64_t *Keys,
-    _In_ size_t Count,
-    _Out_writes_(Count) uint32_t *Indexes
-    )
-{
-    PH_PILOT_RING_ENTRY Ring[PH_PILOT_PREFETCH_DISTANCE];
-    uint64_t GlobalSeed;
-    uint32_t NumParts;
-    uint32_t BucketsPerPart;
-    uint32_t SlotsPerPart;
-    uint64_t NumberOfKeys;
-    const uint8_t *Pilots;
-    const uint32_t *Remap;
-    size_t MainLimit;
-    size_t Index;
-
-    if (Count < PH_PILOT_PREFETCH_DISTANCE * 2u) {
-        PhPilotMphfIndex64BatchScalar(Table, Keys, Count, Indexes);
-        return;
-    }
-
-    GlobalSeed = Table->GlobalSeed;
-    NumParts = Table->NumParts;
-    BucketsPerPart = Table->BucketsPerPart;
-    SlotsPerPart = Table->SlotsPerPart;
-    NumberOfKeys = Table->NumberOfKeys;
-    Pilots = Table->Pilots;
-    Remap = Table->Remap;
-
-    for (Index = 0; Index < PH_PILOT_PREFETCH_DISTANCE; Index++) {
-        uint32_t Part;
-        uint32_t RelBucket;
-        uint64_t GBucket;
-        const uint64_t Hx = PhPilotMix64(Keys[Index] ^ GlobalSeed);
-
-        PhPilotExtractPartAndBucket(Hx,
-                                    NumParts,
-                                    BucketsPerPart,
-                                    &Part,
-                                    &RelBucket);
-        GBucket =
-            (uint64_t)Part * (uint64_t)BucketsPerPart + (uint64_t)RelBucket;
-        PH_PILOT_PREFETCH_L1(&Pilots[GBucket]);
-        Ring[Index].Hx = Hx;
-        Ring[Index].GlobalBucket = GBucket;
-        Ring[Index].Part = Part;
-    }
-
-    MainLimit = Count - PH_PILOT_PREFETCH_DISTANCE;
-    for (Index = 0; Index < MainLimit; Index++) {
-        uint32_t NextPart;
-        uint32_t NextRelBucket;
-        uint64_t NextGBucket;
-        size_t SlotIdx;
-        PH_PILOT_RING_ENTRY Cur;
-        uint8_t Pilot;
-        uint32_t RelSlot;
-        uint64_t GlobalSlot;
-        const uint64_t NextHx =
-            PhPilotMix64(Keys[Index + PH_PILOT_PREFETCH_DISTANCE] ^ GlobalSeed);
-
-        PhPilotExtractPartAndBucket(NextHx,
-                                    NumParts,
-                                    BucketsPerPart,
-                                    &NextPart,
-                                    &NextRelBucket);
-        NextGBucket =
-            (uint64_t)NextPart * (uint64_t)BucketsPerPart +
-            (uint64_t)NextRelBucket;
-        PH_PILOT_PREFETCH_L1(&Pilots[NextGBucket]);
-
-        SlotIdx = Index & PH_PILOT_PREFETCH_MASK;
-        Cur = Ring[SlotIdx];
-        Ring[SlotIdx].Hx = NextHx;
-        Ring[SlotIdx].GlobalBucket = NextGBucket;
-        Ring[SlotIdx].Part = NextPart;
-
-        Pilot = Pilots[Cur.GlobalBucket];
-        RelSlot = PhPilotHashSlotWithCoeff(
-            Cur.Hx,
-            PhPilotCoeff64(Pilot),
-            SlotsPerPart
-        );
-        GlobalSlot =
-            (uint64_t)Cur.Part * (uint64_t)SlotsPerPart + (uint64_t)RelSlot;
-        Indexes[Index] = PH_PILOT_LIKELY(GlobalSlot < NumberOfKeys)
-                             ? (uint32_t)GlobalSlot
-                             : Remap[GlobalSlot - NumberOfKeys];
-    }
-
-    for (Index = MainLimit; Index < Count; Index++) {
-        const PH_PILOT_RING_ENTRY Cur = Ring[Index & PH_PILOT_PREFETCH_MASK];
-        const uint8_t Pilot = Pilots[Cur.GlobalBucket];
-        const uint32_t RelSlot = PhPilotHashSlotWithCoeff(
-            Cur.Hx,
-            PhPilotCoeff64(Pilot),
-            SlotsPerPart
-        );
-        const uint64_t GlobalSlot =
-            (uint64_t)Cur.Part * (uint64_t)SlotsPerPart + (uint64_t)RelSlot;
-        Indexes[Index] = PH_PILOT_LIKELY(GlobalSlot < NumberOfKeys)
-                             ? (uint32_t)GlobalSlot
-                             : Remap[GlobalSlot - NumberOfKeys];
-    }
-}
+EXTERN_C_END
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :
