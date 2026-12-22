@@ -36,17 +36,22 @@ if(TEST_FULL_TABLE)
   add_subdirectory("${full_dir}" F EXCLUDE_FROM_ALL)
   set_target_properties(${TEST_FULL_TABLE} PROPERTIES
       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  # An empty command-line definition must also work for the C++ file.
+  if(MSVC)
+    set(redefinition_error /we4005)
+  else()
+    set(redefinition_error -Werror)
+  endif()
+  set_source_files_properties("${PROJECT_NAME}.cpp" PROPERTIES
+      COMPILE_DEFINITIONS "CPH_INDEX_ONLY="
+      COMPILE_OPTIONS "${redefinition_error}")
   foreach(target CheckBsearch CheckFullFirst)
     add_executable(${target} "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c"
                    "${PROJECT_NAME}_Keys.c")
     target_compile_definitions(${target} PRIVATE CHECK_INDEX_ONLY)
     target_include_directories(${target} PRIVATE "${full_dir}")
     target_link_libraries(${target} PRIVATE ${PROJECT_NAME} ${TEST_FULL_TABLE})
-    if(MSVC)
-      target_compile_options(${target} PRIVATE /we4005)
-    else()
-      target_compile_options(${target} PRIVATE -Werror)
-    endif()
+    target_compile_options(${target} PRIVATE "${redefinition_error}")
     string(APPEND callers "$<TARGET_FILE:${target}>\n")
   endforeach()
   target_compile_definitions(CheckFullFirst PRIVATE FULL_FIRST)
