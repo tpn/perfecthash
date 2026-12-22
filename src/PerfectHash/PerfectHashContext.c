@@ -343,9 +343,14 @@ Routine Description:
         // RemainingSolverLoops. Recover a completed budget here even
         // if the compatibility worker correctly omitted the timeout
         // signal. A Windows callback can set that event directly.
+        // Preserve a prior stop for a solution or coverage target
+        // reached on the last draw, just as in an untimed search.
         //
 
-        if (!Expired && Complete) {
+        if (!Expired && Complete &&
+            (!StopSolving(Context) ||
+             WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
+                 WAIT_OBJECT_0)) {
             if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
                 LeaveCriticalSection(&Context->SolveLimitCriticalSection);
                 SYS_ERROR(ResetEvent);
@@ -370,7 +375,7 @@ Routine Description:
     // Reopening requires a full drain in the coordinator.
     //
 
-    if (GraphRetainsCpuWinner(Context)) {
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
         LONGLONG Last;
 
 #ifdef PH_WINDOWS

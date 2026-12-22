@@ -1015,7 +1015,7 @@ Search(
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[9] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[10] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
     Resize = (Solve == SolveAfterResize || Mode == ResizeAfterWinner);
@@ -1124,8 +1124,20 @@ Search(
         Params[8].AsULong = 1;
     }
     Create.SizeOfStruct = sizeof(Create);
-    Create.NumberOfElements = ARRAYSIZE(Params);
+    Create.NumberOfElements = ARRAYSIZE(Params) - 1;
     Create.Params = Params;
+    if (StopOnSolutions && Solve == ObserveSolve &&
+        Type == BestCoverageTypeHighestRankId) {
+        //
+        // The second solution lands on the final draw. A deadline
+        // that never expires must not change the stop reason.
+        //
+
+        Params[5].AsULong = Budget;
+        Params[9].Id = TableCreateParameterMaxSolveTimeInSecondsId;
+        Params[9].AsULong = 120;
+        Create.NumberOfElements++;
+    }
 
     Result = PerfectHashContextInitializeRng(Context, &Flags, &Create);
     if (FAILED(Result)) {

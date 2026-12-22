@@ -1841,7 +1841,7 @@ PhTryReserveProjectedAttempt(
     // that another worker may already have passed.
     //
 
-    if (GraphRetainsCpuWinner(Context) &&
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
         !Context->SolveDeadlineMilliseconds &&
         !GraphHasSolutionLimit(Context)) {
         LONGLONG Observed;
