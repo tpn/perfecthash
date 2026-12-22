@@ -384,7 +384,15 @@ void RoundTrip()
         std::ofstream(Name, std::ios::binary) << "PHDICT";
         PH_DICT *Bad = Built.Get();
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);
+#ifndef _WIN32
+        using Perms = std::filesystem::perms;
+        constexpr auto Shared = Perms::group_read | Perms::others_read;
+        std::filesystem::permissions(Name, Shared, std::filesystem::perm_options::add);
+#endif
         Built.WriteFile(Path);
+#ifndef _WIN32
+        CHECK((std::filesystem::status(Name).permissions() & Shared) == Perms::none);
+#endif
         {
             auto Mapped = PhDict::OpenFile(Path);
             CHECK(Mapped.Bytes().Size == Bytes.Size);

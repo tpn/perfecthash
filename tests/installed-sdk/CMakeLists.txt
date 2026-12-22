@@ -5,8 +5,9 @@ cmake_minimum_required(VERSION 3.20)
 project(InstalledSDK LANGUAGES C CXX)
 enable_testing()
 
-find_package(PerfectHash CONFIG REQUIRED)
+# Exercise compatibility discovery first in a standalone build.
 find_package(PhString CONFIG REQUIRED)
+find_package(PerfectHash CONFIG REQUIRED)
 if(NOT TARGET PhString::PhString)
     message(FATAL_ERROR "Missing PhString compatibility alias")
 endif()
@@ -32,8 +33,11 @@ foreach(sdk PhString PhDict)
 endforeach()
 
 if(WIN32)
-    add_custom_command(TARGET installed-PhDict POST_BUILD
+    add_custom_target(installed-sdk-runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:installed-PhDict>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
             "$<TARGET_FILE_DIR:installed-PhDict>" VERBATIM)
+    add_dependencies(installed-PhString installed-sdk-runtime)
+    add_dependencies(installed-PhDict installed-sdk-runtime)
 endif()

@@ -46,8 +46,10 @@ blob. Keep that entire span valid and unchanged until `PhDictClose`.
 `PhDictOpenFile` owns a read-only mapping. Never modify or truncate a
 mapped file in place. `PhDictWriteFile` stages a sibling and replaces
 the destination by rename. Replacement can fail on an open file on
-Windows. This operation requires a trusted, writable parent directory
-and does not guarantee crash durability.
+Windows. On POSIX the new file is owner-only (0600 subject to umask),
+including when replacing an existing file. Set access permissions after
+publication if other users need to read it. This operation requires a
+trusted, writable parent directory and does not guarantee crash durability.
 
 Open checks the header and exact image size in constant time. It neither
 scans the payload nor solves or compiles anything. CPU probes bound
@@ -68,8 +70,9 @@ with `PhDict::Error` except that `Compile()` returns a boolean and
 ## Image format
 
 All integers are little endian. The image contains no pointers.
-The reader supports the original PHDICT64 v1 split format and the
-writer emits v2 for both widths.
+The reader supports the original PHDICT64 v1 split format. New builds
+use v2 for both widths. `PhDictWriteFile` copies the current image
+verbatim, preserving its format version and layout.
 
 | Byte offset | Type | Meaning |
 | --- | --- | --- |

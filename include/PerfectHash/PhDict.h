@@ -79,7 +79,8 @@ PhDictOpenBuffer(
     );
 
 //
-// Paths are UTF-8 on Windows. Write publishes by replacement. Never
+// Paths are UTF-8 on Windows. Write publishes by replacement. On POSIX
+// the new file is owner-only, even when replacing a shared file. Never
 // truncate or modify a mapped file in place, even in another process.
 //
 

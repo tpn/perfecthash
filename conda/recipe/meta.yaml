@@ -30,7 +30,10 @@ outputs:
     files:
       - include/PerfectHash/*
       - lib/libPerfectHash*
+      - lib/libPhString.a
+      - lib/libPhDict.a
       - lib/cmake/PerfectHash/*
+      - lib/cmake/PhString/*
     requirements:
       build:
         - {{ stdlib("c") }}
@@ -52,6 +55,9 @@ outputs:
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - test ! -e $PREFIX/lib/libPerfectHashLLVM.so
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
+        - test -f $PREFIX/lib/libPhString.a
+        - test -f $PREFIX/lib/libPhDict.a
 
   - name: perfecthash-online-rawdog-and-llvm-jit
     build:
@@ -63,7 +69,10 @@ outputs:
     files:
       - include/PerfectHash/*
       - lib/libPerfectHash*
+      - lib/libPhString.a
+      - lib/libPhDict.a
       - lib/cmake/PerfectHash/*
+      - lib/cmake/PhString/*
     requirements:
       build:
         - {{ stdlib("c") }}
@@ -90,6 +99,9 @@ outputs:
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
+        - test -f $PREFIX/lib/libPhString.a
+        - test -f $PREFIX/lib/libPhDict.a
 
   - name: perfecthash-online-llvm-jit
     build:
@@ -101,7 +113,10 @@ outputs:
     files:
       - include/PerfectHash/*
       - lib/libPerfectHash*
+      - lib/libPhString.a
+      - lib/libPhDict.a
       - lib/cmake/PerfectHash/*
+      - lib/cmake/PhString/*
     requirements:
       build:
         - {{ stdlib("c") }}
@@ -128,6 +143,9 @@ outputs:
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
+        - test -f $PREFIX/lib/libPhString.a
+        - test -f $PREFIX/lib/libPhDict.a
 
   - name: perfecthash-full
     build:
@@ -140,7 +158,10 @@ outputs:
       - bin/PerfectHash*
       - include/PerfectHash/*
       - lib/libPerfectHash*
+      - lib/libPhString.a
+      - lib/libPhDict.a
       - lib/cmake/PerfectHash/*
+      - lib/cmake/PhString/*
     requirements:
       build:
         - {{ stdlib("c") }}
@@ -167,6 +188,9 @@ outputs:
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
         - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
+        - test -f $PREFIX/lib/cmake/PhString/PhStringConfig.cmake
+        - test -f $PREFIX/lib/libPhString.a
+        - test -f $PREFIX/lib/libPhDict.a
 
   - name: perfecthash-python
     build:
