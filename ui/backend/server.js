@@ -371,11 +371,16 @@ app.post("/api/run", (req, res) => {
   if (createRunning) {
     return res.status(409).json({ error: "A Create or Bulk Create command is still running." });
   }
-  const child = spawn(sanitized, args, {
-    cwd: rootDir,
-    windowsHide: true,
-    shell: false
-  });
+  let child;
+  try {
+    child = spawn(sanitized, args, {
+      cwd: rootDir,
+      windowsHide: true,
+      shell: false
+    });
+  } catch (error) {
+    return res.status(500).json({ ok: false, started: false, error: error.message });
+  }
 
   createRunning = true;
   child.stdout.on("data", (chunk) => {

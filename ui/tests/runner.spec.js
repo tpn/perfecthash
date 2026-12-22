@@ -146,6 +146,10 @@ test("a dropped Create request keeps the runner busy until the writer exits", as
   const data = { executable, args: [dir] };
   const release = join(dir, "release");
   try {
+    const invalid = await request.post("/api/run", {
+      data: { ...data, executable: "ui/package.json/PerfectHashCreate" }
+    });
+    expect(await invalid.json()).toMatchObject({ started: false });
     const missing = await request.post("/api/run", { data });
     expect(missing.status()).toBe(500);
     expect(await missing.json()).toMatchObject({ started: false });

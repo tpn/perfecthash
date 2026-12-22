@@ -233,8 +233,9 @@ export default function TerminalSession({
       setDisconnected(false);
       pendingOutput.current = [];
       // Queue the reset after pending writes and before the replay.
+      // CAN cancels any incomplete escape sequence left by the disconnect.
       const terminal = xtermRef.current;
-      terminal?.write("", () => {
+      terminal?.write("\x18", () => {
         if (xtermRef.current === terminal) terminal.reset();
       });
     };

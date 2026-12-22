@@ -1,53 +1,56 @@
 // Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { buildDirectoryKey } from "./command.js";
 
-function loadSettings(windows) {
-  let buildDir = "build";
+function loadSettings(fallback) {
   try {
-    buildDir = window.localStorage.getItem("perfecthash.buildDir") || buildDir;
-    const profiles = JSON.parse(window.localStorage.getItem("perfecthash.buildProfiles") || "{}");
-    // The old global configuration belongs only to the last selected tree.
-    const key = buildDirectoryKey(buildDir, windows);
+    const buildDir = window.localStorage.getItem("perfecthash.buildDir") || "build";
     const legacy = window.localStorage.getItem("perfecthash.buildConfig");
-    if (legacy && !profiles[key]?.config) {
-      profiles[key] = { ...profiles[key], config: legacy };
-    }
-    return { buildDir, profiles: profiles ?? {} };
+    const profiles = JSON.parse(window.localStorage.getItem("perfecthash.buildProfiles") || "{}");
+    return { buildDir, legacy, profiles: profiles ?? {} };
   } catch {
-    return { buildDir, profiles: {} };
+    return fallback;
   }
 }
 
 export function useBuildSettings(windows) {
-  const [{ buildDir, profiles }, setBuild] = useState(() => loadSettings(windows));
-  const key = buildDirectoryKey(buildDir, windows);
-  const settings = profiles[key] ?? {};
-  const buildConfig = settings.config || "Release";
+  const [selection, setSelection] = useState(() => loadSettings({ buildDir: "build", profiles: {} }));
+  const { buildDir, profiles, legacy } = selection;
+  const settings = profiles[buildDirectoryKey(buildDir, windows)] ?? {};
+  const buildConfig = settings.config || legacy || "Release";
 
-  const setBuildDir = (dir) => setBuild((current) => ({ ...current, buildDir: dir }));
-  const updateSettings = (changes) => setBuild((current) => ({
-    ...current,
-    profiles: {
-      ...current.profiles,
-      [key]: { ...current.profiles[key], ...changes }
+  const select = (dir, changes) => {
+    // Another tab may have configured this tree since this page opened.
+    const saved = loadSettings(selection);
+    const next = { ...saved.profiles };
+    if (saved.legacy) {
+      // Migrate only the last directory. Use the detected runner platform
+      // when choosing its key, not the browser default at mount time.
+      const previous = buildDirectoryKey(saved.buildDir, windows);
+      next[previous] = { config: saved.legacy, ...next[previous] };
     }
-  }));
-
-  useEffect(() => {
+    if (changes) {
+      const key = buildDirectoryKey(dir, windows);
+      next[key] = { ...next[key], ...changes };
+    }
+    setSelection({ buildDir: dir, profiles: next });
     try {
-      window.localStorage.setItem("perfecthash.buildDir", buildDir);
-      window.localStorage.setItem("perfecthash.buildProfiles", JSON.stringify(profiles));
-      window.localStorage.setItem("perfecthash.buildConfig", buildConfig);
+      if (changes || saved.legacy) {
+        window.localStorage.setItem("perfecthash.buildProfiles", JSON.stringify(next));
+        window.localStorage.removeItem("perfecthash.buildConfig");
+      }
+      window.localStorage.setItem("perfecthash.buildDir", dir);
     } catch {
       // Local storage is optional.
     }
-  }, [buildDir, profiles, buildConfig]);
+  };
 
   return {
-    buildDir, setBuildDir, settings, updateSettings, buildConfig,
-    setBuildConfig: (config) => updateSettings({ config })
+    buildDir, settings, buildConfig,
+    setBuildDir: (dir) => select(dir),
+    updateSettings: (changes) => select(buildDir, changes),
+    setBuildConfig: (config) => select(buildDir, { config })
   };
 }

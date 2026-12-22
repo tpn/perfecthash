@@ -351,6 +351,9 @@ test("Test can reconnect to the runner without losing its filter", async ({ page
 });
 
 test("Test and Create use the configuration for the selected build tree", async ({ page }) => {
+  const other = await page.context().newPage();
+  await other.goto("/developer/test");
+  await expect(other.getByLabel("Test regex")).toBeVisible();
   await page.goto("/developer/build");
   const dir = page.getByLabel("Build directory").first();
   const generator = page.getByLabel("Generator");
@@ -361,10 +364,11 @@ test("Test and Create use the configuration for the selected build tree", async 
   await generator.selectOption("Ninja");
   await page.getByLabel("Build type").selectOption("Debug");
 
-  await page.goto("/developer/test");
-  const preview = page.locator("pre.command-preview").first();
+  const preview = other.locator("pre.command-preview").first();
+  await other.getByLabel("Build directory").fill("debug.single");
   await expect(preview).toContainText("debug.single -C Debug");
-  await dir.fill("release.multi");
+  await expect(other.getByLabel("Build config")).toBeDisabled();
+  await other.getByLabel("Build directory").fill("release.multi");
   await expect(preview).toContainText("release.multi -C Release");
   await page.goto("/user/create");
   await expect(page.getByTestId("command-preview")).toContainText("release.multi/bin/Release/PerfectHashCreate");
@@ -408,7 +412,7 @@ test("terminal replay replaces writes still queued before reconnect", async ({ p
     );
     const diagnostic = "build-diagnostic\r\n";
     stream.onopen();
-    emit("output", { chunk: diagnostic });
+    emit("output", { chunk: diagnostic + "\x1b[" });
     stream.onopen();
     emit("output", { chunk: diagnostic + "end-of-replay\r\n" });
     emit("status", { state: "exit", ok: true, exitCode: 0 });
