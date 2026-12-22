@@ -594,6 +594,23 @@ with tempfile.TemporaryDirectory() as tmp:
                   "--DisableImplicitKeyDownsizing", "--Seeds=1,3,28",
                   "--FixedAttempts=1", hash_name="MultiplyShiftRX")
 
+    # The 16-vertex graph can draw shifts through 28. Only the
+    # split graph can draw 29 and separate the two second vertices.
+    pinned_keys.write_text("0x01000000\n0x81000000\n")
+    solve(create, pinned_keys, root / "split-extra-shift", "--NoFileIo",
+          "--Seeds=1,1,1", "--AttemptsBeforeTableResize=64",
+          "--MaxNumberOfTableResizes=0", "--Rng=Philox43210",
+          "--RngSeed=0x20261212")
+
+    # Both shifts are 31. The classic graph lacks capacity, and a
+    # split still gives identical edges. Report the ordinary limit.
+    pinned_keys.write_text("1\n2\n")
+    for suffix, shifts in (("R", 7967), ("RX", 31)):
+        solve(create, pinned_keys, root / f"split-capacity-{suffix}",
+              "--NoFileIo", "--GraphImpl=1", f"--Seeds=1,3,{shifts}",
+              "--AttemptsBeforeTableResize=2", "--MaxNumberOfTableResizes=0",
+              hash_name=f"MultiplyShift{suffix}", expected_error=0x60040082)
+
     # Halving the vertex range merges two directed edges. A split
     # would not solve the cycle, so keep the ordinary failure code.
     pinned_keys.write_text("0x10000000\n0x38000000\n0x3c000000\n0xb0000000\n")

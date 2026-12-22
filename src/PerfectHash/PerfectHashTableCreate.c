@@ -246,7 +246,8 @@ PhPinnedVertexRoot(
 static
 BOOLEAN
 PhSeedsForceCycle(
-    _In_ PPERFECT_HASH_TABLE Table
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ BOOLEAN Split
     )
 {
     PPERFECT_HASH_KEYS Keys = Table->Keys;
@@ -264,10 +265,9 @@ PhSeedsForceCycle(
     PPINNED_VERTEX Nodes = NULL;
     ULONG Capacity = 0;
     ULONG MaxEdges = 0;
-    ULONG BankShift = 0;
     BOOLEAN TrackEdges;
     PALLOCATOR Allocator = Table->Allocator;
-    BOOLEAN Forced = FALSE;
+    BOOLEAN Forced = TRUE;
     CHM01_NATIVE_HASH NativeHash;
     BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
     BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
@@ -297,6 +297,18 @@ PhSeedsForceCycle(
     ULONG Offset = 0;
     PVALUE_ARRAY Seeds = Context->UserSeeds;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
+
+    //
+    // The two banks cannot share a vertex. In a split graph only a
+    // cycle among multiple fixed edges can rule out a shift pair.
+    //
+
+    TrackEdges = (Keys->File && Keys->NumberOfKeys.LowPart > 1 &&
+                  Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+                  PhHasSeedOverride(Table));
+    if (Split && !TrackEdges) {
+        return FALSE;
+    }
 
     if (Seeds && Seeds->Values && Seeds->ValueSizeInBytes == sizeof(ULONG)) {
         Count = Seeds->NumberOfValues;
@@ -339,7 +351,8 @@ PhSeedsForceCycle(
     // pair because some pairs can force loops and others lack capacity.
     //
 
-    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+    if (!Split && HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
         Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - (Counts.Byte1 & 31u)))) {
         return TRUE;
     }
@@ -411,14 +424,14 @@ PhSeedsForceCycle(
     // and native keys only when the seed constraints make it relevant.
     //
 
-    if (!Keys->State.HasNewProjection &&
+    if (!Split && !Keys->State.HasNewProjection &&
         (BothOdd || (NormalizedOnly && TwoMultiplies))) {
         HasCompleteOrbit = PhHasCompleteOrbit(Keys->KeyArrayBaseAddress,
                                               Keys->NumberOfKeys.LowPart,
                                               Native);
     }
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        if (BothOdd && HasCompleteOrbit) {
+        if (!Split && BothOdd && HasCompleteOrbit) {
             return TRUE;
         }
     } else {
@@ -437,7 +450,7 @@ PhSeedsForceCycle(
         FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
 
-        if (First && Second && BothOdd &&
+        if (!Split && First && Second && BothOdd &&
             HasCompleteOrbit &&
             ((First ^ Second) & 31u) == 0 &&
             HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
@@ -506,10 +519,11 @@ PhSeedsForceCycle(
             Values[1] = 1;
         }
     } else if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
-        if (!NormalizedOnly || !TwoMultiplies || !HasCompleteOrbit) {
+        if (Split || !NormalizedOnly || !TwoMultiplies || !HasCompleteOrbit) {
             return FALSE;
         }
         HighBitOnly = TRUE;
+        TrackEdges = FALSE;
         if (!Values[0]) {
             Values[0] = 1;
         }
@@ -581,13 +595,17 @@ PhSeedsForceCycle(
         //
         // On normalized draws independent RX counts are nonzero.
         // MultiplyShiftR can draw at most the shift of the smallest
-        // graph. Weighted and explicit bytes override normalization.
+        // bank. Splitting halves each bank, admitting one more shift.
+        // Weighted and explicit bytes override normalization.
         //
 
         if (NormalizedOnly) {
             if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
                 ULONG Minimum = Initial < 31 - Bits ? Bits + Initial : 31;
 
+                if (Split) {
+                    Minimum--;
+                }
                 Draws >>= Minimum - 1;
             } else {
                 Draws &= ~1u;
@@ -595,8 +613,10 @@ PhSeedsForceCycle(
         }
 
         Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
+        if (Split) {
+            Bits--;
+        }
         Shift = 32 - Bits;
-        BankShift = Shift + 1;
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             Mask = (1u << Bits) - 1u;
         } else {
@@ -630,14 +650,6 @@ PhSeedsForceCycle(
     }
 
     //
-    // Only fixed edges need scratch storage. The high-bit test
-    // admits a single distinct key, so it needs no component map.
-    //
-
-    TrackEdges = (Keys->File && !HighBitOnly && BankShift &&
-                  PhHasSeedOverride(Table));
-
-    //
     // Different words can rule out different shift pairs. Stop at the
     // first pair without a forced cycle. Start each scan at the last
     // conflicting word so a persistent self-loop costs one hash per pair.
@@ -656,7 +668,6 @@ PhSeedsForceCycle(
             ULONG TrialMask = Mask;
             ULONG Trial = 1 + (FirstCount * 32) + SecondCount;
             ULONGLONG VariableBits = 0;
-            BOOLEAN Split = FALSE;
 
             if (!(SecondChoices & (1u << SecondCount))) {
                 continue;
@@ -678,8 +689,6 @@ PhSeedsForceCycle(
                 }
             }
 
-PrepareTrial:
-
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
 
@@ -693,7 +702,6 @@ PrepareTrial:
                 if (!Split &&
                     (Keys->NumberOfKeys.QuadPart > MaxVertex ||
                      (BothOdd && HasCompleteOrbit && Shift1 == Shift2))) {
-                    Forced = TRUE;
                     continue;
                 }
 
@@ -705,10 +713,6 @@ PrepareTrial:
 
                 Alternate = (!Split && !BothOdd && Shift1 == Shift2 &&
                              (Values[0] & Values[1] & 1u) != 0);
-                VariableBits = 0;
-                if (Split) {
-                    TrialMask &= Mask >> 1;
-                }
                 if (FirstFree) {
                     VariableBits = PhVariableProductBits(
                         TrialMask,
@@ -725,8 +729,6 @@ PrepareTrial:
                         NormalizedOnly && !Alternate
                     );
                 }
-            } else if (Split && (Values[2] & 31u) < BankShift) {
-                Values[2] = (Values[2] & ~0xffu) | BankShift;
             }
             if (Native) {
                 PhChm01PrepareHash64(Table, Values, &NativeHash);
@@ -755,8 +757,7 @@ ScanEdges:
                     }
                     if (Split) {
                         Pair.HighPart |= 0x80000000u;
-                    } else if (!Nodes && Pair.LowPart == Pair.HighPart) {
-                        Forced = TRUE;
+                    } else if (Pair.LowPart == Pair.HighPart) {
                         break;
                     }
                     if (Nodes) {
@@ -772,18 +773,6 @@ ScanEdges:
                                                Trial,
                                                Pair.HighPart);
                         if (A == B) {
-                            //
-                            // The split halves the mask for R and
-                            // raises the minimum shared shift for RX.
-                            // Retry every cycle, including self-loops,
-                            // with the actual per-bank vertex range.
-                            //
-
-                            if (!Split) {
-                                Split = TRUE;
-                                Trial += 32 * 32;
-                                goto PrepareTrial;
-                            }
                             break;
                         }
                         Nodes[A].Parent = B;
@@ -819,10 +808,8 @@ ScanEdges:
                 goto ScanEdges;
             }
             if (Count == Keys->NumberOfKeys.LowPart) {
-                Forced = Split;
-                if (!Split) {
-                    goto End;
-                }
+                Forced = FALSE;
+                goto End;
             }
         }
     }
@@ -1401,11 +1388,14 @@ Return Value:
 
     //
     // Only now are the user seeds, resize policy and cached size known.
-    // Rebind index routines if the pinned legs require disjoint ranges.
+    // Check the two layouts independently. A split can admit extra
+    // shifts or merge edges that were distinct on the larger mask.
+    // Keep the original layout when neither graph can peel.
     //
 
     if (CheckCycles && !Table->State.UsingBipartite &&
-        PhSeedsForceCycle(Table)) {
+        PhSeedsForceCycle(Table, FALSE) &&
+        !PhSeedsForceCycle(Table, TRUE)) {
         if (Table->GraphImpl != 3 ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
