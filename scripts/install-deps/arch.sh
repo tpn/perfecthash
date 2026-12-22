@@ -9,7 +9,11 @@ fi
 
 run() {
   if [ -n "$sudo_cmd" ]; then
-    "$sudo_cmd" "$@"
+    if [ "${PERFECTHASH_NONINTERACTIVE:-0}" = "1" ]; then
+      "$sudo_cmd" -n "$@"
+    else
+      "$sudo_cmd" "$@"
+    fi
   else
     "$@"
   fi

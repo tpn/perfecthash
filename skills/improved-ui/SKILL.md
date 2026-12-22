@@ -11,11 +11,16 @@ description: Agent companion for the PerfectHash UI: command builder guidance, e
 - Bulk create across a keys directory:
   - `PerfectHashBulkCreate.exe <KeysDir> <OutputDir> Chm01 MultiplyShiftRX And <MaxConcurrency>`
 - UI runner (local):
-  - `cd ui && npm run server`
-  - Or `cd ui && npm run dev:full` to run UI + runner together.
-- Runner defaults to port 7071; override with `PERFECTHASH_UI_SERVER_PORT`.
-- UI can target a custom endpoint via `VITE_RUNNER_URL`.
+  - Use Node.js 24 and `cd ui && npm ci`.
+  - `npm run server` starts the loopback-only runner. Keep the shell API private.
+  - Or `npm run dev:full` to run UI + runner together.
+- Set `PERFECTHASH_UI_SERVER_PORT` for both Vite and the runner to override port 7071.
+- Create can target a custom endpoint via `VITE_RUNNER_URL`.
 - Recommended hash set for exploration: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX, XorShiftMultiplyRX, MultiplyXorShiftMultiplyRX.
+- Use repository-relative paths in the runner. The POSIX executables omit `.exe`.
+- Keep `keys/HologramWorld-31016.keys` at 32 bits. Inference treats its trailing 16 as a width.
+- Select classic, `--UseBipartiteGraph` or `--UseFastRange` with And masking.
+- For Chm02 supply `--CuConcurrency=1` or another positive count within total concurrency.
 - Common flags:
   - `--SkipTestAfterCreate` to skip verification/benchmarks.
   - `--Compile` to build generated outputs (msbuild must be on PATH).
@@ -36,11 +41,11 @@ description: Agent companion for the PerfectHash UI: command builder guidance, e
   - `mamba env create -f conda/environments/dev-linux_os-linux_arch-x86_64_py-313_cuda-none_compiler-llvm.yaml`
   - `mamba activate dev-linux_os-linux_arch-x86_64_py-313_cuda-none_compiler-llvm`
 - UI setup:
-  - `cd ui && npm install`
+  - `cd ui && npm ci`
 - Environment UI bootstrap:
   - Use the Bootstrap button to run system prerequisites then conda create.
   - Conda create uses composable Python/CUDA/compiler selections and `conda run`.
-  - If sudo is required, the UI prompts for the password and sends it to the session.
+  - The runner uses noninteractive sudo. For password-protected installs, run the displayed script in a local terminal and use Create for the Conda step.
 
 ## Developer / Build
 - Configure via `build.sh` (auto-selects Ninja when available):
@@ -57,13 +62,15 @@ description: Agent companion for the PerfectHash UI: command builder guidance, e
 - CMake/CTest:
   - `ctest --test-dir build --output-on-failure`
 - CLI regression:
-  - `cmake -P tests/run_cli_test.cmake`
-  - `cmake -P tests/run_cli_codegen_test.cmake`
+  - `ctest --test-dir build -C Release --no-tests=error -R '^perfecthash[.]cli[.](create|bulk)$'`
+  - `ctest --test-dir build -C Release --no-tests=error -R '^perfecthash[.]cli[.]codegen'`
 - UI:
   - `cd ui && npm test`
   - `cd ui && npm run test:e2e`
 
 ## Analysis
-- CSV outputs live in the table output directory; summarize coverage and timing deltas.
+- Check `TableCreateResult` for `S_OK` before comparing timings. An exhausted attempt budget can exit zero.
+- `--NoFileIo` still permits CSV output. `--DisableCsvOutputFile` suppresses it.
+- Keep the `.pht1` table and `:Info` together when using `--BinaryOnly`.
 - Use the curated good hash set when benchmarking.
 - Track output DLL size and Index() throughput across runs.

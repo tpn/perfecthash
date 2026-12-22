@@ -46,7 +46,18 @@ const allowedCommands = new Set([
 ]);
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
-const SUDO_PROMPT_REGEX = /(\[sudo\].*password|password for .*:|sudo password|\bPassword:)/i;
+const TRANSCRIPT_MARKER = "[earlier terminal output truncated]\r\n";
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+// This runner can launch a shell. Accept local requests and same-origin
+// browser traffic through Vite, which preserves the original Host header.
+app.use((req, res, next) => {
+  const { host, origin } = req.headers;
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) ||
+      (origin && origin !== "http://" + host && origin !== "https://" + host)) {
+    return res.status(403).json({ error: "Use the local UI origin." });
+  }
+  next();
+});
 
 app.use(express.json({ limit: "1mb" }));
 
@@ -78,6 +89,32 @@ const finalizeOutput = (target) => {
   return `${target.data}\n[output truncated]`;
 };
 
+// Keep recent PTY output for reconnects. Evict bytes from the oldest chunks
+// instead of copying the entire transcript on every write.
+const retainOutput = (output, data) => {
+  const chunk = Buffer.from(data);
+  output.chunks.push(chunk);
+  output.size += chunk.length;
+  if (output.size > MAX_OUTPUT_BYTES) output.truncated = true;
+  const limit = MAX_OUTPUT_BYTES - (output.truncated ? TRANSCRIPT_MARKER.length : 0);
+  while (output.size > limit) {
+    const oldest = output.chunks[0];
+    const drop = Math.min(oldest.length, output.size - limit);
+    if (drop === oldest.length) output.chunks.shift();
+    else output.chunks[0] = oldest.subarray(drop);
+    output.size -= drop;
+  }
+};
+
+const replayOutput = (output) => {
+  const data = Buffer.concat(output.chunks, output.size);
+  if (!output.truncated) return data.toString();
+  // Skip a partial UTF-8 character at the eviction boundary.
+  let start = 0;
+  while ((data[start] & 0xc0) === 0x80) start++;
+  return TRANSCRIPT_MARKER + data.toString("utf8", start);
+};
+
 const sanitizeExecutable = (executable) => {
   if (typeof executable !== "string") return null;
   const trimmed = executable.trim();
@@ -91,7 +128,8 @@ const isAllowedCommand = (command) => {
   if (typeof command !== "string") return false;
   const base = path.basename(command);
   if (allowedCommands.has(base)) return true;
-  if (allowedExecutables.has(base)) return true;
+  // Create and Bulk Create use /api/run and its single-writer guard.
+  if (allowedExecutables.has(base)) return false;
 
   const resolved = path.resolve(rootDir, command);
   const scriptsDir = path.join(rootDir, "scripts", "install-deps");
@@ -124,18 +162,32 @@ const broadcast = (session, event, payload) => {
   session.clients.forEach((client) => sendEvent(client, event, payload));
 };
 
-const createSession = ({ command, args, cwd, env, allowSudo }) => {
-  const id = randomUUID();
+const createSession = ({ id, command, args, cwd, env }) => {
   const workingDir = resolveWorkingDir(cwd);
+  // Unix PTYs may report a failed exec as a child exit after spawn succeeds.
+  if (process.platform !== "win32") {
+    const search = command.includes("/") ? [""] : (env?.PATH ?? process.env.PATH ?? "").split(":");
+    const found = search.some((dir) => {
+      const file = path.resolve(workingDir, dir, command);
+      try {
+        fs.accessSync(file, fs.constants.X_OK);
+        return fs.statSync(file).isFile();
+      } catch {
+        return false;
+      }
+    });
+    if (!found) {
+      const error = new Error("Command unavailable.");
+      error.code = "ENOENT";
+      throw error;
+    }
+  }
   const session = {
     id,
     command,
     args,
     cwd: workingDir,
-    allowSudo: Boolean(allowSudo),
-    awaitingSudo: false,
-    output: { data: "", size: 0, truncated: false },
-    snapshotSent: false,
+    output: { chunks: [], size: 0, truncated: false },
     status: "running",
     exitInfo: null,
     clients: new Set()
@@ -149,22 +201,16 @@ const createSession = ({ command, args, cwd, env, allowSudo }) => {
     env: {
       ...process.env,
       TERM: "xterm-256color",
-      ...(env || {})
+      ...(env || {}),
+      PERFECTHASH_NONINTERACTIVE: "1"
     }
   });
 
   session.pty = ptyProcess;
 
   ptyProcess.onData((data) => {
-    session.output = appendOutput(session.output, data);
+    retainOutput(session.output, data);
     broadcast(session, "output", { chunk: data });
-
-    if (session.allowSudo && !session.awaitingSudo) {
-      if (SUDO_PROMPT_REGEX.test(data)) {
-        session.awaitingSudo = true;
-        broadcast(session, "sudo", { message: data.trim() || "sudo password" });
-      }
-    }
   });
 
   ptyProcess.onExit(({ exitCode, signal }) => {
@@ -173,7 +219,7 @@ const createSession = ({ command, args, cwd, env, allowSudo }) => {
       state: "exit",
       exitCode,
       signal,
-      ok: exitCode === 0
+      ok: exitCode === 0 && !signal
     };
     broadcast(session, "status", session.exitInfo);
 
@@ -288,6 +334,10 @@ app.get("/api/platform", (_req, res) => {
   });
 });
 
+// The native CSV and table writers require a single writer. A dropped HTTP
+// connection does not mean the previous child has exited.
+let createRunning = false;
+
 app.post("/api/run", (req, res) => {
   const { executable, args } = req.body || {};
   const sanitized = sanitizeExecutable(executable);
@@ -312,12 +362,27 @@ app.post("/api/run", (req, res) => {
   let stderr = { data: "", size: 0, truncated: false };
   let responded = false;
 
-  const child = spawn(sanitized, args, {
-    cwd: process.cwd(),
-    windowsHide: true,
-    shell: false
-  });
+  // Windows native path handling expects fully qualified paths.
+  if (process.platform === "win32" && args.length >= 2) {
+    args[0] = path.resolve(rootDir, args[0]);
+    args[1] = path.resolve(rootDir, args[1]);
+  }
 
+  if (createRunning) {
+    return res.status(409).json({ error: "A Create or Bulk Create command is still running." });
+  }
+  let child;
+  try {
+    child = spawn(sanitized, args, {
+      cwd: rootDir,
+      windowsHide: true,
+      shell: false
+    });
+  } catch (error) {
+    return res.status(500).json({ ok: false, started: false, error: error.message });
+  }
+
+  createRunning = true;
   child.stdout.on("data", (chunk) => {
     stdout = appendOutput(stdout, chunk);
   });
@@ -329,10 +394,11 @@ app.post("/api/run", (req, res) => {
   child.on("error", (error) => {
     if (responded) return;
     responded = true;
-    res.status(500).json({ ok: false, error: error.message });
+    res.status(500).json({ ok: false, started: false, error: error.message });
   });
 
   child.on("close", (code, signal) => {
+    createRunning = false;
     if (responded) return;
     responded = true;
     res.json({
@@ -347,7 +413,13 @@ app.post("/api/run", (req, res) => {
 });
 
 app.post("/api/terminal/start", (req, res) => {
-  const { command, args, cwd, env, allowSudo } = req.body || {};
+  const { id = randomUUID(), command, args, cwd, env } = req.body || {};
+  if (typeof id !== "string" || !SESSION_ID.test(id)) {
+    return res.status(400).json({ error: "Expected a UUID v4 session ID." });
+  }
+  if (sessions.has(id)) {
+    return res.status(409).json({ error: "Session ID is already in use." });
+  }
   if (!command || !isAllowedCommand(command)) {
     res.status(400).json({
       error: "Command is not allowed."
@@ -361,15 +433,15 @@ app.post("/api/terminal/start", (req, res) => {
     return;
   }
 
-  const session = createSession({
-    command,
-    args: args || [],
-    cwd,
-    env,
-    allowSudo
-  });
-
-  res.json({ id: session.id });
+  try {
+    createSession({ id, command, args: args || [], cwd, env });
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return res.status(400).json({ error: "Executable unavailable: " + command });
+    }
+    return res.status(500).json({ started: false, error: "Unable to start terminal command." });
+  }
+  res.json({ id });
 });
 
 app.get("/api/terminal/stream/:id", (req, res) => {
@@ -385,11 +457,12 @@ app.get("/api/terminal/stream/:id", (req, res) => {
     Connection: "keep-alive"
   });
 
+  res.flushHeaders();
   session.clients.add(res);
 
-  if (session.output.data && !session.snapshotSent) {
-    sendEvent(res, "output", { chunk: session.output.data });
-    session.snapshotSent = true;
+  // Each connection starts with a fresh terminal, including EventSource retries.
+  if (session.output.size) {
+    sendEvent(res, "output", { chunk: replayOutput(session.output) });
   }
   if (session.exitInfo) {
     sendEvent(res, "status", session.exitInfo);
@@ -398,25 +471,6 @@ app.get("/api/terminal/stream/:id", (req, res) => {
   req.on("close", () => {
     session.clients.delete(res);
   });
-});
-
-app.post("/api/terminal/input", (req, res) => {
-  const { id, input } = req.body || {};
-  const session = sessions.get(id);
-  if (!session) {
-    res.status(404).json({ error: "Session not found." });
-    return;
-  }
-  if (typeof input !== "string") {
-    res.status(400).json({ error: "Input must be a string." });
-    return;
-  }
-
-  const payload = input.endsWith("\n") ? input : `${input}\n`;
-  session.pty.write(payload);
-  session.awaitingSudo = false;
-
-  res.json({ ok: true });
 });
 
 app.post("/api/terminal/stop", (req, res) => {
@@ -432,13 +486,14 @@ app.post("/api/terminal/stop", (req, res) => {
   }
 
   try {
-    if (session.pty && typeof session.pty.write === "function") {
-      session.pty.write("\u0003");
+    // Windows PTYs reject signal arguments. On POSIX, signal the process
+    // directly so a queued Ctrl+C write cannot outlive the PTY descriptor.
+    if (process.platform === "win32") {
+      session.pty.kill();
+      return res.json({ ok: true });
     }
-    if (session.pty && typeof session.pty.kill === "function") {
-      session.pty.kill("SIGINT");
-    }
-    if (process.platform !== "win32" && session.pty?.pid) {
+    session.pty.kill("SIGINT");
+    if (session.pty.pid) {
       try {
         process.kill(-session.pty.pid, "SIGINT");
       } catch (error) {
@@ -453,7 +508,7 @@ app.post("/api/terminal/stop", (req, res) => {
       } catch (error) {
         // Ignore termination errors.
       }
-      if (process.platform !== "win32" && session.pty?.pid) {
+      if (session.pty.pid) {
         try {
           process.kill(-session.pty.pid, "SIGTERM");
         } catch (error) {
@@ -469,7 +524,7 @@ app.post("/api/terminal/stop", (req, res) => {
       } catch (error) {
         // Ignore kill errors.
       }
-      if (process.platform !== "win32" && session.pty?.pid) {
+      if (session.pty.pid) {
         try {
           process.kill(-session.pty.pid, "SIGKILL");
         } catch (error) {
@@ -484,6 +539,6 @@ app.post("/api/terminal/stop", (req, res) => {
   }
 });
 
-app.listen(port, () => {
+app.listen(port, "127.0.0.1", () => {
   console.log(`PerfectHash UI runner listening on http://127.0.0.1:${port}`);
 });

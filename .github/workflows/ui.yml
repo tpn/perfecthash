@@ -1,0 +1,68 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+
+name: ui
+
+on:
+  pull_request:
+    paths:
+      - "ui/**"
+      - "scripts/install-deps/**"
+      - "keys/**"
+      - "src/CMakeLists.txt"
+      - "src/PerfectHash/ExtractArg.c"
+      - "src/PerfectHash/*Create*"
+      - "src/PerfectHash*CreateExe/**"
+      - "include/PerfectHash/PerfectHash.h"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - ".github/workflows/ui.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ui/**"
+      - "scripts/install-deps/**"
+      - "keys/**"
+      - "src/CMakeLists.txt"
+      - "src/PerfectHash/ExtractArg.c"
+      - "src/PerfectHash/*Create*"
+      - "src/PerfectHash*CreateExe/**"
+      - "include/PerfectHash/PerfectHash.h"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - ".github/workflows/ui.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Build the CPU tools for the local runner
+        run: |
+          cmake -S .. -B ../build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DPERFECTHASH_ENABLE_TESTS=OFF -DPERFECTHASH_ENABLE_LLVM=OFF \
+            -DPERFECTHASH_ENABLE_RAWDOG_JIT=OFF
+          cmake --build ../build --target PerfectHashCreateExe PerfectHashBulkCreateExe --parallel 4
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npm run test:e2e
+        env:
+          PERFECTHASH_UI_CLI_DIR: build/bin

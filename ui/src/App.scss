@@ -599,42 +599,6 @@ a {
   min-height: 220px;
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(8, 20, 30, 0.6);
-  display: grid;
-  place-items: center;
-  z-index: 10;
-}
-
-.modal-card {
-  width: min(420px, 90vw);
-  background: rgba(255, 255, 255, 0.95);
-  border-radius: 20px;
-  padding: 24px;
-  box-shadow: var(--shadow);
-}
-
-.modal-card label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-weight: 600;
-}
-
-.modal-card input {
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(15, 34, 51, 0.2);
-}
-
-.modal-actions {
-  margin-top: 16px;
-  display: flex;
-  gap: 12px;
-}
-
 .status {
   margin-top: 10px;
   font-size: 0.9rem;
@@ -747,5 +711,69 @@ a {
 
   .panel {
     padding: 20px;
+  }
+}
+
+.create-page {
+  .flag-group, .form-grid label, input, select {
+    min-width: 0;
+  }
+
+  .mode-toggle, details, summary, .options {
+    margin-bottom: 18px;
+  }
+
+  .options {
+    display: grid;
+    gap: 10px;
+  }
+
+  .option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  .preview-panel {
+    align-self: start;
+    min-width: 0;
+  }
+
+  .command-preview {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--ink);
+    color: white;
+    line-height: 1.6;
+    font-size: 0.9rem;
+    margin-bottom: 18px;
+  }
+
+  .command-output {
+    max-height: 18rem;
+    margin-top: 12px;
+  }
+
+  .status {
+    margin-top: 14px;
+  }
+
+  @media (min-width: 961px) {
+    .preview-panel {
+      position: sticky;
+      top: 12px;
+      max-height: calc(100vh - 24px);
+      overflow: auto;
+    }
+  }
+
+  @media (max-width: 960px) {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -1,546 +1,383 @@
-import { useMemo, useState } from "react";
-
-const algorithmOptions = [
-  { value: "Chm01", label: "Chm01 (fast, primary)" },
-  { value: "Chm02", label: "Chm02 (alternate)" }
-];
-
-const hashOptions = [
-  "MultiplyShiftR",
-  "MultiplyShiftRX",
-  "Mulshrolate2RX",
-  "Mulshrolate4RX",
-  "XorShiftMultiplyRX",
-  "MultiplyXorShiftMultiplyRX"
-];
-
-const maskOptions = [
-  { value: "And", label: "And (power-of-two, fast)" }
-];
-
-const createFlags = [
-  {
-    id: "skipTest",
-    flag: "--SkipTestAfterCreate",
-    label: "Skip post-create test",
-    description: "Generate without running verification benchmarks."
-  },
-  {
-    id: "compile",
-    flag: "--Compile",
-    label: "Compile outputs",
-    description: "Build the generated projects (msbuild required)."
-  }
-];
-
-const keysFlags = [
-  {
-    id: "largePages",
-    flag: "--TryLargePagesForKeysData",
-    label: "Try large pages",
-    description: "Attempt large page allocation for key buffers."
-  },
-  {
-    id: "skipVerify",
-    flag: "--SkipKeysVerification",
-    label: "Skip key verification",
-    description: "Assume keys are sorted and skip bitmap checks."
-  },
-  {
-    id: "disableDownsize",
-    flag: "--DisableImplicitKeyDownsizing",
-    label: "Disable implicit downsizing",
-    description: "Keep 64-bit keys when 32-bit compression is possible."
-  },
-  {
-    id: "inferKeySize",
-    flag: "--TryInferKeySizeFromKeysFilename",
-    label: "Infer key size",
-    description: "Detect 64-bit key files with a 64.keys suffix."
-  }
-];
-
-const tableFlags = [
-  {
-    id: "silent",
-    flag: "--Silent",
-    label: "Silent output",
-    description: "Disable console status output (implies --Quiet)."
-  },
-  {
-    id: "quiet",
-    flag: "--Quiet",
-    label: "Quiet output",
-    description: "Suppress best-graph details in console output."
-  },
-  {
-    id: "noFileIo",
-    flag: "--NoFileIo",
-    label: "No file I/O",
-    description: "Run searches without writing any output files."
-  },
-  {
-    id: "findBest",
-    flag: "--FindBestGraph",
-    label: "Find best graph",
-    description: "Search for best coverage (requires coverage args)."
-  },
-  {
-    id: "indexOnly",
-    flag: "--IndexOnly",
-    label: "Index only",
-    description: "Generate only Index() without table values array."
-  }
-];
-
-const defaultFlags = {
-  skipTest: false,
-  compile: false,
-  largePages: false,
-  skipVerify: false,
-  disableDownsize: false,
-  inferKeySize: true,
-  silent: false,
-  quiet: false,
-  noFileIo: false,
-  findBest: false,
-  indexOnly: false
-};
-
-const quoteIfNeeded = (value) => {
-  if (!value) return "";
-  if (/\s/.test(value)) return `"${value}"`;
-  return value;
-};
-
-const parseExtraArgs = (value) => {
-  if (!value) return [];
-  const tokens = [];
-  const regex = /"([^"]*)"|'([^']*)'|\S+/g;
-  for (const match of value.matchAll(regex)) {
-    tokens.push(match[1] ?? match[2] ?? match[0]);
-  }
-  return tokens;
-};
-
-const formatDuration = (durationMs) => {
-  if (typeof durationMs !== "number") return "";
-  if (durationMs < 1000) return `${durationMs}ms`;
-  const seconds = durationMs / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const minutes = Math.floor(seconds / 60);
-  const remainder = Math.round(seconds % 60);
-  return `${minutes}m ${remainder}s`;
-};
-
-function FlagGroup({ title, hint, flags, values, onToggle }) {
-  return (
-    <fieldset className="flag-group">
-      <legend>{title}</legend>
-      {hint && <p className="flag-hint">{hint}</p>}
-      <div className="flag-grid">
-        {flags.map((flag) => (
-          <label key={flag.id} className="flag-item">
-            <input
-              type="checkbox"
-              checked={values[flag.id]}
-              onChange={(event) => onToggle(flag.id, event.target.checked)}
-            />
-            <span className="flag-label">
-              <span className="flag-name">{flag.flag}</span>
-              <span className="flag-title">{flag.label}</span>
-              <span className="flag-description">{flag.description}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
+import { useEffect, useState } from "react";
+import { useRunningCommand } from "../../useRunningCommand.js";
+import { usePlatform } from "../../usePlatform.js";
+import { hashOptions } from "../../hashes.js";
+import { cpuObjectives, createCommand, defaults, objectives } from "./createCommand.js";
 
 export default function UserCreate() {
-  const [mode, setMode] = useState("create");
-  const [keysPath, setKeysPath] = useState("");
-  const [outputDir, setOutputDir] = useState("./out");
-  const [algorithm, setAlgorithm] = useState("Chm01");
-  const [hashFunction, setHashFunction] = useState("MultiplyShiftRX");
-  const [maskFunction, setMaskFunction] = useState("And");
-  const [concurrency, setConcurrency] = useState("8");
-  const [executablePath, setExecutablePath] = useState("");
-  const [flags, setFlags] = useState(defaultFlags);
-  const [extraArgs, setExtraArgs] = useState("");
+  const { windows, pending, platformInfo, platformError, retryPlatform } = usePlatform();
+  const [values, setForm] = useState(defaults);
+  const form = { ...values, shell: values.shell || (windows ? "powershell" : "posix") };
   const [copyStatus, setCopyStatus] = useState("");
-  const [runStatus, setRunStatus] = useState("");
-  const [runOutput, setRunOutput] = useState("");
-  const [runError, setRunError] = useState("");
-  const [runMeta, setRunMeta] = useState(null);
-  const [isRunning, setIsRunning] = useState(false);
+  const [result, setResult] = useState(null);
+  const [runState, setRunState] = useState("idle");
+  const busy = runState !== "idle";
+  useRunningCommand(busy);
+  const bulk = form.mode === "bulk";
+  const gpu = form.algorithm === "Chm02";
+  // Another tab may change the selected build while this request is running.
+  const [submitted, setSubmitted] = useState(null);
+  const command = submitted ?? createCommand(form);
+  const waitingForShell = pending && !values.shell;
+  const runnerUrl = import.meta.env.VITE_RUNNER_URL;
+  const previewOnly = !runnerUrl && platformInfo &&
+    windows !== (form.shell === "powershell");
+  const runDisabled = waitingForShell || (!runnerUrl && (!platformInfo || command.missingCli)) || previewOnly ||
+    Boolean(command.error) || busy;
 
-  const commandParts = useMemo(() => {
-    const defaultExecutable =
-      mode === "bulk" ? "PerfectHashBulkCreate.exe" : "PerfectHashCreate.exe";
-    const executable = executablePath.trim() || defaultExecutable;
-    const previewArgs = [
-      quoteIfNeeded(keysPath || "<keys-path>"),
-      quoteIfNeeded(outputDir || "<output-dir>"),
-      algorithm,
-      hashFunction,
-      maskFunction,
-      concurrency || "<max-concurrency>"
-    ];
-    const runtimeArgs = [
-      keysPath,
-      outputDir,
-      algorithm,
-      hashFunction,
-      maskFunction,
-      concurrency
-    ].filter(Boolean);
-    const activeFlags = [
-      ...createFlags,
-      ...keysFlags,
-      ...tableFlags
-    ]
-      .filter((flag) => flags[flag.id])
-      .map((flag) => flag.flag);
-    const extraTokens = parseExtraArgs(extraArgs.trim());
-    const preview = [
-      quoteIfNeeded(executable),
-      ...previewArgs,
-      ...activeFlags,
-      ...(extraArgs.trim() ? [extraArgs.trim()] : [])
-    ]
-      .filter(Boolean)
-      .join(" ");
-    return {
-      executable,
-      runtimeArgs: [...runtimeArgs, ...activeFlags, ...extraTokens],
-      preview
+  useEffect(() => {
+    const refresh = (event) => {
+      if (!["perfecthash.buildDir", "perfecthash.buildProfiles"].includes(event.key)) return;
+      setCopyStatus("");
+      // Recompute the idle preview. In-flight commands and results stay pinned.
+      setForm((current) => ({ ...current }));
     };
-  }, [
-    mode,
-    keysPath,
-    outputDir,
-    algorithm,
-    hashFunction,
-    maskFunction,
-    concurrency,
-    executablePath,
-    flags,
-    extraArgs
-  ]);
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
 
-  const commandPreview = commandParts.preview;
-  const canRun = Boolean(keysPath && outputDir && concurrency);
-
-  const handleToggle = (id, value) => {
-    setFlags((current) => ({ ...current, [id]: value }));
+  const update = (changes) => {
+    setCopyStatus("");
+    setSubmitted(null);
+    setResult(null);
+    setForm(changes ? { ...values, ...changes } : defaults);
   };
 
-  const handleReset = () => {
-    setMode("create");
-    setKeysPath("");
-    setOutputDir("./out");
-    setAlgorithm("Chm01");
-    setHashFunction("MultiplyShiftRX");
-    setMaskFunction("And");
-    setConcurrency("8");
-    setExecutablePath("");
-    setFlags(defaultFlags);
-    setExtraArgs("");
-    setCopyStatus("");
-    setRunStatus("");
-    setRunOutput("");
-    setRunError("");
-    setRunMeta(null);
+  const field = (key) => ({
+    value: form[key],
+    onChange: (event) => update({ [key]: event.target.value })
+  });
+
+  const flag = (key, label) => (
+    <label className="option">
+      <input
+        type="checkbox"
+        checked={Boolean(form[key])}
+        onChange={(event) => update({ [key]: event.target.checked })}
+      />
+      {label}
+    </label>
+  );
+
+  const changeAlgorithm = (event) => {
+    const algorithm = event.target.value;
+    const cpuOnly = cpuObjectives.some(([value]) => form.objective === value);
+    update({ algorithm, objective: cpuOnly ? "HighestScore" : form.objective });
   };
 
   const handleCopy = async () => {
-    if (!navigator.clipboard) {
-      setCopyStatus("Clipboard not available in this browser.");
-      return;
-    }
     try {
-      await navigator.clipboard.writeText(commandPreview);
-      setCopyStatus("Command copied to clipboard.");
-      setTimeout(() => setCopyStatus(""), 2000);
-    } catch (error) {
-      setCopyStatus("Unable to copy command.");
+      await navigator.clipboard.writeText(command.preview);
+      setCopyStatus("Command copied.");
+    } catch {
+      setCopyStatus("Clipboard unavailable. Select the command to copy it.");
     }
-  };
-
-  const handleClearOutput = () => {
-    setRunStatus("");
-    setRunOutput("");
-    setRunError("");
-    setRunMeta(null);
   };
 
   const handleRun = async () => {
-    if (!canRun || isRunning) {
-      setRunStatus("Enter keys path, output directory, and concurrency first.");
+    if (runDisabled) return;
+    // Recheck the displayed executable before launching, including a rerun.
+    const current = createCommand(form);
+    if (current.executable !== command.executable || current.missingCli !== command.missingCli) {
+      setSubmitted(null);
+      setCopyStatus("");
+      setResult({ error: "The selected build changed. Check the updated command before running." });
       return;
     }
-    setIsRunning(true);
-    setRunStatus("Running command...");
-    setRunOutput("");
-    setRunError("");
-    setRunMeta(null);
+    setSubmitted(command);
+    setRunState("running");
+    setResult(null);
     try {
-      const response = await fetch(
-        import.meta.env.VITE_RUNNER_URL || "/api/run",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            executable: commandParts.executable,
-            args: commandParts.runtimeArgs
-          })
-        }
-      );
-      const payload = await response.json();
-      if (!response.ok) {
-        setRunStatus(payload.error || "Run failed.");
-      } else {
-        setRunStatus(payload.ok ? "Run completed." : "Run finished with errors.");
-      }
-      setRunOutput(payload.stdout || "");
-      setRunError(payload.stderr || "");
-      setRunMeta({
-        exitCode: payload.exitCode,
-        durationMs: payload.durationMs
+      const response = await fetch(runnerUrl || "/api/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ executable: command.executable, args: command.args })
       });
-    } catch (error) {
-      setRunStatus(`Run failed: ${error.message}`);
-    } finally {
-      setIsRunning(false);
+      const payload = await response.json().catch(() => null);
+      if (response.ok && (Number.isInteger(payload?.exitCode) || payload?.signal)) {
+        setResult(payload);
+      } else if (payload?.started === false || (response.status >= 400 && response.status < 500)) {
+        setResult({ error: payload?.error || "Runner rejected the command." });
+      } else {
+        // An intermediary can return a JSON error before the writer exits.
+        setRunState("unconfirmed");
+        return;
+      }
+      setRunState("idle");
+    } catch {
+      // Losing the response does not stop a writer on the runner.
+      setRunState("unconfirmed");
     }
   };
 
   return (
-    <div className="page-grid">
+    <div className="page-grid create-page">
       <section className="panel" style={{ "--stagger": 1 }}>
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">User / Create</p>
-            <h2>Create perfect hash command</h2>
-            <p>
-              Assemble a command line for PerfectHashCreate or
-              PerfectHashBulkCreate. Defaults are tuned for fast, safe runs.
-            </p>
-          </div>
+        <p className="eyebrow">User / Create</p>
+        <h2>Create perfect hash command</h2>
+        <fieldset disabled={busy} className="flag-group">
           <div className="mode-toggle">
-            <button
-              type="button"
-              className={mode === "create" ? "toggle active" : "toggle"}
-              onClick={() => setMode("create")}
-            >
-              Create
-            </button>
-            <button
-              type="button"
-              className={mode === "bulk" ? "toggle active" : "toggle"}
-              onClick={() => setMode("bulk")}
-            >
-              Bulk Create
-            </button>
+            {["create", "bulk"].map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={form.mode === mode}
+                className={form.mode === mode ? "toggle active" : "toggle"}
+                onClick={() => {
+                  if (form.mode !== mode) update({ mode, executable: "" });
+                }}
+              >
+                {mode === "create" ? "Create" : "Bulk Create"}
+              </button>
+            ))}
           </div>
-        </div>
 
+          <div className="form-grid">
+            <label className="full">
+              {bulk ? "Keys directory" : "Keys path"}
+              <input placeholder={bulk ? "keys" : "keys/HologramWorld-31016.keys"} {...field("keys")} />
+            </label>
+            <label>
+              Key width
+              <select {...field("width")}>
+                <option value="32">32 bits</option>
+                <option value="64">64 bits · downsize to 32</option>
+                <option value="infer">Infer from filename</option>
+              </select>
+            </label>
+            <label>
+              Output directory
+              <input placeholder="./out" {...field("output")} />
+            </label>
+          </div>
+          {form.width !== "32" && (
+            <p className="flag-hint">
+              CHM needs keys that fit in 32 bits after downsizing. Inference reads
+              trailing digits, including 8 and 16, as widths. Use explicit widths
+              for names ending in key counts.
+            </p>
+          )}
+
+          <h3>Graph and search</h3>
+          <div className="form-grid">
+            <label>
+              Algorithm
+              <select value={form.algorithm} onChange={changeAlgorithm}>
+                <option value="Chm01">Chm01 · CPU</option>
+                <option value="Chm02">Chm02 · CUDA</option>
+              </select>
+            </label>
+            <label>
+              Hash function
+              <select {...field("hash")}>
+                {hashOptions.map((hash) => <option key={hash}>{hash}</option>)}
+              </select>
+            </label>
+            <label>
+              Graph layout
+              <select {...field("graph")}>
+                <option value="">Classic · power of two</option>
+                <option value="--UseBipartiteGraph">Bipartite · power of two</option>
+                <option value="--UseFastRange">Bipartite · FastRange</option>
+              </select>
+            </label>
+            <label>
+              Max concurrency
+              <input type="number" min="0" {...field("concurrency")} />
+            </label>
+            <label>
+              Initial table resizes
+              <select {...field("resizes")}>
+                <option value="0">None</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+              </select>
+            </label>
+            {gpu && (
+              <label>
+                CUDA workers
+                <input type="number" min="1" {...field("cuda")} />
+              </label>
+            )}
+            <label>
+              Search objective
+              <select {...field("objective")}>
+                <option value="">First solution</option>
+                {[...objectives, ...(gpu ? [] : cpuObjectives)].map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            </label>
+            {form.objective ? (
+              <label>
+                Fixed attempts
+                <input type="number" min="1" {...field("attempts")} />
+              </label>
+            ) : (
+              <label>
+                Attempts before resize
+                <input type="number" min="1" placeholder="CLI default" {...field("threshold")} />
+              </label>
+            )}
+          </div>
+          <p className="flag-hint">
+            All layouts use the And mask. Bipartite layouts handle key zero.
+            FastRange sizes the graph without rounding up to a power of two.
+          </p>
+          {gpu && (
+            <p className="flag-hint">
+              Requires a CUDA build and device. Any remaining workers solve on
+              the CPU. Set both worker counts to 1 for a single GPU worker.
+            </p>
+          )}
+          {form.objective && (
+            <p className="flag-hint">
+              FindBestGraph ranks solutions within the attempt budget. It skips
+              ranking below 512 keys by default. A search can exhaust the budget
+              without a solution. Try one initial resize for HologramWorld.
+            </p>
+          )}
+
+          <h3>Outputs</h3>
+          <div className="form-grid">
+            <label>
+              Artifacts
+              <select {...field("artifacts")}>
+                <option value="">Table and source files</option>
+                <option value="--BinaryOnly">Binary table only</option>
+                <option value="--NoFileIo">No table or source files</option>
+              </select>
+            </label>
+            <label>
+              Console
+              <select {...field("verbosity")}>
+                <option value="">Normal</option>
+                <option value="--Quiet">Quiet</option>
+                <option value="--Silent">Silent</option>
+              </select>
+            </label>
+          </div>
+          {form.artifacts === "--BinaryOnly" && (
+            <p className="flag-hint">
+              Use a fresh destination. An existing table directory moves to old,
+              including unrelated files. Keep the .pht1 file and :Info together.
+            </p>
+          )}
+          <div className="options">
+            {flag("noCsv", "Disable CSV output")}
+            {flag("skipTest", "Skip post-create test and benchmarks")}
+            {!form.artifacts && flag("indexOnly", "Generate index only")}
+            {form.shell === "powershell" && !form.artifacts && flag("compile", "Compile outputs with MSBuild")}
+          </div>
+
+          <details>
+            <summary>Advanced options</summary>
+            <div className="options">
+              {!gpu && !form.graph && flag("jit", "Try LLVM JIT hashing")}
+              {(form.resizes === "0" || form.artifacts !== "--NoFileIo") &&
+                flag("previous", form.resizes === "0"
+                  ? "Use previous table size if cached"
+                  : "Save resized table size for later runs")}
+              {flag("largePages", "Try large pages for keys")}
+              {form.width === "32" && flag("skipVerify", "Skip verification of presorted keys")}
+            </div>
+            <div className="form-grid">
+              <label className="full">
+                Extra arguments
+                <input placeholder="--Rng=Philox43210 --RngSeed=12345" {...field("extra")} />
+              </label>
+            </div>
+            <p className="flag-hint">
+              Pass additional CLI options here. Check for conflicts with the generated flags.
+            </p>
+          </details>
+          <button type="button" className="button ghost"
+            onClick={() => update()}>
+            Reset defaults
+          </button>
+        </fieldset>
+      </section>
+
+      <aside className="panel preview-panel" style={{ "--stagger": 2 }}>
+        <p className="eyebrow">Command output</p>
+        <h2>Preview &amp; run</h2>
+        <p>Paths are relative to the repository root. Use a full build with CLI tools.</p>
         <div className="form-grid">
-          <label>
-            Keys path
-            <input
-              type="text"
-              placeholder="data/keys/HologramWorld-31016.keys"
-              value={keysPath}
-              onChange={(event) => setKeysPath(event.target.value)}
-            />
-          </label>
-          <label>
-            Output directory
-            <input
-              type="text"
-              placeholder="./out"
-              value={outputDir}
-              onChange={(event) => setOutputDir(event.target.value)}
-            />
+          <label className="full">
+            Command shell
+            <select disabled={busy} {...field("shell")}>
+              <option value="posix">POSIX shell</option>
+              <option value="powershell">Windows PowerShell</option>
+            </select>
           </label>
           <label className="full">
             Executable path (optional)
-            <input
-              type="text"
-              placeholder="PerfectHashCreate.exe"
-              value={executablePath}
-              onChange={(event) => setExecutablePath(event.target.value)}
-            />
-          </label>
-          <label>
-            Algorithm
-            <select
-              value={algorithm}
-              onChange={(event) => setAlgorithm(event.target.value)}
-            >
-              {algorithmOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Hash function
-            <select
-              value={hashFunction}
-              onChange={(event) => setHashFunction(event.target.value)}
-            >
-              {hashOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Mask function
-            <select
-              value={maskFunction}
-              onChange={(event) => setMaskFunction(event.target.value)}
-            >
-              {maskOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Max concurrency
-            <input
-              type="number"
-              min="1"
-              value={concurrency}
-              onChange={(event) => setConcurrency(event.target.value)}
-            />
-          </label>
-          <label className="full">
-            Extra arguments
-            <input
-              type="text"
-              placeholder="--BestCoverageAttempts=8 --BestCoverageType=MemoryCoverage"
-              value={extraArgs}
-              onChange={(event) => setExtraArgs(event.target.value)}
-            />
+            <input disabled={busy} placeholder={command.defaultExe} {...field("executable")} />
           </label>
         </div>
-
-        <FlagGroup
-          title="Create flags"
-          flags={createFlags}
-          values={flags}
-          onToggle={handleToggle}
-        />
-        <FlagGroup
-          title="Keys load flags"
-          hint="Useful for large or pre-sorted key sets."
-          flags={keysFlags}
-          values={flags}
-          onToggle={handleToggle}
-        />
-        <FlagGroup
-          title="Table create flags"
-          hint="Options that affect table search strategy and output artifacts."
-          flags={tableFlags}
-          values={flags}
-          onToggle={handleToggle}
-        />
-
-        <div className="form-actions">
-          <button type="button" className="button ghost" onClick={handleReset}>
-            Reset defaults
+        <pre className="command-preview" data-testid="command-preview">{command.preview}</pre>
+        <div className="run-controls">
+          <button type="button" className="button ghost" onClick={handleCopy}
+            disabled={waitingForShell || Boolean(command.error)}>
+            Copy command
           </button>
+          <button type="button" className="button" onClick={handleRun}
+            disabled={runDisabled}>
+            {runState === "running" ? "Running…" : "Run locally"}
+          </button>
+          {!runnerUrl && platformError && (
+            <button type="button" className="button ghost" onClick={retryPlatform}>
+              Retry platform detection
+            </button>
+          )}
         </div>
-      </section>
-
-      <aside className="panel" style={{ "--stagger": 2 }}>
-        <div className="panel-header">
-          <div>
-            <p className="eyebrow">Command output</p>
-            <h2>Preview &amp; run</h2>
+        {runState === "unconfirmed" && (
+          <div role="alert">
             <p>
-              Copy this command into a terminal or drop it into your automation
-              scripts.
+              Runner connection lost. The command may still be running.
+              Check the process on the runner before writing to the same destination again.
             </p>
-          </div>
-          <div className="run-controls">
-            <button
-              type="button"
-              className="button"
-              onClick={handleCopy}
-              disabled={isRunning}
-            >
-              Copy command
-            </button>
-            <button
-              type="button"
-              className="button"
-              onClick={handleRun}
-              disabled={!canRun || isRunning}
-            >
-              Run locally
+            <button type="button" className="button ghost" onClick={() => {
+              setSubmitted(null);
+              setCopyStatus("");
+              setRunState("idle");
+            }}>
+              I verified it stopped
             </button>
           </div>
+        )}
+        <div role="status">
+          {waitingForShell && <p className="status">Detecting runner platform…</p>}
+          {!runnerUrl && platformError && <p className="status">{platformError}</p>}
+          {!runnerUrl && command.missingCli && (
+            <p className="status">
+              Online profiles omit CLI tools. Choose a Full build directory or enter an executable path.
+            </p>
+          )}
+          {previewOnly && (
+            <p className="status">Preview only. Select {windows ? "Windows PowerShell" : "POSIX shell"} to run locally.</p>
+          )}
+          {command.error && <p className="status">{command.error}</p>}
+          {copyStatus && <p className="status">{copyStatus}</p>}
+          {result?.error && <p className="status">{result.error}</p>}
+          {result && !result.error && (
+            <p className="status">
+              Process exit code {result.exitCode ?? result.signal ?? "unknown"} ({result.durationMs} ms)
+            </p>
+          )}
         </div>
-        <pre className="command-preview" data-testid="command-preview">
-          {commandPreview}
-        </pre>
-        {copyStatus && <p className="status">{copyStatus}</p>}
-        {!canRun && (
-          <p className="status">
-            Add keys path, output directory, and concurrency to enable running.
-          </p>
-        )}
-        {runStatus && <p className="status">{runStatus}</p>}
-        {runMeta && (
-          <p className="status">
-            Exit code: {runMeta.exitCode ?? "unknown"}{" "}
-            {runMeta.durationMs != null && (
-              <span>({formatDuration(runMeta.durationMs)})</span>
-            )}
-          </p>
-        )}
-        {(runOutput || runError) && (
-          <div className="output-stack">
-            {runOutput && (
-              <div>
-                <p className="output-title">Stdout</p>
-                <pre className="command-output">{runOutput}</pre>
-              </div>
-            )}
-            {runError && (
-              <div>
-                <p className="output-title">Stderr</p>
-                <pre className="command-output error">{runError}</pre>
-              </div>
-            )}
-            <button
-              type="button"
-              className="button ghost"
-              onClick={handleClearOutput}
-            >
-              Clear output
-            </button>
-          </div>
-        )}
-
+        {result?.stdout && <pre className="command-output">{result.stdout}</pre>}
+        {result?.stderr && <pre className="command-output error">{result.stderr}</pre>}
         <div className="callout">
-          <h3>Next steps</h3>
-          <ul>
-            <li>Use "Developer" to bootstrap build and test environments.</li>
-            <li>Save output CSVs for analysis and benchmarking reports.</li>
-            <li>Switch to Bulk Create to process a keys directory.</li>
-            <li>Start the runner with "npm run server" or "npm run dev:full".</li>
-          </ul>
+          <h3>Check the solve</h3>
+          <p>
+            A zero exit code can include an unsolved search.{" "}
+            {form.noCsv
+              ? "Enable CSV output to check each result."
+              : "Look for TableCreateResult = S_OK in the CSV, even with --NoFileIo."}
+          </p>
+          <p>Start the local runner and UI with <code>npm run dev:full</code> in <code>ui/</code>.</p>
         </div>
       </aside>
     </div>

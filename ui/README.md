@@ -1,43 +1,111 @@
 # PerfectHash UI
 
-React UI for building PerfectHash command lines and reviewing developer workflows.
+Build Create and Bulk Create commands, configure a native build, run CTest
+and interpret the resulting CSV files. The UI and the native tools are
+separate builds.
 
 ## Getting started
 
+Use Node.js 24 and npm. The terminal runner uses `node-pty`, which may need
+Python and a native compiler during installation.
+
 ```bash
 cd ui
-npm install
+npm ci
 npm run dev
 ```
 
-To enable the "Run locally" button on the Create page, start the runner too:
+For local execution, use `npm run dev:full` instead. This starts Vite and
+the runner together. You can also start the runner with `npm run server`.
+Use the local URL printed by Vite.
+
+The runner can start shells, install packages and run commands with your
+account's privileges. Run it only on a trusted machine. It listens on
+`127.0.0.1:7071` and expects a local Host and same-origin browser requests.
+The Vite proxy only accepts local clients for `/api`. Do not expose the
+runner through a tunnel or reverse proxy. Set `PERFECTHASH_UI_SERVER_PORT`
+for both processes to change the port. `VITE_RUNNER_URL` overrides only
+the Create endpoint for a custom runner.
+
+If a developer command loses its terminal connection, use **Reconnect**
+to replay up to 1 MiB of recent output. The terminal scrollback holds
+10,000 lines. The runner keeps completed sessions for five minutes.
+Stop signals the terminal process and, on POSIX, its process group.
+A child can outlive its parent. Check for remaining processes before
+restarting an interrupted build. After a runner restart or session
+expiry, verify the process has stopped before dismissing the session.
+Leaving the page can lose the controls while the command keeps running.
+The local runner
+accepts one Create or Bulk Create request at a time through `/api/run`.
+Other shells and build scripts can start their own processes. For
+parallel runs, use separate output directories and separate copies of
+the keys. File-producing runs can share a writable `.TableSize` cache.
+On POSIX it sits beside the keys. On Windows it uses an alternate
+data stream on the keys file.
+
+The terminal is output-only. On Linux, Install and Bootstrap use
+noninteractive sudo. If sudo needs a password, run the displayed
+prerequisite command in your own terminal and use **Create** under
+**Conda environment** afterward. The UI never asks for your password.
+`PERFECTHASH_UI_ALLOWED_HOSTS` allows extra Vite preview hosts only.
+It does not grant access to the local runner.
+
+## Create a table
+
+1. Use **Developer → Build** with the full profile to build the CLI tools.
+   From the repository root, a single-configuration build works as follows.
+
+   ```bash
+   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+   cmake --build build --target PerfectHashCreateExe PerfectHashBulkCreateExe
+   ```
+
+2. In **User → Create**, enter `keys/HologramWorld-31016.keys` and keep
+   32-bit keys. For Bulk Create, enter the directory `keys`. Paths are
+   relative to the repository root. The executable defaults to the selected
+   build directory's `bin` or `bin/<config>` folder. Override it for other
+   layouts. The runner launches the program directly with an argument array.
+   The shell choice controls preview quoting and the default executable.
+   Choose the runner’s platform to run locally. You can still copy commands
+   for another platform.
+3. Choose classic, bipartite or FastRange sizing. First-solution searches
+   try 128 attempts before resizing by default in the UI. Clear the field to
+   use the CLI default. For a bounded FindBestGraph example, choose highest
+   hardware locality, 128 attempts and one initial resize. The CPU-only
+   objectives require Chm01. Chm02 requires a CUDA build and GPU.
+4. Choose table and source files, binary only, or no table output. Use a
+   fresh destination for binary output. CSV output is independent. A zero
+   exit code can include an unsolved search. Check each row's
+   `TableCreateResult` for `S_OK` before comparing results.
+
+See [CLI options](../USAGE.txt) for extra arguments. The UI splits these
+on whitespace outside single or double quotes and preserves backslashes.
+It passes the resulting arguments through without checking conflicts.
+The analysis pages offer examples and guidance. They do not upload or
+parse local files. Online lookup features such as CompactPilot, checked
+lookup, RawDog and LLVM JIT, and CUDA device views have separate
+[examples](../examples).
+
+## Developer tests
+
+The Test page runs registered CTest cases in the selected build tree.
+Configure with tests enabled and build the relevant targets first. Online
+profiles omit the CLI tools. Use separate build directories for different
+profiles or **Fresh CMake cache** with CMake 3.24 or newer.
+
+## UI tests
+
+From `ui/`, run the following commands.
 
 ```bash
-cd ui
-npm run dev:full
-```
-
-Or run the backend separately:
-
-```bash
-cd ui
-npm run server
-```
-
-To point the UI at a custom runner URL, set `VITE_RUNNER_URL` when starting
-Vite (for example, `VITE_RUNNER_URL=http://localhost:7071/api/run npm run dev`).
-
-If you need to allow a specific host for the dev server, set
-`PERFECTHASH_UI_ALLOWED_HOSTS` (comma-separated) or `VITE_ALLOWED_HOSTS`.
-Use `PERFECTHASH_UI_ALLOWED_HOSTS=all` to allow any host.
-
-## Tests
-
-```bash
-cd ui
 npm test
+npm run build
+npx playwright install --with-deps chromium --only-shell
 npm run test:e2e
 ```
 
-The Playwright suite expects the UI to be launched on `http://127.0.0.1:4173`.
-Use `npm run test:e2e:install` to install browser dependencies if needed.
+Playwright starts the runner and Vite on loopback ports 7071 and 4173.
+To include the Linux native tests, run
+`PERFECTHASH_UI_CLI_DIR=build/bin npm run test:e2e`. This path is
+relative to the repository root. CI builds the tools and runs these tests
+on UI changes and changes to the CLI, key fixtures and build configuration. They exercise both executables and check the generated CSVs.

@@ -1,27 +1,60 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App.jsx";
+import { buildDirectoryKey, formatCommand } from "./command.js";
+import { createCommand, defaults } from "./pages/user/createCommand.js";
 
-const renderApp = (initialEntry) =>
-  render(
-    <MemoryRouter
-      initialEntries={[initialEntry]}
-      future={{
-        v7_startTransition: true,
-        v7_relativeSplatPath: true
-      }}
-    >
-      <App />
-    </MemoryRouter>
-  );
+const renderApp = (initialEntry) => {
+  const router = createMemoryRouter([{ path: "*", element: <App /> }], {
+    initialEntries: [initialEntry]
+  });
+  return render(<RouterProvider router={router} />);
+};
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("PerfectHash UI", () => {
+  it("quotes assignment-like programs and compares Windows build directories", () => {
+    expect(formatCommand("dir=one/bin/PerfectHashCreate", ["./keys"]))
+      .toBe("'dir=one/bin/PerfectHashCreate' ./keys");
+    expect(buildDirectoryKey("C:\\Work\\Build", true)).toBe(buildDirectoryKey("c:/work/build/", true));
+    expect(buildDirectoryKey("Build", false)).not.toBe(buildDirectoryKey("build", false));
+  });
+
+  it("keeps native paths usable with a POSIX command preview", () => {
+    const form = { ...defaults, shell: "posix", keys: "sample.keys", output: "/tmp" };
+    expect(createCommand(form).args.slice(0, 2)).toEqual(["./sample.keys", "/./tmp"]);
+    expect(createCommand({ ...form, keys: "keys//sample.keys" }).args[0]).toBe("keys/sample.keys");
+    expect(createCommand({ ...form, shell: "powershell", output: "C:\\" }).error).toMatch(/drive root/);
+    expect(createCommand({ ...form, output: "/" }).args[1]).toBe("/./.");
+    expect(createCommand({ ...form, width: "infer", keys: "sample16.bin" }).error)
+      .toMatch(/8 or 16 bits/);
+    const keys = String.raw`C:\data\sample.keys`;
+    const output = String.raw`\\server\share`;
+    expect(createCommand({ ...form, keys, output }).args.slice(0, 2)).toEqual([keys, output]);
+  });
+
+  it("defaults to a Windows Release build when storage is blocked", () => {
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new Error("Storage blocked");
+    });
+    const form = { ...defaults, shell: "powershell", previous: true };
+    expect(createCommand(form).executable).toBe("build/bin/Release/PerfectHashCreate.exe");
+    expect(createCommand(form).args).toContain("--UsePreviousTableSize");
+    expect(createCommand({ ...form, extra: "--Example=1.2" }).preview)
+      .toContain("'--Example=1.2'");
+    const resized = { ...form, resizes: "1" };
+    expect(createCommand(resized).args).toContain("--UsePreviousTableSize");
+    expect(createCommand({ ...resized, artifacts: "--NoFileIo" }).args)
+      .not.toContain("--UsePreviousTableSize");
+  });
+
   it("routes to the create page by default", () => {
     renderApp("/");
     expect(
@@ -69,12 +102,172 @@ describe("PerfectHash UI", () => {
 
     const preview = screen.getByTestId("command-preview");
     expect(preview).toHaveTextContent("/tmp/example.keys");
-    expect(preview).toHaveTextContent("PerfectHashBulkCreate.exe");
+    expect(preview).toHaveTextContent("PerfectHashBulkCreate");
   });
 
   it("disables run locally when required fields are missing", () => {
     renderApp("/user/create");
     const runButton = screen.getByRole("button", { name: "Run locally" });
     expect(runButton).toBeDisabled();
+  });
+});
+
+describe("Create command controls", () => {
+  const platformResponse = (platform) => ({ ok: true, json: async () => ({ platform }) });
+
+  it("keeps copying available when detection fails and checks the retried platform", async () => {
+    const fetch = vi.fn()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce(platformResponse("win32"));
+    vi.stubGlobal("fetch", fetch);
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    await user.selectOptions(screen.getByLabelText("Command shell"), "posix");
+    expect(run).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy command" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Retry platform detection" }));
+    expect(await screen.findByText(/Preview only/)).toBeVisible();
+    expect(run).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");
+    expect(run).toBeEnabled();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/platform", "/api/platform"]);
+  });
+
+  it("allows a custom Create endpoint when the local platform is unavailable", async () => {
+    vi.stubEnv("VITE_RUNNER_URL", "/custom/run");
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ exitCode: 0, durationMs: 42 }) });
+    vi.stubGlobal("fetch", fetch);
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    await user.click(screen.getByRole("button", { name: "Run locally" }));
+    expect(await screen.findByText(/Process exit code 0/)).toBeVisible();
+    expect(fetch).toHaveBeenLastCalledWith("/custom/run", expect.objectContaining({ method: "POST" }));
+  });
+
+  it.each(["disconnect", "gateway", "malformed"])("guards the writer after a %s response", async (failure) => {
+    const fetch = vi.fn().mockResolvedValueOnce(platformResponse("linux"));
+    if (failure === "disconnect") {
+      fetch.mockRejectedValueOnce(new Error("Disconnected"));
+    } else {
+      fetch.mockResolvedValueOnce({
+        ok: failure === "malformed",
+        status: failure === "malformed" ? 200 : 504,
+        json: async () => ({ error: "No result" })
+      });
+    }
+    vi.stubGlobal("fetch", fetch);
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    await user.click(run);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The command may still be running");
+    expect(run).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset defaults" })).toBeDisabled();
+    await user.click(run);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole("button", { name: "I verified it stopped" }));
+    expect(run).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the sample at 32 bits and validates incompatible options", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const preview = screen.getByTestId("command-preview");
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.type(screen.getByLabelText("Keys path"), "keys/HologramWorld-31016.keys");
+    expect(run).toBeEnabled();
+    expect(preview).not.toHaveTextContent("TryInferKeySize");
+    await user.selectOptions(screen.getByLabelText("Key width"), "infer");
+    expect(run).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Key width"), "64");
+    expect(preview).toHaveTextContent("--KeySizeInBytes=8");
+    await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");
+    await user.click(screen.getByLabelText(/Compile outputs/));
+    expect(preview).toHaveTextContent("--Compile");
+    await user.selectOptions(screen.getByLabelText("Command shell"), "posix");
+    expect(preview).not.toHaveTextContent("--Compile");
+    await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");
+    await user.selectOptions(screen.getByLabelText("Artifacts"), "--BinaryOnly");
+    expect(preview).toHaveTextContent("--BinaryOnly");
+    expect(preview).not.toHaveTextContent("--Compile");
+    await user.selectOptions(screen.getByLabelText("Artifacts"), "--NoFileIo");
+    expect(preview).not.toHaveTextContent("--BinaryOnly");
+    expect(preview).not.toHaveTextContent("--DisableCsvOutputFile");
+    await user.click(screen.getByLabelText("Disable CSV output"));
+    expect(preview).toHaveTextContent("--NoFileIo --DisableCsvOutputFile");
+    await user.click(screen.getByRole("button", { name: "Reset defaults" }));
+    expect(run).toBeDisabled();
+    expect(preview).toHaveTextContent("And 8 --AttemptsBeforeTableResize=128");
+  });
+
+  it("builds a bounded CUDA search and sends raw argv", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.selectOptions(screen.getByLabelText("Command shell"), "posix");
+    await user.type(screen.getByLabelText("Keys path"), "my keys/example.keys");
+    await user.selectOptions(screen.getByLabelText("Search objective"), "HighestHardwareLocalityScore");
+    await user.selectOptions(screen.getByLabelText("Algorithm"), "Chm02");
+    const objective = screen.getByLabelText("Search objective");
+    expect(objective).toHaveValue("HighestScore");
+    await user.selectOptions(objective, "HighestGpuSectorScore");
+    await user.selectOptions(screen.getByLabelText("Graph layout"), "--UseFastRange");
+    const workers = screen.getByLabelText("CUDA workers");
+    await user.clear(workers);
+    await user.type(workers, "9");
+    expect(run).toBeDisabled();
+    await user.clear(workers);
+    await user.type(workers, "1");
+    await user.click(screen.getByText("Advanced options"));
+    await user.type(screen.getByLabelText("Extra arguments"), '--CuDevices="0"');
+    expect(screen.getByTestId("command-preview")).toHaveTextContent(
+      "'my keys/example.keys' ./out Chm02 MultiplyShiftRX And 8 --UseFastRange --CuConcurrency=1"
+    );
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ exitCode: 0, durationMs: 42 })
+    });
+    vi.stubGlobal("fetch", fetch);
+    await user.click(run);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).args).toEqual([
+      "my keys/example.keys", "./out", "Chm02", "MultiplyShiftRX", "And", "8",
+      "--UseFastRange", "--CuConcurrency=1", "--FindBestGraph",
+      "--BestCoverageType=HighestGpuSectorScore", "--FixedAttempts=128", "--CuDevices=0"
+    ]);
+    await user.selectOptions(screen.getByLabelText("Algorithm"), "Chm01");
+    expect(screen.getByTestId("command-preview")).not.toHaveTextContent("--CuConcurrency");
+  });
+
+  it("quotes Windows paths and rejects incomplete arguments or invalid counts", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("win32")));
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");
+    await user.type(screen.getByLabelText(/Executable path/), "C:/Program Files/PerfectHashCreate.exe");
+    await user.type(screen.getByLabelText("Keys path"), "D:/O'Brien/test.keys");
+    expect(screen.getByTestId("command-preview")).toHaveTextContent(
+      "& 'C:/Program Files/PerfectHashCreate.exe' " +
+      "($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath('D:/O''Brien/test.keys')) " +
+      "($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath('./out'))"
+    );
+    const total = screen.getByLabelText("Max concurrency");
+    await user.clear(total);
+    await user.type(total, "1.5");
+    expect(run).toBeDisabled();
+    await user.clear(total);
+    await user.type(total, "0");
+    expect(run).toBeEnabled();
+    await user.click(screen.getByText("Advanced options"));
+    await user.type(screen.getByLabelText("Extra arguments"), '--RngSeed="123');
+    expect(run).toBeDisabled();
   });
 });

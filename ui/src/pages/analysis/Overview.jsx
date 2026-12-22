@@ -1,21 +1,30 @@
 const overviewCards = [
   {
-    title: "CSV outputs",
+    title: "Check each solve",
     description:
-      "Each run emits CSV rows with coverage, timing, and solution metadata.",
-    steps: ["Collect *.csv files from the output directory", "Track coverage deltas across runs"]
+      "A fixed attempt budget can run out with exit code zero and no solution.",
+    steps: [
+      "Match KeysName and NumberOfKeys to your input.",
+      "Look for S_OK in TableCreateResult before comparing timings."
+    ]
   },
   {
-    title: "Artifacts",
+    title: "Read the timings",
     description:
-      "Compiled tables, headers, and solution logs land alongside the CSVs.",
-    steps: ["Inspect generated .c/.h outputs", "Review best graph logs for anomalies"]
+      "SolveMicroseconds covers the final size and can include work after the winning attempt.",
+    steps: [
+      "Compare Attempts and NumberOfVertices to see how much work changed.",
+      "Check UsedAssigned16 for 16-bit assignments."
+    ]
   },
   {
-    title: "Key metrics",
+    title: "Locate the table",
     description:
-      "Focus on solution rate, coverage, and compile size per hash family.",
-    steps: ["Compare hash function families", "Flag regressions in coverage"]
+      "With --BinaryOnly, keep the .pht1 file and its :Info metadata together.",
+    steps: [
+      "--NoFileIo skips table and source generation but still allows CSV reports.",
+      "--DisableCsvOutputFile suppresses the report."
+    ]
   }
 ];
 
@@ -26,8 +35,9 @@ export default function AnalysisOverview() {
         <p className="eyebrow">Analysis / Overview</p>
         <h2>Collect and interpret results</h2>
         <p>
-          Start here to review CSV outputs and compiled artifacts. These
-          checkpoints keep performance tracking consistent across runs.
+          Open <code>PerfectHashTableCreate*.csv</code> or{" "}
+          <code>PerfectHashBulkCreate*.csv</code> in the output directory.
+          For a bulk run, check that every expected input has a row.
         </p>
       </section>
 
@@ -50,11 +60,33 @@ export default function AnalysisOverview() {
       </div>
 
       <section className="panel" style={{ "--stagger": 6 }}>
-        <h3>Agent companion</h3>
+        <h3>Measure lookup performance</h3>
         <p>
-          For automated analysis workflows, see
-          <code>skills/improved-ui/SKILL.md</code>.
+          A nonmember can hash to an occupied slot. If queries can miss,
+          include the cost of checking the original key. These examples use
+          the online API and run separately from Create.
         </p>
+        <ul className="list">
+          <li>
+            <a href="https://github.com/tpn/perfecthash/tree/main/examples/downsize-64-128">
+              <u>Checked lookup</u>
+            </a>{" "}
+            compares projected CHM and CompactPilot on wide keys.
+          </li>
+          <li>
+            <a href="https://github.com/tpn/perfecthash/tree/main/examples/cpp-console-online-jit">
+              <u>CPU JIT</u>
+            </a>{" "}
+            demonstrates RawDog and LLVM lookup code generation.
+          </li>
+          <li>
+            <a href="https://github.com/tpn/perfecthash/tree/main/examples/cpp-console-online-cuda-nvrtc">
+              <u>CUDA lookup</u>
+            </a>{" "}
+            times construction and GPU queries separately with runtime-compiled
+            or precompiled kernels.
+          </li>
+        </ul>
       </section>
     </div>
   );

@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, matchPath, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import UserCreate from "./pages/user/Create.jsx";
 import DeveloperEnvironment from "./pages/developer/Environment.jsx";
 import DeveloperBuild from "./pages/developer/Build.jsx";
@@ -8,9 +8,9 @@ import AnalysisBenchmarks from "./pages/analysis/Benchmarks.jsx";
 import NotFound from "./pages/NotFound.jsx";
 
 const topTabs = [
-  { path: "/user/create", label: "User" },
-  { path: "/developer/environment", label: "Developer" },
-  { path: "/analysis/overview", label: "Analysis" }
+  { section: "user", label: "User" },
+  { section: "developer", label: "Developer" },
+  { section: "analysis", label: "Analysis" }
 ];
 
 const subTabs = {
@@ -26,15 +26,11 @@ const subTabs = {
   ]
 };
 
-function useSection() {
-  const location = useLocation();
-  const [, section] = location.pathname.split("/");
-  return section || "user";
-}
-
 function AppShell() {
-  const section = useSection();
-  const subtabs = subTabs[section] || [];
+  const { pathname } = useLocation();
+  const section = pathname.split("/")[1] || "user";
+  const subtabs = Object.hasOwn(subTabs, section) ? subTabs[section] : [];
+  const current = subtabs.find(({ path }) => matchPath(path, pathname));
 
   return (
     <div className="app-shell">
@@ -48,15 +44,14 @@ function AppShell() {
         </div>
         <nav className="tab-group" aria-label="Primary">
           {topTabs.map((tab) => (
-            <NavLink
-              key={tab.path}
-              to={tab.path}
-              className={({ isActive }) =>
-                `tab${isActive ? " tab--active" : ""}`
-              }
+            <Link
+              key={tab.section}
+              to={section === tab.section && current ? current.path : subTabs[tab.section][0].path}
+              aria-current={section === tab.section ? "location" : undefined}
+              className={section === tab.section ? "tab tab--active" : "tab"}
             >
               {tab.label}
-            </NavLink>
+            </Link>
           ))}
         </nav>
       </header>

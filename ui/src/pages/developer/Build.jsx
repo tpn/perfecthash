@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import TerminalSession from "../../components/TerminalSession.jsx";
+import { useEffect, useMemo, useState } from "react";
+import { formatCommand } from "../../command.js";
+import { useBuildSettings } from "../../useBuildSettings.js";
+import { usePlatform } from "../../usePlatform.js";
+import TerminalSession, { useTerminalSession } from "../../components/TerminalSession.jsx";
 
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
 
-const BUILD_DIR_KEY = "perfecthash.buildDir";
-const BUILD_CONFIG_KEY = "perfecthash.buildConfig";
 const INSTALL_PREFIX_KEY = "perfecthash.installPrefix";
 const CARGO_EXECUTABLE_KEY = "perfecthash.cargoExecutable";
 
@@ -25,101 +26,38 @@ const generatorOptions = [
   { value: "Visual Studio 17 2022", label: "Visual Studio 17 2022" }
 ];
 
-const multiConfigGenerators = new Set([
-  "Ninja Multi-Config",
-  "Visual Studio 17 2022"
-]);
-
-const quoteIfNeeded = (value) => {
-  if (!value) return "";
-  if (/\s/.test(value)) return `"${value}"`;
-  return value;
-};
-
-const quotePosix = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
-
-const quotePowerShell = (value) =>
-  `'${String(value).replace(/'/g, "''")}'`;
-
-const formatCommand = (command, args) =>
-  [quoteIfNeeded(command), ...(args || []).map(quoteIfNeeded)]
-    .filter(Boolean)
-    .join(" ");
-
 export default function DeveloperBuild() {
-  const [platformInfo, setPlatformInfo] = useState(null);
-  const [platformError, setPlatformError] = useState("");
-  const [generator, setGenerator] = useState("Ninja");
+  const { platformInfo, platformError, retryPlatform, windows, pending } = usePlatform();
   const [sourceDir, setSourceDir] = useState(".");
-  const [buildDir, setBuildDir] = useState(
-    readStorageValue(BUILD_DIR_KEY, "build")
-  );
-  const [buildType, setBuildType] = useState("Release");
+  const {
+    buildDir, setBuildDir, settings, updateSettings, buildConfig, setBuildConfig,
+    generator, isMultiConfig, rememberGenerator
+  } = useBuildSettings(windows);
   const [installPrefix, setInstallPrefix] = useState(
     readStorageValue(INSTALL_PREFIX_KEY, "install")
   );
   const [cargoExecutable, setCargoExecutable] = useState(
     readStorageValue(CARGO_EXECUTABLE_KEY, "")
   );
-  const [exportCompileCommands, setExportCompileCommands] = useState(true);
   const [enableNativeArch, setEnableNativeArch] = useState(true);
+  const { profile = "full", restoreDefaults = false } = settings;
+  const [enableGBench, setEnableGBench] = useState(false);
   const [enableTests, setEnableTests] = useState(true);
   const [enableInstall, setEnableInstall] = useState(true);
   const [enableCuda, setEnableCuda] = useState(false);
   const [enablePenter, setEnablePenter] = useState(false);
   const [cudaArch, setCudaArch] = useState("");
-  const [buildConfig, setBuildConfig] = useState(
-    readStorageValue(BUILD_CONFIG_KEY, "Release")
-  );
   const [buildTarget, setBuildTarget] = useState("");
   const [buildParallel, setBuildParallel] = useState("");
   const [cleanFirst, setCleanFirst] = useState(false);
   const [installComponent, setInstallComponent] = useState("");
   const [resetBeforeConfigure, setResetBeforeConfigure] = useState(false);
-  const [session, setSession] = useState(null);
-  const [sudoPrompt, setSudoPrompt] = useState(null);
-  const [sudoPassword, setSudoPassword] = useState("");
   const [actionStatus, setActionStatus] = useState("");
-  const completionRef = useRef(new Map());
-  const startInFlightRef = useRef(false);
-
-  useEffect(() => {
-    const fetchPlatform = async () => {
-      try {
-        const response = await fetch("/api/platform");
-        const payload = await response.json();
-        if (!response.ok) {
-          throw new Error(payload.error || "Unable to detect platform.");
-        }
-        setPlatformInfo(payload);
-        if (payload.platform === "win32") {
-          setGenerator("Visual Studio 17 2022");
-        }
-      } catch (error) {
-        setPlatformError(error.message);
-      }
-    };
-
-    fetchPlatform();
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(BUILD_DIR_KEY, buildDir);
-    } catch (error) {
-      // Ignore storage errors.
-    }
-  }, [buildDir]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(BUILD_CONFIG_KEY, buildConfig);
-    } catch (error) {
-      // Ignore storage errors.
-    }
-  }, [buildConfig]);
+  const { busy, startSession, terminalProps } = useTerminalSession({
+    platformInfo,
+    windows,
+    onError: setActionStatus
+  });
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -139,31 +77,30 @@ export default function DeveloperBuild() {
     }
   }, [cargoExecutable]);
 
-  const isMultiConfig = useMemo(
-    () => multiConfigGenerators.has(generator),
-    [generator]
-  );
-
-  const canResetBuildDir = useMemo(() => {
-    const trimmed = buildDir.trim();
-    if (!trimmed) return false;
-    const normalized = trimmed.replace(/\\/g, "/");
-    if (normalized === "." || normalized === "/" || normalized === "./") {
-      return false;
-    }
-    if (normalized.includes("..")) {
-      return false;
-    }
-    return true;
-  }, [buildDir]);
-
   const configureArgs = useMemo(() => {
     const args = ["-S", sourceDir, "-B", buildDir];
+    if (resetBeforeConfigure) args.push("--fresh");
+    args.push(`-DPERFECTHASH_BUILD_PROFILE=${profile}`);
+    if (profile === "full") {
+      // Online profiles force four cache entries. Full preserves their values.
+      args.push("-DPERFECTHASH_BUILD_EXES=ON");
+      if (restoreDefaults && !resetBeforeConfigure) {
+        args.push(
+          "-UPERFECTHASH_ENABLE_LLVM",
+          "-UPERFECTHASH_ENABLE_RAWDOG_JIT",
+          "-UPERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS"
+        );
+      }
+    }
+    if (enableTests) {
+      args.push("-DBUILD_TESTING=ON");
+      args.push(`-DPERFECTHASH_ENABLE_GBENCH=${enableGBench ? "ON" : "OFF"}`);
+    }
     if (generator) {
       args.push("-G", generator);
     }
-    if (!isMultiConfig && buildType) {
-      args.push(`-DCMAKE_BUILD_TYPE=${buildType}`);
+    if (!isMultiConfig && buildConfig) {
+      args.push(`-DCMAKE_BUILD_TYPE=${buildConfig}`);
     }
     if (installPrefix) {
       args.push(`-DCMAKE_INSTALL_PREFIX=${installPrefix}`);
@@ -179,16 +116,17 @@ export default function DeveloperBuild() {
     if (enableCuda && cudaArch) {
       args.push(`-DCMAKE_CUDA_ARCHITECTURES=${cudaArch}`);
     }
-    if (exportCompileCommands) {
-      args.push("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");
-    }
     return args;
   }, [
     sourceDir,
+    resetBeforeConfigure,
+    profile,
+    restoreDefaults,
+    enableGBench,
     buildDir,
     generator,
     isMultiConfig,
-    buildType,
+    buildConfig,
     installPrefix,
     cargoExecutable,
     enableNativeArch,
@@ -196,41 +134,7 @@ export default function DeveloperBuild() {
     enableInstall,
     enableCuda,
     enablePenter,
-    cudaArch,
-    exportCompileCommands
-  ]);
-
-  const configureExecution = useMemo(() => {
-    const cmakePreview = formatCommand("cmake", configureArgs);
-    if (!resetBeforeConfigure || !canResetBuildDir) {
-      return {
-        command: "cmake",
-        args: configureArgs,
-        preview: cmakePreview
-      };
-    }
-
-    if (platformInfo?.platform === "win32") {
-      const resetCommand = `if (Test-Path -LiteralPath ${quotePowerShell(buildDir)}) { Remove-Item -Recurse -Force -LiteralPath ${quotePowerShell(buildDir)} }`;
-      return {
-        command: "powershell",
-        args: ["-NoProfile", "-Command", `${resetCommand}; ${cmakePreview}`],
-        preview: `${resetCommand}\n${cmakePreview}`
-      };
-    }
-
-    const resetCommand = `rm -rf -- ${quotePosix(buildDir)}`;
-    return {
-      command: "bash",
-      args: ["-lc", `${resetCommand} && ${cmakePreview}`],
-      preview: `${resetCommand}\n${cmakePreview}`
-    };
-  }, [
-    configureArgs,
-    resetBeforeConfigure,
-    canResetBuildDir,
-    buildDir,
-    platformInfo?.platform
+    cudaArch
   ]);
 
   const buildArgs = useMemo(() => {
@@ -264,148 +168,17 @@ export default function DeveloperBuild() {
     return args;
   }, [buildDir, buildConfig, installPrefix, installComponent]);
 
-  const startSession = async ({
-    title,
-    command,
-    args,
-    allowSudo,
-    section,
-    trackCompletion
-  }) => {
-    if (startInFlightRef.current) {
-      return { id: session?.id ?? null, completion: null };
-    }
-    startInFlightRef.current = true;
-
-    if (session && session.status === "running") {
-      await fetch("/api/terminal/stop", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: session.id })
-      });
-    }
-
-    try {
-      const response = await fetch("/api/terminal/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          command,
-          args,
-          allowSudo,
-          cwd: platformInfo?.rootDir
-        })
-      });
-
-      const payload = await response.json();
-      if (!response.ok) {
-        throw new Error(payload.error || "Unable to start terminal session.");
-      }
-
-      const nextSession = {
-        id: payload.id,
-        title,
-        status: "running",
-        minimized: false,
-        commandPreview: formatCommand(command, args),
-        section
-      };
-
-      setSession(nextSession);
-
-      if (trackCompletion) {
-        const completion = new Promise((resolve) => {
-          completionRef.current.set(payload.id, resolve);
-        });
-        return { id: payload.id, completion };
-      }
-
-      return { id: payload.id, completion: null };
-    } finally {
-      startInFlightRef.current = false;
-    }
-  };
-
-  const handleSessionToggle = (id) => {
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      return { ...current, minimized: !current.minimized };
-    });
-  };
-
-  const handleSessionStop = async (id) => {
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      if (current.status !== "running") return current;
-      return { ...current, status: "stopping" };
-    });
-    await fetch("/api/terminal/stop", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id })
-    });
-  };
-
-  const handleSessionStatus = (id, payload) => {
-    setSession((current) => {
-      if (!current || current.id !== id) return current;
-      if (payload.state === "exit") {
-        const status = payload.ok ? "success" : "error";
-        return {
-          ...current,
-          status,
-          exitCode: payload.exitCode
-        };
-      }
-      return current;
-    });
-
-    if (payload.state === "exit") {
-      const resolver = completionRef.current.get(id);
-      if (resolver) {
-        resolver(Boolean(payload.ok));
-        completionRef.current.delete(id);
-      }
-    }
-  };
-
-  const handleSudoPrompt = (id, message) => {
-    setSudoPrompt({ id, message });
-  };
-
-  const handleSubmitPassword = async () => {
-    if (!sudoPrompt) return;
-    const password = sudoPassword;
-    setSudoPassword("");
-    setSudoPrompt(null);
-    await fetch("/api/terminal/input", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: sudoPrompt.id,
-        input: password
-      })
-    });
-  };
-
-  const handleCancelPassword = () => {
-    setSudoPassword("");
-    setSudoPrompt(null);
-  };
-
   const handleConfigure = async () => {
     setActionStatus("");
     try {
-      if (resetBeforeConfigure && !canResetBuildDir) {
-        setActionStatus("Reset build directory is disabled for unsafe paths.");
-        return;
-      }
-      await startSession({
+      const configured = await startSession({
         title: "CMake configure",
-        command: configureExecution.command,
-        args: configureExecution.args,
+        command: "cmake",
+        args: configureArgs,
+        trackCompletion: true,
         section: "configure"
       });
+      if (configured) rememberGenerator(generator);
     } catch (error) {
       setActionStatus(error.message);
     }
@@ -432,7 +205,6 @@ export default function DeveloperBuild() {
         title: "CMake install",
         command: "cmake",
         args: installArgs,
-        allowSudo: true,
         section: "install"
       });
     } catch (error) {
@@ -449,7 +221,14 @@ export default function DeveloperBuild() {
           Configure and build with CMake. Pick a generator, build type, and
           common PerfectHash options before compiling or installing.
         </p>
-        {platformError && <p className="status">{platformError}</p>}
+        {platformError && (
+          <p className="status">
+            {platformError}{" "}
+            <button type="button" className="button ghost" onClick={retryPlatform}>
+              Retry connection
+            </button>
+          </p>
+        )}
         {actionStatus && <p className="status">{actionStatus}</p>}
       </section>
 
@@ -459,7 +238,12 @@ export default function DeveloperBuild() {
             <h3>CMake configure</h3>
             <p>Generate the build directory with the selected options.</p>
           </div>
-          <button type="button" className="button" onClick={handleConfigure}>
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={handleConfigure}
+          >
             Configure
           </button>
         </div>
@@ -476,6 +260,7 @@ export default function DeveloperBuild() {
             Build directory
             <input
               type="text"
+              disabled={pending}
               value={buildDir}
               onChange={(event) => setBuildDir(event.target.value)}
             />
@@ -483,8 +268,9 @@ export default function DeveloperBuild() {
           <label>
             Generator
             <select
+              disabled={pending}
               value={generator}
-              onChange={(event) => setGenerator(event.target.value)}
+              onChange={(event) => updateSettings({ generator: event.target.value })}
             >
               {generatorOptions.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -496,9 +282,9 @@ export default function DeveloperBuild() {
           <label>
             Build type
             <select
-              value={buildType}
-              onChange={(event) => setBuildType(event.target.value)}
-              disabled={isMultiConfig}
+              value={buildConfig}
+              onChange={(event) => setBuildConfig(event.target.value)}
+              disabled={pending || isMultiConfig}
             >
               {buildTypes.map((type) => (
                 <option key={type} value={type}>
@@ -508,24 +294,26 @@ export default function DeveloperBuild() {
             </select>
           </label>
           <label>
-            Reset build directory
-            <div className="mode-toggle">
-              <button
-                type="button"
-                className={resetBeforeConfigure ? "toggle active" : "toggle"}
-                onClick={() => setResetBeforeConfigure(true)}
-                disabled={!canResetBuildDir}
-              >
-                Yes
-              </button>
-              <button
-                type="button"
-                className={!resetBeforeConfigure ? "toggle active" : "toggle"}
-                onClick={() => setResetBeforeConfigure(false)}
-              >
-                No
-              </button>
-            </div>
+            Build profile
+            <select disabled={pending} value={profile} onChange={(event) => {
+              const next = event.target.value;
+              updateSettings({ profile: next, restoreDefaults: next === "full" });
+            }}>
+              <option value="full">Full (includes CLI tools)</option>
+              <option value="online-rawdog-jit">Online · RawDog JIT</option>
+              <option value="online-llvm-jit">Online · LLVM JIT</option>
+              <option value="online-rawdog-and-llvm-jit">Online · Both JITs</option>
+            </select>
+          </label>
+          <label>
+            Fresh CMake cache (3.24+)
+            <select
+              value={resetBeforeConfigure ? "yes" : "no"}
+              onChange={(event) => setResetBeforeConfigure(event.target.value === "yes")}
+            >
+              <option value="no">No</option>
+              <option value="yes">Yes</option>
+            </select>
           </label>
           <label>
             Install prefix preset
@@ -539,7 +327,6 @@ export default function DeveloperBuild() {
             >
               <option value="">Select preset</option>
               <option value="./install">./install</option>
-              <option value="$HOME">$HOME</option>
               <option value="/usr/local">/usr/local</option>
               <option value="/opt">/opt</option>
               <option value="/usr">/usr</option>
@@ -575,6 +362,10 @@ export default function DeveloperBuild() {
           </label>
         </div>
 
+        <p className="status">
+          Each build directory remembers its generator and profile. Full builds include the
+          Create and Bulk Create executables. Online profiles omit both.
+        </p>
         {isMultiConfig && (
           <p className="status">
             Multi-config generator selected. Build type is chosen at build time.
@@ -582,17 +373,22 @@ export default function DeveloperBuild() {
         )}
 
         <div className="flag-grid">
-          <label className="flag-item">
-            <input
-              type="checkbox"
-              checked={exportCompileCommands}
-              onChange={(event) => setExportCompileCommands(event.target.checked)}
-            />
-            <span className="flag-label">
-              <span className="flag-title">Export compile commands</span>
-              <span className="flag-description">Generate compile_commands.json.</span>
-            </span>
-          </label>
+          {profile === "full" && !resetBeforeConfigure && (
+            <label className="flag-item">
+              <input
+                type="checkbox"
+                disabled={pending}
+                checked={restoreDefaults}
+                onChange={(event) => updateSettings({ restoreDefaults: event.target.checked })}
+              />
+              <span className="flag-label">
+                <span className="flag-title">Restore Full defaults</span>
+                <span className="flag-description">
+                  Reset cached LLVM, RawDog JIT and embedded error string options.
+                </span>
+              </span>
+            </label>
+          )}
           <label className="flag-item">
             <input
               type="checkbox"
@@ -613,6 +409,18 @@ export default function DeveloperBuild() {
             <span className="flag-label">
               <span className="flag-title">Enable tests</span>
               <span className="flag-description">Build the test targets.</span>
+            </span>
+          </label>
+          <label className="flag-item">
+            <input
+              type="checkbox"
+              checked={enableTests && enableGBench}
+              disabled={!enableTests}
+              onChange={(event) => setEnableGBench(event.target.checked)}
+            />
+            <span className="flag-label">
+              <span className="flag-title">Google Benchmark suites</span>
+              <span className="flag-description">Include in perfecthash_benchmarks with tests enabled.</span>
             </span>
           </label>
           <label className="flag-item">
@@ -651,17 +459,11 @@ export default function DeveloperBuild() {
         </div>
 
         <pre className="command-preview">
-          {configureExecution.preview}
+          {formatCommand("cmake", configureArgs, windows)}
         </pre>
 
-        {session && session.section === "configure" && (
-          <TerminalSession
-            session={session}
-            onToggle={handleSessionToggle}
-            onStatusChange={handleSessionStatus}
-            onSudoPrompt={handleSudoPrompt}
-            onStop={handleSessionStop}
-          />
+        {terminalProps.session?.section === "configure" && (
+          <TerminalSession key={terminalProps.session.id} {...terminalProps} />
         )}
       </section>
 
@@ -671,7 +473,12 @@ export default function DeveloperBuild() {
             <h3>CMake build</h3>
             <p>Build the selected configuration.</p>
           </div>
-          <button type="button" className="button" onClick={handleBuild}>
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={handleBuild}
+          >
             Build
           </button>
         </div>
@@ -680,6 +487,7 @@ export default function DeveloperBuild() {
             Build directory
             <input
               type="text"
+              disabled={pending}
               value={buildDir}
               onChange={(event) => setBuildDir(event.target.value)}
             />
@@ -689,6 +497,7 @@ export default function DeveloperBuild() {
             <select
               value={buildConfig}
               onChange={(event) => setBuildConfig(event.target.value)}
+              disabled={pending || !isMultiConfig}
             >
               {buildTypes.map((type) => (
                 <option key={type} value={type}>
@@ -737,17 +546,11 @@ export default function DeveloperBuild() {
           </label>
         </div>
         <pre className="command-preview">
-          {formatCommand("cmake", buildArgs)}
+          {formatCommand("cmake", buildArgs, windows)}
         </pre>
 
-        {session && session.section === "build" && (
-          <TerminalSession
-            session={session}
-            onToggle={handleSessionToggle}
-            onStatusChange={handleSessionStatus}
-            onSudoPrompt={handleSudoPrompt}
-            onStop={handleSessionStop}
-          />
+        {terminalProps.session?.section === "build" && (
+          <TerminalSession key={terminalProps.session.id} {...terminalProps} />
         )}
       </section>
 
@@ -757,7 +560,12 @@ export default function DeveloperBuild() {
             <h3>CMake install</h3>
             <p>Install artifacts to the configured prefix.</p>
           </div>
-          <button type="button" className="button" onClick={handleInstall}>
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={handleInstall}
+          >
             Install
           </button>
         </div>
@@ -766,6 +574,7 @@ export default function DeveloperBuild() {
             Build directory
             <input
               type="text"
+              disabled={pending}
               value={buildDir}
               onChange={(event) => setBuildDir(event.target.value)}
             />
@@ -775,6 +584,7 @@ export default function DeveloperBuild() {
             <select
               value={buildConfig}
               onChange={(event) => setBuildConfig(event.target.value)}
+              disabled={pending || !isMultiConfig}
             >
               {buildTypes.map((type) => (
                 <option key={type} value={type}>
@@ -803,48 +613,13 @@ export default function DeveloperBuild() {
           </label>
         </div>
         <pre className="command-preview">
-          {formatCommand("cmake", installArgs)}
+          {formatCommand("cmake", installArgs, windows)}
         </pre>
 
-        {session && session.section === "install" && (
-          <TerminalSession
-            session={session}
-            onToggle={handleSessionToggle}
-            onStatusChange={handleSessionStatus}
-            onSudoPrompt={handleSudoPrompt}
-            onStop={handleSessionStop}
-          />
+        {terminalProps.session?.section === "install" && (
+          <TerminalSession key={terminalProps.session.id} {...terminalProps} />
         )}
       </section>
-
-      {sudoPrompt && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="modal-card">
-            <h3>Sudo password required</h3>
-            <p className="env-muted">{sudoPrompt.message}</p>
-            <label>
-              Password
-              <input
-                type="password"
-                value={sudoPassword}
-                onChange={(event) => setSudoPassword(event.target.value)}
-              />
-            </label>
-            <div className="modal-actions">
-              <button type="button" className="button" onClick={handleSubmitPassword}>
-                Submit
-              </button>
-              <button
-                type="button"
-                className="button ghost"
-                onClick={handleCancelPassword}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <section className="panel" style={{ "--stagger": 5 }}>
         <h3>Agent companion</h3>

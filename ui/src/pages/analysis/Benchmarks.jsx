@@ -1,28 +1,29 @@
+import { hashOptions } from "../../hashes.js";
+
 const benchmarkCards = [
   {
-    title: "Baseline runs",
+    title: "Repeat the comparison",
     description:
-      "Capture baseline timings with a known key set and hash function.",
-    steps: ["Use MultiplyShiftRX with And masking", "Record CSV and DLL size"]
+      "Use the same build, keys, seed and worker count for each pair.",
+    steps: [
+      "Alternate the order of the runs to check for drift.",
+      "Record failed solves. Measure wall time across resizes, since SolveMicroseconds covers only the final size."
+    ]
   },
   {
     title: "Hash family sweep",
     description:
-      "Run the curated good hash set and compare coverage and speed.",
-    steps: [
-      "MultiplyShiftR",
-      "MultiplyShiftRX",
-      "Mulshrolate2RX",
-      "Mulshrolate4RX",
-      "XorShiftMultiplyRX",
-      "MultiplyXorShiftMultiplyRX"
-    ]
+      "Replace MultiplyShiftRX in both commands with each hash in turn.",
+    steps: hashOptions
   },
   {
-    title: "Report highlights",
+    title: "Check CPU dispatch",
     description:
-      "Summarize best coverage, fastest index, and smallest binary outputs.",
-    steps: ["Capture top three solutions", "Track changes between commits"]
+      "To test the solver’s hash JIT, repeat the classic Chm01 run with --TryUseJitHashFunction.",
+    steps: [
+      "Check UsedJitHashFunction for Y to confirm the JIT ran.",
+      "On ARM64, check UsedNeonHashFunction for NEON hashing."
+    ]
   }
 ];
 
@@ -33,9 +34,17 @@ export default function AnalysisBenchmarks() {
         <p className="eyebrow">Analysis / Benchmarks</p>
         <h2>Benchmark the good hash set</h2>
         <p>
-          Use the curated hash functions as the baseline for performance
-          comparisons. Store results alongside CSV artifacts.
+          Compare classic power-of-two sizing with FastRange’s bipartite
+          layout. Run this from the repository root in a POSIX shell after
+          building the CLI in <code>build/bin</code>.
         </p>
+        <pre className="command-preview">{String.raw`mkdir -p out/classic out/fast
+./build/bin/PerfectHashCreate keys/HologramWorld-31016.keys out/classic \
+  Chm01 MultiplyShiftRX And 1 --NoFileIo --Rng=Philox43210 --RngSeed=12345 \
+  --AttemptsBeforeTableResize=128
+./build/bin/PerfectHashCreate keys/HologramWorld-31016.keys out/fast \
+  Chm01 MultiplyShiftRX And 1 --NoFileIo --Rng=Philox43210 --RngSeed=12345 \
+  --AttemptsBeforeTableResize=128 --UseFastRange`}</pre>
       </section>
 
       <div className="card-grid">
@@ -57,11 +66,16 @@ export default function AnalysisBenchmarks() {
       </div>
 
       <section className="panel" style={{ "--stagger": 6 }}>
-        <h3>Agent companion</h3>
+        <h3>Compare graph quality</h3>
         <p>
-          Automated benchmarking notes are in
-          <code>skills/improved-ui/SKILL.md</code>.
+          Append these flags to both Create commands to rank solutions by
+          estimated cache locality. Check AttemptThatFoundBestGraph for the
+          winning attempt. To measure lookup speed, rerun without{" "}
+          <code>--NoFileIo</code> and benchmark the saved table.
         </p>
+        <pre className="command-preview">
+          --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128 --InitialNumberOfTableResizes=1
+        </pre>
       </section>
     </div>
   );
