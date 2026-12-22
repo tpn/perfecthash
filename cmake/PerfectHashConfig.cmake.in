@@ -45,8 +45,18 @@ function(_perfecthash_map_config target)
            target STREQUAL "PerfectHash::PerfectHashAsm")
             list(APPEND candidates ${available})
         endif()
+        # $<CONFIG:Debug> considers every mapped name, even when CMake
+        # links the first match. Expose only the selected configuration.
+        # If none is compatible, require the missing exact configuration.
+        set(selected "${name}")
+        foreach(candidate IN LISTS candidates)
+            if(candidate IN_LIST available)
+                set(selected "${candidate}")
+                break()
+            endif()
+        endforeach()
         set_property(TARGET "${target}"
-            PROPERTY MAP_IMPORTED_CONFIG_${name} "${candidates}")
+            PROPERTY MAP_IMPORTED_CONFIG_${name} "${selected}")
     endforeach()
 endfunction()
 

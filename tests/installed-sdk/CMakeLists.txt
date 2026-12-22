@@ -14,6 +14,8 @@ function(stage_sdk_runtime first)
                 "$<TARGET_FILE_DIR:${first}>" VERBATIM)
         foreach(client IN LISTS ARGV)
             add_dependencies(${client} installed-sdk-runtime)
+            target_compile_definitions(${client} PRIVATE
+                "$<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:PH_SDK_EXPECT_RELEASE>")
         endforeach()
     endif()
 endfunction()

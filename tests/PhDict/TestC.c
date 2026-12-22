@@ -13,6 +13,10 @@ Abstract:
 
 --*/
 
+#if defined(PH_SDK_EXPECT_RELEASE) && defined(_DEBUG)
+#error The installed SDK propagated _DEBUG to a Release client.
+#endif
+
 #include <PerfectHash/PhDict.h>
 
 int
