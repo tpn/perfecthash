@@ -607,6 +607,11 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DPH_RUST_NATIVE_TESTS=ON
           cmake --build "$RUNNER_TEMP/solver" --parallel 4
           test ! -e "$RUNNER_TEMP/solver/lib/libPerfectHashAsm.a"
+          # Static libm calls its own internal pow and sqrt helpers.
+          nm -g --defined-only "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" > "$RUNNER_TEMP/core.nm"
+          if grep -E ' (scalbn|__ieee754_pow|__ieee754_sqrt)$' "$RUNNER_TEMP/core.nm"; then
+            exit 1
+          fi
           ctest --test-dir "$RUNNER_TEMP/solver" --output-on-failure --no-tests=error
           # An explicit directory named static is not necessarily part of an SDK tree.
           export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/isolated/static"

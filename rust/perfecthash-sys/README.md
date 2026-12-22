@@ -91,8 +91,8 @@ constructor can terminate the host if all keys are in use.
 The bundled Windows build requires no standard handles and
 leaves console input to the host. It uses ordinary pages without
 enabling token privileges. External SDKs may reseed the C random
-generator on Unix, or read console input and enable the lock-memory
-privilege on Windows.
+generator on Unix. On Windows they may read and flush console input
+and enable the lock-memory privilege.
 
 Both bundled Unix solvers explicitly create joinable workers. When using
 an external Unix SDK that inherits detached thread defaults, set the
