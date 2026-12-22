@@ -39,6 +39,27 @@ if(WIN32)
         message(FATAL_ERROR "Cannot identify the upstream MASM include flags")
     endif()
     file(WRITE "${asm_file}" "${asm}")
+    # Even with a single solver, the Windows coordinator and console
+    # callback can access the stop flag concurrently. Give the flag a
+    # separate, naturally aligned word in the private context structure.
+    file(READ "${PH_SOURCE}/src/PerfectHash/PerfectHashContext.h" header)
+    set(stop [=[#define StopSolving(Context) (Context->State.StopSolving != FALSE)
+
+#define SetStopSolving(Context) (Context->State.StopSolving = TRUE)
+#define ClearStopSolving(Context) (Context->State.StopSolving = FALSE)]=])
+    string(FIND "${header}" "${stop}" pos)
+    string(FIND "${header}" "ULONG Padding3;" padding)
+    if(pos LESS 0 OR padding LESS 0)
+        message(FATAL_ERROR "Cannot identify the Windows solver stop flag")
+    endif()
+    string(REPLACE "ULONG Padding3;" "volatile LONG RustStopSolving;" header "${header}")
+    string(REPLACE "${stop}" [=[#define StopSolving(Context) \
+    (InterlockedCompareExchange(&(Context)->RustStopSolving, 0, 0) != 0)
+#define SetStopSolving(Context) \
+    InterlockedExchange(&(Context)->RustStopSolving, TRUE)
+#define ClearStopSolving(Context) \
+    InterlockedExchange(&(Context)->RustStopSolving, FALSE)]=] header "${header}")
+    file(WRITE "${copy}/src/PerfectHash/PerfectHashContext.h" "${header}")
     set(PH_SOURCE "${copy}")
 endif()
 add_subdirectory("${PH_SOURCE}" ph EXCLUDE_FROM_ALL)
@@ -73,20 +94,33 @@ endif()
 string(REPLACE "${arm_cleanup}" "" create "${create}")
 string(REPLACE "${install_tls}" "${install_tls}\n    ${arm_cleanup}" create "${create}")
 string(REPLACE "#include \"stdafx.h\"" "#include <PerfectHash/stdafx.h>" create "${create}")
-if(WIN32)
-    # Defer the main pool minimum until both concurrency caps are known.
-    # Call the setter even when zero selects the processor-count default.
-    set(explicit_cap "if (MaximumConcurrency > 0) {")
-    set(clamp "if (MaximumConcurrency > DefaultMaximumConcurrency) {")
-    string(FIND "${create}" "${explicit_cap}" first)
-    string(FIND "${create}" "${clamp}" last)
-    if(first LESS 0 OR last LESS_EQUAL first)
-        message(FATAL_ERROR "Cannot identify the Windows solver concurrency cap")
-    endif()
-    string(REPLACE "${explicit_cap}" "{" create "${create}")
-    string(REPLACE "${clamp}" "if (MaximumConcurrency == 0 ||\n                MaximumConcurrency > DefaultMaximumConcurrency) {"
-           create "${create}")
+
+# Parallel CHM callbacks race on the winning graph, coverage and context
+# state. Keep validating the environment override, then set a single
+# solver even for raw callers. CompactPilot uses its own worker pool.
+string(FIND "${create}" "        ULONG MaximumConcurrency = 0;" first)
+string(FIND "${create}" "    Result = Online->Vtbl->CreateInstance(Online,
+                                          NULL,
+                                          &IID_PERFECT_HASH_TABLE," last)
+if(first LESS 0 OR last LESS_EQUAL first)
+    message(FATAL_ERROR "Cannot identify the CHM concurrency configuration")
 endif()
+string(SUBSTRING "${create}" 0 ${first} prefix)
+string(SUBSTRING "${create}" ${last} -1 suffix)
+string(CONCAT create "${prefix}" [=[        ULONG EnvMaximumConcurrency;
+
+        UNREFERENCED_PARAMETER(RequestedMaximumConcurrency);
+        Result = GetPerfectHashOnlineMaxConcurrencyOverride(&EnvMaximumConcurrency);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+        Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
+
+]=] "${suffix}")
 set(create_copy "${CMAKE_CURRENT_BINARY_DIR}/OnlineCreateRust.c")
 file(CONFIGURE OUTPUT "${create_copy}" CONTENT "@create@" @ONLY)
 list(REMOVE_ITEM sources PerfectHashOnlineCreate.c)

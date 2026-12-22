@@ -89,8 +89,7 @@ guarantee that every slot is in range, including queries for nonmembers.
 For shared libraries, configure the platform loader to find
 PerfectHashOnlineCore at runtime. An external SDK retains its own signal
 handling and thread pool behavior. The bundled Unix build leaves SIGINT
-to the application and starts solver workers only for submitted graphs.
-If a worker cannot start, the submitting thread completes that work.
+to the application and solves CHM graphs on the calling thread.
 Bundled Unix CHM creation leaves the application's C random sequence
 alone. The bundled solver stores its context in compiler-managed
 thread-local storage. External Unix builds with a pthread key
@@ -101,7 +100,14 @@ enabling token privileges. External SDKs may reseed the C random
 generator on Unix. On Windows they may read and flush console input
 and enable the lock-memory privilege.
 
-Both bundled Unix solvers explicitly create joinable workers. When using
+Bundled Chm01 uses a single solver regardless of the concurrency limit.
+Parallel CHM workers can race on the winning graph and context state.
+With external SDKs, set the CHM concurrency limit to one as the safe crate
+does. Windows SDKs also need synchronized access to the stop flag shared
+between the coordinator and worker. The bundled build uses interlocked
+operations on a dedicated field.
+
+Bundled Unix CompactPilot creates joinable workers explicitly. When using
 an external Unix SDK that inherits detached thread defaults, set the
 CompactPilot concurrency limit to one before creating a table. The safe
 wrapper applies this limit for external Unix SDKs.

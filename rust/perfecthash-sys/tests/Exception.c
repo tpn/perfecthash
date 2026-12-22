@@ -137,7 +137,7 @@ main(
         for (Index = 0; Index < ARRAYSIZE(Keys); Index++) {
             Keys[Index] = Index * 2654435761UL;
         }
-        if (PhOnlineJitSetMaxConcurrency(Context, 1) < 0 ||
+        if (PhOnlineJitSetMaxConcurrency(Context, 4) < 0 ||
             PhOnlineJitCreateTable32Ex(Context,
                                        PhOnlineJitHashMultiplyShiftRX,
                                        Keys,

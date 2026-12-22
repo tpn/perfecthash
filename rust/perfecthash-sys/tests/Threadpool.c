@@ -161,8 +161,7 @@ CheckSolve(
     }
     PhOnlineJitReleaseTable(Table);
 
-    if (Result || Started != Available || Joined != Started ||
-        (Denied != 0) != (Available + 1 < Concurrency)) {
+    if (Result || Started || Joined || Denied) {
         fprintf(stderr, "cap=%u budget=%u started=%u denied=%u status=%08x\n",
                 Concurrency, Available, Started, Denied, (unsigned)Result);
         return 1;
@@ -253,7 +252,8 @@ main(
         PhOnlineJitOpen(&Context)) {
         return 1;
     }
-    Failed = CheckSolve(Context, 1, 0) ||
+    Failed = CheckSolve(Context, 0, 3) ||
+             CheckSolve(Context, 1, 0) ||
              CheckSolve(Context, 4, 0) ||
              CheckSolve(Context, 4, 1) ||
              CheckSolve(Context, 4, 3) ||

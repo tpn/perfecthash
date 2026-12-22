@@ -53,7 +53,8 @@ Construction requires distinct keys. It stores packed verification entries
 in slot order (8 bytes per u32 or 16 per u64). The table owns the entries,
 JIT code and a reference to the native context. The input and the original
 context can go out of scope. Native construction and teardown are serialized.
-The bundled Unix build creates joinable solver workers explicitly.
+Chm01 uses one solver to avoid races on shared graph state. Bundled
+CompactPilot supports parallel builds with a configurable worker cap.
 With an external Unix SDK, CompactPilot construction uses one worker
 because older SDKs cannot safely join workers under detached host defaults.
 Queries on a compiled table use caller-provided slices of equal length and
@@ -68,5 +69,7 @@ x64 MSVC and the Windows SDK. See
 For Chm01 an external Unix SDK must handle worker creation failures
 without throwing or aborting. SDKs with the original C++ pool can abort
 under thread limits even at `max_concurrency(1)`. Use the bundled build
-if unsure. The default RawDog backend requires permission to allocate
+if unsure. External Windows SDKs need a synchronized stop flag shared by
+the CHM coordinator and worker, as in the bundled build.
+The default RawDog backend requires permission to allocate
 executable memory.

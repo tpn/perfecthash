@@ -670,7 +670,10 @@ jobs:
           # An explicit directory named static is not necessarily part of an SDK tree.
           export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/isolated/static"
           mkdir -p "$PERFECTHASH_LIB_DIR"
-          cp "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR/"
+          # The lifecycle test must link without private factory exports.
+          objcopy --localize-symbol=PerfectHashDllCanUnloadNow \
+            "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" \
+            "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a"
           echo 'outside the SDK' > "$RUNNER_TEMP/isolated/libPerfectHashAsm.a"
           (set -o pipefail; PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB= \
             cargo +stable test --workspace 2>&1 | tee "$RUNNER_TEMP/isolated.log")

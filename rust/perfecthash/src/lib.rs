@@ -53,8 +53,10 @@ impl TableMode {
         // the host overrides pthread defaults. A failed join would then
         // let them access the solver's stack after table creation returns.
         match self {
+            // CHM workers race on shared graph and context state.
+            Self::Chm01 => 1,
             Self::CompactPilot if cfg!(unix) && !sys::BUNDLED => 1,
-            _ => requested,
+            Self::CompactPilot => requested,
         }
     }
 
@@ -74,7 +76,7 @@ impl TableMode {
 }
 
 #[test]
-fn only_external_unix_pilot_is_serial() {
+fn construction_limits_follow_solver_and_sdk() {
     for requested in [0, 1, 4] {
         let pilot = if sys::BUNDLED || cfg!(windows) {
             requested
@@ -82,7 +84,7 @@ fn only_external_unix_pilot_is_serial() {
             1
         };
         assert_eq!(TableMode::CompactPilot.solver_concurrency(requested), pilot);
-        assert_eq!(TableMode::Chm01.solver_concurrency(requested), requested);
+        assert_eq!(TableMode::Chm01.solver_concurrency(requested), 1);
     }
 }
 
@@ -263,9 +265,10 @@ impl TableBuilder<'_> {
         self
     }
 
-    /// Cap native solver concurrency for this build (zero selects the native default).
-    /// CompactPilot construction with an external Unix SDK is limited to one
-    /// worker to avoid relying on the host's default pthread join behavior.
+    /// Cap CompactPilot construction workers (zero selects the native default).
+    /// Chm01 always uses a single solver to avoid shared graph races.
+    /// External Unix SDKs also use one CompactPilot worker because the host
+    /// can override thread join behavior. This cap never limits queries.
     pub fn max_concurrency(mut self, limit: u32) -> Self {
         self.max_concurrency = limit;
         self

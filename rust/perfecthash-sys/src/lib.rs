@@ -9,6 +9,11 @@
 //! responsible for the allocation, alignment, lengths and lifetimes of
 //! buffers passed to these functions. See the C header for each contract.
 //!
+//! The bundled build limits CHM construction to one solver to avoid races
+//! on shared graph state. Apply the same limit with external SDKs and use
+//! a Windows SDK that synchronizes the coordinator and solver stop flag.
+//! This limit does not apply to concurrent queries.
+//!
 //! The bundled build clears thread-local state on every CHM creation
 //! failure. With an affected external SDK, isolate CHM creation on a fresh
 //! thread and join it before cleanup on another thread. Early failures in

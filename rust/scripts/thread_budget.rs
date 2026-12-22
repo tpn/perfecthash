@@ -49,10 +49,10 @@ fn main() -> Result<(), Error> {
         Err(Error::WorkerUnavailable)
     ));
     assert_eq!(ATTEMPTS.load(SeqCst), 2);
-    for (limit, expected) in [(1, 1), (4, 2)] {
+    for limit in [0, 1, 4] {
         ATTEMPTS.store(0, SeqCst);
         let table = context.builder().max_concurrency(limit).compile(&keys)?;
-        assert_eq!(ATTEMPTS.load(SeqCst), expected);
+        assert_eq!(ATTEMPTS.load(SeqCst), 1);
         assert!(table.lookup_one(17)?.is_some());
     }
     // This size would normally dispatch a second CompactPilot shard.
