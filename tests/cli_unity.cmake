@@ -21,7 +21,8 @@ foreach(target SelfTest OmitKeys CheckUnity)
   set_target_properties(${target} PROPERTIES
       C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
   if(MSVC)
-    target_compile_options(${target} PRIVATE /O2 /W4 /WX)
+    target_compile_options(${target} PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:/O2> /W4 /WX)
   else()
     target_compile_options(${target} PRIVATE
         -O3 -Wall -Wextra -Wpedantic -Werror -Werror=declaration-after-statement)

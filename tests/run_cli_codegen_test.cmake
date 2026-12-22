@@ -182,6 +182,10 @@ set(table_name "${CMAKE_MATCH_1}")
 
 set(configure_options
     "-DCMAKE_PROJECT_${table_name}_INCLUDE=${CMAKE_CURRENT_LIST_DIR}/cli_unity.cmake")
+if(CMAKE_HOST_WIN32)
+  # Avoid injecting /W3 alongside the standalone targets' /W4.
+  list(APPEND configure_options "-DCMAKE_POLICY_DEFAULT_CMP0092=NEW")
+endif()
 if(DEFINED TEST_KEY_MODE)
   list(APPEND configure_options "-DCMAKE_CUDA_COMPILER=NOTFOUND")
   set(original_unsorted ULONG)

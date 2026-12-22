@@ -24,6 +24,15 @@
 - All SDK profiles install `PerfectHash::PhString` for exact and prefix
   queries and `PerfectHash::PhDict` for memory-mapped integer dictionaries.
   PhDict supports four verification layouts and reads PHDICT64 v1 files.
+- Create tables from unsigned decimal or hexadecimal integers in `.txt`
+  files. Bulk create accepts `--TextKeys` to scan just those files.
+  The Python CLI accepts `--text-keys`.
+- Paste the generated `_Unity.c` into Compiler Explorer for scalar and
+  batch indexing and exact lookup. Define `CPH_STANDALONE_SELFTEST` to
+  check the table using only the C standard library.
+- Generated C preserves 8-, 16-, 32- and 64-bit key types. Chm01 can
+  hash full-width 64-bit keys with `MultiplyShiftR` or `MultiplyShiftRX`
+  when a 32-bit projection is unavailable or disabled.
 - Added `--CuAttemptShard=R,W` to split a fixed-size Chm02 Philox search
   across independent GPU processes. [Each rank searches every Wth attempt](docs/chm02-cuda-mainline.md#splitting-a-search-across-independent-processes).
 - Added `--BinaryOnly` to create and bulk create. It saves the table and
@@ -90,6 +99,11 @@
 - Loading an And table with inconsistent mask dimensions now returns
   `PH_E_INVARIANT_CHECK_FAILED`. A seed count that disagrees with the
   hash function returns `PH_E_INVALID_NUMBER_OF_SEEDS`.
+- With `--SkipKeysVerification` and pinned or weighted seeds for a
+  curated hash, binary inputs now default to 4,096 attempts before a
+  permitted resize, including during best-graph search. Set
+  `--AttemptsBeforeTableResize` or an explicit attempt limit to
+  control the search.
 - CUDA `Chm02` can screen wider batches during long FastRange searches
   on small graphs when the first solution wins and coverage is skipped.
   A single search using two to eight GPUs can now screen up to 128

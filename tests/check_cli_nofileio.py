@@ -594,6 +594,25 @@ with tempfile.TemporaryDirectory() as tmp:
                   "--DisableImplicitKeyDownsizing", "--Seeds=1,3,28",
                   "--FixedAttempts=1", hash_name="MultiplyShiftRX")
 
+    # Halving the vertex range merges two directed edges. A split
+    # would not solve the cycle, so keep the ordinary failure code.
+    pinned_keys.write_text("0x10000000\n0x38000000\n0x3c000000\n0xb0000000\n")
+    flags = ["--NoFileIo", "--GraphImpl=1", "--Seeds=1,3,28",
+             "--AttemptsBeforeTableResize=2", "--MaxNumberOfTableResizes=0"]
+    solve(create, pinned_keys, root / "split-duplicate", *flags,
+          hash_name="MultiplyShiftRX", expected_error=0x60040082)
+
+    # A self-loop and a duplicate edge must give the same result in
+    # either input order when verification is explicitly disabled.
+    unordered = root / "Unordered.keys"
+    words = [0x10000000, 0x11000000, 0x81000000]
+    for order in range(2):
+        unordered.write_bytes(struct.pack("<III", *words))
+        solve(create, unordered, root / f"split-unordered-{order}", *flags,
+              "--SkipKeysVerification", hash_name="MultiplyShiftRX",
+              expected_error=0x60040082)
+        words.reverse()
+
     # Both formats project to 1 and 2, producing (5, 10) and (10, 5).
     pinned_keys.write_text("0xffffffff00000001\n0xffffffff00000002\n")
     for source in (pair, pinned_keys):

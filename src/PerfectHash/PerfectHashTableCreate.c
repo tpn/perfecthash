@@ -263,6 +263,9 @@ PhSeedsForceCycle(
     PULONGLONG WideWords;
     PPINNED_VERTEX Nodes = NULL;
     ULONG Capacity = 0;
+    ULONG MaxEdges = 0;
+    ULONG BankShift = 0;
+    BOOLEAN TrackEdges;
     PALLOCATOR Allocator = Table->Allocator;
     BOOLEAN Forced = FALSE;
     CHM01_NATIVE_HASH NativeHash;
@@ -593,6 +596,7 @@ PhSeedsForceCycle(
 
         Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
         Shift = 32 - Bits;
+        BankShift = Shift + 1;
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             Mask = (1u << Bits) - 1u;
         } else {
@@ -626,24 +630,12 @@ PhSeedsForceCycle(
     }
 
     //
-    // Two endpoints per key can occupy the map. Leave room for linear
-    // probing even at PH_MAXIMUM_CHM_KEYS. Without scratch memory the
-    // normal solver still checks each draw for cycles.
+    // Only fixed edges need scratch storage. The high-bit test
+    // admits a single distinct key, so it needs no component map.
     //
 
-    if (Keys->File && Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
-        PhHasSeedOverride(Table)) {
-        ULONGLONG Size;
-        ULONGLONG Slots = Keys->NumberOfKeys.QuadPart * 3;
-
-        Capacity = Slots > UINT32_MAX ? UINT32_MAX : (ULONG)Slots;
-        Size = (ULONGLONG)Capacity * sizeof(*Nodes);
-        if ((SIZE_T)Size == Size) {
-            Nodes = Allocator->Vtbl->Calloc(Allocator,
-                                            Capacity,
-                                            sizeof(*Nodes));
-        }
-    }
+    TrackEdges = (Keys->File && !HighBitOnly && BankShift &&
+                  PhHasSeedOverride(Table));
 
     //
     // Different words can rule out different shift pairs. Stop at the
@@ -660,6 +652,7 @@ PhSeedsForceCycle(
             continue;
         }
         for (SecondCount = 0; SecondCount < 32; SecondCount++) {
+            ULONG Fixed;
             ULONG TrialMask = Mask;
             ULONG Trial = 1 + (FirstCount * 32) + SecondCount;
             ULONGLONG VariableBits = 0;
@@ -684,6 +677,9 @@ PhSeedsForceCycle(
                     TrialMask &= ~0u >> SecondCount;
                 }
             }
+
+PrepareTrial:
+
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
 
@@ -694,8 +690,9 @@ PhSeedsForceCycle(
                 ULONG MaxVertex = TrialMask & (~0u >> Smaller);
                 BOOLEAN Alternate;
 
-                if (Keys->NumberOfKeys.QuadPart > MaxVertex ||
-                    (BothOdd && HasCompleteOrbit && Shift1 == Shift2)) {
+                if (!Split &&
+                    (Keys->NumberOfKeys.QuadPart > MaxVertex ||
+                     (BothOdd && HasCompleteOrbit && Shift1 == Shift2))) {
                     Forced = TRUE;
                     continue;
                 }
@@ -706,8 +703,12 @@ PhSeedsForceCycle(
                 // second leg when both are free.
                 //
 
-                Alternate = (!BothOdd && Shift1 == Shift2 &&
+                Alternate = (!Split && !BothOdd && Shift1 == Shift2 &&
                              (Values[0] & Values[1] & 1u) != 0);
+                VariableBits = 0;
+                if (Split) {
+                    TrialMask &= Mask >> 1;
+                }
                 if (FirstFree) {
                     VariableBits = PhVariableProductBits(
                         TrialMask,
@@ -724,6 +725,8 @@ PhSeedsForceCycle(
                         NormalizedOnly && !Alternate
                     );
                 }
+            } else if (Split && (Values[2] & 31u) < BankShift) {
+                Values[2] = (Values[2] & ~0xffu) | BankShift;
             }
             if (Native) {
                 PhChm01PrepareHash64(Table, Values, &NativeHash);
@@ -731,6 +734,8 @@ PhSeedsForceCycle(
             }
 
 ScanEdges:
+
+            Fixed = 0;
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
                 ULONGLONG Key = Native ? WideWords[Index] : Words[Index];
                 ULONGLONG Lowest = Key & (~Key + 1ULL);
@@ -739,7 +744,8 @@ ScanEdges:
                 if ((!Key || Lowest > VariableBits) &&
                     (!HighBitOnly || Word == 0x80000000u) &&
                     (FirstPinned || !(Word * Values[0] & FirstMask)) &&
-                    (SecondPinned || !(Word * Values[1] & SecondMask))) {
+                    (SecondPinned || !(Word * Values[1] & SecondMask)) &&
+                    (!TrackEdges || ++Fixed <= MaxEdges)) {
                     if (Native) {
                         Pair.QuadPart = PhChm01HashPair64(Table,
                                                           Key,
@@ -749,7 +755,7 @@ ScanEdges:
                     }
                     if (Split) {
                         Pair.HighPart |= 0x80000000u;
-                    } else if (Pair.LowPart == Pair.HighPart) {
+                    } else if (!Nodes && Pair.LowPart == Pair.HighPart) {
                         Forced = TRUE;
                         break;
                     }
@@ -767,15 +773,16 @@ ScanEdges:
                                                Pair.HighPart);
                         if (A == B) {
                             //
-                            // Duplicate edges can survive a split. Test
-                            // the same fixed edges with distinct bank
-                            // tags before changing the graph layout.
+                            // The split halves the mask for R and
+                            // raises the minimum shared shift for RX.
+                            // Retry every cycle, including self-loops,
+                            // with the actual per-bank vertex range.
                             //
 
                             if (!Split) {
                                 Split = TRUE;
                                 Trial += 32 * 32;
-                                goto ScanEdges;
+                                goto PrepareTrial;
                             }
                             break;
                         }
@@ -785,6 +792,31 @@ ScanEdges:
                 if (++Index == Keys->NumberOfKeys.LowPart) {
                     Index = 0;
                 }
+            }
+            if (Fixed > MaxEdges) {
+                ULONGLONG Slots = (ULONGLONG)Fixed * 3;
+                ULONGLONG Size;
+
+                //
+                // Reserve two endpoints per fixed edge plus probing
+                // space. Reuse the map for subsequent shift pairs.
+                // With no scratch, test self-loops here and leave
+                // longer cycles to the bounded graph solver.
+                //
+
+                if (Nodes) {
+                    Allocator->Vtbl->FreePointer(Allocator, PPV(&Nodes));
+                }
+                Capacity = Slots > UINT32_MAX ? UINT32_MAX : (ULONG)Slots;
+                Size = (ULONGLONG)Capacity * sizeof(*Nodes);
+                if ((SIZE_T)Size == Size) {
+                    Nodes = Allocator->Vtbl->Calloc(Allocator,
+                                                    Capacity,
+                                                    sizeof(*Nodes));
+                }
+                MaxEdges = Fixed;
+                TrackEdges = (Nodes != NULL);
+                goto ScanEdges;
             }
             if (Count == Keys->NumberOfKeys.LowPart) {
                 Forced = Split;
