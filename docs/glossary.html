@@ -2,7 +2,7 @@
 <html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
 
 <meta charset="utf-8">
-<meta name="generator" content="quarto-1.9.36">
+<meta name="generator" content="quarto-1.11.9">
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
@@ -12,10 +12,13 @@
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
 */
-code{white-space: pre-wrap;}
 span.smallcaps{font-variant: small-caps;}
-div.columns{display: flex; gap: min(4vw, 1.5em);}
-div.column{flex: auto; overflow-x: auto;}
+div.columns{display: flex; gap: 1.5em;}
+div.column{flex: auto;}
+@media screen {
+div.columns{gap: min(4vw, 1.5em);}
+div.column{overflow-x: auto;}
+}
 div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
 ul.task-list{list-style: none;}
 ul.task-list li input[type="checkbox"] {
@@ -37,16 +40,17 @@ ul.task-list li input[type="checkbox"] {
 <link href="./assets/favicon.ico" rel="icon">
 <script src="site_libs/quarto-html/quarto.js" type="module"></script>
 <script src="site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="site_libs/quarto-html/scrollable-regions/scrollable-regions.js" type="module"></script>
 <script src="site_libs/quarto-html/popper.min.js"></script>
 <script src="site_libs/quarto-html/tippy.umd.min.js"></script>
 <script src="site_libs/quarto-html/anchor.min.js"></script>
 <link href="site_libs/quarto-html/tippy.css" rel="stylesheet">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-608b1f326ca2940ca45e01f13838d248.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
-<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-c1ce3fb7cf2b0172bad57386b1d03587.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-0501c58ac5561fe4e07c276001290a79.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-433d281934d7aac3ed7ec174a42f4a68.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-ae058c8bd2e9aa8da97872bb945e0194.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-17bce02341032dbed149d57d37198dae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-c67233e620c576ea1a233030bb33c913.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -77,7 +81,7 @@ ul.task-list li input[type="checkbox"] {
 <script src="assets/site-analytics.js" defer=""></script>
 
   <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-chtml.js" type="text/javascript"></script>
 
 <script type="text/javascript">
 const typesetMath = (el) => {
@@ -108,7 +112,7 @@ window.Quarto = {
 
 </head>
 
-<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+<body class="nav-sidebar docked nav-fixed quarto-dark"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a><script id="quarto-html-before-body" type="application/javascript">
     const toggleBodyColorMode = (bsSheetEl) => {
       const mode = bsSheetEl.getAttribute("data-mode");
       const bodyEl = window.document.querySelector("body");
@@ -131,6 +135,7 @@ window.Quarto = {
       for (let i=0; i < toggles.length; i++) {
         const toggle = toggles[i];
         if (toggle) {
+          toggle.setAttribute("aria-checked", alternate ? "true" : "false");
           if (alternate) {
             toggle.classList.add("alternate");
           } else {
@@ -160,13 +165,19 @@ window.Quarto = {
       manageTransitions('#quarto-margin-sidebar .nav-link', true);
       // Switch the toggles
       setColorSchemeToggle(alternate)
-      // Hack to workaround the fact that safari doesn't
-      // properly recolor the scrollbar when toggling (#1455)
+    }
+    // Hack to workaround the fact that safari doesn't
+    // properly recolor the scrollbar when toggling (#1455).
+    // Not run on load: stylesheets are set before first paint there, and
+    // scrolling would undo the scroll to a URL fragment (#14973).
+    // The one pixel nudge keeps the reader where they were.
+    const refreshSafariScrollbar = () => {
       if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
         manageTransitions("body", false);
-        window.scrollTo(0, 1);
+        const scrollY = window.scrollY;
+        window.scrollTo(0, scrollY > 0 ? scrollY - 1 : 1);
         setTimeout(() => {
-          window.scrollTo(0, 0);
+          window.scrollTo(0, scrollY);
           manageTransitions("body", true);
         }, 40);
       }
@@ -258,6 +269,7 @@ window.Quarto = {
       // Read the current dark / light value
       let toAlternate = !hasAlternateSentinel();
       toggleColorMode(toAlternate);
+      refreshSafariScrollbar();
       setStyleSentinel(toAlternate);
       toggleGiscusIfUsed(toAlternate, darkModeDefault);
       window.dispatchEvent(new Event('resize'));
@@ -272,15 +284,14 @@ window.Quarto = {
 
 <div id="quarto-search-results"></div>
   <header id="quarto-header" class="headroom fixed-top">
-    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark" aria-label="Site">
       <div class="navbar-container container-fluid">
       <div class="navbar-brand-container mx-auto">
     <a class="navbar-brand" href="./index.html">
     <span class="navbar-title">PerfectHash</span>
     </a>
   </div>
-            <div id="quarto-search" class="" title="Search"></div>
-          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
   <span class="navbar-toggler-icon"></span>
 </button>
           <div class="collapse navbar-collapse" id="navbarCollapse">
@@ -323,17 +334,18 @@ window.Quarto = {
 </ul>
           </div> <!-- /navcollapse -->
             <div class="quarto-navbar-tools">
-  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+  <button type="button" role="switch" aria-checked="false" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode" aria-label="Toggle dark mode"><i class="bi"></i></button>
 </div>
+            <div id="quarto-search" class="" title="Search"></div>
       </div> <!-- /container-fluid -->
     </nav>
-  <nav class="quarto-secondary-nav">
+  <nav class="quarto-secondary-nav" aria-label="Toolbar">
     <div class="container-fluid d-flex">
       <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
         <i class="bi bi-layout-text-sidebar-reverse"></i>
       </button>
-        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./glossary.html">Glossary &amp; Notation</a></li></ol></nav>
-        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        <nav class="quarto-page-breadcrumbs" aria-label="Breadcrumbs"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="./glossary.html">Glossary &amp; Notation</a></li></ol></nav>
+        <a class="flex-grow-1" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
         </a>
     </div>
   </nav>
@@ -341,7 +353,7 @@ window.Quarto = {
 <!-- content -->
 <div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
 <!-- sidebar -->
-  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto" aria-label="Section">
     <div class="sidebar-menu-container"> 
     <ul class="list-unstyled mt-1">
         <li class="sidebar-item">
@@ -374,7 +386,7 @@ window.Quarto = {
 <div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
 <!-- margin-sidebar -->
     <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
-        <nav id="TOC" role="doc-toc" class="toc-active">
+        <nav id="TOC" role="doc-toc" aria-labelledby="toc-title" class="toc-active">
     <h2 id="toc-title">On this page</h2>
    
   <ul>
@@ -386,6 +398,7 @@ window.Quarto = {
   <li><a href="#sec-glossary-bpk" id="toc-sec-glossary-bpk" class="nav-link" data-scroll-target="#sec-glossary-bpk"><code>bpk</code> (Bits Per Key)</a></li>
   <li><a href="#sec-glossary-ii" id="toc-sec-glossary-ii" class="nav-link" data-scroll-target="#sec-glossary-ii"><code>II</code> (Initiation Interval)</a></li>
   <li><a href="#sec-glossary-mlp" id="toc-sec-glossary-mlp" class="nav-link" data-scroll-target="#sec-glossary-mlp">MLP &amp; Software Prefetch Ring (<code>D16</code> / <code>D32</code>)</a></li>
+  <li><a href="#sec-glossary-aos-soa" id="toc-sec-glossary-aos-soa" class="nav-link" data-scroll-target="#sec-glossary-aos-soa"><code>AoS</code> vs.&nbsp;<code>SoA</code> (Array of Structures vs.&nbsp;Structure of Arrays)</a></li>
   </ul></li>
   <li><a href="#perfect-hashing-graph-layouts" id="toc-perfect-hashing-graph-layouts" class="nav-link" data-scroll-target="#perfect-hashing-graph-layouts">Perfect Hashing &amp; Graph Layouts</a>
   <ul class="collapse">
@@ -406,13 +419,23 @@ window.Quarto = {
   <li><a href="#sec-glossary-device-view" id="toc-sec-glossary-device-view" class="nav-link" data-scroll-target="#sec-glossary-device-view"><code>DeviceView</code> (<code>static_mphf_ref</code>) &amp; Shared-Memory Staging (<code>SMEM</code>)</a></li>
   <li><a href="#sec-glossary-locality" id="toc-sec-glossary-locality" class="nav-link" data-scroll-target="#sec-glossary-locality">Endpoint-True Locality &amp; <code>+33</code> Cache-Line Skew (<code>--FindBestGraph</code>)</a></li>
   </ul></li>
+  <li><a href="#networking-ebpf-linux-kernel-data-plane-terms" id="toc-networking-ebpf-linux-kernel-data-plane-terms" class="nav-link" data-scroll-target="#networking-ebpf-linux-kernel-data-plane-terms">Networking, eBPF &amp; Linux Kernel Data-Plane Terms</a>
+  <ul class="collapse">
+  <li><a href="#sec-glossary-xdp" id="toc-sec-glossary-xdp" class="nav-link" data-scroll-target="#sec-glossary-xdp"><code>XDP</code> (eXpress Data Path) &amp; Verdicts</a></li>
+  <li><a href="#sec-glossary-ebpf" id="toc-sec-glossary-ebpf" class="nav-link" data-scroll-target="#sec-glossary-ebpf"><code>BPF</code> / <code>eBPF</code> (Extended Berkeley Packet Filter) &amp; the Kernel Verifier</a></li>
+  <li><a href="#sec-glossary-ubpf" id="toc-sec-glossary-ubpf" class="nav-link" data-scroll-target="#sec-glossary-ubpf"><code>uBPF</code> &amp; <code>BPF_PROG_TEST_RUN</code></a></li>
+  <li><a href="#sec-glossary-bpf-maps" id="toc-sec-glossary-bpf-maps" class="nav-link" data-scroll-target="#sec-glossary-bpf-maps">BPF Maps (<code>ARRAY</code>, <code>PERCPU_ARRAY</code>, <code>HASH</code>, <code>LRU_HASH</code>, <code>LPM_TRIE</code>)</a></li>
+  <li><a href="#sec-glossary-rcu-swap" id="toc-sec-glossary-rcu-swap" class="nav-link" data-scroll-target="#sec-glossary-rcu-swap"><code>ARRAY_OF_MAPS</code>, <code>BPF_MAP_FREEZE</code>, &amp; <code>RCU</code> (Read-Copy-Update) Hot-Swap</a></li>
+  <li><a href="#sec-glossary-vlan-5tuple" id="toc-sec-glossary-vlan-5tuple" class="nav-link" data-scroll-target="#sec-glossary-vlan-5tuple"><code>VLAN</code> &amp; Double-VLAN (<code>802.1Q</code> / <code>802.1ad</code> QinQ), <code>5-Tuple</code>, &amp; <code>veth</code></a></li>
+  <li><a href="#sec-glossary-cidr-lpm" id="toc-sec-glossary-cidr-lpm" class="nav-link" data-scroll-target="#sec-glossary-cidr-lpm"><code>CIDR</code>, <code>LPM</code>, <code>RIB</code>, <code>FIB</code>, <code>TCAM</code>, <code>RSS</code>, &amp; <code>Mpps</code></a></li>
+  </ul></li>
   <li><a href="#sota-alternative-data-structures-referenced-in-guides" id="toc-sota-alternative-data-structures-referenced-in-guides" class="nav-link" data-scroll-target="#sota-alternative-data-structures-referenced-in-guides">SOTA Alternative Data Structures Referenced in Guides</a></li>
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
     </div>
 <!-- main -->
-<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"></header>
+<main class="content" id="quarto-document-content" tabindex="-1"><header id="title-block-header" class="quarto-title-block"></header>
 
 
 
@@ -420,7 +443,7 @@ window.Quarto = {
 
 <section id="glossary-notation" class="level1">
 <h1>Glossary &amp; Notation</h1>
-<p>This glossary defines the benchmarking notation, perfect-hashing terminology, runtime/hardware concepts, and state-of-the-art (SOTA) baseline structures referenced across the PerfectHash documentation and <a href="./advisor.html">Configuration Advisor</a>.</p>
+<p>This glossary defines the benchmarking notation, perfect-hashing terminology, runtime/hardware concepts, networking and Linux eBPF/XDP data-plane acronyms, and state-of-the-art (SOTA) baseline structures referenced across the PerfectHash documentation and <a href="./advisor.html">Configuration Advisor</a>.</p>
 <hr>
 <section id="benchmarking-amortization-metrics" class="level2">
 <h2 class="anchored" data-anchor-id="benchmarking-amortization-metrics">Benchmarking &amp; Amortization Metrics</h2>
@@ -457,6 +480,14 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
 <section id="sec-glossary-mlp" class="level3">
 <h3 class="anchored" data-anchor-id="sec-glossary-mlp">MLP &amp; Software Prefetch Ring (<code>D16</code> / <code>D32</code>)</h3>
 <p><strong>Memory-Level Parallelism (MLP)</strong> is the number of concurrent cache/DRAM line fills a CPU core or GPU warp keeps in flight at once. When a table exceeds L2/L3 cache, <code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code> (<code>D32</code>) maintains a 32-key circular lookahead buffer: Stage 1 hashes key <code>i + 32</code> and prefetches <code>Pilots[bucket]</code>; Stage 2 resolves the slot for key <code>i + 16</code> and prefetches <code>OrderedKeys[slot]</code>; Stage 3 verifies key <code>i</code> from L1 cache—hiding 80–120 ns DRAM latency across the batch.</p>
+</section>
+<section id="sec-glossary-aos-soa" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-aos-soa"><code>AoS</code> vs.&nbsp;<code>SoA</code> (Array of Structures vs.&nbsp;Structure of Arrays)</h3>
+<p>Memory layouts for slot-ordered verification keys and payloads:</p>
+<ul>
+<li><strong><code>AoS</code> (Array of Structures)</strong>: Co-locates each slot’s verification key and row/action payload in one contiguous record (e.g., <code>struct { uint64_t Key; uint32_t Row; uint32_t Pad; }</code>), resolving key comparison and payload retrieval in a <strong>single</strong> cache-line fetch at the cost of alignment padding.</li>
+<li><strong><code>SoA</code> (Structure of Arrays)</strong>: Stores <code>OrderedKeys[N]</code> and <code>Payloads[N]</code> (or <code>Actions[N]</code>) as separate dense arrays, eliminating struct padding (<code>0</code> wasted alignment bits) at the cost of touching a second cache line when reading the payload after a hit.</li>
+</ul>
 <hr>
 </section>
 </section>
@@ -534,6 +565,68 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
 <hr>
 </section>
 </section>
+<section id="networking-ebpf-linux-kernel-data-plane-terms" class="level2">
+<h2 class="anchored" data-anchor-id="networking-ebpf-linux-kernel-data-plane-terms">Networking, eBPF &amp; Linux Kernel Data-Plane Terms</h2>
+<section id="sec-glossary-xdp" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-xdp"><code>XDP</code> (eXpress Data Path) &amp; Verdicts</h3>
+<p><strong>eXpress Data Path (<code>XDP</code>)</strong> is Linux’s lowest-level programmable packet-processing hook. In native driver mode (<code>XDP_FLAGS_DRV_MODE</code>), an eBPF program runs directly inside the NIC driver’s receive (<code>RX</code>) ring poll loop on raw DMA packet buffers—<em>before</em> the kernel allocates an <code>sk_buff</code> or enters the TCP/IP stack (with generic fallback <code>XDP_FLAGS_SKB_MODE</code> after <code>sk_buff</code> allocation and hardware NIC offload <code>XDP_FLAGS_HW_MODE</code>). Every packet invocation returns an integer verdict:</p>
+<ul>
+<li><strong><code>XDP_DROP</code></strong>: Discard the frame immediately at the driver RX ring (highest-throughput DDoS / ACL scrub path).</li>
+<li><strong><code>XDP_PASS</code></strong>: Hand the frame up to the normal Linux kernel networking stack.</li>
+<li><strong><code>XDP_TX</code></strong>: Hairpin-transmit the (optionally rewritten) frame back out the same NIC interface it arrived on (common in L4 load balancers).</li>
+<li><strong><code>XDP_REDIRECT</code></strong>: Forward the frame directly to another NIC interface, another CPU core (<code>cpumap</code>), or a zero-copy user-space <code>AF_XDP</code> socket.</li>
+<li><strong><code>XDP_ABORTED</code></strong>: Drop the frame and raise an <code>xdp:xdp_exception</code> kernel tracepoint indicating a program error.</li>
+</ul>
+</section>
+<section id="sec-glossary-ebpf" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-ebpf"><code>BPF</code> / <code>eBPF</code> (Extended Berkeley Packet Filter) &amp; the Kernel Verifier</h3>
+<ul>
+<li><strong><code>BPF</code> / <code>eBPF</code></strong>: Originally the classic <strong>Berkeley Packet Filter</strong> (<code>cBPF</code>), now Linux’s in-kernel 64-bit register virtual machine (<code>11</code> 64-bit registers <code>R0..R10</code>, <code>512 B</code> stack frame) and native machine-code JIT compiler (x86-64, ARM64, RISC-V) executing sandboxed event-driven programs at kernel hooks (XDP, TC, kprobes, tracepoints, LSM).</li>
+<li><strong>BPF Verifier (<code>BPF_PROG_LOAD</code>)</strong>: The kernel’s mandatory static analyzer that inspects every eBPF program at load time and rejects it unless it proves termination (an acyclic control-flow DAG or provably bounded loops), valid <code>512 B</code> stack usage, explicit packet-pointer checks (<code>Frame + Offset &lt;= End</code>), and strictly in-bounds map-value indexing (<code>[0, value_size)</code>).</li>
+<li><strong>Verified Instructions &amp; Verifier States vs.&nbsp;Program Size</strong>: A compiled ELF program of <code>615</code> BPF instructions (<code>examples/networking-ipv6-xdp/classifier.bpf.c</code>) can report <strong><code>2,786</code> processed instructions and <code>127</code> verifier states</strong> at load time because the verifier symbolically walks all reachable branch combinations (e.g., <code>0..2</code> VLAN tags × IPv4/IPv6/5-tuple × <code>Chm01</code>/<code>CompactPilot</code>), merging equivalent abstract register states against the kernel’s <code>1,000,000</code> verified-instruction budget. Explicit compiler barriers (<code>asm volatile("" : "+r"(Index))</code>) prevent Clang/LLVM from optimizing away bitmasks or packet-length checks that the verifier’s scalar range tracker needs to see.</li>
+</ul>
+</section>
+<section id="sec-glossary-ubpf" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-ubpf"><code>uBPF</code> &amp; <code>BPF_PROG_TEST_RUN</code></h3>
+<ul>
+<li><strong><code>uBPF</code></strong>: User-space eBPF virtual machine (interpreter and x86-64/ARM64 JIT) used by <code>examples/networking-ipv6-xdp</code> to replay the exact compiled <code>classifier.o</code> ELF object against synthetic Ethernet frames and edge-case truncations in unprivileged CI without root or <code>CAP_BPF</code>.</li>
+<li><strong><code>BPF_PROG_TEST_RUN</code></strong>: Linux <code>bpf()</code> syscall command that executes a kernel-verified XDP/eBPF program in-kernel <code>repeat</code> times over a caller-supplied raw Ethernet frame, returning the XDP verdict and average kernel-measured <code>ns/packet</code> execution time without physical NIC cabling.</li>
+</ul>
+</section>
+<section id="sec-glossary-bpf-maps" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-bpf-maps">BPF Maps (<code>ARRAY</code>, <code>PERCPU_ARRAY</code>, <code>HASH</code>, <code>LRU_HASH</code>, <code>LPM_TRIE</code>)</h3>
+<p>Kernel-managed data structures bridging user-space control planes and in-kernel eBPF data-plane programs:</p>
+<ul>
+<li><strong><code>BPF_MAP_TYPE_ARRAY</code> &amp; <code>BPF_MAP_TYPE_PERCPU_ARRAY</code></strong>: Fixed-capacity contiguous buffers indexed by <code>0..max_entries-1</code> (constant-index lookups JIT-inline directly to a base memory address with zero hashing). <code>PERCPU_ARRAY</code> allocates an independent cache-isolated slice per logical CPU core so high-rate XDP packet counters avoid cross-core atomic <code>LOCK XADD</code> cache-line bouncing.</li>
+<li><strong><code>BPF_MAP_TYPE_HASH</code> &amp; <code>BPF_MAP_TYPE_LRU_HASH</code></strong>: Traditional kernel hash tables (<code>htab</code>) backed by <code>jhash</code> and per-bucket <code>hlist_nulls</code> linked lists (~<code>48–64 B</code> per-entry kernel metadata overhead plus pointer chasing on collisions). <code>LRU_HASH</code> maintains in-kernel least-recently-used eviction for mutable, packet-driven stateful connection tracking (<code>conntrack</code>).</li>
+<li><strong><code>BPF_MAP_TYPE_LPM_TRIE</code></strong>: Kernel prefix trie implementing variable-length CIDR longest-prefix match.</li>
+</ul>
+</section>
+<section id="sec-glossary-rcu-swap" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-rcu-swap"><code>ARRAY_OF_MAPS</code>, <code>BPF_MAP_FREEZE</code>, &amp; <code>RCU</code> (Read-Copy-Update) Hot-Swap</h3>
+<ul>
+<li><strong><code>RCU</code> (Read-Copy-Update)</strong>: Linux kernel lockless synchronization protocol. Readers (<code>rcu_read_lock()</code> in NAPI/softirq XDP execution context) load a shared pointer with <strong>zero locks, atomic read-modify-write instructions, or pipeline stalls</strong>. Writers prepare a new immutable copy off to the side, publish it via a single atomic pointer store, and defer reclaiming the retired copy until all CPUs complete their active RCU grace period.</li>
+<li><strong><code>BPF_MAP_TYPE_ARRAY_OF_MAPS</code> + <code>BPF_MAP_FREEZE</code></strong>: Map-in-map indirection enabling atomic, zero-recompile PerfectHash rule snapshot replacement without program reload, detach, or empty-slot intervals (<code>examples/networking-ipv6-xdp</code>). User space solves a <code>Chm01</code> or <code>CompactPilot</code> table, writes the self-describing image (<code>XDP_HEADER</code> seeds/masks + index words + full verification keys + actions) into a 1-entry inner <code>BPF_MAP_TYPE_ARRAY</code> (<code>BPF_F_RDONLY_PROG</code>), calls <code>BPF_MAP_FREEZE</code> so the kernel permanently blocks further writes (<code>EPERM</code>), and atomically swaps slot <code>0</code> of the outer <code>ARRAY_OF_MAPS</code>. Every in-flight packet evaluates against either the complete old snapshot or the complete new snapshot—never a partially updated ruleset.</li>
+</ul>
+</section>
+<section id="sec-glossary-vlan-5tuple" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-vlan-5tuple"><code>VLAN</code> &amp; Double-VLAN (<code>802.1Q</code> / <code>802.1ad</code> QinQ), <code>5-Tuple</code>, &amp; <code>veth</code></h3>
+<ul>
+<li><strong><code>VLAN</code> (Virtual Local Area Network) &amp; Double-VLAN (<code>QinQ</code>)</strong>: 4-byte Layer-2 Ethernet tags inserted before the Layer-3 EtherType to multiplex logical networks over physical trunks—either a single <code>0x8100</code> (<code>IEEE 802.1Q</code>) customer tag or stacked <code>0x88A8</code> (<code>IEEE 802.1ad</code> provider S-TAG) + <code>0x8100</code> (customer C-TAG) double-VLAN encapsulation (<code>QinQ</code>). XDP packet parsers step across <code>0..2</code> VLAN headers while proving <code>Ip + HeaderLen &lt;= End</code> to the BPF verifier at each step.</li>
+<li><strong><code>5-Tuple</code></strong>: Standard Layer-3/Layer-4 transport flow key <code>(src_ip, dst_ip, src_port, dst_port, L4_protocol)</code>—<code>104 bits</code> (<code>13 B</code>) for IPv4 TCP (<code>6</code>) / UDP (<code>17</code>) flows, or <code>296 bits</code> (<code>37 B</code>) for IPv6 flows.</li>
+<li><strong><code>veth</code> (Virtual Ethernet)</strong>: Paired back-to-back Linux virtual network devices (<code>veth0 &lt;-&gt; veth1</code>) where raw Ethernet frames injected into one peer immediately traverse the native XDP driver RX hook (<code>XDP_FLAGS_DRV_MODE</code>) on the opposite peer, enabling deterministic live hot-swap testing inside isolated VMs or network namespaces.</li>
+</ul>
+</section>
+<section id="sec-glossary-cidr-lpm" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-cidr-lpm"><code>CIDR</code>, <code>LPM</code>, <code>RIB</code>, <code>FIB</code>, <code>TCAM</code>, <code>RSS</code>, &amp; <code>Mpps</code></h3>
+<ul>
+<li><strong><code>CIDR</code> (Classless Inter-Domain Routing) &amp; <code>LPM</code> (Longest-Prefix Match)</strong>: Variable-length IP network prefix notation (<code>198.51.100.0/24</code>, <code>2001:db8::/48</code>) where forwarding selects the <strong>most specific</strong> (longest matching prefix) route—best served by multibit tries (<code>DIR-24-8</code>, <code>8-4-4</code>, Poptrie) in software or <strong>TCAM</strong> (<strong>Ternary Content-Addressable Memory</strong>, hardware associative memory matching <code>0</code>, <code>1</code>, and wildcard <code>X</code> bits in parallel) in switches, whereas PerfectHash targets <strong>exact-match</strong> <code>/32</code> IPv4 hosts, <code>/128</code> IPv6 hosts, and 5-tuple flow tables.</li>
+<li><strong><code>RIB</code> (Routing Information Base) vs.&nbsp;<code>FIB</code> (Forwarding Information Base)</strong>: The control-plane route database learned from protocols like <strong>BGP</strong> (<strong>Border Gateway Protocol</strong>, e.g., RouteViews MRT <code>TABLE_DUMP_V2</code> archives) versus the compiled data-plane lookup table active in XDP, NICs, or switching silicon.</li>
+<li><strong><code>RSS</code> (Receive-Side Scaling) &amp; <code>Mpps</code> (Million Packets Per Second)</strong>: Multi-queue NIC hardware Toeplitz hashing (<code>RSS</code>) that steers flows across CPU cores’ independent RX rings so read-only XDP classifiers scale throughput (<code>Mpps</code>) linearly with core count.</li>
+</ul>
+<hr>
+</section>
+</section>
 <section id="sota-alternative-data-structures-referenced-in-guides" class="level2">
 <h2 class="anchored" data-anchor-id="sota-alternative-data-structures-referenced-in-guides">SOTA Alternative Data Structures Referenced in Guides</h2>
 <ul>
@@ -556,15 +649,50 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
   window.document.addEventListener("DOMContentLoaded", function (event) {
     // Ensure there is a toggle, if there isn't float one in the top right
     if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
-      const a = window.document.createElement('a');
-      a.classList.add('top-right');
-      a.classList.add('quarto-color-scheme-toggle');
-      a.href = "";
-      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const toggle = window.document.createElement('button');
+      toggle.type = "button";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", "false");
+      toggle.classList.add('top-right');
+      toggle.classList.add('quarto-color-scheme-toggle');
+      toggle.setAttribute("aria-label", "Toggle dark mode");
+      toggle.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
       const i = window.document.createElement("i");
       i.classList.add('bi');
-      a.appendChild(i);
-      window.document.body.appendChild(a);
+      toggle.appendChild(i);
+      // Put the toggle in a landmark of its own, so that landmark navigation
+      // can reach it.
+      //
+      // The container is always a fresh direct child of body, and the toggle is
+      // never moved into page furniture that the theme or the author controls.
+      // The toggle is positioned against the page, so any ancestor that
+      // establishes a containing block captures it: a positioned element or a
+      // grid for position: absolute, and transform, filter, will-change or
+      // contain for position: fixed. A direct child of body has none of these
+      // to inherit, and the shift when one appears is silent and visual.
+      //
+      // ARIA says a document should have at most one banner, and axe reports a
+      // duplicate whether or not the banners carry distinct labels. So use a
+      // header when the page has no banner yet, and a named region otherwise.
+      //
+      // A header is a banner wherever it sits, unless it is inside sectioning
+      // content, so this cannot just look at the children of body: a custom
+      // page layout wraps the title block header in a plain div. An explicit
+      // role="banner" always counts.
+      const sectioning = 'article, aside, main, nav, section, [role="article"], [role="complementary"], [role="main"], [role="navigation"], [role="region"]';
+      const hasBanner = Array.from(
+        window.document.querySelectorAll('header:not([role]), [role="banner"]')
+      ).some(function(el) {
+        return el.hasAttribute("role") || el.closest(sectioning) === null;
+      });
+      const container = window.document.createElement(hasBanner ? "div" : "header");
+      if (hasBanner) {
+        container.setAttribute("role", "region");
+        container.setAttribute("aria-label", "Toggle dark mode");
+      }
+      container.classList.add('quarto-color-scheme-toggle-container');
+      container.appendChild(toggle);
+      window.document.body.appendChild(container);
     }
     setColorSchemeToggle(hasAlternateSentinel())
     const icon = "";
@@ -643,7 +771,8 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
           return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
       }
       // Inspect non-navigation links and adorn them if external
-     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      window.quartoDecorateExternalLinks = function (root) {
+     var links = (root || window.document).querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
       for (var i=0; i<links.length; i++) {
         const link = links[i];
         if (!isInternal(link.href)) {
@@ -652,8 +781,69 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
           if (link.dataset.originalHref !== undefined) {
             link.href = link.dataset.originalHref;
           }
+          if (!link.classList.contains('no-external-icon')) {
+          }
         }
       }
+      };
+      window.quartoDecorateExternalLinks(window.document);
+    // Esc closes the popup (WCAG 1.4.13) and focus leaving both trigger and
+    // popup closes it (WCAG 2.4.11); tippy handles neither for interactive popups.
+    const hideOnEscAndFocusOut = {
+      name: 'hideOnEscAndFocusOut',
+      defaultValue: true,
+      fn(instance) {
+        const dismiss = () => {
+          // A show scheduled by the trigger delay would otherwise reopen it
+          instance.clearDelayTimeouts();
+          instance.hide();
+        };
+        const onKeyDown = (event) => {
+          if (event.key !== 'Escape') {
+            return;
+          }
+          // Keep Esc from also reaching page handlers (e.g. reveal.js overview),
+          // except an open reveal.js slide menu, which Esc should close too.
+          // The menu handles keys only when its keyboard option is on.
+          const menuHandlesEsc = window.Reveal?.getPlugin?.('menu')?.isOpen() &&
+            window.Reveal.getConfig().menu?.keyboard !== false;
+          if (!menuHandlesEsc) {
+            event.stopPropagation();
+          }
+          if (instance.popper.contains(window.document.activeElement)) {
+            // Disabled while refocusing so the focus trigger does not reopen it
+            instance.disable();
+            instance.reference.focus();
+            instance.enable();
+          }
+          dismiss();
+        };
+        const onFocusOut = (event) => {
+          const target = event.relatedTarget;
+          if (target && !instance.reference.contains(target) &&
+              !instance.popper.contains(target)) {
+            dismiss();
+          }
+        };
+        // On the trigger too: a click trigger (code-annotations: select) has no
+        // blur handling. Attached for the instance's lifetime so leaving the
+        // trigger also cancels a show still pending on the trigger delay.
+        instance.reference.addEventListener('focusout', onFocusOut);
+        return {
+          onShow() {
+            window.document.addEventListener('keydown', onKeyDown, true);
+            instance.popper.addEventListener('focusout', onFocusOut);
+          },
+          onHide() {
+            window.document.removeEventListener('keydown', onKeyDown, true);
+            instance.popper.removeEventListener('focusout', onFocusOut);
+          },
+          onDestroy() {
+            instance.reference.removeEventListener('focusout', onFocusOut);
+          },
+        };
+      },
+    };
     function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
       const config = {
         allowHTML: true,
@@ -667,6 +857,7 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
         interactiveBorder: 10,
         theme: 'quarto',
         placement: 'bottom-start',
+        plugins: [hideOnEscAndFocusOut],
       };
       if (contentFn) {
         config.content = contentFn;
@@ -829,44 +1020,54 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
           const lineIds = lines.map((line) => {
             return targetCell + "-" + line;
           })
-          let top = null;
-          let height = null;
-          let parent = null;
+          // Each band is positioned against its own containing block, which is
+          // not the offsetParent of the lines, so place it from client rects.
+          const placeBand = (band, firstEl, lastEl, codeBlock) => {
+            const container = band.offsetParent;
+            if (container === null) {
+              return;
+            }
+            const containerRect = container.getBoundingClientRect();
+            // Reveal.js scales slides with a transform, so convert client
+            // pixels back to the CSS pixels of the container.
+            const scale = containerRect.height / container.offsetHeight || 1;
+            const firstRect = firstEl.getBoundingClientRect();
+            const lastRect = lastEl.getBoundingClientRect();
+            const top = (firstRect.top - containerRect.top) / scale - container.clientTop + container.scrollTop;
+            const height = (lastRect.bottom - firstRect.top) / scale;
+            band.style.top = top - 2 + "px";
+            band.style.height = height + 4 + "px";
+            if (codeBlock) {
+              // Without the copy button wrapper, the containing block is wider
+              // than the code block, so span the code block explicitly.
+              const blockRect = codeBlock.getBoundingClientRect();
+              band.style.left = (blockRect.left - containerRect.left) / scale - container.clientLeft + container.scrollLeft + "px";
+              band.style.width = blockRect.width / scale + "px";
+            }
+          };
           if (lineIds.length > 0) {
-              //compute the position of the single el (top and bottom and make a div)
-              const el = window.document.getElementById(lineIds[0]);
-              top = el.offsetTop;
-              height = el.offsetHeight;
-              parent = el.parentElement.parentElement;
-            if (lineIds.length > 1) {
-              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
-              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
-              height = bottom - top;
+            const el = window.document.getElementById(lineIds[0]);
+            const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+            const parent = el.parentElement.parentElement;
+            // cook up a div (if necessary) and position it
+            let div = window.document.getElementById("code-annotation-line-highlight");
+            if (div === null) {
+              div = window.document.createElement("div");
+              div.setAttribute("id", "code-annotation-line-highlight");
+              div.style.position = 'absolute';
+              parent.appendChild(div);
             }
-            if (top !== null && height !== null && parent !== null) {
-              // cook up a div (if necessary) and position it 
-              let div = window.document.getElementById("code-annotation-line-highlight");
-              if (div === null) {
-                div = window.document.createElement("div");
-                div.setAttribute("id", "code-annotation-line-highlight");
-                div.style.position = 'absolute';
-                parent.appendChild(div);
-              }
-              div.style.top = top - 2 + "px";
-              div.style.height = height + 4 + "px";
-              div.style.left = 0;
-              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
-              if (gutterDiv === null) {
-                gutterDiv = window.document.createElement("div");
-                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
-                gutterDiv.style.position = 'absolute';
-                const codeCell = window.document.getElementById(targetCell);
-                const gutter = codeCell.querySelector('.code-annotation-gutter');
-                gutter.appendChild(gutterDiv);
-              }
-              gutterDiv.style.top = top - 2 + "px";
-              gutterDiv.style.height = height + 4 + "px";
+            placeBand(div, el, lastEl, parent.closest("div.sourceCode") || parent);
+            let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+            if (gutterDiv === null) {
+              gutterDiv = window.document.createElement("div");
+              gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+              gutterDiv.style.position = 'absolute';
+              const codeCell = window.document.getElementById(targetCell);
+              const gutter = codeCell.querySelector('.code-annotation-gutter');
+              gutter.appendChild(gutterDiv);
             }
+            placeBand(gutterDiv, el, lastEl);
             selectedAnnoteEl = annoteEl;
           }
         };
@@ -965,7 +1166,10 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
     }
   });
   </script>
-<nav class="page-navigation">
+  <script type="application/javascript">
+  window.quartoScrollableRegionsLabels = {"code":"Scrollable code","output":"Scrollable output"};
+  </script>
+<nav class="page-navigation" aria-label="Page">
   <div class="nav-page nav-page-previous">
       <a href="./reference.html" class="pagination-link" aria-label="CLI Flags, Headers &amp; Errors">
         <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">CLI Flags, Headers &amp; Errors</span>
