@@ -105,7 +105,8 @@
   loader rejects partial keys at the end of a binary file.
 - With `--SkipKeysVerification`, a binary file containing zero now
   selects a bipartite graph for the curated Chm01 and Chm02 hashes.
-  This requires `And` and excludes `--UseOriginalSeededHashRoutines`.
+  This requires `And` and `--GraphImpl=3` and excludes
+  `--UseOriginalSeededHashRoutines`.
 - With `--SkipKeysVerification` and pinned or weighted seeds for a
   curated hash, binary inputs now default to 4,096 attempts before a
   permitted resize, including during best-graph search. Set

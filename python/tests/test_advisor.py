@@ -210,6 +210,17 @@ def test_persistent_dense_u64_export(
     assert "In-memory verification only" in rec.snippets.python_cli
     assert "dictionary build" in rec.snippets.python_cli
     assert "--algorithm pilot_mphf" in rec.snippets.python_cli
+    assert "examples/persistent-columnar-and-elf" in rec.snippets.cmake
+    assert "--target dictionary" in rec.snippets.cmake
+    assert rec.primary_header == "examples/persistent-columnar-and-elf/files.hpp"
+    assert rec.primary_header in rec.snippets.c_cpp
+    assert 'persistent::Mapping File("index.ph")' in rec.snippets.c_cpp
+    assert "persistent::View" in rec.snippets.c_cpp
+    assert "Index.Find(Key)" in rec.snippets.c_cpp
+    assert "persistent::Miss" in rec.snippets.c_cpp
+    assert '"dictionary", "probe", "index.ph"' in rec.snippets.python_api
+    assert "0xFFFFFFFF" in rec.snippets.python_api
+    compile(rec.snippets.python_api, "<dictionary probe>", "exec")
     # At 294,900 keys only the CPU MPHF fits in 96 KiB. The dictionary
     # reader consumes the exported image without building a device MPHF.
     assert "dictionary-gpu" in rec.snippets.cuda_cpp
@@ -418,7 +429,10 @@ def test_cache_locality_objectives_select_valid_predicates() -> None:
 def test_string_chm_comparisons(domain: str) -> None:
     rec = advise_configuration(answers={"key_domain": domain}, key_count=(1 << 30) + 1)
     assert "PerfectHashCreate" not in rec.snippets.c_cli
+    assert "PhString.h" in rec.snippets.c_cli
+    assert "examples/string-prefix-perfecthash/README.md" in rec.snippets.c_cli
     layouts = {fp.id for fp in rec.footprints}
+    assert "string-layered" in layouts
     assert "chm-and" not in layouts
     assert "chm-fastrange" in layouts
 

@@ -510,7 +510,7 @@ const CHAR CompiledPerfectHashCHeaderRawCStr[] =
     "\n"
     "Return Value:\n"
     "\n"
-    "    Previous value.\n"
+    "    The value at the given key after the increment.\n"
     "\n"
     "--*/\n"
     "typedef COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT\n"

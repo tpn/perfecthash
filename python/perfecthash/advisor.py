@@ -615,7 +615,11 @@ def advise_configuration(
             elif lifecycle == "persistent-mmap":
                 solver_id = "cpu-pilot"
                 runtime_id = "mmap-view"
-                primary_header = "PerfectHash/PerfectHashCudaDeviceView.cuh"
+                primary_header = (
+                    "examples/persistent-columnar-and-elf/files.hpp"
+                    if dictionary_export
+                    else "PerfectHash/PerfectHashCudaDeviceView.cuh"
+                )
                 cmake_profile = "online-rawdog-jit"
                 docs.extend(["playbooks.html", "checked-lookups.html"])
                 examples.append("examples/persistent-columnar-and-elf")
@@ -694,10 +698,9 @@ def advise_configuration(
                 bipartite = True
                 layout_id = "chm-fastrange"
                 rationale.append(
-                    "--UseFastRange uses Lemire non-power-of-two bipartite "
-                    "sizing (~2.10N vertices), eliminating 4x power-of-two "
-                    "cliffs and extending 16-bit Assigned16 tables up to "
-                    "N = 65,536 keys."
+                    "--UseFastRange uses about 2.10N vertices without rounding "
+                    "to a power of two. FastRange uses 16-bit entries through "
+                    "65,536 keys and And through 32,767."
                 )
             elif needs_zero_safe:
                 bipartite = True
@@ -1223,7 +1226,11 @@ def _build_snippets(
             "Use the C/C++ runtime API."
         )
     elif algorithm in {"PhString", "PhPrefix"}:
-        c_cli = "# The offline CLI accepts unsigned integer keys only."
+        c_cli = (
+            "# The offline CLI accepts unsigned integer keys only.\n"
+            "# For PhString.h and its library, follow the build instructions in\n"
+            "# examples/string-prefix-perfecthash/README.md."
+        )
     elif algorithm == "CompactPilot":
         c_cli = (
             f"# Note: {algorithm} uses the Online SDK / C++17 or Python "
@@ -1258,10 +1265,54 @@ def _build_snippets(
         python_cli = f"ph create {paths} {' '.join(ph_flags)}"
 
     if dictionary_export:
-        python_cli = (
-            "# In-memory verification only. Export separately with the C CLI command\n"
-            f"# dictionary build {keys_file} index.ph\n"
-            f"{python_cli}"
+        return AdvisorSnippets(
+            c_cli=c_cli,
+            python_cli=(
+                "# In-memory verification only. Export with the C CLI command\n"
+                f"# dictionary build {keys_file} index.ph\n"
+                f"{python_cli}"
+            ),
+            cmake=(
+                "# From the checkout root with the online SDK installed in ./sdk.\n"
+                "# See examples/persistent-columnar-and-elf/README.md for setup.\n"
+                "cmake -S examples/persistent-columnar-and-elf -B build-dictionary \\\n"
+                '  -DCMAKE_PREFIX_PATH="$PWD/sdk" -DBUILD_TESTING=OFF \\\n'
+                "  -DCMAKE_BUILD_TYPE=Release\n"
+                "cmake --build build-dictionary --config Release --target dictionary"
+            ),
+            c_cpp=(
+                "// C++17. Add the checkout root and sdk/include to the include path.\n"
+                '#include "examples/persistent-columnar-and-elf/files.hpp"\n'
+                "\n"
+                "// Keep the verified index.ph immutable while mapped.\n"
+                "persistent::Row FindRow(persistent::Key Key)\n"
+                "{\n"
+                '    static const persistent::Mapping File("index.ph");\n'
+                "    static const persistent::View Index(File.Data, File.Size);\n"
+                "    return Index.Find(Key);  // Zero-based row or persistent::Miss.\n"
+                "}"
+            ),
+            python_api=(
+                "import struct\n"
+                "import subprocess\n"
+                "from pathlib import Path\n"
+                "from tempfile import TemporaryDirectory\n"
+                "\n"
+                "# Use the verified, immutable index.ph and put dictionary on PATH.\n"
+                "with TemporaryDirectory() as tmp:\n"
+                '    queries = Path(tmp) / "queries.u64"\n'
+                '    rows = Path(tmp) / "rows.u32"\n'
+                '    queries.write_bytes(struct.pack("<2Q", 0, 42))\n'
+                '    cmd = ["dictionary", "probe", "index.ph", queries, rows]\n'
+                "    subprocess.run(cmd, check=True)\n"
+                '    for row in struct.unpack("<2I", rows.read_bytes()):\n'
+                '        print("miss" if row == 0xFFFFFFFF else row)  # Zero-based row.'
+            ),
+            cuda_cpp=(
+                "// For a verified, immutable index.ph, use the "
+                "dictionary-gpu reader.\n"
+                "// See examples/persistent-columnar-and-elf/README.md for CUDA setup."
+            ),
         )
     elif algorithm in {"PhString", "PhPrefix"}:
         python_cli = (
@@ -1437,12 +1488,7 @@ def _build_snippets(
             f"{python_api}"
         )
 
-    if dictionary_export:
-        cuda_cpp = (
-            "// For a verified, immutable index.ph, use the dictionary-gpu reader.\n"
-            "// See examples/persistent-columnar-and-elf/README.md for CUDA setup."
-        )
-    elif compact_pilot:
+    if compact_pilot:
         cuda_width = "64" if is_64 else "32"
         cuda_type = f"uint{cuda_width}_t"
         stage_mode = (

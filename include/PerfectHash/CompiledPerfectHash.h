@@ -499,7 +499,7 @@ Arguments:
 
 Return Value:
 
-    Previous value.
+    The value at the given key after the increment.
 
 --*/
 typedef COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT

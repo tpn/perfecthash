@@ -23,6 +23,16 @@ TestResizeTableThreshold(
     return Context->ResizeTableThreshold;
 }
 
+BOOLEAN
+TestTableUsesDefaultValues(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    return (Table->ValueSizeInBytes == sizeof(ULONG) &&
+            Table->ValueType == LongType &&
+            Table->ValueTypeName == &Table->CTypeNames[LongType]);
+}
+
 ULONGLONG
 TestReserveProjectedAttempt(
     _Inout_ PPERFECT_HASH_CONTEXT Context,

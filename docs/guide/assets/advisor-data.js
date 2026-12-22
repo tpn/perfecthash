@@ -451,14 +451,14 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
           "label": "Small (512 - 65,536 keys)",
           "tag": "Assigned16 / GPU SMEM sweet spot",
           "default_count": 31016,
-          "summary": "Fits 16-bit Assigned16 (up to 16K keys with And, or 65,536 keys with FastRange) and GPU shared-memory staging."
+          "summary": "And uses 16-bit entries through 32,767 keys. FastRange keeps them through 65,536 keys."
         },
         {
           "value": "medium",
           "label": "Medium (65K - 2M keys)",
           "tag": "L2 / L3 cache boundary",
           "default_count": 500000,
-          "summary": "FastRange eliminates 4x power-of-two cliffs; CompactPilot (~2.68 bits/key) keeps 2M keys under 700 KiB inside L2."
+          "summary": "At 65,537 keys both CHM indexes double in size. And doubles the vertex count and FastRange switches to 32-bit entries."
         },
         {
           "value": "large",

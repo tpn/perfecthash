@@ -11,6 +11,7 @@
 #include <random>
 
 extern "C" ULONG TestResizeTableThreshold(PPERFECT_HASH_CONTEXT Context);
+extern "C" BOOLEAN TestTableUsesDefaultValues(PPERFECT_HASH_TABLE Table);
 extern "C" ULONGLONG TestReserveProjectedAttempt(
     PPERFECT_HASH_CONTEXT Context, ULONG Threshold, ULONG Fixed,
     ULONG Maximum, ULONG Finished);
@@ -564,6 +565,30 @@ TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWeightWithRotations) {
 
 TEST_F(PerfectHashArgvTests, FastRangeWeightedRotation) {
   CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(2), 4096u);
+}
+
+TEST_F(PerfectHashArgvTests, RejectedValueSizeRetryUsesDefault) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  PERFECT_HASH_TABLE_CREATE_PARAMETER Width = {};
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters = {};
+  auto Create = [&](PPERFECT_HASH_TABLE_CREATE_PARAMETERS Params) {
+    return Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                        PerfectHashHashMultiplyShiftRXFunctionId,
+                        PerfectHashAndMaskFunctionId, retryKeys_, &Flags, Params);
+  };
+
+  Flags.NoFileIo = TRUE;
+  Flags.Quiet = TRUE;
+  Width.Id = TableCreateParameterValueSizeInBytesId;
+  Width.AsULong = 16;
+  Parameters.SizeOfStruct = sizeof(Parameters);
+  Parameters.NumberOfElements = 1;
+  Parameters.Params = &Width;
+  ASSERT_EQ(PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER, Create(&Parameters));
+  ASSERT_EQ(S_OK, Create(nullptr));
+  EXPECT_TRUE(TestTableUsesDefaultValues(retryTable_));
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedResizeRetry) {

@@ -2417,6 +2417,7 @@ Return Value:
     ULONG Count;
     ULONG GraphImpl;
     ULONG FixedAttempts;
+    ULONGLONG ValueSize;
     HRESULT Result = S_OK;
     BOOLEAN Invalid;
     BOOLEAN SawAutoResize = FALSE;
@@ -2453,6 +2454,8 @@ Return Value:
 
     GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
     FixedAttempts = 0;
+    Table->ValueSizeInBytes = sizeof(ULONG);
+    Table->ValueType = LongType;
     Table->CuAttemptRank = 0;
     Table->CuAttemptStride = 0;
     Context->FixedAttempts = 0;
@@ -2662,16 +2665,16 @@ Return Value:
                 break;
 
             case TableCreateParameterValueSizeInBytesId:
-                Table->ValueSizeInBytes =
-                    (ULONG)Rtl->RoundUpPowerOfTwo32(Param->AsULong);
-                if (Table->ValueSizeInBytes == 4) {
+                ValueSize = Rtl->RoundUpPowerOfTwo32(Param->AsULong);
+                if (ValueSize == sizeof(ULONG)) {
                     Table->ValueType = LongType;
-                } else if (Table->ValueSizeInBytes == 8) {
+                } else if (ValueSize == sizeof(ULONGLONG)) {
                     Table->ValueType = LongLongType;
                 } else {
                     Result = PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER;
                     goto Error;
                 }
+                Table->ValueSizeInBytes = (SIZE_T)ValueSize;
                 break;
 
             case TableCreateParameterSeed3Byte1MaskCountsId:
