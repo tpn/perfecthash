@@ -134,6 +134,15 @@ def test_exact_opt_out_and_legacy_index(monkeypatch: pytest.MonkeyPatch) -> None
         assert online.index_many(keys) == [online.index(k) for k in keys]
 
 
+@pytest.mark.parametrize("keys", [bytes(range(1, 34)), bytearray(range(1, 34))])
+def test_byte_iterables(keys: bytes | bytearray) -> None:
+    with build_table(keys, preserve_order=True) as table:
+        assert table.index_many(keys) == list(range(len(keys)))
+        assert table.lookup_exact_many(keys) == list(range(len(keys)))
+    with build_rawdog_table(keys, GoodHashFunction.MultiplyShiftR) as rawdog:
+        assert rawdog.index_many(keys) == [rawdog.index(k) for k in keys]
+
+
 def test_rawdog_batch() -> None:
     keys = array("I", [37, 13, 1, 53, 7, 19, 41, 3])
     out = memoryview(array("I", [0]) * len(keys))
@@ -173,3 +182,20 @@ def test_arrow_buffers() -> None:
         assert memoryview(out).cast("I").tolist() == list(range(len(keys)))
         with pytest.raises(ValueError):
             table.index_many(probes.slice(0, probes.size - 1))
+
+
+def test_exact_unsupported_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    monkeypatch.setattr(
+        library, "PhOnlineJitLookupExact32", Mock(return_value=jit.PH_E_NOT_IMPLEMENTED)
+    )
+    prepare = Mock()
+    monkeypatch.setattr(
+        library, "PhOnlineJitPrepareExactEntries", prepare, raising=False
+    )
+    with build_jit_table(range(1, 34)) as online:
+        prepare.assert_not_called()
+        assert online.index_many([1]) == [online.index(1)]
+        with pytest.raises(NotImplementedError):
+            online.lookup_exact_many([1])

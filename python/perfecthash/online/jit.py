@@ -541,8 +541,16 @@ class OnlineJitTable(IndexBatch):
 
     def _prepare_exact(self, keys: KeyArray) -> None:
         width = self.key_size_bytes
-        if not hasattr(self._library, f"PhOnlineJitLookupExact{8 * width}"):
+        name = f"PhOnlineJitLookupExact{8 * width}"
+        lookup = getattr(self._library, name, None)
+        if lookup is None:
             return
+        # A zero-length probe checks support for this table and key width
+        # before reserving verification storage.
+        status = lookup(self._table, None, 0, None, None)
+        if status == PH_E_NOT_IMPLEMENTED:
+            return
+        _check_hresult(name, status)
         # Packed (key, slot) entries also select the compiled CompactPilot
         # producer for exact lookups. A 64-bit entry ends in a reserved word.
         count = self.key_count

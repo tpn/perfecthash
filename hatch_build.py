@@ -17,7 +17,7 @@ def _native_platform() -> str:
     if sys.platform == "darwin":
         target = os.environ.get("MACOSX_DEPLOYMENT_TARGET")
         if target:
-            major, minor = target.split(".")[:2]
+            major, minor = (target + ".0").split(".")[:2]
             return next(mac_platforms((int(major), int(minor)), platform.machine()))
         return next(mac_platforms())
     return sysconfig.get_platform().replace("-", "_").replace(".", "_")

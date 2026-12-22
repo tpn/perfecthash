@@ -87,6 +87,7 @@ jobs:
       - name: Check the staged recipe against the local toolchain
         shell: bash -l {0}
         run: |
+          set -euo pipefail
           staged=conda/staged-recipes/recipes/perfecthash
           cmp conda/recipe/build.sh "$staged/build.sh"
           cmp conda/recipe/build-python.sh "$staged/build-python.sh"

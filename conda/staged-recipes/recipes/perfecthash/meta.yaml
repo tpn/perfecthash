@@ -2,7 +2,7 @@
 {% set sha256 = "fdb1571d341933ee2db65a633b6edd25ec50eb096ba44afd3b6a1016f55a3f74" %}
 
 package:
-  name: perfecthash
+  name: perfecthash-suite
   version: {{ version }}
 
 source:

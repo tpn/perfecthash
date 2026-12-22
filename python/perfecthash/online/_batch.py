@@ -74,7 +74,7 @@ def _coerce_key_array(
 ) -> tuple[KeyArray, int, tuple[int, ...] | None]:
     width = key_size_bytes
     snapshot = None
-    if isinstance(keys, Buffer):
+    if isinstance(keys, Buffer) and not isinstance(keys, (bytes, bytearray)):
         view = _uint_view(keys, width)
     else:
         maximum = (1 << (8 * width)) - 1

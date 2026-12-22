@@ -55,8 +55,9 @@ def repair_wheel(wheel: Path, dist_dir: Path, version: str) -> Path:
             ]
         )
     elif sys.platform == "darwin":
-        target = os.environ["MACOSX_DEPLOYMENT_TARGET"].replace(".", "_")
-        tag = f"macosx_{target}_{arch}"
+        target = os.environ["MACOSX_DEPLOYMENT_TARGET"]
+        major, minor = (target + ".0").split(".")[:2]
+        tag = f"macosx_{int(major)}_{int(minor)}_{arch}"
         run(["delocate-wheel", "--require-archs", arch, *output])
     elif sys.platform == "win32":
         tag = "win_amd64"
@@ -101,7 +102,7 @@ def repair_wheel(wheel: Path, dist_dir: Path, version: str) -> Path:
 
 
 def smoke_test_wheel(
-    *, wheel: Path, version: str, root_dir: Path, pytest: bool
+    *, wheel: Path, version: str, root_dir: Path, pytest: bool, expect_llvm: bool
 ) -> None:
     with tempfile.TemporaryDirectory(prefix="perfecthash-wheel-smoke-") as temporary:
         venv_dir = Path(temporary) / "venv"
@@ -142,9 +143,19 @@ def smoke_test_wheel(
             python_exe,
             "-c",
             """
+import subprocess
+import sys
 from array import array
 from perfecthash import build_table
+from perfecthash.c_cli import find_default_create_binary_path, _augment_subprocess_env
 from perfecthash.discovery import package_native_root
+binary = find_default_create_binary_path()
+assert binary and binary.is_relative_to(package_native_root())
+# With no arguments the native CLI prints usage and returns an error code.
+result = subprocess.run(
+    [binary], env=_augment_subprocess_env(), capture_output=True, timeout=60
+)
+assert b"PerfectHashCreate.exe Usage:" in result.stdout + result.stderr, result
 keys = array("I", range(1, 34))
 out = array("I", [0]) * len(keys)
 with build_table(keys, preserve_order=True, backend="rawdog_jit") as table:
@@ -152,11 +163,13 @@ with build_table(keys, preserve_order=True, backend="rawdog_jit") as table:
     table.index_many(keys, out=out)
     assert list(out) == list(range(len(keys)))
     assert table.lookup_exact_many([1, 34]) == [0, 0xffffffff]
-if any(package_native_root().glob("*/*PerfectHashLLVM.*")):
+if sys.argv[1] == "1":
+    assert any(package_native_root().glob("*/*PerfectHashLLVM.*"))
     with build_table(keys, backend="llvm_jit", vector_width=1) as table:
         assert table.library_path.is_relative_to(package_native_root())
         assert table.index_many([1]) == [table.index(1)]
 """,
+            "1" if expect_llvm else "0",
         )
         if pytest:
             smoke(python_exe, "-m", "pip", "install", "pytest", "numpy")
@@ -210,6 +223,11 @@ def main() -> int:
 
     env = build_env(version=version, native_root=args.native_root)
 
+    expect_llvm = args.native_root is not None and any(
+        path.suffix.lower() in {".dll", ".so", ".dylib"}
+        for path in args.native_root.glob("*/*PerfectHashLLVM.*")
+    )
+
     # Keep intermediate host-tagged wheels out of artifact upload globs.
     with tempfile.TemporaryDirectory(prefix="perfecthash-wheel-") as temporary:
         output = Path(temporary) if args.repair_wheel else dist_dir
@@ -230,7 +248,11 @@ def main() -> int:
     print(f"Built wheel: {wheel}")
     if args.smoke_test_wheel or args.pytest_wheel:
         smoke_test_wheel(
-            wheel=wheel, version=version, root_dir=root_dir, pytest=args.pytest_wheel
+            wheel=wheel,
+            version=version,
+            root_dir=root_dir,
+            pytest=args.pytest_wheel,
+            expect_llvm=expect_llvm,
         )
 
     return 0
