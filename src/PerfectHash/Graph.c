@@ -5103,31 +5103,6 @@ Routine Description:
     return S_OK;
 }
 
-//
-// A worker may finish peeling after a peer has closed ranking.
-// Preserve the winner and tie count under the winner lock. Other
-// stops, including a solution cap, still drain admitted candidates.
-//
-
-FORCEINLINE
-BOOLEAN
-GraphRankingClosed(
-    _In_ PPERFECT_HASH_CONTEXT Context
-    )
-{
-    if (!StopSolving(Context) || Context->FixedAttempts ||
-        !GraphRetainsCpuWinner(Context)) {
-        return FALSE;
-    }
-
-    return ((Context->MaxNumberOfEqualBestGraphs &&
-             Context->CurrentBestGraphEqualCount >=
-                 Context->MaxNumberOfEqualBestGraphs) ||
-            (!IsLookingForBestCoverageTargetValue(Context) &&
-             (ULONGLONG)Context->NewBestGraphCount >=
-                 Context->BestCoverageAttempts));
-}
-
 GRAPH_REGISTER_SOLVED GraphRegisterSolved;
 
 _Use_decl_annotations_
@@ -6333,6 +6308,16 @@ Return Value:
 
             if (NewGraph == NULL) {
                 PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+            }
+
+            //
+            // Assignment and winner coverage may have spanned the
+            // deadline. Recheck before allocating a CPU spare.
+            //
+
+            if (GraphRetainsCpuWinner(Graph->Context) &&
+                !GraphShouldWeContinueTryingToSolve(Graph)) {
+                break;
             }
 
             //

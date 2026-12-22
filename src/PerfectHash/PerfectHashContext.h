@@ -1762,6 +1762,31 @@ GraphHasSolutionLimit(
 
 #ifndef __CUDA_ARCH__
 
+//
+// A worker may finish peeling after a peer has closed ranking.
+// Read these counters under the winner lock or after callback drain.
+// Other stops, including a solution cap, still drain admitted draws.
+//
+
+FORCEINLINE
+BOOLEAN
+GraphRankingClosed(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    if (!StopSolving(Context) || Context->FixedAttempts ||
+        !GraphRetainsCpuWinner(Context)) {
+        return FALSE;
+    }
+
+    return ((Context->MaxNumberOfEqualBestGraphs &&
+             Context->CurrentBestGraphEqualCount >=
+                 Context->MaxNumberOfEqualBestGraphs) ||
+            (!IsLookingForBestCoverageTargetValue(Context) &&
+             (ULONGLONG)Context->NewBestGraphCount >=
+                 Context->BestCoverageAttempts));
+}
+
 FORCEINLINE
 LONGLONG
 PhCompareExchangeAttempt(

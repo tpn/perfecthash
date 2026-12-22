@@ -487,6 +487,8 @@ ExpireDuringAssignment(
     return OriginalAssign(Graph);
 }
 
+static GRAPH_LOAD_INFO UnexpectedLoadInfo;
+
 static
 HRESULT
 STDAPICALLTYPE
@@ -521,6 +523,10 @@ ExpireAfterWinner(
         }
 
         Context->FixedAttempts = FixedAttempts;
+        if (!*NewGraph) {
+            return E_UNEXPECTED;
+        }
+        (*NewGraph)->Vtbl->LoadInfo = UnexpectedLoadInfo;
         if (GraphReserveAttempt(Context) ||
             !StopSolving(Context) ||
             WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
@@ -1227,7 +1233,8 @@ Search(
         !Info->NumberOfSeeds || Info->NumberOfSeeds > MAX_NUMBER_OF_SEEDS ||
         (Context->NumberOfTableResizeEvents != 0) != Resize ||
         (Mode == DeadlineAfterWinner &&
-         (Context->Attempts != 1 || Context->State.FixedAttemptsReached ||
+         (Timeouts || Context->Attempts != 1 ||
+          Context->State.FixedAttemptsReached ||
           Context->SolveElapsedMicroseconds.QuadPart <= 0 ||
           Table->SolveDurationInSeconds <= 0.0)) ||
         (!StopOnTies && !StopOnSolutions && Mode != DeadlineAfterWinner &&
@@ -1279,6 +1286,23 @@ Search(
     if (Mode == SolutionLimit) {
         ULONG ExpectedSolutions;
 
+        //
+        // Replay the final callback after a late Windows worker
+        // signaled timeout over a completed solution target.
+        //
+
+        if (StopOnSolutions && Solve == ObserveSolve &&
+            Type == BestCoverageTypeHighestRankId) {
+            if (Context->State.MaxAttemptsReached ||
+                !SetEvent(Context->SolveTimeoutExpiredEvent)) {
+                goto End;
+            }
+            SetStopSolving(Context);
+            if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
+                    WAIT_TIMEOUT) {
+                goto End;
+            }
+        }
         ExpectedSolutions = (Solve == SolveAtBarrier || AttemptLimitFirst) ?
                              1 : 2;
         if (Snapshot->Solutions != ExpectedSolutions ||

@@ -351,15 +351,32 @@ Routine Description:
             (!StopSolving(Context) ||
              WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
                  WAIT_OBJECT_0)) {
+            BOOLEAN TargetReached;
+
             if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
                 LeaveCriticalSection(&Context->SolveLimitCriticalSection);
                 SYS_ERROR(ResetEvent);
                 PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
             }
-            if (Context->FixedAttempts) {
-                Context->State.FixedAttemptsReached = TRUE;
-            } else {
-                Context->State.MaxAttemptsReached = TRUE;
+
+            //
+            // The raw timeout event can arrive after a winning
+            // registration requested the stop. Clear that stale
+            // event without changing the reason for completion.
+            //
+
+            TargetReached = (
+                Context->State.BestCoverageTargetValueFound ||
+                (GraphHasSolutionLimit(Context) &&
+                 Context->FinishedCount >= Context->TargetNumberOfSolutions) ||
+                (FindBestMemoryCoverage(Context) && GraphRankingClosed(Context))
+            );
+            if (!TargetReached) {
+                if (Context->FixedAttempts) {
+                    Context->State.FixedAttemptsReached = TRUE;
+                } else {
+                    Context->State.MaxAttemptsReached = TRUE;
+                }
             }
         }
     }
