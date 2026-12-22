@@ -14,6 +14,38 @@ Abstract:
 
 #include "stdafx.h"
 
+//
+// The runtime Index ABI still takes a ULONG. For a native table,
+// hash that key as a zero-extended ULONGLONG. The generated C API
+// and the table verifier accept the full 64-bit key directly.
+//
+
+PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexNative64ImplChm01;
+
+_Use_decl_annotations_
+HRESULT
+PerfectHashTableIndexNative64ImplChm01(
+    PPERFECT_HASH_TABLE Table,
+    ULONG Key,
+    PULONG Index
+    )
+{
+    CHM01_NATIVE_HASH NativeHash;
+    PTABLE_INFO_ON_DISK TableInfo = Table->TableInfoOnDisk;
+
+    PhChm01PrepareHash64(Table, &TableInfo->FirstSeed, &NativeHash);
+    *Index = PhChm01Index64(Table,
+                            Key,
+                            &NativeHash,
+                            Table->TableDataBaseAddress,
+                            Table->State.UsingAssigned16);
+    if (*Index >= TableInfo->NumberOfKeys.QuadPart) {
+        *Index = 0;
+        return E_FAIL;
+    }
+    return S_OK;
+}
+
 PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexImplChm01;
 
 _Use_decl_annotations_
@@ -54,23 +86,6 @@ Return Value:
     PULONG Assigned;
     ULONGLONG Combined;
     ULARGE_INTEGER Hash;
-
-    if (Table->TableInfoOnDisk->KeySizeInBytes == sizeof(ULONGLONG)) {
-        CHM01_NATIVE_HASH NativeHash;
-
-        PhChm01PrepareHash64(Table,
-                             &Table->TableInfoOnDisk->FirstSeed,
-                             &NativeHash);
-        *Index = PhChm01Index64(Table,
-                                Key,
-                                &NativeHash,
-                                Table->Assigned,
-                                FALSE);
-        if (*Index >= Table->TableInfoOnDisk->NumberOfKeys.QuadPart) {
-            goto Error;
-        }
-        return S_OK;
-    }
 
     if (Table->State.UsingBipartite != FALSE ||
         Table->State.UsingFastRange != FALSE) {
@@ -155,21 +170,6 @@ Routine Description:
     PPERFECT_HASH_TABLE_SEEDED_HASH16_EX SeededHashEx;
 
     TableInfo = Table->TableInfoOnDisk;
-    if (TableInfo->KeySizeInBytes == sizeof(ULONGLONG)) {
-        CHM01_NATIVE_HASH NativeHash;
-
-        PhChm01PrepareHash64(Table, &TableInfo->FirstSeed, &NativeHash);
-        *Index = PhChm01Index64(Table,
-                                Key,
-                                &NativeHash,
-                                Table->Assigned16,
-                                TRUE);
-        if (*Index >= Table->TableInfoOnDisk->NumberOfKeys.QuadPart) {
-            goto Error;
-        }
-        return S_OK;
-    }
-
     if (Table->State.UsingBipartite != FALSE ||
         Table->State.UsingFastRange != FALSE) {
         ULARGE_INTEGER Pair32;

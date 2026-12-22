@@ -289,13 +289,20 @@ with tempfile.TemporaryDirectory() as tmp:
           "--Seeds=0,0,0x010100,8,8", "--FixedAttempts=1",
           hash_name="Mulshrolate4RX", expected_draws=(1, 1))
 
-    # The product itself varies. After a five-bit rotation even
-    # the largest product lies below the selected high nibble.
-    for factor in (1, 2):
+    # The two rotated values differ by bit 26. Multiplication
+    # modulo 2**32 leaves both high nibbles at zero or both at 15.
+    for factor in (1, 2, 127, 129, 0xffffffff):
         solve(create, mixed, root / f"low-product-{factor}", "--NoFileIo",
               f"--Seeds=0,0,0x05051c,{factor},{factor}", "--FixedAttempts=1",
               "--MaxNumberOfTableResizes=0", hash_name="Mulshrolate4RX",
               expected_draws=(1, 1))
+
+    # The shifted copy of bit 31 toggles with it. The products
+    # 0xfc000000 and 0xf4000000 both select vertex 15.
+    solve(create, mixed, root / "paired-xor", "--NoFileIo",
+          "--Seeds=0,0,0x04041c,15,15", "--FixedAttempts=1",
+          "--MaxNumberOfTableResizes=0", hash_name="MultiplyXorShiftMultiplyRX",
+          expected_draws=(1, 1))
 
     # A factor of three can carry into the selected nibble. The
     # ordinary layout now has an admissible draw.

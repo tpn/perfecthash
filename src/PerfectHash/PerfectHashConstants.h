@@ -153,6 +153,7 @@ extern const STRING NtTypeNames[];
 
 extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexImplChm01;
 extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndex16ImplChm01;
+extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexNative64ImplChm01;
 extern const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE BipartiteIndexImplStringTuples[];
 extern const BYTE NumberOfBipartiteIndexImplStrings;
 extern const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE FastRangeIndexImplStringTuples[];
@@ -249,6 +250,9 @@ CompletePerfectHashTableInitialization(
             MaskFunctionId == PerfectHashAndMaskFunctionId &&
             (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
              HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId)) {
+            Vtbl->Index = PerfectHashTableIndexNative64ImplChm01;
+            Vtbl->SlowIndex = Vtbl->Index;
+            Vtbl->FastIndex = NULL;
             Table->IndexImplString = (Table->State.UsingFastRange ?
                                       Native64FastRangeIndexImplString :
                                       Native64IndexImplString);

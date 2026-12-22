@@ -221,34 +221,66 @@ PhVariableKeyClasses(
     )
 {
     ULONG Bit;
-    ULONG Mask;
     ULONG Classes = 0;
 
     if (!Final || (XorShift && !Count)) {
         return 0;
     }
-    Mask = ~0u >> PhTrailingZeros32NonZero(Final);
     for (Bit = 1; Bit; Bit <<= 1) {
         ULONG Fixed = NormalizedOnly ? Bit : 0;
         ULONG Variable = 0u - Bit;
-        ULONG Minimum;
-        ULONGLONG Maximum;
+        ULONG PairedShift = 0;
+        LONGLONG Minimum;
+        LONGLONG Maximum;
 
         if (NormalizedOnly) {
             Variable <<= 1;
         }
         if (XorShift) {
             Fixed ^= Fixed >> Count;
-            Variable |= Variable >> Count;
+
+            //
+            // With disjoint fields each variable bit toggles its
+            // shifted copy too. For overlapping fields use a safe
+            // upper bound by allowing each output bit to vary.
+            //
+
+            if (Variable & (Variable >> Count)) {
+                Variable |= Variable >> Count;
+                Fixed &= ~Variable;
+            } else {
+                PairedShift = Count;
+            }
         } else {
             Fixed = RotateRight32(Fixed, Count);
             Variable = RotateRight32(Variable, Count);
         }
-        Variable &= Mask;
-        Minimum = (Fixed & ~Variable) * Final;
-        Maximum = Minimum + (ULONGLONG)Variable * Final;
-        if ((Minimum >> VertexShift) != (Maximum >> VertexShift)) {
-            Classes |= Bit;
+
+        //
+        // Each variable bit contributes a step modulo 2^32. Use the
+        // shorter signed step so wrapping products that stay within
+        // the same vertex interval do not appear to change vertices.
+        // At most 32 steps fit comfortably in signed 64-bit bounds.
+        //
+
+        Minimum = Fixed * Final;
+        Maximum = Minimum;
+        while (Variable) {
+            ULONG LowBit = Variable & (0u - Variable);
+            ULONG Change = LowBit | (LowBit >> PairedShift);
+            ULONG Step = ((Fixed ^ Change) - Fixed) * Final;
+
+            if (Step & 0x80000000u) {
+                Minimum -= (0u - Step);
+            } else {
+                Maximum += Step;
+            }
+            if (Minimum < 0 ||
+                (Minimum >> VertexShift) != (Maximum >> VertexShift)) {
+                Classes |= Bit;
+                break;
+            }
+            Variable &= Variable - 1u;
         }
     }
     return Classes;

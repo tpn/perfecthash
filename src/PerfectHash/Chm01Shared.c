@@ -617,16 +617,8 @@ Return Value:
     Table->State.UsingBipartite = UsingBipartite;
     Table->State.UsingFastRange = UsingFastRange;
 
-    if (UseTableAssigned16) {
-        Table->State.UsingAssigned16 = TRUE;
-        CompletePerfectHashTableInitialization(Table);
-        Table->Vtbl->Index = PerfectHashTableIndex16ImplChm01;
-        Table->Vtbl->FastIndex = NULL;
-        Table->Vtbl->SlowIndex = NULL;
-    } else {
-        Table->State.UsingAssigned16 = FALSE;
-        CompletePerfectHashTableInitialization(Table);
-    }
+    Table->State.UsingAssigned16 = UseTableAssigned16;
+    CompletePerfectHashTableInitialization(Table);
 
     //
     // Calculate the size required for our bitmap buffers.

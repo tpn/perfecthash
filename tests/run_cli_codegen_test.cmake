@@ -75,7 +75,12 @@ if mode in ("byte", "short"):
     keys = [1, 7, 33, 45, 89, 123, 200, 255 if mode == "byte" else 65535]
 elif mode == "downsized":
     # Non-contiguous mask, high bits necessary for uniqueness.
-    keys = [(1 << 61) | ((i >> 7) << 40) | ((i & 127) << 9) | 3
+    # For FastRange the union has more than 32 bits set, but only
+    # the nine varying bits are needed to identify these keys.
+    fixed = 1 << 61
+    if "--UseFastRange" in flags:
+        fixed = ((1 << 62) - (1 << 22)) & ~(3 << 40)
+    keys = [fixed | ((i >> 7) << 40) | ((i & 127) << 9) | 3
             for i in range(1, 258)]
 elif mode == "native":
     # Repeated low words ensure that truncating to uint32_t cannot work.
