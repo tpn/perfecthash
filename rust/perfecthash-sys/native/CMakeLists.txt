@@ -125,6 +125,53 @@ if(WIN32)
 endif()
 
 if(UNIX)
+    # CompactPilot has a separate worker pool. A host can default to
+    # detached threads. Require joinable workers before dispatch and
+    # successful joins before destroying the shared locks and storage.
+    set(pilot_source "${PH_SOURCE}/src/PerfectHash/PilotMphf.c")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pilot_source}")
+    file(READ "${pilot_source}" pilot)
+    set(start_worker [=[        if (pthread_create(&Shared->Threads[ThreadIndex - 1u],
+                           NULL,
+                           PhPilotThreadProc,
+                           Task) != 0) {
+            break;
+        }]=])
+    set(join_worker "pthread_join(Shared->Threads[Index], NULL);")
+    string(FIND "${pilot}" "${start_worker}" start_pos)
+    string(FIND "${pilot}" "${join_worker}" join_pos)
+    if(NOT "PilotMphf.c" IN_LIST sources OR start_pos LESS 0 OR join_pos LESS start_pos)
+        message(FATAL_ERROR "Cannot identify CompactPilot worker lifetime")
+    endif()
+    string(REPLACE "${start_worker}" [=[        {
+            pthread_attr_t Attributes;
+            int Result;
+
+            if (pthread_attr_init(&Attributes) != 0) {
+                break;
+            }
+            Result = pthread_attr_setdetachstate(&Attributes,
+                                                 PTHREAD_CREATE_JOINABLE);
+            if (!Result) {
+                Result = pthread_create(&Shared->Threads[ThreadIndex - 1u],
+                                        &Attributes,
+                                        PhPilotThreadProc,
+                                        Task);
+            }
+            pthread_attr_destroy(&Attributes);
+            if (Result) {
+                break;
+            }
+        }]=] pilot "${pilot}")
+    string(REPLACE "${join_worker}" [=[if (pthread_join(Shared->Threads[Index], NULL) != 0) {
+            abort();
+        }]=] pilot "${pilot}")
+    string(REPLACE "#include \"PilotMphf.h\"" "#include <PerfectHash/PilotMphf.h>" pilot "${pilot}")
+    set(pilot_copy "${CMAKE_CURRENT_BINARY_DIR}/PilotMphfRust.c")
+    file(CONFIGURE OUTPUT "${pilot_copy}" CONTENT "@pilot@" @ONLY)
+    list(REMOVE_ITEM sources PilotMphf.c)
+    list(APPEND sources "${pilot_copy}")
+
     # The native CLI constructor takes over SIGINT before main(). Retain
     # the solver's flag without modifying the embedding process's signals.
     if(NOT "dllmain.c" IN_LIST sources)
@@ -160,5 +207,5 @@ if(PH_RUST_NATIVE_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(${test} PROPERTIES TIMEOUT 30)
     endforeach()
     target_link_options(ThreadpoolTest PRIVATE
-        -Wl,--wrap=pthread_create -Wl,--wrap=get_nprocs)
+        -Wl,--wrap=pthread_create -Wl,--wrap=pthread_join -Wl,--wrap=get_nprocs)
 endif()

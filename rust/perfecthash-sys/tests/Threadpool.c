@@ -27,6 +27,7 @@ Abstract:
 
 static unsigned Budget;
 static unsigned Started;
+static unsigned Joined;
 static unsigned Denied;
 
 int
@@ -67,6 +68,29 @@ __wrap_pthread_create(
     return Result;
 }
 
+int
+__real_pthread_join(
+    _In_ pthread_t Thread,
+    _Out_opt_ void **Value
+    );
+
+int
+__wrap_pthread_join(
+    _In_ pthread_t Thread,
+    _Out_opt_ void **Value
+    )
+{
+    int Result;
+
+    Result = __real_pthread_join(Thread, Value);
+    if (Result) {
+        fprintf(stderr, "Cannot join worker: %d\n", Result);
+        abort();
+    }
+    Joined++;
+    return 0;
+}
+
 static
 int
 CheckSolve(
@@ -85,7 +109,7 @@ CheckSolve(
         Keys[Index] = Index;
     }
 
-    Started = Denied = 0;
+    Started = Joined = Denied = 0;
     Budget = Available;
     Result = PhOnlineJitSetMaxConcurrency(Context, Concurrency);
     if (!Result) {
@@ -106,10 +130,50 @@ CheckSolve(
     }
     PhOnlineJitReleaseTable(Table);
 
-    if (Result || Started != Available ||
+    if (Result || Started != Available || Joined != Started ||
         (Denied != 0) != (Available + 1 < Concurrency)) {
         fprintf(stderr, "cap=%u budget=%u started=%u denied=%u status=%08x\n",
                 Concurrency, Available, Started, Denied, (unsigned)Result);
+        return 1;
+    }
+    return 0;
+}
+
+static
+int
+CheckPilot(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context
+    )
+{
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+    static uint32_t Keys[262144];
+    uint32_t Index;
+    int32_t Result;
+
+    //
+    // Two shards run on the caller and one joinable worker.
+    //
+
+    for (Index = 0; Index < 262144; Index++) {
+        Keys[Index] = Index;
+    }
+    Started = Joined = Denied = 0;
+    Budget = 1;
+    Result = PhOnlineJitSetMaxConcurrency(Context, 2);
+    if (!Result) {
+        Result = PhOnlineJitCreateTable32Ex(
+            Context,
+            PhOnlineJitHashMultiplyShiftRX,
+            Keys,
+            262144,
+            PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+            &Table
+        );
+    }
+    PhOnlineJitReleaseTable(Table);
+    if (Result || Started != 1 || Joined != 1 || Denied) {
+        fprintf(stderr, "pilot started=%u joined=%u denied=%u status=%08x\n",
+                Started, Joined, Denied, (unsigned)Result);
         return 1;
     }
     return 0;
@@ -161,7 +225,8 @@ main(
     Failed = CheckSolve(Context, 1, 0) ||
              CheckSolve(Context, 4, 0) ||
              CheckSolve(Context, 4, 1) ||
-             CheckSolve(Context, 4, 3);
+             CheckSolve(Context, 4, 3) ||
+             CheckPilot(Context);
     PhOnlineJitClose(Context);
     if (sigaction(SIGINT, NULL, &Final) ||
         Final.sa_handler != Initial.sa_handler) {

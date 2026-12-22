@@ -218,6 +218,8 @@ impl TableBuilder<'_> {
     }
 
     /// Cap native solver concurrency for this build (zero selects the native default).
+    /// CompactPilot construction with an external Unix SDK is limited to one
+    /// worker to avoid relying on the host's default pthread join behavior.
     pub fn max_concurrency(mut self, limit: u32) -> Self {
         self.max_concurrency = limit;
         self
@@ -270,16 +272,21 @@ impl TableBuilder<'_> {
             TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
             TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
         };
+        // Unadapted CompactPilot pools may create detached workers when
+        // the host overrides pthread defaults. A failed join would then
+        // let them access the solver's stack after this call returns.
+        let concurrency = if cfg!(unix) && !sys::BUNDLED && self.mode == TableMode::CompactPilot {
+            1
+        } else {
+            self.max_concurrency
+        };
         let lock = lifecycle();
         let context = self.context.0.as_ptr();
         let mut raw = ptr::null_mut();
         // SAFETY: exclusive lifecycle access, valid original-width keys for
         // the entire call. Neither solver retains the input slice.
         unsafe {
-            check(sys::PhOnlineJitSetMaxConcurrency(
-                context,
-                self.max_concurrency,
-            ))?;
+            check(sys::PhOnlineJitSetMaxConcurrency(context, concurrency))?;
             check(K::CREATE(
                 context,
                 self.hash as u32,

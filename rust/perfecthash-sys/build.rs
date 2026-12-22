@@ -382,7 +382,7 @@ fn watch_thin_members(path: &Path) -> std::io::Result<()> {
 // Give the selected files private names so neither another -L path nor a
 // system library with the SDK's usual name can satisfy the probe instead.
 // Use these same names for the final consumer link.
-fn stage(os: &str, dir: &Path, path: &Path, name: &str) -> std::io::Result<()> {
+fn stage(os: &str, dir: &Path, path: &Path, name: &str, root: &Path) -> std::io::Result<()> {
     watch(path);
     let ext = path.extension().unwrap().to_str().unwrap();
     let prefix = if os == "windows" { "" } else { "lib" };
@@ -393,11 +393,16 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str) -> std::io::Result<()> {
         }
         // A GNU linker script preserves relative thin-archive references
         // and the runtime path for a shared library without a SONAME.
-        let path = path
-            .to_str()
-            .filter(|s| !s.contains(['"', '\\', '\n', '\r']))
-            .ok_or_else(|| std::io::Error::other("Cannot quote SDK path for the linker"))?;
-        std::fs::write(alias, format!("INPUT(\"{path}\")\n"))
+        // SEARCH_DIR is a fallback after the driver's platform paths.
+        // It permits nested scripts to resolve INPUT(-lname) without an
+        // SDK-wide -L that could shadow system libraries.
+        let local = quoted_path(path.parent().unwrap())?;
+        let root = quoted_path(root)?;
+        let path = quoted_path(path)?;
+        std::fs::write(
+            alias,
+            format!("SEARCH_DIR(\"{local}\") SEARCH_DIR(\"{root}\") INPUT(\"{path}\")\n"),
+        )
     } else {
         // Import libraries and Mach-O dylibs contain their runtime names.
         // Copy bytes to avoid inheriting read-only SDK permissions.
@@ -405,39 +410,53 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str) -> std::io::Result<()> {
     }
 }
 
-// Add a search path only if the SDK actually provides the requested
-// runtime. Unrelated directories could shadow platform libraries.
-fn add_runtime_dir(os: &str, dirs: &mut Vec<PathBuf>, dir: &Path, runtime: &str) {
-    if dirs.iter().any(|d| d == dir) {
-        return;
-    }
-    let name = runtime.rsplit('=').next().unwrap();
+fn quoted_path(path: &Path) -> std::io::Result<&str> {
+    path.to_str()
+        .filter(|s| !s.contains(['"', '\\', '\n', '\r']))
+        .ok_or_else(|| std::io::Error::other("Cannot quote SDK path for the linker"))
+}
+
+// Pin an SDK-local runtime without adding the whole directory to -L.
+// Leave ordinary system runtimes to the platform linker.
+fn runtime_lib(
+    os: &str,
+    stage_dir: &Path,
+    root: &Path,
+    dir: &Path,
+    companion: Option<&Path>,
+    runtime: &str,
+) -> std::io::Result<String> {
+    let (kind, name) = runtime.split_once('=').unwrap_or(("", runtime));
     let extensions: &[&str] = if os == "macos" {
-        &["a", "dylib", "tbd"]
+        &["tbd", "dylib", "a"]
     } else {
-        &["a", "so"]
+        &["so", "a"]
     };
-    let mut found = false;
-    for ext in extensions {
-        let path = dir.join(format!("lib{name}.{ext}"));
-        if path.is_file() {
-            found = true;
-            watch(&path);
-            if os == "linux" && *ext == "a" {
-                let _ = watch_thin_members(&path);
+    for base in [Some(dir), companion, Some(root)].into_iter().flatten() {
+        for &ext in extensions {
+            if (kind.starts_with("static") && ext != "a")
+                || (kind.starts_with("dylib") && ext == "a")
+            {
+                continue;
+            }
+            let path = base.join(format!("lib{name}.{ext}"));
+            if path.is_file() {
+                let alias = format!("PerfectHashRustCxx_{ext}");
+                stage(os, stage_dir, &path, &alias, root)?;
+                let mode = if ext == "a" {
+                    "static:-bundle"
+                } else {
+                    "dylib"
+                };
+                return Ok(format!("{mode}={alias}"));
             }
         }
     }
-    if found {
-        dirs.push(dir.to_owned());
-    }
+    Ok(runtime.to_owned())
 }
 
-fn static_libs(os: &str, runtime: Option<&str>) -> Vec<String> {
+fn static_libs(os: &str) -> Vec<String> {
     let mut libs = Vec::new();
-    if let Some(name) = runtime {
-        libs.push(name.to_owned());
-    }
     let system: &[&str] = match os {
         "windows" => &[
             "rpcrt4",
@@ -465,7 +484,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     } else {
         None
     };
-    let system = static_libs(os, runtime.as_deref());
+    let system = static_libs(os);
     if !external {
         let mut libs = vec!["static=PerfectHashOnlineCore".to_owned()];
         if windows {
@@ -565,7 +584,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             failures.push_str(&format!("{} requires PerfectHashAsm.lib\n", core.display()));
             continue;
         }
-        if let Err(error) = stage(os, &stage_dir, &core, name) {
+        if let Err(error) = stage(os, &stage_dir, &core, name, root) {
             failures.push_str(&format!("{}: {error}\n", core.display()));
             continue;
         }
@@ -576,25 +595,28 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             };
             if let Some(asm_dir) = &companion {
                 let path = asm_dir.join(asm);
-                if let Err(error) = stage(os, &stage_dir, &path, "PerfectHashRustAsm") {
+                if let Err(error) = stage(os, &stage_dir, &path, "PerfectHashRustAsm", root) {
                     failures.push_str(&format!("{}: {error}\n", path.display()));
                     continue;
                 }
                 link.libs.push(format!("{kind}=PerfectHashRustAsm"));
             }
-            if !import {
-                if let Some(runtime) = &runtime {
-                    add_runtime_dir(os, &mut link.dirs, &dir, runtime);
-                    if let Some(asm_dir) = &companion {
-                        add_runtime_dir(os, &mut link.dirs, asm_dir, runtime);
+            let requested = runtime.as_deref().filter(|_| !import);
+            if let Some(runtime) = requested {
+                match runtime_lib(os, &stage_dir, root, &dir, companion.as_deref(), runtime) {
+                    Ok(lib) => link.libs.push(lib),
+                    Err(error) => {
+                        failures.push_str(&format!("{runtime}: {error}\n"));
+                        continue;
                     }
-                    add_runtime_dir(os, &mut link.dirs, root, runtime);
                 }
+            }
+            if !import {
                 link.libs.extend_from_slice(&system);
             }
             let result = link.check(&out, dependencies.as_deref());
             if let Some(path) = &dependencies {
-                track_probe(&out, (&core, &companion, &runtime), path, result.is_ok());
+                track_probe(&out, (&core, &companion, requested), path, result.is_ok());
             }
             match result {
                 Ok(()) => {

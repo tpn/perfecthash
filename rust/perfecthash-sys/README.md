@@ -42,7 +42,7 @@ prefers shared libraries, then standalone archives, then archives with
 a separate assembly dependency within each static installation. Use
 `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to select a separate
 static installation. Linux SDKs require a linker supporting GNU
-`INPUT` scripts, such as GNU ld or LLD. These scripts pin each link
+`INPUT` and `SEARCH_DIR` scripts, such as GNU ld or LLD. These scripts pin each link
 to the selected SDK files even when other library search paths are set.
 With GNU ld or LLD supporting `--dependency-file`, Cargo also tracks
 backing files named in linker scripts. If an input of a previously
@@ -64,6 +64,11 @@ PerfectHashOnlineCore at runtime. An external SDK retains its own signal
 handling and thread pool behavior. The bundled Unix build leaves SIGINT
 to the application and starts solver workers only for submitted graphs.
 If a worker cannot start, the submitting thread completes that work.
+
+Both bundled Unix solvers explicitly create joinable workers. When using
+an external Unix SDK that inherits detached thread defaults, set the
+CompactPilot concurrency limit to one before creating a table. The safe
+wrapper applies this limit for external Unix SDKs.
 
 The bundled build clears its thread-local context on every CHM creation
 exit. Some external SDKs leave a pointer to stack storage in thread-local

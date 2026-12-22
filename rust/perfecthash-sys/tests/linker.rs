@@ -8,9 +8,12 @@ pub fn unsupported_dependency_flag(error: &str) -> bool {
         let line = line.to_lowercase();
         (line.contains("dependency-file") || line.contains("-xlinker"))
             && [
-                "unknown",
-                "unrecognized",
-                "unsupported",
+                "unknown argument",
+                "unknown option",
+                "unknown command line option",
+                "unrecognized option",
+                "unrecognized command-line option",
+                "unsupported option",
                 "not recognized",
                 "invalid option",
             ]
@@ -30,6 +33,6 @@ fn dependency_diagnostics() {
         assert!(unsupported_dependency_flag(message));
     }
     assert!(!unsupported_dependency_flag(
-        "cc -Xlinker --dependency-file=inputs.d\nld: undefined symbol: RtlCopyPages_AVX2"
+        "= note: cc -L/lib/rustlib/x86_64-unknown-linux-gnu/lib -Xlinker --dependency-file=inputs.d\nld: undefined symbol: RtlCopyPages_AVX2"
     ));
 }

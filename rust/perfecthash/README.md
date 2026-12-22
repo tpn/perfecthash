@@ -53,6 +53,9 @@ Construction requires distinct keys. It stores packed verification entries
 in slot order (8 bytes per u32 or 16 per u64). The table owns the entries,
 JIT code and a reference to the native context. The input and the original
 context can go out of scope. Native construction and teardown are serialized.
+The bundled Unix build creates joinable solver workers explicitly.
+With an external Unix SDK, CompactPilot construction uses one worker
+because older SDKs cannot safely join workers under detached host defaults.
 Queries on a compiled table use caller-provided slices of equal length and
 require no locking or allocation in Rust.
 

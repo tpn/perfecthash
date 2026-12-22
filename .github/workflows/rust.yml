@@ -101,9 +101,14 @@ jobs:
           echo 'stale' > "$root/libm.so"
           PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
             cargo +stable test -p perfecthash --test tables
-          mv "$root/libm.so" "$RUNNER_TEMP/stale-libm.so"
           echo 'INPUT(-lstdc++)' > "$root/libph_test_cxx.so"
           PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB=ph_test_cxx \
+            cargo +stable test -p perfecthash --test tables
+          # Nested linker scripts resolve named SDK inputs without
+          # allowing the sibling libm.so to override the system library.
+          mv "$root/static/Release/libPerfectHashOnlineCore.a" "$root/libph_core_impl.a"
+          echo 'INPUT(-lph_core_impl)' > "$root/static/Release/libPerfectHashOnlineCore.a"
+          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
             cargo +stable test -p perfecthash --test tables
           if RUSTFLAGS="--emit=llvm-ir -Lnative=$other" \
             cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
@@ -181,6 +186,8 @@ jobs:
           export LD_LIBRARY_PATH="$(dirname "$shared")"
           check_shared
           for failure in corrupt remove; do
+            # A runtime override must not drop the shared candidate's watches.
+            export CXXSTDLIB=stdc++
             if [ "$failure" = remove ]; then
               mv "$backing" "$RUNNER_TEMP/removed.so"
             else
@@ -196,6 +203,7 @@ jobs:
             check_shared
           done
 
+          unset CXXSTDLIB
           # Also cover a prefix where the entire lib directory is new.
           export PERFECTHASH_PREFIX="$RUNNER_TEMP/alternate"
           export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
