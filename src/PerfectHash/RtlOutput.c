@@ -1273,9 +1273,9 @@ AppendCsvFieldToCharBuffer(
 #endif
 
     //
-    // Windows paths are UTF-16. On POSIX the argv and path adapters
-    // widen the original bytes individually. Restore the bytes before
-    // checking for characters that require CSV quoting.
+    // Convert native wide input to UTF-8 before CSV quoting. Preserve
+    // the original bytes supplied by the POSIX argv and path adapters
+    // (see WidenPosixByte).
     //
 
 #ifdef PH_WINDOWS
@@ -1293,7 +1293,28 @@ AppendCsvFieldToCharBuffer(
     }
 #else
     for (Index = 0; Index < Count; Index++) {
-        *End++ = (CHAR)Source[Index];
+        ULONG Code = (ULONG)Source[Index];
+
+        if (Code < 0x80 || Code >= 0xffffff80u) {
+            *End++ = (CHAR)Code;
+            continue;
+        }
+        if ((Code >= 0xd800 && Code <= 0xdfff) || Code > 0x10ffff) {
+            Code = 0xfffd;
+        }
+
+        if (Code < 0x800) {
+            *End++ = (CHAR)(0xc0 | (Code >> 6));
+        } else {
+            if (Code < 0x10000) {
+                *End++ = (CHAR)(0xe0 | (Code >> 12));
+            } else {
+                *End++ = (CHAR)(0xf0 | (Code >> 18));
+                *End++ = (CHAR)(0x80 | ((Code >> 12) & 0x3f));
+            }
+            *End++ = (CHAR)(0x80 | ((Code >> 6) & 0x3f));
+        }
+        *End++ = (CHAR)(0x80 | (Code & 0x3f));
     }
 #endif
 

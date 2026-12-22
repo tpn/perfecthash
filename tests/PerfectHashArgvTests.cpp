@@ -544,6 +544,62 @@ TEST_F(PerfectHashArgvTests, Native64ContextFlags) {
   }
 }
 
+TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-csv-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto File = Root / "A.txt";
+  {
+    std::ofstream Stream(File);
+    Stream << "1\n3\n5\n7\n";
+    ASSERT_TRUE(Stream.good());
+  }
+
+  // These are Unicode scalars, independent of the host's narrow locale.
+  const std::wstring Remark = L"--Remark=\u00e9\u0100\U0001f680";
+  const std::string Utf8 = "\xc3\xa9\xc4\x80\xf0\x9f\x9a\x80";
+  const auto Suffix = "," + Utf8 + ",\"probe --Remark=" + Utf8 + "\"";
+  for (bool Bulk : {false, true}) {
+    SCOPED_TRACE(Bulk ? "BulkCreateArgvW" : "TableCreateArgvW");
+    const auto Output = Root / (Bulk ? "bulk" : "single");
+    std::vector<std::wstring> Args = {
+        Bulk ? L"PerfectHashBulkCreate" : L"PerfectHashCreate",
+        (Bulk ? Root : File).wstring(), Output.wstring(), L"Chm01",
+        L"MultiplyShiftRX", L"And", L"1", L"--Quiet", L"--NoFileIo", Remark};
+    if (Bulk) {
+      Args.emplace_back(L"--TextKeys");
+    }
+    std::vector<PWSTR> Argv;
+    for (auto &Arg : Args) {
+      Argv.push_back(Arg.data());
+    }
+    std::wstring Command = L"probe " + Remark;
+    PPERFECT_HASH_CONTEXT Context = nullptr;
+    ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+        classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
+        reinterpret_cast<void **>(&Context)));
+    auto Create = Bulk ? Context->Vtbl->BulkCreateArgvW
+                       : Context->Vtbl->TableCreateArgvW;
+    HRESULT Result = Create(Context, static_cast<ULONG>(Argv.size()),
+                            Argv.data(), Command.data());
+    Context->Vtbl->Release(Context);
+    ASSERT_EQ(S_OK, Result);
+
+    ASSERT_TRUE(HasCsvReport(Output));
+    for (const auto &Entry : std::filesystem::directory_iterator(Output)) {
+      if (Entry.path().extension() == ".csv") {
+        std::ifstream Stream(Entry.path(), std::ios::binary);
+        std::string Header, Row;
+        ASSERT_TRUE(std::getline(Stream, Header) && std::getline(Stream, Row));
+        ASSERT_GE(Row.size(), Suffix.size());
+        EXPECT_EQ(Row.substr(Row.size() - Suffix.size()), Suffix);
+      }
+    }
+  }
+}
+
 TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
   ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
   auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;

@@ -22,6 +22,7 @@ PH_E_INVALID_KEY_SIZE = 0xE004021D
 PH_E_NO_KEYS_FOUND_IN_DIRECTORY = 0xE0040344
 PH_E_NOT_IMPLEMENTED = 0xE0040230
 PH_E_DUPLICATE_DETECTED = 0xE0040350
+PH_E_INVALID_REMARK = 0xE00403D3
 PH_E_INVALID_TEXT_KEY = 0xE0040426
 PH_E_TEXT_KEY_OVERFLOW = 0xE0040427
 
@@ -213,7 +214,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
           error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
 
     # Exercise all four CSV layouts with commas and embedded quotes.
-    directory = root / ('D,"E' if sys.platform != "win32" else "D,E")
+    directory = root / ('D,"E-\u00e9' if sys.platform != "win32" else "D,E")
     directory.mkdir()
     quoted = directory / "A,B.txt"
     quoted.write_text("".join(f"{key}\n" for key in range(1, 514)))
@@ -227,6 +228,8 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
                       "BestCoverageType": "HighestScore" if options else "N/A"}
             solve(exe, path, root / f"{name}-{mode}", *flags, *options,
                   "--NoFileIo", f"--Remark={remark}", csv_fields=fields)
+        solve(exe, path, root / f"{name}-comma", *flags, "--Remark=first,second",
+              error=PH_E_INVALID_REMARK)
         for label, control in (("cr", "\r"), ("lf", "\n")):
             output = root / f"{name}-{label}"
             solve(exe, path, output, *flags, f"--Remark=first{control}second",
@@ -235,6 +238,19 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
                 raise AssertionError(f"{exe} wrote output for a multiline remark")
 
     if sys.platform != "win32":
+        # Exercise quote expansion near the saved command limit. POSIX
+        # records the concatenation of the original argument bytes.
+        output = root / "large-remark"
+        remark = '\u0100\U0001f600' + '"' * 15000
+        flags = ["--NoFileIo", f"--Remark={remark}"]
+        args = [create, quoted, output, "Chm01", "MultiplyShiftR", "And",
+                "1", "--Quiet", *flags]
+        size = 32766 - len("".join(map(str, args)).encode())
+        padding = ["--Quiet"] * (size // len("--Quiet"))
+        command = "".join(map(str, [*args, *padding]))
+        solve(create, quoted, output, *flags, *padding,
+              csv_fields={"Remark": remark, "CommandLineW": command})
+
         # Even the smallest cached graphs embed the full C++ support code.
         source.write_text("1\n2\n")
         cache = Path(f"{source}:Chm01_MultiplyShiftRX_And.TableSize")

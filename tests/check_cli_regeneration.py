@@ -77,6 +77,13 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     cache = Path(f"{source}:Chm01_MultiplyShiftRX_And.TableSize")
     flags = ("--UsePreviousTableSize", "--MaxNumberOfTableResizes=0",
              "--AttemptsBeforeTableResize=1024")
+    # Two vertices would leave just one edge slot. Even a singleton
+    # needs two slots for a valid mask.
+    cache.write_bytes((2).to_bytes(8, "little"))
+    generate([1], *flags)
+    if int.from_bytes(cache.read_bytes(), "little") < 4:
+        raise AssertionError("Reused a graph with one edge slot")
+
     for count, vertices in ((16, 32), (17, 64)):
         generate(range(1, count + 1), *flags)
         saved = int.from_bytes(cache.read_bytes(), "little")

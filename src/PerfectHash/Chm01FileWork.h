@@ -36,6 +36,10 @@ OutputCommandLineComment(
         if (*CommandLine > 0x7e) {
             Byte = '?';
         }
+#else
+        if ((ULONG)*CommandLine > 0x7e && (ULONG)*CommandLine < 0xffffff80u) {
+            Byte = '?';
+        }
 #endif
         *Output++ = (Byte < ' ' || Byte == 0x7f ? '?' : (CHAR)Byte);
         CommandLine++;

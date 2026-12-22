@@ -1266,7 +1266,7 @@ Table Create Parameters:
 
     --Remark="Additional description about run"
 
-        Adds a remark to the CSV report. Omit commas and line breaks.
+        Adds a CSV remark. Commas and line breaks are rejected.
 
     --MaxSolveTimeInSeconds=<Seconds>
 

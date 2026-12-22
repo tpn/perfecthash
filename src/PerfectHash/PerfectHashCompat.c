@@ -30,6 +30,21 @@ Abstract:
 
 #define GetSystemAllocationGranularity() (max(getpagesize(), 65536))
 
+//
+// Sign-extend POSIX input bytes on both signed- and unsigned-char hosts.
+// Values above ASCII then lie outside the Unicode scalar range. This
+// lets CSV output distinguish the original bytes from native wide input.
+//
+
+static
+WCHAR
+WidenPosixByte(
+    _In_ CHAR Byte
+    )
+{
+    return (WCHAR)(signed char)Byte;
+}
+
 PSTR
 CreateStringFromWide(
     _In_ PCWSTR WideString
@@ -1838,7 +1853,7 @@ FindNextFileW(
         Dest = &FindFileData->cFileName[0];
         Source = FileName;
         for (Index = 0; Index < Length; Index++) {
-            *Dest++ = (WCHAR)*Source++;
+            *Dest++ = WidenPosixByte(*Source++);
         }
         *Dest = '\0';
 
@@ -4619,7 +4634,7 @@ CommandLineArgvAToStringW(
 
         for (Inner = 0; Inner < Length; Inner++) {
             Char = Source[Inner];
-            *Wide++ = (WCHAR)Char;
+            *Wide++ = WidenPosixByte(Char);
         }
     }
 
@@ -4685,7 +4700,7 @@ CommandLineArgvAToArgvW(
 
         for (Inner = 0; Inner < Length; Inner++) {
             Char = Source[Inner];
-            *Wide++ = (WCHAR)Char;
+            *Wide++ = WidenPosixByte(Char);
         }
         *Wide++ = L'\0';
     }

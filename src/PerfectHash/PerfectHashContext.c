@@ -146,6 +146,8 @@ PerfectHashContextGetCsvRowSize(
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
 
     //
+    // The four CSV writers append directly to the file mapping. The
+    // separate row buffer holds the header and temporary diagnostics.
     // Budget fixed columns in bytes, independent of host page size.
     // Allow 20 bytes per integer and 350 per fixed-point double. The
     // standard rows have fewer than 140 integers and 12 doubles. Best
@@ -156,20 +158,20 @@ PerfectHashContextGetCsvRowSize(
     Size = FindBestGraph ? 52 * 1024 : 8 * 1024;
 
     //
-    // Include the identifier and the full path separately. Each UTF-16
-    // unit needs at most three UTF-8 bytes, even allowing for doubled
-    // quotes. Include delimiters for path, command line and remark.
+    // Include the identifier and the full path separately. Reserve up
+    // to four UTF-8 bytes per WCHAR, which also covers doubled quotes,
+    // plus delimiters for path, command line and remark.
     //
 
-    Size += PathChars + 3 * (LONGLONG)PathChars + 6;
-    Size += 3 * (LONGLONG)wcslen(Context->CommandLineW);
+    Size += 5 * (LONGLONG)PathChars + 6;
+    Size += 4 * (LONGLONG)wcslen(Context->CommandLineW);
     if (Parameters && Parameters->Params) {
         Param = Parameters->Params;
         for (Index = 0;
              Index < Parameters->NumberOfElements;
              Index++, Param++) {
             if (Param->Id == TableCreateParameterRemarkId) {
-                Size += 3 * (Param->AsUnicodeString.Length / sizeof(WCHAR));
+                Size += 4 * (Param->AsUnicodeString.Length / sizeof(WCHAR));
             } else if (IsSeedMaskCountParameter(Param->Id)) {
                 Size += Param->AsSeedMaskCounts.CountsString.Length /
                         sizeof(WCHAR);

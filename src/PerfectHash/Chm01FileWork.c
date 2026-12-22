@@ -484,7 +484,7 @@ Return Value:
 
         //
         // Unity embeds the compiled-table headers and support sources
-        // even when a cached size has just two vertices. Both writers
+        // even when a cached size has just four vertices. Both writers
         // also need one byte per character of the original command.
         //
 

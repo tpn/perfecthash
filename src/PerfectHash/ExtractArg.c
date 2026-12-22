@@ -1918,8 +1918,8 @@ Return Value:
     if (IS_EQUAL(Remark)) {
 
         //
-        // Verify there are no commas in the remark, as this will break the
-        // CSV output.
+        // Preserve the CLI's existing PH_E_INVALID_REMARK contract for
+        // callers that validate arguments before creating a table.
         //
 
         Count = ValueString->Length / sizeof(WCHAR);
