@@ -20,7 +20,7 @@ Abstract:
 static
 PCHAR
 OutputUnityDownsize(
-    _Out_ PCHAR Output,
+    _Inout_ PCHAR Output,
     _In_ ULONGLONG Bitmap
     )
 /*++
@@ -75,7 +75,7 @@ Return Value:
 static
 PCHAR
 OutputUnityIndex(
-    _Out_ PCHAR Output,
+    _Inout_ PCHAR Output,
     _In_ PCSTRING Name,
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ PGRAPH Graph
@@ -257,7 +257,7 @@ Return Value:
 static
 PCHAR
 OutputUnityLookup(
-    _Out_ PCHAR Output,
+    _Inout_ PCHAR Output,
     _In_ PCSTRING Name,
     _In_ PPERFECT_HASH_KEYS Keys
     )
