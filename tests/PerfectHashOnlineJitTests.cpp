@@ -414,6 +414,12 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   ASSERT_EQ(lookup(raw, input, 1, &extended.base, &output), S_OK);
   EXPECT_EQ(output, expected_slots[0]);
 
+  if (flags == 0) {
+    // Zero projects to zero for both key widths. XorShiftMultiplyRX
+    // maps it to vertex zero twice for every seed.
+    ASSERT_EQ(index(raw, Key{0}, &output), E_FAIL);
+  }
+
   const auto check_layouts = [&] {
     for (bool tagged : {false, true}) {
       SCOPED_TRACE(tagged);
@@ -435,6 +441,18 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
           ASSERT_EQ(lookup(raw, input, n, &layout, out.data()), 0);
           ASSERT_TRUE(std::equal(out.begin(), out.begin() + n, expected.begin()));
           EXPECT_EQ(out[n], 0xBEEFCAFEu);
+        }
+
+        // Exercise a self-loop in a short batch and after a full vector
+        // or chunk, including RawDog builds without LLVM.
+        if (flags == 0) {
+          for (size_t n : {1u, 9u, 17u, 513u}) {
+            std::vector<Key> tail(n, ordered[0]);
+            std::vector<uint32_t> result(n, 0);
+            tail.back() = 0;
+            ASSERT_EQ(lookup(raw, tail.data(), n, &layout, result.data()), S_OK);
+            EXPECT_EQ(result.back(), UINT32_MAX);
+          }
         }
 
         // Exercise the initial lookahead windows and the next chunk's
@@ -481,21 +499,11 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   check_layouts();
 #if defined(PH_HAS_LLVM)
   if (flags == 0) {
-    // A conventional CHM self-loop is a miss, even for the scalar tail
-    // of a vector-only batch. LLVM installs a compiled scalar index too.
-    ASSERT_EQ(index(raw, Key{0}, &output), E_FAIL);
     ASSERT_EQ(PhOnlineJitCompileTableEx(
                   context, raw, PhOnlineJitBackendLlvmJit, 8,
                   PhOnlineJitMaxIsaAuto,
                   PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
                   nullptr, nullptr), S_OK);
-    for (size_t n : {1u, 9u, 513u}) {
-      std::vector<Key> tail(n, ordered[0]);
-      std::vector<uint32_t> result(n, 0);
-      tail.back() = 0;
-      ASSERT_EQ(lookup(raw, tail.data(), n, &verify, result.data()), S_OK);
-      EXPECT_EQ(result.back(), UINT32_MAX);
-    }
     check_layouts();
 
     if constexpr (sizeof(Key) == 4) {
