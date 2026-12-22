@@ -140,6 +140,12 @@ jobs:
           cmake --preset ninja-multi -B build-hook "-DPERFECTHASH_NASM_EXECUTABLE=$nasm" -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_TESTS=OFF
           cmake --build build-hook --config Release --parallel `
             --target FunctionHook PerfectHashAsm PerfectHash PerfectHashOnline PerfectHashOnlineCore
+          # Confirm an instrumented caller can import the MASM entry point.
+          Set-Content -Encoding ascii build-hook/probe.c 'int main(void) { return 0; }'
+          cl.exe /nologo /Gh /Fobuild-hook/probe.obj /Febuild-hook/probe.exe `
+            build-hook/probe.c build-hook/lib/Release/FunctionHook.lib
+          $imports = dumpbin /imports:FunctionHook.dll build-hook/probe.exe
+          if (!($imports -cmatch '\b_penter\s*$')) { throw 'Missing _penter import' }
           $hook = Get-ChildItem build-hook/src/FunctionHook -Recurse -Filter _penter_x64.asm.obj
           if ($hook.Count -ne 1) { throw 'Expected the FunctionHook assembly object' }
           $hooks = llvm-readobj --unwind $hook.FullName
@@ -162,7 +168,11 @@ jobs:
       - name: Check for references to the removed headers and tools
         shell: bash
         run: |
-          if git grep -inIE 'wdk[\\/]10[\\/]|(ks|kx|mac)amd64\.inc|bin[\\/](timemem|iaca|pdbex)\.exe|deviceQuery\.exe' -- ':!.github/workflows/windows.yml'; then
+          if git grep -inIE \
+            -e 'wdk[\\/]10[\\/]|(ks|kx|mac)amd64\.inc' \
+            -e 'bin[\\/](timemem|iaca|pdbex)\.exe|deviceQuery\.exe' \
+            -e '(^|[[:space:]"@])timemem(\.exe)?[[:space:]]+(\.[\\/]+)?PerfectHash' \
+            -- ':!.github/workflows/windows.yml'; then
             exit 1
           else
             test "$?" = 1

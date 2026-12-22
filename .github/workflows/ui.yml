@@ -7,6 +7,8 @@ on:
   pull_request:
     paths:
       - "ui/**"
+      - "LICENSE"
+      - "THIRD-PARTY-NOTICES.md"
       - "scripts/install-deps/**"
       - "keys/**"
       - "src/CMakeLists.txt"
@@ -21,6 +23,8 @@ on:
     branches: [main]
     paths:
       - "ui/**"
+      - "LICENSE"
+      - "THIRD-PARTY-NOTICES.md"
       - "scripts/install-deps/**"
       - "keys/**"
       - "src/CMakeLists.txt"
@@ -55,6 +59,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Check bundled font notices
+        run: |
+          cmp ../LICENSE dist/LICENSE
+          cmp ../THIRD-PARTY-NOTICES.md dist/THIRD-PARTY-NOTICES.md
       - name: Build the CPU tools for the local runner
         run: |
           cmake -S .. -B ../build -G Ninja -DCMAKE_BUILD_TYPE=Release \
