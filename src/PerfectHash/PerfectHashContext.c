@@ -267,8 +267,7 @@ Routine Description:
 
 --*/
 {
-    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-        FindBestMemoryCoverage(Context)) {
+    if (FindBestMemoryCoverage(Context)) {
         EnterCriticalSection(&Context->SolveLimitCriticalSection);
         if (!Context->SolveEndCounter.QuadPart) {
             CONTEXT_END_TIMERS(Solve);
@@ -277,6 +276,27 @@ Routine Description:
     } else {
         CONTEXT_END_TIMERS(Solve);
     }
+}
+
+VOID
+SetStopSolving(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+/*++
+
+Routine Description:
+
+    End a CPU best-graph search at the first stop request.  This includes
+    a console finish that cancels pending callbacks, or a Windows worker
+    that finds the deadline expired before entering its graph loop.
+
+--*/
+{
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+        FindBestMemoryCoverage(Context)) {
+        PerfectHashContextEndSolveTimers(Context);
+    }
+    Context->State.StopSolving = TRUE;
 }
 
 VOID
@@ -293,6 +313,13 @@ Routine Description:
 
 --*/
 {
+    if (FindBestMemoryCoverage(Context)) {
+        Context->SolveEndCounter.QuadPart = 0;
+        Context->SolveEndCycles.QuadPart = 0;
+        Context->SolveElapsedMicroseconds.QuadPart = 0;
+        Context->SolveElapsedCycles.QuadPart = 0;
+    }
+
     if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
         PPERFECT_HASH_TABLE Table;
 
@@ -312,10 +339,6 @@ Routine Description:
             PerfectHashContextResetBestGraph(Context);
         }
         _Benign_race_begin_
-        Context->SolveEndCounter.QuadPart = 0;
-        Context->SolveEndCycles.QuadPart = 0;
-        Context->SolveElapsedMicroseconds.QuadPart = 0;
-        Context->SolveElapsedCycles.QuadPart = 0;
         Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
         Context->WaitingBestGraphWorkers = 0;
         _Benign_race_end_
@@ -1522,18 +1545,6 @@ Return Value:
     //
 
     Context->MainWorkCallback(Instance, Context, ListEntry);
-
-    //
-    // A Windows worker can start after the deadline and skip its graph
-    // loop entirely.  The coordinator drains these callbacks before
-    // reading the duration, but can cancel the pending timer callback.
-    //
-
-    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-        FindBestMemoryCoverage(Context) &&
-        !Context->RemainingSolverLoops && Context->FinishedCount) {
-        PerfectHashContextEndSolveTimers(Context);
-    }
 
     return;
 }

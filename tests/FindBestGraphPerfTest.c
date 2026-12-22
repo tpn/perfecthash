@@ -413,6 +413,10 @@ RequestResizeAfterWinner(
     Context->State.BestCoverageTargetValueFound = TRUE;
     Context->State.UserRequestedResize = TRUE;
     SetStopSolving(Context);
+    if (!Context->SolveEndCounter.QuadPart ||
+        !Context->SolveElapsedMicroseconds.QuadPart) {
+        return E_UNEXPECTED;
+    }
     if (!SetEvent(Context->TryLargerTableSizeEvent)) {
         return PH_E_SYSTEM_CALL_FAILED;
     }
@@ -784,6 +788,7 @@ Search(
 #else
         usleep(1000);
 #endif
+        SetStopSolving(Context);
         PerfectHashContextEndSolveTimers(Context);
         if (EndCounter.QuadPart != Context->SolveEndCounter.QuadPart ||
             EndCycles.QuadPart != Context->SolveEndCycles.QuadPart ||

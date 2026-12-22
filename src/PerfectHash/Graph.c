@@ -564,10 +564,6 @@ GraphExpireSolveDeadline(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-        FindBestMemoryCoverage(Context)) {
-        PerfectHashContextEndSolveTimers(Context);
-    }
     SetEvent(Context->SolveTimeoutExpiredEvent);
     SetStopSolving(Context);
 }
@@ -5742,7 +5738,9 @@ SkipComparatorCheck:
     }
 
     if (StopGraphSolving) {
-        PerfectHashContextEndSolveTimers(Context);
+        if (Context->AlgorithmId == PerfectHashChm02AlgorithmId) {
+            PerfectHashContextEndSolveTimers(Context);
+        }
         SetStopSolving(Context);
     }
 
@@ -6288,9 +6286,6 @@ End:
         Context = Graph->Context;
         EnterCriticalSection(&Context->BestGraphCriticalSection);
         UpdateRunningSolutionsFoundRatio(Context);
-        if (StopSolving(Context) && Context->FinishedCount) {
-            PerfectHashContextEndSolveTimers(Context);
-        }
 
         //
         // Exhaustion closes admission only.  Finish the budget after
@@ -9638,7 +9633,9 @@ SkipComparatorCheck:
     }
 
     if (StopGraphSolving) {
-        PerfectHashContextEndSolveTimers(Context);
+        if (Context->AlgorithmId == PerfectHashChm02AlgorithmId) {
+            PerfectHashContextEndSolveTimers(Context);
+        }
         SetStopSolving(Context);
     }
 

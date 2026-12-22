@@ -267,13 +267,9 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #ifdef PH_WINDOWS
 #define StopSolving(Context) \
     (InterlockedCompareExchange(&(Context)->StopRequested, 0, 0) != 0)
-#define SetStopSolving(Context) \
-    InterlockedExchange(&(Context)->StopRequested, TRUE)
 #else
 #define StopSolving(Context) \
     (__atomic_load_n(&(Context)->StopRequested, __ATOMIC_ACQUIRE) != 0)
-#define SetStopSolving(Context) \
-    __atomic_store_n(&(Context)->StopRequested, TRUE, __ATOMIC_RELEASE)
 #endif
 
 #define IsContextBulkCreate(Context) ((Context)->State.IsBulkCreate == TRUE)
@@ -1338,6 +1334,11 @@ typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
 
 VOID
 PerfectHashContextEndSolveTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+VOID
+SetStopSolving(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 
