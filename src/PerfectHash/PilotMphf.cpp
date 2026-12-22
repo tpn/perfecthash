@@ -1015,7 +1015,7 @@ PhPilotPlaceBuckets(
                         SlotsPerPart
                     );
                     const uint32_t Owner = SlotOwner[Slot];
-                    bool Charge = Owner != UINT32_MAX;
+                    BOOLEAN Charge = Owner != UINT32_MAX;
 
                     //
                     // A repeated slot invalidates this pilot.  Distinct
@@ -1027,7 +1027,7 @@ PhPilotPlaceBuckets(
                             break;
                         }
                         if (SeenOwners[Previous] == Owner) {
-                            Charge = false;
+                            Charge = FALSE;
                         }
                     }
                     if (Previous != KeyOffset) {
@@ -1071,7 +1071,7 @@ PhPilotPlaceBuckets(
                 uint32_t VEnd;
                 uint32_t VictimKeyIndex;
 
-                if (Victim == 0xFFFFFFFFu) {
+                if (Victim == UINT32_MAX) {
                     continue;
                 }
 
@@ -1087,7 +1087,7 @@ PhPilotPlaceBuckets(
                         SlotsPerPart
                     );
                     PartOccupiedWords[VSlot >> 6] &= ~(1ULL << (VSlot & 63u));
-                    SlotOwner[VSlot] = 0xFFFFFFFFu;
+                    SlotOwner[VSlot] = UINT32_MAX;
                 }
                 BucketPlaced[Victim] = 0u;
                 EvictQueue[QTail] = Victim;
@@ -1309,6 +1309,7 @@ PhPilotPartitionWorker(
     const KeyType *Keys = (const KeyType *)Shared->Keys;
     const uint32_t NumParts = Shared->NumParts;
     const uint64_t GlobalSeed = Shared->GlobalSeed;
+    uint64_t *const AllPartHx = Shared->AllPartHx;
     const size_t Row = Task->ThreadIndex * Shared->RowStride;
     uint32_t *Entries = Scatter ? Shared->ThreadPartOffsets + Row :
                                   Shared->ThreadPartCounts + Row;
@@ -1325,7 +1326,7 @@ PhPilotPartitionWorker(
             (uint32_t)(PhPilotPartProduct<false>(Hx, NumParts) >> 32);
 
         if constexpr (Scatter) {
-            Shared->AllPartHx[Entries[Part]++] = Hx;
+            AllPartHx[Entries[Part]++] = Hx;
         } else {
             Entries[Part]++;
         }
@@ -2353,12 +2354,19 @@ static
 VOID
 PhPilotIndexBatch(
     _In_ bool Prefetch,
-    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ const PH_PILOT_MPHF_TABLE *Source,
     _In_reads_(Count) const KeyType *Keys,
     _In_ size_t Count,
     _Out_writes_(Count) uint32_t *Indexes
     )
 {
+    //
+    // Snapshot the lookup fields once.  Stores through Indexes could
+    // otherwise force reloads of the 32-bit table fields for each key.
+    //
+
+    const PH_PILOT_MPHF_TABLE Snapshot = *Source;
+    const PH_PILOT_MPHF_TABLE *Table = &Snapshot;
     PH_PILOT_RING_ENTRY Ring[PH_PILOT_PREFETCH_DISTANCE];
     size_t MainLimit;
     size_t Index;

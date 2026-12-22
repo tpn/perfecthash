@@ -434,10 +434,8 @@ target_link_libraries(perfecthash_pilot_parity_test PRIVATE
     PerfectHashOnlineCoreStatic)
 target_include_directories(perfecthash_pilot_parity_test PRIVATE
     "${PERFECTHASH_SRC_DIR}/PerfectHash")
-if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
-    # Match the library's default calling convention on x86.
-    target_compile_options(perfecthash_pilot_parity_test PRIVATE /Gz)
-endif()
+# PerfectHashProject.cmake rejects 32-bit Windows before adding tests.
+# The library's /Gz calling convention only affects x86.
 add_test(NAME perfecthash_unit_tests.PilotMphfParity
     COMMAND perfecthash_pilot_parity_test)
 set_tests_properties(perfecthash_unit_tests.PilotMphfParity PROPERTIES
