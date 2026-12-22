@@ -40,6 +40,32 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
     list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
 endif()
 
+if(WIN32)
+    # The CRT-free DLL defines an SEH trampoline that is unusable until
+    # RtlInitialize. A static consumer needs the CRT handler even before
+    # PhOnlineJitOpen. Adapt only the archive in the private build tree.
+    set(rtl_dir "${PH_SOURCE}/src/PerfectHash")
+    file(READ "${rtl_dir}/Rtl.c" rtl)
+    string(FIND "${rtl}" "P__C_SPECIFIC_HANDLER __C_specific_handler_impl =" handler)
+    string(FIND "${rtl}" "RTL_INITIALIZE RtlInitialize;" last)
+    string(SUBSTRING "${rtl}" 0 ${handler} before_handler)
+    string(FIND "${before_handler}" "#ifdef PH_WINDOWS" first REVERSE)
+    if(NOT "Rtl.c" IN_LIST sources OR first LESS 0 OR handler LESS first OR last LESS_EQUAL handler)
+        message(FATAL_ERROR "Cannot identify the Windows SEH override in OnlineCore")
+    endif()
+    string(SUBSTRING "${rtl}" 0 ${first} prefix)
+    string(SUBSTRING "${rtl}" ${last} -1 suffix)
+    string(REPLACE "SetCSpecificHandler(Rtl->__C_specific_handler);" ""
+           rtl "${prefix}${suffix}")
+    string(REPLACE "SET_C_SPECIFIC_HANDLER SetCSpecificHandler;" "" rtl "${rtl}")
+    if(rtl MATCHES "SetCSpecificHandler|__C_specific_handler_impl")
+        message(FATAL_ERROR "Unexpected Windows SEH initialization in OnlineCore")
+    endif()
+    file(CONFIGURE OUTPUT "${rtl_dir}/RtlRust.c" CONTENT "@rtl@" @ONLY)
+    list(REMOVE_ITEM sources Rtl.c)
+    list(APPEND sources "${rtl_dir}/RtlRust.c")
+endif()
+
 if(UNIX)
     # The native CLI constructor takes over SIGINT before main(). Retain
     # the solver's flag without modifying the embedding process's signals.

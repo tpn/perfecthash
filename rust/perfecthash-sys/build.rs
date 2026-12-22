@@ -122,6 +122,15 @@ fn windows_import(path: &Path) -> Option<bool> {
         if name == b"__imp_PhOnlineJitOpen" {
             return Some(true);
         }
+        // An external CRT-free build must not intercept exceptions in
+        // the host before the first call to PhOnlineJitOpen.
+        if name == b"__C_specific_handler" {
+            println!(
+                "cargo:warning=Skipping {} with a custom __C_specific_handler. Use the DLL or bundled build.",
+                path.display()
+            );
+            return None;
+        }
         found |= name == b"PhOnlineJitOpen";
     }
     found.then_some(false)
@@ -161,7 +170,55 @@ fn sdk_layout(dir: &Path) -> (&Path, &str) {
     (lib, config)
 }
 
-fn link(os: &str, dirs: &[PathBuf], external: bool) {
+// PerfectHashAsm is built only on x86-64. SDKs can keep it beside Core,
+// in a sibling configuration or at the root of a multiarch library tree.
+fn find_asm(dir: &Path, name: &str, external: bool) -> Option<PathBuf> {
+    if dir.join(name).is_file() {
+        return Some(dir.to_owned());
+    }
+    if !external {
+        return None;
+    }
+
+    let (lib, config) = sdk_layout(dir);
+    let mut paths = Vec::new();
+    if dir != lib {
+        paths.push(dir.parent()?.to_owned());
+    }
+    paths.push(lib.join(config));
+    paths.extend(sdk_dirs(lib, true));
+    let root = lib
+        .parent()
+        .filter(|p| p.ends_with("lib") || p.ends_with("lib64"));
+    if let Some(root) = root {
+        paths.extend(sdk_dirs(root, true));
+    }
+    let found = paths.into_iter().find(|p| p.join(name).is_file());
+    if found.is_none() {
+        // A NASM-enabled SDK may be partially installed. Only watch the
+        // library tree while the companion is absent. Never recurse over
+        // a system library tree, where unrelated files change frequently.
+        let tree = root.unwrap_or(lib);
+        if [
+            "/usr/lib",
+            "/usr/lib64",
+            "/usr/local/lib",
+            "/usr/local/lib64",
+            "/lib",
+            "/lib64",
+        ]
+        .iter()
+        .any(|path| tree.starts_with(path))
+        {
+            watch(&dir.join(name));
+        } else if tree.parent().is_some() {
+            watch(tree);
+        }
+    }
+    found
+}
+
+fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     let windows = os == "windows";
     let force_static = if windows && external {
         println!("cargo:rerun-if-env-changed=PERFECTHASH_STATIC");
@@ -195,12 +252,6 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
             if !subdir.join(shared).is_file() && !subdir.join(archive).is_file() {
                 continue;
             }
-            let (lib, config) = sdk_layout(&subdir);
-            // Cargo must re-probe a partially installed SDK when a missing
-            // assembly companion appears without a change to Core itself.
-            if external && lib.parent().is_some() {
-                watch(lib);
-            }
             let import = if windows && external {
                 let Some(import) = windows_import(&subdir.join(archive)) else {
                     continue;
@@ -212,25 +263,11 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
             } else {
                 !windows && subdir.join(shared).is_file()
             };
-            // SDKs can keep the assembly archive beside Core, beside its
-            // configuration directory or at the root of the library tree.
-            let mut companions = vec![subdir.clone()];
-            if external {
-                if subdir != lib {
-                    companions.push(subdir.parent().unwrap().to_owned());
-                }
-                companions.push(lib.join(config));
-                companions.extend(sdk_dirs(lib, true));
-                // GNUInstallDirs can put Core under lib/<target> while
-                // the SDK's assembly library remains in lib.
-                if let Some(parent) = lib.parent() {
-                    if parent.ends_with("lib") || parent.ends_with("lib64") {
-                        watch(parent);
-                        companions.extend(sdk_dirs(parent, true));
-                    }
-                }
-            }
-            let asm_dir = companions.into_iter().find(|p| p.join(asm).is_file());
+            let asm_dir = if !import && arch == "x86_64" {
+                find_asm(&subdir, asm, external)
+            } else {
+                None
+            };
             if windows && !import && asm_dir.is_none() {
                 missing_asm = true;
                 continue;
@@ -331,5 +368,5 @@ fn main() {
         include.display()
     );
     println!("cargo:rustc-env=PERFECTHASH_TARGET={target}");
-    link(&os, &dirs, external);
+    link(&os, &arch, &dirs, external);
 }

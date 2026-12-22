@@ -22,7 +22,10 @@ To use an existing compatible SDK, use absolute paths and set either
 
 On Windows, set `PERFECTHASH_STATIC=1` for a static SDK or
 `PERFECTHASH_STATIC=0` for an import library if automatic detection is
-ambiguous. Static SDKs also need `PerfectHashAsm.lib`.
+ambiguous. Static SDKs need `PerfectHashAsm.lib` and must use the CRT's
+`__C_specific_handler`. For SDKs that define their own handler, use the
+DLL or the bundled build so the host can handle exceptions before opening
+a context.
 
 For an external static Unix SDK, set `CXXSTDLIB` to its C++ runtime
 library name if needed. The defaults are `stdc++` on Linux and `c++` on

@@ -101,6 +101,18 @@ jobs:
           cp -r "$PERFECTHASH_INCLUDE_DIR" "$RUNNER_TEMP/static/include"
           unset PERFECTHASH_INCLUDE_DIR PERFECTHASH_LIB_DIR
           PERFECTHASH_PREFIX="$RUNNER_TEMP/static" cargo +stable test --workspace
+      - name: Ignore x86 assembly when using an AArch64 SDK
+        if: matrix.os == 'ubuntu-24.04-arm'
+        run: |
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/arm-sdk"
+          lib="$PERFECTHASH_PREFIX/lib/aarch64-linux-gnu"
+          mkdir -p "$lib"
+          cp -r ../include "$PERFECTHASH_PREFIX/include"
+          core=$(find target/debug/build -path '*/out/lib/libPerfectHashOnlineCore.a' -print -quit)
+          cp "$core" "$lib/"
+          # The link would fail if Cargo attempted to use this file.
+          echo 'wrong architecture' > "$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          CXXSTDLIB= cargo +stable test --workspace
       - name: Test the Windows static SDK layout
         if: runner.os == 'Windows'
         run: |
@@ -111,6 +123,14 @@ jobs:
           $core = Get-ChildItem "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/lib/PerfectHashOnlineCore.lib" | Select-Object -First 1
           Copy-Item $core.FullName $lib
           Copy-Item (Join-Path $core.DirectoryName 'PerfectHashAsm.lib') "$sdk/lib"
+          # Native exception handling must work before PhOnlineJitOpen.
+          cl /nologo /MD /GS- /O2 /DPERFECT_HASH_ONLINE_JIT_STATIC /I../include `
+            perfecthash-sys/tests/Exception.c "/Fo$sdk/probe.obj" "/Fe$sdk/probe.exe" `
+            "$lib/PerfectHashOnlineCore.lib" "$sdk/lib/PerfectHashAsm.lib" `
+            rpcrt4.lib advapi32.lib kernel32.lib user32.lib ucrt.lib vcruntime.lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$sdk/probe.exe"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:PERFECTHASH_PREFIX = $sdk
           cargo +stable test --workspace
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -165,7 +185,9 @@ jobs:
           echo '# local edit' >> scripts/stage-vendor.py
           expect_dirty
           cp "$RUNNER_TEMP/original.py" scripts/stage-vendor.py
+          # The repository ignores build-* and the sys manifest excludes it.
           touch perfecthash-sys/build-scratch.tmp
+          git check-ignore -v perfecthash-sys/build-scratch.tmp
       - name: Build and test both crates from their archives
         env:
           RUSTUP_TOOLCHAIN: stable
