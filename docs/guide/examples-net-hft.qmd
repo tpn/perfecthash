@@ -11,11 +11,11 @@ Packet classification, low-latency market-data routing, and hardware FPGA pipeli
 
 ## 1. IPv6 Longest-Prefix Match & eBPF / XDP (`examples/networking-ipv6-xdp`)
 
-Linux eBPF/XDP programs run inside the kernel packet path under strict verifier bounds on instruction count, loop termination, and memory bounds. `examples/networking-ipv6-xdp` demonstrates how to compile real RouteViews IPv6 RIB snapshots (or synthetic test FIBs) into verifier-friendly static perfect hash tables:
+Linux eBPF/XDP programs run inside the kernel packet path under strict verifier bounds on instruction count, loop termination, and memory bounds (see [Networking & eBPF/XDP Glossary](glossary.qmd#sec-glossary-xdp)). `examples/networking-ipv6-xdp` demonstrates both public RouteViews IPv4/IPv6 RIB longest-prefix benchmarks and a kernel-verified exact-match XDP classifier (`classifier.bpf.c`):
 
-1. Decode big-endian 128-bit IPv6 prefixes into host-order `PH_KEY128{Low, High}` words so adjacent prefixes stay numerically ordered.
-2. Run injective 128→32 projection (`PhDownsizeKeys128`, see [Key Widths & Downsizing](key-widths.qmd)) and solve an offline bipartite/FastRange CHM table.
-3. Emit bounded C lookup tables (`classifier.bpf.c`) that perform two constant-offset table loads plus an exact 16-byte rule check—eliminating variable-length hash bucket walks inside `XDP_DROP` / `XDP_REDIRECT` programs.
+1. Decode big-endian IPv4 addresses, 128-bit IPv6 `/128` host keys, or 104-bit IPv4 TCP/UDP 5-tuples into canonical words (with injective `PhDownsizeKeys128` / `XdpFold` 64-bit projection; see [Key Widths & Downsizing](key-widths.qmd)).
+2. Solve a `Chm01` or `CompactPilot` table (`emit.cpp`) and serialize a self-describing snapshot (`XDP_HEADER` seeds/masks + index words + full-width verification keys + actions) into a `BPF_MAP_FREEZE`-locked inner `BPF_MAP_TYPE_ARRAY`.
+3. Execute a single pre-verified XDP program (`615` instructions, `2,786` verifier-processed instructions across `127` states on Linux 6.17) handling `0..2` stacked `802.1Q`/`802.1ad` VLAN tags, IPv4, IPv6, and TCP/UDP 5-tuples. Unprivileged user-space `uBPF` replays packet fixtures against fixed snapshots in CI, while the optional disposable KVM guest verifies `BPF_MAP_FREEZE`, `BPF_PROG_TEST_RUN`, and live `BPF_MAP_TYPE_ARRAY_OF_MAPS` RCU snapshot hot-swapping over native `veth`.
 
 ```bash
 cmake -S examples/networking-ipv6-xdp \
@@ -79,5 +79,5 @@ In hardware, `MultiplyShiftR` + bipartite `And` maps directly onto single-cycle 
 ## Networking & HFT SOTA Boundaries
 - **Hierarchical IPv4/IPv6 CIDR Longest-Prefix Match (LPM)**: On RouteViews hierarchical IPv6 FIBs, an **8-4-4 multibit trie** beat `PhPrefix` by **6.6×** (`39.3` vs. `5.94 Mq/s`) in smaller memory (`8.86` vs. `13.75 MB`). Use multibit tries (`DIR-24-8`, Poptrie, ART) for nested CIDR LPM, and reserve PerfectHash for exact `/128` host routes or high-hit-rate flow rules.
 - **Miss-dominated flow caches & abundant-RAM dependent p99**: On 100%-miss 104-bit flow traffic, `absl::flat_hash_map + XXH3` beat `CompactPilot` by **2.03×** (SwissTable's 1-byte SIMD `H2` tag filters misses in 1 load vs. 2 loads). Similarly, low-load (`~0.24`) Robin Hood edges `CompactPilot` on serial dependent single-probe p99 when a 4× larger table fits comfortably inside L3 cache; `CompactPilot` wins once L3 cache pressure punishes larger open-addressed tables.
-- **Rule-update lifecycle**: The reference `router.sv` ROM and `classifier.bpf.c` macro templates bake static seeds at build time (verified in Verilator and user-space `uBPF`); live control-plane rule updates without recompilation/resynthesis require dual-port writable BRAM + seed registers in RTL or `BPF_MAP_TYPE_ARRAY_OF_MAPS` RCU indirection in kernel XDP. See [When & When Not to Use PerfectHash](when-to-use.qmd).
+- **Rule-update lifecycle**: In XDP (`classifier.bpf.c`), frozen inner `BPF_MAP_TYPE_ARRAY` snapshots swap atomically under live traffic via `BPF_MAP_TYPE_ARRAY_OF_MAPS` RCU pointer updates without recompiling BPF (`examples/networking-ipv6-xdp/kernel_verify.c`), though snapshots remain immutable exact-match tables (not packet-mutable `BPF_MAP_TYPE_LRU_HASH` conntrack maps). In FPGA RTL, the reference `router.sv` bakes `$readmemh` ROMs and `localparam` seeds at synthesis time; live symbol updates without bitstream resynthesis require dual-port host-writable BRAM + programmable seed registers. See [When & When Not to Use PerfectHash](when-to-use.qmd) and [Glossary & Notation](glossary.qmd#sec-glossary-rcu-swap).
 :::
