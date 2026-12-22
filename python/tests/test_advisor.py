@@ -163,6 +163,19 @@ def test_offline_native_u64(
     assert "run_create_command" in rec.snippets.python_api
 
 
+def test_offline_sparse_u64_width() -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "offline-codegen", "key_domain": "u64-sparse"},
+        key_count=4096,
+    )
+    assert rec.algorithm == "Chm01"
+    assert "--KeySizeInBytes=8" in rec.snippets.c_cli
+    assert "--DisableImplicitKeyDownsizing" not in rec.snippets.c_cli
+    assert rec.snippets.python_cli.startswith("ph create ")
+    assert "--key-size-bytes 8" in rec.snippets.python_cli
+    assert "--disable-implicit-key-downsizing" not in rec.snippets.python_cli
+
+
 @pytest.mark.parametrize("count", [511, 512])
 def test_native_u64_cache_locality_snippets(count: int) -> None:
     rec = advise_configuration(
@@ -442,6 +455,10 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        {
+            "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-sparse"},
+            "key_count": 4096,
+        },
         {
             "answers": {
                 "lifecycle": "offline-codegen",

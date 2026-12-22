@@ -64,11 +64,6 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 //
 
 //
-// Zero seed words and unused bytes leave the corresponding draw
-// random. Only count overrides consumed by the selected hash.
-//
-
-//
 // Preserve the legacy graph choice for verified binary files and
 // online input. New projections and decoded file inputs can require
 // disjoint banks for zero or for pinned seeds that force a cycle.
@@ -89,6 +84,11 @@ PhNeedsCycleCheck(
             (Keys->File && SkipKeysVerification(Keys)));
 }
 
+//
+// Zero seed words and unused bytes leave the corresponding draw
+// random. Only count overrides consumed by the selected hash.
+//
+
 static
 BOOLEAN
 PhHasSeedOverride(
@@ -102,23 +102,29 @@ PhHasSeedOverride(
     ULONG Index;
     ULONG Mask;
 
+    //
+    // FastRange replaces the common RX shift. MultiplyShiftR still
+    // consumes both counts as rotations.
+    //
+
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        Mask = 0xffffu;
+    } else {
+        Mask = (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId ?
+                0xffu : 0xffffffu);
+        if (Table->State.UsingFastRange) {
+            Mask &= ~0xffu;
+        }
+    }
+
     if (Table->TableCreateParameters->Flags.HasSeedMaskCounts &&
-        (Context->Seed3Byte1MaskCounts ||
-         (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId &&
-          Context->Seed3Byte2MaskCounts))) {
+        (((Mask & 0xffu) && Context->Seed3Byte1MaskCounts) ||
+         ((Mask & 0xff00u) && Context->Seed3Byte2MaskCounts))) {
         return TRUE;
     }
 
     if (!Seeds || !Seeds->Values || Seeds->ValueSizeInBytes != sizeof(ULONG)) {
         return FALSE;
-    }
-
-    if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        Mask = 0xff;
-    } else if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-        Mask = 0xffff;
-    } else {
-        Mask = 0xffffff;
     }
 
     Count = (ULONG)HashRoutineNumberOfSeeds[HashFunctionId];
@@ -406,6 +412,40 @@ PhFinalProductIsFixed(
 }
 
 //
+// A shared odd multiplier followed by a fixed nonzero XOR shift or
+// rotation preserves distinct keys. Check the classes presented to
+// the final multipliers, which can differ from the input classes.
+//
+
+static
+BOOLEAN
+PhHasTransformedOrbit(
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ ULONG Multiplier,
+    _In_ ULONG Shift,
+    _In_ BOOLEAN XorShift
+    )
+{
+    ULONG Index;
+    ULONG Counts[32] = { 0 };
+    PULONG Words = (PULONG)Keys->KeyArrayBaseAddress;
+
+    for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
+        ULONG Word = Words[Index] * Multiplier;
+
+        if (XorShift) {
+            Word ^= Word >> Shift;
+        } else {
+            Word = RotateRight32(Word, Shift);
+        }
+        if (PhCompletesOrbit(Word, 31, Counts)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
 // A complete trailing-zero class forces a cycle when both products
 // cover the same set and the remaining transforms are identical.
 // Leave the ordinary graph available when the seed search can break
@@ -587,16 +627,17 @@ PhSeedsForceCycle(
     // Let the solver report that failure. The per-word test below
     // still catches a singleton mapped to zero.
     //
-    // Free factors start odd. Single-multiply hashes can alternate
-    // parity only if the graph reaches a second attempt. With two
-    // multiplies the factors stay odd until the first raw draw.
+    // Free factors start odd. GraphLoadNewSeeds can alternate parity
+    // on the second attempt for MultiplyShiftR, MultiplyShiftRX and
+    // Mulshrolate2RX. Other factors stay odd until the first raw draw.
     //
 
     TwoMultiplies = (
         HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
         HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
     );
-    if (NormalizedOnly && (TwoMultiplies || Threshold == 1 || Cap == 1)) {
+    if (NormalizedOnly &&
+        (XorShift || TwoMultiplies || Threshold == 1 || Cap == 1)) {
         BothOdd = ((!Values[0] || (Values[0] & 1u)) &&
                    (!Values[1] || (Values[1] & 1u)));
     } else {
@@ -609,6 +650,7 @@ PhSeedsForceCycle(
     //
 
     if (!Split && !Keys->State.HasNewProjection &&
+        HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
         (BothOdd || (NormalizedOnly && TwoMultiplies))) {
         HasCompleteOrbit = PhHasCompleteOrbit(Keys->KeyArrayBaseAddress,
                                               Keys->NumberOfKeys.LowPart,
@@ -635,23 +677,45 @@ PhSeedsForceCycle(
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
 
         if (!Split && First && Second && BothOdd &&
-            HasCompleteOrbit &&
-            ((First ^ Second) & 31u) == 0 &&
-            HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            ((First ^ Second) & 31u) == 0) {
+            ULONG Shift = First & 31u;
+            ULONG Multiplier = TwoMultiplies ? Values[0] : 1;
+            BOOLEAN SameInput = (TwoMultiplies ?
+                                 (Multiplier && Multiplier == Values[1]) :
+                                 XorShift);
+            BOOLEAN FinalOdd = (
+                !TwoMultiplies ||
+                (((Values[3] & 1u) || (!Values[3] && NormalizedOnly)) &&
+                 ((Values[4] & 1u) || (!Values[4] && NormalizedOnly)))
+            );
+
             //
-            // With zero rotations each leg reduces to one product.
-            // Different odd final factors still permute the class.
+            // XorShiftMultiplyRX starts with the key. A two-product
+            // hash needs the same pinned first multiplier on both legs
+            // to present identical inputs to the final multipliers.
             //
 
-            if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
-                !(First & 31u)) {
-                if (((Values[3] & 1u) || (!Values[3] && NormalizedOnly)) &&
-                    ((Values[4] & 1u) || (!Values[4] && NormalizedOnly))) {
+            if (Shift && SameInput && FinalOdd &&
+                PhHasTransformedOrbit(Keys, Multiplier, Shift, XorShift)) {
+                return TRUE;
+            }
+
+            //
+            // The original class also suffices when every step after
+            // the first multiplier is shared. With zero rotation the
+            // final multipliers can differ if both are odd.
+            //
+
+            if (HasCompleteOrbit &&
+                HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
+                if (TwoMultiplies && !XorShift && !Shift) {
+                    if (FinalOdd) {
+                        return TRUE;
+                    }
+                } else if (!TwoMultiplies ||
+                           (Values[3] && Values[3] == Values[4])) {
                     return TRUE;
                 }
-            } else if (!TwoMultiplies ||
-                       (Values[3] && Values[3] == Values[4])) {
-                return TRUE;
             }
         }
     }

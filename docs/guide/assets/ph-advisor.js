@@ -224,6 +224,7 @@
     const cAlgo = algorithm === "Chm02" ? "Chm02" : "Chm01";
     const is64 = key_domain === "u64-sparse" || key_domain === "u64-dense";
     const keysFile = is64 ? "keys/input64.keys" : "keys/input.keys";
+    const paths = `"$PWD/${keysFile}" "$PWD/out"`;
     const cFlags = cAlgo === "Chm02" ? ["--CuConcurrency=1", "--CuDevices=0"] : ["--GraphImpl=3"];
     if (fast_range) cFlags.push("--UseFastRange");
     else if (bipartite) cFlags.push("--UseBipartiteGraph");
@@ -241,7 +242,6 @@
     if (nativeC) {
       const table = `input64_Chm01_${hash_function}_And`;
       const directory = `out/${table}_Native64`;
-      const paths = `"$PWD/${keysFile}" "$PWD/out"`;
       const mode = fast_range ? "fast-range" : "bipartite";
       const option = fast_range ? "use_fast_range" : "use_bipartite_graph";
       const probe = checked ? "Lookup" : "Index";
@@ -276,7 +276,7 @@
     }
 
     const concurrencyArg = cAlgo === "Chm02" ? "1" : "0";
-    let cCli = `PerfectHashCreate ${keysFile} out \\\n  ${cAlgo} ${hash_function} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
+    let cCli = `PerfectHashCreate ${paths} \\\n  ${cAlgo} ${hash_function} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
     if (algorithm === "CompactPilot" || algorithm === "PhString" || algorithm === "PhPrefix") {
       cCli = `# Note: ${algorithm} uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\n${cCli}`;
     }
@@ -297,8 +297,9 @@
       const phFlags = [`--hash-function ${hash_function}`, "--graph-impl 3"];
       if (fast_range) phFlags.push("--fast-range");
       else if (bipartite) phFlags.push("--bipartite");
+      if (is64) phFlags.push("--key-size-bytes 8");
       if (lifecycle === "persistent-mmap") phFlags.push("--binary-only");
-      pythonCli = `ph create ${keysFile} out ${phFlags.join(" ")}`;
+      pythonCli = `ph create ${paths} ${phFlags.join(" ")}`;
     }
     if (algorithm === "PhString" || algorithm === "PhPrefix") {
       pythonCli =

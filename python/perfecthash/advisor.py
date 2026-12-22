@@ -1058,6 +1058,7 @@ def _build_snippets(
     c_algo = "Chm02" if algorithm == "Chm02" else "Chm01"
     is_64 = key_domain in {"u64-sparse", "u64-dense"}
     keys_file = "keys/input64.keys" if is_64 else "keys/input.keys"
+    paths = f'"$PWD/{keys_file}" "$PWD/out"'
     c_flags: list[str] = ["--GraphImpl=3"]
     if c_algo == "Chm02":
         c_flags = ["--CuConcurrency=1", "--CuDevices=0"]
@@ -1092,7 +1093,6 @@ def _build_snippets(
     if native_c:
         table = f"input64_Chm01_{hash_function}_And"
         directory = f"out/{table}_Native64"
-        paths = f'"$PWD/{keys_file}" "$PWD/out"'
         mode = "fast-range" if fast_range else "bipartite"
         option = "use_fast_range" if fast_range else "use_bipartite_graph"
         probe = "Lookup" if checked else "Index"
@@ -1142,7 +1142,7 @@ def _build_snippets(
 
     concurrency_arg = "1" if c_algo == "Chm02" else "0"
     c_cli = (
-        f"PerfectHashCreate {keys_file} out \\\n"
+        f"PerfectHashCreate {paths} \\\n"
         f"  {c_algo} {hash_function} {mask_function} {concurrency_arg} \\\n"
         f"  {' '.join(c_flags)}"
     )
@@ -1173,9 +1173,11 @@ def _build_snippets(
             ph_flags.append("--fast-range")
         elif bipartite:
             ph_flags.append("--bipartite")
+        if is_64:
+            ph_flags.append("--key-size-bytes 8")
         if lifecycle == "persistent-mmap":
             ph_flags.append("--binary-only")
-        python_cli = f"ph create {keys_file} out {' '.join(ph_flags)}"
+        python_cli = f"ph create {paths} {' '.join(ph_flags)}"
 
     if algorithm in {"PhString", "PhPrefix"}:
         python_cli = (

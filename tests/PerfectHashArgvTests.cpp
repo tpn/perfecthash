@@ -224,6 +224,12 @@ protected:
     EXPECT_TRUE(std::filesystem::is_directory(Output));
   }
 
+  static std::string SeedByteWeights(ULONG Byte) {
+    return "--Seed3Byte" + std::to_string(Byte) +
+        "MaskCounts=0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,"
+        "0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0";
+  }
+
   void CheckSeedThreshold(const char *seeds, ULONG expected,
                           unsigned weightedByte = 0) {
     ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
@@ -233,12 +239,36 @@ protected:
         "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
         "--KeySizeInBytes=8", seeds};
     if (weightedByte) {
-      args.push_back("--Seed3Byte" + std::to_string(weightedByte) +
-          "MaskCounts=0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,"
-          "0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0");
+      args.push_back(SeedByteWeights(weightedByte));
     }
     ASSERT_EQ(S_OK, RunTableCreate(args));
     EXPECT_EQ(expected, TestResizeTableThreshold(context_));
+  }
+
+  void CheckFastRangeThreshold(const char *Hash, const std::string &Option,
+                               ULONG Expected) {
+    std::random_device Entropy;
+    const auto Root = std::filesystem::temp_directory_path() /
+        ("ph-range-" + std::to_string(Entropy()) + "-" +
+         std::to_string(Entropy()));
+    ASSERT_TRUE(std::filesystem::create_directory(Root));
+    retryDirectory_ = Root;
+    const auto File = Root / "Range.txt";
+    {
+      // Use the minimum size for --FindBestGraph to take effect.
+      std::ofstream Stream(File);
+      for (ULONG Key = 1; Key <= 512; ++Key) {
+        Stream << Key << '\n';
+      }
+      ASSERT_TRUE(Stream.good());
+    }
+    ASSERT_EQ(S_OK, RunTableCreate({
+        "PerfectHashCreate", File.string(), (Root / "out").string(),
+        "Chm01", Hash, "And", "1", "--NoFileIo", "--Quiet",
+        "--DisableCsvOutputFile", "--UseFastRange", "--FindBestGraph",
+        "--BestCoverageAttempts=1",
+        "--BestCoverageType=HighestNumberOfEmptyCacheLines", Option}));
+    EXPECT_EQ(Expected, TestResizeTableThreshold(context_));
   }
 
   // A run writes its .csv report to the output directory, --NoFileIo or not.
@@ -512,6 +542,28 @@ TEST_F(PerfectHashArgvTests, WideProjectedUnusedWeightDefault) {
 
 TEST_F(PerfectHashArgvTests, WideProjectedPinnedSeedDefault) {
   CheckSeedThreshold("--Seeds=1073741826,1342177287", 4096u);
+}
+
+// FastRange replaces the shared reduction shift. Mulshrolate2RX still
+// consumes the next byte as a rotation count.
+TEST_F(PerfectHashArgvTests, FastRangeUnusedShift) {
+  CheckFastRangeThreshold("MultiplyShiftRX", "--Seeds=0,0,31", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWeight) {
+  CheckFastRangeThreshold("MultiplyShiftRX", SeedByteWeights(1), ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWithRotations) {
+  CheckFastRangeThreshold("Mulshrolate2RX", "--Seeds=0,0,31", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWeightWithRotations) {
+  CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(1), ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, FastRangeWeightedRotation) {
+  CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(2), 4096u);
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedResizeRetry) {

@@ -89,6 +89,24 @@ typedef PERFECT_HASH_KEYS_STATE *PPERFECT_HASH_KEYS_STATE;
 static
 inline
 BOOLEAN
+PhCompletesOrbit(
+    _In_ ULONGLONG Key,
+    _In_ ULONG HighBit,
+    _Inout_updates_(HighBit + 1) PULONG Counts
+    )
+{
+    ULONG Zeros;
+
+    if (!Key) {
+        return FALSE;
+    }
+    Zeros = PhTrailingZeros64NonZero(Key);
+    return (++Counts[Zeros] == (1ULL << (HighBit - Zeros)));
+}
+
+static
+inline
+BOOLEAN
 PhHasCompleteOrbit(
     _In_ const VOID *Array,
     _In_ ULONGLONG Count,
@@ -98,17 +116,12 @@ PhHasCompleteOrbit(
     ULONGLONG Index;
     ULONG Counts[64] = { 0 };
     ULONG HighBit = Native ? 63 : 31;
-    ULONG Zeros;
     ULONGLONG Key;
 
     for (Index = 0; Index < Count; Index++) {
         Key = Native ? ((const ULONGLONG *)Array)[Index] :
                        ((const ULONG *)Array)[Index];
-        if (!Key) {
-            continue;
-        }
-        Zeros = PhTrailingZeros64NonZero(Key);
-        if (++Counts[Zeros] == (1ULL << (HighBit - Zeros))) {
+        if (PhCompletesOrbit(Key, HighBit, Counts)) {
             return TRUE;
         }
     }
