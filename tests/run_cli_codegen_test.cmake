@@ -208,6 +208,42 @@ require_glob("${gen_dir}/*_Test.mk" "Test makefile fragment")
 require_glob("${gen_dir}/*_BenchmarkFull.mk" "BenchmarkFull makefile fragment")
 require_glob("${gen_dir}/*_BenchmarkIndex.mk" "BenchmarkIndex makefile fragment")
 
+# Check the embedded template even on hosts without GNU Make.
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E compare_files "${gen_dir}/Makefile"
+          "${CMAKE_CURRENT_LIST_DIR}/../src/CompiledPerfectHashTable/Makefile"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+
+if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
+  # Exercise the generated Makefile itself, independently of CMake's generator.
+  find_program(gnu_make NAMES gmake make REQUIRED)
+  execute_process(
+    COMMAND "${gnu_make}" -j2
+    WORKING_DIRECTORY "${gen_dir}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+  foreach(product IN ITEMS lib${table_name}.so lib${table_name}.a
+                           Test_${table_name} BenchmarkFull_${table_name}
+                           BenchmarkIndex_${table_name})
+    require_file("${gen_dir}/${product}")
+  endforeach()
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${gen_dir}:$ENV{LD_LIBRARY_PATH}"
+            "./Test_${table_name}"
+    WORKING_DIRECTORY "${gen_dir}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+  execute_process(
+    COMMAND "${gnu_make}" clean
+    WORKING_DIRECTORY "${gen_dir}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+  if(EXISTS "${gen_dir}/Test_${table_name}")
+    message(FATAL_ERROR "make clean left the generated test executable")
+  endif()
+endif()
+
 if(NOT CMAKE_HOST_WIN32)
   set(make_build_dir "${test_output_native}/_build_make")
   file(MAKE_DIRECTORY "${make_build_dir}")

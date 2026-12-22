@@ -1,15 +1,15 @@
 @font-face {
-  font-family: "Comic Mono NF";
+  font-family: "Comic Mono";
   font-weight: normal;
   font-style: normal;
-  src: url("./assets/fonts/Comic.Mono.Nerd.Font.Complete.ttf") format("truetype");
+  src: url("./assets/fonts/ComicMono.ttf") format("truetype");
 }
 
 @font-face {
-  font-family: "Comic Mono NF";
+  font-family: "Comic Mono";
   font-weight: bold;
   font-style: normal;
-  src: url("./assets/fonts/Comic.Mono.Bold.Nerd.Font.Complete.ttf") format("truetype");
+  src: url("./assets/fonts/ComicMono-Bold.ttf") format("truetype");
 }
 
 @font-face {
@@ -39,7 +39,7 @@
   --accent-3: #2f6c8f;
   --shadow: 0 20px 45px rgba(25, 40, 70, 0.18);
   --radius: 20px;
-  --mono: "Comic Mono NF", "Monaco", monospace;
+  --mono: "Comic Mono", "Monaco", monospace;
 }
 
 * {

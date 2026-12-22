@@ -78,7 +78,7 @@ Responsibilities:
 5. Optional compilation produces a ready-to-link DLL/SO containing `Index()`.
 
 ## Build and Configuration
-- Build system: CMake (`CMakeLists.txt`, `CMakePresets.json`, `src/cmake/`).
+- Build system: CMake (`CMakeLists.txt`, `CMakePresets.json`, `cmake/`).
 - Public headers install from `include/`.
 - Configuration defaults live in `conf/perfecthash.conf`.
 - Windows-centric tooling is present but Linux builds are supported via CMake.

@@ -903,6 +903,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
             -DTEST_KEYS=${TEST_KEYS_FILE}
             -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen
+            -DTEST_DIRECT_MAKE=ON
             -DTEST_ARGS=Chm01|MultiplyShiftR|And|1
             -DTEST_FLAGS=--Quiet
             -DTEST_PYTHON=${Python3_EXECUTABLE}
