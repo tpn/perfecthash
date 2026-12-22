@@ -1234,9 +1234,12 @@ FinishedSolution:
     if (!NoFileIo(Table)) {
 
         //
-        // Dispatch save file work for the table data.
+        // A failed resize can leave a file object without a mapping.
+        // Check every preparation before granting writers access.
         //
 
+        ThreadpoolWait(FileWorkThreadpool);
+        CHECK_ALL_PREPARE_ERRORS();
         SUBMIT_SAVE_FILE_WORK();
 
     } else {

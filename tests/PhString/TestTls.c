@@ -138,15 +138,22 @@ main(
             ULONG Before;
             ULONG After;
             HRESULT Zero;
+            HRESULT Spare;
+            HRESULT Wrap;
             HRESULT Overflow;
 
-            Result = Context->Vtbl->GetMaximumConcurrency(Context, &Before);
+            Before = UINT16_MAX - 1u;
+            Result = Context->Vtbl->SetMaximumConcurrency(Context, Before);
+            Spare = Context->Vtbl->SetMaximumConcurrency(Context, UINT16_MAX);
+            Wrap = Context->Vtbl->SetMaximumConcurrency(Context,
+                                                        UINT16_MAX + 1u);
             Zero = Context->Vtbl->SetMaximumConcurrency(Context, 0);
             Overflow = Context->Vtbl->SetMaximumConcurrency(Context, UINT32_MAX);
             if (FAILED(Result) || Zero != E_INVALIDARG ||
+                Spare != E_INVALIDARG || Wrap != E_INVALIDARG ||
                 Overflow != E_INVALIDARG ||
                 FAILED(Context->Vtbl->GetMaximumConcurrency(Context, &After)) ||
-                Before == 0 || Before != After) {
+                Before != After) {
                 Result = E_FAIL;
             }
             Context->Vtbl->Release(Context);

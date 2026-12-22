@@ -1266,9 +1266,12 @@ FinishedSolution:
     if (!NoFileIo(Table)) {
 
         //
-        // Dispatch save file work for the table data.
+        // A failed resize can leave a file object without a mapping.
+        // Check every preparation before granting writers access.
         //
 
+        WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+        CHECK_ALL_PREPARE_ERRORS();
         SUBMIT_SAVE_FILE_WORK();
 
     } else {
@@ -2618,18 +2621,15 @@ Return Value:
     // Initialize aliases.
     //
 
-    if (!Context->ConsoleBuffer) {
-        return;
-    }
-
     InputHandle = Context->InputHandle;
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
     SetFunctionEntryCallback = Context->SetFunctionEntryCallback;
     ClearFunctionEntryCallback = Context->ClearFunctionEntryCallback;
     IsFunctionEntryCallbackEnabled = Context->IsFunctionEntryCallbackEnabled;
-    ConsoleMode = 0;
     HasConsoleInput = FALSE;
-    if (IsValidHandle(InputHandle)) {
+    ConsoleMode = 0;
+
+    if (InputHandle && InputHandle != INVALID_HANDLE_VALUE) {
         HasConsoleInput = GetConsoleMode(InputHandle, &ConsoleMode);
     }
 

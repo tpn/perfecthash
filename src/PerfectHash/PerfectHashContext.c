@@ -75,6 +75,13 @@ TP_CLEANUP_GROUP_CANCEL_CALLBACK CleanupCallback;
 #define BEST_GRAPH_CS_SPINCOUNT 4000
 
 //
+// CHM01 uses a USHORT to iterate over all graphs, including the spare
+// graph used when searching for the best solution.
+//
+
+#define PH_MAX_SOLVER_CONCURRENCY (UINT16_MAX - 1u)
+
+//
 // Helper functions.
 //
 
@@ -556,7 +563,7 @@ Return Value:
     //
 
     NumberOfProcessors = GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS);
-    MaximumConcurrency = NumberOfProcessors;
+    MaximumConcurrency = min(NumberOfProcessors, PH_MAX_SOLVER_CONCURRENCY);
 
     Context->MinimumConcurrency = MaximumConcurrency;
     Context->MaximumConcurrency = MaximumConcurrency;
@@ -1463,17 +1470,14 @@ Return Value:
     }
 
     //
-    // Cast the Ctx variable into a suitable type, then remove the head item
-    // off the list.
+    // Online contexts have no console buffer. Keep callbacks from
+    // any algorithm out of the host's input queue.
     //
 
     Context = (PPERFECT_HASH_CONTEXT)Ctx;
-
-    //
-    // Dispatch the work item to the routine registered with the context.
-    //
-
-    Context->ConsoleWorkCallback(Context);
+    if (Context->ConsoleBuffer) {
+        Context->ConsoleWorkCallback(Context);
+    }
 
     return;
 }
@@ -1895,11 +1899,11 @@ Return Value:
     }
 
     //
-    // At least one solver must signal completion. Reserve room for the
-    // two callbacks counted by GetMainThreadpoolConcurrency().
+    // At least one solver must signal completion. Leave room for the
+    // spare graph without wrapping the graph index.
     //
 
-    if (MaximumConcurrency == 0 || MaximumConcurrency > INT32_MAX - 2) {
+    if (MaximumConcurrency == 0 || MaximumConcurrency > PH_MAX_SOLVER_CONCURRENCY) {
         return E_INVALIDARG;
     }
 
