@@ -186,6 +186,7 @@ msbuild /nologo /m /t:Rebuild /p:Configuration=Release;Platform=x64
 
 On x64, CMake prefers NASM for `PerfectHashAsm`. To select MASM, run
 these commands from the repository root in a Visual Studio command prompt.
+Use a fresh build directory so CMake has no cached NASM compiler.
 
 ```bat
 cd /d c:\src\perfecthash

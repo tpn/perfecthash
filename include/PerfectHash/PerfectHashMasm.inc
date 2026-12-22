@@ -18,8 +18,15 @@ PAGE_SIZE equ 4096
 ; entire .text$mn$00 section and enters it at byte zero.
 ;
 
-LEAF_ENTRY macro Routine, SectionName, Padding
+PH_BEGIN_CODE macro SectionName
+        ifdif <SectionName>, <_TEXT$00>
+        .err <Expected _TEXT$00>
+        endif
 SectionName segment align(16) alias('.text$mn$00') 'CODE'
+        endm
+
+LEAF_ENTRY macro Routine, SectionName, Padding
+        PH_BEGIN_CODE SectionName
         ifb <Padding>
         align 16
         endif
@@ -37,7 +44,7 @@ SectionName ends
 ;
 
 NESTED_ENTRY macro Routine, SectionName
-SectionName segment align(16) alias('.text$mn$00') 'CODE'
+        PH_BEGIN_CODE SectionName
         align 16
 Routine proc frame
         endm

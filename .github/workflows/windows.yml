@@ -22,6 +22,18 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+      - name: Check for NASM
+        id: nasm
+        shell: pwsh
+        run: |
+          if (!(Get-Command nasm.exe -ErrorAction SilentlyContinue)) {
+            'install=true' >> $env:GITHUB_OUTPUT
+          }
+      - name: Install NASM
+        if: steps.nasm.outputs.install == 'true'
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: '2.16.01'
       - name: Configure with NASM
         shell: pwsh
         run: |

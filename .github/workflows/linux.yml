@@ -160,4 +160,12 @@ jobs:
             --version "${release_version}" \
             --native-root "${prefix}" \
             --dist-dir "${GITHUB_WORKSPACE}/${{ matrix.build_dir }}/python-dist" \
-            --smoke-test-wheel
+            --build-sdist --smoke-test-wheel
+
+      - name: Check installed and packaged notices
+        if: matrix.name == 'linux-x86_64-py313'
+        run: |
+          for file in LICENSE THIRD-PARTY-NOTICES.md; do
+            cmp "$file" "${{ matrix.build_dir }}/python-prefix/share/doc/PerfectHash/$file"
+          done
+          python3 scripts/check-package-notices.py "${{ matrix.build_dir }}/python-dist"
