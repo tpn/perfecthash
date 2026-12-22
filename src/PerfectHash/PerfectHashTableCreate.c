@@ -2189,8 +2189,14 @@ Return Value:
     // shifts or merge edges that were distinct on the larger mask.
     // Keep the original layout when neither graph can peel. A partial
     // scan can justify trying the split solver, but cannot establish
-    // that the caller needs an unsupported layout.
+    // that the caller needs an unsupported layout. A zero Chm01
+    // threshold admits no draws, so neither layout can be tried.
     //
+
+    if (AlgorithmId == PerfectHashChm01AlgorithmId &&
+        !Context->ResizeTableThreshold) {
+        CheckCycles = FALSE;
+    }
 
     CanSplit = (Table->GraphImpl == 3 &&
                 MaskFunctionId == PerfectHashAndMaskFunctionId &&

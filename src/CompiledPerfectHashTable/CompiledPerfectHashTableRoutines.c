@@ -37,16 +37,14 @@ DECLARE_INTERLOCKED_INCREMENT_ROUTINE()
     CPHVALUE New;
 
     Index = INDEX_ROUTINE(Key);
-#ifdef _WIN32
-    if (sizeof(CPHVALUE) == sizeof(ULONGLONG)) {
-        New = (CPHVALUE)_InterlockedIncrement64(
-            (volatile LONGLONG *)&TABLE_VALUES[Index]
-        );
-    } else {
-        New = (CPHVALUE)_InterlockedIncrement(
-            (volatile LONG *)&TABLE_VALUES[Index]
-        );
-    }
+#if defined(_WIN32) && CPH_VALUE_SIZE_IN_BYTES == 8
+    New = (CPHVALUE)_InterlockedIncrement64(
+        (volatile LONGLONG *)&TABLE_VALUES[Index]
+    );
+#elif defined(_WIN32)
+    New = (CPHVALUE)_InterlockedIncrement(
+        (volatile LONG *)&TABLE_VALUES[Index]
+    );
 #else
     New = __sync_add_and_fetch(&TABLE_VALUES[Index], 1);
 #endif

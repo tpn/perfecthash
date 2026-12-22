@@ -888,6 +888,18 @@ with tempfile.TemporaryDirectory() as tmp:
               "--FixedAttempts=1", hash_name="MultiplyShiftRX",
               expected_error=0xE0040230)
 
+        out = root / f"no-draws-{seeds}"
+        solve(create, pinned_keys, out, "--NoFileIo", "--GraphImpl=1",
+              f"--Seeds={seeds}", "--AttemptsBeforeTableResize=0",
+              "--MaxNumberOfTableResizes=0", hash_name="MultiplyShiftRX",
+              expected_error=0x60040082)
+        report, = out.glob("*.csv")
+        with report.open(newline="") as stream:
+            row, = csv.DictReader(stream)
+        if (int(row["Attempts"]) != 0 or row["TableCreateResult"] !=
+                "PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED"):
+            raise AssertionError(f"Unexpected zero-budget result for {seeds}")
+
     # Halving the vertex range merges two directed edges. A split
     # would not solve the cycle, so keep the ordinary failure code.
     pinned_keys.write_text("0x10000000\n0x38000000\n0x3c000000\n0xb0000000\n")

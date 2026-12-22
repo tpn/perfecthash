@@ -458,6 +458,18 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
     if result.returncode != expected:
         raise AssertionError(f"{cmd} returned {result.returncode:#x}")
 
+    # A fixed limit still permits one draw without a resize threshold.
+    bounded = root / "bounded"
+    bounded.mkdir()
+    cmd[2] = str(bounded)
+    subprocess.run([*cmd, "--FixedAttempts=1"], capture_output=True,
+                   timeout=30, check=True)
+    row = read_single_csv_row(bounded)
+    if (int(row["Attempts"]) != 1 or int(row["NumberOfTableResizeEvents"]) or
+            row["TableCreateResult"] !=
+            "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"):
+        raise AssertionError(f"Unexpected fixed search result: {row}")
+
 
 def check_projected_attempt_cap(exe: str, root: Path) -> None:
     # The first key loops at 16 vertices, but not at 32. Chm02 checks

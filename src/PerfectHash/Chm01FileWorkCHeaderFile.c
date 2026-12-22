@@ -179,6 +179,20 @@ OutputCompiledIndexMacros(
     OUTPUT_HEX_RAW(Bank2);
     OUTPUT_RAW("u\n\n");
 
+    //
+    // Select the Windows interlocked intrinsic at preprocessing time in
+    // both the C header and the C++ unity file.
+    //
+
+    OUTPUT_RAW("#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_VALUE_SIZE_IN_BYTES ");
+    OUTPUT_INT(Table->ValueSizeInBytes);
+    OUTPUT_RAW("\n#undef CPH_VALUE_SIZE_IN_BYTES\n"
+               "#define CPH_VALUE_SIZE_IN_BYTES ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_VALUE_SIZE_IN_BYTES\n\n");
+
     if (Table->Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
         BOOLEAN SharedShift;
         ULONG Shift1;
