@@ -338,7 +338,6 @@ ObserveSolve(
     return Result;
 }
 
-#ifndef PH_WINDOWS
 static
 HRESULT
 STDAPICALLTYPE
@@ -351,11 +350,15 @@ ExpireAfterWinner(
 
     Result = GraphSolve(Graph, NewGraph);
     if (Result == PH_S_USE_NEW_GRAPH_FOR_SOLVING) {
+        //
+        // No timer is armed. The sole worker will see the deadline
+        // on its next check, after accepting the first solution.
+        //
+
         Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
     }
     return Result;
 }
-#endif
 
 static
 HRESULT
@@ -371,9 +374,14 @@ RequestResizeAfterWinner(
     Context = Graph->Context;
     if (Context->NumberOfTableResizeEvents != 0) {
         if (Graph->Attempt == 1) {
-            ResizeFlagsCleared = (!Context->State.FixedAttemptsReached &&
-                                  !Context->State.MaxAttemptsReached &&
-                                  !Context->State.BestCoverageTargetValueFound);
+            ResizeFlagsCleared = (
+                !Context->State.FixedAttemptsReached &&
+                !Context->State.MaxAttemptsReached &&
+                !Context->State.BestCoverageTargetValueFound &&
+                !Context->BaselineAttempts &&
+                !Context->BaselineFileTime.AsULongLong &&
+                !Context->MostRecentSolvedAttempt
+            );
         }
         return ObserveSolve(Graph, NewGraph);
     }
@@ -390,10 +398,12 @@ RequestResizeAfterWinner(
     FirstWinnerUses16 = IsUsingAssigned16(Graph);
 
     //
-    // Simulate a manual resize overlapping publication of a stop reason.
-    // None of these flags should survive to the next generation.
+    // Set a console baseline and simulate a manual resize overlapping
+    // publication of a stop reason. Both belong to this generation.
     //
 
+    Context->BaselineAttempts = Context->Attempts;
+    Context->BaselineFileTime = Graph->SolvedTime;
     Context->State.FixedAttemptsReached = TRUE;
     Context->State.MaxAttemptsReached = TRUE;
     Context->State.BestCoverageTargetValueFound = TRUE;
@@ -461,7 +471,7 @@ WaitForPeer(
             Ready = (Context->WaitingBestGraphWorkers == 1);
             LeaveCriticalSection(&Context->BestGraphCriticalSection);
         } else if (Condition == PeerSolved) {
-            Ready = (PhLoadSolverCounter(&Graph->Context->FinishedCount) == 2);
+            Ready = (PhLoadSolverCounter(&Graph->Context->FinishedCount) >= 2);
         } else if (Condition == PeerExited) {
             Ready = (InterlockedCompareExchange(
                 &Context->RemainingSolverLoops, 0, 0
@@ -630,7 +640,11 @@ Search(
     } else if (Solve == SolveAfterPeerExit) {
         Budget = 1;
     } else if (Solve == SolveAtThreshold) {
-        Budget = 2;
+        //
+        // Projected searches cap concurrency at budget minus one.
+        //
+
+        Budget = Keys->State.HasNewProjection ? 3 : 2;
     }
     Solver16 = (Geometry->Emit16 &&
                 Geometry->NumberOfKeys <= 32767 &&
@@ -771,7 +785,8 @@ Search(
         goto End;
     }
     if (Solve == SolveAtThreshold &&
-        (Timeouts || Context->Attempts != 2 || Snapshot->Solutions != 2 ||
+        (Timeouts || Context->Attempts != Budget ||
+         Snapshot->Solutions < 2 || Snapshot->Solutions > Budget ||
          Context->State.MaxAttemptsReached ||
          Context->State.BestCoverageTargetValueFound)) {
         goto End;
@@ -1021,14 +1036,14 @@ TestGeometry(
         goto End;
     }
     if (Geometry->NumberOfKeys == 777) {
-#ifndef PH_WINDOWS
+        ULONG WasProjected = Keys->State.HasNewProjection;
+
         Result = Search(Context, Keys, Geometry,
                         BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                         ExpireAfterWinner, DeadlineAfterWinner, &Actual);
         if (Result != S_OK) {
             goto End;
         }
-#endif
 
         Result = Context->Vtbl->SetMaximumConcurrency(Context, 2);
         if (FAILED(Result)) {
@@ -1049,6 +1064,14 @@ TestGeometry(
         Result = Search(Context, Keys, Geometry,
                         BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                         SolveAtThreshold, FixedBudget, &Actual);
+        if (Result != S_OK) {
+            goto End;
+        }
+        Keys->State.HasNewProjection = TRUE;
+        Result = Search(Context, Keys, Geometry,
+                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                        SolveAtThreshold, FixedBudget, &Actual);
+        Keys->State.HasNewProjection = WasProjected;
         if (Result != S_OK) {
             goto End;
         }

@@ -564,26 +564,11 @@ GraphExpireSolveDeadline(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    SetEvent(Context->SolveTimeoutExpiredEvent);
-
-#ifndef PH_WINDOWS
-    //
-    // The compatibility pool has no timer callback.  A retained winner
-    // still needs a duration when the deadline ends a best-graph search.
-    //
-
     if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
         FindBestMemoryCoverage(Context)) {
-        EnterCriticalSection(&Context->BestGraphCriticalSection);
-        if (!StopSolving(Context)) {
-            CONTEXT_END_TIMERS(Solve);
-            SetStopSolving(Context);
-        }
-        LeaveCriticalSection(&Context->BestGraphCriticalSection);
-        return;
+        PerfectHashContextEndSolveTimers(Context);
     }
-#endif
-
+    SetEvent(Context->SolveTimeoutExpiredEvent);
     SetStopSolving(Context);
 }
 
@@ -772,51 +757,6 @@ GraphCopyShadowBits(
 #else
     memcpy(Destination, Source, sizeof(DOUBLE));
 #endif
-}
-
-FORCEINLINE
-LONGLONG
-GraphReserveBelowLimit(
-    _Inout_ volatile LONGLONG *Counter,
-    _In_ ULONG Limit
-    )
-/*++
-
-Routine Description:
-
-    Return the next one-based ordinal, or zero when the budget is full.
-    Admit at most the requested number of acyclic solutions even when
-    several threads finish peeling at the limit.
-
---*/
-{
-    LONGLONG Previous;
-
-    Previous = PhLoadSolverCounter(Counter);
-    while (Previous < Limit) {
-#ifdef PH_WINDOWS
-        LONGLONG Observed;
-
-        Observed = InterlockedCompareExchange64(Counter,
-                                                 Previous + 1,
-                                                 Previous);
-        if (Observed == Previous) {
-            return Previous + 1;
-        }
-        Previous = Observed;
-#else
-        if (__atomic_compare_exchange_n(Counter,
-                                        &Previous,
-                                        Previous + 1,
-                                        FALSE,
-                                        __ATOMIC_RELEASE,
-                                        __ATOMIC_RELAXED)) {
-            return Previous + 1;
-        }
-#endif
-    }
-
-    return 0;
 }
 
 FORCEINLINE
@@ -1087,16 +1027,23 @@ Return Value:
     // as the first solution is visible, including on a bounded search.
     //
 
-    Context->MostRecentSolvedAttempt = Graph->Attempt;
     if (GraphHasSolutionLimit(Context)) {
-        FinishedCount = GraphReserveBelowLimit(
-            &Context->FinishedCount,
-            Context->TargetNumberOfSolutions
-        );
-        if (!FinishedCount) {
+        EnterCriticalSection(&Context->SolveLimitCriticalSection);
+        if (Context->SolveDeadlineMilliseconds &&
+            GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+            GraphExpireSolveDeadline(Context);
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
+        if (Context->FinishedCount >= Context->TargetNumberOfSolutions) {
+            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+            return PH_S_GRAPH_SOLVING_STOPPED;
+        }
+        Context->MostRecentSolvedAttempt = Graph->Attempt;
+        FinishedCount = InterlockedIncrement64(&Context->FinishedCount);
+        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
     } else {
+        Context->MostRecentSolvedAttempt = Graph->Attempt;
         FinishedCount = InterlockedIncrement64(&Context->FinishedCount);
     }
 
@@ -5795,7 +5742,7 @@ SkipComparatorCheck:
     }
 
     if (StopGraphSolving && !StopSolving(Context)) {
-        CONTEXT_END_TIMERS(Solve);
+        PerfectHashContextEndSolveTimers(Context);
         SetStopSolving(Context);
     }
 
@@ -6341,6 +6288,9 @@ End:
         Context = Graph->Context;
         EnterCriticalSection(&Context->BestGraphCriticalSection);
         UpdateRunningSolutionsFoundRatio(Context);
+        if (StopSolving(Context) && Context->FinishedCount) {
+            PerfectHashContextEndSolveTimers(Context);
+        }
 
         //
         // Exhaustion closes admission only.  Finish the budget after
@@ -7184,8 +7134,8 @@ Return Value:
          FindBestMemoryCoverage(Context))) {
         Graph->Attempt = PhReserveProjectedAttempt(Context);
         if (!Graph->Attempt &&
-            !(Context->Table->Keys &&
-              Context->Table->Keys->State.HasNewProjection)) {
+            Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            FindBestMemoryCoverage(Context)) {
             Graph->Attempt = GraphRetryAfterResizeThreshold(Graph);
         }
         if (!Graph->Attempt) {
@@ -7581,7 +7531,7 @@ PhFinishProjectedAttempts(
     if (Context->FinishedCount ||
         Context->State.FixedAttemptsReached ||
         Context->State.MaxAttemptsReached) {
-        CONTEXT_END_TIMERS(Solve);
+        PerfectHashContextEndSolveTimers(Context);
     }
     return FALSE;
 }
@@ -9688,7 +9638,7 @@ SkipComparatorCheck:
     }
 
     if (StopGraphSolving && !StopSolving(Context)) {
-        CONTEXT_END_TIMERS(Solve);
+        PerfectHashContextEndSolveTimers(Context);
         SetStopSolving(Context);
     }
 

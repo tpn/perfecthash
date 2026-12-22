@@ -702,6 +702,14 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     CRITICAL_SECTION BestGraphCriticalSection;
 
+    //
+    // Serialize bounded solution and attempt reservations.  The ordinary
+    // search takes this lock only at timer completion.  Never acquire
+    // the winner lock while holding this one.
+    //
+
+    CRITICAL_SECTION SolveLimitCriticalSection;
+
     _Guarded_by_(BestGraphCriticalSection)
     struct _GRAPH *BestGraph;
 
@@ -1329,6 +1337,11 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
 
 VOID
+PerfectHashContextEndSolveTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+VOID
 ClearStopSolving(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
@@ -1707,6 +1720,30 @@ PhReserveProjectedAttempt(
     LONGLONG Previous;
     LONGLONG Finished;
 
+    //
+    // The final solution and the next attempt must be ordered together.
+    // Hold this lock only across admission, never scoring or assignment.
+    // The fixed and unlimited paths below still use a single counter.
+    //
+
+    if (GraphHasSolutionLimit(Context)) {
+        ULONGLONG Attempt;
+
+        EnterCriticalSection(&Context->SolveLimitCriticalSection);
+        Previous = PhLoadSolverCounter(&Context->Attempts);
+        Finished = PhLoadSolverCounter(&Context->FinishedCount);
+        if (StopSolving(Context) ||
+            Finished >= Context->TargetNumberOfSolutions ||
+            (Context->MaxAttempts && Previous >= Context->MaxAttempts) ||
+            (!Finished && Previous >= Context->ResizeTableThreshold)) {
+            Attempt = 0;
+        } else {
+            Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
+        }
+        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+        return Attempt;
+    }
+
     for (;;) {
 #ifdef PH_WINDOWS
         Previous = InterlockedCompareExchange64(&Context->Attempts, 0, 0);
@@ -1717,20 +1754,9 @@ PhReserveProjectedAttempt(
             (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
             return 0;
         }
-        //
-        // Recheck solution admission on every CAS retry.  Once the
-        // limiting draw has peeled, peers can finish existing draws
-        // but must not start new ones while it competes for promotion.
-        //
-
-        if (Previous >= Context->ResizeTableThreshold ||
-            GraphHasSolutionLimit(Context)) {
-            Finished = PhLoadSolverCounter(&Context->FinishedCount);
-            if ((!Finished && Previous >= Context->ResizeTableThreshold) ||
-                (GraphHasSolutionLimit(Context) &&
-                 Finished >= Context->TargetNumberOfSolutions)) {
-                return 0;
-            }
+        if (Previous >= Context->ResizeTableThreshold &&
+            !PhLoadSolverCounter(&Context->FinishedCount)) {
+            return 0;
         }
 
 #ifdef PH_WINDOWS

@@ -236,6 +236,8 @@ Routine Description:
     Context->State.MaxAttemptsReached = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;
     Context->MostRecentSolvedAttempt = 0;
+    Context->BaselineAttempts = 0;
+    Context->BaselineFileTime.AsULongLong = 0;
     Context->BestGraphShadowGeometry = 0;
     Context->BestGraphShadowValueBits = 0;
     Context->BestGraph = NULL;
@@ -249,6 +251,32 @@ Routine Description:
     Context->RunningSolutionsFoundRatio = 0.0;
     ZeroArrayInline(Context->BestGraphInfo);
     _Benign_race_end_
+}
+
+VOID
+PerfectHashContextEndSolveTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+/*++
+
+Routine Description:
+
+    The first best-graph worker to notice a deadline can finish before
+    the timer callback even starts.  Record elapsed time once per search
+    generation, regardless of which stop path runs first.
+
+--*/
+{
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+        FindBestMemoryCoverage(Context)) {
+        EnterCriticalSection(&Context->SolveLimitCriticalSection);
+        if (!Context->SolveEndCounter.QuadPart) {
+            CONTEXT_END_TIMERS(Solve);
+        }
+        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+    } else {
+        CONTEXT_END_TIMERS(Solve);
+    }
 }
 
 VOID
@@ -284,6 +312,7 @@ Routine Description:
             PerfectHashContextResetBestGraph(Context);
         }
         _Benign_race_begin_
+        Context->SolveEndCounter.QuadPart = 0;
         Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
         Context->WaitingBestGraphWorkers = 0;
         _Benign_race_end_
@@ -400,14 +429,23 @@ Return Value:
     }
 
     //
-    // Rundown can follow any failure from this point on. Initialize the
-    // lock before creating the lists and publish the allocator only once
-    // the critical section is ready to be deleted.
+    // Rundown can follow any failure from this point on. Initialize both
+    // locks before creating the lists and publish the allocator only once
+    // both critical sections are ready to be deleted.
     //
 
     if (!InitializeCriticalSectionAndSpinCount(
             &Context->BestGraphCriticalSection,
             BEST_GRAPH_CS_SPINCOUNT)) {
+        RELEASE(Allocator);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        goto Error;
+    }
+
+    if (!InitializeCriticalSectionAndSpinCount(
+            &Context->SolveLimitCriticalSection,
+            BEST_GRAPH_CS_SPINCOUNT)) {
+        DeleteCriticalSection(&Context->BestGraphCriticalSection);
         RELEASE(Allocator);
         Result = PH_E_SYSTEM_CALL_FAILED;
         goto Error;
@@ -1277,6 +1315,7 @@ Return Value:
 
     CONTEXT_FILE_WORK_TABLE_ENTRY(EXPAND_AS_RELEASE);
 
+    DeleteCriticalSection(&Context->SolveLimitCriticalSection);
     DeleteCriticalSection(&Context->BestGraphCriticalSection);
 
     RELEASE(Context->MainWorkList);
@@ -1358,9 +1397,6 @@ Return Value:
     Context->VerifyElapsedMicroseconds.QuadPart = 0;
 
     Context->FailedAttempts = 0;
-
-    Context->BaselineAttempts = 0;
-    Context->BaselineFileTime.AsULongLong = 0;
 
     Context->GraphRegisterSolvedTsxStarted = 0;
     Context->GraphRegisterSolvedTsxSuccess = 0;
@@ -1577,10 +1613,10 @@ Return Value:
 
     Context = (PPERFECT_HASH_CONTEXT)Ctx;
 
-    CONTEXT_END_TIMERS(Solve);
-    //
-    // Publish the deadline before asking the workers to stop.
-    //
+    PerfectHashContextEndSolveTimers(Context);
+
+    // Publish the deadline before workers can finish; packed state bits can
+    // lose concurrent updates from StopSolving and other worker state.
     if (!SetEvent(Context->SolveTimeoutExpiredEvent)) {
         SYS_ERROR(SetEvent);
         PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
