@@ -49,6 +49,23 @@ static void TestShortWrites()
             "Zero-length write accepted");
 }
 
+static void TestBatches(const View &Index, const std::vector<Key> &Keys)
+{
+    std::vector<Key> Inputs(1027);
+    for (size_t I = 0; I < Inputs.size(); ++I) {
+        Inputs[I] = I % 3 ? Keys[I % Keys.size()] : Key(I + 1);
+    }
+    Index.FindBatch(nullptr, 0, nullptr);
+    for (size_t N : {1, 31, 32, 33, 63, 64, 65, 95, 96, 97, 1027}) {
+        std::vector<Row> Out(N + 2, 17);
+        Index.FindBatch(Inputs.data(), N, Out.data() + 1);
+        Require(Out.front() == 17 && Out.back() == 17, "Batch overrun");
+        for (size_t I = 0; I < N; ++I) {
+            Require(Out[I + 1] == Index.Find(Inputs[I]), "Batch mismatch");
+        }
+    }
+}
+
 int main()
 {
     TestShortWrites();
@@ -72,6 +89,15 @@ int main()
         auto Bytes = Build(Keys);
         auto Copy = Bytes;
         const View Index(Copy.data(), Copy.size());
+        TestBatches(Index, Keys);
+        auto Unaligned = Bytes;
+        Unaligned.insert(Unaligned.begin(), 0);
+        TestBatches(View(Unaligned.data() + 1, Bytes.size()), Keys);
+        std::vector<Row> All(N, Miss);
+        Index.FindBatch(Keys.data(), N, All.data());
+        for (size_t I = 0; I < N; ++I) {
+            Require(All[I] == I, "Wrong batch ordinal");
+        }
         for (const auto &Pair : Oracle) {
             Require(Index.Find(Pair.first) == Pair.second, "Wrong ordinal");
         }
@@ -97,6 +123,7 @@ int main()
         std::fill(Corrupt.begin() + sizeof(Header),
                   Corrupt.begin() + Index.L.Keys, 0xff);
         const View Broken(Corrupt.data(), Corrupt.size());
+        TestBatches(Broken, Keys);
         for (auto K : Keys) {
             const Row Result = Broken.Find(K);
             Require(Result == Miss || Keys.at(Result) == K, "Bad remap");
@@ -110,6 +137,7 @@ int main()
                         &Invalid, sizeof(Invalid));
         }
         const View BadIndex(BadRows.data(), BadRows.size());
+        TestBatches(BadIndex, Keys);
         for (auto K : Keys) {
             Require(BadIndex.Find(K) == Miss, "Invalid row id");
         }

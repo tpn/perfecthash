@@ -8,22 +8,33 @@
 
 namespace persistent {
 
+struct LiveTable {
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+        Context{nullptr, PhOnlineJitClose};
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        Handle{nullptr, PhOnlineJitReleaseTable};
+
+    explicit LiveTable(const std::vector<Key> &Keys)
+    {
+        CheckHost();
+        Require(!Keys.empty() && Keys.size() <= UINT32_MAX, "Invalid key count");
+        Require(PhOnlineJitGetHashAbiVersion() == PH_ONLINE_JIT_HASH_ABI_VERSION,
+                "Mismatched SDK");
+        PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
+        Require(!PhOnlineJitOpen(&Raw), "Cannot open PerfectHash");
+        Context.reset(Raw);
+        PH_ONLINE_JIT_TABLE *Table = nullptr;
+        Require(!PhOnlineJitCreateTable64Ex(Raw, PhOnlineJitHashMultiplyShiftR,
+                    Keys.data(), Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                    &Table), "Cannot build index. Check for duplicate keys.");
+        Handle.reset(Table);
+    }
+};
+
 inline std::vector<uint8_t> Build(const std::vector<Key> &Keys)
 {
-    CheckHost();
-    Require(!Keys.empty() && Keys.size() <= UINT32_MAX, "Invalid key count");
-    Require(PhOnlineJitGetHashAbiVersion() == PH_ONLINE_JIT_HASH_ABI_VERSION,
-            "Mismatched SDK");
-    PH_ONLINE_JIT_CONTEXT *Context = nullptr;
-    Require(!PhOnlineJitOpen(&Context), "Cannot open PerfectHash");
-    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
-        Owner(Context, PhOnlineJitClose);
-    PH_ONLINE_JIT_TABLE *Table = nullptr;
-    Require(!PhOnlineJitCreateTable64Ex(Context, PhOnlineJitHashMultiplyShiftR,
-                Keys.data(), Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
-                &Table), "Cannot build index. Check for duplicate keys.");
-    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
-        Guard(Table, PhOnlineJitReleaseTable);
+    const LiveTable Live(Keys);
+    auto *Table = Live.Handle.get();
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR D{};
     D.SizeOfStruct = sizeof(D);
     Require(!PhOnlineJitGetCudaTableDescriptor(Table, &D) &&

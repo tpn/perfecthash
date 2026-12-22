@@ -197,6 +197,10 @@ endif()
 option(PH_WITH_CUDA "Build the CUDA reader" OFF)
 option(PH_WITH_CUFILE "Enable cuFile reads on Linux" OFF)
 option(PH_WITH_ABSL "Build the CPU comparison with Abseil" OFF)
+option(PH_TEST_D32 "Exercise the native D32 benchmark (requires PH_WITH_ABSL)" OFF)
+if(PH_TEST_D32 AND NOT PH_WITH_ABSL)
+    message(FATAL_ERROR "PH_TEST_D32 requires PH_WITH_ABSL")
+endif()
 set(CUCO_ROOT "" CACHE PATH "Optional cuCollections source tree")
 set(CCCL_ROOT "" CACHE PATH "Optional CCCL source tree for cuCollections")
 
@@ -296,18 +300,24 @@ endif()
 
 if((native_tests AND TARGET bench) OR (gpu_tests AND TARGET bench-gpu))
     find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
-    function(test_comparison target stored runtime)
+    function(test_comparison name target stored runtime)
         add_dependencies(${target} dictionary)
-        add_test(NAME dictionary.${target} COMMAND "${Python3_EXECUTABLE}" -B
+        add_test(NAME dictionary.${name} COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_bench.py" $<TARGET_FILE:dictionary>
             $<TARGET_FILE:${target}> ${stored} ${runtime}
             "${PH_TEST_SCRATCH}" ${ARGN})
     endfunction()
     if(TARGET bench)
-        test_comparison(bench mmap absl ${native_only})
+        test_comparison(bench bench mmap absl ${native_only})
+        test_comparison(batch bench mmap-batch absl-prefetch ${native_only})
+        if(PH_TEST_D32)
+            test_comparison(sdk-d32 bench mmap-batch sdk-d32 ${native_only})
+            set_tests_properties(dictionary.sdk-d32 PROPERTIES
+                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        endif()
     endif()
     if(gpu_tests AND TARGET bench-gpu)
-        test_comparison(bench-gpu dma cuco5 ${gpu_only})
+        test_comparison(bench-gpu bench-gpu dma cuco5 ${gpu_only})
     endif()
 endif()
 
