@@ -532,7 +532,10 @@ window.Quarto = {
 <span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>    <span class="co"># Write batch results directly into a preallocated uint32 buffer without list allocation</span></span>
 <span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>    out <span class="op">=</span> array(<span class="st">"I"</span>, [<span class="dv">0</span>]) <span class="op">*</span> <span class="bu">len</span>(keys)</span>
-<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    table.index_into(<span class="bu">memoryview</span>(keys), <span class="bu">memoryview</span>(out))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    table.index_many(keys, out<span class="op">=</span>out)</span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    table.lookup_exact_many(array(<span class="st">"I"</span>, [<span class="dv">35</span>, <span class="dv">36</span>]), out<span class="op">=</span>out)</span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> out[<span class="dv">0</span>] <span class="op">==</span> single_slot <span class="kw">and</span> out[<span class="dv">1</span>] <span class="op">==</span> <span class="bn">0xFFFFFFFF</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Use <code>index_many</code> when all probes are members. For possible misses, <code>lookup_exact_many</code> checks the original key and writes <code>0xFFFFFFFF</code> on a miss. Use aligned, one-dimensional, contiguous buffers in native byte order. Match the input type to the table’s key width (uint32 or uint64). Pass a separate writable uint32 buffer as <code>out=</code> to avoid allocating a result list. It needs at least one element per probe.</p>
 <section id="choosing-chm01-vs.-pilot_mphf-in-python" class="level3">
 <h3 class="anchored" data-anchor-id="choosing-chm01-vs.-pilot_mphf-in-python">Choosing <code>chm01</code> vs.&nbsp;<code>pilot_mphf</code> in Python</h3>
 <table class="caption-top table">
@@ -550,7 +553,7 @@ window.Quarto = {
 </thead>
 <tbody>
 <tr class="odd">
-<td>Typical memory</td>
+<td>Typical index memory</td>
 <td>~33–68 bits/key (<code>fast_range=True</code>)</td>
 <td><strong>~2.65–2.68 bits/key</strong></td>
 </tr>
@@ -571,6 +574,7 @@ window.Quarto = {
 </tr>
 </tbody>
 </table>
+<p>The table sizes above and the <code>table_size_bytes</code> and <code>bits_per_key</code> properties measure the index. By default Python also stores packed verification entries for exact lookups. Budget another 8 bytes per uint32 key or 16 bytes per uint64 key. Use <code>exact=False</code> for an index-only table if all probes are members.</p>
 </section>
 <section id="table-metadata-properties" class="level3">
 <h3 class="anchored" data-anchor-id="table-metadata-properties">Table metadata properties</h3>
