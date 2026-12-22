@@ -11,7 +11,8 @@ Abstract:
 
     Verify that a static OnlineCore consumer can catch a Windows exception
     before the first PerfectHash context initializes the native runtime.
-    Opening the runtime must not alter the process token.
+    Opening the runtime must not alter the process token. A single-solver
+    build must apply its cap before requesting any main pool workers.
 
 --*/
 
@@ -19,6 +20,45 @@ Abstract:
 #include <PerfectHash/PerfectHashOnlineJit.h>
 
 #define TEST_EXCEPTION 0xE0000001UL
+
+typedef BOOL (WINAPI *PSET_MINIMUM)(PTP_POOL, DWORD);
+
+static DWORD MainRequests;
+
+static
+BOOL
+WINAPI
+CheckMinimum(
+    _In_ PTP_POOL Pool,
+    _In_ DWORD Count
+    )
+{
+    PSET_MINIMUM SetMinimum;
+
+    //
+    // The main pool needs one solver plus console and timer capacity.
+    // The Finished and Error pools request one worker each.
+    //
+
+    if (Count > 3) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    if (Count == 3) {
+        MainRequests++;
+    }
+
+    SetMinimum = (PSET_MINIMUM)GetProcAddress(GetModuleHandleW(L"kernel32"),
+                                              "SetThreadpoolThreadMinimum");
+    return SetMinimum && SetMinimum(Pool, Count);
+}
+
+//
+// Supply the x64 import pointer only in this test executable. The wrapper
+// resolves the system function directly so it cannot recurse.
+//
+
+PSET_MINIMUM __imp_SetThreadpoolThreadMinimum = CheckMinimum;
 
 static
 BOOL
@@ -74,6 +114,9 @@ main(
     )
 {
     PH_ONLINE_JIT_CONTEXT *Context = NULL;
+    PH_ONLINE_JIT_TABLE *Table = NULL;
+    uint32_t Keys[128];
+    ULONG Index;
     BOOL Before;
     BOOL During;
     BOOL After;
@@ -91,7 +134,24 @@ main(
             return 2;
         }
         Success = QueryLockMemoryPrivilege(&During);
+        for (Index = 0; Index < ARRAYSIZE(Keys); Index++) {
+            Keys[Index] = Index * 2654435761UL;
+        }
+        if (PhOnlineJitSetMaxConcurrency(Context, 1) < 0 ||
+            PhOnlineJitCreateTable32Ex(Context,
+                                       PhOnlineJitHashMultiplyShiftRX,
+                                       Keys,
+                                       ARRAYSIZE(Keys),
+                                       PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
+                                       &Table) < 0 || !Table) {
+            PhOnlineJitClose(Context);
+            return 5;
+        }
+        PhOnlineJitReleaseTable(Table);
         PhOnlineJitClose(Context);
+        if (MainRequests != 1) {
+            return 6;
+        }
         if (!Success || !QueryLockMemoryPrivilege(&After) ||
             Before != During || Before != After) {
             return 4;

@@ -73,6 +73,20 @@ endif()
 string(REPLACE "${arm_cleanup}" "" create "${create}")
 string(REPLACE "${install_tls}" "${install_tls}\n    ${arm_cleanup}" create "${create}")
 string(REPLACE "#include \"stdafx.h\"" "#include <PerfectHash/stdafx.h>" create "${create}")
+if(WIN32)
+    # Defer the main pool minimum until both concurrency caps are known.
+    # Call the setter even when zero selects the processor-count default.
+    set(explicit_cap "if (MaximumConcurrency > 0) {")
+    set(clamp "if (MaximumConcurrency > DefaultMaximumConcurrency) {")
+    string(FIND "${create}" "${explicit_cap}" first)
+    string(FIND "${create}" "${clamp}" last)
+    if(first LESS 0 OR last LESS_EQUAL first)
+        message(FATAL_ERROR "Cannot identify the Windows solver concurrency cap")
+    endif()
+    string(REPLACE "${explicit_cap}" "{" create "${create}")
+    string(REPLACE "${clamp}" "if (MaximumConcurrency == 0 ||\n                MaximumConcurrency > DefaultMaximumConcurrency) {"
+           create "${create}")
+endif()
 set(create_copy "${CMAKE_CURRENT_BINARY_DIR}/OnlineCreateRust.c")
 file(CONFIGURE OUTPUT "${create_copy}" CONTENT "@create@" @ONLY)
 list(REMOVE_ITEM sources PerfectHashOnlineCreate.c)
@@ -167,6 +181,20 @@ if(WIN32)
     # unused file pool (and one worker per CPU) that Windows rundown never
     # closes. Priority setters still need an initialized callback environment.
     file(READ "${rtl_dir}/PerfectHashContext.c" context)
+    # Reserve no workers on the main pool until OnlineCreateRust.c calls
+    # SetMaximumConcurrency. Leave that setter and both helper pools intact.
+    set(eager [=[    if (!SetThreadpoolThreadMinimum(Threadpool, ThreadpoolConcurrency)) {
+        SYS_ERROR(SetThreadpoolThreadMinimum);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        goto Error;
+    }
+
+]=])
+    string(FIND "${context}" "${eager}" pos)
+    if(pos LESS 0)
+        message(FATAL_ERROR "Cannot identify the initial Windows worker reservation")
+    endif()
+    string(REPLACE "${eager}" "" context "${context}")
     # An embedding application owns its console and may have no standard
     # handles. Chm01 skips ReadConsoleInput and FlushConsoleInputBuffer
     # when InputHandle is NULL. OnlineJit always requests quiet solves.

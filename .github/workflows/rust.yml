@@ -148,9 +148,10 @@ jobs:
           }
           check_memset
           # GNU ld needs the local static C++ runtime after both archives.
-          cp "$(g++ -print-file-name=libstdc++.a)" "$PERFECTHASH_LIB_DIR/libstdc++.a"
-          RUSTFLAGS="-C link-arg=-fuse-ld=bfd" check_memset
-          rm "$PERFECTHASH_LIB_DIR/libstdc++.a"
+          # A private name prevents fallback to the system runtime.
+          cp "$(g++ -print-file-name=libstdc++.a)" "$PERFECTHASH_LIB_DIR/libph_local_cxx.a"
+          CXXSTDLIB=ph_local_cxx RUSTFLAGS="-C link-arg=-fuse-ld=bfd" check_memset
+          rm "$PERFECTHASH_LIB_DIR/libph_local_cxx.a"
           # Two assembly candidates share one core. A second build while
           # the preferred companion is broken must retain its file watch.
           preferred="$PERFECTHASH_LIB_DIR/libPerfectHashAsm.a"
@@ -495,13 +496,24 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$sdk/probe.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Exercise the CRT check independently of the upstream SEH override.
+          $env:PERFECTHASH_PREFIX = $sdk
+          Move-Item "$sdk/lib/PerfectHashAsm.lib" "$sdk/pages.lib"
+          ml64 /nologo /c /I../include/PerfectHash "/Fo$sdk/memset.obj" ../src/PerfectHash/memset_x64.asm
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          lib.exe /nologo "/OUT:$sdk/lib/PerfectHashAsm.lib" "$sdk/pages.lib" "$sdk/memset.obj"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
+          if (!$LASTEXITCODE -or $log -notmatch 'Custom memset') {
+            throw "Expected rejection of the CRT replacement. $log"
+          }
+          Move-Item -Force "$sdk/pages.lib" "$sdk/lib/PerfectHashAsm.lib"
           # An unusable adjacent archive must not hide the valid one in lib.
           Set-Content "$lib/PerfectHashAsm.lib" 'stale'
           # In a managed SDK, watch even malformed Core candidates.
           New-Item -ItemType Directory -Path "$sdk/conda-meta"
           $preferred = "$sdk/lib/PerfectHashOnlineCore.lib"
           Set-Content $preferred 'stale'
-          $env:PERFECTHASH_PREFIX = $sdk
           cargo +stable test --workspace
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           function Test-CoreFreshness([bool] $expected) {

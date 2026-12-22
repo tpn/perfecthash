@@ -104,7 +104,10 @@ exit. Some external SDKs leave a pointer to stack storage in thread-local
 state on early creation failures, including invalid concurrency overrides.
 With these SDKs, isolate CHM creation on a fresh worker thread and join it
 before releasing handles on another thread. The safe crate does this for
-external SDKs. The bundled Windows build also skips the unused file pool.
+external SDKs. The bundled Windows build skips the unused file pool and
+reserves main pool workers after applying the CHM concurrency cap. Windows
+adds two slots for callbacks and uses separate error and completion pools.
+Older SDKs may reserve workers for all processors before applying the cap.
 External Windows SDKs that allocate this pool without closing it can leak
 resources on repeated CHM builds. Use the bundled build or a corrected SDK.
 
