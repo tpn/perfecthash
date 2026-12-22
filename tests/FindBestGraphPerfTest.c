@@ -1361,6 +1361,40 @@ Search(
             Cycles.QuadPart != Context->SolveElapsedCycles.QuadPart) {
             goto End;
         }
+
+        //
+        // Replay the accepted winner with a one-solution cap and
+        // attempts to spare. Neither a late timer nor a queued worker
+        // can stop the clock during assignment. A console finish can
+        // then cancel a callback, leaving the coordinator to stop it.
+        //
+
+        Context->FixedAttempts = 0;
+        Context->MaxAttempts = Budget;
+        Context->TargetNumberOfSolutions = 1;
+        ClearStopSolving(Context);
+        Context->RemainingSolverLoops = 1;
+        if (!ResetEvent(Context->ShutdownEvent) ||
+            !ResetEvent(Context->SolveTimeoutExpiredEvent) ||
+            PerfectHashContextExpireSolve(Context) ||
+            !SetEvent(Context->SolveTimeoutExpiredEvent)) {
+            goto End;
+        }
+        SetStopSolving(Context);
+        if (Context->SolveEndCounter.QuadPart ||
+            !SetEvent(Context->ShutdownEvent)) {
+            goto End;
+        }
+        SetStopSolving(Context);
+        Context->RemainingSolverLoops = 0;
+        Context->TargetNumberOfSolutions = 0;
+        Context->MaxAttempts = 0;
+        Context->FixedAttempts = Budget;
+        if (!Context->SolveEndCounter.QuadPart ||
+            !ResetEvent(Context->ShutdownEvent) ||
+            !ResetEvent(Context->SolveTimeoutExpiredEvent)) {
+            goto End;
+        }
     }
 
     ZeroStructPointerInline(Snapshot);

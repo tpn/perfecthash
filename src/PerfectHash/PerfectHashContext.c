@@ -358,8 +358,14 @@ Routine Description:
             WAIT_TIMEOUT) {
         BOOLEAN Complete;
         BOOLEAN LateTimeout;
+        BOOLEAN SolutionLimitReached;
 
-        Complete = PerfectHashContextBudgetComplete(Context);
+        SolutionLimitReached = (
+            GraphHasSolutionLimit(Context) &&
+            Context->FinishedCount >= Context->TargetNumberOfSolutions
+        );
+        Complete = (SolutionLimitReached ||
+                    PerfectHashContextBudgetComplete(Context));
         if (Expired && (Complete || Context->SolveEndCounter.QuadPart)) {
             LeaveCriticalSection(&Context->SolveLimitCriticalSection);
             return FALSE;
@@ -382,9 +388,14 @@ Routine Description:
         //
         // Acceptance precedes assignment. Close admission immediately,
         // but leave the clock running until the winner is ready.
+        // An explicit console finish is different. The coordinator
+        // repeats the stop after shutdown and can then cancel queued
+        // callbacks, so this may be the final stop request.
         //
 
-        DeferTimer = (LateTimeout && !LastCallback);
+        DeferTimer = (LateTimeout && !LastCallback &&
+                      WaitForSingleObject(Context->ShutdownEvent, 0) !=
+                          WAIT_OBJECT_0);
         if (LastCallback && Complete &&
             (!StopSolving(Context) || LateTimeout)) {
             if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
@@ -399,9 +410,7 @@ Routine Description:
             // event without changing the reason for completion.
             //
 
-            if (!Context->State.RankingStopped &&
-                !(GraphHasSolutionLimit(Context) &&
-                  Context->FinishedCount >= Context->TargetNumberOfSolutions)) {
+            if (!Context->State.RankingStopped && !SolutionLimitReached) {
                 if (Context->FixedAttempts) {
                     Context->State.FixedAttemptsReached = TRUE;
                 } else {
@@ -413,14 +422,18 @@ Routine Description:
     if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
         PerfectHashContextCloseAttemptCursor(Context);
     }
+
+    //
+    // The console checks the stop flag as soon as the timeout wakes it.
+    //
+
+    if (RequestStop) {
+        InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
+    }
     if (Expired && !SetEvent(Context->SolveTimeoutExpiredEvent)) {
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
         SYS_ERROR(SetEvent);
         PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
-    }
-
-    if (RequestStop) {
-        InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
     }
 
     if (!DeferTimer &&
