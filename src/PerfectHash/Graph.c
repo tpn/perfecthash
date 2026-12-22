@@ -913,6 +913,7 @@ Return Value:
     PGRAPH_INFO Info;
     ULONG NumberOfKeys;
     LONGLONG FinishedCount;
+    volatile LONGLONG *FailureCounter;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_CONTEXT Context;
     BOOLEAN DebugCudaSolve;
@@ -943,20 +944,19 @@ Return Value:
     if (FAILED(Result)) {
 
         //
-        // If the failure was due to a vertex collision, increment the counter
-        // and jump to the failure handler (which results in the status code
-        // PH_S_CONTINUE_GRAPH_SOLVING ultimately being returned).  Likewise
-        // for GPU warp vertex collisions.
+        // Count the failure category and the failed draw together
+        // after checking the deadline. This also handles GPU warp
+        // vertex collisions.
         //
         // For any other reason, the error is considered fatal and graph solving
         // should stop.
         //
 
         if (Result == PH_E_GRAPH_VERTEX_COLLISION_FAILURE) {
-            InterlockedIncrement64(&Context->VertexCollisionFailures);
+            FailureCounter = &Context->VertexCollisionFailures;
             goto Failed;
         } else if (Result == PH_E_GRAPH_GPU_WARP_VERTEX_COLLISION_FAILURE) {
-            InterlockedIncrement64(&Context->WarpVertexCollisionFailures);
+            FailureCounter = &Context->WarpVertexCollisionFailures;
             goto Failed;
         }
 
@@ -1002,7 +1002,7 @@ Return Value:
             goto End;
         }
 
-        InterlockedIncrement64(&Context->CyclicGraphFailures);
+        FailureCounter = &Context->CyclicGraphFailures;
         goto Failed;
     }
 
@@ -1195,6 +1195,7 @@ Failed:
         PerfectHashContextExpireSolve(Context);
         return PH_S_GRAPH_SOLVING_STOPPED;
     }
+    InterlockedIncrement64(FailureCounter);
     InterlockedIncrement64(&Context->FailedAttempts);
 
     return PH_S_CONTINUE_GRAPH_SOLVING;
@@ -6120,6 +6121,20 @@ Return Value:
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(GraphEnterSolvingLoop_GraphLocked, Result);
         PH_RAISE(Result);
+    }
+
+    //
+    // A queued CPU worker may arrive after the last draw was
+    // reserved. Skip its allocation but retire it normally. On
+    // Windows, LoadInfo would have attached the context here.
+    // A temporary resize threshold alone cannot close admission.
+    //
+
+    if (!IsCuGraph(Graph) && IsGraphInfoSet(Graph) &&
+        GraphRetainsCpuWinner(Graph->Info->Context) &&
+        GraphBudgetExhausted(Graph->Info->Context)) {
+        Graph->Context = Graph->Info->Context;
+        goto End;
     }
 
     //

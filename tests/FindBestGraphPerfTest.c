@@ -55,6 +55,7 @@ typedef enum _SEARCH_MODE {
     SolutionLimit,
     DeadlineAfterWinner,
     DeadlineAfterFailure,
+    DeadlineDuringFailure,
     ResizeAfterWinner
 } SEARCH_MODE;
 
@@ -287,6 +288,7 @@ static PGRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE OriginalCoverage;
 static BOOLEAN FirstWinnerUses16;
 static BOOLEAN ResizeFlagsCleared;
 static BOOLEAN UnexpectedAdmission;
+static BOOLEAN ExpireAtPeel;
 static ULONG Attempts;
 static LONG Assignments;
 static LONG Registrations;
@@ -442,14 +444,16 @@ RejectDraw(
     _In_ PGRAPH Graph
     )
 {
-    UNREFERENCED_PARAMETER(Graph);
+    if (ExpireAtPeel) {
+        Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
+    }
     return PH_E_GRAPH_CYCLIC_FAILURE;
 }
 
 static
 HRESULT
 STDAPICALLTYPE
-ExpireAfterFailure(
+FailAtDeadline(
     _In_ PGRAPH Graph,
     _Inout_ PGRAPH *NewGraph
     )
@@ -458,14 +462,17 @@ ExpireAfterFailure(
     PGRAPH_IS_ACYCLIC Original;
 
     //
-    // The only draw failed within the budget. Simulate preemption
-    // between its completion and the next iteration of the loop.
+    // Expire either during the peel or after the failed draw but
+    // before the next iteration of the loop.
     //
 
     Original = Graph->Vtbl->IsAcyclic;
     Graph->Vtbl->IsAcyclic = RejectDraw;
     Result = GraphSolve(Graph, NewGraph);
     Graph->Vtbl->IsAcyclic = Original;
+    if (ExpireAtPeel) {
+        return Result;
+    }
     Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
     if (PerfectHashContextExpireSolve(Graph->Context) ||
         WaitForSingleObject(Graph->Context->SolveTimeoutExpiredEvent, 0) !=
@@ -623,6 +630,7 @@ RequestResizeAfterWinner(
 //
 
 typedef enum _PEER_WAIT {
+    PeerEntered,
     PeerAtPeel,
     PeerAtResize,
     PeerExited,
@@ -630,6 +638,7 @@ typedef enum _PEER_WAIT {
     PeerSolved
 } PEER_WAIT;
 
+static volatile LONG Entries;
 static volatile LONG Peels;
 static volatile LONG ResizeWriters;
 static volatile LONG ResizeFailures;
@@ -648,7 +657,9 @@ WaitForPeer(
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
 
     for (;;) {
-        if (Condition == PeerAtResize) {
+        if (Condition == PeerEntered) {
+            Ready = (InterlockedCompareExchange(&Entries, 0, 0) == 2);
+        } else if (Condition == PeerAtResize) {
             Ready = (InterlockedCompareExchange(&ResizeWriters, 0, 0) >= 2);
         } else if (Condition == PeerAtThreshold) {
             EnterCriticalSection(&Context->BestGraphCriticalSection);
@@ -678,6 +689,31 @@ WaitForPeer(
         usleep(1000);
 #endif
     }
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+DelaySecondWorker(
+    _In_ PGRAPH Graph
+    )
+{
+    //
+    // Let one worker complete its failed draw. The other observes
+    // the deadline before LoadInfo, just as the compatibility callback
+    // does when starting late. Both callbacks must retire.
+    //
+
+    Graph->Context = Graph->Info->Context;
+    if (InterlockedIncrement(&Entries) == 1) {
+        WaitForPeer(Graph, PeerEntered);
+        return GraphEnterSolvingLoop(Graph);
+    }
+    WaitForPeer(Graph, PeerExited);
+    if (GraphShouldWeContinueTryingToSolve(Graph)) {
+        InterlockedIncrement(&Timeouts);
+    }
+    return S_OK;
 }
 
 static
@@ -852,6 +888,7 @@ Search(
     DOUBLE Ratio;
     LONG ExpectedAssignments;
     PGRAPH_SOLVE OriginalSolve;
+    PGRAPH_ENTER_SOLVING_LOOP OriginalEnter;
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
@@ -869,7 +906,7 @@ Search(
     //
 
     Budget = Resize ? 128 : FIXED_ATTEMPTS;
-    if (Solve == SolveAfterPeerExit || Mode == DeadlineAfterFailure) {
+    if (Solve == SolveAfterPeerExit || Solve == FailAtDeadline) {
         Budget = 1;
     } else if (Mode == SolutionLimit) {
         Budget = (Geometry->NumberOfKeys == 35000) ? 5 : 2;
@@ -981,6 +1018,12 @@ Search(
     FullScans = 0;
     Timestamps = 0;
     FirstAssignmentElapsed = 0;
+    ExpireAtPeel = (Mode == DeadlineDuringFailure);
+    Entries = 0;
+    OriginalEnter = GraphInterface.EnterSolvingLoop;
+    if (Mode == DeadlineAfterFailure && Context->MaximumConcurrency == 2) {
+        GraphInterface.EnterSolvingLoop = DelaySecondWorker;
+    }
     OriginalSolve = GraphInterface.Solve;
     GraphInterface.Solve = (Mode == ResizeAfterWinner &&
                             Solve == ObserveSolve) ?
@@ -994,8 +1037,22 @@ Search(
                                  &Flags,
                                  &Create);
     GraphInterface.Solve = OriginalSolve;
+    GraphInterface.EnterSolvingLoop = OriginalEnter;
+    if (Mode == DeadlineDuringFailure) {
+        if (Result != PH_I_SOLVE_TIMEOUT_EXPIRED ||
+            Context->State.FixedAttemptsReached || Context->Attempts != 1 ||
+            Context->FailedAttempts || Context->CyclicGraphFailures ||
+            Context->VertexCollisionFailures || Context->FinishedCount) {
+            fprintf(stderr, "Expired draw affected the failure counts\n");
+            Result = E_UNEXPECTED;
+        } else {
+            Result = S_OK;
+        }
+        goto End;
+    }
     if (Mode == DeadlineAfterFailure) {
-        if (UnexpectedAdmission ||
+        if (UnexpectedAdmission || Timeouts ||
+            (Context->MaximumConcurrency == 2 && Entries != 2) ||
             Result != PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ||
             !Context->State.FixedAttemptsReached ||
             Context->Attempts != 1 || Context->FailedAttempts != 1 ||
@@ -1285,10 +1342,32 @@ CheckLimits(
     }
     Result = Search(Context, Keys, Geometry,
                     BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                    ExpireAfterFailure, DeadlineAfterFailure, &Actual);
+                    FailAtDeadline, DeadlineDuringFailure, &Actual);
     if (Result != S_OK) {
         return Result;
     }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    FailAtDeadline, DeadlineAfterFailure, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+
+    //
+    // A stop for resize ends one generation. Its timestamp must not
+    // mask a timer that fires while draining at the resize limit.
+    //
+
+    if (!SetEvent(Context->TryLargerTableSizeEvent) ||
+        !PerfectHashContextExpireSolve(Context) ||
+        WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
+            WAIT_OBJECT_0 ||
+        !ResetEvent(Context->SolveTimeoutExpiredEvent) ||
+        !ResetEvent(Context->TryLargerTableSizeEvent)) {
+        fprintf(stderr, "Timeout lost during resize\n");
+        return E_UNEXPECTED;
+    }
+
     Result = Search(Context, Keys, Geometry,
                     BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                     ExpireAfterWinner, DeadlineAfterWinner, &Actual);
@@ -1298,6 +1377,12 @@ CheckLimits(
 
     Result = Context->Vtbl->SetMaximumConcurrency(Context, 2);
     if (FAILED(Result)) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    FailAtDeadline, DeadlineAfterFailure, &Actual);
+    if (Result != S_OK) {
         return Result;
     }
     Result = Search(Context, Keys, Geometry,

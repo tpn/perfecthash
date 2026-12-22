@@ -298,6 +298,8 @@ Routine Description:
 
 --*/
 {
+    BOOLEAN LastCallback;
+
     //
     // Standalone graph registration has no live solve, admission lock
     // or timer.  Setup can also fail before the timers start.  Both
@@ -312,44 +314,54 @@ Routine Description:
     }
 
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
-    if (Expired) {
-        if (GraphRetainsCpuWinner(Context) &&
-            (Context->SolveEndCounter.QuadPart ||
-             PerfectHashContextBudgetComplete(Context))) {
+
+    //
+    // A resize ends only this generation. The timer remains live
+    // through the drain, including at the last allowed resize.
+    //
+
+    LastCallback = (RequestStop && !Expired &&
+                    !InterlockedCompareExchange(&Context->RemainingSolverLoops,
+                                                0,
+                                                0));
+    if ((Expired || (LastCallback && Context->SolveDeadlineMilliseconds)) &&
+        GraphRetainsCpuWinner(Context) &&
+        !Context->State.UserRequestedResize &&
+        WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
+            WAIT_TIMEOUT) {
+        BOOLEAN Complete;
+
+        Complete = PerfectHashContextBudgetComplete(Context);
+        if (Expired && (Complete || Context->SolveEndCounter.QuadPart)) {
             LeaveCriticalSection(&Context->SolveLimitCriticalSection);
             return FALSE;
         }
-        if (!SetEvent(Context->SolveTimeoutExpiredEvent)) {
-            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-            SYS_ERROR(SetEvent);
-            PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
-        }
-    }
-    if (RequestStop && !Expired && GraphRetainsCpuWinner(Context) &&
-        !InterlockedCompareExchange(&Context->RemainingSolverLoops, 0, 0) &&
-        Context->SolveDeadlineMilliseconds &&
-        !PhLoadSolverCounter(&Context->FinishedCount) &&
-        PerfectHashContextBudgetComplete(Context) &&
-        WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
-            WAIT_OBJECT_0) {
+
         //
-        // On Windows a queued callback can notice a deadline before
-        // entering the graph loop. It sets the event directly. The
-        // last callback always stops after decrementing the loop
-        // count. Restore the completed no-winner result here, before
-        // the coordinator joins that callback and checks the event.
+        // A late callback may skip GraphEnterSolvingLoop entirely.
+        // Both coordinators stop after the last callback decrements
+        // RemainingSolverLoops. Recover a completed budget here even
+        // if the compatibility worker correctly omitted the timeout
+        // signal. A Windows callback can set that event directly.
         //
 
-        if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
-            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-            SYS_ERROR(ResetEvent);
-            PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+        if (!Expired && Complete) {
+            if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
+                LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+                SYS_ERROR(ResetEvent);
+                PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+            }
+            if (Context->FixedAttempts) {
+                Context->State.FixedAttemptsReached = TRUE;
+            } else {
+                Context->State.MaxAttemptsReached = TRUE;
+            }
         }
-        if (Context->FixedAttempts) {
-            Context->State.FixedAttemptsReached = TRUE;
-        } else {
-            Context->State.MaxAttemptsReached = TRUE;
-        }
+    }
+    if (Expired && !SetEvent(Context->SolveTimeoutExpiredEvent)) {
+        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+        SYS_ERROR(SetEvent);
+        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
     }
     if (RequestStop) {
         InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
