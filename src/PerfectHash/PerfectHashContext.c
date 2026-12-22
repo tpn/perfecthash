@@ -133,6 +133,52 @@ Return Value:
 }
 
 
+LONGLONG
+PerfectHashContextGetCsvRowSize(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG PathChars,
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters,
+    _In_ BOOLEAN FindBestGraph
+    )
+{
+    ULONG Index;
+    LONGLONG Size;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
+
+    //
+    // Budget fixed columns in bytes, independent of host page size.
+    // Allow 20 bytes per integer and 350 per fixed-point double. The
+    // standard rows have fewer than 140 integers and 12 doubles. Best
+    // rows have fewer than 1,600 integers and 43 doubles. Leave room
+    // for separators, hex, bitmaps, names and timestamps.
+    //
+
+    Size = FindBestGraph ? 52 * 1024 : 8 * 1024;
+
+    //
+    // Include the identifier and the full path separately. Each UTF-16
+    // unit needs at most three UTF-8 bytes, even allowing for doubled
+    // quotes. Include delimiters for path, command line and remark.
+    //
+
+    Size += PathChars + 3 * (LONGLONG)PathChars + 6;
+    Size += 3 * (LONGLONG)wcslen(Context->CommandLineW);
+    if (Parameters && Parameters->Params) {
+        Param = Parameters->Params;
+        for (Index = 0;
+             Index < Parameters->NumberOfElements;
+             Index++, Param++) {
+            if (Param->Id == TableCreateParameterRemarkId) {
+                Size += 3 * (Param->AsUnicodeString.Length / sizeof(WCHAR));
+            } else if (IsSeedMaskCountParameter(Param->Id)) {
+                Size += Param->AsSeedMaskCounts.CountsString.Length /
+                        sizeof(WCHAR);
+            }
+        }
+    }
+    return Size;
+}
+
 //
 // Extractors may be used separately from creation. Keep an owned copy
 // for subsequent CSV and generated output, including after ArgvA frees
@@ -195,7 +241,20 @@ PerfectHashContextSaveCommandLine(
     PRTL Rtl = Context->Rtl;
 #endif
 
-    Count = wcslen(CommandLine) + 1;
+    //
+    // The command saved by either create API must fit the Windows
+    // UNICODE_STRING byte count including its terminator, even where
+    // WCHAR is wider. It occupies a single line in generated source.
+    //
+
+    for (Count = 0; CommandLine[Count]; Count++) {
+        if (Count >= UINT16_MAX / sizeof(USHORT) - 1 ||
+            CommandLine[Count] == L'\r' || CommandLine[Count] == L'\n') {
+            return E_INVALIDARG;
+        }
+    }
+    Count++;
+
     Copy = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(WCHAR));
     if (!Copy) {
         return E_OUTOFMEMORY;

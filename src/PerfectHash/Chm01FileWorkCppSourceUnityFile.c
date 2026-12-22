@@ -132,12 +132,9 @@ PrepareCppSourceUnityFileChm01(
     OUTPUT_RAW("//\n// Compiled Perfect Hash Table C++ Unity File.  "
                "Auto-generated.\n"
                "// https://github.com/tpn/perfecthash\n"
-               "//\n// Command line:\n"
-               "// ");
+               "//\n// Command line:\n");
 
-    OUTPUT_WSTR_FAST(Context->CommandLineW);
-
-    OUTPUT_RAW("\n//\n\n");
+    Output = OutputCommandLineComment(Context->CommandLineW, Output);
 
     OUTPUT_RAW("#define PH_UNITY\n");
     OUTPUT_RAW("#ifndef _WIN32\n");

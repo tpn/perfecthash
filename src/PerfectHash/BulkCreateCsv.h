@@ -840,7 +840,7 @@ Abstract:
                                                                                              \
     ENTRY(KeysFullPath,                                                                      \
           &Keys->File->Path->FullPath,                                                       \
-          OUTPUT_UNICODE_STRING_FAST)                                                        \
+          OUTPUT_CSV_STRING)                                                                 \
                                                                                              \
     ENTRY(KeysBitmapFlagsContiguous,                                                         \
           (Keys->Stats.KeysBitmap.Flags.Contiguous != 0 ? 'Y' : 'N'),                        \
@@ -888,16 +888,11 @@ Abstract:
                                                                                              \
     ENTRY(Remark,                                                                            \
           Table->Remark,                                                                     \
-          OUTPUT_UNICODE_STRING_FAST)                                                        \
+          OUTPUT_CSV_STRING)                                                                 \
                                                                                              \
     LAST_ENTRY(CommandLineW,                                                                 \
                Context->CommandLineW,                                                        \
-               OUTPUT_WSTR_FAST)
-
-//
-// IMPORTANT: Keep CommandLineW last above.  This is because we automatically
-// quote the last column in the CSV output.
-//
+               OUTPUT_CSV_COMMAND_LINE)
 
 //
 // Sometimes, whilst playing around with output, you may be on the fence about
@@ -944,9 +939,7 @@ Abstract:
 #define EXPAND_AS_WRITE_BULK_CREATE_ROW_LAST_COLUMN(Name,        \
                                                     Value,       \
                                                     OutputMacro) \
-    OUTPUT_CHR('"');                                             \
     OutputMacro(Value);                                          \
-    OUTPUT_CHR('"');                                             \
     OUTPUT_CHR('\n');
 
 

@@ -1758,6 +1758,14 @@ extern PERFECT_HASH_CONTEXT_BULK_CREATE_ARGVA
 extern PERFECT_HASH_CONTEXT_EXTRACT_TABLE_CREATE_ARGS_FROM_ARGVW
     PerfectHashContextExtractTableCreateArgsFromArgvW;
 
+LONGLONG
+PerfectHashContextGetCsvRowSize(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG PathChars,
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters,
+    _In_ BOOLEAN FindBestGraph
+    );
+
 VOID
 PerfectHashContextClearCommandLine(
     _Inout_ PPERFECT_HASH_CONTEXT Context

@@ -408,6 +408,14 @@ extern APPEND_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW
 extern APPEND_LONGLONG_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW
     AppendLongLongIntegerToCharBufferAsHexRaw;
 extern APPEND_INTEGER_TO_CHAR_BUFFER_EX AppendIntegerToCharBufferEx;
+VOID
+AppendCsvFieldToCharBuffer(
+    _Inout_ PCHAR *BufferPointer,
+    _In_reads_(Count) PCWSTR Source,
+    _In_ SIZE_T Count,
+    _In_ BOOLEAN Quote
+    );
+
 extern APPEND_STRING_TO_CHAR_BUFFER AppendStringToCharBuffer;
 extern APPEND_UNICODE_STRING_TO_CHAR_BUFFER_FAST
     AppendUnicodeStringToCharBufferFast;
@@ -656,6 +664,20 @@ static PCSZ Exclamation = "!";
 
 #define OUTPUT_UNICODE_STRING_FAST(String) \
     AppendUnicodeStringToCharBufferFast(&Output, String)
+
+#define OUTPUT_CSV_STRING(Value)                                      \
+    do {                                                              \
+        PCUNICODE_STRING Field = (Value);                             \
+        if (Field && Field->Buffer) {                                 \
+            AppendCsvFieldToCharBuffer(&Output,                       \
+                                       Field->Buffer,                 \
+                                       Field->Length / sizeof(WCHAR), \
+                                       FALSE);                        \
+        }                                                             \
+    } while (0)
+
+#define OUTPUT_CSV_COMMAND_LINE(Value) \
+    AppendCsvFieldToCharBuffer(&Output, Value, wcslen(Value), TRUE)
 
 #define OUTPUT_ERROR_CODE_STRING(Code) \
     AppendErrorCodeCStrToCharBuffer(Rtl, &Output, Code)

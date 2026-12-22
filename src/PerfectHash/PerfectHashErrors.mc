@@ -274,6 +274,9 @@ PerfectHashCreate.exe Usage:
     [CreateFlags] [KeysLoadFlags] [TableCreateFlags]
     [TableCompileFlags] [TableCreateParameters]
 
+Keep the saved command on one line. The limit is 32,766 UTF-16 code units
+on Windows or 32,766 bytes on POSIX, including the program name.
+
 Create and Bulk Create Flags:
 
     --SkipTestAfterCreate
@@ -750,6 +753,10 @@ Table Create Flags:
         to support IndexBsearch(). Use --DoNotIncludeKeysInCompiledDll
         to omit both the keys and IndexBsearch() from the library.
         Test and BenchmarkIndex still use the generated _Keys.c file.
+
+        The standalone _Unity.c source contains the keys even with this
+        flag or --IndexOnly. Define CPH_OMIT_KEYS to exclude them from the
+        build. Remove the key array before sharing private input.
 
     --DisableSavingCallbackTableValues
 
@@ -1259,10 +1266,7 @@ Table Create Parameters:
 
     --Remark="Additional description about run"
 
-        Supplies a remark to be associated with the run that will be included
-        in the .csv output files under the 'Remark' column.  An error will
-        be returned if the provided string contains commas (as this will
-        break the .csv output).
+        Adds a remark to the CSV report. Omit commas and line breaks.
 
     --MaxSolveTimeInSeconds=<Seconds>
 

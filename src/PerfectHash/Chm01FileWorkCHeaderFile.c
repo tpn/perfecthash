@@ -276,12 +276,11 @@ PrepareCHeaderFileChm01(
     OUTPUT_RAW("//\n// Compiled Perfect Hash Table C Header File.  "
                "Auto-generated.\n"
                "// https://github.com/tpn/perfecthash\n"
-               "//\n// Command line:\n"
-               "// ");
+               "//\n// Command line:\n");
 
-    OUTPUT_WSTR_FAST(Context->CommandLineW);
+    Output = OutputCommandLineComment(Context->CommandLineW, Output);
 
-    OUTPUT_RAW("\n//\n\n#pragma once\n\n");
+    OUTPUT_RAW("#pragma once\n\n");
 
     OUTPUT_OPEN_EXTERN_C_SCOPE();
 

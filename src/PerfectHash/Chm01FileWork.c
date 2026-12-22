@@ -483,6 +483,19 @@ Return Value:
         }
 
         //
+        // Unity embeds the compiled-table headers and support sources
+        // even when a cached size has just two vertices. Both writers
+        // also need one byte per character of the original command.
+        //
+
+        if (FileId == FileCppSourceUnityFileId) {
+            EndOfFile.QuadPart = max(EndOfFile.QuadPart, 256 * 1024);
+        }
+        if (FileId == FileCHeaderFileId || FileId == FileCppSourceUnityFileId) {
+            EndOfFile.QuadPart += (LONGLONG)wcslen(Context->CommandLineW);
+        }
+
+        //
         // We create the path differently depending on whether or not it's
         // a context file (rooted in the context's base output directory) or
         // a table file (rooted in the table's output directory).  E.g.

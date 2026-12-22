@@ -27,7 +27,7 @@ PH_E_TEXT_KEY_OVERFLOW = 0xE0040427
 
 
 def solve(exe, source, output, *flags, error=0, error_file=None,
-          hash_function="MultiplyShiftR"):
+          hash_function="MultiplyShiftR", csv_fields=None):
     output.mkdir()
     args = [exe, source, output, "Chm01", hash_function, "And", "1",
             "--Quiet", *flags]
@@ -45,11 +45,16 @@ def solve(exe, source, output, *flags, error=0, error_file=None,
     report, = output.glob("*.csv")
     if b"\0" in report.read_bytes():
         raise AssertionError(f"Embedded NUL in {report}")
-    with report.open(newline="") as stream:
-        rows = list(csv.DictReader(stream))
+    with report.open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream, strict=True))
     unchecked = ("--SkipKeysVerification" in flags and
                  "--TextKeys" not in flags and source.suffix.lower() != ".txt")
     for row in rows:
+        if None in row or None in row.values():
+            raise AssertionError(f"Wrong column count in {report}")
+        for field, value in (csv_fields or {}).items():
+            if row[field] != value:
+                raise AssertionError(f"Incorrect {field} in {report}: {row[field]!r}")
         for bits in (32, 64):
             bitmap = row[f"KeysBitmapString{bits}"]
             if unchecked:
@@ -207,22 +212,60 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
           "--DisableCsvOutputFile", "--NoFileIo",
           error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
 
-    # A 16-bit byte count would wrap to the existing path or flag.
-    # Windows limits the entire command line before it reaches the CLI.
+    # Exercise all four CSV layouts with commas and embedded quotes.
+    directory = root / ('D,"E' if sys.platform != "win32" else "D,E")
+    directory.mkdir()
+    quoted = directory / "A,B.txt"
+    quoted.write_text("".join(f"{key}\n" for key in range(1, 514)))
+    remark = '"quoted"'
+    best = ("--FindBestGraph", "--BestCoverageType=HighestScore",
+            "--FixedAttempts=32")
+    for name, exe, path, flags in (("single", create, quoted, ()),
+                                   ("bulk", bulk, directory, ("--TextKeys",))):
+        for mode, options in (("first", ()), ("best", best)):
+            fields = {"KeysFullPath": str(quoted), "Remark": remark,
+                      "BestCoverageType": "HighestScore" if options else "N/A"}
+            solve(exe, path, root / f"{name}-{mode}", *flags, *options,
+                  "--NoFileIo", f"--Remark={remark}", csv_fields=fields)
+        for label, control in (("cr", "\r"), ("lf", "\n")):
+            output = root / f"{name}-{label}"
+            solve(exe, path, output, *flags, f"--Remark=first{control}second",
+                  error=E_INVALIDARG)
+            if any(output.iterdir()):
+                raise AssertionError(f"{exe} wrote output for a multiline remark")
+
     if sys.platform != "win32":
+        # Even the smallest cached graphs embed the full C++ support code.
+        source.write_text("1\n2\n")
+        cache = Path(f"{source}:Chm01_MultiplyShiftRX_And.TableSize")
+        cache.write_bytes(struct.pack("<Q", 4))
+        output = root / "tiny"
+        solve(create, source, output, "--UsePreviousTableSize", "--Remark=tail\\",
+              hash_function="MultiplyShiftRX", csv_fields={"Remark": "tail\\"})
+        for extension in ("h", "cpp"):
+            generated, = output.glob(f"*/*_And.{extension}")
+            if b"--Remark=tail\\]\n" not in generated.read_bytes():
+                raise AssertionError(f"Unsafe trailing backslash in {generated}")
+
+        # A 16-bit byte count would wrap to the existing path or flag.
+        # Windows limits the entire command line before it reaches the CLI.
         suffix = "x" * (65536 // ctypes.sizeof(ctypes.c_wchar))
         output = root / "long-args"
         output.mkdir()
         for exe, path in ((bulk, keys), (create, keys / "A.txt")):
-            for index in (1, 2, 3, 7):
+            for index in (1, 2, 3, 7, "combined"):
                 args = [exe, path, output, "Chm01", "MultiplyShiftR", "And",
                         "1", "--Quiet", "--NoFileIo"]
                 if exe == bulk:
                     args.append("--TextKeys")
-                args[index] = str(args[index]) + suffix
+                if index == "combined":
+                    # Individually valid flags exceed the combined command limit.
+                    args.extend(["--Quiet"] * 6000)
+                else:
+                    args[index] = str(args[index]) + suffix
                 result = subprocess.run(args, timeout=60, capture_output=True)
                 if result.returncode != (E_INVALIDARG & 0xff) or any(output.iterdir()):
-                    raise AssertionError(f"{exe} mishandled long argument {index}")
+                    raise AssertionError(f"{exe} mishandled long input ({index})")
 
     # A.txt and A.TXT can coexist only on case-sensitive filesystems.
     for index, (first, second) in enumerate((

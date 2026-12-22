@@ -15,6 +15,36 @@ Abstract:
 
 #include "stdafx.h"
 
+//
+// Keep the command on one comment line. The closing bracket prevents
+// a trailing backslash from splicing the following line. The POSIX
+// argv adapter widens each input byte, including UTF-8, separately.
+//
+
+FORCEINLINE
+PCHAR
+OutputCommandLineComment(
+    _In_ PCWSTR CommandLine,
+    _Inout_ PCHAR Output
+    )
+{
+    OUTPUT_RAW("// [");
+    while (*CommandLine) {
+        BYTE Byte = (BYTE)*CommandLine;
+
+#ifdef PH_WINDOWS
+        if (*CommandLine > 0x7e) {
+            Byte = '?';
+        }
+#endif
+        *Output++ = (Byte < ' ' || Byte == 0x7f ? '?' : (CHAR)Byte);
+        CommandLine++;
+    }
+    OUTPUT_RAW("]\n//\n\n");
+
+    return Output;
+}
+
 PCHAR
 OutputCompiledKeyMacros(
     _In_ PPERFECT_HASH_KEYS Keys,

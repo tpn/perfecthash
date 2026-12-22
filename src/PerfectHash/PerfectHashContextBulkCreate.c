@@ -959,45 +959,12 @@ Return Value:
     //
 
     if (TableCreateFlags.DisableCsvOutputFile == FALSE) {
-
-        ULONG ParamIndex;
-        PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
-
-        //
-        // Budget the fixed columns in bytes, independent of host page
-        // size. Allow 20 per integer and 350 per fixed-point double.
-        // The standard row has at most 129 integers and 10 doubles.
-        // The best row has 1,539 integers plus up to 42 doubles. Leave
-        // room for separators, hex, bitmaps, names and timestamps.
-        //
-
-        CsvRowSize = FindBestGraph ? 52 * 1024 : 8 * 1024;
-
-        //
-        // Count variable strings separately even when they also appear
-        // in CommandLineW. The writers emit one byte per WCHAR. Allow
-        // for the keys filename in both the basename and full path.
-        //
-
-        CsvRowSize += 2 * MAX_PATH + 1;
-        CsvRowSize += KeysDirectory->Length / sizeof(WCHAR);
-        if (Context->CommandLineW) {
-            CsvRowSize += (LONGLONG)wcslen(Context->CommandLineW);
-        }
-        if (TableCreateParameters && TableCreateParameters->Params) {
-            Param = TableCreateParameters->Params;
-            for (ParamIndex = 0;
-                 ParamIndex < TableCreateParameters->NumberOfElements;
-                 ParamIndex++, Param++) {
-                if (Param->Id == TableCreateParameterRemarkId) {
-                    CsvRowSize += Param->AsUnicodeString.Length / sizeof(WCHAR);
-                } else if (IsSeedMaskCountParameter(Param->Id)) {
-                    CsvRowSize += Param->AsSeedMaskCounts.CountsString.Length /
-                                  sizeof(WCHAR);
-                }
-            }
-        }
-
+        CsvRowSize = PerfectHashContextGetCsvRowSize(
+            Context,
+            (ULONG)(KeysDirectory->Length / sizeof(WCHAR)) + MAX_PATH + 1,
+            TableCreateParameters,
+            FindBestGraph
+        );
         Result = PrepareBulkCreateCsvFile(Context,
                                           NumberOfKeysFiles,
                                           CsvRowSize,
