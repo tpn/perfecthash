@@ -2,8 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 cmake_minimum_required(VERSION 3.20)
-project(InstalledSDK LANGUAGES C CXX)
+project(InstalledSDK LANGUAGES C)
 enable_testing()
+
+if(NOT CMAKE_CXX_COMPILER_LOADED)
+    find_package(PhString CONFIG QUIET)
+    if(PhString_FOUND OR NOT PhString_NOT_FOUND_MESSAGE MATCHES "Enable C")
+        message(FATAL_ERROR "PhString should diagnose missing C++ support")
+    endif()
+    enable_language(CXX)
+endif()
 
 # Exercise compatibility discovery first in a standalone build.
 find_package(PhString CONFIG REQUIRED)

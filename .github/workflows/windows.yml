@@ -58,6 +58,27 @@ jobs:
             --version $version --native-root $prefix --dist-dir "$env:RUNNER_TEMP/wheel" `
             --repair-wheel --smoke-test-wheel
 
+      - name: Consume both SDK configurations from one prefix
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sdk = "$env:RUNNER_TEMP/sdk"
+          $prefix = "$env:RUNNER_TEMP/installed"
+          $client = "$env:RUNNER_TEMP/client"
+          $configs = 'Release', 'Debug'
+          cmake -S . -B $sdk -G "Ninja Multi-Config" -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DBUILD_TESTING=OFF
+          foreach ($config in $configs) {
+            cmake --build $sdk --config $config --parallel
+            cmake --install $sdk --config $config --prefix $prefix
+          }
+          cmake -S tests/installed-sdk -B $client -G "Ninja Multi-Config" "-DCMAKE_PREFIX_PATH=$prefix"
+          foreach ($config in $configs) {
+            cmake --build $client --config $config --parallel
+            $expected = Get-FileHash "$sdk/bin/$config/PerfectHashOnlineCore.dll"
+            $actual = Get-FileHash "$client/$config/PerfectHashOnlineCore.dll"
+            if ($expected.Hash -ne $actual.Hash) { throw "Incorrect $config runtime" }
+            ctest --test-dir $client -C $config --no-tests=error --output-on-failure
+          }
       - name: Examples (RawDog JIT + LLVM JIT + sqlite-online-jit)
         shell: pwsh
         run: |

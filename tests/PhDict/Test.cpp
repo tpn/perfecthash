@@ -18,10 +18,12 @@ Abstract:
 #include <PerfectHash/PerfectHashCudaDeviceView.cuh>
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <random>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 extern "C" int TestPhDictC(void);
@@ -34,7 +36,7 @@ using Image = std::vector<uint8_t>;
 #define CHECK(Condition) do {                                              \
     if (!(Condition)) {                                                    \
         std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #Condition); \
-        std::abort();                                                      \
+        throw std::runtime_error("PhDict test failed");                     \
     }                                                                      \
 } while (false)
 
@@ -331,7 +333,7 @@ void CheckWire(PhDict::Span Bytes, uint32_t Layout,
 }
 
 template<class Key>
-void RoundTrip()
+void RoundTrip(const char *Path)
 {
     constexpr size_t Count = 523;
     std::vector<Key> Keys;
@@ -378,7 +380,6 @@ void RoundTrip()
         CHECK(Borrowed.Compile() == D32);
         Verify(Borrowed);
 
-        constexpr char Path[] = "phdict-\xc3\xa9.bin";
         const auto Name = std::filesystem::u8path(Path);
         CHECK(!std::filesystem::exists(Name));
         std::ofstream(Name, std::ios::binary) << "PHDICT";
@@ -416,10 +417,32 @@ void RoundTrip()
 
 } // namespace
 
-int main()
+int main() try
 {
     CHECK(TestPhDictC() == 0);
     CheckLegacy();
-    RoundTrip<uint32_t>();
-    RoundTrip<uint64_t>();
+
+    // Reserve a fresh directory atomically in CTest's working directory.
+    std::random_device Random;
+    for (unsigned Attempt = 0; Attempt < 32; ++Attempt) {
+        const auto Directory = "phdict-test-" + std::to_string(Random());
+        if (!std::filesystem::create_directory(Directory)) {
+            continue;
+        }
+        try {
+            const auto Path = Directory + "/phdict-\xc3\xa9.bin";
+            RoundTrip<uint32_t>(Path.c_str());
+            RoundTrip<uint64_t>(Path.c_str());
+            CHECK(std::filesystem::remove(Directory));
+            return 0;
+        } catch (...) {
+            std::error_code Ignored;
+            std::filesystem::remove_all(Directory, Ignored);
+            throw;
+        }
+    }
+    throw std::runtime_error("Could not reserve a PhDict test directory");
+} catch (const std::exception &Error) {
+    std::fprintf(stderr, "%s\n", Error.what());
+    return 1;
 }

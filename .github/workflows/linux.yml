@@ -13,6 +13,7 @@ jobs:
       matrix:
         include:
           - name: linux-x86_64-py313
+            sdk_profile: full
             runner: ubuntu-24.04
             env_file: conda/environments/dev-linux_os-linux_arch-x86_64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-linux_os-linux_arch-x86_64_py-313_cuda-none_compiler-llvm
@@ -20,6 +21,7 @@ jobs:
             build_dir: build
             cmake_args: -DPERFECTHASH_ENABLE_GBENCH=ON
           - name: linux-x86_64-py314
+            sdk_profile: online-rawdog-jit
             runner: ubuntu-24.04
             env_file: conda/environments/dev-linux_os-linux_arch-x86_64_py-314_cuda-none_compiler-llvm.yaml
             env_name: dev-linux_os-linux_arch-x86_64_py-314_cuda-none_compiler-llvm
@@ -27,6 +29,7 @@ jobs:
             build_dir: build
             cmake_args: ""
           - name: linux-arm64-py313
+            sdk_profile: online-rawdog-and-llvm-jit
             runner: ubuntu-24.04-arm
             env_file: conda/environments/dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm
@@ -34,6 +37,7 @@ jobs:
             build_dir: build
             cmake_args: ""
           - name: linux-arm64-py314
+            sdk_profile: online-llvm-jit
             runner: ubuntu-24.04-arm
             env_file: conda/environments/dev-linux-arm64_os-linux_arch-aarch64_py-314_cuda-none_compiler-llvm.yaml
             env_name: dev-linux-arm64_os-linux_arch-aarch64_py-314_cuda-none_compiler-llvm
@@ -71,6 +75,30 @@ jobs:
         shell: bash -l {0}
         run: |
           micromamba run -n "${{ matrix.env_name }}" ctest --test-dir "${{ matrix.build_dir }}" --output-on-failure -C Release --timeout 300
+
+      - name: Install the FetchContent SDK and run standalone consumers
+        shell: bash -l {0}
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/fetch-sdk"
+          prefix="$RUNNER_TEMP/fetch-installed"
+          client="$RUNNER_TEMP/sdk-client"
+          cxx_runtime="$(micromamba run -n "${{ matrix.env_name }}" c++ -print-file-name=libstdc++.so.6)"
+          linker_flags="-Wl,-rpath-link,$(dirname "$cxx_runtime")"
+          micromamba run -n "${{ matrix.env_name }}" cmake -G Ninja \
+            -S examples/cmake-fetchcontent-consumer -B "$sdk" \
+            -DFETCHCONTENT_SOURCE_DIR_PERFECTHASH="$GITHUB_WORKSPACE" \
+            -DPERFECTHASH_BUILD_PROFILE="${{ matrix.sdk_profile }}" \
+            -DCMAKE_EXE_LINKER_FLAGS="$linker_flags" \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix"
+          micromamba run -n "${{ matrix.env_name }}" cmake --build "$sdk" --parallel
+          micromamba run -n "${{ matrix.env_name }}" cmake --install "$sdk"
+          micromamba run -n "${{ matrix.env_name }}" cmake -G Ninja -S tests/installed-sdk \
+            -DCMAKE_EXE_LINKER_FLAGS="$linker_flags" \
+            -B "$client" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix"
+          micromamba run -n "${{ matrix.env_name }}" cmake --build "$client"
+          micromamba run -n "${{ matrix.env_name }}" ctest --test-dir "$client" \
+            --no-tests=error --output-on-failure
 
       - name: Test installed ARM64 JIT libraries
         if: matrix.name == 'linux-arm64-py313'

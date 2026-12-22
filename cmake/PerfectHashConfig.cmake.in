@@ -13,7 +13,7 @@ endif()
 
 # A Debug consumer cannot safely link a Release MSVC static archive.
 # Keep CMake from silently falling back across runtime configurations.
-function(_perfecthash_map_archive target)
+function(_perfecthash_map_config target)
     set(configs DEBUG RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG
         ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
     foreach(config IN LISTS configs)
@@ -25,18 +25,19 @@ function(_perfecthash_map_archive target)
             continue()
         endif()
         # Debug and custom configurations require an exact match.
-        set(archives "${name}")
+        set(candidates "${name}")
         if(name MATCHES "^(RELEASE|MINSIZEREL|RELWITHDEBINFO|NOCONFIG)$")
-            list(APPEND archives RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG)
+            list(APPEND candidates RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG)
         endif()
         set_property(TARGET "${target}"
-            PROPERTY MAP_IMPORTED_CONFIG_${name} "${archives}")
+            PROPERTY MAP_IMPORTED_CONFIG_${name} "${candidates}")
     endforeach()
 endfunction()
 
 if(MSVC)
-    _perfecthash_map_archive(PerfectHash::PhString)
-    _perfecthash_map_archive(PerfectHash::PhDict)
+    _perfecthash_map_config(PerfectHash::PhString)
+    _perfecthash_map_config(PerfectHash::PhDict)
+    _perfecthash_map_config(PerfectHash::PerfectHashOnlineCore)
 endif()
 
 check_required_components(PerfectHash)
