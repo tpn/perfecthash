@@ -24,7 +24,10 @@
 
 ## Versioning Model
 
-- Source of truth: git tags matching `v*`.
+- Release tags use a `v` prefix and two to four numeric components.
+  Use `v1.2.3` or `v1.2.0` for example. Leading zeros in a component
+  would change the wheel version during Python version normalization.
+  The tag helper and both release workflows reject them.
 - Reserve patch (`X.Y.Z`) bumps for release-oriented non-functional fixes only.
 - Use a minor or major bump for shipped functional changes, new features, or
   other user-visible behavior changes.

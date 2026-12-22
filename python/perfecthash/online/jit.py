@@ -563,7 +563,14 @@ class OnlineJitTable(IndexBatch):
             # needs the scatter. Lookups still make one native call.
             slots = (ctypes.c_uint32 * count)()
             self._dispatch_batch(keys, count, slots, False)
+            ctypes.memset(entries.buffer_info()[0], 0xFF, count * width * 2)
             for key, slot in zip(keys, slots, strict=True):
+                row_offset = (slot * 2 + 1) * width
+                if (
+                    slot >= count
+                    or struct.unpack_from("=I", entries, row_offset)[0] != 0xFFFFFFFF
+                ):
+                    _check_hresult("PhOnlineJitPrepareExactEntries", E_INVALIDARG)
                 if width == 4:
                     struct.pack_into("=II", entries, slot * 8, key, slot)
                 else:

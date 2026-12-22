@@ -290,6 +290,29 @@ def test_pilot_legacy_prefetch(error: int, monkeypatch: pytest.MonkeyPatch) -> N
         assert table.lookup_exact_many([1, 258]) == [table.index(1), 0xFFFFFFFF]
 
 
+@pytest.mark.parametrize("bits", [32, 64])
+@pytest.mark.parametrize("bad_slot", [0, 33])
+def test_legacy_exact_invalid_slots(
+    bits: int, bad_slot: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    require_exact(bits)
+    library, path = jit._load_jit_library()
+    monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
+    monkeypatch.setattr(library, "PhOnlineJitPrepareExactEntries", None, raising=False)
+
+    def invalid_batch(
+        table: object, keys: object, count: object, out: ctypes.Array[ctypes.c_uint32]
+    ) -> int:
+        out[:] = [*range(32), bad_slot]
+        return 0
+
+    monkeypatch.setattr(
+        library, f"PhOnlineJitIndex{bits}Batch", invalid_batch, raising=False
+    )
+    with pytest.raises(RuntimeError, match="PhOnlineJitPrepareExactEntries"):
+        build_jit_table(range(1, 34), key_size_bytes=4 if bits == 32 else 8)
+
+
 def test_legacy_exact_wide_entries(monkeypatch: pytest.MonkeyPatch) -> None:
     require_exact(64)
     library, path = jit._load_jit_library()

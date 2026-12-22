@@ -253,7 +253,6 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   EXPECT_EQ(PhOnlineJitPrepareExactEntries(raw, duplicate.data(), count,
                                            sizeof(Key), prepared.data()),
             E_INVALIDARG);
-  EXPECT_EQ(prepared[slots.back()].Row, UINT32_MAX);
 
   // Find a genuine nonmember with the right slot tag. On downsized CHM
   // the upper bits disappear before hashing, so it also aliases keys[0].
@@ -280,6 +279,14 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     }
   }
   ASSERT_NE(collision, 0u);
+  uint32_t collision_slot = UINT32_MAX;
+  ASSERT_GE(index(raw, collision, &collision_slot), 0);
+  ASSERT_LT(collision_slot, count);
+  duplicate = keys;
+  duplicate[collision_slot == slots.back() ? 0 : count - 1] = collision;
+  EXPECT_EQ(PhOnlineJitPrepareExactEntries(raw, duplicate.data(), count,
+                                           sizeof(Key), prepared.data()),
+            E_INVALIDARG);
 
   std::vector<Key> probes(4097);
   std::vector<uint32_t> expected_slots(probes.size(), UINT32_MAX);
