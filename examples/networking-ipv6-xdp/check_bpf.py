@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from make_flows import permute
-from packet_cases import build_cases
+from packet_cases import DROP, PASS, TX, build_cases
 from test_commands import commands
 from test_rules import synthetic_rules
 
@@ -285,6 +285,36 @@ def check_seeds(args, elf, out):
             raise ValueError(f"emitter accepted invalid seed {seed}")
 
 
+def check_wide_keys(replay, elf, out, name):
+    # Keep each query and the hash index intact. Change just one word
+    # of every stored key, so all former DROP and TX hits must miss.
+    packets = (out / f"{name}.packets").read_bytes()
+    misses = out / f"{name}.misses"
+    actions = set()
+    with misses.open("xb") as stream:
+        pos = 0
+        while pos < len(packets):
+            size, action = struct.unpack_from("<II", packets, pos)
+            pos += 8
+            if action in (DROP, TX):
+                actions.add(action)
+                stream.write(struct.pack("<II", size, PASS))
+                stream.write(packets[pos:pos + size])
+            pos += size
+    if actions != {DROP, TX}:
+        raise ValueError(f"missing {name} hit fixtures")
+
+    original = (out / f"{name}.map").read_bytes()
+    count, words = struct.unpack_from("<II", original)
+    altered = out / f"{name}.altered"
+    for word in range(4):
+        data = bytearray(original)
+        for slot in range(count):
+            data[96 + 4 * (words + 4 * slot + word)] ^= 1
+        altered.write_bytes(data)
+        run(*replay, elf, altered, misses, "--packets")
+
+
 def check_packet_records(replay, elf, out):
     path = out / "invalid.packets"
     invalid = b"invalid packet fixture"
@@ -312,6 +342,8 @@ def exercise(args, out):
         for name in build_cases(args.emit, out):
             run(*args.replay, elf, out / f"{name}.map", out / f"{name}.packets",
                 "--packets")
+        for name in ("ipv6", "flow"):
+            check_wide_keys(args.replay, elf, out, name)
         check_packet_records(args.replay, elf, out)
         check_seeds(args, elf, out)
         return

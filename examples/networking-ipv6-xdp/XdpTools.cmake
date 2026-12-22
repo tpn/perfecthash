@@ -107,7 +107,8 @@ function(xdp_probe tool path)
         endif()
     else()
         file(REMOVE "${probe}.bin")
-        execute_process(COMMAND "${path}" --dump-section "xdp=${probe}.bin" "${probe}.o"
+        execute_process(COMMAND "${path}" --dump-section "xdp=${probe}.bin"
+                                "${probe}.o" "${probe}.copy.o"
                         RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.bin")
             xdp_failure("${path}" "XDP extraction failed (${status})" "${detail}")
