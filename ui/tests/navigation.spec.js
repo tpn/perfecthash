@@ -111,6 +111,9 @@ test("test page honors build defaults", async ({ page }) => {
   await expect(preview).toContainText("--no-tests=error");
   await expect(preview).not.toContainText("-R ");
   await expect(page.getByLabel("Test regex")).toHaveValue("");
+  // An external tree with no recorded generator may be multi-config.
+  await page.getByLabel("Build config").selectOption("Release");
+  await expect(preview).toContainText("-C Release");
 });
 
 test("CTest quotes the preview and sends one raw filter to the runner", async ({ page }) => {
@@ -432,6 +435,8 @@ test("Create shows the submitted command when another tab changes trees", async 
   await page.goto("/user/create");
   await page.getByLabel("Keys path").fill("sample.keys");
   const preview = page.getByTestId("command-preview");
+  await other.getByLabel("Build directory").fill("first.tree");
+  await expect(preview).toContainText("first.tree/bin/");
   const before = await preview.textContent();
   await page.route("**/api/run", async (route) => {
     await other.getByLabel("Build directory").fill("alternate");

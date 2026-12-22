@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRunningCommand } from "../../useRunningCommand.js";
 import { usePlatform } from "../../usePlatform.js";
 import { hashOptions } from "../../hashes.js";
@@ -24,6 +24,17 @@ export default function UserCreate() {
     windows !== (form.shell === "powershell");
   const runDisabled = waitingForShell || (!runnerUrl && (!platformInfo || command.missingCli)) || previewOnly ||
     Boolean(command.error) || busy;
+
+  useEffect(() => {
+    const refresh = (event) => {
+      if (!["perfecthash.buildDir", "perfecthash.buildProfiles"].includes(event.key)) return;
+      setCopyStatus("");
+      // Recompute the idle preview. In-flight commands and results stay pinned.
+      setForm((current) => ({ ...current }));
+    };
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
 
   const update = (changes) => {
     setCopyStatus("");
@@ -69,6 +80,7 @@ export default function UserCreate() {
     const current = createCommand(form);
     if (current.executable !== command.executable || current.missingCli !== command.missingCli) {
       setSubmitted(null);
+      setCopyStatus("");
       setResult({ error: "The selected build changed. Check the updated command before running." });
       return;
     }
@@ -328,6 +340,7 @@ export default function UserCreate() {
             </p>
             <button type="button" className="button ghost" onClick={() => {
               setSubmitted(null);
+              setCopyStatus("");
               setRunState("idle");
             }}>
               I verified it stopped

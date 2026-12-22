@@ -24,8 +24,10 @@ const uiE2EArgs = ["--prefix", "ui", "run", "test:e2e"];
 
 export default function DeveloperTest() {
   const { platformInfo, platformError, retryPlatform, windows, pending } = usePlatform();
-  const { buildDir, setBuildDir, isMultiConfig, buildConfig, setBuildConfig } =
+  const { buildDir, setBuildDir, settings, isMultiConfig, buildConfig, setBuildConfig } =
     useBuildSettings(windows);
+  // External build trees may use a different generator than the UI default.
+  const singleConfig = Boolean(settings.generator) && !isMultiConfig;
   const [ctestParallel, setCtestParallel] = useState("");
   const [outputOnFailure, setOutputOnFailure] = useState(true);
   const [ctestRegex, setCtestRegex] = useState("");
@@ -98,7 +100,7 @@ export default function DeveloperTest() {
           <label>
             Build config
             <select
-              disabled={pending || !isMultiConfig}
+              disabled={pending || singleConfig}
               value={buildConfig}
               onChange={(event) => setBuildConfig(event.target.value)}
             >
@@ -154,7 +156,7 @@ export default function DeveloperTest() {
           </label>
         </div>
         <p className="env-muted">
-          {!isMultiConfig && "Change the build type on the Build page and rebuild first. "}
+          {singleConfig && "Change the build type on the Build page and rebuild first. "}
           CLI cases require a full build with tests enabled. Code generation
           also needs Cargo. CUDA cases require a CUDA build and a supported GPU.
           CTest reports an error if no tests match.
