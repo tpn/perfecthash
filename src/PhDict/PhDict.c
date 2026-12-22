@@ -353,6 +353,13 @@ PhDictBuild(
         !PhDictLittleEndian()) {
         return PH_DICT_INVALID_ARGUMENT;
     }
+    if (Rows) {
+        for (Index = 0; Index < Count; Index++) {
+            if (Rows[Index] == PH_DICT_MISS) {
+                return PH_DICT_INVALID_ARGUMENT;
+            }
+        }
+    }
     if (PhOnlineJitOpen(&Context)) {
         return Result;
     }
@@ -369,7 +376,17 @@ PhDictBuild(
     }
     Snapshot.SizeOfStruct = sizeof(Snapshot);
     if (Status || PhOnlineJitGetCudaTableDescriptor(Table, &Snapshot) ||
-        PhOnlineJitGetCudaTableData(Table, &Packed, &PackedSize, NULL, NULL)) {
+        Snapshot.SizeOfStruct != sizeof(Snapshot) ||
+        Snapshot.HashAbiVersion != PH_DICT_HASH_ABI ||
+        Snapshot.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT ||
+        Snapshot.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
+        Snapshot.Info.KeySizeInBytes != Width ||
+        Snapshot.Info.OriginalKeySizeInBytes != Width ||
+        Snapshot.Info.AssignedElementSizeInBytes != 1 ||
+        Snapshot.Info.NumberOfKeys != Count ||
+        PhOnlineJitGetCudaTableData(Table, &Packed, &PackedSize, NULL, NULL) ||
+        !Packed || PackedSize != Snapshot.TableDataSizeInBytes ||
+        PackedSize != Snapshot.Info.NumberOfTableElements) {
         goto End;
     }
 
@@ -411,10 +428,6 @@ PhDictBuild(
 
     for (Index = 0; Index < Count; Index++) {
         Row = Rows ? Rows[Index] : (uint32_t)Index;
-        if (Row == PH_DICT_MISS) {
-            Result = PH_DICT_INVALID_ARGUMENT;
-            goto End;
-        }
         if (Width == 4) {
             Key = ((const uint32_t *)Keys)[Index];
             Status = PhOnlineJitIndex32(Table, (uint32_t)Key, &Slot);
@@ -422,7 +435,8 @@ PhDictBuild(
             Key = ((const uint64_t *)Keys)[Index];
             Status = PhOnlineJitIndex64(Table, Key, &Slot);
         }
-        if (Status || Slot >= Count) {
+        // Only publish images whose portable probe agrees with the solver.
+        if (Status || Slot >= Count || PhDictPortableSlot(Dict, Key) != Slot) {
             goto End;
         }
         if (Dict->Tags) {

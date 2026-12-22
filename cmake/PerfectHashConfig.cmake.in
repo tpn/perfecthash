@@ -14,6 +14,8 @@ endif()
 # A Debug consumer cannot safely link a Release MSVC static archive.
 # Keep CMake from silently falling back across runtime configurations.
 function(_perfecthash_map_config target)
+    get_target_property(type "${target}" TYPE)
+    get_target_property(available "${target}" IMPORTED_CONFIGURATIONS)
     set(configs DEBUG RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG
         ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
     foreach(config IN LISTS configs)
@@ -24,10 +26,15 @@ function(_perfecthash_map_config target)
         if(mapped)
             continue()
         endif()
-        # Debug and custom configurations require an exact match.
+        # Debug and custom configurations require matching static archives.
         set(candidates "${name}")
         if(name MATCHES "^(RELEASE|MINSIZEREL|RELWITHDEBINFO|NOCONFIG)$")
             list(APPEND candidates RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG)
+        endif()
+        # Preserve CMake's fallback for existing shared C ABI consumers,
+        # including multi-config projects using a Release-only prefix.
+        if(NOT type STREQUAL "STATIC_LIBRARY")
+            list(APPEND candidates ${available})
         endif()
         set_property(TARGET "${target}"
             PROPERTY MAP_IMPORTED_CONFIG_${name} "${candidates}")

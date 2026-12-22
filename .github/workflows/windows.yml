@@ -70,6 +70,9 @@ jobs:
           foreach ($config in $configs) {
             cmake --build $sdk --config $config --parallel
             cmake --install $sdk --config $config --prefix $prefix
+            $flat = Get-FileHash "$prefix/bin/PerfectHashOnlineCore.dll"
+            $built = Get-FileHash "$sdk/bin/$config/PerfectHashOnlineCore.dll"
+            if ($flat.Hash -ne $built.Hash) { throw "Incorrect flat $config runtime" }
           }
           cmake -S tests/installed-sdk -B $client -G "Ninja Multi-Config" "-DCMAKE_PREFIX_PATH=$prefix"
           foreach ($config in $configs) {
@@ -304,7 +307,7 @@ jobs:
             $client = "$env:RUNNER_TEMP/perfecthash-client-$config"
             cmake -S tests/installed-online-jit -B $client -G Ninja "-DCMAKE_BUILD_TYPE=$config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_PREFIX_PATH=$prefix"
             cmake --build $client
-            $bin = if ($config -eq 'Release') { "$prefix/bin" } else { "$prefix/bin/$config" }
+            $bin = "$prefix/bin/PerfectHash/$config"
             $env:PATH = "$bin;$originalPath"
             ctest --test-dir $client --no-tests=error --output-on-failure
             $env:PATH = $originalPath

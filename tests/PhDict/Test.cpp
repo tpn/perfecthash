@@ -24,6 +24,7 @@ Abstract:
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 extern "C" int TestPhDictC(void);
@@ -241,21 +242,43 @@ void CheckSnapshot(const PhDict &Dict, const std::vector<Key> &Keys)
 // Probe D32 independently so a failed PhDictCompile is visible on
 // machines with native support. Both paths must preserve exact lookup.
 template<class Key>
-bool SupportsD32(const std::vector<Key> &Keys)
+bool CheckImportAndD32(const std::vector<Key> &Keys)
 {
     PH_ONLINE_JIT_CONTEXT *Context;
     PH_ONLINE_JIT_TABLE *Table;
     CHECK(PhOnlineJitOpen(&Context) == 0);
-    constexpr auto Create = [] {
+    const auto [Create, IndexBatch] = [] {
         if constexpr (sizeof(Key) == 4) {
-            return PhOnlineJitCreateTable32Ex;
+            return std::pair{&PhOnlineJitCreateTable32Ex,
+                             &PhOnlineJitIndex32Batch};
         } else {
-            return PhOnlineJitCreateTable64Ex;
+            return std::pair{&PhOnlineJitCreateTable64Ex,
+                             &PhOnlineJitIndex64Batch};
         }
     }();
     CHECK(Create(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
                  Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
                  &Table) == 0);
+
+    // Use the solver's own export, independent of PhDict's split view.
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor{};
+    Descriptor.SizeOfStruct = sizeof(Descriptor);
+    void *Data;
+    size_t Size;
+    PH_ONLINE_JIT_TABLE *Imported;
+    CHECK(PhOnlineJitGetCudaTableDescriptor(Table, &Descriptor) == 0);
+    CHECK(Descriptor.Info.KeySizeInBytes == sizeof(Key));
+    CHECK(PhOnlineJitGetCudaTableData(Table, &Data, &Size,
+                                     nullptr, nullptr) == 0);
+    CHECK(PhOnlineJitImportCompactPilot(&Descriptor, Data, Size,
+                                       &Imported) == 0);
+    PhOnlineJitFreeCudaTableData(Data);
+    std::vector<uint32_t> Original(Keys.size()), Copy(Keys.size());
+    CHECK(IndexBatch(Table, Keys.data(), Keys.size(), Original.data()) == 0);
+    CHECK(IndexBatch(Imported, Keys.data(), Keys.size(), Copy.data()) == 0);
+    CHECK(Copy == Original);
+    PhOnlineJitReleaseTable(Imported);
+
     const bool Available = PhOnlineJitCompileTableEx(
         Context, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,
         PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, nullptr, nullptr) == 0;
@@ -361,7 +384,7 @@ void RoundTrip(const char *Path)
             CHECK(std::equal(Output.begin(), Output.end() - 1, Expected.begin()));
         }
     };
-    const bool D32 = SupportsD32(Keys);
+    const bool D32 = CheckImportAndD32(Keys);
     for (uint32_t Layout : {PH_DICT_LAYOUT_SPLIT, PH_DICT_LAYOUT_PACKED,
                             PH_DICT_LAYOUT_COMPACT12,
                             PH_DICT_LAYOUT_QUOTIENT_TAG8}) {
@@ -382,6 +405,9 @@ void RoundTrip(const char *Path)
 
         const auto Name = std::filesystem::u8path(Path);
         CHECK(!std::filesystem::exists(Name));
+        const auto MissingParent = std::string(Path) + "/items.bin";
+        CHECK(PhDictWriteFile(Built.Get(), MissingParent.c_str()) ==
+              PH_DICT_IO_ERROR);
         std::ofstream(Name, std::ios::binary) << "PHDICT";
         PH_DICT *Bad = Built.Get();
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);
@@ -421,6 +447,8 @@ int main() try
 {
     CHECK(TestPhDictC() == 0);
     CheckLegacy();
+    // A 64-bit solver input retains its width even when all high words are zero.
+    CheckImportAndD32<uint64_t>({0, 1, 42, UINT32_MAX});
 
     // Reserve a fresh directory atomically in CTest's working directory.
     std::random_device Random;

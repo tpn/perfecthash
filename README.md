@@ -487,10 +487,13 @@ shared online core.
   integer dictionaries. Its C API supports scalar and batched lookups,
   with a C++17 owner for buffers and mappings.
 
-On MSVC, install the configurations the consumer will build. DLLs and
-plugins share `bin` for Release and `bin/<config>` for other configurations.
-For a Release-only installation, pass `-DCMAKE_CONFIGURATION_TYPES=Release`
-when configuring a Visual Studio or Ninja Multi-Config consumer.
+On MSVC, install the configurations the consumer will build. Exported
+targets use `bin/PerfectHash/<config>` and configuration-specific library
+directories so Debug and Release can share a prefix. The flat SDK paths
+used by standalone tools and Python retain the last installed configuration.
+Install Release last when packaging a Release wheel from a shared prefix.
+For a Release-only SDK, pass `-DCMAKE_CONFIGURATION_TYPES=Release` when
+configuring a Visual Studio or Ninja Multi-Config consumer.
 
 The [FetchContent example](examples/cmake-fetchcontent-consumer) enables
 installation, so the default build produces every exported library in the

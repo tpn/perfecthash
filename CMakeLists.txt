@@ -135,11 +135,17 @@ if(PERFECTHASH_ENABLE_INSTALL)
     install(FILES LICENSE THIRD-PARTY-NOTICES.md DESTINATION "${_perfecthash_docdir}")
     install(DIRECTORY "${PERFECTHASH_ROOT_DIR}/include/" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
-    # Preserve the flat Release paths. Keep each other MSVC configuration
-    # together so DLLs find their plugins and all imports use the same CRT.
+    # Isolate MSVC exports by configuration. Keep plugins next to their
+    # hosts and static archives separate from identically named imports.
     set(ph_config_dir "")
     if(MSVC)
-        set(ph_config_dir "$<$<NOT:$<CONFIG:Release>>:/$<CONFIG>>")
+        set(ph_config_dir "/PerfectHash/$<CONFIG>")
+        # Two configurations may have identical file timestamps. Do not
+        # let the flat installation retain a mix of both runtimes.
+        install(CODE [[
+            set(_ph_install_always "$ENV{CMAKE_INSTALL_ALWAYS}")
+            set(ENV{CMAKE_INSTALL_ALWAYS} 1)
+        ]])
     endif()
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)
         set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}")
@@ -147,6 +153,17 @@ if(PERFECTHASH_ENABLE_INSTALL)
                      ph_install_target STREQUAL "PerfectHashOnlineCoreStatic"))
             # These archives share their names with the DLL import libraries.
             string(APPEND ph_archive_dir "/static")
+        endif()
+        if(MSVC AND NOT ph_install_target MATCHES "^(PhString|PhDict)$")
+            # Preserve the existing flat SDK for standalone find modules,
+            # command-line tools and Python wheel staging. CMake consumers
+            # use only the configuration-specific export below.
+            install(
+                TARGETS ${ph_install_target}
+                RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+                LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+                ARCHIVE DESTINATION "${ph_archive_dir}"
+            )
         endif()
         install(
             TARGETS ${ph_install_target}
@@ -156,6 +173,12 @@ if(PERFECTHASH_ENABLE_INSTALL)
             ARCHIVE DESTINATION "${ph_archive_dir}${ph_config_dir}"
         )
     endforeach()
+    if(MSVC)
+        install(CODE [[
+            set(ENV{CMAKE_INSTALL_ALWAYS} "${_ph_install_always}")
+            unset(_ph_install_always)
+        ]])
+    endif()
 
     configure_package_config_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PerfectHashConfig.cmake.in"

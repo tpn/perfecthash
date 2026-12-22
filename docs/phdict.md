@@ -62,7 +62,9 @@ and verification data with a 32-query lookahead. To request native D32
 batches, call `PhDictCompile` before starting readers. It imports a copy
 of the remaps and pilots, validates remap values and asks RawDog for a
 deep prefetch probe. If unavailable, the call fails and the portable
-path remains usable. Scalar lookups always use the portable probe.
+path remains usable. A runtime error from the compiled probe retries the
+affected block and the rest of that batch portably. Scalar lookups always
+use the portable probe.
 Stop readers before compiling or closing. C++ operations report errors
 with `PhDict::Error` except that `Compile()` returns a boolean and
 `Find()` returns a miss for a width mismatch.

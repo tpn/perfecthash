@@ -3,6 +3,7 @@
 
 function(ph_string_add_test target name)
     add_executable(${target} Test.cpp TestC.c)
+    target_compile_features(${target} PRIVATE cxx_std_17)
     if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
         target_compile_options(${target} PRIVATE
             $<$<COMPILE_LANGUAGE:C>:-Werror=declaration-after-statement>)

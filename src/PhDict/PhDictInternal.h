@@ -36,6 +36,12 @@ struct _PH_DICT {
     int Mapped;
 };
 
+uint32_t
+PhDictPortableSlot(
+    _In_ PCPH_DICT Dict,
+    _In_ uint64_t Key
+    );
+
 void
 PhDictUnmap(
     _In_ const void *Bytes,
