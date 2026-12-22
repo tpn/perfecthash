@@ -31,8 +31,15 @@ If a developer command loses its terminal connection, use **Reconnect**
 to see the latest 1 MiB of output. The runner keeps completed sessions
 for five minutes. After a runner restart or session expiry, verify the
 process has stopped before dismissing the session. Leaving the page
-can lose the controls while the command keeps running. Password prompts
-are single-use. If a prompt is lost, stop the command before retrying.
+can lose the controls while the command keeps running. The local runner
+accepts one Create or Bulk Create command at a time.
+
+The terminal is output-only. On Linux, Install and Bootstrap use
+noninteractive sudo. If sudo needs a password, run the displayed
+prerequisite command in your own terminal and use **Create** under
+**Conda environment** afterward. The UI never asks for your password.
+`PERFECTHASH_UI_ALLOWED_HOSTS` allows extra Vite preview hosts only.
+It does not grant access to the local runner.
 
 ## Create a table
 
@@ -92,4 +99,4 @@ Playwright starts the runner and Vite on loopback ports 7071 and 4173.
 To include the Linux native tests, run
 `PERFECTHASH_UI_CLI_DIR=build/bin npm run test:e2e`. This path is
 relative to the repository root. CI builds the tools and runs these tests
-on UI changes. They exercise both executables and check the generated CSVs.
+on UI changes and changes to the CLI, key fixtures and build configuration. They exercise both executables and check the generated CSVs.

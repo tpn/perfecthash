@@ -15,6 +15,7 @@ const renderApp = (initialEntry) => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("PerfectHash UI", () => {
@@ -101,7 +102,64 @@ describe("PerfectHash UI", () => {
 });
 
 describe("Create command controls", () => {
+  const platformResponse = (platform) => ({ ok: true, json: async () => ({ platform }) });
+
+  it("keeps copying available when detection fails and checks the retried platform", async () => {
+    const fetch = vi.fn()
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce(platformResponse("win32"));
+    vi.stubGlobal("fetch", fetch);
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    await user.selectOptions(screen.getByLabelText("Command shell"), "posix");
+    expect(run).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy command" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Retry platform detection" }));
+    expect(await screen.findByText(/Preview only/)).toBeVisible();
+    expect(run).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");
+    expect(run).toBeEnabled();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/platform", "/api/platform"]);
+  });
+
+  it("allows a custom Create endpoint when the local platform is unavailable", async () => {
+    vi.stubEnv("VITE_RUNNER_URL", "/custom/run");
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ exitCode: 0, durationMs: 42 }) });
+    vi.stubGlobal("fetch", fetch);
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    await user.click(screen.getByRole("button", { name: "Run locally" }));
+    expect(await screen.findByText(/Process exit code 0/)).toBeVisible();
+    expect(fetch).toHaveBeenLastCalledWith("/custom/run", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("blocks a second writer after losing the Create response until exit is confirmed", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(platformResponse("linux"))
+      .mockRejectedValueOnce(new Error("Disconnected"));
+    vi.stubGlobal("fetch", fetch);
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    await user.click(run);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The command may still be running");
+    expect(run).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset defaults" })).toBeDisabled();
+    await user.click(run);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole("button", { name: "I verified it stopped" }));
+    expect(run).toBeEnabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("keeps the sample at 32 bits and validates incompatible options", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
     renderApp("/user/create");
     const user = userEvent.setup();
     const preview = screen.getByTestId("command-preview");
@@ -133,6 +191,7 @@ describe("Create command controls", () => {
   });
 
   it("builds a bounded CUDA search and sends raw argv", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
     renderApp("/user/create");
     const user = userEvent.setup();
     const run = screen.getByRole("button", { name: "Run locally" });
@@ -170,6 +229,7 @@ describe("Create command controls", () => {
   });
 
   it("quotes Windows paths and rejects incomplete arguments or invalid counts", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("win32")));
     renderApp("/user/create");
     const user = userEvent.setup();
     const run = screen.getByRole("button", { name: "Run locally" });

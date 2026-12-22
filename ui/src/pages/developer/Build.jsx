@@ -6,6 +6,7 @@ import TerminalSession, { useTerminalSession } from "../../components/TerminalSe
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
 
 const BUILD_DIR_KEY = "perfecthash.buildDir";
+const BUILD_PROFILES_KEY = "perfecthash.buildProfiles";
 const BUILD_CONFIG_KEY = "perfecthash.buildConfig";
 const INSTALL_PREFIX_KEY = "perfecthash.installPrefix";
 const CARGO_EXECUTABLE_KEY = "perfecthash.cargoExecutable";
@@ -49,9 +50,21 @@ export default function DeveloperBuild() {
   const [cargoExecutable, setCargoExecutable] = useState(
     readStorageValue(CARGO_EXECUTABLE_KEY, "")
   );
-  const [exportCompileCommands, setExportCompileCommands] = useState(true);
   const [enableNativeArch, setEnableNativeArch] = useState(true);
-  const [profile, setProfile] = useState("full");
+  const [profiles, setProfiles] = useState(() => {
+    try {
+      return JSON.parse(readStorageValue(BUILD_PROFILES_KEY, "{}")) ?? {};
+    } catch {
+      return {};
+    }
+  });
+  const { profile = "full", restoreDefaults = false } = profiles[buildDir] ?? {};
+  const selectProfile = (next, restore = next === "full") => {
+    setProfiles((current) => ({
+      ...current,
+      [buildDir]: { profile: next, restoreDefaults: restore }
+    }));
+  };
   const [enableGBench, setEnableGBench] = useState(false);
   const [enableTests, setEnableTests] = useState(true);
   const [enableInstall, setEnableInstall] = useState(true);
@@ -77,10 +90,11 @@ export default function DeveloperBuild() {
     if (typeof window === "undefined") return;
     try {
       window.localStorage.setItem(BUILD_DIR_KEY, buildDir);
+      window.localStorage.setItem(BUILD_PROFILES_KEY, JSON.stringify(profiles));
     } catch (error) {
       // Ignore storage errors.
     }
-  }, [buildDir]);
+  }, [buildDir, profiles]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -126,6 +140,17 @@ export default function DeveloperBuild() {
     const args = ["-S", sourceDir, "-B", buildDir];
     if (resetBeforeConfigure) args.push("--fresh");
     args.push(`-DPERFECTHASH_BUILD_PROFILE=${profile}`);
+    if (profile === "full") {
+      // Online profiles force four cache entries. Full preserves their values.
+      args.push("-DPERFECTHASH_BUILD_EXES=ON");
+      if (restoreDefaults && !resetBeforeConfigure) {
+        args.push(
+          "-UPERFECTHASH_ENABLE_LLVM",
+          "-UPERFECTHASH_ENABLE_RAWDOG_JIT",
+          "-UPERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS"
+        );
+      }
+    }
     if (enableTests) {
       args.push(`-DPERFECTHASH_ENABLE_GBENCH=${enableGBench ? "ON" : "OFF"}`);
     }
@@ -149,14 +174,12 @@ export default function DeveloperBuild() {
     if (enableCuda && cudaArch) {
       args.push(`-DCMAKE_CUDA_ARCHITECTURES=${cudaArch}`);
     }
-    if (exportCompileCommands) {
-      args.push("-DCMAKE_EXPORT_COMPILE_COMMANDS=ON");
-    }
     return args;
   }, [
     sourceDir,
     resetBeforeConfigure,
     profile,
+    restoreDefaults,
     enableGBench,
     buildDir,
     generator,
@@ -169,8 +192,7 @@ export default function DeveloperBuild() {
     enableInstall,
     enableCuda,
     enablePenter,
-    cudaArch,
-    exportCompileCommands
+    cudaArch
   ]);
 
   const buildArgs = useMemo(() => {
@@ -239,7 +261,6 @@ export default function DeveloperBuild() {
         title: "CMake install",
         command: "cmake",
         args: installArgs,
-        allowSudo: true,
         section: "install"
       });
     } catch (error) {
@@ -321,7 +342,7 @@ export default function DeveloperBuild() {
           </label>
           <label>
             Build profile
-            <select value={profile} onChange={(event) => setProfile(event.target.value)}>
+            <select value={profile} onChange={(event) => selectProfile(event.target.value)}>
               <option value="full">Full (includes CLI tools)</option>
               <option value="online-rawdog-jit">Online · RawDog JIT</option>
               <option value="online-llvm-jit">Online · LLVM JIT</option>
@@ -386,8 +407,8 @@ export default function DeveloperBuild() {
         </div>
 
         <p className="status">
-          Use a separate build directory or a fresh cache when switching profiles.
-          Online profiles omit the Create and Bulk Create executables.
+          Each build directory remembers its profile. Full builds include the
+          Create and Bulk Create executables. Online profiles omit both.
         </p>
         {isMultiConfig && (
           <p className="status">
@@ -396,17 +417,21 @@ export default function DeveloperBuild() {
         )}
 
         <div className="flag-grid">
-          <label className="flag-item">
-            <input
-              type="checkbox"
-              checked={exportCompileCommands}
-              onChange={(event) => setExportCompileCommands(event.target.checked)}
-            />
-            <span className="flag-label">
-              <span className="flag-title">Export compile commands</span>
-              <span className="flag-description">Generate compile_commands.json.</span>
-            </span>
-          </label>
+          {profile === "full" && !resetBeforeConfigure && (
+            <label className="flag-item">
+              <input
+                type="checkbox"
+                checked={restoreDefaults}
+                onChange={(event) => selectProfile(profile, event.target.checked)}
+              />
+              <span className="flag-label">
+                <span className="flag-title">Restore Full defaults</span>
+                <span className="flag-description">
+                  Reset cached LLVM, RawDog JIT and embedded error string options.
+                </span>
+              </span>
+            </label>
+          )}
           <label className="flag-item">
             <input
               type="checkbox"

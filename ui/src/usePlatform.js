@@ -6,6 +6,12 @@ import { useEffect, useState } from "react";
 export function usePlatform() {
   const [platformInfo, setPlatformInfo] = useState(null);
   const [platformError, setPlatformError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  const retryPlatform = () => {
+    setPlatformError("");
+    setAttempt((current) => current + 1);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -16,6 +22,7 @@ export function usePlatform() {
         const response = await fetch("/api/platform", { signal: controller.signal });
         if (!response.ok) throw new Error();
         const info = await response.json();
+        if (typeof info?.platform !== "string" || !info.platform) throw new Error();
         if (active) setPlatformInfo(info);
       } catch {
         if (active) setPlatformError("Local runner unavailable. Start npm run dev:full in ui/.");
@@ -29,9 +36,9 @@ export function usePlatform() {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, []);
+  }, [attempt]);
 
   const windows = platformInfo ? platformInfo.platform === "win32" : /^Win/.test(navigator.platform);
   const pending = !platformInfo && !platformError;
-  return { platformInfo, platformError, windows, pending };
+  return { platformInfo, platformError, windows, pending, retryPlatform };
 }

@@ -5,20 +5,23 @@ import { hashOptions } from "../../hashes.js";
 import { cpuObjectives, createCommand, defaults, objectives } from "./createCommand.js";
 
 export default function UserCreate() {
-  const { windows, pending, platformInfo } = usePlatform();
+  const { windows, pending, platformInfo, platformError, retryPlatform } = usePlatform();
   const [values, setForm] = useState(defaults);
   const form = { ...values, shell: values.shell || (windows ? "powershell" : "posix") };
   const [copyStatus, setCopyStatus] = useState("");
   const [result, setResult] = useState(null);
-  const [running, setRunning] = useState(false);
-  useRunningCommand(running);
+  const [runState, setRunState] = useState("idle");
+  const busy = runState !== "idle";
+  useRunningCommand(busy);
   const bulk = form.mode === "bulk";
   const gpu = form.algorithm === "Chm02";
   const command = createCommand(form);
   const waitingForShell = pending && !values.shell;
-  const previewOnly = !import.meta.env.VITE_RUNNER_URL && platformInfo &&
+  const runnerUrl = import.meta.env.VITE_RUNNER_URL;
+  const previewOnly = !runnerUrl && platformInfo &&
     windows !== (form.shell === "powershell");
-  const runDisabled = pending || previewOnly || Boolean(command.error) || running;
+  const runDisabled = waitingForShell || (!runnerUrl && !platformInfo) || previewOnly ||
+    Boolean(command.error) || busy;
 
   const update = (changes) => {
     setCopyStatus("");
@@ -59,20 +62,20 @@ export default function UserCreate() {
 
   const handleRun = async () => {
     if (runDisabled) return;
-    setRunning(true);
+    setRunState("running");
     setResult(null);
     try {
-      const response = await fetch(import.meta.env.VITE_RUNNER_URL || "/api/run", {
+      const response = await fetch(runnerUrl || "/api/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ executable: command.executable, args: command.args })
       });
       const payload = await response.json();
       setResult(response.ok ? payload : { error: payload.error || "Run failed." });
+      setRunState("idle");
     } catch {
-      setResult({ error: "Runner unavailable. Start npm run dev:full in ui/." });
-    } finally {
-      setRunning(false);
+      // Losing the response does not stop a writer on the runner.
+      setRunState("unconfirmed");
     }
   };
 
@@ -81,7 +84,7 @@ export default function UserCreate() {
       <section className="panel" style={{ "--stagger": 1 }}>
         <p className="eyebrow">User / Create</p>
         <h2>Create perfect hash command</h2>
-        <fieldset disabled={running} className="flag-group">
+        <fieldset disabled={busy} className="flag-group">
           <div className="mode-toggle">
             {["create", "bulk"].map((mode) => (
               <button
@@ -272,14 +275,14 @@ export default function UserCreate() {
         <div className="form-grid">
           <label className="full">
             Command shell
-            <select disabled={running} {...field("shell")}>
+            <select disabled={busy} {...field("shell")}>
               <option value="posix">POSIX shell</option>
               <option value="powershell">Windows PowerShell</option>
             </select>
           </label>
           <label className="full">
             Executable path (optional)
-            <input disabled={running} placeholder={command.defaultExe} {...field("executable")} />
+            <input disabled={busy} placeholder={command.defaultExe} {...field("executable")} />
           </label>
         </div>
         <pre className="command-preview" data-testid="command-preview">{command.preview}</pre>
@@ -290,11 +293,28 @@ export default function UserCreate() {
           </button>
           <button type="button" className="button" onClick={handleRun}
             disabled={runDisabled}>
-            {running ? "Running…" : "Run locally"}
+            {runState === "running" ? "Running…" : "Run locally"}
           </button>
+          {!runnerUrl && platformError && (
+            <button type="button" className="button ghost" onClick={retryPlatform}>
+              Retry platform detection
+            </button>
+          )}
         </div>
+        {runState === "unconfirmed" && (
+          <div role="alert">
+            <p>
+              Runner connection lost. The command may still be running.
+              Check the process on the runner before writing to the same destination again.
+            </p>
+            <button type="button" className="button ghost" onClick={() => setRunState("idle")}>
+              I verified it stopped
+            </button>
+          </div>
+        )}
         <div role="status">
           {waitingForShell && <p className="status">Detecting runner platform…</p>}
+          {!runnerUrl && platformError && <p className="status">{platformError}</p>}
           {previewOnly && (
             <p className="status">Preview only. Select {windows ? "Windows PowerShell" : "POSIX shell"} to run locally.</p>
           )}

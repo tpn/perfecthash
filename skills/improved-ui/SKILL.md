@@ -45,7 +45,7 @@ description: Agent companion for the PerfectHash UI: command builder guidance, e
 - Environment UI bootstrap:
   - Use the Bootstrap button to run system prerequisites then conda create.
   - Conda create uses composable Python/CUDA/compiler selections and `conda run`.
-  - If sudo is required, the UI prompts for the password and sends it to the session.
+  - The runner uses noninteractive sudo. For password-protected installs, run the displayed script in a local terminal and use Create for the Conda step.
 
 ## Developer / Build
 - Configure via `build.sh` (auto-selects Ninja when available):

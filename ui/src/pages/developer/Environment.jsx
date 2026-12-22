@@ -139,7 +139,6 @@ export default function DeveloperEnvironment() {
         title: "System prerequisites",
         command: systemCommand.command,
         args: systemCommand.args,
-        allowSudo: true,
         env: systemEnv,
         section: "system"
       });
@@ -187,7 +186,6 @@ export default function DeveloperEnvironment() {
         title: "System prerequisites",
         command: systemCommand.command,
         args: systemCommand.args,
-        allowSudo: true,
         autoMinimizeOnSuccess: true,
         trackCompletion: true,
         env: systemEnv,
@@ -286,7 +284,11 @@ export default function DeveloperEnvironment() {
                   : "No matching script"}
               </p>
               {platformInfo.requiresSudo && (
-                <p className="env-muted">sudo password may be required</p>
+                <p className="env-muted">
+                  Install and Bootstrap use noninteractive sudo. If you need a
+                  password, run the command below in your terminal, then choose
+                  Create under Conda environment.
+                </p>
               )}
             </div>
           </div>

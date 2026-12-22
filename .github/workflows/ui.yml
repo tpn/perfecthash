@@ -7,11 +7,25 @@ on:
   pull_request:
     paths:
       - "ui/**"
+      - "scripts/install-deps/**"
+      - "keys/**"
+      - "src/PerfectHash/*Create*"
+      - "src/PerfectHash*CreateExe/**"
+      - "include/PerfectHash/PerfectHash.h"
+      - "CMakeLists.txt"
+      - "cmake/**"
       - ".github/workflows/ui.yml"
   push:
     branches: [main]
     paths:
       - "ui/**"
+      - "scripts/install-deps/**"
+      - "keys/**"
+      - "src/PerfectHash/*Create*"
+      - "src/PerfectHash*CreateExe/**"
+      - "include/PerfectHash/PerfectHash.h"
+      - "CMakeLists.txt"
+      - "cmake/**"
       - ".github/workflows/ui.yml"
 
 permissions:

@@ -48,8 +48,6 @@ const allowedCommands = new Set([
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const TRANSCRIPT_MARKER = "[earlier terminal output truncated]\r\n";
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const SUDO_PROMPT_REGEX = /\bpassword(?: for [^\r\n]+)?:[ \t]*$/i;
-
 // This runner can launch a shell. Accept local requests and same-origin
 // browser traffic through Vite, which preserves the original Host header.
 app.use((req, res, next) => {
@@ -163,17 +161,7 @@ const broadcast = (session, event, payload) => {
   session.clients.forEach((client) => sendEvent(client, event, payload));
 };
 
-// A prompt can precede the first SSE connection. Deliver it to one client
-// only, and never include an input token in a transcript replay.
-const deliverPrompt = (session) => {
-  const prompt = session.prompt;
-  if (!prompt || prompt.client || !session.clients.size) return;
-  const [client] = session.clients;
-  prompt.client = client;
-  sendEvent(client, "sudo", { message: prompt.message, promptId: prompt.id });
-};
-
-const createSession = ({ id, command, args, cwd, env, allowSudo }) => {
+const createSession = ({ id, command, args, cwd, env }) => {
   const workingDir = resolveWorkingDir(cwd);
   // Unix PTYs may report a failed exec as a child exit after spawn succeeds.
   if (process.platform !== "win32") {
@@ -187,15 +175,17 @@ const createSession = ({ id, command, args, cwd, env, allowSudo }) => {
         return false;
       }
     });
-    if (!found) throw new Error("Command unavailable.");
+    if (!found) {
+      const error = new Error("Command unavailable.");
+      error.code = "ENOENT";
+      throw error;
+    }
   }
   const session = {
     id,
     command,
     args,
     cwd: workingDir,
-    allowSudo: Boolean(allowSudo),
-    prompt: null,
     output: { chunks: [], size: 0, truncated: false },
     status: "running",
     exitInfo: null,
@@ -210,7 +200,8 @@ const createSession = ({ id, command, args, cwd, env, allowSudo }) => {
     env: {
       ...process.env,
       TERM: "xterm-256color",
-      ...(env || {})
+      ...(env || {}),
+      PERFECTHASH_NONINTERACTIVE: "1"
     }
   });
 
@@ -219,22 +210,10 @@ const createSession = ({ id, command, args, cwd, env, allowSudo }) => {
   ptyProcess.onData((data) => {
     retainOutput(session.output, data);
     broadcast(session, "output", { chunk: data });
-
-    // Further output can indicate a timeout or that the command advanced
-    // past the prompt. Never accept an answer to an earlier line.
-    if (session.allowSudo && data.trim()) {
-      session.prompt = null;
-      const line = data.slice(Math.max(data.lastIndexOf("\n"), data.lastIndexOf("\r")) + 1);
-      if (SUDO_PROMPT_REGEX.test(line)) {
-        session.prompt = { id: randomUUID(), message: line.trim(), client: null };
-        deliverPrompt(session);
-      }
-    }
   });
 
   ptyProcess.onExit(({ exitCode, signal }) => {
     session.status = "exited";
-    session.prompt = null;
     session.exitInfo = {
       state: "exit",
       exitCode,
@@ -354,6 +333,10 @@ app.get("/api/platform", (_req, res) => {
   });
 });
 
+// The native CSV and table writers require a single writer. A dropped HTTP
+// connection does not mean the previous child has exited.
+let createRunning = false;
+
 app.post("/api/run", (req, res) => {
   const { executable, args } = req.body || {};
   const sanitized = sanitizeExecutable(executable);
@@ -384,12 +367,16 @@ app.post("/api/run", (req, res) => {
     args[1] = path.resolve(rootDir, args[1]);
   }
 
+  if (createRunning) {
+    return res.status(409).json({ error: "A Create or Bulk Create command is still running." });
+  }
   const child = spawn(sanitized, args, {
     cwd: rootDir,
     windowsHide: true,
     shell: false
   });
 
+  createRunning = true;
   child.stdout.on("data", (chunk) => {
     stdout = appendOutput(stdout, chunk);
   });
@@ -405,6 +392,7 @@ app.post("/api/run", (req, res) => {
   });
 
   child.on("close", (code, signal) => {
+    createRunning = false;
     if (responded) return;
     responded = true;
     res.json({
@@ -419,7 +407,7 @@ app.post("/api/run", (req, res) => {
 });
 
 app.post("/api/terminal/start", (req, res) => {
-  const { id = randomUUID(), command, args, cwd, env, allowSudo } = req.body || {};
+  const { id = randomUUID(), command, args, cwd, env } = req.body || {};
   if (typeof id !== "string" || !SESSION_ID.test(id)) {
     return res.status(400).json({ error: "Expected a UUID v4 session ID." });
   }
@@ -440,8 +428,11 @@ app.post("/api/terminal/start", (req, res) => {
   }
 
   try {
-    createSession({ id, command, args: args || [], cwd, env, allowSudo });
-  } catch {
+    createSession({ id, command, args: args || [], cwd, env });
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return res.status(400).json({ error: "Executable unavailable: " + command });
+    }
     return res.status(500).json({ error: "Unable to start terminal command." });
   }
   res.json({ id });
@@ -469,39 +460,11 @@ app.get("/api/terminal/stream/:id", (req, res) => {
   }
   if (session.exitInfo) {
     sendEvent(res, "status", session.exitInfo);
-  } else {
-    deliverPrompt(session);
   }
 
   req.on("close", () => {
     session.clients.delete(res);
-    if (session.prompt?.client === res) session.prompt = null;
   });
-});
-
-app.post("/api/terminal/input", (req, res) => {
-  const { id, promptId, input } = req.body || {};
-  const session = sessions.get(id);
-  if (!session) {
-    res.status(404).json({ error: "Session not found." });
-    return;
-  }
-  if (typeof input !== "string" || /[\r\n]/.test(input)) {
-    return res.status(400).json({ error: "Expected a single line of input." });
-  }
-  if (session.status !== "running" || !session.prompt?.client ||
-      session.prompt.id !== promptId) {
-    return res.status(409).json({ error: "This prompt is no longer active." });
-  }
-
-  session.prompt = null;
-  try {
-    session.pty.write(`${input}\n`);
-  } catch {
-    return res.status(500).json({ error: "Unable to submit terminal input." });
-  }
-
-  res.json({ ok: true });
 });
 
 app.post("/api/terminal/stop", (req, res) => {
@@ -516,8 +479,6 @@ app.post("/api/terminal/stop", (req, res) => {
     return;
   }
 
-  session.prompt = null;
-  session.allowSudo = false;
   try {
     // Windows PTYs reject signal arguments. On POSIX, signal the process
     // directly so a queued Ctrl+C write cannot outlive the PTY descriptor.

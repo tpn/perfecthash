@@ -599,42 +599,6 @@ a {
   min-height: 220px;
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(8, 20, 30, 0.6);
-  display: grid;
-  place-items: center;
-  z-index: 10;
-}
-
-.modal-card {
-  width: min(420px, 90vw);
-  background: rgba(255, 255, 255, 0.95);
-  border-radius: 20px;
-  padding: 24px;
-  box-shadow: var(--shadow);
-}
-
-.modal-card label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-weight: 600;
-}
-
-.modal-card input {
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(15, 34, 51, 0.2);
-}
-
-.modal-actions {
-  margin-top: 16px;
-  display: flex;
-  gap: 12px;
-}
-
 .status {
   margin-top: 10px;
   font-size: 0.9rem;

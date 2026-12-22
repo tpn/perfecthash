@@ -123,65 +123,46 @@ test("a large terminal replay retains the last diagnostic within one MiB", async
   }
 });
 
-test("terminal input requires the current one-use prompt and is never replayed", async ({ page, request }) => {
-  test.skip(process.platform === "win32", "Synthetic PTY prompts use POSIX sh.");
-  await page.goto("/");
-  // Simulate two prompts without invoking a privileged command or reading secrets.
-  const response = await request.post("/api/terminal/start", {
-    data: {
-      command: "sh",
-      args: ["-c", 'stty -echo && printf "Password:" && read -r line && ' +
-        '[ "$line" = marker ] && printf "Password:" && read -r line'],
-      allowSudo: true
-    }
+test("runner terminals are output-only", async ({ request }) => {
+  const response = await request.post("/api/terminal/input", {
+    data: { id: crypto.randomUUID(), input: "marker" }
   });
-  expect(response.ok()).toBe(true);
-  const { id } = await response.json();
-  const submit = async (promptId, input = "marker") =>
-    (await request.post("/api/terminal/input", { data: { id, promptId, input } })).status();
-  try {
-    expect(await submit()).toBe(409);
-    await page.evaluate((id) => {
-      window.promptIds = [];
-      window.promptStream = new EventSource("/api/terminal/stream/" + id);
-      window.promptStream.addEventListener("sudo", (event) => {
-        window.promptIds.push(JSON.parse(event.data).promptId);
-      });
-    }, id);
-    const prompts = () => page.evaluate(() => window.promptIds);
-    await expect.poll(prompts).toHaveLength(1);
-    const [first] = await prompts();
-    expect(await submit("wrong-token")).toBe(409);
-    expect(await submit(first, "a\nb")).toBe(400);
-    expect(await submit(first, "a\rb")).toBe(400);
-    expect(await submit(first)).toBe(200);
-    await expect.poll(prompts).toHaveLength(2);
-    const [, second] = await prompts();
-    expect(second).not.toBe(first);
-    expect(await submit(first)).toBe(409);
+  expect(response.status()).toBe(404);
+  expect(await response.text()).not.toContain("Session not found");
+});
 
-    const replayed = await page.evaluate((id) => new Promise((resolve, reject) => {
-      window.promptStream.close();
-      const stream = new EventSource("/api/terminal/stream/" + id);
-      let count = 0;
-      stream.addEventListener("sudo", () => count++);
-      stream.addEventListener("status", () => {
-        stream.close();
-        resolve(count);
-      });
-      stream.onerror = () => {
-        stream.close();
-        reject(new Error("Could not reconnect to synthetic terminal."));
-      };
-      stream.onopen = () => fetch("/api/terminal/stop", {
+test("a dropped Create request keeps the runner busy until the writer exits", async ({ page, request }) => {
+  test.skip(process.platform === "win32", "The test writer uses a POSIX shell.");
+  const dir = await mkdtemp(join(tmpdir(), "ph-writer-"));
+  const executable = join(dir, "PerfectHashCreate");
+  const data = { executable, args: [dir] };
+  const release = join(dir, "release");
+  try {
+    await writeFile(executable, [
+      "#!/bin/sh",
+      'echo started > "$1/ready"',
+      'for n in 1 2 3 4 5 6 7 8 9 10; do',
+      '  test -e "$1/release" && exit 0',
+      '  sleep 1',
+      'done'
+    ].join("\n"), { mode: 0o700 });
+    await page.goto("/");
+    await page.evaluate((data) => {
+      window.writer = new AbortController();
+      fetch("/api/run", {
         method: "POST",
+        body: JSON.stringify(data),
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id })
-      });
-    }), id);
-    expect(replayed).toBe(0);
-    expect(await submit(second)).toBe(409);
+        signal: window.writer.signal
+      }).catch(() => {});
+    }, data);
+    await expect.poll(() => readFile(join(dir, "ready"), "utf8").catch(() => "")).toContain("started");
+    await page.evaluate(() => window.writer.abort());
+    const run = async () => (await request.post("/api/run", { data })).status();
+    expect(await run()).toBe(409);
+    await writeFile(release, "");
+    await expect.poll(run).toBe(200);
   } finally {
-    await request.post("/api/terminal/stop", { data: { id } });
+    await rm(dir, { recursive: true, force: true });
   }
 });

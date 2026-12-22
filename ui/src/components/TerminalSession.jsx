@@ -31,7 +31,7 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
   useRunningCommand(busy);
 
   const startSession = async ({
-    title, command, args, env, allowSudo, section, autoMinimizeOnSuccess, trackCompletion
+    title, command, args, env, section, autoMinimizeOnSuccess, trackCompletion
   }) => {
     if (active.current) throw new Error("A terminal session is already active.");
     const requestId = crypto.randomUUID();
@@ -41,12 +41,18 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
     try {
       const response = await fetch("/api/terminal/start", {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id: requestId, command, args, env, allowSudo, cwd: platformInfo?.rootDir
+          id: requestId, command, args, env, cwd: platformInfo?.rootDir
         })
       });
-      payload = await response.json();
+      if (!response.ok) {
+        payload = await response.json().catch(() => null);
+        payload = { error: payload?.error || "Runner unavailable. Start npm run dev:full in ui/." };
+      } else {
+        payload = await response.json();
+      }
     } catch {
       // The runner may already have started the command. Look up our ID
       // through the stream instead of letting the user launch it again.
@@ -141,7 +147,7 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
   return {
     busy,
     startSession,
-    terminalProps: { session, onToggle, onStop, onStatusChange, onDismiss, onError }
+    terminalProps: { session, onToggle, onStop, onStatusChange, onDismiss }
   };
 }
 
@@ -150,27 +156,8 @@ export default function TerminalSession({
   onToggle,
   onStatusChange,
   onDismiss,
-  onError,
   onStop
 }) {
-  const [prompt, setPrompt] = useState(null);
-
-  const submitPassword = async (event) => {
-    event.preventDefault();
-    const input = event.currentTarget.elements.password.value;
-    setPrompt(null);
-    try {
-      const response = await fetch("/api/terminal/input", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: session.id, promptId: prompt.promptId, input })
-      });
-      if (!response.ok) throw new Error();
-    } catch {
-      onError("Password submission unconfirmed. Stop the command if it is still waiting.");
-    }
-  };
-
   const [disconnected, setDisconnected] = useState(false);
   const [retry, setRetry] = useState(0);
   const terminalRef = useRef(null);
@@ -258,18 +245,11 @@ export default function TerminalSession({
       const payload = JSON.parse(event.data);
       statusChange.current(session.id, payload);
       if (payload.state === "exit") {
-        setPrompt(null);
         stream.close();
       }
     });
 
-    stream.addEventListener("sudo", (event) => {
-      const payload = JSON.parse(event.data);
-      if (payload.promptId) setPrompt(payload);
-    });
-
     stream.onerror = () => {
-      setPrompt(null);
       if (stream.readyState !== EventSource.CLOSED) return;
       setDisconnected(true);
       statusChange.current(session.id, { state: "stream-error", closed: true });
@@ -361,24 +341,6 @@ export default function TerminalSession({
           <button type="button" className="button ghost" onClick={onDismiss}>
             I verified it stopped
           </button>
-        </div>
-      )}
-      {prompt && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <form key={prompt.promptId} className="modal-card" onSubmit={submitPassword}>
-            <h3>Sudo password required</h3>
-            <p className="env-muted">{prompt.message}</p>
-            <label>
-              Password
-              <input type="password" name="password" autoComplete="off" />
-            </label>
-            <div className="modal-actions">
-              <button type="submit" className="button">Submit</button>
-              <button type="button" className="button ghost" onClick={() => setPrompt(null)}>
-                Cancel
-              </button>
-            </div>
-          </form>
         </div>
       )}
       <div className="terminal-body" aria-hidden={session.minimized}>
