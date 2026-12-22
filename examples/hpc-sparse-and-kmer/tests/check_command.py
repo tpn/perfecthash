@@ -32,9 +32,8 @@ if pipeline and len(command) == 5 and not int(code):
     lines = text.splitlines()
     if not lines or lines[0] != header:
         raise SystemExit("expected pipeline CSV header")
-    methods = {"pilot-cpu"}
-    for layout in ("pilot-prefetch", "pilot-packed-prefetch"):
-        methods.update(f"{layout}-{d}" for d in (0, 8, 16, 32, 64))
+    methods = {f"pilot-{layout}-{stage}" for layout in ("split", "packed")
+               for stage in (1, 2)}
     rows = []
     columns = header.split(",")
     for line in lines[1:]:
@@ -54,7 +53,7 @@ if pipeline and len(command) == 5 and not int(code):
             raise SystemExit(f"invalid pipeline CSV: {row}")
     # Short smoke tests can finish within one clock tick. compare.py
     # independently rejects zero durations when analyzing timing data.
-    sdk = next(row for row in rows if row["method"] == "pilot-cpu")
+    sdk = next(row for row in rows if row["method"] == "pilot-split-1")
     if not int(sdk["index_bytes"]):
         raise SystemExit("expected a nonempty CompactPilot index")
     if probes == 1 and int(sdk["threads"]) < 2:

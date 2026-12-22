@@ -246,10 +246,13 @@ def solve(exe, path, out, mode, env, vertices):
     if objective:
         expected.update(BestCoverageType=objective, FixedAttempts="32",
                         FindBestMemoryCoverage="Y")
-        # Chm01 counts a final call to GraphReset in Attempts. Count
-        # completed candidates, excluding that stop check.
-        if int(row["FailedAttempts"]) + int(row["SuccessfulAttempts"]) != 32:
-            raise ValueError(f"incomplete search in {report}")
+        if algorithm == "Chm02":
+            expected.update(Attempts="32")
+        else:
+            # Chm01 includes the GraphReset stop check in Attempts.
+            completed = int(row["FailedAttempts"]) + int(row["SuccessfulAttempts"])
+            if completed != 32:
+                raise ValueError(f"incomplete search in {report}")
     else:
         expected.update(FirstGraphWins="Y", FindBestMemoryCoverage="N",
                         NumberOfUsedCacheLines="0", NumberOfUsedPages="0")

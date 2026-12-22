@@ -225,8 +225,10 @@ on prefetch support in the Abseil build. To compare with a
 live table, `sdk-d32` requests `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH`
 and checks for RawDog at width 16 with 32-key lookahead. It scatters
 16-byte `PH_ONLINE_JIT_ENTRY64` records in slot order and probes them with
-`PhOnlineJitLookupExact64`. It fails if D32 is unavailable. Use a compatible
-CPU and SDK and enable `PH_TEST_D32` with `PH_WITH_ABSL` to test this path.
+`PhOnlineJitLookupExact64`. It rejects GPU construction
+(`PERFECT_HASH_PILOT_CUDA=1`) and fails if D32 is unavailable. Use a
+compatible CPU and SDK and enable `PH_TEST_D32` with `PH_WITH_ABSL`
+to test this path.
 The SDK setup includes loading the keys, construction, compilation and
 scatter. Its reported bytes count table data and packed entries, excluding
 code, handles and temporary arrays.

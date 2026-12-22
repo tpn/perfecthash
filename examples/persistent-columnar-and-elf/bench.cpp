@@ -4,6 +4,8 @@
 #include "build.hpp"
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/internal/hashtable_debug.h>
+#include <cstdlib>
+#include <string>
 
 using namespace persistent;
 
@@ -56,6 +58,11 @@ try {
     Require(Argc == 5, "bench mmap|mmap-batch|sdk-d32|absl|absl-prefetch "
                        "index.ph|keys.u64 probes.u64 oracle.u32");
     Trial T(Argv);
+    if (T.Method == "sdk-d32") {
+        const auto *Cuda = std::getenv("PERFECT_HASH_PILOT_CUDA");
+        Require(!Cuda || std::string(Cuda) != "1",
+                "set PERFECT_HASH_PILOT_CUDA=0 for CPU measurements");
+    }
     auto Execute = [&] {
         if (T.Method == "sdk-d32") {
             RunSdk(T, Argv[2]);

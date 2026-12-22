@@ -19,9 +19,8 @@ import numpy as np
 from test_cpu import check_output_error
 
 from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys, endpoint_metrics,
-                  read_metrics, skewed_vertices, solver_environment, spread,
-                  stage_linux_runtime,
-                  stage_solver)
+                  read_metrics, skewed_vertices, solve, solver_environment,
+                  spread, stage_linux_runtime, stage_solver)
 
 
 def check_cudart(args, directory):
@@ -420,6 +419,20 @@ if __name__ == "__main__":
         if not (scene / "Shell0.keys").is_file() or not any(
                 (scene / "sector0").glob("PerfectHash*.csv")):
             raise ValueError("solver diagnostics missing from scene")
+        # Reuse the real reports with only the relevant counter damaged.
+        for mode, field in (("sector", "Attempts"), ("endpoint", "FailedAttempts")):
+            out = scene / (mode + "0")
+            report, = out.glob("PerfectHash*.csv")
+            row = read_metrics(report)
+            row[field] = str(int(row[field]) + 1)
+            with patch("cook.subprocess.run"), patch("cook.read_metrics", return_value=row):
+                try:
+                    solve(exe, scene / "Shell0.keys", out, mode, child, None)
+                except ValueError as error:
+                    if str(report) not in str(error):
+                        raise
+                else:
+                    raise ValueError(f"accepted invalid {mode} attempt count")
         check(args.bench, scene, args.cuco)
         shards = directory / "shards"
         shards.mkdir()

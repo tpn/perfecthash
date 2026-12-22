@@ -113,8 +113,15 @@ void Cpu(const Run &B, bool Pipeline)
 #else
     const auto Isa = PhOnlineJitMaxIsaAvx512;
 #endif
-    Check(PhOnlineJitCompileTable(T.Context, T.Handle, PhOnlineJitBackendRawDogJit,
-                                  0, Isa));
+    const Row Flags = Pipeline ? PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH : 0;
+    PH_ONLINE_JIT_BACKEND Backend{};
+    Row Width = 0;
+    Check(PhOnlineJitCompileTableEx(T.Context, T.Handle, PhOnlineJitBackendRawDogJit,
+                                    0, Isa, Flags, &Backend, &Width));
+    if (Pipeline) {
+        Require(Backend == PhOnlineJitBackendRawDogJit && Width == 16,
+                "expected D32 RawDog batch producer");
+    }
     Sample S{"pilot-cpu", "index", size_t(Metrics.TableDataSizeInBytes),
              0, 0, Start.Ns(), Build};
     constexpr size_t Chunk = 4096;
@@ -181,6 +188,31 @@ void Cpu(const Run &B, bool Pipeline)
     if (W.Assembly) {
         S.IndexBytes += 4*N;
     }
+    if (Pipeline) {
+        PH_ONLINE_JIT_VERIFY Verify{};
+        Verify.SizeOfStruct = sizeof(Verify);
+        Verify.NumberOfSlots = N;
+        Verify.Keys = Ordered.data();
+        Verify.Rows = Rows.data();
+        Sweep<false>(B, T.Handle, S, Verify, Out);
+
+        std::vector<Key>().swap(Ordered);
+        std::vector<Row>().swap(Rows);
+        Timer Pack;
+        std::vector<PH_ONLINE_JIT_ENTRY64> Entries(N);
+        static_assert(sizeof(PH_ONLINE_JIT_ENTRY64) == 16);
+#pragma omp parallel for schedule(static)
+        for (int64_t I = 0; I < int64_t(N); ++I) {
+            Entries[Slots[I]] = {W.Keys[I], Row(I), 0};
+        }
+        S.Setup = S.Setup - SplitCost + Pack.Ns();
+        S.IndexBytes += 4*N;
+        Verify.Keys = nullptr;
+        Verify.Rows = nullptr;
+        Verify.Entries = Entries.data();
+        Sweep<true>(B, T.Handle, S, Verify, Out);
+        return;
+    }
     B.Measure(S, [&] {
         if (W.Assembly) {
             std::fill(Out.begin(), Out.end(), 0);
@@ -196,33 +228,6 @@ void Cpu(const Run &B, bool Pipeline)
             }
         });
     }, Validate);
-    if (Pipeline) {
-        Timer Export;
-        PilotIndex Index(T.Handle, N);
-        S.Setup += Export.Ns();
-        // Check the inlined mapping against the SDK for every build key.
-        int Mismatch = 0;
-#pragma omp parallel for schedule(static) reduction(|:Mismatch)
-        for (int64_t I = 0; I < int64_t(N); ++I) {
-            Mismatch |= Index.Resolve(Index.Locate(W.Keys[I])) != Slots[I];
-        }
-        Require(!Mismatch, "pipeline index mismatch");
-        S.Method = "pilot-prefetch";
-        Sweep(B, Index, S, Split{Ordered.data(), Rows.data()}, Out);
-
-        std::vector<Key>().swap(Ordered);
-        std::vector<Row>().swap(Rows);
-        Timer Pack;
-        std::vector<Entry> Entries(N);
-#pragma omp parallel for schedule(static)
-        for (int64_t I = 0; I < int64_t(N); ++I) {
-            Entries[Slots[I]] = {W.Keys[I], Row(I)};
-        }
-        S.Setup = S.Setup - SplitCost + Pack.Ns();
-        S.Method = "pilot-packed-prefetch";
-        S.IndexBytes += N*(sizeof(Entry) - sizeof(Key) - sizeof(Row));
-        Sweep(B, Index, S, Packed{Entries.data()}, Out);
-    }
 }
 #endif
 

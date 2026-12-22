@@ -398,7 +398,12 @@ The mask columns use the same table as the preceding column.
 In the Chm02 pair, build keys touched 27,527 all-zero sectors with
 `chm-first` and 29,240 with `chm-sector`. The latter lost all four
 unmasked hit comparisons but won all four masked hit comparisons.
-Its score ignores reads of zero assignments.
+Its score ignores reads of zero assignments. The ordering did not
+hold up across four more runs after extracting the hit generator for
+testing. With the same cook, `chm-sector` won two of four hit pairs
+with the mask and two of four without it. The camera medians were
+158.45 µs for `chm-first`, 37.18 µs with its mask and 33.20 µs for
+the masked tree.
 
 For Chm01, the endpoint search reduced the mean distinct lines per
 window from 511.28 to 511.09, or from 511.40 to 510.93 when sizing the

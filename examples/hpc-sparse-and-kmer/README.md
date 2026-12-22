@@ -151,7 +151,7 @@ build/sparse/sparse-bench keys 10000000 10000000 0 > cpu.csv
 build/sparse/sparse-pthash keys 10000000 10000000 0 > pt.csv
 tail -n +2 pt.csv >> cpu.csv
 examples/hpc-sparse-and-kmer/ptrhash/target/release/ptr-baseline "$prefix" 32 7 >> cpu.csv
-python3 examples/hpc-sparse-and-kmer/compare.py ptrhash checked < cpu.csv
+python3 examples/hpc-sparse-and-kmer/compare.py pilot-cpu checked < cpu.csv
 build/sparse/sparse-gpu keys 10000000 10000000 0
 ```
 
@@ -181,38 +181,186 @@ reports the positive integer interval satisfying
 slower pass can win for a finite prefix only. The build rate for scatter,
 ELL and cuco represents complete setup normalized by the unique key count.
 
-### CPU prefetch experiment
+### Comparing the same CPU lookup work
 
-Use `sparse-bench pipeline N Q MISS_PERCENT` in place of the `keys` command
-above to compare checked lookups on the same CompactPilot table. The
-`pilot-cpu` control uses the existing SDK batch API. The example copies the
-public CompactPilot snapshot to host memory and checks its inlined slot
-calculation against every member's SDK slot before measuring queries.
-Pipeline output goes to stdout. Check the exit status before consuming
-a redirected CSV. Native CTest runs with Python validate the complete
-CSV. Like the other examples, runs through launchers or emulators only
-look for a result marker in potentially mixed output. The executable
-checks every lookup in either case.
+The [earlier 500M comparison](https://github.com/tpn/perfecthash/pull/190)
+combined two changes. On a Threadripper PRO 7975WX with 64 threads and
+10M hits per pass, CompactPilot reached 590.9 Mqueries/s with packed D16
+and 498.0 with split D16. PtrHash reached 566.5 with split storage and
+only a pilot hint. Packed CompactPilot used 130.66 bits/key against 99.26
+for that PtrHash baseline. The padding alone cost 2 GB at 500M keys.
+Those measurements cannot attribute the packed result to the hash function.
 
-This path works with a CPU-only SDK. It depends on the pilot hash ABI and
-little-endian remap layout. Keep it in sync with `PilotMphf.c`.
+The `pipeline` command replaces the example's private hash implementation
+and distance sweep with four D32 configurations. The SDK must support
+`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` with RawDog on AVX2,
+AVX-512 or Arm NEON. Compilation failure stops the run. The `keys` command
+still provides the original SDK control.
 
-Each worker hashes a probe and prefetches its pilot, resolves the slot
-(including any overflow remap) after D probes, then verifies the full key
-after another D probes. Hits return the input ordinal and misses return
-`UINT32_MAX`. Every configuration checks the full batch against the
-reference. The method suffix gives D in probes per stage (8, 16, 32, 64).
-The zero suffix is a direct inlined control without rings or prefetch
-hints. Whether the processor honors a hint depends on the target.
+| Method suffix | Verification and payload | Prefetch targets |
+| --- | --- | --- |
+| `split-1` | separate 8-byte keys and 4-byte rows | pilot only |
+| `split-2` | same two arrays | pilot, then key and row |
+| `packed-1` | one 16-byte key and row entry | pilot only |
+| `packed-2` | same entries | pilot, then entry |
 
-- `pilot-prefetch-D` prefetches separate 8-byte key and 4-byte row arrays.
-- `pilot-packed-prefetch-D` prefetches one aligned 16-byte entry. The
-  4 bytes of padding per slot are charged to `index_bytes`.
+Both producers prefetch pilots 32 probes ahead on x86-64 and in the Arm
+PRFM control below. A second stage hints the verification data 32 probes
+ahead. Each method checks all outputs against the reference. The packed
+layouts charge four bytes of padding per slot to `index_bytes`. PtrHash
+also pays for its unused slots. CompactPilot remaps overflow slots.
+Neither method uses a probabilistic membership check.
 
-Setup includes the shared build, compilation and slot mapping, the chosen
-layout and, for the inlined variants, snapshot export and remap checks.
-The byte columns count one resident dictionary. During the experiment
-the SDK table coexists with the snapshot. The driver also keeps inputs,
-reference outputs and temporary build and validation arrays. The two
-rings use 20D bytes per worker on 64-bit targets. Repeat each comparison
-with fresh processes and report each distance to expose tuning effects.
+- CompactPilot uses the SDK D32 producer in windows of up to 512 probes.
+  `pilot-packed-2` calls `PhOnlineJitLookupExact64` with untagged
+  `PH_ONLINE_JIT_ENTRY64` entries. The other three controls call
+  `PhOnlineJitIndex64Batch` so the split verifier uses the same native
+  producer. The SDK's split exact API uses a different portable pipeline.
+  The split stage-two loop starts hinting at slot 32 in each window.
+  Comparing split and packed timings mixes verifier implementation,
+  startup and storage effects, so it cannot isolate the cost of layout.
+- PtrHash uses upstream `index_stream` with a 32-slot ring added for
+  stage two. Its Rayon chunks span at most 16,384 probes. The Rust
+  verifier uses relaxed atomic loads and conditionally reads the row
+  after comparing keys. The two implementations match layouts and hint
+  tiers, while their instruction sequences, tails and scheduling differ.
+  A hint does not guarantee a cache hit.
+
+For a paired sweep, build the C++ consumer with `-DCMAKE_CXX_FLAGS=-march=native`
+and the Rust binary as above. Use the same pinned CPU for both commands
+and hold the host benchmark lock throughout the run. Here is a single-worker
+Linux sweep.
+
+```sh
+set -e
+export OMP_NUM_THREADS=1 OMP_PROC_BIND=false PERFECT_HASH_PILOT_CUDA=0
+example=examples/hpc-sparse-and-kmer
+ptr="$example/ptrhash/target/release/ptr-baseline"
+producer=ptrhash
+cpu=0
+prefix=$(mktemp -d)/input
+for size in 65536:8193 1000000:1000000 10000000:10000000 50000000:10000000
+do
+    n=${size%:*}
+    q=${size#*:}
+    for misses in 0 50
+    do
+        csv="pairs-$n-$misses.csv"
+        taskset -c "$cpu" build/sparse/sparse-bench export "$n" "$q" "$misses" "$prefix"
+        if [ "$misses" = 50 ]; then
+            taskset -c "$cpu" "$ptr" "$prefix" 1 7 > "$prefix.ptr"
+        fi
+        taskset -c "$cpu" build/sparse/sparse-bench pipeline "$n" "$q" "$misses" > "$csv"
+        if [ "$misses" = 0 ]; then
+            taskset -c "$cpu" "$ptr" "$prefix" 1 7 > "$prefix.ptr"
+        fi
+        cat "$prefix.ptr" >> "$csv"
+        python3 "$example/compare.py" "$producer" checked --matched < "$csv"
+    done
+done
+rm "$prefix.keys" "$prefix.probes" "$prefix.expected" "$prefix.ptr"
+```
+
+`--matched` requires all four pairs, the same stream fingerprint and
+worker count, and consistent storage and setup accounting. It compares
+each CompactPilot configuration only with the corresponding PtrHash row.
+Check exit status before consuming redirected output. If you include
+additional methods, keep all rows on one workload and machine.
+Without `--matched`, the old `ptrhash checked` command selects the
+original split one-stage control. A bare `ptrhash` also accepts a single
+Arm producer in checked or index mode. If both Arm builds are present,
+name the baseline explicitly, for example `ptrhash-stock-split-1`.
+
+#### Enabling the Arm pilot hint
+
+PtrHash 1.1.0 disables its AArch64 pilot hint. On Arm the ordinary binary
+labels rows `ptrhash-stock`, so even stage two only hints the verifier.
+For a matched Arm comparison, run these commands before the sweep, using
+the resulting `ptr` and `producer` variables instead of the two x86
+assignments. The script stages the pinned dependency and adapter in a
+new directory. The patch enables `PRFM PLDL1KEEP` at the crate's existing
+pilot prefetch site and labels Arm output `ptrhash-prfm`. The registry
+and the source tree stay unchanged.
+
+```sh
+python3 examples/hpc-sparse-and-kmer/ptrhash/stage_prfm.py build/ptr-prfm
+RUSTFLAGS="-C target-cpu=native" cargo build --release --locked \
+    --manifest-path build/ptr-prfm/Cargo.toml --target-dir build/ptr-prfm/target
+ptr=build/ptr-prfm/target/release/ptr-baseline
+producer=ptrhash-prfm
+```
+
+#### Single-worker measurements
+
+Each cell gives **CompactPilot / PtrHash** in millions of checked
+queries per second on a Threadripper PRO 7975WX. Both processes ran on
+the same pinned logical CPU with native release builds (GCC 13.3 and
+Rust 1.99.1). Each row uses one pair of fresh processes. CompactPilot
+ran first for hits and PtrHash first for half misses. Each process
+measured split before packed and stage one before stage two, taking
+the median of seven passes after a warmup. The two layouts share one
+checked index per producer. Setups count the chosen layout, including
+the SDK slot mapping for CompactPilot and direct slot scatter for PtrHash.
+The rates below exclude setup. The miss percentage rounds down to
+a whole probe count.
+
+| Keys | Probes | Misses | Split 1 | Split 2 | Packed 1 | Packed 2 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65,536 | 8,193 | 0% | 353.5 / 316.3 | 341.1 / 258.6 | 402.2 / 321.2 | 389.9 / 327.9 |
+| 65,536 | 8,193 | 50% | 364.7 / 301.4 | 323.8 / 243.6 | 376.1 / 230.8 | 382.1 / 293.3 |
+| 1,000,000 | 1,000,000 | 0% | 130.6 / 112.5 | 196.1 / 166.3 | 180.7 / 113.1 | 226.8 / 194.9 |
+| 1,000,000 | 1,000,000 | 50% | 126.3 / 53.7 | 139.0 / 104.7 | 84.0 / 68.1 | 174.1 / 128.0 |
+| 10,000,000 | 10,000,000 | 0% | 54.2 / 25.5 | 55.5 / 47.4 | 74.6 / 27.3 | 80.2 / 83.3 |
+| 10,000,000 | 10,000,000 | 50% | 43.1 / 20.0 | 46.3 / 43.8 | 61.3 / 18.4 | 77.8 / 80.9 |
+| 50,000,000 | 10,000,000 | 0% | 41.9 / 24.7 | 45.4 / 37.6 | 64.5 / 27.3 | 68.7 / 59.8 |
+| 50,000,000 | 10,000,000 | 50% | 48.0 / 13.5 | 47.1 / 26.6 | 49.4 / 23.4 | 63.9 / 57.0 |
+
+PtrHash led packed two-stage lookup at 10M keys for both mixes.
+With 50M keys and all hits, packed PtrHash measured 27.3 Mqueries/s
+with one stage and 59.8 with two. Packed CompactPilot measured 64.5
+and 68.7, respectively. For the two-stage pair, CompactPilot used 130.66
+bits/key versus 131.58 and took 9.58 s to prepare versus 6.88 s.
+With the unrounded timings and 10M hits per batch, CompactPilot first
+recovers that setup difference on batch 125.
+
+**The 50M half-miss pair had unequal CPU availability.** The PtrHash
+process received CPU time for 85.9% of elapsed time versus 99.3% for
+CompactPilot, including setup and validation. The measured wall times
+cannot establish a winner for that mix.
+
+Repeating both 50M pairs with the **process order reversed** gave
+67.1 / 48.9 Mqueries/s on hits for packed two-stage lookup. The
+estimated crossover moved from batch 125 to batch 47. On half misses
+the ordering flipped to 73.5 / 79.8 Mqueries/s, with both processes
+receiving 99.98% CPU time. The benchmark lock serialized cooperating
+benchmarks, but other work varied. Two pairs at 50M, one per input at
+smaller sizes and a fixed layout order limit what we can infer.
+The single-worker sweep cannot establish a winner at the older
+64-thread, 500M scale.
+
+### What transfers to other workloads
+
+CompactPilot supports arbitrary static 64-bit integer dictionaries. The
+synthetic 62-bit keys here fit the width of a 31-mer but have no genomic
+sequence context. Exact keys and input rows bring the large checked
+dictionaries to roughly 99–132 bits/key. Specialized structures can use
+roughly [4–12 bits/k-mer](https://doi.org/10.1093/bioinformatics/btag264)
+on genomic datasets. SSHash exploits shared sequence in a
+spectrum-preserving string set, while SBWT indexes the de Bruijn graph.
+[Fulgor](https://doi.org/10.1186/s13015-024-00251-9) adds color queries
+to an SSHash dictionary. These space figures exclude a separate arbitrary
+32-bit row payload and any additional color data.
+
+GPU construction and resident queries are separate advantages. In the
+[CUDA construction study](https://github.com/tpn/perfecthash/pull/149),
+the fastest 50M-key `PilotMphfCuda` medians on RTX 5080 and B300 were
+81.72 and 52.45 ms, respectively (roughly 610–950 Mkeys/s). These used
+device-resident 32-bit keys and excluded dictionary layout. Each median
+covered five builds after one warmup. In a separate
+[500M-key run](https://github.com/tpn/perfecthash/pull/177) on RTX A6000,
+packed Pilot served 10M checked hits in 3.03 ms (3.30 Gqueries/s) versus
+2.41 Gqueries/s for cuco. This example uses the `static_mphf_ref` index
+underlying the SDK `device_view` with its own packed verifier. The extra
+setup took 1,718 such passes to recover on that GPU, and the H100 PCIe
+run never recovered it. These are historical GPU results, separate from
+the CPU sweep above.

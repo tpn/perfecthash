@@ -26,6 +26,12 @@ def test(writer, bench, stored, runtime, scratch=None):
         for method, path in [(stored, index), (runtime, keys)]:
             args = [bench, method, path, probes, oracle]
             oracle.write_bytes(struct.pack("<4I", 2, 1, 0xffffffff, 0) * repeats)
+            if method == "sdk-d32":
+                env = dict(os.environ, PERFECT_HASH_PILOT_CUDA="1")
+                failure = subprocess.run(args, env=env, capture_output=True)
+                if (failure.returncode != 1 or failure.stdout or
+                        b"PERFECT_HASH_PILOT_CUDA=0" not in failure.stderr):
+                    raise RuntimeError("Expected rejection of GPU construction")
             out = subprocess.check_output(args, text=True)
             row, = csv.DictReader(out.splitlines())
             if row["method"] != method or int(row["misses"]) != repeats:
