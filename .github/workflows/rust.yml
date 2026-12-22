@@ -118,44 +118,14 @@ jobs:
           echo 'INPUT(-lstdc++)' > "$root/libph_test_cxx.so"
           PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB=ph_test_cxx \
             cargo +stable test -p perfecthash --test tables
-          # Nested linker scripts resolve named SDK inputs without
-          # allowing the sibling libm.so to override the system library.
-          mv "$root/static/Release/libPerfectHashOnlineCore.a" "$root/static/Release/libph_archive.a"
-          echo 'INPUT(-lph_archive)' > "$root/libph_core_impl.a"
-          echo 'INPUT(-lph_core_impl) ;' > "$root/static/Release/libPerfectHashOnlineCore.a"
-          echo 'stale' > "$other/libph_core_impl.a"
-          echo 'stale' > "$other/libph_archive.a"
-          echo 'stale' > "$root/libph_core_impl.so"
-          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-Lnative=$other" \
-            cargo +stable test -p perfecthash --test tables
-          # A valid archive on -L must not repair a missing SDK input.
-          mv "$root/static/Release/libph_archive.a" "$other/libph_archive.a"
+          # A script can pull a working archive from an unrelated -L.
+          # Require the actual SDK artifact, even when that link would work.
+          echo 'INPUT(-lPerfectHashOnlineCore)' > "$root/static/Release/libPerfectHashOnlineCore.a"
           if PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-Lnative=$other" \
-            cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/missing.log" 2>&1; then
+            cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/script.log" 2>&1; then
             exit 1
           fi
-          grep -F 'Missing SDK forwarder input' "$RUNNER_TEMP/missing.log"
-          echo 'GROUP(-lPerfectHashOnlineCore)' > "$root/libph_core_impl.a"
-          if PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
-            cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/cycle.log" 2>&1; then
-            exit 1
-          fi
-          grep -F 'Cyclic SDK library forwarder' "$RUNNER_TEMP/cycle.log"
-          # A same-name forwarder can lead to a GROUP at the SDK root.
-          # GNU ld needs a second pass over the first archive for the RTL
-          # functions referenced by the second archive.
-          cp "$core" "$root/rest.a"
-          (
-            cd "$root"
-            ar x rest.a RtlOnline.c.o
-            ar rcs rtl.a RtlOnline.c.o
-            ar d rest.a RtlOnline.c.o
-            echo 'INPUT(-lPerfectHashOnlineCore)' > static/Release/libPerfectHashOnlineCore.a
-            echo 'GROUP(-lph_pair)' > libPerfectHashOnlineCore.a
-            printf 'INPUT("%s" "%s")\n' "$root/rtl.a" "$root/rest.a" > static/Release/libph_pair.a
-          )
-          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-C link-arg=-fuse-ld=bfd" \
-            cargo +stable test -p perfecthash --test tables
+          grep -F 'Expected a PerfectHash archive' "$RUNNER_TEMP/script.log"
           if RUSTFLAGS="--emit=llvm-ir -Lnative=$other" \
             cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
             exit 1
@@ -175,22 +145,22 @@ jobs:
           alternate="$RUNNER_TEMP/static/lib/libPerfectHashAsm.a"
           object="$RUNNER_TEMP/preferred-asm.a"
           cp "$alternate" "$object"
-          printf 'INPUT("%s")\n' "$object" > "$preferred"
+          ln -s "$object" "$preferred"
           check_asm() {
             cargo +stable build -p perfecthash-sys --message-format=json > "$RUNNER_TEMP/asm.json"
             out=$(jq -r 'select(.reason=="build-script-executed" and
               (.package_id | contains("perfecthash-sys"))) | .out_dir' "$RUNNER_TEMP/asm.json")
             grep -F "$1" "$out/sdk/libPerfectHashRustAsm.a"
           }
-          check_asm "$object"
+          check_asm "$preferred"
           echo 'stale' > "$object"
           # Preserve the backing-file watch across a runtime change.
           CXXSTDLIB=dylib=stdc++ check_asm "$alternate"
           touch "$preferred"
           CXXSTDLIB=dylib=stdc++ check_asm "$alternate"
           cp "$alternate" "$object"
-          CXXSTDLIB=dylib=stdc++ check_asm "$object"
-          mv "$preferred" "$RUNNER_TEMP/tested-asm-script"
+          CXXSTDLIB=dylib=stdc++ check_asm "$preferred"
+          rm "$preferred"
           # A conflicting archive must not shadow the chosen SDK during
           # the final link. Resolve a custom runtime from the SDK itself.
           echo 'stale' > "$other/libPerfectHashOnlineCore.a"
@@ -229,59 +199,13 @@ jobs:
           cp "$shared" "$multiarch/"
           check_shared
 
-          # A preferred linker script can fail before the linker emits a
-          # dependency file. Repair only its backing file after fallback.
-          backing="$RUNNER_TEMP/preferred.so"
-          echo 'stale' > "$backing"
-          printf 'INPUT("%s")\n' "$backing" > "$multiarch/libPerfectHashOnlineCore.so"
-          # Use the original installation for runtime loading by SONAME.
-          export LD_LIBRARY_PATH="$(dirname "$shared")"
-          for failure in initial corrupt remove; do
-            # The first probe has never seen a working backing file.
-            # A runtime change must also preserve the shared candidate's watches.
-            if [ "$failure" != initial ]; then export CXXSTDLIB=ph_test_cxx; fi
-            if [ "$failure" = remove ]; then
-              mv "$backing" "$RUNNER_TEMP/removed.so"
-            else
-              echo 'stale' > "$backing"
-            fi
-            cargo +stable test -p perfecthash --test tables --no-run \
-              --message-format=json > "$RUNNER_TEMP/fallback.json"
-            exe=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") |
-              .executable' "$RUNNER_TEMP/fallback.json")
-            if readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'; then exit 1; fi
-            "$exe"
-            if [ "$failure" = corrupt ]; then
-              # A failed probe must not watch temporary compiler objects.
-              cargo +stable build -p perfecthash-sys --message-format=json |
-                jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
-            fi
-            cp "$shared" "$backing"
-            check_shared
-          done
-
-          unset CXXSTDLIB
-          # In a system-style SDK a missing named input must be tracked
-          # individually. Try the preferred library, fallback, then repair.
-          (
-            export PERFECTHASH_PREFIX="$RUNNER_TEMP/forwarded/.local"
-            lib="$PERFECTHASH_PREFIX/lib"
-            mkdir -p "$lib"
-            cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
-            cp "$multiarch/libPerfectHashOnlineCore.a" "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$lib/"
-            cp "$shared" "$lib/libph_shared.so"
-            echo 'INPUT(-lph_shared)' > "$lib/libPerfectHashOnlineCore.so"
-            check_shared
-            mv "$lib/libph_shared.so" "$RUNNER_TEMP/missing.so"
-            cargo +stable test -p perfecthash --test tables
-            mv "$RUNNER_TEMP/missing.so" "$lib/libph_shared.so"
-            check_shared
-
-            # A shared-name script may forward to a split static SDK.
-            mv "$lib/libPerfectHashOnlineCore.a" "$lib/libph_static.a"
-            echo 'INPUT(-lph_static)' > "$lib/libPerfectHashOnlineCore.so"
-            cargo +stable test -p perfecthash --test tables
-          )
+          # A misleading .so script must not outrank a real shared
+          # library, even if it could link the standalone static Core.
+          mv "$multiarch/libPerfectHashOnlineCore.so" "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so.2"
+          ln -s libPerfectHashOnlineCore.so.2 "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so"
+          printf 'INPUT("%s")\n' "$core" > "$multiarch/libPerfectHashOnlineCore.so"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
+          check_shared
           # Also cover a prefix where the entire lib directory is new.
           export PERFECTHASH_PREFIX="$RUNNER_TEMP/alternate"
           export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"

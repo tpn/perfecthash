@@ -49,21 +49,16 @@ resolve all host symbols. It never executes the probe. Unix discovery
 prefers shared libraries, then standalone archives, then archives with
 a separate assembly dependency within each static installation. Use
 `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to select a separate
-static installation. Linux SDKs require a linker supporting GNU
-`INPUT` and `SEARCH_DIR` scripts, such as GNU ld or LLD. The build pins
-the selected SDK binaries. It also follows chains of simple forwarders
-inside the SDK. Each file can contain a single `INPUT(-lname)` or
-`GROUP(-lname)` directive with optional whitespace and a trailing
-semicolon, up to 4 KiB. A single absolute path also works in place of
-`-lname`. For Core and Asm, a missing named input fails discovery of
-that candidate. Other scripts, including scripts with comments,
-follow the linker's normal search rules. Use absolute paths in such
-scripts if downstream library search paths could conflict.
-With GNU ld or LLD supporting `--dependency-file`, Cargo also tracks
-backing files named in linker scripts. If a forwarder input is missing or
-an input of a previously working SDK disappears, Cargo may repeat discovery on each build until
-the file is restored. With older linkers, clean the sys
-crate after replacing such a file. LTO archives need a compatible target linker.
+static installation. On Linux, use the artifacts installed by PerfectHash
+CMake or symlinks to them. Core and Asm must be ELF shared libraries or
+regular or thin archives, with the corresponding file extension. Custom
+linker scripts in their place are skipped. The build uses GNU linker
+`INPUT` directives to pin the selected paths, supported by GNU ld and LLD.
+C++ runtimes may use platform linker scripts with normal linker search
+rules. Linkers with `--dependency-file` also let Cargo watch their backing
+files. Replacing one with older linkers may require cleaning the sys crate.
+Missing inputs can cause repeated discovery until repaired.
+LTO archives need a compatible target linker.
 For example, on GNU/Linux with GCC slim LTO, set both `RUSTFLAGS` and
 `RUSTDOCFLAGS` to `-C link-arg=-fuse-ld=bfd` when using the GCC driver.
 
@@ -76,7 +71,9 @@ requires no C++ runtime.
 
 Linux CI targets glibc. Other Linux C libraries are untested.
 Use matching headers and binaries with hash ABI 2, exact lookup and D32
-support. For shared libraries, configure the platform loader to find
+support. The packed exact lookup path relies on the native CompactPilot
+guarantee that every slot is in range, including queries for nonmembers.
+For shared libraries, configure the platform loader to find
 PerfectHashOnlineCore at runtime. An external SDK retains its own signal
 handling and thread pool behavior. The bundled Unix build leaves SIGINT
 to the application and starts solver workers only for submitted graphs.
