@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "spatial.cuh"
+#include "workload.hpp"
 #ifdef GAME_CUDA_PATH
 #include "runtime.hpp"
 #endif
@@ -32,18 +33,26 @@ __global__ void Validate(Lookup Map, const Key *Keys, Row Count, const Row *Mask
     }
 }
 
-template<class Lookup, bool Filter>
-__global__ void March(Lookup Map, const Row *Mask, const Ray *Rays,
+template<class Lookup, bool Filter, class Probe>
+__global__ void March(Lookup Map, const Row *Mask, const Probe *Queries,
                       Row Count, Row *Output)
 {
     const Row I = blockIdx.x * blockDim.x + threadIdx.x;
     if (I >= Count) {
         return;
     }
-    const Ray R = Rays[I];
+    Ray R{};
+    if constexpr (std::is_same_v<Probe, Ray>) {
+        R = Queries[I];
+    }
 #pragma unroll 1
     for (Row Step = 0; Step < Steps; ++Step) {
-        const Key K = R.Sample(Step);
+        Key K;
+        if constexpr (std::is_same_v<Probe, Ray>) {
+            K = R.Sample(Step);
+        } else {
+            K = Queries[Step * Count + I];
+        }
         const Row Cell = Row(K >> 9);
         const bool Keep = !Filter || (Mask[Cell >> 5] & (1u << (Cell & 31)));
         Output[Step * Count + I] = Keep ? Map.Find(K) : Miss;
@@ -53,7 +62,8 @@ __global__ void March(Lookup Map, const Row *Mask, const Ray *Rays,
 struct Benchmark {
     const Scene &S;
     Row Count, Rays, Repeats;
-    Trace Camera, Bounce;
+    Trace<Ray> Camera, Bounce;
+    Trace<Key> Hits;
     Buffer<Key> Keys;
     Buffer<Row> Output;
     std::vector<Row> Results;
@@ -65,6 +75,7 @@ struct Benchmark {
         : S(Input), Count(Row(S.Keys.size())), Rays(N), Repeats(Runs),
           Camera(S, S.Rays(N, false), "camera"),
           Bounce(S, S.Rays(N, true), "diffuse"),
+          Hits(S, ClusteredHits(S.Keys, N * Steps), "hits"),
           Keys(S.Keys), Output(N * Steps), Results(N * Steps)
     {
         Check(cudaDeviceSynchronize());
@@ -78,15 +89,15 @@ struct Benchmark {
         MaskTime = Ready(Start);
     }
 
-    template<bool Filter, class Lookup>
+    template<bool Filter, class Lookup, class Probe>
     void Time(Lookup Map, const std::string &Method, uint64_t Setup,
-              size_t Bytes, bool Exact, const Trace &T)
+              size_t Bytes, bool Exact, const Trace<Probe> &T)
     {
         std::vector<int64_t> Samples;
         for (Row Pass = 0; Pass <= Repeats; ++Pass) {
             Check(cudaEventRecord(Begin.Handle));
             March<Lookup, Filter><<<Blocks(Rays), Threads>>>(
-                Map, Mask->Data, T.Rays.Data, Rays, Output.Data);
+                Map, Mask->Data, T.Queries.Data, Rays, Output.Data);
             Check(cudaGetLastError());
             Check(cudaEventRecord(End.Handle));
             Check(cudaEventSynchronize(End.Handle));
@@ -137,6 +148,8 @@ struct Benchmark {
             Time<false>(Map, Name, Setup, Bytes, Exact, *T);
             Time<true>(Map, Name, Setup, Bytes, Exact, *T);
         }
+        Time<false>(Map, Name, Setup, Bytes, Exact, Hits);
+        Time<true>(Map, Name, Setup, Bytes, Exact, Hits);
     }
 };
 
@@ -149,14 +162,17 @@ std::vector<Row> Values(Row Count)
     return V;
 }
 
-void RunGraph(Benchmark &B, bool Best)
+void RunGraph(Benchmark &B, const std::string &Mode, bool Skew)
 {
-    Graph G(B.S, Best ? "sector.bin" : "first.bin");
+    Graph G(B.S, Mode + ".bin");
     const auto Start = Clock::now();
+    if (Skew) {
+        G.Skew();
+    }
     Buffer<Shard> Directory(G.Shards);
     Buffer<Row> Assigned(G.Assigned), Data(Values(B.Count));
     Chm Map{Directory.Data, Assigned.Data, B.Keys.Data, Data.Data};
-    B.Run(Map, Best ? "chm-sector" : "chm-first", G.CookNs + Ready(Start),
+    B.Run(Map, "chm-" + Mode + (Skew ? "-skew33" : ""), G.CookNs + Ready(Start),
           Directory.Bytes + Assigned.Bytes + B.Keys.Bytes + Data.Bytes);
 }
 
@@ -302,8 +318,12 @@ try {
                 Parse(Path(Argv[3]).string(), 101));
     std::cout << "workload,keys,queries,misses,method,exact,setup_ns,pass_ns,"
                  "bytes,rays,errors,false_hits\n";
-    RunGraph(B, false);
-    RunGraph(B, true);
+    for (const auto *Mode : {"first", "sector", "cpu-first", "endpoint"}) {
+        RunGraph(B, Mode, false);
+        RunGraph(B, Mode, true);
+    }
+    RunGraph(B, "cpu-first-sized33", false);
+    RunGraph(B, "endpoint-sized33", false);
     RunPilot(B, false);
     RunPilot(B, true);
     RunSplit(B);

@@ -391,22 +391,27 @@ if(GAME_CUDA)
         if(NOT TARGET PerfectHash::PerfectHashCreateExe)
             message(FATAL_ERROR "CUDA tests require the PerfectHashCreate executable")
         endif()
-        # Binary-only output arrived after the device-key API. Inspect
-        # the installed SDK header without importing the core C types.
+        # Binary output and endpoint scoring arrived after the device-key
+        # API. Inspect the SDK header without importing its core C types.
         get_target_property(includes PerfectHash::PerfectHashCuda
             INTERFACE_INCLUDE_DIRECTORIES)
         set(binary_only "")
+        set(endpoint "")
         foreach(dir IN LISTS includes)
             set(header "${dir}/PerfectHash/PerfectHash.h")
             if(EXISTS "${header}")
                 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                     "${header}")
                 file(STRINGS "${header}" binary_only REGEX "BinaryOnly *: *1")
+                file(STRINGS "${header}" endpoint REGEX "LowestWindowedEndpointCacheLinesId")
                 break()
             endif()
         endforeach()
         if(NOT binary_only)
             message(FATAL_ERROR "CUDA tests require an SDK with --BinaryOnly")
+        endif()
+        if(NOT endpoint)
+            message(FATAL_ERROR "CUDA tests require LowestWindowedEndpointCacheLines")
         endif()
         add_test(NAME game.shader.cuda COMMAND "${Python3_EXECUTABLE}" -B
             "${CMAKE_CURRENT_SOURCE_DIR}/test_cpu.py"

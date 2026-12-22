@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""Cook matched first-solution and sector-scored graphs for a thin shell."""
+"""Cook matched first, sector and endpoint controls for a thin shell."""
 
 import argparse
 from contextlib import ExitStack
 import csv
 import io
+import math
 import os
 from pathlib import Path
 import re
@@ -105,22 +106,51 @@ def solver_environment(exe, library_dir=None, runtime_dir=None):
     return env, pairs[0]
 
 
-# Coverage solves visit odd Philox subsequences. Skipping coverage
+# Chm02 coverage solves visit odd Philox subsequences. Skipping coverage
 # switches to consecutive attempts, so use rank zero at stride two
 # to preserve the search order in both the probe and measured solve.
 FIRST_SOLVE = ("--FirstGraphWins", "--SkipMemoryCoverageInFirstGraphWinsMode",
-               "--AttemptsBeforeTableResize=32", "--CuAttemptShard=0,2")
+               "--AttemptsBeforeTableResize=32")
+SECTOR = "HighestGpuSectorScore"
+ENDPOINT = "LowestWindowedEndpointCacheLines"
+# The endpoint predicate requires host vertex pairs and rejects Chm02.
+MODES = {"first": ("Chm02", None), "sector": ("Chm02", SECTOR),
+         "cpu-first": ("Chm01", None), "endpoint": ("Chm01", ENDPOINT),
+         "cpu-first-sized33": ("Chm01", None),
+         "endpoint-sized33": ("Chm01", ENDPOINT)}
 
 
-def solver_command(exe, path, out):
-    return [
-        str(exe), str(path), str(out), "Chm02", "MultiplyXorShiftMultiplyRX",
-        "And", "1", "--CuConcurrency=1", "--CuDevices=0", "--BinaryOnly",
+def skewed_vertices(count):
+    # PhChm01ComputeCacheSkewedFastRangeVertices with 32-bit assignments.
+    # Round the default bank to 16 entries, then grow by less than a page
+    # to put the second bank at a displacement of 33 lines mod 4096.
+    half = (count + (count + 19) // 20 + 8 + 15) & ~15
+    if half > 4096:
+        half += (33 * 16 - half) % 1024
+    return 2 * half
+
+
+def solver_command(exe, path, out, mode="first"):
+    algorithm, objective = MODES[mode]
+    args = [
+        str(exe), str(path), str(out), algorithm, "MultiplyXorShiftMultiplyRX",
+        "And", "1", "--BinaryOnly",
         "--SkipTestAfterCreate", "--UseFastRange", "--DoNotTryUseHash16Impl",
         "--MinNumberOfKeysForFindBestGraph=1", "--InitialNumberOfTableResizes=0",
         "--MaxNumberOfTableResizes=0", "--Rng=Philox43210", "--RngSeed=11",
-        "--CuRngSeed=11",
     ]
+    if algorithm == "Chm02":
+        args.extend(["--CuConcurrency=1", "--CuDevices=0", "--CuRngSeed=11"])
+    if mode.endswith("-sized33"):
+        args.append("--UsePreviousTableSize")
+    if objective:
+        args.extend(["--FindBestGraph", f"--BestCoverageType={objective}",
+                     "--FixedAttempts=32"])
+    else:
+        args.extend(FIRST_SOLVE)
+        if algorithm == "Chm02":
+            args.append("--CuAttemptShard=0,2")
+    return args
 
 
 def initialized_paths(trace):
@@ -156,7 +186,6 @@ def verify_solver(exe, env, library, root, cudart=None):
         out = Path(tmp) / "result"
         out.mkdir()
         args = solver_command(exe, path, out)
-        args.extend(FIRST_SOLVE)
         result = subprocess.run(args, env=probe, capture_output=True, timeout=180)
         written = any(out.rglob("*.pht1"))
 
@@ -202,24 +231,28 @@ def verify_solver(exe, env, library, root, cudart=None):
         raise ValueError("\n".join(issues))
 
 
-def solve(exe, path, out, best, env):
-    out.mkdir()
-    args = solver_command(exe, path, out)
-    if best:
-        args.extend(["--FindBestGraph", "--BestCoverageType=HighestGpuSectorScore",
-                     "--FixedAttempts=32"])
-    else:
-        args.extend(FIRST_SOLVE)
+def solve(exe, path, out, mode, env, vertices):
+    algorithm, objective = MODES[mode]
+    args = solver_command(exe, path, out, mode)
     subprocess.run(args, check=True, timeout=180, env=env)
     report, = out.glob("PerfectHash*.csv")
     row = read_metrics(report)
     expected = dict(TableCreateResult="S_OK", UsedAssigned16="N",
-                    Algorithm="Chm02", HashFunction="MultiplyXorShiftMultiplyRX",
+                    Algorithm=algorithm, HashFunction="MultiplyXorShiftMultiplyRX",
                     NumberOfTableResizeEvents="0", BenchmarkAttempts="0",
                     BenchmarkWarmups="0")
-    if best:
-        expected.update(BestCoverageType="HighestGpuSectorScore",
-                        FindBestMemoryCoverage="Y", Attempts="32")
+    if vertices:
+        expected.update(UsePreviousTableSize="Y", NumberOfVertices=str(vertices))
+    if objective:
+        expected.update(BestCoverageType=objective, FixedAttempts="32",
+                        FindBestMemoryCoverage="Y")
+        if algorithm == "Chm02":
+            expected.update(Attempts="32")
+        else:
+            # Chm01 includes the GraphReset stop check in Attempts.
+            completed = int(row["FailedAttempts"]) + int(row["SuccessfulAttempts"])
+            if completed != 32:
+                raise ValueError(f"incomplete search in {report}")
     else:
         expected.update(FirstGraphWins="Y", FindBestMemoryCoverage="N",
                         NumberOfUsedCacheLines="0", NumberOfUsedPages="0")
@@ -231,6 +264,33 @@ def solve(exe, path, out, best, env):
 
 def seeds(row, prefix=""):
     return tuple(int(row[f"{prefix}Seed{i}"], 0) for i in range(1, 6))
+
+
+def endpoint_metrics(keys, half, seed, occupancy):
+    # Reconstruct both FastRange endpoints. Count every 32-byte sector
+    # touched by a build key despite all its assignments being zero.
+    low = keys.astype(np.uint32)
+
+    def sectors(a, shift, b):
+        value = low * np.uint32(a)
+        value = (value ^ (value >> (shift & 31))) * np.uint32(b)
+        return (value.astype(np.uint64) * half) >> 35
+
+    left = sectors(seed[0], seed[2] >> 8, seed[3])
+    right = sectors(seed[1], seed[2] >> 16, seed[4]) + half // 8
+    touched = np.zeros(len(occupancy), dtype=bool)
+    touched[left] = True
+    touched[right] = True
+    blind = np.count_nonzero(touched & (occupancy == 0))
+
+    # Match GraphCalculateEndpointLocalityCoverageCore, including the
+    # anchored final window and its 64-byte line granularity.
+    pairs = np.column_stack((left, right)) >> 1
+    width = min(len(keys), 256)
+    last = len(keys) - width
+    starts = range(0, last, max(1, width // 2))
+    total = sum(np.unique(pairs[i:i + width]).size for i in starts)
+    return (total + np.unique(pairs[last:]).size) / (len(starts) + 1), blind
 
 
 def cook(root, exe, dim, library_dir=None, *, create=False, cudart=None):
@@ -340,8 +400,8 @@ def write_scene(root, exe, dim, keys, env, create):
     keys.tofile(root / "morton.bin")
     bounds = np.searchsorted(keys, np.arange(17, dtype=np.uint64) << 32)
     first = {}
-    for mode in ("first", "sector"):
-        best = mode == "sector"
+    for mode, (algorithm, objective) in MODES.items():
+        sized = mode.endswith("-sized33")
         elapsed = 0
         with (root / f"{mode}.bin").open("wb") as image:
             image.write(struct.pack("<IIQ", dim, len(keys), 0))
@@ -350,28 +410,42 @@ def write_scene(root, exe, dim, keys, env, create):
                     image.write(bytes(28))
                     continue
                 begin = time.perf_counter_ns()
-                path = root / f"Shell{shard}.keys"
-                keys[lo:hi].astype("<u4").tofile(path)
                 out = root / f"{mode}{shard}"
-                row, table = solve(exe, path, out, best, env)
+                out.mkdir()
+                # Seed a private size cache for each new range. The CLI
+                # updates this stream when it saves a successful graph.
+                path = (out if sized else root) / f"Shell{shard}.keys"
+                keys[lo:hi].astype("<u4").tofile(path)
+                vertices = None
+                if sized:
+                    vertices = skewed_vertices(int(hi - lo))
+                    cache = Path(f"{path}:Chm01_MultiplyXorShiftMultiplyRX_And.TableSize")
+                    with cache.open("xb") as stream:
+                        stream.write(struct.pack("<Q", vertices))
+                row, table = solve(exe, path, out, mode, env, vertices)
                 elapsed += time.perf_counter_ns() - begin
-                if len(table) != int(row["NumberOfVertices"]) or (
+                if len(table) % 32 or len(table) != int(row["NumberOfVertices"]) or (
                         int(row["NumberOfKeys"]) != hi - lo):
                     raise ValueError("unexpected graph dimensions")
                 # Each row represents one 32-byte assignment sector.
                 occupancy = (table.reshape(-1, 8) != 0).sum(axis=1)
-                score = int(occupancy @ occupancy)
                 occupancy.astype("u1").tofile(root / f"{mode}{shard}.occupancy")
-                if best:
+                window, blind = endpoint_metrics(keys[lo:hi], len(table) // 2,
+                                                 seeds(row), occupancy)
+                score = window if algorithm == "Chm01" else int(occupancy @ occupancy)
+                if objective:
                     record = int(row["NewBestGraphCount"])
-                    if (first[shard] != (len(table), seeds(row, "BestGraph1_"))
-                            or score != int(row[f"BestGraph{record}_Value"])):
-                        raise ValueError("unmatched candidates or score")
+                    reported = float(row[f"BestGraph{record}_Value"])
+                    initial = (len(table), seeds(row, "BestGraph1_"))
+                    if (first[algorithm, sized, shard] != initial or
+                            not math.isclose(score, reported, rel_tol=0, abs_tol=1e-6)):
+                        raise ValueError(f"unmatched candidates or score in {out}")
                 else:
-                    first[shard] = (len(table), seeds(row))
+                    first[algorithm, sized, shard] = (len(table), seeds(row))
                 image.write(struct.pack("<7I", hi - lo, len(table), *seeds(row)))
                 table.tofile(image)
-                print(mode, shard, hi - lo, score, flush=True)
+                print(mode, shard, hi - lo, score, f"lines={window:.6f}",
+                      f"zero_sectors_read={blind}", flush=True)
             image.seek(8)
             image.write(struct.pack("<Q", elapsed))
 

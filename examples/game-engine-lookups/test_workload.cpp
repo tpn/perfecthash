@@ -8,6 +8,20 @@
 int main()
 {
     using namespace game;
+    // Two full 256-key runs and a partial one. The first three draws
+    // from mt19937(123) start at ranks 2, 4 and 2 modulo five.
+    const std::vector<Key> Morton{3, 11, 34, 79, 101};
+    const size_t Starts[] = {2, 4, 2};
+    const auto Hits = ClusteredHits(Morton, 576);
+    if (Hits.size() != 576) {
+        return 1;
+    }
+    for (size_t I = 0; I < Hits.size(); ++I) {
+        const size_t Rank = (Starts[I / 256] + I % 256) % Morton.size();
+        if (Hits[I] != Morton[Rank]) {
+            return 1;
+        }
+    }
     // Change one of six choices from four to five. Only that group's
     // low flag should turn on, in the same limb as the keyword.
     Key Fours = 0;

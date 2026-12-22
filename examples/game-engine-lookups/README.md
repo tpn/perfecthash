@@ -1,6 +1,11 @@
 # Game engine cook-time lookups
 
 Build a table offline and pay for exact membership checks at runtime.
+The clearest use here is a fixed dictionary of non-spatial keys. For
+coherent ray walks the sparse Morton tree wins the camera comparison.
+The large improvement within Chm02 comes from skipping empty cells.
+See the [measurements](#measurements) for the paired controls.
+
 Use matching headers and libraries from this checkout, including the
 checked 128-bit API from #174. CMake links a probe against the selected
 SDK to reject stale imports. To install the SDK and build the standalone
@@ -124,7 +129,8 @@ the separate CUDA 11.2 minimum for the default stream-ordered
 allocator. Use a GPU that supports it and a client toolkit of the
 same major version at least as new as the SDK toolkit. The tests need
 PerfectHashCreate, the device-key API,
-`--BinaryOnly`, `--CuAttemptShard` and Python 3.8+
+`--BinaryOnly`, `--CuAttemptShard`, the endpoint objective from
+[#192](https://github.com/tpn/perfecthash/pull/192) and Python 3.8+
 with NumPy. Select that interpreter with `-DPython3_EXECUTABLE=/path/to/python`.
 These commands assume a little-endian system and CMake 3.24+.
 With an older CMake, specify your CUDA architecture number. The shell
@@ -245,18 +251,46 @@ The grid dimensions 256, 1024 and 4096
 produce 100,352, 1,002,528 and 9,999,392 bricks respectively. The fixture
 samples two curved surfaces of a thin shell. Their Morton codes occupy
 24 to 36 bits in a 64-bit word. Each high four-bit prefix selects a
-shard for Chm02. Within that shard all 32 low bits participate in the
-FastRange hash. The sorted keys make the recovered ordinal a Morton rank.
+shard for both CHM solvers. Within that shard all 32 low bits participate
+in the FastRange hash. The sorted keys make the recovered ordinal a Morton rank.
 
-The first solution and the 32-attempt `HighestGpuSectorScore` search
+The first Chm02 solution and the 32-attempt `HighestGpuSectorScore` search
 use identical dimensions and Philox seed 11. The first solve skips
 coverage collection. With `--CuAttemptShard=0,2` it visits the same odd
 Philox subsequences as the coverage search, up to 32 candidates.
 The cooker verifies that the first successful seeds match and that
-the first solve reported no page or cache-line coverage. It reconstructs the winning score as
-the sum of squared nonzero assignment counts per 32-byte sector. A
-higher score can leave empty sectors that rays still read. The
+the first solve reported no page or cache-line coverage. It reconstructs
+the winning score as the sum of squared nonzero assignment counts per
+32-byte sector. A higher score can leave empty sectors that rays still read. The
 `.occupancy` files contain one byte per sector, each from 0 to 8.
+
+Re-cook older scenes for the Chm01 controls. The SDK requires
+host vertex pairs for `LowestWindowedEndpointCacheLines`. It rejects
+this objective on Chm02. A single CPU worker compares the first solution
+against a search over 32 consecutive Philox attempts, again with seed 11.
+The cooker matches the first solution within each solver. Comparing the
+two searches directly would also change the sequence of candidates.
+
+For each shard the cooker reconstructs both FastRange endpoints for
+every build key, even when the assignment is zero. It reports the mean
+distinct 64-byte lines per 256 consecutive Morton ranks (stride 128
+with a final window anchored at the end), and the number of distinct
+all-zero 32-byte sectors touched by those endpoints. It checks the
+winning objective against each solver's CSV. These are address counts
+on build keys. The GPU may cache, combine or skip requests during a walk.
+
+For assignment tables larger than 32 KiB per shard, the +33 controls
+put bank two at a displacement of 33 × 64 bytes modulo 4096 relative
+to bank one. All layouts use the same GPU code with explicit offsets.
+
+- `-sized33` repeats the Chm01 pair with #192's skewed FastRange
+  dimensions. The cooker grows each bank by less than a page, writes
+  that vertex count into a private table-size stream and runs with
+  `--UsePreviousTableSize`. It verifies the resulting dimensions.
+  The new range can change the winning seeds as well as the layout.
+- `-skew33` instead pads between banks after solving each default-size
+  Chm01 and Chm02 graph. This keeps the hash range, seeds and assignments
+  fixed. Setup includes repacking time and resident bytes include padding.
 
 ### March
 
@@ -269,9 +303,16 @@ step. Each exact method checks all build keys and compares the last
 pass with host binary search. The payload is a 28-bit attribute
 derived from the brick's rank.
 
+The `hits` control reads a separate input array of 64 × rays resident
+keys in runs of 256 adjacent Morton ranks. Each run starts at a
+pseudorandom rank and wraps at the end. It measures clustered lookups
+with zero misses, including query loads and output writes. Compare
+methods within a trace. The two ray traces compute their keys inline.
+
 | Name | Resident data |
 |---|---|
-| chm-first, chm-sector | Shard directory, assignments, full keys and payloads |
+| chm-first, chm-sector | Chm02 shard directory, assignments, full keys and payloads |
+| chm-cpu-first, chm-endpoint | Same GPU probe with Chm01 assignments |
 | packed, tagged | CompactPilot plus 36-bit key and 28-bit payload in one word, optionally a 16-bit rejection tag |
 | split | CompactPilot device_view with ordered full keys, row permutation and Morton-order payloads |
 | tree | Sparse 3-level Morton tree with four octree levels per radix step and mask plus rank in the leaves |
@@ -286,21 +327,21 @@ cells (`-mask`). This avoids lookups while keeping the step count fixed.
 
 The setup clock starts with sorted keys available on both host and
 device. It covers building and uploading method-specific data, plus
-the occupancy mask when used. Chm02 also charges for per-shard key
+the occupancy mask when used. Both CHM solvers charge for per-shard key
 files and solver processes, including startup, search, output and
-reading the generated tables. Sector search also creates and removes
-a table-size sidecar per shard. The attempt-sharded first solver skips
-that file. The solver runs with `--SkipTestAfterCreate`
-to exclude its separate CPU tests and microbenchmarks. The GPU client
-checks every build key outside the setup timer for each exact method.
-Reading and writing the intermediate
-benchmark image, auditing scores, checking the SDK installation and
-generating the scene are excluded.
-Compare setup as
-end-to-end costs of these integration paths. The event interval brackets
-one resident launch. It can include gaps between submissions for short
-kernels. The pass time in ms is `pass_ns / 1e6`.
-Throughput in billions of 64-step rays/s is `rays / pass_ns`.
+reading the generated tables. The attempt-sharded first Chm02 solve
+skips the size sidecar. The two `-sized33` controls keep their private
+size streams. Other solves create and remove one size file per shard.
+The solver runs with `--SkipTestAfterCreate` to exclude its separate CPU
+tests and microbenchmarks. The GPU client checks every build key outside
+the setup timer for each exact method.
+Reading and writing the intermediate benchmark image, auditing scores,
+checking the SDK installation and generating the scene are excluded.
+Compare setup as end-to-end costs of these integration paths. The event
+interval brackets one resident launch. It can include gaps between
+submissions for short kernels. The pass time in ms is `pass_ns / 1e6`.
+On the camera and diffuse traces, throughput in billions of 64-step rays/s
+is `rays / pass_ns`.
 
 Profile separately. For example, with one repeat the trace contains a
 warm-up and a measured kernel for each output row in CSV order.
@@ -315,3 +356,80 @@ ncu --kernel-name-base function -k March --page raw --csv \
 These are whole-kernel counters. Divide L1 global load sectors by
 requests for sectors per request. Divide by queries for sectors per
 sample. Gather timing and profiling use different cache conditions.
+
+## Measurements
+
+### Where the camera gain comes from
+
+In the [#173 runs](https://trent.me/posts/game-engine/), 65,536 camera
+rays through the 4096³ shell missed on 4,128,768 of 4,194,304 samples
+(98.44%). On the RTX 5080 the first Chm02 graph went from 158.592 to
+36.576 µs in the first run. **The 4.34× gain came from adding the 16 MiB
+occupancy mask** to that same graph. Searching for a better sector score
+alone took the pass to 157.088 µs. The same mask worked with the sparse
+Morton tree, which took 33.536 µs.
+
+The three RTX A6000 builds also show the benefit of the mask. On the
+same camera workload, `chm-first` took 1,190.624–1,191.936 µs,
+`chm-first-mask` took 197.632–198.848 µs and `tree-mask` took 51.200 µs
+in all three. Neighboring rays can share paths in this VDB-style radix tree.
+This comparison measures the tree in this example, without a full VDB
+implementation.
+
+### RTX 5080 locality retest
+
+Use the CUDA commands above with dimension 4096, 65,536 rays and 17
+measured passes. These are resident µs per 4,194,304 samples, taking the
+median across four process runs on one cook of 9,999,392 keys. Each
+run used the same method order and took the median after one warm-up.
+The mask columns use the same table as the preceding column.
+
+| Method | Camera | Camera + mask | Hits | Hits + mask |
+|---|---:|---:|---:|---:|
+| chm-first | 158.56 | 36.32 | 647.36 | 650.43 |
+| chm-sector | 158.14 | 36.72 | 649.30 | 645.31 |
+| chm-first-skew33 | 159.20 | 36.32 | 649.68 | 648.29 |
+| chm-sector-skew33 | 159.01 | 36.67 | 646.34 | 643.78 |
+| chm-cpu-first | 154.54 | 37.06 | 649.26 | 647.60 |
+| chm-endpoint | 155.17 | 36.35 | 650.99 | 646.93 |
+| chm-cpu-first-skew33 | 155.04 | 36.38 | 647.36 | 648.34 |
+| chm-endpoint-skew33 | 155.68 | 36.69 | 649.41 | 648.78 |
+| chm-cpu-first-sized33 | 154.98 | 36.78 | 652.45 | 650.37 |
+| chm-endpoint-sized33 | 155.82 | 36.32 | 649.39 | 645.30 |
+| tree | 36.29 | 33.01 | 80.03 | 86.22 |
+
+In the Chm02 pair, build keys touched 27,527 all-zero sectors with
+`chm-first` and 29,240 with `chm-sector`. The latter lost all four
+unmasked hit comparisons but won all four masked hit comparisons.
+Its score ignores reads of zero assignments. The ordering did not
+hold up across four more runs after extracting the hit generator for
+testing. With the same cook, `chm-sector` won two of four hit pairs
+with the mask and two of four without it. The camera medians were
+158.45 µs for `chm-first`, 37.18 µs with its mask and 33.20 µs for
+the masked tree.
+
+For Chm01, the endpoint search reduced the mean distinct lines per
+window from 511.28 to 511.09, or from 511.40 to 510.93 when sizing the
+banks for +33. Across eight shards, `-sized33` added 55,296 bytes and
+`-skew33` added 27,648. Neither placement gave a consistent speedup
+across traces. Small differences overlap the run-to-run variation.
+The tree led these CHM methods on both traces, especially on adjacent
+Morton ranks.
+
+### Non-spatial keys
+
+The #173 campaign used 250,000 cooked 128-bit shader permutations with
+9,995 misses in 200,000 queries. Full-key GPU verification and PSO IDs
+fit in 5,083,418 bytes. Four RTX 5080 builds took 11.07–11.71 µs per
+resident pass. In the retest, `game-shader-cuda 250000 200000 5 17`
+took 11.10 µs at the median of four runs (10.59–11.65 µs), again in
+5.08 MB. This measures lookup with the tables already on device. It
+excludes shader compilation, rendering and pipeline creation.
+
+For global asset IDs (64-bit here) and ECS transitions, the CPU
+CompactPilot tables used 4.08 MB each versus 8.91 MB for Abseil at
+250,000 keys. That is a space saving. Abseil led independent probes on
+the Threadripper PRO 7975WX. On dependent ECS transitions, the
+per-archetype arrays took 15.6–15.7 ns per query, ahead of both global
+tables at about 25 ns. These #173 CPU and GPU figures are medians of seven
+passes after warm-up, summarized across builds where ranges are given.
