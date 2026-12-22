@@ -895,13 +895,16 @@ PhSeedsForceCycle(
     }
 
     //
-    // With a free multiplier and no constraints on either shift or
-    // rotation, the orbit scan cannot rule out any more layouts.
+    // Free shifts and rotations can make an orbit scan unnecessary.
+    // Keep checking a pinned final shift when normalized rotations
+    // exclude zero. For example, rotating bit 31 by any nonzero count
+    // moves it below the only bit retained by a final shift of 31.
     //
 
     if ((!Values[0] || !Values[1]) && !First && !Second && !Byte2Choices &&
-        (Rotate || (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
-                    !Byte1Choices))) {
+        ((Rotate && (!NormalizedOnly || !Counts.Byte1)) ||
+         (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
+          !Byte1Choices))) {
         goto Inconclusive;
     }
 

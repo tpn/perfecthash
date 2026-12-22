@@ -293,6 +293,20 @@ with tempfile.TemporaryDirectory() as tmp:
           "--Seeds=1,1,0x012000", "--GraphImpl=1", "--FixedAttempts=1",
           hash_name="Mulshrolate4RX", expected_draws=(1, 1))
 
+    # Normalized rotations exclude zero. A final shift of 31 thus
+    # discards the only possible product bit on both legs.
+    high = root / "High.txt"
+    high.write_text("0x80000000\n")
+    for seeds in ("0,0,31", "1,0,31", "0,2,31"):
+        solve(create, high, root / f"rotate-high-{seeds}", "--NoFileIo",
+              f"--Seeds={seeds}", "--FixedAttempts=1", hash_name="Mulshrolate2RX",
+              expected_draws=(1, 1))
+
+    # Pinning the first rotation to zero preserves the high bit.
+    solve(create, high, root / "rotate-zero", "--NoFileIo", "--GraphImpl=1",
+          "--Seeds=0,0,0x201f", "--FixedAttempts=1", hash_name="Mulshrolate2RX",
+          expected_draws=(1, 1))
+
     # A pinned multiplier maps both keys to the same endpoint.
     # The free leg permutes a two-element subset of a larger class.
     for name, suffix in (("Mulshrolate2RX", ""), ("Mulshrolate4RX", ",1,1")):
