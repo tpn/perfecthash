@@ -218,30 +218,55 @@ execute_process(
 if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
   # Exercise the generated Makefile itself, independently of CMake's generator.
   find_program(gnu_make NAMES gmake make REQUIRED)
+  function(check_make directory index_only)
+    set(products lib${table_name}.so lib${table_name}.a BenchmarkIndex_${table_name})
+    if(NOT index_only)
+      list(APPEND products Test_${table_name} BenchmarkFull_${table_name})
+    endif()
+    set(make_args BUILD_DIR=build TARGET_DIR=.)
+    execute_process(
+      COMMAND "${gnu_make}" -j2 ${make_args}
+      WORKING_DIRECTORY "${directory}"
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    foreach(product IN LISTS products)
+      require_file("${directory}/${product}")
+    endforeach()
+    if(NOT index_only)
+      set(library_path "${directory}")
+      if(NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
+        string(APPEND library_path ":$ENV{LD_LIBRARY_PATH}")
+      endif()
+      execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${library_path}"
+                "./Test_${table_name}"
+        WORKING_DIRECTORY "${directory}"
+        COMMAND_ERROR_IS_FATAL ANY
+      )
+    endif()
+    execute_process(
+      COMMAND "${gnu_make}" ${make_args} clean
+      WORKING_DIRECTORY "${directory}"
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    foreach(product IN LISTS products)
+      if(EXISTS "${directory}/${product}")
+        message(FATAL_ERROR "make clean left ${product}")
+      endif()
+    endforeach()
+  endfunction()
+
+  check_make("${gen_dir}" FALSE)
+
+  # Index-only tables omit the operations used by Test and BenchmarkFull.
+  set(index_output "${test_output_native}/index-only")
+  file(MAKE_DIRECTORY "${index_output}")
   execute_process(
-    COMMAND "${gnu_make}" -j2
-    WORKING_DIRECTORY "${gen_dir}"
+    COMMAND "${test_exe_native}" "${test_keys_native}" "${index_output}"
+            ${args_list} --Quiet --IndexOnly --InitialNumberOfTableResizes=2
     COMMAND_ERROR_IS_FATAL ANY
   )
-  foreach(product IN ITEMS lib${table_name}.so lib${table_name}.a
-                           Test_${table_name} BenchmarkFull_${table_name}
-                           BenchmarkIndex_${table_name})
-    require_file("${gen_dir}/${product}")
-  endforeach()
-  execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${gen_dir}:$ENV{LD_LIBRARY_PATH}"
-            "./Test_${table_name}"
-    WORKING_DIRECTORY "${gen_dir}"
-    COMMAND_ERROR_IS_FATAL ANY
-  )
-  execute_process(
-    COMMAND "${gnu_make}" clean
-    WORKING_DIRECTORY "${gen_dir}"
-    COMMAND_ERROR_IS_FATAL ANY
-  )
-  if(EXISTS "${gen_dir}/Test_${table_name}")
-    message(FATAL_ERROR "make clean left the generated test executable")
-  endif()
+  check_make("${index_output}/${table_name}" TRUE)
 endif()
 
 if(NOT CMAKE_HOST_WIN32)

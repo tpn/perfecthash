@@ -32,8 +32,12 @@
 # Each fragment describes one product. Keep its objects separate so shared
 # and static builds of the same C source can use different compiler flags.
 
-BUILD_DIR ?= build
-TARGET_DIR ?= .
+ifeq ($(strip $(BUILD_DIR)),)
+override BUILD_DIR := build
+endif
+ifeq ($(strip $(TARGET_DIR)),)
+override TARGET_DIR := .
+endif
 include main.mk
 
 .PHONY: all clean
@@ -89,4 +93,5 @@ $(eval objects := $(addprefix $(BUILD_DIR)/$(TARGET)/,$(SOURCES:.c=.o)))
 $(eval $(call table_rules,$(1)))
 endef
 
-$(foreach file,$(SUBMAKEFILES),$(call load_fragment,$(file)))
+# GNU Make 3.81 requires an empty expansion at the top level.
+$(strip $(foreach file,$(SUBMAKEFILES),$(call load_fragment,$(file))))

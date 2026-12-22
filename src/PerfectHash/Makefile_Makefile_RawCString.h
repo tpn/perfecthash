@@ -38,8 +38,12 @@ const CHAR MakefileMakefileRawCStr[] =
     "# Each fragment describes one product. Keep its objects separate so shared\n"
     "# and static builds of the same C source can use different compiler flags.\n"
     "\n"
-    "BUILD_DIR ?= build\n"
-    "TARGET_DIR ?= .\n"
+    "ifeq ($(strip $(BUILD_DIR)),)\n"
+    "override BUILD_DIR := build\n"
+    "endif\n"
+    "ifeq ($(strip $(TARGET_DIR)),)\n"
+    "override TARGET_DIR := .\n"
+    "endif\n"
     "include main.mk\n"
     "\n"
     ".PHONY: all clean\n"
@@ -95,7 +99,8 @@ const CHAR MakefileMakefileRawCStr[] =
     "$(eval $(call table_rules,$(1)))\n"
     "endef\n"
     "\n"
-    "$(foreach file,$(SUBMAKEFILES),$(call load_fragment,$(file)))\n"
+    "# GNU Make 3.81 requires an empty expansion at the top level.\n"
+    "$(strip $(foreach file,$(SUBMAKEFILES),$(call load_fragment,$(file))))\n"
 ;
 
 const STRING MakefileMakefileRawCString = {
