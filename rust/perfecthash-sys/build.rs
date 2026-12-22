@@ -234,7 +234,7 @@ struct Libraries {
 }
 
 impl Libraries {
-    fn check(&self, out: &Path) -> Result<(), String> {
+    fn check(&self, out: &Path, deps: Option<&Path>) -> Result<(), String> {
         let mut rustc = std::process::Command::new(env::var_os("RUSTC").unwrap());
         rustc
             .arg("tests/link.rs")
@@ -265,11 +265,25 @@ impl Libraries {
         for name in &self.libs {
             rustc.arg("-l").arg(name);
         }
+        if let Some(path) = deps {
+            // Request the files actually opened by GNU ld or LLD, including
+            // the backing archives of INPUT and GROUP linker scripts.
+            std::fs::write(path, []).expect("Cannot prepare SDK dependency list");
+            rustc
+                .arg("-Clink-arg=-Xlinker")
+                .arg(format!("-Clink-arg=--dependency-file={}", path.display()));
+        }
         let output = rustc
             .output()
             .expect("Cannot start the Rust SDK link check");
         if output.status.success() {
+            if let Some(path) = deps {
+                watch_link_inputs(path, out);
+            }
             Ok(())
+        } else if deps.is_some() {
+            // Older linkers may not understand --dependency-file.
+            self.check(out, None)
         } else {
             Err(String::from_utf8_lossy(&output.stderr).into_owned())
         }
@@ -281,6 +295,34 @@ impl Libraries {
         }
         for lib in &self.libs {
             println!("cargo:rustc-link-lib={lib}");
+        }
+    }
+}
+
+fn watch_link_inputs(deps: &Path, out: &Path) {
+    let Ok(list) = std::fs::read_to_string(deps) else {
+        return;
+    };
+    // Each input also has an empty Make rule on its own line. GNU ld
+    // emits literal spaces in those names, while LLD escapes them.
+    let mut seen = std::collections::HashSet::new();
+    for input in list.lines().filter_map(|line| line.strip_suffix(':')) {
+        let literal = Path::new(input);
+        let unescaped = input
+            .replace("\\ ", " ")
+            .replace("\\#", "#")
+            .replace("$$", "$");
+        let path = if literal.is_file() {
+            literal
+        } else {
+            Path::new(&unescaped)
+        };
+        if path.starts_with(out) || !path.is_file() || !seen.insert(path.to_owned()) {
+            continue;
+        }
+        watch(path);
+        if path.extension().is_some_and(|ext| ext == "a") {
+            let _ = watch_thin_members(path);
         }
     }
 }
@@ -438,6 +480,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let stage_dir = out.join("sdk");
+    let dependencies = (os == "linux").then(|| out.join("sdk-inputs.d"));
     std::fs::create_dir_all(&stage_dir).expect("Cannot create SDK directory");
     watch(Path::new("tests/link.rs"));
     watch(Path::new("src/lib.rs"));
@@ -520,7 +563,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             if !import {
                 link.libs.extend_from_slice(&system);
             }
-            match link.check(&out) {
+            match link.check(&out, dependencies.as_deref()) {
                 Ok(()) => {
                     if let Some(runtime) = runtime.as_deref().filter(|_| !import) {
                         watch_runtime(os, &link.dirs[1..], runtime);

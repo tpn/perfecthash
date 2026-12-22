@@ -44,7 +44,9 @@ a separate assembly dependency within each static installation. Use
 static installation. Linux SDKs require a linker supporting GNU
 `INPUT` scripts, such as GNU ld or LLD. These scripts pin each link
 to the selected SDK files even when other library search paths are set.
-LTO archives need a compatible target linker.
+With GNU ld or LLD supporting `--dependency-file`, Cargo also tracks
+backing files named in linker scripts. With older linkers, clean the sys
+crate after replacing such a file. LTO archives need a compatible target linker.
 For example, on GNU/Linux with GCC slim LTO, set both `RUSTFLAGS` and
 `RUSTDOCFLAGS` to `-C link-arg=-fuse-ld=bfd` when using the GCC driver.
 
