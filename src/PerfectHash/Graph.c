@@ -5878,21 +5878,6 @@ Return Value:
 
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
-    //
-    // Avoid entering the best graph critical section if Context->BestGraph
-    // already has a value.  (We need to suppress SAL for this optimization.)
-    //
-
-    _No_competing_thread_begin_
-    if (Context->BestGraph != NULL) {
-        goto End;
-    }
-    _No_competing_thread_end_
-
-    //
-    // Enter the best graph critical section.
-    //
-
     EnterCriticalSection(&Context->BestGraphCriticalSection);
 
     //
@@ -5946,8 +5931,6 @@ Return Value:
     //
 
     LeaveCriticalSection(&Context->BestGraphCriticalSection);
-
-End:
 
     if (GraphReachedSolutionLimit(Graph) ||
         (Context->AlgorithmId == PerfectHashChm02AlgorithmId &&
@@ -6283,7 +6266,10 @@ End:
         // Exhaustion closes admission only.  Finish the budget after
         // the last draw, before the outer Chm01 callback can signal
         // success or failure.  For projected keys the callback itself
-        // already performs this step.
+        // already performs this step.  If a callback never enters
+        // the loop due to a stop, the stop path has already closed
+        // admission and recorded the time.  In that case there is
+        // no budget or resize left to finalize.
         //
 
         if (--Context->RemainingBestGraphWorkers == 0 &&
@@ -9756,6 +9742,14 @@ Return Value:
     ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
     DebugCudaSolve = (IsCuGraph(Graph) ? IsCudaDebugGraph(Graph) : FALSE);
 
+    //
+    // Indicate continue graph solving by default.
+    //
+
+    Result = PH_S_CONTINUE_GRAPH_SOLVING;
+
+    EnterCriticalSection(&Context->BestGraphCriticalSection);
+
     if (DebugCudaSolve && IsCuGraph(Graph)) {
         fprintf(stderr,
                 "[GraphRegisterSolved16NoBestCoverage] Enter "
@@ -9764,29 +9758,6 @@ Return Value:
                 Context->SpareGraph,
                 (unsigned long long)Graph->SolutionNumber);
     }
-
-    //
-    // Indicate continue graph solving by default.
-    //
-
-    Result = PH_S_CONTINUE_GRAPH_SOLVING;
-
-    //
-    // Avoid entering the best graph critical section if Context->BestGraph
-    // already has a value.  (We need to suppress SAL for this optimization.)
-    //
-
-    _No_competing_thread_begin_
-    if (Context->BestGraph != NULL) {
-        goto End;
-    }
-    _No_competing_thread_end_
-
-    //
-    // Enter the best graph critical section.
-    //
-
-    EnterCriticalSection(&Context->BestGraphCriticalSection);
 
     //
     // If there is no best graph currently set, proceed with setting it to
@@ -9842,14 +9813,11 @@ Return Value:
     if (DebugCudaSolve && IsCuGraph(Graph)) {
         fprintf(stderr,
                 "[GraphRegisterSolved16NoBestCoverage] AfterCS "
-                "FoundBestGraph=%u Result=0x%08x SpareGraph=%p BestGraph=%p\n",
+                "FoundBestGraph=%u Result=0x%08x SpareGraph=%p\n",
                 (unsigned)FoundBestGraph,
                 (unsigned)Result,
-                SpareGraph,
-                Context->BestGraph);
+                SpareGraph);
     }
-
-End:
 
     if (GraphReachedSolutionLimit(Graph) ||
         (Context->AlgorithmId == PerfectHashChm02AlgorithmId &&

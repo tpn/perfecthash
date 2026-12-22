@@ -234,6 +234,7 @@ Routine Description:
     _Benign_race_begin_
     Context->State.FixedAttemptsReached = FALSE;
     Context->State.MaxAttemptsReached = FALSE;
+    Context->State.UserRequestedResize = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;
     Context->MostRecentSolvedAttempt = 0;
     Context->BaselineAttempts = 0;
@@ -270,18 +271,25 @@ Routine Description:
 
 --*/
 {
+    //
+    // Standalone graph registration has no live solve, admission lock
+    // or timer.  Setup can also fail before the timers start.  Both
+    // coordinators start the timer before submitting solver work.
+    //
+
+    if (!Context->SolveStartCounter.QuadPart) {
+        if (RequestStop) {
+            InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
+        }
+        return;
+    }
+
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
     if (RequestStop) {
         InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
     }
 
-    //
-    // A retained winner can survive a timeout or a console finish.
-    // Setup can fail before the timers start.
-    //
-
     if ((!RequestStop || !FirstSolvedGraphWins(Context)) &&
-        Context->SolveStartCounter.QuadPart &&
         Context->Frequency.QuadPart &&
         !Context->SolveEndCounter.QuadPart) {
         CONTEXT_CAPTURE_TIMERS(Solve);

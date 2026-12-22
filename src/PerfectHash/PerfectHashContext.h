@@ -89,7 +89,7 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         // another CreateTable() is serviced.
         //
 
-        ULONG NeedsReset:1;
+        USHORT NeedsReset:1;
 
         //
         // When set, indicates that the first graph to be solved, "wins".  If
@@ -97,34 +97,34 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         // solution, we skip the graph assign step if this bit is set.
         //
 
-        ULONG FirstSolvedGraphWins:1;
+        USHORT FirstSolvedGraphWins:1;
 
         //
         // When set, indicates multiple graph solutions will be found, and the
         // one with the best memory coverage will win.
         //
 
-        ULONG FindBestMemoryCoverage:1;
+        USHORT FindBestMemoryCoverage:1;
 
         //
         // In conjunction with the bit above being set, indicates that the
         // best memory coverage mode we're looking for uses a subset of keys.
         //
 
-        ULONG BestMemoryCoverageForKeysSubset:1;
+        USHORT BestMemoryCoverageForKeysSubset:1;
 
         //
         // The stop request now occupies a separate atomic word.
         //
 
-        ULONG ReservedStopSolving:1;
+        USHORT ReservedStopSolving:1;
 
         //
         // When set, indicates a bulk create operation is active.  This can be
         // used to alter console output and logging operations.
         //
 
-        ULONG IsBulkCreate:1;
+        USHORT IsBulkCreate:1;
 
         //
         // When set, indicates the graph solving failed because every worker
@@ -133,51 +133,46 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         // E_OUTOFMEMORY).
         //
 
-        ULONG AllGraphsFailedMemoryAllocation:1;
+        USHORT AllGraphsFailedMemoryAllocation:1;
 
         //
         // When set, indicates a table create operation is active.  This can be
         // used to alter console output and logging operations.
         //
 
-        ULONG IsTableCreate:1;
+        USHORT IsTableCreate:1;
 
         //
         // When set, indicates a solve timeout expired.
         //
 
-        ULONG SolveTimeoutExpired:1;
+        USHORT SolveTimeoutExpired:1;
 
         //
         // When set, indicates the fixed number of attempts were reached.
         //
 
-        ULONG FixedAttemptsReached:1;
+        USHORT FixedAttemptsReached:1;
 
         //
         // When set, indicates the max number of attempts were reached.
         //
 
-        ULONG MaxAttemptsReached:1;
+        USHORT MaxAttemptsReached:1;
 
-        //
-        // When set, indicates the current resize request was manually signaled
-        // via the console.
-        //
-
-        ULONG UserRequestedResize:1;
+        USHORT ReservedResize:1;
 
         //
         // When set, indicates function hook infrastructure is active.
         //
 
-        ULONG HasFunctionHooking:1;
+        USHORT HasFunctionHooking:1;
 
         //
         // When set, indicates a best coverage target value is present.
         //
 
-        ULONG HasBestCoverageTargetValue:1;
+        USHORT HasBestCoverageTargetValue:1;
 
         //
         // When set, indicates the best coverage target value is a double.
@@ -187,20 +182,19 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         //      bitfield to be considered valid.
         //
 
-        ULONG BestCoverageTargetValueIsDouble:1;
+        USHORT BestCoverageTargetValueIsDouble:1;
+
+        USHORT Unused:1;
 
         //
-        // When set, indicates a solution was found that met the best coverage
-        // target value criteria.
+        // The console can request a resize while a worker records a
+        // target hit under the winner lock.  Separate byte objects
+        // keep both stores independent of each other and the flags
+        // above.  The coordinator consumes them after callback drain.
         //
 
-        ULONG BestCoverageTargetValueFound:1;
-
-        //
-        // Unused bits.
-        //
-
-        ULONG Unused:16;
+        volatile BOOLEAN UserRequestedResize;
+        BOOLEAN BestCoverageTargetValueFound;
     };
     LONG AsLong;
     ULONG AsULong;

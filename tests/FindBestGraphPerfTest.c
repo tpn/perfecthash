@@ -449,26 +449,6 @@ RequestResizeAfterWinner(
     return PH_S_GRAPH_SOLVING_STOPPED;
 }
 
-static
-HRESULT
-STDAPICALLTYPE
-SolveAfterResize(
-    _In_ PGRAPH Graph,
-    _Inout_ PGRAPH *NewGraph
-    )
-{
-    //
-    // Force the first generation to exhaust its resize threshold, then
-    // let all eight workers race on the newly allocated graph buffers.
-    //
-
-    if (Graph->Context->NumberOfTableResizeEvents == 0) {
-        InterlockedIncrement64(&Graph->Context->FailedAttempts);
-        return PH_S_CONTINUE_GRAPH_SOLVING;
-    }
-    return GraphSolve(Graph, NewGraph);
-}
-
 //
 // Both initial Philox attempts peel successfully on the small fixtures.
 // Rendezvous after peeling, then let attempt one reserve the only slot
@@ -478,12 +458,14 @@ SolveAfterResize(
 
 typedef enum _PEER_WAIT {
     PeerAtPeel,
+    PeerAtResize,
     PeerExited,
     PeerAtThreshold,
     PeerSolved
 } PEER_WAIT;
 
 static volatile LONG Peels;
+static volatile LONG ResizeWriters;
 static volatile LONG Timeouts;
 static PGRAPH_IS_ACYCLIC OriginalPeel[2];
 
@@ -499,7 +481,9 @@ WaitForPeer(
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
 
     for (;;) {
-        if (Condition == PeerAtThreshold) {
+        if (Condition == PeerAtResize) {
+            Ready = (InterlockedCompareExchange(&ResizeWriters, 0, 0) >= 2);
+        } else if (Condition == PeerAtThreshold) {
             EnterCriticalSection(&Context->BestGraphCriticalSection);
             Ready = (Context->WaitingBestGraphWorkers == 1);
             LeaveCriticalSection(&Context->BestGraphCriticalSection);
@@ -527,6 +511,50 @@ WaitForPeer(
         usleep(1000);
 #endif
     }
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+SolveAfterResize(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+
+    //
+    // Force the first generation to exhaust its resize threshold, then
+    // let all eight workers race on the newly allocated graph buffers.
+    //
+
+    if (!Context->NumberOfTableResizeEvents) {
+        //
+        // Simulate the console and the target winner publishing
+        // their flags concurrently.  The last writer checks both
+        // before the coordinator drains the old generation.
+        //
+
+        if (Graph->Attempt <= 2) {
+            InterlockedIncrement(&ResizeWriters);
+            WaitForPeer(Graph, PeerAtResize);
+            if (Graph->Attempt == 1) {
+                Context->State.UserRequestedResize = TRUE;
+            } else {
+                EnterCriticalSection(&Context->BestGraphCriticalSection);
+                Context->State.BestCoverageTargetValueFound = TRUE;
+                LeaveCriticalSection(&Context->BestGraphCriticalSection);
+            }
+            if (InterlockedIncrement(&ResizeWriters) == 4 &&
+                (!Context->State.UserRequestedResize ||
+                 !Context->State.BestCoverageTargetValueFound)) {
+                return E_UNEXPECTED;
+            }
+        }
+        InterlockedIncrement64(&Context->FailedAttempts);
+        return PH_S_CONTINUE_GRAPH_SOLVING;
+    }
+    return GraphSolve(Graph, NewGraph);
 }
 
 static
@@ -765,6 +793,7 @@ Search(
     UnexpectedAdmission = FALSE;
     Attempts = 0;
     Peels = 0;
+    ResizeWriters = 0;
     Timeouts = 0;
     Assignments = 0;
     Registrations = 0;
@@ -933,7 +962,10 @@ Search(
     if (Solve != SolveEager) {
         if ((Solve == ObserveSolve && Context->Attempts != Attempts) ||
             (Solve == SolveAfterResize &&
-             (Context->NumberOfTableResizeEvents != 1 ||
+             (Timeouts || ResizeWriters != 4 ||
+              Context->State.UserRequestedResize ||
+              Context->State.BestCoverageTargetValueFound ||
+              Context->NumberOfTableResizeEvents != 1 ||
               Context->TotalNumberOfAttemptsWithSmallerTableSizes != 64 ||
               Context->Attempts != Budget))) {
             goto End;
