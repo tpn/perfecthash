@@ -16,10 +16,8 @@ Abstract:
 
 #include "stdafx.h"
 
-#if defined(PH_HAS_ARM64_NEON)
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
-#endif
 
 BOOL
 PhTestPilotHasNeon(
@@ -28,6 +26,19 @@ PhTestPilotHasNeon(
 {
 #if defined(PH_HAS_ARM64_NEON)
     return (getauxval(AT_HWCAP) & HWCAP_ASIMD) != 0;
+#else
+    return FALSE;
+#endif
+}
+
+BOOL
+PhTestPilotHasSve2(
+    VOID
+    )
+{
+#if defined(HWCAP_SVE) && defined(HWCAP2_SVE2)
+    return ((getauxval(AT_HWCAP) & HWCAP_SVE) != 0 &&
+            (getauxval(AT_HWCAP2) & HWCAP2_SVE2) != 0);
 #else
     return FALSE;
 #endif

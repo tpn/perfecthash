@@ -4652,40 +4652,19 @@ A64EmitPilotSlot(
 }
 
 //
-// The SVE2 path uses a true vector high multiply and predicated byte
-// gathers. Bound each predicate by both the batch width and the remaining
-// count. CNTD checks the current thread's vector length on every call.
-// The gather consumes addresses immediately. Leave lookahead prefetch
-// to the portable pipeline for batches that request it.
+// Locate the vector starting at x13. Leave its hash, part and absolute
+// bucket in z0, z2 and z3. Only p0 lanes may issue memory operations.
+// p2 caps the vector at the requested width, even on wider machines.
 //
 
 static
 VOID
-A64EmitPilotSve2(
+A64EmitPilotSve2Locate(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ BOOLEAN Wide,
-    _In_ ULONG Width
+    _In_ BOOLEAN Prefetch
     )
 {
-    SIZE_T Top;
-    SIZE_T Branch;
-
-    RawDogEmitU32(Buf, 0xD280000Du);  // mov x13, #0x0
-    RawDogEmitU32(Buf, 0x05E03870u);  // mov z16.d, x3
-    RawDogEmitU32(Buf, 0x05E03891u);  // mov z17.d, x4
-    RawDogEmitU32(Buf, 0x05E038B2u);  // mov z18.d, x5
-    RawDogEmitU32(Buf, 0x05E038D3u);  // mov z19.d, x6
-    RawDogEmitU32(Buf, 0x05E038F4u);  // mov z20.d, x7
-    RawDogEmitU32(Buf, 0x05E03915u);  // mov z21.d, x8
-    RawDogEmitU32(Buf, 0x05E03936u);  // mov z22.d, x9
-
-    A64EmitMovImm32(Buf, 15, Width);
-    RawDogEmitU32(Buf, 0x04E0E3EEu);  // cntd x14
-    RawDogEmitU32(Buf, 0xEB0E01FFu);  // cmp x15, x14
-    RawDogEmitU32(Buf, 0x9A8E31EEu);  // csel x14, x15, x14, lo
-    RawDogEmitU32(Buf, 0x25EF1FE2u);  // whilelo p2.d, xzr, x15
-
-    Top = Buf->Length;
     RawDogEmitU32(Buf, 0x25E21DA0u);  // whilelo p0.d, x13, x2
     RawDogEmitU32(Buf, 0x25024000u);  // and p0.b, p0/z, p0.b, p2.b
     // LD1D or zero-extended LD1W, indexed by x13 in elements.
@@ -4699,38 +4678,235 @@ A64EmitPilotSve2(
     RawDogEmitU32(Buf, 0x04D00240u);  // mul z0.d, p0/m, z0.d, z18.d
     RawDogEmitU32(Buf, 0x04E19401u);  // lsr z1.d, z0.d, #0x1f
     RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
-    RawDogEmitU32(Buf, 0x04E09401u);  // lsr z1.d, z0.d, #0x20
-    RawDogEmitU32(Buf, 0x04D00261u);  // mul z1.d, p0/m, z1.d, z19.d
-    RawDogEmitU32(Buf, 0x04E09422u);  // lsr z2.d, z1.d, #0x20
-    RawDogEmitU32(Buf, 0x058203E1u);  // and z1.d, z1.d, #0xffffffff
-    RawDogEmitU32(Buf, 0x04E16023u);  // mul z3.d, z1.d, z1.d
+
+    //
+    // Multiply the top word of each hash by NumParts. The top word
+    // of the product is the part. The bottom word is the remainder.
+    // UMULLB ignores the top words when squaring and scaling the skew.
+    //
+
+    RawDogEmitU32(Buf, 0x45D37C01u);  // umullt z1.d, z0.s, z19.s
+    RawDogEmitU32(Buf, 0x04E09422u);  // lsr z2.d, z1.d, #32
+    RawDogEmitU32(Buf, 0x45C17823u);  // umullb z3.d, z1.s, z1.s
     RawDogEmitU32(Buf, 0x04E09463u);  // lsr z3.d, z3.d, #0x20
     RawDogEmitU32(Buf, 0x04FE9464u);  // lsr z4.d, z3.d, #0x2
     RawDogEmitU32(Buf, 0x04E40463u);  // sub z3.d, z3.d, z4.d
-    RawDogEmitU32(Buf, 0x04FE9421u);  // lsr z1.d, z1.d, #0x2
-    RawDogEmitU32(Buf, 0x04E10063u);  // add z3.d, z3.d, z1.d
-    RawDogEmitU32(Buf, 0x04D00283u);  // mul z3.d, p0/m, z3.d, z20.d
+    RawDogEmitU32(Buf, 0x047E9421u);  // lsr z1.s, z1.s, #2
+    RawDogEmitU32(Buf, 0x04A10063u);  // add z3.s, z3.s, z1.s
+    RawDogEmitU32(Buf, 0x45D47863u);  // umullb z3.d, z3.s, z20.s
     RawDogEmitU32(Buf, 0x04E09463u);  // lsr z3.d, z3.d, #0x20
     RawDogEmitU32(Buf, 0x04D44043u);  // mla z3.d, p0/m, z2.d, z20.d
-    RawDogEmitU32(Buf, 0xC443C143u);  // ld1b { z3.d }, p0/z, [x10, z3.d]
-    RawDogEmitU32(Buf, 0xC5E3C183u);  // ld1d { z3.d }, p0/z, [x12, z3.d, lsl #3]
-    RawDogEmitU32(Buf, 0x04A33000u);  // eor z0.d, z0.d, z3.d
-    RawDogEmitU32(Buf, 0x04603001u);  // mov z1.d, z0.d
-    RawDogEmitU32(Buf, 0x04D30060u);  // umulh z0.d, p0/m, z0.d, z3.d
-    RawDogEmitU32(Buf, 0x04D00061u);  // mul z1.d, p0/m, z1.d, z3.d
-    RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
-    RawDogEmitU32(Buf, 0x04E09401u);  // lsr z1.d, z0.d, #0x20
-    RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
-    RawDogEmitU32(Buf, 0x058203E0u);  // and z0.d, z0.d, #0xffffffff
-    RawDogEmitU32(Buf, 0x04D002A0u);  // mul z0.d, p0/m, z0.d, z21.d
-    RawDogEmitU32(Buf, 0x04E09400u);  // lsr z0.d, z0.d, #0x20
-    RawDogEmitU32(Buf, 0x04D54040u);  // mla z0.d, p0/m, z2.d, z21.d
-    RawDogEmitU32(Buf, 0x24D60001u);  // cmphs p1.d, p0/z, z0.d, z22.d
-    RawDogEmitU32(Buf, 0x04F60401u);  // sub z1.d, z0.d, z22.d
-    RawDogEmitU32(Buf, 0xC561C561u);  // ld1w { z1.d }, p1/z, [x11, z1.d, lsl #2]
-    RawDogEmitU32(Buf, 0x05E0C420u);  // mov z0.d, p1/m, z1.d
-    RawDogEmitU32(Buf, 0xE56D4020u);  // st1w { z0.d }, p0, [x1, x13, lsl #2]
+    if (Prefetch) {
+        RawDogEmitU32(Buf, 0xC4638140u); // prfb pldl1keep, p0, [x10, z3.d]
+    }
+}
+
+static
+VOID
+A64EmitPilotSve2Gather(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf
+    )
+{
+    RawDogEmitU32(Buf, 0xC447CD47u);  // ld1b {z7.d}, p3/z, [x10, z7.d]
+    RawDogEmitU32(Buf, 0xC5E7CD87u);  // ld1d {z7.d}, p3/z, [x12, z7.d, lsl #3]
+}
+
+//
+// Resolve the older vector at x16 under its own predicate p3. EORBT
+// folds each pair of 32-bit words into the bottom word for UMULLB.
+// Keep the next vector in z0, z2, z3 and p0 live across the fold.
+//
+
+static
+VOID
+A64EmitPilotSve2Resolve(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf
+    )
+{
+    RawDogEmitU32(Buf, 0x04A730A5u);  // eor z5.d, z5.d, z7.d
+    RawDogEmitU32(Buf, 0x04E760A1u);  // mul z1.d, z5.d, z7.d
+    RawDogEmitU32(Buf, 0x04D30CE5u);  // umulh z5.d, p3/m, z5.d, z7.d
+    RawDogEmitU32(Buf, 0x04A130A5u);  // eor z5.d, z5.d, z1.d
+    RawDogEmitU32(Buf, 0x458590A5u);  // eorbt z5.s, z5.s, z5.s
+    RawDogEmitU32(Buf, 0x45D578A5u);  // umullb z5.d, z5.s, z21.s
+    RawDogEmitU32(Buf, 0x04E094A5u);  // lsr z5.d, z5.d, #32
+    RawDogEmitU32(Buf, 0x04D54CC5u);  // mla z5.d, p3/m, z6.d, z21.d
+    RawDogEmitU32(Buf, 0x24D60CA1u);  // cmphs p1.d, p3/z, z5.d, z22.d
+    RawDogEmitU32(Buf, 0x04F604A1u);  // sub z1.d, z5.d, z22.d
+    RawDogEmitU32(Buf, 0xC561C561u);  // ld1w {z1.d}, p1/z, [x11, z1.d, lsl #2]
+    RawDogEmitU32(Buf, 0x05E5C425u);  // mov z5.d, p1/m, z1.d
+    RawDogEmitU32(Buf, 0xE5704C25u);  // st1w {z5.d}, p3, [x1, x16, lsl #2]
+}
+
+//
+// D32 uses three arrays of 32 qwords in caller scratch. x15 indexes the
+// same lanes for input and output, exactly 32 keys apart. Load the old
+// lanes before replacing them with the next hash, part and bucket.
+//
+
+static
+VOID
+A64EmitPilotSve2Load(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf
+    )
+{
+    // Start the dependent gathers while the new vector is located.
+    RawDogEmitU32(Buf, 0xA5EF4C67u);  // ld1d {z7.d}, p3/z, [x3, x15, lsl #3]
+    A64EmitPilotSve2Gather(Buf);
+    RawDogEmitU32(Buf, 0xA5EF4E25u);  // ld1d {z5.d}, p3/z, [x17, x15, lsl #3]
+    RawDogEmitU32(Buf, 0xA5EF4C86u);  // ld1d {z6.d}, p3/z, [x4, x15, lsl #3]
+}
+
+static
+VOID
+A64EmitPilotSve2Fill(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ BOOLEAN Wide
+    )
+{
+    A64EmitPilotSve2Locate(Buf, Wide, TRUE);
+    RawDogEmitU32(Buf, 0xE5EF4220u);  // st1d {z0.d}, p0, [x17, x15, lsl #3]
+    RawDogEmitU32(Buf, 0xE5EF4082u);  // st1d {z2.d}, p0, [x4, x15, lsl #3]
+    RawDogEmitU32(Buf, 0xE5EF4063u);  // st1d {z3.d}, p0, [x3, x15, lsl #3]
     RawDogEmitU32(Buf, 0x8B0E01ADu);  // add x13, x13, x14
+}
+
+static
+VOID
+A64EmitPilotSve2D32(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ BOOLEAN Wide
+    )
+{
+    SIZE_T NoScratch;
+    SIZE_T Short;
+    SIZE_T Top;
+    SIZE_T Branch;
+
+    C_ASSERT(PH_PILOT_BATCH_SCRATCH_QWORDS >= 3 * 32);
+
+    NoScratch = Buf->Length;
+    RawDogEmitU32(Buf, 0xB4000011u);  // cbz x17, NoScratch
+    RawDogEmitU32(Buf, 0xF100805Fu);  // cmp x2, #32
+    Short = Buf->Length;
+    RawDogEmitU32(Buf, 0x54000009u);  // b.ls NoScratch
+
+    RawDogEmitU32(Buf, 0x91040223u);  // add x3, x17, #256
+    RawDogEmitU32(Buf, 0x91080224u);  // add x4, x17, #512
+    RawDogEmitU32(Buf, 0xD2800010u);  // mov x16, #0
+    RawDogEmitU32(Buf, 0x25824843u);  // mov p3.b, p2.b
+
+    // Prime exactly 32 keys before the first pilot gather.
+    Top = Buf->Length;
+    RawDogEmitU32(Buf, 0x924011AFu);  // and x15, x13, #31
+    A64EmitPilotSve2Fill(Buf, Wide);
+    RawDogEmitU32(Buf, 0xF10081BFu);  // cmp x13, #32
+    Branch = Buf->Length;
+    RawDogEmitU32(Buf, 0x54000003u);  // b.lo Top
+    A64PatchImm19(Buf, Branch, Top);
+
+    //
+    // The outgoing vector is always full during refill. The last incoming
+    // vector can be partial, so its stores use p0, independently of p3.
+    //
+
+    Top = Buf->Length;
+    RawDogEmitU32(Buf, 0x924011AFu);  // and x15, x13, #31
+    A64EmitPilotSve2Load(Buf);
+    A64EmitPilotSve2Fill(Buf, Wide);
+    A64EmitPilotSve2Resolve(Buf);
+    RawDogEmitU32(Buf, 0x8B0E0210u);  // add x16, x16, x14
+    RawDogEmitU32(Buf, 0xEB0201BFu);  // cmp x13, x2
+    Branch = Buf->Length;
+    RawDogEmitU32(Buf, 0x54000003u);  // b.lo Top
+    A64PatchImm19(Buf, Branch, Top);
+
+    // Drain the remaining full vectors and any partial last vector.
+    Top = Buf->Length;
+    RawDogEmitU32(Buf, 0x9240120Fu);  // and x15, x16, #31
+    RawDogEmitU32(Buf, 0x25E21E03u);  // whilelo p3.d, x16, x2
+    RawDogEmitU32(Buf, 0x25024C63u);  // and p3.b, p3/z, p3.b, p2.b
+    A64EmitPilotSve2Load(Buf);
+    A64EmitPilotSve2Resolve(Buf);
+    RawDogEmitU32(Buf, 0x8B0E0210u);  // add x16, x16, x14
+    RawDogEmitU32(Buf, 0xEB02021Fu);  // cmp x16, x2
+    Branch = Buf->Length;
+    RawDogEmitU32(Buf, 0x54000003u);  // b.lo Top
+    A64PatchImm19(Buf, Branch, Top);
+    RawDogEmitU32(Buf, 0xD65F03C0u);  // ret
+
+    A64PatchImm19(Buf, NoScratch, Buf->Length);
+    A64PatchImm19(Buf, Short, Buf->Length);
+}
+
+static
+VOID
+A64EmitPilotSve2(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ BOOLEAN Wide,
+    _In_ ULONG Width,
+    _In_ BOOLEAN Prefetch,
+    _In_ BOOLEAN DeepPrefetch
+    )
+{
+    SIZE_T Top;
+    SIZE_T Branch;
+
+    RawDogEmitU32(Buf, 0xD280000Du);  // mov x13, #0x0
+    RawDogEmitU32(Buf, 0x05E03870u);  // mov z16.d, x3
+    RawDogEmitU32(Buf, 0x05E03891u);  // mov z17.d, x4
+    RawDogEmitU32(Buf, 0x05E038B2u);  // mov z18.d, x5
+    RawDogEmitU32(Buf, 0x05A038D3u);  // mov z19.s, w6
+    RawDogEmitU32(Buf, 0x05E038F4u);  // mov z20.d, x7
+    RawDogEmitU32(Buf, 0x05E03915u);  // mov z21.d, x8
+    RawDogEmitU32(Buf, 0x05E03936u);  // mov z22.d, x9
+
+    A64EmitMovImm32(Buf, 15, Width);
+
+    //
+    // CNTD POW2 rounds the lane count down to a power of two. After
+    // capping at Width, the D32 stride divides 32 even at VL = 384.
+    // This prevents a single scratch access from crossing a ring wrap.
+    //
+
+    if (DeepPrefetch) {
+        RawDogEmitU32(Buf, 0x04E0E00Eu);  // cntd x14, pow2
+    } else {
+        RawDogEmitU32(Buf, 0x04E0E3EEu);  // cntd x14
+    }
+    RawDogEmitU32(Buf, 0xEB0E01FFu);  // cmp x15, x14
+    RawDogEmitU32(Buf, 0x9A8E31EEu);  // csel x14, x15, x14, lo
+    RawDogEmitU32(Buf, 0x25EE1FE2u);  // whilelo p2.d, xzr, x14
+    if (DeepPrefetch) {
+        A64EmitPilotSve2D32(Buf, Wide);
+    }
+
+    //
+    // The scratch-free path also serves short D32 calls and the legacy
+    // entry. With prefetch, locate one vector ahead of the pilot gather.
+    // The last vector has no successor and goes straight to resolution.
+    //
+
+    Top = Buf->Length;
+    A64EmitPilotSve2Locate(Buf, Wide, Prefetch);
+    if (Prefetch) {
+        Top = Buf->Length;
+    }
+    RawDogEmitU32(Buf, 0x04603005u);  // mov z5.d, z0.d
+    RawDogEmitU32(Buf, 0x04623046u);  // mov z6.d, z2.d
+    RawDogEmitU32(Buf, 0x04633067u);  // mov z7.d, z3.d
+    RawDogEmitU32(Buf, 0x25804003u);  // mov p3.b, p0.b
+    RawDogEmitU32(Buf, 0xAA0D03F0u);  // mov x16, x13
+    RawDogEmitU32(Buf, 0x8B0E01ADu);  // add x13, x13, x14
+    if (Prefetch) {
+        RawDogEmitU32(Buf, 0xEB0201BFu);  // cmp x13, x2
+        Branch = Buf->Length;
+        RawDogEmitU32(Buf, 0x54000002u);  // b.hs Last
+        A64EmitPilotSve2Locate(Buf, Wide, TRUE);
+        A64PatchImm19(Buf, Branch, Buf->Length);
+    }
+    A64EmitPilotSve2Gather(Buf);
+    A64EmitPilotSve2Resolve(Buf);
     RawDogEmitU32(Buf, 0xEB0201BFu);  // cmp x13, x2
     Branch = Buf->Length;
     RawDogEmitU32(Buf, 0x54000003u);  // b.lo Top
@@ -4909,7 +5085,7 @@ RawDogEmitPilotBatchEx(
     if (DeepPrefetch) {
         //
         // Match the x64 entry layout. Only the second entry accepts
-        // three scratch blocks. The mapping base takes the scalar tail.
+        // D32 scratch. The mapping base uses a scratch-free loop.
         //
 
         RawDogEmitU32(&Buffer, 0xD503245Fu); // bti c
@@ -4955,12 +5131,13 @@ RawDogEmitPilotBatchEx(
     UseNeon = (Isa == PerfectHashJitMaxIsaNeon &&
                VectorWidth > 1 && GraphHasNeon());
 #endif
-    if (DeepPrefetch && (!UseNeon || VectorWidth != 16)) {
+    if (DeepPrefetch &&
+        (VectorWidth != 16 || (!UseNeon && Isa != PerfectHashJitMaxIsaSve2))) {
         return PH_E_NOT_IMPLEMENTED;
     }
     if (Isa == PerfectHashJitMaxIsaSve2) {
-        A64EmitPilotSve2(&Buffer, Wide, VectorWidth);
-        Prefetch = FALSE;
+        Prefetch = Prefetch || DeepPrefetch;
+        A64EmitPilotSve2(&Buffer, Wide, VectorWidth, Prefetch, DeepPrefetch);
     } else {
         Prefetch = Prefetch && UseNeon;
         A64EmitPilotBatch(&Buffer,

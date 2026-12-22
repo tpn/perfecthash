@@ -134,7 +134,7 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 //
 // CompactPilot only. Request a 32-key RawDog prefetch ring at width 16
 // (or 0 for automatic width). Implies PREFETCH_BATCH. Requires AVX2,
-// AVX-512 or NEON. D32 uses NEON even under an SVE2 cap. If unavailable,
+// AVX-512, NEON or SVE2. If the requested schedule is unavailable,
 // compilation reports an error and leaves the old implementation installed.
 //
 
@@ -401,7 +401,7 @@ PhOnlineJitFind128Batch(
 //
 // PREFETCH_BATCH requests software prefetch for batch calls. Large tables
 // also enable it automatically. If the native probe lacks lookahead
-// prefetch (including scalar and SVE2 probes), these requests and explicit
+// prefetch (including scalar probes), these requests and explicit
 // BatchPrefetch calls use the portable pipeline for batches of at least
 // 64 keys. Shorter batches can use the native probe.
 // Finish all lookups before recompiling the same table. During a successful
@@ -908,8 +908,8 @@ PhOnlineJitIndex64BatchPrefetch(
 // hash function and at most 32 bits after downsizing. Projected 128-bit
 // tables and other unsupported configurations return PH_E_NOT_IMPLEMENTED.
 //
-// An untagged packed lookup uses the compiled CompactPilot producer when
-// it has prefetch enabled. Other supported cases use a portable pipeline.
+// All layouts use the compiled CompactPilot or CHM batch producer when
+// available. Otherwise lookups use the portable pipeline.
 // Keep the table and inputs immutable and separate from the output during
 // a call. For zero queries the probe, verification and output pointers
 // may be NULL.
