@@ -134,7 +134,7 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 //
 // CompactPilot only. Request a 32-key RawDog prefetch ring at width 16
 // (or 0 for automatic width). Implies PREFETCH_BATCH. Requires AVX2,
-// AVX-512 or NEON. D32 uses NEON even under an SVE2 cap. If unavailable,
+// AVX-512, NEON or SVE2. If the requested schedule is unavailable,
 // compilation reports an error and leaves the old implementation installed.
 //
 
@@ -399,11 +399,18 @@ PhOnlineJitFind128Batch(
 // architecture selects the integer probe. On ARM64, request
 // PhOnlineJitMaxIsaSve2 explicitly to enable SVE2 when available.
 //
-// PREFETCH_BATCH requests software prefetch for batch calls. Large tables
-// also enable it automatically. If the native probe lacks lookahead
-// prefetch (including scalar and SVE2 probes), these requests and explicit
-// BatchPrefetch calls use the portable pipeline for batches of at least
-// 64 keys. Shorter batches can use the native probe.
+// PREFETCH_BATCH requests software prefetch for PhOnlineJitIndex32Batch
+// and PhOnlineJitIndex64Batch. CHM tables use the portable prefetch
+// pipeline when requested and supported.
+//
+// Large CompactPilot tables also request prefetch automatically. For
+// prefetch requests (including BatchPrefetch calls) of 64 or more keys,
+// CompactPilot uses the portable pipeline if the native probe lacks
+// prefetch or has only the one-vector SVE2 lead. Shorter batches can
+// use the native probe. D32 keeps its native 32-key lookahead.
+// PhOnlineJitLookupExact32 and PhOnlineJitLookupExact64 use the installed
+// batch producer when available, regardless of its prefetch support.
+//
 // Finish all lookups before recompiling the same table. During a successful
 // recompile the old entry point is freed. A failure leaves it installed.
 //
@@ -908,8 +915,8 @@ PhOnlineJitIndex64BatchPrefetch(
 // hash function and at most 32 bits after downsizing. Projected 128-bit
 // tables and other unsupported configurations return PH_E_NOT_IMPLEMENTED.
 //
-// An untagged packed lookup uses the compiled CompactPilot producer when
-// it has prefetch enabled. Other supported cases use a portable pipeline.
+// All layouts use the compiled CompactPilot or CHM batch producer when
+// available. Otherwise lookups use the portable pipeline.
 // Keep the table and inputs immutable and separate from the output during
 // a call. For zero queries the probe, verification and output pointers
 // may be NULL.

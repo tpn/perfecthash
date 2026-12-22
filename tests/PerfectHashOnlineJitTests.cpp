@@ -22,6 +22,8 @@
 
 #if defined(__aarch64__) && defined(__linux__)
 extern "C" BOOL PhTestPilotHasNeon();
+extern "C" BOOL PhTestPilotHasSve2();
+extern "C" void *PhTestExchangeChmBatch(PH_ONLINE_JIT_TABLE *, void *);
 #endif
 #if !defined(_WIN32)
 #include <sys/mman.h>
@@ -123,9 +125,29 @@ HRESULT STDAPICALLTYPE ScriptedCompileTable(
   return scripted_rawdog_result;
 }
 
+#if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
+static HRESULT QueryTableJit(PPERFECT_HASH_TABLE inner,
+                             PPERFECT_HASH_TABLE_JIT_INTERFACE *jit) {
+  struct TableShim {
+    PPERFECT_HASH_TABLE_VTBL Vtbl;
+  };
+  auto *shim = reinterpret_cast<TableShim *>(inner);
+  return shim->Vtbl->QueryInterface(
+      inner,
+#ifdef PH_WINDOWS
+      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#else
+      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#endif
+      reinterpret_cast<void **>(jit));
+}
+#endif
+
 }  // namespace
 
 #if defined(PH_HAS_RAWDOG_JIT)
+#include "RawDogCpuFeaturesTest.h"
+
 #if defined(__ELF__)
 // Model an older library already in global scope. Any new six-argument
 // call bound to this five-argument symbol would treat a flag as a pointer.
@@ -174,7 +196,8 @@ static bool SupportsPilotD32(PH_ONLINE_JIT_MAX_ISA cap) {
 #if defined(_WIN32)
   return IsProcessorFeaturePresent(PF_ARM_NEON_INSTRUCTIONS_AVAILABLE) != FALSE;
 #elif defined(__linux__)
-  return PhTestPilotHasNeon() != FALSE;
+  return PhTestPilotHasNeon() != FALSE ||
+         (cap == PhOnlineJitMaxIsaSve2 && PhTestPilotHasSve2());
 #else
   return true;
 #endif
@@ -187,13 +210,13 @@ static bool SupportsPilotD32(PH_ONLINE_JIT_MAX_ISA cap) {
 template <typename Key, typename Entry, typename Create, typename Index,
           typename Lookup>
 static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
-                               Create create, Index index, Lookup lookup) {
+                               Create create, Index index, Lookup lookup,
+                               size_t count = 257) {
   SCOPED_TRACE(sizeof(Key));
   SCOPED_TRACE(flags);
+  SCOPED_TRACE(count);
   const bool pilot = (flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0;
-  // Use multiple CompactPilot parts and non-power-of-two CHM key counts.
-  const size_t count = pilot ? 262144 : 257;
-  std::vector<Key> keys(count), ordered(count);
+  std::vector<Key> keys(count);
   for (size_t i = 0; i < count; ++i) {
     keys[i] = static_cast<Key>(pilot ? i * 0x9e3779b97f4a7c15ULL : 2 * i + 1);
   }
@@ -218,9 +241,32 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   const bool wide = (flags & PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16) != 0;
   EXPECT_EQ(info.AssignedElementSizeInBytes, pilot ? 1u : (wide ? 4u : 2u));
 
-  std::vector<Entry> entries(count);
-  std::vector<uint8_t> tags(count);
-  std::vector<uint32_t> slots(count), rows(count, UINT32_MAX);
+  // End each verification array at a guard page. Reserve an additional
+  // inaccessible span for probes that must stop at the tag check.
+  SYSTEM_INFO system{};
+  GetSystemInfo(&system);
+  const size_t page = system.dwPageSize;
+  const size_t span = (count * sizeof(Entry) + page - 1) / page * page;
+  const size_t stride = span + page;
+  auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
+  std::unique_ptr<BYTE, decltype(release)> memory(
+      static_cast<BYTE *>(VirtualAlloc(nullptr, 4 * stride + span,
+                                      MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
+      release);
+  ASSERT_NE(memory, nullptr);
+  DWORD old = 0;
+  auto *end = memory.get() + span;
+  for (size_t i = 0; i < 4; ++i) {
+    ASSERT_TRUE(VirtualProtect(end + i * stride, page, PAGE_NOACCESS, &old));
+  }
+  auto *entries = reinterpret_cast<Entry *>(end) - count;
+  auto *ordered = reinterpret_cast<Key *>(end + stride) - count;
+  auto *rows = reinterpret_cast<uint32_t *>(end + 2 * stride) - count;
+  auto *tags = end + 3 * stride - count;
+  auto *cold = memory.get() + 4 * stride;
+  ASSERT_TRUE(VirtualProtect(cold, span, PAGE_NOACCESS, &old));
+  std::fill_n(rows, count, UINT32_MAX);
+  std::vector<uint32_t> slots(count);
   for (size_t i = 0; i < count; ++i) {
     ASSERT_GE(index(raw, keys[i], &slots[i]), 0);
     const uint32_t s = slots[i];
@@ -257,8 +303,9 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   // Find a genuine nonmember with the right slot tag. On downsized CHM
   // the upper bits disappear before hashing, so it also aliases keys[0].
   Key collision = 0;
+  Key rejected = 0;
   Key self_loop = 0;
-  for (uint64_t i = 1; i <= 65535; ++i) {
+  for (uint64_t i = 1; i <= 65535 && (!collision || !rejected); ++i) {
     const Key candidate = static_cast<Key>(sizeof(Key) == 8 && !pilot
         ? keys[0] ^ (i << 48) : i << 16);
     uint32_t s;
@@ -269,13 +316,15 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
       continue;
     }
     ASSERT_GE(status, 0);
-    if (s < count && tags[s] == PH_ONLINE_JIT_TAG8(candidate) &&
-        ordered[s] != candidate) {
+    if (s < count && ordered[s] != candidate) {
       if (sizeof(Key) == 8 && !pilot) {
         EXPECT_EQ(s, slots[0]);
       }
-      collision = candidate;
-      break;
+      if (tags[s] == PH_ONLINE_JIT_TAG8(candidate)) {
+        collision = candidate;
+      } else {
+        rejected = candidate;
+      }
     }
   }
   ASSERT_NE(collision, 0u);
@@ -288,6 +337,28 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
                                            sizeof(Key), prepared.data()),
             E_INVALIDARG);
 
+  ASSERT_NE(rejected, 0u);
+
+  // Place a verified out-of-range CHM miss in each pipeline window.
+  Key miss = rejected;
+  if (!pilot) {
+    uint32_t slot = 0;
+    for (uint64_t i = 0; i < 65536; ++i) {
+      miss = static_cast<Key>(sizeof(Key) == 8 ? i << 20 : i);
+      const auto status = index(raw, miss, &slot);
+      if (status == E_FAIL && flags == 0) {
+        slot = 0;
+        continue;
+      }
+      ASSERT_GE(status, 0);
+      if (slot >= count && slot - count < page / sizeof(Entry)) {
+        break;
+      }
+    }
+    ASSERT_GE(slot, count);
+    ASSERT_LT(slot - count, page / sizeof(Entry));
+  }
+
   std::vector<Key> probes(4097);
   std::vector<uint32_t> expected_slots(probes.size(), UINT32_MAX);
   std::vector<uint32_t> expected_rows(probes.size(), UINT32_MAX);
@@ -298,7 +369,8 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
       expected_slots[i] = s;
       expected_rows[i] = rows[s];
     } else {
-      probes[i] = i % 4 == 1 ? collision : static_cast<Key>(i << 16);
+      probes[i] = i % 4 == 1 ? collision :
+                  i % 8 == 3 ? miss : static_cast<Key>(i << 16);
       ASSERT_FALSE(std::binary_search(keys.begin(), keys.end(), probes[i]));
     }
   }
@@ -307,7 +379,7 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     probes[3] = self_loop;
   }
   constexpr uint32_t size = sizeof(PH_ONLINE_JIT_VERIFY);
-  PH_ONLINE_JIT_VERIFY verify{size, 0, count, ordered.data(), nullptr, nullptr,
+  PH_ONLINE_JIT_VERIFY verify{size, 0, count, ordered, nullptr, nullptr,
                              nullptr};
   const auto *input = probes.data();
   uint32_t output = 0;
@@ -324,12 +396,12 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
       : PhOnlineJitLookupExact64(raw, nullptr, 0, nullptr, nullptr);
   EXPECT_EQ(wrong, PH_E_NOT_IMPLEMENTED);
   const PH_ONLINE_JIT_VERIFY invalid[] = {
-      {size - 1, 0, count, ordered.data(), nullptr, nullptr, nullptr},
-      {size, 1, count, ordered.data(), nullptr, nullptr, nullptr},
-      {size, 0, count - 1, ordered.data(), nullptr, nullptr, nullptr},
-      {size, 0, count, nullptr, rows.data(), nullptr, nullptr},
-      {size, 0, count, ordered.data(), nullptr, entries.data(), nullptr},
-      {size, 0, count, nullptr, rows.data(), entries.data(), nullptr}};
+      {size - 1, 0, count, ordered, nullptr, nullptr, nullptr},
+      {size, 1, count, ordered, nullptr, nullptr, nullptr},
+      {size, 0, count - 1, ordered, nullptr, nullptr, nullptr},
+      {size, 0, count, nullptr, rows, nullptr, nullptr},
+      {size, 0, count, ordered, nullptr, entries, nullptr},
+      {size, 0, count, nullptr, rows, entries, nullptr}};
   for (const auto &bad : invalid) {
     EXPECT_EQ(lookup(raw, input, 1, &bad, &output), E_INVALIDARG);
   }
@@ -342,76 +414,134 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
   ASSERT_EQ(lookup(raw, input, 1, &extended.base, &output), S_OK);
   EXPECT_EQ(output, expected_slots[0]);
 
-  if (flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) {
-    // Locate a miss beyond the last slot. Put the end of each verification
-    // array directly against a guard page to catch out-of-range loads.
-    SYSTEM_INFO system{};
-    GetSystemInfo(&system);
-    const size_t page = system.dwPageSize;
-    Key miss = 0;
-    uint32_t slot = 0;
-    for (uint64_t i = 0; i < 65536; ++i) {
-      miss = static_cast<Key>(sizeof(Key) == 8 ? i << 20 : i);
-      ASSERT_GE(index(raw, miss, &slot), 0);
-      if (slot >= count && slot - count < page / sizeof(Entry)) {
-        break;
-      }
-    }
-    ASSERT_GE(slot, count);
-    ASSERT_LT(slot - count, page / sizeof(Entry));
-    ASSERT_GE(2 * page, count * sizeof(Entry));
-    auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
-    std::unique_ptr<BYTE, decltype(release)> memory(
-        static_cast<BYTE *>(VirtualAlloc(
-            nullptr, 5 * page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
-        release);
-    ASSERT_NE(memory, nullptr);
-    DWORD old = 0;
-    auto *end = memory.get() + 2 * page;
-    auto *tag_end = end + 2 * page;
-    ASSERT_TRUE(VirtualProtect(end, page, PAGE_NOACCESS, &old));
-    ASSERT_TRUE(VirtualProtect(tag_end, page, PAGE_NOACCESS, &old));
-    auto *packed = reinterpret_cast<Entry *>(end - count * sizeof(Entry));
-    auto *tag = tag_end - count;
-    std::copy(entries.begin(), entries.end(), packed);
-    std::copy(tags.begin(), tags.end(), tag);
-    PH_ONLINE_JIT_VERIFY guarded{size, 0, count, nullptr, nullptr, packed, tag};
-    for (bool tagged : {false, true}) {
-      guarded.Tags = tagged ? tag : nullptr;
-      std::array<Key, 97> misses;
-      std::array<uint32_t, 97> results{};
-      misses.fill(miss);
-      ASSERT_EQ(lookup(raw, misses.data(), misses.size(), &guarded,
-                       results.data()), S_OK);
-      for (auto result : results) {
-        EXPECT_EQ(result, UINT32_MAX);
-      }
-    }
+  if (flags == 0) {
+    // Zero projects to zero for both key widths. XorShiftMultiplyRX
+    // maps it to vertex zero twice for every seed.
+    ASSERT_EQ(index(raw, Key{0}, &output), E_FAIL);
   }
 
   const auto check_layouts = [&] {
     for (bool tagged : {false, true}) {
       SCOPED_TRACE(tagged);
-      const auto *tag = tagged ? tags.data() : nullptr;
+      const auto *tag = tagged ? tags : nullptr;
       const PH_ONLINE_JIT_VERIFY layouts[] = {
-          {size, 0, count, ordered.data(), nullptr, nullptr, tag},
-          {size, 0, count, ordered.data(), rows.data(), nullptr, tag},
-          {size, 0, count, nullptr, nullptr, entries.data(), tag}};
+          {size, 0, count, ordered, nullptr, nullptr, tag},
+          {size, 0, count, ordered, rows, nullptr, tag},
+          {size, 0, count, nullptr, nullptr, entries, tag}};
       for (const auto &layout : layouts) {
+        SCOPED_TRACE(layout.Entries ? "packed" : layout.Rows ? "split" : "slot");
         const auto &expected = layout.Rows || layout.Entries
             ? expected_rows : expected_slots;
-        for (size_t n : {1u, 31u, 32u, 33u, 63u, 64u, 65u, 95u, 96u, 97u,
-                         511u, 512u, 513u, 4095u, 4096u, 4097u}) {
+        for (size_t n : {0u, 1u, 2u, 3u, 7u, 8u, 15u, 16u, 17u,
+                         31u, 32u, 33u, 47u, 48u, 49u, 63u, 64u, 65u,
+                         95u, 96u, 97u, 127u, 128u, 511u, 512u, 513u,
+                         4095u, 4096u, 4097u}) {
           SCOPED_TRACE(n);
           std::vector<uint32_t> out(n + 1, 0xBEEFCAFEu);
           ASSERT_EQ(lookup(raw, input, n, &layout, out.data()), 0);
           ASSERT_TRUE(std::equal(out.begin(), out.begin() + n, expected.begin()));
           EXPECT_EQ(out[n], 0xBEEFCAFEu);
         }
+
+        // Exercise a self-loop in a short batch and after a full vector
+        // or chunk, including RawDog builds without LLVM.
+        if (flags == 0) {
+          for (size_t n : {1u, 9u, 17u, 513u}) {
+            std::vector<Key> tail(n, ordered[0]);
+            std::vector<uint32_t> result(n, 0);
+            tail.back() = 0;
+            ASSERT_EQ(lookup(raw, tail.data(), n, &layout, result.data()), S_OK);
+            EXPECT_EQ(result.back(), UINT32_MAX);
+          }
+        }
+
+        // Exercise the initial lookahead windows and the next chunk's
+        // first probe with only the tags accessible.
+        if (tagged) {
+          auto blocked = layout;
+          if (layout.Entries) {
+            blocked.Entries = cold;
+          } else {
+            blocked.Keys = cold;
+            if (layout.Rows) {
+              blocked.Rows = reinterpret_cast<const uint32_t *>(cold);
+            }
+          }
+          std::array<Key, 513> misses;
+          std::array<uint32_t, 513> results{};
+          misses.fill(rejected);
+          ASSERT_EQ(lookup(raw, misses.data(), misses.size(), &blocked,
+                           results.data()), S_OK);
+          for (auto result : results) {
+            ASSERT_EQ(result, UINT32_MAX);
+          }
+        }
+
+#if defined(PH_HAS_RAWDOG_JIT)
+        // Prove that every layout consumes an installed native producer,
+        // even one compiled without prefetch. Give it an incorrect slot.
+        if (pilot && raw->PilotBatch) {
+          auto recording = *raw;
+          recording.PilotBatch = [](const void *, uint32_t *out, size_t n,
+                                    uint64_t *) { std::fill_n(out, n, 0u); };
+          for (bool prefetch : {false, true}) {
+            recording.PilotHasPrefetch = prefetch;
+            output = 0;
+            ASSERT_EQ(lookup(&recording, &ordered[1], 1, &layout, &output),
+                      S_OK);
+            EXPECT_EQ(output, UINT32_MAX);
+          }
+        }
+#endif
       }
     }
   };
   check_layouts();
+#if defined(PH_HAS_LLVM)
+  if (flags == 0) {
+    ASSERT_EQ(PhOnlineJitCompileTableEx(
+                  context, raw, PhOnlineJitBackendLlvmJit, 8,
+                  PhOnlineJitMaxIsaAuto,
+                  PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                  nullptr, nullptr), S_OK);
+    check_layouts();
+
+    if constexpr (sizeof(Key) == 4) {
+      ASSERT_EQ(PhOnlineJitCompileTableEx(
+                    context, raw, PhOnlineJitBackendLlvmJit, 2,
+                    PhOnlineJitMaxIsaAuto,
+                    PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                    nullptr, nullptr), S_OK);
+      check_layouts();
+
+      // Give every pair the wrong slot through a private copy of the
+      // interface. Only the odd scalar tail should still find slot one.
+      PPERFECT_HASH_TABLE_JIT_INTERFACE jit = nullptr;
+      ASSERT_EQ(QueryTableJit(raw->Table, &jit), S_OK);
+      ASSERT_NE(jit, nullptr);
+      auto *original = jit->Vtbl;
+      auto recording = *original;
+      recording.Index32x2 = [](PPERFECT_HASH_TABLE_JIT_INTERFACE, ULONG, ULONG,
+                               PULONG first, PULONG second) -> HRESULT {
+        *first = *second = 0;
+        return S_OK;
+      };
+      std::array<Key, 515> repeated;
+      std::array<uint32_t, 515> results{};
+      repeated.fill(ordered[1]);
+      jit->Vtbl = &recording;
+      const auto status = lookup(raw, repeated.data(), repeated.size(),
+                                 &verify, results.data());
+      jit->Vtbl = original;
+      jit->Vtbl->Release(jit);
+      ASSERT_EQ(status, S_OK);
+      for (size_t i = 0; i + 1 < results.size(); ++i) {
+        ASSERT_EQ(results[i], UINT32_MAX) << i;
+      }
+      EXPECT_EQ(results.back(), 1u);
+    }
+  }
+#endif
 #if defined(PH_HAS_RAWDOG_JIT)
   if (pilot) {
     ASSERT_GE(PhOnlineJitCompileTableEx(
@@ -421,26 +551,7 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
               0);
     check_layouts();
 
-    // A borrowed wrapper with a deliberately wrong but in-range slot
-    // distinguishes the native packed producer from the portable path.
-    auto recording = *raw;
-    recording.PilotHasPrefetch = TRUE;
-    recording.PilotBatch = [](const void *, uint32_t *out, size_t, uint64_t *) {
-      out[0] = 0;
-    };
-    PH_ONLINE_JIT_VERIFY packed{size, 0, count, nullptr, nullptr,
-                               entries.data(), nullptr};
-    ASSERT_EQ(lookup(&recording, &ordered[1], 1, &packed, &output), S_OK);
-    EXPECT_EQ(output, UINT32_MAX);
-    packed.Tags = tags.data();
-    ASSERT_EQ(lookup(&recording, &ordered[1], 1, &packed, &output), S_OK);
-    EXPECT_EQ(output, rows[1]);
-    verify.Rows = rows.data();
-    ASSERT_EQ(lookup(&recording, &ordered[1], 1, &verify, &output), S_OK);
-    EXPECT_EQ(output, rows[1]);
-
-    // Automatic width must also honor D32 for packed lookups. Tagged
-    // and split lookups on the same table still use the portable path.
+    // Automatic width must honor D32 for every layout.
     const bool available = SupportsPilotD32(PhOnlineJitMaxIsaAuto);
     const auto previous = raw->PilotBatch;
     uint32_t width = 0;
@@ -457,31 +568,49 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     }
     check_layouts();
 
-    // The native packed path relies on the pilot remap to keep misses
-    // in range. End the last record at an inaccessible page.
-    if (raw->PilotHasPrefetch) {
-      SYSTEM_INFO system{};
-      GetSystemInfo(&system);
-      const size_t page = system.dwPageSize;
-      const size_t bytes = count * sizeof(Entry);
-      const size_t span = (bytes + page - 1) / page * page;
-      auto release = [](BYTE *p) { VirtualFree(p, 0, MEM_RELEASE); };
-      std::unique_ptr<BYTE, decltype(release)> memory(
-          static_cast<BYTE *>(VirtualAlloc(
-              nullptr, span + page, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)),
-          release);
-      ASSERT_NE(memory, nullptr);
-      DWORD old = 0;
-      auto *end = memory.get() + span;
-      ASSERT_TRUE(VirtualProtect(end, page, PAGE_NOACCESS, &old));
-      auto *records = reinterpret_cast<Entry *>(end - bytes);
-      std::copy(entries.begin(), entries.end(), records);
-      packed.Entries = records;
-      packed.Tags = nullptr;
-      std::vector<uint32_t> result(probes.size());
-      ASSERT_EQ(lookup(raw, input, probes.size(), &packed, result.data()), S_OK);
-      EXPECT_EQ(result, expected_rows);
+    for (auto cap : {PhOnlineJitMaxIsaAvx2, PhOnlineJitMaxIsaAvx512,
+                     PhOnlineJitMaxIsaNeon, PhOnlineJitMaxIsaSve2}) {
+      if (!SupportsPilotD32(cap)) {
+        continue;
+      }
+      SCOPED_TRACE(cap);
+      ASSERT_EQ(PhOnlineJitCompileTableEx(
+                    context, raw, PhOnlineJitBackendRawDogJit, 16, cap,
+                    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
+                    nullptr, nullptr), S_OK);
+      ASSERT_EQ(raw->PilotHasPrefetch, PH_PILOT_PREFETCH_D32);
+      check_layouts();
     }
+  } else {
+    uint32_t width = 0;
+    ASSERT_EQ(PhOnlineJitCompileTableEx(
+                  context, raw, PhOnlineJitBackendRawDogJit, 16,
+                  PhOnlineJitMaxIsaAuto,
+                  PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, nullptr, &width),
+              S_OK);
+    RAWDOG_TEST_KERNEL_INFO kernels{};
+    ASSERT_NE(InspectRawDogCompiledKernels(raw, width, &kernels), 0);
+    ASSERT_NE(kernels.Index32BatchFunction, nullptr);
+    check_layouts();
+
+#if defined(__aarch64__) && defined(__linux__)
+    // Make the installed batch return the wrong slot for every probe.
+    // A portable fallback would find slot one, even after downsizing.
+    auto zero = +[](const ULONG *, PULONG out, SIZE_T n) {
+      std::fill_n(out, n, 0u);
+    };
+    std::array<Key, 513> repeated;
+    std::array<uint32_t, 513> results{};
+    repeated.fill(ordered[1]);
+    auto *saved = PhTestExchangeChmBatch(raw, reinterpret_cast<void *>(zero));
+    const auto status = lookup(raw, repeated.data(), repeated.size(),
+                               &verify, results.data());
+    PhTestExchangeChmBatch(raw, saved);
+    ASSERT_EQ(status, S_OK);
+    for (auto result : results) {
+      ASSERT_EQ(result, UINT32_MAX);
+    }
+#endif
   }
 #endif
 }
@@ -511,6 +640,13 @@ TEST(PerfectHashOnlineJitTests, CheckedBatchLayoutsAndTagCollisions) {
         raw, flags, PhOnlineJitCreateTable64Ex, PhOnlineJitIndex64,
         PhOnlineJitLookupExact64);
   }
+  // Exercise both single-part and multi-part CompactPilot placements.
+  VerifyCheckedBatch<uint32_t, PH_ONLINE_JIT_ENTRY32>(
+      raw, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, PhOnlineJitCreateTable32Ex,
+      PhOnlineJitIndex32, PhOnlineJitLookupExact32, 262144);
+  VerifyCheckedBatch<uint64_t, PH_ONLINE_JIT_ENTRY64>(
+      raw, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, PhOnlineJitCreateTable64Ex,
+      PhOnlineJitIndex64, PhOnlineJitLookupExact64, 262144);
 }
 
 #if (defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)) && \
@@ -1736,28 +1872,13 @@ TEST(PerfectHashOnlineJitTests, DuplicateKeysWithPreserveKeyOrderRejected) {
 }
 
 #if defined(PH_HAS_RAWDOG_JIT)
-#include "RawDogCpuFeaturesTest.h"
-
 // Compiled width alone does not prove SIMD dispatch. Verify both the reported
 // JIT info and the emitted batch instruction stream against the requested ISA.
 static void CheckRawDogDispatch(PH_ONLINE_JIT_TABLE *table,
                                 uint32_t width,
                                 PH_ONLINE_JIT_MAX_ISA requested_isa) {
-  struct TableShim {
-    PPERFECT_HASH_TABLE_VTBL Vtbl;
-  };
-  auto *inner = table->Table;
-  auto *shim = reinterpret_cast<TableShim *>(inner);
   PPERFECT_HASH_TABLE_JIT_INTERFACE jit = nullptr;
-  const HRESULT query = shim->Vtbl->QueryInterface(
-      inner,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jit));
-  ASSERT_GE(query, 0);
+  ASSERT_GE(QueryTableJit(table->Table, &jit), 0);
   ASSERT_NE(jit, nullptr);
   PERFECT_HASH_TABLE_JIT_INFO info = {};
   const HRESULT result = jit->Vtbl->GetInfo(jit, &info);
