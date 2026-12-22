@@ -242,11 +242,11 @@ def _compute_footprints(
     checked: bool,
     selected_id: str,
     is_cuda: bool,
-    python_host: bool,
+    python_table: bool,
 ) -> list[FootprintVariant]:
     n = max(1, key_count)
     verify_elem = _key_verify_width(key_domain) if checked else 0
-    if python_host and verify_elem in (4, 8):
+    if python_table:
         # Python packs each original key with its slot and alignment padding.
         verify_elem *= 2
     verify_bytes = n * verify_elem
@@ -890,17 +890,22 @@ def advise_configuration(
     docs = list(dict.fromkeys(docs))
     examples = list(dict.fromkeys(examples))
 
+    python_table = (
+        host_language == "python"
+        and not is_cuda
+        and (lifecycle == "online-jit" or runtime_id == "rawdog-jit")
+        and _key_verify_width(key_domain) in (4, 8)
+    )
+    if python_table and checked:
+        verification_id = "checked-keys"
+
     footprints = _compute_footprints(
         key_count=effective_count,
         key_domain=key_domain,
         checked=checked,
         selected_id=layout_id,
         is_cuda=is_cuda,
-        python_host=(
-            host_language == "python"
-            and not is_cuda
-            and (lifecycle == "online-jit" or compact_pilot)
-        ),
+        python_table=python_table,
     )
     selected_fp = next((fp for fp in footprints if fp.selected), footprints[0])
 

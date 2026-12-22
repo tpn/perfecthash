@@ -139,10 +139,10 @@
     return Math.round(v * 100) / 100;
   }
 
-  function computeFootprints(keyCount, keyDomain, checked, selectedId, isCuda, pythonHost) {
+  function computeFootprints(keyCount, keyDomain, checked, selectedId, isCuda, pythonTable) {
     const n = Math.max(1, keyCount);
     let verifyElem = checked ? keyVerifyWidth(keyDomain) : 0;
-    if (pythonHost && (verifyElem === 4 || verifyElem === 8)) verifyElem *= 2;
+    if (pythonTable) verifyElem *= 2;
     const verifyBytes = n * verifyElem;
 
     const andVertices = 2 * nextPowerOfTwo(n);
@@ -934,13 +934,20 @@
     docs = dedupe(docs);
     examples = dedupe(examples);
 
+    const pythonTable =
+      host_language === "python" &&
+      !isCuda &&
+      (lifecycle === "online-jit" || runtimeId === "rawdog-jit") &&
+      [4, 8].includes(keyVerifyWidth(key_domain));
+    if (pythonTable && checked) verificationId = "checked-keys";
+
     const footprints = computeFootprints(
       effectiveCount,
       key_domain,
       checked,
       layoutId,
       isCuda,
-      host_language === "python" && !isCuda && (lifecycle === "online-jit" || compactPilot)
+      pythonTable
     );
     const selectedFp = footprints.find((f) => f.selected) || footprints[0];
 

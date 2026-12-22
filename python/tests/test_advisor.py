@@ -74,10 +74,12 @@ def test_python_batch_advice(domain: str, width: int) -> None:
         "membership": "checked-exact",
         "host_language": "python",
         "priority": "scalar-latency",
+        "probe_pattern": "vector-batch",
     }
     online = advise_configuration(
         answers={**answers, "lifecycle": "online-jit"}, key_count=2500
     )
+    assert online.active_pipeline["verification"] == "checked-keys"
     assert online.selected_footprint.verify_bytes == 2500 * width * 2
     assert f"{2 * width} bytes per key" in online.snippets.python_api
     assert "table.lookup_exact_many(keys)" in online.snippets.python_api
@@ -88,6 +90,16 @@ def test_python_batch_advice(domain: str, width: int) -> None:
         answers={**answers, "lifecycle": "offline-codegen"}, key_count=2500
     )
     assert offline.selected_footprint.verify_bytes == 2500 * width
+
+
+def test_python_host_keeps_mapped_footprint() -> None:
+    preset = "persistent-columnar-elf"
+    native = advise_configuration(preset=preset, key_count=75000)
+    mapped = advise_configuration(
+        preset=preset, answers={"host_language": "python"}, key_count=75000
+    )
+    assert mapped.active_pipeline["runtime"] == "mmap-view"
+    assert mapped.selected_footprint == native.selected_footprint
 
 
 def test_zero_key_and_fastrange_sizing_rules() -> None:
@@ -348,8 +360,14 @@ def test_javascript_engine_matches_python_engine() -> None:
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
         {
+            "preset": "persistent-columnar-elf",
+            "answers": {"host_language": "python"},
+            "key_count": 75000,
+        },
+        {
             "answers": {
                 "host_language": "python",
+                "probe_pattern": "vector-batch",
                 "membership": "checked-exact",
                 "key_domain": "u64-sparse",
                 "lifecycle": "online-jit",
