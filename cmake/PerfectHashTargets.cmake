@@ -362,6 +362,9 @@ function(perfecthash_has_cpu_target output lang config)
                 # CMake may then use another configuration's flags.
                 get_property(available TARGET "${library}" PROPERTY IMPORTED_CONFIGURATIONS)
                 get_property(location TARGET "${library}" PROPERTY "IMPORTED_LOCATION_${config}")
+                if(NOT location)
+                    get_property(location TARGET "${library}" PROPERTY IMPORTED_LOCATION)
+                endif()
                 if(available AND NOT location)
                     list(APPEND fallback_options "${usage}")
                 endif()
@@ -377,6 +380,8 @@ function(perfecthash_has_cpu_target output lang config)
     string(REPLACE "]" "%5D" active "${active}")
     string(REPLACE "\\;" "%3B" active "${active}")
     string(REPLACE "$<SEMICOLON>" ";" active "${active}")
+    string(REPLACE "$<BUILD_INTERFACE:" "$<1:" active "${active}")
+    string(REPLACE "$<INSTALL_INTERFACE:" "$<0:" active "${active}")
     perfecthash_resolve_cpu_guards(active "${lang}" "${config}")
 
     # The property cannot distinguish an escaped semicolon from an
@@ -389,11 +394,15 @@ function(perfecthash_has_cpu_target output lang config)
         # Remove complete forwarding pairs only from the conservative scan.
         # The ordered scan below still considers the actual argument list.
         string(REGEX REPLACE "(^|;)-X(assembler|linker|preprocessor);-m(cpu|arch)=[^;$%<>]+(;|$)"
-            "\\1\\4" possible "${possible}")
+            "\\1\\4" unforwarded "${possible}")
+        # A generated duplicate can remove the apparent forwarder.
+        if(NOT unforwarded MATCHES "-X(assembler|linker|preprocessor)")
+            set(possible "${unforwarded}")
+        endif()
         # A property used solely as a boolean cannot supply an option.
         string(REGEX REPLACE "\\$<BOOL:\\$<TARGET_PROPERTY:[^<>]+>>" "?" possible "${possible}")
         string(TOLOWER "${possible}" possible)
-        if(possible MATCHES "\\$<target_property:|-([a-z]*\\$<|m(cpu|arch)([=,>$]|$))")
+        if(possible MATCHES "\\$<target_property:|-(m[a-z]*)?\\$<|[->]m(cpu|arch)([=,>$]|$)")
             set(${output} TRUE PARENT_SCOPE)
             return()
         endif()

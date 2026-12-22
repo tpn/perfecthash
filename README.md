@@ -318,17 +318,16 @@ list separator could hide a CPU flag, PerfectHash conservatively disables
 the native default. This can also happen for inactive `debug` or
 `optimized` link entries.
 
-Use `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` for CPU flags supplied through
-`add_definitions()`, transitive dependencies, complex expressions in
-`link_libraries()` or options added after target creation.
+To disable the default without specifying a CPU, set
+`-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`. Also use this setting for CPU
+flags supplied through `add_definitions()`, transitive dependencies,
+options added after target creation, or complex expressions that
+construct option names or select linked targets.
 
 When building for another CPU, set both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`.
 For a Jetson Orin build on another Arm host, use
 `-DCMAKE_C_FLAGS=-mcpu=cortex-a78ae -DCMAKE_CXX_FLAGS=-mcpu=cortex-a78ae`.
 For CUDA builds, also set `CMAKE_CUDA_ARCHITECTURES` for the target GPU.
-
-Use `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` to disable native defaults without
-specifying a CPU.
 
 Build profile examples:
 

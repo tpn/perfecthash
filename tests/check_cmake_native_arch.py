@@ -35,7 +35,7 @@ set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE ${TEST_CPP_RELEASE}")
 if(TEST_INTERFACE)
     if(TEST_INTERFACE STREQUAL "local")
         add_library(cpu_options INTERFACE)
-    elseif(TEST_INTERFACE STREQUAL "fallback" OR TEST_INTERFACE STREQUAL "both")
+    elseif(TEST_INTERFACE MATCHES "^(fallback|both|generic)$")
         add_library(cpu_options STATIC IMPORTED)
         target_compile_options(cpu_options INTERFACE "$<$<CONFIG:Release>:-DPH_FALLBACK>")
         set_target_properties(cpu_options PROPERTIES
@@ -45,6 +45,9 @@ if(TEST_INTERFACE)
             set_target_properties(cpu_options PROPERTIES
                 IMPORTED_CONFIGURATIONS "DEBUG;RELEASE"
                 IMPORTED_LOCATION_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/libcpud.a")
+        elseif(TEST_INTERFACE STREQUAL "generic")
+            set_property(TARGET cpu_options PROPERTY IMPORTED_LOCATION
+                         "${CMAKE_CURRENT_SOURCE_DIR}/libcpu-default.a")
         endif()
     else()
         add_library(cpu_options INTERFACE IMPORTED)
@@ -203,6 +206,9 @@ def main():
         check(False, option="-march=armv8.2-a", boundary="backslash")
         check(False, option="$<LOWER_CASE:-MARCH=ARMV8.2-A>")
         check(False, option="-$<LOWER_CASE:MARCH>=armv8.2-a")
+        check(False, option="$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,-Xcompiler=-,->march=armv8.2-a")
+        check(True, option="-O$<IF:$<C_COMPILER_ID:GNU>,3,2>", option_flags="")
+        check(True, option="-I$<BUILD_INTERFACE:/include>", option_flags="")
         check(False, option="-$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:Xcompiler=->march=armv8.2-a")
         check(False, option="-m$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,cpu=x,arch=armv8.2-a>")
         check(True, option="$<$<BOOL:$<TARGET_PROPERTY:POSITION_INDEPENDENT_CODE>>:-Wall>",
@@ -217,7 +223,7 @@ def main():
                 check(False, option="-march=armv8.2-a", interface=mode,
                       release_only=True, build_type=config)
             guarded_arch = "$<$<CONFIG:Release>:-march=armv8.2-a>"
-            for mode in ("local", "both"):
+            for mode in ("local", "both", "generic"):
                 check(False, option=guarded_arch, interface=mode, release_only=True,
                       build_type=config)
             check(False, option=guarded_arch, interface="mapped", build_type=config)
@@ -235,6 +241,8 @@ def main():
         )
         check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;-Wa,-march=armv8-a",
               option_flags="-Wa,-march=armv8-a")
+        check(False, option="$<BUILD_INTERFACE:-Xassembler;--noexecstack>;-Xassembler;-march=armv8.2-a",
+              option_flags="-Xassembler -march=armv8.2-a")
         check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;-Xassembler;-march=armv8-a",
               option_flags="-Xassembler -march=armv8-a")
         check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;SHELL:-Xassembler -march=armv8-a",
