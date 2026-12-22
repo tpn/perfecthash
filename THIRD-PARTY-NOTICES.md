@@ -21,12 +21,13 @@ scripts and tests, as well as the following files.
 - Under `ui/src/`, the modules `buildSettings.js`, `command.js`, `hashes.js`,
   `pages/user/createCommand.js`, `useBuildSettings.js`, `usePlatform.js`
   and `useRunningCommand.js`
-- The UI test `ui/tests/runner.spec.js`
+- The UI tests `ui/tests/advisor.spec.js` and `ui/tests/runner.spec.js`
 - Under `docs/guide/`, the files `_quarto.yml`, `assets/ph-advisor.css`,
   `assets/ph-advisor.js`, `assets/favicon.svg`, `assets/site-analytics.js`, `perfecthash.scss`,
   `theme-dark.scss` and `theme-light.scss`
 - `include/PerfectHash/PerfectHashCudaDeviceView.cuh` and
   `include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh`
+- `src/PerfectHash/Chm01FileWorkCSourceUnityFile.c`
 - `src/PerfectHash/Chm01FileWorkSystemVerilogFile.c` and
   `src/PerfectHash/Chm01FileWorkSystemVerilogTestFile.c`
 - `src/PerfectHash/Downsize128.c`, `src/PerfectHash/PerfectHashCompatView.h`,
