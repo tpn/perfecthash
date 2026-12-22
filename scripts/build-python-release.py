@@ -5,6 +5,7 @@ import argparse
 import csv
 import os
 import platform
+import re
 import struct
 import subprocess
 import sys
@@ -263,9 +264,9 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     root_dir = Path(__file__).resolve().parents[1]
-    version = args.version.strip().removeprefix("v")
-    if not version:
-        raise SystemExit("error: --version must not be empty")
+    version = args.version.removeprefix("v")
+    if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}", version):
+        raise SystemExit("error: expected a numeric --version such as v1.2.3")
     dist_dir = args.dist_dir.resolve()
     dist_dir.mkdir(parents=True, exist_ok=True)
 
