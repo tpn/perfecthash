@@ -9,7 +9,7 @@ useful legacy functionality over in small, verifiable slices.
 
 There are currently five Python-facing workflows:
 
-1. Interactive / JSON configuration advisor via `ph advise` (`--preset`, `--schema`, `--format json`, and `perfecthash.advise_configuration()`)
+1. Flag-driven Markdown / JSON configuration advisor via `ph advise` (`--preset`, `--workload-fit`, `--schema`, `--format json`, and `perfecthash.advise_configuration()`)
 2. Offline CLI workflow via `ph create` (supports `--bipartite`, `--fast-range`, and `--disable-odd-seeds`)
 3. Offline CLI workflow via `ph bulk-create` (supports `--bipartite`, `--fast-range`, and `--disable-odd-seeds`)
 4. Online verification CLI workflow via `ph build-online` (`--algorithm chm01|pilot_mphf`, `--bipartite`, `--fast-range`, `--disable-odd-seeds`, `--prefetch`, `--key-size-bytes 4|8`)

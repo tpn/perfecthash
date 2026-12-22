@@ -17,6 +17,9 @@ from perfecthash import (
 from perfecthash.cli import app
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+HAS_REPO_TREE = (REPO_ROOT / "docs" / "guide").is_dir() and (
+    REPO_ROOT / "examples"
+).is_dir()
 RUNNER = CliRunner()
 
 
@@ -31,15 +34,17 @@ def test_catalog_integrates_real_repo_paths_and_hashes() -> None:
 
     good_names = {h.value for h in GOOD_HASH_FUNCTIONS}
     for preset in catalog.presets:
-        example_dir = REPO_ROOT / preset.example_path
-        assert example_dir.is_dir(), f"Missing example dir: {preset.example_path}"
+        if HAS_REPO_TREE:
+            example_dir = REPO_ROOT / preset.example_path
+            assert example_dir.is_dir(), f"Missing example dir: {preset.example_path}"
 
         rec = advise_configuration(preset=preset.id)
         assert rec.preset_id == preset.id
         assert rec.hash_function in good_names
         assert rec.selected_footprint.total_bytes >= rec.selected_footprint.index_bytes
-        for ex in rec.relevant_examples:
-            assert (REPO_ROOT / ex).is_dir(), f"Missing recommended example: {ex}"
+        if HAS_REPO_TREE:
+            for ex in rec.relevant_examples:
+                assert (REPO_ROOT / ex).is_dir(), f"Missing recommended example: {ex}"
 
 
 def test_partial_answers_report_next_questions_for_agents() -> None:
@@ -55,6 +60,8 @@ def test_partial_answers_report_next_questions_for_agents() -> None:
     assert rec.checked_membership is True
     assert "key_domain" in rec.answered_questions
     assert "membership" in rec.answered_questions
+    assert "key_count_band" in rec.answered_questions
+    assert "key_count_band" not in rec.next_questions
     assert "lifecycle" in rec.next_questions
     assert "PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT" in rec.snippets.c_cpp
     assert "PhOnlineJitLookupExact64" in rec.snippets.c_cpp
@@ -175,6 +182,7 @@ def test_string_and_gpu_join_paths() -> None:
     assert "PhOnlineJitCreateTableFromDeviceKeys64Ex" in rec_gpu.snippets.cuda_cpp
 
 
+@pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full git repository checkout.")
 def test_build_docs_rejects_unsafe_output_paths(tmp_path: Path) -> None:
     proc_repo = subprocess.run(
         [
@@ -220,6 +228,7 @@ def test_invalid_inputs_raise_value_error() -> None:
         advise_configuration(key_count=5_000_000_000)
 
 
+@pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full git repository checkout.")
 def test_committed_advisor_js_catalog_is_in_sync() -> None:
     raw = json.loads(
         (REPO_ROOT / "python" / "perfecthash" / "advisor_data.json").read_text(
@@ -300,6 +309,7 @@ def test_workload_fit_exit_ramps_and_cautions() -> None:
     assert "Candid Fit Assessment: Prefer SOTA Alternative" in res_cli.stdout
 
 
+@pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full git repository checkout.")
 def test_javascript_engine_matches_python_engine() -> None:
     node = shutil.which("node")
     if node is None:

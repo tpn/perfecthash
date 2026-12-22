@@ -356,10 +356,13 @@ def advise_configuration(
 
     if key_count is not None:
         if key_count < 1 or key_count > 4_294_967_295:
-            raise ValueError("key_count must be between 1 and 4,294,967,295")
+            raise ValueError("key_count must be between 1 and 4,294,967_295")
         effective_count = key_count
         if "key_count_band" not in provided:
             resolved["key_count_band"] = _band_for_count(effective_count)
+            if "key_count_band" in unanswered:
+                unanswered.remove("key_count_band")
+                answered = [q for q in QUESTION_ORDER if q not in unanswered]
     elif selected_preset is not None and "key_count_band" not in provided:
         effective_count = selected_preset.key_count
     else:

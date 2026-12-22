@@ -468,6 +468,14 @@
       effectiveCount = parsedCount;
       if (!Object.prototype.hasOwnProperty.call(provided, "key_count_band")) {
         resolved.key_count_band = bandForCount(effectiveCount);
+        const uIdx = unanswered.indexOf("key_count_band");
+        if (uIdx !== -1) {
+          unanswered.splice(uIdx, 1);
+          answered.length = 0;
+          for (const qId of QUESTION_ORDER) {
+            if (!unanswered.includes(qId)) answered.push(qId);
+          }
+        }
       }
     } else if (selectedPreset && !Object.prototype.hasOwnProperty.call(provided, "key_count_band")) {
       effectiveCount = selectedPreset.key_count;
