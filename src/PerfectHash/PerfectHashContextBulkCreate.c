@@ -1275,20 +1275,35 @@ Return Value:
     ReleaseKeys:
 
         if (Result != S_OK && Result != PH_E_CTRL_C_PRESSED) {
-            PCHAR Output;
+            PCHAR Start;
+            PCHAR Output = RowBuffer;
             PCHAR Limit = RowBuffer + RowBufferSize - 1;
 
             //
-            // Use the idle CSV buffer to report the failing path. If the
-            // full UTF-8 path won't fit, identify the file within this
-            // directory by name.
+            // Informational outcomes such as a resize limit can produce
+            // a nonzero batch exit without a hard failure. Distinguish
+            // them from errors. Fixed-attempt completion is already S_OK.
             //
 
-            Output = AppendBulkKeysPath(KeysPathString.Buffer, RowBuffer, Limit);
-            if (Output == RowBuffer) {
-                Output = AppendBulkKeysPath(Source, RowBuffer, Limit);
+            if (SUCCEEDED(Result) &&
+                RowBufferSize > sizeof("Informational result 0x00000000 for "))
+            {
+                OUTPUT_RAW("Informational result 0x");
+                OUTPUT_HEX_RAW((ULONG)Result);
+                OUTPUT_RAW(" for ");
             }
-            if (Output != RowBuffer) {
+
+            //
+            // Use the idle CSV buffer. If the full UTF-8 path won't fit,
+            // identify the file within this directory by name.
+            //
+
+            Start = Output;
+            Output = AppendBulkKeysPath(KeysPathString.Buffer, Start, Limit);
+            if (Output == Start) {
+                Output = AppendBulkKeysPath(Source, Start, Limit);
+            }
+            if (Output != Start) {
                 OUTPUT_CHR('\n');
                 WriteFile(GetStdHandle(STD_ERROR_HANDLE),
                           RowBuffer,

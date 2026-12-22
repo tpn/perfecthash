@@ -43,7 +43,11 @@ def solve(exe, source, output, *flags, error=0, error_file=None,
             f"{result.stderr!r}"
         )
     if error_file and error_file.encode() not in result.stderr:
-        raise AssertionError(f"Missing failing input {error_file} in {result.stderr!r}")
+        raise AssertionError(f"Missing input {error_file} in {result.stderr!r}")
+    if error_file and 0 < error < 0x80000000:
+        prefix = f"Informational result {error:#x} for ".encode()
+        if prefix not in result.stderr:
+            raise AssertionError(f"Unlabeled status in {result.stderr!r}")
     if error:
         return
     report, = output.glob("*.csv")

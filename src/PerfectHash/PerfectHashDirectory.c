@@ -576,23 +576,23 @@ Return Value:
     }
 
     if (!IsPathSet(SourcePath)) {
-        ReleasePerfectHashPathLockShared(SourcePath);
+        ReleasePerfectHashPathLockExclusive(SourcePath);
         return PH_E_SOURCE_PATH_NO_PATH_SET;
     }
 
     if (!TryAcquirePerfectHashDirectoryLockExclusive(Directory)) {
-        ReleasePerfectHashPathLockShared(SourcePath);
+        ReleasePerfectHashPathLockExclusive(SourcePath);
         return PH_E_DIRECTORY_LOCKED;
     }
 
     if (IsDirectorySet(Directory)) {
         Result = PH_E_DIRECTORY_ALREADY_SET;
-        goto Error;
+        goto End;
     }
 
     if (IsDirectoryClosed(Directory)) {
         Result = PH_E_DIRECTORY_ALREADY_CLOSED;
-        goto Error;
+        goto End;
     }
 
     //
@@ -603,13 +603,13 @@ Return Value:
     if (Directory->Path) {
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(PerfectHashDirectoryCreate, Result);
-        goto Error;
+        goto End;
     }
 
     if (Directory->RenamePath) {
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(PerfectHashDirectoryCreate, Result);
-        goto Error;
+        goto End;
     }
 
     //
@@ -617,6 +617,7 @@ Return Value:
     //
 
     Directory->State.IsReadOnly = FALSE;
+    Directory->State.WasCreatedByUs = FALSE;
 
     //
     // Add a reference to the source path.
@@ -747,6 +748,7 @@ CreateDirectoryError:
 #endif
 
     SYS_ERROR(CreateDirectoryW);
+    Result = PH_E_SYSTEM_CALL_FAILED;
 
 Error:
 

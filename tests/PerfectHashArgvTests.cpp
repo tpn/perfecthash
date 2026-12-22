@@ -614,6 +614,20 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
     return context_->Vtbl->SetBaseOutputDirectory(context_, &Path);
   };
   EXPECT_EQ(PH_E_INVALID_PATH, SetOutput(Invalid));
+  EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
+            SetOutput(DirectoryName + L"/\ufffd/child"));
+  const auto RetryFile = Root / "Retry.txt";
+  std::ofstream(RetryFile) << "1\n3\n5\n7\n";
+  ASSERT_NO_FATAL_FAILURE(OpenRetryTable(RetryFile));
+  ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+  auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.Quiet = TRUE;
+  Flags.HashAllKeysFirst = TRUE;
+  EXPECT_EQ(PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET,
+            Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                         PerfectHashHashMultiplyShiftRFunctionId,
+                         PerfectHashAndMaskFunctionId, retryKeys_, &Flags, nullptr));
   EXPECT_EQ(S_OK, SetOutput(DirectoryName));
   EXPECT_TRUE(std::filesystem::is_regular_file(Replacement));
 

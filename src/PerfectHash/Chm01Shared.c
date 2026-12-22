@@ -1403,6 +1403,10 @@ PrepareTableOutputDirectory(
 
     Context = Table->Context;
     BaseOutputDirectory = Context->BaseOutputDirectory;
+    if (!BaseOutputDirectory || !BaseOutputDirectory->Path) {
+        return PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET;
+    }
+
     BaseOutputDirectoryPath = &BaseOutputDirectory->Path->FullPath;
     NumberOfResizeEvents = (ULONG)Context->NumberOfTableResizeEvents;
     NumberOfTableElements.QuadPart = (
