@@ -96,28 +96,67 @@ fn bundled(os: &str) -> (PathBuf, Vec<PathBuf>) {
     (source.join("include"), vec![config.build().join("lib")])
 }
 
-// MSVC names both the import library and the static archive
-// PerfectHashOnlineCore.lib. Accept both lib/static/<config> (SDK)
-// and lib/<config>/static (CMake) including mixed-case user paths.
-fn windows_layout(dir: &Path) -> (&Path, &str, bool) {
+// Both MSVC libraries have the same filename. The first COFF linker
+// member indexes defined symbols, including __imp_ entries for DLL imports.
+// A static library can *reference* other imports in later object members.
+fn windows_import(path: &Path) -> Option<bool> {
+    let bytes = std::fs::read(path).ok()?;
+    if !bytes.starts_with(b"!<arch>\n/ ") {
+        return None;
+    }
+    // Eight-byte signature, then a 60-byte archive header. The ASCII
+    // member size is at offset 48 in the header. The index starts with
+    // a big-endian symbol count and one four-byte offset per symbol.
+    let size = std::str::from_utf8(bytes.get(56..66)?)
+        .ok()?
+        .trim()
+        .parse::<usize>()
+        .ok()?;
+    let index = bytes.get(68..)?.get(..size)?;
+    let count = u32::from_be_bytes(index.get(..4)?.try_into().ok()?) as usize;
+    let names = index.get(4..)?.get(count.checked_mul(4)?..)?;
+    let mut found = false;
+    for name in names.split(|&b| b == 0).take(count) {
+        if name == b"__imp_PhOnlineJitOpen" {
+            return Some(true);
+        }
+        found |= name == b"PhOnlineJitOpen";
+    }
+    found.then_some(false)
+}
+
+const CONFIGS: [&str; 4] = ["Release", "RelWithDebInfo", "MinSizeRel", "Debug"];
+
+// Accept both lib/static/<config> (SDK) and lib/<config>/static (CMake).
+fn windows_dirs(dir: &Path, asm: bool) -> Vec<PathBuf> {
+    let mut paths = vec![dir.to_owned(), dir.join("static")];
+    for config in CONFIGS {
+        if asm || config != "Debug" {
+            paths.extend([
+                dir.join(config),
+                dir.join(config).join("static"),
+                dir.join("static").join(config),
+            ]);
+        }
+    }
+    paths
+}
+
+fn windows_layout(dir: &Path) -> (&Path, &str) {
     let mut lib = dir;
     let mut config = "";
     let mut archive = false;
     while let Some(part) = lib.file_name().and_then(|name| name.to_str()) {
         if !archive && part.eq_ignore_ascii_case("static") {
             archive = true;
-        } else if config.is_empty()
-            && ["Release", "RelWithDebInfo", "MinSizeRel", "Debug"]
-                .iter()
-                .any(|name| part.eq_ignore_ascii_case(name))
-        {
+        } else if config.is_empty() && CONFIGS.iter().any(|name| part.eq_ignore_ascii_case(name)) {
             config = part;
         } else {
             break;
         }
         lib = lib.parent().unwrap();
     }
-    (lib, config, archive)
+    (lib, config)
 }
 
 fn link(os: &str, dirs: &[PathBuf], external: bool) {
@@ -145,66 +184,44 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
     };
     let mut missing_asm = false;
     for dir in dirs {
-        let mut paths = vec![dir.to_owned(), dir.join("static")];
-        if windows && external {
-            for config in ["Release", "RelWithDebInfo", "MinSizeRel"] {
-                paths.extend([
-                    dir.join(config),
-                    dir.join(config).join("static"),
-                    dir.join("static").join(config),
-                ]);
-            }
-            if force_static == Some(true) {
-                paths.sort_by_key(|p| !windows_layout(p).2);
-            }
-        }
+        let paths = if windows && external {
+            windows_dirs(dir, false)
+        } else {
+            vec![dir.to_owned(), dir.join("static")]
+        };
         for subdir in paths {
             if !subdir.join(shared).is_file() && !subdir.join(archive).is_file() {
                 continue;
             }
-            let (lib, config, static_dir) = if windows {
-                windows_layout(&subdir)
-            } else if subdir.ends_with("static") {
-                (subdir.parent().unwrap(), "", true)
-            } else {
-                (dir.as_path(), "", false)
-            };
-            let asm_dir = [subdir.clone(), lib.join(config), lib.to_owned()]
-                .into_iter()
-                .find(|p| p.join(asm).is_file());
-            let import = if windows && external {
-                // Watch companion libraries too. An SDK update may change
-                // the selected linkage without changing the core library.
+            let (import, asm_dir) = if windows && external {
+                let (lib, config) = windows_layout(&subdir);
                 if lib.parent().is_some() {
                     watch(lib);
                 }
-                if static_dir && force_static == Some(false) {
+                let Some(import) = windows_import(&subdir.join(archive)) else {
+                    continue;
+                };
+                // An import library can only satisfy a dynamic request.
+                if force_static == Some(import) {
                     continue;
                 }
-                if let Some(force) = force_static {
-                    !force
-                } else if static_dir {
-                    false
-                } else {
-                    let bin = lib.join("../bin");
-                    if bin.is_dir() {
-                        watch(&bin);
-                    } else if let Some(root) = lib.parent() {
-                        // An SDK install may gain a bin directory later.
-                        if asm_dir.is_some()
-                            && root.parent().is_some()
-                            && root.join("include").join(HEADER).is_file()
-                        {
-                            watch(root);
-                        }
-                    }
-                    asm_dir.is_none()
-                        || [&subdir, &bin, &bin.join(config)]
-                            .iter()
-                            .any(|p| p.join("PerfectHashOnlineCore.dll").is_file())
-                }
+                // MASM is configuration-independent. Prefer the matching
+                // archive before looking in sibling SDK configurations.
+                let asm_dir = [subdir.clone(), lib.join(config)]
+                    .into_iter()
+                    .chain(windows_dirs(lib, true))
+                    .find(|p| p.join(asm).is_file());
+                (import, asm_dir)
             } else {
-                !windows && subdir.join(shared).is_file()
+                let lib = if subdir.ends_with("static") {
+                    subdir.parent().unwrap()
+                } else {
+                    dir
+                };
+                let asm_dir = [subdir.clone(), lib.to_owned()]
+                    .into_iter()
+                    .find(|p| p.join(asm).is_file());
+                (!windows && subdir.join(shared).is_file(), asm_dir)
             };
             if windows && !import && asm_dir.is_none() {
                 missing_asm = true;
@@ -226,6 +243,15 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
                 println!("cargo:rustc-link-search=native={}", asm_dir.display());
                 println!("cargo:rustc-link-lib=static=PerfectHashAsm");
             }
+            // Only external Unix archives may use the upstream C++ pool.
+            if external && !windows {
+                println!("cargo:rerun-if-env-changed=CXXSTDLIB");
+                let default = if os == "macos" { "c++" } else { "stdc++" };
+                let runtime = env::var("CXXSTDLIB").unwrap_or_else(|_| default.to_owned());
+                if !runtime.is_empty() {
+                    println!("cargo:rustc-link-lib={runtime}");
+                }
+            }
             let libs: &[&str] = match os {
                 "windows" => &[
                     "rpcrt4",
@@ -235,8 +261,8 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
                     "ucrt",
                     "vcruntime",
                 ],
-                "macos" => &["c++", "pthread", "dl", "m"],
-                _ => &["stdc++", "pthread", "dl", "m", "rt"],
+                "macos" => &["pthread", "dl", "m"],
+                _ => &["pthread", "dl", "m", "rt"],
             };
             for lib in libs {
                 println!("cargo:rustc-link-lib={lib}");
@@ -248,7 +274,15 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
         !missing_asm,
         "The x64 MSVC archive requires PerfectHashAsm.lib"
     );
-    panic!("Missing PerfectHashOnlineCore library in {dirs:?}");
+    match force_static {
+        Some(true) => {
+            panic!("PERFECTHASH_STATIC=1 requires a static PerfectHashOnlineCore.lib in {dirs:?}")
+        }
+        Some(false) => {
+            panic!("PERFECTHASH_STATIC=0 requires an import PerfectHashOnlineCore.lib in {dirs:?}")
+        }
+        None => panic!("Missing or invalid PerfectHashOnlineCore library in {dirs:?}"),
+    }
 }
 
 fn main() {

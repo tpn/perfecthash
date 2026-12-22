@@ -66,7 +66,8 @@ def main():
         if output != DEFAULT:
             parser.error("--package requires the default vendor directory")
         if subprocess.check_output(
-            ["git", "status", "--porcelain", "--", "rust"], cwd=ROOT
+            ["git", "status", "--porcelain", "--untracked-files=all", "--", "rust"],
+            cwd=ROOT
         ):
             parser.error("Commit the Rust workspace changes before packaging")
     if output.is_symlink() or (output.exists() and not (output / MARKER).is_file()):

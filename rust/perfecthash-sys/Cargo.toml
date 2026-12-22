@@ -20,7 +20,7 @@ include = [
 # The bindings use the workspace BSD license. Preserve the separate
 # terms of the native sources in the archive and in Cargo metadata.
 [package.metadata.perfecthash]
-bundled-source-licenses = "BSD-3-Clause AND Apache-2.0"
+bundled-source-notices = "licenses/THIRD-PARTY.txt"
 apache-2-0-files = [
     "vendor/src/PerfectHash/Downsize128.c",
     "vendor/src/PerfectHash/PerfectHashCompatView.h",

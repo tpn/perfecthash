@@ -1,0 +1,124 @@
+Bundled native source notices for perfecthash-sys
+=================================================
+
+The PerfectHash BSD 3-Clause license is in vendor/LICENSE. The four files
+listed under apache-2-0-files in Cargo.toml carry Apache-2.0 identifiers.
+The license text is in licenses/Apache-2.0.txt.
+
+NetBSD nbperf
+-------------
+vendor/src/PerfectHash/GraphImpl2.c
+vendor/src/PerfectHash/GraphImpl3.c
+
+Copyright (c) 2009 The NetBSD Foundation, Inc.
+All rights reserved.
+
+This code is derived from software contributed to The NetBSD Foundation
+by Joerg Sonnenberger.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in
+   the documentation and/or other materials provided with the
+   distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+FOR A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE
+COPYRIGHT HOLDERS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
+OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+SUCH DAMAGE.
+
+Decimal conversion
+------------------
+vendor/src/PerfectHash/_dtoa.c
+
+This file credits Mark E. T. Dickinson and Eric V. Smith for modifications
+to dtoa.c for CPython.
+
+The author of this software is David M. Gay.
+
+Copyright (c) 1991, 2000, 2001 by Lucent Technologies.
+
+Permission to use, copy, modify, and distribute this software for any
+purpose without fee is hereby granted, provided that this entire notice
+is included in all copies of any software which is or includes a copy
+or modification of this software and in all copies of the supporting
+documentation for such software.
+
+THIS SOFTWARE IS BEING PROVIDED "AS IS", WITHOUT ANY EXPRESS OR IMPLIED
+WARRANTY.  IN PARTICULAR, NEITHER THE AUTHOR NOR LUCENT MAKES ANY
+REPRESENTATION OR WARRANTY OF ANY KIND CONCERNING THE MERCHANTABILITY
+OF THIS SOFTWARE OR ITS FITNESS FOR ANY PARTICULAR PURPOSE.
+
+vendor/src/PerfectHash/_strtod.c
+
+Copyright 1988 Regents of the University of California
+Permission to use, copy, modify, and distribute this
+software and its documentation for any purpose and without
+fee is hereby granted, provided that the above copyright
+notice appear in all copies.  The University of California
+makes no representations about the suitability of this
+software for any purpose.  It is provided "as is" without
+express or implied warranty.
+
+fdlibm
+------
+vendor/src/PerfectHash/_pow.c
+
+e_sqrt.c, s_copysign.c and s_scalbn.c
+
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+e_pow.c
+
+Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
+
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+
+Portable Snippets
+-----------------
+vendor/include/PerfectHash/debugbreak.h
+
+Portable Snippets - https://github.com/nemequ/portable-snippets
+Created by Evan Nemerson <evan@nemerson.com>
+
+  To the extent possible under law, the authors have waived all
+  copyright and related or neighboring rights to this code.  For
+  details, see the Creative Commons Zero 1.0 Universal license at
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+Microsoft headers
+-----------------
+vendor/include/PerfectHash/no_sal2.h
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+vendor/include/PerfectHash/PerfectHashEvents.h
+Copyright (c) Microsoft Corporation. All Rights Reserved.
+
+These headers contain copyright notices without separate license terms.
+
+Additional attribution
+----------------------
+vendor/src/PerfectHash/Graph.c
+
+The code for converting two random words to a value in [0, 1) cites
+http://www.math.sci.hiroshima-u.ac.jp/~m-mat/MT/MT2002/CODES/mt19937ar.c

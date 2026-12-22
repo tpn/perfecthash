@@ -24,6 +24,11 @@ On Windows, set `PERFECTHASH_STATIC=1` for a static SDK or
 `PERFECTHASH_STATIC=0` for an import library if automatic detection is
 ambiguous. Static SDKs also need `PerfectHashAsm.lib`.
 
+For an external static Unix SDK, set `CXXSTDLIB` to its C++ runtime
+library name if needed. The defaults are `stdc++` on Linux and `c++` on
+macOS. An empty value omits the library. The bundled Unix archive
+requires no C++ runtime.
+
 Use matching headers and binaries with hash ABI 2, exact lookup and D32
 support. For shared libraries, configure the platform loader to find
 PerfectHashOnlineCore at runtime. An external SDK retains its own signal
@@ -46,6 +51,6 @@ its own bitmap operations for graph verification and key statistics.
 It omits the upstream CLI, file handling helpers and their ReactOS imports.
 
 The Rust bindings use BSD-3-Clause. The bundled native sources retain
-their individual notices. The archive includes the Apache-2.0 text in
-`licenses`. The manifest lists those files under
-`package.metadata.perfecthash`.
+their individual notices. The archive includes the Apache-2.0 text and
+third-party source notices in `licenses`. The manifest lists the
+Apache-2.0 files under `package.metadata.perfecthash`.

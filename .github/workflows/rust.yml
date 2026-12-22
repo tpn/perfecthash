@@ -87,10 +87,46 @@ jobs:
           cargo +stable test --workspace
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Remove-Item Env:PERFECTHASH_PREFIX
+          Move-Item "$sdk/lib/PerfectHashAsm.lib" "$sdk/lib/static/"
           Rename-Item $lib 'RelWithDebInfo'
           $env:PERFECTHASH_LIB_DIR = Join-Path $sdk 'lib/STATIC/relwithdebinfo'
           $env:PERFECTHASH_INCLUDE_DIR = "$sdk/include"
           cargo +stable test --workspace
+      - name: Check Windows import library detection
+        if: runner.os == 'Windows'
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'shared'
+          # Keep the message compiler's generated headers in the CMake copy.
+          $source = Get-Item "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/build/source" | Select-Object -First 1
+          cmake -S $source.FullName -B "$sdk/build" -G Ninja "-DCMAKE_INSTALL_PREFIX=$sdk" `
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF `
+            -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build "$sdk/build" --target install --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PERFECTHASH_PREFIX = $sdk
+          $env:PATH = "$sdk/bin;$env:PATH"
+          cargo +stable test --workspace
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PERFECTHASH_STATIC = '1'
+          $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
+          if (!$LASTEXITCODE -or $log -notmatch 'requires a static PerfectHashOnlineCore') {
+            throw "Expected a static SDK diagnostic. $log"
+          }
+          exit 0
+      - name: Reject untracked package sources even if Git hides them
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: status.showUntrackedFiles
+          GIT_CONFIG_VALUE_0: 'no'
+        run: |
+          extra=$(mktemp --suffix=.rs perfecthash-sys/tests/extra-XXXXXX)
+          trap 'rm -f "$extra"' EXIT
+          if python scripts/stage-vendor.py --package > "$RUNNER_TEMP/dirty.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Commit the Rust workspace changes' "$RUNNER_TEMP/dirty.log"
       - name: Build and verify both crates from their archives
         env:
           RUSTUP_TOOLCHAIN: stable
