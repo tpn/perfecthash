@@ -124,15 +124,6 @@ fn windows_import(path: &Path) -> Option<bool> {
         if name == b"__imp_PhOnlineJitOpen" {
             return Some(true);
         }
-        // An external CRT-free build must not intercept exceptions in
-        // the host before the first call to PhOnlineJitOpen.
-        if name == b"__C_specific_handler" {
-            println!(
-                "cargo:warning=Skipping {} with a custom __C_specific_handler. Use the DLL or bundled build.",
-                path.display()
-            );
-            return None;
-        }
         found |= name == b"PhOnlineJitOpen";
     }
     found.then_some(false)
@@ -482,18 +473,22 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str, runtime: bool) -> std::i
         // Import libraries and Mach-O dylibs contain their runtime names.
         // Copy bytes to avoid inheriting read-only SDK permissions.
         let bytes = std::fs::read(path)?;
-        if os == "windows" && name != "PerfectHashRustShared" {
-            // rustc bundles both static libraries into the rlib. A CRT-free
-            // archive can then override memset throughout the executable.
+        if os == "windows" {
+            // rustc bundles both static libraries into the rlib. Check
+            // each archive for symbols that can override the host CRT
+            // even before the application calls PhOnlineJitOpen.
             let invalid = std::io::Error::other;
             let archive = ArchiveFile::parse(&*bytes).map_err(invalid)?;
             if let Some(symbols) = archive.symbols().map_err(invalid)? {
                 for symbol in symbols {
-                    if symbol.map_err(invalid)?.name() == b"memset" {
-                        return Err(std::io::Error::other(
-                            "Custom memset in static SDK. Use the DLL or bundled build.",
-                        ));
-                    }
+                    let conflict = match symbol.map_err(invalid)?.name() {
+                        b"memset" => "Custom memset",
+                        b"__C_specific_handler" => "A custom __C_specific_handler",
+                        _ => continue,
+                    };
+                    return Err(std::io::Error::other(format!(
+                        "{conflict} in SDK. Use the DLL or bundled build."
+                    )));
                 }
             }
         }

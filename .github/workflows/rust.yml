@@ -517,6 +517,17 @@ jobs:
           if (!$LASTEXITCODE -or $log -notmatch 'Custom memset') {
             throw "Expected rejection of the CRT replacement. $log"
           }
+          # A split SDK can put the SEH trampoline in the companion.
+          @('.code', '__C_specific_handler PROC PUBLIC', 'ret', '__C_specific_handler ENDP', 'END') |
+            Set-Content -Encoding ascii "$sdk/handler.asm"
+          ml64 /nologo /c "/Fo$sdk/handler.obj" "$sdk/handler.asm"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          lib.exe /nologo "/OUT:$sdk/lib/PerfectHashAsm.lib" "$sdk/pages.lib" "$sdk/handler.obj"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $log = cargo +stable build -p perfecthash-sys 2>&1 | Out-String
+          if (!$LASTEXITCODE -or $log -notmatch 'custom __C_specific_handler') {
+            throw "Expected rejection of the assembly handler. $log"
+          }
           Move-Item -Force "$sdk/pages.lib" "$sdk/lib/PerfectHashAsm.lib"
           # An unusable adjacent archive must not hide the valid one in lib.
           Set-Content "$lib/PerfectHashAsm.lib" 'stale'

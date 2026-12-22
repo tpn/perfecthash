@@ -126,6 +126,41 @@ file(CONFIGURE OUTPUT "${create_copy}" CONTENT "@create@" @ONLY)
 list(REMOVE_ITEM sources PerfectHashOnlineCreate.c)
 list(APPEND sources "${create_copy}")
 
+# A raw caller can select the system RNG. Propagate a late entropy
+# failure instead of raising inside the void solver callback. The
+# context already has an atomic worker HRESULT, normally used by Chm02.
+# The two algorithms never share a solve.
+if(WIN32)
+    set(chm_name Chm01.c)
+else()
+    set(chm_name Chm01Compat.c)
+endif()
+set(chm_source "${PH_SOURCE}/src/PerfectHash/${chm_name}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${chm_source}")
+file(READ "${chm_source}" chm)
+set(worker "        if (!PermissibleErrorCode) {")
+set(dispatch "    TryLargerTableSize = (")
+string(FIND "${chm}" "${worker}" worker_pos)
+string(FIND "${chm}" "${dispatch}" dispatch_pos)
+if(NOT chm_name IN_LIST sources OR dispatch_pos LESS 0 OR worker_pos LESS dispatch_pos)
+    message(FATAL_ERROR "Cannot identify CHM worker error handling")
+endif()
+string(REPLACE "${worker}" [=[        if (Result == PH_E_FAILED_TO_GENERATE_RANDOM_BYTES) {
+            InterlockedCompareExchange(&Context->Chm02WorkerError, Result, S_OK);
+        } else if (!PermissibleErrorCode) {]=] chm "${chm}")
+string(REPLACE "${dispatch}" [=[    Result = READ_CHM02_WORKER_ERROR(Context);
+    if (FAILED(Result)) {
+        goto Error;
+    }
+
+    TryLargerTableSize = (]=] chm "${chm}")
+set(chm_copy "${CMAKE_CURRENT_BINARY_DIR}/Rust${chm_name}")
+file(CONFIGURE OUTPUT "${chm_copy}" CONTENT "@chm@" @ONLY)
+set_property(SOURCE "${chm_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
+             APPEND PROPERTY INCLUDE_DIRECTORIES "${PH_SOURCE}/src/PerfectHash")
+list(REMOVE_ITEM sources "${chm_name}")
+list(APPEND sources "${chm_copy}")
+
 # The release archive stages Philox.c at the path expected by upstream.
 # Apply the same substitution to the development build without editing it.
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
