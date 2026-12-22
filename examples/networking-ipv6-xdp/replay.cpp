@@ -258,16 +258,38 @@ void Replay(ubpf_vm *Vm, XDP_HEADER Header, const Bytes &Input, bool AllHits)
     Missing = true;
     Run(Hit, FrameSize, XDP_PASS);
     Missing = false;
-    // Force invalid dimensions, even if a nearby count would also fit.
-    // Test the program itself after validating the original disk image.
-    for (auto Field : {&Header.Count, &Header.IndexWords, &Header.Magic,
-                       &Header.Algorithm, &Header.Kind}) {
-        const auto Saved = *Field;
-        *Field = UINT32_MAX;
+    // Check both consumers of the same bytes. Invalid geometry must
+    // fail open in the classifier and fail validation in the reader.
+    auto Reject = [&] {
         std::memcpy(Image.data(), &Header, sizeof(Header));
         Run(Hit, FrameSize, XDP_PASS);
+        try {
+            ReadHeader();
+        } catch (const std::invalid_argument &) {
+            return;
+        }
+        throw std::runtime_error("accepted malformed XDP header");
+    };
+    for (auto Field : {&Header.Count, &Header.IndexWords, &Header.Magic,
+                       &Header.Algorithm, &Header.Kind, &Header.HashId,
+                       &Header.MaxVertices, &Header.MaxSlots,
+                       &Header.MaxRemaps, &Header.Reserved}) {
+        const auto Saved = *Field;
+        *Field = UINT32_MAX;
+        Reject();
         *Field = Saved;
     }
+    // Keep both the file size and the key count intact. Each fixture
+    // exercises its own bank or pilot constraints independently.
+    for (auto Field : {&Header.Bank1, &Header.Bank2, &Header.Parts,
+                       &Header.Buckets, &Header.Slots, &Header.Remaps,
+                       &Header.Mask1, &Header.Mask2}) {
+        *Field ^= 1;
+        Reject();
+        *Field ^= 1;
+    }
+    Header.DownsizeBitmap = 1;
+    Reject();
     std::fill(Image.begin(), Image.end(), 0);
     Run(0, FrameSize, XDP_PASS);
     std::cout << "checks=" << Checks << " verified_misses=" << Misses << '\n';
