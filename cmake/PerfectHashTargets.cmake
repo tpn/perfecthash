@@ -288,6 +288,216 @@ function(perfecthash_apply_common_definitions target)
     endif()
 endfunction()
 
+# Resolve simple guards before splitting lists. One conditional can contain
+# several options or sit next to another conditional. Leave other expressions
+# intact so a literal CPU selection still protects both languages.
+function(perfecthash_resolve_cpu_guards variable lang config)
+    set(active "${${variable}}")
+    string(REGEX MATCHALL "\\$<(CONFIG|COMPILE_LANGUAGE):[^<>]*>" guards "${active}")
+    foreach(guard IN LISTS guards)
+        if(guard MATCHES "^\\$<CONFIG:(.*)>$")
+            string(TOUPPER "${CMAKE_MATCH_1}" names)
+            string(TOUPPER "${ARGN}" mapped)
+            set(value "${config}")
+        else()
+            string(REGEX REPLACE "^\\$<COMPILE_LANGUAGE:(.*)>$" "\\1" names "${guard}")
+            set(mapped)
+            set(value "${lang}")
+        endif()
+        set(enabled 0)
+        foreach(candidate IN ITEMS "${value}" ${mapped})
+            string(FIND ",${names}," ",${candidate}," index)
+            if(NOT index EQUAL -1)
+                set(enabled 1)
+                break()
+            endif()
+        endforeach()
+        string(REPLACE "${guard}" "${enabled}" active "${active}")
+    endforeach()
+    # Reduce simple conditions inside out. Only split the resulting
+    # option list after evaluating guards, including those around SHELL:.
+    string(REGEX REPLACE "\\$<BOOL:([01])>" "\\1" active "${active}")
+    while(active MATCHES "\\$<(NOT:[01]|[01]:[^<>]*|IF:[01],[^<>,]*,[^<>,]*)>")
+        string(REPLACE "$<NOT:0>" "1" active "${active}")
+        string(REPLACE "$<NOT:1>" "0" active "${active}")
+        string(REGEX REPLACE "\\$<0:[^<>]*>" "" active "${active}")
+        string(REGEX REPLACE "\\$<1:([^<>]*)>" "\\1" active "${active}")
+        string(REGEX REPLACE "\\$<IF:0,[^<>,]*,([^<>,]*)>" "\\1" active "${active}")
+        string(REGEX REPLACE "\\$<IF:1,([^<>,]*),[^<>,]*>" "\\1" active "${active}")
+    endwhile()
+    set(${variable} "${active}" PARENT_SCOPE)
+endfunction()
+
+function(perfecthash_has_cpu_target output lang config)
+    set(${output} FALSE PARENT_SCOPE)
+    get_directory_property(active COMPILE_OPTIONS)
+    # A parent can also set directory-wide flags via link_libraries().
+    set(fallback_options)
+    get_directory_property(libraries LINK_LIBRARIES)
+    perfecthash_resolve_cpu_guards(libraries "${lang}" "${config}")
+    if(libraries MATCHES "\\$<")
+        # A remaining guard may still name a target, including a namespace.
+        set(guarded "${libraries}")
+        list(FILTER guarded INCLUDE REGEX "\\$<")
+        string(REGEX MATCHALL "[A-Za-z0-9_.+-]+(::[A-Za-z0-9_.+-]+)*"
+            candidates "${guarded}")
+        list(APPEND libraries ${candidates})
+        list(REMOVE_DUPLICATES libraries)
+    endif()
+    foreach(library IN LISTS libraries)
+        if(NOT TARGET "${library}")
+            continue()
+        endif()
+        get_target_property(usage "${library}" INTERFACE_COMPILE_OPTIONS)
+        if(NOT usage)
+            continue()
+        endif()
+        get_target_property(imported "${library}" IMPORTED)
+        if(imported AND usage MATCHES "\\$<CONFIG:")
+            get_property(mapped TARGET "${library}" PROPERTY "MAP_IMPORTED_CONFIG_${config}")
+            if(mapped)
+                perfecthash_resolve_cpu_guards(usage "${lang}" "${config}" ${mapped})
+            else()
+                # An advertised configuration can lack an actual location.
+                # CMake may then use another configuration's flags.
+                get_property(available TARGET "${library}" PROPERTY IMPORTED_CONFIGURATIONS)
+                get_property(location TARGET "${library}" PROPERTY "IMPORTED_LOCATION_${config}")
+                if(NOT location)
+                    get_property(location TARGET "${library}" PROPERTY IMPORTED_LOCATION)
+                endif()
+                if(available AND NOT location)
+                    list(APPEND fallback_options "${usage}")
+                endif()
+            endif()
+        endif()
+        list(APPEND active "${usage}")
+    endforeach()
+
+    # Protect list boundaries without merging distinct options during
+    # de-duplication. Only the copy used for recognition is escaped.
+    string(REPLACE "%" "%25" active "${active}")
+    string(REPLACE "[" "%5B" active "${active}")
+    string(REPLACE "]" "%5D" active "${active}")
+    string(REPLACE "\\;" "%3B" active "${active}")
+    string(REPLACE "$<SEMICOLON>" ";" active "${active}")
+    string(REPLACE "$<BUILD_INTERFACE:" "$<1:" active "${active}")
+    string(REPLACE "$<INSTALL_INTERFACE:" "$<0:" active "${active}")
+    perfecthash_resolve_cpu_guards(active "${lang}" "${config}")
+
+    # The property cannot distinguish an escaped semicolon from an
+    # option ending in a backslash followed by another option. As with
+    # unresolved expressions, protect possible CPU selections.
+    if(fallback_options OR active MATCHES "\\$<|%3B")
+        set(possible "${active};${fallback_options}")
+        list(FILTER possible EXCLUDE REGEX "^-Wa,[^$%<>]*$")
+        list(FILTER possible EXCLUDE REGEX "^SHELL:-Xassembler[ \t]+[^ \t$%<>]+$")
+        # Remove complete forwarding pairs only from the conservative scan.
+        # The ordered scan below still considers the actual argument list.
+        string(REGEX REPLACE "(^|;)-X(assembler|linker|preprocessor);-m(cpu|arch)=[^;$%<>]+(;|$)"
+            "\\1\\4" unforwarded "${possible}")
+        # A generated duplicate can remove the apparent forwarder.
+        if(NOT unforwarded MATCHES "-X(assembler|linker|preprocessor)")
+            set(possible "${unforwarded}")
+        endif()
+        # A property used solely as a boolean cannot supply an option.
+        string(REGEX REPLACE "\\$<BOOL:\\$<TARGET_PROPERTY:[^<>]+>>" "?" possible "${possible}")
+        string(TOLOWER "${possible}" possible)
+        if(possible MATCHES "\\$<target_property:|-(m[a-z]*)?\\$<|[->]m(cpu|arch)([=,>$]|$)")
+            set(${output} TRUE PARENT_SCOPE)
+            return()
+        endif()
+    endif()
+
+    separate_arguments(options NATIVE_COMMAND
+        "${CMAKE_${lang}_COMPILER_ARG1} ${CMAKE_${lang}_FLAGS} ${CMAKE_${lang}_FLAGS_${config}}")
+    string(REGEX REPLACE "[][]" "_" options "${options}")
+    # CMake de-duplicates directory options before expanding SHELL: groups.
+    # Raw compiler flags retain their original order and duplicates.
+    list(REMOVE_DUPLICATES active)
+    foreach(option IN LISTS active)
+        # Inactive guards add no arguments, unlike quoted empty operands.
+        if("${option}" STREQUAL "")
+            continue()
+        elseif(option MATCHES "^SHELL:(.*)")
+            separate_arguments(group UNIX_COMMAND "${CMAKE_MATCH_1}")
+            list(APPEND options "${group}")
+        else()
+            list(APPEND options "${option}")
+        endif()
+    endforeach()
+
+    # separate_arguments() can also put a trailing backslash immediately
+    # before a list separator, hiding the following compiler argument.
+    string(FIND "${options}" "\\;" escaped)
+    if(NOT escaped EQUAL -1)
+        string(SUBSTRING "${options}" ${escaped} -1 tail)
+        if(tail MATCHES "-m(cpu|arch)(=|;|$)")
+            set(${output} TRUE PARENT_SCOPE)
+            return()
+        endif()
+    endif()
+
+    # Skip arguments forwarded to other tools.
+    set(forwarded FALSE)
+    foreach(arg IN LISTS options)
+        if(forwarded)
+            set(forwarded FALSE)
+        elseif(arg MATCHES "^-X(assembler|linker|preprocessor)$")
+            set(forwarded TRUE)
+        elseif(arg MATCHES "^(/clang:)?-m(cpu|arch)(=|$)")
+            set(${output} TRUE PARENT_SCOPE)
+            return()
+        endif()
+    endforeach()
+endfunction()
+
+# A native -march overrides the ISA selected by -mcpu.  Our libraries mix C
+# and C++, so an explicit target in either language must protect both.
+function(perfecthash_native_arch_option output)
+    set(${output} "" PARENT_SCOPE)
+    if(NOT PERFECTHASH_ENABLE_NATIVE_ARCH OR CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        return()
+    endif()
+
+    get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(multi_config)
+        set(configs "${CMAKE_CONFIGURATION_TYPES}")
+    elseif(NOT "${CMAKE_BUILD_TYPE}" STREQUAL "")
+        set(configs "${CMAKE_BUILD_TYPE}")
+    else()
+        set(configs "__NOCONFIG__")
+    endif()
+
+    set(explicit_configs)
+    foreach(config IN LISTS configs)
+        if(config STREQUAL "__NOCONFIG__")
+            set(upper "")
+        else()
+            string(TOUPPER "${config}" upper)
+        endif()
+        foreach(lang IN ITEMS C CXX)
+            perfecthash_has_cpu_target(explicit "${lang}" "${upper}")
+            if(explicit)
+                list(APPEND explicit_configs "${config}")
+                break()
+            endif()
+        endforeach()
+    endforeach()
+
+    if("${explicit_configs}" STREQUAL "${configs}")
+        return()
+    endif()
+    set(flag "-march=native")
+    if(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set(flag "/clang:${flag}")
+    endif()
+    if(NOT "${explicit_configs}" STREQUAL "")
+        list(JOIN explicit_configs "," excluded)
+        set(flag "$<$<NOT:$<CONFIG:${excluded}>>:${flag}>")
+    endif()
+    set(${output} "${flag}" PARENT_SCOPE)
+endfunction()
+
 function(perfecthash_apply_common_settings target)
     perfecthash_apply_common_definitions(${target})
 
@@ -372,8 +582,9 @@ function(perfecthash_apply_common_settings target)
             PRIVATE
             $<$<COMPILE_LANGUAGE:C>:-Wno-incompatible-pointer-types>
         )
-        if(PERFECTHASH_ENABLE_NATIVE_ARCH)
-            target_compile_options(${target} PRIVATE -march=native)
+        perfecthash_native_arch_option(native_arch)
+        if(native_arch)
+            target_compile_options(${target} PRIVATE "${native_arch}")
         endif()
         if(CMAKE_C_COMPILER_ID MATCHES Clang)
             target_compile_options(

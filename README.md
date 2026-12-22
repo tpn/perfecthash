@@ -302,8 +302,32 @@ cmake -S . -B build -G"Ninja Multi-Config"
 cmake --build build --config Release
 cmake --build build --config Debug
 ```
-Note: the default build enables `-march=native` for required SIMD intrinsics.
-Use `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` if you need a portable binary.
+
+By default, PerfectHash adds `-march=native` on supported compilers. An
+explicit `-mcpu=` or `-march=` in the C or C++ flags suppresses that default
+for both languages in the affected configuration. This includes flags
+that CMake picks up from `CFLAGS` and `CXXFLAGS` on the first configure.
+An explicit flag applies only to the language you set it for. For example,
+`CFLAGS=-march=native` alone leaves C++ at its compiler default.
+
+PerfectHash checks inherited `add_compile_options()` and direct compile
+options from targets named in `link_libraries()`. It resolves simple
+configuration and language guards, including imported configuration
+mappings. If a target property, an unresolved expression or an escaped
+list separator could hide a CPU flag, PerfectHash conservatively disables
+the native default. This can also happen for inactive `debug` or
+`optimized` link entries.
+
+To disable the default without specifying a CPU, set
+`-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`. Also use this setting for CPU
+flags supplied through `add_definitions()`, transitive dependencies,
+options added after target creation, or complex expressions that
+construct option names or select linked targets.
+
+When building for another CPU, set both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`.
+For a Jetson Orin build on another Arm host, use
+`-DCMAKE_C_FLAGS=-mcpu=cortex-a78ae -DCMAKE_CXX_FLAGS=-mcpu=cortex-a78ae`.
+For CUDA builds, also set `CMAKE_CUDA_ARCHITECTURES` for the target GPU.
 
 Build profile examples:
 

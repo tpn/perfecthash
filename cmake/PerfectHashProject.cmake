@@ -22,7 +22,7 @@ endif()
 
 option(PERFECTHASH_USE_CUDA "Enable CUDA support if available" OFF)
 option(PERFECTHASH_ENABLE_PENTER "Enable FunctionHook support" OFF)
-option(PERFECTHASH_ENABLE_NATIVE_ARCH "Enable -march=native on supported compilers" ON)
+option(PERFECTHASH_ENABLE_NATIVE_ARCH "Default to -march=native unless -march or -mcpu is specified" ON)
 option(PERFECTHASH_ENABLE_INSTALL "Enable install rules" ON)
 set(_perfecthash_default_enable_tests ON)
 set(_perfecthash_default_build_exes ON)

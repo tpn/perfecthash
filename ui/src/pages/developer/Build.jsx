@@ -601,7 +601,7 @@ export default function DeveloperBuild() {
             />
             <span className="flag-label">
               <span className="flag-title">Enable native arch</span>
-              <span className="flag-description">Adds -march=native when supported.</span>
+              <span className="flag-description">Uses -march=native on supported compilers unless -mcpu or -march is set.</span>
             </span>
           </label>
           <label className="flag-item">
