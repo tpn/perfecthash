@@ -45,7 +45,7 @@ See **[Networking, HFT & FPGA RTL](examples-net-hft.qmd)** for full build and ve
 
 ### IPv6 FIB & eBPF/XDP (`examples/networking-ipv6-xdp`) {#sec-playbook-ipv6-xdp}
 
-Decode big-endian IPv6 prefixes into `PH_KEY128{Low, High}`, run `PhDownsizeKeys128` onto 32 bits, solve a bipartite/FastRange CHM table offline, and emit bounded C lookup code verified under the Linux BPF verifier (`classifier.bpf.c`) with exact 128-bit rule confirmation.
+Benchmark RouteViews IPv4/IPv6 RIBs and compile exact IPv4, 128-bit IPv6 `/128`, and 104-bit TCP/UDP 5-tuple rule sets into immutable `Chm01` or `CompactPilot` snapshots (`emit.cpp`) served by a single Linux-verified XDP program (`classifier.bpf.c`) with full-key verification and live `BPF_MAP_TYPE_ARRAY_OF_MAPS` RCU hot-swapping (see [XDP & eBPF Glossary](glossary.qmd#sec-glossary-xdp)).
 
 ### HFT Ticker Routing & FPGA RTL (`examples/hft-ticker-routing`) {#sec-playbook-hft-rtl}
 

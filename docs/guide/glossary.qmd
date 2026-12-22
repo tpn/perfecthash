@@ -1,6 +1,6 @@
 # Glossary & Notation
 
-This glossary defines the benchmarking notation, perfect-hashing terminology, runtime/hardware concepts, and state-of-the-art (SOTA) baseline structures referenced across the PerfectHash documentation and [Configuration Advisor](advisor.qmd).
+This glossary defines the benchmarking notation, perfect-hashing terminology, runtime/hardware concepts, networking and Linux eBPF/XDP data-plane acronyms, and state-of-the-art (SOTA) baseline structures referenced across the PerfectHash documentation and [Configuration Advisor](advisor.qmd).
 
 ---
 
@@ -37,6 +37,13 @@ In FPGA / ASIC hardware pipelines (`examples/hft-ticker-routing/router.sv`), the
 ### MLP & Software Prefetch Ring (`D16` / `D32`) {#sec-glossary-mlp}
 
 **Memory-Level Parallelism (MLP)** is the number of concurrent cache/DRAM line fills a CPU core or GPU warp keeps in flight at once. When a table exceeds L2/L3 cache, `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (`D32`) maintains a 32-key circular lookahead buffer: Stage 1 hashes key `i + 32` and prefetches `Pilots[bucket]`; Stage 2 resolves the slot for key `i + 16` and prefetches `OrderedKeys[slot]`; Stage 3 verifies key `i` from L1 cache—hiding 80–120 ns DRAM latency across the batch.
+
+### `AoS` vs. `SoA` (Array of Structures vs. Structure of Arrays) {#sec-glossary-aos-soa}
+
+Memory layouts for slot-ordered verification keys and payloads:
+
+- **`AoS` (Array of Structures)**: Co-locates each slot's verification key and row/action payload in one contiguous record (e.g., `struct { uint64_t Key; uint32_t Row; uint32_t Pad; }`), resolving key comparison and payload retrieval in a **single** cache-line fetch at the cost of alignment padding.
+- **`SoA` (Structure of Arrays)**: Stores `OrderedKeys[N]` and `Payloads[N]` (or `Actions[N]`) as separate dense arrays, eliminating struct padding (`0` wasted alignment bits) at the cost of touching a second cache line when reading the payload after a hit.
 
 ---
 
@@ -104,6 +111,56 @@ An optional 1-byte secondary hash fingerprint stored per slot (`Verify.Tags`). D
 ### Endpoint-True Locality & `+33` Cache-Line Skew (`--FindBestGraph`) {#sec-glossary-locality}
 
 Multi-attempt offline CHM search (`--FindBestGraph`) scoring candidate acyclic graphs by the actual cache lines or 32B GPU memory sectors touched by `(v1, v2)` pairs (including `0`-valued tree roots), paired with an odd `+33` cache-line inter-bank offset (`Assigned2Base`) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets and way predictors.
+
+---
+
+## Networking, eBPF & Linux Kernel Data-Plane Terms
+
+### `XDP` (eXpress Data Path) & Verdicts {#sec-glossary-xdp}
+
+**eXpress Data Path (`XDP`)** is Linux's lowest-level programmable packet-processing hook. In native driver mode (`XDP_FLAGS_DRV_MODE`), an eBPF program runs directly inside the NIC driver's receive (`RX`) ring poll loop on raw DMA packet buffers—*before* the kernel allocates an `sk_buff` or enters the TCP/IP stack (with generic fallback `XDP_FLAGS_SKB_MODE` after `sk_buff` allocation and hardware NIC offload `XDP_FLAGS_HW_MODE`). Every packet invocation returns an integer verdict:
+
+- **`XDP_DROP`**: Discard the frame immediately at the driver RX ring (highest-throughput DDoS / ACL scrub path).
+- **`XDP_PASS`**: Hand the frame up to the normal Linux kernel networking stack.
+- **`XDP_TX`**: Hairpin-transmit the (optionally rewritten) frame back out the same NIC interface it arrived on (common in L4 load balancers).
+- **`XDP_REDIRECT`**: Forward the frame directly to another NIC interface, another CPU core (`cpumap`), or a zero-copy user-space `AF_XDP` socket.
+- **`XDP_ABORTED`**: Drop the frame and raise an `xdp:xdp_exception` kernel tracepoint indicating a program error.
+
+### `BPF` / `eBPF` (Extended Berkeley Packet Filter) & the Kernel Verifier {#sec-glossary-ebpf}
+
+- **`BPF` / `eBPF`**: Originally the classic **Berkeley Packet Filter** (`cBPF`), now Linux's in-kernel 64-bit register virtual machine (`11` 64-bit registers `R0..R10`, `512 B` stack frame) and native machine-code JIT compiler (x86-64, ARM64, RISC-V) executing sandboxed event-driven programs at kernel hooks (XDP, TC, kprobes, tracepoints, LSM).
+- **BPF Verifier (`BPF_PROG_LOAD`)**: The kernel's mandatory static analyzer that inspects every eBPF program at load time and rejects it unless it proves termination (an acyclic control-flow DAG or provably bounded loops), valid `512 B` stack usage, explicit packet-pointer checks (`Frame + Offset <= End`), and strictly in-bounds map-value indexing (`[0, value_size)`).
+- **Verified Instructions & Verifier States vs. Program Size**: A compiled ELF program of `615` BPF instructions (`examples/networking-ipv6-xdp/classifier.bpf.c`) can report **`2,786` processed instructions and `127` verifier states** at load time because the verifier symbolically walks all reachable branch combinations (e.g., `0..2` VLAN tags × IPv4/IPv6/5-tuple × `Chm01`/`CompactPilot`), merging equivalent abstract register states against the kernel's `1,000,000` verified-instruction budget. Explicit compiler barriers (`asm volatile("" : "+r"(Index))`) prevent Clang/LLVM from optimizing away bitmasks or packet-length checks that the verifier's scalar range tracker needs to see.
+
+### `uBPF` & `BPF_PROG_TEST_RUN` {#sec-glossary-ubpf}
+
+- **`uBPF`**: User-space eBPF virtual machine (interpreter and x86-64/ARM64 JIT) used by `examples/networking-ipv6-xdp` to replay the exact compiled `classifier.o` ELF object against synthetic Ethernet frames and edge-case truncations in unprivileged CI without root or `CAP_BPF`.
+- **`BPF_PROG_TEST_RUN`**: Linux `bpf()` syscall command that executes a kernel-verified XDP/eBPF program in-kernel `repeat` times over a caller-supplied raw Ethernet frame, returning the XDP verdict and average kernel-measured `ns/packet` execution time without physical NIC cabling.
+
+### BPF Maps (`ARRAY`, `PERCPU_ARRAY`, `HASH`, `LRU_HASH`, `LPM_TRIE`) {#sec-glossary-bpf-maps}
+
+Kernel-managed data structures bridging user-space control planes and in-kernel eBPF data-plane programs:
+
+- **`BPF_MAP_TYPE_ARRAY` & `BPF_MAP_TYPE_PERCPU_ARRAY`**: Fixed-capacity contiguous buffers indexed by `0..max_entries-1` (constant-index lookups JIT-inline directly to a base memory address with zero hashing). `PERCPU_ARRAY` allocates an independent cache-isolated slice per logical CPU core so high-rate XDP packet counters avoid cross-core atomic `LOCK XADD` cache-line bouncing.
+- **`BPF_MAP_TYPE_HASH` & `BPF_MAP_TYPE_LRU_HASH`**: Traditional kernel hash tables (`htab`) backed by `jhash` and per-bucket `hlist_nulls` linked lists (~`48–64 B` per-entry kernel metadata overhead plus pointer chasing on collisions). `LRU_HASH` maintains in-kernel least-recently-used eviction for mutable, packet-driven stateful connection tracking (`conntrack`).
+- **`BPF_MAP_TYPE_LPM_TRIE`**: Kernel prefix trie implementing variable-length CIDR longest-prefix match.
+
+### `ARRAY_OF_MAPS`, `BPF_MAP_FREEZE`, & `RCU` (Read-Copy-Update) Hot-Swap {#sec-glossary-rcu-swap}
+
+- **`RCU` (Read-Copy-Update)**: Linux kernel lockless synchronization protocol. Readers (`rcu_read_lock_bh()`, held across every XDP packet invocation) load a shared pointer with **zero locks, atomic read-modify-write instructions, or pipeline stalls**. Writers prepare a new immutable copy off to the side, publish it via a single atomic pointer store, and defer reclaiming the retired copy until all CPUs complete their active RCU grace period.
+- **`BPF_MAP_TYPE_ARRAY_OF_MAPS` + `BPF_MAP_FREEZE`**: Map-in-map indirection enabling zero-drop, zero-recompile PerfectHash rule snapshot replacement (`examples/networking-ipv6-xdp`). User space solves a `Chm01` or `CompactPilot` table, writes the self-describing image (`XDP_HEADER` seeds/masks + index words + full verification keys + actions) into a 1-entry inner `BPF_MAP_TYPE_ARRAY` (`BPF_F_RDONLY_PROG`), calls `BPF_MAP_FREEZE` so the kernel permanently blocks further writes (`EPERM`), and atomically swaps slot `0` of the outer `ARRAY_OF_MAPS`. Every in-flight packet evaluates against either the complete old snapshot or the complete new snapshot—never a partially updated ruleset.
+
+### `VLAN` & Double-VLAN (`802.1Q` / `802.1ad` QinQ), `5-Tuple`, & `veth` {#sec-glossary-vlan-5tuple}
+
+- **`VLAN` (Virtual Local Area Network) & Double-VLAN (`QinQ`)**: 4-byte Layer-2 Ethernet tags inserted before the Layer-3 EtherType to multiplex logical networks over physical trunks—either a single `0x8100` (`IEEE 802.1Q`) customer tag or stacked `0x88A8` (`IEEE 802.1ad` provider S-TAG) + `0x8100` (customer C-TAG) double-VLAN encapsulation (`QinQ`). XDP packet parsers step across `0..2` VLAN headers while proving `Ip + HeaderLen <= End` to the BPF verifier at each step.
+- **`5-Tuple`**: Standard Layer-3/Layer-4 transport flow key `(src_ip, dst_ip, src_port, dst_port, L4_protocol)`—`104 bits` (`13 B`) for IPv4 TCP (`6`) / UDP (`17`) flows, or `296 bits` (`37 B`) for IPv6 flows.
+- **`veth` (Virtual Ethernet)**: Paired back-to-back Linux virtual network devices (`veth0 <-> veth1`) where raw Ethernet frames injected into one peer immediately traverse the native XDP driver RX hook (`XDP_FLAGS_DRV_MODE`) on the opposite peer, enabling deterministic live hot-swap testing inside isolated VMs or network namespaces.
+
+### `CIDR`, `LPM`, `RIB`, `FIB`, `TCAM`, `RSS`, & `Mpps` {#sec-glossary-cidr-lpm}
+
+- **`CIDR` (Classless Inter-Domain Routing) & `LPM` (Longest-Prefix Match)**: Variable-length IP network prefix notation (`198.51.100.0/24`, `2001:db8::/48`) where forwarding selects the **most specific** (longest matching prefix) route—best served by multibit tries (`DIR-24-8`, `8-4-4`, Poptrie) in software or **TCAM** (**Ternary Content-Addressable Memory**, hardware associative memory matching `0`, `1`, and wildcard `X` bits in parallel) in switches, whereas PerfectHash targets **exact-match** `/32` IPv4 hosts, `/128` IPv6 hosts, and 5-tuple flow tables.
+- **`RIB` (Routing Information Base) vs. `FIB` (Forwarding Information Base)**: The control-plane route database learned from protocols like **BGP** (**Border Gateway Protocol**, e.g., RouteViews MRT `TABLE_DUMP_V2` archives) versus the compiled data-plane lookup table active in XDP, NICs, or switching silicon.
+- **`RSS` (Receive-Side Scaling) & `Mpps` (Million Packets Per Second)**: Multi-queue NIC hardware Toeplitz hashing (`RSS`) that steers flows across CPU cores' independent RX rings so read-only XDP classifiers scale throughput (`Mpps`) linearly with core count.
 
 ---
 
