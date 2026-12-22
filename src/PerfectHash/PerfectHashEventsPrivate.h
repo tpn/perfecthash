@@ -8,10 +8,8 @@ Module Name:
 
 Abstract:
 
-    This is the private header file for the PerfectHashEvents component.  It is
-    intended to be included by modules needing ETW facilities (instead of
-    including the <PerfectHashEvents.h> header that ships in the ../../include
-    directory).
+    Wrap the ETW provider generated from PerfectHashEvents.man in the
+    Windows build directory.
 
 --*/
 
@@ -34,7 +32,7 @@ Abstract:
 #pragma warning(push)
 #pragma warning(disable: 4514 4710 4820 5045 26451)
 #define RtlZeroMemory(Destination,Length) memset((Destination),0,(Length))
-#include <PerfectHash/PerfectHashEvents.h>
+#include <PerfectHashEvents.h>
 #undef RtlZeroMemory
 #pragma warning(pop)
 

@@ -18,7 +18,7 @@ set(BUILD_TESTING OFF CACHE BOOL "")
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if(WIN32)
-    # The Windows message compiler writes headers into the source tree.
+    # The Windows build updates the error codes and resources in the source tree.
     # Keep those writes inside Cargo's OUT_DIR, even during cargo package.
     set(copy "${CMAKE_CURRENT_BINARY_DIR}/source")
     file(COPY "${PH_SOURCE}/CMakeLists.txt" "${PH_SOURCE}/cmake"

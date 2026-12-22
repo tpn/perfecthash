@@ -1902,150 +1902,121 @@ typedef RTL_FIRST_ENTRY_SLIST *PRTL_FIRST_ENTRY_SLIST;
 ////////////////////////////////////////////////////////////////////////////////
 
 //
-// N.B. This is literally a verbatim copy-and-paste from ntddk.h.
+// Link a pair of neighbors in the circular list.  The sentinel plays the
+// same role as any other entry, including on the first insert or last
+// removal.
 //
 
-#define RTL_STATIC_LIST_HEAD(x) LIST_ENTRY x = { &x, &x }
+FORCEINLINE
+VOID
+LinkListEntries(
+    _Inout_ PLIST_ENTRY Left,
+    _Inout_ PLIST_ENTRY Right
+    )
+{
+    Left->Flink = Right;
+    Right->Blink = Left;
+}
 
 FORCEINLINE
 VOID
 InitializeListHead(
-    _In_ PLIST_ENTRY ListHead
+    _Out_ PLIST_ENTRY Head
     )
-
 {
-
-    ListHead->Flink = ListHead->Blink = ListHead;
-    return;
+    LinkListEntries(Head, Head);
 }
 
 FORCEINLINE
 BOOLEAN
 IsListEmpty(
-    _In_ const LIST_ENTRY * ListHead
+    _In_ const LIST_ENTRY *Head
     )
-
 {
-    return (BOOLEAN)(ListHead->Flink == ListHead);
+    return (Head->Flink == Head);
 }
 
 FORCEINLINE
 BOOLEAN
 RemoveEntryList(
-    _In_ PLIST_ENTRY Entry
+    _Inout_ PLIST_ENTRY Entry
     )
 {
+    PLIST_ENTRY Previous;
+    PLIST_ENTRY Next;
 
-    PLIST_ENTRY Blink;
-    PLIST_ENTRY Flink;
-
-    Flink = Entry->Flink;
-    Blink = Entry->Blink;
-    Blink->Flink = Flink;
-    Flink->Blink = Blink;
-    return (BOOLEAN)(Flink == Blink);
+    Previous = Entry->Blink;
+    Next = Entry->Flink;
+    LinkListEntries(Previous, Next);
+    return (Previous == Next);
 }
 
 FORCEINLINE
 PLIST_ENTRY
 RemoveHeadList(
-    _Inout_ PLIST_ENTRY ListHead
+    _Inout_ PLIST_ENTRY Head
     )
 {
+    PLIST_ENTRY First;
 
-    PLIST_ENTRY Flink;
-    PLIST_ENTRY Entry;
-
-    Entry = ListHead->Flink;
-    Flink = Entry->Flink;
-    ListHead->Flink = Flink;
-    Flink->Blink = ListHead;
-    return Entry;
+    First = Head->Flink;
+    RemoveEntryList(First);
+    return First;
 }
-
-
 
 FORCEINLINE
 PLIST_ENTRY
 RemoveTailList(
-    _Inout_ PLIST_ENTRY ListHead
+    _Inout_ PLIST_ENTRY Head
     )
-
 {
+    PLIST_ENTRY Last;
 
-    PLIST_ENTRY Blink;
-    PLIST_ENTRY Entry;
-
-    Entry = ListHead->Blink;
-    Blink = Entry->Blink;
-    ListHead->Blink = Blink;
-    Blink->Flink = ListHead;
-    return Entry;
+    Last = Head->Blink;
+    RemoveEntryList(Last);
+    return Last;
 }
-
 
 FORCEINLINE
 VOID
 InsertTailList(
-    _Inout_ PLIST_ENTRY ListHead,
-    _Inout_ __drv_aliasesMem PLIST_ENTRY Entry
+    _Inout_ PLIST_ENTRY Head,
+    _Out_ PLIST_ENTRY Entry
     )
 {
-
-    PLIST_ENTRY Blink;
-
-    Blink = ListHead->Blink;
-    Entry->Flink = ListHead;
-    Entry->Blink = Blink;
-    Blink->Flink = Entry;
-    ListHead->Blink = Entry;
-    return;
+    LinkListEntries(Head->Blink, Entry);
+    LinkListEntries(Entry, Head);
 }
-
 
 FORCEINLINE
 VOID
 InsertHeadList(
-    _Inout_ PLIST_ENTRY ListHead,
-    _Inout_ __drv_aliasesMem PLIST_ENTRY Entry
+    _Inout_ PLIST_ENTRY Head,
+    _Out_ PLIST_ENTRY Entry
     )
 {
-
-    PLIST_ENTRY Flink;
-
-    Flink = ListHead->Flink;
-    Entry->Flink = Flink;
-    Entry->Blink = ListHead;
-    Flink->Blink = Entry;
-    ListHead->Flink = Entry;
-    return;
+    LinkListEntries(Entry, Head->Flink);
+    LinkListEntries(Head, Entry);
 }
 
 FORCEINLINE
 VOID
 AppendTailList(
-    _Inout_ PLIST_ENTRY ListHead,
-    _Inout_ PLIST_ENTRY ListToAppend
+    _Inout_ PLIST_ENTRY Head,
+    _Inout_ PLIST_ENTRY First
     )
 {
-    PLIST_ENTRY ListEnd = ListHead->Blink;
+    PLIST_ENTRY Last;
 
-    ListHead->Blink->Flink = ListToAppend;
-    ListHead->Blink = ListToAppend->Blink;
-    ListToAppend->Blink->Flink = ListHead;
-    ListToAppend->Blink = ListEnd;
-    return;
+    //
+    // First belongs to a ring without a sentinel.  Save its predecessor
+    // before connecting the first element to the destination tail.
+    //
+
+    Last = First->Blink;
+    LinkListEntries(Head->Blink, First);
+    LinkListEntries(Last, Head);
 }
-
-#define FOR_EACH_LIST_ENTRY(Head, Entry) \
-    for (Entry = Head->Flink;            \
-         Entry != Head;                  \
-         Entry = Entry->Flink)
-
-#define FOR_EACH_LIST_ENTRY_REVERSE(Head, Entry) \
-    for (Entry = Head->Blink;                    \
-         Entry != Head;                          \
-         Entry = Entry->Blink)
 
 ////////////////////////////////////////////////////////////////////////////////
 // End of NT/Windows decls.

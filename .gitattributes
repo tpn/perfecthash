@@ -27,4 +27,3 @@ LICENSE text eol=lf
 *.rc text eol=crlf
 *.man text eol=crlf
 PerfectHashErrors.h text eol=crlf
-PerfectHashEvents.h text eol=crlf

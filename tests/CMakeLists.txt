@@ -373,6 +373,13 @@ if(PERFECTHASH_HAS_CUDA)
     set_tests_properties(perfecthash.fast.unit PROPERTIES RESOURCE_LOCK cuda_gpu)
 endif()
 
+add_executable(perfecthash_list_test RtlListTest.c)
+target_link_libraries(perfecthash_list_test PRIVATE PerfectHashOnlineCoreStatic)
+target_compile_definitions(perfecthash_list_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+target_include_directories(perfecthash_list_test PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+add_test(NAME perfecthash_unit_tests.RtlList COMMAND perfecthash_list_test)
+set_tests_properties(perfecthash_unit_tests.RtlList PROPERTIES LABELS fast)
+
 add_executable(perfecthash_subset_hits_test GraphKeysSubsetTest.c)
 target_link_libraries(perfecthash_subset_hits_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_subset_hits_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)

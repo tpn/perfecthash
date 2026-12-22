@@ -53,6 +53,10 @@ jobs:
           $version = git describe --tags --abbrev=0 --match 'v[0-9]*'
           $prefix = Join-Path $env:RUNNER_TEMP "wheel-prefix"
           cmake --install build --config Release --prefix $prefix
+          if ((Test-Path include/PerfectHash/PerfectHashEvents.h) -or
+              (Test-Path "$prefix/include/PerfectHash/PerfectHashEvents.h")) {
+            throw 'The generated ETW provider must stay in the build directory'
+          }
           python -m pip install build 'delvewheel>=1.13'
           python scripts/build-python-release.py `
             --version $version --native-root $prefix --dist-dir "$env:RUNNER_TEMP/wheel" `
@@ -230,8 +234,19 @@ jobs:
           $toolset = if ([version]$env:VisualStudioVersion -ge [version]'18.0') { 'v145' } else { 'v143' }
           foreach ($project in 'PerfectHash', 'FunctionHook') {
             $objDir = Join-Path $env:RUNNER_TEMP "asm-$project"
-            msbuild "src/$project/$project.vcxproj" /nologo '/t:PrepareForBuild;_MASM' `
+            $targets = if ($project -eq 'PerfectHash') {
+              '/t:PrepareForBuild;GeneratePerfectHashEvents;_MASM'
+            } else {
+              '/t:PrepareForBuild;_MASM'
+            }
+            msbuild "src/$project/$project.vcxproj" /nologo $targets `
               /p:Configuration=Release /p:Platform=x64 "/p:PlatformToolset=$toolset" "/p:IntDir=$objDir/"
+            if ($project -eq 'PerfectHash') {
+              $events = "$objDir/mc/PerfectHashEvents.h"
+              if (!(Test-Path $events) -or !(Select-String -Quiet 'EventRegisterPerfectHash' $events)) {
+                throw 'MSBuild did not generate the ETW provider'
+              }
+            }
             $expected = if ($project -eq 'PerfectHash') { 4 } else { 1 }
             $objects = Get-ChildItem $objDir -Filter *.obj
             if ($objects.Count -ne $expected) { throw "Expected $expected MASM objects in $project" }

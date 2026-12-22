@@ -133,7 +133,10 @@ if(PERFECTHASH_ENABLE_INSTALL)
         set(_perfecthash_docdir "${CMAKE_INSTALL_DATAROOTDIR}/doc/PerfectHash")
     endif()
     install(FILES LICENSE THIRD-PARTY-NOTICES.md DESTINATION "${_perfecthash_docdir}")
-    install(DIRECTORY "${PERFECTHASH_ROOT_DIR}/include/" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(DIRECTORY "${PERFECTHASH_ROOT_DIR}/include/"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+        PATTERN "PerfectHashEvents.h" EXCLUDE
+    )
 
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)
         set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}")

@@ -37,24 +37,7 @@ To list all marked paths in a source checkout, run
 git grep -l 'SPDX-License-Identifier:[ ]*Apache-2.0'
 ```
 
-## Microsoft and NVIDIA material
-
-- `include/PerfectHash/no_sal2.h` and its embedded copy
-  `src/PerfectHash/no_sal2_CHeader_RawCString.h` contain Microsoft
-  [SAL](https://learn.microsoft.com/en-us/cpp/code-quality/understanding-sal)
-  compatibility macros. Copyright (c) Microsoft Corporation. All rights
-  reserved. The generator can emit the header and include its contents in
-  the C++ unity source.
-- `include/PerfectHash/PerfectHashEvents.h` is
-  [Message Compiler](https://learn.microsoft.com/en-us/windows/win32/wes/message-compiler--mc-exe-)
-  output from `src/PerfectHash/PerfectHashEvents.man`. Its header credits
-  Microsoft Corporation, all rights reserved.
-- `src/PerfectHash/Rtl.h` identifies the doubly linked list helpers as
-  an excerpt from Microsoft's [ntddk.h](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/).
-
-Check the applicable Microsoft SDK, WDK or tool license for each of
-these three items. The files contain no explicit permissive grant for
-the Microsoft material.
+## NVIDIA material
 
 - `src/PerfectHash/Cu.h` contains result code descriptions from the
   [CUDA Driver API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TYPES.html).
@@ -215,9 +198,6 @@ in January 2022.
 
 ## Other asset provenance
 
-- `src/PerfectHash/NtThreadpool.h` describes private NT thread pool
-  structures. Neither the header nor the [commit that added it](https://github.com/tpn/perfecthash/commit/a293e15dfe79284b5431fe546ce5d470968e1dff)
-  identifies an upstream source or a separate copyright or license.
 - The [historical Intel IACA markers](https://github.com/tpn/perfecthash/commit/549b69c16d118f57284de5b84943d5835fa58693)
   in `include/PerfectHash/PerfectHash.h`, `include/PerfectHash/CompiledPerfectHash.h`
   and `include/PerfectHash/PerfectHash.inc` use the analyzer's start and end
