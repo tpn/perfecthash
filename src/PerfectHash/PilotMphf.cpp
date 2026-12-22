@@ -18,6 +18,20 @@ Abstract:
 
 --*/
 
+//
+// The SDK and shared C headers use C-only alignment and conversion
+// conventions, volatile fields, unused inline helpers and getenv().
+//
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4365 4505 4514 4996 5029 5220)
+#if _MSC_VER >= 1950
+// Older toolsets reject the SDK enum migration warning number.
+#pragma warning(disable: 4865)
+#endif
+#endif
+
 #include <PerfectHash/PerfectHash.h>
 
 #ifndef EXTERN_C_BEGIN
@@ -28,6 +42,12 @@ Abstract:
 EXTERN_C_BEGIN
 #include "PilotMphf.h"
 EXTERN_C_END
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+// Preserve the inlining and Spectre warning policy from PerfectHash.h.
+#pragma warning(disable: 4710 4711 5045)
+#endif
 
 #include <errno.h>
 #include <stdlib.h>
@@ -483,11 +503,19 @@ typedef struct _PH_PILOT_BUILD_SHARED {
     uint64_t *AllPartHx;
     uint8_t *Pilots;
     uint64_t *GlobalOccupiedWords;
+#ifdef _MSC_VER
+    // Workers share this state by address. No implicit copies are used.
+#pragma warning(push)
+#pragma warning(disable: 5220)
+#endif
     volatile LONG NextPart;
     volatile LONG AbortFlag;
     volatile LONG FirstError;
     volatile LONG ObservedGroupMaskLo;
     volatile LONG ObservedGroupMaskHi;
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
     uint32_t Generation;
     uint32_t Pending;
     uint32_t Reserved;
