@@ -15,6 +15,7 @@
 #include <iostream>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 namespace game {
@@ -132,6 +133,22 @@ struct Scene {
         }
     }
 
+    // Replay runs of adjacent Morton ranks from across the scene. Use a
+    // separate input buffer so no method can reuse a verification pointer.
+    std::vector<Key> Hits(Row Count) const
+    {
+        std::vector<Key> Input(Count * Steps);
+        std::mt19937 Random(123);
+        for (size_t I = 0; I < Input.size(); I += 256) {
+            const size_t Start = Random() % Keys.size();
+            const size_t Length = std::min(size_t(256), Input.size() - I);
+            for (size_t J = 0; J < Length; ++J) {
+                Input[I + J] = Keys[(Start + J) % Keys.size()];
+            }
+        }
+        return Input;
+    }
+
     std::vector<Ray> Rays(Row Count, bool Diffuse) const
     {
         std::vector<Ray> Result(Count);
@@ -162,22 +179,31 @@ struct Scene {
     }
 };
 
+template<class Probe>
 struct Trace {
     std::string Name;
-    Buffer<Ray> Rays;
+    Buffer<Probe> Queries;
     std::vector<Row> Expected;
     Row Misses = 0;
 
-    Trace(const Scene &S, const std::vector<Ray> &Input, const char *Kind)
+    Trace(const Scene &S, const std::vector<Probe> &Input, const char *Kind)
         : Name(std::string(Kind) + "-" + std::to_string(S.Dim)),
-          Rays(Input), Expected(Input.size() * Steps, Miss)
+          Queries(Input),
+          Expected(std::is_same_v<Probe, Ray> ? Input.size() * Steps
+                                              : Input.size(), Miss)
     {
+        const Row Count = Row(Expected.size() / Steps);
         for (Row Step = 0; Step < Steps; ++Step) {
-            for (size_t I = 0; I < Input.size(); ++I) {
-                const Key K = Input[I].Sample(Step);
+            for (Row I = 0; I < Count; ++I) {
+                Key K;
+                if constexpr (std::is_same_v<Probe, Ray>) {
+                    K = Input[I].Sample(Step);
+                } else {
+                    K = Input[Step * Count + I];
+                }
                 const auto It = std::lower_bound(S.Keys.begin(), S.Keys.end(), K);
                 if (It != S.Keys.end() && *It == K) {
-                    Expected[Step * Input.size() + I] = Payload(Row(It - S.Keys.begin()));
+                    Expected[Step * Count + I] = Payload(Row(It - S.Keys.begin()));
                 } else {
                     ++Misses;
                 }

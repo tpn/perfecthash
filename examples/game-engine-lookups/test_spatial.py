@@ -18,8 +18,9 @@ import numpy as np
 
 from test_cpu import check_output_error
 
-from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys,
-                  read_metrics, solver_environment, spread, stage_linux_runtime,
+from cook import (FORCED, LOADER, SDK_LIBRARIES, cook, cook_keys, endpoint_metrics,
+                  read_metrics, skewed_vertices, solver_environment, spread,
+                  stage_linux_runtime,
                   stage_solver)
 
 
@@ -191,25 +192,59 @@ def check_diagnostics(bench, root, exe, library_dir):
         raise ValueError("accepted blocking CUDA launches")
 
 
+def check_endpoints():
+    # The default 32 KiB table stays unchanged. Growing the next larger
+    # bank must establish the +33 line displacement, even after wrap.
+    for count, half in ((3893, 4096), (3894, 4112), (100352, 105392)):
+        target = skewed_vertices(count) // 2
+        if half == 4096:
+            if target != half:
+                raise ValueError("unexpected skew for a small table")
+        elif not (half <= target < half + 1024 and target * 4 % 4096 == 2112):
+            raise ValueError("invalid FastRange skew")
+    # The first 256 keys touch one line per bank. The anchored last
+    # window adds a second line in each bank, including a zero-only root.
+    keys = np.arange(257, dtype=np.uint64)
+    keys[-1] = 2048
+    seed = (1 << 20, 1 << 20, 0x001f1f00, 1, 1)
+    occupancy = np.zeros(8, dtype=np.uint8)
+    occupancy[4] = 1
+    if endpoint_metrics(keys, 32, seed, occupancy) != (3, 3):
+        raise ValueError("wrong window or zero-sector count")
+    occupancy.fill(1)
+    if endpoint_metrics(keys, 32, seed, occupancy) != (3, 0):
+        raise ValueError("assignment values affected endpoint score")
+
+
 def check(bench, root, cuco):
     result = subprocess.run([bench, root, "1025", "1"], check=True,
                             stdout=subprocess.PIPE, text=True)
     rows = list(csv.DictReader(result.stdout.splitlines()))
     methods = {"chm-first", "chm-sector", "packed", "tagged", "split",
                "tree", "xor-grid"}
+    methods.update(["chm-cpu-first", "chm-endpoint"])
+    graphs = {method for method in methods if method.startswith("chm-")}
+    methods.update(method + "-skew33" for method in graphs)
+    methods.update(["chm-cpu-first-sized33", "chm-endpoint-sized33"])
     if cuco:
         methods.update(["cuco5", "cuco8"])
     expected = {(name, method + suffix)
-                for name in ("camera-256", "diffuse-256")
+                for name in ("camera-256", "diffuse-256", "hits-256")
                 for method in methods for suffix in ("", "-mask")}
     misses = {}
     false_hits = {}
+    sizes = {}
     for row in rows:
         name = row["workload"]
         method = row["method"]
         expected.remove((name, method))
+        sizes[name, method] = int(row["bytes"])
+        if name == "hits-256":
+            if row["misses"] != "0":
+                raise ValueError("non-member in hit stream")
+        elif not 0 < int(row["misses"]) < int(row["queries"]):
+            raise ValueError(row)
         if (int(row["queries"]) != 1025 * 64 or int(row["keys"]) != 100352
-                or not 0 < int(row["misses"]) < int(row["queries"])
                 or misses.setdefault(name, row["misses"]) != row["misses"]
                 or int(row["bytes"]) <= 0 or int(row["setup_ns"]) <= 0
                 or int(row["pass_ns"]) <= 0):
@@ -223,9 +258,25 @@ def check(bench, root, cuco):
     if expected:
         raise ValueError(expected)
     # A false hit on an empty cell disappears when the mask is active.
-    for name in misses:
+    for name in ("camera-256", "diffuse-256"):
         if not 0 <= false_hits[name, "xor-grid-mask"] < false_hits[name, "xor-grid"]:
             raise ValueError(f"mask failed to reject empty samples in {name}")
+    # A single non-empty shard at this size. Check actual padding against
+    # the solver's unmodified bank width, independently of the host loader.
+    for method in graphs:
+        report, = (root / (method[4:] + "0")).glob("PerfectHash*.csv")
+        half = int(read_metrics(report)["NumberOfVertices"]) // 2
+        gap = (33 * 64 - 4 * half) % 4096
+        if not gap:
+            raise ValueError("test scene needs a non-trivial skew")
+        for name in misses:
+            for suffix in ("", "-mask"):
+                size = sizes[name, method + suffix]
+                if sizes[name, method + "-skew33" + suffix] != size + gap:
+                    raise ValueError(f"wrong skew in {name}, {method}")
+                if method in ("chm-cpu-first", "chm-endpoint"):
+                    if sizes[name, method + "-sized33" + suffix] != size + 2 * gap:
+                        raise ValueError(f"wrong bank growth in {name}, {method}")
     check_output_error([bench, root, "1", "1"])
     path = root / "sector.bin"
     path.write_bytes(path.read_bytes()[:-1])
@@ -313,6 +364,7 @@ if __name__ == "__main__":
                 raise
         else:
             raise ValueError("accepted invalid library directory")
+        check_endpoints()
         check_diagnostics(args.bench, directory, exe, args.library_dir)
         scene = directory / ("café-不" if sys.platform == "win32" else "a,b")
         scene.mkdir()

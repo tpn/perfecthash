@@ -9,7 +9,7 @@
 namespace game {
 
 struct Shard {
-    Row Base, Count, Offset, Half;
+    Row Base, Count, Offset, Second, Half;
     Row Seeds[5];
 };
 
@@ -32,7 +32,7 @@ struct Chm {
         A = (A ^ (A >> ((Seed[2] >> 8) & 31))) * Seed[3];
         B = (B ^ (B >> ((Seed[2] >> 16) & 31))) * Seed[4];
         const Row X = S.Offset + __umulhi(A, S.Half);
-        const Row Y = S.Offset + S.Half + __umulhi(B, S.Half);
+        const Row Y = S.Second + __umulhi(B, S.Half);
         const Row Slot = Assigned[X] + Assigned[Y];
         return Slot < S.Count && Keys[S.Base + Slot] == K
             ? Values[S.Base + Slot] : Miss;
@@ -44,7 +44,7 @@ struct Graph {
     std::vector<Row> Assigned;
     uint64_t CookNs;
 
-    Graph(const Scene &S, const char *File)
+    Graph(const Scene &S, const std::string &File)
     {
         std::ifstream Source(S.Root / File, std::ios::binary);
         Row Dim, Count;
@@ -61,7 +61,7 @@ struct Graph {
             Read(Source, &Part.Count, 1);
             Read(Source, &Size, 1);
             Read(Source, Part.Seeds, 5);
-            if (Part.Count > Count - Base || Size % 2 ||
+            if (Part.Count > Count - Base || Size % 32 ||
                 Size > 3 * Part.Count + 128 || bool(Part.Count) != bool(Size) ||
                 (Part.Count && (S.Keys[Base] >> 32 != I ||
                  S.Keys[Base + Part.Count - 1] >> 32 != I))) {
@@ -70,6 +70,7 @@ struct Graph {
             Part.Base = Base;
             Part.Half = Size / 2;
             Part.Offset = Row(Assigned.size());
+            Part.Second = Part.Offset + Part.Half;
             if (Size) {
                 Assigned.resize(Assigned.size() + Size);
                 Read(Source, Assigned.data() + Part.Offset, Size);
@@ -79,6 +80,32 @@ struct Graph {
         if (Base != Count) {
             throw std::runtime_error("missing graph shard");
         }
+    }
+
+    // Keep the solved endpoints unchanged. Move Bank 2 to the +33 line
+    // residue from #192 by padding instead of changing the hash range.
+    void Skew()
+    {
+        constexpr Row Page = 4096 / sizeof(Row);
+        constexpr Row Residue = 33 * 64 / sizeof(Row);
+        std::vector<Row> Padded;
+        Padded.reserve(Assigned.size() + Shards.size() * Page);
+        for (auto &Part : Shards) {
+            if (!Part.Count) {
+                continue;
+            }
+            const auto First = Assigned.begin() + Part.Offset;
+            const auto Second = First + Part.Half;
+            Part.Offset = Row(Padded.size());
+            Padded.insert(Padded.end(), First, Second);
+            if (Part.Half > 4096) {
+                const Row Gap = (Residue + Page - Part.Half % Page) % Page;
+                Padded.resize(Padded.size() + Gap);
+            }
+            Part.Second = Row(Padded.size());
+            Padded.insert(Padded.end(), Second, Second + Part.Half);
+        }
+        Assigned.swap(Padded);
     }
 };
 
