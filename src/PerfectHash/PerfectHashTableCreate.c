@@ -209,6 +209,8 @@ PhVariableProductBits(
 // pair does not require clearing the array.
 //
 
+#define MAX_PINNED_VERTEX_BYTES (64u * 1024u * 1024u)
+
 typedef struct _PINNED_VERTEX {
     ULONG Trial;
     ULONG Vertex;
@@ -785,6 +787,12 @@ ScanEdges:
                 ULONGLONG Lowest = Key & (~Key + 1ULL);
                 ULONG Word = (ULONG)Key;
 
+                //
+                // Only the 32-bit double-multiply hashes can set
+                // HighBitOnly or leave a final multiplier unpinned.
+                // Native R and RX always consume the entire Key.
+                //
+
                 if ((!Key || Lowest > VariableBits) &&
                     (!HighBitOnly || Word == 0x80000000u) &&
                     (FirstPinned || !(Word * Values[0] & FirstMask)) &&
@@ -825,22 +833,19 @@ ScanEdges:
                 }
             }
             if (Fixed > MaxEdges) {
-                ULONGLONG Slots = (ULONGLONG)Fixed * 3;
-                ULONGLONG Size;
-
                 //
                 // Reserve two endpoints per fixed edge plus probing
                 // space. Reuse the map for subsequent shift pairs.
-                // With no scratch, test self-loops here and leave
-                // longer cycles to the bounded graph solver.
+                // Cap the optional map independently of the input
+                // size. Without scratch, check self-loops here and
+                // leave longer cycles to the bounded graph solver.
                 //
 
                 if (Nodes) {
                     Allocator->Vtbl->FreePointer(Allocator, PPV(&Nodes));
                 }
-                Capacity = Slots > UINT32_MAX ? UINT32_MAX : (ULONG)Slots;
-                Size = (ULONGLONG)Capacity * sizeof(*Nodes);
-                if ((SIZE_T)Size == Size) {
+                if (Fixed <= MAX_PINNED_VERTEX_BYTES / (3 * sizeof(*Nodes))) {
+                    Capacity = Fixed * 3;
                     Nodes = Allocator->Vtbl->Calloc(Allocator,
                                                     Capacity,
                                                     sizeof(*Nodes));

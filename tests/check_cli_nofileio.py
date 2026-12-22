@@ -509,6 +509,10 @@ with tempfile.TemporaryDirectory() as tmp:
     solve(create, pinned_keys, root / "native-odd", *native_flags,
           "--Seeds=1,3", "--FixedAttempts=1", hash_name="MultiplyShiftRX")
 
+    solve(create, pinned_keys, root / "native-odd-free", *native_flags,
+          "--Seeds=3,0", "--FixedAttempts=1", "--Rng=Philox43210",
+          "--RngSeed=0x20261212", hash_name="MultiplyShiftRX")
+
     # Distinct RX products for the first key become identical after
     # applying the graph shift, even at the largest default size.
     pinned_keys.write_text("0x100000000\n0x4000000000000000\n")
