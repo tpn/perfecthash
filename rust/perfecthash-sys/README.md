@@ -36,13 +36,14 @@ directory to narrow the search. Under `/usr`, system library directories, Homebr
 a library to such a tree, use `cargo clean -p perfecthash-sys` to repeat
 discovery.
 
-On Unix, a shared library in any eligible SDK directory takes precedence
-over static archives. On Linux use ELF libraries for the target
-architecture. Discovery checks for the OnlineJit entry point and
-links assembly only when required by the selected native objects.
-Unrecognized archive formats are considered last. Use
-`PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to point to a
-separate static installation.
+For an installed SDK, the build script asks the target Rust linker to
+resolve all host symbols. It never executes the probe. Unix discovery
+prefers shared libraries, then standalone archives, then archives with
+a separate assembly dependency within each static installation. Use
+`PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to select a separate
+static installation. LTO archives need a compatible target linker.
+For example, on GNU/Linux with GCC slim LTO, set both `RUSTFLAGS` and
+`RUSTDOCFLAGS` to `-C link-arg=-fuse-ld=bfd` when using the GCC driver.
 
 For an external static Unix SDK, set `CXXSTDLIB` to its C++ runtime
 library name if needed. The defaults are `stdc++` on Linux and `c++` on

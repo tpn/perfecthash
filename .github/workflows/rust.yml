@@ -195,6 +195,18 @@ jobs:
           cp -r "$RUNNER_TEMP/merged-only" "$PERFECTHASH_PREFIX"
           cp "$multiarch/libPerfectHashOnlineCore.a" "$PERFECTHASH_PREFIX/lib/$(gcc -print-multiarch)/"
           cp "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$PERFECTHASH_PREFIX/lib/"
+          chmod a-w "$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          cargo +stable test -p perfecthash --test tables
+          # Rebuild in the same OUT_DIR with a read-only source archive.
+          CXXSTDLIB=stdc++ cargo +stable test -p perfecthash --test tables
+
+          # A valid assembly archive can contain a bitcode member too.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/bitcode"
+          cp -r "$RUNNER_TEMP/split" "$PERFECTHASH_PREFIX"
+          asm="$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          chmod u+w "$asm"
+          echo 'int Marker;' | clang -flto -x c -c -o "$RUNNER_TEMP/opaque.o" -
+          "$(clang -print-prog-name=llvm-ar)" rcs "$asm" "$RUNNER_TEMP/opaque.o"
           cargo +stable test -p perfecthash --test tables
 
           # Start with only lib, then add a preferred shared library in lib64.
@@ -207,6 +219,17 @@ jobs:
           mkdir "$PERFECTHASH_PREFIX/lib64"
           cp "$shared" "$PERFECTHASH_PREFIX/lib64/"
           check_shared
+      - name: Link a GCC slim-LTO SDK with the GNU linker
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cmake -S .. -B "$RUNNER_TEMP/lto" -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_FLAGS="-flto=2 -fno-fat-lto-objects" \
+            -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DBUILD_TESTING=OFF \
+            -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF -DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF
+          cmake --build "$RUNNER_TEMP/lto" --target PerfectHashOnlineCoreStatic --parallel 4
+          export PERFECTHASH_INCLUDE_DIR="$PWD/../include" PERFECTHASH_LIB_DIR="$RUNNER_TEMP/lto/lib"
+          RUSTFLAGS="-C link-arg=-fuse-ld=bfd" cargo +stable test -p perfecthash --test tables
       - name: Test a static SDK without assembly
         if: matrix.os == 'ubuntu-24.04-arm' || runner.os == 'macOS'
         run: |
@@ -222,6 +245,15 @@ jobs:
           # AArch64 must ignore x86 companions even at a multiarch root.
           if [ "$RUNNER_ARCH" = ARM64 ]; then
             echo 'wrong architecture' > "$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            # A dylib of the opposite architecture cannot serve this target.
+            other=arm64
+            if [ "$RUNNER_ARCH" = ARM64 ]; then other=x86_64; fi
+            mkdir "$PERFECTHASH_PREFIX/lib64"
+            mv "$lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_PREFIX/lib64/"
+            echo 'int PhOnlineJitOpen(void) { return 0; }' |
+              clang -arch "$other" -dynamiclib -x c - -o "$lib/libPerfectHashOnlineCore.dylib"
           fi
           CXXSTDLIB= cargo +stable test --workspace
       - name: Test the Windows static SDK layout
@@ -242,6 +274,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$sdk/probe.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # An unusable adjacent archive must not hide the valid one in lib.
+          Set-Content "$lib/PerfectHashAsm.lib" 'stale'
           $env:PERFECTHASH_PREFIX = $sdk
           cargo +stable test --workspace
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -341,8 +375,11 @@ jobs:
         run: |
           cmake -S perfecthash-sys/native -B "$RUNNER_TEMP/solver" \
             -DPH_SOURCE="$PWD/perfecthash-sys/vendor" \
+            -DCMAKE_ASM_NASM_COMPILER="$(command -v nasm)" \
+            -DPERFECTHASH_NASM_EXECUTABLE="$(command -v nasm)" \
             -DCMAKE_BUILD_TYPE=Release -DPH_RUST_NATIVE_TESTS=ON
           cmake --build "$RUNNER_TEMP/solver" --parallel 4
+          test ! -e "$RUNNER_TEMP/solver/lib/libPerfectHashAsm.a"
           ctest --test-dir "$RUNNER_TEMP/solver" --output-on-failure --no-tests=error
           # An explicit directory named static is not necessarily part of an SDK tree.
           export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/isolated/static"
