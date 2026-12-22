@@ -136,14 +136,14 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          cmake --preset ninja-multi -DPERFECTHASH_NASM_EXECUTABLE=
+          cmake --preset ninja-multi -DPERFECTHASH_NASM_EXECUTABLE= -DPERFECTHASH_ENABLE_PENTER=ON
           if (!(Select-String -Quiet -Path build/CMakeCache.txt -Pattern '^PERFECTHASH_HAS_RAWDOG_JIT_BLOBS:BOOL=ON$')) {
             throw 'Expected preassembled RawDog JIT templates'
           }
           cmake --build --preset ninja-release --parallel
-          # FunctionHook is optional and exercises stack allocation in both hooks.
-          ml64 /nologo /c /Iinclude/PerfectHash /Fobuild/penter.obj src/FunctionHook/_penter_x64.asm
-          $hooks = llvm-readobj --unwind build/penter.obj
+          $hook = Get-ChildItem build/src/FunctionHook -Recurse -Filter _penter_x64.asm.obj
+          if ($hook.Count -ne 1) { throw 'Expected the FunctionHook assembly object' }
+          $hooks = llvm-readobj --unwind $hook.FullName
           if (($hooks -match 'ALLOC_SMALL size=120').Count -ne 2) {
             throw 'Missing _penter stack allocations'
           }

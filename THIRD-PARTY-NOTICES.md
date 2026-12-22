@@ -31,7 +31,8 @@ have copyleft terms or restrictions that require separate review.
   [cuRAND](https://developer.nvidia.com/curand). Copyright 2010-2014
   NVIDIA Corporation. All rights reserved. Its NVIDIA notice describes
   proprietary material and restricts reproduction and disclosure. Check
-  the applicable [CUDA license agreement](https://docs.nvidia.com/cuda/eula/index.html)
+  the [NVIDIA notices](#nvidia) below, the applicable
+  [CUDA license agreement](https://docs.nvidia.com/cuda/eula/index.html)
   and permissions before redistribution. The file also carries the
   [D. E. Shaw Research notice](#d-e-shaw-research) for
   [Random123](https://github.com/DEShawResearch/random123). That
@@ -431,6 +432,39 @@ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### NVIDIA
+
+Copyright 2010-2014 NVIDIA Corporation. All rights reserved.
+The following disclaimer and U.S. Government End Users notice accompany
+the cuRAND material in `src/PerfectHash/RngPhilox4x32.c`.
+
+```text
+NOTWITHSTANDING ANY TERMS OR CONDITIONS TO THE CONTRARY IN THE
+LICENSE AGREEMENT, NVIDIA MAKES NO REPRESENTATION ABOUT THE
+SUITABILITY OF THESE LICENSED DELIVERABLES FOR ANY PURPOSE.  THEY ARE
+PROVIDED "AS IS" WITHOUT EXPRESS OR IMPLIED WARRANTY OF ANY KIND.
+NVIDIA DISCLAIMS ALL WARRANTIES WITH REGARD TO THESE LICENSED
+DELIVERABLES, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY,
+NONINFRINGEMENT, AND FITNESS FOR A PARTICULAR PURPOSE.
+NOTWITHSTANDING ANY TERMS OR CONDITIONS TO THE CONTRARY IN THE
+LICENSE AGREEMENT, IN NO EVENT SHALL NVIDIA BE LIABLE FOR ANY
+SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, OR ANY
+DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
+ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE
+OF THESE LICENSED DELIVERABLES.
+
+U.S. Government End Users.  These Licensed Deliverables are a
+"commercial item" as that term is defined at 48 C.F.R. 2.101 (OCT
+1995), consisting of "commercial computer software" and "commercial
+computer software documentation" as such terms are used in 48
+C.F.R. 12.212 (SEPT 1995) and are provided to the U.S. Government
+only as a commercial end item.  Consistent with 48 C.F.R.12.212 and
+48 C.F.R. 227.7202-1 through 227.7202-4 (JUNE 1995), all
+U.S. Government End Users acquire the Licensed Deliverables with
+only those rights set forth herein.
 ```
 
 ### D. E. Shaw Research

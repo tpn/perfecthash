@@ -184,11 +184,18 @@ use `msbuild` from a Visual Studio 2022 command prompt:
 msbuild /nologo /m /t:Rebuild /p:Configuration=Release;Platform=x64
 ```
 
-On x64, CMake prefers NASM for `PerfectHashAsm`. To select MASM, configure
-a fresh build directory with `cmake --preset ninja-multi -B build-masm
--DPERFECTHASH_NASM_EXECUTABLE=`. The Visual Studio projects and the Windows
-x64 RawDog JIT templates use MASM. The assembler includes are in
-`include/PerfectHash` and require no Windows Driver Kit.
+On x64, CMake prefers NASM for `PerfectHashAsm`. To select MASM, run
+these commands from the repository root in a Visual Studio command prompt.
+
+```bat
+cd /d c:\src\perfecthash
+cmake --preset ninja-multi -B build-masm -DPERFECTHASH_NASM_EXECUTABLE=
+cmake --build build-masm --config Release --parallel
+```
+
+The Visual Studio projects and the Windows x64 RawDog JIT templates use
+MASM. The assembler includes are in `include/PerfectHash` and require no
+Windows Driver Kit.
 
 For a native Windows ARM64 CMake build, enter an ARM64 developer PowerShell
 (for example, with Visual Studio 2026 installed):

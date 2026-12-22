@@ -113,6 +113,7 @@ ph_copy_docs() {
   local doc
   for doc in "$PH_ROOT_DIR/README.md" \
              "$PH_ROOT_DIR/LICENSE" \
+             "$PH_ROOT_DIR/THIRD-PARTY-NOTICES.md" \
              "$PH_ROOT_DIR/USAGE.txt"; do
     if [ -f "$doc" ]; then
       ph_run cp "$doc" "$dest_dir/"

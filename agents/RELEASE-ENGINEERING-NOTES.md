@@ -17,6 +17,7 @@ Establish a robust, low-friction, highly automated release process for PerfectHa
 - Single source of truth for release version: git tags (`vX.Y.Z`) on release builds.
 - No mandatory post-tag version bump commits.
 - Reproducible release artifacts with consistent naming and checksums.
+- Keep `LICENSE` and `THIRD-PARTY-NOTICES.md` together in distributions.
 - CMake-first downstream consumption (`FetchContent`/CPM + `find_package`).
 - Release notes generated automatically from commits since prior tag, with optional curated overlay.
 - Keep workflow friction minimal: tag + push should be enough for a standard release.
