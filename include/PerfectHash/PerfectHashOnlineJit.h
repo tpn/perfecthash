@@ -403,10 +403,11 @@ PhOnlineJitFind128Batch(
 // and PhOnlineJitIndex64Batch. CHM tables use the portable prefetch
 // pipeline when requested and supported.
 //
-// Large CompactPilot tables also request prefetch automatically. When
-// prefetch is requested and the native CompactPilot probe lacks lookahead,
-// these calls and their BatchPrefetch variants use the portable pipeline
-// for 64 or more keys. Shorter batches can use the native probe.
+// Large CompactPilot tables also request prefetch automatically. For
+// prefetch requests (including BatchPrefetch calls) of 64 or more keys,
+// CompactPilot uses the portable pipeline if the native probe lacks
+// prefetch or has only the one-vector SVE2 lead. Shorter batches can
+// use the native probe. D32 keeps its native 32-key lookahead.
 // PhOnlineJitLookupExact32 and PhOnlineJitLookupExact64 use the installed
 // batch producer when available, regardless of its prefetch support.
 //

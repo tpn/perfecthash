@@ -2684,6 +2684,19 @@ PhUseNativePilotBatch(
     _In_ BOOLEAN Prefetch
     )
 {
+#if defined(PH_RAWDOG_ARM64)
+    //
+    // Ordinary SVE2 prefetch leads by one vector, just two keys at
+    // 128 bits. Keep the portable 32-key lead for long index batches.
+    // Exact lookups use the installed producer independently.
+    //
+
+    if (Table->PilotShortPrefetch && Prefetch &&
+        Count >= PH_PILOT_MIN_PREFETCH_COUNT) {
+        return FALSE;
+    }
+#endif
+
     return Table->PilotBatch && (!Prefetch || Table->PilotHasPrefetch ||
                                  Count < PH_PILOT_MIN_PREFETCH_COUNT);
 }
@@ -2819,6 +2832,10 @@ PhOnlineJitCompileTableEx(
             Table->PilotCodeSize = Code.Size;
             Table->PilotHasPrefetch = (BYTE)(DeepPrefetch ?
                 PH_PILOT_PREFETCH_D32 : Code.HasPrefetch);
+#if defined(PH_RAWDOG_ARM64)
+            Table->PilotShortPrefetch = Code.HasPrefetch && !DeepPrefetch &&
+                                        Isa == PerfectHashJitMaxIsaSve2;
+#endif
             Backend = PhOnlineJitBackendRawDogJit;
         } else if (DeepPrefetch || Backend != PhOnlineJitBackendAuto ||
                    Table->PilotBatch ||
