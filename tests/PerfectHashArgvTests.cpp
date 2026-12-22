@@ -4,6 +4,7 @@
 #include <PerfectHash/PerfectHashCliQos.h>
 #include <PerfectHash/PerfectHashPcoreSelect.h>
 
+#include <cerrno>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -553,6 +554,16 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
   auto Directory = Root;
   auto DirectoryName = Root.wstring();
 #ifndef PH_WINDOWS
+  // An unpaired high surrogate must never resolve to the file named
+  // by the replacement character, even for a destructive operation.
+  const auto Replacement = Root / "\xef\xbf\xbd";
+  std::ofstream(Replacement) << "keep";
+  ASSERT_TRUE(std::filesystem::is_regular_file(Replacement));
+  auto Invalid = DirectoryName + L"/" + static_cast<WCHAR>(0xd800);
+  EXPECT_FALSE(DeleteFileW(Invalid.c_str()));
+  EXPECT_EQ(GetLastError(), static_cast<DWORD>(EILSEQ));
+  EXPECT_TRUE(std::filesystem::is_regular_file(Replacement));
+
   // Truncating U+0141 to one byte selects the duplicate-key decoy.
   Directory /= "\xc5\x81";
   DirectoryName += L"/\u0141";

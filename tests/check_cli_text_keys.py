@@ -177,10 +177,18 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     solve(bulk, keys, root / "no-text", "--TextKeys", "--NoFileIo",
           error=PH_E_NO_KEYS_FOUND_IN_DIRECTORY)
     (keys / "A.txt").write_bytes(b"3\n5\n1")
-    solve(bulk, keys, root / "budget", "--TextKeys", "--NoFileIo",
-          "--AttemptsBeforeTableResize=0", "--MaxNumberOfTableResizes=0",
-          "--DisableCsvOutputFile", error_file="A.txt",
+    budget = ("--TextKeys", "--NoFileIo", "--AttemptsBeforeTableResize=0",
+              "--MaxNumberOfTableResizes=0", "--DisableCsvOutputFile")
+    solve(bulk, keys, root / "budget", *budget, error_file="A.txt",
           error=PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED)
+    if sys.platform == "linux" and Path("/dev/full").is_char_device():
+        args = [bulk, keys, root / "budget", "Chm01", "MultiplyShiftR",
+                "And", "1", "--Quiet", *budget]
+        with open("/dev/full", "r+b", buffering=0) as full:
+            result = subprocess.run(args, stderr=full, timeout=60)
+        expected = PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED & 0xff
+        if result.returncode != expected:
+            raise AssertionError("A failed diagnostic changed the bulk result")
     (keys / "B.tXt").write_bytes(b"6\n0x100000006\n9\n3\n10")
     if sys.platform != "win32":
         (keys / "Missing.keys").symlink_to("Absent")

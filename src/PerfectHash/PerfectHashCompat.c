@@ -41,10 +41,22 @@ WidenPosixByte(
     return (WCHAR)(Value < 0x80 ? Value : 0xdc00 | Value);
 }
 
+static
+BOOLEAN
+IsInvalidPosixCharacter(
+    _In_ ULONG Code
+    )
+{
+    return (Code > 0x10ffff ||
+            (Code >= 0xd800 && Code <= 0xdfff && !IsEscapedPosixByte(Code)));
+}
+
 //
 // Decode escaped bytes and encode native wide input as UTF-8. The
 // caller reserves four bytes per character, except for diagnostics
 // which can retry with just the filename if the full path won't fit.
+// Return the starting pointer on insufficient space. Any bytes written
+// before that point are discarded by the caller.
 //
 
 PCHAR
@@ -65,7 +77,7 @@ AppendPosixString(
         if (IsEscapedPosixByte(Code)) {
             Width = 1;
         } else {
-            if ((Code >= 0xd800 && Code <= 0xdfff) || Code > 0x10ffff) {
+            if (IsInvalidPosixCharacter(Code)) {
                 Code = 0xfffd;
             }
             Width = (Code < 0x80 ? 1 :
@@ -107,7 +119,18 @@ CreateStringFromWide(
     PCHAR End;
     SIZE_T Count;
 
-    Count = wcslen(WideString);
+    //
+    // A replacement character is suitable for display, but in a path
+    // it can select an unrelated file. Reject malformed input before
+    // calling the filesystem.
+    //
+
+    for (Count = 0; WideString[Count]; Count++) {
+        if (IsInvalidPosixCharacter((ULONG)WideString[Count])) {
+            SetLastError(EILSEQ);
+            return NULL;
+        }
+    }
     if (Count > (SIZE_MAX - 1) / 4) {
         SetLastError(ENOMEM);
         return NULL;
@@ -1790,10 +1813,13 @@ WriteFile(
         }
     }
 
+    //
+    // Report write failures to the caller. A diagnostic write can
+    // itself fail, so never try to print another error here.
+    //
+
     if (BytesWritten < 0) {
-        __debugbreak();
         SetLastError(errno);
-        SYS_ERROR(write);
         return FALSE;
     }
 
