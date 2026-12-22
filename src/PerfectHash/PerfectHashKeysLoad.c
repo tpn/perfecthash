@@ -714,15 +714,16 @@ Return Value:
 
         for (Index = 0; Index < NumberOfKeys; Index++) {
             Key = *Values++;
-            PopCount = (BYTE)Rtl->PopulationCount32(Key);
-            Stats.PopCount[PopCount] += 1;
+            Bitmap |= Key;
+            PopCount = 0;
 
             while (Key) {
-                Bit = Rtl->TrailingZeros32(Key);
+                Bit = PhTrailingZeros32NonZero(Key);
                 Key &= Key - 1U;
-                Bitmap |= (1U << Bit);
                 Stats.BitCount[Bit] += 1;
+                PopCount++;
             }
+            Stats.PopCount[PopCount] += 1;
         }
     } else {
 
@@ -761,7 +762,7 @@ Return Value:
                 Prev = Key;
                 Bitmap |= Key;
                 if (Rtl->CpuFeatures.POPCNT) {
-                    PopCount = (BYTE)__popcnt(Key);
+                    PopCount = (BYTE)PhPopulationCount32Popcnt(Key);
                 } else {
                     PopCount = (BYTE)Rtl->PopulationCount32(Key);
                 }
@@ -968,9 +969,8 @@ Return Value:
     ASSERT(!SkipKeysVerification(Keys));
 
     //
-    // Zero the stats struct, initialize local variables, then loop through
-    // the key array, verify the keys are sorted and unique, and update the
-    // bit position histogram and population count histogram.
+    // Validate the keys and collect the masks needed for projection.
+    // A successful projection will use the 32-bit histograms instead.
     //
 
     Rtl = Keys->Rtl;
@@ -1019,15 +1019,7 @@ Return Value:
 
         Prev = Key;
         Common &= Key;
-        PopCount = (BYTE)Rtl->PopulationCount64(Key);
-        Stats.PopCount[PopCount] += 1;
-
-        while (Key) {
-            Bit = Rtl->TrailingZeros64(Key);
-            Key &= Key - 1ULL;
-            Bitmap |= (1ULL << Bit);
-            Stats.BitCount[Bit] += 1;
-        }
+        Bitmap |= Key;
     }
 
     Stats.MinValue = Values[0];
@@ -1127,7 +1119,7 @@ Return Value:
         if (JoinRuns) {
             for (Index = 1; Index < NumberOfKeys; Index++) {
                 Difference = Values[Index - 1] ^ Values[Index];
-                Critical |= 1ULL << (63 - Rtl->LeadingZeros64(Difference));
+                Critical |= PhHighestSetBitMask64NonZero(Difference);
             }
             Projection = Critical;
         }
@@ -1223,7 +1215,7 @@ Return Value:
                 if (!Word) {
                     continue;
                 }
-                Zeros = Rtl->TrailingZeros32(Word);
+                Zeros = PhTrailingZeros32NonZero(Word);
                 if (++Counts[Zeros] == (1u << (31 - Zeros))) {
                     HasCompleteOrbit = TRUE;
                     break;
@@ -1295,6 +1287,25 @@ Return Value:
         //
 
         goto End;
+    }
+
+    //
+    // Only retained 64-bit keys need these histograms.  Counts are
+    // independent of order, and the sorted copy has already been freed.
+    // Each iteration clears exactly one set bit, giving us the population
+    // count without a separate scan.
+    //
+
+    for (Index = 0; Index < NumberOfKeys; Index++) {
+        Key = KeyArray[Index];
+        PopCount = 0;
+        while (Key) {
+            Bit = PhTrailingZeros64NonZero(Key);
+            Key &= Key - 1ULL;
+            Stats.BitCount[Bit] += 1;
+            PopCount++;
+        }
+        Stats.PopCount[PopCount] += 1;
     }
 
     //

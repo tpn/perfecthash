@@ -102,6 +102,9 @@
   import package and CLI entry point remain `perfecthash` and `ph`.
 
 ### Fixed
+- CMake now honors explicit `-mcpu` and `-march` flags in C and C++ builds.
+  This prevents the default `-march=native` from enabling instructions
+  unavailable on the target CPU when building on a different machine.
 - `--AttemptsBeforeTableResize` rejects invalid or overflowing unsigned
   32-bit values so the requested search budget cannot silently wrap.
 - RNG and CUDA RNG seeds, subsequences and offsets now preserve hexadecimal

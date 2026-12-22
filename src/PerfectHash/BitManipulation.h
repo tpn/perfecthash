@@ -305,6 +305,94 @@ RTL_BIT_MANIPULATION_FUNCTION_TABLE_ENTRY(EXPAND_AS_FUNCTION_DECL_INTEL)
 RTL_BIT_MANIPULATION_FUNCTION_TABLE_ENTRY(EXPAND_AS_FUNCTION_DECL_AMD)
 #undef EXPAND_AS_FUNCTION_DECL_AMD
 
+#ifndef PH_CUDA
+
+//
+// These scans require a nonzero input.  Unlike the general RTL routines,
+// the caller already knows a bit is set, so a baseline bit scan suffices.
+//
+
+FORCEINLINE
+ULONGLONG
+PhHighestSetBitMask64NonZero(
+    _In_ ULONGLONG Value
+    )
+{
+#if defined(__GNUC__) || defined(__clang__)
+    return 1ULL << (63 - __builtin_clzll(Value));
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+    ULONG Index;
+
+    _BitScanReverse64(&Index, Value);
+    return 1ULL << Index;
+#else
+    return 1ULL << (63 - LeadingZeros64_C(Value));
+#endif
+}
+
+FORCEINLINE
+ULONG
+PhTrailingZeros32NonZero(
+    _In_ ULONG Value
+    )
+{
+#if defined(__GNUC__) || defined(__clang__)
+    return (ULONG)__builtin_ctz(Value);
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+    ULONG Index;
+
+    _BitScanForward(&Index, Value);
+    return Index;
+#else
+    return TrailingZeros32_C(Value);
+#endif
+}
+
+FORCEINLINE
+ULONG
+PhTrailingZeros64NonZero(
+    _In_ ULONGLONG Value
+    )
+{
+#if defined(__GNUC__) || defined(__clang__)
+    return (ULONG)__builtin_ctzll(Value);
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+    ULONG Index;
+
+    _BitScanForward64(&Index, Value);
+    return Index;
+#else
+    return (ULONG)TrailingZeros64_C(Value);
+#endif
+}
+
+//
+// Call only after checking the POPCNT feature.  Generic x64 builds can
+// lower __builtin_popcount to a library call even inside that check.
+// Keep the instruction inside the guarded path and allow either assembler
+// dialect without changing the target for the rest of the function.
+//
+
+FORCEINLINE
+ULONG
+PhPopulationCount32Popcnt(
+    _In_ ULONG Value
+    )
+{
+#if defined(__x86_64__) && !defined(__POPCNT__) && !defined(_MSC_VER) && \
+    (defined(__GNUC__) || defined(__clang__))
+    ULONG Count;
+
+    __asm__ volatile("popcnt{l %1, %0| %0, %1}"
+                     : "=r"(Count) : "r"(Value) : "cc");
+    return Count;
+#else
+    return __popcnt(Value);
+#endif
+}
+
+#endif // PH_CUDA
+
 //
 // Inline helper for determing if a value is a power of 2.
 //

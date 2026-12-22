@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use PerfectHash in your research, please cite the software."
+title: "PerfectHash"
+type: software
+authors:
+  - family-names: Nelson
+    given-names: Trent
+    email: trent@trent.me
+    affiliation: NVIDIA
+version: "0.74.0"
+date-released: 2026-03-13
+identifiers:
+  - type: swh
+    value: "swh:1:rel:b8cc710fddf799459b47c6efb382c7635613b1ab"
+license: BSD-3-Clause
+repository-code: "https://github.com/tpn/perfecthash"
+url: "https://github.com/tpn/perfecthash"
+keywords:
+  - perfect-hashing
+  - minimal-perfect-hashing
+  - jit
+  - simd
+  - cuda
+  - cuckoo-hashing
+  - graph-peeling
+references:
+  - type: unpublished
+    title: "Building Order-Preserving Perfect Hashes for Structured Integer Keys on CPUs"
+    authors:
+      - family-names: Nelson
+        given-names: Trent
+    status: in-preparation
+    notes: "Preprint forthcoming"
+  - type: unpublished
+    title: "GPU-Native Perfect Hashing: Packed Modular-Sum Two-Graph Peeling, Transactional Pilot-Cuckoo Construction, and Device-Resident Lookup"
+    authors:
+      - family-names: Nelson
+        given-names: Trent
+    status: in-preparation
+    notes: "Preprint forthcoming"
