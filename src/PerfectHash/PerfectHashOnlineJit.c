@@ -2691,8 +2691,8 @@ PhUseNativePilotBatch(
     // Exact lookups use the installed producer independently.
     //
 
-    if (Table->PilotShortPrefetch && Prefetch &&
-        Count >= PH_PILOT_MIN_PREFETCH_COUNT) {
+    if (Table->PilotHasPrefetch == PH_PILOT_PREFETCH_SHORT &&
+        Prefetch && Count >= PH_PILOT_MIN_PREFETCH_COUNT) {
         return FALSE;
     }
 #endif
@@ -2830,12 +2830,15 @@ PhOnlineJitCompileTableEx(
             Table->PilotBatch =
                 (PH_PILOT_BATCH_FUNCTION)(ULONG_PTR)Code.Address;
             Table->PilotCodeSize = Code.Size;
-            Table->PilotHasPrefetch = (BYTE)(DeepPrefetch ?
-                PH_PILOT_PREFETCH_D32 : Code.HasPrefetch);
+            if (DeepPrefetch) {
+                Table->PilotHasPrefetch = PH_PILOT_PREFETCH_D32;
 #if defined(PH_RAWDOG_ARM64)
-            Table->PilotShortPrefetch = Code.HasPrefetch && !DeepPrefetch &&
-                                        Isa == PerfectHashJitMaxIsaSve2;
+            } else if (Code.HasPrefetch && Isa == PerfectHashJitMaxIsaSve2) {
+                Table->PilotHasPrefetch = PH_PILOT_PREFETCH_SHORT;
 #endif
+            } else {
+                Table->PilotHasPrefetch = Code.HasPrefetch;
+            }
             Backend = PhOnlineJitBackendRawDogJit;
         } else if (DeepPrefetch || Backend != PhOnlineJitBackendAuto ||
                    Table->PilotBatch ||

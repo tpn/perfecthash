@@ -222,8 +222,10 @@ CheckGuardedPilotBatch(
             Context, Table, PhOnlineJitBackendRawDogJit, 16, Isa, Flag,
             nullptr, nullptr), S_OK);
         ASSERT_NE(Table->PilotBatch, nullptr);
+        const auto Mode = Isa == PhOnlineJitMaxIsaSve2 ?
+                          PH_PILOT_PREFETCH_SHORT : TRUE;
         ASSERT_EQ(Table->PilotHasPrefetch,
-                  Flag == Deep ? PH_PILOT_PREFETCH_D32 : TRUE);
+                  Flag == Deep ? PH_PILOT_PREFETCH_D32 : Mode);
 #if defined(__aarch64__)
         if (Isa == PhOnlineJitMaxIsaSve2) {
             //
@@ -440,7 +442,8 @@ CheckSve2PilotRouting(
             Context, Table, PhOnlineJitBackendRawDogJit, 16,
             PhOnlineJitMaxIsaSve2, Flag, nullptr, nullptr), S_OK);
         ASSERT_NE(Table->PilotBatch, nullptr);
-        ASSERT_EQ(Table->PilotShortPrefetch, Flag != Deep);
+        ASSERT_EQ(Table->PilotHasPrefetch, Flag == Deep ?
+                  PH_PILOT_PREFETCH_D32 : PH_PILOT_PREFETCH_SHORT);
         auto Recording = *Table;
         Recording.PilotBatch = PilotDispatchProbe;
         for (auto Call : {IndexBatch, Prefetch}) {
@@ -452,6 +455,21 @@ CheckSve2PilotRouting(
             }
         }
         if (Flag != Deep) {
+            //
+            // An older compiler replaces only the prefetch byte and
+            // entry point. Neither legacy mode may retain the cutoff.
+            //
+
+            for (auto Mode : {1u, PH_PILOT_PREFETCH_D32}) {
+                Recording = *Table;
+                Recording.PilotHasPrefetch = static_cast<BYTE>(Mode);
+                Recording.PilotBatch = PilotDispatchProbe;
+                Output.fill(UINT32_MAX);
+                ASSERT_EQ(Prefetch(&Recording, Probes.data(), Probes.size(),
+                                   Output.data()), S_OK);
+                EXPECT_EQ(Output[0], Mode == PH_PILOT_PREFETCH_D32 ? 1u : 0u);
+            }
+            Recording = *Table;
             Recording.PilotBatch = [](const void *, uint32_t *Out,
                                       size_t Count, uint64_t *) {
                 std::fill_n(Out, Count, 0u);
