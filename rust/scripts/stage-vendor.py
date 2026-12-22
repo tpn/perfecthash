@@ -37,6 +37,8 @@ SOURCES = [
     "cmake/*.cmake.in",
     "include/PerfectHash",
     "src/CMakeLists.txt",
+    "src/PhDict",
+    "src/PhString",
     "src/PerfectHashVersion.rc",
     "src/PerfectHashAsm/CMakeLists.txt",
     "src/PerfectHash/CMakeLists.txt",

@@ -1,7 +1,7 @@
 Bundled native source notices for perfecthash-sys
 =================================================
 
-The PerfectHash BSD 3-Clause license is in vendor/LICENSE. The four files
+The PerfectHash BSD 3-Clause license is in vendor/LICENSE. The files
 listed under apache-2-0-files in Cargo.toml carry Apache-2.0 identifiers.
 The license text is in licenses/Apache-2.0.txt.
 

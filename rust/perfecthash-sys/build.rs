@@ -90,6 +90,8 @@ fn bundled(os: &str) -> (PathBuf, Vec<PathBuf>) {
         "cmake",
         "include",
         "src/CMakeLists.txt",
+        "src/PhDict",
+        "src/PhString",
         "src/PerfectHash",
         "src/PerfectHashAsm",
         "src/PerfectHashVersion.rc",

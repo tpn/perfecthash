@@ -25,6 +25,7 @@ if(WIN32)
               "${PH_SOURCE}/include"
          DESTINATION "${copy}" NO_SOURCE_PERMISSIONS)
     file(COPY "${PH_SOURCE}/src/CMakeLists.txt" "${PH_SOURCE}/src/PerfectHash"
+              "${PH_SOURCE}/src/PhDict" "${PH_SOURCE}/src/PhString"
               "${PH_SOURCE}/src/PerfectHashAsm" "${PH_SOURCE}/src/PerfectHashVersion.rc"
          DESTINATION "${copy}/src" NO_SOURCE_PERMISSIONS)
     # The upstream MASM flags include two raw /I arguments as well as
@@ -337,7 +338,6 @@ if(UNIX)
     string(REPLACE "${join_worker}" [=[if (pthread_join(Shared->Threads[Index], NULL) != 0) {
             abort();
         }]=] pilot "${pilot}")
-    string(REPLACE "#include \"PilotMphf.h\"" "#include <PerfectHash/PilotMphf.h>" pilot "${pilot}")
     set(pilot_copy "${CMAKE_CURRENT_BINARY_DIR}/Rust${pilot_name}")
     file(CONFIGURE OUTPUT "${pilot_copy}" CONTENT "@pilot@" @ONLY)
     get_source_file_property(pilot_options "${pilot_source}"
@@ -396,7 +396,8 @@ if(UNIX)
     string(SUBSTRING "${compat}" ${last} -1 suffix)
     set(compat_copy "${CMAKE_CURRENT_BINARY_DIR}/CompatRust.c")
     file(CONFIGURE OUTPUT "${compat_copy}" CONTENT "@prefix@@suffix@" @ONLY)
-    set_property(SOURCE "${compat_copy}" "${tls_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
+    set_property(SOURCE "${compat_copy}" "${tls_copy}" "${pilot_copy}"
+                 TARGET_DIRECTORY PerfectHashOnlineCoreStatic
                  APPEND PROPERTY INCLUDE_DIRECTORIES "${PH_SOURCE}/src/PerfectHash")
     list(REMOVE_ITEM sources PerfectHashCompat.c)
     list(APPEND sources "${compat_copy}" "${CMAKE_CURRENT_SOURCE_DIR}/Random.c")
