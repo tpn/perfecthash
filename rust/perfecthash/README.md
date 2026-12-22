@@ -1,0 +1,65 @@
+# perfecthash
+
+Build an immutable perfect hash table at runtime and query it from multiple
+threads. The default builder compiles a bipartite Chm01 table with RawDog JIT
+and requests a logical batch width of 16.
+
+```rust
+use perfecthash::{Context, MISS};
+
+let keys = [30u32, 0, 10, 20];
+let table = Context::new()?.builder().compile(&keys)?;
+let mut slots = [0; 4];
+table.index_many(&keys, &mut slots)?;
+assert_eq!(table.index(30), slots[0]);
+
+let mut result = [0; 2];
+table.lookup_exact(&[30, 42], &mut result)?;
+assert_eq!(result, [slots[0], MISS]);
+assert_eq!(table.lookup_one(42)?, None);
+# Ok::<(), perfecthash::Error>(())
+```
+
+Use `index`, `index64` and `index_many` only for known members. A nonmember
+can produce a valid slot or an out-of-range value. Use `lookup_exact` or
+`lookup_one` to check membership. Exact lookup compares the original key,
+including bits discarded by CHM downsizing. A hit returns the same slot
+as indexing. Slots are dense and may differ from input positions.
+
+Chm01 accepts all six curated hash functions and supports `u64` sets that
+can downsize to 32 bits. CompactPilot supports full-width `u64` keys and
+uses its own bucket hash for all six public hash IDs.
+
+```rust
+use perfecthash::{Context, TableMode};
+
+let table = Context::new()?.builder()
+    .mode(TableMode::CompactPilot)
+    .compile(&[0, 1, u64::MAX])?;
+let slot = table.index64(u64::MAX)?;
+assert_eq!(table.lookup_one(u64::MAX)?, Some(slot));
+# Ok::<(), perfecthash::Error>(())
+```
+
+For CompactPilot, add
+`.compile_flags(CompileFlags::DEEP_PREFETCH_BATCH)` to request 32-key
+lookahead for batch indexing and exact lookup. D32 requires AVX2, AVX-512
+or NEON and a width of X16 or Auto. An unsupported D32 request fails.
+Use `vector_width()` and `backend()` on the table to inspect the compiler's
+selection. Logical width can span multiple instructions. The native compiler
+may reduce it unless you set `CompileFlags::STRICT_VECTOR_WIDTH`.
+
+Construction requires distinct keys. It stores packed verification entries
+in slot order (8 bytes per u32 or 16 per u64). The table owns the entries,
+JIT code and a reference to the native context. The input and the original
+context can go out of scope. Native construction and teardown are serialized.
+Queries on a compiled table use caller-provided slices of equal length and
+require no locking or allocation in Rust.
+
+## Build
+
+Install CMake 3.20+ and C/C++ build tools. The bundled build needs neither
+LLVM nor CUDA. Linux and macOS support x86_64 and aarch64. Windows uses
+x64 MSVC and the Windows SDK. See
+[perfecthash-sys](https://crates.io/crates/perfecthash-sys) for SDK overrides.
+The default RawDog backend requires permission to allocate executable memory.

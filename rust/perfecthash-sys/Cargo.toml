@@ -1,0 +1,18 @@
+[package]
+name = "perfecthash-sys"
+description = "Native PerfectHash OnlineJit bindings and bundled RawDog JIT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["perfect-hash", "mphf", "simd", "jit", "ffi"]
+categories = ["external-ffi-bindings", "data-structures"]
+links = "PerfectHashOnlineCore"
+include = ["src/**", "native/**", "tests/**", "build.rs", "LICENSE", "README.md", "vendor/**"]
+
+[build-dependencies]
+cmake = "0.1"
+
+[dev-dependencies]
+cc = "1"

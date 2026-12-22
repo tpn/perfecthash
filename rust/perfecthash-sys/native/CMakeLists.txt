@@ -1,0 +1,47 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: BSD-3-Clause
+
+cmake_minimum_required(VERSION 3.20)
+project(PerfectHashRust LANGUAGES C CXX)
+
+# Use the built-in machine code emitter on every platform. No host-specific
+# -march=native, preassembled JIT blobs, Python, NASM, LLVM or CUDA required.
+set(PERFECTHASH_BUILD_PROFILE online-rawdog-jit CACHE STRING "")
+set(PERFECTHASH_ENABLE_NATIVE_ARCH OFF CACHE BOOL "")
+set(PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS OFF CACHE BOOL "")
+set(PERFECTHASH_NASM_EXECUTABLE "" CACHE FILEPATH "")
+set(PERFECTHASH_ENABLE_INSTALL OFF CACHE BOOL "")
+set(PERFECTHASH_ENABLE_TESTS OFF CACHE BOOL "")
+set(BUILD_TESTING OFF CACHE BOOL "")
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if(WIN32)
+    # The Windows message compiler writes headers into the source tree.
+    # Keep those writes inside Cargo's OUT_DIR, even during cargo package.
+    set(copy "${CMAKE_CURRENT_BINARY_DIR}/source")
+    file(COPY "${PH_SOURCE}/CMakeLists.txt" "${PH_SOURCE}/cmake"
+              "${PH_SOURCE}/include"
+         DESTINATION "${copy}" NO_SOURCE_PERMISSIONS)
+    file(COPY "${PH_SOURCE}/src/CMakeLists.txt" "${PH_SOURCE}/src/PerfectHash"
+              "${PH_SOURCE}/src/PerfectHashAsm" "${PH_SOURCE}/src/PerfectHashVersion.rc"
+         DESTINATION "${copy}/src" NO_SOURCE_PERMISSIONS)
+    set(PH_SOURCE "${copy}")
+endif()
+add_subdirectory("${PH_SOURCE}" ph EXCLUDE_FROM_ALL)
+
+if(UNIX)
+    # The native CLI constructor takes over SIGINT before main(). Retain
+    # the solver's flag without modifying the embedding process's signals.
+    get_target_property(sources PerfectHashOnlineCoreStatic SOURCES)
+    list(REMOVE_ITEM sources dllmain.c)
+    set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
+    target_sources(PerfectHashOnlineCoreStatic PRIVATE CtrlC.c)
+endif()
+
+# The upstream online profile installs the shared target only. Export its
+# static counterpart to a fixed location for single- and multi-config builds.
+add_custom_target(archives ALL DEPENDS PerfectHashOnlineCoreStatic)
+install(TARGETS PerfectHashOnlineCoreStatic ARCHIVE DESTINATION lib)
+if(TARGET PerfectHashAsm)
+    install(TARGETS PerfectHashAsm ARCHIVE DESTINATION lib)
+endif()

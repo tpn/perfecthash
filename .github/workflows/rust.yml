@@ -1,0 +1,54 @@
+name: rust
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  crates:
+    name: rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - ubuntu-24.04-arm
+          # GitHub retired macos-14. Keep its deployment target on both Macs.
+          - macos-15
+          - macos-15-intel
+          - windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      RUSTDOCFLAGS: -D warnings
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - name: Configure MSVC build
+        if: runner.os == 'Windows'
+        run: |
+          "CMAKE_GENERATOR=Ninja" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=D:\ph" >> $env:GITHUB_ENV
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --workspace --all-targets -- -D warnings
+      - run: cargo +stable test --workspace
+      - run: cargo +stable doc --workspace --no-deps
+      - name: Build and verify both crates from their archives
+        run: |
+          python scripts/stage-vendor.py
+          cargo +stable package --workspace --allow-dirty

@@ -1,0 +1,34 @@
+# Rust workspace
+
+[perfecthash](perfecthash/README.md) provides safe runtime construction,
+indexing and exact membership. [perfecthash-sys](perfecthash-sys/README.md)
+binds the OnlineJit host ABI and builds the native library.
+
+From this directory with stable Rust and CMake 3.20+ installed, run
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo doc --workspace --no-deps
+cargo run --release -p perfecthash --example timing
+```
+
+## Check release archives
+
+Start from a clean checkout. The staging script takes native sources from
+Git HEAD and records the revision in the ignored vendor directory. Rerun it
+after any change of revision. Development builds continue to use the parent
+source tree. Unset SDK overrides to test the bundled sources.
+
+```sh
+python3 scripts/stage-vendor.py
+cargo package --workspace --list --allow-dirty
+cargo package --workspace --allow-dirty
+```
+
+The explicit manifest include list picks up the staged files. Check the
+package list for the native sources and license. Cargo verifies both archives
+together using a temporary registry for the unpublished sys dependency.
+Neither command uploads anything. Keep the exact dependency in sync and
+release perfecthash-sys first.

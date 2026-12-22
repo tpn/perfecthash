@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: BSD-3-Clause
+
+"""Stage the native sources from Git HEAD for a self-contained sys crate."""
+
+import argparse
+import io
+import shutil
+import subprocess
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT = ROOT / "rust/perfecthash-sys/vendor"
+MARKER = ".perfecthash-source"
+
+# CMake checks source lists even for targets excluded from the default build.
+# Keep their sources, but omit tests, CLI projects and preassembled JIT blobs.
+SOURCES = [
+    "LICENSE",
+    "CMakeLists.txt",
+    "cmake/*.cmake",
+    "cmake/*.cmake.in",
+    "include/PerfectHash",
+    "src/CMakeLists.txt",
+    "src/PerfectHashVersion.rc",
+    "src/PerfectHashAsm/CMakeLists.txt",
+    "src/PerfectHash/CMakeLists.txt",
+    "src/PerfectHash/*_x64.asm",
+    "src/PerfectHash/PerfectHashTableFastIndexEx_x64_01.asm",
+    ":(exclude)src/PerfectHash/PerfectHashJit*.asm",
+    *[f"src/PerfectHash/*.{ext}" for ext in (
+        "c", "cpp", "h", "hpp", "cuh", "def", "mc", "man", "rc",
+    )],
+]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=DEFAULT)
+    output = parser.parse_args().output
+    if output.is_symlink() or (output.exists() and not (output / MARKER).is_file()):
+        parser.error(f"Refusing to replace unmanaged directory {output}")
+
+    # Use Git blobs, independent of local build products and autocrlf.
+    archive = subprocess.check_output(
+        ["git", "archive", "--format=zip", "HEAD", "--", *SOURCES], cwd=ROOT
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        staged = Path(tmp) / "vendor"
+        with zipfile.ZipFile(io.BytesIO(archive)) as files:
+            files.extractall(staged)
+            (staged / MARKER).write_bytes(files.comment + b"\n")
+        if output.exists():
+            shutil.rmtree(output)
+        staged.rename(output)
+    print(f"Staged PerfectHash sources in {output}")
+
+
+if __name__ == "__main__":
+    main()
