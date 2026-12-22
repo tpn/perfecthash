@@ -540,6 +540,18 @@ def advise_configuration(
                     "CUB and cudaMallocAsync with zero PCIe key or table "
                     "transfers."
                 )
+            elif lifecycle == "persistent-mmap":
+                solver_id = "cpu-pilot"
+                runtime_id = "mmap-view"
+                primary_header = "PerfectHash/PerfectHashCudaDeviceView.cuh"
+                cmake_profile = "online-rawdog-jit"
+                docs.extend(["playbooks.html", "checked-lookups.html"])
+                examples.append("examples/persistent-columnar-and-elf")
+                rationale.append(
+                    "Writing the immutable CompactPilot descriptor + "
+                    "Remap/Pilots + OrderedKeys image lets readers mmap and "
+                    "probe immediately with zero startup build or JIT."
+                )
             elif is_cuda:
                 solver_id = "cpu-pilot"
                 runtime_id = (
@@ -553,18 +565,6 @@ def advise_configuration(
                     "CompactPilot packs the MPHF to ~2.68 bits/key so Pilots "
                     "(or the entire table) fit in GPU shared memory or L2 "
                     "cache."
-                )
-            elif lifecycle == "persistent-mmap":
-                solver_id = "cpu-pilot"
-                runtime_id = "mmap-view"
-                primary_header = "PerfectHash/PerfectHashCudaDeviceView.cuh"
-                cmake_profile = "online-rawdog-jit"
-                docs.extend(["playbooks.html", "checked-lookups.html"])
-                examples.append("examples/persistent-columnar-and-elf")
-                rationale.append(
-                    "Writing the immutable CompactPilot descriptor + "
-                    "Remap/Pilots + OrderedKeys image lets readers mmap and "
-                    "probe immediately with zero startup build or JIT."
                 )
             else:
                 solver_id = "cpu-pilot"
@@ -1055,11 +1055,12 @@ def _build_snippets(
 
     if algorithm in {"PhString", "PhPrefix"}:
         query_fn = "PhPrefixLongest" if algorithm == "PhPrefix" else "PhStringFind"
+        query_arg = '{"alphabet", 8}' if algorithm == "PhPrefix" else '{"alpha", 5}'
         c_cpp = (
             "#include <PerfectHash/PhString.h>\n\n"
             'PH_STRING_VIEW Vocab[] = {{"alpha", 5}, {"beta", 4}};\n'
             "PPH_STRING_TABLE Table = PhStringCreate(Vocab, 2);\n"
-            f'uint32_t Id = {query_fn}(Table, (PH_STRING_VIEW){{"alphabet", 8}});\n'
+            f"uint32_t Id = {query_fn}(Table, (PH_STRING_VIEW){query_arg});\n"
             "// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\n"
             "PhStringDestroy(Table);"
         )

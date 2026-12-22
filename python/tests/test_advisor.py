@@ -112,8 +112,29 @@ def test_string_and_gpu_join_paths() -> None:
     rec_prefix = advise_configuration(preset="llm-bpe-tokenizer")
     assert rec_prefix.algorithm == "PhPrefix"
     assert "PhPrefixLongest" in rec_prefix.snippets.c_cpp
+    assert '{"alphabet", 8}' in rec_prefix.snippets.c_cpp
     assert "PhString SDK" in rec_prefix.snippets.python_cli
     assert "PhString.h" in rec_prefix.snippets.python_api
+
+    rec_exact_str = advise_configuration(
+        answers={"key_domain": "byte-strings", "membership": "checked-exact"},
+        key_count=4096,
+    )
+    assert rec_exact_str.algorithm == "PhString"
+    assert 'PhStringFind(Table, (PH_STRING_VIEW){"alpha", 5})' in (
+        rec_exact_str.snippets.c_cpp
+    )
+
+    rec_mmap_cuda = advise_configuration(
+        answers={
+            "lifecycle": "persistent-mmap",
+            "platform": "cuda",
+            "key_domain": "u64-dense",
+        },
+        key_count=500_000,
+    )
+    assert rec_mmap_cuda.active_pipeline["runtime"] == "mmap-view"
+    assert "examples/persistent-columnar-and-elf" in rec_mmap_cuda.relevant_examples
 
     rec_wide = advise_configuration(preset="ipv6-xdp-routing")
     assert "PhDownsizeKeys128" in rec_wide.snippets.python_cli
@@ -300,6 +321,21 @@ def test_javascript_engine_matches_python_engine() -> None:
                 "key_domain": "u128-wide",
             },
             "key_count": 300,
+        },
+        {
+            "answers": {
+                "lifecycle": "persistent-mmap",
+                "platform": "cuda",
+                "key_domain": "u64-dense",
+            },
+            "key_count": 500_000,
+        },
+        {
+            "answers": {
+                "key_domain": "byte-strings",
+                "membership": "checked-exact",
+            },
+            "key_count": 4096,
         },
     ]
     cases = preset_cases + extra_cases

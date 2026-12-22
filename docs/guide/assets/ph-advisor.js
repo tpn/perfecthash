@@ -286,11 +286,12 @@
     let cCpp;
     if (algorithm === "PhString" || algorithm === "PhPrefix") {
       const queryFn = algorithm === "PhPrefix" ? "PhPrefixLongest" : "PhStringFind";
+      const queryArg = algorithm === "PhPrefix" ? '{"alphabet", 8}' : '{"alpha", 5}';
       cCpp =
         `#include <PerfectHash/PhString.h>\n\n` +
         `PH_STRING_VIEW Vocab[] = {{"alpha", 5}, {"beta", 4}};\n` +
         `PPH_STRING_TABLE Table = PhStringCreate(Vocab, 2);\n` +
-        `uint32_t Id = ${queryFn}(Table, (PH_STRING_VIEW){"alphabet", 8});\n` +
+        `uint32_t Id = ${queryFn}(Table, (PH_STRING_VIEW)${queryArg});\n` +
         `// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\n` +
         `PhStringDestroy(Table);`;
     } else if (key_domain === "u128-wide") {
@@ -632,16 +633,6 @@
           rationale.push(
             "PhOnlineJitCreateTableFromDeviceKeys*Ex constructs a CompactPilot MPHF directly from device columns using CUB and cudaMallocAsync with zero PCIe key or table transfers."
           );
-        } else if (isCuda) {
-          solverId = "cpu-pilot";
-          runtimeId = priority === "scalar-latency" ? "cuda-nvrtc" : "cuda-runtime";
-          primaryHeader = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh";
-          cmakeProfile = "full";
-          docs.push("cuda-gpu.html", "algorithms.html");
-          examples.push("examples/cpp-console-online-cuda-nvrtc");
-          rationale.push(
-            "CompactPilot packs the MPHF to ~2.68 bits/key so Pilots (or the entire table) fit in GPU shared memory or L2 cache."
-          );
         } else if (lifecycle === "persistent-mmap") {
           solverId = "cpu-pilot";
           runtimeId = "mmap-view";
@@ -651,6 +642,16 @@
           examples.push("examples/persistent-columnar-and-elf");
           rationale.push(
             "Writing the immutable CompactPilot descriptor + Remap/Pilots + OrderedKeys image lets readers mmap and probe immediately with zero startup build or JIT."
+          );
+        } else if (isCuda) {
+          solverId = "cpu-pilot";
+          runtimeId = priority === "scalar-latency" ? "cuda-nvrtc" : "cuda-runtime";
+          primaryHeader = "PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh";
+          cmakeProfile = "full";
+          docs.push("cuda-gpu.html", "algorithms.html");
+          examples.push("examples/cpp-console-online-cuda-nvrtc");
+          rationale.push(
+            "CompactPilot packs the MPHF to ~2.68 bits/key so Pilots (or the entire table) fit in GPU shared memory or L2 cache."
           );
         } else {
           solverId = "cpu-pilot";
@@ -1008,6 +1009,9 @@
         const kNum = Number(kParam);
         if (Number.isFinite(kNum) && kNum >= 1 && kNum <= 4294967295) {
           state.key_count = Math.floor(kNum);
+          if (!params.get("key_count_band")) {
+            state.answers.key_count_band = bandForCount(state.key_count);
+          }
         }
       }
       const mParam = params.get("mode");

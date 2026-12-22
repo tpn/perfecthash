@@ -13,7 +13,7 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--BinaryOnly` | Output | Writes only `.pht1` + `:Info` metadata stream and CSV row (skips source/build file templates) |
 | `--NoFileIo` | Output | Solves in memory without writing `.pht1` or source files (pair with `--DisableCsvOutputFile` for zero writes) |
 | `--Compile` | Build | Compiles generated C output after creation (or combines with `--Jit` for LLVM JIT benchmarking) |
-| `--KeySizeInBytes=4|8` | Keys | Input `.keys` element width (8-bit files auto-downsize to $\le 32$ bits unless `--DisableImplicitKeyDownsizing` is set) |
+| `--KeySizeInBytes=4|8` | Keys | Input `.keys` element width (8-byte / 64-bit files auto-downsize to $\le 32$ bits unless `--DisableImplicitKeyDownsizing` is set) |
 | `--TryInferKeySizeFromKeysFilename` | Keys | Treats `*64.keys` filenames as 64-bit (`KeySizeInBytes=8`) |
 | `--SkipTestAfterCreate` | Create | Skips post-create verification and benchmark pass |
 | `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
