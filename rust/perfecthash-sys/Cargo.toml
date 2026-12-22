@@ -4,6 +4,8 @@ description = "Native PerfectHash OnlineJit bindings and bundled RawDog JIT"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# This field describes the Rust bindings. The package also includes
+# Apache-2.0 and other native code under the terms in licenses/.
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
@@ -17,8 +19,6 @@ include = [
     "build.rs", "LICENSE", "licenses/**", "README.md", "vendor/**",
 ]
 
-# The bindings use the workspace BSD license. Preserve the separate
-# terms of the native sources in the archive and in Cargo metadata.
 [package.metadata.perfecthash]
 bundled-source-notices = "licenses/THIRD-PARTY.txt"
 apache-2-0-files = [

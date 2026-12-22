@@ -140,8 +140,8 @@ jobs:
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
           (set -o pipefail; cargo +stable test --workspace 2>&1 | tee "$RUNNER_TEMP/sdk.log")
           nm -g --defined-only "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a" > "$RUNNER_TEMP/sdk.nm"
-          if grep -E ' T scalbn$' "$RUNNER_TEMP/sdk.nm"; then
-            grep -F 'avoid collisions with scalbn' "$RUNNER_TEMP/sdk.log"
+          if grep -E ' (scalbn|__ieee754_pow|__ieee754_sqrt)$' "$RUNNER_TEMP/sdk.nm"; then
+            grep -F 'defines fdlibm symbols' "$RUNNER_TEMP/sdk.log"
           fi
           # Check final executables, including a merged archive where the
           # NASM replacement is a member of Core itself.
@@ -632,9 +632,25 @@ jobs:
           if (ffi.parent / "build-scratch.tmp").exists():
               raise RuntimeError("Packaged an ignored scratch file")
           patch = "patch.crates-io.perfecthash-sys.path=" + json.dumps(ffi.parent.as_posix())
+          def test(manifest):
+              return ["cargo", "test", "--offline", "--manifest-path", manifest,
+                      "--config", patch]
+
           for manifest in (ffi, safe):
-              subprocess.run(["cargo", "test", "--offline", "--manifest-path", manifest,
-                              "--config", patch], check=True)
+              subprocess.run(test(manifest), check=True)
+
+          # Only the revision marker changes. The previous build must
+          # become stale even with a populated Cargo target directory.
+          marker = ffi.parent / "vendor/.perfecthash-source"
+          original = marker.read_bytes()
+          try:
+              marker.write_bytes(b"0" * 40)
+              result = subprocess.run(test(ffi), capture_output=True)
+              if not result.returncode or b"Stale PerfectHash sources" not in result.stderr:
+                  raise RuntimeError(f"Expected stale revision rejection: {result.stderr!r}")
+          finally:
+              marker.write_bytes(original)
+          subprocess.run(test(ffi), check=True)
       - name: Check the bundled generator and thread limits
         if: matrix.os == 'ubuntu-24.04'
         run: |
@@ -656,7 +672,11 @@ jobs:
           mkdir -p "$PERFECTHASH_LIB_DIR"
           cp "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR/"
           echo 'outside the SDK' > "$RUNNER_TEMP/isolated/libPerfectHashAsm.a"
-          PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB= cargo +stable test --workspace
+          (set -o pipefail; PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB= \
+            cargo +stable test --workspace 2>&1 | tee "$RUNNER_TEMP/isolated.log")
+          if grep -F 'avoid collisions with scalbn' "$RUNNER_TEMP/isolated.log"; then
+            exit 1
+          fi
           # The external archive must link with a host defining scalbn.
           cc -Iperfecthash-sys/vendor/include perfecthash-sys/tests/Threadpool.c "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a" \
             -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=get_nprocs,--wrap=pthread_key_create \

@@ -67,7 +67,9 @@ fn bundled(os: &str) -> (PathBuf, Vec<PathBuf>) {
         let vcs = manifest.join(".cargo_vcs_info.json");
         let vendor = manifest.join("vendor");
         if vcs.exists() {
-            let revision = std::fs::read_to_string(vendor.join(".perfecthash-source"))
+            let marker = vendor.join(".perfecthash-source");
+            watch(&marker);
+            let revision = std::fs::read_to_string(marker)
                 .expect("Run scripts/stage-vendor.py before packaging");
             let revision = revision.trim();
             let info = std::fs::read_to_string(&vcs).expect("Cannot read Cargo VCS metadata");
