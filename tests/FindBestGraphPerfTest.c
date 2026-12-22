@@ -375,12 +375,23 @@ ExpireAfterWinner(
         // check but before admission.  No timer callback is armed.
         //
 
-        Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
-        if (PhReserveProjectedAttempt(Graph->Context) ||
-            GraphShouldWeContinueTryingToSolve(Graph) ||
-            !StopSolving(Graph->Context) ||
-            WaitForSingleObject(Graph->Context->SolveTimeoutExpiredEvent,
-                                0) != WAIT_OBJECT_0) {
+        PPERFECT_HASH_CONTEXT Context = Graph->Context;
+        ULONG FixedAttempts = Context->FixedAttempts;
+
+        Context->SolveDeadlineMilliseconds = GetTickCount64();
+        Context->FixedAttempts = (ULONG)Context->Attempts;
+        if (GraphReserveAttempt(Context) || StopSolving(Context) ||
+            WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
+                WAIT_TIMEOUT) {
+            fprintf(stderr, "Completed budget misreported as timeout\n");
+            return E_UNEXPECTED;
+        }
+
+        Context->FixedAttempts = FixedAttempts;
+        if (GraphReserveAttempt(Context) ||
+            !StopSolving(Context) ||
+            WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
+                WAIT_OBJECT_0) {
             fprintf(stderr, "Expired attempt admitted or not signaled\n");
             return E_UNEXPECTED;
         }

@@ -1735,13 +1735,16 @@ GraphHasSolutionLimit(
 
 FORCEINLINE
 ULONGLONG
-PhReserveProjectedAttempt(
-    _Inout_ PPERFECT_HASH_CONTEXT Context
+PhTryReserveProjectedAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _Out_ PBOOLEAN Expired
     )
 {
     LONGLONG Previous;
     LONGLONG Finished;
     ULONGLONG Attempt;
+
+    *Expired = FALSE;
 
     //
     // Deliberately serialize only ticket allocation with the first
@@ -1753,24 +1756,24 @@ PhReserveProjectedAttempt(
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
 
     //
-    // Recheck the deadline while admitting the draw.  The graph
-    // publishes a timeout after we release the admission lock.
+    // Decide why admission closed while still holding the lock.
+    // A worker retiring at the budget must not infer a timeout
+    // from a later clock sample after dropping the lock.
     //
-
-    if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
-        (Context->SolveDeadlineMilliseconds &&
-         GetTickCount64() >= Context->SolveDeadlineMilliseconds)) {
-        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-        return 0;
-    }
 
     Previous = PhLoadSolverCounter(&Context->Attempts);
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
-    if ((GraphHasSolutionLimit(Context) &&
+    if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
+        (GraphHasSolutionLimit(Context) &&
          Finished >= Context->TargetNumberOfSolutions) ||
         (Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
-        (Context->MaxAttempts && Previous >= Context->MaxAttempts) ||
-        (!Finished && Previous >= Context->ResizeTableThreshold)) {
+        (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
+        Attempt = 0;
+    } else if (Context->SolveDeadlineMilliseconds &&
+               GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+        *Expired = TRUE;
+        Attempt = 0;
+    } else if (!Finished && Previous >= Context->ResizeTableThreshold) {
         Attempt = 0;
     } else {
         Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
@@ -1778,6 +1781,27 @@ PhReserveProjectedAttempt(
     LeaveCriticalSection(&Context->SolveLimitCriticalSection);
     return Attempt;
 }
+
+//
+// The reservation-only interface also serves shared-library clients.
+// Only the solver publishes the stop and timeout event.
+//
+
+FORCEINLINE
+ULONGLONG
+PhReserveProjectedAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    BOOLEAN Expired;
+
+    return PhTryReserveProjectedAttempt(Context, &Expired);
+}
+
+ULONGLONG
+GraphReserveAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
 
 #endif // !__CUDA_ARCH__
 

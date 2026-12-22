@@ -7001,18 +7001,16 @@ End:
 }
 
 
-static
 ULONGLONG
 GraphReserveAttempt(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
+    BOOLEAN Expired;
     ULONGLONG Attempt;
 
-    Attempt = PhReserveProjectedAttempt(Context);
-    if (!Attempt && Context->SolveDeadlineMilliseconds &&
-        !StopSolving(Context) &&
-        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+    Attempt = PhTryReserveProjectedAttempt(Context, &Expired);
+    if (Expired) {
         GraphExpireSolveDeadline(Context);
     }
     return Attempt;
