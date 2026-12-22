@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App.jsx";
+import { buildDirectoryKey, formatCommand } from "./command.js";
 import { createCommand, defaults } from "./pages/user/createCommand.js";
 
 const renderApp = (initialEntry) => {
@@ -19,9 +20,17 @@ afterEach(() => {
 });
 
 describe("PerfectHash UI", () => {
+  it("quotes assignment-like programs and compares Windows build directories", () => {
+    expect(formatCommand("dir=one/bin/PerfectHashCreate", ["./keys"]))
+      .toBe("'dir=one/bin/PerfectHashCreate' ./keys");
+    expect(buildDirectoryKey("C:\\Work\\Build", true)).toBe(buildDirectoryKey("c:/work/build/", true));
+    expect(buildDirectoryKey("Build", false)).not.toBe(buildDirectoryKey("build", false));
+  });
+
   it("keeps native paths usable with a POSIX command preview", () => {
     const form = { ...defaults, shell: "posix", keys: "sample.keys", output: "/tmp" };
     expect(createCommand(form).args.slice(0, 2)).toEqual(["./sample.keys", "/./tmp"]);
+    expect(createCommand({ ...form, output: "/" }).args[1]).toBe("/./.");
     expect(createCommand({ ...form, width: "infer", keys: "sample16.bin" }).error)
       .toMatch(/8 or 16 bits/);
     const keys = String.raw`C:\data\sample.keys`;

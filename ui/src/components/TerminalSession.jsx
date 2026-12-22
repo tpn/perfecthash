@@ -192,6 +192,7 @@ export default function TerminalSession({
         fontFamily: "Comic Mono NF, monospace",
         fontSize: 12,
         lineHeight: 1.3,
+        scrollback: 10000,
         disableStdin: true
       });
       fitAddon = new FitAddon();

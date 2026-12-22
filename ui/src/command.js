@@ -6,7 +6,8 @@ export function buildDirectoryKey(dir, windows) {
   const path = windows ? dir.replaceAll("\\", "/") : dir;
   const root = path.match(/^(?:[a-z]:\/|\/\/|\/)/i)?.[0] ?? "";
   const parts = path.slice(root.length).split("/").filter((part) => part && part !== ".");
-  return root + parts.join("/") || ".";
+  const key = root + parts.join("/") || ".";
+  return windows ? key.toLowerCase() : key;
 }
 
 // The runner passes argv directly to spawn. Quote only the copyable preview.
@@ -21,7 +22,8 @@ export function formatCommand(command, args, windows = false, pathCount = 0) {
     if (windows && value.startsWith("-") && value.includes(".")) return literal(value);
     return /^[a-zA-Z0-9_./:=+-]+$/.test(value) ? value : literal(value);
   };
-  const program = quote(command);
+  // A leading NAME=value is an assignment in a POSIX shell.
+  const program = !windows && command.includes("=") ? literal(command) : quote(command);
   const prefix = windows && program.startsWith("'") ? "& " : "";
   const words = args.map((arg, index) => {
     // Resolve even a new output directory against PowerShell's current location.

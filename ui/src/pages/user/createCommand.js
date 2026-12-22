@@ -72,7 +72,7 @@ export function createCommand(form) {
     if (!value) return placeholder;
     if (windows || /^(?:[a-z]:|\\\\)/i.test(value)) return value;
     // The native CSV path builder rejects trailing directory separators.
-    if (directory) value = value.replace(/\/+$/, "") || "/";
+    if (directory) value = value.replace(/\/+$/, "") || "/./.";
     if (value.indexOf("/", 1) >= 0) return value;
     return value.startsWith("/") ? "/." + value : "./" + value;
   };
