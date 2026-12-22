@@ -9,14 +9,17 @@ Module Name:
 
 Abstract:
 
-    Specialize an offline classifier for one static IPv4 rule set.
-    Write its compile-time constants and the contents of array entry zero.
+    Emit a runtime table image for the XDP classifier. The same program
+    accepts new rule sets without recompilation.
 
 --*/
 
 #include <PerfectHash/PerfectHashOnlineJit.h>
+#include <linux/bpf.h>
+#include "table.h"
 
 #include <algorithm>
+#include <charconv>
 #include <csignal>
 #include <cstdint>
 #include <cerrno>
@@ -45,25 +48,62 @@ void Check(int32_t Code)
     }
 }
 
-std::vector<uint32_t> ReadKeys(const char *Path)
+uint32_t Decode(const uint8_t *Bytes)
 {
+    return (uint32_t(Bytes[0]) << 24) | (uint32_t(Bytes[1]) << 16) |
+           (uint32_t(Bytes[2]) << 8) | Bytes[3];
+}
+
+struct WideRule {
+    uint32_t Words[4];
+    uint32_t Action;
+
+    uint64_t Fold() const
+    {
+        return XdpFold(Words[0], Words[1], Words[2], Words[3]);
+    }
+};
+
+// Keep the full wide keys in input order. Sorting their projections
+// independently detects aliases before the solver sees a duplicate.
+template<typename Key>
+std::vector<Key> ReadKeys(const char *Path, uint32_t Kind,
+                          std::vector<WideRule> &Rules)
+{
+    constexpr bool Wide = sizeof(Key) == 8;
+    const size_t Size = Wide ? (Kind == XDP_FLOW ? 14 : 17) : 4;
     std::ifstream File(Path, std::ios::binary);
-    std::vector<uint32_t> Keys;
-    uint8_t Bytes[4];
-    while (File.read(reinterpret_cast<char *>(Bytes), sizeof(Bytes))) {
-        if (Keys.size() == 5000000) {
-            throw std::length_error("at most five million IPv4 rules");
+    std::vector<Key> Keys;
+    uint8_t Bytes[17];
+    while (File.read(reinterpret_cast<char *>(Bytes), Size)) {
+        if (Keys.size() == XDP_MAX_SLOTS) {
+            throw std::length_error("at most five million rules");
         }
-        Keys.push_back((uint32_t(Bytes[0]) << 24) |
-                       (uint32_t(Bytes[1]) << 16) |
-                       (uint32_t(Bytes[2]) << 8) | Bytes[3]);
+        if constexpr (Wide) {
+            if (Kind == XDP_FLOW && Bytes[12] != 6 && Bytes[12] != 17) {
+                throw std::invalid_argument("expected a TCP or UDP rule");
+            }
+            const auto Action = Bytes[Size - 1];
+            if (Action != XDP_DROP && Action != XDP_PASS && Action != XDP_TX) {
+                throw std::invalid_argument("invalid XDP action");
+            }
+            WideRule Rule{{Decode(Bytes), Decode(Bytes + 4), Decode(Bytes + 8),
+                           Kind == XDP_FLOW ? Bytes[12] : Decode(Bytes + 12)},
+                          Action};
+            Rules.push_back(Rule);
+            Keys.push_back(Rule.Fold());
+        } else {
+            Keys.push_back(Decode(Bytes));
+        }
     }
     if (File.bad() || !File.eof() || File.gcount() || Keys.size() < 2) {
-        throw std::runtime_error("invalid IPv4 fixture");
+        throw std::runtime_error(Wide ? "invalid wide fixture" :
+                                        "invalid IPv4 fixture");
     }
     std::sort(Keys.begin(), Keys.end());
     if (std::adjacent_find(Keys.begin(), Keys.end()) != Keys.end()) {
-        throw std::invalid_argument("duplicate address");
+        throw std::invalid_argument(Wide ? "duplicate or folded collision" :
+                                           "duplicate address");
     }
     return Keys;
 }
@@ -182,23 +222,34 @@ public:
     }
 };
 
-void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
-          const char *Header, const char *Output)
+template<typename Key>
+void Emit(bool Pilot, uint32_t Kind, const char *Input, const char *Report,
+          const char *Output, uint64_t Seed)
 {
+    constexpr bool Wide = sizeof(Key) == 8;
+    constexpr size_t KeyWords = Wide ? 4 : 1;
+    std::vector<WideRule> Rules;
+    const auto Keys = ReadKeys<Key>(Input, Kind, Rules);
     PH_ONLINE_JIT_CONTEXT *Context{};
     Check(PhOnlineJitOpen(&Context));
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
         Owner(Context, PhOnlineJitClose);
     Check(PhOnlineJitSetMaxConcurrency(Context, 1));
-    Check(PhOnlineJitSetDeterministicRngSeed(Context, 43, 1));
+    Check(PhOnlineJitSetDeterministicRngSeed(Context, Seed, 1));
 
     PH_ONLINE_JIT_TABLE *Table{};
     const uint32_t Mode = Pilot ? PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
                                 : PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
     const uint32_t Flags = Mode | PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
         (Pilot ? 0 : PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16);
-    Check(PhOnlineJitCreateTable32Ex(Context, PhOnlineJitHashXorShiftMultiplyRX,
-                                     Keys.data(), Keys.size(), Flags, &Table));
+    constexpr auto Hash = PhOnlineJitHashXorShiftMultiplyRX;
+    if constexpr (Wide) {
+        Check(PhOnlineJitCreateTable64Ex(Context, Hash, Keys.data(), Keys.size(),
+                                         Flags, &Table));
+    } else {
+        Check(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(), Keys.size(),
+                                         Flags, &Table));
+    }
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Release(Table, PhOnlineJitReleaseTable);
 
@@ -212,96 +263,129 @@ void Emit(bool Pilot, const std::vector<uint32_t> &Keys,
         Free(Data, PhOnlineJitFreeCudaTableData);
     const auto &Info = D.Info;
     if (D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
-        D.Flags != Mode || Info.KeySizeInBytes != 4 ||
+        D.Flags != Mode || Info.KeySizeInBytes != sizeof(Key) ||
         Info.NumberOfKeys != Keys.size() || Bytes != D.TableDataSizeInBytes ||
-        !Bytes || Bytes > (1u << 27) || Info.AssignedElementSizeInBytes !=
-            (Pilot ? 1u : 4u)) {
+        !Data || !Bytes || Bytes > sizeof(RULE_SET::Words) ||
+        Info.AssignedElementSizeInBytes != (Pilot ? 1u : 4u)) {
         throw std::runtime_error("unsupported table representation");
     }
-    if (Pilot) {
-        if (!D.NumParts || !Info.HashMask ||
-            uint64_t(D.NumParts) * Info.HashMask + 4ull * D.RemapCount != Bytes ||
-            uint64_t(D.NumParts) * D.SlotsPerPart != Keys.size() + D.RemapCount ||
-            Keys.size() + D.RemapCount > UINT32_MAX) {
-            throw std::runtime_error("unexpected CompactPilot dimensions");
-        }
-    } else if (Info.HashFunctionId != PhOnlineJitHashXorShiftMultiplyRX ||
-               uint64_t(D.SecondOffset) + Info.HashMask >= Bytes / 4) {
-        throw std::runtime_error("unexpected Chm01 representation");
+    // XdpValid checks dimensions in padded words. Also verify the
+    // exact unpadded byte count before copying the exported index.
+    if (Pilot ? uint64_t(D.NumParts) * Info.HashMask +
+                    4ull * D.RemapCount != Bytes
+              : Bytes % 4 != 0) {
+        throw std::runtime_error("unexpected index length");
     }
 
-    // A zero count denotes an uninitialized map. Pad the pilot byte
-    // array to the next word before the verification keys.
-    const size_t Words = (Bytes + 3) / 4;
-    std::vector<uint32_t> Image(2 + Words + Keys.size());
-    Image[0] = static_cast<uint32_t>(Keys.size());
-    Image[1] = static_cast<uint32_t>(Words);
-    std::memcpy(Image.data() + 2, Data, Bytes);
+    XDP_HEADER Header{};
+    Header.Count = static_cast<uint32_t>(Keys.size());
+    Header.IndexWords = static_cast<uint32_t>((Bytes + 3) / 4);
+    Header.Magic = XDP_MAGIC;
+    Header.Algorithm = Pilot ? XDP_PILOT : XDP_CHM;
+    Header.HashId = Info.HashFunctionId;
+    Header.Kind = Kind;
+    Header.Bank2 = D.SecondOffset;
+    Header.Parts = D.NumParts;
+    Header.Buckets = Pilot ? Info.HashMask : 0;
+    Header.Slots = D.SlotsPerPart;
+    Header.Remaps = D.RemapCount;
+    Header.Seed1 = Info.Seed1;
+    Header.Seed2 = Info.Seed2;
+    Header.Seed3 = Info.Seed3;
+    Header.Seed4 = Info.Seed4;
+    Header.Mask1 = Info.HashMask;
+    Header.Mask2 = Info.IndexMask;
+    Header.MaxVertices = XDP_MAX_VERTICES;
+    Header.MaxSlots = XDP_MAX_SLOTS;
+    Header.MaxRemaps = XDP_MAX_REMAPS;
+    Header.DownsizeBitmap = Info.DownsizeBitmap;
+    if (!XdpValid(&Header)) {
+        throw std::runtime_error("unsupported XDP table geometry");
+    }
+
+    // Round the index up to a whole word. The kernel loader pads the
+    // compact image to the fixed map capacity before publishing it.
+    constexpr size_t HeaderWords = sizeof(Header) / sizeof(uint32_t);
+    const size_t KeyBase = HeaderWords + Header.IndexWords;
+    const size_t ActionBase = KeyBase + KeyWords * Keys.size();
+    std::vector<uint32_t> Image(ActionBase + Keys.size());
+    std::memcpy(Image.data(), &Header, sizeof(Header));
+    std::memcpy(Image.data() + HeaderWords, Data, Bytes);
     std::vector<bool> Seen(Keys.size());
-    for (auto Key : Keys) {
+    for (size_t Index = 0; Index < Keys.size(); ++Index) {
         uint32_t Slot{};
-        Check(PhOnlineJitIndex32(Table, Key, &Slot));
+        if constexpr (Wide) {
+            Check(PhOnlineJitIndex64(Table, Rules[Index].Fold(), &Slot));
+        } else {
+            Check(PhOnlineJitIndex32(Table, Keys[Index], &Slot));
+        }
         if (Slot >= Keys.size() || Seen[Slot]) {
             throw std::logic_error("non-unique member slot");
         }
         Seen[Slot] = true;
-        Image[2 + Words + Slot] = Key;
+        if constexpr (Wide) {
+            std::copy_n(Rules[Index].Words, KeyWords,
+                        Image.data() + KeyBase + KeyWords * Slot);
+            Image[ActionBase + Slot] = Rules[Index].Action;
+        } else {
+            Image[KeyBase + Slot] = Keys[Index];
+            Image[ActionBase + Slot] = XDP_DROP;
+        }
     }
 
-    std::ostringstream Constants;
-    Constants.exceptions(std::ios::badbit | std::ios::failbit);
-    Constants << "/*++\nCopyright (c) 2026 Trent Nelson\n"
-              << "SPDX-License-Identifier: Apache-2.0\n--*/\n";
-    auto Define = [&](const char *Name, uint32_t Value) {
-        Constants << "#define " << Name << ' ' << Value << "U\n";
-    };
-    Define("USE_PILOT", Pilot);
-    Define("RULE_COUNT", static_cast<uint32_t>(Keys.size()));
-    Define("INDEX_WORDS", static_cast<uint32_t>(Words));
-    Define("SEED_ONE", Info.Seed1);
-    Define("SEED_TWO", Info.Seed2);
-    if (Pilot) {
-        Define("PARTS", D.NumParts);
-        Define("BUCKETS", Info.HashMask);
-        Define("SLOTS", D.SlotsPerPart);
-        Define("REMAPS", D.RemapCount);
-    } else {
-        Define("SHIFT", Info.Seed3 & 31);
-        Define("FIRST_XOR", (Info.Seed3 >> 8) & 31);
-        Define("SECOND_XOR", (Info.Seed3 >> 16) & 31);
-        Define("HASH_MASK", Info.HashMask);
-        Define("SECOND_OFFSET", D.SecondOffset);
-        Define("INDEX_MASK", Info.IndexMask);
-    }
-    const auto Text = Constants.str();
-    StagedFile Definitions(Header, Text.data(), Text.size());
+    std::ostringstream Summary;
+    Summary.exceptions(std::ios::badbit | std::ios::failbit);
+    Summary << "rules=" << Header.Count << '\n'
+            << "parts=" << Header.Parts << '\n'
+            << "index_words=" << Header.IndexWords << '\n'
+            << "seed1=" << Header.Seed1 << '\n'
+            << "seed2=" << Header.Seed2 << '\n';
+    const auto Text = Summary.str();
+    StagedFile Description(Report, Text.data(), Text.size());
     StagedFile Map(Output, Image.data(), Image.size() * 4);
-    if (Definitions.SameDestination(Map)) {
+    if (Description.SameDestination(Map)) {
         throw std::invalid_argument("expected distinct output files");
     }
     // A final name may be replaced immediately after link(). Never
     // unlink a published path, even when the second link fails.
     Map.CheckParent();
-    Definitions.Publish();
+    Description.Publish();
     Map.Publish();
-    Definitions.CheckParent();
+    Description.CheckParent();
     std::cout << "rules=" << Keys.size() << " index_bytes=" << Bytes
-              << " map_value_bytes=" << Image.size() * 4 << '\n';
+              << " image_bytes=" << Image.size() * 4 << '\n';
 }
 
 } // namespace
 
 int main(int argc, char **argv)
 try {
-    if (argc != 5 || (std::string(argv[1]) != "pilot" &&
-                      std::string(argv[1]) != "chm")) {
-        throw std::invalid_argument("usage: emit-ipv4 chm|pilot keys header map");
+    const std::string Mode = argc > 1 ? argv[1] : "";
+    if ((argc != 5 && argc != 6) ||
+        (Mode != "pilot" && Mode != "chm" && Mode != "dest" &&
+         Mode != "ipv6" && Mode != "flow")) {
+        throw std::invalid_argument(
+            "usage: emit-ipv4 chm|pilot|dest|ipv6|flow keys report map [seed]");
+    }
+    uint64_t Seed = 43;
+    if (argc == 6) {
+        const auto End = argv[5] + std::strlen(argv[5]);
+        const auto Result = std::from_chars(argv[5], End, Seed);
+        if (Result.ec != std::errc{} || Result.ptr != End) {
+            throw std::invalid_argument("expected an unsigned decimal seed");
+        }
     }
     // Let stdio report EFBIG so staging can remove partial outputs.
     if (std::signal(SIGXFSZ, SIG_IGN) == SIG_ERR) {
         throw std::runtime_error("cannot handle file size limits");
     }
-    Emit(std::string(argv[1]) == "pilot", ReadKeys(argv[2]), argv[3], argv[4]);
+    if (Mode == "ipv6" || Mode == "flow") {
+        Emit<uint64_t>(true, Mode == "ipv6" ? XDP_IPV6 : XDP_FLOW,
+                       argv[2], argv[3], argv[4], Seed);
+    } else {
+        Emit<uint32_t>(Mode != "chm", Mode == "dest" ? XDP_DEST : XDP_SOURCE,
+                       argv[2], argv[3], argv[4], Seed);
+    }
     if (!std::cout.flush()) {
         throw std::runtime_error("failed to write XDP report");
     }

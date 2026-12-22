@@ -34,15 +34,44 @@ function(xdp_failure path reason detail)
                  "\n${path}: ${reason}\n${detail}")
 endfunction()
 
+# Clang -H prints one line per header, prefixed by dots for its depth.
+# Read each path separately. Unmatched brackets break CMake lists.
+function(xdp_track_headers trace)
+    string(APPEND trace "\n")
+    while(NOT trace STREQUAL "")
+        string(FIND "${trace}" "\n" end)
+        string(SUBSTRING "${trace}" 0 ${end} line)
+        math(EXPR next "${end} + 1")
+        string(SUBSTRING "${trace}" ${next} -1 trace)
+        if(NOT line MATCHES "^[.]+ (.+)$")
+            continue()
+        endif()
+        get_filename_component(header "${CMAKE_MATCH_1}" ABSOLUTE
+                               BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+        if(NOT EXISTS "${header}" OR IS_DIRECTORY "${header}")
+            continue()
+        endif()
+        if(header MATCHES "[][]")
+            # configure_file registers the dependency without passing
+            # this path through the CMAKE_CONFIGURE_DEPENDS list.
+            string(SHA256 id "${header}")
+            configure_file("${header}" "${probe}-${id}.h" COPYONLY)
+        else()
+            string(REPLACE ";" "\;" header "${header}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${header}")
+        endif()
+    endwhile()
+endfunction()
+
 # A successful compiler probe also supplies the two compatible object tools.
 function(xdp_probe tool path)
     set(valid FALSE PARENT_SCOPE)
     if(tool STREQUAL "clang")
         file(REMOVE "${probe}.o")
-        execute_process(COMMAND "${path}" -target bpf -O2 -g -Wall -Werror
+        execute_process(COMMAND "${path}" -target bpf -O2 -g -H -Wall -Werror
                                 -Werror=declaration-after-statement
                                 -iquote "${BPF_INCLUDE}" ${uapi_flags} ${arch_flags}
-                                -include "${probe}.h" -c "${classifier}" -o "${probe}.o"
+                                -c "${classifier}" -o "${probe}.o"
                         RESULT_VARIABLE status ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.o")
             xdp_failure("${path}" "classifier compilation failed (${status})" "${detail}")
@@ -65,6 +94,7 @@ function(xdp_probe tool path)
         if(NOT copy)
             return()
         endif()
+        xdp_track_headers("${detail}")
         set(dump "${dump}" PARENT_SCOPE)
         set(copy "${copy}" PARENT_SCOPE)
     elseif(tool STREQUAL "llvm-objdump")
@@ -77,7 +107,8 @@ function(xdp_probe tool path)
         endif()
     else()
         file(REMOVE "${probe}.bin")
-        execute_process(COMMAND "${path}" --dump-section "xdp=${probe}.bin" "${probe}.o"
+        execute_process(COMMAND "${path}" --dump-section "xdp=${probe}.bin"
+                                "${probe}.o" "${probe}.copy.o"
                         RESULT_VARIABLE status OUTPUT_QUIET ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.bin")
             xdp_failure("${path}" "XDP extraction failed (${status})" "${detail}")
@@ -336,26 +367,13 @@ else()
 endif()
 set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/networking-bpf")
 # Exercise the same headers, map declaration and XDP section as replay.
-# These constants describe a small CompactPilot layout for compilation only.
 set(classifier "${CMAKE_CURRENT_LIST_DIR}/classifier.bpf.c")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${classifier}")
-file(WRITE "${probe}.h" [=[/*++
-Copyright (c) 2026 Trent Nelson
-SPDX-License-Identifier: Apache-2.0
---*/
-#define USE_PILOT 1U
-#define RULE_COUNT 1001U
-#define INDEX_WORDS 81U
-#define SEED_ONE 3947884424U
-#define SEED_TWO 3127504016U
-#define PARTS 1U
-#define BUCKETS 279U
-#define SLOTS 1012U
-#define REMAPS 11U
-]=])
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${classifier}" "${CMAKE_CURRENT_LIST_DIR}/table.h")
 xdp_find(compiler clang "${BPF_CLANG}" "" "")
 if(NOT compiler)
     get_property(errors DIRECTORY PROPERTY NETWORKING_XDP_ERRORS)
     message(FATAL_ERROR "Need BPF_CLANG with the BPF target, BPF_OBJDUMP and BPF_OBJCOPY"
             "${errors}")
 endif()
+configure_file("${probe}.o" "${CMAKE_CURRENT_BINARY_DIR}/classifier.o" COPYONLY)

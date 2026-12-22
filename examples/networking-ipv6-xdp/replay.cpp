@@ -32,6 +32,8 @@ Abstract:
 #include <utility>
 #include <vector>
 
+#include "table.h"
+
 namespace {
 
 using Bytes = std::vector<uint8_t>;
@@ -53,14 +55,19 @@ Bytes Read(const char *Path, std::streamoff Limit = 256 * 1024 * 1024)
 constexpr size_t FrameSize = 34;
 constexpr size_t WithPayload = FrameSize + 8;
 constexpr size_t FullFrame = WithPayload + 256;
-constexpr uint64_t Handle = 1;
+constexpr size_t FrameCapacity = 2048;
+constexpr uint64_t ActiveHandle = 1;
+constexpr uint64_t InnerHandle = 2;
+constexpr uint64_t CounterHandle = 3;
+std::array<uint64_t, 4> Counters{};
+static_assert(sizeof(Counters) == sizeof(VERDICTS));
 Bytes Image;
 uint8_t *Frame;
 size_t Length;
 bool Missing;
 alignas(16) std::array<uint8_t, UBPF_EBPF_STACK_SIZE> Stack;
 
-bool Contains(const uint8_t *Base, size_t Size, uint64_t Address, uint64_t Count)
+bool Contains(const void *Base, size_t Size, uint64_t Address, uint64_t Count)
 {
     return Count <= Size && Address - uintptr_t(Base) <= Size - Count;
 }
@@ -68,44 +75,102 @@ bool Contains(const uint8_t *Base, size_t Size, uint64_t Address, uint64_t Count
 bool Bounds(void *, uint64_t Address, uint64_t Count)
 {
     return Contains(Image.data(), Image.size(), Address, Count) ||
+           Contains(Counters.data(), sizeof(Counters), Address, Count) ||
            Contains(Frame, Length, Address, Count);
 }
 
 uint64_t Relocate(void *, const uint8_t *, uint64_t, const char *Name,
                   uint64_t, uint64_t)
 {
-    return std::strcmp(Name, "Rules") == 0 ? Handle : 0;
+    if (!std::strcmp(Name, "Active")) {
+        return ActiveHandle;
+    }
+    return !std::strcmp(Name, "Counters") ? CounterHandle : 0;
 }
 
 uint64_t Lookup(uint64_t Map, uint64_t Key, uint64_t, uint64_t, uint64_t)
 {
     uint32_t Index;
-    if (Missing || Map != Handle ||
-        !Contains(Stack.data(), Stack.size(), Key, sizeof(Index))) {
+    if (!Contains(Stack.data(), Stack.size(), Key, sizeof(Index))) {
         return 0;
     }
     std::memcpy(&Index, reinterpret_cast<const void *>(Key), sizeof(Index));
-    return Index == 0 ? uintptr_t(Image.data()) : 0;
+    if (Index != 0) {
+        return 0;
+    }
+    if (Map == CounterHandle) {
+        return uintptr_t(Counters.data());
+    }
+    if (Map == ActiveHandle) {
+        return Missing ? 0 : InnerHandle;
+    }
+    return Map == InnerHandle ? uintptr_t(Image.data()) : 0;
 }
 
-void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
+XDP_HEADER ReadHeader()
 {
-    if (Input.size() % 4 || Input.size() < 8) {
-        throw std::runtime_error("invalid input");
-    }
-    uint32_t Header[2];
+    XDP_HEADER Header;
     if (Image.size() < sizeof(Header)) {
         throw std::invalid_argument("short map header");
     }
-    std::memcpy(Header, Image.data(), sizeof(Header));
-    const uint32_t RuleCount = Header[0];
-    const uint32_t IndexWords = Header[1];
-    if (RuleCount != Input.size() / 4) {
-        throw std::invalid_argument("rule count mismatch");
-    }
-    if (!IndexWords ||
-        Image.size() != sizeof(Header) + 4ull * IndexWords + Input.size()) {
+    std::memcpy(&Header, Image.data(), sizeof(Header));
+    if (!XdpValid(&Header) || Image.size() != XdpImageBytes(&Header)) {
         throw std::invalid_argument("invalid map size");
+    }
+    return Header;
+}
+
+uint64_t Execute(ubpf_vm *Vm, size_t Size)
+{
+    Length = Size;
+    xdp_md Context{};
+    Context.data = static_cast<uint32_t>(uintptr_t(Frame));
+    Context.data_end = Context.data + static_cast<uint32_t>(Size);
+    uint64_t Actual{};
+    if (ubpf_exec_ex(Vm, &Context, sizeof(Context), &Actual,
+                     Stack.data(), Stack.size()) != 0) {
+        throw std::runtime_error("uBPF execution failed");
+    }
+    return Actual;
+}
+
+void ReplayPackets(ubpf_vm *Vm, const Bytes &Input)
+{
+    // Each record holds a little-endian length and verdict followed by
+    // exactly that many packet bytes. Expose only those bytes to uBPF.
+    size_t Checks = 0;
+    for (size_t Pos = 0; Pos < Input.size(); ++Checks) {
+        uint32_t Record[2];
+        if (Input.size() - Pos < sizeof(Record)) {
+            throw std::invalid_argument("short packet header");
+        }
+        std::memcpy(Record, Input.data() + Pos, sizeof(Record));
+        Pos += sizeof(Record);
+        const auto Size = Record[0];
+        const auto Expected = Record[1];
+        if (Size > FrameCapacity || Size > Input.size() - Pos ||
+            (Expected != XDP_PASS && Expected != XDP_DROP && Expected != XDP_TX)) {
+            throw std::invalid_argument("invalid packet fixture");
+        }
+        std::memcpy(Frame, Input.data() + Pos, Size);
+        Pos += Size;
+        auto After = Counters;
+        ++After[Expected];
+        if (Execute(Vm, Size) != Expected || Counters != After) {
+            throw std::runtime_error("unexpected verdict or counters at packet " +
+                                     std::to_string(Checks));
+        }
+    }
+    std::cout << "packet_checks=" << Checks << '\n';
+}
+
+void Replay(ubpf_vm *Vm, XDP_HEADER Header, const Bytes &Input, bool AllHits)
+{
+    if (Header.Kind != XDP_SOURCE || Input.size() % 4 || Input.size() < 8) {
+        throw std::runtime_error("invalid input");
+    }
+    if (Header.Count != Input.size() / 4) {
+        throw std::invalid_argument("rule count mismatch");
     }
     std::vector<uint32_t> Keys;
     for (size_t Pos = 0; Pos < Input.size(); Pos += 4) {
@@ -126,13 +191,7 @@ void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
         for (unsigned I = 0; I < 4; ++I) {
             Frame[26 + I] = static_cast<uint8_t>(Key >> (24 - I * 8));
         }
-        Length = Size;
-        xdp_md Context{};
-        Context.data = static_cast<uint32_t>(uintptr_t(Frame));
-        Context.data_end = Context.data + static_cast<uint32_t>(Size);
-        uint64_t Actual{};
-        if (ubpf_exec_ex(Vm, &Context, sizeof(Context), &Actual,
-                         Stack.data(), Stack.size()) != 0 || Actual != Expected) {
+        if (Execute(Vm, Size) != Expected) {
             throw std::runtime_error("unexpected verdict for " +
                                      std::to_string(Key));
         }
@@ -199,14 +258,38 @@ void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
     Missing = true;
     Run(Hit, FrameSize, XDP_PASS);
     Missing = false;
-    // A different nonzero count must also pass a known member. Exercise
-    // each compiled guard independently with the original data intact.
-    for (auto &Field : Header) {
-        ++Field;
-        std::memcpy(Image.data(), Header, sizeof(Header));
+    // Check both consumers of the same bytes. Invalid geometry must
+    // fail open in the classifier and fail validation in the reader.
+    auto Reject = [&] {
+        std::memcpy(Image.data(), &Header, sizeof(Header));
         Run(Hit, FrameSize, XDP_PASS);
-        --Field;
+        try {
+            ReadHeader();
+        } catch (const std::invalid_argument &) {
+            return;
+        }
+        throw std::runtime_error("accepted malformed XDP header");
+    };
+    for (auto Field : {&Header.Count, &Header.IndexWords, &Header.Magic,
+                       &Header.Algorithm, &Header.Kind, &Header.HashId,
+                       &Header.MaxVertices, &Header.MaxSlots,
+                       &Header.MaxRemaps, &Header.Reserved}) {
+        const auto Saved = *Field;
+        *Field = UINT32_MAX;
+        Reject();
+        *Field = Saved;
     }
+    // Keep both the file size and the key count intact. Each fixture
+    // exercises its own bank or pilot constraints independently.
+    for (auto Field : {&Header.Bank1, &Header.Bank2, &Header.Parts,
+                       &Header.Buckets, &Header.Slots, &Header.Remaps,
+                       &Header.Mask1, &Header.Mask2}) {
+        *Field ^= 1;
+        Reject();
+        *Field ^= 1;
+    }
+    Header.DownsizeBitmap = 1;
+    Reject();
     std::fill(Image.begin(), Image.end(), 0);
     Run(0, FrameSize, XDP_PASS);
     std::cout << "checks=" << Checks << " verified_misses=" << Misses << '\n';
@@ -215,23 +298,23 @@ void Replay(ubpf_vm *Vm, const Bytes &Input, bool AllHits)
 // The XDP context has 32-bit data pointers. A hint never replaces an
 // existing page, even if another thread takes the address first.
 struct Unmap {
-    void operator()(uint8_t *Ptr) const { munmap(Ptr, FullFrame); }
+    void operator()(uint8_t *Ptr) const { munmap(Ptr, FrameCapacity); }
 };
 
 using Region = std::unique_ptr<uint8_t, Unmap>;
 constexpr uintptr_t Stride = 0x10000000;
-constexpr uintptr_t Last = UINT32_MAX - FullFrame;
+constexpr uintptr_t Last = UINT32_MAX - FrameCapacity;
 
 Region TryPage(uintptr_t Hint)
 {
-    auto Base = mmap(reinterpret_cast<void *>(Hint), FullFrame,
+    auto Base = mmap(reinterpret_cast<void *>(Hint), FrameCapacity,
                      PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
                      -1, 0);
     if (Base == MAP_FAILED) {
         return {};
     }
     if (!Base || uintptr_t(Base) > Last) {
-        munmap(Base, FullFrame);
+        munmap(Base, FrameCapacity);
         return {};
     }
     return Region(static_cast<uint8_t *>(Base));
@@ -256,7 +339,7 @@ Region FindGap(std::istream &Maps, ProbeType Probe = TryPage)
         if (!(Range >> std::hex >> Start >> Dash >> End) || Dash != '-') {
             continue;
         }
-        while (Next <= Last && Start >= Next + FullFrame) {
+        while (Next <= Last && Start >= Next + FrameCapacity) {
             if (auto Page = Probe(Next)) {
                 return Page;
             }
@@ -294,9 +377,12 @@ try {
     const bool Reserve = MissingHint ||
         (argc == 5 && !std::strcmp(argv[4], "--reserve-hints"));
     const bool AllHits = argc == 5 && !std::strcmp(argv[4], "--all-hits");
-    if (argc != 4 && !Reserve && !AllHits) {
+    const bool Packets = argc == 5 && !std::strcmp(argv[4], "--packets");
+    if (argc != 4 && !Reserve && !AllHits && !Packets) {
         throw std::invalid_argument(
-            "usage: replay-ipv4 elf map keys [--reserve-hints|--test-missing-hint|--all-hits]");
+            "usage: replay-ipv4 elf map keys "
+            "[--reserve-hints|--test-missing-hint|--all-hits] "
+            "or replay-ipv4 elf map packets --packets");
     }
     std::unique_ptr<ubpf_vm, decltype(&ubpf_destroy)>
         Vm(ubpf_create(), ubpf_destroy);
@@ -344,7 +430,7 @@ try {
             }
             auto Page = TryPage(Hint);
             if (uintptr_t(Page.get()) == Hint) {
-                std::memset(Page.get(), 0xA5, FullFrame);
+                std::memset(Page.get(), 0xA5, FrameCapacity);
                 Reservations.push_back(std::move(Page));
             }
         }
@@ -364,7 +450,12 @@ try {
         }
         Frame = Mapping.get();
         Image = Read(argv[2]);
-        Replay(Vm.get(), Read(argv[3], 5000000 * 4), AllHits);
+        const auto Header = ReadHeader();
+        if (Packets) {
+            ReplayPackets(Vm.get(), Read(argv[3]));
+        } else {
+            Replay(Vm.get(), Header, Read(argv[3], XDP_MAX_SLOTS * 4), AllHits);
+        }
         Frame = nullptr;
     };
     Exercise(MapFrame());
@@ -374,7 +465,7 @@ try {
         Exercise(FindGap(Unavailable));
     }
     for (const auto &Page : Reservations) {
-        if (!std::all_of(Page.get(), Page.get() + FullFrame,
+        if (!std::all_of(Page.get(), Page.get() + FrameCapacity,
                          [](uint8_t Byte) { return Byte == 0xA5; })) {
             throw std::runtime_error("replay disturbed a reserved frame page");
         }
