@@ -1,6 +1,6 @@
 # Agent & Automation Integration {#sec-agent-guide}
 
-The PerfectHash Configuration Advisor is designed from the ground up so **AI coding agents, CI pipelines, and browser automations** can query the exact same decision model that powers the human web UI (@sec-advisor), without scraping prose or guessing CLI flag combinations.
+The PerfectHash Configuration Advisor is designed from the ground up so **AI coding agents, CI pipelines, and browser automations** can query the exact same decision model that powers the human web UI ([Configuration Advisor](advisor.qmd)), without scraping prose or guessing CLI flag combinations.
 
 ## Four ways an agent can drive the advisor
 

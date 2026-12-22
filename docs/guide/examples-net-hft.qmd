@@ -1,0 +1,76 @@
+# Networking, HFT & FPGA RTL
+
+Packet classification, low-latency market-data routing, and hardware FPGA pipelines demand **deterministic, branch-free worst-case latency**—no open-addressing probe chains, no hash-bucket linked lists, and strict full-width key verification so unknown routes or symbols never alias active entries.
+
+::: {.callout-tip}
+## Open in Configuration Advisor
+- IPv6 / eBPF XDP 128-bit routing preset: [`advisor.html?preset=ipv6-xdp-routing`](advisor.html?preset=ipv6-xdp-routing)
+- HFT 64-bit ticker routing preset: [`advisor.html?preset=hft-ticker-routing`](advisor.html?preset=hft-ticker-routing)
+- SystemVerilog FPGA RTL preset: [`advisor.html?preset=fpga-verilog-router`](advisor.html?preset=fpga-verilog-router)
+:::
+
+## 1. IPv6 Longest-Prefix Match & eBPF / XDP (`examples/networking-ipv6-xdp`)
+
+Linux eBPF/XDP programs run inside the kernel packet path under strict verifier bounds on instruction count, loop termination, and memory bounds. `examples/networking-ipv6-xdp` demonstrates how to compile real RouteViews IPv6 RIB snapshots (or synthetic test FIBs) into verifier-friendly static perfect hash tables:
+
+1. Decode big-endian 128-bit IPv6 prefixes into host-order `PH_KEY128{Low, High}` words so adjacent prefixes stay numerically ordered.
+2. Run injective 128→32 projection (`PhDownsizeKeys128`, see [Key Widths & Downsizing](key-widths.qmd)) and solve an offline bipartite/FastRange CHM table.
+3. Emit bounded C lookup tables (`classifier.bpf.c`) that perform two constant-offset table loads plus an exact 16-byte rule check—eliminating variable-length hash bucket walks inside `XDP_DROP` / `XDP_REDIRECT` programs.
+
+```bash
+cmake -S examples/networking-ipv6-xdp \
+      -B build/ipv6-xdp \
+      -DCMAKE_BUILD_TYPE=Release
+cmake --build build/ipv6-xdp --config Release --parallel
+ctest --test-dir build/ipv6-xdp -C Release --output-on-failure
+```
+
+See `examples/networking-ipv6-xdp/README.md` for instructions on replaying public RouteViews `rib.*.bz2` snapshots with SHA-256 verification.
+
+## 2. Checked 64-Bit & 128-Bit Key Projection (`examples/downsize-64-128`)
+
+`examples/downsize-64-128` benchmarks `PhDownsizeKeys128` (`PhOnlineJitCreateTable128`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, and GPU `PhOnlineJitCreateTableFromDeviceKeys128Ex` + `device_view128::find128`) against Abseil flat hash maps with XXH3 and `cuCollections` 128-bit sets:
+
+- Automatically tries structured varying-bit and neighbor-MSB masks first (`Plan.Seed == 0`), falling back to verified collision-free seeded 64-bit folds (`PhFoldKey128`) or widening from 32-bit CHM to 64-bit `CompactPilot` if `PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED` is returned.
+- Always compares both `Low` and `High` 64-bit words of the original `PH_KEY128` at the candidate slot before returning a build row (`UINT32_MAX` on miss).
+
+## 3. HFT Ticker Routing & Synthesizable SystemVerilog (`examples/hft-ticker-routing`)
+
+`examples/hft-ticker-routing` implements deterministic symbol-to-order-book routing across two financial instrument namespaces—8-byte ASCII equity tickers (`10,000` symbols) and packed 64-bit OSI options contracts (root + YYMMDD expiration + Call/Put bit + 27-bit decimal strike)—across **both** CPU RawDog JIT and cycle-accurate SystemVerilog RTL:
+
+### CPU RawDog Checked Lookup
+
+```bash
+cmake -S . -B build/sdk \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+      -DBUILD_TESTING=OFF \
+      -DCMAKE_INSTALL_PREFIX="$PWD/build/install"
+cmake --build build/sdk --config Release --parallel
+cmake --install build/sdk --config Release
+
+cmake -S examples/hft-ticker-routing \
+      -B build/hft \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH="$PWD/build/install"
+cmake --build build/hft --config Release --parallel
+ctest --test-dir build/hft -C Release --output-on-failure
+```
+
+`hft-check` verifies every member symbol alongside crafted projection-alias misses and unrelated misses before and after RawDog scalar JIT compilation.
+
+### Synthesizable SystemVerilog RTL (`router.sv`)
+
+Enable `-DHFT_RTL=ON` (with `verilator` and `make` on `PATH`) to emit hardware ROM images (`snapshot.svh`, `left.hex`, `right.hex`, `tags.hex`, and `vectors.txt`) and simulate `router.sv` in CTest:
+
+```bash
+cmake -S examples/hft-ticker-routing \
+      -B build/hft-rtl \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH="$PWD/build/install" \
+      -DHFT_RTL=ON
+cmake --build build/hft-rtl --config Release --parallel
+ctest --test-dir build/hft-rtl -C Release --output-on-failure
+```
+
+In hardware, `MultiplyShiftR` + bipartite `And` maps directly onto single-cycle DSP multipliers, dual-port BRAM `left`/`right` vertex memories, and a parallel `tags` BRAM comparator—delivering fixed-clock-cycle routing with zero backpressure or stall states.

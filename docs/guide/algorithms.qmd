@@ -24,7 +24,7 @@ $$
 Every lookup executes two independent array loads with zero pointer chasing and zero data-dependent branches.
 
 - **`Chm01` (`--GraphImpl=3`, default)** solves graphs on the CPU using vectorized key-hashing kernels (`GraphHashKeys` in x86-64 AVX2/AVX-512 and ARM64 NEON) and automatic 16-bit `USHORT` graph state (`Hash16`) whenever vertex counts fit in 16 bits.
-- **`Chm02`** solves the exact same table representation on NVIDIA GPUs using device Philox RNG waves (`IsAcyclic`, `Assign`, `Verify` on GPU), screening up to 128 candidate graphs per device per wave and supporting multi-process fleet sharding via `--CuAttemptShard=R,W` (@sec-cuda-gpu).
+- **`Chm02`** solves the exact same table representation on NVIDIA GPUs using device Philox RNG waves (`IsAcyclic`, `Assign`, `Verify` on GPU), screening up to 128 candidate graphs per device per wave and supporting multi-process fleet sharding via `--CuAttemptShard=R,W` ([CUDA GPU Solving & Lookup](cuda-gpu.qmd)).
 
 ### Classic `And` vs. `--UseBipartiteGraph`
 
@@ -67,4 +67,4 @@ When your table exceeds L2/L3 cache—or your keys are full-entropy 64-bit integ
 The resulting packed table (`Remap[]` followed immediately by `Pilots[]`) consumes only **~2.65–2.68 bits/key**:
 
 - **1,000,000 keys** take **~335 KiB** (comfortably inside a single CPU core's L2 cache or a GPU's L2 cache, vs. 8–16 MiB for a CHM `uint32_t` array).
-- **Slot ordinals** are a dense permutation of $[0, N)$, Note that `CompactPilot` slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense `SlotToRowId[Slot]` column (built automatically on GPU with `PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID`, or supplied in `PH_ONLINE_JIT_VERIFY.Rows` on CPU; see @sec-checked-lookups).
+- **Slot ordinals** are a dense permutation of $[0, N)$. Note that `CompactPilot` slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense `SlotToRowId[Slot]` column (built automatically on GPU with `PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID`, or supplied in `PH_ONLINE_JIT_VERIFY.Rows` on CPU; see [Exact Membership](checked-lookups.qmd)).

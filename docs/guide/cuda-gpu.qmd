@@ -1,6 +1,6 @@
 # CUDA GPU Solving and Device Lookups {#sec-cuda-gpu}
 
-PerfectHash treats **where you solve the table** and **where you probe the table** independently. Build with `-DPERFECTHASH_USE_CUDA=ON` (@sec-install) to unlock GPU graph solving (`Chm02`), zero-copy GPU `CompactPilot` construction, and three CUDA C++17 kernel lookup paths.
+PerfectHash treats **where you solve the table** and **where you probe the table** independently. Build with `-DPERFECTHASH_USE_CUDA=ON` ([Install & Build Profiles](install.qmd)) to unlock GPU graph solving (`Chm02`), zero-copy GPU `CompactPilot` construction, and three CUDA C++17 kernel lookup paths.
 
 ## Choosing your GPU workflow
 

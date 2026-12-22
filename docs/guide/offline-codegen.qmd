@@ -11,8 +11,8 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 ```
 
 - **`Algorithm`**: `Chm01` (CPU SIMD solver) or `Chm02` (CUDA GPU solver; requires `--CuConcurrency=<N>`).
-- **`HashFunction`**: One of `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, or `MultiplyXorShiftMultiplyRX` (@sec-hash-functions).
-- **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; @sec-algorithms).
+- **`HashFunction`**: One of `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, or `MultiplyXorShiftMultiplyRX` ([Hash Functions & Seeds](hash-functions.qmd)).
+- **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](algorithms.qmd)).
 - **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
 
 ## Output modes

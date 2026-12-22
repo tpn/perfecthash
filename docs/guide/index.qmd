@@ -1,48 +1,211 @@
-# Welcome {.unnumbered}
+---
+pagetitle: "PerfectHash — Static, Online-JIT, and GPU Perfect Hashing"
+title-block-style: none
+sidebar: false
+toc: false
+page-layout: full
+---
 
-PerfectHash builds fast, static and runtime perfect hash tables over 32-bit, 64-bit, and 128-bit integer key sets as well as arbitrary byte strings and prefixes. Depending on your workload, it can emit zero-dependency C, C++17, Rust, or SystemVerilog source offline; solve and JIT-compile native SIMD routines in memory at runtime via RawDog or LLVM; memory-map persistent zero-copy index files; or construct and probe tables directly on NVIDIA GPUs.
+::: {.ph-landing}
 
-Because PerfectHash spans multiple algorithms (`Chm01`, `Chm02`, `CompactPilot`, `PhString`, `PhPrefix`), sizing modes (`And`, `--UseBipartiteGraph`, `--UseFastRange`), and membership contracts (unchecked `Index(Key)` vs. exact `UINT32_MAX` miss detection), start with the interactive advisor or pick your task directly from the routing table below.
+```{=html}
+<section class="ph-hero">
+  <div>
+    <span class="ph-hero-eyebrow">C · C++17 · Python · Rust · CUDA · SystemVerilog</span>
+    <h1>Sub-nanosecond perfect hashing from L1 cache to GPU HBM.</h1>
+    <p class="ph-hero-lead">
+      Build static order-preserving or ~2.68&nbsp;bits/key minimal perfect hash tables over 32-bit, 64-bit, and 128-bit keys or byte strings—emitted ahead of time, JIT-compiled in memory via RawDog SIMD with zero compiler dependencies, memory-mapped instantly from disk, or constructed directly on NVIDIA GPUs.
+    </p>
+    <div class="ph-hero-metrics">
+      <span class="ph-metric-pill">~6 cycles / 8 uops scalar CHM</span>
+      <span class="ph-metric-pill">~2.68 bits/key CompactPilot MPHF</span>
+      <span class="ph-metric-pill">Zero-LLVM x64 &amp; ARM64 RawDog JIT</span>
+      <span class="ph-metric-pill">Zero-copy CUDA DeviceView</span>
+    </div>
+    <div class="ph-hero-actions">
+      <a class="ph-btn ph-btn-primary" href="install.html">Get Started &rarr;</a>
+      <a class="ph-btn" href="advisor.html">Interactive Configuration Advisor</a>
+      <a class="ph-btn" href="algorithms.html">Read the Guide</a>
+    </div>
+  </div>
+```
 
-::: {.callout-tip}
-## Not sure which mode or flag combination to use?
-Open the **[Interactive Configuration Advisor](advisor.qmd)** to walk through an 8-step multiple-choice decision tree—or jump straight to 12 workload presets—with live memory-footprint bars, a 6-stage pipeline diagram, and copy-pasteable CLI, C/C++17, Python, CUDA, and CMake snippets.
+::: {.ph-hero-code}
+::: {.panel-tabset}
 
-Coding agents can drive the exact same decision engine via `ph advise --format json`, [`/advisor-schema.json`](advisor-schema.json), or [`/llms.txt`](llms.txt) (@sec-agent-guide).
+## Python
+
+```python
+from perfecthash import build_table
+
+keys = [0x9E3779B97F4A7C15 ^ i for i in range(1_000_000)]
+
+# ~2.68 bits/key minimal perfect hash (~335 KiB for 1M 64-bit keys)
+with build_table(
+    keys,
+    algorithm="pilot_mphf",
+    key_size_bytes=8,
+    prefetch=True,
+) as table:
+    slot = table.index(keys[42])
+    slots = table.index_many(keys[:1024])
+```
+
+## C / C++17 JIT
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+PH_ONLINE_JIT_CONTEXT *Ctx = NULL;
+PH_ONLINE_JIT_TABLE *Table = NULL;
+PhOnlineJitOpen(&Ctx);
+PhOnlineJitCreateTable32Ex(
+    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);
+PhOnlineJitCompileTable(
+    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto);
+PhOnlineJitIndex32Batch(Table, Keys, Count, OutSlots);
+```
+
+## CUDA GPU
+
+```cpp
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+
+PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};
+Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
+             PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;
+PhOnlineJitCreateTableFromDeviceKeys64Ex(d_keys, n, &Opts, &GpuTable);
+```
+
+## CLI
+
+```bash
+# Smooth ~2.10N Lemire FastRange sizing + cache-locality search
+PerfectHashCreate keys/HologramWorld-31016.keys out \
+  Chm01 MultiplyShiftR And 0 \
+  --GraphImpl=3 --UseFastRange \
+  --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore \
+  --BestCoverageAttempts=8
+```
+
+:::
 :::
 
-## Get started
+```{=html}
+</section>
 
-1. @sec-install: install `tpn-perfecthash` or pick the right CMake build profile (`full`, `online-rawdog-jit`, `PERFECTHASH_USE_CUDA=ON`).
-2. @sec-quickstart: build and query your first table in five minutes from the CLI, Python, or C/C++17.
-3. @sec-advisor: use the interactive decision tree to choose the best layout, hash function, and runtime tier for your exact key domain and cardinality.
+<h2 class="ph-section-heading">Four execution models, one library</h2>
+<p class="ph-section-sub">Choose where your table is solved and where it is probed independently.</p>
 
-## Find your task
+<div class="ph-card-grid">
+  <a class="ph-feature-card" href="offline-codegen.html">
+    <div>
+      <div class="ph-card-kicker">Ahead-of-Time Codegen</div>
+      <h3>Offline C, C++17, Rust &amp; RTL</h3>
+      <p>Compile static key sets into self-contained C libraries, zero-dependency header-only C++17, Cargo crates, binary <code>.pht1</code> images, or fixed-cycle SystemVerilog ROMs.</p>
+    </div>
+    <span class="ph-card-meta">PerfectHashCreate · ph create &rarr;</span>
+  </a>
 
-| I want to | Recommended mode & surface | Guide |
-|---|---|---|
-| Walk through all PerfectHash options interactively | Configuration Advisor (`ph advise` / web UI) | @sec-advisor |
-| Generate a static C, C++17 header-only, or Rust table at build time | `PerfectHashCreate` / `ph create` (`Chm01`) | @sec-offline-codegen |
-| Build and JIT-compile fast native tables at runtime with zero compiler dependency | `PerfectHashOnlineRawdog.h` / `PerfectHashOnlineJit.h` (RawDog JIT) | @sec-online-jit |
-| Index keys in Python with native C/SIMD speed | `perfecthash.build_table()` / `ph build-online` | @sec-python-guide |
-| Pack millions of 32-bit or full-width 64-bit keys into ~2.68 bits/key | `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` / `pilot_mphf`) | @sec-algorithms |
-| Eliminate $4\times$ power-of-two resizing cliffs or support literal key `0` | `--UseFastRange` (~$2.10N$) or `--UseBipartiteGraph` | @sec-algorithms |
-| Reject non-member queries cleanly (`UINT32_MAX` on miss) | `PhOnlineJitLookupExact32/64` & slot-ordered `OrderedKeys` | @sec-checked-lookups |
-| Index 64-bit or 128-bit keys (UUIDs, IPv6 routes, asset GUIDs) | Automatic 64→32 downsizing, full-width `CompactPilot`, or `PhDownsizeKeys128` | @sec-key-widths |
-| Match static byte strings or longest BPE tokenizer prefixes (`cl100k` / `o200k`) | `PhString` & `PhPrefix` (`PhPrefixLongest`) | @sec-strings-and-prefixes |
-| Solve tables on GPU or run fused GPU hash joins / KV-cache lookups | `Chm02` CUDA solver, `PerfectHashCudaDeviceView.cuh`, `CudaRuntime.cuh` | @sec-cuda-gpu |
-| Spend offline search budget to optimize CPU cache-line or GPU sector locality | `--FindBestGraph` & endpoint-true `--BestCoverageType` predicates | @sec-cache-locality |
-| Memory-map an immutable dictionary or ELF symbol index with zero startup build | `--BinaryOnly` (`.pht1`) or persistent `CompactPilot` image | @sec-playbooks |
-| Synthesize deterministic fixed-clock-cycle hardware lookup logic | Offline `Chm01` + SystemVerilog ROM pipeline | @sec-playbooks |
-| Drive configuration selection from an AI coding agent or automation script | `ph advise --format json`, `window.PerfectHashAdvisor`, `advisor-schema.json` | @sec-agent-guide |
+  <a class="ph-feature-card" href="online-jit.html">
+    <div>
+      <div class="ph-card-kicker">In-Process Native JIT</div>
+      <h3>RawDog &amp; LLVM Runtime JIT</h3>
+      <p>Discover keys at runtime and emit AVX2, AVX-512, or ARM64 NEON/SVE2 vector gathers and 32-key software prefetch rings in memory with no external compiler.</p>
+    </div>
+    <span class="ph-card-meta">PerfectHashOnlineJit.h · build_table() &rarr;</span>
+  </a>
 
-## Architecture at a glance
+  <a class="ph-feature-card" href="cuda-gpu.html">
+    <div>
+      <div class="ph-card-kicker">GPU Acceleration</div>
+      <h3>CUDA Solving &amp; Device Views</h3>
+      <p>Solve massive CHM graphs with multi-wave <code>Chm02</code> or construct zero-copy <code>CompactPilot</code> tables directly from GPU device columns with shared-memory staging.</p>
+    </div>
+    <span class="ph-card-meta">PerfectHashCudaDeviceView.cuh &rarr;</span>
+  </a>
 
-Every PerfectHash workload flows through six orthogonal decisions:
+  <a class="ph-feature-card" href="key-widths.html">
+    <div>
+      <div class="ph-card-kicker">Rich Key Domains</div>
+      <h3>32-, 64-, 128-bit &amp; Byte Prefixes</h3>
+      <p>Automatic 64&rarr;32 bit extraction, native full-entropy 64-bit MPHFs, injective 128-bit UUID/IPv6 projections, and longest-prefix BPE tokenizer dictionaries.</p>
+    </div>
+    <span class="ph-card-meta">PhDownsizeKeys128 · PhString · PhPrefix &rarr;</span>
+  </a>
+</div>
 
-1. **Key Projection** (@sec-key-widths): native `uint32_t`, automatic 64→32 bit-run/prefix extraction (`DownsizeBitmap`), native full-width `uint64_t`, injective 128-bit `PhDownsizeKeys128` / `PhFoldKey128`, or unpadded byte spans (`PhString` / `PhPrefix`).
-2. **Solver Engine** (@sec-algorithms, @sec-cuda-gpu): SIMD-accelerated CPU `GraphImpl=3` (x64 AVX2/AVX-512 and ARM64 NEON), CPU bucket/pilot solver, multi-wave CUDA `Chm02`, or zero-copy device CUB `CompactPilot` builder.
-3. **Table Layout** (@sec-algorithms): power-of-two `Chm01`/`Chm02` (`And` or `--UseBipartiteGraph`), smooth non-power-of-two `--UseFastRange` (~$2.10N$ vertices), or dense minimal `CompactPilot` (~$2.68$ bits/key).
-4. **Hash / Mixing Primitive** (@sec-hash-functions): the curated 6-hash family (`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX`) with odd-seed biasing, or 8-bit pilot seed mixing.
-5. **Lookup & Compilation Tier** (@sec-offline-codegen, @sec-online-jit, @sec-cuda-gpu): ahead-of-time C/C++17/Rust/SystemVerilog, RawDog JIT (scalar, 16-wide SIMD gather, 32-key prefetch ring), LLVM MCJIT, zero-copy `mmap`, or CUDA `static_mphf_ref` / precompiled runtime plans / NVRTC PTX.
-6. **Membership Contract** (@sec-checked-lookups): pure unchecked `Index(Key)` when queries are closed over the build set, or slot-ordered `OrderedKeys` (+ optional 8-bit `Tag8` and `SlotToRowId`) returning `UINT32_MAX` on misses.
+<h2 class="ph-section-heading">Jump straight to your workload</h2>
+<p class="ph-section-sub">Not sure which mode fits best? Walk through the <a href="advisor.html">8-step Configuration Advisor</a> or pick a guide below.</p>
+
+<div class="ph-card-grid ph-card-grid-3">
+  <a class="ph-feature-card" href="algorithms.html">
+    <div>
+      <div class="ph-card-kicker">Core Concepts</div>
+      <h3>CHM FastRange vs. CompactPilot</h3>
+      <p>Eliminate 4&times; power-of-two memory cliffs with <code>--UseFastRange</code> (~2.10N, <code>Assigned16</code> up to 65,536 keys) or shrink large indexes to ~2.68 bits/key.</p>
+    </div>
+    <span class="ph-card-meta">Algorithms &amp; Table Layouts &rarr;</span>
+  </a>
+
+  <a class="ph-feature-card" href="checked-lookups.html">
+    <div>
+      <div class="ph-card-kicker">Safety &amp; Membership</div>
+      <h3>Reject Non-Member Queries</h3>
+      <p>Understand when pure unchecked <code>Index(Key)</code> is safe and how slot-ordered <code>OrderedKeys</code> + 8-bit <code>Tag8</code> prefilters return <code>UINT32_MAX</code> on misses.</p>
+    </div>
+    <span class="ph-card-meta">Exact Membership Guide &rarr;</span>
+  </a>
+
+  <a class="ph-feature-card" href="cache-locality.html">
+    <div>
+      <div class="ph-card-kicker">Hardware Tuning</div>
+      <h3>Cache-Locality Graph Search</h3>
+      <p>Use <code>--FindBestGraph</code> endpoint-true objectives to pack hot or windowed probes into fewer 64B CPU cache lines or 32B GPU memory sectors.</p>
+    </div>
+    <span class="ph-card-meta">Cache-Locality Search &rarr;</span>
+  </a>
+
+  <a class="ph-feature-card" href="examples-databases.html">
+    <div>
+      <div class="ph-card-kicker">Examples · Databases</div>
+      <h3>SQLite &amp; GPU Columnar Joins</h3>
+      <p>Runtime dimension-table joins in SQLite and single-kernel GPU dictionary remapping benchmarked against B-trees and <code>cuCollections</code>.</p>
+    </div>
+    <span class="ph-card-meta">Databases &amp; GPU Joins &rarr;</span>
+  </a>
+
+  <a class="ph-feature-card" href="examples-ai-llm.html">
+    <div>
+      <div class="ph-card-kicker">Examples · AI Systems</div>
+      <h3>LLM Tokenizers &amp; KV Routing</h3>
+      <p>Scan <code>cl100k</code> and <code>o200k</code> BPE vocabularies with <code>PhPrefixLongest</code> and stage GPU KV-cache / LoRA block tables in CUDA shared memory.</p>
+    </div>
+    <span class="ph-card-meta">LLM Tokenizers &amp; Inference &rarr;</span>
+  </a>
+
+  <a class="ph-feature-card" href="examples-net-hft.html">
+    <div>
+      <div class="ph-card-kicker">Examples · Networking &amp; HFT</div>
+      <h3>IPv6/XDP, Tickers &amp; FPGA RTL</h3>
+      <p>Classify 128-bit IPv6 routes under the Linux BPF verifier, route packed 64-bit tickers in nanoseconds, or synthesize fixed-cycle SystemVerilog.</p>
+    </div>
+    <span class="ph-card-meta">Networking, HFT &amp; FPGA RTL &rarr;</span>
+  </a>
+</div>
+
+<div class="ph-agent-strip">
+  <div>
+    <strong>Built for both humans and AI coding agents</strong>
+    <p>Drive the exact same configuration engine from the terminal with <code>ph advise --format json</code>, inspect <a href="advisor-schema.json"><code>/advisor-schema.json</code></a>, or ingest <a href="llms.txt"><code>/llms.txt</code></a>.</p>
+  </div>
+  <div class="ph-hero-actions">
+    <a class="ph-btn ph-btn-primary" href="advisor.html">Launch Advisor</a>
+    <a class="ph-btn" href="agent-guide.html">Agent Integration Docs</a>
+  </div>
+</div>
+```
+
+:::

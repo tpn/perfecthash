@@ -1,49 +1,69 @@
-# Domain Playbooks and Example Walkthroughs {#sec-playbooks}
+# Examples Overview & Matrix {#sec-playbooks}
 
-Every preset in the **[Interactive Configuration Advisor](advisor.qmd)** (@sec-advisor) corresponds to a runnable, CTest-verified workload under `examples/` in the PerfectHash repository. Use these playbooks as reference architectures when integrating PerfectHash into production systems.
+Every preset in the **[Interactive Configuration Advisor](advisor.qmd)** corresponds to a runnable, CTest-verified workload under `examples/` in the PerfectHash repository. Use the matrix below to find the closest match, then jump into the dedicated domain walkthroughs in the sidebar.
 
 ## Complete `examples/` directory map
 
-| Example directory | Domain | Key type & mode | Advisor preset |
+| Example directory | Domain guide | Key type & mode | Advisor preset |
 |---|---|---|---|
-| `examples/cmake-fetchcontent-consumer` | CMake integration | `FetchContent` + `find_package` (`online-rawdog-jit`) | `compiler-keywords` |
-| `examples/cpp-console-online-rawdog-jit` | Minimal C++ runtime | 32-bit `PerfectHashOnlineRawdog.h` | `compiler-keywords` |
-| `examples/cpp-console-online-jit` | Dual-backend JIT | RawDog JIT vs. LLVM JIT CLI driver | `sqlite-dimension-join` |
-| `examples/sqlite-online-jit` | Embedded database join | SQLite virtual table A/B vs. B-tree join (`1..16` SIMD widths) | `sqlite-dimension-join` |
-| `examples/cpp-cuda-device-view-join-remap` | GPU analytics join | Device `uint64_t` `CompactPilot` + `static_mphf_ref` exact row remap | `gpu-columnar-join` |
-| `examples/cpp-console-online-cuda-nvrtc` | CUDA solver & NVRTC matrix | CPU `Chm01` vs. GPU `Chm02` vs. device `CompactPilot` + PTX/LTO | `gpu-columnar-join` |
-| `examples/cpp-console-cuco-static-map-bench` | GPU baseline comparison | `cuCollections` `cuco::static_map<uint64_t, uint32_t>` harness | `gpu-columnar-join` |
-| `examples/cpp-console-cuco-static-multiset-bench` | GPU multiset baseline | `cuCollections` `cuco::static_multiset<uint64_t>` harness | `gpu-columnar-join` |
-| `examples/tpch-query-probes` | Realistic DB skew | TPC-H SF10 `q5`/`q8`/`q21` build keys & skewed probe streams | `gpu-columnar-join` |
-| `examples/string-prefix-perfecthash` | Static byte dictionaries | `PhString` & `PhPrefix` vs. Rust/gperf controls | `llm-bpe-tokenizer` |
-| `examples/llm-tokenizer-perfecthash` | LLM tokenization | `cl100k` & `o200k` longest-prefix BPE scanning verified vs. `tiktoken` | `llm-bpe-tokenizer` |
-| `examples/llm-inference-kernels` | LLM GPU serving | CUDA shared-memory staged `CompactPilot` for KV/adapter lookup | `llm-inference-routing` |
-| `examples/downsize-64-128` | Wide-key projection | Checked 64- & 128-bit `PhDownsizeKeys128` vs. Abseil/XXH3 & `cuco` | `ipv6-xdp-routing` |
-| `examples/networking-ipv6-xdp` | Packet classification | IPv6 RIB extraction, 128→32 projection, and eBPF/XDP verifier checks | `ipv6-xdp-routing` |
-| `examples/hft-ticker-routing` | Trading & FPGA RTL | Checked CPU ticker routing + synthesizable `router.sv` SystemVerilog | `hft-ticker-routing`, `fpga-verilog-router` |
-| `examples/hpc-sparse-and-kmer` | HPC & genomics | 10M+ 64-bit sparse assembly & k-mers with 32-key prefetch ring | `hpc-kmer-sparse` |
-| `examples/game-engine-lookups` | Game engine cooking | Cook-time 128-bit asset GUIDs for CPU streaming & GPU shaders | `game-engine-cook` |
-| `examples/persistent-columnar-and-elf` | Zero-copy persistence | Mmapped `CompactPilot` columnar dictionaries & ELF symbol tables | `persistent-columnar-elf` |
+| `examples/cmake-fetchcontent-consumer` | [HPC, Game Engines & Mmap](examples-hpc-systems.qmd) | `FetchContent` + `find_package` (`online-rawdog-jit`) | `compiler-keywords` |
+| `examples/cpp-console-online-rawdog-jit` | [HPC, Game Engines & Mmap](examples-hpc-systems.qmd) | 32-bit `PerfectHashOnlineRawdog.h` | `compiler-keywords` |
+| `examples/cpp-console-online-jit` | [HPC, Game Engines & Mmap](examples-hpc-systems.qmd) | RawDog JIT vs. LLVM JIT CLI driver | `sqlite-dimension-join` |
+| `examples/sqlite-online-jit` | [Databases & GPU Joins](examples-databases.qmd) | SQLite virtual table A/B vs. B-tree join (`1..16` SIMD widths) | `sqlite-dimension-join` |
+| `examples/cpp-cuda-device-view-join-remap` | [Databases & GPU Joins](examples-databases.qmd) | Device `uint64_t` `CompactPilot` + `static_mphf_ref` exact row remap | `gpu-columnar-join` |
+| `examples/cpp-console-online-cuda-nvrtc` | [Databases & GPU Joins](examples-databases.qmd) | CPU `Chm01` vs. GPU `Chm02` vs. device `CompactPilot` + PTX/LTO/AOT | `gpu-columnar-join` |
+| `examples/cpp-console-cuco-static-map-bench` | [Databases & GPU Joins](examples-databases.qmd) | `cuCollections` `cuco::static_map<uint64_t, uint32_t>` harness | `gpu-columnar-join` |
+| `examples/cpp-console-cuco-static-multiset-bench` | [Databases & GPU Joins](examples-databases.qmd) | `cuCollections` `cuco::static_multiset<uint64_t>` harness | `gpu-columnar-join` |
+| `examples/tpch-query-probes` | [Databases & GPU Joins](examples-databases.qmd) | TPC-H SF10 `q5`/`q8`/`q21` build keys & skewed probe streams | `gpu-columnar-join` |
+| `examples/string-prefix-perfecthash` | [LLM Tokenizers & Inference](examples-ai-llm.qmd) | `PhString` & `PhPrefix` vs. Rust/gperf controls | `llm-bpe-tokenizer` |
+| `examples/llm-tokenizer-perfecthash` | [LLM Tokenizers & Inference](examples-ai-llm.qmd) | `cl100k` & `o200k` longest-prefix BPE scanning verified vs. `tiktoken` | `llm-bpe-tokenizer` |
+| `examples/llm-inference-kernels` | [LLM Tokenizers & Inference](examples-ai-llm.qmd) | CUDA shared-memory staged `CompactPilot` for KV/adapter lookup | `llm-inference-routing` |
+| `examples/downsize-64-128` | [Networking, HFT & FPGA RTL](examples-net-hft.qmd) | Checked 64- & 128-bit `PhDownsizeKeys128` vs. Abseil/XXH3 & `cuco` | `ipv6-xdp-routing` |
+| `examples/networking-ipv6-xdp` | [Networking, HFT & FPGA RTL](examples-net-hft.qmd) | IPv6 RIB extraction, 128→32 projection, and eBPF/XDP verifier checks | `ipv6-xdp-routing` |
+| `examples/hft-ticker-routing` | [Networking, HFT & FPGA RTL](examples-net-hft.qmd) | Checked CPU ticker routing + synthesizable `router.sv` SystemVerilog | `hft-ticker-routing`, `fpga-verilog-router` |
+| `examples/hpc-sparse-and-kmer` | [HPC, Game Engines & Mmap](examples-hpc-systems.qmd) | 10M+ 64-bit sparse assembly & k-mers with 32-key prefetch ring | `hpc-kmer-sparse` |
+| `examples/game-engine-lookups` | [HPC, Game Engines & Mmap](examples-hpc-systems.qmd) | Cook-time 128-bit asset GUIDs for CPU streaming & GPU shaders | `game-engine-cook` |
+| `examples/persistent-columnar-and-elf` | [HPC, Game Engines & Mmap](examples-hpc-systems.qmd) | Mmapped `CompactPilot` columnar dictionaries & ELF symbol tables | `persistent-columnar-elf` |
 
 ## Databases and GPU hash joins {#sec-playbook-db}
 
-- **In-process CPU joins (`examples/sqlite-online-jit`)**: When joining a fact scan against an in-memory dimension table ($1\text{K}\text{--}500\text{K}$ keys), build a RawDog JIT table (`--UseFastRange` so key `0` is safe and sizing stays ~$2.10N$) and probe in 16-wide vector batches.
-- **GPU dimension joins (`examples/cpp-cuda-device-view-join-remap`)**: Build a `CompactPilot` table directly from the device `uint64_t` dimension column (`PhOnlineJitCreateTableFromDeviceKeys64Ex` with `ORDERED_KEYS | SLOT_TO_ROW_ID`). In a single probe kernel using `perfecthash::cuda::static_mphf_ref<uint64_t>`, map each fact key directly to its original dimension row (or `UINT32_MAX` on miss) and gather the payload—eliminating intermediate slot buffers and outperforming open-addressed GPU hash tables once probe-to-build ratios amortize the one-time MPHF solve.
+See **[Databases & GPU Joins](examples-databases.qmd)** for full build and benchmark walkthroughs:
+
+- **In-process CPU joins (`examples/sqlite-online-jit`)**: Embeds PerfectHash Online JIT inside a SQLite `xBestIndex` virtual table (`CREATE VIRTUAL TABLE ... USING perfecthash(...)`), comparing baseline B-tree joins against RawDog and LLVM JIT tables across vector widths `1..16`.
+- **GPU dimension joins (`examples/cpp-cuda-device-view-join-remap`)**: Builds a `CompactPilot` table directly from a device `uint64_t` dimension column (`PhOnlineJitCreateTableFromDeviceKeys64Ex` with `ORDERED_KEYS | SLOT_TO_ROW_ID`) and maps probe streams straight to original row IDs and payloads in a single kernel via `perfecthash::cuda::static_mphf_ref<uint64_t>`.
 
 ## AI tokenizers and LLM inference kernels {#sec-playbook-llm}
 
-- **BPE Vocabulary Scanning (`examples/llm-tokenizer-perfecthash`)**: Static vocabularies of 100K–200K byte pieces (`cl100k_base`, `o200k_base`) use `PhPrefixLongest` (@sec-strings-and-prefixes) with root bloom filtering to test candidate prefix lengths without pointer-heavy trie traversal.
-- **GPU KV-Cache & Adapter Block Tables (`examples/llm-inference-kernels`)**: Active 64-bit prefix-cache hashes or LoRA adapter IDs ($4\text{K}\text{--}128\text{K}$ entries) fit inside a GPU block's dynamic shared memory at ~2.68 bits/key (`staging::table` or `staging::pilots` in `PerfectHashCudaDeviceView.cuh`), replacing global HBM hash probes with single-cycle SMEM pilot reads.
+See **[LLM Tokenizers & Inference](examples-ai-llm.qmd)** for full build and benchmark walkthroughs:
 
-## Networking (IPv6 / XDP) and HFT / SystemVerilog RTL {#sec-playbook-ipv6-xdp} {#sec-playbook-hft-rtl}
+- **BPE Vocabulary Scanning (`examples/llm-tokenizer-perfecthash`)**: Static vocabularies of 100K–200K byte pieces (`cl100k_base`, `o200k_base`) use `PhPrefixLongest` ([Strings & Prefixes](strings-and-prefixes.qmd)) with root bloom filtering to test candidate prefix lengths without pointer-heavy trie traversal, verified token-for-token against `tiktoken`.
+- **GPU KV-Cache & Adapter Block Tables (`examples/llm-inference-kernels`)**: Active 64-bit prefix-cache hashes, speculative-decoding draft trees, or embedding dictionaries ($4\text{K}\text{--}128\text{K}$ entries) fit inside a GPU block's dynamic shared memory at ~2.68 bits/key (`staging::table` or `staging::pilots` in `PerfectHashCudaDeviceView.cuh`).
 
-- **IPv6 FIB & eBPF/XDP (`examples/networking-ipv6-xdp`)**: Decode big-endian IPv6 prefixes into `PH_KEY128{Low, High}`, run `PhDownsizeKeys128` onto 32 bits, solve a bipartite/FastRange CHM table offline, and emit bounded C lookup code verified under the Linux BPF verifier (`classifier.bpf.c`) with exact 128-bit rule confirmation.
-- **HFT Ticker Routing & FPGA RTL (`examples/hft-ticker-routing`)**:
-  - *CPU*: Pack 8-byte ASCII instrument symbols into `uint64_t` words, compile an online RawDog checked lookup, and route ticks in single-digit nanoseconds.
-  - *Hardware RTL*: Synthesize `MultiplyShiftR` + `And` parameters into `router.sv` (dual-port BRAM `Assigned` ROM + parallel 1-cycle key verification register) for deterministic, jitter-free clock-cycle routing.
+## Networking (IPv6 / XDP) and HFT / SystemVerilog RTL
 
-## HPC sparse assembly, game engines, and persistent `mmap` {#sec-playbook-hpc-kmer} {#sec-playbook-game-engine} {#sec-playbook-persistent}
+See **[Networking, HFT & FPGA RTL](examples-net-hft.qmd)** for full build and verification commands:
 
-- **HPC Sparse Matrices & Genomics k-mers (`examples/hpc-sparse-and-kmer`)**: Indexing 10M+ 64-bit `(row, col)` matrix coordinates or canonical DNA k-mers uses `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) compiled with `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (32-key RawDog software prefetch ring) + `PhOnlineJitLookupExact64`.
-- **Game Engine Cook-Time Asset Maps (`examples/game-engine-lookups`)**: Cook 128-bit asset GUIDs offline during build packaging so runtime scene streaming and GPU shader resource binding perform $O(1)$ exact lookups without runtime hash-table construction or rehashing hitches.
-- **Persistent Columnar & ELF Symbol Indexes (`examples/persistent-columnar-and-elf`)**: Serialize the `CompactPilot` descriptor, `Remap[] + Pilots[]` byte image, and slot-ordered `OrderedKeys[]` alongside a Parquet/columnar segment or custom ELF section. Readers `mmap` the file and validate `static_mphf_ref::valid(Descriptor)`—achieving instant cold-start queries with zero memory allocation, zero solving, and zero JIT compilation.
+### IPv6 FIB & eBPF/XDP (`examples/networking-ipv6-xdp`) {#sec-playbook-ipv6-xdp}
+
+Decode big-endian IPv6 prefixes into `PH_KEY128{Low, High}`, run `PhDownsizeKeys128` onto 32 bits, solve a bipartite/FastRange CHM table offline, and emit bounded C lookup code verified under the Linux BPF verifier (`classifier.bpf.c`) with exact 128-bit rule confirmation.
+
+### HFT Ticker Routing & FPGA RTL (`examples/hft-ticker-routing`) {#sec-playbook-hft-rtl}
+
+- **CPU**: Pack 8-byte ASCII equity tickers or 64-bit OSI options keys into `uint64_t` words, compile an online RawDog checked lookup, and route ticks in single-digit nanoseconds while rejecting both alias and unrelated misses.
+- **Hardware RTL (`-DHFT_RTL=ON`)**: Emit `snapshot.svh`, `left.hex`, `right.hex`, and `tags.hex` into synthesizable `router.sv` (dual-port BRAM `Assigned` ROM + parallel 1-cycle key verification register) verified under Verilator.
+
+## HPC sparse assembly, game engines, and persistent `mmap`
+
+See **[HPC, Game Engines & Mmap](examples-hpc-systems.qmd)** for full build and benchmark commands:
+
+### HPC Sparse Matrices & Genomics k-mers (`examples/hpc-sparse-and-kmer`) {#sec-playbook-hpc-kmer}
+
+Indexing 10M+ 64-bit `(row, col)` FEM/Matrix Market coordinates or canonical DNA k-mers uses `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) compiled with `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (32-key RawDog software prefetch ring) + `PhOnlineJitLookupExact64`.
+
+### Game Engine Cook-Time Asset Maps (`examples/game-engine-lookups`) {#sec-playbook-game-engine}
+
+Cook 128-bit asset GUIDs offline during build packaging so runtime scene streaming and GPU shader resource binding perform $O(1)$ exact lookups without runtime hash-table construction or rehashing hitches.
+
+### Persistent Columnar & ELF Symbol Indexes (`examples/persistent-columnar-and-elf`) {#sec-playbook-persistent}
+
+Serialize the `CompactPilot` descriptor, `Remap[] + Pilots[]` byte image, and slot-ordered `OrderedKeys[]` alongside a Parquet/columnar segment or custom ELF section. Readers `mmap` the file and validate `static_mphf_ref::valid(Descriptor)`—achieving instant cold-start queries with zero memory allocation, zero solving, and zero JIT compilation.

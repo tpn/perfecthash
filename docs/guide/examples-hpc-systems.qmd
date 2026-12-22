@@ -1,0 +1,92 @@
+# HPC, Game Engines & Mmap
+
+Large scientific simulations, game asset pipelines, and zero-copy file formats push different limits of perfect hashing: **10M+ DRAM-bound 64-bit probes**, **cook-time 128-bit GUID packaging**, **instant `mmap` cold starts with zero allocation or JIT**, and **minimal CMake consumer integration**.
+
+::: {.callout-tip}
+## Open in Configuration Advisor
+- HPC sparse assembly & genomics k-mer preset: [`advisor.html?preset=hpc-kmer-sparse`](advisor.html?preset=hpc-kmer-sparse)
+- Game engine cook-time GUID preset: [`advisor.html?preset=game-engine-cook`](advisor.html?preset=game-engine-cook)
+- Persistent zero-copy `mmap` preset: [`advisor.html?preset=persistent-columnar-elf`](advisor.html?preset=persistent-columnar-elf)
+:::
+
+## 1. 10M+ 64-Bit Sparse Matrix Assembly & Genomics k-mers (`examples/hpc-sparse-and-kmer`)
+
+In finite-element (`hex` / `tet`) assembly, Matrix Market coordinate ingestion, and canonical 31-mer (`62-bit`) genomics indexing, tables easily reach $10^7+$ distinct 64-bit keys:
+
+- `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) compresses the 10M-key index to **~3.35 MiB** (~2.68 bits/key), keeping pilot metadata inside L3 cache while traditional hash tables spill hundreds of megabytes into main DRAM.
+- Compiling with `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` activates RawDog's 32-key software prefetch ring (`PhOnlineJitLookupExact64`), overlapping DRAM loads across batch streams.
+
+```bash
+# Assumes PerfectHash online SDK installed in $PWD/install
+cmake -S examples/hpc-sparse-and-kmer \
+      -B build/sparse \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH="$PWD/install"
+cmake --build build/sparse --parallel
+ctest --test-dir build/sparse --output-on-failure
+
+export OMP_NUM_THREADS=8 OMP_PROC_BIND=false PERFECT_HASH_PILOT_CUDA=0
+./build/sparse/sparse-bench hex 34
+./build/sparse/sparse-bench tet 42
+./build/sparse/sparse-bench matrix examples/hpc-sparse-and-kmer/tests/general.mtx
+./build/sparse/sparse-bench keys 10000000 10000000 50
+```
+
+## 2. Game Engine Cook-Time 128-Bit Asset GUIDs (`examples/game-engine-lookups`)
+
+Game asset cookers know every packaged mesh, texture, shader, and audio 128-bit GUID at build time. `examples/game-engine-lookups` builds checked 128-bit tables during asset cooking so runtime level streaming (CPU) and bindless resource lookup (CUDA GPU) execute deterministic $O(1)$ exact lookups with zero runtime hash-table construction or frame-time rehash spikes:
+
+```bash
+cmake -S . -B build/sdk \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DPERFECTHASH_ENABLE_INSTALL=ON \
+      -DCMAKE_INSTALL_PREFIX="$PWD/install"
+cmake --build build/sdk --target install --config Release --parallel
+
+cmake -S examples/game-engine-lookups \
+      -B build/game \
+      -DCMAKE_PREFIX_PATH="$PWD/install" \
+      -DCMAKE_BUILD_TYPE=Release
+cmake --build build/game --config Release --parallel
+ctest --test-dir build/game -C Release --output-on-failure
+
+# Measure build-vs-probe amortization crossover
+./build/game/game-cpu 10000 100000 5 7 > build/game/cpu.csv
+python3 examples/game-engine-lookups/crossover.py < build/game/cpu.csv
+```
+
+Pass `-DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native` when building the SDK to enable the companion GPU asset-lookup targets as well.
+
+## 3. Zero-Copy Persistent Columnar & ELF Dictionaries (`examples/persistent-columnar-and-elf`)
+
+For Parquet/Arrow sidecar indexes, shared-memory caches, and ELF symbol sections where readers must start querying **instantly** without solving a table or allocating executable JIT pages, `examples/persistent-columnar-and-elf` serializes a self-contained `CompactPilot` image (`Descriptor + Remap[] + Pilots[] + OrderedKeys[]`):
+
+- Writers build the `CompactPilot` index once when writing the immutable segment.
+- Readers `mmap` the companion file, validate header invariants (`static_mphf_ref::valid`), and return the exact zero-based row (`0..N-1`) or `UINT32_MAX` on miss—treating literal `0` and `UINT64_MAX` as ordinary keys.
+
+```bash
+cmake -S . -B build-sdk \
+      -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DPERFECTHASH_ENABLE_INSTALL=ON \
+      -DCMAKE_INSTALL_PREFIX="$PWD/sdk" \
+      -DBUILD_TESTING=OFF
+cmake --build build-sdk --target install --parallel
+
+cmake -S examples/persistent-columnar-and-elf \
+      -B build/persistent \
+      -DCMAKE_PREFIX_PATH="$PWD/sdk" \
+      -DCMAKE_BUILD_TYPE=Release
+cmake --build build/persistent --parallel
+ctest --test-dir build/persistent --output-on-failure
+```
+
+Add `-DPH_TEST_COLUMNAR=ON` if Python 3.11+ and `pyarrow` are installed to run the end-to-end columnar Parquet/Arrow dictionary tests.
+
+## 4. Minimal CMake & C++ Consumer Templates
+
+If you want a clean starting skeleton for embedding PerfectHash into your own CMake project, start with one of the three minimal consumer templates:
+
+- **`examples/cmake-fetchcontent-consumer`**: Demonstrates switching seamlessly between `FetchContent` (`-DPERFECTHASH_CONSUMER_USE_FETCHCONTENT=ON -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit`) and an installed package (`find_package(PerfectHash CONFIG REQUIRED)`), linking `PerfectHash::PerfectHashOnlineCore`.
+- **`examples/cpp-console-online-rawdog-jit`**: Single-file 32-bit runtime example using the ultra-slim header `PerfectHashOnlineRawdog.h` with zero LLVM dependency.
+- **`examples/cpp-console-online-jit`**: Dual-backend console driver using `PerfectHashOnlineJit.h` to switch at runtime between `rawdog-jit` and `llvm-jit`.

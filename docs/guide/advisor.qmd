@@ -1,8 +1,11 @@
 ---
+pagetitle: "Configuration Advisor — PerfectHash"
+title-block-style: none
+sidebar: false
+toc: false
+page-layout: full
 format:
   html:
-    page-layout: full
-    toc: true
     include-in-header:
       text: |
         <link rel="stylesheet" href="assets/ph-advisor.css" />
@@ -10,14 +13,14 @@ format:
         <script src="assets/ph-advisor.js" defer></script>
 ---
 
-# Interactive Configuration Advisor {#sec-advisor}
+::: {.ph-landing}
 
-Walk through the 8 multiple-choice questions below—or pick one of the **12 Workload Presets**—to find the recommended PerfectHash algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust the **Distinct Keys** slider to see live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
+Walk through the 8 multiple-choice questions below—or pick one of the **12 Workload Presets**—to select the right PerfectHash algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust **Distinct Keys** to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
 
 ```{=html}
 <div data-ph-advisor></div>
 <div class="ph-advisor-fallback">
-  <p><strong>JavaScript is disabled or unavailable.</strong> You can run the exact same decision engine from the terminal with <code>ph advise</code> (see <a href="agent-guide.html">Agent &amp; Automation Integration</a>) or consult the static decision summary below:</p>
+  <p><strong>JavaScript is disabled or unavailable.</strong> Run the exact same decision engine from the terminal with <code>ph advise</code> (see <a href="agent-guide.html">Agent &amp; JSON Automation</a>) or consult the static decision summary below:</p>
   <table>
     <thead>
       <tr>
@@ -62,8 +65,10 @@ Walk through the 8 multiple-choice questions below—or pick one of the **12 Wor
 </div>
 ```
 
-## Reading the advisor outputs
+### Reading the advisor outputs
 
 - **6-Stage Execution Pipeline**: Highlights the active choice across *Key Projection*, *Solver Engine*, *Table Layout*, *Hash / Mixer*, *Lookup Tier*, and *Membership Check*. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.
 - **Memory Footprint & Cache Residency**: Compares your active layout against `CHM Power-of-Two (And)`, `CHM Bipartite FastRange (~2.10N)`, and `CompactPilot MPHF (~2.68 bits/key)` at your exact key count. Try clicking **`65,537 (2^16+1 cliff)`** in the quick-pick bar to observe how `--UseFastRange` and `CompactPilot` avoid the $4\times$ power-of-two jump from `uint16_t` to `uint32_t` vertices.
-- **Shareable URLs & Agent Automation**: Every selection updates the page URL query parameters (`?preset=...&lifecycle=...&keys=...`) and serializes the full structured recommendation into `#ph-advisor-output` (and `window.PerfectHashAdvisor.getState()`). Terminal agents can query the identical engine via `ph advise --format json` (@sec-agent-guide).
+- **Shareable URLs & Agent Automation**: Every selection updates the page URL query parameters (`?preset=...&lifecycle=...&keys=...`) and serializes the full structured recommendation into `#ph-advisor-output` (and `window.PerfectHashAdvisor.getState()`). Terminal agents can query the identical engine via `ph advise --format json` ([Agent & JSON Automation](agent-guide.qmd)).
+
+:::

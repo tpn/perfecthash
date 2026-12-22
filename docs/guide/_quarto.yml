@@ -2,68 +2,123 @@
 # SPDX-License-Identifier: Apache-2.0
 
 project:
-  type: book
+  type: website
   resources:
     - assets/**
 
-book:
-  title: "PerfectHash User Guide"
+website:
+  title: "PerfectHash"
   site-url: https://perfecthash.trent.me/
+  repo-url: https://github.com/tpn/perfecthash
+  issue-url: https://github.com/tpn/perfecthash/issues/new/choose
   favicon: assets/favicon.ico
-  subtitle: "Choose the right algorithm, key projection, runtime JIT or GPU backend, and exact-membership contract for your workload."
-  author: "Trent Nelson"
-  date: today
+  page-navigation: true
+  bread-crumbs: true
+  search:
+    location: navbar
+    type: overlay
+    show-item-context: true
   navbar:
     title: "PerfectHash"
     background: dark
     pinned: true
     left:
-      - text: "Configuration Advisor"
+      - text: "Get Started"
+        href: install.qmd
+      - text: "Guide"
+        href: algorithms.qmd
+      - text: "Advisor"
         href: advisor.qmd
-      - text: "Domain Playbooks"
+      - text: "Examples"
         href: playbooks.qmd
-      - text: "CLI Flag Builder"
-        href: https://perfecthash.trent.me/create/
+      - text: "Reference"
+        href: reference.qmd
     right:
+      - text: "CLI Builder"
+        href: https://perfecthash.trent.me/create/
       - text: "llms.txt"
         href: llms.txt
       - icon: github
-        text: "Source"
         href: https://github.com/tpn/perfecthash
+        aria-label: "PerfectHash on GitHub"
+
   sidebar:
-    title: "User Guide"
-    style: docked
-    collapse-level: 2
+    - id: get-started
+      title: "Get Started"
+      style: docked
+      contents:
+        - text: "Install & Build Profiles"
+          href: install.qmd
+        - text: "Five-Minute Quickstart"
+          href: quickstart.qmd
+
+    - id: guide
+      title: "Guide"
+      style: docked
+      collapse-level: 2
+      contents:
+        - section: "Core Concepts"
+          contents:
+            - text: "Algorithms & Table Layouts"
+              href: algorithms.qmd
+            - text: "Hash Functions & Seeds"
+              href: hash-functions.qmd
+            - text: "Key Widths & Downsizing"
+              href: key-widths.qmd
+            - text: "Exact Membership"
+              href: checked-lookups.qmd
+            - text: "Cache-Locality Search"
+              href: cache-locality.qmd
+        - section: "Interfaces & Runtimes"
+          contents:
+            - text: "Offline CLI & Codegen"
+              href: offline-codegen.qmd
+            - text: "Online Runtime & JIT (C/C++)"
+              href: online-jit.qmd
+            - text: "Python CLI & API"
+              href: python-guide.qmd
+            - text: "CUDA GPU Solving & Lookup"
+              href: cuda-gpu.qmd
+            - text: "Strings & Prefixes"
+              href: strings-and-prefixes.qmd
+
+    - id: examples
+      title: "Examples"
+      style: docked
+      contents:
+        - text: "Overview & Matrix"
+          href: playbooks.qmd
+        - text: "Databases & GPU Joins"
+          href: examples-databases.qmd
+        - text: "LLM Tokenizers & Inference"
+          href: examples-ai-llm.qmd
+        - text: "Networking, HFT & FPGA RTL"
+          href: examples-net-hft.qmd
+        - text: "HPC, Game Engines & Mmap"
+          href: examples-hpc-systems.qmd
+
+    - id: reference
+      title: "Reference"
+      style: docked
+      contents:
+        - text: "CLI Flags, Headers & Errors"
+          href: reference.qmd
+        - text: "Agent & JSON Automation"
+          href: agent-guide.qmd
+        - text: "CLI Flag Builder"
+          href: https://perfecthash.trent.me/create/
+
   page-footer:
     left: "Copyright (c) 2018-2026 Trent Nelson · Apache-2.0"
-    right: "Built with Quarto"
-  chapters:
-    - index.qmd
-    - part: "Get started"
-      chapters:
-        - install.qmd
-        - quickstart.qmd
-        - advisor.qmd
-    - part: "Core concepts"
-      chapters:
-        - algorithms.qmd
-        - hash-functions.qmd
-        - key-widths.qmd
-        - checked-lookups.qmd
-        - cache-locality.qmd
-    - part: "Programming guides"
-      chapters:
-        - offline-codegen.qmd
-        - online-jit.qmd
-        - python-guide.qmd
-        - cuda-gpu.qmd
-        - strings-and-prefixes.qmd
-    - part: "Workload playbooks"
-      chapters:
-        - playbooks.qmd
-  appendices:
-    - agent-guide.qmd
-    - reference.qmd
+    right:
+      - text: "Configuration Advisor"
+        href: advisor.qmd
+      - text: "advisor-schema.json"
+        href: advisor-schema.json
+      - text: "llms.txt"
+        href: llms.txt
+      - text: "GitHub"
+        href: https://github.com/tpn/perfecthash
 
 execute:
   freeze: auto
@@ -76,7 +131,7 @@ format:
       light: [flatly, perfecthash.scss, theme-light.scss]
     toc: true
     toc-depth: 3
-    number-sections: true
+    number-sections: false
     code-copy: true
     code-overflow: wrap
     include-in-header:

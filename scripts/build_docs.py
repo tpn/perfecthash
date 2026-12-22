@@ -58,7 +58,7 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
     base = site_url.rstrip("/")
 
     chapters = [
-        ("index.html", "Welcome & Task Router", GUIDE_DIR / "index.qmd"),
+        ("index.html", "Home & Execution Model Overview", GUIDE_DIR / "index.qmd"),
         ("install.html", "Install and Build Profiles", GUIDE_DIR / "install.qmd"),
         ("quickstart.html", "Five-Minute Quickstart", GUIDE_DIR / "quickstart.qmd"),
         (
@@ -118,8 +118,28 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
         ),
         (
             "playbooks.html",
-            "Domain Playbooks and 18 Example Walkthroughs",
+            "Examples Overview & 18-Workload Matrix",
             GUIDE_DIR / "playbooks.qmd",
+        ),
+        (
+            "examples-databases.html",
+            "Examples: Databases & GPU Joins",
+            GUIDE_DIR / "examples-databases.qmd",
+        ),
+        (
+            "examples-ai-llm.html",
+            "Examples: LLM Tokenizers & Inference Kernels",
+            GUIDE_DIR / "examples-ai-llm.qmd",
+        ),
+        (
+            "examples-net-hft.html",
+            "Examples: Networking (IPv6/XDP), HFT & FPGA RTL",
+            GUIDE_DIR / "examples-net-hft.qmd",
+        ),
+        (
+            "examples-hpc-systems.html",
+            "Examples: HPC Sparse/k-mers, Game Engines & Persistent Mmap",
+            GUIDE_DIR / "examples-hpc-systems.qmd",
         ),
         (
             "agent-guide.html",
@@ -318,6 +338,10 @@ def check_site(output_dir: Path) -> None:
         "cuda-gpu.html",
         "strings-and-prefixes.html",
         "playbooks.html",
+        "examples-databases.html",
+        "examples-ai-llm.html",
+        "examples-net-hft.html",
+        "examples-hpc-systems.html",
         "agent-guide.html",
         "reference.html",
         "advisor-schema.json",
@@ -353,23 +377,59 @@ def check_site(output_dir: Path) -> None:
     if "data-ph-advisor" not in advisor_html:
         raise RuntimeError("advisor.html is missing data-ph-advisor mount container.")
 
-    # Check internal relative hrefs across rendered top-level HTML files
-    href_pattern = re.compile(r'href="([^"#?]+)')
+    # Fail on any unresolved Quarto cross-references and index HTML anchor IDs
+    xref_pattern = re.compile(r"\?@(?:sec|tbl|fig|eq)-[A-Za-z0-9_-]+")
+    id_pattern = re.compile(r'\bid="([^"]+)"')
+    html_ids: dict[Path, set[str]] = {}
+    unresolved_xrefs: list[str] = []
+    for html_file in sorted(output_abs.glob("*.html")):
+        text = html_file.read_text(encoding="utf-8")
+        html_ids[html_file.resolve()] = set(id_pattern.findall(text))
+        for xref in xref_pattern.findall(text):
+            unresolved_xrefs.append(f"{html_file.name}: {xref}")
+    if unresolved_xrefs:
+        sample = ", ".join(unresolved_xrefs[:10])
+        raise RuntimeError(f"Unresolved Quarto cross-references: {sample}")
+
+    # Check internal relative hrefs and #fragment targets across rendered HTML files
+    href_pattern = re.compile(r'href="([^"]+)"')
     broken: list[str] = []
     for html_file in sorted(output_abs.glob("*.html")):
         text = html_file.read_text(encoding="utf-8")
         for match in href_pattern.finditer(text):
-            href = match.group(1)
-            if href.startswith(
+            raw_href = match.group(1)
+            if raw_href.startswith(
                 ("http://", "https://", "mailto:", "javascript:", "data:")
             ):
                 continue
+            path_And_query, _, frag = raw_href.partition("#")
+            href = path_And_query.partition("?")[0]
             # Allow external gh-pages /create/ companion route
             if href.rstrip("/") in {"create", "./create", "/create"}:
                 continue
-            resolved = (html_file.parent / href).resolve()
+            resolved = (
+                html_file.resolve() if not href else (html_file.parent / href).resolve()
+            )
             if not resolved.exists():
-                broken.append(f"{html_file.name} -> {href}")
+                broken.append(f"{html_file.name} -> {raw_href}")
+            elif frag and resolved in html_ids and frag not in html_ids[resolved]:
+                broken.append(f"{html_file.name} -> {raw_href} (missing #{frag})")
+
+    # Verify advisor_data.json preset doc_path targets as well
+    for preset in schema.get("presets", []):
+        doc_path = preset.get("doc_path", "")
+        if not doc_path:
+            continue
+        rel_path, _, frag = doc_path.partition("#")
+        target = (output_abs / rel_path).resolve()
+        if not target.is_file():
+            broken.append(f"advisor-schema.json ({preset.get('id')}) -> {doc_path}")
+        elif frag and target in html_ids and frag not in html_ids[target]:
+            pid = preset.get("id")
+            broken.append(
+                f"advisor-schema.json ({pid}) -> {doc_path} (missing #{frag})"
+            )
+
     if broken:
         sample = ", ".join(broken[:10])
         raise RuntimeError(

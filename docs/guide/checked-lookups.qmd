@@ -2,7 +2,7 @@
 
 A **perfect hash function** $f : S \to [0, M)$ guarantees no collisions among members of the build set $S$. However, $f$ is still a total arithmetic function over all $2^{32}$ or $2^{64}$ integers: **given a non-member $q \notin S$, an unchecked `Index(q)` returns whichever slot $f(q)$ computes**, aliasing a member slot or an unassigned slot.
 
-Deciding between **unchecked pure lookup** and **checked exact membership** is the second step in @sec-advisor because it determines whether you store a verification key array alongside the index.
+Deciding between **unchecked pure lookup** and **checked exact membership** is the second step in the [Configuration Advisor](advisor.qmd) because it determines whether you store a verification key array alongside the index.
 
 ## When unchecked `Index(Key)` is safe
 
@@ -16,7 +16,7 @@ Unchecked tables require **zero** key storage (`0` verification bytes/key).
 
 ## How exact membership works (`UINT32_MAX` on miss)
 
-To reject arbitrary non-member queries (and any downsize-projection aliases from @sec-key-widths), store the original full-width build keys in **slot order** (`OrderedKeys`), so that for every member $k \in S$:
+To reject arbitrary non-member queries (and any downsize-projection aliases from [Key Widths & Downsizing](key-widths.qmd)), store the original full-width build keys in **slot order** (`OrderedKeys`), so that for every member $k \in S$:
 
 $$
 \text{OrderedKeys}[\text{Index}(k)] = k

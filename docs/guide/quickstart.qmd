@@ -71,7 +71,7 @@ ph build-online sample.keys --algorithm chm01 --hash-function MultiplyShiftRX
 
 :::
 
-The `out/` directory receives self-contained generated artifacts including `<Name>.c`, `<Name>.h`, `<Name>_CppHeaderOnly.hpp`, Rust `Cargo.toml` + `src/lib.rs`, `<Name>.pht1` binary table data, and CMake/Makefile test and benchmark targets (@sec-offline-codegen).
+The `out/` directory receives self-contained generated artifacts including `<Name>.c`, `<Name>.h`, `<Name>_CppHeaderOnly.hpp`, Rust `Cargo.toml` + `src/lib.rs`, `<Name>.pht1` binary table data, and CMake/Makefile test and benchmark targets ([Offline CLI & Codegen](offline-codegen.qmd)).
 
 ## 3. C / C++17 in-memory RawDog JIT (`PerfectHashOnlineJit.h`)
 
@@ -125,7 +125,7 @@ int main(void) {
 
 ## 4. Ask `ph advise` for your workload
 
-Before tuning flags manually, run the built-in advisor from the terminal—or open @sec-advisor in your browser—to get a tailored command and code recipe:
+Before tuning flags manually, run the built-in advisor from the terminal—or open the [Interactive Configuration Advisor](advisor.qmd) in your browser—to get a tailored command and code recipe:
 
 ```bash
 ph advise --preset gpu-columnar-join --key-count 5000000

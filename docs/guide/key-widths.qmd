@@ -4,7 +4,7 @@ PerfectHash handles 32-bit, 64-bit, and 128-bit integer keys. Choosing the right
 
 ::: {.callout-important}
 ## Downsizing is an injective projection on $S$, not a membership proof
-An injective projection guarantees $p(k_1) \neq p(k_2)$ for all distinct build keys $k_1, k_2 \in S$. An arbitrary **non-member** key $q \notin S$ can still project to the same 32-bit or 64-bit value as a valid member (`alias`). Whenever queries are not restricted to $S$, verify the **original full-width key** (`uint64_t` or `PH_KEY128`) at the returned slot (@sec-checked-lookups).
+An injective projection guarantees $p(k_1) \neq p(k_2)$ for all distinct build keys $k_1, k_2 \in S$. An arbitrary **non-member** key $q \notin S$ can still project to the same 32-bit or 64-bit value as a valid member (`alias`). Whenever queries are not restricted to $S$, verify the **original full-width key** (`uint64_t` or `PH_KEY128`) at the returned slot ([Exact Membership](checked-lookups.qmd)).
 :::
 
 ## Width decision matrix
