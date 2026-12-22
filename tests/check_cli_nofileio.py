@@ -979,8 +979,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ("native-best", native_flags, 1, 1, 1),
         ("native-tied", native_flags, 1, 2, 4096),
         ("projected-tied", projected_flags, (1 << 22) + 1, 2, 4096),
-        ("native-limit", [*native_flags, "--MaxNumberOfEqualBestGraphs=3"],
-         1, 2, 4),
+        ("native-limit", [*native_flags, "--MaxNumberOfEqualBestGraphs=4096"],
+         1, 2, 4097),
     ):
         count = solve(create, pinned_keys, root / name, *flags,
                       f"--Seeds={seed},{seed}", "--FindBestGraph",

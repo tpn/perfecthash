@@ -927,13 +927,12 @@ Abstract:
 //               projected to 32 bits if no original key is zero and the
 //               bitwise OR of the original keys has more than 32 bits set.
 //
-//         For those seed overrides, --FindBestGraph also limits attempts
-//         after a solution. The default budget is the larger of 4,096 and
-//         the resize threshold per size for Chm01. Chm02 uses one budget
-//         across sizes, adding one threshold per allowed resize, capped
-//         at 4,294,967,295. A positive --FixedAttempts, --MaxAttempts,
-//         --MaxNumberOfEqualBestGraphs or --MaxSolveTimeInSeconds
-//         replaces this default.
+//         For those seed overrides, --FindBestGraph limits attempts at
+//         the size that produced a solution. The default budget, including
+//         attempts before the first win at that size, is the larger of
+//         4,096 and the resize threshold. A positive --FixedAttempts,
+//         --MaxAttempts, --MaxNumberOfEqualBestGraphs or
+//         --MaxSolveTimeInSeconds replaces this default.
 //
 //         For Chm02, zero disables resizing. In the seed override cases
 //         above, zero requires an attempt limit or --MaxSolveTimeInSeconds

@@ -1282,7 +1282,12 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     PVOID SolvedContext;
 
     volatile LONG GraphRegisterSolvedTsxRetry;
-    ULONG Padding5;
+
+    //
+    // Per-size limit for constrained best-graph searches after a win.
+    //
+
+    ULONG BestGraphAttemptLimit;
 
     //
     // Timestamp of instance creation.  The STRING structure's Buffer is wired
@@ -1915,7 +1920,9 @@ PhPublishAttempt(
 }
 
 //
-// Use the same budget for admission and worker retirement.
+// A pinned best-graph search may otherwise repeat a winner forever.
+// Its per-size limit is at least the resize threshold, so it cannot
+// shorten an unsolved search. Explicit budgets take precedence.
 //
 
 FORCEINLINE
@@ -1924,8 +1931,11 @@ PhChm01AttemptLimit(
     _In_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    return (Context->FixedAttempts ?
-            Context->FixedAttempts : Context->MaxAttempts);
+    if (Context->FixedAttempts) {
+        return Context->FixedAttempts;
+    }
+    return (Context->MaxAttempts ?
+            Context->MaxAttempts : Context->BestGraphAttemptLimit);
 }
 
 //

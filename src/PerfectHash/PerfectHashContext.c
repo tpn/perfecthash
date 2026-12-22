@@ -1625,6 +1625,7 @@ Return Value:
     Context->TimedCompletions = 0;
     Context->MinAttempts = 0;
     Context->MaxAttempts = 0;
+    Context->BestGraphAttemptLimit = 0;
     Context->ResizeLimit = 0;
     Context->InitialTableSize = 0;
     Context->StartMilliseconds = 0;

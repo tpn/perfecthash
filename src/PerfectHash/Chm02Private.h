@@ -268,6 +268,9 @@ GetChm02CompletionEvent(
         } else if (Context->MaxAttempts && Total >= Context->MaxAttempts) {
             Context->State.MaxAttemptsReached = TRUE;
             CONTEXT_END_TIMERS(Solve);
+        } else if (Context->FinishedCount && Context->BestGraphAttemptLimit &&
+                   Context->Attempts >= Context->BestGraphAttemptLimit) {
+            CONTEXT_END_TIMERS(Solve);
         } else if (Context->FinishedCount == 0 &&
                    Context->ResizeTableThreshold > 0 &&
                    Context->FailedAttempts == Context->ResizeTableThreshold) {

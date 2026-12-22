@@ -554,6 +554,10 @@ Remove the guarded key section before sharing a table with private inputs.
 * `<Table>_Lookup(Key)` compares the original key and returns `UINT32_MAX`
   on a miss. Define `CPH_OMIT_KEYS` to compile only the index functions.
 
+Text keys receive indices in ascending numeric order. In the example,
+`3` maps to 0, `42` to 1 and `0x100000007` to 2. Arrange any parallel
+payload array in that order. Binary `.keys` inputs keep their file order.
+
 Binary `.keys` files default to 4 bytes per key. Text input selects 4 or
 8 bytes based on the largest value. Use `--KeySizeInBytes=1`, `2`, `4` or
 `8` to select a width explicitly. The compiled C functions take keys of

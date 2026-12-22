@@ -470,6 +470,33 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
             "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"):
         raise AssertionError(f"Unexpected fixed search result: {row}")
 
+    # Preserve resize exhaustion before the first solution. Explicit
+    # solve-wide limits take priority. After a win, identical graphs
+    # cannot improve the coverage a second time.
+    for name, shift, resizes, flags, expected, status in (
+        ("resize", 0, 0, [], 0x60040082,
+         "PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED"),
+        ("attempts", 0, 0, ["--MaxAttempts=4096"], 0x60040081,
+         "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"),
+        ("tied", 22, 1, ["--AttemptsBeforeTableResize=4"], 0, "S_OK"),
+    ):
+        path.write_text("".join(f"{key << shift}\n" for key in range(1, 513)))
+        out = root / f"pinned-{name}"
+        out.mkdir()
+        cmd = [
+            exe, str(path), str(out), "Chm02", "MultiplyShiftRX", "And", "1",
+            "--CuConcurrency=1", "--NoFileIo", "--Quiet", "--Seeds=1,1",
+            "--FindBestGraph", "--BestCoverageAttempts=2",
+            "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+            f"--MaxNumberOfTableResizes={resizes}", *flags,
+        ]
+        result = subprocess.run(cmd, capture_output=True, timeout=30)
+        code = expected if sys.platform == "win32" else expected & 0xff
+        row = read_single_csv_row(out)
+        if (result.returncode != code or row["TableCreateResult"] != status or
+                int(row["Attempts"]) != 4096):
+            raise AssertionError(f"{cmd} returned {result.returncode:#x}: {row}")
+
 
 def check_projected_attempt_cap(exe: str, root: Path) -> None:
     # The first key loops at 16 vertices, but not at 32. Chm02 checks
