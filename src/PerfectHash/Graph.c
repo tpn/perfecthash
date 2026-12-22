@@ -1117,7 +1117,7 @@ Return Value:
         ASSERT(Context->MinAttempts == 0);
         ASSERT(Context->FixedAttempts == 0);
         ASSERT(Context->TargetNumberOfSolutions == 0);
-        CONTEXT_END_TIMERS(Solve);
+        PerfectHashContextEndSolveTimers(Context);
         SetStopSolving(Context);
         if (WantsAssignedMemoryCoverage(Graph)) {
             Graph->Flags.CoverageDirty = TRUE;
@@ -5738,9 +5738,6 @@ SkipComparatorCheck:
     }
 
     if (StopGraphSolving) {
-        if (Context->AlgorithmId == PerfectHashChm02AlgorithmId) {
-            PerfectHashContextEndSolveTimers(Context);
-        }
         SetStopSolving(Context);
     }
 
@@ -5964,7 +5961,7 @@ End:
     }
 
     if (StopGraphSolving) {
-        CONTEXT_END_TIMERS(Solve);
+        PerfectHashContextEndSolveTimers(Context);
         SetStopSolving(Context);
         Result = PH_S_STOP_GRAPH_SOLVING;
     } else if (FoundBestGraph) {
@@ -7171,7 +7168,7 @@ Return Value:
     }
 
     if (Result != S_OK) {
-        CONTEXT_END_TIMERS(Solve);
+        PerfectHashContextEndSolveTimers(Context);
         SetStopSolving(Context);
         SubmitThreadpoolWork(Context->FinishedWork);
         return Result;
@@ -9633,9 +9630,6 @@ SkipComparatorCheck:
     }
 
     if (StopGraphSolving) {
-        if (Context->AlgorithmId == PerfectHashChm02AlgorithmId) {
-            PerfectHashContextEndSolveTimers(Context);
-        }
         SetStopSolving(Context);
     }
 
@@ -9876,7 +9870,7 @@ End:
     }
 
     if (StopGraphSolving) {
-        CONTEXT_END_TIMERS(Solve);
+        PerfectHashContextEndSolveTimers(Context);
         SetStopSolving(Context);
         Result = PH_S_STOP_GRAPH_SOLVING;
     } else if (FoundBestGraph) {

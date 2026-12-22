@@ -286,17 +286,19 @@ SetStopSolving(
 
 Routine Description:
 
-    End a CPU best-graph search at the first stop request.  This includes
-    a console finish that cancels pending callbacks, or a Windows worker
-    that finds the deadline expired before entering its graph loop.
+    End a best-graph search at the first stop request.  This includes
+    a console finish that cancels pending callbacks and a worker that
+    finds the deadline expired before entering its graph loop.  Setup
+    failures can request a stop before the timers have started.
 
 --*/
 {
-    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-        FindBestMemoryCoverage(Context)) {
+    if (FindBestMemoryCoverage(Context) &&
+        Context->SolveStartCounter.QuadPart &&
+        Context->Frequency.QuadPart) {
         PerfectHashContextEndSolveTimers(Context);
     }
-    Context->State.StopSolving = TRUE;
+    InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
 }
 
 VOID
@@ -344,7 +346,7 @@ Routine Description:
         _Benign_race_end_
     }
 
-    Context->State.StopSolving = FALSE;
+    Context->StopRequested = FALSE;
 }
 
 //
@@ -1431,6 +1433,7 @@ Return Value:
 
     Context->ActiveSolvingLoops = 0;
     Context->RemainingSolverLoops = 0;
+    Context->StopRequested = FALSE;
     Context->GraphMemoryFailures = 0;
     Context->Chm02WorkerError = S_OK;
     Context->LowMemoryObserved = 0;
@@ -1641,8 +1644,7 @@ Return Value:
 
     PerfectHashContextEndSolveTimers(Context);
 
-    // Publish the deadline before workers can finish; packed state bits can
-    // lose concurrent updates from StopSolving and other worker state.
+    // Publish the deadline before workers can finish.
     if (!SetEvent(Context->SolveTimeoutExpiredEvent)) {
         SYS_ERROR(SetEvent);
         PH_RAISE(PH_E_SYSTEM_CALL_FAILED);

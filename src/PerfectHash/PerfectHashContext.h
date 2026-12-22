@@ -113,7 +113,11 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
 
         ULONG BestMemoryCoverageForKeysSubset:1;
 
-        ULONG ReservedStopBit:1;
+        //
+        // The stop request now occupies a separate atomic word.
+        //
+
+        ULONG ReservedStopSolving:1;
 
         //
         // When set, indicates a bulk create operation is active.  This can be
@@ -257,19 +261,6 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #else
 #define READ_CHM02_WORKER_ERROR(Context) \
     ((HRESULT)__atomic_load_n(&(Context)->Chm02WorkerError, __ATOMIC_ACQUIRE))
-#endif
-
-//
-// A coordinator can abort while workers are still starting up or updating
-// adjacent state bits. Publish cancellation through a separate atomic word.
-//
-
-#ifdef PH_WINDOWS
-#define StopSolving(Context) \
-    (InterlockedCompareExchange(&(Context)->StopRequested, 0, 0) != 0)
-#else
-#define StopSolving(Context) \
-    (__atomic_load_n(&(Context)->StopRequested, __ATOMIC_ACQUIRE) != 0)
 #endif
 
 #define IsContextBulkCreate(Context) ((Context)->State.IsBulkCreate == TRUE)
@@ -1337,6 +1328,19 @@ PerfectHashContextEndSolveTimers(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 
+FORCEINLINE
+BOOLEAN
+StopSolving(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+#ifdef PH_WINDOWS
+    return (InterlockedCompareExchange(&Context->StopRequested, 0, 0) != 0);
+#else
+    return (__atomic_load_n(&Context->StopRequested, __ATOMIC_ACQUIRE) != 0);
+#endif
+}
+
 VOID
 SetStopSolving(
     _Inout_ PPERFECT_HASH_CONTEXT Context
@@ -1706,6 +1710,26 @@ GraphHasSolutionLimit(
             FindBestMemoryCoverage(Context));
 }
 
+FORCEINLINE
+ULONGLONG
+PhConfirmAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONGLONG Attempt
+    )
+{
+    //
+    // A stop can race the reservation itself.  No worker can admit a
+    // later draw after seeing this stop, so retracting a ticket cannot
+    // reuse a live ordinal.  All callbacks drain before the next reset.
+    //
+
+    if (StopSolving(Context)) {
+        InterlockedDecrement64(&Context->Attempts);
+        return 0;
+    }
+    return Attempt;
+}
+
 //
 // Reserve a projected or best-graph Chm01 attempt, or retire this
 // worker. Reaching a budget stops admission only. A peer may still
@@ -1740,6 +1764,7 @@ PhReserveProjectedAttempt(
             Attempt = 0;
         } else {
             Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
+            Attempt = PhConfirmAttempt(Context, Attempt);
         }
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
         return Attempt;
@@ -1751,7 +1776,8 @@ PhReserveProjectedAttempt(
 #else
         Previous = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
 #endif
-        if ((Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
+        if (StopSolving(Context) ||
+            (Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
             (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
             return 0;
         }
@@ -1772,7 +1798,7 @@ PhReserveProjectedAttempt(
                                         __ATOMIC_RELAXED,
                                         __ATOMIC_RELAXED)) {
 #endif
-            return (ULONGLONG)Previous + 1;
+            return PhConfirmAttempt(Context, (ULONGLONG)Previous + 1);
         }
     }
 }

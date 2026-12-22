@@ -368,6 +368,7 @@ RequestResizeAfterWinner(
     _Inout_ PGRAPH *NewGraph
     )
 {
+    ULONGLONG PendingAttempt;
     HRESULT Result;
     PPERFECT_HASH_CONTEXT Context;
 
@@ -412,8 +413,18 @@ RequestResizeAfterWinner(
     Context->State.MaxAttemptsReached = TRUE;
     Context->State.BestCoverageTargetValueFound = TRUE;
     Context->State.UserRequestedResize = TRUE;
+
+    //
+    // Pause a peer between reserving and confirming its ticket.
+    // The stop closes admission and retracts exactly that ticket.
+    //
+
+    PendingAttempt = InterlockedIncrement64(&Context->Attempts);
     SetStopSolving(Context);
-    if (!Context->SolveEndCounter.QuadPart ||
+    if (PhConfirmAttempt(Context, PendingAttempt) ||
+        PhReserveProjectedAttempt(Context) ||
+        Context->Attempts != Context->BaselineAttempts ||
+        !Context->SolveEndCounter.QuadPart ||
         !Context->SolveElapsedMicroseconds.QuadPart) {
         return E_UNEXPECTED;
     }
