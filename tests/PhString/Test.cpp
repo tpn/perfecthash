@@ -65,6 +65,21 @@ static void Test(const std::vector<std::string> &Strings)
         Check(Index.Find(Q) == Exact && Index.Shortest(Q) == Short &&
               Index.Longest(Q) == Long && Index.LongestScalar(Q) == Long);
     };
+    std::vector<View> Queries(Keys);
+    Queries.emplace_back();
+    Queries.emplace_back("missing");
+    Queries.emplace_back("a\0bc", 4);
+    const auto Count = Queries.size();
+    std::vector<uint32_t> Exact(Count), Long(Count), Short(Count);
+    Index.FindBatch(Queries.data(), Count, Exact.data());
+    Index.LongestBatch(Queries.data(), Count, Long.data());
+    Index.ShortestBatch(Queries.data(), Count, Short.data());
+    for (size_t I = 0; I < Count; ++I) {
+        Check(Exact[I] == Index.Find(Queries[I]));
+        Check(Long[I] == Index.Longest(Queries[I]));
+        Check(Short[I] == Index.Shortest(Queries[I]));
+    }
+
     Compare({});
     for (auto S : Strings) {
         Check(Index.Offsets(S.size()).size() <= 8);

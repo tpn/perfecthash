@@ -78,6 +78,7 @@ set(Private_Header_Files
     "PerfectHashTimestamp.h"
     "PerfectHashTls.h"
     "PilotMphf.h"
+    "PilotMphfHash.h"
     "Rng.h"
     "Rtl.h"
     "RtlOutput.h"

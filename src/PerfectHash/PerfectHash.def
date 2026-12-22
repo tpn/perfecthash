@@ -52,6 +52,7 @@ EXPORTS
     PhOnlineRawdogIndex32Batch
     PhOnlineRawdogReleaseTable
     PhOnlineJitSetCudaSolveOptions
+    PhOnlineJitImportCompactPilot
     PhOnlineJitGetCudaTableDescriptor
     PhDownsizeKeys128
     PhOnlineJitCreateTable128

@@ -136,35 +136,7 @@ PhPilotPopcnt64(
 #endif
 }
 
-//
-// Bijective 64-bit SplitMix64 mixer.  Because every step is invertible modulo
-// 2^64, PhPilotMix64(K1 ^ Seed) == PhPilotMix64(K2 ^ Seed) iff K1 == K2.
-//
-
-FORCEINLINE
-uint64_t
-PhPilotMix64(
-    _In_ uint64_t Value
-    )
-{
-    Value ^= Value >> 30;
-    Value *= 0xBF58476D1CE4E5B9ULL;
-    Value ^= Value >> 27;
-    Value *= 0x94D049BB133111EBULL;
-    Value ^= Value >> 31;
-    return Value;
-}
-
-static constexpr
-uint64_t
-PhPilotCoeff64(
-    _In_ uint8_t Pilot
-    )
-{
-    uint64_t X = ((uint64_t)Pilot + 1ULL) * 0x9E3779B97F4A7C15ULL;
-    X = (X ^ (X >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    return X | 1ULL;
-}
+#include "PilotMphfHash.h"
 
 typedef struct _PH_PILOT_COEFF_TABLE {
     uint64_t Values[256];
@@ -208,51 +180,6 @@ static_assert(PhPilotCoeffs.Values[0] == 0x6F68261B57E7A771ULL);
 static_assert(PhPilotCoeffs.Values[255] == 0x43E4EEE575DE77D5ULL);
 static_assert(PhPilotCoeffsAreOdd());
 
-FORCEINLINE
-uint32_t
-PhPilotHashSlotWithCoeff(
-    _In_ uint64_t Hx,
-    _In_ uint64_t Coeff,
-    _In_ uint32_t SlotsPerPart
-    )
-{
-    uint64_t Lo;
-    uint64_t Hi;
-    uint64_t Fold;
-    uint32_t Mix32;
-#if defined(_MSC_VER) && defined(_M_X64)
-    Lo = _umul128(Hx ^ Coeff, Coeff, &Hi);
-#elif defined(_MSC_VER) && defined(_M_ARM64)
-    Lo = (Hx ^ Coeff) * Coeff;
-    Hi = __umulh(Hx ^ Coeff, Coeff);
-#elif defined(__SIZEOF_INT128__)
-    {
-        unsigned __int128 Prod =
-            (unsigned __int128)(Hx ^ Coeff) * (unsigned __int128)Coeff;
-        Lo = (uint64_t)Prod;
-        Hi = (uint64_t)(Prod >> 64);
-    }
-#else
-    {
-        uint64_t A = Hx ^ Coeff;
-        uint64_t A0 = (uint32_t)A;
-        uint64_t A1 = A >> 32;
-        uint64_t B0 = (uint32_t)Coeff;
-        uint64_t B1 = Coeff >> 32;
-        uint64_t P00 = A0 * B0;
-        uint64_t P01 = A0 * B1;
-        uint64_t P10 = A1 * B0;
-        uint64_t P11 = A1 * B1;
-        uint64_t Mid = (P00 >> 32) + (uint32_t)P01 + (uint32_t)P10;
-        Lo = (P00 & 0xFFFFFFFFULL) | (Mid << 32);
-        Hi = P11 + (P01 >> 32) + (P10 >> 32) + (Mid >> 32);
-    }
-#endif
-    Fold = Lo ^ Hi;
-    Mix32 = (uint32_t)(Fold >> 32) ^ (uint32_t)Fold;
-    return (uint32_t)(((uint64_t)Mix32 * (uint64_t)SlotsPerPart) >> 32);
-}
-
 template<bool SingleShard>
 FORCEINLINE
 uint64_t
@@ -286,12 +213,8 @@ PhPilotExtractPartAndBucket(
     )
 {
     const uint64_t Product = PhPilotPartProduct<SingleShard>(Hx, NumParts);
-    const uint32_t Rem = (uint32_t)Product;
-    const uint32_t Sq = (uint32_t)(((uint64_t)Rem * Rem) >> 32);
-    const uint32_t Skew = Sq - (Sq >> 2) + (Rem >> 2);
 
-    *Part = (uint32_t)(Product >> 32);
-    return (uint32_t)(((uint64_t)Skew * BucketsPerPart) >> 32);
+    return PhPilotBucketFromProduct(Product, BucketsPerPart, Part);
 }
 
 template<bool SingleShard>

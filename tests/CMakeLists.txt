@@ -1,3 +1,6 @@
+add_subdirectory(PhString)
+add_subdirectory(PhDict)
+
 include(FetchContent)
 
 if(POLICY CMP0135)

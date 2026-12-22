@@ -477,6 +477,16 @@ find_package(PerfectHash CONFIG REQUIRED)
 target_link_libraries(my_target PRIVATE PerfectHash::PerfectHashOnlineCore)
 ```
 
+All profiles also install two static companion libraries that link the
+shared online core.
+
+- [PerfectHash::PhString](examples/string-prefix-perfecthash/README.md)
+  provides exact byte-string and longest/shortest prefix queries in C
+  and C++17. Enable C++ in the consumer project even for the C API.
+- [PerfectHash::PhDict](docs/phdict.md) builds and memory-maps verified
+  integer dictionaries. Its C API supports scalar and batched lookups,
+  with a C++17 owner for buffers and mappings.
+
 FetchContent/CPM-style consumer example:
 
 - `examples/cmake-fetchcontent-consumer`

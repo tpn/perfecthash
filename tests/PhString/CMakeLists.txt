@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+
+function(ph_string_add_test target name)
+    add_executable(${target} Test.cpp TestC.c)
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+        target_compile_options(${target} PRIVATE
+            $<$<COMPILE_LANGUAGE:C>:-Werror=declaration-after-statement>)
+    endif()
+    add_test(NAME ${name} COMMAND ${target})
+endfunction()
+
+ph_string_add_test(string-tests perfecthash.phstring)
+target_link_libraries(string-tests PRIVATE PerfectHash::PhString)
+
+# These tests require recompiling the implementation with a forced
+# fallback or a particular instruction set. The default test uses the SDK.
+function(ph_string_add_variant name)
+    ph_string_add_test(string-${name} perfecthash.phstring.${name})
+    target_sources(string-${name} PRIVATE "${PERFECTHASH_SRC_DIR}/PhString/PhString.cpp")
+    target_link_libraries(string-${name} PRIVATE PerfectHashOnlineCore)
+endfunction()
+
+ph_string_add_variant(fallback)
+target_compile_definitions(string-fallback PRIVATE PH_STRING_TEST_EXHAUSTION)
+
+if(NOT CMAKE_CROSSCOMPILING AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    include(CMakePushCheckState)
+    include(CheckCXXSourceRuns)
+    function(ph_string_test_isa name flag width)
+        cmake_push_check_state(RESET)
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+        string(JOIN " " CMAKE_REQUIRED_FLAGS ${flag})
+        unset(PH_RUNS_${name} CACHE)
+        check_cxx_source_runs("
+            #include <immintrin.h>
+            #ifdef _MSC_VER
+            #include <intrin.h>
+            __declspec(noinline)
+            #else
+            __attribute__((noinline))
+            #endif
+            __m${width}i square(__m${width}i v) {
+                return _mm${width}_mullo_epi32(v, v);
+            }
+            int main(int n, char **) {
+                #ifdef _MSC_VER
+                // /arch enables more than the one instruction below.
+                int cpu[4];
+                __cpuid(cpu, 0);
+                if (cpu[0] < 7) return 1;
+                __cpuid(cpu, 1);
+                // OSXSAVE, AVX and FMA.
+                constexpr unsigned Avx = (1u<<27)|(1u<<28)|(1u<<12);
+                if ((cpu[2] & Avx) != Avx) return 1;
+                constexpr unsigned State = ${width} == 512 ? 0xe6 : 6;
+                if ((_xgetbv(0) & State) != State) return 1;
+                __cpuidex(cpu, 7, 0);
+                // BMI1, AVX2, BMI2, plus AVX-512 F, DQ, CD, BW and VL.
+                constexpr unsigned Base = (1u<<3)|(1u<<5)|(1u<<8);
+                constexpr unsigned Extra = (1u<<16)|(1u<<17)|(1u<<28)|
+                                           (1u<<30)|(1u<<31);
+                constexpr unsigned Need = Base | (${width} == 512 ? Extra : 0);
+                if ((cpu[1] & Need) != Need) return 1;
+                #endif
+                auto v = _mm${width}_set1_epi32(n);
+                alignas(64) int lanes[${width}/32];
+                _mm${width}_store_si${width}((__m${width}i *)lanes,
+                    square(v));
+                return lanes[0] != n*n;
+            }" PH_RUNS_${name})
+        cmake_pop_check_state()
+        if(PH_RUNS_${name})
+            ph_string_add_variant(${name})
+            target_compile_options(string-${name} PRIVATE
+                "$<$<COMPILE_LANGUAGE:CXX>:${flag}>")
+        endif()
+    endfunction()
+    if(MSVC)
+        ph_string_test_isa(avx2 /arch:AVX2 256)
+        ph_string_test_isa(avx512 /arch:AVX512 512)
+    else()
+        # A global -march=native can leave the AVX-512 path enabled.
+        ph_string_test_isa(avx2 "-mavx2;-mno-avx512f" 256)
+        ph_string_test_isa(avx512 -mavx512f 512)
+    endif()
+endif()

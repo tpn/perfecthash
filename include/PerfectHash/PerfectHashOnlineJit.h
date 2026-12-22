@@ -570,6 +570,22 @@ PhOnlineJitGetCudaTableDescriptor(
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor
     );
 
+//
+// Import the packed CompactPilot bytes from GetCudaTableData for CPU
+// lookup or compilation. Copies the data and checks geometry and remap
+// bounds. The caller remains responsible for the key-to-slot mapping.
+// Release the result with PhOnlineJitReleaseTable.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitImportCompactPilot(
+    const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor,
+    const void *TableData,
+    size_t TableDataSize,
+    PH_ONLINE_JIT_TABLE **TablePointer
+    );
+
 #define PH_ONLINE_JIT_CUDA_E_INVALID_ARGUMENT ((int32_t)0x80070057u)
 #define PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY ((int32_t)0x8007000Eu)
 #define PH_ONLINE_JIT_CUDA_E_DUPLICATE_KEYS ((int32_t)0xE0040211u)

@@ -9,77 +9,11 @@ Module Name:
 
 Abstract:
 
-    Immutable exact string and prefix indexes over unpadded byte spans.
+    Compatibility include for examples that still build PhString from
+    this directory. New projects should link PerfectHash::PhString.
 
 --*/
 
 #pragma once
 
-#include <stddef.h>
-#include <stdint.h>
-#if defined(_MSC_VER)
-#include <sal.h>
-#elif !defined(_In_)
-#include <PerfectHash/no_sal2.h>
-#endif
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-typedef struct _PH_STRING_TABLE PH_STRING_TABLE, *PPH_STRING_TABLE;
-typedef const PH_STRING_TABLE *PCPH_STRING_TABLE;
-
-typedef struct _PH_STRING_VIEW {
-    const char *Data;
-    size_t Length;
-} PH_STRING_VIEW, *PPH_STRING_VIEW;
-typedef const PH_STRING_VIEW *PCPH_STRING_VIEW;
-
-#define PH_STRING_MISS UINT32_MAX
-
-//
-// Copies all keys. Empty keys and embedded zeros are valid. A null Data
-// requires zero Length. Returns NULL for duplicates, invalid arguments,
-// unsupported sizes, allocation failure or a solver error.
-//
-
-_Must_inspect_result_
-_Ret_maybenull_
-PPH_STRING_TABLE
-PhStringCreate(
-    _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
-    _In_ size_t Count
-    );
-
-void
-PhStringDestroy(
-    _In_opt_ PPH_STRING_TABLE Table
-    );
-
-//
-// Concurrent queries return the zero-based input ID or PH_STRING_MISS.
-// A null table returns a miss. Finish queries before destruction.
-//
-
-uint32_t
-PhStringFind(
-    _In_opt_ PCPH_STRING_TABLE Table,
-    _In_ PH_STRING_VIEW Query
-    );
-
-uint32_t
-PhPrefixLongest(
-    _In_opt_ PCPH_STRING_TABLE Table,
-    _In_ PH_STRING_VIEW Query
-    );
-
-uint32_t
-PhPrefixShortest(
-    _In_opt_ PCPH_STRING_TABLE Table,
-    _In_ PH_STRING_VIEW Query
-    );
-
-#ifdef __cplusplus
-}
-#endif
+#include "../../../../include/PerfectHash/PhString.h"

@@ -297,6 +297,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($required in @(
             'perfecthash_unit_tests.Downsize64BitPermParity',
+            'perfecthash.phstring',
+            'perfecthash.phdict',
             'perfecthash.llvm.',
             'perfecthash.cli.hash_jit',
             'perfecthash.cli.codegen.downsized64',
@@ -306,4 +308,4 @@ jobs:
               throw "Missing required Windows ARM64 CTest gate '$required'.`n$listed"
             }
           }
-          ctest --test-dir build -C Release -R '^perfecthash_unit_tests\.|^perfecthash\.llvm\.|^perfecthash\.cli\.hash_jit$|^perfecthash\.cli\.codegen\.downsized64$|^perfecthash\.benchmarks\.sota_modes$' --no-tests=error --output-on-failure --timeout 180
+          ctest --test-dir build -C Release -R '^perfecthash\.ph(string|dict)|^perfecthash_unit_tests\.|^perfecthash\.llvm\.|^perfecthash\.cli\.hash_jit$|^perfecthash\.cli\.codegen\.downsized64$|^perfecthash\.benchmarks\.sota_modes$' --no-tests=error --output-on-failure --timeout 180

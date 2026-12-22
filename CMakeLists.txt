@@ -69,7 +69,7 @@ function(perfecthash_add_namespace_alias target_name)
     endif()
 endfunction()
 
-set(PERFECTHASH_EXPORT_TARGETS)
+set(PERFECTHASH_EXPORT_TARGETS PhString PhDict)
 if(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-jit")
     list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashOnlineCore)
 elseif(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-and-llvm-jit" OR
@@ -137,7 +137,9 @@ if(PERFECTHASH_ENABLE_INSTALL)
 
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)
         set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}")
-        if(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
+        if(MSVC AND ph_install_target MATCHES "^(PhString|PhDict)$")
+            set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}/${ph_install_target}/$<CONFIG>")
+        elseif(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
                      ph_install_target STREQUAL "PerfectHashOnlineCoreStatic"))
             # These archives share their names with the DLL import libraries.
             set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}/static")
@@ -168,6 +170,8 @@ if(PERFECTHASH_ENABLE_INSTALL)
             "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashConfigVersion.cmake"
         DESTINATION "${PERFECTHASH_INSTALL_CMAKEDIR}"
     )
+    install(FILES cmake/PhStringConfig.cmake
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/PhString")
     install(
         EXPORT PerfectHashTargets
         NAMESPACE PerfectHash::

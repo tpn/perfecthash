@@ -3235,6 +3235,98 @@ PhOnlineJitFreeCudaTableData(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineJitImportCompactPilot(
+    _In_ const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR *Descriptor,
+    _In_reads_bytes_(TableDataSize) const void *TableData,
+    _In_ size_t TableDataSize,
+    _Outptr_result_maybenull_ PH_ONLINE_JIT_TABLE **TablePointer
+    )
+{
+    const PH_ONLINE_JIT_TABLE_INFO *Info;
+    PH_ONLINE_JIT_TABLE *Wrapper;
+    PPH_PILOT_MPHF_TABLE Pilot;
+    uint64_t Buckets;
+    uint64_t Slots;
+    uint64_t RemapBytes;
+    uint32_t Index;
+
+    if (!TablePointer) {
+        return E_INVALIDARG;
+    }
+    *TablePointer = NULL;
+    if (!Descriptor || Descriptor->SizeOfStruct != sizeof(*Descriptor) ||
+        Descriptor->Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT ||
+        Descriptor->HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
+        Descriptor->DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
+        !TableData || Descriptor->TableDataSizeInBytes != TableDataSize) {
+        return E_INVALIDARG;
+    }
+
+    Info = &Descriptor->Info;
+    Buckets = (uint64_t)Descriptor->NumParts * Info->HashMask;
+    Slots = (uint64_t)Descriptor->NumParts * Descriptor->SlotsPerPart;
+    RemapBytes = (uint64_t)Descriptor->RemapCount * sizeof(uint32_t);
+    if ((Info->KeySizeInBytes != 4 && Info->KeySizeInBytes != 8) ||
+        Info->OriginalKeySizeInBytes != Info->KeySizeInBytes ||
+        Info->HashFunctionId > PhOnlineJitHashMultiplyXorShiftMultiplyRX ||
+        Info->AssignedElementSizeInBytes != 1 ||
+        !Info->NumberOfKeys || Info->NumberOfKeys > UINT32_MAX ||
+        Slots != Info->NumberOfKeys + Descriptor->RemapCount ||
+        !Buckets || Buckets > UINT32_MAX ||
+        Buckets + RemapBytes != TableDataSize ||
+        Info->NumberOfTableElements != TableDataSize) {
+        return E_INVALIDARG;
+    }
+
+    Pilot = (PPH_PILOT_MPHF_TABLE)calloc(1, sizeof(*Pilot));
+    if (!Pilot) {
+        return E_OUTOFMEMORY;
+    }
+    Pilot->NumberOfKeys = Info->NumberOfKeys;
+    Pilot->GlobalSeed = ((uint64_t)Info->Seed2 << 32) | Info->Seed1;
+    Pilot->KeySizeInBytes = Info->KeySizeInBytes;
+    Pilot->NumParts = Descriptor->NumParts;
+    Pilot->BucketsPerPart = Info->HashMask;
+    Pilot->SlotsPerPart = Descriptor->SlotsPerPart;
+    Pilot->TotalBuckets = Buckets;
+    Pilot->TotalSlots = Slots;
+    Pilot->RemapCount = Descriptor->RemapCount;
+    Pilot->Pilots = (uint8_t *)malloc((size_t)Buckets);
+    Pilot->Remap = (uint32_t *)malloc(RemapBytes ? (size_t)RemapBytes :
+                                      sizeof(uint32_t));
+    if (!Pilot->Pilots || !Pilot->Remap) {
+        PhPilotMphfDestroy(Pilot);
+        return E_OUTOFMEMORY;
+    }
+    for (Index = 0; Index < Pilot->RemapCount; Index++) {
+        const uint8_t *Bytes = (const uint8_t *)TableData + (size_t)Index * 4;
+
+        Pilot->Remap[Index] = (uint32_t)Bytes[0] |
+                              ((uint32_t)Bytes[1] << 8) |
+                              ((uint32_t)Bytes[2] << 16) |
+                              ((uint32_t)Bytes[3] << 24);
+        if (Pilot->Remap[Index] >= Pilot->NumberOfKeys) {
+            PhPilotMphfDestroy(Pilot);
+            return E_INVALIDARG;
+        }
+    }
+    memmove(Pilot->Pilots,
+            (const uint8_t *)TableData + (size_t)RemapBytes,
+            (size_t)Buckets);
+
+    Wrapper = (PH_ONLINE_JIT_TABLE *)calloc(1, sizeof(*Wrapper));
+    if (!Wrapper) {
+        PhPilotMphfDestroy(Pilot);
+        return E_OUTOFMEMORY;
+    }
+    Wrapper->HashFunction = (PH_ONLINE_JIT_HASH_FUNCTION)Info->HashFunctionId;
+    Wrapper->PilotTable = Pilot;
+    *TablePointer = Wrapper;
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitGetTableInfo(
     PH_ONLINE_JIT_TABLE *Table,
     PH_ONLINE_JIT_TABLE_INFO *TableInfo
