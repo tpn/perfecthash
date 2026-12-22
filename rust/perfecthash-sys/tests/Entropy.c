@@ -192,8 +192,10 @@ main(
 
     Calls = 0;
     Fail = TRUE;
+    SetLastError(0);
     if (RtlGenerateRandomBytes(&Rtl, 513, Bytes) !=
-        PH_E_FAILED_TO_GENERATE_RANDOM_BYTES || Calls != 1) {
+        PH_E_FAILED_TO_GENERATE_RANDOM_BYTES || Calls != 1 ||
+        GetLastError() != EIO) {
         return 1;
     }
     return CheckSystemRngSolve();

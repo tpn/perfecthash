@@ -854,21 +854,6 @@ RetryWithLargerTableSize:
         goto Error;
     }
 
-    //
-    // A callback may have failed while obtaining seeds from the system.
-    // Chm01 and Chm02 never run on the same context at the same time.
-    //
-
-    Result = READ_CHM02_WORKER_ERROR(Context);
-    if (FAILED(Result)) {
-        goto Error;
-    }
-
-    //
-    // If the wait result indicates the try larger table size event was set,
-    // deal with that, next.
-    //
-
     TryLargerTableSize = (
         WaitResult == WAIT_OBJECT_0+4 || (
             WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
@@ -876,20 +861,24 @@ RetryWithLargerTableSize:
         )
     );
 
+    //
+    // A resize or another worker's solution can wake us while a system
+    // RNG call is still in flight. Drain the callbacks before reading the
+    // worker result, as in Chm02.
+    //
+
+    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+
+    Result = READ_CHM02_WORKER_ERROR(Context);
+    if (FAILED(Result)) {
+        goto Error;
+    }
+
     if (TryLargerTableSize) {
-
-        //
-        // The number of attempts at solving this graph have exceeded the
-        // threshold.  Set the shutdown event in order to trigger all worker
-        // threads to abort their current attempts and wait on the main thread
-        // work, then finish work, to complete.
-        //
-
-        WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-        SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-        WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
         if (!NoFileIo(Table)) {
 
@@ -1041,12 +1030,6 @@ RetryWithLargerTableSize:
     // finished count of the context.  We'll corroborate that with whatever
     // events have been signaled shortly.
     //
-
-    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
     Success = (Context->FinishedCount > 0);
 

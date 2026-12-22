@@ -2183,10 +2183,7 @@ InitializeCriticalSectionAndSpinCount(
     )
 {
     LastError = pthread_mutex_init((pthread_mutex_t*)lpCriticalSection, NULL);
-    if (LastError != 0) {
-        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
-    }
-    return TRUE;
+    return LastError == 0;
 }
 
 WINBASEAPI
@@ -2222,7 +2219,7 @@ DeleteCriticalSection(
     _Inout_ LPCRITICAL_SECTION lpCriticalSection
     )
 {
-    return;
+    LastError = pthread_mutex_destroy((pthread_mutex_t*)lpCriticalSection);
 }
 
 //
@@ -3268,6 +3265,7 @@ Return Value:
             if (errno == EINTR) {
                 continue;
             }
+            SetLastError((DWORD)errno);
             Result = PH_E_FAILED_TO_GENERATE_RANDOM_BYTES;
             break;
         }

@@ -250,8 +250,6 @@ Return Value:
     PCHAR ExpectedBuffer;
     ULONG MaximumConcurrency;
     ULONG NumberOfProcessors;
-    ULONG SizeOfNamesWideBuffer = 0;
-    PWSTR NamesWideBuffer;
     PSTRING ComputerName;
     DWORD ComputerNameLength;
     PTP_POOL Threadpool;
@@ -260,7 +258,6 @@ Return Value:
     ULONG ThreadpoolConcurrency;
     ULARGE_INTEGER ObjectNameArraySize;
     ULARGE_INTEGER ObjectNamePointersArraySize;
-    PUNICODE_STRING Name;
     PPUNICODE_STRING Names;
     PPUNICODE_STRING Prefixes;
     SYSTEM_INFO SystemInfo;
@@ -312,11 +309,32 @@ Return Value:
     Result = Context->Vtbl->CreateInstance(Context,
                                            NULL,
                                            &IID_PERFECT_HASH_ALLOCATOR,
-                                           &Context->Allocator);
+                                           &Allocator);
 
     if (FAILED(Result)) {
         goto Error;
     }
+
+    //
+    // Rundown can follow any failure from this point on. Initialize the
+    // lock before creating the lists and publish the allocator only once
+    // the critical section is ready to be deleted.
+    //
+
+    if (!InitializeCriticalSectionAndSpinCount(
+            &Context->BestGraphCriticalSection,
+            BEST_GRAPH_CS_SPINCOUNT)) {
+        RELEASE(Allocator);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        goto Error;
+    }
+
+    Context->Allocator = Allocator;
+    Context->SizeOfStruct = sizeof(*Context);
+    Context->State.AsULong = 0;
+    ClearStopSolving(Context);
+    Context->Flags.AsULong = 0;
+    InitializeSRWLock(&Context->Lock);
 
     //
     // Create guarded lists.
@@ -354,7 +372,6 @@ Return Value:
     //
 
     Rtl = Context->Rtl;
-    Allocator = Context->Allocator;
 
     //
     // Direct callers have no command line for CSV and generated output.
@@ -436,31 +453,6 @@ Return Value:
         Result = E_OUTOFMEMORY;
         goto Error;
     }
-#endif
-
-    //
-    // Allocation of buffer was successful, continue with initialization.
-    //
-
-    Context->SizeOfStruct = sizeof(*Context);
-    Context->State.AsULong = 0;
-    ClearStopSolving(Context);
-    Context->Flags.AsULong = 0;
-
-    InitializeSRWLock(&Context->Lock);
-
-    if (!InitializeCriticalSectionAndSpinCount(
-        &Context->BestGraphCriticalSection,
-        BEST_GRAPH_CS_SPINCOUNT)) {
-
-        //
-        // This should never fail from Vista onward.
-        //
-
-        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
-    }
-
-#ifdef PH_WINDOWS
 
     //
     // Carve the buffer we just allocated up into an array of UNICODE_STRING
@@ -494,7 +486,8 @@ Return Value:
     }
 
     //
-    // Create the random object names for our underlying events.
+    // Store the wide buffer directly in the context. The generator may
+    // return an allocation even when name generation fails.
     //
 
     Prefixes = (PPUNICODE_STRING)&ContextObjectPrefixes;
@@ -508,8 +501,8 @@ Return Value:
         NULL,
         Context->ObjectNamesPointerArray,
         Prefixes,
-        &SizeOfNamesWideBuffer,
-        &NamesWideBuffer
+        &Context->SizeOfObjectNamesWideBuffer,
+        &Context->ObjectNamesWideBuffer
     );
 
     if (FAILED(Result)) {
@@ -517,44 +510,31 @@ Return Value:
         goto Error;
     }
 
-    //
-    // Wire up the wide buffer pointer and containing size.
-    //
-
-    Context->ObjectNamesWideBuffer = NamesWideBuffer;
-    Context->SizeOfObjectNamesWideBuffer = SizeOfNamesWideBuffer;
     Context->NumberOfObjects = NumberOfContextObjectPrefixes;
 
 #endif
 
-    //
-    // Initialize the event pointer to the first handle, and the name pointer
-    // to the first UNICODE_STRING pointer.  Obtain the number of events.
-    //
-
     Event = (PHANDLE)&Context->FirstEvent;
-    Name = &Context->ObjectNames[0];
     NumberOfEvents = GetNumberOfContextEvents(Context);
 
-#ifdef PH_WINDOWS
-#define GetObjectNameBuffer(O) (O->Buffer)
-#else
-#define GetObjectNameBuffer(O) (NULL)
-#endif
-
-    for (Index = 0; Index < NumberOfEvents; Index++, Event++, Name++) {
+    for (Index = 0; Index < NumberOfEvents; Index++, Event++) {
 
         //
-        // We want all of our events to be manual reset, such that they stay
-        // signaled even after they've satisfied a wait.
+        // Manual-reset events remain signaled until explicitly reset.
+        // Only Windows allocates an array of object names.
         //
 
         BOOLEAN ManualReset = TRUE;
+        LPCWSTR Name = NULL;
+
+#ifdef PH_WINDOWS
+        Name = Context->ObjectNames[Index].Buffer;
+#endif
 
         *Event = CreateEventW(Attributes,
                               ManualReset,
                               FALSE,
-                              GetObjectNameBuffer(Name));
+                              Name);
 
         LastError = GetLastError();
 
@@ -988,6 +968,7 @@ Return Value:
     Allocator = Context->Allocator;
 
     if (!Rtl || !Allocator) {
+        RELEASE(Context->Rtl);
         return;
     }
 
@@ -1187,6 +1168,11 @@ Return Value:
     }
 
 #endif
+
+    if (Context->ObjectNamesWideBuffer) {
+        Allocator->Vtbl->FreePointer(Allocator,
+                                     &Context->ObjectNamesWideBuffer);
+    }
 
     if (Context->ObjectNames) {
         Allocator->Vtbl->FreePointer(Allocator,
