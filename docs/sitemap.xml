@@ -1,95 +1,95 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://perfecthash.trent.me/glossary.html</loc>
-    <lastmod>2026-12-22T03:55:50.420Z</lastmod>
-  </url>
-  <url>
     <loc>https://perfecthash.trent.me/examples-hpc-systems.html</loc>
-    <lastmod>2026-12-22T03:34:06.833Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/examples-ai-llm.html</loc>
-    <lastmod>2026-12-22T03:34:06.657Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/reference.html</loc>
-    <lastmod>2026-12-22T03:52:49.387Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/playbooks.html</loc>
-    <lastmod>2026-12-22T01:57:13.804Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/cuda-gpu.html</loc>
-    <lastmod>2026-12-22T01:57:13.959Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/online-jit.html</loc>
-    <lastmod>2026-12-21T23:45:46.357Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/cache-locality.html</loc>
-    <lastmod>2026-12-21T23:43:42.173Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/key-widths.html</loc>
-    <lastmod>2026-12-22T01:57:14.013Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/algorithms.html</loc>
-    <lastmod>2026-12-22T02:13:34.645Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/install.html</loc>
-    <lastmod>2026-12-21T23:43:41.984Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/index.html</loc>
-    <lastmod>2026-12-22T03:43:15.600Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/advisor.html</loc>
-    <lastmod>2026-12-22T03:38:15.509Z</lastmod>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
   </url>
   <url>
     <loc>https://perfecthash.trent.me/quickstart.html</loc>
-    <lastmod>2026-12-22T01:57:13.941Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/hash-functions.html</loc>
-    <lastmod>2026-12-21T23:43:42.087Z</lastmod>
+    <lastmod>2026-12-22T06:56:14.271Z</lastmod>
   </url>
   <url>
     <loc>https://perfecthash.trent.me/checked-lookups.html</loc>
-    <lastmod>2026-12-22T01:57:13.996Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/offline-codegen.html</loc>
-    <lastmod>2026-12-22T01:57:14.031Z</lastmod>
-  </url>
-  <url>
-    <loc>https://perfecthash.trent.me/python-guide.html</loc>
-    <lastmod>2026-12-22T03:17:18.216Z</lastmod>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
   </url>
   <url>
     <loc>https://perfecthash.trent.me/strings-and-prefixes.html</loc>
-    <lastmod>2026-12-21T23:48:45.665Z</lastmod>
+    <lastmod>2026-12-22T06:56:14.271Z</lastmod>
   </url>
   <url>
-    <loc>https://perfecthash.trent.me/agent-guide.html</loc>
-    <lastmod>2026-12-22T03:03:49.455Z</lastmod>
+    <loc>https://perfecthash.trent.me/playbooks.html</loc>
+    <lastmod>2026-12-22T06:56:14.271Z</lastmod>
   </url>
   <url>
-    <loc>https://perfecthash.trent.me/examples-databases.html</loc>
-    <lastmod>2026-12-22T03:34:06.588Z</lastmod>
+    <loc>https://perfecthash.trent.me/advisor.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/index.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
   </url>
   <url>
     <loc>https://perfecthash.trent.me/examples-net-hft.html</loc>
-    <lastmod>2026-12-22T03:34:06.744Z</lastmod>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/cuda-gpu.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/hash-functions.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/reference.html</loc>
+    <lastmod>2026-12-22T06:56:14.271Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/offline-codegen.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/online-jit.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/examples-databases.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/algorithms.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/install.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/key-widths.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/examples-ai-llm.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/python-guide.html</loc>
+    <lastmod>2026-12-22T06:56:14.271Z</lastmod>
   </url>
   <url>
     <loc>https://perfecthash.trent.me/when-to-use.html</loc>
-    <lastmod>2026-12-22T03:52:49.868Z</lastmod>
+    <lastmod>2026-12-22T06:56:14.271Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/glossary.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/agent-guide.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
+  </url>
+  <url>
+    <loc>https://perfecthash.trent.me/cache-locality.html</loc>
+    <lastmod>2026-12-22T06:56:14.270Z</lastmod>
   </url>
 </urlset>
