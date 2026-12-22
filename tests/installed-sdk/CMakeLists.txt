@@ -41,6 +41,8 @@ if(NOT CMAKE_CXX_COMPILER_LOADED)
         target_link_libraries(dictionary-c PRIVATE PerfectHash::PhDict)
         stage_sdk_runtime(dictionary-c)
         add_test(NAME dictionary-c COMMAND dictionary-c)
+        set_tests_properties(dictionary-c PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
         return()
     endif()
     enable_language(CXX)
@@ -80,4 +82,6 @@ foreach(sdk PhString PhDict)
     add_test(NAME installed-${sdk} COMMAND installed-${sdk})
 endforeach()
 
+set_tests_properties(installed-PhDict PROPERTIES
+    ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
 stage_sdk_runtime(installed-PhDict installed-PhString)

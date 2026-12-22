@@ -16,3 +16,5 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "LINKER:--wrap=lstat" "LINKER:--wrap=write")
 endif()
 add_test(NAME perfecthash.phdict COMMAND perfecthash_phdict_tests)
+set_tests_properties(perfecthash.phdict PROPERTIES
+    ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
