@@ -176,23 +176,33 @@ files and the [2.2.2 patcher](https://github.com/ryanoasis/nerd-fonts/blob/v2.2.
 The patcher incorporates, scales or remaps glyphs. See the
 [version-specific license audit](https://github.com/ryanoasis/nerd-fonts/blob/v2.2.2/license-audit.md)
 and the individual projects. Check the applicable version and permissions
-before redistributing these combinations, particularly Pomicons.
+before redistributing these combinations, especially where the audit and
+upstream terms differ.
 
 | Glyph source | Credit | Terms |
 | --- | --- | --- |
-| [Codicons](https://github.com/microsoft/vscode-codicons) | Microsoft Corporation | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Devicons](https://github.com/vorillaz/devicons) | vorillaz and contributors | MIT |
+| [Codicons](https://github.com/microsoft/vscode-codicons) (matches 0.0.27) | Microsoft Corporation | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Devicons 1.8.0](https://github.com/vorillaz/devicons/blob/ba75593fdf8d66496676a90cbf127d721f73e961/package.json) | Theodore Vorillas and contributors | MIT |
 | [Font Awesome 4.7](https://github.com/FortAwesome/Font-Awesome/tree/v4.7.0) | Copyright Dave Gandy 2016 | OFL 1.1 for the font |
-| [Font Awesome Extension](https://github.com/AndreLZGava/font-awesome-extension) | AndreLZGava | MIT per the 2.2.2 audit |
+| [Font Awesome Extension](https://github.com/AndreLZGava/font-awesome-extension/blob/09d80249058ee8018a45da30add4339289dbb466/LICENCE) | Copyright (c) 2017 André Luiz Gava | MIT |
 | [Font Logos](https://github.com/Lukas-W/font-logos/blob/v1.0.1/LICENSE) | Copyright (c) 2022 Lukas W | The Unlicense |
 | [IEC Power Symbols](https://github.com/jloughry/Unicode) | Copyright (c) 2013 Joe Loughry | MIT |
-| [Material Design Icons](https://github.com/Templarian/MaterialDesign) | Pictogrammers and contributors | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) for the font |
-| [Octicons](https://github.com/primer/octicons) | Copyright 2012-2016 GitHub | MIT per the audit. [Earlier font releases](https://github.com/primer/octicons/blob/v3.5.0/LICENSE.txt) specify OFL 1.1 |
-| [Pomicons](https://github.com/gabrielelana/pomicons) | Copyright (c) 2014 Davide Bignotti | The audit lists [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) and reports author consent. The [later OFL notice](https://github.com/gabrielelana/pomicons/blob/master/LICENSE) credits Gabriele Lana (2021) and reserves the name Pomicons |
+| [Material Design Icons 2.1.19](https://github.com/Templarian/MaterialDesign-Webfont/blob/208e40759c9b7293d3d6f6789c11c164f7c15c22/license.md) | Copyright (c) 2014 Austin Andrews and copyright (c) 2014 Google | OFL 1.1 for the font, with Reserved Font Name Material Design Icons. [Apache-2.0](https://github.com/google/material-design-icons/blob/master/LICENSE) for Google's icons |
+| [Octicons](https://github.com/primer/octicons/blob/v4.4.0/README.md#license) | Copyright (c) 2012-2016 GitHub, Inc. | OFL 1.1 for the font. The file matches both 4.3.0 and 4.4.0. The MIT terms in those releases apply to code |
+| [Pomicons](https://github.com/gabrielelana/pomicons/blob/d04478259e7be6ca44234661a2752975f977a4fe/LICENSE) | Font metadata copyright (c) 2014 Davide Bignotti. License copyright (c) 2021 Gabriele Lana | OFL 1.1 with Reserved Font Name Pomicons. The 2.2.2 audit lists [CC BY-NC-ND 3.0](https://creativecommons.org/licenses/by-nc-nd/3.0/) and reports author consent |
 | [Powerline Symbols](https://github.com/ryanoasis/nerd-fonts/blob/v2.2.2/src/glyphs/powerline-symbols/LICENSE.txt) | Copyright 2013 Kim Silkebækken and other contributors | MIT |
 | [Powerline Extra Symbols](https://github.com/ryanoasis/powerline-extra-symbols) | Copyright (c) 2016 Ryan L McIntyre | MIT |
 | [Seti UI](https://github.com/jesseweed/seti-ui) and custom glyphs | Copyright (c) 2014 Jesse Weed, with additions by Nerd Fonts contributors | MIT per the audit |
 | [Weather Icons](https://github.com/erikflowers/weather-icons) | Erik Flowers and Lukas Bischoff | OFL 1.1 |
+
+The [Material Design webfont in Nerd Fonts 2.2.2](https://github.com/ryanoasis/nerd-fonts/blob/v2.2.2/src/glyphs/materialdesignicons-webfont.ttf)
+matches [upstream 2.1.19](https://github.com/Templarian/MaterialDesign-Webfont/blob/208e40759c9b7293d3d6f6789c11c164f7c15c22/fonts/materialdesignicons-webfont.ttf)
+byte for byte. The table follows that release's font notice. The Nerd Fonts
+audit lists only Apache 2.0 for this set.
+
+The Pomicons file matches the [upstream font](https://github.com/gabrielelana/pomicons/blob/d04478259e7be6ca44234661a2752975f977a4fe/fonts/Pomicons.otf)
+published with the OFL notice. The upstream project changed the license
+in January 2022.
 
 ## Other asset provenance
 
