@@ -169,9 +169,9 @@ jobs:
         shell: bash
         run: |
           if git grep -inIE \
-            -e 'wdk[\\/]10[\\/]|(ks|kx|mac)amd64\.inc' \
-            -e 'bin[\\/](timemem|iaca|pdbex)\.exe|deviceQuery\.exe' \
-            -e '(^|[[:space:]"@])timemem(\.exe)?[[:space:]]+(\.[\\/]+)?PerfectHash' \
+            -e 'wdk[\\/]+10[\\/]+|(ks|kx|mac)amd64\.inc' \
+            -e 'bin[\\/]+(timemem|iaca|pdbex)\.exe|deviceQuery\.exe' \
+            -e 'timemem(\.exe)?[[:space:]]+(\.[\\/]+)?PerfectHash' \
             -- ':!.github/workflows/windows.yml'; then
             exit 1
           else
