@@ -108,6 +108,7 @@ def build_cases(emit, out):
     u, t = flow(udp), flow(tcp)
     write("flow", [udp + bytes([DROP]), tcp + bytes([TX]), allow + bytes([PASS])], [
         (u, DROP), (t, TX), (flow(allow), PASS), (tagged(u, Q), DROP),
+        (flow(udp, pack("!HH", 8, 0) + bytes(4)), DROP),
         (tagged(t, AD, Q), TX), (flow(alias(udp)), PASS),
         (flow(udp[:8] + ports[::-1] + udp[-1:]), PASS),
         (changed(u, 33, 17), PASS), (changed(u, 23, 1), PASS),

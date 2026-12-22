@@ -41,10 +41,6 @@ struct {
     __array(values, struct InnerMap);
 } Active SEC(".maps");
 
-typedef struct _VERDICTS {
-    ULONGLONG Count[4];
-} VERDICTS, *PVERDICTS;
-
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __uint(max_entries, 1);
@@ -249,8 +245,13 @@ Lookup(
 
             asm volatile("" : "+r"(Length));
             if (Fourth == 17) {
-                if (Length < 28 || Ip + 28 > End ||
-                    Read16(Ip + 24) != Length - 20) {
+                ULONG UdpLength;
+
+                if (Length < 28 || Ip + 28 > End) {
+                    return XDP_PASS;
+                }
+                UdpLength = Read16(Ip + 24);
+                if (UdpLength < 8 || UdpLength > Length - 20) {
                     return XDP_PASS;
                 }
             } else if (Fourth == 6) {

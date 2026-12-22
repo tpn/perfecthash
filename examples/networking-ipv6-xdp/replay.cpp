@@ -60,6 +60,7 @@ constexpr uint64_t ActiveHandle = 1;
 constexpr uint64_t InnerHandle = 2;
 constexpr uint64_t CounterHandle = 3;
 std::array<uint64_t, 4> Counters{};
+static_assert(sizeof(Counters) == sizeof(VERDICTS));
 Bytes Image;
 uint8_t *Frame;
 size_t Length;

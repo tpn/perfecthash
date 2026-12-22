@@ -102,15 +102,15 @@ Counter(
     _In_ unsigned int Action
     )
 {
-    __u64 Counts[4];
+    VERDICTS Stats;
     union bpf_attr Attributes = {
         .map_fd = Counters,
         .key = ADDRESS(&Zero),
-        .value = ADDRESS(Counts)
+        .value = ADDRESS(&Stats)
     };
 
     Bpf(BPF_MAP_LOOKUP_ELEM, &Attributes);
-    return Counts[Action];
+    return Stats.Count[Action];
 }
 
 #include "guest_veth.h"
@@ -196,6 +196,15 @@ Snapshot(
     Freeze.map_fd = Map;
     Bpf(BPF_MAP_FREEZE, &Freeze);
     if (Report) {
+        union bpf_attr Write = {
+            .map_fd = Map,
+            .key = ADDRESS(&Zero),
+            .value = ADDRESS(Image)
+        };
+
+        Require(syscall(SYS_bpf, BPF_MAP_UPDATE_ELEM, &Write,
+                        sizeof(Write)) < 0 && errno == EPERM,
+                "expected frozen map to reject writes");
         printf("{\"snapshot\":\"%s\",\"fd\":%d,\"count\":%u,"
                "\"seeds\":[%u,%u]}\n", Name, Map, Image->Header.Count,
                Image->Header.Seed1, Image->Header.Seed2);
@@ -517,7 +526,7 @@ main(
 
     Source = Snapshot("chm", 1);
     Active = Create(BPF_MAP_TYPE_ARRAY_OF_MAPS, sizeof(int), Source, 0);
-    Counters = Create(BPF_MAP_TYPE_ARRAY, 4 * sizeof(__u64), 0, 0);
+    Counters = Create(BPF_MAP_TYPE_ARRAY, sizeof(VERDICTS), 0, 0);
     Load();
     Exercise("chm", Source, 1);
     Exercise("pilot", Snapshot("pilot", 1), 1);

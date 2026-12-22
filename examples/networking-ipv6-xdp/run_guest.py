@@ -14,19 +14,19 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from check_bpf import check_graph
+from check_bpf import check_graph, snapshot_elf
 from packet_cases import build_cases
 
 
-def program(args, root):
+def program(args, root, elf):
     # Only two map relocations are supported. Give each a stable tag
     # for the guest loader to replace with its own map descriptor.
     raw = root / "program"
     subprocess.run([args.objcopy, "--dump-section", f"xdp={raw}",
-                    args.object, root / "copy.o"], check=True)
+                    elf, root / "copy.o"], check=True)
     code = bytearray(raw.read_bytes())
     check_graph(code)
-    listing = subprocess.check_output([args.objdump, "-r", args.object], text=True)
+    listing = subprocess.check_output([args.objdump, "-r", elf], text=True)
     relocations = listing.split("RELOCATION RECORDS FOR [xdp]:\n", 1)[1].split("\n\n")[0]
     tags = {"Active": 1, "Counters": 2}
     for line in relocations.strip().splitlines()[1:]:
@@ -74,10 +74,11 @@ def verify(args):
         if args.veth:
             shutil.copyfile(args.veth, root / "veth.ko")
             files.append("veth.ko")
-        program(args, root)
+        elf = snapshot_elf(args.object, root)
+        program(args, root, elf)
         for name in build_cases([args.emit.resolve()], root):
             image, packets = f"{name}.map", f"{name}.packets"
-            subprocess.run([args.replay.resolve(), args.object, root / image,
+            subprocess.run([args.replay.resolve(), elf, root / image,
                             root / packets, "--packets"], check=True)
             files.extend((image, packets))
         image = args.work / "initramfs.cpio.gz"
@@ -101,7 +102,10 @@ def verify(args):
             serial = log.read_text(errors="replace")
             print(serial, flush=True)
     records = [json.loads(line) for line in serial.splitlines() if line.startswith("{")]
-    release, = (row["kernel"] for row in records if "kernel" in row)
+    releases = [row["kernel"] for row in records if "kernel" in row]
+    if len(releases) != 1 or not isinstance(releases[0], str):
+        raise SystemExit("guest did not report exactly one kernel release")
+    release = releases[0]
     if args.expect_release:
         if release != args.expect_release:
             raise SystemExit(f"expected {args.expect_release}, got {release}")

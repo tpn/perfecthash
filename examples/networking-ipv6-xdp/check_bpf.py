@@ -3,6 +3,7 @@
 """Check one reusable XDP section before offline replay."""
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -232,7 +233,7 @@ def check_replay_image(replay, image, malformed):
     if not words or len(data) != 96 + 4 * (words + 2 * count):
         raise ValueError("unexpected emitted map dimensions")
     empty = struct.pack("<II", count, 0) + data[8:96] + data[96 + 4 * words:]
-    # A 32-bit conversion to bytes would wrap to the correct size.
+    # Invalid geometry whose byte count would also wrap in 32 bits.
     huge = struct.pack("<II", count, words + (1 << 30)) + data[8:]
     command = [*replay[:-2], malformed, replay[-1]]
     for contents in (data + b"x", data + b"xxxx", data[:-4], empty, huge):
@@ -253,9 +254,34 @@ def check_report_error(command, message=b"failed to write XDP report"):
         raise ValueError("missing XDP report failure")
 
 
+def snapshot_elf(source, out):
+    # Pin disassembly, relocation and every replay to the same bytes
+    # even if a concurrent build replaces the input object.
+    elf = out / "classifier.o"
+    shutil.copyfile(source, elf)
+    print("classifier_sha256=" + hashlib.sha256(elf.read_bytes()).hexdigest(), flush=True)
+    return elf
+
+
+def check_packet_records(replay, elf, out):
+    path = out / "invalid.packets"
+    invalid = b"invalid packet fixture"
+    for contents, message in (
+        (bytes(7), b"short packet header"),
+        (struct.pack("<II", 64, 2) + bytes(63), invalid),
+        (struct.pack("<II", 2049, 2) + bytes(2049), invalid),
+        (struct.pack("<II", 64, 4) + bytes(64), invalid),
+    ):
+        path.write_bytes(contents)
+        result = subprocess.run([*replay, elf, out / "chm.map", path, "--packets"],
+                                capture_output=True)
+        if result.returncode != 1 or message not in result.stderr:
+            raise ValueError(f"replay missed {message!r}")
+
+
 def exercise(args, out):
     modes = ("pilot",) if args.multipart else ("chm", "pilot")
-    elf = args.elf
+    elf = snapshot_elf(args.elf, out)
     raw = out / "classifier.insns"
     run(args.objdump, "-dr", elf)
     run(args.objcopy, "--dump-section", f"xdp={raw}", elf, out / "copy.o")
@@ -264,6 +290,7 @@ def exercise(args, out):
         for name in build_cases(args.emit, out):
             run(*args.replay, elf, out / f"{name}.map", out / f"{name}.packets",
                 "--packets")
+        check_packet_records(args.replay, elf, out)
         return
     for mode in modes:
         prefix = out / mode

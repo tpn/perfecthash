@@ -414,7 +414,8 @@ table export APIs. Earlier SDKs such as v0.74.0 lack them. CMake
 checks that the selected SDK can compile and link the emitter.
 
 Build the [online SDK](#build-the-online-sdk) first. From this example
-directory, install uBPF and build the offline tests.
+directory, install uBPF and build the offline tests in a fresh build
+directory.
 
 ```sh
 (
@@ -426,7 +427,7 @@ cmake -S build/ubpf -B build/vm -DCMAKE_BUILD_TYPE=Release \
   -DUBPF_ENABLE_INSTALL=ON -DUBPF_SKIP_EXTERNAL=ON \
   -DUBPF_INSTALL_GIT_HOOKS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/build/sdk"
 cmake --build build/vm --config Release --target install
-cmake -S . -B build/xdp -DNETWORKING_TEST_XDP=ON \
+cmake -S . -B build/xdp -DNETWORKING_TEST_XDP=ON -DNETWORKING_TEST_KERNEL=ON \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="${PH_SDK:?};$PWD/build/sdk"
 cmake --build build/xdp --config Release
 ctest --test-dir build/xdp -C Release --output-on-failure -V
@@ -463,7 +464,8 @@ directory. For angle-bracket includes BPF Clang searches that UAPI root
 when specified, then `ARCH_INCLUDE` if available, then its default paths.
 A complete UAPI tree can supply `asm/types.h` itself. Native replay
 uses the uBPF SDK and compiler headers, adding `ARCH_INCLUDE` if explicitly
-set or if the initial native build probe fails.
+set or if the initial native build probe fails. The guest loader checks
+the native C headers separately.
 
 ### XDP snapshot format
 
@@ -471,7 +473,8 @@ CMake compiles `classifier.bpf.c` to `build/xdp/classifier.o` once at
 configuration. A single entry point, `Classify`, dispatches on a runtime
 header. To generate a replacement, run
 `emit-ipv4 MODE KEYS REPORT MAP [SEED]`. The decimal RNG seed defaults
-to 43. REPORT is a text summary. Only MAP is a classifier input.
+to 43. Set `PERFECT_HASH_PILOT_CUDA=0` for CPU construction.
+REPORT is a text summary. Only MAP is a classifier input.
 
 | Mode | Algorithm | One record in KEYS, network order |
 |---|---|---|
@@ -506,7 +509,8 @@ Header validation cannot authenticate rules or check a solver's work.
 The parser accepts Ethernet with zero to two in-band 802.1Q or
 802.1ad tags. It checks declared IP lengths, requires a fixed IPv4
 header without fragments, and validates TCP data offset or UDP length
-for flow rules. IPv6 matching only needs the base header and declared
+for flow rules. A complete UDP datagram may have trailing bytes inside
+the IP payload. IPv6 matching only needs the base header and declared
 payload. It does no extension-header, jumbogram or checksum validation.
 Unsupported layouts, missing tables, truncation and nonmembers pass.
 This is an exact-match example, with no prefix or wildcard matching.
@@ -520,7 +524,8 @@ miss, header truncations, payload lengths, fragmentation, unsupported
 headers, missing and uninitialized tables and malformed metadata.
 An all-hit sampling pass checks the explicit miss is the only miss.
 `packet-xdp` also checks the five modes, counters, tagged packets,
-malformed transports, projection aliases and emitter rejection paths.
+malformed transports, projection aliases, malformed replay records and
+emitter rejection paths.
 
 The synthetic test uses `--test-missing-hint` to withhold one preferred
 address and check the skip report with writable and unwritable stdout.
@@ -579,6 +584,9 @@ cmake -S . -B build/xdp -DNETWORKING_IPV4_KEYS="$PWD/build/rules/ipv4.bin" &&
 
 `kernel_verify.c` uses Linux UAPI headers, libc and pthreads. Build the
 loader alone with `-DNETWORKING_TEST_KERNEL=ON` or use the XDP build above.
+The loader option defaults to the initial value of `NETWORKING_TEST_XDP`
+and stays cached on reconfiguration. Set `-DNETWORKING_TEST_KERNEL=OFF`
+for a uBPF-only build.
 It needs no libbpf library or headers. The BPF compiler still needs the
 helper headers. Ordinary `xdp-guest-only` CTest invocations return SKIP
 (77), even as root. Only the disposable guest runs the privileged tests.
@@ -603,7 +611,8 @@ Invocations sharing a work directory wait for an exclusive lock.
 The script forces CPU construction with `PERFECT_HASH_PILOT_CUDA=0`.
 It checks for Linux 6.17 by default. Use `--expect-release` for an
 exact guest release such as `6.17.0-1033-oem`.
-It runs uBPF first, then boots a diskless four-vCPU, 4 GiB
+It takes a private copy of the input ELF and prints its SHA-256 digest.
+It uses that copy for both uBPF and the diskless four-vCPU, 4 GiB
 guest with no QEMU network device.
 It writes `initramfs.cpio.gz` and `serial.log` in the work directory.
 Guest PID 1 mounts proc, sysfs and bpffs, loads the driver if supplied
@@ -613,8 +622,9 @@ still go through the XDP program via `BPF_PROG_TEST_RUN`.
 
 Each inner one-entry ARRAY is read-only to BPF. User space fills and
 freezes it before a single `BPF_MAP_UPDATE_ELEM` replaces slot zero
-of the ARRAY_OF_MAPS. The loader closes the inner descriptor immediately
-and reads back the active ID to check that publication succeeded.
+of the ARRAY_OF_MAPS. For each fixture, the guest checks that a write
+after freezing fails with `EPERM`. After publication, it closes the inner
+descriptor and reads back the active ID to check the replacement.
 Each packet looks up that slot once and uses one immutable snapshot
 for the entire decision. The kernel manages
 old references under RCU. Publication needs no Clang, program reload,
@@ -633,12 +643,12 @@ lossless forwarding under arbitrary traffic.
 ### Linux 6.17 results
 
 One x86-64 KVM run with Linux 6.17.0-1033-oem and Clang 18 verified
-both algorithms together. The single program had 613 instructions in
-620 slots and a longest path of 431 instructions. The control-flow
+both algorithms together. The single program had 615 instructions in
+622 slots and a longest path of 434 instructions. The control-flow
 graph has zero back edges and zero loops. Some jumps to shared exit
-blocks have negative displacements. The kernel processed 2,777
+blocks have negative displacements. The kernel processed 2,786
 instructions with `max_states_per_insn=6`, `total_states=127`,
-`peak_states=110` and a 48-byte stack. All 65 packet cases passed in
+`peak_states=110` and a 48-byte stack. All 66 packet cases passed in
 both uBPF and Linux. Both live verdict pairs incremented DROP and PASS
 by one each.
 
@@ -649,20 +659,20 @@ They do not measure NIC forwarding throughput.
 
 | Table | Rules | ns/packet |
 |---|---:|---:|
-| Chm01 IPv4 source | 16 | 37 |
-| CompactPilot IPv4 source | 31 | 46 |
-| CompactPilot IPv4 destination | 8 | 104 |
+| Chm01 IPv4 source | 16 | 46 |
+| CompactPilot IPv4 source | 31 | 47 |
+| CompactPilot IPv4 destination | 8 | 49 |
 | CompactPilot IPv6 source | 4 | 53 |
-| CompactPilot IPv4 5-tuple | 3 | 54 |
+| CompactPilot IPv4 5-tuple | 3 | 53 |
 
-The Chm01 to CompactPilot publication syscall took 15.45 ms. With a
-concurrent reader, 64 alternating outer-map update calls took 714.64 ms
-in total (11.17 ms per call on average). These timings exclude table
-construction, inner map population, freezing and reader synchronization.
+The Chm01 to CompactPilot publication syscall took 14.99 ms. In the stress
+test, one initial publication and 63 replacements while the reader ran
+took 763.39 ms in total (11.93 ms per call on average). These timings exclude
+table construction, inner map population, freezing and reader synchronization.
 Scheduling and RCU grace periods can affect update latency.
 
-The reader injected 289,721 pairs over veth, including at least 288,847
+The reader injected 332,629 pairs over veth, including at least 331,818
 complete pairs between the first and last stress updates. After
 subtracting the distinguishing TEST_RUN probes, DROP and PASS each
-increased by exactly 289,721. The loader checked each published map ID
+increased by exactly 332,629. The loader checked each published map ID
 after closing the descriptor.

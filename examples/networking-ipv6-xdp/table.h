@@ -61,6 +61,10 @@ typedef struct _XDP_HEADER {
     __u64 DownsizeBitmap;
 } XDP_HEADER, *PXDP_HEADER;
 
+typedef struct _VERDICTS {
+    __u64 Count[4];
+} VERDICTS, *PVERDICTS;
+
 typedef struct _RULE_SET {
     XDP_HEADER Header;
     __u32 Words[XDP_WORDS];
