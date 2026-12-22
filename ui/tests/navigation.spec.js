@@ -389,6 +389,54 @@ test("Test and Create use the configuration for the selected build tree", async 
   await expect(page.locator("pre.command-preview").first()).toContainText("-DCMAKE_BUILD_TYPE=Debug");
 });
 
+for (const failure of ["blocked", "quota"]) {
+  test(`Test and Create retain the build when storage fails (${failure})`, async ({ page }) => {
+    await page.addInitScript((mode) => {
+      if (mode === "blocked") {
+        Object.defineProperty(window, "localStorage", {
+          get() { throw new DOMException("Blocked", "SecurityError"); }
+        });
+      } else {
+        localStorage.setItem("perfecthash.buildDir", "old.release");
+        Storage.prototype.setItem = () => { throw new DOMException("Full", "QuotaExceededError"); };
+      }
+    }, failure);
+    await page.goto("/developer/build");
+    await page.getByLabel("Build directory").first().fill("new.multi");
+    await page.getByLabel("Generator").selectOption("Ninja Multi-Config");
+    await page.getByLabel("Build config").first().selectOption("Debug");
+    await page.getByRole("link", { name: "Test", exact: true }).click();
+    await expect(page.locator("pre.command-preview").first()).toContainText("new.multi -C Debug");
+    await page.getByRole("link", { name: "User" }).click();
+    await expect(page.getByTestId("command-preview")).toContainText("new.multi/bin/Debug/PerfectHashCreate");
+  });
+}
+
+test("only a successful Configure confirms the default generator", async ({ page }) => {
+  await page.route("**/api/platform", (route) =>
+    route.fulfill({ json: { platform: "linux" } })
+  );
+  await page.route("**/api/terminal/start", (route) =>
+    route.fulfill({ json: { id: "configure" } })
+  );
+  let ok = false;
+  await page.route("**/api/terminal/stream/configure", (route) =>
+    route.fulfill({
+      contentType: "text/event-stream",
+      body: `event: status\ndata: {"state":"exit","ok":${ok},"exitCode":${ok ? 0 : 1}}\n\n`
+    })
+  );
+  for (const success of [false, true]) {
+    ok = success;
+    await page.goto("/developer/build");
+    await page.getByLabel("Build directory").first().fill("external");
+    await page.getByRole("button", { name: "Configure" }).click();
+    await expect(page.getByTitle(ok ? "success" : "error")).toBeVisible();
+    await page.getByRole("link", { name: "Test", exact: true }).click();
+    await expect(page.getByLabel("Build config")).toBeDisabled({ disabled: ok });
+  }
+});
+
 test("terminal replay replaces writes still queued before reconnect", async ({ page }) => {
   await page.route("**/api/platform", (route) =>
     route.fulfill({ json: { platform: "linux" } })

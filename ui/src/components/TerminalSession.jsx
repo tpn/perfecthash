@@ -88,16 +88,17 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
       : current);
   };
 
-  const interruptBootstrap = () => {
+  const interruptCommand = () => {
+    const action = session?.section === "configure" ? "Configure" : "Bootstrap";
     completion.current?.reject(
-      new Error("Bootstrap interrupted. Check the terminal before restarting.")
+      new Error(`${action} interrupted. Check the terminal before restarting.`)
     );
     completion.current = null;
   };
 
   const onStop = async (id) => {
     // A process can handle the interrupt and still report a successful exit.
-    interruptBootstrap();
+    interruptCommand();
     setSession((current) => {
       if (current?.id !== id || current.status !== "running") return current;
       return { ...current, status: "stopping" };
@@ -121,7 +122,7 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
   const onStatusChange = (id, payload) => {
     if (session?.id !== id || (payload.state !== "exit" && !payload.closed)) return;
     if (payload.closed) {
-      interruptBootstrap();
+      interruptCommand();
       return;
     }
     active.current = false;
@@ -141,7 +142,7 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
   // A runner restart can lose a session without stopping its child.
   // Release the guard only after the operator confirms it has stopped.
   const onDismiss = () => {
-    interruptBootstrap();
+    interruptCommand();
     active.current = false;
     setSession(null);
     onError("");

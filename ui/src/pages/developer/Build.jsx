@@ -31,7 +31,7 @@ export default function DeveloperBuild() {
   const [sourceDir, setSourceDir] = useState(".");
   const {
     buildDir, setBuildDir, settings, updateSettings, buildConfig,
-    generator, isMultiConfig
+    generator, isMultiConfig, rememberGenerator
   } = useBuildSettings(windows);
   const [installPrefix, setInstallPrefix] = useState(
     readStorageValue(INSTALL_PREFIX_KEY, "install")
@@ -169,15 +169,16 @@ export default function DeveloperBuild() {
   }, [buildDir, buildConfig, installPrefix, installComponent]);
 
   const handleConfigure = async () => {
-    updateSettings({ generator, config: buildConfig });
     setActionStatus("");
     try {
-      await startSession({
+      const configured = await startSession({
         title: "CMake configure",
         command: "cmake",
         args: configureArgs,
+        trackCompletion: true,
         section: "configure"
       });
+      if (configured) rememberGenerator(generator);
     } catch (error) {
       setActionStatus(error.message);
     }
