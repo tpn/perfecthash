@@ -472,6 +472,8 @@ End:
 
 #else // PH_WINDOWS
 
+#include <signal.h>
+
 int
 main(
     int NumberOfArguments,
@@ -487,6 +489,15 @@ main(
     PPERFECT_HASH_PRINT_ERROR PerfectHashPrintError = NULL;
     PPERFECT_HASH_PRINT_MESSAGE PerfectHashPrintMessage;
     PICLASSFACTORY_CREATE_INSTANCE CreateInstance;
+
+    //
+    // A closed diagnostic pipe should leave the bulk result intact.
+    // Keep SIGPIPE handling local to the command-line process.
+    //
+
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        return (INT)PH_E_SYSTEM_CALL_FAILED;
+    }
 
     Result = PerfectHashBootstrap(&ClassFactory,
                                   &PerfectHashPrintError,

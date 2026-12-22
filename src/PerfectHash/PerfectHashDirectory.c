@@ -713,7 +713,7 @@ OpenDirectory:
 
     AnsiPath = CreateStringFromWide(Directory->Path->FullPath.Buffer);
     if (!AnsiPath) {
-        Result = E_OUTOFMEMORY;
+        Result = GetLastError() == EILSEQ ? PH_E_INVALID_PATH : E_OUTOFMEMORY;
         goto Error;
     }
     Directory->DirectoryHandle = (HANDLE)opendir(AnsiPath);

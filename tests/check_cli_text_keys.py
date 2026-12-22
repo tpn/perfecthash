@@ -5,6 +5,7 @@
 
 import csv
 import ctypes
+import os
 import re
 import shutil
 import struct
@@ -181,14 +182,21 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
               "--MaxNumberOfTableResizes=0", "--DisableCsvOutputFile")
     solve(bulk, keys, root / "budget", *budget, error_file="A.txt",
           error=PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED)
-    if sys.platform == "linux" and Path("/dev/full").is_char_device():
+    if sys.platform != "win32":
         args = [bulk, keys, root / "budget", "Chm01", "MultiplyShiftR",
                 "And", "1", "--Quiet", *budget]
-        with open("/dev/full", "r+b", buffering=0) as full:
-            result = subprocess.run(args, stderr=full, timeout=60)
         expected = PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED & 0xff
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as pipe:
+            result = subprocess.run(args, stderr=pipe, timeout=60)
         if result.returncode != expected:
-            raise AssertionError("A failed diagnostic changed the bulk result")
+            raise AssertionError(f"Closed diagnostic pipe returned {result.returncode}")
+        if sys.platform == "linux" and Path("/dev/full").is_char_device():
+            with open("/dev/full", "r+b", buffering=0) as full:
+                result = subprocess.run(args, stderr=full, timeout=60)
+            if result.returncode != expected:
+                raise AssertionError("A failed diagnostic changed the bulk result")
     (keys / "B.tXt").write_bytes(b"6\n0x100000006\n9\n3\n10")
     if sys.platform != "win32":
         (keys / "Missing.keys").symlink_to("Absent")
