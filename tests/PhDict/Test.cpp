@@ -29,7 +29,28 @@ Abstract:
 
 extern "C" int TestPhDictC(void);
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #ifdef PH_DICT_TEST_RETRY
+#include <cerrno>
+#include <fcntl.h>
+
+static bool FailWrite;
+static bool CloseOnExec;
+extern "C" ssize_t __real_write(int, const void *, size_t);
+extern "C" ssize_t __wrap_write(int File, const void *Data, size_t Size)
+{
+    if (FailWrite) {
+        const int Flags = fcntl(File, F_GETFD);
+        CloseOnExec = Flags >= 0 && (Flags & FD_CLOEXEC);
+        errno = EIO;
+        return -1;
+    }
+    return __real_write(File, Data, Size);
+}
+
 static bool FailOpen;
 extern "C" int32_t __real_PhOnlineJitOpen(PH_ONLINE_JIT_CONTEXT **);
 extern "C" int32_t __wrap_PhOnlineJitOpen(PH_ONLINE_JIT_CONTEXT **Context)
@@ -459,6 +480,17 @@ void RoundTrip(const char *Path)
         std::ofstream(Name, std::ios::binary) << "PHDICT";
         PH_DICT *Bad = Built.Get();
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);
+#ifdef PH_DICT_TEST_RETRY
+        CloseOnExec = false;
+        FailWrite = true;
+        CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
+        FailWrite = false;
+        CHECK(CloseOnExec);
+        std::string Original;
+        CHECK(std::ifstream(Name, std::ios::binary) >> Original);
+        CHECK(Original == "PHDICT");
+        // Directory removal below also checks for leaked staging files.
+#endif
 #ifndef _WIN32
         using Perms = std::filesystem::perms;
         constexpr auto Shared = Perms::group_read | Perms::others_read;
@@ -547,6 +579,16 @@ int main() try
             const auto Path = Directory + "/phdict-\xc3\xa9.bin";
             RoundTrip<uint32_t>(Path.c_str());
             RoundTrip<uint64_t>(Path.c_str());
+#ifndef _WIN32
+            // A staging suffix appended to this basename would exceed NAME_MAX.
+            if (pathconf(Directory.c_str(), _PC_NAME_MAX) == 255) {
+                const auto Long = Directory + "/." + std::string(254, 'a');
+                const uint32_t Key = 42;
+                PhDict::Build(&Key, 1).WriteFile(Long.c_str());
+                CHECK(PhDict::OpenFile(Long.c_str()).Find(Key) == 0);
+                CHECK(std::filesystem::remove(Long));
+            }
+#endif
             CHECK(std::filesystem::remove(Directory));
             return 0;
         } catch (...) {

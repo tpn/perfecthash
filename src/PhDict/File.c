@@ -32,9 +32,9 @@ Abstract:
 #include <string.h>
 #include "PhDictInternal.h"
 
-#ifdef _WIN32
+#define PH_DICT_TEMP_CAPACITY 32
 
-#define PH_DICT_SUFFIX_CAPACITY 32
+#ifdef _WIN32
 
 //
 // Allocate the destination and optional staging path in a single block.
@@ -59,10 +59,10 @@ PhDictWidePath(
         return PH_DICT_INVALID_ARGUMENT;
     }
     Length = (size_t)Count;
-    if (Length > (SIZE_MAX / sizeof(wchar_t) - PH_DICT_SUFFIX_CAPACITY) / 2) {
+    if (Length > (SIZE_MAX / sizeof(wchar_t) - PH_DICT_TEMP_CAPACITY) / 2) {
         return PH_DICT_NO_MEMORY;
     }
-    Capacity = Temp ? 2 * Length + PH_DICT_SUFFIX_CAPACITY : Length;
+    Capacity = Temp ? 2 * Length + PH_DICT_TEMP_CAPACITY : Length;
     Buffer = (wchar_t *)malloc(Capacity * sizeof(wchar_t));
     if (!Buffer) {
         return PH_DICT_NO_MEMORY;
@@ -196,13 +196,13 @@ PhDictWriteFile(
 #ifdef _WIN32
     wchar_t *Name;
     wchar_t *Temp;
-    wchar_t *Suffix;
+    wchar_t *Base;
     DWORD Written;
     HANDLE File;
     unsigned Index;
 #else
-    static const char Suffix[] = ".tmp-XXXXXX";
     struct stat Info;
+    const char *Base;
     size_t Length;
     char *Temp;
     int File;
@@ -218,11 +218,22 @@ PhDictWriteFile(
     if (Status != PH_DICT_SUCCESS) {
         return Status;
     }
-    Suffix = Temp + wcslen(Temp);
+    //
+    // Use a short sibling name even for maximum-length components.
+    // Pick a different initial character so we never stage at Path.
+    //
+    Base = Temp + wcslen(Temp);
+    while (Base > Temp && Base[-1] != L'\\' && Base[-1] != L'/') {
+        --Base;
+    }
+    if (Base == Temp && Base[1] == L':') {
+        Base += 2;
+    }
+    *Base = *Base == L'.' ? L'-' : L'.';
     File = INVALID_HANDLE_VALUE;
     for (Index = 0; Index < 64; ++Index) {
-        if (swprintf_s(Suffix, PH_DICT_SUFFIX_CAPACITY,
-                       L".tmp-%08lx-%02u", GetCurrentProcessId(), Index) < 0) {
+        if (swprintf_s(Base + 1, PH_DICT_TEMP_CAPACITY,
+                       L"phdict-%08lx-%02u", GetCurrentProcessId(), Index) < 0) {
             break;
         }
         File = CreateFileW(Temp, GENERIC_WRITE, 0, NULL, CREATE_NEW,
@@ -240,24 +251,40 @@ PhDictWriteFile(
     if (lstat(Path, &Info) == 0 && !S_ISREG(Info.st_mode)) {
         return PH_DICT_IO_ERROR;
     }
-    Length = strlen(Path);
-    if (Length > SIZE_MAX - sizeof(Suffix)) {
+    Base = strrchr(Path, '/');
+    Base = Base ? Base + 1 : Path;
+    Length = (size_t)(Base - Path);
+    if (Length > SIZE_MAX - PH_DICT_TEMP_CAPACITY) {
         return PH_DICT_NO_MEMORY;
     }
-    Temp = (char *)malloc(Length + sizeof(Suffix));
+    Temp = (char *)malloc(Length + PH_DICT_TEMP_CAPACITY);
     if (!Temp) {
         return PH_DICT_NO_MEMORY;
     }
     memcpy(Temp, Path, Length);
-    memcpy(Temp + Length, Suffix, sizeof(Suffix));
+    Temp[Length++] = *Base == '.' ? '-' : '.';
 #if defined(__linux__) || defined(PH_DICT_HAVE_MKOSTEMP)
+    memcpy(Temp + Length, "phdict-XXXXXX", sizeof("phdict-XXXXXX"));
     File = mkostemp(Temp, O_CLOEXEC);
 #else
-    File = mkstemp(Temp);
-    if (File >= 0 && fcntl(File, F_SETFD, FD_CLOEXEC) < 0) {
-        close(File);
-        unlink(Temp);
+    {
+        unsigned Index;
+        int Result;
+
+        // Create and mark close-on-exec atomically, even without mkostemp.
         File = -1;
+        for (Index = 0; Index < 64; Index++) {
+            Result = snprintf(Temp + Length, PH_DICT_TEMP_CAPACITY - 1,
+                              "phdict-%08lx-%02u",
+                              (unsigned long)getpid(), Index);
+            if (Result < 0 || Result >= PH_DICT_TEMP_CAPACITY - 1) {
+                break;
+            }
+            File = open(Temp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+            if (File >= 0 || errno != EEXIST) {
+                break;
+            }
+        }
     }
 #endif
     if (File < 0) {

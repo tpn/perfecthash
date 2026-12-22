@@ -491,6 +491,8 @@ On MSVC, install the configurations the consumer will build. Exported
 targets use `bin/<config>` and configuration-specific library
 directories so Debug and Release can share a prefix. The flat SDK paths
 used by standalone tools and Python retain the last installed configuration.
+Windows release archives include both copies so those tools and CMake
+consumers can use the same installation.
 Install Release last when packaging a Release wheel from a shared prefix.
 For a Release-only SDK, pass `-DCMAKE_CONFIGURATION_TYPES=Release` when
 configuring a Visual Studio or Ninja Multi-Config consumer.
