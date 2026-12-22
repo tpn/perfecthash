@@ -2653,6 +2653,7 @@ typedef ENDPOINT_LOCALITY_SUMMARY *PENDPOINT_LOCALITY_SUMMARY;
 typedef struct _ENDPOINT_SCRATCH_STATE {
     ULONG Epoch;
     ULONG ReuseSummary;
+    DOUBLE StagedWindowMean;
 } ENDPOINT_SCRATCH_STATE, *PENDPOINT_SCRATCH_STATE;
 
 C_ASSERT(sizeof(ENDPOINT_SCRATCH_STATE) <= sizeof(YMMWORD));
@@ -3469,14 +3470,18 @@ Return Value:
     WindowSize = (NumberOfKeys < PH_ENDPOINT_WINDOW_MAX_KEYS)
         ? NumberOfKeys
         : PH_ENDPOINT_WINDOW_MAX_KEYS;
-    GraphCalculateWindowedLines(Graph,
-                                UseAssigned16Pairs,
-                                ElementShift,
-                                TotalLines,
-                                LineEpochs,
-                                LastEpoch,
-                                0.0,
-                                &WindowMeanLines);
+    if (State && State->StagedWindowMean > 0.0) {
+        WindowMeanLines = State->StagedWindowMean;
+    } else {
+        GraphCalculateWindowedLines(Graph,
+                                    UseAssigned16Pairs,
+                                    ElementShift,
+                                    TotalLines,
+                                    LineEpochs,
+                                    LastEpoch,
+                                    0.0,
+                                    &WindowMeanLines);
+    }
 
     ReuseWindow = (DOUBLE)(2u * WindowSize) - WindowMeanLines;
     EmptyLines = (DOUBLE)(TotalLines - EndpointUsedLines);
@@ -5070,17 +5075,24 @@ Routine Description:
         //
 
         Type = Graph->Context->BestCoverageType;
-        State = NULL;
-        if (Type == BestCoverageTypeHighestHardwareLocalityScoreId ||
-            Type == BestCoverageTypeLowestHardwareLocalityScoreId) {
-            State = GraphEndpointScratchState(Graph);
-        }
+        State = GraphEndpointScratchState(Graph);
         if (State) {
-            State->ReuseSummary = TRUE;
+            if (Type == BestCoverageTypeHighestHardwareLocalityScoreId ||
+                Type == BestCoverageTypeLowestHardwareLocalityScoreId) {
+                State->ReuseSummary = TRUE;
+            } else if (
+                Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId ||
+                Type == BestCoverageTypeHighestWindowedEndpointCacheLinesId
+            ) {
+                State->StagedWindowMean = (IsUsingAssigned16(Graph) ?
+                    Graph->Assigned16MemoryCoverage.WindowedEndpointCacheLines :
+                    Graph->AssignedMemoryCoverage.WindowedEndpointCacheLines);
+            }
         }
         GraphCalculateSolvedCoverage(Graph);
         if (State) {
             State->ReuseSummary = FALSE;
+            State->StagedWindowMean = 0.0;
         }
         *Deferred = FALSE;
     }
@@ -5089,6 +5101,31 @@ Routine Description:
         return GraphCaptureSolvedTime(Graph);
     }
     return S_OK;
+}
+
+//
+// A worker may finish peeling after a peer has closed ranking.
+// Preserve the winner and tie count under the winner lock. Other
+// stops, including a solution cap, still drain admitted candidates.
+//
+
+FORCEINLINE
+BOOLEAN
+GraphRankingClosed(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    if (!StopSolving(Context) || Context->FixedAttempts ||
+        !GraphRetainsCpuWinner(Context)) {
+        return FALSE;
+    }
+
+    return ((Context->MaxNumberOfEqualBestGraphs &&
+             Context->CurrentBestGraphEqualCount >=
+                 Context->MaxNumberOfEqualBestGraphs) ||
+            (!IsLookingForBestCoverageTargetValue(Context) &&
+             (ULONGLONG)Context->NewBestGraphCount >=
+                 Context->BestCoverageAttempts));
 }
 
 GRAPH_REGISTER_SOLVED GraphRegisterSolved;
@@ -5142,6 +5179,7 @@ Return Value:
 {
     HRESULT Result;
     BOOLEAN HasLimit = FALSE;
+    BOOLEAN RankingClosed = FALSE;
     BOOLEAN IsLowestComparator = FALSE;
     BOOLEAN FoundBestGraph = FALSE;
     BOOLEAN StopGraphSolving = FALSE;
@@ -5208,6 +5246,10 @@ Return Value:
     BestGraph = Context->BestGraph;
     if (BestGraph) {
         ASSERT(Context->NewBestGraphCount > 0);
+        if (GraphRankingClosed(Context)) {
+            RankingClosed = TRUE;
+            goto End;
+        }
     } else {
         ASSERT(Context->NewBestGraphCount == 0);
         ASSERT(Context->FirstAttemptSolved == 0);
@@ -5330,7 +5372,7 @@ Return Value:
 
 End:
 
-    StopGraphSolving = FALSE;
+    StopGraphSolving = RankingClosed;
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
@@ -5772,7 +5814,7 @@ SkipComparatorCheck:
         }
     }
 
-    if (StopGraphSolving) {
+    if (StopGraphSolving && !RankingClosed) {
         SetStopSolving(Context);
     }
 
@@ -5787,7 +5829,9 @@ SkipComparatorCheck:
         // the graph contexts to finish and then assessing the context.
         //
 
-        SubmitThreadpoolWork(Context->FinishedWork);
+        if (!RankingClosed) {
+            SubmitThreadpoolWork(Context->FinishedWork);
+        }
 
         //
         // Clear the caller's NewGraphPointer, as we're not going to be doing
@@ -9105,6 +9149,7 @@ Return Value:
 {
     HRESULT Result;
     BOOLEAN HasLimit = FALSE;
+    BOOLEAN RankingClosed = FALSE;
     BOOLEAN IsLowestComparator = FALSE;
     BOOLEAN FoundBestGraph = FALSE;
     BOOLEAN StopGraphSolving = FALSE;
@@ -9170,6 +9215,10 @@ Return Value:
     BestGraph = Context->BestGraph;
     if (BestGraph) {
         ASSERT(Context->NewBestGraphCount > 0);
+        if (GraphRankingClosed(Context)) {
+            RankingClosed = TRUE;
+            goto End;
+        }
     } else {
         ASSERT(Context->NewBestGraphCount == 0);
         ASSERT(Context->FirstAttemptSolved == 0);
@@ -9292,7 +9341,7 @@ Return Value:
 
 End:
 
-    StopGraphSolving = FALSE;
+    StopGraphSolving = RankingClosed;
     if (FAILED(Result)) {
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         PH_RAISE(Result);
@@ -9728,7 +9777,7 @@ SkipComparatorCheck:
         }
     }
 
-    if (StopGraphSolving) {
+    if (StopGraphSolving && !RankingClosed) {
         SetStopSolving(Context);
     }
 
@@ -9743,7 +9792,9 @@ SkipComparatorCheck:
         // the graph contexts to finish and then assessing the context.
         //
 
-        SubmitThreadpoolWork(Context->FinishedWork);
+        if (!RankingClosed) {
+            SubmitThreadpoolWork(Context->FinishedWork);
+        }
 
         //
         // Clear the caller's NewGraphPointer, as we're not going to be doing

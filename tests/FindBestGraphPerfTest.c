@@ -52,6 +52,8 @@ typedef struct _SEARCH_RESULT {
 typedef enum _SEARCH_MODE {
     FixedBudget,
     EqualLimit,
+    RankLimit,
+    TieLimit,
     SolutionLimit,
     DeadlineAfterWinner,
     DeadlineAfterFailure,
@@ -635,10 +637,10 @@ RequestResizeAfterWinner(
 }
 
 //
-// Both initial Philox attempts peel successfully on the small fixtures.
-// Rendezvous after peeling, then let attempt one reserve the only slot
-// before attempt two returns to GraphSolve. Bound both waits so a missing
-// worker fails the test instead of hanging the process.
+// Hold two successful peels until both workers arrive. Delay the
+// second until the first claims the last solution, promotion or tie.
+// For ties, repeat the first winner's seeds on draws two and three.
+// Bound all waits so a missing worker fails the test.
 //
 
 typedef enum _PEER_WAIT {
@@ -646,6 +648,7 @@ typedef enum _PEER_WAIT {
     PeerPublishing,
     PeerHoldingAdmission,
     PeerAtPeel,
+    PeerWinnerSeeds,
     PeerAtResize,
     PeerExited,
     PeerAtThreshold,
@@ -657,7 +660,7 @@ static volatile LONG Peels;
 static volatile LONG ResizeWriters;
 static volatile LONG ResizeFailures;
 static volatile LONG Timeouts;
-static PGRAPH_IS_ACYCLIC OriginalPeel[2];
+static PGRAPH_IS_ACYCLIC OriginalPeel[3];
 
 static
 VOID
@@ -689,8 +692,19 @@ WaitForPeer(
             Ready = (InterlockedCompareExchange(
                 &Context->RemainingSolverLoops, 0, 0
             ) == 1);
-        } else if (Graph->Attempt == 1) {
+        } else if (Condition == PeerWinnerSeeds) {
+            EnterCriticalSection(&Context->BestGraphCriticalSection);
+            Ready = (Context->BestGraph != NULL);
+            if (Ready) {
+                memcpy(Graph->Seeds, Context->BestGraph->Seeds,
+                       sizeof(Graph->Seeds));
+            }
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
+        } else if (Graph->Attempt == (Context->MaxNumberOfEqualBestGraphs ?
+                                      2u : 1u)) {
             Ready = (InterlockedCompareExchange(&Peels, 0, 0) == 2);
+        } else if (!GraphHasSolutionLimit(Context)) {
+            Ready = StopSolving(Context);
         } else {
             Ready = (PhLoadSolverCounter(&Graph->Context->FinishedCount) > 0);
         }
@@ -939,6 +953,12 @@ SolveAtBarrier(
     if (!Graph->Attempt || Graph->Attempt > ARRAYSIZE(OriginalPeel)) {
         return GraphSolve(Graph, NewGraph);
     }
+    if (Graph->Context->MaxNumberOfEqualBestGraphs) {
+        if (Graph->Attempt == 1) {
+            return GraphSolve(Graph, NewGraph);
+        }
+        WaitForPeer(Graph, PeerWinnerSeeds);
+    }
     Index = (ULONG)Graph->Attempt - 1;
     OriginalPeel[Index] = Graph->Vtbl->IsAcyclic;
     Graph->Vtbl->IsAcyclic = WaitAfterPeel;
@@ -981,6 +1001,7 @@ Search(
     BOOLEAN Resize;
     BOOLEAN StopOnTies;
     BOOLEAN StopOnSolutions;
+    BOOLEAN StopOnRanking;
     BOOLEAN AttemptLimitFirst;
     BOOLEAN Solver16;
     BOOLEAN Tracing = FALSE;
@@ -999,6 +1020,7 @@ Search(
 
     Resize = (Solve == SolveAfterResize || Mode == ResizeAfterWinner);
     StopOnTies = (Mode == EqualLimit);
+    StopOnRanking = (Mode == RankLimit || Mode == TieLimit);
     StopOnSolutions = (Mode == SolutionLimit && Solve != SolveEager);
     AttemptLimitFirst = (StopOnSolutions && Solve == SolveAfterPeerExit);
 
@@ -1012,6 +1034,8 @@ Search(
         Budget = 1;
     } else if (Mode == SolutionLimit) {
         Budget = (Geometry->NumberOfKeys == 35000) ? 5 : 2;
+    } else if (StopOnRanking) {
+        Budget = (Mode == RankLimit ? 2 : 3);
     } else if (Solve == SolveAtThreshold) {
         //
         // Projected searches cap concurrency at budget minus one.
@@ -1049,7 +1073,7 @@ Search(
     Params[3].AsULong = Geometry->Fallback ? 1000 : 1;
     Params[4].Id = TableCreateParameterBestCoverageTypeId;
     Params[4].AsBestCoverageType = Type;
-    Params[5].Id = (StopOnTies || StopOnSolutions) ?
+    Params[5].Id = (StopOnTies || StopOnSolutions || StopOnRanking) ?
                    TableCreateParameterMaxAttemptsId :
                    TableCreateParameterFixedAttemptsId;
     Params[5].AsULong = (StopOnSolutions && !AttemptLimitFirst) ?
@@ -1058,9 +1082,9 @@ Search(
     Params[6].AsULong = (Solve == SolveAtThreshold) ? 1 :
                         (Resize ? 64 : FIXED_ATTEMPTS);
     Params[7].Id = TableCreateParameterBestCoverageAttemptsId;
-    Params[7].AsULongLong = FIXED_ATTEMPTS;
+    Params[7].AsULongLong = (Mode == RankLimit ? 1 : FIXED_ATTEMPTS);
     Params[8].Id = TableCreateParameterMaxNumberOfEqualBestGraphsId;
-    Params[8].AsULong = StopOnTies ? 2 : 0;
+    Params[8].AsULong = StopOnTies ? 2 : (Mode == TieLimit ? 1 : 0);
     if (StopOnSolutions) {
         //
         // Neither target is attainable. MaxAttempts bounds regressions.
@@ -1195,7 +1219,7 @@ Search(
           Context->SolveElapsedMicroseconds.QuadPart <= 0 ||
           Table->SolveDurationInSeconds <= 0.0)) ||
         (!StopOnTies && !StopOnSolutions && Mode != DeadlineAfterWinner &&
-         !Context->State.FixedAttemptsReached)) {
+         !StopOnRanking && !Context->State.FixedAttemptsReached)) {
         goto End;
     }
 
@@ -1261,9 +1285,11 @@ Search(
     }
     if ((Solve == SolveAtBarrier || Solve == SolveAfterPeerExit) &&
         ((Solve == SolveAtBarrier && Peels != 2) || Timeouts ||
-         Context->Attempts != Budget || Snapshot->Solutions != 1 ||
+         Context->Attempts != Budget ||
+         Snapshot->Solutions != (StopOnRanking ? Budget : 1) ||
          Context->FirstAttemptSolved != 1 || Snapshot->NewBest != 1 ||
-         Snapshot->EqualBest || Snapshot->CurrentEqual ||
+         Snapshot->EqualBest != (Mode == TieLimit) ||
+         Snapshot->CurrentEqual != (Mode == TieLimit ? 1u : 0u) ||
          (Solver16 ? Snapshot->Coverage16.Attempt :
                      Snapshot->Coverage.Attempt) != 1 ||
          (Solver16 ? Snapshot->Coverage16.SolutionNumber :
@@ -1489,6 +1515,20 @@ CheckLimits(
                     FailAtDeadline, DeadlineAfterFailure, &Actual);
     if (Result != S_OK) {
         return Result;
+    }
+    if (!Geometry->Fallback) {
+        Result = Search(Context, Keys, Geometry,
+                        BestCoverageTypeHighestRankId,
+                        SolveAtBarrier, RankLimit, &Actual);
+        if (Result != S_OK) {
+            return Result;
+        }
+        Result = Search(Context, Keys, Geometry,
+                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                        SolveAtBarrier, TieLimit, &Actual);
+        if (Result != S_OK) {
+            return Result;
+        }
     }
     Result = Search(Context, Keys, Geometry,
                     BestCoverageTypeLowestWindowedEndpointCacheLinesId,

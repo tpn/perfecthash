@@ -551,7 +551,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     // includes both failed and successfully-solved graphs.  If you want to
     // generate a fixed number of solutions, use TargetNumberOfSolutions.
     //
-    // FixedAttempts, if non-zero, trumps everything else.
+    // FixedAttempts takes precedence over the solution count for
+    // ranked Chm01 searches. Unranked searches honor both limits.
     //
 
     ULONG MinAttempts;
