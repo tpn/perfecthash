@@ -58,6 +58,24 @@ WaitForSingleObject(
 }
 
 //
+// Report the full result even when embedded error strings are disabled.
+//
+
+HRESULT
+NTAPI
+CreatePerfectHashTableImplChm01(
+    _Inout_ PPERFECT_HASH_TABLE Table
+    )
+{
+    PCREATE_PERFECT_HASH_TABLE_IMPL Create =
+        dlsym(RTLD_NEXT, "CreatePerfectHashTableImplChm01");
+    HRESULT Result = Create ? Create(Table) : E_UNEXPECTED;
+
+    fprintf(stderr, "PH_TEST_SOLVE 0x%x\n", (unsigned)Result);
+    return Result;
+}
+
+//
 // The sole solver requests a resize. Simulate expiry as its callback
 // drains, before the coordinator can act on the exhausted resize limit.
 //
@@ -81,6 +99,20 @@ ExpireOnResize(
     }
 }
 
+static
+HRESULT
+STDAPICALLTYPE
+FailGraphAllocation(
+    _In_ PGRAPH Graph
+    )
+{
+    // Let GraphEnterSolvingLoop signal the last failed allocation.
+    if (FailAt("allocation_timeout")) {
+        Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
+    }
+    return E_OUTOFMEMORY;
+}
+
 int
 ThreadpoolTryAddWork(
     _In_ PTHREADPOOL Pool,
@@ -95,6 +127,8 @@ ThreadpoolTryAddWork(
     if (Function == GraphCallbackChm01Compat) {
         if (FailAt("timeout") || FailAt("deadline")) {
             Function = ExpireOnResize;
+        } else if (FailAt("allocation") || FailAt("allocation_timeout")) {
+            ((PGRAPH)Argument)->Vtbl->LoadInfo = FailGraphAllocation;
         }
     } else if (Item) {
         if ((Item->FileWorkId == FileWorkPrepareTableInfoStreamId &&

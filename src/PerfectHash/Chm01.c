@@ -851,6 +851,12 @@ RetryWithLargerTableSize:
 
     if (WaitResult == WAIT_OBJECT_0+5) {
         InterlockedIncrement(&Context->LowMemoryObserved);
+
+        //
+        // Cancel queued graph allocations before waiting on file I/O.
+        //
+
+        WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
         Result = PH_I_LOW_MEMORY;
         goto CheckPreparation;
     }
