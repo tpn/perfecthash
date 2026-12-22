@@ -15,7 +15,7 @@ Linux eBPF/XDP programs run inside the kernel packet path under strict verifier 
 
 1. Decode big-endian IPv4 addresses, 128-bit IPv6 `/128` host keys, or 104-bit IPv4 TCP/UDP 5-tuples into canonical words (with injective `PhDownsizeKeys128` / `XdpFold` 64-bit projection; see [Key Widths & Downsizing](key-widths.qmd)).
 2. Solve a `Chm01` or `CompactPilot` table (`emit.cpp`) and serialize a self-describing snapshot (`XDP_HEADER` seeds/masks + index words + full-width verification keys + actions) into a `BPF_MAP_FREEZE`-locked inner `BPF_MAP_TYPE_ARRAY`.
-3. Execute a single pre-verified XDP program (`615` instructions, `2,786` verifier-processed instructions across `127` states on Linux 6.17) handling `0..2` stacked `802.1Q`/`802.1ad` VLAN tags, IPv4, IPv6, and TCP/UDP 5-tuples while atomically hot-swapping complete rule snapshots live via `BPF_MAP_TYPE_ARRAY_OF_MAPS` RCU updates—replayed in both unprivileged user-space `uBPF` and an optional disposable KVM guest (`BPF_PROG_TEST_RUN` + native `veth`).
+3. Execute a single pre-verified XDP program (`615` instructions, `2,786` verifier-processed instructions across `127` states on Linux 6.17) handling `0..2` stacked `802.1Q`/`802.1ad` VLAN tags, IPv4, IPv6, and TCP/UDP 5-tuples. Unprivileged user-space `uBPF` replays packet fixtures against fixed snapshots in CI, while the optional disposable KVM guest verifies `BPF_MAP_FREEZE`, `BPF_PROG_TEST_RUN`, and live `BPF_MAP_TYPE_ARRAY_OF_MAPS` RCU snapshot hot-swapping over native `veth`.
 
 ```bash
 cmake -S examples/networking-ipv6-xdp \
