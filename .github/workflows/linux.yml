@@ -164,9 +164,11 @@ jobs:
 
       - name: Check installed and packaged notices
         if: matrix.name == 'linux-x86_64-py313'
+        shell: bash -l {0}
         run: |
+          set -euo pipefail
           for file in LICENSE THIRD-PARTY-NOTICES.md; do
             cmp "$file" "${{ matrix.build_dir }}/python-prefix/share/doc/PerfectHash/$file"
           done
-          python3 tests/check_package_notices.py
+          micromamba run -n "${{ matrix.env_name }}" python tests/check_package_notices.py
           python3 scripts/check-package-notices.py "${{ matrix.build_dir }}/python-dist"

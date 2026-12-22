@@ -170,6 +170,7 @@
     </ResourceCompile>
 
     <MASM>
+      <AdditionalDependencies>$(MSBuildThisFileDirectory)..\include\PerfectHash\PerfectHash.inc;$(MSBuildThisFileDirectory)..\include\PerfectHash\PerfectHashMasm.inc;%(AdditionalDependencies)</AdditionalDependencies>
       <IncludePaths>$(MSBuildThisFileDirectory)..\include\PerfectHash;$(MSBuildThisFileDirectory)..\include;%(IncludePaths)</IncludePaths>
     </MASM>
 
