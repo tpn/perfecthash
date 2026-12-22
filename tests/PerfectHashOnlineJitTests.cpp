@@ -460,6 +460,26 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     }
   };
   check_layouts();
+#if defined(PH_HAS_LLVM)
+  if (flags == 0) {
+    // A conventional CHM self-loop is a miss, even for the scalar tail
+    // of a vector-only batch. LLVM installs a compiled scalar index too.
+    ASSERT_EQ(index(raw, Key{0}, &output), E_FAIL);
+    ASSERT_EQ(PhOnlineJitCompileTableEx(
+                  context, raw, PhOnlineJitBackendLlvmJit, 8,
+                  PhOnlineJitMaxIsaAuto,
+                  PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                  nullptr, nullptr), S_OK);
+    for (size_t n : {1u, 9u, 513u}) {
+      std::vector<Key> tail(n, ordered[0]);
+      std::vector<uint32_t> result(n, 0);
+      tail.back() = 0;
+      ASSERT_EQ(lookup(raw, tail.data(), n, &verify, result.data()), S_OK);
+      EXPECT_EQ(result.back(), UINT32_MAX);
+    }
+    check_layouts();
+  }
+#endif
 #if defined(PH_HAS_RAWDOG_JIT)
   if (pilot) {
     ASSERT_GE(PhOnlineJitCompileTableEx(
