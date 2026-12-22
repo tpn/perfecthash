@@ -13,11 +13,20 @@ have copyleft terms or restrictions that require separate review.
 ## Project files under Apache 2.0
 
 The files marked with the [Apache 2.0](#apache-license-20) SPDX identifier
-are copyright (c) 2026 Trent Nelson. They include examples, tests and
-scripts, the public headers `include/PerfectHash/PerfectHashCudaDeviceView.cuh`
-and `include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh`, and these
-implementation files.
+are copyright (c) 2026 Trent Nelson. These include marked examples,
+scripts and tests, as well as the following files.
 
+- The UI and guide workflows in `.github/workflows/ui.yml` and
+  `.github/workflows/docs.yml`
+- Under `ui/src/`, the modules `buildSettings.js`, `command.js`, `hashes.js`,
+  `pages/user/createCommand.js`, `useBuildSettings.js`, `usePlatform.js`
+  and `useRunningCommand.js`
+- The UI test `ui/tests/runner.spec.js`
+- Under `docs/guide/`, the files `_quarto.yml`, `assets/ph-advisor.css`,
+  `assets/ph-advisor.js`, `assets/site-analytics.js`, `perfecthash.scss`,
+  `theme-dark.scss` and `theme-light.scss`
+- `include/PerfectHash/PerfectHashCudaDeviceView.cuh` and
+  `include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh`
 - `src/PerfectHash/Downsize128.c` and `src/PerfectHash/PerfectHashCompatView.h`
 - `src/PerfectHashCuda/Coverage.cu` and `src/PerfectHashCuda/Coverage.cuh`
 - `src/PerfectHashCuda/PilotMphfCuda.cu` and `src/PerfectHashCuda/PilotMphfCuda.cuh`
@@ -206,6 +215,15 @@ in January 2022.
 
 ## Other asset provenance
 
+- `src/PerfectHash/NtThreadpool.h` describes private NT thread pool
+  structures. Neither the header nor the [commit that added it](https://github.com/tpn/perfecthash/commit/a293e15dfe79284b5431fe546ce5d470968e1dff)
+  identifies an upstream source or a separate copyright or license.
+- The [historical Intel IACA markers](https://github.com/tpn/perfecthash/commit/549b69c16d118f57284de5b84943d5835fa58693)
+  in `include/PerfectHash/PerfectHash.h`, `include/PerfectHash/CompiledPerfectHash.h`
+  and `include/PerfectHash/PerfectHash.inc` use the analyzer's start and end
+  conventions. The compiled table header is also embedded in
+  `src/PerfectHash/CompiledPerfectHash_CHeader_RawCString.h`.
+  The source tree does not include the analyzer or its marker header.
 - `docs/guide/assets/favicon.ico` is a PNG identical to the
   [2018 trent.me favicon](https://github.com/tpn/website/blob/b5e3ebd9ef92041b8fa1a408d8189a7a2415c8a8/favicon.ico).
   Its silhouette matches Dave Gandy's [Font Awesome 4 fighter-jet](https://fontawesome.com/v4/icon/fighter-jet).
