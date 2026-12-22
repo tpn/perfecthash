@@ -243,9 +243,6 @@ Routine Description:
     Context->FirstAttemptSolved = 0;
     Context->MostRecentSolvedAttempt = 0;
     Context->RunningSolutionsFoundRatio = 0.0;
-    Context->State.FixedAttemptsReached = FALSE;
-    Context->State.MaxAttemptsReached = FALSE;
-    Context->State.BestCoverageTargetValueFound = FALSE;
     ZeroArrayInline(Context->BestGraphInfo);
     _Benign_race_end_
 }
@@ -1332,6 +1329,9 @@ Return Value:
     Context->LowMemoryObserved = 0;
     Context->State.AllGraphsFailedMemoryAllocation = FALSE;
     Context->State.SolveTimeoutExpired = FALSE;
+    Context->State.FixedAttemptsReached = FALSE;
+    Context->State.MaxAttemptsReached = FALSE;
+    Context->State.BestCoverageTargetValueFound = FALSE;
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
     Context->BestCoverageType = BestCoverageTypeNullId;

@@ -1349,18 +1349,12 @@ UpdateRunningSolutionsFoundRatio(
     LONGLONG Finished;
 
     //
-    // Chm01 reserves an extra attempt to detect the limit.  Workers can
-    // also stop mid-attempt.  Count only completed outcomes, including
-    // solutions rejected before registration.  Keep Chm02 accounting
-    // separate as GPU assignment can fail after reserving a solution.
+    // Read the numerator first so every solution has a corresponding
+    // attempt.  Count admitted attempts, including work still in flight.
     //
 
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
-    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
-        Attempts = Finished + PhLoadSolverCounter(&Context->FailedAttempts);
-    } else {
-        Attempts = PhLoadSolverCounter(&Context->Attempts);
-    }
+    Attempts = PhLoadSolverCounter(&Context->Attempts);
     if (Attempts > 0) {
         Context->RunningSolutionsFoundRatio =
             (DOUBLE)Finished / (DOUBLE)Attempts;

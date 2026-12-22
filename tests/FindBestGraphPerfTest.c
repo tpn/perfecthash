@@ -16,6 +16,9 @@ Abstract:
 
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
+#ifndef PH_WINDOWS
+#include <unistd.h>
+#endif
 
 extern GRAPH_VTBL GraphInterface;
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
@@ -93,7 +96,7 @@ CompareCoverage(
         COMPARE_FIELD(Name, Comparator);                 \
         return 0;
 
-    switch (Type) {
+    switch ((ULONG)Type) {
         BEST_COVERAGE_TYPE_TABLE_ENTRY(COMPARE_PREDICATE)
         default:
             PH_RAISE(PH_E_INVALID_BEST_COVERAGE_TYPE_ID);
@@ -194,15 +197,17 @@ SolveEager(
 }
 
 //
-// The following counters and function pointer are only used with one
+// The following counters and function pointers are only used with one
 // worker. Each graph gets a private vtable populated from GraphInterface.
 //
 
 static PGRAPH_ASSIGN OriginalAssign;
+static PGRAPH_REGISTER_SOLVED OriginalRegister;
 static PGRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE OriginalCoverage;
 static BOOLEAN FirstWinnerUses16;
 static ULONG Attempts;
 static LONG Assignments;
+static LONG Registrations;
 static LONG FullScans;
 static LONG Timestamps;
 
@@ -215,6 +220,18 @@ CountAssignment(
 {
     Assignments++;
     return OriginalAssign(Graph);
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+CountRegistration(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    Registrations++;
+    return OriginalRegister(Graph, NewGraph);
 }
 
 static
@@ -290,11 +307,14 @@ ObserveSolve(
     }
 
     OriginalAssign = Graph->Vtbl->Assign;
+    OriginalRegister = Graph->Vtbl->RegisterSolved;
     OriginalCoverage = Graph->Vtbl->CalculateAssignedMemoryCoverage;
     Graph->Vtbl->Assign = CountAssignment;
+    Graph->Vtbl->RegisterSolved = CountRegistration;
     Graph->Vtbl->CalculateAssignedMemoryCoverage = CountCoverage;
     Result = GraphSolve(Graph, NewGraph);
     Graph->Vtbl->Assign = OriginalAssign;
+    Graph->Vtbl->RegisterSolved = OriginalRegister;
     Graph->Vtbl->CalculateAssignedMemoryCoverage = OriginalCoverage;
     if (Graph->SolvedTime.AsULongLong != 0) {
         Timestamps++;
@@ -357,6 +377,71 @@ SolveAfterResize(
     return GraphSolve(Graph, NewGraph);
 }
 
+//
+// Both initial Philox attempts peel successfully on the small fixtures.
+// Rendezvous after peeling, then let attempt one reserve the only slot
+// before attempt two returns to GraphSolve. Bound both waits so a missing
+// worker fails the test instead of hanging the process.
+//
+
+static volatile LONG Peels;
+static volatile LONG Timeouts;
+static PGRAPH_IS_ACYCLIC OriginalPeel[2];
+
+static
+HRESULT
+STDAPICALLTYPE
+WaitAfterPeel(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    ULONGLONG Start;
+
+    Result = OriginalPeel[Graph->Attempt - 1](Graph);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    InterlockedIncrement(&Peels);
+    Start = GetTickCount64();
+    while (Graph->Attempt == 1 ?
+           InterlockedCompareExchange(&Peels, 0, 0) != 2 :
+           PhLoadSolverCounter(&Graph->Context->FinishedCount) == 0) {
+        if (GetTickCount64() - Start >= 5000) {
+            InterlockedIncrement(&Timeouts);
+            break;
+        }
+#ifdef PH_WINDOWS
+        Sleep(1);
+#else
+        usleep(1000);
+#endif
+    }
+    return Result;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+SolveAtBarrier(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    HRESULT Result;
+    ULONG Index;
+
+    if (!Graph->Attempt || Graph->Attempt > ARRAYSIZE(OriginalPeel)) {
+        return GraphSolve(Graph, NewGraph);
+    }
+    Index = (ULONG)Graph->Attempt - 1;
+    OriginalPeel[Index] = Graph->Vtbl->IsAcyclic;
+    Graph->Vtbl->IsAcyclic = WaitAfterPeel;
+    Result = GraphSolve(Graph, NewGraph);
+    Graph->Vtbl->IsAcyclic = OriginalPeel[Index];
+    return Result;
+}
+
 static
 ULONGLONG
 DigestAssigned(
@@ -396,7 +481,7 @@ Search(
     ULONG Index;
     ULONG Actual;
     ULONG Budget;
-    LONGLONG Completed;
+    DOUBLE Ratio;
     LONG ExpectedAssignments;
     PGRAPH_SOLVE OriginalSolve;
     PTABLE_INFO_ON_DISK Info;
@@ -407,7 +492,7 @@ Search(
 
     Resize = (Solve == SolveAfterResize || Mode == ResizeAfterWinner);
     StopOnTies = (Mode == EqualLimit);
-    StopOnSolutions = (Mode == SolutionLimit && Solve == ObserveSolve);
+    StopOnSolutions = (Mode == SolutionLimit && Solve != SolveEager);
 
     //
     // Philox solves attempts 1 and 2 for the small fixtures, 1 and 5
@@ -458,6 +543,15 @@ Search(
         Params[7].AsDouble = (Type == BestCoverageTypeHighestRankId) ?
                              2.0 : 0.0;
         Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[8].AsULong = (Solve == SolveAtBarrier) ? 1 : 2;
+    } else if (Mode == FixedBudget && Solve == ObserveSolve &&
+               (Type == BestCoverageTypeHighestRankId ||
+                Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId)) {
+        //
+        // A fixed budget takes precedence over a solution limit.
+        //
+
+        Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
         Params[8].AsULong = 2;
     } else if (Mode == ResizeAfterWinner && Solve == SolveEager) {
         Params[8].Id = TableCreateParameterInitialNumberOfTableResizesId;
@@ -481,7 +575,10 @@ Search(
 
     FirstWinnerUses16 = FALSE;
     Attempts = 0;
+    Peels = 0;
+    Timeouts = 0;
     Assignments = 0;
+    Registrations = 0;
     FullScans = 0;
     Timestamps = 0;
     OriginalSolve = GraphInterface.Solve;
@@ -532,9 +629,19 @@ Search(
     }
 
     if (Mode == SolutionLimit &&
-        (Snapshot->Solutions != 2 ||
+        (Snapshot->Solutions != ((Solve == SolveAtBarrier) ? 1 : 2) ||
          Context->State.BestCoverageTargetValueFound ||
          Context->State.MaxAttemptsReached)) {
+        goto End;
+    }
+    if (Solve == SolveAtBarrier &&
+        (Peels != 2 || Timeouts || Context->Attempts != 2 ||
+         Context->FirstAttemptSolved != 1 || Snapshot->NewBest != 1 ||
+         Snapshot->EqualBest || Snapshot->CurrentEqual ||
+         (Solver16 ? Snapshot->Coverage16.Attempt :
+                     Snapshot->Coverage.Attempt) != 1 ||
+         (Solver16 ? Snapshot->Coverage16.SolutionNumber :
+                     Snapshot->Coverage.SolutionNumber) != 1)) {
         goto End;
     }
     if (Mode == ResizeAfterWinner &&
@@ -564,6 +671,13 @@ Search(
         goto End;
     }
     if (Solve == ObserveSolve && !Tracing) {
+        if (Mode == FixedBudget && Type == BestCoverageTypeHighestRankId &&
+            (Registrations != Snapshot->NewBest + Snapshot->EqualBest ||
+             Registrations >= Snapshot->Solutions)) {
+            fprintf(stderr, "Unexpected rank registrations %d\n",
+                    (INT)Registrations);
+            goto End;
+        }
         ExpectedAssignments = DoesBestCoverageTypeRequireHostVertexPairs(Type)
                                   ? Snapshot->NewBest
                                   : (LONG)Snapshot->Solutions;
@@ -582,18 +696,16 @@ Search(
         }
     }
 
-    //
-    // A worker can reserve a sentinel attempt without running Solve.
-    // In parallel, other workers can also retire in the middle of Solve.
-    //
-
-    Completed = (Solve == ObserveSolve ?
-                 (LONGLONG)Attempts :
-                 Context->FinishedCount + Context->FailedAttempts);
-    if (Solve != SolveEager &&
-        Context->RunningSolutionsFoundRatio !=
-            (DOUBLE)Context->FinishedCount / (DOUBLE)Completed) {
-        goto End;
+    if (Solve != SolveEager) {
+        if ((Solve == ObserveSolve && Context->Attempts != Attempts) ||
+            (Solve == SolveAfterResize && Context->Attempts != Budget)) {
+            goto End;
+        }
+        Ratio = (DOUBLE)Snapshot->Solutions / (DOUBLE)Context->Attempts;
+        if (Context->RunningSolutionsFoundRatio != Ratio ||
+            Table->SolutionsFoundRatio != Ratio) {
+            goto End;
+        }
     }
     if (Solve != SolveEager && Snapshot->NewBest <= MAX_BEST_GRAPH_INFO) {
         PBEST_GRAPH_INFO Winner;
@@ -760,6 +872,18 @@ TestGeometry(
                     ObserveSolve, EqualLimit, &Actual);
     if (Result != S_OK) {
         goto End;
+    }
+    if (Geometry->NumberOfKeys == 777) {
+        Result = Context->Vtbl->SetMaximumConcurrency(Context, 2);
+        if (FAILED(Result)) {
+            goto End;
+        }
+        Result = Search(Context, Keys, Geometry,
+                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                        SolveAtBarrier, SolutionLimit, &Actual);
+        if (Result != S_OK) {
+            goto End;
+        }
     }
     Result = Context->Vtbl->SetMaximumConcurrency(Context, 8);
     if (FAILED(Result)) {
