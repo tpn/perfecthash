@@ -154,8 +154,26 @@ void CheckHeader(Image Data, size_t Header)
     Reject(Data.data(), Data.size());
 }
 
-void CheckLegacy()
+void CheckLegacy(bool D32)
 {
+    auto VerifyBatches = [D32](PhDict &Dict) {
+        // Exercise native blocks and a short tail on both v1 geometries.
+        const uint64_t Keys[] = {0, 1, UINT64_MAX};
+        std::vector<uint64_t> Queries(515);
+        std::vector<uint32_t> Expected, Output(Queries.size());
+        for (size_t Index = 0; Index < Queries.size(); ++Index) {
+            Queries[Index] = Keys[Index % 3];
+            Expected.push_back(Dict.Find(Queries[Index]));
+        }
+        Dict.FindBatch(Queries.data(), Queries.size(), Output.data());
+        CHECK(Output == Expected);
+        const auto Status = PhDictCompile(Dict.Get());
+        CHECK(Status == (D32 ? PH_DICT_SUCCESS : PH_DICT_JIT_UNAVAILABLE));
+        std::fill(Output.begin(), Output.end(), 23u);
+        Dict.FindBatch(Queries.data(), Queries.size(), Output.data());
+        CHECK(Output == Expected);
+    };
+
     // Independent PHDICT64 v1 fixture. Seed zero and pilots 1 and 3
     // place key zero at slot zero and UINT64_MAX at slot 3, remapped to 1.
     Image Data(4096);
@@ -178,10 +196,10 @@ void CheckLegacy()
     CheckHeader(Data, 64);
     {
         auto Dict = PhDict::OpenBuffer(Data.data(), Data.size());
-        const uint64_t Keys[] = {0, 1, UINT64_MAX};
-        uint32_t Rows[3]{};
-        Dict.FindBatch(Keys, 3, Rows);
-        CHECK(Rows[0] == 1 && Rows[1] == UINT32_MAX && Rows[2] == 0);
+        CHECK(Dict.Find(uint64_t{0}) == 1);
+        CHECK(Dict.Find(uint64_t{1}) == PhDict::Miss);
+        CHECK(Dict.Find(UINT64_MAX) == 0);
+        VerifyBatches(Dict);
     }
     Put(Data, 196, 2u);
     CHECK(PhDict::OpenBuffer(Data.data(), Data.size()).Find(UINT64_MAX) ==
@@ -204,9 +222,8 @@ void CheckLegacy()
     Single[64] = 255;
     auto Direct = PhDict::OpenBuffer(Single.data(), Single.size());
     CHECK(Direct.Find(uint64_t(0)) == 0);
-    const int32_t Status = PhDictCompile(Direct.Get());
-    CHECK(Status == PH_DICT_SUCCESS || Status == PH_DICT_JIT_UNAVAILABLE);
     CHECK(Direct.Find(uint64_t(1)) == PhDict::Miss);
+    VerifyBatches(Direct);
 }
 
 template<class Key>
@@ -489,7 +506,6 @@ void RoundTrip(const char *Path)
 int main() try
 {
     CHECK(TestPhDictC() == 0);
-    CheckLegacy();
 #ifdef PH_DICT_TEST_RETRY
     {
         const uint32_t Keys[] = {7, 23, 42};
@@ -504,7 +520,7 @@ int main() try
     }
 #endif
     // A 64-bit solver input retains its width even when all high words are zero.
-    CheckImportAndD32<uint64_t>({0, 1, 42, UINT32_MAX});
+    CheckLegacy(CheckImportAndD32<uint64_t>({0, 1, 42, UINT32_MAX}));
 
     // Reserve a fresh directory atomically in CTest's working directory.
     std::random_device Random;
