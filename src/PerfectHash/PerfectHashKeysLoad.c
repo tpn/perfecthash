@@ -176,7 +176,8 @@ ParseTextKeys(
         if ((Offset < Length && Input[Offset] == '#') ||
             (Length - Offset >= 2 && Input[Offset] == '/' &&
              Input[Offset + 1] == '/')) {
-            while (Offset < Length && Input[Offset] != '\n') {
+            while (Offset < Length &&
+                   Input[Offset] != '\r' && Input[Offset] != '\n') {
                 Offset++;
             }
         }
@@ -184,7 +185,7 @@ ParseTextKeys(
             if (Input[Offset] == '\r') {
                 Offset++;
             }
-            if (Offset < Length && Input[Offset++] != '\n') {
+            if (Offset == Length || Input[Offset++] != '\n') {
                 return PH_E_INVALID_TEXT_KEY;
             }
             (*LineNumber)++;

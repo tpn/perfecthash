@@ -108,8 +108,6 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         solve(create, source, root / f"width{invalid}",
               f"--KeySizeInBytes={invalid}", error=PH_E_INVALID_KEY_SIZE)
 
-    source.write_bytes(b"5\r\n1\r")
-    check_keys(source, root / "final_cr", 4, struct.pack("<2I", 1, 5))
     source.write_bytes(b"3\n4294967296\n18446744073709551615\n0X100000003")
     check_keys(source, root / "auto", 8,
                struct.pack("<4Q", 3, 1 << 32, (1 << 32) + 3, (1 << 64) - 1))
@@ -160,6 +158,10 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         (b"12\x003", PH_E_INVALID_TEXT_KEY),
         (b"1 2", PH_E_INVALID_TEXT_KEY),
         (b"1\r2", PH_E_INVALID_TEXT_KEY),
+        (b"5\r\n1\r", PH_E_INVALID_TEXT_KEY),
+        (b"1 # note\r2\n3\n", PH_E_INVALID_TEXT_KEY),
+        (b"1 // note\r2\n3\n", PH_E_INVALID_TEXT_KEY),
+        (b"1\n// note\r", PH_E_INVALID_TEXT_KEY),
         (b"2/3", PH_E_INVALID_TEXT_KEY),
         (b"0x10000000000000000", PH_E_TEXT_KEY_OVERFLOW),
         (b"18446744073709551616", PH_E_TEXT_KEY_OVERFLOW),
