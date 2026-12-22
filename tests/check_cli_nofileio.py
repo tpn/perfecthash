@@ -480,11 +480,44 @@ with tempfile.TemporaryDirectory() as tmp:
     # Identical fixed multipliers and a common shift force a self-loop
     # in a classic graph, even without a zero key. Both keys separate
     # on the first attempt once the legs use disjoint banks.
-    native = root / "Pinned.txt"
-    native.write_text("1\n2\n")
-    solve(create, native, root / "native-pinned", "--NoFileIo",
-          "--KeySizeInBytes=8", "--DisableImplicitKeyDownsizing",
-          "--Seeds=1,1", "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+    pinned_keys = root / "Pinned.txt"
+    pinned_keys.write_text("1\n2\n")
+    for width, seeds, suffix in (
+        (1, "2654435761,2654435761,257", "R"),
+        (2, "2654435761,2654435761", "RX"),
+        (4, "2654435761,2654435761", "RX"),
+        (8, "1,1", "RX"),
+    ):
+        solve(create, pinned_keys, root / f"pinned-{width}", "--NoFileIo",
+              f"--KeySizeInBytes={width}", "--DisableImplicitKeyDownsizing",
+              f"--Seeds={seeds}", "--FixedAttempts=1",
+              hash_name=f"MultiplyShift{suffix}")
+
+    # Single-choice weights pin both shifts, even without a third seed.
+    native_flags = ["--NoFileIo", "--KeySizeInBytes=8",
+                    "--DisableImplicitKeyDownsizing"]
+    weights = ",".join(["1"] + ["0"] * 31)
+    pinned_keys.write_text("0x100000000\n0x200000000\n")
+    solve(create, pinned_keys, root / "native-weighted", *native_flags,
+          "--Seeds=1,1", "--FixedAttempts=1",
+          f"--Seed3Byte1MaskCounts={weights}",
+          f"--Seed3Byte2MaskCounts={weights}")
+
+    # Every odd multiplier maps the high bit to itself modulo 2**64.
+    # Even distinct pinned multipliers force a classic RX self-loop.
+    pinned_keys.write_text("0x4000000000000000\n0x8000000000000000\n")
+    solve(create, pinned_keys, root / "native-odd", *native_flags,
+          "--Seeds=1,3", "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
+    # Pinned RX products collide at 512 vertices per bank. The default
+    # retry limit must permit growth before the first coverage improvement.
+    pinned_keys.write_text("".join(f"{i << 54}\n" for i in range(1, 513)))
+    count = solve(create, pinned_keys, root / "native-best", *native_flags,
+                  "--Seeds=1,1", "--FindBestGraph", "--BestCoverageAttempts=1",
+                  "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+                  "--MaxNumberOfTableResizes=1", hash_name="MultiplyShiftRX")
+    if count != 2048:
+        raise AssertionError(count)
 
     # A 33rd mandatory position leaves a full-width key buffer.
     # Never feed halves of those records to a 32-bit CHM solver.

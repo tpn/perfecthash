@@ -68,6 +68,30 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 // random. Only count overrides consumed by the selected hash.
 //
 
+//
+// Preserve the legacy graph choice for verified binary files and
+// online input. New projections and decoded file inputs can require
+// disjoint banks for zero or for pinned seeds that force a cycle.
+//
+
+static
+BOOLEAN
+PhNeedsCycleCheck(
+    _In_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    if (Keys->State.HasNewProjection &&
+        !Keys->State.ProjectionHasLiteralZero) {
+        return TRUE;
+    }
+
+    return (Keys->File &&
+            (SkipKeysVerification(Keys) ||
+             Keys->KeySizeInBytes == sizeof(ULONGLONG) ||
+             Keys->OriginalKeySizeInBytes < sizeof(ULONG) ||
+             IsTextKeysPath(&Keys->File->Path->FullPath)));
+}
+
 static
 BOOLEAN
 PhHasSeedOverride(
@@ -110,38 +134,6 @@ PhHasSeedOverride(
 }
 
 //
-// A pair of identical nonzero multiplier overrides fixes both products.
-// RX shares one shift. R still has two independent draws unless the
-// user pins both shift bytes to the same effective value.
-//
-
-static
-BOOLEAN
-PhNativeSeedsForceLoop(
-    _In_ PPERFECT_HASH_TABLE Table
-    )
-{
-    ULONG_BYTES Shifts;
-    PVALUE_ARRAY Seeds = Table->Context->UserSeeds;
-
-    if (!Seeds || !Seeds->Values || Seeds->ValueSizeInBytes != sizeof(ULONG) ||
-        Seeds->NumberOfValues < 2 || !Seeds->Values[0] ||
-        Seeds->Values[0] != Seeds->Values[1]) {
-        return FALSE;
-    }
-    if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        return TRUE;
-    }
-    if (Seeds->NumberOfValues < 3) {
-        return FALSE;
-    }
-
-    Shifts.AsULong = Seeds->Values[2];
-    return (Shifts.Byte1 && Shifts.Byte2 &&
-            (Shifts.Byte1 & 31u) == (Shifts.Byte2 & 31u));
-}
-
-//
 // For a common RX shift, equality at the lowest supported shift
 // implies equality at every higher shift. For independent shifts
 // and rotations only a single weighted choice is fixed. As with
@@ -177,6 +169,105 @@ PhWeightedSeedByte(
     return 0;
 }
 
+static
+VOID
+PhResolveSeedOverrides(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _Out_writes_(5) PULONG Values,
+    _Out_ PULONG Byte1Choices,
+    _Out_ PULONG Byte2Choices
+    )
+{
+    ULONG Index;
+    ULONG Count;
+    ULONG_BYTES Counts;
+    PPERFECT_HASH_CONTEXT Context = Table->Context;
+    PVALUE_ARRAY Seeds = Context->UserSeeds;
+    PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
+
+    RtlZeroMemory(Values, 5 * sizeof(*Values));
+    *Byte1Choices = 0;
+    *Byte2Choices = 0;
+    if (Seeds && Seeds->Values && Seeds->ValueSizeInBytes == sizeof(ULONG)) {
+        Count = Seeds->NumberOfValues;
+        if (Count > 5) {
+            Count = 5;
+        }
+        for (Index = 0; Index < Count; Index++) {
+            Values[Index] = Seeds->Values[Index];
+        }
+    }
+
+    //
+    // GraphApplyUserSeeds overrides weighted choices byte by byte.
+    //
+
+    Counts.AsULong = Values[2];
+    if (Table->TableCreateParameters->Flags.HasSeedMaskCounts) {
+        if (!Counts.Byte1) {
+            Counts.Byte1 = PhWeightedSeedByte(
+                Context->Seed3Byte1MaskCounts,
+                1,
+                HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId,
+                Byte1Choices
+            );
+        }
+        if (!Counts.Byte2) {
+            Counts.Byte2 = PhWeightedSeedByte(
+                Context->Seed3Byte2MaskCounts,
+                2,
+                FALSE,
+                Byte2Choices
+            );
+        }
+        Values[2] = Counts.AsULong;
+    }
+}
+
+//
+// A common right shift preserves equal high words, even for distinct
+// pinned multipliers. For independent shifts a leg must be pinned or
+// already zero. A nonzero count byte can encode a fixed zero shift.
+//
+
+static
+BOOLEAN
+PhNativeSeedsForceLoop(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    ULONG Index;
+    ULONG First;
+    ULONG Second;
+    ULONG Values[5];
+    ULONG Byte1Choices;
+    ULONG Byte2Choices;
+    ULONG_BYTES Counts;
+    CHM01_NATIVE_HASH Hash;
+    PPERFECT_HASH_KEYS Keys = Table->Keys;
+    PULONGLONG Words = (PULONGLONG)Keys->KeyArrayBaseAddress;
+
+    PhResolveSeedOverrides(Table, Values, &Byte1Choices, &Byte2Choices);
+    if (!Values[0] || !Values[1]) {
+        return FALSE;
+    }
+
+    Counts.AsULong = Values[2];
+    PhChm01PrepareHash64(Table, Values, &Hash);
+    for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
+        First = (ULONG)((Words[Index] * Hash.Multiplier1) >> 32);
+        Second = (ULONG)((Words[Index] * Hash.Multiplier2) >> 32);
+        if (!Hash.SharedShift &&
+            ((!Counts.Byte1 && First) || (!Counts.Byte2 && Second))) {
+            continue;
+        }
+        if ((First >> Hash.Shift1) == (Second >> Hash.Shift2)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 //
 // A complete trailing-zero class forces a cycle when both products
 // cover the same set and the remaining transforms are identical.
@@ -186,7 +277,7 @@ PhWeightedSeedByte(
 
 static
 BOOLEAN
-PhProjectionForcesCycle(
+PhWordSeedsForceCycle(
     _In_ PPERFECT_HASH_TABLE Table
     )
 {
@@ -195,7 +286,7 @@ PhProjectionForcesCycle(
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId = Table->HashFunctionId;
     ULONG Index;
     ULONG Count;
-    ULONG Values[5] = { 0 };
+    ULONG Values[5];
     ULONG Mask = ~0u;
     ULONG_BYTES Counts;
     BYTE First = 0;
@@ -215,51 +306,18 @@ PhProjectionForcesCycle(
     BOOLEAN HighBitOnly = FALSE;
     ULONG FirstMask = ~0u;
     ULONG SecondMask = ~0u;
-    ULONG Byte1Choices = 0;
-    ULONG Byte2Choices = 0;
+    ULONG Byte1Choices;
+    ULONG Byte2Choices;
     ULONG FirstChoices = 1;
     ULONG SecondChoices = 1;
     ULONG Draws = ~0u;
     ULONG FirstCount;
     ULONG SecondCount;
     ULONG Offset = 0;
-    PVALUE_ARRAY Seeds = Context->UserSeeds;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
 
-    if (Seeds && Seeds->Values && Seeds->ValueSizeInBytes == sizeof(ULONG)) {
-        Count = Seeds->NumberOfValues;
-        if (Count > ARRAYSIZE(Values)) {
-            Count = ARRAYSIZE(Values);
-        }
-        for (Index = 0; Index < Count; Index++) {
-            Values[Index] = Seeds->Values[Index];
-        }
-    }
-
-    //
-    // GraphApplyUserSeeds overrides weighted choices byte by byte.
-    //
-
+    PhResolveSeedOverrides(Table, Values, &Byte1Choices, &Byte2Choices);
     Counts.AsULong = Values[2];
-    if (Table->TableCreateParameters->Flags.HasSeedMaskCounts) {
-        if (!Counts.Byte1) {
-            Counts.Byte1 = PhWeightedSeedByte(
-                Context->Seed3Byte1MaskCounts,
-                1,
-                HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId,
-                &Byte1Choices
-            );
-        }
-        if (!Counts.Byte2) {
-            Counts.Byte2 = PhWeightedSeedByte(
-                Context->Seed3Byte2MaskCounts,
-                2,
-                FALSE,
-                &Byte2Choices
-            );
-        }
-        Values[2] = Counts.AsULong;
-    }
 
     //
     // A forest needs more vertices than edges. A common RX shift
@@ -692,7 +750,7 @@ Return Value:
     ULONG NumberOfSeeds;
     ULONG NumberOfMasks;
     PCSEED_MASKS SeedMasks;
-    BOOLEAN CheckProjection;
+    BOOLEAN CheckCycles;
     BOOLEAN CustomBanks;
     ULONG ParameterIndex;
     PH_FAST_RANGE_OPTIONS Banks = { 0 };
@@ -947,27 +1005,16 @@ Return Value:
     }
 
     //
-    // Zero always hashes to the same vertex on both legs. Preserve
-    // the historical contract for literal zero and legacy masks.
+    // Zero always hashes to the same vertex on both legs.
     //
 
-    CheckProjection = (
-        Keys->State.HasNewProjection &&
-        !Keys->State.ProjectionHasLiteralZero &&
+    CheckCycles = (
         (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
-        IsGoodPerfectHashHashFunctionId(HashFunctionId)
+        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
+        PhNeedsCycleCheck(Keys)
     );
-    if (Keys->Stats.KeysBitmap.Flags.HasZero &&
-        (CheckProjection ||
-         (Keys->File &&
-          (SkipKeysVerification(Keys) ||
-           Keys->KeySizeInBytes == sizeof(ULONGLONG) ||
-           Keys->OriginalKeySizeInBytes < sizeof(ULONG) ||
-           IsTextKeysPath(&Keys->File->Path->FullPath)) &&
-          (AlgorithmId == PerfectHashChm01AlgorithmId ||
-           AlgorithmId == PerfectHashChm02AlgorithmId) &&
-          IsGoodPerfectHashHashFunctionId(HashFunctionId)))) {
+    if (CheckCycles && Keys->Stats.KeysBitmap.Flags.HasZero) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 
@@ -1167,10 +1214,9 @@ Return Value:
     // Rebind index routines if the pinned legs require disjoint ranges.
     //
 
-    if (!Table->State.UsingBipartite &&
-        ((CheckProjection && PhProjectionForcesCycle(Table)) ||
-         (Keys->KeySizeInBytes == sizeof(ULONGLONG) &&
-          PhNativeSeedsForceLoop(Table)))) {
+    if (CheckCycles && !Table->State.UsingBipartite &&
+        (Keys->KeySizeInBytes == sizeof(ULONGLONG) ?
+         PhNativeSeedsForceLoop(Table) : PhWordSeedsForceCycle(Table))) {
         if (Table->GraphImpl != 3 ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
@@ -1948,23 +1994,26 @@ Return Value:
     //
 
     if (!SawResizeThreshold) {
+        BOOLEAN Constrained;
+
         //
-        // Pinned seeds can repeat the same cycle or duplicate edge
-        // until the graph grows. Bound retries on new projections
-        // and native keys even if the first graph has no self-loop.
+        // A pinned search can repeat a cycle or duplicate edge until
+        // the graph grows. Bound retries even in best-graph mode, where
+        // coverage attempts start only after the first solution.
         //
 
-        if ((Table->TableCreateFlags.UseBipartiteGraph ||
-             Table->TableCreateFlags.UseFastRange ||
-             ((Table->Keys->KeySizeInBytes == sizeof(ULONGLONG) ||
-               (Table->Keys->State.HasNewProjection &&
-                !Table->Keys->State.ProjectionHasLiteralZero)) &&
-              IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
-              PhHasSeedOverride(Table))) &&
+        Constrained = (
+            PhNeedsCycleCheck(Table->Keys) &&
+            IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
+            PhHasSeedOverride(Table)
+        );
+        if ((Constrained ||
+             (!Table->TableCreateFlags.FindBestGraph &&
+              (Table->TableCreateFlags.UseBipartiteGraph ||
+               Table->TableCreateFlags.UseFastRange))) &&
             !SawFixedAttempts &&
             !SawMinAttempts &&
-            !SawMaxAttempts &&
-            !Table->TableCreateFlags.FindBestGraph) {
+            !SawMaxAttempts) {
             Context->ResizeTableThreshold =
                 BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
         } else {

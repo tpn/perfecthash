@@ -2006,9 +2006,9 @@ typedef union _PERFECT_HASH_KEYS_LOAD_FLAGS {
         ULONG TryLargePagesForKeysData:1;
 
         //
-        // When set, skips the verification of keys during loading.
-        // Specifically, skips enumerating all keys and verifying that the
-        // keys are sorted, as well as constructing the keys bitmap.
+        // Skips checking key order and building the keys bitmap. For binary
+        // files, the loader still scans for zero and may read every key.
+        // Text keys are always sorted and checked for duplicates.
         //
 
         ULONG SkipKeysVerification:1;

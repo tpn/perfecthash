@@ -550,6 +550,11 @@ Return Value:
         goto Error;
     }
 
+    if (Path->BaseName.Length < sizeof(WCHAR)) {
+        Result = PH_S_NO_KEY_SIZE_EXTRACTED_FROM_FILENAME;
+        goto End;
+    }
+
     //
     // Argument validation complete.  Wire up our wide char pointer such that
     // it's pointing at the character preceding the file extension period (i.e.

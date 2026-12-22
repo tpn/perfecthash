@@ -320,10 +320,9 @@ Keys Load Flags:
 
     --SkipKeysVerification
 
-        Skips the logic that enumerates all keys after loading and a) ensures
-        they are sorted, and b) constructs a keys bitmap.  If you can be certain
-        the keys are sorted, specifying this flag can provide a speedup when
-        loading large key sets.
+        Skips checking key order and building the keys bitmap. For binary
+        files, the loader still scans for zero and may read every key.
+        Text keys are always sorted and checked for duplicates.
 
     --DisableImplicitKeyDownsizing
 
