@@ -917,6 +917,7 @@ Return Value:
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_CONTEXT Context;
     BOOLEAN DebugCudaSolve;
+    BOOLEAN TimedSearch;
 
     //
     // Initialize aliases.
@@ -928,6 +929,8 @@ Return Value:
     NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
     Edges = Keys = (PKEY)Table->Keys->KeyArrayBaseAddress;
     DebugCudaSolve = (IsCuGraph(Graph) ? IsCudaDebugGraph(Graph) : FALSE);
+    TimedSearch = (Context->SolveDeadlineMilliseconds &&
+                   GraphRetainsCpuWinner(Context));
 
     //
     // Attempt to add all the keys to the graph.
@@ -1010,9 +1013,12 @@ Return Value:
     // We created an acyclic graph.
     //
 
-    // Accept only solutions discovered within the solve budget. Assignment
-    // and coordinator processing may complete after this acceptance point.
-    if (Context->SolveDeadlineMilliseconds &&
+    //
+    // Assignment can complete after the deadline. Timed retained
+    // searches check the clock when publishing the solution below.
+    //
+
+    if (!TimedSearch && Context->SolveDeadlineMilliseconds &&
         GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
         PerfectHashContextExpireSolve(Context);
         Result = PH_S_STOP_GRAPH_SOLVING;
@@ -1030,7 +1036,7 @@ Return Value:
     // as the first solution is visible, including on a bounded search.
     //
 
-    if (GraphHasSolutionLimit(Context)) {
+    if (TimedSearch || GraphHasSolutionLimit(Context)) {
         EnterCriticalSection(&Context->SolveLimitCriticalSection);
         if (Context->SolveDeadlineMilliseconds &&
             GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
@@ -1038,7 +1044,8 @@ Return Value:
             PerfectHashContextExpireSolve(Context);
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
-        if (Context->FinishedCount >= Context->TargetNumberOfSolutions) {
+        if (GraphHasSolutionLimit(Context) &&
+            Context->FinishedCount >= Context->TargetNumberOfSolutions) {
             LeaveCriticalSection(&Context->SolveLimitCriticalSection);
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
@@ -1185,18 +1192,24 @@ End:
 Failed:
 
     //
-    // As for successful peels, check the deadline before accepting
-    // a failed draw. The loop can retire without polling again.
+    // Keep the deadline decision and both counts together. Otherwise
+    // a timer could cancel queued callbacks between accepting the
+    // final failed draw and making that completion visible.
     //
 
-    if (Context->SolveDeadlineMilliseconds &&
-        GraphRetainsCpuWinner(Context) &&
-        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-        PerfectHashContextExpireSolve(Context);
-        return PH_S_GRAPH_SOLVING_STOPPED;
+    if (TimedSearch) {
+        EnterCriticalSection(&Context->SolveLimitCriticalSection);
+        if (GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+            PerfectHashContextExpireSolve(Context);
+            return PH_S_GRAPH_SOLVING_STOPPED;
+        }
     }
     InterlockedIncrement64(FailureCounter);
     InterlockedIncrement64(&Context->FailedAttempts);
+    if (TimedSearch) {
+        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+    }
 
     return PH_S_CONTINUE_GRAPH_SOLVING;
 }

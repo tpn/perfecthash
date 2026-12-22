@@ -466,6 +466,7 @@ FailAtDeadline(
     // before the next iteration of the loop.
     //
 
+    Graph->Context->SolveDeadlineMilliseconds = GetTickCount64() + 60000ULL;
     Original = Graph->Vtbl->IsAcyclic;
     Graph->Vtbl->IsAcyclic = RejectDraw;
     Result = GraphSolve(Graph, NewGraph);
@@ -694,6 +695,18 @@ WaitForPeer(
 static
 HRESULT
 STDAPICALLTYPE
+UnexpectedLoadInfo(
+    _In_ PGRAPH Graph
+    )
+{
+    fprintf(stderr, "Loading a graph after the last reservation\n");
+    InterlockedIncrement(&Timeouts);
+    return GraphLoadInfo(Graph);
+}
+
+static
+HRESULT
+STDAPICALLTYPE
 DelaySecondWorker(
     _In_ PGRAPH Graph
     )
@@ -710,6 +723,16 @@ DelaySecondWorker(
         return GraphEnterSolvingLoop(Graph);
     }
     WaitForPeer(Graph, PeerExited);
+    if (!FindBestMemoryCoverage(Graph->Context)) {
+        //
+        // Also exercise entry with no context attached, as on
+        // Windows. A closed budget needs no graph buffers.
+        //
+
+        Graph->Context = NULL;
+        Graph->Vtbl->LoadInfo = UnexpectedLoadInfo;
+        return GraphEnterSolvingLoop(Graph);
+    }
     if (GraphShouldWeContinueTryingToSolve(Graph)) {
         InterlockedIncrement(&Timeouts);
     }
