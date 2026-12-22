@@ -45,9 +45,10 @@ from becoming zero. The loader skips that guard if it would produce
 `0x80000000`, which maps to the same vertex on both legs with odd
 multipliers and equal shifts. A new projection of nonzero keys that
 includes zero selects a bipartite graph for multiplicative CHM with And
-masking. Modulus masking cannot use that graph and returns
-`PH_E_NOT_IMPLEMENTED`. Literal zero retains the existing requirement
-to request a bipartite graph or FastRange.
+masking. The CLI rejects the retired Modulus mask before loading keys.
+Direct table creation returns `PH_E_INVALID_MASK_FUNCTION_ID` before
+graph preparation, even for keys the caller already projected. Literal
+zero still requires a bipartite graph or FastRange.
 
 An odd multiplier permutes all 32-bit words with a given number of
 trailing zeros. For example, multiplying `0x40000000` and `0xc0000000`

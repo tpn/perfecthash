@@ -257,8 +257,14 @@ typedef struct _PH_CU_BATCH {
     ULONG SeedMasks[5];
     ULONG HashShift;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
-    ULONG VertexMask;
-    ULONG VertexModulus;
+    union {
+        ULONG VertexMask;
+        ULONG Bank2Vertices;
+    };
+    union {
+        ULONG VertexModulus;
+        ULONG Bank1Vertices;
+    };
     ULONG NumberOfVertices;
     ULONG NumberOfKeys;
     ULONG Normalize;
@@ -276,6 +282,8 @@ typedef struct _PH_CU_BATCH {
 
 C_ASSERT(sizeof(PH_CU_CANDIDATE) == 32);
 C_ASSERT(sizeof(PVOID) != 8 || sizeof(PH_CU_BATCH) == 136);
+C_ASSERT(FIELD_OFFSET(PH_CU_BATCH, Bank2Vertices) == 76);
+C_ASSERT(FIELD_OFFSET(PH_CU_BATCH, Bank1Vertices) == 80);
 
 typedef
 HRESULT

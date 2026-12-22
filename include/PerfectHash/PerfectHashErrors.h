@@ -516,17 +516,10 @@ Abstract:
 // 
 //     --ClampNumberOfEdges
 // 
-//         When present, clamps the number of edges to always be equal to the
-//         number of keys, rounded up to a power of two, regardless of the
-//         number of table resizes currently in effect.  Normally, when a table
-//         is resized, the number of vertices are doubled, and the number of
-//         edges are set to the number of vertices shifted right once (divided
-//         by two).  When this flag is set, the vertex doubling stays the same,
-//         however, the number of edges is always clamped to be equal to the
-//         number of keys rounded up to a power of two.  This is a research
-//         option used to evaluate the impact of the number of edges on the
-//         graph solving probability for a given key set.  Only applies to
-//         And masking (i.e. not modulus masking).
+//         When resizing a power-of-two table, keep the edge count at the
+//         number of keys rounded up to a power of two.  By default, the edge
+//         count grows to half the new vertex count.  FastRange ignores this
+//         flag and uses one edge per key.
 // 
 //     --UseBipartiteGraph | --Bipartite
 // 

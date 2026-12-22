@@ -773,17 +773,19 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
     // Similarly, provide a convenient way to access the table "shift" amount
     // if a shifting mask routine is active.  This value is the number of
     // trailing zeros of the Size above for tables whose size is a power of 2.
-    // It is not used if modulus masking is active.
     //
 
     ULONG HashShift;
     ULONG IndexShift;
 
     //
-    // Mask.
+    // FastRange stores a bank size in the hash mask slot.
     //
 
-    ULONG HashMask;
+    union {
+        ULONG HashMask;
+        ULONG Bank2Elements;
+    };
     ULONG IndexMask;
 
     //
@@ -798,12 +800,18 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
     ULONG IndexFold;
 
     //
-    // If modulus masking is active, this represents the modulus that will be
-    // used for masking, e.g. Input %= Table->Modulus.
+    // In bipartite tables the first bank size is the second bank offset.
     //
 
-    ULONG HashModulus;
-    ULONG IndexModulus;
+    union {
+        ULONG HashModulus;
+        ULONG Bank1Elements;
+        ULONG SecondOffset;
+    };
+    union {
+        ULONG IndexModulus;
+        ULONG NumberOfEdges;
+    };
 
     //
     // If a resize event is triggered, this field will capture the new number
@@ -1077,6 +1085,18 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
 } PERFECT_HASH_TABLE;
 typedef PERFECT_HASH_TABLE *PPERFECT_HASH_TABLE;
 
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, Bank2Elements) ==
+         FIELD_OFFSET(PERFECT_HASH_TABLE, HashSize) + 4 * sizeof(ULONG));
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, Bank1Elements) ==
+         FIELD_OFFSET(PERFECT_HASH_TABLE, HashSize) + 8 * sizeof(ULONG));
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, SecondOffset) ==
+         FIELD_OFFSET(PERFECT_HASH_TABLE, HashModulus));
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, NumberOfEdges) ==
+         FIELD_OFFSET(PERFECT_HASH_TABLE, HashSize) + 9 * sizeof(ULONG));
+#if defined(PH_LINUX) && defined(__x86_64__) && defined(__GLIBC__)
+C_ASSERT(sizeof(PERFECT_HASH_TABLE) == 1880);
+#endif
+
 //
 // Reservation, budget and reporting counters stay local. Only seed
 // selection and normalization use the original one-based attempt.
@@ -1316,10 +1336,8 @@ PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_HASH_FUNC_DECL);
 
 PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_SEEDED_HASH_FUNC_DECL);
 
-PERFECT_HASH_TABLE_MASK_HASH PerfectHashTableMaskHashModulus;
 PERFECT_HASH_TABLE_MASK_HASH PerfectHashTableMaskHashAnd;
 
-PERFECT_HASH_TABLE_MASK_INDEX PerfectHashTableMaskIndexModulus;
 PERFECT_HASH_TABLE_MASK_INDEX PerfectHashTableMaskIndexAnd;
 
 //

@@ -1552,16 +1552,6 @@ Return Value:
     ULONG NumberOfVertices;
 
     //
-    // Creation currently rejects Modulus during index implementation
-    // lookup. Neither CUDA hash path can reduce arbitrary moduli, even
-    // if an index implementation becomes available.
-    //
-
-    if (Table && IsModulusMasking(Table->MaskFunctionId)) {
-        return PH_E_NOT_IMPLEMENTED;
-    }
-
-    //
     // Call out to the Chm01 preparation version first.
     //
 

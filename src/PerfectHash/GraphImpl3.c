@@ -830,12 +830,11 @@ Routine Description:
     PRTL Rtl;
     ULONG Index;
     ULONG Edge;
-    ULONG AssignedValue;
     VERTEX LeafVertex;
     VERTEX NeighborVertex;
     EDGE3 EdgePair;
     ULONG NumberOfKeys;
-    ULONG NumberOfEdges;
+    ULONG IndexMask;
     PASSIGNED AssignedArray;
     const LONG *Order;
     const VERTEX *PeeledVertices;
@@ -846,7 +845,7 @@ Routine Description:
     Rtl = Graph->Context->Rtl;
     UNREFERENCED_PARAMETER(Rtl);
     NumberOfKeys = Graph->NumberOfKeys;
-    NumberOfEdges = Graph->NumberOfEdges;
+    IndexMask = Graph->Context->Table->IndexMask;
     AssignedArray = Graph->Assigned;
     Order = Graph->Order;
     PeeledVertices = Graph->PeeledVertices;
@@ -860,48 +859,15 @@ Routine Description:
 
     START_GRAPH_COUNTER();
 
-    if (!IsModulusMasking(Graph->Context->Table->MaskFunctionId)) {
-        const ULONG IndexMask = Graph->Context->Table->IndexMask;
-        if (PeeledVertices != NULL) {
-            for (Index = 0; Index < NumberOfKeys; Index++) {
-                Edge = (ULONG)Order[Index];
-                LeafVertex = PeeledVertices[Index];
-                EdgePair = Edges3[Edge];
-                NeighborVertex =
-                    EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex;
-                AssignedArray[LeafVertex] =
-                    (Edge - AssignedArray[NeighborVertex]) & IndexMask;
-            }
-        } else {
-            for (Index = 0; Index < NumberOfKeys; Index++) {
-                Edge = (ULONG)Order[Index];
-                EdgePair = Edges3[Edge];
-                if (!IsVisitedVertex3(Graph, EdgePair.Vertex1)) {
-                    LeafVertex = EdgePair.Vertex1;
-                    NeighborVertex = EdgePair.Vertex2;
-                } else {
-                    LeafVertex = EdgePair.Vertex2;
-                    NeighborVertex = EdgePair.Vertex1;
-                }
-                AssignedArray[LeafVertex] =
-                    (Edge - AssignedArray[NeighborVertex]) & IndexMask;
-                RegisterVertexVisit3(Graph, LeafVertex);
-                RegisterVertexVisit3(Graph, NeighborVertex);
-            }
-        }
-    } else if (PeeledVertices != NULL) {
+    if (PeeledVertices != NULL) {
         for (Index = 0; Index < NumberOfKeys; Index++) {
             Edge = (ULONG)Order[Index];
             LeafVertex = PeeledVertices[Index];
             EdgePair = Edges3[Edge];
-            NeighborVertex = EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex;
-
-            AssignedValue = Edge - AssignedArray[NeighborVertex];
-            if (AssignedValue >= NumberOfEdges) {
-                AssignedValue += NumberOfEdges;
-            }
-
-            AssignedArray[LeafVertex] = AssignedValue;
+            NeighborVertex =
+                EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex;
+            AssignedArray[LeafVertex] =
+                (Edge - AssignedArray[NeighborVertex]) & IndexMask;
         }
     } else {
         for (Index = 0; Index < NumberOfKeys; Index++) {
@@ -914,11 +880,8 @@ Routine Description:
                 LeafVertex = EdgePair.Vertex2;
                 NeighborVertex = EdgePair.Vertex1;
             }
-            AssignedValue = Edge - AssignedArray[NeighborVertex];
-            if (AssignedValue >= NumberOfEdges) {
-                AssignedValue += NumberOfEdges;
-            }
-            AssignedArray[LeafVertex] = AssignedValue;
+            AssignedArray[LeafVertex] =
+                (Edge - AssignedArray[NeighborVertex]) & IndexMask;
             RegisterVertexVisit3(Graph, LeafVertex);
             RegisterVertexVisit3(Graph, NeighborVertex);
         }
@@ -944,12 +907,11 @@ GraphAssign16(
     PRTL Rtl;
     ULONG Index;
     USHORT Edge;
-    USHORT AssignedValue;
     VERTEX16 LeafVertex;
     VERTEX16 NeighborVertex;
     EDGE163 EdgePair;
     ULONG NumberOfKeys;
-    USHORT NumberOfEdges;
+    USHORT IndexMask16;
     PASSIGNED16 AssignedArray;
     const SHORT *Order16;
     const VERTEX16 *PeeledVertices16;
@@ -960,7 +922,7 @@ GraphAssign16(
     Rtl = Graph->Context->Rtl;
     UNREFERENCED_PARAMETER(Rtl);
     NumberOfKeys = Graph->NumberOfKeys;
-    NumberOfEdges = (USHORT)Graph->NumberOfEdges;
+    IndexMask16 = (USHORT)Graph->Context->Table->IndexMask;
     AssignedArray = Graph->Assigned16;
     Order16 = Graph->Order16;
     PeeledVertices16 = Graph->PeeledVertices16;
@@ -974,49 +936,15 @@ GraphAssign16(
 
     START_GRAPH_COUNTER();
 
-    if (!IsModulusMasking(Graph->Context->Table->MaskFunctionId)) {
-        const USHORT IndexMask16 = (USHORT)Graph->Context->Table->IndexMask;
-        if (PeeledVertices16 != NULL) {
-            for (Index = 0; Index < NumberOfKeys; Index++) {
-                Edge = (USHORT)Order16[Index];
-                LeafVertex = PeeledVertices16[Index];
-                EdgePair = Edges163[Edge];
-                NeighborVertex =
-                    (VERTEX16)(EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex);
-                AssignedArray[LeafVertex] =
-                    (USHORT)((Edge - AssignedArray[NeighborVertex]) & IndexMask16);
-            }
-        } else {
-            for (Index = 0; Index < NumberOfKeys; Index++) {
-                Edge = (USHORT)Order16[Index];
-                EdgePair = Edges163[Edge];
-                if (!IsVisitedVertex16(Graph, EdgePair.Vertex1)) {
-                    LeafVertex = EdgePair.Vertex1;
-                    NeighborVertex = EdgePair.Vertex2;
-                } else {
-                    LeafVertex = EdgePair.Vertex2;
-                    NeighborVertex = EdgePair.Vertex1;
-                }
-                AssignedArray[LeafVertex] =
-                    (USHORT)((Edge - AssignedArray[NeighborVertex]) & IndexMask16);
-                RegisterVertex16Visit(Graph, LeafVertex);
-                RegisterVertex16Visit(Graph, NeighborVertex);
-            }
-        }
-    } else if (PeeledVertices16 != NULL) {
+    if (PeeledVertices16 != NULL) {
         for (Index = 0; Index < NumberOfKeys; Index++) {
             Edge = (USHORT)Order16[Index];
             LeafVertex = PeeledVertices16[Index];
             EdgePair = Edges163[Edge];
             NeighborVertex =
                 (VERTEX16)(EdgePair.Vertex1 ^ EdgePair.Vertex2 ^ LeafVertex);
-
-            AssignedValue = (USHORT)(Edge - AssignedArray[NeighborVertex]);
-            if (AssignedValue >= NumberOfEdges) {
-                AssignedValue = (USHORT)(AssignedValue + NumberOfEdges);
-            }
-
-            AssignedArray[LeafVertex] = AssignedValue;
+            AssignedArray[LeafVertex] =
+                (USHORT)((Edge - AssignedArray[NeighborVertex]) & IndexMask16);
         }
     } else {
         for (Index = 0; Index < NumberOfKeys; Index++) {
@@ -1029,11 +957,8 @@ GraphAssign16(
                 LeafVertex = EdgePair.Vertex2;
                 NeighborVertex = EdgePair.Vertex1;
             }
-            AssignedValue = (USHORT)(Edge - AssignedArray[NeighborVertex]);
-            if (AssignedValue >= NumberOfEdges) {
-                AssignedValue = (USHORT)(AssignedValue + NumberOfEdges);
-            }
-            AssignedArray[LeafVertex] = AssignedValue;
+            AssignedArray[LeafVertex] =
+                (USHORT)((Edge - AssignedArray[NeighborVertex]) & IndexMask16);
             RegisterVertex16Visit(Graph, LeafVertex);
             RegisterVertex16Visit(Graph, NeighborVertex);
         }

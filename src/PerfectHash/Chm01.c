@@ -304,9 +304,7 @@ Return Value:
 
         //
         // N.B. We have to duplicate some of the sizing logic for edges and
-        //      vertices from PrepareGraphInfoChm01() here.  Note that this
-        //      initial resize functionality isn't supported for modulus
-        //      masking.
+        //      vertices from PrepareGraphInfoChm01() here.
         //
 
         if (Table->TableCreateFlags.UseFastRange != FALSE) {

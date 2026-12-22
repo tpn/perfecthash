@@ -11,6 +11,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+PH_E_INVALID_MASK_FUNCTION_ID = 0xE0040209
+
 
 def solve(exe, source, output, *flags, expected_error=0, mask="And",
           hash_name="MultiplyShiftR", workers=1, expected_draws=None):
@@ -76,6 +78,17 @@ with tempfile.TemporaryDirectory() as tmp:
     sidecar = Path(f"{path}:Chm01_MultiplyShiftR_And.TableSize")
     commands = ((create, path, "single"), (bulk, keys, "bulk"))
     previous = "--UsePreviousTableSize"
+
+    # Both spellings must fail before opening a table-size stream or report.
+    retired = Path(f"{path}:Chm01_MultiplyShiftR_Modulus.TableSize")
+    for exe, source, name in commands:
+        for mask in ("Modulus", "1"):
+            output = root / f"{name}-{mask}"
+            solve(exe, source, output, previous, mask=mask,
+                  expected_error=PH_E_INVALID_MASK_FUNCTION_ID)
+            if any(output.iterdir()) or cache_bytes(retired) is not None:
+                raise AssertionError(f"{name} wrote output for mask {mask}")
+
     defaults = {}
     with read_only(keys):
         for exe, source, name in commands:
@@ -119,6 +132,24 @@ with tempfile.TemporaryDirectory() as tmp:
                   expected_error=error)
             if cache_bytes(sidecar) != data:
                 raise AssertionError(f"The {label} cache was modified")
+
+    # A cached 64-vertex graph has only 32 order entries. Grow the
+    # input in place and require a safe first graph without a resize.
+    grown = keys / "Grown.keys"
+    grown.write_bytes(struct.pack("<24I", *range(1, 48, 2)))
+    stale = Path(f"{grown}:Chm01_MultiplyShiftR_And.TableSize")
+    flags = (previous, "--MaxNumberOfTableResizes=0",
+             "--Rng=Philox43210", "--RngSeed=0x20261212")
+    saved = solve(create, grown, root / "before-growth", *flags)
+    if saved != 64 or cache_bytes(stale) != struct.pack("<Q", 64):
+        raise AssertionError("Expected a cached 64-vertex graph")
+    with grown.open("ab") as stream:
+        stream.write(struct.pack("<16I", *range(49, 80, 2)))
+    with read_only(keys):
+        vertices = solve(create, grown, root / "after-growth",
+                         "--NoFileIo", *flags)
+        if vertices != 128 or cache_bytes(stale) != struct.pack("<Q", 64):
+            raise AssertionError("Expected a fresh graph and an untouched cache")
 
     # A missing cache must use the actual first graph. At 16 vertices
     # both pinned products loop, so these keys require split ranges.
@@ -377,10 +408,11 @@ with tempfile.TemporaryDirectory() as tmp:
 
     solve(create, pair, root / "ordinary-modulus", "--NoFileIo",
           "--KeySizeInBytes=8", mask="Modulus", hash_name="MultiplyShiftRX",
-          expected_error=0xE004030D)  # PH_E_NO_INDEX_IMPL_C_STRING_FOUND
+          expected_error=PH_E_INVALID_MASK_FUNCTION_ID)
     solve(create, pair, root / "pinned-modulus", "--NoFileIo",
           "--KeySizeInBytes=8", "--Seeds=1,1", mask="Modulus",
-          hash_name="MultiplyShiftRX", expected_error=0xE0040230)
+          hash_name="MultiplyShiftRX",
+          expected_error=PH_E_INVALID_MASK_FUNCTION_ID)
 
     # A literal zero still needs an explicit split. Once selected,
     # both keys separate on the only draw, even with a second worker.
@@ -408,7 +440,7 @@ with tempfile.TemporaryDirectory() as tmp:
           "--KeySizeInBytes=8")
     solve(create, wide, root / "projected-modulus", "--NoFileIo",
           "--KeySizeInBytes=8", mask="Modulus",
-          expected_error=0xE0040230)  # PH_E_NOT_IMPLEMENTED
+          expected_error=PH_E_INVALID_MASK_FUNCTION_ID)
 
     # A 33rd mandatory position leaves a full-width key buffer.
     # Never feed halves of those records to a 32-bit CHM solver.

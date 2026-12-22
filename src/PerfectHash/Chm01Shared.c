@@ -105,7 +105,6 @@ Return Value:
     ULARGE_INTEGER AssignedBitmapBufferSizeInBytes;
     ULARGE_INTEGER IndexBitmapBufferSizeInBytes;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
-    PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
     PTRAILING_ZEROS_32 TrailingZeros32;
     PTRAILING_ZEROS_64 TrailingZeros64;
     PPOPULATION_COUNT_32 PopulationCount32;
@@ -131,7 +130,6 @@ Return Value:
     Rtl = Table->Rtl;
     Context = Table->Context;
     GraphImpl = Table->GraphImpl;
-    MaskFunctionId = Table->MaskFunctionId;
     GraphInfoOnDisk = Context->GraphInfoOnDisk;
     TableInfoOnDisk = &GraphInfoOnDisk->TableInfoOnDisk;
     TypeNames = Table->CTypeNames;
@@ -175,8 +173,7 @@ Return Value:
 
     if (UsingBipartite &&
         (GraphImpl != 3 ||
-         !IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
-         IsModulusMasking(MaskFunctionId))) {
+         !IsGoodPerfectHashHashFunctionId(Table->HashFunctionId))) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -199,9 +196,8 @@ Return Value:
     NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
 
     //
-    // The number of edges in our graph is equal to the number of keys in the
-    // input data set if modulus masking or FastRange sizing is in use.  It
-    // will be rounded up to a power of 2 otherwise.
+    // FastRange uses one edge per key.  Other modes round the edge count
+    // up to a power of two.
     //
 
     NumberOfEdges.QuadPart = NumberOfKeys;
@@ -249,20 +245,10 @@ Return Value:
             }
             NumberOfVertices.QuadPart = (HalfVertices << 1ULL);
 
-        } else if (IsModulusMasking(MaskFunctionId)) {
-
-            //
-            // Nothing more to do with modulus masking; we'll verify the number
-            // of vertices below.
-            //
-
-            NOTHING;
-
         } else {
 
             //
-            // For non-modulus masking, make sure the number of vertices are
-            // rounded up to a power of 2.
+            // Round the vertex count up to a power of two.
             //
 
             NumberOfVertices.QuadPart = (
@@ -289,40 +275,6 @@ Return Value:
 
             NumberOfVertices.QuadPart =
                 PhChm01ComputeInitialFastRangeVertices(NumberOfKeys);
-
-        } else if (IsModulusMasking(MaskFunctionId)) {
-            SHORT PrimeIndex;
-            ULONGLONG Value;
-            ULONGLONG Prime;
-
-            //
-            // Find a prime greater than or equal to the number of edges.
-            //
-
-            Value = NumberOfEdges.QuadPart;
-
-            PrimeIndex = FindIndexForFirstPrimeGreaterThanOrEqual(Value);
-            if (PrimeIndex == -1) {
-                PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
-            }
-
-            Prime = Primes[PrimeIndex];
-            NumberOfEdges.QuadPart = Prime;
-
-            //
-            // Double the number of edges, then find a prime greater than or
-            // equal to this new value.
-            //
-
-            Value <<= 1;
-
-            PrimeIndex = FindIndexForFirstPrimeGreaterThanOrEqual(Value);
-            if (PrimeIndex == -1) {
-                PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
-            }
-
-            Prime = Primes[PrimeIndex];
-            NumberOfVertices.QuadPart = Prime;
 
         } else {
 
@@ -390,12 +342,20 @@ Return Value:
     }
 
     //
-    // Invariant check: sure vertices shifted right once == edges if applicable.
+    // Peeling writes one entry per key into arrays sized by edge count.
     //
 
-    if ((!IsModulusMasking(MaskFunctionId)) &&
-        (!UsingFastRange) &&
-        (Table->TableCreateFlags.ClampNumberOfEdges == FALSE)) {
+    if (NumberOfEdges.QuadPart < NumberOfKeys) {
+        Result = PH_E_INVARIANT_CHECK_FAILED;
+        PH_ERROR(PrepareGraphInfoChm01_FewerEdgesThanKeys, Result);
+        goto Error;
+    }
+
+    //
+    // Unclamped power-of-two graphs have two vertices per edge.
+    //
+
+    if (!UsingFastRange && !Table->TableCreateFlags.ClampNumberOfEdges) {
 
         if ((NumberOfVertices.QuadPart >> 1) != NumberOfEdges.QuadPart) {
             Result = PH_E_INVARIANT_CHECK_FAILED;
@@ -843,85 +803,59 @@ Return Value:
     );
 
     //
-    // If non-modulus masking is active, initialize the edge and vertex masks
-    // and underlying table data type.
+    // Initialize the edge and vertex masks and the table data type.
     //
 
-    if (!IsModulusMasking(MaskFunctionId)) {
+    if (UsingFastRange) {
 
-        if (UsingFastRange) {
+        Info->EdgeMask = UseTableAssigned16 ? 0x0000ffffUL : 0xffffffffUL;
+        Info->VertexMask = NumberOfVertices.LowPart >> 1;
 
-            Info->EdgeMask = UseTableAssigned16 ? 0x0000ffffUL : 0xffffffffUL;
-            Info->VertexMask = NumberOfVertices.LowPart >> 1;
-
-            Table->TableDataArrayType = UseTableAssigned16 ? ShortType : LongType;
-            Table->TableDataArrayTypeName =
-                &TypeNames[Table->TableDataArrayType];
-
-            Table->ValueType = LongType;
-            Table->TableValuesArrayTypeName = &TypeNames[LongType];
-            Table->KeysArrayTypeName = &TypeNames[LongType];
-
-        } else {
-
-            ULONG_PTR EdgeValue;
-
-            Info->EdgeMask = NumberOfEdges.LowPart - 1;
-            Info->VertexMask = NumberOfVertices.LowPart - 1;
-
-            NumberOfEdgeMaskBits = PopulationCount32(Info->EdgeMask);
-            NumberOfVertexMaskBits = PopulationCount32(Info->VertexMask);
-
-            //
-            // Sanity check our masks are correct: their popcnts should match the
-            // exponent value identified above whilst filling out the dimensions
-            // structure.
-            //
-
-            if (NumberOfEdgeMaskBits != Dim->NumberOfEdgesPowerOf2Exponent) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                PH_ERROR(PrepareGraphInfoChm01_EdgeMaskPopcountMismatch, Result);
-                goto Error;
-            }
-
-            if (NumberOfVertexMaskBits != Dim->NumberOfVerticesPowerOf2Exponent) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                PH_ERROR(PrepareGraphInfoChm01_VertexMaskPopcountMismatch, Result);
-                goto Error;
-            }
-
-            //
-            // Use the number of bits set in the edge mask to derive an appropriate
-            // containing data type (i.e. USHORT if there are less than 65k keys,
-            // ULONG otherwise, etc).
-            //
-
-            EdgeValue = (ULONG_PTR)1 << NumberOfEdgeMaskBits;
-            Result = GetContainingType(Rtl, EdgeValue, &Table->TableDataArrayType);
-            if (FAILED(Result)) {
-                PH_ERROR(PrepareGraphInfoChm01_GetContainingType, Result);
-                goto Error;
-            }
-
-            Table->TableDataArrayTypeName = &TypeNames[Table->TableDataArrayType];
-
-            Table->ValueType = LongType;
-            Table->TableValuesArrayTypeName = &TypeNames[LongType];
-            Table->KeysArrayTypeName = &TypeNames[LongType];
-        }
+        Table->TableDataArrayType = UseTableAssigned16 ? ShortType : LongType;
 
     } else {
 
+        ULONG_PTR EdgeValue;
+
+        Info->EdgeMask = NumberOfEdges.LowPart - 1;
+        Info->VertexMask = NumberOfVertices.LowPart - 1;
+
+        NumberOfEdgeMaskBits = PopulationCount32(Info->EdgeMask);
+        NumberOfVertexMaskBits = PopulationCount32(Info->VertexMask);
+
         //
-        // Default names to something sensible if modulus masking is active.
+        // Each mask must have as many bits set as the corresponding
+        // power-of-two exponent recorded above.
         //
 
-        Table->ValueType = LongType;
-        Table->TableDataArrayTypeName = &TypeNames[LongType];
-        Table->TableValuesArrayTypeName = &TypeNames[LongType];
-        Table->KeysArrayTypeName = &TypeNames[LongType];
+        if (NumberOfEdgeMaskBits != Dim->NumberOfEdgesPowerOf2Exponent) {
+            Result = PH_E_INVARIANT_CHECK_FAILED;
+            PH_ERROR(PrepareGraphInfoChm01_EdgeMaskPopcountMismatch, Result);
+            goto Error;
+        }
+
+        if (NumberOfVertexMaskBits != Dim->NumberOfVerticesPowerOf2Exponent) {
+            Result = PH_E_INVARIANT_CHECK_FAILED;
+            PH_ERROR(PrepareGraphInfoChm01_VertexMaskPopcountMismatch, Result);
+            goto Error;
+        }
+
+        //
+        // Select a data type that can represent the edge count.
+        //
+
+        EdgeValue = (ULONG_PTR)1 << NumberOfEdgeMaskBits;
+        Result = GetContainingType(Rtl, EdgeValue, &Table->TableDataArrayType);
+        if (FAILED(Result)) {
+            PH_ERROR(PrepareGraphInfoChm01_GetContainingType, Result);
+            goto Error;
+        }
     }
 
+    Table->TableDataArrayTypeName = &TypeNames[Table->TableDataArrayType];
+    Table->ValueType = LongType;
+    Table->TableValuesArrayTypeName = &TypeNames[LongType];
+    Table->KeysArrayTypeName = &TypeNames[LongType];
     Table->SeedTypeName = &TypeNames[LongType];
     Table->IndexTypeName = &TypeNames[LongType];
     Table->ValueTypeName = &TypeNames[Table->ValueType];
@@ -930,10 +864,8 @@ Return Value:
         &TypeNames[Table->Keys->OriginalKeySizeType];
 
     //
-    // Set the Modulus, Size, Shift, Mask and Fold fields of the table, such
-    // that the Hash and Mask vtbl functions operate correctly.
-    //
-    // N.B. Shift, Mask and Fold are meaningless for modulus masking.
+    // Set the table dimensions, shifts, masks and folds for the hash and
+    // mask routines.
     //
     // N.B. If you change these fields, you'll probably need to change something
     //      in LoadPerfectHashTableImplChm01() too.
