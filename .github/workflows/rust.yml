@@ -72,7 +72,8 @@ jobs:
             -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
             -DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF -DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF
           cmake --build "$RUNNER_TEMP/shared" --target install --parallel 4
-          LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib" cargo +stable test --workspace
+          LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib" RUSTFLAGS="--check-cfg=cfg() -Dwarnings" \
+            cargo +stable test --workspace
           multiarch="$PERFECTHASH_PREFIX/lib/$(gcc -print-multiarch)"
           mkdir -p "$multiarch"
           mv "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so" "$multiarch/"
@@ -85,6 +86,14 @@ jobs:
           export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/static/lib/static/Release"
           mkdir -p "$PERFECTHASH_LIB_DIR"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR"
+          # Extra emit modes must still link. Another -L directory contains
+          # a complete SDK and must not satisfy this incomplete candidate.
+          if RUSTFLAGS="--emit=llvm-ir -Lnative=$RUNNER_TEMP/shared/lib" \
+            cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Cannot link the x86_64 PerfectHash SDK' "$RUNNER_TEMP/shadow.log"
+          grep -E 'Rtl(Copy|Fill)Pages.*AVX2' "$RUNNER_TEMP/shadow.log"
           # Retry without cleaning or changing the SDK environment.
           if cargo +stable test --workspace --no-run > "$RUNNER_TEMP/incomplete.log" 2>&1; then
             exit 1

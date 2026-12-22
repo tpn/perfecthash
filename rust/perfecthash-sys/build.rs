@@ -185,8 +185,7 @@ fn sdk_root(dir: &Path) -> &Path {
 
 // PerfectHashAsm is built only on x86-64. SDKs can keep it beside Core,
 // in a sibling configuration or at the root of a multiarch library tree.
-fn asm_dirs(dir: &Path, name: &str, root: Option<&Path>) -> Vec<PathBuf> {
-    let root = root.unwrap_or(dir);
+fn asm_dirs(dir: &Path, name: &str, root: &Path) -> Vec<PathBuf> {
     let (base, config) = sdk_layout(dir);
     let lib = if base.starts_with(root) { base } else { root };
     let mut paths = vec![dir.to_owned()];
@@ -230,7 +229,7 @@ fn watch_sdk(tree: &Path) {
 // infer linkability for LTO, universal libraries or split static archives.
 // This builds a probe but never runs it, including during cross compilation.
 struct Libraries {
-    dirs: Vec<PathBuf>,
+    dir: PathBuf,
     libs: Vec<String>,
 }
 
@@ -255,9 +254,14 @@ impl Libraries {
         if let Ok(flags) = env::var("CARGO_ENCODED_RUSTFLAGS") {
             rustc.args(flags.split('\x1f').filter(|arg| !arg.is_empty()));
         }
-        for dir in &self.dirs {
-            rustc.arg("-L").arg(format!("native={}", dir.display()));
-        }
+        // A direct rustc invocation does not get Cargo's test and
+        // build-script cfg declarations, even with --check-cfg in RUSTFLAGS.
+        rustc.arg("--check-cfg=cfg(test,perfecthash_bundled)");
+        // Additional --emit values in RUSTFLAGS are cumulative.
+        rustc.arg("--emit=link");
+        rustc
+            .arg("-L")
+            .arg(format!("native={}", self.dir.display()));
         for name in &self.libs {
             rustc.arg("-l").arg(name);
         }
@@ -272,12 +276,33 @@ impl Libraries {
     }
 
     fn emit(&self) {
-        for dir in &self.dirs {
-            println!("cargo:rustc-link-search=native={}", dir.display());
-        }
+        println!("cargo:rustc-link-search=native={}", self.dir.display());
         for lib in &self.libs {
             println!("cargo:rustc-link-lib={lib}");
         }
+    }
+}
+
+// Give the selected files private names so neither another -L path nor a
+// system library with the SDK's usual name can satisfy the probe instead.
+// Use these same names for the final consumer link.
+fn stage(os: &str, dir: &Path, path: &Path, name: &str) -> std::io::Result<()> {
+    watch(path);
+    let ext = path.extension().unwrap().to_str().unwrap();
+    let prefix = if os == "windows" { "" } else { "lib" };
+    let alias = dir.join(format!("{prefix}{name}.{ext}"));
+    if os == "linux" {
+        // A GNU linker script preserves relative thin-archive references
+        // and the runtime path for a shared library without a SONAME.
+        let path = path
+            .to_str()
+            .filter(|s| !s.contains(['"', '\\', '\n', '\r']))
+            .ok_or_else(|| std::io::Error::other("Cannot quote SDK path for the linker"))?;
+        std::fs::write(alias, format!("INPUT(\"{path}\")\n"))
+    } else {
+        // Import libraries and Mach-O dylibs contain their runtime names.
+        // Copy bytes to avoid inheriting read-only SDK permissions.
+        std::fs::write(alias, std::fs::read(path)?)
     }
 }
 
@@ -310,7 +335,21 @@ fn static_libs(os: &str, external: bool) -> Vec<String> {
 
 fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     let windows = os == "windows";
-    let force_static = if windows && external {
+    let system = static_libs(os, external);
+    if !external {
+        let mut libs = vec!["static=PerfectHashOnlineCore".to_owned()];
+        if windows {
+            libs.push("static=PerfectHashAsm".into());
+        }
+        libs.extend(system);
+        Libraries {
+            dir: dirs[0].clone(),
+            libs,
+        }
+        .emit();
+        return;
+    }
+    let force_static = if windows {
         println!("cargo:rerun-if-env-changed=PERFECTHASH_STATIC");
         match env::var("PERFECTHASH_STATIC").as_deref() {
             Ok("0") => Some(false),
@@ -339,25 +378,21 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
         ),
     };
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    if external {
-        watch(Path::new("tests/link.rs"));
-        watch(Path::new("src/lib.rs"));
-    }
+    let stage_dir = out.join("sdk");
+    std::fs::create_dir_all(&stage_dir).expect("Cannot create SDK directory");
+    watch(Path::new("tests/link.rs"));
+    watch(Path::new("src/lib.rs"));
     let mut candidates = Vec::new();
     for dir in dirs.iter().filter(|p| p.is_dir()) {
-        let root = external.then(|| sdk_root(dir));
-        let paths = if let Some(root) = root {
-            watch_sdk(root);
-            sdk_dirs(dir, false)
-        } else {
-            vec![dir.to_owned()]
-        };
+        let root = sdk_root(dir);
+        watch_sdk(root);
+        let paths = sdk_dirs(dir, false);
         for subdir in paths {
-            if !windows && external && subdir.join(shared).is_file() {
+            if !windows && subdir.join(shared).is_file() {
                 candidates.push((true, subdir.clone(), root));
             }
             if subdir.join(archive).is_file() {
-                let import = if windows && external {
+                let import = if windows {
                     let Some(import) = windows_import(&subdir.join(archive)) else {
                         continue;
                     };
@@ -378,75 +413,53 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     }
     // Repacking a GCC slim-LTO archive into an rlib loses the plugin's
     // symbol index. Let the target linker consume external Unix SDKs intact.
-    let kind = if external && !windows {
-        "static:-bundle"
-    } else {
-        "static"
-    };
+    let kind = if windows { "static" } else { "static:-bundle" };
     let mut failures = String::new();
-    let system = static_libs(os, external);
     for (import, dir, root) in candidates {
-        let core = dir.join(if import { shared } else { archive });
-        if external {
-            watch(&core);
-        }
+        let (filename, name, linkage) = if import {
+            (shared, "PerfectHashRustShared", "dylib")
+        } else {
+            (archive, "PerfectHashRustStatic", kind)
+        };
+        let core = dir.join(filename);
         let mut companions = Vec::new();
         if import || !windows {
             companions.push(None);
         }
-        if !import && arch == "x86_64" && (windows || external) {
+        if !import && arch == "x86_64" {
             companions.extend(asm_dirs(&dir, asm, root).into_iter().map(Some));
         }
         if companions.is_empty() {
             failures.push_str(&format!("{} requires PerfectHashAsm.lib\n", core.display()));
+            continue;
+        }
+        if let Err(error) = stage(os, &stage_dir, &core, name) {
+            failures.push_str(&format!("{}: {error}\n", core.display()));
+            continue;
         }
         for companion in companions {
             let mut link = Libraries {
-                dirs: vec![dir.clone()],
-                libs: vec![if import {
-                    "dylib=PerfectHashOnlineCore".to_owned()
-                } else {
-                    format!("{kind}=PerfectHashOnlineCore")
-                }],
+                dir: stage_dir.clone(),
+                libs: vec![format!("{linkage}={name}")],
             };
             if let Some(asm_dir) = companion {
                 let path = asm_dir.join(asm);
-                if external {
-                    watch(&path);
+                if let Err(error) = stage(os, &stage_dir, &path, "PerfectHashRustAsm") {
+                    failures.push_str(&format!("{}: {error}\n", path.display()));
+                    continue;
                 }
-                if dir != asm_dir && dir.join(asm).is_file() {
-                    // The core's directory can shadow a usable companion.
-                    // Stage bytes, never the source's read-only permissions.
-                    let alias = if windows {
-                        "PerfectHashAsmRust.lib"
-                    } else {
-                        "libPerfectHashAsmRust.a"
-                    };
-                    let Ok(data) = std::fs::read(path) else {
-                        continue;
-                    };
-                    let stage = out.join("asm");
-                    std::fs::create_dir_all(&stage).expect("Cannot create assembly directory");
-                    std::fs::write(stage.join(alias), data)
-                        .expect("Cannot stage the assembly archive");
-                    link.dirs.push(stage);
-                    link.libs.push(format!("{kind}=PerfectHashAsmRust"));
-                } else {
-                    link.dirs.push(asm_dir);
-                    link.libs.push(format!("{kind}=PerfectHashAsm"));
-                }
+                link.libs.push(format!("{kind}=PerfectHashRustAsm"));
             }
             if !import {
                 link.libs.extend_from_slice(&system);
             }
-            if external {
-                if let Err(error) = link.check(&out) {
-                    failures.push_str(&format!("{}: {error}\n", core.display()));
-                    continue;
+            match link.check(&out) {
+                Ok(()) => {
+                    link.emit();
+                    return;
                 }
+                Err(error) => failures.push_str(&format!("{}: {error}\n", core.display())),
             }
-            link.emit();
-            return;
         }
     }
     if !failures.is_empty() {
