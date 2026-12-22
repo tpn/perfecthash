@@ -14,7 +14,9 @@ Abstract:
 
 --*/
 
-#define _POSIX_C_SOURCE 200809L
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <PerfectHash/no_sal2.h>
 #include <PerfectHash/PerfectHashOnlineJit.h>
 #include <errno.h>
@@ -122,6 +124,9 @@ main(
     int Failed;
     struct sigaction Initial;
     struct sigaction Final;
+#ifdef __GLIBC__
+    pthread_attr_t Attributes;
+#endif
 
     //
     // CTest starts a fresh executable. Any application-owned SIGINT
@@ -133,6 +138,21 @@ main(
         fprintf(stderr, "SIGINT handler installed before main\n");
         return 1;
     }
+
+#ifdef __GLIBC__
+    //
+    // Simulate a host that detaches threads created with NULL attributes.
+    // The solver must still own and join every worker before returning.
+    //
+
+    if (pthread_attr_init(&Attributes) != 0 ||
+        pthread_attr_setdetachstate(&Attributes, PTHREAD_CREATE_DETACHED) != 0 ||
+        pthread_setattr_default_np(&Attributes) != 0 ||
+        pthread_attr_destroy(&Attributes) != 0) {
+        fprintf(stderr, "Cannot set detached thread defaults\n");
+        return 1;
+    }
+#endif
 
     if (setenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY", "4", 1) ||
         PhOnlineJitOpen(&Context)) {

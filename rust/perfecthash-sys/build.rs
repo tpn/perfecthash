@@ -5,6 +5,9 @@ use object::read::archive::ArchiveFile;
 use std::env;
 use std::path::{Path, PathBuf};
 
+#[path = "tests/linker.rs"]
+mod linker;
+
 const HEADER: &str = "PerfectHash/PerfectHashOnlineJit.h";
 
 fn watch(path: &Path) {
@@ -270,6 +273,7 @@ impl Libraries {
             // the backing archives of INPUT and GROUP linker scripts.
             std::fs::write(path, []).expect("Cannot prepare SDK dependency list");
             rustc
+                .env("LC_ALL", "C")
                 .arg("-Clink-arg=-Xlinker")
                 .arg(format!("-Clink-arg=--dependency-file={}", path.display()));
         }
@@ -282,21 +286,7 @@ impl Libraries {
         let error = String::from_utf8_lossy(&output.stderr);
         // Only retry if the driver or linker rejected the extra flag.
         // An ordinary unresolved symbol must not trigger a second probe.
-        let unsupported = error.lines().any(|line| {
-            let line = line.to_lowercase();
-            (line.contains("dependency-file") || line.contains("-xlinker"))
-                && [
-                    "unknown option",
-                    "unknown argument",
-                    "unrecognized",
-                    "unsupported",
-                    "not recognized",
-                    "invalid option",
-                ]
-                .iter()
-                .any(|msg| line.contains(msg))
-        });
-        if deps.is_some() && unsupported {
+        if deps.is_some() && linker::unsupported_dependency_flag(&error) {
             self.check(out, None)
         } else {
             Err(error.into_owned())
@@ -316,20 +306,20 @@ impl Libraries {
 // A link failure can occur before the linker writes its dependency
 // file. Retain the last successful list per candidate so repairing an
 // existing backing file can restore a preferred SDK after fallback.
-fn track_probe(out: &Path, core: &Path, deps: &Path, success: bool) {
-    use std::hash::{DefaultHasher, Hash, Hasher};
+fn track_probe(out: &Path, candidate: impl std::hash::Hash, deps: &Path, success: bool) {
+    use std::hash::{DefaultHasher, Hasher};
     let mut hash = DefaultHasher::new();
-    core.hash(&mut hash);
+    candidate.hash(&mut hash);
     let last = out.join(format!("sdk-{:016x}.d", hash.finish()));
     if success && deps.metadata().is_ok_and(|m| m.len() > 0) {
         std::fs::copy(deps, &last).expect("Cannot save SDK dependency list");
     } else {
-        watch_link_inputs(&last, out);
+        watch_link_inputs(&last, out, true);
     }
-    watch_link_inputs(deps, out);
+    watch_link_inputs(deps, out, false);
 }
 
-fn watch_link_inputs(deps: &Path, out: &Path) {
+fn watch_link_inputs(deps: &Path, out: &Path, previous: bool) {
     let Ok(list) = std::fs::read_to_string(deps) else {
         return;
     };
@@ -347,7 +337,11 @@ fn watch_link_inputs(deps: &Path, out: &Path) {
         } else {
             Path::new(&unescaped)
         };
-        if path.starts_with(out) || !path.is_file() || !seen.insert(path.to_owned()) {
+        // Keep previously linked inputs visible across removal and repair.
+        // Cargo will reprobe a missing input instead of recursively scanning
+        // an arbitrary parent such as a system or package manager prefix.
+        if path.starts_with(out) || (!previous && !path.is_file()) || !seen.insert(path.to_owned())
+        {
             continue;
         }
         watch(path);
@@ -411,26 +405,31 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str) -> std::io::Result<()> {
     }
 }
 
-fn watch_runtime(os: &str, dirs: &[PathBuf], runtime: &str) {
-    // System and package-manager SDK directories are not watched
-    // recursively. Track any local implementation of the requested runtime.
+// Add a search path only if the SDK actually provides the requested
+// runtime. Unrelated directories could shadow platform libraries.
+fn add_runtime_dir(os: &str, dirs: &mut Vec<PathBuf>, dir: &Path, runtime: &str) {
+    if dirs.iter().any(|d| d == dir) {
+        return;
+    }
     let name = runtime.rsplit('=').next().unwrap();
     let extensions: &[&str] = if os == "macos" {
         &["a", "dylib", "tbd"]
     } else {
         &["a", "so"]
     };
-    for dir in dirs {
-        for ext in extensions {
-            let path = dir.join(format!("lib{name}.{ext}"));
-            if path.is_file() {
-                watch(&path);
-                if os == "linux" && *ext == "a" {
-                    // The linker may have preferred the shared library.
-                    let _ = watch_thin_members(&path);
-                }
+    let mut found = false;
+    for ext in extensions {
+        let path = dir.join(format!("lib{name}.{ext}"));
+        if path.is_file() {
+            found = true;
+            watch(&path);
+            if os == "linux" && *ext == "a" {
+                let _ = watch_thin_members(&path);
             }
         }
+    }
+    if found {
+        dirs.push(dir.to_owned());
     }
 }
 
@@ -513,6 +512,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     let dependencies = (os == "linux").then(|| out.join("sdk-inputs.d"));
     std::fs::create_dir_all(&stage_dir).expect("Cannot create SDK directory");
     watch(Path::new("tests/link.rs"));
+    watch(Path::new("tests/linker.rs"));
     watch(Path::new("src/lib.rs"));
     let mut candidates = Vec::new();
     for dir in dirs.iter().filter(|p| p.is_dir()) {
@@ -574,39 +574,30 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 dirs: vec![stage_dir.clone()],
                 libs: vec![format!("{linkage}={name}")],
             };
-            // Keep the core and assembly pinned to their aliases, but let
-            // a Unix SDK supply its own C++ runtime in either directory.
-            if !windows && !import {
-                link.dirs.push(dir.clone());
-            }
-            if let Some(asm_dir) = companion {
+            if let Some(asm_dir) = &companion {
                 let path = asm_dir.join(asm);
                 if let Err(error) = stage(os, &stage_dir, &path, "PerfectHashRustAsm") {
                     failures.push_str(&format!("{}: {error}\n", path.display()));
                     continue;
                 }
                 link.libs.push(format!("{kind}=PerfectHashRustAsm"));
-                if !windows && asm_dir != dir {
-                    link.dirs.push(asm_dir);
-                }
             }
             if !import {
-                // A standalone Core in a configuration or multiarch
-                // directory can share the SDK root's C++ runtime.
-                if !windows && !link.dirs.iter().any(|d| d == root) {
-                    link.dirs.push(root.to_owned());
+                if let Some(runtime) = &runtime {
+                    add_runtime_dir(os, &mut link.dirs, &dir, runtime);
+                    if let Some(asm_dir) = &companion {
+                        add_runtime_dir(os, &mut link.dirs, asm_dir, runtime);
+                    }
+                    add_runtime_dir(os, &mut link.dirs, root, runtime);
                 }
                 link.libs.extend_from_slice(&system);
             }
             let result = link.check(&out, dependencies.as_deref());
             if let Some(path) = &dependencies {
-                track_probe(&out, &core, path, result.is_ok());
+                track_probe(&out, (&core, &companion, &runtime), path, result.is_ok());
             }
             match result {
                 Ok(()) => {
-                    if let Some(runtime) = runtime.as_deref().filter(|_| !import) {
-                        watch_runtime(os, &link.dirs[1..], runtime);
-                    }
                     link.emit();
                     return;
                 }

@@ -98,6 +98,10 @@ jobs:
           root="$RUNNER_TEMP/standalone/lib"
           mkdir -p "$root/static/Release"
           cp "$core" "$root/static/Release/"
+          echo 'stale' > "$root/libm.so"
+          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
+            cargo +stable test -p perfecthash --test tables
+          mv "$root/libm.so" "$RUNNER_TEMP/stale-libm.so"
           echo 'INPUT(-lstdc++)' > "$root/libph_test_cxx.so"
           PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB=ph_test_cxx \
             cargo +stable test -p perfecthash --test tables
@@ -114,6 +118,27 @@ jobs:
           grep -E 'Rtl(Copy|Fill)Pages.*AVX2' "$RUNNER_TEMP/incomplete.log"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
           cargo +stable test --workspace
+          # Two assembly candidates share one core. A second build while
+          # the preferred companion is broken must retain its file watch.
+          preferred="$PERFECTHASH_LIB_DIR/libPerfectHashAsm.a"
+          alternate="$RUNNER_TEMP/static/lib/libPerfectHashAsm.a"
+          object="$RUNNER_TEMP/preferred-asm.a"
+          cp "$alternate" "$object"
+          printf 'INPUT("%s")\n' "$object" > "$preferred"
+          check_asm() {
+            cargo +stable build -p perfecthash-sys --message-format=json > "$RUNNER_TEMP/asm.json"
+            out=$(jq -r 'select(.reason=="build-script-executed" and
+              (.package_id | contains("perfecthash-sys"))) | .out_dir' "$RUNNER_TEMP/asm.json")
+            grep -F "$1" "$out/sdk/libPerfectHashRustAsm.a"
+          }
+          check_asm "$preferred"
+          echo 'stale' > "$object"
+          check_asm "$alternate"
+          touch "$preferred"
+          check_asm "$alternate"
+          cp "$alternate" "$object"
+          check_asm "$preferred"
+          mv "$preferred" "$RUNNER_TEMP/tested-asm-script"
           # A conflicting archive must not shadow the chosen SDK during
           # the final link. Resolve a custom runtime from the SDK itself.
           echo 'stale' > "$other/libPerfectHashOnlineCore.a"
@@ -155,15 +180,21 @@ jobs:
           # Use the original installation for runtime loading by SONAME.
           export LD_LIBRARY_PATH="$(dirname "$shared")"
           check_shared
-          echo 'stale' > "$backing"
-          cargo +stable test -p perfecthash --test tables --no-run \
-            --message-format=json > "$RUNNER_TEMP/fallback.json"
-          exe=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") |
-            .executable' "$RUNNER_TEMP/fallback.json")
-          if readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'; then exit 1; fi
-          "$exe"
-          cp "$shared" "$backing"
-          check_shared
+          for failure in corrupt remove; do
+            if [ "$failure" = remove ]; then
+              mv "$backing" "$RUNNER_TEMP/removed.so"
+            else
+              echo 'stale' > "$backing"
+            fi
+            cargo +stable test -p perfecthash --test tables --no-run \
+              --message-format=json > "$RUNNER_TEMP/fallback.json"
+            exe=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") |
+              .executable' "$RUNNER_TEMP/fallback.json")
+            if readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'; then exit 1; fi
+            "$exe"
+            cp "$shared" "$backing"
+            check_shared
+          done
 
           # Also cover a prefix where the entire lib directory is new.
           export PERFECTHASH_PREFIX="$RUNNER_TEMP/alternate"
@@ -420,7 +451,8 @@ jobs:
           }
           exit 0
       - name: Reject local changes to package inputs
-        if: matrix.os == 'ubuntu-24.04'
+        if: matrix.os == 'ubuntu-24.04' || runner.os == 'Windows'
+        shell: bash
         env:
           GIT_CONFIG_COUNT: 1
           GIT_CONFIG_KEY_0: status.showUntrackedFiles

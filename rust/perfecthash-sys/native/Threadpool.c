@@ -106,6 +106,7 @@ ThreadpoolWait(
     SIZE_T Index;
     SIZE_T Next;
     PSOLVER_TASK Task;
+    pthread_attr_t Attributes;
 
     if (!Pool->Count) {
         return;
@@ -118,11 +119,26 @@ ThreadpoolWait(
     // waiting for their peers, even if no pthread can start.
     //
 
-    for (Next = 1; Next < Pool->Count; Next++) {
-        Task = &Pool->Tasks[Next];
-        if (pthread_create(&Task->Thread, NULL, RunSolver, Task) != 0) {
-            break;
+    //
+    // The embedding process may default to detached threads. Require
+    // joinable workers or fall back to solving on the caller.
+    //
+
+    Next = 1;
+    if (Pool->Count > 1 && pthread_attr_init(&Attributes) == 0) {
+        if (pthread_attr_setdetachstate(&Attributes,
+                                        PTHREAD_CREATE_JOINABLE) == 0) {
+            for (; Next < Pool->Count; Next++) {
+                Task = &Pool->Tasks[Next];
+                if (pthread_create(&Task->Thread,
+                                   &Attributes,
+                                   RunSolver,
+                                   Task) != 0) {
+                    break;
+                }
+            }
         }
+        pthread_attr_destroy(&Attributes);
     }
 
     //
