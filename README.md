@@ -741,3 +741,47 @@ Identical to Linux, except you don't need `export LD_LIBRARY_PATH=.`:
 % make
 % ./BenchmarkIndex_HologramWorld_31016_Chm01_MultiplyShiftR_And
 ```
+
+## Citing PerfectHash
+
+Cite the version you used. The example below cites
+[v0.74.0 archived by Software Heritage](https://archive.softwareheritage.org/swh:1:rel:b8cc710fddf799459b47c6efb382c7635613b1ab/).
+See [CITATION.cff](https://github.com/tpn/perfecthash/blob/main/CITATION.cff)
+for the latest release metadata. The
+[release checklist](https://github.com/tpn/perfecthash/blob/main/skills/perfecthash-release-engineering/SKILL.md#release-workflow)
+explains how to update it and verify the archive.
+
+We plan to issue a version-specific Zenodo DOI for each tagged release,
+starting with the first GPU release that includes both CUDA lookup kernel
+specialization and PTX generation.
+
+```bibtex
+@software{nelson2026perfecthash,
+  author  = {Nelson, Trent},
+  title   = {{PerfectHash}},
+  version = {0.74.0},
+  year    = {2026},
+  url     = {https://github.com/tpn/perfecthash},
+  swhid   = {swh:1:rel:b8cc710fddf799459b47c6efb382c7635613b1ab},
+  note    = {Version 0.74.0, archived by Software Heritage as swh:1:rel:b8cc710fddf799459b47c6efb382c7635613b1ab}
+}
+```
+
+If you discuss the CPU or GPU algorithms, cite the corresponding
+forthcoming paper.
+
+```bibtex
+@unpublished{nelson2026perfecthash_cpu,
+  author = {Nelson, Trent},
+  title  = {{Building Order-Preserving Perfect Hashes for Structured Integer Keys on CPUs}},
+  year   = {2026},
+  note   = {Preprint forthcoming}
+}
+
+@unpublished{nelson2026perfecthash_gpu,
+  author = {Nelson, Trent},
+  title  = {{GPU-Native Perfect Hashing: Packed Modular-Sum Two-Graph Peeling, Transactional Pilot-Cuckoo Construction, and Device-Resident Lookup}},
+  year   = {2026},
+  note   = {Preprint forthcoming}
+}
+```
