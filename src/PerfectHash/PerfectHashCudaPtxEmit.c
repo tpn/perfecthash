@@ -249,7 +249,7 @@ PtxDownsize(
         if (Mask || Emit->Parameterized) {
             PtxValue(Emit, "and.b64 %move, %bits, ", Mask, "%mask");
             PtxWrite(Emit, "xor.b64 %bits, %bits, %move;\n");
-            PtxImmediate(Emit, "shr.u64 %move, %move, ", 1u << Index);
+            PtxImmediate(Emit, "shr.u64 %move, %move, ", 1ULL << Index);
             PtxWrite(Emit, "or.b64 %bits, %bits, %move;\n");
         }
     }
