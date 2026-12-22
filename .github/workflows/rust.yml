@@ -85,10 +85,22 @@ jobs:
           export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/static/lib/static/Release"
           mkdir -p "$PERFECTHASH_LIB_DIR"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR"
+          # Retry without cleaning or changing the SDK environment.
+          if cargo +stable test --workspace --no-run > "$RUNNER_TEMP/incomplete.log" 2>&1; then
+            exit 1
+          fi
+          grep -E 'Rtl(Copy|Fill)Pages.*AVX2' "$RUNNER_TEMP/incomplete.log"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
           cargo +stable test --workspace
           mv "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/static/"
           CXXSTDLIB=stdc++ cargo +stable test --workspace
+          multiarch="$RUNNER_TEMP/static/lib/$(gcc -print-multiarch)"
+          mkdir -p "$multiarch"
+          mv "$PERFECTHASH_LIB_DIR/libPerfectHashOnlineCore.a" "$multiarch/"
+          mv "$RUNNER_TEMP/static/lib/static/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/"
+          cp -r "$PERFECTHASH_INCLUDE_DIR" "$RUNNER_TEMP/static/include"
+          unset PERFECTHASH_INCLUDE_DIR PERFECTHASH_LIB_DIR
+          PERFECTHASH_PREFIX="$RUNNER_TEMP/static" cargo +stable test --workspace
       - name: Test the Windows static SDK layout
         if: runner.os == 'Windows'
         run: |
@@ -153,6 +165,7 @@ jobs:
           echo '# local edit' >> scripts/stage-vendor.py
           expect_dirty
           cp "$RUNNER_TEMP/original.py" scripts/stage-vendor.py
+          touch perfecthash-sys/build-scratch.tmp
       - name: Build and test both crates from their archives
         env:
           RUSTUP_TOOLCHAIN: stable
@@ -170,6 +183,8 @@ jobs:
           packages = Path(os.environ["CARGO_TARGET_DIR"]) / "package"
           (ffi,) = packages.glob("perfecthash-sys-*/Cargo.toml")
           (safe,) = packages.glob("perfecthash-[0-9]*/Cargo.toml")
+          if (ffi.parent / "build-scratch.tmp").exists():
+              raise RuntimeError("Packaged an ignored scratch file")
           patch = "patch.crates-io.perfecthash-sys.path=" + json.dumps(ffi.parent.as_posix())
           for manifest in (ffi, safe):
               subprocess.run(["cargo", "test", "--offline", "--manifest-path", manifest,

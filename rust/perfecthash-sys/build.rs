@@ -196,10 +196,12 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
                 continue;
             }
             let (lib, config) = sdk_layout(&subdir);
+            // Cargo must re-probe a partially installed SDK when a missing
+            // assembly companion appears without a change to Core itself.
+            if external && lib.parent().is_some() {
+                watch(lib);
+            }
             let import = if windows && external {
-                if lib.parent().is_some() {
-                    watch(lib);
-                }
                 let Some(import) = windows_import(&subdir.join(archive)) else {
                     continue;
                 };
@@ -219,6 +221,14 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
                 }
                 companions.push(lib.join(config));
                 companions.extend(sdk_dirs(lib, true));
+                // GNUInstallDirs can put Core under lib/<target> while
+                // the SDK's assembly library remains in lib.
+                if let Some(parent) = lib.parent() {
+                    if parent.ends_with("lib") || parent.ends_with("lib64") {
+                        watch(parent);
+                        companions.extend(sdk_dirs(parent, true));
+                    }
+                }
             }
             let asm_dir = companions.into_iter().find(|p| p.join(asm).is_file());
             if windows && !import && asm_dir.is_none() {
