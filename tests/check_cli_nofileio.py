@@ -326,6 +326,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ("Mulshrolate2RX", "0,1,0x03021d"),
         ("Mulshrolate2RX", "1,0,0x02031d"),
         ("Mulshrolate4RX", "0,0,0x03021d,1,1"),
+        ("MultiplyXorShiftMultiplyRX", "0,0,0x04201d,0,4"),
+        ("MultiplyXorShiftMultiplyRX", "0,0,0x20041d,4,0"),
     ):
         solve(create, orbit, root / f"collapse-{seeds}", "--NoFileIo",
               f"--Seeds={seeds}", "--MaxAttempts=1",
@@ -383,6 +385,17 @@ with tempfile.TemporaryDirectory() as tmp:
                 solve(create, orbit, root / f"partial-{width}-{low}-{seeds}",
                       "--NoFileIo", *native, *classic, f"--Seeds={seeds}",
                       "--FixedAttempts=1", expected_draws=(1, 1))
+
+    # A single admitted attempt must not expand into a full search
+    # over all rotations and products. The first pair of factors caps
+    # both legs at two vertices. The second needs the aggregate bound.
+    many = root / "Many.txt"
+    many.write_text("".join(f"{(2 * i + 1) << 15}\n" for i in range(1 << 16)))
+    for factor in ("0x80000000", "0x8000"):
+        solve(create, many, root / f"bounded-{factor}", "--NoFileIo",
+              "--DisableOddSeeds", "--MaxAttempts=1", "--Rng=Philox43210",
+              "--RngSeed=2", f"--Seeds=0,0,0,{factor},{factor}",
+              hash_name="Mulshrolate4RX", expected_error=0x60040081)
 
     # The final even factor discards all variable bits of the shifted
     # odd product. The first leg also always leaves the high bit alone.

@@ -380,6 +380,7 @@ PhClassMayPeel(
     _In_ PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash,
     _Inout_updates_(5) PULONG Probe,
     _In_ ULONG FreeLeg,
+    _Inout_ PULONGLONG Remaining,
     _In_ BOOLEAN Split
     )
 {
@@ -393,6 +394,11 @@ PhClassMayPeel(
         ULONG Occupied = 0;
         ULONG Index;
 
+        if (*Remaining < Size) {
+            *Remaining = 0;
+            return TRUE;
+        }
+        *Remaining -= Size;
         *Tag += 32 * 32;
         Probe[FreeLeg] = Multiplier * (2u * Choice + 1u);
         for (Index = 0; Index < Size; Index++) {
@@ -448,6 +454,7 @@ PhClassForcesCycle(
     _In_ ULONG FreeLeg,
     _In_ BOOLEAN FirstMayBeEven,
     _In_ BOOLEAN SecondMayBeEven,
+    _Inout_ PULONGLONG Remaining,
     _In_ BOOLEAN Split
     )
 {
@@ -493,9 +500,13 @@ PhClassForcesCycle(
                                Hash,
                                Probe,
                                FreeLeg,
+                               Remaining,
                                Split)) {
                 break;
             }
+        }
+        if (!*Remaining) {
+            return FALSE;
         }
         if (Choice > 2 * Width) {
             return TRUE;
@@ -702,6 +713,7 @@ PhSeedsForceCycle(
     CHM01_NATIVE_HASH NativeHash;
     BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
     BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
+    ULONGLONG Remaining;
     ULONGLONG PairedClasses = 0;
     ULONG PairedKeys = 0;
     ULONG EvenShift = 0;
@@ -717,8 +729,8 @@ PhSeedsForceCycle(
     BOOLEAN TwoMultiplies;
     BOOLEAN FirstErased = FALSE;
     BOOLEAN SecondErased = FALSE;
-    BOOLEAN FirstPinned = TRUE;
-    BOOLEAN SecondPinned = TRUE;
+    BOOLEAN FirstPinned;
+    BOOLEAN SecondPinned;
     BOOLEAN XorShift;
     ULONG Byte1Choices = 0;
     ULONG Byte2Choices = 0;
@@ -783,24 +795,6 @@ PhSeedsForceCycle(
     }
 
     //
-    // A forest needs more vertices than edges. Check the shared RX
-    // shift here. Independent shifts need a separate check for each
-    // pair because some pairs can force loops and others lack capacity.
-    //
-
-    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
-        Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
-        ULONGLONG Vertices = 1ULL << (32 - (Counts.Byte1 & 31u));
-
-        if (Split) {
-            Vertices *= 2;
-        }
-        if (Keys->NumberOfKeys.QuadPart >= Vertices) {
-            return TRUE;
-        }
-    }
-
-    //
     // GraphLoadNewSeeds admits the first raw draw at attempt 68.
     // GraphResetForAttempt stops late Chm01 workers on projected
     // keys. Chm02 bounds the reservation itself.
@@ -834,6 +828,50 @@ PhSeedsForceCycle(
         SecondErased = Counts.Byte3 && !(Counts.Byte3 & 31u);
     }
 
+    TwoMultiplies = (
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
+        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+    );
+    FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
+    SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
+
+    //
+    // A forest needs more vertices than edges. An even final factor
+    // confines a leg to multiples of a power of two before the common
+    // shift. The possible ranges are nested in a shared bank. Check
+    // independent MultiplyShiftR shifts separately for each trial.
+    //
+
+    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
+        ULONG Shift = Counts.Byte1 & 31u;
+        ULONGLONG Limit1 = 1ULL << (32 - Shift);
+        ULONGLONG Limit2 = Limit1;
+        ULONGLONG Vertices;
+
+        if (TwoMultiplies || XorShift) {
+            ULONG Final1 = TwoMultiplies ? Values[3] : Values[0];
+            ULONG Final2 = TwoMultiplies ? Values[4] : Values[1];
+
+            if (FirstErased) {
+                Limit1 = 1;
+            } else if (Final1) {
+                Limit1 = min(Limit1,
+                             1ULL << (32 - PhTrailingZeros32NonZero(Final1)));
+            }
+            if (SecondErased) {
+                Limit2 = 1;
+            } else if (Final2) {
+                Limit2 = min(Limit2,
+                             1ULL << (32 - PhTrailingZeros32NonZero(Final2)));
+            }
+        }
+        Vertices = Split ? Limit1 + Limit2 : max(Limit1, Limit2);
+        if (Keys->NumberOfKeys.QuadPart >= Vertices) {
+            return TRUE;
+        }
+    }
+
     //
     // Only odd multipliers permute the class. Two even multipliers
     // collapse a high-bit pair to the same edge on either graph.
@@ -845,10 +883,6 @@ PhSeedsForceCycle(
     // Mulshrolate2RX. Other factors stay odd until the first raw draw.
     //
 
-    TwoMultiplies = (
-        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
-        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
-    );
     if (NormalizedOnly &&
         (XorShift || TwoMultiplies || Threshold == 1 || Cap == 1)) {
         BothOdd = ((!Values[0] || (Values[0] & 1u)) &&
@@ -864,7 +898,7 @@ PhSeedsForceCycle(
 
     if ((!Keys->State.HasNewProjection || HasCompleteOrbit) &&
         (!Values[0] || !Values[1]) &&
-        (Rotate || (TwoMultiplies && Values[3] && Values[4]) ||
+        (Rotate || (TwoMultiplies && FirstPinned && SecondPinned) ||
          (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
           (Values[0] | Values[1]) && !((Values[0] | Values[1]) & 1u)))) {
         ULONG HighBit = Native ? 63 : 31;
@@ -921,9 +955,6 @@ PhSeedsForceCycle(
             First = Counts.Byte2;
             Second = Counts.Byte3;
         }
-        FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
-        SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
-
         if (!Split && First && Second && (TwoMultiplies || XorShift) &&
             PhHasTransformedOrbit(Keys,
                                   Values,
@@ -1149,7 +1180,12 @@ PhSeedsForceCycle(
     // first pair without a forced cycle. Start each scan at the last
     // conflicting word so a persistent self-loop costs one hash per pair.
     //
+    // Bound aggregate work across all shift pairs, products and map
+    // retries. Allow a fixed budget for small classes plus linear work
+    // for larger inputs. A partial proof leaves the choice to the solver.
+    //
 
+    Remaining = (1ULL << 20) + 16ULL * Keys->NumberOfKeys.LowPart;
     Index = 0;
     Words = (PULONG)Keys->KeyArrayBaseAddress;
     WideWords = (PULONGLONG)Keys->KeyArrayBaseAddress;
@@ -1318,6 +1354,7 @@ PhSeedsForceCycle(
                                        FirstFree ? 0 : 1,
                                        FirstRaw,
                                        SecondRaw,
+                                       &Remaining,
                                        Split)) {
                     continue;
                 }
@@ -1362,6 +1399,10 @@ PhSeedsForceCycle(
                 for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
                     ULONG Vertex;
 
+                    if (!Remaining) {
+                        goto Inconclusive;
+                    }
+                    Remaining--;
                     if (Native) {
                         Pair.QuadPart = PhChm01HashPair64(Table,
                                                           WideWords[Count],
@@ -1388,6 +1429,11 @@ ScanEdges:
                 ULONGLONG Key = Native ? WideWords[Index] : Words[Index];
                 ULONGLONG Lowest = Key & (~Key + 1ULL);
                 ULONG Word = (ULONG)Key;
+
+                if (!Remaining) {
+                    goto Inconclusive;
+                }
+                Remaining--;
 
                 //
                 // Only 32-bit hashes can leave a final multiplier free.
@@ -1429,6 +1475,10 @@ ScanEdges:
                         //
 
                         if (ClearParents) {
+                            if (Remaining < Capacity) {
+                                goto Inconclusive;
+                            }
+                            Remaining -= Capacity;
                             ZeroMemory(Parents, Capacity * sizeof(*Parents));
                             ClearParents = FALSE;
                         }
@@ -1520,6 +1570,13 @@ ScanEdges:
             }
         }
     }
+    goto End;
+
+Inconclusive:
+    if (Incomplete) {
+        *Incomplete = TRUE;
+    }
+    Forced = FALSE;
 
 End:
     if (Parents) {

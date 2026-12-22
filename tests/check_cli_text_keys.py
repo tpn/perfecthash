@@ -164,13 +164,24 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     solve(bulk, keys, root / "bulk4", "--TextKeys", "--KeySizeInBytes=4",
           "--NoFileIo", error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
 
-    # The wide input between two 32-bit files must use native hashing
-    # without changing how the next file is loaded.
+    # Only B needs 64-bit keys. Its working width depends on projection,
+    # and neither mode should change the widths of A or C.
     (keys / "C.txt").write_bytes(b"5\n7\n11\n13\n")
-    rows = solve(bulk, keys, root / "mixed-native", "--TextKeys",
-                 "--DisableImplicitKeyDownsizing", "--NoFileIo")
-    if rows != [("A", 3), ("B", 5), ("C", 4)]:
-        raise AssertionError(f"Incorrect mixed-width selection {rows}")
+    for mode, flags, wide in (
+        ("native", ("--DisableImplicitKeyDownsizing",), 8),
+        ("projected", (), 4),
+    ):
+        output = root / f"mixed-{mode}"
+        rows = solve(bulk, keys, output, "--TextKeys", *flags)
+        if rows != [("A", 3), ("B", 5), ("C", 4)]:
+            raise AssertionError(f"Incorrect mixed-width selection {rows}")
+        for name, original, working in (("A", 4, 4), ("B", 8, wide), ("C", 4, 4)):
+            path, = output.glob(f"*/{name}_*_Keys.c")
+            text = path.read_text()
+            if (f"_OriginalKeySizeInBytes = {original};" not in text or
+                    f"_DownsizedKeySizeInBytes = {working};" not in text):
+                raise AssertionError(f"Expected {original} -> {working} bytes in {path}")
+
     solve(bulk, keys, root / "bulk4-no-csv", "--TextKeys", "--KeySizeInBytes=4",
           "--DisableCsvOutputFile", "--NoFileIo",
           error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
