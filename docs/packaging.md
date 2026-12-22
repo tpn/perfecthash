@@ -42,12 +42,13 @@ selection, CLI, Python version and batch lookup using `array('I')`.
 
 `.github/workflows/conda-package.yml` runs on packaging pull requests, manual
 dispatch and `v*` tag pushes. It compares both recipes' scripts, renders both
-recipes and builds the local multi-output recipe. Pull requests use the
-checkout. Tag builds fetch the corresponding GitHub archive and supply its URL
-and SHA256 to the recipe. Manual dispatch also builds and tests the pinned
-staged archive in a separate output directory.
+recipes and builds the local multi-output recipe. Pull requests and manual
+runs use the checkout. Manual runs also test the pinned staged archive in a
+separate output directory. Tag pushes fetch the corresponding GitHub archive
+and supply its URL and SHA256 to the recipe. A failed download or checksum
+calculation stops the build.
 
-Optional Anaconda.org uploads use `ANACONDA_API_TOKEN` only on tag builds.
+Only tag pushes can upload to Anaconda.org using `ANACONDA_API_TOKEN`.
 The default target is `--user perfecthash --label main --skip-existing`.
 Set the GitHub Actions variable `ANACONDA_UPLOAD_USER` to change the channel.
 
