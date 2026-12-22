@@ -76,3 +76,18 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
             raise AssertionError(
                 f"{count} keys cached {saved} vertices, expected {vertices}"
             )
+
+    # The low word of each packed seed has only one hex digit. Direct
+    # concatenation would yield 0x31 and 0x97, losing the word boundary.
+    source.write_text("0\n0x100000000\n")
+    subprocess.run([create, source, output, "Chm01", "Mulshrolate4RX", "And",
+                    "1", "--Quiet", "--Seeds=1,3,0x01011d,7,9",
+                    "--FixedAttempts=1"], check=True, timeout=60)
+    table = f"{source.stem}_Chm01_Mulshrolate4RX_And"
+    for extension in ("h", "cpp"):
+        text = (output / table / f"{table}.{extension}").read_text()
+        for pair, value in (("12", "300000001"), ("45", "900000007")):
+            if f"#define {table.upper()}_SEED{pair} 0x{value}ULL" not in text:
+                raise AssertionError(f"Incorrect packed seed {pair} in {extension}")
+        if re.search(r"extern const CPHSEED64 .*_Seed(12|34);", text):
+            raise AssertionError("Undefined seed exports in generated header")

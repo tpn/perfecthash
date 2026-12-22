@@ -543,30 +543,8 @@ SaveCppSourceUnityFileChm01(
         WRITE_SEED_WORD(2);
     }
 
-    if (NumberOfSeeds >= 2) {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_SEED12 ");
-        *Output++ = '0';
-        *Output++ = 'x';
-        OUTPUT_HEX_RAW(Graph->Seeds[1]);
-        OUTPUT_HEX_RAW(Graph->Seeds[0]);
-        *Output++ = '\n';
-    }
-
-    if (NumberOfSeeds >= 5) {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_SEED45 ");
-        *Output++ = '0';
-        *Output++ = 'x';
-        OUTPUT_HEX_RAW(Graph->Seeds[4]);
-        OUTPUT_HEX_RAW(Graph->Seeds[3]);
-        *Output++ = '\n';
-    }
-
     //
-    // Write masks and FastRange bank sizes.
+    // Write packed seeds and masks.
     //
 
     Output = OutputCompiledIndexMacros(Table, Graph, Upper, Output);

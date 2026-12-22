@@ -163,17 +163,101 @@ def test_offline_native_u64(
     assert "run_create_command" in rec.snippets.python_api
 
 
-def test_persistent_dense_u64_export() -> None:
-    # Zero and the first 33 powers of two require 33 projection bits.
+@pytest.mark.parametrize("membership", ["guaranteed-member", "checked-exact"])
+@pytest.mark.parametrize(
+    ("count", "packed", "image", "tier"),
+    [
+        # Measured dictionary images for tiny, single-shard and sharded inputs.
+        (34, 66, 4096, "CPU L1"),
+        (4096, 1306, 53_248, "CPU L2"),
+        (500_000, 166_165, 6_168_576, "CPU L3"),
+        # Layout at the uint32 count limit, without allocating the image.
+        (4_294_967_295, 1_426_419_204, 52_966_027_264, "Main DRAM"),
+    ],
+)
+def test_persistent_dense_u64_export(
+    membership: str, count: int, packed: int, image: int, tier: str
+) -> None:
     rec = advise_configuration(
-        answers={"lifecycle": "persistent-mmap", "key_domain": "u64-dense"},
-        key_count=34,
+        answers={
+            "lifecycle": "persistent-mmap",
+            "key_domain": "u64-dense",
+            "membership": membership,
+            "platform": "x86_64",
+        },
+        key_count=count,
     )
     assert rec.algorithm == "CompactPilot"
+    assert rec.checked_membership
+    assert rec.active_pipeline["verification"] == "checked-keys"
+    fp = rec.selected_footprint
+    assert "MPHF" in rec.summary and "row IDs" in rec.summary
+    assert fp.index_bytes == packed
+    assert fp.verify_bytes == count * (8 + 4)
+    assert fp.total_bytes == image
+    assert fp.cache_tier.startswith(tier)
+    assert fp.index_bits_per_key == pytest.approx(8 * packed / count, abs=0.005)
+    assert fp.total_bits_per_key == pytest.approx(8 * image / count, abs=0.005)
+    for other in rec.footprints:
+        if not other.selected:
+            expected = count * 8 if membership == "checked-exact" else 0
+            assert other.verify_bytes == expected
     assert "examples/persistent-columnar-and-elf" in rec.snippets.c_cli
     assert "dictionary build keys/input64.keys index.ph" in rec.snippets.c_cli
     assert "PerfectHashCreate" not in rec.snippets.c_cli
     assert "--BinaryOnly" not in rec.snippets.c_cli
+    assert "In-memory verification only" in rec.snippets.python_cli
+    assert "dictionary build" in rec.snippets.python_cli
+    assert "--algorithm pilot_mphf" in rec.snippets.python_cli
+
+
+@pytest.mark.parametrize(
+    ("count", "and_bytes", "range_bytes"),
+    [
+        # Initial Assigned sizes from native bipartite and FastRange builds.
+        (4, 32, 64),
+        (7, 32, 64),
+        (8, 32, 128),
+        (9, 64, 128),
+        (22, 128, 128),
+        (23, 128, 192),
+        (32_767, 131_072, 137_664),
+        (32_768, 262_144, 137_664),
+        (65_536, 524_288, 275_328),
+        (65_537, 1_048_576, 550_656),
+    ],
+)
+def test_offline_native_u64_dimensions(
+    count: int, and_bytes: int, range_bytes: int
+) -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "offline-codegen", "key_domain": "u64-dense"},
+        key_count=count,
+    )
+    sizes = {fp.id: fp.index_bytes for fp in rec.footprints}
+    assert sizes["chm-and"] == and_bytes
+    assert sizes["chm-fastrange"] == range_bytes
+    assert rec.selected_footprint.index_bytes == (
+        range_bytes if rec.fast_range else and_bytes
+    )
+
+
+def test_offline_native_u64_limits() -> None:
+    answers = {"lifecycle": "offline-codegen", "key_domain": "u64-dense"}
+    for count in (1 << 30, (1 << 30) + 1, 2_000_000_000):
+        rec = advise_configuration(answers=answers, key_count=count)
+        assert rec.algorithm == "Chm01" and rec.fast_range
+        assert "--UseFastRange" in rec.snippets.c_cli
+        assert "--fast-range" in rec.snippets.python_cli
+        assert any(fp.id == "chm-and" for fp in rec.footprints) == (count == 1 << 30)
+    assert rec.selected_footprint.index_bytes == 4_200_000_032 * 4
+
+    rec = advise_configuration(answers=answers, key_count=2_000_000_001)
+    assert rec.algorithm == "CompactPilot" and rec.compact_pilot
+    assert all(fp.id == "compact-pilot" for fp in rec.footprints)
+    assert any("2,000,000,000" in note.message for note in rec.notes)
+    assert "PerfectHashCreate" not in rec.snippets.c_cli
+    assert "ph build-online" in rec.snippets.python_cli
     assert "--algorithm pilot_mphf" in rec.snippets.python_cli
 
 
@@ -469,10 +553,25 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
-        {
-            "answers": {"lifecycle": "persistent-mmap", "key_domain": "u64-dense"},
-            "key_count": 34,
-        },
+        *[
+            {
+                "answers": {
+                    "lifecycle": "persistent-mmap",
+                    "key_domain": "u64-dense",
+                    "membership": membership,
+                },
+                "key_count": count,
+            }
+            for membership in ("guaranteed-member", "checked-exact")
+            for count in (34, 4096, 500_000, 4_294_967_295)
+        ],
+        *[
+            {
+                "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-dense"},
+                "key_count": count,
+            }
+            for count in (4, 8, 23, 32_767, 32_768, 2_000_000_000, 2_000_000_001)
+        ],
         {
             "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-sparse"},
             "key_count": 4096,

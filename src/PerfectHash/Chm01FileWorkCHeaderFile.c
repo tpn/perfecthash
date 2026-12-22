@@ -138,6 +138,27 @@ OutputCompiledIndexMacros(
     ULONG Bank1;
     ULONG Bank2;
 
+    //
+    // Packed seeds are header constants. Form each pair numerically so
+    // leading zeroes in the low word still occupy their full 32 bits.
+    //
+
+    if (Graph->NumberOfSeeds >= 2) {
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SEED12 0x");
+        OUTPUT_HEX64_RAW(((ULONGLONG)Graph->Seeds[1] << 32) | Graph->Seeds[0]);
+        OUTPUT_RAW("ULL\n");
+    }
+
+    if (Graph->NumberOfSeeds >= 5) {
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SEED45 0x");
+        OUTPUT_HEX64_RAW(((ULONGLONG)Graph->Seeds[4] << 32) | Graph->Seeds[3]);
+        OUTPUT_RAW("ULL\n");
+    }
+
     Bank1 = Table->HashModulus;
     Bank2 = Table->State.UsingFastRange ? Table->HashMask : Bank1;
     OUTPUT_RAW("\n#define ");
@@ -331,20 +352,6 @@ PrepareCHeaderFileChm01(
         OUTPUT_STRING(Name);
         OUTPUT_RAW("_Seed");
         OUTPUT_INT(Count);
-        OUTPUT_RAW(";\n");
-    }
-
-    if (NumberOfSeeds >= 2) {
-        OUTPUT_RAW("extern const CPHSEED64 ");
-        OUTPUT_STRING(Name);
-        OUTPUT_RAW("_Seed12");
-        OUTPUT_RAW(";\n");
-    }
-
-    if (NumberOfSeeds >= 5) {
-        OUTPUT_RAW("extern const CPHSEED64 ");
-        OUTPUT_STRING(Name);
-        OUTPUT_RAW("_Seed34");
         OUTPUT_RAW(";\n");
     }
 
@@ -544,30 +551,8 @@ SaveCHeaderFileChm01(
         WRITE_SEED_WORD(2);
     }
 
-    if (NumberOfSeeds >= 2) {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_SEED12 ");
-        *Output++ = '0';
-        *Output++ = 'x';
-        OUTPUT_HEX_RAW(Graph->Seeds[1]);
-        OUTPUT_HEX_RAW(Graph->Seeds[0]);
-        *Output++ = '\n';
-    }
-
-    if (NumberOfSeeds >= 5) {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_SEED45 ");
-        *Output++ = '0';
-        *Output++ = 'x';
-        OUTPUT_HEX_RAW(Graph->Seeds[4]);
-        OUTPUT_HEX_RAW(Graph->Seeds[3]);
-        *Output++ = '\n';
-    }
-
     //
-    // Write masks and FastRange bank sizes.
+    // Write packed seeds and masks.
     //
 
     Output = OutputCompiledIndexMacros(Table, Graph, Upper, Output);

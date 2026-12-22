@@ -34,6 +34,9 @@ QUESTION_ORDER: tuple[AdvisorQuestionId, ...] = (
 
 FitVerdict = Literal["recommended", "caution", "prefer-alternative"]
 
+# PerfectHashKeys.h limits the input before CHM graph sizing.
+_MAXIMUM_CHM_KEYS = 2_000_000_000
+
 
 class PipelineNode(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -204,15 +207,14 @@ def _round2(value: float) -> float:
 
 
 def _next_power_of_two(value: int) -> int:
-    n = max(4, value)
+    n = max(8, value)
     return 1 << (n - 1).bit_length()
 
 
 def _fastrange_vertices(key_count: int) -> int:
-    half = max(4, math.ceil(key_count * 1.05))
-    if half % 2 != 0:
-        half += 1
-    return 2 * half
+    # PhChm01ComputeInitialFastRangeVertices aligns each bank separately.
+    half = key_count + math.ceil(key_count / 20) + 8
+    return 2 * 16 * math.ceil(half / 16)
 
 
 def _classify_cache_tier(total_bytes: int, *, is_cuda: bool) -> str:
@@ -235,6 +237,27 @@ def _key_verify_width(key_domain: str) -> int:
     return 16
 
 
+def _dictionary_sizes(n: int) -> tuple[int, int]:
+    """Return packed MPHF and complete mapped image sizes in bytes."""
+    # Mirror PhPilotComputeNumParts and PhPilotComputeDimensions.
+    if n < 64:
+        packed = n + 4 * 8
+    elif n < 262_144:
+        packed = math.ceil(10 * n / 36) + 4 * max(2, math.ceil(n / 99))
+    else:
+        parts = n // 98_304
+        if parts >= 64:
+            parts = 64 * math.ceil(n / (2 * 98_304 * 64))
+        pilots = parts * math.ceil(100 * n / (364 * parts))
+        slots = 64 * parts * math.ceil(1000 * n / (986 * 64 * parts))
+        packed = pilots + 4 * (slots - n)
+
+    # persistent::Layout aligns both arrays after the header and MPHF.
+    keys = 64 * math.ceil((64 + packed) / 64)
+    rows = 64 * math.ceil((keys + 8 * n) / 64)
+    return packed, 4096 * math.ceil((rows + 4 * n) / 4096)
+
+
 def _compute_footprints(
     *,
     key_count: int,
@@ -243,6 +266,8 @@ def _compute_footprints(
     selected_id: str,
     is_cuda: bool,
     python_table: bool,
+    dictionary_export: bool,
+    offline_dense: bool,
 ) -> list[FootprintVariant]:
     n = max(1, key_count)
     verify_elem = _key_verify_width(key_domain) if checked else 0
@@ -252,7 +277,7 @@ def _compute_footprints(
     verify_bytes = n * verify_elem
 
     and_vertices = 2 * _next_power_of_two(n)
-    and_elem = 2 if and_vertices <= 65534 else 4
+    and_elem = 2 if n <= 32_767 else 4
     and_index_bytes = and_vertices * and_elem
 
     fr_vertices = _fastrange_vertices(n)
@@ -262,11 +287,17 @@ def _compute_footprints(
     pilot_index_bytes = max(64, math.ceil(n * 2.68 / 8.0))
     string_index_bytes = max(128, math.ceil(n * 6.0))
 
-    raw_variants = [
-        ("chm-and", "CHM Power-of-Two (And)", and_index_bytes),
-        ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes),
-        ("compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilot_index_bytes),
-    ]
+    # Offline And reaches the uint32 vertex limit before the loader cap.
+    raw_variants = []
+    if not offline_dense or and_vertices <= 0xFFFFFFFF:
+        raw_variants.append(("chm-and", "CHM Power-of-Two (And)", and_index_bytes))
+    if not offline_dense or n <= _MAXIMUM_CHM_KEYS:
+        raw_variants.append(
+            ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes)
+        )
+    raw_variants.append(
+        ("compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilot_index_bytes)
+    )
     if selected_id == "string-layered":
         raw_variants.append(
             (
@@ -284,7 +315,12 @@ def _compute_footprints(
             if (variant_id == "string-layered" and is_str_domain)
             else verify_bytes
         )
-        tot_bytes = idx_bytes + v_bytes
+        if dictionary_export and variant_id == "compact-pilot":
+            label = "CompactPilot dictionary"
+            idx_bytes, tot_bytes = _dictionary_sizes(n)
+            v_bytes = 12 * n
+        else:
+            tot_bytes = idx_bytes + v_bytes
         is_sel = variant_id == selected_id or (
             selected_id == "chm-bipartite" and variant_id == "chm-and"
         )
@@ -390,7 +426,10 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
-    checked = membership == "checked-exact" or is_string
+    dictionary_export = lifecycle == "persistent-mmap" and key_domain == "u64-dense"
+    offline_dense = lifecycle == "offline-codegen" and key_domain == "u64-dense"
+    requested_check = membership == "checked-exact" or is_string
+    checked = requested_check or dictionary_export
 
     notes: list[AdvisorNote] = []
     rationale: list[str] = []
@@ -530,7 +569,19 @@ def advise_configuration(
         )
 
         if choose_pilot and lifecycle == "offline-codegen":
-            if key_domain == "u64-dense" and (is_cuda or host_language == "rust"):
+            if offline_dense and effective_count > _MAXIMUM_CHM_KEYS:
+                notes.append(
+                    AdvisorNote(
+                        severity="warning",
+                        code="offline-u64-chm-limit",
+                        message=(
+                            f"Chm01 accepts at most {_MAXIMUM_CHM_KEYS:,} keys. "
+                            "The online CompactPilot alternative emits no offline C. "
+                            "For offline C, split the input into smaller tables."
+                        ),
+                    )
+                )
+            elif key_domain == "u64-dense" and (is_cuda or host_language == "rust"):
                 notes.append(
                     AdvisorNote(
                         severity="warning",
@@ -624,7 +675,7 @@ def advise_configuration(
             is_big_batch = probe_pattern == "vector-batch" or effective_count >= 250_000
             verification_id = (
                 "checked-tag-rows"
-                if (checked and is_big_batch)
+                if checked and is_big_batch and not dictionary_export
                 else ("checked-keys" if checked else "unchecked-index")
             )
         else:
@@ -913,7 +964,9 @@ def advise_configuration(
     footprints = _compute_footprints(
         key_count=effective_count,
         key_domain=key_domain,
-        checked=checked,
+        checked=requested_check,
+        dictionary_export=dictionary_export,
+        offline_dense=offline_dense,
         selected_id=layout_id,
         is_cuda=is_cuda,
         python_table=python_table,
@@ -928,6 +981,8 @@ def advise_configuration(
         bipartite=bipartite,
         fast_range=fast_range,
         compact_pilot=compact_pilot,
+        dictionary_export=dictionary_export,
+        offline_dense=offline_dense,
         checked=checked,
         find_best_graph=find_best_graph,
         best_coverage_type=best_coverage_type,
@@ -971,6 +1026,17 @@ def advise_configuration(
         f"{selected_fp.index_bits_per_key:.2f} index bits/key "
         f"({total_str} total incl. verification, {selected_fp.cache_tier})."
     )
+    if dictionary_export:
+        base_summary = (
+            f"For {effective_count:,} keys the MPHF uses "
+            f"{selected_fp.index_bits_per_key:.2f} bits/key. The mapped dictionary "
+            f"uses {total_str} including keys, row IDs, header and padding "
+            f"({selected_fp.cache_tier})."
+        )
+        rationale.append(
+            "The dictionary always checks membership. Each slot stores an "
+            "8-byte key and a 4-byte row ID, even for guaranteed members."
+        )
     if fit_verdict == "prefer-alternative" and workload_fit in catalog.exit_ramps:
         ramp = catalog.exit_ramps[workload_fit]
         headline = f"{ramp.headline_prefix} (Fallback: {base_headline})"
@@ -1042,6 +1108,8 @@ def _build_snippets(
     bipartite: bool,
     fast_range: bool,
     compact_pilot: bool,
+    dictionary_export: bool,
+    offline_dense: bool,
     checked: bool,
     find_best_graph: bool,
     best_coverage_type: str | None,
@@ -1068,11 +1136,7 @@ def _build_snippets(
         c_flags.append("--UseBipartiteGraph")
     if is_64:
         c_flags.append("--KeySizeInBytes=8")
-    native_c = (
-        lifecycle == "offline-codegen"
-        and key_domain == "u64-dense"
-        and algorithm == "Chm01"
-    )
+    native_c = offline_dense and algorithm == "Chm01"
     if native_c:
         c_flags.append("--DisableImplicitKeyDownsizing")
     elif lifecycle == "persistent-mmap":
@@ -1146,11 +1210,17 @@ def _build_snippets(
         f"  {c_algo} {hash_function} {mask_function} {concurrency_arg} \\\n"
         f"  {' '.join(c_flags)}"
     )
-    if lifecycle == "persistent-mmap" and key_domain == "u64-dense":
+    if dictionary_export:
         c_cli = (
             "# Build examples/persistent-columnar-and-elf. Put dictionary on PATH.\n"
             "# Export a CompactPilot index from unique little-endian uint64 keys.\n"
+            "# Choose an unused output path.\n"
             f"dictionary build {keys_file} index.ph"
+        )
+    elif offline_dense and compact_pilot:
+        c_cli = (
+            "# Online CompactPilot does not emit offline C. "
+            "Use the C/C++ runtime API."
         )
     elif algorithm in {"CompactPilot", "PhString", "PhPrefix"}:
         c_cli = (
@@ -1185,7 +1255,13 @@ def _build_snippets(
             ph_flags.append("--binary-only")
         python_cli = f"ph create {paths} {' '.join(ph_flags)}"
 
-    if algorithm in {"PhString", "PhPrefix"}:
+    if dictionary_export:
+        python_cli = (
+            "# In-memory verification only. Export separately with the C CLI command\n"
+            f"# dictionary build {keys_file} index.ph\n"
+            f"{python_cli}"
+        )
+    elif algorithm in {"PhString", "PhPrefix"}:
         python_cli = (
             f"# Note: {algorithm} is exposed via the C/C++17 PhString SDK "
             "(PhString.h / PhString.hpp).\n"

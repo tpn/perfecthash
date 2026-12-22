@@ -96,6 +96,12 @@ main(
         return 4;
     }
 
+    if (@INDEX_UPPER@_SEED12 !=
+        (((CPHSEED64)@PROJECT_NAME@_Seeds[1] << 32) |
+         @PROJECT_NAME@_Seeds[0])) {
+        return 5;
+    }
+
     IndexBsearch = CompiledPerfectHash_@PROJECT_NAME@_IndexBsearch;
 
     for (Index = 0; Index < NUMBER_OF_KEYS; Index++) {
