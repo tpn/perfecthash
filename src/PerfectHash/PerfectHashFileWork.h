@@ -605,7 +605,7 @@ Abstract:
         CSourceUnityFile,                                                  \
         C_SOURCE_UNITY_FILE,                                               \
         EofInitTypeNumberOfTableElementsMultiplier,                        \
-        96,                                                                \
+        48,                                                                \
         SUFFIX(Unity),                                                     \
         &CSourceFileExtension,                                             \
         NO_STREAM_NAME,                                                    \

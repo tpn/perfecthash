@@ -1146,7 +1146,13 @@ def _build_snippets(
         f"  {c_algo} {hash_function} {mask_function} {concurrency_arg} \\\n"
         f"  {' '.join(c_flags)}"
     )
-    if algorithm in {"CompactPilot", "PhString", "PhPrefix"}:
+    if lifecycle == "persistent-mmap" and key_domain == "u64-dense":
+        c_cli = (
+            "# Build examples/persistent-columnar-and-elf. Put dictionary on PATH.\n"
+            "# Export a CompactPilot index from unique little-endian uint64 keys.\n"
+            f"dictionary build {keys_file} index.ph"
+        )
+    elif algorithm in {"CompactPilot", "PhString", "PhPrefix"}:
         c_cli = (
             f"# Note: {algorithm} uses the Online SDK / C++17 or Python "
             "runtime API.\n"

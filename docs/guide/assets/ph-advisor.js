@@ -277,7 +277,12 @@
 
     const concurrencyArg = cAlgo === "Chm02" ? "1" : "0";
     let cCli = `PerfectHashCreate ${paths} \\\n  ${cAlgo} ${hash_function} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
-    if (algorithm === "CompactPilot" || algorithm === "PhString" || algorithm === "PhPrefix") {
+    if (lifecycle === "persistent-mmap" && key_domain === "u64-dense") {
+      cCli =
+        "# Build examples/persistent-columnar-and-elf. Put dictionary on PATH.\n" +
+        "# Export a CompactPilot index from unique little-endian uint64 keys.\n" +
+        `dictionary build ${keysFile} index.ph`;
+    } else if (algorithm === "CompactPilot" || algorithm === "PhString" || algorithm === "PhPrefix") {
       cCli = `# Note: ${algorithm} uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\n${cCli}`;
     }
 

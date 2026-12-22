@@ -397,6 +397,16 @@ with tempfile.TemporaryDirectory() as tmp:
               "--RngSeed=2", f"--Seeds=0,0,0,{factor},{factor}",
               hash_name="Mulshrolate4RX", expected_error=0x60040081)
 
+    # Each rotation exhausts one class of 2^17 keys. The last of 24
+    # rotations uses the final unit of work and proves a split is needed.
+    many.write_text("".join(f"{(2 * i + 1) << 14}\n" for i in range(1 << 17)))
+    weights = ",".join(str(int(1 <= n <= 24)) for n in range(32))
+    solve(create, many, root / "last-trial", "--NoFileIo",
+          "--Seeds=0x40000,0,0x0e000e,1,0x2000", "--FixedAttempts=1",
+          "--InitialNumberOfTableResizes=1", "--Rng=Philox43210", "--RngSeed=2",
+          f"--Seed3Byte2MaskCounts={weights}", hash_name="Mulshrolate4RX",
+          expected_draws=(1, 1))
+
     # The final even factor discards all variable bits of the shifted
     # odd product. The first leg also always leaves the high bit alone.
     mixed = root / "Mixed.txt"

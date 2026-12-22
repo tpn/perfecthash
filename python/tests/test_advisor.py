@@ -163,6 +163,20 @@ def test_offline_native_u64(
     assert "run_create_command" in rec.snippets.python_api
 
 
+def test_persistent_dense_u64_export() -> None:
+    # Zero and the first 33 powers of two require 33 projection bits.
+    rec = advise_configuration(
+        answers={"lifecycle": "persistent-mmap", "key_domain": "u64-dense"},
+        key_count=34,
+    )
+    assert rec.algorithm == "CompactPilot"
+    assert "examples/persistent-columnar-and-elf" in rec.snippets.c_cli
+    assert "dictionary build keys/input64.keys index.ph" in rec.snippets.c_cli
+    assert "PerfectHashCreate" not in rec.snippets.c_cli
+    assert "--BinaryOnly" not in rec.snippets.c_cli
+    assert "--algorithm pilot_mphf" in rec.snippets.python_cli
+
+
 def test_offline_sparse_u64_width() -> None:
     rec = advise_configuration(
         answers={"lifecycle": "offline-codegen", "key_domain": "u64-sparse"},
@@ -455,6 +469,10 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        {
+            "answers": {"lifecycle": "persistent-mmap", "key_domain": "u64-dense"},
+            "key_count": 34,
+        },
         {
             "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-sparse"},
             "key_count": 4096,

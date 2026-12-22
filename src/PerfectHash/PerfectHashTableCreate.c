@@ -459,9 +459,8 @@ PhClassForcesCycle(
     )
 {
     ULONG Tag = Trial;
-    ULONG Probe[5];
+    ULONG Probe[5] = { 0, 0, Seeds[2], Seeds[3], Seeds[4] };
 
-    CopyMemory(Probe, Seeds, sizeof(Probe));
     while (Classes) {
         ULONG Zeros = PhTrailingZeros32NonZero(Classes);
         ULONG Size = 0x80000000u >> Zeros;
@@ -505,11 +504,16 @@ PhClassForcesCycle(
                 break;
             }
         }
-        if (!*Remaining) {
-            return FALSE;
-        }
+
+        //
+        // The last complete trial can consume the entire budget.
+        //
+
         if (Choice > 2 * Width) {
             return TRUE;
+        }
+        if (!*Remaining) {
+            return FALSE;
         }
     }
     return FALSE;
@@ -1479,7 +1483,7 @@ ScanEdges:
                                 goto Inconclusive;
                             }
                             Remaining -= Capacity;
-                            ZeroMemory(Parents, Capacity * sizeof(*Parents));
+                            ZeroInline(Parents, Capacity * sizeof(*Parents));
                             ClearParents = FALSE;
                         }
                         if (Split) {

@@ -137,7 +137,7 @@ ReleaseKeysData(
     Keys->Flags.AsULong = 0;
     Keys->State.AsULong = 0;
     Keys->DownsizeBitmap = 0;
-    ZeroStruct(Keys->Stats);
+    ZeroStructInline(Keys->Stats);
 }
 
 PERFECT_HASH_KEYS_RUNDOWN PerfectHashKeysRundown;
