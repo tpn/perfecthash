@@ -24,7 +24,8 @@ export function useBuildSettings(windows) {
   }, []);
 
   // Another tab may have configured this tree since this page opened.
-  const select = (dir, changes, saved = loadSettings(selection)) => {
+  const select = (dir, changes, confirmGenerator = false) => {
+    const saved = loadSettings(selection);
     const next = { ...saved.profiles };
     if (saved.legacy) {
       // Migrate only the last directory. Use the detected runner platform
@@ -34,24 +35,19 @@ export function useBuildSettings(windows) {
     }
     if (changes) {
       const key = buildDirectoryKey(dir, windows);
+      if (confirmGenerator && next[key]?.generator) return;
       next[key] = { ...next[key], ...changes };
     }
-    const updated = { buildDir: dir, profiles: next };
+    // A late Configure result belongs to its original tree. Preserve both
+    // the last persisted directory and the one displayed in this tab.
+    const updated = { buildDir: confirmGenerator ? saved.buildDir : dir, profiles: next };
     saveSettings(updated, Boolean(changes || saved.legacy));
-    setSelection(updated);
-  };
-
-  // Don't overwrite a newer selection while CMake was running.
-  const rememberGenerator = (generator) => {
-    const saved = loadSettings(selection);
-    const key = buildDirectoryKey(buildDir, windows);
-    if (saved.buildDir === buildDir && !saved.profiles[key]?.generator) {
-      select(buildDir, { generator }, saved);
-    }
+    setSelection((current) => confirmGenerator ? { ...updated, buildDir: current.buildDir } : updated);
   };
 
   return {
-    buildDir, settings, buildConfig, rememberGenerator, ...buildLayout(settings, windows),
+    buildDir, settings, buildConfig, ...buildLayout(settings, windows),
+    rememberGenerator: (generator) => select(buildDir, { generator }, true),
     setBuildDir: (dir) => select(dir),
     updateSettings: (changes) => select(buildDir, changes),
     setBuildConfig: (config) => select(buildDir, { config })

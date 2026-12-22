@@ -30,7 +30,7 @@ export default function DeveloperBuild() {
   const { platformInfo, platformError, retryPlatform, windows, pending } = usePlatform();
   const [sourceDir, setSourceDir] = useState(".");
   const {
-    buildDir, setBuildDir, settings, updateSettings, buildConfig,
+    buildDir, setBuildDir, settings, updateSettings, buildConfig, setBuildConfig,
     generator, isMultiConfig, rememberGenerator
   } = useBuildSettings(windows);
   const [installPrefix, setInstallPrefix] = useState(
@@ -283,7 +283,7 @@ export default function DeveloperBuild() {
             Build type
             <select
               value={buildConfig}
-              onChange={(event) => updateSettings({ generator, config: event.target.value })}
+              onChange={(event) => setBuildConfig(event.target.value)}
               disabled={pending || isMultiConfig}
             >
               {buildTypes.map((type) => (
@@ -496,7 +496,7 @@ export default function DeveloperBuild() {
             Build config
             <select
               value={buildConfig}
-              onChange={(event) => updateSettings({ generator, config: event.target.value })}
+              onChange={(event) => setBuildConfig(event.target.value)}
               disabled={pending || !isMultiConfig}
             >
               {buildTypes.map((type) => (
@@ -583,7 +583,7 @@ export default function DeveloperBuild() {
             Build config
             <select
               value={buildConfig}
-              onChange={(event) => updateSettings({ generator, config: event.target.value })}
+              onChange={(event) => setBuildConfig(event.target.value)}
               disabled={pending || !isMultiConfig}
             >
               {buildTypes.map((type) => (

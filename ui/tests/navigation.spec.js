@@ -368,6 +368,7 @@ test("Test and Create use the configuration for the selected build tree", async 
   await generator.selectOption("Ninja Multi-Config");
   await page.getByLabel("Build config").first().selectOption("Release");
   await dir.fill("debug.single");
+  await generator.selectOption("Unix Makefiles");
   await page.getByLabel("Build type").selectOption("Debug");
 
   const preview = other.locator("pre.command-preview").first();
@@ -409,6 +410,11 @@ for (const failure of ["blocked", "quota"]) {
     await expect(page.locator("pre.command-preview").first()).toContainText("new.multi -C Debug");
     await page.getByRole("link", { name: "User" }).click();
     await expect(page.getByTestId("command-preview")).toContainText("new.multi/bin/Debug/PerfectHashCreate");
+    await page.getByRole("link", { name: "Developer" }).click();
+    await page.getByRole("link", { name: "Build", exact: true }).click();
+    await page.getByLabel("Build directory").first().clear();
+    await page.getByRole("link", { name: "User" }).click();
+    await expect(page.getByTestId("command-preview")).toContainText("build/bin/");
   });
 }
 
@@ -420,20 +426,35 @@ test("only a successful Configure confirms the default generator", async ({ page
     route.fulfill({ json: { id: "configure" } })
   );
   let ok = false;
+  let disconnected = false;
   await page.route("**/api/terminal/stream/configure", (route) =>
-    route.fulfill({
+    disconnected ? route.abort() : route.fulfill({
       contentType: "text/event-stream",
       body: `event: status\ndata: {"state":"exit","ok":${ok},"exitCode":${ok ? 0 : 1}}\n\n`
     })
   );
   for (const success of [false, true]) {
     ok = success;
+    disconnected = success;
     await page.goto("/developer/build");
     await page.getByLabel("Build directory").first().fill("external");
+    await page.getByLabel("Build type").selectOption("Debug");
     await page.getByRole("button", { name: "Configure" }).click();
+    if (success) {
+      const reconnect = page.getByRole("button", { name: "Reconnect" });
+      await expect(reconnect).toBeVisible();
+      await page.getByLabel("Build directory").first().fill("another");
+      disconnected = false;
+      await reconnect.click();
+    }
     await expect(page.getByTitle(ok ? "success" : "error")).toBeVisible();
     await page.getByRole("link", { name: "Test", exact: true }).click();
-    await expect(page.getByLabel("Build config")).toBeDisabled({ disabled: ok });
+    await expect(page.getByRole("heading", { name: "CTest" })).toBeVisible();
+    if (success) {
+      await expect(page.getByLabel("Build directory")).toHaveValue("another");
+      await page.getByLabel("Build directory").fill("external");
+    }
+    await expect(page.getByLabel("Build config")).toBeEnabled({ enabled: !ok });
   }
 });
 

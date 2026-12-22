@@ -122,7 +122,9 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
   const onStatusChange = (id, payload) => {
     if (session?.id !== id || (payload.state !== "exit" && !payload.closed)) return;
     if (payload.closed) {
-      interruptCommand();
+      // Reconnecting may still confirm Configure. Bootstrap must never
+      // start its second command after losing the first session.
+      if (session.section !== "configure") interruptCommand();
       return;
     }
     active.current = false;

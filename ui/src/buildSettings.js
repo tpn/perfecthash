@@ -30,5 +30,5 @@ export function saveSettings(selection, profilesChanged) {
       // The browser may have disabled storage or exhausted its quota.
     }
   }
-  localSelection = selection;
+  localSelection = { ...selection, buildDir: selection.buildDir || "build" };
 }
