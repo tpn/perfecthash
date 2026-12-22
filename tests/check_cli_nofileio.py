@@ -265,9 +265,9 @@ with tempfile.TemporaryDirectory() as tmp:
               "--GraphImpl=1", "--AttemptsBeforeTableResize=64",
               "--Rng=Philox43210", "--RngSeed=2", hash_name=name)
 
-    # Both legs present 0x40000000 and 0xc0000000 to an odd final
-    # factor. Each leg permutes the pair, forcing a loop or repeated
-    # undirected edge unless the two banks are disjoint.
+    # Each leg can only select 0x40000000 or 0xc0000000 before
+    # the vertex shift. Two edges on two vertices force a cycle.
+    # At least one leg separates the keys in disjoint banks.
     orbit = root / "Orbit.txt"
     cases = (
         ("XorShiftMultiplyRX", "0,0,0x010100", 0x7fffffff, 0x80000000, 1),
@@ -276,12 +276,38 @@ with tempfile.TemporaryDirectory() as tmp:
         ("Mulshrolate4RX", "1,1,0x010100", 0x80000000, 0x80000001, 1),
         ("MultiplyXorShiftMultiplyRX", "2,2,0x040400", 0x22222222, 0x66666666, 1),
         ("Mulshrolate4RX", "2,6,0x202000", 0x20000000, 0x60000000, 1),
+        ("Mulshrolate4RX", "1,1,0x010200,2", 0x80000000, 0x80000001, 1),
+        ("Mulshrolate4RX", "0,2,0x012000", 0x40000000, 0xc0000000, 1),
+        ("Mulshrolate4RX", "1,2,0x012000", 0x40000000, 0xc0000000, 1),
     )
     for case, (name, seeds, first, second, attempts) in enumerate(cases):
         orbit.write_text(f"{first:#x}\n{second:#x}\n")
         solve(create, orbit, root / f"orbit-{case}", "--NoFileIo",
               f"--Seeds={seeds}", f"--FixedAttempts={attempts}",
               hash_name=name, expected_draws=(attempts, attempts))
+
+    # Rotating a copy of the pair right once puts the second leg
+    # in a different class. GraphImpl 1 requires the classic graph.
+    orbit.write_text("0x40000000\n0xc0000000\n")
+    solve(create, orbit, root / "different-classes", "--NoFileIo",
+          "--Seeds=1,1,0x012000", "--GraphImpl=1", "--FixedAttempts=1",
+          hash_name="Mulshrolate4RX", expected_draws=(1, 1))
+
+    # An even product compensates for the extra shift. An odd
+    # opposite leg includes the fixed endpoint, and two even factors
+    # would create parallel edges. Check both orders and key widths.
+    for width in (32, 64):
+        high = 1 << (width - 2)
+        orbit.write_text(f"{high:#x}\n{3 * high:#x}\n")
+        native = ["--DisableImplicitKeyDownsizing"] if width == 64 else []
+        for seeds in ("2,0,0x1e1f", "0,2,0x1f1e", "4,0,0x1f1e"):
+            solve(create, orbit, root / f"scaled-{width}-{seeds}",
+                  "--NoFileIo", *native, f"--Seeds={seeds}",
+                  "--MaxNumberOfTableResizes=0", "--FixedAttempts=1",
+                  expected_draws=(1, 1))
+        solve(create, orbit, root / f"separate-{width}", "--NoFileIo",
+              *native, "--Seeds=2,0,0x1d1f", "--FixedAttempts=1",
+              "--MaxNumberOfTableResizes=0", expected_draws=(1, 1))
 
     # The final even factor discards all variable bits of the shifted
     # odd product. The first leg also always leaves the high bit alone.

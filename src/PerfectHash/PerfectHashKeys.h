@@ -107,8 +107,8 @@ PhSaturatesOrbit(
 
 static
 inline
-BOOLEAN
-PhHasCompleteOrbit(
+ULONG
+PhLargestCompleteOrbit(
     _In_ const VOID *Array,
     _In_ ULONGLONG Count,
     _In_ BOOLEAN Native
@@ -117,16 +117,21 @@ PhHasCompleteOrbit(
     ULONGLONG Index;
     ULONG Counts[64] = { 0 };
     ULONG HighBit = Native ? 63 : 31;
+    ULONG Largest = 0;
     ULONGLONG Key;
 
     for (Index = 0; Index < Count; Index++) {
         Key = Native ? ((const ULONGLONG *)Array)[Index] :
                        ((const ULONG *)Array)[Index];
         if (PhSaturatesOrbit(Key, HighBit, Counts)) {
-            return TRUE;
+            ULONG Size = Counts[PhTrailingZeros64NonZero(Key)];
+
+            if (Size > Largest) {
+                Largest = Size;
+            }
         }
     }
-    return FALSE;
+    return Largest;
 }
 
 #endif // PH_CUDA

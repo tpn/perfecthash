@@ -83,15 +83,24 @@ OutputCompiledKeyMacros(
         OUTPUT_STRING(Upper);
         OUTPUT_RAW("_KEY_DOWNSIZE_BITMAP 0x");
         OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("ULL\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((CPHDKEY)ExtractBits64(Key, 0x");
+        OUTPUT_RAW("ULL\n");
+    }
+
+    //
+    // The cast must retain this table's width even if a subsequent include
+    // rebinds CPHDKEY before the caller expands the macro.
+    //
+
+    OUTPUT_RAW("#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((");
+    OUTPUT_STRING(&NtTypeNames[Keys->KeySizeType]);
+    if (KeysWereDownsized(Keys)) {
+        OUTPUT_RAW(")ExtractBits64(Key, 0x");
         OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
         OUTPUT_RAW("ULL))\n");
     } else {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((CPHDKEY)(Key))\n");
+        OUTPUT_RAW(")(Key))\n");
     }
 
     OUTPUT_RAW("#define ");

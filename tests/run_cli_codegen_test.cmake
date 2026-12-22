@@ -192,23 +192,39 @@ if(CMAKE_HOST_WIN32)
   list(APPEND configure_options "-DCMAKE_POLICY_DEFAULT_CMP0092=NEW")
 endif()
 if(DEFINED TEST_KEY_MODE)
-  list(APPEND configure_options "-DCMAKE_CUDA_COMPILER=NOTFOUND")
-  list(FIND flags_list "--IndexOnly" index_only)
-  if(NOT index_only EQUAL -1)
-    # Generate a sibling with identical key types and value routines.
-    set(full_input "${TEST_OUTPUT}/F.txt")
-    configure_file("${input}" "${full_input}" COPYONLY)
-    file(TO_NATIVE_PATH "${full_input}" full_keys)
-    list(REMOVE_ITEM flags_list "--IndexOnly")
+  # Use one projected fixture for the other languages. Its keys need
+  # the high word and its source is in reverse order with comments.
+  if(TEST_KEY_MODE STREQUAL "downsized" AND
+     table_name MATCHES "_MultiplyShiftRX_" AND TEST_FLAGS MATCHES "--UseFastRange")
+    set(check_projected_text TRUE)
+    list(APPEND configure_options "-DCHECK_PROJECTED_TEXT=ON")
     execute_process(
-      COMMAND "${test_exe_native}" "${full_keys}" "${test_output_native}"
-              ${args_list} ${flags_list}
+      COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/check_projected_text_codegen.py"
+              "${input}" "${gen_dir}" "${TEST_CARGO}"
       COMMAND_ERROR_IS_FATAL ANY
     )
-    file(GLOB full_project "${TEST_OUTPUT}/F_*/CMakeLists.txt")
-    get_filename_component(full_dir "${full_project}" DIRECTORY)
-    get_filename_component(full_table "${full_dir}" NAME)
-    list(APPEND configure_options "-DTEST_FULL_TABLE=${full_table}")
+  else()
+    list(APPEND configure_options "-DCMAKE_CUDA_COMPILER=NOTFOUND")
+  endif()
+  list(FIND flags_list "--IndexOnly" index_only)
+  if(NOT index_only EQUAL -1)
+    # Both full tables expose the same keys. Only the native sibling
+    # needs a 64-bit working key. Its directory has a Native64 suffix.
+    list(REMOVE_ITEM flags_list "--IndexOnly")
+    foreach(prefix F N)
+      set(full_input "${TEST_OUTPUT}/${prefix}.txt")
+      configure_file("${input}" "${full_input}" COPYONLY)
+      file(TO_NATIVE_PATH "${full_input}" full_keys)
+      if(prefix STREQUAL "N")
+        list(APPEND flags_list "--DisableImplicitKeyDownsizing")
+      endif()
+      execute_process(
+        COMMAND "${test_exe_native}" "${full_keys}" "${test_output_native}"
+                ${args_list} ${flags_list}
+        COMMAND_ERROR_IS_FATAL ANY
+      )
+    endforeach()
+    list(APPEND configure_options "-DCHECK_MIXED_HEADERS=ON")
   endif()
   set(original_unsorted ULONG)
   set(original_byte BYTE)
@@ -283,7 +299,7 @@ if(TEST_BATCH_ONLY)
   return()
 endif()
 
-if(DEFINED TEST_KEY_MODE)
+if(DEFINED TEST_KEY_MODE AND NOT check_projected_text)
   list(APPEND build_command --target SelfTest OmitKeys CheckUnity
        "Test_${table_name}" "Unity_${table_name}"
        "BenchmarkIndex_${table_name}")
@@ -759,8 +775,7 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "Generated test executable failed with exit code ${result}")
 endif()
 
-if(DEFINED TEST_KEY_MODE)
-  # Text cases target the compiled C interface and its standalone equivalent.
+if(DEFINED TEST_KEY_MODE AND NOT check_projected_text)
   return()
 endif()
 
@@ -837,6 +852,11 @@ if(NOT cuda_test_path STREQUAL "")
     message(STATUS "stderr: ${stderr}")
     message(FATAL_ERROR "CUDA test failed with exit code ${result}")
   endif()
+endif()
+
+if(check_projected_text)
+  # The independent fixture already exercised Python and optional Rust.
+  return()
 endif()
 
 file(GLOB test_python "${gen_dir}/test_*.py")

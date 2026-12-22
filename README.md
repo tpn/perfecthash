@@ -413,7 +413,10 @@ cmake --build build
 
 Unit tests and CLI integration tests are available via CTest.  They require a
 build with tests enabled and use the `keys/HologramWorld-31016.keys` fixture.
-The codegen tests require `cargo` (from the Rust toolchain) to be available.
+The full codegen suite requires `cargo` from the Rust toolchain. A 64-bit
+projected text fixture checks member ranks in Python and C++, and in Rust when
+`cargo` is available. It also checks the generated CUDA key data and runs
+the generated CUDA test when CUDA is detected.
 
 Offline Chm01 tables with a 32-bit working key include a SystemVerilog module
 (`<TableName>.sv`) and a C++23 Verilator scoreboard (`<TableName>_SvTest.cpp`).

@@ -412,40 +412,78 @@ PhFinalProductIsFixed(
 }
 
 //
-// Count edges whose two inputs to the final odd multipliers have
-// the same lowest set bit. Both endpoints then come from the same
-// bounded class. This also holds for even first multipliers, which
-// may have mapped multiple keys to the same pair of inputs.
+// Return the lowest set bit before the common vertex shift. A free
+// odd factor preserves it. Before a rotation or XOR shift by S, this
+// argument requires at least S trailing zeros, so none of the free
+// product bits can move below the shifted low bit. Zero contributes
+// no evidence when the class varies or the product vanishes.
+//
+
+static
+ULONG
+PhProductClass(
+    _In_ ULONG Key,
+    _In_ ULONG Initial,
+    _In_ ULONG Shift,
+    _In_ ULONG Final,
+    _In_ BOOLEAN XorShift
+    )
+{
+    ULONG Word;
+
+    if (Initial) {
+        Word = Key * Initial;
+    } else if (Key & ((1u << Shift) - 1u)) {
+        return 0;
+    } else {
+        Word = Key;
+    }
+    if (XorShift) {
+        Word ^= Word >> Shift;
+    } else {
+        Word = RotateRight32(Word, Shift);
+    }
+    if (Final) {
+        Word *= Final;
+    }
+    return Word & (0u - Word);
+}
+
+//
+// Count edges confined to a single class after both products. Both
+// endpoints then draw from the same bounded set of vertices, even
+// if repeated products map multiple keys to the same pair.
 //
 
 static
 BOOLEAN
 PhHasTransformedOrbit(
     _In_ PPERFECT_HASH_KEYS Keys,
-    _In_ ULONG Multiplier1,
-    _In_ ULONG Multiplier2,
-    _In_ ULONG Shift1,
-    _In_ ULONG Shift2,
-    _In_ BOOLEAN XorShift
+    _In_reads_(5) const ULONG *Seeds,
+    _In_ BOOLEAN TwoMultiplies,
+    _In_ BOOLEAN XorShift,
+    _In_ BOOLEAN NormalizedOnly
     )
 {
     ULONG Index;
     ULONG Counts[32] = { 0 };
     PULONG Words = (PULONG)Keys->KeyArrayBaseAddress;
+    ULONG Initial1 = TwoMultiplies ? Seeds[0] : 1;
+    ULONG Initial2 = TwoMultiplies ? Seeds[1] : 1;
+    ULONG Shift1 = (Seeds[2] >> 8) & 31u;
+    ULONG Shift2 = (Seeds[2] >> 16) & 31u;
+    ULONG Final1 = TwoMultiplies ? Seeds[3] : Seeds[0];
+    ULONG Final2 = TwoMultiplies ? Seeds[4] : Seeds[1];
 
+    if (!NormalizedOnly && !(Initial1 && Initial2 && Final1 && Final2)) {
+        return FALSE;
+    }
     for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
-        ULONG Word1 = Words[Index] * Multiplier1;
-        ULONG Word2 = Words[Index] * Multiplier2;
+        ULONG Key = Words[Index];
+        ULONG Bit1 = PhProductClass(Key, Initial1, Shift1, Final1, XorShift);
+        ULONG Bit2 = PhProductClass(Key, Initial2, Shift2, Final2, XorShift);
 
-        if (XorShift) {
-            Word1 ^= Word1 >> Shift1;
-            Word2 ^= Word2 >> Shift2;
-        } else {
-            Word1 = RotateRight32(Word1, Shift1);
-            Word2 = RotateRight32(Word2, Shift2);
-        }
-        if ((Word1 & (0u - Word1)) == (Word2 & (0u - Word2)) &&
-            PhSaturatesOrbit(Word1, 31, Counts)) {
+        if (Bit1 == Bit2 && PhSaturatesOrbit(Bit1, 31, Counts)) {
             return TRUE;
         }
     }
@@ -491,6 +529,8 @@ PhSeedsForceCycle(
     CHM01_NATIVE_HASH NativeHash;
     BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
     BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
+    ULONG PairedKeys = 0;
+    ULONG EvenShift = 0;
     ULARGE_INTEGER Pair;
     ULONG Cap = Context->FixedAttempts ?
                 Context->FixedAttempts : Context->MaxAttempts;
@@ -659,9 +699,11 @@ PhSeedsForceCycle(
     if (!Split && !Keys->State.HasNewProjection &&
         HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
         (BothOdd || (NormalizedOnly && TwoMultiplies))) {
-        HasCompleteOrbit = PhHasCompleteOrbit(Keys->KeyArrayBaseAddress,
-                                              Keys->NumberOfKeys.LowPart,
-                                              Native);
+        HasCompleteOrbit = (
+            PhLargestCompleteOrbit(Keys->KeyArrayBaseAddress,
+                                   Keys->NumberOfKeys.LowPart,
+                                   Native) != 0
+        );
     }
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
         if (!Split && BothOdd && HasCompleteOrbit) {
@@ -683,47 +725,25 @@ PhSeedsForceCycle(
         FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
         SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
 
-        if (!Split && First && Second) {
-            BOOLEAN FinalOdd = (TwoMultiplies ?
-                (((Values[3] & 1u) || (!Values[3] && NormalizedOnly)) &&
-                 ((Values[4] & 1u) || (!Values[4] && NormalizedOnly))) :
-                BothOdd
-            );
+        if (!Split && First && Second && (TwoMultiplies || XorShift) &&
+            PhHasTransformedOrbit(Keys,
+                                  Values,
+                                  TwoMultiplies,
+                                  XorShift,
+                                  NormalizedOnly)) {
+            return TRUE;
+        }
 
-            //
-            // XorShiftMultiplyRX starts with the key itself. With two
-            // products, the first factor on each leg must be pinned.
-            //
+        //
+        // The original class also suffices when both legs apply
+        // identical transforms after their first odd multipliers.
+        //
 
-            if (FinalOdd &&
-                (TwoMultiplies ? (Values[0] && Values[1]) : XorShift) &&
-                PhHasTransformedOrbit(Keys,
-                                      TwoMultiplies ? Values[0] : 1,
-                                      TwoMultiplies ? Values[1] : 1,
-                                      First & 31u,
-                                      Second & 31u,
-                                      XorShift)) {
-                return TRUE;
-            }
-
-            //
-            // The original class also suffices when every step after
-            // the first multiplier is shared. With zero rotation the
-            // final multipliers can differ if both are odd.
-            //
-
-            if (BothOdd && HasCompleteOrbit &&
-                ((First ^ Second) & 31u) == 0 &&
-                HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
-                if (TwoMultiplies && !XorShift && !(First & 31u)) {
-                    if (FinalOdd) {
-                        return TRUE;
-                    }
-                } else if (!TwoMultiplies ||
-                           (Values[3] && Values[3] == Values[4])) {
-                    return TRUE;
-                }
-            }
+        if (!Split && First && Second && BothOdd && HasCompleteOrbit &&
+            ((First ^ Second) & 31u) == 0 &&
+            HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
+            (!TwoMultiplies || (Values[3] && Values[3] == Values[4]))) {
+            return TRUE;
         }
     }
 
@@ -757,6 +777,22 @@ PhSeedsForceCycle(
 
     FirstFree = (!FirstErased && !Values[0]);
     SecondFree = (!SecondErased && !Values[1]);
+    //
+    // With one pinned even multiplier a complete class of at least
+    // two keys contains a pair differing only in the top bit. The
+    // other multiplier must be odd or both edges are identical.
+    // Retain the largest class for the independent shift trials.
+    //
+
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
+        FirstFree != SecondFree && !((Values[0] | Values[1]) & 1u) &&
+        (!Keys->State.HasNewProjection || HasCompleteOrbit)) {
+        EvenShift = PhTrailingZeros32NonZero(Values[0] | Values[1]);
+        PairedKeys = PhLargestCompleteOrbit(Keys->KeyArrayBaseAddress,
+                                             Keys->NumberOfKeys.LowPart,
+                                             Native);
+    }
+
     if (FirstFree || SecondFree) {
         if (TwoMultiplies) {
             //
@@ -971,6 +1007,34 @@ PhSeedsForceCycle(
                     ULONG Max1 = TrialMask & (~0u >> Shift1);
                     ULONG Max2 = TrialMask & (~0u >> Shift2);
                     ULONGLONG Vertices;
+
+                    //
+                    // An even product covers at most half the class.
+                    // If the other leg also loses the top bit or has
+                    // fewer vertices than keys, neither layout works.
+                    // In a common bank a compensating shift makes the
+                    // even leg a subset of the odd leg. If the even
+                    // factor erases the class entirely, zero overlaps
+                    // only when the odd leg covers the whole range.
+                    //
+
+                    if (PairedKeys > 1) {
+                        ULONG OddCount = FirstFree ? Shift1 : Shift2;
+                        ULONG EvenCount = FirstFree ? Shift2 : Shift1;
+                        ULONG Scale = 1u << EvenShift;
+                        ULONGLONG RangeSize = 1ULL << (32 - OddCount);
+
+                        if (RangeSize > TrialMask + 1ULL ||
+                            RangeSize < PairedKeys) {
+                            continue;
+                        }
+                        if (!Split &&
+                            ((PairedKeys >= Scale &&
+                              EvenCount == OddCount + EvenShift) ||
+                             (PairedKeys < Scale && RangeSize == PairedKeys))) {
+                            continue;
+                        }
+                    }
 
                     //
                     // A classic graph shares the larger vertex range.

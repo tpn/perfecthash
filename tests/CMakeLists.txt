@@ -1193,6 +1193,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             COMMAND ${CMAKE_COMMAND}
                 -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
                 -DTEST_KEY_MODE=${mode}
+                -DTEST_CARGO=${CARGO_EXECUTABLE}
                 -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/t-${tag}
                 -DTEST_ARGS=Chm01|${hash}|And|1
                 -DTEST_FLAGS=${flags}

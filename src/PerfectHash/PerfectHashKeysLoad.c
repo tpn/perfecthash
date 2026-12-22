@@ -1420,9 +1420,11 @@ Return Value:
                              DownsizedKeyArray);
 
         if (PopCount > 32 && Rtl->PopulationCount64(Projection) == 32) {
-            HasCompleteOrbit = PhHasCompleteOrbit(DownsizedKeyArray,
-                                                  NumberOfKeys,
-                                                  FALSE);
+            HasCompleteOrbit = (
+                PhLargestCompleteOrbit(DownsizedKeyArray,
+                                       NumberOfKeys,
+                                       FALSE) != 0
+            );
         }
 
         //
