@@ -614,6 +614,16 @@ with tempfile.TemporaryDirectory() as tmp:
               "--AttemptsBeforeTableResize=2", "--MaxNumberOfTableResizes=0",
               hash_name=f"MultiplyShift{suffix}", expected_error=0x60040082)
 
+    # The sparse component map would exceed 64 MiB. In the ordinary
+    # graph 524288 and 1572864 form a two-edge cycle. In disjoint
+    # banks the first vertex is unique for every key.
+    dense = root / "Dense.txt"
+    with dense.open("w", encoding="ascii") as stream:
+        stream.writelines(f"{key}\n" for key in range(1, 2_000_001))
+    solve(create, dense, root / "dense-split", "--NoFileIo",
+          "--Seeds=1,3,8224", "--FixedAttempts=1",
+          "--MaxNumberOfTableResizes=0", expected_draws=(1, 1))
+
     # The 16-vertex graph can draw shifts through 28. Only the
     # split graph can draw 29 and separate the two second vertices.
     pinned_keys.write_text("0x01000000\n0x81000000\n")

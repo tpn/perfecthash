@@ -250,6 +250,31 @@ PhPinnedVertexRoot(
 }
 
 //
+// A dense map needs just a parent per vertex. Zero denotes a root.
+// Store the parent plus one so vertex zero remains addressable.
+//
+
+static
+ULONG
+PhDenseVertexRoot(
+    _Inout_ PULONG Parents,
+    _In_ ULONG Vertex
+    )
+{
+    ULONG Parent;
+
+    while (Parents[Vertex]) {
+        Parent = Parents[Vertex] - 1;
+        if (!Parents[Parent]) {
+            return Parent;
+        }
+        Parents[Vertex] = Parents[Parent];
+        Vertex = Parents[Vertex] - 1;
+    }
+    return Vertex;
+}
+
+//
 // A complete trailing-zero class forces a cycle when both products
 // cover the same set and the remaining transforms are identical.
 // Leave the ordinary graph available when the seed search can break
@@ -276,6 +301,9 @@ PhSeedsForceCycle(
     PULONG Words;
     PULONGLONG WideWords;
     PPINNED_VERTEX Nodes = NULL;
+    PULONG Parents = NULL;
+    ULONG VertexCount = 0;
+    ULONG Range = 0;
     ULONG Capacity = 0;
     ULONG MaxEdges = 0;
     BOOLEAN TrackEdges;
@@ -636,6 +664,7 @@ PhSeedsForceCycle(
         }
 
         Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
+        VertexCount = 1u << Bits;
         if (Split) {
             Bits--;
         }
@@ -781,6 +810,9 @@ PhSeedsForceCycle(
 
 ScanEdges:
 
+            if (Parents) {
+                ZeroMemory(Parents, Capacity * sizeof(*Parents));
+            }
             Fixed = 0;
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
                 ULONGLONG Key = Native ? WideWords[Index] : Words[Index];
@@ -805,15 +837,30 @@ ScanEdges:
                     } else {
                         Pair.QuadPart = Hash(Word, Values, TrialMask);
                     }
-                    if (Split) {
-                        Pair.HighPart |= 0x80000000u;
-                    } else if (Pair.LowPart == Pair.HighPart) {
+                    if (!Split && Pair.LowPart == Pair.HighPart) {
                         break;
                     }
-                    if (Nodes) {
+                    if (Parents && Pair.LowPart < Range &&
+                        Pair.HighPart < Range) {
                         ULONG A;
                         ULONG B;
 
+                        if (Split) {
+                            Pair.HighPart += Range;
+                        }
+                        A = PhDenseVertexRoot(Parents, Pair.LowPart);
+                        B = PhDenseVertexRoot(Parents, Pair.HighPart);
+                        if (A == B) {
+                            break;
+                        }
+                        Parents[A] = B + 1;
+                    } else if (Nodes) {
+                        ULONG A;
+                        ULONG B;
+
+                        if (Split) {
+                            Pair.HighPart |= 0x80000000u;
+                        }
                         A = PhPinnedVertexRoot(Nodes,
                                                Capacity,
                                                Trial,
@@ -836,9 +883,11 @@ ScanEdges:
                 //
                 // Reserve two endpoints per fixed edge plus probing
                 // space. Reuse the map for subsequent shift pairs.
-                // Cap the optional map independently of the input
-                // size. Without scratch, check self-loops here and
-                // leave longer cycles to the bounded graph solver.
+                // If the sparse map would exceed its budget, use a
+                // dense parent array. For larger graphs, check the
+                // subgraph that fits, with equal room in both banks.
+                // A cycle found there is conclusive. Leave any other
+                // cycles to the bounded solver. Always test self-loops.
                 //
 
                 if (Nodes) {
@@ -849,6 +898,16 @@ ScanEdges:
                     Nodes = Allocator->Vtbl->Calloc(Allocator,
                                                     Capacity,
                                                     sizeof(*Nodes));
+                } else {
+                    Capacity = MAX_PINNED_VERTEX_BYTES / sizeof(*Parents);
+                    if (VertexCount < Capacity) {
+                        Capacity = VertexCount;
+                    }
+                    Range = Split ? Capacity >> 1 : Capacity;
+                    Parents = Allocator->Vtbl->Malloc(
+                        Allocator,
+                        Capacity * sizeof(*Parents)
+                    );
                 }
                 MaxEdges = Fixed;
                 TrackEdges = (Nodes != NULL);
@@ -862,6 +921,9 @@ ScanEdges:
     }
 
 End:
+    if (Parents) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&Parents));
+    }
     if (Nodes) {
         Allocator->Vtbl->FreePointer(Allocator, PPV(&Nodes));
     }

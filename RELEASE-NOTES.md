@@ -165,6 +165,9 @@
   made on a 4 KiB system can write CSV rows on a larger-page kernel.
 - Creation ignores cached And table sizes that would leave fewer edges
   than keys after the key set grows.
+- Generated C `IndexBsearch` compares the original full-width key and
+  returns `(CPHINDEX)-1` for a miss. Check for this value before indexing
+  a payload array.
 - CMake now honors explicit `-mcpu` and `-march` flags in C and C++ builds.
   This prevents the default `-march=native` from enabling instructions
   unavailable on the target CPU when building on a different machine.
