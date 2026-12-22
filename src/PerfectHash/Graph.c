@@ -934,6 +934,17 @@ Return Value:
                    GraphRetainsCpuWinner(Context));
 
     //
+    // Reset and seed generation follow reservation. Avoid hashing
+    // the whole key set if the timed draw expired during that work.
+    //
+
+    if (TimedSearch &&
+        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+        PerfectHashContextExpireSolve(Context);
+        return PH_S_GRAPH_SOLVING_STOPPED;
+    }
+
+    //
     // Attempt to add all the keys to the graph.
     //
 
