@@ -29,6 +29,13 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 - **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](algorithms.qmd)).
 - **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
 
+When you pin seeds with `--Seeds` for a text input, the solver can select a
+bipartite graph if it detects that the seeds force a cycle in the classic
+graph. This check is conservative. If the search exhausts its attempt
+budget, try `--UseBipartiteGraph` explicitly or relax the seed constraints.
+Use `--FixedAttempts` on its own or set bounds with `--MinAttempts` and
+`--MaxAttempts`.
+
 ## Output modes
 
 The default output includes `_Unity.c` for the six curated hashes. [Native 64-bit Chm01](key-widths.qmd#sec-native-offline) targets compiled C. In this mode the generator omits the language-specific C++ header, Rust, Python and CUDA outputs, and `--BinaryOnly` is unavailable.

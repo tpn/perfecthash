@@ -317,6 +317,20 @@ with tempfile.TemporaryDirectory() as tmp:
               f"--Seeds={seeds}", "--MaxNumberOfTableResizes=0",
               hash_name="Mulshrolate4RX", expected_draws=(1, 1))
 
+    # A pinned final factor can erase one leg even when both
+    # initial factors are free. A pinned odd product can also
+    # disappear after rotation and the common shift.
+    for name, seeds in (
+        ("Mulshrolate4RX", "0,4,0x20021d,1,0"),
+        ("Mulshrolate4RX", "4,0,0x02201d,0,1"),
+        ("Mulshrolate2RX", "0,1,0x03021d"),
+        ("Mulshrolate2RX", "1,0,0x02031d"),
+        ("Mulshrolate4RX", "0,0,0x03021d,1,1"),
+    ):
+        solve(create, orbit, root / f"collapse-{seeds}", "--NoFileIo",
+              f"--Seeds={seeds}", "--MaxAttempts=1",
+              hash_name=name, expected_draws=(1, 1))
+
     # The even products either all reach zero after the common shift
     # or fill a subset of the four vertices used by the other leg.
     orbit.write_text("0x20000000\n0x60000000\n0xa0000000\n0xe0000000\n")
@@ -330,6 +344,16 @@ with tempfile.TemporaryDirectory() as tmp:
         solve(create, orbit, root / f"disjoint-{name}", "--NoFileIo",
               f"--Seeds=0,2,0x01011c{suffix}", "--MaxAttempts=1",
               "--GraphImpl=1", hash_name=name, expected_draws=(1, 1))
+
+    # The vertex sets alone allow a forest. Every relative pairing
+    # of the products still makes a cycle in the shared bank.
+    for name, seeds in (
+        ("Mulshrolate4RX", "7,0,0x03041c,4,3"),
+        ("MultiplyXorShiftMultiplyRX", "3,0,0x03031c,2,3"),
+    ):
+        solve(create, orbit, root / f"pairings-{name}", "--NoFileIo",
+              f"--Seeds={seeds}", "--MaxAttempts=1",
+              hash_name=name, expected_draws=(1, 1))
 
     # An even product compensates for the extra shift. An odd
     # opposite leg includes the fixed endpoint, and two even factors

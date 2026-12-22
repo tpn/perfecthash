@@ -1072,6 +1072,8 @@ Return Value:
 
     E_POINTER - One or more mandatory parameters were NULL pointers.
 
+    E_INVALIDARG - An argument was missing or too long.
+
     PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS - Invalid number of arguments.
 
     PH_E_INVALID_ALGORITHM_ID - Invalid algorithm ID.
@@ -1165,6 +1167,10 @@ Return Value:
 
     if (!ValidNumberOfArguments) {
         return PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS;
+    }
+
+    if (!PhCreateArgumentsFit(NumberOfArguments, ArgvW)) {
+        return E_INVALIDARG;
     }
 
     //

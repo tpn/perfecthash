@@ -18,7 +18,9 @@ Abstract:
 #include "@PROJECT_NAME@_CppHeaderOnly.hpp"
 
 int
-main(void)
+main(
+    void
+    )
 {
     namespace Table = perfecthash::generated::@PROJECT_NAME@;
     std::size_t Rank;
@@ -79,7 +81,9 @@ typedef PCPHDKEY PPROJECTED_KEY;
 #endif
 
 int
-main(void)
+main(
+    void
+    )
 {
     PCOMPILED_PERFECT_HASH_TABLE_INDEX IndexBsearch;
     CPHINDEX Index;
@@ -130,7 +134,9 @@ main(void)
 #include "@PROJECT_NAME@_Unity.c"
 
 int
-main(void)
+main(
+    void
+    )
 {
     size_t Index;
     static uint32_t Indices[NUMBER_OF_KEYS];

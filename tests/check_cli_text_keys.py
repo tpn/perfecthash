@@ -4,6 +4,7 @@
 """Check text loading through both native CLIs and the emitted C key arrays."""
 
 import csv
+import ctypes
 import re
 import shutil
 import struct
@@ -13,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 
+E_INVALIDARG = 0x80070057
 PH_E_NUM_KEYS_IS_ZERO = 0xE004020B
 PH_E_KEYS_FILE_SIZE_NOT_MULTIPLE_OF_KEY_SIZE = 0xE004020F
 PH_E_DUPLICATE_KEYS_DETECTED = 0xE0040211
@@ -161,6 +163,34 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         raise AssertionError(f"Incorrect text bulk selection: {rows}")
     solve(bulk, keys, root / "bulk4", "--TextKeys", "--KeySizeInBytes=4",
           "--NoFileIo", error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
+
+    # The wide input between two 32-bit files must use native hashing
+    # without changing how the next file is loaded.
+    (keys / "C.txt").write_bytes(b"5\n7\n11\n13\n")
+    rows = solve(bulk, keys, root / "mixed-native", "--TextKeys",
+                 "--DisableImplicitKeyDownsizing", "--NoFileIo")
+    if rows != [("A", 3), ("B", 5), ("C", 4)]:
+        raise AssertionError(f"Incorrect mixed-width selection {rows}")
+    solve(bulk, keys, root / "bulk4-no-csv", "--TextKeys", "--KeySizeInBytes=4",
+          "--DisableCsvOutputFile", "--NoFileIo",
+          error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
+
+    # A 16-bit byte count would wrap to the existing path or flag.
+    # Windows limits the entire command line before it reaches the CLI.
+    if sys.platform != "win32":
+        suffix = "x" * (65536 // ctypes.sizeof(ctypes.c_wchar))
+        output = root / "long-args"
+        output.mkdir()
+        for exe, path in ((bulk, keys), (create, keys / "A.txt")):
+            for index in (1, 2, 3, 7):
+                args = [exe, path, output, "Chm01", "MultiplyShiftR", "And",
+                        "1", "--Quiet", "--NoFileIo"]
+                if exe == bulk:
+                    args.append("--TextKeys")
+                args[index] = str(args[index]) + suffix
+                result = subprocess.run(args, timeout=60, capture_output=True)
+                if result.returncode != (E_INVALIDARG & 0xff) or any(output.iterdir()):
+                    raise AssertionError(f"{exe} mishandled long argument {index}")
 
     # A.txt and A.TXT can coexist only on case-sensitive filesystems.
     for index, (first, second) in enumerate((

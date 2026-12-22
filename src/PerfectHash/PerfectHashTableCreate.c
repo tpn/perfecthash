@@ -361,50 +361,143 @@ PhPinnedVertexRoot(
 }
 
 //
-// A free odd multiplier permutes each complete class. Even when both
-// endpoints vary, their two sets are therefore fixed. Count the union
-// with a representative multiplier of one. Each class uses its own
-// trial number above the 32 * 32 shift pairs reserved by the edge scan.
+// On a complete class of N keys, multiplying all inputs by an odd
+// value only reorders them. Fix one leg and try the N possible odd
+// factors on the free leg to cover all relative pairings. Bound the
+// quadratic scan at 64 keys. For larger classes use the linear bound
+// on distinct vertices, which is independent of the pairing.
+//
+
+#define MAX_EXACT_CLASS_SIZE 64u
+
+static
+BOOLEAN
+PhClassMayPeel(
+    _Inout_updates_(Capacity) PPINNED_VERTEX Nodes,
+    _In_ ULONG Capacity,
+    _Inout_ PULONG Tag,
+    _In_ ULONG Zeros,
+    _In_ PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash,
+    _Inout_updates_(5) PULONG Probe,
+    _In_ ULONG FreeLeg,
+    _In_ BOOLEAN Split
+    )
+{
+    ULONG Size = 0x80000000u >> Zeros;
+    ULONG Multiplier = Probe[FreeLeg];
+    BOOLEAN Exact = Size <= MAX_EXACT_CLASS_SIZE;
+    ULONG Choices = Exact ? Size : 1;
+    ULONG Choice;
+
+    for (Choice = 0; Choice < Choices; Choice++) {
+        ULONG Occupied = 0;
+        ULONG Index;
+
+        *Tag += 32 * 32;
+        Probe[FreeLeg] = Multiplier * (2u * Choice + 1u);
+        for (Index = 0; Index < Size; Index++) {
+            ULONG Key = ((2u * Index) + 1u) << Zeros;
+            ULARGE_INTEGER Pair;
+            ULONG A;
+            ULONG B;
+
+            Pair.QuadPart = Hash(Key, Probe, ~0u);
+            if (Split) {
+                Pair.HighPart |= 0x80000000u;
+            }
+            A = PhPinnedVertexRoot(Nodes, Capacity, *Tag, Pair.LowPart,
+                                   &Occupied);
+            B = PhPinnedVertexRoot(Nodes, Capacity, *Tag, Pair.HighPart,
+                                   &Occupied);
+            if (!Exact) {
+                if (Occupied > Size) {
+                    return TRUE;
+                }
+            } else if (A == B) {
+                break;
+            } else {
+                Nodes[A].Parent = B;
+            }
+        }
+        if (Exact && Index == Size) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
+// An odd factor permutes the whole input class. A factor with S
+// trailing zeros visits the same set as 2^S, including the zero
+// product once S reaches the remaining word width. Test each set
+// once. Two even factors always collapse a top-bit pair.
+//
+// Reserve trial numbers 1 through 1024 for the fixed-edge scans.
+// Each class and multiplier choice uses a fresh tag above them.
 //
 
 static
 BOOLEAN
-PhClassFillsVertices(
+PhClassForcesCycle(
     _Inout_updates_(Capacity) PPINNED_VERTEX Nodes,
     _In_ ULONG Capacity,
     _In_ ULONG Trial,
     _In_ ULONG Classes,
     _In_ PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash,
     _In_reads_(5) PULONG Seeds,
+    _In_ ULONG FreeLeg,
+    _In_ BOOLEAN FirstMayBeEven,
+    _In_ BOOLEAN SecondMayBeEven,
     _In_ BOOLEAN Split
     )
 {
+    ULONG Tag = Trial;
+    ULONG Probe[5];
+
+    CopyMemory(Probe, Seeds, sizeof(Probe));
     while (Classes) {
         ULONG Zeros = PhTrailingZeros32NonZero(Classes);
         ULONG Size = 0x80000000u >> Zeros;
-        ULONG Tag = Trial + ((Zeros + 1) * 32 * 32);
-        ULONG Occupied = 0;
-        ULONG Index;
-        ULARGE_INTEGER Pair;
+        ULONG Width = 32 - Zeros;
+        ULONG Choice;
 
         Classes &= Classes - 1;
-        if (Size > Capacity / 3) {
+        if (Size < 2 || Size > Capacity / 3) {
             continue;
         }
-        for (Index = 0; Index < Size; Index++) {
-            ULONG Key = ((2u * Index) + 1u) << Zeros;
 
-            Pair.QuadPart = Hash(Key, Seeds, ~0u);
-            if (Split) {
-                Pair.HighPart |= 0x80000000u;
+        //
+        // Choice zero uses the pinned factors or odd representatives.
+        // Each other choice makes exactly one free factor even.
+        //
+
+        for (Choice = 0; Choice <= 2 * Width; Choice++) {
+            Probe[0] = Seeds[0];
+            Probe[1] = Seeds[1];
+            if (Choice > Width) {
+                if (!SecondMayBeEven || !(Probe[0] & 1u)) {
+                    continue;
+                }
+                Probe[1] = (ULONG)(1ULL << (Choice - Width));
+            } else if (Choice) {
+                if (!FirstMayBeEven || !(Probe[1] & 1u)) {
+                    continue;
+                }
+                Probe[0] = (ULONG)(1ULL << Choice);
             }
-            PhPinnedVertexRoot(Nodes, Capacity, Tag, Pair.LowPart, &Occupied);
-            PhPinnedVertexRoot(Nodes, Capacity, Tag, Pair.HighPart, &Occupied);
-            if (Occupied > Size) {
+
+            if (PhClassMayPeel(Nodes,
+                               Capacity,
+                               &Tag,
+                               Zeros,
+                               Hash,
+                               Probe,
+                               FreeLeg,
+                               Split)) {
                 break;
             }
         }
-        if (Occupied <= Size) {
+        if (Choice > 2 * Width) {
             return TRUE;
         }
     }
@@ -769,37 +862,35 @@ PhSeedsForceCycle(
     // and native keys only when the seed constraints make it relevant.
     //
 
-    if ((HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
-         Rotate || (TwoMultiplies && Values[3] && Values[4])) &&
-        ((Values[0] == 0) != (Values[1] == 0)) &&
-        !((Values[0] | Values[1]) & 1u) &&
-        (!Keys->State.HasNewProjection || HasCompleteOrbit)) {
+    if ((!Keys->State.HasNewProjection || HasCompleteOrbit) &&
+        (!Values[0] || !Values[1]) &&
+        (Rotate || (TwoMultiplies && Values[3] && Values[4]) ||
+         (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
+          (Values[0] | Values[1]) && !((Values[0] | Values[1]) & 1u)))) {
         ULONG HighBit = Native ? 63 : 31;
+        ULONG Pinned = Values[0] | Values[1];
         ULONGLONG Classes;
-
-        //
-        // A complete class with at least two keys contains a pair
-        // differing only in the top bit. One pinned even multiplier
-        // collapses that pair. The other initial multiplier must
-        // remain odd on raw draws to keep the edges distinct.
-        //
 
         Classes = PhCompleteOrbitMask(Keys->KeyArrayBaseAddress,
                                       Keys->NumberOfKeys.LowPart,
                                       Native);
+        HasCompleteOrbit = (Classes != 0);
         if (Classes & ~(1ULL << HighBit)) {
             ULONG LowBit = PhTrailingZeros64NonZero(Classes);
 
-            EvenShift = PhTrailingZeros32NonZero(Values[0] | Values[1]);
             PairedKeys = 1u << (HighBit - LowBit);
-
-            //
-            // If the even product is constant on a complete class,
-            // permuting the other leg leaves the whole set of edges
-            // unchanged. Include these edges in the fixed-edge scan.
-            //
-
             PairedClasses = Classes;
+
+            //
+            // A pinned even factor collapses a top-bit pair.
+            // The other factor must retain odd parity on every
+            // successful draw. Keep classes whose pinned product
+            // is constant for the fixed-edge scan.
+            //
+
+            if (Pinned) {
+                EvenShift = PhTrailingZeros32NonZero(Pinned);
+            }
             if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
                 PairedClasses &= ~0ULL << (HighBit - EvenShift);
             }
@@ -838,7 +929,7 @@ PhSeedsForceCycle(
                                   Values,
                                   TwoMultiplies,
                                   XorShift,
-                                  NormalizedOnly || PairedKeys > 1)) {
+                                  NormalizedOnly || EvenShift != 0)) {
             return TRUE;
         }
 
@@ -1078,6 +1169,7 @@ PhSeedsForceCycle(
             ULONGLONG PermutedClasses = PairedClasses;
             ULONGLONG VariableBits = 0;
             ULONG VariableClasses = 0;
+            BOOLEAN Alternate = FALSE;
 
             if (!(SecondChoices & (1u << SecondCount))) {
                 continue;
@@ -1110,7 +1202,6 @@ PhSeedsForceCycle(
                 ULONG Shift1 = (Values[2] >> Offset) & 31u;
                 ULONG Shift2 = (Values[2] >> (Offset + 8)) & 31u;
                 ULONG Selected = TrialMask;
-                BOOLEAN Alternate;
 
                 if (Rotate) {
                     Selected = ~0u << (Counts.Byte1 & 31u);
@@ -1211,34 +1302,48 @@ PhSeedsForceCycle(
                 }
             }
             if (PairedClasses && (Rotate || TwoMultiplies)) {
-                ULONG Shift = (Values[2] >> (FirstFree ? 16 : 8)) & 31u;
-                ULONG Final = Rotate ? 1 : Values[FirstFree ? 4 : 3];
-                ULONG Variable;
+                BOOLEAN FirstRaw;
+                BOOLEAN SecondRaw;
 
-                //
-                // The even product visits a complete class whose low
-                // bit is EvenShift places higher. A rotation or the
-                // vertex shift can discard all its variation. Map the
-                // varying classes back to the original input bits.
-                //
-
-                Variable = PhVariableKeyClasses(Final,
-                                                Shift,
-                                                Values[2] & 31u,
-                                                XorShift,
-                                                TRUE);
-                Variable >>= EvenShift;
+                FirstRaw = FirstFree &&
+                           (!NormalizedOnly || (Alternate && !SecondFree));
+                SecondRaw = SecondFree && (!NormalizedOnly || Alternate);
                 if (Nodes &&
-                    PhClassFillsVertices(Nodes,
-                                         Capacity,
-                                         Trial,
-                                         (ULONG)PairedClasses & Variable,
-                                         Hash,
-                                         Values,
-                                         Split)) {
+                    PhClassForcesCycle(Nodes,
+                                       Capacity,
+                                       Trial,
+                                       (ULONG)PairedClasses,
+                                       Hash,
+                                       Values,
+                                       FirstFree ? 0 : 1,
+                                       FirstRaw,
+                                       SecondRaw,
+                                       Split)) {
                     continue;
                 }
-                PermutedClasses &= ~(ULONGLONG)Variable;
+
+                //
+                // When one leg is constant over the complete class
+                // and the other only permutes it, even the pairings
+                // are fixed as a set. Include them in the edge scan.
+                //
+
+                if (FirstFree != SecondFree &&
+                    (EvenShift || (!FirstRaw && !SecondRaw))) {
+                    ULONG OffsetBits = FirstFree ? 16 : 8;
+                    ULONG Shift = (Values[2] >> OffsetBits) & 31u;
+                    ULONG Final = Rotate ? 1 : Values[FirstFree ? 4 : 3];
+                    ULONG Variable;
+
+                    Variable = PhVariableKeyClasses(Final,
+                                                    Shift,
+                                                    Values[2] & 31u,
+                                                    XorShift,
+                                                    TRUE);
+                    PermutedClasses &= ~(ULONGLONG)(Variable >> EvenShift);
+                } else {
+                    PermutedClasses = 0;
+                }
             }
             if (Native) {
                 PhChm01PrepareHash64(Table, Values, &NativeHash);

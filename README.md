@@ -543,8 +543,10 @@ cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST tables/*/*_Unity.c -o check
 ```
 
 Paste the generated `<Table>_Unity.c` into Compiler Explorer in C mode.
-It needs only standard integer and size definitions. The optional self-test
-also uses standard I/O. The standalone file contains the original keys.
+Compile each standalone file as a separate translation unit because
+the tables share internal names. Each file needs only standard integer
+and size definitions. The optional self-test also uses standard I/O.
+The standalone file contains the original keys.
 Remove the guarded key section before sharing a table with private inputs.
 
 * `<Table>_Index(Key)` returns the zero-based position of a known key.

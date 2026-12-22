@@ -249,8 +249,9 @@ typedef PREPARE_BULK_CREATE_CSV_FILE *PPREPARE_BULK_CREATE_CSV_FILE;
 extern PREPARE_BULK_CREATE_CSV_FILE PrepareBulkCreateCsvFile;
 
 //
-// Both scans must use the same selection, including on Windows where a
-// wildcard can match a short alias for a file with a different extension.
+// Both scans must use the same selection. Binary mode uses the existing
+// wildcard. Text mode checks the long name so a Windows short alias
+// cannot select a file with a different extension.
 //
 
 static
@@ -1885,6 +1886,8 @@ Return Value:
 
     E_POINTER - One or more mandatory parameters were NULL pointers.
 
+    E_INVALIDARG - An argument was missing or too long.
+
     PH_E_CONTEXT_BULK_CREATE_INVALID_NUM_ARGS - Invalid number of arguments.
 
     PH_E_INVALID_ALGORITHM_ID - Invalid algorithm ID.
@@ -1977,6 +1980,10 @@ Return Value:
 
     if (!ValidNumberOfArguments) {
         return PH_E_CONTEXT_BULK_CREATE_INVALID_NUM_ARGS;
+    }
+
+    if (!PhCreateArgumentsFit(NumberOfArguments, ArgvW)) {
+        return E_INVALIDARG;
     }
 
     //

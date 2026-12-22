@@ -2049,6 +2049,33 @@ PhFinishProjectedAttempts(
     );
 
 //
+// Both create commands store arguments as UNICODE_STRINGs. Check the
+// full character counts before narrowing the byte lengths, reserving
+// space for the terminator. PerfectHashPathCopy also stores the aligned
+// buffer size for the input and output paths in a USHORT.
+//
+
+FORCEINLINE
+BOOLEAN
+PhCreateArgumentsFit(
+    _In_ ULONG NumberOfArguments,
+    _In_reads_(NumberOfArguments) PWSTR *ArgvW
+    )
+{
+    ULONG Index;
+
+    for (Index = 1; Index < NumberOfArguments; Index++) {
+        SIZE_T Limit = Index <= 2 ? ALIGN_DOWN_POINTER(UINT16_MAX) : UINT16_MAX;
+
+        if (!ArgvW[Index] || wcslen(ArgvW[Index]) >= Limit / sizeof(WCHAR)) {
+            return FALSE;
+        }
+    }
+
+    return TRUE;
+}
+
+//
 // Both the post-create test and JIT compilation need an in-memory table.
 // Only skip allocating and copying it when neither operation needs it.
 //
