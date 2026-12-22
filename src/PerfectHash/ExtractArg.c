@@ -1918,13 +1918,19 @@ Return Value:
     if (IS_EQUAL(Remark)) {
 
         //
-        // Preserve the CLI's existing PH_E_INVALID_REMARK contract for
-        // callers that validate arguments before creating a table.
+        // Wide callers may supply a saved command line independently
+        // of the argument vector. Reject line breaks here as well.
         //
 
         Count = ValueString->Length / sizeof(WCHAR);
         for (Index = 0; Index < Count; Index++) {
-            if (ValueString->Buffer[Index] == L',') {
+            WCHAR Character = ValueString->Buffer[Index];
+
+            if (Character == L'\r' || Character == L'\n') {
+                Result = E_INVALIDARG;
+                goto Error;
+            }
+            if (Character == L',') {
                 Result = PH_E_INVALID_REMARK;
                 goto Error;
             }

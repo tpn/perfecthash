@@ -735,6 +735,7 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
         Bulk ? L"PerfectHashBulkCreate" : L"PerfectHashCreate",
         Bulk ? DirectoryName : FileName, Output.wstring(), L"Chm01",
         L"MultiplyShiftRX", L"And", L"1", L"--Quiet", Remark};
+    const auto RemarkIndex = Args.size() - 1;
     if (Bulk) {
       Args.emplace_back(L"--TextKeys");
     }
@@ -742,17 +743,30 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
     for (auto &Arg : Args) {
       Argv.push_back(Arg.data());
     }
-    std::wstring Command = L"probe " + Remark;
-    PPERFECT_HASH_CONTEXT Context = nullptr;
-    ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
-        classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
-        reinterpret_cast<void **>(&Context)));
-    auto Create = Bulk ? Context->Vtbl->BulkCreateArgvW
-                       : Context->Vtbl->TableCreateArgvW;
-    HRESULT Result = Create(Context, static_cast<ULONG>(Argv.size()),
-                            Argv.data(), Command.data());
-    Context->Vtbl->Release(Context);
-    ASSERT_EQ(S_OK, Result);
+    auto Run = [&](std::wstring Command) {
+      PPERFECT_HASH_CONTEXT Context = nullptr;
+      HRESULT Result = classFactory_->Vtbl->CreateInstance(
+          classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
+          reinterpret_cast<void **>(&Context));
+      if (Result == S_OK) {
+        auto Create = Bulk ? Context->Vtbl->BulkCreateArgvW
+                           : Context->Vtbl->TableCreateArgvW;
+        Result = Create(Context, static_cast<ULONG>(Argv.size()),
+                        Argv.data(), Command.data());
+        Context->Vtbl->Release(Context);
+      }
+      return Result;
+    };
+
+    // The saved command can differ from the arguments supplied by the caller.
+    for (WCHAR Control : {L'\r', L'\n'}) {
+      std::wstring Bad = std::wstring(L"--Remark=one") + Control + L"two";
+      Argv[RemarkIndex] = Bad.data();
+      EXPECT_EQ(E_INVALIDARG, Run(L"probe"));
+      EXPECT_FALSE(std::filesystem::exists(Output));
+    }
+    Argv[RemarkIndex] = Args[RemarkIndex].data();
+    ASSERT_EQ(S_OK, Run(L"probe " + Remark));
 
     const std::string Table = "A_Chm01_MultiplyShiftRX_And";
     for (const char *Extension : {".h", ".cpp"}) {
