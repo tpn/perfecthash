@@ -838,6 +838,16 @@ RetryWithLargerTableSize:
     }
 
     //
+    // A callback may have failed while obtaining seeds from the system.
+    // Chm01 and Chm02 never run on the same context at the same time.
+    //
+
+    Result = READ_CHM02_WORKER_ERROR(Context);
+    if (FAILED(Result)) {
+        goto Error;
+    }
+
+    //
     // If the wait result indicates the try larger table size event was set,
     // deal with that.
     //
@@ -1665,7 +1675,10 @@ Return Value:
             Result == PH_E_NO_MORE_SEEDS
         );
 
-        if (!PermissibleErrorCode) {
+        if (Result == PH_E_FAILED_TO_GENERATE_RANDOM_BYTES) {
+            InterlockedCompareExchange(&Context->Chm02WorkerError, Result, S_OK);
+            SetStopSolving(Context);
+        } else if (!PermissibleErrorCode) {
             Result = PH_E_INVARIANT_CHECK_FAILED;
             PH_ERROR(ProcessGraphCallbackChm01_InvalidErrorCode, Result);
             PH_RAISE(Result);

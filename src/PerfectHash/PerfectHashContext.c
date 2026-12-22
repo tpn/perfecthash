@@ -269,8 +269,12 @@ Return Value:
     SECURITY_ATTRIBUTES SecurityAttributes;
     SECURITY_DESCRIPTOR SecurityDescriptor;
     PSECURITY_ATTRIBUTES Attributes;
+#ifdef PH_ONLINE_ONLY
+    const BOOLEAN Online = TRUE;
+#else
     PPERFECT_HASH_TLS_CONTEXT TlsContext;
     BOOLEAN Online;
+#endif
 
     //
     // Validate arguments.
@@ -280,8 +284,15 @@ Return Value:
         return E_POINTER;
     }
 
+#ifndef PH_ONLINE_ONLY
+    //
+    // The full library also supports CLI contexts. OnlineCore forces
+    // NoFileIo even for direct calls to the context class factory.
+    //
+
     TlsContext = PerfectHashTlsGetContext();
     Online = TlsContext && TlsContext->Flags.CreatingOnlineContext;
+#endif
 
     InitializeSRWLock(&Context->CommandLineLock);
 
@@ -831,6 +842,18 @@ Return Value:
     }
 
     //
+    // Online solves have no CSV output or interactive console. They
+    // need neither the computer name nor the guarded console buffer.
+    //
+
+    if (Online) {
+        Context->InputHandle = NULL;
+        Context->OutputHandle = NULL;
+        Result = S_OK;
+        goto End;
+    }
+
+    //
     // Wire up the ComputerName string and buffer, then get the computer name.
     //
 
@@ -851,34 +874,29 @@ Return Value:
     ComputerName->Length = (USHORT)ComputerNameLength;
 
     //
-    // Online clients own their console and may have no standard handles.
+    // Obtain stdin and stdout handles.
     //
 
-    if (Online) {
-        Context->InputHandle = NULL;
-        Context->OutputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
-    } else {
-        Context->InputHandle = GetStdHandle(STD_INPUT_HANDLE);
-        if (Context->InputHandle == INVALID_HANDLE_VALUE) {
-            SYS_ERROR(GetStdHandle_InvalidInputHandle);
-            Result = PH_E_SYSTEM_CALL_FAILED;
-            goto Error;
-        } else if (Context->InputHandle == NULL) {
-            Result = PH_E_SYSTEM_CALL_FAILED;
-            PH_ERROR(GetStdHandle_NoStdInputHandle, Result);
-            goto Error;
-        }
+    Context->InputHandle = GetStdHandle(STD_INPUT_HANDLE);
+    if (Context->InputHandle == INVALID_HANDLE_VALUE) {
+        SYS_ERROR(GetStdHandle_InvalidInputHandle);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        goto Error;
+    } else if (Context->InputHandle == NULL) {
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        PH_ERROR(GetStdHandle_NoStdInputHandle, Result);
+        goto Error;
+    }
 
-        Context->OutputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
-        if (Context->OutputHandle == INVALID_HANDLE_VALUE) {
-            SYS_ERROR(GetStdHandle_InvalidOutputHandle);
-            Result = PH_E_SYSTEM_CALL_FAILED;
-            goto Error;
-        } else if (Context->OutputHandle == NULL) {
-            Result = PH_E_SYSTEM_CALL_FAILED;
-            PH_ERROR(GetStdHandle_NoStdOutputHandle, Result);
-            goto Error;
-        }
+    Context->OutputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (Context->OutputHandle == INVALID_HANDLE_VALUE) {
+        SYS_ERROR(GetStdHandle_InvalidOutputHandle);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        goto Error;
+    } else if (Context->OutputHandle == NULL) {
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        PH_ERROR(GetStdHandle_NoStdOutputHandle, Result);
+        goto Error;
     }
 
     //

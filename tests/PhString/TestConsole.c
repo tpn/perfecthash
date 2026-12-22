@@ -20,6 +20,41 @@ Abstract:
 #include <PerfectHash/PerfectHashOnlineJitPrivate.h>
 #include <PerfectHash/PhString.h>
 
+#ifdef PH_STRING_TEST_ONLINE_ONLY
+static
+int
+CheckDirectContext(
+    void
+    )
+{
+    HRESULT Result;
+    PICLASSFACTORY Factory;
+    PH_ONLINE_JIT_CONTEXT *Jit;
+    PPERFECT_HASH_CONTEXT Context = NULL;
+
+    //
+    // Direct callers of the OnlineCore factory have no online table
+    // creation in progress to identify the context as non-interactive.
+    //
+
+    if (PhOnlineJitOpen(&Jit) != S_OK) {
+        return 13;
+    }
+    Factory = Jit->ClassFactory;
+    Result = Factory->Vtbl->CreateInstance(Factory,
+                                           NULL,
+                                           &IID_PERFECT_HASH_CONTEXT,
+                                           (PVOID *)&Context);
+    if (Context) {
+        Context->Vtbl->Release(Context);
+    } else if (SUCCEEDED(Result)) {
+        Result = E_FAIL;
+    }
+    PhOnlineJitClose(Jit);
+    return SUCCEEDED(Result) ? 0 : 14;
+}
+#endif
+
 static
 int
 CheckRawTable(
@@ -167,6 +202,12 @@ main(
             !SetStdHandle(STD_ERROR_HANDLE, NULL)) {
             return 7;
         }
+#ifdef PH_STRING_TEST_ONLINE_ONLY
+        Result = CheckDirectContext();
+        if (Result) {
+            return Result;
+        }
+#endif
         return CheckTable();
     }
 

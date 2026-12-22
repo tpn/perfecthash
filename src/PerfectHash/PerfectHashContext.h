@@ -1061,8 +1061,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     ULONG TotalNumberOfGraphs;
 
     //
-    // First unrecoverable Chm02 worker error. Also serves as the atomic
-    // cancellation signal for the other workers in this solve pass.
+    // First unrecoverable worker error, including Chm01 system RNG
+    // failures. Also serves as a cancellation signal for Chm02.
     //
 
     volatile LONG Chm02WorkerError;

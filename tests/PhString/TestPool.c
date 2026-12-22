@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Inject partial startup and submission failures in a two-worker
-    online CHM solve. Verify cleanup before reusing the same JIT context.
+    Exercise pool shutdown after a failed join. Inject partial startup
+    and submission failures before reusing the same online JIT context.
 
 --*/
 
@@ -26,10 +26,15 @@ Abstract:
 //
 
 static BOOLEAN FailStartup;
+static BOOLEAN FailJoin;
 static ULONG Started;
 static ULONG Joined;
 static ULONG Submitted;
 static ULONG Denied;
+
+static pthread_mutex_t Gate = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t Worker;
+static void *(*WorkerStart)(void *);
 
 extern __typeof__(pthread_create) RealCreate __asm__("__real_pthread_create");
 extern __typeof__(pthread_create) TestCreate __asm__("__wrap_pthread_create");
@@ -39,6 +44,23 @@ extern __typeof__(ThreadpoolTryAddWork) RealSubmit
     __asm__("__real_ThreadpoolTryAddWork");
 extern __typeof__(ThreadpoolTryAddWork) TestSubmit
     __asm__("__wrap_ThreadpoolTryAddWork");
+
+static
+void *
+DelayedWorker(
+    _In_ void *Argument
+    )
+{
+    void *Result = NULL;
+
+    pthread_mutex_lock(&Gate);
+    if (WorkerStart) {
+        Result = WorkerStart(Argument);
+        WorkerStart = NULL;
+    }
+    pthread_mutex_unlock(&Gate);
+    return Result;
+}
 
 int
 TestCreate(
@@ -59,8 +81,15 @@ TestCreate(
         Denied++;
         return EAGAIN;
     }
+    if (FailJoin) {
+        WorkerStart = Start;
+        Start = DelayedWorker;
+    }
     Status = RealCreate(Thread, Attributes, Start, Argument);
     if (Status == 0) {
+        if (FailJoin) {
+            Worker = *Thread;
+        }
         Started++;
     }
     return Status;
@@ -74,6 +103,12 @@ TestJoin(
 {
     int Status;
 
+    if (FailJoin) {
+        if (++Denied == 1) {
+            pthread_mutex_unlock(&Gate);
+        }
+        return EINVAL;
+    }
     Status = RealJoin(Thread, Value);
     if (Status == 0) {
         Joined++;
@@ -99,6 +134,44 @@ TestSubmit(
         Submitted++;
     }
     return Success;
+}
+
+static
+int
+CheckJoinFailure(
+    void
+    )
+{
+    PTHREADPOOL Pool;
+    BOOLEAN Late;
+
+    //
+    // Hold the sole worker outside the pool until TestJoin fails. Shutdown
+    // must wait for its final use of the pool even without a successful join.
+    //
+
+    FailJoin = TRUE;
+    pthread_mutex_lock(&Gate);
+    Pool = ThreadpoolInit(1);
+    if (!Pool) {
+        pthread_mutex_unlock(&Gate);
+        return 1;
+    }
+    ThreadpoolDestroy(Pool);
+    FailJoin = FALSE;
+
+    //
+    // A worker still waiting to enter would touch freed storage. Cancel
+    // that late entry. Reap the thread only after checking the gate.
+    //
+
+    if (Denied) {
+        pthread_mutex_lock(&Gate);
+    }
+    Late = WorkerStart != NULL;
+    WorkerStart = NULL;
+    pthread_mutex_unlock(&Gate);
+    return Started != 1 || RealJoin(Worker, NULL) || Denied != 1 || Late;
 }
 
 static
@@ -174,6 +247,10 @@ main(
 
     if (GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS) < 2) {
         return 77;
+    }
+    if (CheckJoinFailure()) {
+        fprintf(stderr, "Pool shutdown failed after a denied join.\n");
+        return 1;
     }
     if (PhOnlineJitOpen(&Context) != 0 || !Context) {
         return 1;

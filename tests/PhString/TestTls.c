@@ -9,7 +9,8 @@ Module Name:
 
 Abstract:
 
-    Verify failed PhString construction leaves no stack address in TLS.
+    Verify OnlineCore initialization preserves host process state and
+    failed PhString construction leaves no stack address in TLS.
 
 --*/
 
@@ -19,7 +20,68 @@ Abstract:
 #include <PerfectHash/PhString.h>
 
 #ifdef PH_STRING_CHECK_POOLS
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdlib.h>
+
+extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
+
 static int PoolRequested;
+static int KeyRequested;
+static int NameRequested;
+
+//
+// Install the host's handler before the static library's constructors.
+//
+
+static
+void
+HostHandler(
+    _In_ int Signal
+    )
+{
+    (void)Signal;
+}
+
+__attribute__((constructor(101)))
+static
+void
+InstallHandler(
+    void
+    )
+{
+    signal(SIGINT, HostHandler);
+}
+
+extern __typeof__(pthread_key_create) DenyKey
+    __asm__("__wrap_pthread_key_create");
+extern __typeof__(GetComputerNameA) DenyName
+    __asm__("__wrap_GetComputerNameA");
+
+int
+DenyKey(
+    _Out_ pthread_key_t *Key,
+    _In_opt_ void (*Destructor)(void *)
+    )
+{
+    (void)Key;
+    (void)Destructor;
+    KeyRequested = 1;
+    return EAGAIN;
+}
+
+BOOL
+DenyName(
+    _Out_ LPSTR Buffer,
+    _Inout_ LPDWORD Size
+    )
+{
+    (void)Buffer;
+    (void)Size;
+    NameRequested = 1;
+    return FALSE;
+}
 
 PTHREADPOOL
 DenyPool(
@@ -51,14 +113,47 @@ main(
 #ifdef PH_STRING_CHECK_POOLS
     if (Argc == 2) {
         int Correct;
+        int ExpectedRandom;
+        struct sigaction Action;
+        PICLASSFACTORY Factory;
+        PPERFECT_HASH_CONTEXT Context;
+        HRESULT Result;
 
+        //
+        // An OnlineCore client can request a context directly without
+        // entering the online table factory. Neither path needs a pool.
+        //
+
+        Result = PerfectHashDllGetClassObject(&CLSID_PERFECT_HASH,
+                                              &IID_PERFECT_HASH_ICLASSFACTORY,
+                                              PPV(&Factory));
+        if (FAILED(Result)) {
+            return 4;
+        }
+        Result = Factory->Vtbl->CreateInstance(Factory,
+                                               NULL,
+                                               &IID_PERFECT_HASH_CONTEXT,
+                                               PPV(&Context));
+        if (SUCCEEDED(Result)) {
+            Context->Vtbl->Release(Context);
+        }
+        Factory->Vtbl->Release(Factory);
+        if (FAILED(Result) || PoolRequested || PerfectHashTlsGetContext()) {
+            return 5;
+        }
+
+        srand(42);
+        ExpectedRandom = rand();
+        srand(42);
         Table = PhStringCreate(Keys, ARRAYSIZE(Keys));
         if (!Table) {
             return 3;
         }
         Correct = (PhStringFind(Table, Keys[1]) == 1);
         PhStringDestroy(Table);
-        return PoolRequested || !Correct || PerfectHashTlsGetContext() != NULL;
+        return !Correct || PoolRequested || KeyRequested || NameRequested ||
+               PerfectHashTlsGetContext() != NULL || rand() != ExpectedRandom ||
+               sigaction(SIGINT, NULL, &Action) || Action.sa_handler != HostHandler;
     }
 #endif
 

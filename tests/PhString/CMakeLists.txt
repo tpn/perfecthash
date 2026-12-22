@@ -32,7 +32,8 @@ if(NOT WIN32 AND TARGET PerfectHashOnlineCoreStatic)
         "$<TARGET_FILE:PhString>" PerfectHashOnlineCoreStatic)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_compile_definitions(string-tls PRIVATE PH_STRING_CHECK_POOLS)
-        target_link_options(string-tls PRIVATE "LINKER:--wrap=ThreadpoolInit")
+        target_link_options(string-tls PRIVATE "LINKER:--wrap=ThreadpoolInit"
+            "LINKER:--wrap=pthread_key_create" "LINKER:--wrap=GetComputerNameA")
         add_test(NAME perfecthash.phstring.no_workers COMMAND string-tls no-workers)
         set_tests_properties(perfecthash.phstring.no_workers PROPERTIES
             ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=4" TIMEOUT 30)
@@ -68,6 +69,7 @@ if(WIN32)
     endfunction()
 
     ph_string_console_test(string-console "")
+    target_compile_definitions(string-console PRIVATE PH_STRING_TEST_ONLINE_ONLY)
     target_link_libraries(string-console PRIVATE PerfectHash::PhString)
     if(TARGET PerfectHash)
         # Use the same SDK archive and resolve the online API in the

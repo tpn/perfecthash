@@ -13,8 +13,8 @@ keywords = ["perfect-hash", "mphf", "simd", "jit", "ffi"]
 categories = ["external-ffi-bindings", "data-structures"]
 links = "PerfectHashOnlineCore"
 include = [
-    "src/**", "native/CMakeLists.txt", "native/CtrlC.c",
-    "native/Threadpool.c", "native/Random.c", "tests/**",
+    "src/**", "native/CMakeLists.txt",
+    "native/Threadpool.c", "tests/**",
     "build.rs", "LICENSE", "licenses/**", "README.md", "vendor/**",
 ]
 

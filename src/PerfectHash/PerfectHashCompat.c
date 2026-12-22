@@ -15,6 +15,7 @@ Abstract:
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
 #include <sys/time.h>
+#include <sys/random.h>
 #ifdef PH_LINUX
 #include <linux/magic.h>
 #include <sys/vfs.h>
@@ -3112,6 +3113,8 @@ LocalFree(
 // TLS.
 //
 
+#ifndef PH_ONLINE_ONLY
+
 TLS_KEY_TYPE PerfectHashTlsIndex;
 
 pthread_once_t PerfectHashTlsInitOnce = PTHREAD_ONCE_INIT;
@@ -3137,6 +3140,8 @@ PerfectHashTlsProcessAttach(
 {
     pthread_once(&PerfectHashTlsInitOnce, PerfectHashTlsAlloc);
 }
+
+#endif // !PH_ONLINE_ONLY
 
 WINBASEAPI
 LPVOID
@@ -3225,16 +3230,9 @@ Return Value:
 
 --*/
 {
-    ULONG Seed;
-    ULONG Index;
     ULONG Count;
-    PULONG Dest;
-    ULONG Random;
-    HRESULT Result;
-    PBYTE DestBytes;
-    PBYTE SourceBytes;
-    ULONG NumberOfLongs;
-    ULONG TrailingBytes;
+    ULONG Remaining;
+    HRESULT Result = S_OK;
 
     //
     // Validate arguments.
@@ -3258,38 +3256,28 @@ Return Value:
 
     EVENT_WRITE_RTL_RANDOM_BYTES_START(SizeOfBufferInBytes);
 
-    NumberOfLongs = SizeOfBufferInBytes / sizeof(ULONG);
-    TrailingBytes = SizeOfBufferInBytes % sizeof(ULONG);
-
     //
-    // Seed rand().
+    // getentropy fills at most 256 bytes per call. Activity identifiers
+    // and system RNG requests must leave the host's rand() state alone.
     //
 
-    srand(time(NULL));
-
-    //
-    // Get the number of 32-bit random values we need.
-    //
-
-    Dest = (PULONG)Buffer;
-    for (Index = 0; Index < NumberOfLongs; Index++) {
-        *Dest++ = rand_r(&Seed);
-    }
-
-    if (TrailingBytes) {
-
-        DestBytes = (PBYTE)Dest;
-        Random = rand_r(&Seed);
-        SourceBytes = (PBYTE)&Random;
-
-        for (Index = 0; Index < TrailingBytes; Index++) {
-            *DestBytes++ = *SourceBytes++;
+    Remaining = SizeOfBufferInBytes;
+    while (Remaining) {
+        Count = min(Remaining, 256u);
+        if (getentropy(Buffer, Count) != 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            Result = PH_E_FAILED_TO_GENERATE_RANDOM_BYTES;
+            break;
         }
+        Buffer += Count;
+        Remaining -= Count;
     }
 
     EVENT_WRITE_RTL_RANDOM_BYTES_STOP(SizeOfBufferInBytes, Result);
 
-    return S_OK;
+    return Result;
 }
 
 _Use_decl_annotations_

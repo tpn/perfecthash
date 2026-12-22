@@ -94,41 +94,6 @@ file(CONFIGURE OUTPUT "${create_copy}" CONTENT "@create@" @ONLY)
 list(REMOVE_ITEM sources PerfectHashOnlineCreate.c)
 list(APPEND sources "${create_copy}")
 
-# A raw caller can select the system RNG. Propagate a late entropy
-# failure instead of raising inside the void solver callback. The
-# context already has an atomic worker HRESULT, normally used by Chm02.
-# The two algorithms never share a solve.
-if(WIN32)
-    set(chm_name Chm01.c)
-else()
-    set(chm_name Chm01Compat.c)
-endif()
-set(chm_source "${PH_SOURCE}/src/PerfectHash/${chm_name}")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${chm_source}")
-file(READ "${chm_source}" chm)
-set(worker "        if (!PermissibleErrorCode) {")
-set(dispatch "    TryLargerTableSize = (")
-string(FIND "${chm}" "${worker}" worker_pos)
-string(FIND "${chm}" "${dispatch}" dispatch_pos)
-if(NOT chm_name IN_LIST sources OR dispatch_pos LESS 0 OR worker_pos LESS dispatch_pos)
-    message(FATAL_ERROR "Cannot identify CHM worker error handling")
-endif()
-string(REPLACE "${worker}" [=[        if (Result == PH_E_FAILED_TO_GENERATE_RANDOM_BYTES) {
-            InterlockedCompareExchange(&Context->Chm02WorkerError, Result, S_OK);
-        } else if (!PermissibleErrorCode) {]=] chm "${chm}")
-string(REPLACE "${dispatch}" [=[    Result = READ_CHM02_WORKER_ERROR(Context);
-    if (FAILED(Result)) {
-        goto Error;
-    }
-
-    TryLargerTableSize = (]=] chm "${chm}")
-set(chm_copy "${CMAKE_CURRENT_BINARY_DIR}/Rust${chm_name}")
-file(CONFIGURE OUTPUT "${chm_copy}" CONTENT "@chm@" @ONLY)
-set_property(SOURCE "${chm_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
-             APPEND PROPERTY INCLUDE_DIRECTORIES "${PH_SOURCE}/src/PerfectHash")
-list(REMOVE_ITEM sources "${chm_name}")
-list(APPEND sources "${chm_copy}")
-
 # OnlineJit reports failures through HRESULT. A duplicate key should
 # not print native source paths to an embedding application's stderr.
 # Keep the original signature shared by the Windows and Unix printers.
@@ -206,58 +171,16 @@ if(WIN32)
 endif()
 
 if(UNIX)
-    # Reuse the static library's per-thread pointer on Unix. The
-    # compatibility constructor would allocate a process-wide pthread
-    # key and call exit() on failure, before the host enters main.
-    set(tls_source "${PH_SOURCE}/src/PerfectHash/PerfectHashTls.c")
     set(compat_source "${PH_SOURCE}/src/PerfectHash/PerfectHashCompat.c")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-                 "${tls_source}" "${compat_source}")
-    file(READ "${tls_source}" tls)
-    if(NOT "PerfectHashTls.c" IN_LIST sources OR
-       NOT tls MATCHES "#ifdef PH_WINDOWS_STATIC_ONLINE")
-        message(FATAL_ERROR "Cannot identify the static OnlineCore TLS implementation")
-    endif()
-    string(REPLACE "#ifdef PH_WINDOWS_STATIC_ONLINE" "#ifdef PH_ONLINE_ONLY" tls "${tls}")
-    string(REPLACE "__declspec(thread)" "_Thread_local" tls "${tls}")
-    if(NOT tls MATCHES "static _Thread_local PPERFECT_HASH_TLS_CONTEXT ThreadContext")
-        message(FATAL_ERROR "Missing thread-local OnlineCore context")
-    endif()
-    set(tls_copy "${CMAKE_CURRENT_BINARY_DIR}/TlsRust.c")
-    file(CONFIGURE OUTPUT "${tls_copy}" CONTENT "@tls@" @ONLY)
-    list(REMOVE_ITEM sources PerfectHashTls.c)
-    list(APPEND sources "${tls_copy}")
-
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${compat_source}")
     file(READ "${compat_source}" compat)
     quiet_online_errors(compat)
-    string(FIND "${compat}" "TLS_KEY_TYPE PerfectHashTlsIndex;" first)
-    string(FIND "${compat}" "// Misc Rtl." last)
-    if(first LESS 0 OR last LESS_EQUAL first)
-        message(FATAL_ERROR "Cannot identify the Unix pthread key setup")
-    endif()
-    string(SUBSTRING "${compat}" 0 ${first} prefix)
-    string(SUBSTRING "${compat}" ${last} -1 suffix)
-    string(CONCAT compat "${prefix}" "//\n" "${suffix}")
-    if(compat MATCHES "pthread_key_create|PerfectHashTlsProcessAttach")
-        message(FATAL_ERROR "Unexpected TLS constructor in OnlineCore")
-    endif()
-
-    # Omit the libc-seeding random byte provider so all callers,
-    # including UUID generation in this file, use our private adapter.
-    string(FIND "${compat}" "_Use_decl_annotations_\nHRESULT\nRtlGenerateRandomBytes(" first)
-    string(FIND "${compat}" "_Use_decl_annotations_\nHRESULT\nRtlCreateUuidString(" last)
-    if(NOT "PerfectHashCompat.c" IN_LIST sources OR first LESS 0 OR last LESS_EQUAL first)
-        message(FATAL_ERROR "Cannot identify the Unix random byte provider")
-    endif()
-    string(SUBSTRING "${compat}" 0 ${first} prefix)
-    string(SUBSTRING "${compat}" ${last} -1 suffix)
     set(compat_copy "${CMAKE_CURRENT_BINARY_DIR}/CompatRust.c")
-    file(CONFIGURE OUTPUT "${compat_copy}" CONTENT "@prefix@@suffix@" @ONLY)
-    set_property(SOURCE "${compat_copy}" "${tls_copy}"
-                 TARGET_DIRECTORY PerfectHashOnlineCoreStatic
+    file(CONFIGURE OUTPUT "${compat_copy}" CONTENT "@compat@" @ONLY)
+    set_property(SOURCE "${compat_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
                  APPEND PROPERTY INCLUDE_DIRECTORIES "${PH_SOURCE}/src/PerfectHash")
-    list(REMOVE_ITEM sources PerfectHashCompat.c)
-    list(APPEND sources "${compat_copy}" "${CMAKE_CURRENT_SOURCE_DIR}/Random.c")
+    list(REMOVE_ITEM sources PerfectHashCompat.c thpool.c bsthreadpool.cpp)
+    list(APPEND sources "${compat_copy}" "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c")
 
     # Older vendor trees omitted the Unix runtime helpers.
     foreach(helper IN ITEMS bitmap.c mem.c unicode.c)
@@ -266,15 +189,6 @@ if(UNIX)
                 "Missing ${helper} in OnlineCore. Rerun scripts/stage-vendor.py.")
         endif()
     endforeach()
-
-    # The native CLI constructor takes over SIGINT before main(). Retain
-    # the solver's flag without modifying the embedding process's signals.
-    if(NOT "dllmain.c" IN_LIST sources)
-        message(FATAL_ERROR "Cannot identify the CLI signal handler in OnlineCore")
-    endif()
-    list(REMOVE_ITEM sources dllmain.c thpool.c bsthreadpool.cpp)
-    list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/CtrlC.c"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c")
 endif()
 set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
 
