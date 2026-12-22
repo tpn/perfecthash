@@ -363,6 +363,27 @@ Routine Description:
         SYS_ERROR(SetEvent);
         PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
     }
+
+    //
+    // Close untimed admission before publishing a stop or timer end.
+    // Include reservations whose owners have yet to update Attempts.
+    // Reopening requires a full drain in the coordinator.
+    //
+
+    if (GraphRetainsCpuWinner(Context)) {
+        LONGLONG Last;
+
+#ifdef PH_WINDOWS
+        Last = InterlockedExchange64(&Context->AttemptCursor, -1);
+#else
+        Last = __atomic_exchange_n(&Context->AttemptCursor,
+                                   -1,
+                                   __ATOMIC_ACQ_REL);
+#endif
+        if (Last > 0) {
+            PhPublishAttempt(Context, Last);
+        }
+    }
     if (RequestStop) {
         InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
     }
@@ -467,6 +488,7 @@ Routine Description:
             PerfectHashContextResetBestGraph(Context);
         }
         _Benign_race_begin_
+        Context->AttemptCursor = Context->Attempts;
         Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
         Context->WaitingBestGraphWorkers = 0;
         _Benign_race_end_
@@ -1524,6 +1546,7 @@ Return Value:
     Context->HashFunctionContext = NULL;
 
     Context->Attempts = 0;
+    Context->AttemptCursor = 0;
     Context->MinAttempts = 0;
     Context->MaxAttempts = 0;
     Context->ResizeLimit = 0;

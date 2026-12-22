@@ -697,15 +697,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     struct _GRAPH *SpareGraph;
 
     //
-    // Zero geometry means no winner.  Reset both slots on each resize.
-    // During a solve the key and vertex counts are immutable,
-    // and only the winning value changes, monotonically, under the lock.
-    //
-
-    volatile LONGLONG BestGraphShadowGeometry;
-    volatile LONGLONG BestGraphShadowValueBits;
-
-    //
     // Count workers before their callbacks decrement RemainingSolverLoops
     // and signal the coordinator.  Waiting workers hold no reservation.
     //
@@ -772,6 +763,16 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     _Guarded_by_(BestGraphCriticalSection)
     BEST_GRAPH_INFO BestGraphInfo[MAX_BEST_GRAPH_INFO];
+
+    //
+    // Keep the read-mostly shadow away from the per-solution counters.
+    // Zero geometry means no winner.  Reset both slots on each resize.
+    // During a solve the key and vertex counts are immutable,
+    // and only the winning value changes, monotonically, under the lock.
+    //
+
+    volatile LONGLONG BestGraphShadowGeometry;
+    volatile LONGLONG BestGraphShadowValueBits;
 
     //
     // Handle to a low-memory resource notification event.
@@ -928,6 +929,13 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     //
 
     volatile LONGLONG Attempts;
+
+    //
+    // Untimed Chm01 draws without a solution cap reserve ordinals
+    // here. Closing this cursor never puts a sentinel in Attempts.
+    //
+
+    volatile LONGLONG AttemptCursor;
 
     //
     // Used to capture current vs total attempts per second in console output.
@@ -1360,7 +1368,9 @@ PhLoadSolverCounter(
     _Inout_ volatile LONGLONG *Slot
     )
 {
-#ifdef PH_WINDOWS
+#if defined(PH_WINDOWS) && defined(_WIN64)
+    return ReadAcquire64(Slot);
+#elif defined(PH_WINDOWS)
     return InterlockedCompareExchange64(Slot, 0, 0);
 #else
     return __atomic_load_n(Slot, __ATOMIC_ACQUIRE);
@@ -1745,6 +1755,56 @@ GraphHasSolutionLimit(
 
 #ifndef __CUDA_ARCH__
 
+FORCEINLINE
+LONGLONG
+PhCompareExchangeAttempt(
+    _Inout_ volatile LONGLONG *Slot,
+    _In_ LONGLONG Desired,
+    _In_ LONGLONG Previous
+    )
+{
+#ifdef PH_WINDOWS
+    return InterlockedCompareExchange64(Slot, Desired, Previous);
+#else
+    __atomic_compare_exchange_n(Slot,
+                                 &Previous,
+                                 Desired,
+                                 FALSE,
+                                 __ATOMIC_ACQ_REL,
+                                 __ATOMIC_ACQUIRE);
+    return Previous;
+#endif
+}
+
+//
+// A worker can be preempted immediately after reserving an ordinal.
+// Publish the high-water mark before starting that draw. A later
+// worker or the closing thread may already have published it.
+//
+
+FORCEINLINE
+VOID
+PhPublishAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ LONGLONG Attempt
+    )
+{
+    LONGLONG Previous;
+
+    Previous = Attempt - 1;
+    do {
+        LONGLONG Observed;
+
+        Observed = PhCompareExchangeAttempt(&Context->Attempts,
+                                            Attempt,
+                                            Previous);
+        if (Observed == Previous) {
+            break;
+        }
+        Previous = Observed;
+    } while (Previous < Attempt);
+}
+
 //
 // Reserve a projected or best-graph Chm01 attempt, or retire this
 // worker. Reaching a budget stops admission only. A peer may still
@@ -1765,23 +1825,46 @@ PhTryReserveProjectedAttempt(
 
     *Expired = FALSE;
 
+    Limit = (Context->FixedAttempts ?
+             Context->FixedAttempts : Context->MaxAttempts);
+
     //
-    // Deliberately serialize only ticket allocation with the first
-    // stop request, timer completion and solution cap.  Rolling back
-    // a ticket after a lock-free increment could invalidate a higher
-    // winning ordinal.  No scoring or winner selection runs here.
+    // The cursor orders admission with the stop or timer end. Closing
+    // it invalidates a pending compare-exchange. Never retract a draw
+    // that another worker may already have passed.
+    //
+
+    if (GraphRetainsCpuWinner(Context) &&
+        !Context->SolveDeadlineMilliseconds &&
+        !GraphHasSolutionLimit(Context)) {
+        LONGLONG Observed;
+
+        Previous = PhLoadSolverCounter(&Context->AttemptCursor);
+        while (Previous >= 0 && (!Limit || Previous < Limit)) {
+            if (StopSolving(Context) ||
+                (Previous >= Context->ResizeTableThreshold &&
+                 !PhLoadSolverCounter(&Context->FinishedCount))) {
+                break;
+            }
+            Observed = PhCompareExchangeAttempt(&Context->AttemptCursor,
+                                                Previous + 1,
+                                                Previous);
+            if (Observed == Previous) {
+                PhPublishAttempt(Context, Previous + 1);
+                return (ULONGLONG)Previous + 1;
+            }
+            Previous = Observed;
+        }
+        return 0;
+    }
+
+    //
+    // Order timed and solution-limited draws with completion. Decide
+    // why admission closed here so a retiring worker cannot infer a
+    // timeout from a later clock sample.
     //
 
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
-
-    //
-    // Decide why admission closed while still holding the lock.
-    // A worker retiring at the budget must not infer a timeout
-    // from a later clock sample after dropping the lock.
-    //
-
-    Limit = (Context->FixedAttempts ?
-             Context->FixedAttempts : Context->MaxAttempts);
     Previous = PhLoadSolverCounter(&Context->Attempts);
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
     if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||

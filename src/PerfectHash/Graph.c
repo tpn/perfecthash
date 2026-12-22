@@ -6071,6 +6071,20 @@ GraphBudgetExhausted(
 
     Limit = (Context->FixedAttempts ?
              Context->FixedAttempts : Context->MaxAttempts);
+
+    //
+    // For untimed draws, avoid loading a spare while the last worker
+    // is between reserving its ordinal and publishing Attempts.
+    //
+
+    if (!Context->SolveDeadlineMilliseconds &&
+        !GraphHasSolutionLimit(Context)) {
+        LONGLONG Cursor;
+
+        Cursor = PhLoadSolverCounter(&Context->AttemptCursor);
+        return (Cursor < 0 || (Limit && Cursor >= Limit));
+    }
+
     return ((Limit && PhLoadSolverCounter(&Context->Attempts) >= Limit) ||
             (GraphHasSolutionLimit(Context) &&
              PhLoadSolverCounter(&Context->FinishedCount) >=

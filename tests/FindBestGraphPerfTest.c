@@ -138,8 +138,9 @@ VerifyWindowMean(
     // element width can differ from the vertex-pair width.
     //
 
-    Slots = CACHE_LINE_SIZE / (Graph->Context->Table->State.UsingAssigned16 ?
-                               sizeof(USHORT) : sizeof(ULONG));
+    Slots = (Graph->Context->Table->State.UsingAssigned16 ?
+             (ULONG)(CACHE_LINE_SIZE / sizeof(USHORT)) :
+             (ULONG)(CACHE_LINE_SIZE / sizeof(ULONG)));
     Lines = (Graph->NumberOfVertices + Slots - 1) / Slots;
     if (Lines > ARRAYSIZE(Seen)) {
         return FALSE;
