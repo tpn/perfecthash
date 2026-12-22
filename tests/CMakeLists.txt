@@ -1,5 +1,5 @@
-add_subdirectory(PhString)
-add_subdirectory(PhDict)
+perfecthash_add_sdk_subdirectory(PhString)
+perfecthash_add_sdk_subdirectory(PhDict)
 
 include(FetchContent)
 
@@ -11,7 +11,7 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 if(MSVC AND POLICY CMP0091)
     cmake_policy(SET CMP0091 NEW)
-    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL" CACHE STRING "" FORCE)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "${PERFECTHASH_MSVC_RUNTIME_LIBRARY}" CACHE STRING "" FORCE)
 endif()
 
 FetchContent_Declare(

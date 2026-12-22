@@ -452,6 +452,16 @@ function(perfecthash_has_cpu_target output lang config)
     endforeach()
 endfunction()
 
+# LLVMConfig.cmake can replace CMAKE_MSVC_RUNTIME_LIBRARY with LLVM's own
+# CRT. Scope our runtime selection to the SDK archives and their tests,
+# leaving the LLVM plugin and the freestanding core DLL unchanged.
+function(perfecthash_add_sdk_subdirectory directory)
+    if(MSVC)
+        set(CMAKE_MSVC_RUNTIME_LIBRARY "${PERFECTHASH_MSVC_RUNTIME_LIBRARY}")
+    endif()
+    add_subdirectory("${directory}")
+endfunction()
+
 # A native -march overrides the ISA selected by -mcpu.  Our libraries mix C
 # and C++, so an explicit target in either language must protect both.
 function(perfecthash_native_arch_option output)
