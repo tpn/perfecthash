@@ -253,52 +253,73 @@ Routine Description:
     _Benign_race_end_
 }
 
+static
 VOID
-PerfectHashContextEndSolveTimers(
-    _Inout_ PPERFECT_HASH_CONTEXT Context
+PerfectHashContextFinishSearch(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ BOOLEAN RequestStop
     )
 /*++
 
 Routine Description:
 
-    The first best-graph worker to notice a deadline can finish before
-    the timer callback even starts.  Record elapsed time once per search
-    generation, regardless of which stop path runs first.
+    Coordinate the first stop request and elapsed time with admission.
+    A console finish can cancel queued workers.  The deadline can also
+    be detected by a worker before a timer callback starts.  Preserve
+    the first timestamp, even when these paths overlap.
 
 --*/
 {
-    if (FindBestMemoryCoverage(Context)) {
+    BOOLEAN Best;
+
+    Best = FindBestMemoryCoverage(Context);
+    if (Best) {
         EnterCriticalSection(&Context->SolveLimitCriticalSection);
-        if (!Context->SolveEndCounter.QuadPart) {
-            CONTEXT_END_TIMERS(Solve);
+    }
+
+    if (RequestStop) {
+        InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
+    }
+
+    //
+    // Setup can fail before the timers start.  Outside best-graph
+    // searches only explicit timer completion records elapsed time.
+    //
+
+    if (Best) {
+        if (Context->SolveStartCounter.QuadPart &&
+            Context->Frequency.QuadPart &&
+            !Context->SolveEndCounter.QuadPart) {
+            CONTEXT_CAPTURE_TIMERS(Solve);
         }
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-    } else {
-        CONTEXT_END_TIMERS(Solve);
+    } else if (!RequestStop) {
+        CONTEXT_CAPTURE_TIMERS(Solve);
     }
+}
+
+VOID
+PerfectHashContextEndVerifyTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    CONTEXT_CAPTURE_TIMERS(Verify);
+}
+
+VOID
+PerfectHashContextEndSolveTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PerfectHashContextFinishSearch(Context, FALSE);
 }
 
 VOID
 SetStopSolving(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
-/*++
-
-Routine Description:
-
-    End a best-graph search at the first stop request.  This includes
-    a console finish that cancels pending callbacks and a worker that
-    finds the deadline expired before entering its graph loop.  Setup
-    failures can request a stop before the timers have started.
-
---*/
 {
-    if (FindBestMemoryCoverage(Context) &&
-        Context->SolveStartCounter.QuadPart &&
-        Context->Frequency.QuadPart) {
-        PerfectHashContextEndSolveTimers(Context);
-    }
-    InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
+    PerfectHashContextFinishSearch(Context, TRUE);
 }
 
 VOID

@@ -690,9 +690,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     CRITICAL_SECTION BestGraphCriticalSection;
 
     //
-    // Serialize bounded solution and attempt reservations.  The ordinary
-    // search takes this lock only at timer completion.  Never acquire
-    // the winner lock while holding this one.
+    // Order attempt admission, bounded solution admission and stopping.
+    // Never acquire the winner lock while holding this one.
     //
 
     CRITICAL_SECTION SolveLimitCriticalSection;
@@ -1324,6 +1323,11 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
 
 VOID
+PerfectHashContextEndVerifyTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+VOID
 PerfectHashContextEndSolveTimers(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
@@ -1335,7 +1339,7 @@ StopSolving(
     )
 {
 #ifdef PH_WINDOWS
-    return (InterlockedCompareExchange(&Context->StopRequested, 0, 0) != 0);
+    return (ReadAcquire(&Context->StopRequested) != 0);
 #else
     return (__atomic_load_n(&Context->StopRequested, __ATOMIC_ACQUIRE) != 0);
 #endif
@@ -1479,7 +1483,7 @@ UpdateRunningSolutionsFoundRatio(
     QueryPerformanceCounter(&Context->Name##StartCounter); \
     Context->Name##StartCycles.QuadPart = CONTEXT_READ_CYCLES()
 
-#define CONTEXT_END_TIMERS(Name)                            \
+#define CONTEXT_CAPTURE_TIMERS(Name)                        \
     Context->Name##EndCycles.QuadPart = CONTEXT_READ_CYCLES();          \
     QueryPerformanceCounter(&Context->Name##EndCounter);    \
     Context->Name##ElapsedCycles.QuadPart = (               \
@@ -1494,6 +1498,8 @@ UpdateRunningSolutionsFoundRatio(
     Context->Name##ElapsedMicroseconds.QuadPart /= (        \
         Context->Frequency.QuadPart                         \
     )
+
+#define CONTEXT_END_TIMERS(Name) PerfectHashContextEnd##Name##Timers(Context)
 
 #define CONTEXT_SAVE_TIMERS_TO_TABLE_INFO_ON_DISK(Name) \
     TableInfoOnDisk->Name##Cycles.QuadPart = (          \
@@ -1710,25 +1716,7 @@ GraphHasSolutionLimit(
             FindBestMemoryCoverage(Context));
 }
 
-FORCEINLINE
-ULONGLONG
-PhConfirmAttempt(
-    _Inout_ PPERFECT_HASH_CONTEXT Context,
-    _In_ ULONGLONG Attempt
-    )
-{
-    //
-    // A stop can race the reservation itself.  No worker can admit a
-    // later draw after seeing this stop, so retracting a ticket cannot
-    // reuse a live ordinal.  All callbacks drain before the next reset.
-    //
-
-    if (StopSolving(Context)) {
-        InterlockedDecrement64(&Context->Attempts);
-        return 0;
-    }
-    return Attempt;
-}
+#ifndef __CUDA_ARCH__
 
 //
 // Reserve a projected or best-graph Chm01 attempt, or retire this
@@ -1746,25 +1734,26 @@ PhReserveProjectedAttempt(
     LONGLONG Finished;
 
     //
-    // The final solution and the next attempt must be ordered together.
-    // Hold this lock only across admission, never scoring or assignment.
-    // The fixed and unlimited paths below still use a single counter.
+    // Order each ticket with the first stop and any solution limit.
+    // An admitted ordinal is permanent.  Retraction could invalidate a
+    // later ordinal that another worker has already promoted.
     //
 
-    if (GraphHasSolutionLimit(Context)) {
+    if (FindBestMemoryCoverage(Context)) {
         ULONGLONG Attempt;
 
         EnterCriticalSection(&Context->SolveLimitCriticalSection);
         Previous = PhLoadSolverCounter(&Context->Attempts);
         Finished = PhLoadSolverCounter(&Context->FinishedCount);
-        if (StopSolving(Context) ||
-            Finished >= Context->TargetNumberOfSolutions ||
+        if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
+            (GraphHasSolutionLimit(Context) &&
+             Finished >= Context->TargetNumberOfSolutions) ||
+            (Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
             (Context->MaxAttempts && Previous >= Context->MaxAttempts) ||
             (!Finished && Previous >= Context->ResizeTableThreshold)) {
             Attempt = 0;
         } else {
             Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
-            Attempt = PhConfirmAttempt(Context, Attempt);
         }
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
         return Attempt;
@@ -1798,10 +1787,12 @@ PhReserveProjectedAttempt(
                                         __ATOMIC_RELAXED,
                                         __ATOMIC_RELAXED)) {
 #endif
-            return PhConfirmAttempt(Context, (ULONGLONG)Previous + 1);
+            return (ULONGLONG)Previous + 1;
         }
     }
 }
+
+#endif // !__CUDA_ARCH__
 
 BOOLEAN
 PhFinishProjectedAttempts(

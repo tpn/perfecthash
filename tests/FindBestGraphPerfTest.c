@@ -368,7 +368,7 @@ RequestResizeAfterWinner(
     _Inout_ PGRAPH *NewGraph
     )
 {
-    ULONGLONG PendingAttempt;
+    LONGLONG Previous;
     HRESULT Result;
     PPERFECT_HASH_CONTEXT Context;
 
@@ -415,15 +415,17 @@ RequestResizeAfterWinner(
     Context->State.UserRequestedResize = TRUE;
 
     //
-    // Pause a peer between reserving and confirming its ticket.
-    // The stop closes admission and retracts exactly that ticket.
+    // Admit a peer immediately before a console stop.  Its ordinal
+    // remains valid, but a retry after the stop gets no ticket.
     //
 
-    PendingAttempt = InterlockedIncrement64(&Context->Attempts);
+    Previous = Context->Attempts;
+    if (PhReserveProjectedAttempt(Context) != (ULONGLONG)Previous + 1) {
+        return E_UNEXPECTED;
+    }
     SetStopSolving(Context);
-    if (PhConfirmAttempt(Context, PendingAttempt) ||
-        PhReserveProjectedAttempt(Context) ||
-        Context->Attempts != Context->BaselineAttempts ||
+    if (PhReserveProjectedAttempt(Context) ||
+        Context->Attempts != Previous + 1 ||
         !Context->SolveEndCounter.QuadPart ||
         !Context->SolveElapsedMicroseconds.QuadPart) {
         return E_UNEXPECTED;
