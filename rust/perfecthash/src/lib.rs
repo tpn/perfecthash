@@ -250,6 +250,10 @@ impl TableBuilder<'_> {
 
     /// Solve and compile a nonempty set of distinct keys. The returned table
     /// owns its verification data and has no borrow of the input or context.
+    ///
+    /// For external Unix SDKs, Chm01 requires failure-safe thread pools.
+    /// Legacy pools may terminate the process under thread limits before
+    /// the requested solver concurrency takes effect.
     pub fn compile<K: PerfectHashKey>(self, keys: &[K]) -> Result<Table<K>, Error> {
         self.mode.check_count(keys.len())?;
 

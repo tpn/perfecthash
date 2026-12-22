@@ -261,6 +261,27 @@ jobs:
           done
 
           unset CXXSTDLIB
+          # In a system-style SDK a missing named input must be tracked
+          # individually. Try the preferred library, fallback, then repair.
+          (
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/forwarded/.local"
+            lib="$PERFECTHASH_PREFIX/lib"
+            mkdir -p "$lib"
+            cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+            cp "$multiarch/libPerfectHashOnlineCore.a" "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$lib/"
+            cp "$shared" "$lib/libph_shared.so"
+            echo 'INPUT(-lph_shared)' > "$lib/libPerfectHashOnlineCore.so"
+            check_shared
+            mv "$lib/libph_shared.so" "$RUNNER_TEMP/missing.so"
+            cargo +stable test -p perfecthash --test tables
+            mv "$RUNNER_TEMP/missing.so" "$lib/libph_shared.so"
+            check_shared
+
+            # A shared-name script may forward to a split static SDK.
+            mv "$lib/libPerfectHashOnlineCore.a" "$lib/libph_static.a"
+            echo 'INPUT(-lph_static)' > "$lib/libPerfectHashOnlineCore.so"
+            cargo +stable test -p perfecthash --test tables
+          )
           # Also cover a prefix where the entire lib directory is new.
           export PERFECTHASH_PREFIX="$RUNNER_TEMP/alternate"
           export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
@@ -585,8 +606,20 @@ jobs:
           cp "$RUNNER_TEMP/solver/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR/"
           echo 'outside the SDK' > "$RUNNER_TEMP/isolated/libPerfectHashAsm.a"
           PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB= cargo +stable test --workspace
-          # Test both directions of a symlink between a system and a private path.
+          # Use the adapted archive as an external SDK. Deny native
+          # thread creation inside a child process after its Rust worker starts.
           export PERFECTHASH_INCLUDE_DIR="$PWD/../include" CXXSTDLIB=
+          build="${CARGO_TARGET_DIR:-target}/debug"
+          cargo +stable build --offline -p perfecthash --message-format=json > "$RUNNER_TEMP/sdk-build.json"
+          lib=$(jq -r 'select(.reason=="build-script-executed" and
+            (.package_id | contains("perfecthash-sys"))) | .linked_paths[] |
+            select(startswith("native=")) | ltrimstr("native=")' "$RUNNER_TEMP/sdk-build.json")
+          rustc +stable --edition=2021 --extern perfecthash="$build/libperfecthash.rlib" \
+            -L dependency="$build/deps" -L native="$lib" \
+            -C link-arg=-Wl,--wrap=pthread_create,--wrap=get_nprocs \
+            scripts/thread_budget.rs -o "$RUNNER_TEMP/thread_budget"
+          PERFECT_HASH_ONLINE_MAX_CONCURRENCY=4 "$RUNNER_TEMP/thread_budget"
+          # Test both directions of a symlink between a system and a private path.
           for pair in 'first/.local first/store' 'second/store second/.local'; do
             read -r alias real <<< "$pair"
             mkdir -p "$RUNNER_TEMP/$real/lib"

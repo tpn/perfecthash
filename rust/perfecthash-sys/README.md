@@ -20,6 +20,14 @@ To use an existing compatible SDK, use absolute paths and set either
 - both `PERFECTHASH_INCLUDE_DIR` and `PERFECTHASH_LIB_DIR` to the directories
   containing `PerfectHash/PerfectHashOnlineJit.h` and the OnlineCore library.
 
+Choosing an external Unix SDK for Chm01 requires a build whose pool
+initialization handles thread creation failures without throwing across
+the C ABI or terminating the process. The ABI version does not encode
+this property. SDKs using the original BS thread pool can abort on
+resource exhaustion even with a solver limit of one. They allocate both
+pools before applying that limit. Use the default bundled build if you
+cannot verify the SDK's behavior.
+
 On Windows, set `PERFECTHASH_STATIC=1` for a static SDK or
 `PERFECTHASH_STATIC=0` for an import library if automatic detection is
 ambiguous. Static SDKs need `PerfectHashAsm.lib` and must use the CRT's
@@ -52,8 +60,8 @@ that candidate. Other scripts, including scripts with comments,
 follow the linker's normal search rules. Use absolute paths in such
 scripts if downstream library search paths could conflict.
 With GNU ld or LLD supporting `--dependency-file`, Cargo also tracks
-backing files named in linker scripts. If an input of a previously
-working SDK disappears, Cargo may repeat discovery on each build until
+backing files named in linker scripts. If a forwarder input is missing or
+an input of a previously working SDK disappears, Cargo may repeat discovery on each build until
 the file is restored. With older linkers, clean the sys
 crate after replacing such a file. LTO archives need a compatible target linker.
 For example, on GNU/Linux with GCC slim LTO, set both `RUSTFLAGS` and

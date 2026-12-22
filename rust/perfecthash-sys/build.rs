@@ -362,19 +362,19 @@ fn watch_link_inputs(deps: &Path, out: &Path, previous: bool) {
         }
         watch(path);
         if path.extension().is_some_and(|ext| ext == "a") {
-            let _ = watch_thin_members(path);
+            let _ = is_archive_and_watch_members(path);
         }
     }
 }
 
 // A thin archive stores paths, not object bytes. A member can change
 // without altering the archive or any directory inside the SDK.
-fn watch_thin_members(path: &Path) -> std::io::Result<()> {
+fn is_archive_and_watch_members(path: &Path) -> std::io::Result<bool> {
     use std::io::Read;
     let mut file = std::fs::File::open(path)?;
     let mut magic = [0; 8];
     if file.read_exact(&mut magic).is_err() || &magic != b"!<thin>\n" {
-        return Ok(());
+        return Ok(&magic == b"!<arch>\n");
     }
     let mut bytes = magic.to_vec();
     file.read_to_end(&mut bytes)?;
@@ -392,7 +392,7 @@ fn watch_thin_members(path: &Path) -> std::io::Result<()> {
             watch(&member);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 // Pin the SDK's simple INPUT(-lname) and GROUP(-lname) forwarders.
@@ -459,7 +459,7 @@ fn stage(
     name: &str,
     root: &Path,
     system_runtime: bool,
-) -> std::io::Result<()> {
+) -> std::io::Result<bool> {
     watch(path);
     let ext = path.extension().unwrap().to_str().unwrap();
     let prefix = if os == "windows" { "" } else { "lib" };
@@ -476,14 +476,18 @@ fn stage(
             // library at the root. Only the C++ runtime may forward to
             // system names. Never substitute a Core or Asm from -L.
             seen.insert(input.clone());
-            let mut matches = [local, root]
+            let paths = [local, root]
                 .into_iter()
-                .flat_map(|base| names.iter().map(move |name| base.join(name)))
-                .filter(|path| path.is_file())
-                .peekable();
+                .flat_map(|base| names.iter().map(move |name| base.join(name)));
+            let mut matches = paths.clone().filter(|path| path.is_file()).peekable();
             if matches.peek().is_none() {
                 if system_runtime {
                     break;
+                }
+                // No probe will run for this candidate. Retain watches
+                // for missing inputs even in a non-recursive SDK tree.
+                for missing in paths.filter(|path| !path.exists()) {
+                    watch(&missing);
                 }
                 return Err(std::io::Error::other(format!(
                     "Missing SDK forwarder input {names:?} in {}",
@@ -499,7 +503,7 @@ fn stage(
                 command = "GROUP";
             }
         }
-        watch_thin_members(&input)?;
+        let archive = is_archive_and_watch_members(&input)?;
         // A GNU linker script preserves relative thin-archive references
         // and the runtime path for a shared library without a SONAME.
         // SEARCH_DIR is a fallback after the driver's platform paths.
@@ -511,11 +515,13 @@ fn stage(
         std::fs::write(
             alias,
             format!("SEARCH_DIR(\"{local}\") SEARCH_DIR(\"{root}\") {command}(\"{path}\")\n"),
-        )
+        )?;
+        Ok(archive)
     } else {
         // Import libraries and Mach-O dylibs contain their runtime names.
         // Copy bytes to avoid inheriting read-only SDK permissions.
-        std::fs::write(alias, std::fs::read(path)?)
+        std::fs::write(alias, std::fs::read(path)?)?;
+        Ok(false)
     }
 }
 
@@ -730,10 +736,19 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             failures.push_str(&format!("{} requires PerfectHashAsm.lib\n", core.display()));
             continue;
         }
-        if let Err(error) = stage(os, &stage_dir, &core, name, root, false) {
-            failures.push_str(&format!("{}: {error}\n", core.display()));
-            continue;
+        // A Linux .so can be a script forwarding to a static archive.
+        // Keep the alias's spelling but try the archive's dependencies.
+        let resolved_archive = match stage(os, &stage_dir, &core, name, root, false) {
+            Ok(archive) => archive,
+            Err(error) => {
+                failures.push_str(&format!("{}: {error}\n", core.display()));
+                continue;
+            }
+        };
+        if import && resolved_archive && arch == "x86_64" {
+            companions.extend(asm_dirs(&dir, asm, root).into_iter().map(Some));
         }
+        let import = import && !resolved_archive;
         for companion in companions {
             let mut link = Libraries {
                 dirs: vec![stage_dir.clone()],
@@ -814,6 +829,9 @@ fn main() {
     }
     let sdk = sdk(&os, &arch);
     let external = sdk.is_some();
+    if external && os != "windows" {
+        println!("cargo:warning=Unix CHM requires an SDK with failure-safe pool initialization. Older C++ pools can abort under thread limits. Use the bundled build if unsure.");
+    }
     println!("cargo:rustc-check-cfg=cfg(perfecthash_bundled)");
     if !external {
         println!("cargo:rustc-cfg=perfecthash_bundled");
