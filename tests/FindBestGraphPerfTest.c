@@ -379,6 +379,7 @@ RequestResizeAfterWinner(
     if (Context->NumberOfTableResizeEvents != 0) {
         if (Graph->Attempt == 1) {
             ResizeFlagsCleared = (
+                !Context->State.UserRequestedResize &&
                 !Context->State.FixedAttemptsReached &&
                 !Context->State.MaxAttemptsReached &&
                 !Context->State.BestCoverageTargetValueFound &&
@@ -434,16 +435,26 @@ RequestResizeAfterWinner(
         return E_UNEXPECTED;
     }
 
+    //
+    // Simulate a preempted console.  A winner signals success while
+    // the manual resize event is still clear.  The shared stop path
+    // must signal the pending resize before inspecting that event.
+    //
+
+    if (WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) !=
+            WAIT_TIMEOUT ||
+        !SetEvent(Context->SucceededEvent)) {
+        return E_UNEXPECTED;
+    }
     SetStopSolving(Context);
-    if (PhReserveProjectedAttempt(Context) ||
+    if (WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) !=
+            WAIT_OBJECT_0 ||
+        PhReserveProjectedAttempt(Context) ||
         Context->Attempts != Previous + 1 ||
         Context->SolveEndCounter.QuadPart != EndCounter.QuadPart ||
         !Context->SolveEndCounter.QuadPart ||
         !Context->SolveElapsedMicroseconds.QuadPart) {
         return E_UNEXPECTED;
-    }
-    if (!SetEvent(Context->TryLargerTableSizeEvent)) {
-        return PH_E_SYSTEM_CALL_FAILED;
     }
     *NewGraph = NULL;
     return PH_S_GRAPH_SOLVING_STOPPED;

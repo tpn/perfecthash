@@ -319,6 +319,21 @@ SetStopSolving(
     )
 {
     PerfectHashContextFinishSearch(Context, TRUE);
+
+    //
+    // Both Windows coordinators call here after waking and before
+    // checking for a resize.  Success may have woken them between
+    // the console publishing its request and signaling the event.
+    // Repeat the signal even on a repeated stop.  The manual-reset
+    // event stays set until the coordinator drains the callbacks.
+    //
+
+    if (Context->State.UserRequestedResize &&
+        Context->TryLargerTableSizeEvent &&
+        !SetEvent(Context->TryLargerTableSizeEvent)) {
+        SYS_ERROR(SetEvent);
+        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+    }
 }
 
 VOID
@@ -335,6 +350,12 @@ Routine Description:
 
 --*/
 {
+    //
+    // Retained unranked winners use the same publication word for
+    // Chm01 and Chm02.  No callbacks are active at this point.
+    //
+
+    Context->BestGraphShadowGeometry = 0;
     Context->SolveEndCounter.QuadPart = 0;
     Context->SolveEndCycles.QuadPart = 0;
     Context->SolveElapsedMicroseconds.QuadPart = 0;

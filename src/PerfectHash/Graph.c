@@ -792,6 +792,7 @@ GraphPublishBestValue(
 }
 
 static
+_Success_(return != FALSE)
 BOOLEAN
 GraphReadBestValue(
     _In_ PGRAPH Graph,
@@ -3303,12 +3304,14 @@ Return Value:
     }
 
     RequiredScratchBytes = GetEndpointLocalityScratchSizeInBytes(TotalLines);
-    if (Graph->EndpointLocalityScratch == NULL ||
-        Graph->EndpointLocalityScratchSizeInBytes < RequiredScratchBytes) {
+    State = GraphEndpointScratchState(Graph);
+    if (!Graph->EndpointLocalityScratch ||
+        Graph->EndpointLocalityScratchSizeInBytes < RequiredScratchBytes ||
+        (State && Graph->Info->EndpointLocalityScratchSizeInBytes <
+                  RequiredScratchBytes)) {
         PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
     }
 
-    State = GraphEndpointScratchState(Graph);
     LocalEpoch = 0;
     LastEpoch = (State ? &State->Epoch : &LocalEpoch);
     L2SetAccessCounts = (PULONG)Graph->EndpointLocalityScratch;
@@ -5011,9 +5014,12 @@ GraphFinalizeCandidate(
 
 Routine Description:
 
-    Complete CPU winners before publishing them.  A traced tie needs the
-    same coverage as a winner, but only the general Found event requires
-    that information for arbitrary losers.
+    Keep the winner lock until assignment and coverage are complete.
+    This confines the extra work to promotions without exposing a
+    partially assigned graph to a competing worker or the console.
+
+    A traced tie needs the same coverage as a winner.  Only the
+    general Found event needs that information for arbitrary losers.
 
 --*/
 {
@@ -5878,6 +5884,15 @@ Return Value:
 
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
+    //
+    // Unranked searches keep the first winner for the generation.
+    // Its published geometry suffices.  Never read the pointer here.
+    //
+
+    if (PhLoadSolverCounter(&Context->BestGraphShadowGeometry)) {
+        goto CheckLimit;
+    }
+
     EnterCriticalSection(&Context->BestGraphCriticalSection);
 
     //
@@ -5924,6 +5939,9 @@ Return Value:
                 ASSERT(SpareGraph != NULL);
             }
         }
+
+        GraphStoreShadow(&Context->BestGraphShadowGeometry,
+                         GraphShadowGeometry(Graph));
     }
 
     //
@@ -5931,6 +5949,8 @@ Return Value:
     //
 
     LeaveCriticalSection(&Context->BestGraphCriticalSection);
+
+CheckLimit:
 
     if (GraphReachedSolutionLimit(Graph) ||
         (Context->AlgorithmId == PerfectHashChm02AlgorithmId &&
@@ -6011,6 +6031,22 @@ Return Value:
     return S_OK;
 }
 
+
+static
+BOOLEAN
+GraphBudgetExhausted(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    ULONG Limit;
+
+    Limit = (Context->FixedAttempts ?
+             Context->FixedAttempts : Context->MaxAttempts);
+    return ((Limit && PhLoadSolverCounter(&Context->Attempts) >= Limit) ||
+            (GraphHasSolutionLimit(Context) &&
+             PhLoadSolverCounter(&Context->FinishedCount) >=
+                 Context->TargetNumberOfSolutions));
+}
 
 GRAPH_ENTER_SOLVING_LOOP GraphEnterSolvingLoop;
 
@@ -6185,6 +6221,16 @@ Return Value:
 
             if (NewGraph == NULL) {
                 PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+            }
+
+            //
+            // No admitted ordinal is ever withdrawn.  Once the budget
+            // closes, the spare cannot be used in this generation.
+            //
+
+            if (GraphRetainsCpuWinner(Graph->Context) &&
+                GraphBudgetExhausted(Graph->Context)) {
+                break;
             }
 
             //
@@ -6957,28 +7003,26 @@ Routine Description:
 
 --*/
 {
-    ULONG Limit;
     PPERFECT_HASH_CONTEXT Context;
 
     Context = Graph->Context;
-    Limit = (Context->FixedAttempts ?
-             Context->FixedAttempts : Context->MaxAttempts);
-    if ((Limit && PhLoadSolverCounter(&Context->Attempts) >= Limit) ||
-        (GraphHasSolutionLimit(Context) &&
-         PhLoadSolverCounter(&Context->FinishedCount) >=
-             Context->TargetNumberOfSolutions)) {
+    if (GraphBudgetExhausted(Context)) {
         return 0;
     }
 
     //
     // Wait only at the unsolved threshold.  If a draw aborted without
     // contributing a failure, the worker count still lets us drain.
+    // Queued workers cannot own a draw. Waiting for all scheduled
+    // callbacks could deadlock a pool with fewer threads than callbacks.
     // Never hold the winner lock while waiting for another worker.
     //
 
     EnterCriticalSection(&Context->BestGraphCriticalSection);
     Context->WaitingBestGraphWorkers++;
     while (Context->WaitingBestGraphWorkers <
+               Context->RemainingBestGraphWorkers &&
+           Context->WaitingBestGraphWorkers <
                InterlockedCompareExchange(&Context->ActiveSolvingLoops, 0, 0) &&
            !PhLoadSolverCounter(&Context->FinishedCount) &&
            PhLoadSolverCounter(&Context->FailedAttempts) <
@@ -9748,6 +9792,15 @@ Return Value:
 
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
+    //
+    // Unranked searches keep the first winner for the generation.
+    // Its published geometry suffices.  Never read the pointer here.
+    //
+
+    if (PhLoadSolverCounter(&Context->BestGraphShadowGeometry)) {
+        goto CheckLimit;
+    }
+
     EnterCriticalSection(&Context->BestGraphCriticalSection);
 
     if (DebugCudaSolve && IsCuGraph(Graph)) {
@@ -9802,6 +9855,9 @@ Return Value:
                 ASSERT(SpareGraph != NULL);
             }
         }
+
+        GraphStoreShadow(&Context->BestGraphShadowGeometry,
+                         GraphShadowGeometry(Graph));
     }
 
     //
@@ -9818,6 +9874,8 @@ Return Value:
                 (unsigned)Result,
                 SpareGraph);
     }
+
+CheckLimit:
 
     if (GraphReachedSolutionLimit(Graph) ||
         (Context->AlgorithmId == PerfectHashChm02AlgorithmId &&
