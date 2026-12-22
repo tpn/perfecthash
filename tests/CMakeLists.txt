@@ -98,6 +98,8 @@ if(PERFECTHASH_IS_LINUX AND PERFECTHASH_PAGE_SHIFT LESS 16)
         _PERFECT_HASH_INTERNAL_BUILD GetSystemInfo=TestGetSystemInfo)
     target_include_directories(perfecthash_guarded_buffer PRIVATE
         "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    # Like the CLI, the C test links to a library with a C++ runtime.
+    set_target_properties(perfecthash_guarded_buffer PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(perfecthash_guarded_buffer PRIVATE PerfectHash)
     add_test(NAME perfecthash.cli.guard-page-size COMMAND perfecthash_guarded_buffer)
 endif()
