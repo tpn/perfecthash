@@ -80,7 +80,7 @@ typedef CPHDKEY PROJECTED_KEY;
 typedef PCPHDKEY PPROJECTED_KEY;
 
 #if !defined(FULL_FIRST) && !defined(EXPLICIT_INDEX_ONLY)
-#ifndef TYPES_FIRST
+#ifdef REPEATED_REQUEST
 //
 // Request a second index-only view, this time of a full table, then
 // let the last header return to its default mode.
@@ -96,7 +96,12 @@ typedef PCPHDKEY PPROJECTED_KEY;
 #ifdef CPH_INDEX_ONLY
 #error The full table inherited index-only mode
 #endif
+#if !defined(TYPES_FIRST) && !defined(REPEATED_REQUEST)
 #include "@TEST_NATIVE_TABLE@.h"
+#ifdef CPH_INDEX_ONLY
+#error Expected the native table to use its default mode
+#endif
+#endif
 #endif
 
 int
@@ -105,10 +110,12 @@ main(
     )
 {
     PCOMPILED_PERFECT_HASH_TABLE_INDEX IndexBsearch;
+    ULONGLONG Value = 0x1ffffffffULL;
     CPHINDEX Index;
     CPHKEY Key;
 
-    if (sizeof(PROJECTED_KEY) != sizeof(ULONG) ||
+    if (sizeof(CPHVALUE) != sizeof(Value) ||
+        sizeof(PROJECTED_KEY) != sizeof(ULONG) ||
         sizeof(*(PPROJECTED_KEY)0) != sizeof(ULONG) ||
         sizeof(@INDEX_UPPER@_DOWNSIZE_KEY(0)) != sizeof(ULONG) ||
         sizeof(@NATIVE_UPPER@_DOWNSIZE_KEY(0)) != sizeof(ULONGLONG)) {
@@ -133,12 +140,29 @@ main(
             return 1;
         }
 
-        if (CompiledPerfectHash_@TEST_FULL_TABLE@_Insert(Key, 7) != 0 ||
-            CompiledPerfectHash_@TEST_FULL_TABLE@_Lookup(Key) != 7 ||
-            CompiledPerfectHash_@TEST_FULL_TABLE@_Delete(Key) != 7 ||
+        //
+        // Keep the high word and carry into it during the increment.
+        //
+
+        if (CompiledPerfectHash_@TEST_FULL_TABLE@_Insert(Key, Value) != 0 ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_Lookup(Key) != Value ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_InterlockedIncrement(Key) !=
+                Value + 1 ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_Delete(Key) != Value + 1 ||
             CompiledPerfectHash_@TEST_FULL_TABLE@_Lookup(Key) != 0) {
             return 3;
         }
+
+#if !defined(EXPLICIT_INDEX_ONLY) && !defined(REPEATED_REQUEST)
+        if (CompiledPerfectHash_@TEST_NATIVE_TABLE@_Insert(Key, Value) != 0 ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Lookup(Key) != Value ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_InterlockedIncrement(Key) !=
+                Value + 1 ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Delete(Key) != Value + 1 ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Lookup(Key) != 0) {
+            return 6;
+        }
+#endif
 
         //
         // The downsized fixture uses bits 0 through 61. Keep the low

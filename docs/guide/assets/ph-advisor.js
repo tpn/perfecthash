@@ -322,7 +322,7 @@
     } else if (compact_pilot && (offlineDense || key_count > MAXIMUM_AND_KEYS)) {
       cCli = "# Online CompactPilot does not emit offline C. Use the C/C++ runtime API.";
     } else if (algorithm === "PhString" || algorithm === "PhPrefix") {
-      cCli = `# Use the ${algorithm} C/C++ API in PerfectHash/PhString.h.`;
+      cCli = "# The offline CLI accepts unsigned integer keys only.";
     } else if (algorithm === "CompactPilot") {
       cCli = `# Note: ${algorithm} uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\n${cCli}`;
     }

@@ -254,10 +254,7 @@ PrepareCppSourceUnityFileChm01(
 
     OUTPUT_RAW("static constexpr uint32_t ");
     OUTPUT_STRING(Name);
-    OUTPUT_RAW("_TableValueSizeInBytes = ");
-    OUTPUT_INT(Table->ValueSizeInBytes == 0 ?
-               sizeof(ULONG) : Table->ValueSizeInBytes);
-    OUTPUT_RAW(";\n");
+    OUTPUT_RAW("_TableValueSizeInBytes = sizeof(CPHVALUE);\n");
 
     OUTPUT_RAW("static constexpr uint32_t ");
     OUTPUT_STRING(Name);

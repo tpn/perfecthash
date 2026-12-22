@@ -459,7 +459,11 @@ PhClassForcesCycle(
     )
 {
     ULONG Tag = Trial;
-    ULONG Probe[5] = { 0, 0, Seeds[2], Seeds[3], Seeds[4] };
+    ULONG Probe[5] = { 0 };
+
+    Probe[2] = Seeds[2];
+    Probe[3] = Seeds[3];
+    Probe[4] = Seeds[4];
 
     while (Classes) {
         ULONG Zeros = PhTrailingZeros32NonZero(Classes);

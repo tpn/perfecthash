@@ -38,7 +38,15 @@ DECLARE_INTERLOCKED_INCREMENT_ROUTINE()
 
     Index = INDEX_ROUTINE(Key);
 #ifdef _WIN32
-    New = _InterlockedIncrement((volatile LONG *)&TABLE_VALUES[Index]);
+    if (sizeof(CPHVALUE) == sizeof(ULONGLONG)) {
+        New = (CPHVALUE)_InterlockedIncrement64(
+            (volatile LONGLONG *)&TABLE_VALUES[Index]
+        );
+    } else {
+        New = (CPHVALUE)_InterlockedIncrement(
+            (volatile LONG *)&TABLE_VALUES[Index]
+        );
+    }
 #else
     New = __sync_add_and_fetch(&TABLE_VALUES[Index], 1);
 #endif

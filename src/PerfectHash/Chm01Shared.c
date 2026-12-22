@@ -1104,8 +1104,16 @@ Return Value:
     }
 
     Table->TableDataArrayTypeName = &TypeNames[Table->TableDataArrayType];
-    Table->ValueType = LongType;
-    Table->TableValuesArrayTypeName = &TypeNames[LongType];
+
+    //
+    // Keep the validated value width across graph resizes.  Unspecified
+    // values use the original 32-bit default.
+    //
+
+    if (Table->ValueSizeInBytes == 0) {
+        Table->ValueType = LongType;
+    }
+
     Table->KeysArrayTypeName = &TypeNames[LongType];
     Table->SeedTypeName = &TypeNames[LongType];
     Table->IndexTypeName = &TypeNames[LongType];

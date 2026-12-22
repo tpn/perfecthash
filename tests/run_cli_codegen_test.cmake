@@ -235,10 +235,16 @@ if(DEFINED TEST_KEY_MODE)
   if(TEST_KEY_MODE STREQUAL "native")
     set(working ULONGLONG)
   endif()
+  set(value_type ULONG)
+  list(FIND flags_list "--ValueSizeInBytes=8" wide_values)
+  if(NOT wide_values EQUAL -1)
+    set(value_type ULONGLONG)
+  endif()
   file(READ "${gen_dir}/${table_name}_Types.h" types)
   if(NOT types MATCHES "typedef ${original_${TEST_KEY_MODE}} CPHKEY;" OR
-     NOT types MATCHES "typedef ${working} CPHDKEY;")
-    message(FATAL_ERROR "Incorrect C key widths for ${TEST_KEY_MODE}")
+     NOT types MATCHES "typedef ${working} CPHDKEY;" OR
+     NOT types MATCHES "typedef ${value_type} CPHVALUE;")
+    message(FATAL_ERROR "Incorrect C key or value widths for ${TEST_KEY_MODE}")
   endif()
 endif()
 
@@ -306,7 +312,8 @@ if(DEFINED TEST_KEY_MODE AND NOT check_projected_text)
   if(index_only EQUAL -1)
     list(APPEND build_command "BenchmarkFull_${table_name}")
   else()
-    list(APPEND build_command CheckBsearch CheckFullFirst CheckTypesFirst CheckExplicit)
+    list(APPEND build_command CheckBsearch CheckFullFirst CheckTypesFirst
+         CheckExplicit CheckRepeated)
   endif()
 endif()
 

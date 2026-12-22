@@ -1205,7 +1205,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     add_key_codegen_test(u unsorted MultiplyShiftRX --SkipKeysVerification)
     add_key_codegen_test(b byte MultiplyShiftR --KeySizeInBytes=1)
     add_key_codegen_test(s short MultiplyShiftRX --KeySizeInBytes=2)
-    add_key_codegen_test(i downsized MultiplyShiftRX --IndexOnly)
+    add_key_codegen_test(i downsized MultiplyShiftRX --IndexOnly
+                          --ValueSizeInBytes=8)
     # Exercise both disjoint layouts with every 32-bit hash after
     # projecting sparse 64-bit inputs. Keep output directories short.
     set(hash_id 0)
@@ -1224,7 +1225,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         add_key_codegen_test(p${id} native ${hash} --DisableImplicitKeyDownsizing
                               --UseBipartiteGraph --DoNotTryUseHash16Impl)
         add_key_codegen_test(f${id} native ${hash} --DisableImplicitKeyDownsizing
-                              --UseFastRange)
+                              --UseFastRange --ValueSizeInBytes=8)
     endforeach()
 
     add_test(

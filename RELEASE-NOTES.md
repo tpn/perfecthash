@@ -103,6 +103,9 @@
   number. `Ids164.keys` defaults to 32 bits. Use `Ids1-64.keys` or pass
   `--KeySizeInBytes=8` without inference for 64-bit binary data. The
   loader rejects partial keys at the end of a binary file.
+- With `--SkipKeysVerification`, a binary file containing zero now
+  selects a bipartite graph for the curated Chm01 and Chm02 hashes.
+  This requires `And` and excludes `--UseOriginalSeededHashRoutines`.
 - With `--SkipKeysVerification` and pinned or weighted seeds for a
   curated hash, binary inputs now default to 4,096 attempts before a
   permitted resize, including during best-graph search. Set
@@ -165,6 +168,9 @@
   made on a 4 KiB system can write CSV rows on a larger-page kernel.
 - Creation ignores cached And table sizes that would leave fewer edges
   than keys after the key set grows.
+- Generated C tables now retain all 64 bits of values written with
+  `--ValueSizeInBytes=8`, including carries on interlocked increments.
+  The default value width remains four bytes.
 - Combining `--FixedAttempts` with `--MinAttempts` or `--MaxAttempts`
   now returns the documented argument error before starting the search.
 - Generated C `IndexBsearch` compares the original full-width key and

@@ -1223,7 +1223,7 @@ def _build_snippets(
             "Use the C/C++ runtime API."
         )
     elif algorithm in {"PhString", "PhPrefix"}:
-        c_cli = f"# Use the {algorithm} C/C++ API in PerfectHash/PhString.h."
+        c_cli = "# The offline CLI accepts unsigned integer keys only."
     elif algorithm == "CompactPilot":
         c_cli = (
             f"# Note: {algorithm} uses the Online SDK / C++17 or Python "

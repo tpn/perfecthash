@@ -87,7 +87,8 @@ if(CHECK_MIXED_HEADERS)
   set_source_files_properties("${PROJECT_NAME}.cpp" PROPERTIES
       COMPILE_DEFINITIONS "CPH_INDEX_ONLY="
       COMPILE_OPTIONS "${redefinition_error}")
-  foreach(target CheckBsearch CheckFullFirst CheckTypesFirst CheckExplicit)
+  foreach(target CheckBsearch CheckFullFirst CheckTypesFirst
+                 CheckExplicit CheckRepeated)
     add_executable(${target} "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c"
                    "${PROJECT_NAME}_Keys.c")
     # Inline callers on Windows need definitions for the table arrays.
@@ -103,6 +104,7 @@ if(CHECK_MIXED_HEADERS)
     string(APPEND callers "$<TARGET_FILE:${target}>\n")
   endforeach()
   target_compile_definitions(CheckExplicit PRIVATE EXPLICIT_INDEX_ONLY)
+  target_compile_definitions(CheckRepeated PRIVATE REPEATED_REQUEST)
   target_compile_definitions(CheckFullFirst PRIVATE FULL_FIRST)
   target_compile_definitions(CheckTypesFirst PRIVATE TYPES_FIRST)
 endif()
