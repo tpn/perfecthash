@@ -278,7 +278,12 @@ endif()
 
 set(unity_tests "${build_dir}/unity-${TEST_BUILD_CONFIG}.txt")
 if(NOT EXISTS "${unity_tests}")
-  set(unity_tests "${build_dir}/unity-.txt")
+  # A single-config child can inherit a different CMAKE_BUILD_TYPE.
+  file(GLOB unity_tests "${build_dir}/unity-*.txt")
+  list(LENGTH unity_tests manifest_count)
+  if(NOT manifest_count EQUAL 1)
+    message(FATAL_ERROR "No unique Unity test manifest in ${build_dir}")
+  endif()
 endif()
 file(STRINGS "${unity_tests}" executables)
 foreach(exe IN LISTS executables)

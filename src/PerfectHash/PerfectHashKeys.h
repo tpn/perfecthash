@@ -78,28 +78,6 @@ typedef PERFECT_HASH_KEYS_STATE *PPERFECT_HASH_KEYS_STATE;
 
 #ifndef PH_CUDA
 
-static
-inline
-INT
-CompareUlongLongKeys(
-    _In_ const VOID *Left,
-    _In_ const VOID *Right
-    )
-{
-    const ULONGLONG A = *(const ULONGLONG *)Left;
-    const ULONGLONG B = *(const ULONGLONG *)Right;
-
-    if (A < B) {
-        return -1;
-    }
-
-    if (A > B) {
-        return 1;
-    }
-
-    return 0;
-}
-
 //
 // Odd multipliers permute keys with the same number of trailing
 // zeros. A complete class gives both legs the same vertex set under

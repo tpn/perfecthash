@@ -584,6 +584,23 @@ with tempfile.TemporaryDirectory() as tmp:
                   "--DisableImplicitKeyDownsizing", "--Seeds=1,3,28",
                   "--FixedAttempts=1", hash_name="MultiplyShiftRX")
 
+    # The pinned RX edges form 1-3-11-1 and 1-3-9-11-1 cycles.
+    for width in (4, 8):
+        shift = 8 * (width - 1)
+        for cycle in ((0x10, 0x3c, 0xb0), (0x10, 0x30, 0x90, 0xb0)):
+            pinned_keys.write_text("".join(f"{k << shift}\n" for k in cycle))
+            solve(create, pinned_keys, root / f"cycle-{width}-{len(cycle)}",
+                  "--NoFileIo", f"--KeySizeInBytes={width}",
+                  "--DisableImplicitKeyDownsizing", "--Seeds=1,3,28",
+                  "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
+    # Both formats project to 1 and 2, producing (5, 10) and (10, 5).
+    pinned_keys.write_text("0xffffffff00000001\n0xffffffff00000002\n")
+    for source in (pair, pinned_keys):
+        solve(create, source, root / f"projected-rx-{source.suffix[1:]}",
+              "--NoFileIo", "--KeySizeInBytes=8", "--FixedAttempts=1",
+              "--Seeds=0x50000000,0xa8000000,28", hash_name="MultiplyShiftRX")
+
     # In 4096 vertices per bank, multiplying i by 2**20 + 1 gives
     # first vertex i. The native keys use the same product in the
     # upper word. No idle worker may cancel an admitted attempt.
@@ -591,20 +608,24 @@ with tempfile.TemporaryDirectory() as tmp:
     text = root / "Budget.txt"
     projected = root / "BudgetWide.txt"
     narrow = root / "BudgetShort.keys"
+    unchecked = root / "BudgetWord.keys"
     native = root / "BudgetNative.keys"
     text.write_text("".join(f"{i}\n" for i in words))
     projected.write_text("".join(f"{i << 32}\n" for i in words))
     narrow.write_bytes(struct.pack("<4095H", *words))
+    unchecked.write_bytes(struct.pack("<4096I", 0, *words))
     native.write_bytes(struct.pack("<4095Q", *(i << 32 for i in words)))
     for source, flags in (
         (text, []),
         (projected, []),
         (narrow, ["--KeySizeInBytes=2"]),
+        (unchecked, ["--SkipKeysVerification"]),
         (native, ["--KeySizeInBytes=8", "--DisableImplicitKeyDownsizing"]),
     ):
         for limit, budget in (("MaxAttempts", 1), ("FixedAttempts", 2)):
+            layout = [] if source == unchecked else ["--Bipartite"]
             solve(create, source, root / f"{source.stem}-{limit}", *flags,
-                  "--NoFileIo", "--Bipartite", "--Seeds=1048577,1048577",
+                  "--NoFileIo", *layout, "--Seeds=1048577,1048577",
                   f"--{limit}={budget}", hash_name="MultiplyShiftRX",
                   workers=2, expected_draws=(budget, budget))
 

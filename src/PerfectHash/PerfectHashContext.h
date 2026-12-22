@@ -1779,7 +1779,7 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
 
 //
 // Use the same admission policy for graph allocation, reservation and
-// last-worker completion. Preserve the legacy policy for mapped keys
+// last-worker completion. Preserve the legacy policy for verified mapped keys
 // and online inputs unless they require a new projection.
 //
 
@@ -1790,7 +1790,8 @@ PhUsesBoundedChm01Attempts(
     )
 {
     return (Keys && (Keys->State.HasNewProjection ||
-                     PhDecodedOrNativeFileKeys(Keys)));
+                     PhDecodedOrNativeFileKeys(Keys) ||
+                     (Keys->File && SkipKeysVerification(Keys))));
 }
 
 //

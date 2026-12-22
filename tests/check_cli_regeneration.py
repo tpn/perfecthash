@@ -48,6 +48,11 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         if not list(projected.glob(pattern)) or list(native.glob(pattern)):
             raise AssertionError(f"Unexpected generated artifacts for {pattern}")
 
+    # The same output directory also holds ordinary 32-bit tables.
+    generate(range(1, 129))
+    if list(projected.glob("*_DownsizedKeys.c")):
+        raise AssertionError("32-bit regeneration left stale downsized keys")
+
     # A cached 32-vertex graph has room for only 16 edges. Grow the same
     # file without allowing a solver resize to hide an undersized cache.
     source = Path(tmp) / "Grow.txt"

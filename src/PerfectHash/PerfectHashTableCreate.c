@@ -191,28 +191,49 @@ PhVariableProductBits(
 }
 
 //
-// In the largest reachable graph, encode each unordered pair using
-// 31 bits per vertex and one direction bit. Reversed edges are then
-// neighbors differing only in bit zero. A smaller power-of-two graph
-// keeps the cycle or collapses it into a self-loop.
+// Keep a disjoint set for the vertices fixed by the seed overrides.
+// A cycle in the largest reachable graph survives at smaller sizes
+// as a cycle, parallel edges or a self-loop. Index only the endpoints
+// touched by this trial. The shift pair identifies the trial, so a new
+// pair does not require clearing the array.
 //
 
+typedef struct _PINNED_VERTEX {
+    ULONG Trial;
+    ULONG Vertex;
+    ULONG Parent;
+} PINNED_VERTEX, *PPINNED_VERTEX;
+
 static
-BOOLEAN
-PhHasReversedEdges(
-    _Inout_updates_(Count) PULONGLONG Edges,
-    _In_ ULONG Count
+ULONG
+PhPinnedVertexRoot(
+    _Inout_updates_(Capacity) PPINNED_VERTEX Nodes,
+    _In_ ULONG Capacity,
+    _In_ ULONG Trial,
+    _In_ ULONG Vertex
     )
 {
-    ULONG Index;
+    ULONG Slot;
+    ULONG Parent;
 
-    qsort(Edges, Count, sizeof(*Edges), CompareUlongLongKeys);
-    for (Index = 1; Index < Count; Index++) {
-        if ((Edges[Index] ^ Edges[Index - 1]) == 1ULL) {
-            return TRUE;
+    Slot = PhFastRange32(Vertex * 0x9e3779b9u, Capacity);
+    while (Nodes[Slot].Trial == Trial) {
+        if (Nodes[Slot].Vertex == Vertex) {
+            while (Nodes[Slot].Parent != Slot) {
+                Parent = Nodes[Slot].Parent;
+                Slot = Nodes[Slot].Parent = Nodes[Parent].Parent;
+            }
+            return Slot;
+        }
+        if (++Slot == Capacity) {
+            Slot = 0;
         }
     }
-    return FALSE;
+
+    Nodes[Slot].Trial = Trial;
+    Nodes[Slot].Vertex = Vertex;
+    Nodes[Slot].Parent = Slot;
+    return Slot;
 }
 
 //
@@ -240,9 +261,10 @@ PhSeedsForceCycle(
     BYTE Second = 0;
     PULONG Words;
     PULONGLONG WideWords;
-    PULONGLONG Edges = NULL;
+    PPINNED_VERTEX Nodes = NULL;
+    ULONG Capacity = 0;
     PALLOCATOR Allocator = Table->Allocator;
-    BOOLEAN Forced = TRUE;
+    BOOLEAN Forced = FALSE;
     CHM01_NATIVE_HASH NativeHash;
     BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
     BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
@@ -604,30 +626,30 @@ PhSeedsForceCycle(
     }
 
     //
-    // Different words can rule out different count pairs. Stop at
-    // the first pair without a forced self-loop. Start each scan at
-    // the last conflicting word so a persistent loop costs one hash
-    // per pair. A free multiplier must leave its input unchanged.
+    // Two endpoints per key can occupy the map. Leave room for linear
+    // probing even at PH_MAXIMUM_CHM_KEYS. Without scratch memory the
+    // normal solver still checks each draw for cycles.
     //
 
-    //
-    // Pinned products can also force a two-edge cycle without any
-    // self-loops. Only decoded and native inputs with two specified
-    // multipliers need scratch space. Without it the normal solver
-    // still checks each draw for cycles.
-    //
+    if (Keys->File && Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+        PhHasSeedOverride(Table)) {
+        ULONGLONG Size;
+        ULONGLONG Slots = Keys->NumberOfKeys.QuadPart * 3;
 
-    if (PhDecodedOrNativeFileKeys(Keys) &&
-        Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
-        !FirstFree && !SecondFree && Values[0] && Values[1] &&
-        (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
-         HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId)) {
-        ULONGLONG Size = Keys->NumberOfKeys.QuadPart * sizeof(*Edges);
-
+        Capacity = Slots > UINT32_MAX ? UINT32_MAX : (ULONG)Slots;
+        Size = (ULONGLONG)Capacity * sizeof(*Nodes);
         if ((SIZE_T)Size == Size) {
-            Edges = Allocator->Vtbl->Malloc(Allocator, (SIZE_T)Size);
+            Nodes = Allocator->Vtbl->Calloc(Allocator,
+                                            Capacity,
+                                            sizeof(*Nodes));
         }
     }
+
+    //
+    // Different words can rule out different shift pairs. Stop at the
+    // first pair without a forced cycle. Start each scan at the last
+    // conflicting word so a persistent self-loop costs one hash per pair.
+    //
 
     Index = 0;
     Words = (PULONG)Keys->KeyArrayBaseAddress;
@@ -639,7 +661,9 @@ PhSeedsForceCycle(
         }
         for (SecondCount = 0; SecondCount < 32; SecondCount++) {
             ULONG TrialMask = Mask;
+            ULONG Trial = 1 + (FirstCount * 32) + SecondCount;
             ULONGLONG VariableBits = 0;
+            BOOLEAN Split = FALSE;
 
             if (!(SecondChoices & (1u << SecondCount))) {
                 continue;
@@ -672,6 +696,7 @@ PhSeedsForceCycle(
 
                 if (Keys->NumberOfKeys.QuadPart > MaxVertex ||
                     (BothOdd && HasCompleteOrbit && Shift1 == Shift2)) {
+                    Forced = TRUE;
                     continue;
                 }
 
@@ -704,6 +729,8 @@ PhSeedsForceCycle(
                 PhChm01PrepareHash64(Table, Values, &NativeHash);
                 NativeHash.Mask = TrialMask;
             }
+
+ScanEdges:
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
                 ULONGLONG Key = Native ? WideWords[Index] : Words[Index];
                 ULONGLONG Lowest = Key & (~Key + 1ULL);
@@ -720,32 +747,57 @@ PhSeedsForceCycle(
                     } else {
                         Pair.QuadPart = Hash(Word, Values, TrialMask);
                     }
-                    if (Pair.LowPart == Pair.HighPart) {
+                    if (Split) {
+                        Pair.HighPart |= 0x80000000u;
+                    } else if (Pair.LowPart == Pair.HighPart) {
+                        Forced = TRUE;
                         break;
                     }
-                    if (Edges) {
-                        ULONGLONG A = Pair.LowPart;
-                        ULONGLONG B = Pair.HighPart;
+                    if (Nodes) {
+                        ULONG A;
+                        ULONG B;
 
-                        Edges[Count] = (A < B ? (A << 32) | (B << 1) :
-                                                (B << 32) | (A << 1) | 1);
+                        A = PhPinnedVertexRoot(Nodes,
+                                               Capacity,
+                                               Trial,
+                                               Pair.LowPart);
+                        B = PhPinnedVertexRoot(Nodes,
+                                               Capacity,
+                                               Trial,
+                                               Pair.HighPart);
+                        if (A == B) {
+                            //
+                            // Duplicate edges can survive a split. Test
+                            // the same fixed edges with distinct bank
+                            // tags before changing the graph layout.
+                            //
+
+                            if (!Split) {
+                                Split = TRUE;
+                                Trial += 32 * 32;
+                                goto ScanEdges;
+                            }
+                            break;
+                        }
+                        Nodes[A].Parent = B;
                     }
                 }
                 if (++Index == Keys->NumberOfKeys.LowPart) {
                     Index = 0;
                 }
             }
-            if (Count == Keys->NumberOfKeys.LowPart &&
-                (!Edges || !PhHasReversedEdges(Edges, Count))) {
-                Forced = FALSE;
-                goto End;
+            if (Count == Keys->NumberOfKeys.LowPart) {
+                Forced = Split;
+                if (!Split) {
+                    goto End;
+                }
             }
         }
     }
 
 End:
-    if (Edges) {
-        Allocator->Vtbl->FreePointer(Allocator, PPV(&Edges));
+    if (Nodes) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&Nodes));
     }
     return Forced;
 }

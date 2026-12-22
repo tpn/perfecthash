@@ -37,6 +37,27 @@ CompareUlongKeys(
     return 0;
 }
 
+static
+int
+CompareUlongLongKeys(
+    const void *Left,
+    const void *Right
+    )
+{
+    const ULONGLONG A = *(const ULONGLONG *)Left;
+    const ULONGLONG B = *(const ULONGLONG *)Right;
+
+    if (A < B) {
+        return -1;
+    }
+
+    if (A > B) {
+        return 1;
+    }
+
+    return 0;
+}
+
 PERFECT_HASH_KEYS_LOAD PerfectHashKeysLoad;
 
 #ifdef PH_ONLINE_ONLY

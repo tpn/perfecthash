@@ -385,6 +385,8 @@ Abstract:
 // 
 //         Skips checking key order and building the keys bitmap. For binary
 //         files, the loader still scans for zero and may read every key.
+//         For 8-byte binary keys, this flag also skips projection, so
+//         Chm01 requires MultiplyShiftR or MultiplyShiftRX.
 //         Text keys are always sorted and checked for duplicates.
 // 
 //     --DisableImplicitKeyDownsizing
