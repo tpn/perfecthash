@@ -864,6 +864,10 @@ Table Create Parameters:
               projected to 32 bits if no original key is zero and the
               bitwise OR of the original keys has more than 32 bits set.
 
+        For Chm02, zero disables resizing. In the seed override cases
+        above, zero requires an attempt limit or --MaxSolveTimeInSeconds
+        greater than zero so the search can stop before its first win.
+
     --MaxNumberOfTableResizes=N [default = 5]
 
         Maximum number of table resizes that will be permitted before giving up.

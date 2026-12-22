@@ -906,6 +906,12 @@ Return Value:
             Result = PH_E_SYSTEM_CALL_FAILED;
             goto Error;
         }
+        if (!FindClose(FindHandle)) {
+            SYS_ERROR(FindClose);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+        FindHandle = NULL;
         if (!Count) {
             Result = PH_E_NO_KEYS_FOUND_IN_DIRECTORY;
             PH_MESSAGE(Result);

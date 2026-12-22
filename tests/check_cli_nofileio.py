@@ -879,6 +879,15 @@ with tempfile.TemporaryDirectory() as tmp:
               "--AttemptsBeforeTableResize=2", "--MaxNumberOfTableResizes=0",
               hash_name=name, expected_error=0x60040082)
 
+    # The pinned multiplier separates the keys even if the free
+    # multiplier collapses both. Only the split graph can peel.
+    pinned_keys.write_text("1\n0x80000000\n")
+    for seeds in ("1,0,31", "0,1,31"):
+        solve(create, pinned_keys, root / f"distinct-rx-{seeds}",
+              "--NoFileIo", "--GraphImpl=1", f"--Seeds={seeds}",
+              "--FixedAttempts=1", hash_name="MultiplyShiftRX",
+              expected_error=0xE0040230)
+
     # Halving the vertex range merges two directed edges. A split
     # would not solve the cycle, so keep the ordinary failure code.
     pinned_keys.write_text("0x10000000\n0x38000000\n0x3c000000\n0xb0000000\n")

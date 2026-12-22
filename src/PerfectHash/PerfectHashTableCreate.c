@@ -733,6 +733,7 @@ PhSeedsForceCycle(
     BOOLEAN BothOdd;
     BOOLEAN FirstFree = FALSE;
     BOOLEAN SecondFree = FALSE;
+    BOOLEAN TestPinnedLeg = FALSE;
     BOOLEAN Rotate;
     BOOLEAN TwoMultiplies;
     BOOLEAN FirstErased = FALSE;
@@ -1033,15 +1034,25 @@ PhSeedsForceCycle(
                 }
                 TrackEdges = FALSE;
             }
-        } else if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId ||
-                   (!First && !Second && !Byte2Choices &&
-                    (Rotate || !Byte1Choices))) {
+        } else if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+            //
+            // When the caller cannot split, check whether the pinned
+            // leg alone would let every edge peel. Leave the other
+            // multiplier at zero so all of its endpoints coincide.
+            //
+
+            if (!Incomplete || Native || FirstFree == SecondFree) {
+                goto Inconclusive;
+            }
+            TestPinnedLeg = TRUE;
+        } else if (!First && !Second && !Byte2Choices &&
+                   (Rotate || !Byte1Choices)) {
             goto Inconclusive;
         }
-        if (FirstFree) {
+        if (FirstFree && !TestPinnedLeg) {
             Values[0] = 1;
         }
-        if (SecondFree) {
+        if (SecondFree && !TestPinnedLeg) {
             Values[1] = 1;
         }
     }
@@ -1580,7 +1591,14 @@ ScanEdges:
             }
         }
     }
-    goto End;
+    //
+    // A cycle with an artificially collapsed leg says nothing about
+    // whether the actual free multiplier can separate those edges.
+    //
+
+    if (!TestPinnedLeg) {
+        goto End;
+    }
 
 Inconclusive:
     if (Incomplete) {
@@ -2179,7 +2197,7 @@ Return Value:
                 !TableCreateFlags.UseOriginalSeededHashRoutines);
     if (CheckCycles && !Table->State.UsingBipartite &&
         PhSeedsForceCycle(Table, FALSE, NULL) &&
-        !PhSeedsForceCycle(Table, TRUE, &Incomplete) &&
+        !PhSeedsForceCycle(Table, TRUE, CanSplit ? NULL : &Incomplete) &&
         (CanSplit || !Incomplete)) {
         if (!CanSplit) {
             Result = PH_E_NOT_IMPLEMENTED;
@@ -2421,6 +2439,7 @@ Return Value:
     ULONG ValueSize;
     HRESULT Result = S_OK;
     BOOLEAN Invalid;
+    BOOLEAN Constrained;
     BOOLEAN SawAutoResize = FALSE;
     BOOLEAN SawMinAttempts = FALSE;
     BOOLEAN SawMaxAttempts = FALSE;
@@ -2957,8 +2976,12 @@ Return Value:
     // If no resize threshold or resize limit has been set, use the defaults.
     //
 
+    Constrained = (
+        PhNeedsCycleCheck(Table->Keys) &&
+        IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
+        PhHasSeedOverride(Table)
+    );
     if (!SawResizeThreshold) {
-        BOOLEAN Constrained;
 
         //
         // A pinned search can repeat a cycle or duplicate edge until
@@ -2966,11 +2989,6 @@ Return Value:
         // coverage attempts start only after the first solution.
         //
 
-        Constrained = (
-            PhNeedsCycleCheck(Table->Keys) &&
-            IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
-            PhHasSeedOverride(Table)
-        );
         if ((Constrained ||
              (!Table->TableCreateFlags.FindBestGraph &&
               (Table->TableCreateFlags.UseBipartiteGraph ||
@@ -3097,6 +3115,19 @@ Return Value:
         //
 
         Context->State.FirstSolvedGraphWins = FALSE;
+    }
+
+    //
+    // A zero Chm02 threshold disables growth. A pinned search might
+    // never find a first solution, so it needs another stopping rule.
+    //
+
+    if (Table->AlgorithmId == PerfectHashChm02AlgorithmId &&
+        Constrained && !Context->ResizeTableThreshold &&
+        !Context->FixedAttempts && !Context->MaxAttempts &&
+        !Table->MaxSolveTimeInSeconds) {
+        Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        goto Error;
     }
 
     //

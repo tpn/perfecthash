@@ -32,6 +32,7 @@ CheckStats(
     ULONG Bit;
     ULONG Index;
     ULONG Bitmap = 0;
+    ULONG ShiftedMask;
     ULONG BitCount[64] = { 0 };
     ULONG PopCount[65] = { 0 };
     HRESULT Result;
@@ -63,9 +64,19 @@ CheckStats(
         PopCount[Population]++;
     }
 
+    ShiftedMask = Bitmap;
+    while (ShiftedMask && !(ShiftedMask & 1u)) {
+        ShiftedMask >>= 1;
+    }
+    if (ShiftedMask & (ShiftedMask + 1u)) {
+        ShiftedMask = 0;
+    }
+
     if (memcmp(BitCount, Keys.Stats.BitCount, sizeof(BitCount)) != 0 ||
         memcmp(PopCount, Keys.Stats.PopCount, sizeof(PopCount)) != 0 ||
         Keys.Stats.KeysBitmap.Bitmap != Bitmap ||
+        Keys.Stats.KeysBitmap.Flags.Contiguous != (ShiftedMask != 0) ||
+        Keys.Stats.KeysBitmap.ShiftedMask != ShiftedMask ||
         Keys.Stats.KeysBitmap.Flags.HasZero != (Values[0] == 0) ||
         Keys.Stats.MinValue != Values[0] ||
         Keys.Stats.MaxValue != Values[Count - 1] ||
@@ -86,7 +97,8 @@ CheckWideStats(
     _In_ BOOLEAN PreserveOrder,
     _In_ BOOLEAN DisableDownsizing,
     _In_ ULONG ExpectedKeySize,
-    _In_ ULONGLONG ExpectedMask
+    _In_ ULONGLONG ExpectedMask,
+    _In_ ULONGLONG ExpectedShiftedMask
     )
 {
     HRESULT Result;
@@ -142,6 +154,9 @@ CheckWideStats(
     }
 
     Success = (Keys->Stats.KeysBitmap.Bitmap == Bitmap &&
+               Keys->Stats.KeysBitmap.Flags.Contiguous ==
+                   (ExpectedShiftedMask != 0) &&
+               Keys->Stats.KeysBitmap.ShiftedMask == ExpectedShiftedMask &&
                memcmp(BitCount, Keys->Stats.BitCount, sizeof(BitCount)) == 0 &&
                memcmp(PopCount, Keys->Stats.PopCount, sizeof(PopCount)) == 0);
 
@@ -204,6 +219,7 @@ main(
     static const ULONG Counts[] = { 1, 254, 255, 256, 509, 510, 511 };
     ULONG Values[511] = { 0 };
     ULONGLONG Wide[] = { 0, 1, 0xffffffff00000000ULL, ~0ULL };
+    ULONGLONG High[] = { 1ULL << 62, 1ULL << 63 };
     ULONGLONG Reversed[34];
     const ULONGLONG Mask = 0x8000000080000001ULL;
     ULONG Index;
@@ -236,8 +252,21 @@ main(
     // A single zero has a zero mask whether or not it is downsized.
     //
 
-    if (!CheckWideStats(Factory, Wide, 1, FALSE, FALSE, 4, 0) ||
-        !CheckWideStats(Factory, Wide, 1, FALSE, TRUE, 8, 0)) {
+    if (!CheckWideStats(Factory, Wide, 1, FALSE, FALSE, 4, 0, 0) ||
+        !CheckWideStats(Factory, Wide, 1, FALSE, TRUE, 8, 0, 0)) {
+        goto End;
+    }
+
+    //
+    // A native bitmap can have a contiguous run ending at bit 63.
+    // Moving its lower bit down one position must break the run.
+    //
+
+    if (!CheckWideStats(Factory, High, 2, FALSE, TRUE, 8, 0, 3)) {
+        goto End;
+    }
+    High[0] >>= 1;
+    if (!CheckWideStats(Factory, High, 2, FALSE, TRUE, 8, 0, 0)) {
         goto End;
     }
 
@@ -246,13 +275,13 @@ main(
     // the projected histogram and the full-width bin for all 64 bits set.
     //
 
-    if (!CheckWideStats(Factory, Wide, 4, FALSE, FALSE, 4, Mask) ||
-        !CheckWideStats(Factory, Wide, 4, FALSE, TRUE, 8, 0)) {
+    if (!CheckWideStats(Factory, Wide, 4, FALSE, FALSE, 4, Mask, 7) ||
+        !CheckWideStats(Factory, Wide, 4, FALSE, TRUE, 8, 0, ~0ULL)) {
         goto End;
     }
     Wide[0] = ~0ULL;
     Wide[3] = 0;
-    if (!CheckWideStats(Factory, Wide, 4, TRUE, FALSE, 4, Mask)) {
+    if (!CheckWideStats(Factory, Wide, 4, TRUE, FALSE, 4, Mask, 7)) {
         goto End;
     }
 
@@ -265,11 +294,22 @@ main(
         Reversed[Index] = 1ULL << (32 - Index);
     }
     Reversed[33] = 0;
-    if (!CheckWideStats(Factory, Reversed, 34, TRUE, FALSE, 8, 0)) {
+    if (!CheckWideStats(Factory, Reversed, 34, TRUE, FALSE, 8, 0,
+                        0x1ffffffffULL)) {
         goto End;
     }
 
     if (!CheckStats(Rtl, Values, 0, PH_E_NUM_KEYS_IS_ZERO)) {
+        goto End;
+    }
+
+    Values[0] = 1u << 30;
+    Values[1] = 1u << 31;
+    if (!CheckStats(Rtl, Values, 2, S_OK)) {
+        goto End;
+    }
+    Values[0] >>= 1;
+    if (!CheckStats(Rtl, Values, 2, S_OK)) {
         goto End;
     }
 

@@ -1060,8 +1060,6 @@ Return Value:
         KeysBitmap->Flags.Contiguous = FALSE;
     } else if (PopCount == 32) {
         KeysBitmap->Flags.Contiguous = TRUE;
-    } else if (Leading == 0) {
-        KeysBitmap->Flags.Contiguous = FALSE;
     } else {
         Shifted = Bitmap;
         Shifted >>= Trailing;
@@ -1291,8 +1289,6 @@ Return Value:
             KeysBitmap->Flags.Contiguous = FALSE;
         } else if (PopCount == 64) {
             KeysBitmap->Flags.Contiguous = TRUE;
-        } else if (Leading == 0) {
-            KeysBitmap->Flags.Contiguous = FALSE;
         } else {
             Shifted64 = Bitmap >> Trailing;
             KeysBitmap->Flags.Contiguous = (Mask64 == Shifted64);

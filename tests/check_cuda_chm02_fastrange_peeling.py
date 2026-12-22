@@ -441,6 +441,24 @@ def check_implicit_zero_split(exe: str, root: Path) -> None:
         verify_loaded_pht1_via_table_index(exe, table, keys)
 
 
+def check_unbounded_pinned_search(exe: str, root: Path) -> None:
+    # With two reachable vertices and three edges the classic graph
+    # cannot peel. Zero disables the only remaining stopping condition.
+    path = root / "Pinned.txt"
+    path.write_text("1\n2\n3\n")
+    out = root / "unbounded"
+    out.mkdir()
+    cmd = [
+        exe, str(path), str(out), "Chm02", "MultiplyShiftRX", "And", "1",
+        "--GraphImpl=1", "--Seeds=1,0,31", "--CuConcurrency=1",
+        "--AttemptsBeforeTableResize=0", "--NoFileIo", "--Quiet",
+    ]
+    result = subprocess.run(cmd, capture_output=True, timeout=30)
+    expected = 0xE0040360 if sys.platform == "win32" else 0x60
+    if result.returncode != expected:
+        raise AssertionError(f"{cmd} returned {result.returncode:#x}")
+
+
 def check_projected_attempt_cap(exe: str, root: Path) -> None:
     # The first key loops at 16 vertices, but not at 32. Chm02 checks
     # the solve-wide attempt cap before resizing, so it must split now.
@@ -1255,6 +1273,7 @@ def main() -> int:
                 f"[0, 31016] (measured against NumberOfKeys), got {closest_and}"
             )
 
+        check_unbounded_pinned_search(exe, root)
         check_projected_attempt_cap(exe, root)
         row_fixed_cap, _ = run_chm02(
             exe,

@@ -406,9 +406,12 @@ PrepareCHeaderFileChm01(
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_Keys[];\n");
 
-    OUTPUT_RAW("extern const CPHDKEY ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("_DownsizedKeys[];\n");
+    if (KeysWereDownsized(Keys)) {
+        OUTPUT_RAW("// Link the optional _DownsizedKeys.c for this array.\n");
+        OUTPUT_RAW("extern const CPHDKEY ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("_DownsizedKeys[];\n");
+    }
 
     OUTPUT_RAW("extern const ULONG ");
     OUTPUT_STRING(Name);

@@ -31,6 +31,10 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     if not any(file.endswith("_DownsizedKeys.c") for file in before):
         raise AssertionError("Expected a projected table")
 
+    declaration = f"extern const CPHDKEY {name}_DownsizedKeys[];"
+    if declaration not in (projected / f"{name}.h").read_text():
+        raise AssertionError("Missing projected keys declaration")
+
     native_keys = [(1 << 62) + 3 * key for key in range(1, 129)]
     generate(native_keys, "--DisableImplicitKeyDownsizing")
     for file, data in before.items():
@@ -62,6 +66,10 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     generate(range(1, 129))
     if list(projected.glob("*_DownsizedKeys.c")):
         raise AssertionError("32-bit regeneration left stale downsized keys")
+
+    for directory in (native, projected):
+        if declaration in (directory / f"{name}.h").read_text():
+            raise AssertionError(f"Undefined downsized keys in {directory}")
 
     # A cached 32-vertex graph has room for only 16 edges. Grow the same
     # file without allowing a solver resize to hide an undersized cache.
