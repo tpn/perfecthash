@@ -807,7 +807,7 @@ RetryWithLargerTableSize:
         if (Now >= SolveDeadline) {
             SetStopSolving(Context);
             Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
-            goto Error;
+            goto CheckPreparation;
         }
         DueTime.AsULongLong = (ULONGLONG)(
             -(LONGLONG)((SolveDeadline - Now) * 10000)
@@ -852,7 +852,7 @@ RetryWithLargerTableSize:
     if (WaitResult == WAIT_OBJECT_0+5) {
         InterlockedIncrement(&Context->LowMemoryObserved);
         Result = PH_I_LOW_MEMORY;
-        goto Error;
+        goto CheckPreparation;
     }
 
     TryLargerTableSize = (
@@ -922,9 +922,7 @@ RetryWithLargerTableSize:
             goto FinishedSolution;
         }
 
-        // A deadline published while draining workers must survive a retry.
-        if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
-            WAIT_OBJECT_0) {
+        if (Chm01SolveTimedOut(Context)) {
             Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
             goto Error;
         }
@@ -1072,11 +1070,10 @@ RetryWithLargerTableSize:
 
         } else if (FailedEventSet) {
 
-            if (Context->State.AllGraphsFailedMemoryAllocation != FALSE) {
-                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
-            } else if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
-                                           0) == WAIT_OBJECT_0) {
+            if (Chm01SolveTimedOut(Context)) {
                 Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            } else if (Context->State.AllGraphsFailedMemoryAllocation) {
+                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }
@@ -1502,6 +1499,19 @@ FinishedSolution:
     //
 
     goto End;
+
+CheckPreparation:
+
+    //
+    // A timeout during startup or a low-memory notification can stop
+    // the solve while files are being prepared. Report a preparation
+    // failure before returning an informational status.
+    //
+
+    if (!NoFileIo(Table)) {
+        WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+        CHECK_ALL_PREPARE_ERRORS();
+    }
 
 Error:
 

@@ -909,6 +909,11 @@ RetryWithLargerTableSize:
             goto FinishedSolution;
         }
 
+        if (Chm01SolveTimedOut(Context)) {
+            Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            goto Error;
+        }
+
         //
         // Check to see if we've exceeded the maximum number of resize events.
         //
@@ -1043,11 +1048,10 @@ RetryWithLargerTableSize:
 
         } else if (FailedEventSet) {
 
-            if (Context->State.AllGraphsFailedMemoryAllocation != FALSE) {
-                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
-            } else if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
-                                           0) == WAIT_OBJECT_0) {
+            if (Chm01SolveTimedOut(Context)) {
                 Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            } else if (Context->State.AllGraphsFailedMemoryAllocation) {
+                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }

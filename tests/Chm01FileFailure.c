@@ -57,6 +57,30 @@ WaitForSingleObject(
     return Wait ? Wait(Handle, Milliseconds) : WAIT_FAILED;
 }
 
+//
+// The sole solver requests a resize. Simulate expiry as its callback
+// drains, before the coordinator can act on the exhausted resize limit.
+//
+
+static
+VOID
+ExpireOnResize(
+    _Inout_ PVOID Argument
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = ((PGRAPH)Argument)->Context;
+
+    GraphCallbackChm01Compat(Argument);
+    if (WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
+        WAIT_OBJECT_0) {
+        if (FailAt("deadline")) {
+            Context->SolveDeadlineMilliseconds = GetTickCount64();
+        } else {
+            SetEvent(Context->SolveTimeoutExpiredEvent);
+        }
+    }
+}
+
 int
 ThreadpoolTryAddWork(
     _In_ PTHREADPOOL Pool,
@@ -68,7 +92,11 @@ ThreadpoolTryAddWork(
     __typeof__(ThreadpoolTryAddWork) *Submit =
         dlsym(RTLD_NEXT, "ThreadpoolTryAddWork");
 
-    if (Item && Function != GraphCallbackChm01Compat) {
+    if (Function == GraphCallbackChm01Compat) {
+        if (FailAt("timeout") || FailAt("deadline")) {
+            Function = ExpireOnResize;
+        }
+    } else if (Item) {
         if ((Item->FileWorkId == FileWorkPrepareTableInfoStreamId &&
              FailAt("prepare")) ||
             (Item->FileWorkId == FileWorkCloseTableFileId && FailAt("close"))) {
@@ -129,4 +157,22 @@ PerfectHashFileMap(
         return PH_E_SYSTEM_CALL_FAILED;
     }
     return Map ? Map(File) : E_UNEXPECTED;
+}
+
+HRESULT
+STDAPICALLTYPE
+PerfectHashFileClose(
+    _In_ PPERFECT_HASH_FILE File,
+    _In_opt_ PLARGE_INTEGER EndOfFile
+    )
+{
+    PPERFECT_HASH_FILE_CLOSE Close = dlsym(RTLD_NEXT, "PerfectHashFileClose");
+    HRESULT Result = Close ? Close(File, EndOfFile) : E_UNEXPECTED;
+
+    // Release the real file before reporting an error to its close callback.
+    if (Result == S_OK && File->FileId == FileTableFileId &&
+        FailAt("close_error")) {
+        return PH_E_FILE_LOCKED;
+    }
+    return Result;
 }
