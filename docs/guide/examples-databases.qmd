@@ -88,7 +88,7 @@ When benchmarking GPU perfect hashing against open-addressed GPU hash tables on 
 - **`examples/cpp-console-cuco-static-map-bench`**: Standalone `cuco::static_map<uint64_t, uint32_t>` benchmark reading the exact same `.keys` and probe files (`-DCUCO_ROOT=/path/to/cuCollections`).
 - **`examples/cpp-console-cuco-static-multiset-bench`**: Standalone `cuco::static_multiset<uint64_t>` benchmark modeling duplicate-preserving `cudf`-style join substrates.
 
-See [CUDA GPU Solving & Lookup](cuda-gpu.qmd), [Exact Membership](checked-lookups.qmd), and [When Not to Use PerfectHash](when-not-to-use.qmd) for full API and crossover details.
+See [CUDA GPU Solving & Lookup](cuda-gpu.qmd), [Exact Membership](checked-lookups.qmd), and [When & When Not to Use PerfectHash](when-to-use.qmd) for full API and crossover details.
 
 ::: {.callout-warning}
 ## When Another SOTA Database Structure Wins

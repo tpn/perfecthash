@@ -859,7 +859,7 @@ def advise_configuration(
                 ),
             ),
         )
-        docs.insert(0, "when-not-to-use.html")
+        docs.insert(0, "when-to-use.html")
     else:
         if is_cuda and lifecycle != "persistent-mmap":
             rule = catalog.caution_rules.get("gpu-amortization")
@@ -881,7 +881,7 @@ def advise_configuration(
                 better_alternatives.append(rule)
         if better_alternatives:
             fit_verdict = "caution"
-            docs.append("when-not-to-use.html")
+            docs.append("when-to-use.html")
 
     docs = list(dict.fromkeys(docs))
     examples = list(dict.fromkeys(examples))

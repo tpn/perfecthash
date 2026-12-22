@@ -90,5 +90,5 @@ export CUDA_MODULE_LOADING=EAGER
 ::: {.callout-warning}
 ## SOTA Crossover & Tokenization Caveats
 - **Pre-tokenization regex dominates if unaccelerated**: In naive Python BPE pipelines, UTF-8 regex splitting consumes `>98%` of total runtime before piece dictionary lookup even runs—always pair `PhPrefix` with the native C++ Unicode piece splitter in `examples/llm-tokenizer-perfecthash` (or use stock multi-threaded Rust `tiktoken` if you do not need custom vocabulary/GPU integration).
-- **Mutating live KV-cache tables**: `CompactPilot` shared-memory views shine on immutable or epoch-snapshotted prefix blocks, speculative draft trees, DFA state tables, and hot embedding subsets. For per-token dynamically inserted/evicted KV-cache entries without batch snapshot boundaries, use a mutable open-addressed GPU table (`cuco::dynamic_map` or paged block tables). See [When Not to Use PerfectHash](when-not-to-use.qmd).
+- **Mutating live KV-cache tables**: `CompactPilot` shared-memory views shine on immutable or epoch-snapshotted prefix blocks, speculative draft trees, DFA state tables, and hot embedding subsets. For per-token dynamically inserted/evicted KV-cache entries without batch snapshot boundaries, use a mutable open-addressed GPU table (`cuco::dynamic_map` or paged block tables). See [When & When Not to Use PerfectHash](when-to-use.qmd).
 :::

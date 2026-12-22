@@ -290,12 +290,12 @@ def test_workload_fit_exit_ramps_and_cautions() -> None:
         assert rec_exit.fit_verdict == "prefer-alternative"
         assert len(rec_exit.better_alternatives) == 1
         assert rec_exit.better_alternatives[0].name == rule.alternative_name
-        assert rec_exit.relevant_docs[0] == "when-not-to-use.html"
+        assert rec_exit.relevant_docs[0] == "when-to-use.html"
         assert any(n.code == f"exit-ramp-{fit_key}" for n in rec_exit.notes)
 
     rec_gpu = advise_configuration(preset="gpu-columnar-join")
     assert rec_gpu.fit_verdict == "caution"
-    assert "when-not-to-use.html" in rec_gpu.relevant_docs
+    assert "when-to-use.html" in rec_gpu.relevant_docs
     assert any("cuco::static_map" in a.name for a in rec_gpu.better_alternatives)
 
     rec_kmer = advise_configuration(preset="hpc-kmer-sparse")

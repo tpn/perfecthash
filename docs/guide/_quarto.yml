@@ -59,10 +59,10 @@ website:
       contents:
         - section: "Core Concepts"
           contents:
+            - text: "When & When Not to Use"
+              href: when-to-use.qmd
             - text: "Algorithms & Table Layouts"
               href: algorithms.qmd
-            - text: "When Not to Use PerfectHash"
-              href: when-not-to-use.qmd
             - text: "Hash Functions & Seeds"
               href: hash-functions.qmd
             - text: "Key Widths & Downsizing"

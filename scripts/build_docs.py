@@ -84,14 +84,14 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             GUIDE_DIR / "advisor.qmd",
         ),
         (
+            "when-to-use.html",
+            "When & When Not to Use PerfectHash (SOTA Wins & Alternatives)",
+            GUIDE_DIR / "when-to-use.qmd",
+        ),
+        (
             "algorithms.html",
             "Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)",
             GUIDE_DIR / "algorithms.qmd",
-        ),
-        (
-            "when-not-to-use.html",
-            "When Not to Use PerfectHash & SOTA Alternatives",
-            GUIDE_DIR / "when-not-to-use.qmd",
         ),
         (
             "hash-functions.html",
@@ -205,10 +205,10 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
         "",
         "## Task Router & 6-Stage Architecture",
         (
-            "- Candid fit & SOTA exit-ramps (mutable sets, dense IDs, one-shot "
-            "joins, IPv6 CIDR LPM, 3D voxels, boolean filters): "
-            "`ph advise --workload-fit ...` "
-            f"([When Not to Use PerfectHash]({base}/when-not-to-use.html))"
+            "- When & when not to use PerfectHash (SOTA wins, crossover K*, and "
+            "exit-ramps for mutable sets, dense IDs, one-shot joins, IPv6 LPM, "
+            "3D voxels, boolean filters): `ph advise --workload-fit ...` "
+            f"([When & When Not to Use PerfectHash]({base}/when-to-use.html))"
         ),
         (
             "- Ahead-of-time C/C++17/Rust/binary/RTL codegen: "
@@ -396,6 +396,11 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         "../hash-functions.html",
         "Curated Hash Functions",
     )
+    _write_redirect_stub(
+        output_abs / "when-not-to-use.html",
+        "when-to-use.html#sec-when-not-to-use",
+        "When & When Not to Use PerfectHash",
+    )
 
 
 def check_site(output_dir: Path) -> None:
@@ -406,8 +411,9 @@ def check_site(output_dir: Path) -> None:
         "install.html",
         "quickstart.html",
         "advisor.html",
-        "algorithms.html",
+        "when-to-use.html",
         "when-not-to-use.html",
+        "algorithms.html",
         "hash-functions.html",
         "key-widths.html",
         "checked-lookups.html",

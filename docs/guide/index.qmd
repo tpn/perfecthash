@@ -198,12 +198,12 @@ PerfectHashCreate keys/HologramWorld-31016.keys out \
 
 <div class="ph-candid-strip">
   <div>
-    <span class="ph-card-kicker">Candid Engineering · SOTA Boundaries</span>
-    <strong>Know when <em>not</em> to use PerfectHash</strong>
-    <p>Mutable keys, dense <code>[min, max]</code> integer IDs, one-shot unpersisted joins, hierarchical IPv6 CIDR LPM, 3D spatial voxel ray marching, and approximate boolean filters are better served by SwissTable, direct arrays, <code>cuco::static_map</code>, multibit tries, NanoVDB/Morton trees, or Binary Fuse filters.</p>
+    <span class="ph-card-kicker">SOTA Benchmarks &amp; Boundaries</span>
+    <strong>When—and when <em>not</em>—to use PerfectHash</strong>
+    <p>See where PerfectHash beats or matches SOTA (<code>0.42–0.67 ns/key</code> order-preserving CHM, <code>&lt;60 &micro;s</code> zero-LLVM RawDog JIT, <code>430–948 Mkeys/s</code> GPU <code>CompactPilot</code> + SMEM views, <code>2.79&times;</code> faster prefix scans, <code>4.02&times;</code> zero-build <code>mmap</code>) and where SwissTable, direct arrays, <code>cuco::static_map</code>, multibit tries, NanoVDB, or Binary Fuse filters win instead.</p>
   </div>
   <div class="ph-hero-actions">
-    <a class="ph-btn" href="when-not-to-use.html">When Not to Use PerfectHash &rarr;</a>
+    <a class="ph-btn" href="when-to-use.html">When &amp; When Not to Use &rarr;</a>
   </div>
 </div>
 
