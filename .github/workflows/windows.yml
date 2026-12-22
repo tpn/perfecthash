@@ -242,6 +242,7 @@ jobs:
               <ClCompile Include="dllmain.c">
                 <PrecompiledHeader>NotUsing</PrecompiledHeader>
                 <TreatWarningAsError>false</TreatWarningAsError>
+                <AdditionalOptions>/we4013 %(AdditionalOptions)</AdditionalOptions>
               </ClCompile>
             </ItemGroup>
           </Project>
@@ -249,8 +250,10 @@ jobs:
           msbuild src/PerfectHash/PerfectHash.vcxproj /nologo '/t:PrepareForBuild;ClCompile' `
             /p:Configuration=Release /p:Platform=x64 "/p:PlatformToolset=$toolset" "/p:IntDir=$etw/" `
             "/p:SolutionDir=$env:GITHUB_WORKSPACE/src/" "/p:ForceImportAfterCppTargets=$probe"
-          if (!(Test-Path "$etw/dllmain.obj") -or !(Test-Path "$etw/mc/PerfectHashEvents.h")) {
-            throw 'MSBuild did not compile the ETW provider consumer'
+          $provider = "$etw/mc/PerfectHashEvents.h"
+          if (!(Test-Path "$etw/dllmain.obj") -or !(Test-Path $provider) -or
+              !(Select-String -LiteralPath $provider -Pattern '\bEventRegisterPerfectHash\b' -Quiet)) {
+            throw 'MSBuild did not generate and compile the PerfectHash ETW provider'
           }
 
           foreach ($project in 'PerfectHash', 'FunctionHook') {

@@ -1910,8 +1910,8 @@ typedef RTL_FIRST_ENTRY_SLIST *PRTL_FIRST_ENTRY_SLIST;
 FORCEINLINE
 VOID
 LinkListEntries(
-    _Inout_ PLIST_ENTRY Left,
-    _Inout_ PLIST_ENTRY Right
+    _Pre_notnull_ _Writable_elements_(1) PLIST_ENTRY Left,
+    _Pre_notnull_ _Writable_elements_(1) PLIST_ENTRY Right
     )
 {
     Left->Flink = Right;
