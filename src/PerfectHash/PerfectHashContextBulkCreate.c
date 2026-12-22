@@ -1089,25 +1089,7 @@ Return Value:
                                   KeySizeInBytes);
 
         if (FAILED(Result)) {
-            PCHAR Output = RowBuffer;
-
-            //
-            // Reuse the idle CSV buffer to report the failing path without
-            // writing raw wide characters to a byte stream.
-            //
-
             PH_KEYS_ERROR(PerfectHashKeysLoad, Result);
-            Output = AppendBulkKeysPath(KeysPathString.Buffer,
-                                        Output,
-                                        Output + RowBufferSize - 1);
-            if (Output != RowBuffer) {
-                OUTPUT_CHR('\n');
-                WriteFile(GetStdHandle(STD_ERROR_HANDLE),
-                          RowBuffer,
-                          (ULONG)(Output - RowBuffer),
-                          &BytesWritten,
-                          NULL);
-            }
             Terminate = TRUE;
             goto ReleaseKeys;
         }
@@ -1325,7 +1307,29 @@ Return Value:
 
     ReleaseKeys:
 
+        if (FAILED(Result) && Result != PH_E_CTRL_C_PRESSED) {
+            PCHAR Output = RowBuffer;
+
+            //
+            // Reuse the idle CSV buffer to report the failing path without
+            // writing raw wide characters to a byte stream.
+            //
+
+            Output = AppendBulkKeysPath(KeysPathString.Buffer,
+                                        Output,
+                                        Output + RowBufferSize - 1);
+            if (Output != RowBuffer) {
+                OUTPUT_CHR('\n');
+                WriteFile(GetStdHandle(STD_ERROR_HANDLE),
+                          RowBuffer,
+                          (ULONG)(Output - RowBuffer),
+                          &BytesWritten,
+                          NULL);
+            }
+        }
+
         RELEASE(Keys);
+
         // Keep the first hard failure, or the first informational outcome if
         // every input completed without a hard failure.
         if (BatchResult == S_OK || (SUCCEEDED(BatchResult) && FAILED(Result))) {

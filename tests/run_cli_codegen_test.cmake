@@ -71,7 +71,10 @@ if mode == "unsorted":
     import struct
     Path(path).write_bytes(struct.pack("<5I", 4, 1, 3, 2, 5))
     sys.exit(0)
-if mode in ("byte", "short"):
+if mode == "full_byte":
+    # Exhaust every possible input so the self-test cannot find a miss.
+    keys = list(range(256))
+elif mode in ("byte", "short"):
     keys = [1, 7, 33, 45, 89, 123, 200, 255 if mode == "byte" else 65535]
 elif mode == "downsized":
     # Non-contiguous mask, high bits necessary for uniqueness.
@@ -226,8 +229,16 @@ if(DEFINED TEST_KEY_MODE)
     endforeach()
     list(APPEND configure_options "-DCHECK_MIXED_HEADERS=ON")
   endif()
+  if(TEST_KEY_MODE STREQUAL "full_byte")
+    file(STRINGS "${gen_dir}/${table_name}_Unity.c" count_line
+         REGEX "^#define NUMBER_OF_KEYS 256u$" LIMIT_COUNT 1)
+    if(NOT count_line)
+      message(FATAL_ERROR "Expected the entire 256-key byte domain")
+    endif()
+  endif()
   set(original_unsorted ULONG)
   set(original_byte BYTE)
+  set(original_full_byte BYTE)
   set(original_short USHORT)
   set(original_downsized ULONGLONG)
   set(original_native ULONGLONG)
@@ -341,7 +352,7 @@ if(NOT EXISTS "${unity_tests}")
 endif()
 file(STRINGS "${unity_tests}" executables)
 foreach(exe IN LISTS executables)
-  execute_process(COMMAND "${exe}" COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND "${exe}" TIMEOUT 60 COMMAND_ERROR_IS_FATAL ANY)
 endforeach()
 
 require_file("${test_output_native}/CompiledPerfectHash.h")

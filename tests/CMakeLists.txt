@@ -1204,6 +1204,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     endfunction()
     add_key_codegen_test(u unsorted MultiplyShiftRX --SkipKeysVerification)
     add_key_codegen_test(b byte MultiplyShiftR --KeySizeInBytes=1)
+    add_key_codegen_test(bf full_byte MultiplyShiftRX --KeySizeInBytes=1)
     add_key_codegen_test(s short MultiplyShiftRX --KeySizeInBytes=2)
     add_key_codegen_test(i downsized MultiplyShiftRX --IndexOnly
                           --ValueSizeInBytes=8)
