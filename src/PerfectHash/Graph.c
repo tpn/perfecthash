@@ -558,16 +558,6 @@ Return Value:
 // Implement main vtbl routines.
 //
 
-static
-VOID
-GraphExpireSolveDeadline(
-    _Inout_ PPERFECT_HASH_CONTEXT Context
-    )
-{
-    SetEvent(Context->SolveTimeoutExpiredEvent);
-    SetStopSolving(Context);
-}
-
 GRAPH_SHOULD_WE_CONTINUE_TRYING_TO_SOLVE GraphShouldWeContinueTryingToSolve;
 
 _Use_decl_annotations_
@@ -1346,7 +1336,7 @@ Return Value:
             } else {
 
                 Success = VirtualProtect(Graph->VertexPairs,
-                                         Graph->Info->VertexPairsSizeInBytes,
+                                         Graph->VertexPairsAllocationSizeInBytes,
                                          PAGE_READONLY,
                                          &OldProtection);
 
@@ -7006,7 +6996,7 @@ Routine Description:
     PPERFECT_HASH_CONTEXT Context;
 
     Context = Graph->Context;
-    if (GraphBudgetExhausted(Context)) {
+    if (StopSolving(Context) || GraphBudgetExhausted(Context)) {
         return 0;
     }
 
@@ -7294,10 +7284,13 @@ ResetBuffers:
         if (Graph->Flags.WantsWriteCombiningForVertexPairsArray &&
             !Graph->Flags.VertexPairsArrayIsWriteCombined) {
 
-            ASSERT(!IsUsingAssigned16(Graph));
+            //
+            // GraphLoadInfo sized this allocation for the current
+            // pair width, including after a change of solver width.
+            //
 
-            ASSERT(Info->VertexPairsSizeInBytes != 0);
-            VertexPairsSizeInBytes = (SIZE_T)Info->VertexPairsSizeInBytes;
+            VertexPairsSizeInBytes = Graph->VertexPairsAllocationSizeInBytes;
+            ASSERT(VertexPairsSizeInBytes != 0);
             ProtectionFlags = PAGE_READWRITE | PAGE_WRITECOMBINE;
 
             Success = VirtualProtect(Graph->VertexPairs,

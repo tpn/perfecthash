@@ -371,11 +371,18 @@ ExpireAfterWinner(
     Result = GraphSolve(Graph, NewGraph);
     if (Result == PH_S_USE_NEW_GRAPH_FOR_SOLVING) {
         //
-        // No timer is armed. The sole worker will see the deadline
-        // on its next check, after accepting the first solution.
+        // Simulate a delay after the worker's initial deadline
+        // check but before admission.  No timer callback is armed.
         //
 
         Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
+        if (PhReserveProjectedAttempt(Graph->Context) ||
+            !StopSolving(Graph->Context) ||
+            WaitForSingleObject(Graph->Context->SolveTimeoutExpiredEvent,
+                                0) != WAIT_OBJECT_0) {
+            fprintf(stderr, "Expired attempt admitted or not signaled\n");
+            return E_UNEXPECTED;
+        }
     }
     return Result;
 }
@@ -745,6 +752,15 @@ Search(
     Flags.Quiet = TRUE;
     Flags.HashAllKeysFirst = TRUE;
     Flags.FindBestGraph = TRUE;
+    if (StopOnTies && Solver16) {
+        //
+        // The spare serves both ties. Its second draw must restore
+        // writable vertex pairs after hashing made them read-only.
+        //
+
+        Flags.EnableWriteCombineForVertexPairs = TRUE;
+        Flags.RemoveWriteCombineAfterSuccessfulHashKeys = TRUE;
+    }
     Flags.UseBipartiteGraph = (Geometry->FastRange != FALSE);
     Flags.UseFastRange = (Geometry->FastRange != FALSE);
     Flags.DoNotTryUseHash16Impl = !Geometry->Emit16;
