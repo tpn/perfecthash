@@ -28,13 +28,17 @@ DLL or the bundled build so the host can handle exceptions before opening
 a context.
 
 Cargo recursively watches dedicated SDK library directories for additions.
-If a prefix contains only `lib64`, this includes the prefix itself so a
-new `lib` directory takes precedence. Updates to unrelated files there
+If a prefix contains only one of `lib` and `lib64`, this includes the
+prefix itself to detect creation of the other directory. Updates to unrelated files there
 can also trigger rebuilds. Use an explicit library directory to narrow
 the search. Under `/usr`, system library directories, Homebrew, Conda and
 `~/.local`, Cargo watches the selected libraries individually. After adding
 a library to such a tree, use `cargo clean -p perfecthash-sys` to repeat
 discovery.
+
+On Unix, a shared library in any eligible SDK directory takes precedence
+over static archives. Use `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR`
+to point to a separate static installation.
 
 For an external static Unix SDK, set `CXXSTDLIB` to its C++ runtime
 library name if needed. The defaults are `stdc++` on Linux and `c++` on

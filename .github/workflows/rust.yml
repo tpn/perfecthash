@@ -127,6 +127,17 @@ jobs:
           mkdir "$PERFECTHASH_PREFIX/lib"
           cp "$shared" "$PERFECTHASH_PREFIX/lib/"
           check_shared
+
+          # A multiarch archive without its assembly dependency must not
+          # hide a usable shared library elsewhere in the same SDK.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/mixed"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
+          mixed="$PERFECTHASH_PREFIX/lib/$(gcc -print-multiarch)"
+          mkdir -p "$mixed"
+          cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+          cp "$multiarch/libPerfectHashOnlineCore.a" "$mixed/"
+          cp "$shared" "$PERFECTHASH_PREFIX/lib/"
+          check_shared
       - name: Test a static SDK without assembly
         if: matrix.os == 'ubuntu-24.04-arm' || runner.os == 'macOS'
         run: |

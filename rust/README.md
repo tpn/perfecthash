@@ -21,6 +21,11 @@ Git HEAD and records the revision in the ignored vendor directory. Rerun it
 after any change of revision. Development builds continue to use the parent
 source tree. Unset SDK overrides to test the bundled sources.
 
+When checking different revisions of the same unpublished version, use
+a fresh `CARGO_HOME` and `CARGO_TARGET_DIR` for each revision. Cargo can
+otherwise reuse an earlier copy of the sys crate from its temporary
+registry while verifying the safe crate.
+
 ```sh
 python3 scripts/stage-vendor.py --package
 cargo package --workspace --list --allow-dirty

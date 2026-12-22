@@ -29,10 +29,12 @@ fn sdk(os: &str, arch: &str) -> Option<(PathBuf, Vec<PathBuf>)> {
         (Some(root), None, None) => {
             let lib = root.join("lib");
             let lib64 = root.join("lib64");
-            // With only lib64 installed, the first preferred library
-            // directory can appear outside the current library tree.
-            if !lib.is_dir() && lib64.is_dir() && dedicated_sdk(&lib64) {
-                watch_sdk(&root);
+            // A preferred library can appear in a new sibling directory.
+            if lib.is_dir() != lib64.is_dir() {
+                let existing = if lib.is_dir() { &lib } else { &lib64 };
+                if dedicated_sdk(existing) {
+                    watch_sdk(&root);
+                }
             }
             let mut dirs = vec![lib, lib64];
             if os == "linux" && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
@@ -260,7 +262,9 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     } else {
         ("libPerfectHashOnlineCore.a", "libPerfectHashAsm.a")
     };
-    let mut missing_asm = false;
+    // A multiarch SDK can contain a partial archive installation alongside
+    // a complete shared library. Prefer the latter across all Unix paths.
+    let mut archives = Vec::new();
     for dir in dirs {
         if !dir.is_dir() {
             continue;
@@ -273,71 +277,80 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             vec![dir.to_owned(), dir.join("static")]
         };
         for subdir in paths {
-            if !subdir.join(shared).is_file() && !subdir.join(archive).is_file() {
-                continue;
-            }
-            let import = if windows && external {
-                let Some(import) = windows_import(&subdir.join(archive)) else {
-                    continue;
-                };
-                if force_static == Some(import) {
-                    continue;
-                }
-                import
-            } else {
-                !windows && subdir.join(shared).is_file()
-            };
-            let asm_dir = if !import && arch == "x86_64" {
-                find_asm(&subdir, asm, root)
-            } else {
-                None
-            };
-            if windows && !import && asm_dir.is_none() {
-                missing_asm = true;
-                continue;
-            }
-            if external {
-                watch(&subdir.join(if import { shared } else { archive }));
-            }
-            println!("cargo:rustc-link-search=native={}", subdir.display());
-            if import {
+            if !windows && external && subdir.join(shared).is_file() {
+                watch(&subdir.join(shared));
+                println!("cargo:rustc-link-search=native={}", subdir.display());
                 println!("cargo:rustc-link-lib=dylib=PerfectHashOnlineCore");
                 return;
             }
-            println!("cargo:rustc-link-lib=static=PerfectHashOnlineCore");
-            if let Some(asm_dir) = asm_dir {
-                if external {
-                    watch(&asm_dir.join(asm));
-                }
-                println!("cargo:rustc-link-search=native={}", asm_dir.display());
-                println!("cargo:rustc-link-lib=static=PerfectHashAsm");
+            if subdir.join(archive).is_file() {
+                archives.push((subdir, root));
             }
-            // Only external Unix archives may use the upstream C++ pool.
-            if external && !windows {
-                println!("cargo:rerun-if-env-changed=CXXSTDLIB");
-                let default = if os == "macos" { "c++" } else { "stdc++" };
-                let runtime = env::var("CXXSTDLIB").unwrap_or_else(|_| default.to_owned());
-                if !runtime.is_empty() {
-                    println!("cargo:rustc-link-lib={runtime}");
-                }
-            }
-            let libs: &[&str] = match os {
-                "windows" => &[
-                    "rpcrt4",
-                    "advapi32",
-                    "kernel32",
-                    "user32",
-                    "ucrt",
-                    "vcruntime",
-                ],
-                "macos" => &["pthread", "dl", "m"],
-                _ => &["pthread", "dl", "m", "rt"],
+        }
+    }
+    let mut missing_asm = false;
+    for (subdir, root) in archives {
+        let import = if windows && external {
+            let Some(import) = windows_import(&subdir.join(archive)) else {
+                continue;
             };
-            for lib in libs {
-                println!("cargo:rustc-link-lib={lib}");
+            if force_static == Some(import) {
+                continue;
             }
+            import
+        } else {
+            false
+        };
+        let asm_dir = if !import && arch == "x86_64" {
+            find_asm(&subdir, asm, root)
+        } else {
+            None
+        };
+        if windows && !import && asm_dir.is_none() {
+            missing_asm = true;
+            continue;
+        }
+        if external {
+            watch(&subdir.join(archive));
+        }
+        println!("cargo:rustc-link-search=native={}", subdir.display());
+        if import {
+            println!("cargo:rustc-link-lib=dylib=PerfectHashOnlineCore");
             return;
         }
+        println!("cargo:rustc-link-lib=static=PerfectHashOnlineCore");
+        if let Some(asm_dir) = asm_dir {
+            if external {
+                watch(&asm_dir.join(asm));
+            }
+            println!("cargo:rustc-link-search=native={}", asm_dir.display());
+            println!("cargo:rustc-link-lib=static=PerfectHashAsm");
+        }
+        // Only external Unix archives may use the upstream C++ pool.
+        if external && !windows {
+            println!("cargo:rerun-if-env-changed=CXXSTDLIB");
+            let default = if os == "macos" { "c++" } else { "stdc++" };
+            let runtime = env::var("CXXSTDLIB").unwrap_or_else(|_| default.to_owned());
+            if !runtime.is_empty() {
+                println!("cargo:rustc-link-lib={runtime}");
+            }
+        }
+        let libs: &[&str] = match os {
+            "windows" => &[
+                "rpcrt4",
+                "advapi32",
+                "kernel32",
+                "user32",
+                "ucrt",
+                "vcruntime",
+            ],
+            "macos" => &["pthread", "dl", "m"],
+            _ => &["pthread", "dl", "m", "rt"],
+        };
+        for lib in libs {
+            println!("cargo:rustc-link-lib={lib}");
+        }
+        return;
     }
     assert!(
         !missing_asm,
