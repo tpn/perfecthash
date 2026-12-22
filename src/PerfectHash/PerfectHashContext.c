@@ -236,6 +236,7 @@ Routine Description:
     Context->State.MaxAttemptsReached = FALSE;
     Context->State.UserRequestedResize = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;
+    Context->State.RankingStopped = FALSE;
     Context->MostRecentSolvedAttempt = 0;
     Context->BaselineAttempts = 0;
     Context->BaselineFileTime.AsULongLong = 0;
@@ -351,8 +352,6 @@ Routine Description:
             (!StopSolving(Context) ||
              WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
                  WAIT_OBJECT_0)) {
-            BOOLEAN TargetReached;
-
             if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
                 LeaveCriticalSection(&Context->SolveLimitCriticalSection);
                 SYS_ERROR(ResetEvent);
@@ -365,13 +364,9 @@ Routine Description:
             // event without changing the reason for completion.
             //
 
-            TargetReached = (
-                Context->State.BestCoverageTargetValueFound ||
-                (GraphHasSolutionLimit(Context) &&
-                 Context->FinishedCount >= Context->TargetNumberOfSolutions) ||
-                (FindBestMemoryCoverage(Context) && GraphRankingClosed(Context))
-            );
-            if (!TargetReached) {
+            if (!Context->State.RankingStopped &&
+                !(GraphHasSolutionLimit(Context) &&
+                  Context->FinishedCount >= Context->TargetNumberOfSolutions)) {
                 if (Context->FixedAttempts) {
                     Context->State.FixedAttemptsReached = TRUE;
                 } else {

@@ -53,6 +53,7 @@ typedef enum _SEARCH_MODE {
     FixedBudget,
     EqualLimit,
     RankLimit,
+    Optimum,
     TieLimit,
     SolutionLimit,
     DeadlineAfterWinner,
@@ -527,6 +528,15 @@ ExpireAfterWinner(
             return E_UNEXPECTED;
         }
         (*NewGraph)->Vtbl->LoadInfo = UnexpectedLoadInfo;
+
+        //
+        // Let the ranked loop observe expiry with no stop pending.
+        // Exercise an already published timeout in the fallback loop.
+        //
+
+        if (FindBestMemoryCoverage(Context)) {
+            return Result;
+        }
         if (GraphReserveAttempt(Context) ||
             !StopSolving(Context) ||
             WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
@@ -776,6 +786,26 @@ UnexpectedLoadInfo(
 static
 HRESULT
 STDAPICALLTYPE
+CheckExpiredWinner(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+    PPERFECT_HASH_CONTEXT Context;
+
+    Context = Graph->Info->Context;
+    Result = GraphEnterSolvingLoop(Graph);
+    if (!StopSolving(Context) ||
+        WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
+            WAIT_OBJECT_0) {
+        InterlockedIncrement(&Timeouts);
+    }
+    return Result;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
 DelaySecondWorker(
     _In_ PGRAPH Graph
     )
@@ -1006,6 +1036,7 @@ Search(
     HRESULT Result;
     BOOLEAN Resize;
     BOOLEAN StopOnTies;
+    BOOLEAN ReplayTimeout;
     BOOLEAN StopOnSolutions;
     BOOLEAN StopOnRanking;
     BOOLEAN AttemptLimitFirst;
@@ -1026,7 +1057,8 @@ Search(
 
     Resize = (Solve == SolveAfterResize || Mode == ResizeAfterWinner);
     StopOnTies = (Mode == EqualLimit);
-    StopOnRanking = (Mode == RankLimit || Mode == TieLimit);
+    StopOnRanking = (Mode == RankLimit || Mode == TieLimit ||
+                     Mode == Optimum);
     StopOnSolutions = (Mode == SolutionLimit && Solve != SolveEager);
     AttemptLimitFirst = (StopOnSolutions && Solve == SolveAfterPeerExit);
 
@@ -1036,7 +1068,8 @@ Search(
     //
 
     Budget = Resize ? 128 : FIXED_ATTEMPTS;
-    if (Solve == SolveAfterPeerExit || Solve == FailAtDeadline) {
+    if (Solve == SolveAfterPeerExit || Solve == FailAtDeadline ||
+        Mode == Optimum) {
         Budget = 1;
     } else if (Mode == SolutionLimit) {
         Budget = (Geometry->NumberOfKeys == 35000) ? 5 : 2;
@@ -1132,13 +1165,18 @@ Search(
     Create.SizeOfStruct = sizeof(Create);
     Create.NumberOfElements = ARRAYSIZE(Params) - 1;
     Create.Params = Params;
-    if (StopOnSolutions && Solve == ObserveSolve &&
-        Type == BestCoverageTypeHighestRankId) {
+    ReplayTimeout = (Mode == Optimum ||
+                     (StopOnSolutions && Solve == ObserveSolve &&
+                      Type == BestCoverageTypeHighestRankId));
+    if (ReplayTimeout) {
         //
-        // The second solution lands on the final draw. A deadline
-        // that never expires must not change the stop reason.
+        // The optimum or solution target lands on the final draw.
+        // A late timeout must not change the stop reason.
         //
 
+        if (Mode == Optimum) {
+            Params[7].AsULongLong = 2;
+        }
         Params[5].AsULong = Budget;
         Params[9].Id = TableCreateParameterMaxSolveTimeInSecondsId;
         Params[9].AsULong = 120;
@@ -1175,6 +1213,8 @@ Search(
     OriginalEnter = GraphInterface.EnterSolvingLoop;
     if (Solve == FailAtDeadline && Context->MaximumConcurrency == 2) {
         GraphInterface.EnterSolvingLoop = DelaySecondWorker;
+    } else if (Mode == DeadlineAfterWinner) {
+        GraphInterface.EnterSolvingLoop = CheckExpiredWinner;
     }
     OriginalSolve = GraphInterface.Solve;
     GraphInterface.Solve = (Mode == ResizeAfterWinner &&
@@ -1283,16 +1323,15 @@ Search(
         CopyCoverage(&Snapshot->Coverage, Table->Coverage);
     }
 
-    if (Mode == SolutionLimit) {
+    if (Mode == SolutionLimit || Mode == Optimum) {
         ULONG ExpectedSolutions;
 
         //
         // Replay the final callback after a late Windows worker
-        // signaled timeout over a completed solution target.
+        // signaled timeout over a completed search.
         //
 
-        if (StopOnSolutions && Solve == ObserveSolve &&
-            Type == BestCoverageTypeHighestRankId) {
+        if (ReplayTimeout) {
             if (Context->State.MaxAttemptsReached ||
                 !SetEvent(Context->SolveTimeoutExpiredEvent)) {
                 goto End;
@@ -1303,8 +1342,8 @@ Search(
                 goto End;
             }
         }
-        ExpectedSolutions = (Solve == SolveAtBarrier || AttemptLimitFirst) ?
-                             1 : 2;
+        ExpectedSolutions = (Solve == SolveAtBarrier || AttemptLimitFirst ||
+                             Mode == Optimum) ? 1 : 2;
         if (Snapshot->Solutions != ExpectedSolutions ||
             Context->State.BestCoverageTargetValueFound ||
             Context->State.MaxAttemptsReached != AttemptLimitFirst ||
@@ -1658,6 +1697,16 @@ TestGeometry(
         goto End;
     }
     Predicate = BestCoverageTypeLowestWindowedEndpointCacheLinesId;
+    if (Geometry->NumberOfKeys == 5) {
+        //
+        // All vertices fit in one cache line. No winner can improve.
+        //
+
+        Result = Search(Context, Keys, Geometry,
+                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                        ObserveSolve, Optimum, &Actual);
+        goto End;
+    }
     Result = CheckReplay(Context, Keys, Geometry,
                          BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                          ResizeAfterWinner);
@@ -1755,7 +1804,9 @@ main(
         // with the same 16-bit emitted table element size as the first.
         //
 
-        { 27000, TRUE, TRUE, TRUE, 0 }
+        { 27000, TRUE, TRUE, TRUE, 0 },
+        { 5, FALSE, FALSE, FALSE, 0 },
+        { 5, FALSE, TRUE, FALSE, 0 }
     };
     ULONG Index;
     HRESULT Result;

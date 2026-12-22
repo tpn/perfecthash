@@ -188,13 +188,15 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
 
         //
         // The console can request a resize while a worker records a
-        // target hit under the winner lock.  Separate byte objects
-        // keep both stores independent of each other and the flags
-        // above.  The coordinator consumes them after callback drain.
+        // ranking stop under the winner lock. Keep the console byte
+        // separate from the two flags written under that lock and
+        // read by the coordinator after callback drain.
         //
 
         volatile BOOLEAN UserRequestedResize;
-        BOOLEAN BestCoverageTargetValueFound;
+        BOOLEAN BestCoverageTargetValueFound:1;
+        BOOLEAN RankingStopped:1;
+        BOOLEAN ReservedRanking:6;
     };
     LONG AsLong;
     ULONG AsULong;
@@ -1761,31 +1763,6 @@ GraphHasSolutionLimit(
 }
 
 #ifndef __CUDA_ARCH__
-
-//
-// A worker may finish peeling after a peer has closed ranking.
-// Read these counters under the winner lock or after callback drain.
-// Other stops, including a solution cap, still drain admitted draws.
-//
-
-FORCEINLINE
-BOOLEAN
-GraphRankingClosed(
-    _In_ PPERFECT_HASH_CONTEXT Context
-    )
-{
-    if (!StopSolving(Context) || Context->FixedAttempts ||
-        !GraphRetainsCpuWinner(Context)) {
-        return FALSE;
-    }
-
-    return ((Context->MaxNumberOfEqualBestGraphs &&
-             Context->CurrentBestGraphEqualCount >=
-                 Context->MaxNumberOfEqualBestGraphs) ||
-            (!IsLookingForBestCoverageTargetValue(Context) &&
-             (ULONGLONG)Context->NewBestGraphCount >=
-                 Context->BestCoverageAttempts));
-}
 
 FORCEINLINE
 LONGLONG

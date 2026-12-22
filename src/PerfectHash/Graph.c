@@ -5103,6 +5103,31 @@ Routine Description:
     return S_OK;
 }
 
+//
+// A worker may finish peeling after a peer has closed ranking.
+// Preserve the winner and tie count under the winner lock.
+// Other stops, including a solution cap, still drain admitted draws.
+//
+
+FORCEINLINE
+BOOLEAN
+GraphRankingClosed(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    if (!StopSolving(Context) || Context->FixedAttempts ||
+        !GraphRetainsCpuWinner(Context)) {
+        return FALSE;
+    }
+
+    return ((Context->MaxNumberOfEqualBestGraphs &&
+             Context->CurrentBestGraphEqualCount >=
+                 Context->MaxNumberOfEqualBestGraphs) ||
+            (!IsLookingForBestCoverageTargetValue(Context) &&
+             (ULONGLONG)Context->NewBestGraphCount >=
+                 Context->BestCoverageAttempts));
+}
+
 GRAPH_REGISTER_SOLVED GraphRegisterSolved;
 
 _Use_decl_annotations_
@@ -5790,6 +5815,7 @@ SkipComparatorCheck:
     }
 
     if (StopGraphSolving && !RankingClosed) {
+        Context->State.RankingStopped = TRUE;
         SetStopSolving(Context);
     }
 
@@ -6087,6 +6113,10 @@ GraphBudgetExhausted(
     )
 {
     ULONG Limit;
+
+    if (StopSolving(Context)) {
+        return TRUE;
+    }
 
     Limit = (Context->FixedAttempts ?
              Context->FixedAttempts : Context->MaxAttempts);
@@ -7108,7 +7138,7 @@ Routine Description:
     PPERFECT_HASH_CONTEXT Context;
 
     Context = Graph->Context;
-    if (StopSolving(Context) || GraphBudgetExhausted(Context)) {
+    if (GraphBudgetExhausted(Context)) {
         return 0;
     }
 
@@ -9763,6 +9793,7 @@ SkipComparatorCheck:
     }
 
     if (StopGraphSolving && !RankingClosed) {
+        Context->State.RankingStopped = TRUE;
         SetStopSolving(Context);
     }
 
