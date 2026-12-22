@@ -968,8 +968,9 @@ typedef struct _PH_ONLINE_JIT_VERIFY {
 // Build packed verification entries once, with Row equal to the slot.
 // Supply the original set of distinct member keys in any order and a
 // separate, aligned array of PH_ONLINE_JIT_ENTRY32 or PH_ONLINE_JIT_ENTRY64
-// with NumberOfKeys elements matching KeySizeInBytes. The table alone
-// cannot verify the supplied set.
+// with NumberOfKeys elements matching KeySizeInBytes. Duplicate slots
+// return E_INVALIDARG. The table alone cannot verify the supplied set.
+// Use Entries only after a successful return.
 //
 
 PH_ONLINE_JIT_API

@@ -25,7 +25,25 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      number: ${{ steps.validate.outputs.number }}
+    steps:
+      - name: Validate release version
+        id: validate
+        env:
+          REQUESTED: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+        run: |
+          number="${REQUESTED#v}"
+          if [[ ! "$number" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){1,3}$ ]]; then
+            echo "::error::Expected a numeric release version such as v1.2.3"
+            exit 1
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
   linux:
+    needs: version
     name: linux-${{ matrix.arch }}-${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -41,7 +59,7 @@ jobs:
             env_file: conda/environments/dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm.yaml
             env_name: dev-linux-arm64_os-linux_arch-aarch64_py-313_cuda-none_compiler-llvm
     env:
-      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      RELEASE_VERSION: ${{ needs.version.outputs.number }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -66,7 +84,7 @@ jobs:
       - name: Build and test manylinux_2_28 Python wheel
         if: env.RELEASE_PROFILE == 'full'
         run: |
-          version="${RELEASE_VERSION#v}"
+          version="$RELEASE_VERSION"
           dist="out/release/$version/full/linux-${{ matrix.arch }}/dist"
           mkdir -p "$RUNNER_TEMP/wheel" "$dist"
           docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
@@ -86,6 +104,7 @@ jobs:
           path: out/release/**/dist/*
 
   macos:
+    needs: version
     name: macos-${{ matrix.arch }}-${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -103,7 +122,7 @@ jobs:
     env:
       PERFECTHASH_ENABLE_NATIVE_ARCH: "OFF"
       WHEEL_MACOS_TARGET: "14.0"
-      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      RELEASE_VERSION: ${{ needs.version.outputs.number }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -136,7 +155,7 @@ jobs:
         shell: bash -l {0}
         run: |
           set -euo pipefail
-          release_version="${RELEASE_VERSION#v}"
+          release_version="$RELEASE_VERSION"
           platform="macos-${{ matrix.arch }}"
           native_root="${GITHUB_WORKSPACE}/out/release/${release_version}/${RELEASE_PROFILE}/${platform}/install"
           dist_dir="${GITHUB_WORKSPACE}/out/release/${release_version}/${RELEASE_PROFILE}/${platform}/dist"
@@ -158,10 +177,11 @@ jobs:
           path: out/release/**/dist/*
 
   windows:
+    needs: version
     name: windows-x86_64-${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     runs-on: windows-latest
     env:
-      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || inputs.version }}
+      RELEASE_VERSION: ${{ needs.version.outputs.number }}
       RELEASE_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || 'full' }}
     steps:
       - name: Checkout
@@ -201,7 +221,7 @@ jobs:
         if: env.RELEASE_PROFILE == 'full'
         shell: pwsh
         run: |
-          $releaseVersion = $env:RELEASE_VERSION.TrimStart('v')
+          $releaseVersion = $env:RELEASE_VERSION
           $platform = 'windows-x86_64'
           $nativeRoot = Join-Path $env:GITHUB_WORKSPACE "out/release/$releaseVersion/$env:RELEASE_PROFILE/$platform/install"
           $distDir = Join-Path $env:GITHUB_WORKSPACE "out/release/$releaseVersion/$env:RELEASE_PROFILE/$platform/dist"

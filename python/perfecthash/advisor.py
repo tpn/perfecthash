@@ -893,7 +893,10 @@ def advise_configuration(
     python_table = (
         host_language == "python"
         and not is_cuda
-        and (lifecycle == "online-jit" or runtime_id == "rawdog-jit")
+        and (
+            lifecycle == "online-jit"
+            or (compact_pilot and lifecycle == "offline-codegen")
+        )
         and _key_verify_width(key_domain) in (4, 8)
     )
     if python_table and checked:

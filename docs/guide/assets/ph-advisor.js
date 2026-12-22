@@ -139,6 +139,16 @@
     return Math.round(v * 100) / 100;
   }
 
+  function usesPythonTable(answers, compactPilot) {
+    const { host_language, platform, lifecycle, key_domain } = answers;
+    return (
+      host_language === "python" &&
+      platform !== "cuda" &&
+      (lifecycle === "online-jit" || (compactPilot && lifecycle === "offline-codegen")) &&
+      [4, 8].includes(keyVerifyWidth(key_domain))
+    );
+  }
+
   function computeFootprints(keyCount, keyDomain, checked, selectedId, isCuda, pythonTable) {
     const n = Math.max(1, keyCount);
     let verifyElem = checked ? keyVerifyWidth(keyDomain) : 0;
@@ -934,11 +944,7 @@
     docs = dedupe(docs);
     examples = dedupe(examples);
 
-    const pythonTable =
-      host_language === "python" &&
-      !isCuda &&
-      (lifecycle === "online-jit" || runtimeId === "rawdog-jit") &&
-      [4, 8].includes(keyVerifyWidth(key_domain));
+    const pythonTable = usesPythonTable(resolved, compactPilot);
     if (pythonTable && checked) verificationId = "checked-keys";
 
     const footprints = computeFootprints(
@@ -1474,18 +1480,22 @@
       const targetNode = targetStage.nodes.find((n) => n.id === targetNodeId) || targetStage.nodes[0];
       const isNodeActive = rec.active_pipeline[targetStage.id] === targetNode.id;
 
+      const unsupportedTags =
+        targetNode.id === "checked-tag-rows" && usesPythonTable(rec.answers, rec.compact_pilot);
       const textSpan = document.createElement("span");
       const strong = document.createElement("strong");
       strong.textContent = `${targetStage.label} -> ${targetNode.label}: `;
       const statusText = document.createTextNode(
-        isNodeActive
+        unsupportedTags
+          ? "Python tables use packed keys and slots without a tag array."
+          : isNodeActive
           ? `Active in your current pipeline (${targetNode.tag}).`
           : `Alternative option (${targetNode.tag}) — currently inactive for this selection.`
       );
       textSpan.append(strong, statusText);
       inspector.append(textSpan);
 
-      if (!isNodeActive && NODE_SWITCH_HINTS[targetNode.id]) {
+      if (!isNodeActive && !unsupportedTags && NODE_SWITCH_HINTS[targetNode.id]) {
         const pivotBtn = document.createElement("button");
         pivotBtn.type = "button";
         pivotBtn.className = "ph-advisor-btn-primary";

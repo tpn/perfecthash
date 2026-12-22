@@ -248,6 +248,13 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
                                            prepared.data()),
             E_INVALIDARG);
 
+  auto duplicate = keys;
+  duplicate.back() = duplicate.front();
+  EXPECT_EQ(PhOnlineJitPrepareExactEntries(raw, duplicate.data(), count,
+                                           sizeof(Key), prepared.data()),
+            E_INVALIDARG);
+  EXPECT_EQ(prepared[slots.back()].Row, UINT32_MAX);
+
   // Find a genuine nonmember with the right slot tag. On downsized CHM
   // the upper bits disappear before hashing, so it also aliases keys[0].
   Key collision = 0;

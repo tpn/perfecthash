@@ -5226,8 +5226,12 @@ PhOnlineJitPrepareExactEntries(
     }
 
     //
+    // Mark empty rows with the miss sentinel so that two keys mapping to
+    // the same slot cannot leave an unwritten entry in a successful build.
     // Stage a block of slots at a time to bound temporary storage.
     //
+
+    memset(Entries, 0xff, NumberOfKeys * KeySizeInBytes * 2);
 
     for (Offset = 0; Offset < NumberOfKeys; Offset += Count) {
         Count = min(ARRAYSIZE(Slots), NumberOfKeys - Offset);
@@ -5248,9 +5252,15 @@ PhOnlineJitPrepareExactEntries(
                 return E_INVALIDARG;
             }
             if (KeySizeInBytes == sizeof(*Keys32)) {
+                if (Packed32[Slot].Row != UINT32_MAX) {
+                    return E_INVALIDARG;
+                }
                 Packed32[Slot].Key = Keys32[Offset + Index];
                 Packed32[Slot].Row = Slot;
             } else {
+                if (Packed64[Slot].Row != UINT32_MAX) {
+                    return E_INVALIDARG;
+                }
                 Packed64[Slot].Key = Keys64[Offset + Index];
                 Packed64[Slot].Row = Slot;
                 Packed64[Slot].Reserved = 0;

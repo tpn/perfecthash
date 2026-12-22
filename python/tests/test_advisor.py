@@ -92,6 +92,23 @@ def test_python_batch_advice(domain: str, width: int) -> None:
     assert offline.selected_footprint.verify_bytes == 2500 * width
 
 
+def test_python_portable_pilot_fallback() -> None:
+    rec = advise_configuration(
+        answers={
+            "host_language": "python",
+            "platform": "portable",
+            "lifecycle": "offline-codegen",
+            "membership": "checked-exact",
+            "probe_pattern": "vector-batch",
+            "key_domain": "u64-dense",
+        },
+        key_count=75000,
+    )
+    assert rec.compact_pilot
+    assert rec.selected_footprint.verify_bytes == 75000 * 16
+    assert rec.active_pipeline["verification"] == "checked-keys"
+
+
 def test_python_host_keeps_mapped_footprint() -> None:
     preset = "persistent-columnar-elf"
     native = advise_configuration(preset=preset, key_count=75000)
@@ -359,6 +376,17 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        {
+            "answers": {
+                "host_language": "python",
+                "platform": "portable",
+                "lifecycle": "offline-codegen",
+                "membership": "checked-exact",
+                "probe_pattern": "vector-batch",
+                "key_domain": "u64-dense",
+            },
+            "key_count": 75000,
+        },
         {
             "preset": "persistent-columnar-elf",
             "answers": {"host_language": "python"},
