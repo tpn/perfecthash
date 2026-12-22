@@ -11,10 +11,13 @@ Abstract:
 
     Check Linux ARM64 pilot support with the library's C build flags,
     independently of the C++ test driver's architecture settings.
+    Access the private CHM batch function for dispatch tests.
 
 --*/
 
 #include "stdafx.h"
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include "PerfectHashOnlineJitPrivate.h"
 
 #include <asm/hwcap.h>
 #include <sys/auxv.h>
@@ -42,4 +45,19 @@ PhTestPilotHasSve2(
 #else
     return FALSE;
 #endif
+}
+
+PVOID
+PhTestExchangeChmBatch(
+    _Inout_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ PVOID Function
+    )
+{
+    PPERFECT_HASH_TABLE_JIT Jit;
+    PVOID Original;
+
+    Jit = Table->Table->Jit;
+    Original = Jit->Index32BatchFunction;
+    Jit->Index32BatchFunction = Function;
+    return Original;
 }

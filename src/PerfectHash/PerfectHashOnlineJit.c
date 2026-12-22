@@ -5000,6 +5000,11 @@ PhRetireLookupSlots(
     }
 }
 
+//
+// Prime the first window, then drain the last one separately to avoid a
+// lookahead check per key. Keep each record stride constant in the loop.
+//
+
 static
 VOID
 PhVerifyPackedPilot(
@@ -5012,36 +5017,51 @@ PhVerifyPackedPilot(
     )
 {
     SIZE_T Index;
-    SIZE_T Stride;
 
-    Stride = Wide ? sizeof(PH_ONLINE_JIT_ENTRY64) :
-                    sizeof(PH_ONLINE_JIT_ENTRY32);
-    for (Index = 0; Index < min(Count, PH_LOOKUP_BLOCK_SIZE); Index++) {
-        PH_JIT_PREFETCH_L1((const BYTE *)Entries + Slots[Index] * Stride);
-    }
-    for (Index = 0; Index < Count; Index++) {
-        SIZE_T Ahead = Index + PH_LOOKUP_BLOCK_SIZE;
-        uint32_t Slot = Slots[Index];
-        uint32_t Different;
-        uint32_t Row;
+    if (Wide) {
+        const PH_ONLINE_JIT_ENTRY64 *Packed = Entries;
+        const uint64_t *Probes = Keys;
 
-        if (Ahead < Count) {
-            PH_JIT_PREFETCH_L1((const BYTE *)Entries + Slots[Ahead] * Stride);
+        for (Index = 0; Index < min(Count, PH_LOOKUP_BLOCK_SIZE); Index++) {
+            PH_JIT_PREFETCH_L1(&Packed[Slots[Index]]);
         }
-        if (Wide) {
-            const PH_ONLINE_JIT_ENTRY64 *Packed = Entries;
-            const uint64_t *Probes = Keys;
+        for (Index = 0; Index + PH_LOOKUP_BLOCK_SIZE < Count; Index++) {
+            const PH_ONLINE_JIT_ENTRY64 *Entry;
+            uint32_t Different;
 
-            Different = (uint32_t)(Packed[Slot].Key != Probes[Index]);
-            Row = Packed[Slot].Row;
-        } else {
-            const PH_ONLINE_JIT_ENTRY32 *Packed = Entries;
-            const uint32_t *Probes = Keys;
-
-            Different = (uint32_t)(Packed[Slot].Key != Probes[Index]);
-            Row = Packed[Slot].Row;
+            PH_JIT_PREFETCH_L1(&Packed[Slots[Index + PH_LOOKUP_BLOCK_SIZE]]);
+            Entry = &Packed[Slots[Index]];
+            Different = (uint32_t)(Entry->Key != Probes[Index]);
+            Rows[Index] = Entry->Row | (0u - Different);
         }
-        Rows[Index] = Row | (0u - Different);
+        for (; Index < Count; Index++) {
+            const PH_ONLINE_JIT_ENTRY64 *Entry = &Packed[Slots[Index]];
+            uint32_t Different = (uint32_t)(Entry->Key != Probes[Index]);
+
+            Rows[Index] = Entry->Row | (0u - Different);
+        }
+    } else {
+        const PH_ONLINE_JIT_ENTRY32 *Packed = Entries;
+        const uint32_t *Probes = Keys;
+
+        for (Index = 0; Index < min(Count, PH_LOOKUP_BLOCK_SIZE); Index++) {
+            PH_JIT_PREFETCH_L1(&Packed[Slots[Index]]);
+        }
+        for (Index = 0; Index + PH_LOOKUP_BLOCK_SIZE < Count; Index++) {
+            const PH_ONLINE_JIT_ENTRY32 *Entry;
+            uint32_t Different;
+
+            PH_JIT_PREFETCH_L1(&Packed[Slots[Index + PH_LOOKUP_BLOCK_SIZE]]);
+            Entry = &Packed[Slots[Index]];
+            Different = (uint32_t)(Entry->Key != Probes[Index]);
+            Rows[Index] = Entry->Row | (0u - Different);
+        }
+        for (; Index < Count; Index++) {
+            const PH_ONLINE_JIT_ENTRY32 *Entry = &Packed[Slots[Index]];
+            uint32_t Different = (uint32_t)(Entry->Key != Probes[Index]);
+
+            Rows[Index] = Entry->Row | (0u - Different);
+        }
     }
 }
 

@@ -23,6 +23,7 @@
 #if defined(__aarch64__) && defined(__linux__)
 extern "C" BOOL PhTestPilotHasNeon();
 extern "C" BOOL PhTestPilotHasSve2();
+extern "C" void *PhTestExchangeChmBatch(PH_ONLINE_JIT_TABLE *, void *);
 #endif
 #if !defined(_WIN32)
 #include <sys/mman.h>
@@ -583,6 +584,25 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
     ASSERT_NE(InspectRawDogCompiledKernels(raw, width, &kernels), 0);
     ASSERT_NE(kernels.Index32BatchFunction, nullptr);
     check_layouts();
+
+#if defined(__aarch64__) && defined(__linux__)
+    // Make the installed batch return the wrong slot for every probe.
+    // A portable fallback would find slot one, even after downsizing.
+    auto zero = +[](const ULONG *, PULONG out, SIZE_T n) {
+      std::fill_n(out, n, 0u);
+    };
+    std::array<Key, 513> repeated;
+    std::array<uint32_t, 513> results{};
+    repeated.fill(ordered[1]);
+    auto *saved = PhTestExchangeChmBatch(raw, reinterpret_cast<void *>(zero));
+    const auto status = lookup(raw, repeated.data(), repeated.size(),
+                               &verify, results.data());
+    PhTestExchangeChmBatch(raw, saved);
+    ASSERT_EQ(status, S_OK);
+    for (auto result : results) {
+      ASSERT_EQ(result, UINT32_MAX);
+    }
+#endif
   }
 #endif
 }
