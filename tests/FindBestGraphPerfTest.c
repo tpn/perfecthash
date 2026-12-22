@@ -380,6 +380,10 @@ RequestResizeAfterWinner(
                 !Context->State.BestCoverageTargetValueFound &&
                 !Context->BaselineAttempts &&
                 !Context->BaselineFileTime.AsULongLong &&
+                !Context->SolveEndCounter.QuadPart &&
+                !Context->SolveEndCycles.QuadPart &&
+                !Context->SolveElapsedCycles.QuadPart &&
+                !Context->SolveElapsedMicroseconds.QuadPart &&
                 !Context->MostRecentSolvedAttempt
             );
         }
@@ -611,6 +615,7 @@ Search(
     BOOLEAN Resize;
     BOOLEAN StopOnTies;
     BOOLEAN StopOnSolutions;
+    BOOLEAN AttemptLimitFirst;
     BOOLEAN Solver16;
     BOOLEAN Tracing = FALSE;
     ULONG Index;
@@ -628,6 +633,7 @@ Search(
     Resize = (Solve == SolveAfterResize || Mode == ResizeAfterWinner);
     StopOnTies = (Mode == EqualLimit);
     StopOnSolutions = (Mode == SolutionLimit && Solve != SolveEager);
+    AttemptLimitFirst = (StopOnSolutions && Solve == SolveAfterPeerExit);
 
     //
     // Philox solves attempts 1 and 2 for the small fixtures, 1 and 5
@@ -635,10 +641,10 @@ Search(
     //
 
     Budget = Resize ? 128 : FIXED_ATTEMPTS;
-    if (Mode == SolutionLimit) {
-        Budget = (Geometry->NumberOfKeys == 35000) ? 5 : 2;
-    } else if (Solve == SolveAfterPeerExit) {
+    if (Solve == SolveAfterPeerExit) {
         Budget = 1;
+    } else if (Mode == SolutionLimit) {
+        Budget = (Geometry->NumberOfKeys == 35000) ? 5 : 2;
     } else if (Solve == SolveAtThreshold) {
         //
         // Projected searches cap concurrency at budget minus one.
@@ -670,7 +676,8 @@ Search(
     Params[5].Id = (StopOnTies || StopOnSolutions) ?
                    TableCreateParameterMaxAttemptsId :
                    TableCreateParameterFixedAttemptsId;
-    Params[5].AsULong = StopOnSolutions ? FIXED_ATTEMPTS : Budget;
+    Params[5].AsULong = (StopOnSolutions && !AttemptLimitFirst) ?
+                         FIXED_ATTEMPTS : Budget;
     Params[6].Id = TableCreateParameterAttemptsBeforeTableResizeId;
     Params[6].AsULong = (Solve == SolveAtThreshold) ? 1 :
                         (Resize ? 64 : FIXED_ATTEMPTS);
@@ -762,6 +769,30 @@ Search(
         goto End;
     }
 
+    if (Mode == DeadlineAfterWinner) {
+        LARGE_INTEGER EndCounter = Context->SolveEndCounter;
+        ULARGE_INTEGER EndCycles = Context->SolveEndCycles;
+        ULARGE_INTEGER Elapsed = Context->SolveElapsedMicroseconds;
+        ULARGE_INTEGER Cycles = Context->SolveElapsedCycles;
+
+        //
+        // Simulate a late timer arriving after worker completion.
+        //
+
+#ifdef PH_WINDOWS
+        Sleep(1);
+#else
+        usleep(1000);
+#endif
+        PerfectHashContextEndSolveTimers(Context);
+        if (EndCounter.QuadPart != Context->SolveEndCounter.QuadPart ||
+            EndCycles.QuadPart != Context->SolveEndCycles.QuadPart ||
+            Elapsed.QuadPart != Context->SolveElapsedMicroseconds.QuadPart ||
+            Cycles.QuadPart != Context->SolveElapsedCycles.QuadPart) {
+            goto End;
+        }
+    }
+
     ZeroStructPointerInline(Snapshot);
     Snapshot->Solutions = Context->FinishedCount;
     Snapshot->NewBest = Context->NewBestGraphCount;
@@ -778,11 +809,17 @@ Search(
         CopyCoverage(&Snapshot->Coverage, Table->Coverage);
     }
 
-    if (Mode == SolutionLimit &&
-        (Snapshot->Solutions != ((Solve == SolveAtBarrier) ? 1 : 2) ||
-         Context->State.BestCoverageTargetValueFound ||
-         Context->State.MaxAttemptsReached)) {
-        goto End;
+    if (Mode == SolutionLimit) {
+        ULONG ExpectedSolutions;
+
+        ExpectedSolutions = (Solve == SolveAtBarrier || AttemptLimitFirst) ?
+                             1 : 2;
+        if (Snapshot->Solutions != ExpectedSolutions ||
+            Context->State.BestCoverageTargetValueFound ||
+            Context->State.MaxAttemptsReached != AttemptLimitFirst ||
+            (AttemptLimitFirst && Context->State.FixedAttemptsReached)) {
+            goto End;
+        }
     }
     if (Solve == SolveAtThreshold &&
         (Timeouts || Context->Attempts != Budget ||
@@ -1058,6 +1095,17 @@ TestGeometry(
         Result = Search(Context, Keys, Geometry,
                         BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                         SolveAfterPeerExit, FixedBudget, &Actual);
+        if (Result != S_OK) {
+            goto End;
+        }
+        //
+        // Only one attempt is available for a two-solution search.
+        // The admitted worker must still publish the winning graph.
+        //
+
+        Result = Search(Context, Keys, Geometry,
+                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                        SolveAfterPeerExit, SolutionLimit, &Actual);
         if (Result != S_OK) {
             goto End;
         }

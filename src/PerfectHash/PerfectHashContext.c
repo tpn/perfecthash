@@ -313,6 +313,9 @@ Routine Description:
         }
         _Benign_race_begin_
         Context->SolveEndCounter.QuadPart = 0;
+        Context->SolveEndCycles.QuadPart = 0;
+        Context->SolveElapsedMicroseconds.QuadPart = 0;
+        Context->SolveElapsedCycles.QuadPart = 0;
         Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
         Context->WaitingBestGraphWorkers = 0;
         _Benign_race_end_
@@ -1519,6 +1522,18 @@ Return Value:
     //
 
     Context->MainWorkCallback(Instance, Context, ListEntry);
+
+    //
+    // A Windows worker can start after the deadline and skip its graph
+    // loop entirely.  The coordinator drains these callbacks before
+    // reading the duration, but can cancel the pending timer callback.
+    //
+
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+        FindBestMemoryCoverage(Context) &&
+        !Context->RemainingSolverLoops && Context->FinishedCount) {
+        PerfectHashContextEndSolveTimers(Context);
+    }
 
     return;
 }

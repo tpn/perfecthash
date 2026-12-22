@@ -5741,7 +5741,7 @@ SkipComparatorCheck:
         }
     }
 
-    if (StopGraphSolving && !StopSolving(Context)) {
+    if (StopGraphSolving) {
         PerfectHashContextEndSolveTimers(Context);
         SetStopSolving(Context);
     }
@@ -9637,7 +9637,7 @@ SkipComparatorCheck:
         }
     }
 
-    if (StopGraphSolving && !StopSolving(Context)) {
+    if (StopGraphSolving) {
         PerfectHashContextEndSolveTimers(Context);
         SetStopSolving(Context);
     }
