@@ -47,16 +47,18 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
           id: requestId, command, args, env, cwd: platformInfo?.rootDir
         })
       });
-      if (!response.ok) {
-        payload = await response.json().catch(() => null);
-        payload = { error: payload?.error || "Runner unavailable. Start npm run dev:full in ui/." };
+      const body = await response.json().catch(() => null);
+      if (response.ok && body?.id) {
+        payload = body;
+      } else if (body?.started === false || (response.status >= 400 && response.status < 500)) {
+        payload = { error: body?.error || "Runner rejected the command." };
       } else {
-        payload = await response.json();
+        // A gateway can time out after the runner accepted the request.
+        throw new Error("Unconfirmed launch");
       }
     } catch {
-      // The runner may already have started the command. Look up our ID
-      // through the stream instead of letting the user launch it again.
-      onError("Start response lost. Checking the requested terminal session.");
+      // A lost response leaves the child’s state unknown. Reconnect by ID.
+      payload = null;
     } finally {
       setStarting(false);
     }
@@ -145,7 +147,7 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
   };
 
   return {
-    busy,
+    busy: busy || !platformInfo,
     startSession,
     terminalProps: { session, onToggle, onStop, onStatusChange, onDismiss }
   };

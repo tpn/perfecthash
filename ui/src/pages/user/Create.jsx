@@ -70,8 +70,16 @@ export default function UserCreate() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ executable: command.executable, args: command.args })
       });
-      const payload = await response.json();
-      setResult(response.ok ? payload : { error: payload.error || "Run failed." });
+      const payload = await response.json().catch(() => null);
+      if (response.ok && (Number.isInteger(payload?.exitCode) || payload?.signal)) {
+        setResult(payload);
+      } else if (payload?.started === false || (response.status >= 400 && response.status < 500)) {
+        setResult({ error: payload?.error || "Runner rejected the command." });
+      } else {
+        // An intermediary can return a JSON error before the writer exits.
+        setRunState("unconfirmed");
+        return;
+      }
       setRunState("idle");
     } catch {
       // Losing the response does not stop a writer on the runner.

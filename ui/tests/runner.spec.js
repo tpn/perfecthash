@@ -123,7 +123,15 @@ test("a large terminal replay retains the last diagnostic within one MiB", async
   }
 });
 
-test("runner terminals are output-only", async ({ request }) => {
+test("runner terminals are output-only", async ({ page, request }) => {
+  if (process.platform !== "win32") {
+    await page.goto("/");
+    const launch = await request.post("/api/terminal/start", {
+      data: { command: "sh", args: ["-c", 'printf "%s" "$PERFECTHASH_NONINTERACTIVE"'] }
+    });
+    expect(launch.ok()).toBe(true);
+    expect(await readSession(page, (await launch.json()).id)).toBe("1");
+  }
   const response = await request.post("/api/terminal/input", {
     data: { id: crypto.randomUUID(), input: "marker" }
   });
@@ -160,6 +168,10 @@ test("a dropped Create request keeps the runner busy until the writer exits", as
     await page.evaluate(() => window.writer.abort());
     const run = async () => (await request.post("/api/run", { data })).status();
     expect(await run()).toBe(409);
+    const bypass = await request.post("/api/terminal/start", {
+      data: { command: executable, args: data.args }
+    });
+    expect(bypass.status()).toBe(400);
     await writeFile(release, "");
     await expect.poll(run).toBe(200);
   } finally {

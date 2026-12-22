@@ -41,7 +41,8 @@ function buildDirectory(windows) {
   try {
     const dir = window.localStorage.getItem("perfecthash.buildDir") || "build";
     const config = window.localStorage.getItem("perfecthash.buildConfig") || "Release";
-    const generator = window.localStorage.getItem("perfecthash.generator");
+    const profiles = JSON.parse(window.localStorage.getItem("perfecthash.buildProfiles") || "{}");
+    const generator = profiles?.[dir]?.generator;
     const multi = generator ? /Multi-Config|Visual Studio/.test(generator) : windows;
     return dir + "/bin/" + (multi ? config + "/" : "");
   } catch {

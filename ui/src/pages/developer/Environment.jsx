@@ -283,7 +283,7 @@ export default function DeveloperEnvironment() {
                   ? platformInfo.install.label
                   : "No matching script"}
               </p>
-              {platformInfo.requiresSudo && (
+              {platformInfo.requiresSudo && systemCommand && (
                 <p className="env-muted">
                   Install and Bootstrap use noninteractive sudo. If you need a
                   password, run the command below in your terminal, then choose

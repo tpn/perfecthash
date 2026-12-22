@@ -138,10 +138,17 @@ describe("Create command controls", () => {
     expect(fetch).toHaveBeenLastCalledWith("/custom/run", expect.objectContaining({ method: "POST" }));
   });
 
-  it("blocks a second writer after losing the Create response until exit is confirmed", async () => {
-    const fetch = vi.fn()
-      .mockResolvedValueOnce(platformResponse("linux"))
-      .mockRejectedValueOnce(new Error("Disconnected"));
+  it.each(["disconnect", "gateway", "malformed"])("guards the writer after a %s response", async (failure) => {
+    const fetch = vi.fn().mockResolvedValueOnce(platformResponse("linux"));
+    if (failure === "disconnect") {
+      fetch.mockRejectedValueOnce(new Error("Disconnected"));
+    } else {
+      fetch.mockResolvedValueOnce({
+        ok: failure === "malformed",
+        status: failure === "malformed" ? 200 : 504,
+        json: async () => ({ error: "No result" })
+      });
+    }
     vi.stubGlobal("fetch", fetch);
     renderApp("/user/create");
     const user = userEvent.setup();

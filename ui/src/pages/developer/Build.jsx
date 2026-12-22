@@ -35,10 +35,6 @@ const multiConfigGenerators = new Set([
 
 export default function DeveloperBuild() {
   const { platformInfo, platformError, windows, pending } = usePlatform();
-  const [selectedGenerator, setGenerator] = useState(() =>
-    readStorageValue("perfecthash.generator", "")
-  );
-  const generator = selectedGenerator || (windows ? "Visual Studio 17 2022" : "Ninja");
   const [sourceDir, setSourceDir] = useState(".");
   const [buildDir, setBuildDir] = useState(
     readStorageValue(BUILD_DIR_KEY, "build")
@@ -58,11 +54,13 @@ export default function DeveloperBuild() {
       return {};
     }
   });
-  const { profile = "full", restoreDefaults = false } = profiles[buildDir] ?? {};
-  const selectProfile = (next, restore = next === "full") => {
+  const settings = profiles[buildDir] ?? {};
+  const { profile = "full", restoreDefaults = false } = settings;
+  const generator = settings.generator || (windows ? "Visual Studio 17 2022" : "Ninja");
+  const updateSettings = (changes) => {
     setProfiles((current) => ({
       ...current,
-      [buildDir]: { profile: next, restoreDefaults: restore }
+      [buildDir]: { ...current[buildDir], ...changes }
     }));
   };
   const [enableGBench, setEnableGBench] = useState(false);
@@ -128,14 +126,6 @@ export default function DeveloperBuild() {
     [generator]
   );
 
-  useEffect(() => {
-    try {
-      if (selectedGenerator) window.localStorage.setItem("perfecthash.generator", selectedGenerator);
-    } catch {
-      // Local storage is optional.
-    }
-  }, [selectedGenerator]);
-
   const configureArgs = useMemo(() => {
     const args = ["-S", sourceDir, "-B", buildDir];
     if (resetBeforeConfigure) args.push("--fresh");
@@ -152,6 +142,7 @@ export default function DeveloperBuild() {
       }
     }
     if (enableTests) {
+      args.push("-DBUILD_TESTING=ON");
       args.push(`-DPERFECTHASH_ENABLE_GBENCH=${enableGBench ? "ON" : "OFF"}`);
     }
     if (generator) {
@@ -317,7 +308,7 @@ export default function DeveloperBuild() {
             Generator
             <select
               value={generator}
-              onChange={(event) => setGenerator(event.target.value)}
+              onChange={(event) => updateSettings({ generator: event.target.value })}
             >
               {generatorOptions.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -342,7 +333,10 @@ export default function DeveloperBuild() {
           </label>
           <label>
             Build profile
-            <select value={profile} onChange={(event) => selectProfile(event.target.value)}>
+            <select value={profile} onChange={(event) => {
+              const next = event.target.value;
+              updateSettings({ profile: next, restoreDefaults: next === "full" });
+            }}>
               <option value="full">Full (includes CLI tools)</option>
               <option value="online-rawdog-jit">Online · RawDog JIT</option>
               <option value="online-llvm-jit">Online · LLVM JIT</option>
@@ -407,7 +401,7 @@ export default function DeveloperBuild() {
         </div>
 
         <p className="status">
-          Each build directory remembers its profile. Full builds include the
+          Each build directory remembers its generator and profile. Full builds include the
           Create and Bulk Create executables. Online profiles omit both.
         </p>
         {isMultiConfig && (
@@ -422,7 +416,7 @@ export default function DeveloperBuild() {
               <input
                 type="checkbox"
                 checked={restoreDefaults}
-                onChange={(event) => selectProfile(profile, event.target.checked)}
+                onChange={(event) => updateSettings({ restoreDefaults: event.target.checked })}
               />
               <span className="flag-label">
                 <span className="flag-title">Restore Full defaults</span>

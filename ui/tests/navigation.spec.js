@@ -56,6 +56,7 @@ test("cmake configure preview updates", async ({ page }) => {
   await page.reload();
   await expect(page.getByLabel("Build profile")).toHaveValue("online-rawdog-jit");
   await page.getByLabel("Google Benchmark suites").check();
+  await expect(preview).toContainText("-DBUILD_TESTING=ON");
   await expect(preview).toContainText("-DPERFECTHASH_ENABLE_GBENCH=ON");
   await page.getByLabel("Build profile").selectOption("full");
   await expect(preview).toContainText("-DPERFECTHASH_BUILD_EXES=ON");
@@ -64,6 +65,13 @@ test("cmake configure preview updates", async ({ page }) => {
   await expect(preview).toContainText("--fresh");
   await expect(preview).not.toContainText("-UPERFECTHASH_ENABLE_LLVM");
   await expect(preview).not.toContainText("rm -rf");
+  await page.getByRole("link", { name: "User" }).click();
+  await expect(page.getByTestId("command-preview")).toContainText("build.dev/bin/Release/PerfectHashCreate");
+  await page.goto("/developer/build");
+  await buildDirInput.fill("build.second");
+  await generatorSelect.selectOption("Ninja");
+  await page.getByRole("link", { name: "Test", exact: true }).click();
+  await buildDirInput.fill("build.dev");
   await page.getByRole("link", { name: "User" }).click();
   await expect(page.getByTestId("command-preview")).toContainText("build.dev/bin/Release/PerfectHashCreate");
 });
@@ -258,7 +266,7 @@ test("an interrupted start recovers the original process without a retry", async
     requested = route.request().postDataJSON().id;
     const actual = await route.fetch();
     expect(actual.ok()).toBe(true);
-    await route.abort();
+    await route.fulfill({ status: 504, json: { error: "Gateway timeout" } });
   });
   await page.goto("/developer/test");
   const stream = page.waitForRequest("**/api/terminal/stream/*");
@@ -300,14 +308,14 @@ test("stopping bootstrap prevents the second step even on a clean exit", async (
   expect(starts).toBe(1);
 });
 
-test("a proxy error before launch leaves Test available for retry", async ({ page }) => {
+test("a rejected request before launch leaves Test available for retry", async ({ page }) => {
   await page.route("**/api/terminal/start", (route) =>
-    route.fulfill({ status: 502, contentType: "text/plain", body: "Bad gateway" })
+    route.fulfill({ status: 403, contentType: "text/plain", body: "Forbidden" })
   );
   await page.goto("/developer/test");
   const run = page.getByRole("button", { name: "Run", exact: true });
   await run.click();
-  await expect(page.getByText(/Runner unavailable/)).toBeVisible();
+  await expect(page.getByText(/Runner rejected/)).toBeVisible();
   await expect(run).toBeEnabled();
   await expect(page.getByTitle("running")).toHaveCount(0);
 });

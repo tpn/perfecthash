@@ -128,7 +128,8 @@ const isAllowedCommand = (command) => {
   if (typeof command !== "string") return false;
   const base = path.basename(command);
   if (allowedCommands.has(base)) return true;
-  if (allowedExecutables.has(base)) return true;
+  // Create and Bulk Create use /api/run and its single-writer guard.
+  if (allowedExecutables.has(base)) return false;
 
   const resolved = path.resolve(rootDir, command);
   const scriptsDir = path.join(rootDir, "scripts", "install-deps");
@@ -388,7 +389,7 @@ app.post("/api/run", (req, res) => {
   child.on("error", (error) => {
     if (responded) return;
     responded = true;
-    res.status(500).json({ ok: false, error: error.message });
+    res.status(500).json({ ok: false, started: false, error: error.message });
   });
 
   child.on("close", (code, signal) => {
@@ -433,7 +434,7 @@ app.post("/api/terminal/start", (req, res) => {
     if (error.code === "ENOENT") {
       return res.status(400).json({ error: "Executable unavailable: " + command });
     }
-    return res.status(500).json({ error: "Unable to start terminal command." });
+    return res.status(500).json({ started: false, error: "Unable to start terminal command." });
   }
   res.json({ id });
 });
