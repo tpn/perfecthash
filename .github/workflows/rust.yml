@@ -108,7 +108,9 @@ jobs:
           # allowing the sibling libm.so to override the system library.
           mv "$root/static/Release/libPerfectHashOnlineCore.a" "$root/libph_core_impl.a"
           echo 'INPUT(-lph_core_impl)' > "$root/static/Release/libPerfectHashOnlineCore.a"
-          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
+          echo 'stale' > "$other/libph_core_impl.a"
+          echo 'stale' > "$root/libph_core_impl.so"
+          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-Lnative=$other" \
             cargo +stable test -p perfecthash --test tables
           if RUSTFLAGS="--emit=llvm-ir -Lnative=$other" \
             cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
@@ -138,11 +140,12 @@ jobs:
           }
           check_asm "$preferred"
           echo 'stale' > "$object"
-          check_asm "$alternate"
+          # Preserve the backing-file watch across a runtime change.
+          CXXSTDLIB=dylib=stdc++ check_asm "$alternate"
           touch "$preferred"
-          check_asm "$alternate"
+          CXXSTDLIB=dylib=stdc++ check_asm "$alternate"
           cp "$alternate" "$object"
-          check_asm "$preferred"
+          CXXSTDLIB=dylib=stdc++ check_asm "$preferred"
           mv "$preferred" "$RUNNER_TEMP/tested-asm-script"
           # A conflicting archive must not shadow the chosen SDK during
           # the final link. Resolve a custom runtime from the SDK itself.
@@ -157,6 +160,8 @@ jobs:
           echo 'stale' > "$PERFECTHASH_LIB_DIR/libph_test_cxx.so"
           CXXSTDLIB=ph_test_cxx cargo +stable test -p perfecthash --test tables
           mv "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/static/"
+          # If no SDK runtime works, the platform default can still link.
+          echo 'stale' > "$PERFECTHASH_LIB_DIR/libstdc++.so"
           CXXSTDLIB=stdc++ cargo +stable test --workspace
           multiarch="$RUNNER_TEMP/static/lib/$(gcc -print-multiarch)"
           mkdir -p "$multiarch"
@@ -202,6 +207,11 @@ jobs:
               .executable' "$RUNNER_TEMP/fallback.json")
             if readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'; then exit 1; fi
             "$exe"
+            if [ "$failure" = corrupt ]; then
+              # A failed probe must not watch temporary compiler objects.
+              cargo +stable build -p perfecthash-sys --message-format=json |
+                jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+            fi
             cp "$shared" "$backing"
             check_shared
           done
@@ -430,6 +440,11 @@ jobs:
           $sdk = Join-Path $env:RUNNER_TEMP 'shared'
           # Keep the message compiler's generated headers in the CMake copy.
           $source = Get-Item "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/build/source" | Select-Object -First 1
+          # Include the root notices when installing this private SDK.
+          Copy-Item ../LICENSE $source.FullName
+          if (Test-Path ../THIRD-PARTY-NOTICES.md) {
+            Copy-Item ../THIRD-PARTY-NOTICES.md $source.FullName
+          }
           cmake -S $source.FullName -B "$sdk/build" -G Ninja "-DCMAKE_INSTALL_PREFIX=$sdk" `
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF `
             -DPERFECTHASH_NASM_EXECUTABLE= -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit `

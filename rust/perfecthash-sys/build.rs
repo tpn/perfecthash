@@ -273,7 +273,10 @@ impl Libraries {
             // Request the files actually opened by GNU ld or LLD, including
             // the backing archives of INPUT and GROUP linker scripts.
             std::fs::write(path, []).expect("Cannot prepare SDK dependency list");
+            // Older rustc versions create symbols.o in TMPDIR. Keep
+            // transient objects out of the saved SDK input watches.
             rustc
+                .env("TMPDIR", out)
                 .env("LC_ALL", "C")
                 .arg("-Clink-arg=-Xlinker")
                 .arg(format!("-Clink-arg=--dependency-file={}", path.display()));
@@ -307,14 +310,26 @@ impl Libraries {
 // A link failure can occur before the linker writes its dependency
 // file. Retain the last successful list per candidate so repairing an
 // existing backing file can restore a preferred SDK after fallback.
-fn track_probe(out: &Path, candidate: impl std::hash::Hash, deps: &Path, success: bool) {
-    use std::hash::{DefaultHasher, Hasher};
+fn track_probe(
+    out: &Path,
+    pair: impl std::hash::Hash,
+    runtime: &Runtime<'_>,
+    deps: &Path,
+    success: bool,
+) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hash = DefaultHasher::new();
-    candidate.hash(&mut hash);
+    pair.hash(&mut hash);
+    let archives = out.join(format!("pair-{:016x}.d", hash.finish()));
+    runtime.hash(&mut hash);
     let last = out.join(format!("sdk-{:016x}.d", hash.finish()));
     if success && deps.metadata().is_ok_and(|m| m.len() > 0) {
         std::fs::copy(deps, &last).expect("Cannot save SDK dependency list");
+        std::fs::copy(deps, &archives).expect("Cannot save archive dependencies");
     } else {
+        // The same broken archive can be probed with a different runtime
+        // after a CXXSTDLIB change. Keep its former backing files visible.
+        watch_link_inputs(&archives, out, true);
         watch_link_inputs(&last, out, true);
     }
     watch_link_inputs(deps, out, false);
@@ -380,6 +395,43 @@ fn watch_thin_members(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+// Pin the SDK's simple INPUT(-lname) and GROUP(-lname) forwarders.
+// Even SEARCH_DIR at the start of a linker script follows every -L,
+// including search paths added by downstream consumers after the probe.
+// Leave general-purpose linker programs to the platform linker.
+fn forwarding_input(path: &Path, root: &Path) -> Option<PathBuf> {
+    if path.metadata().ok()?.len() > 4096 {
+        return None;
+    }
+    let script = std::fs::read_to_string(path).ok()?;
+    let (command, args) = script.trim().trim_end_matches(';').split_once('(')?;
+    if !matches!(command.trim(), "INPUT" | "GROUP") {
+        return None;
+    }
+    let name = args.strip_suffix(')')?.trim().strip_prefix("-l")?;
+    if name.is_empty()
+        || name.contains(['/', '(', ')', ',', '"'])
+        || name.contains(char::is_whitespace)
+    {
+        return None;
+    }
+    let files = match name.strip_prefix(':') {
+        Some(file) => vec![file.to_owned()],
+        // rustc passes -Bstatic for the archive aliases.
+        None if path.extension().is_some_and(|ext| ext == "a") => vec![format!("lib{name}.a")],
+        None => vec![format!("lib{name}.so"), format!("lib{name}.a")],
+    };
+    for base in [path.parent()?, root] {
+        for file in &files {
+            let candidate = base.join(file);
+            if candidate != path && candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 // Give the selected files private names so neither another -L path nor a
 // system library with the SDK's usual name can satisfy the probe instead.
 // Use these same names for the final consumer link.
@@ -389,9 +441,12 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str, root: &Path) -> std::io:
     let prefix = if os == "windows" { "" } else { "lib" };
     let alias = dir.join(format!("{prefix}{name}.{ext}"));
     if os == "linux" {
-        if ext == "a" {
-            watch_thin_members(path)?;
+        let input = forwarding_input(path, root);
+        if let Some(input) = &input {
+            watch(input);
         }
+        let path = input.as_deref().unwrap_or(path);
+        watch_thin_members(path)?;
         // A GNU linker script preserves relative thin-archive references
         // and the runtime path for a shared library without a SONAME.
         // SEARCH_DIR is a fallback after the driver's platform paths.
@@ -417,7 +472,7 @@ fn quoted_path(path: &Path) -> std::io::Result<&str> {
         .ok_or_else(|| std::io::Error::other("Cannot quote SDK path for the linker"))
 }
 
-#[derive(Hash, PartialEq)]
+#[derive(Debug, Hash, PartialEq)]
 enum Runtime<'a> {
     Omit,
     Local(PathBuf),
@@ -560,6 +615,8 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     let stage_dir = out.join("sdk");
     let dependencies = (os == "linux").then(|| out.join("sdk-inputs.d"));
     std::fs::create_dir_all(&stage_dir).expect("Cannot create SDK directory");
+    println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
+    println!("cargo:rerun-if-env-changed=RUSTC_LINKER");
     watch(Path::new("tests/link.rs"));
     watch(Path::new("tests/linker.rs"));
     watch(Path::new("src/lib.rs"));
@@ -635,7 +692,10 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             for runtime in runtimes(os, root, &dir, companion.as_deref(), requested) {
                 let mut probe = link.clone();
                 if let Err(error) = runtime.add(&mut probe, os, &stage_dir, root) {
-                    failures.push_str(&format!("{}: {error}\n", core.display()));
+                    failures.push_str(&format!(
+                        "{} (assembly {companion:?}, runtime {runtime:?}): {error}\n",
+                        core.display()
+                    ));
                     continue;
                 }
                 if !import {
@@ -643,14 +703,17 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 }
                 let result = probe.check(&out, dependencies.as_deref());
                 if let Some(path) = &dependencies {
-                    track_probe(&out, (&core, &companion, &runtime), path, result.is_ok());
+                    track_probe(&out, (&core, &companion), &runtime, path, result.is_ok());
                 }
                 match result {
                     Ok(()) => {
                         probe.emit();
                         return;
                     }
-                    Err(error) => failures.push_str(&format!("{}: {error}\n", core.display())),
+                    Err(error) => failures.push_str(&format!(
+                        "{} (assembly {companion:?}, runtime {runtime:?}): {error}\n",
+                        core.display()
+                    )),
                 }
             }
         }

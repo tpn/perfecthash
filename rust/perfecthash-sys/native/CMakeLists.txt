@@ -128,7 +128,12 @@ if(UNIX)
     # CompactPilot has a separate worker pool. A host can default to
     # detached threads. Require joinable workers before dispatch and
     # successful joins before destroying the shared locks and storage.
-    set(pilot_source "${PH_SOURCE}/src/PerfectHash/PilotMphf.c")
+    # Keep the language and per-source flags selected by OnlineCore.
+    set(pilot_name PilotMphf.c)
+    if("PilotMphf.cpp" IN_LIST sources)
+        set(pilot_name PilotMphf.cpp)
+    endif()
+    set(pilot_source "${PH_SOURCE}/src/PerfectHash/${pilot_name}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pilot_source}")
     file(READ "${pilot_source}" pilot)
     set(start_worker [=[        if (pthread_create(&Shared->Threads[ThreadIndex - 1u],
@@ -140,7 +145,7 @@ if(UNIX)
     set(join_worker "pthread_join(Shared->Threads[Index], NULL);")
     string(FIND "${pilot}" "${start_worker}" start_pos)
     string(FIND "${pilot}" "${join_worker}" join_pos)
-    if(NOT "PilotMphf.c" IN_LIST sources OR start_pos LESS 0 OR join_pos LESS start_pos)
+    if(NOT pilot_name IN_LIST sources OR start_pos LESS 0 OR join_pos LESS start_pos)
         message(FATAL_ERROR "Cannot identify CompactPilot worker lifetime")
     endif()
     string(REPLACE "${start_worker}" [=[        {
@@ -167,9 +172,15 @@ if(UNIX)
             abort();
         }]=] pilot "${pilot}")
     string(REPLACE "#include \"PilotMphf.h\"" "#include <PerfectHash/PilotMphf.h>" pilot "${pilot}")
-    set(pilot_copy "${CMAKE_CURRENT_BINARY_DIR}/PilotMphfRust.c")
+    set(pilot_copy "${CMAKE_CURRENT_BINARY_DIR}/Rust${pilot_name}")
     file(CONFIGURE OUTPUT "${pilot_copy}" CONTENT "@pilot@" @ONLY)
-    list(REMOVE_ITEM sources PilotMphf.c)
+    get_source_file_property(pilot_options "${pilot_source}"
+        TARGET_DIRECTORY PerfectHashOnlineCoreStatic COMPILE_OPTIONS)
+    if(pilot_options)
+        set_property(SOURCE "${pilot_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
+                     PROPERTY COMPILE_OPTIONS "${pilot_options}")
+    endif()
+    list(REMOVE_ITEM sources "${pilot_name}")
     list(APPEND sources "${pilot_copy}")
 
     # The native CLI constructor takes over SIGINT before main(). Retain
