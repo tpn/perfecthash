@@ -14,7 +14,7 @@ from perfecthash import (
     advise_configuration,
     load_advisor_catalog,
 )
-from perfecthash.cli import app
+from perfecthash.cli import app, main
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HAS_REPO_TREE = (REPO_ROOT / "docs" / "guide").is_dir() and (
@@ -170,6 +170,7 @@ def test_offline_native_u64(
         # Measured dictionary images for tiny, single-shard and sharded inputs.
         (34, 66, 4096, "CPU L1"),
         (4096, 1306, 53_248, "CPU L2"),
+        (294_900, 97_962, 3_637_248, "CPU L3"),
         (500_000, 166_165, 6_168_576, "CPU L3"),
         # Layout at the uint32 count limit, without allocating the image.
         (4_294_967_295, 1_426_419_204, 52_966_027_264, "Main DRAM"),
@@ -209,6 +210,12 @@ def test_persistent_dense_u64_export(
     assert "In-memory verification only" in rec.snippets.python_cli
     assert "dictionary build" in rec.snippets.python_cli
     assert "--algorithm pilot_mphf" in rec.snippets.python_cli
+    # At 294,900 keys only the CPU MPHF fits in 96 KiB. The dictionary
+    # reader consumes the exported image without building a device MPHF.
+    assert "dictionary-gpu" in rec.snippets.cuda_cpp
+    assert "index.ph" in rec.snippets.cuda_cpp
+    assert "PhOnlineJitCreateTableFromDeviceKeys" not in rec.snippets.cuda_cpp
+    assert "staging::" not in rec.snippets.cuda_cpp
 
 
 @pytest.mark.parametrize(
@@ -242,8 +249,17 @@ def test_offline_native_u64_dimensions(
     )
 
 
-def test_offline_native_u64_limits() -> None:
-    answers = {"lifecycle": "offline-codegen", "key_domain": "u64-dense"}
+@pytest.mark.parametrize(
+    "domain", ["u32-nonzero", "u32-with-zero", "u64-sparse", "u64-dense", "u128-wide"]
+)
+@pytest.mark.parametrize("membership", ["guaranteed-member", "checked-exact"])
+def test_offline_numeric_limits(domain: str, membership: str) -> None:
+    answers = {
+        "lifecycle": "offline-codegen",
+        "key_domain": domain,
+        "membership": membership,
+        "platform": "portable",
+    }
     for count in (1 << 30, (1 << 30) + 1, 2_000_000_000):
         rec = advise_configuration(answers=answers, key_count=count)
         assert rec.algorithm == "Chm01" and rec.fast_range
@@ -252,13 +268,28 @@ def test_offline_native_u64_limits() -> None:
         assert any(fp.id == "chm-and" for fp in rec.footprints) == (count == 1 << 30)
     assert rec.selected_footprint.index_bytes == 4_200_000_032 * 4
 
-    rec = advise_configuration(answers=answers, key_count=2_000_000_001)
-    assert rec.algorithm == "CompactPilot" and rec.compact_pilot
-    assert all(fp.id == "compact-pilot" for fp in rec.footprints)
-    assert any("2,000,000,000" in note.message for note in rec.notes)
-    assert "PerfectHashCreate" not in rec.snippets.c_cli
-    assert "ph build-online" in rec.snippets.python_cli
-    assert "--algorithm pilot_mphf" in rec.snippets.python_cli
+    with pytest.raises(ValueError, match="2,000,000,000"):
+        advise_configuration(answers=answers, key_count=2_000_000_001)
+
+
+def test_offline_numeric_limit_cli(capsys: pytest.CaptureFixture[str]) -> None:
+    result = main(
+        [
+            "advise",
+            "--lifecycle",
+            "offline-codegen",
+            "--key-domain",
+            "u64-dense",
+            "--key-count",
+            "2000000001",
+            "--format",
+            "json",
+        ],
+    )
+    captured = capsys.readouterr()
+    assert result == 2
+    assert captured.out == ""
+    assert "2,000,000,000" in captured.err
 
 
 def test_offline_sparse_u64_width() -> None:
@@ -563,15 +594,23 @@ def test_javascript_engine_matches_python_engine() -> None:
                 "key_count": count,
             }
             for membership in ("guaranteed-member", "checked-exact")
-            for count in (34, 4096, 500_000, 4_294_967_295)
+            for count in (34, 4096, 294_900, 500_000, 4_294_967_295)
         ],
         *[
             {
                 "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-dense"},
                 "key_count": count,
             }
-            for count in (4, 8, 23, 32_767, 32_768, 2_000_000_000, 2_000_000_001)
+            for count in (4, 8, 23, 32_767, 32_768, 2_000_000_000)
         ],
+        {
+            "answers": {
+                "lifecycle": "offline-codegen",
+                "key_domain": "u64-sparse",
+                "host_language": "rust",
+            },
+            "key_count": (1 << 30) + 1,
+        },
         {
             "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-sparse"},
             "key_count": 4096,
@@ -714,6 +753,13 @@ def test_javascript_engine_matches_python_engine() -> None:
         f"const adv = require({eng_str});\n"
         "adv.setCatalog(cat);\n"
         "const cases = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
+        "const assert = require('assert');\n"
+        "for (const key_domain of ['u64-dense', 'u64-sparse', 'u32-nonzero']) {\n"
+        "  const answers = {lifecycle: 'offline-codegen', platform: 'portable', "
+        "key_domain};\n"
+        "  assert.throws(() => adv.recommend({answers, key_count:2000000001}),\n"
+        "                /2,000,000,000/);\n"
+        "}\n"
         "const out = cases.map((c) => adv.recommend(c));\n"
         "process.stdout.write(JSON.stringify(out));\n"
     )

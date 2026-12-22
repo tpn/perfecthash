@@ -103,7 +103,7 @@ On [`advisor.html`](advisor.qmd), browser agents can drive or read the visualize
    const current = window.PerfectHashAdvisor.getState().recommendation;
    ```
 3. **DOM JSON sink & semantic attributes**:
-   - `#ph-advisor-output` (`<script type="application/json" id="ph-advisor-output">`) always holds the current serialized `AdvisorRecommendation` JSON.
+   - `#ph-advisor-output` (`<script type="application/json" id="ph-advisor-output">`) holds the serialized `AdvisorRecommendation` JSON. Offline code generation accepts up to 2,000,000,000 numeric keys per table. Above this limit, `recommend()` throws a `RangeError` and the live UI shows an error. The DOM JSON and `getState().recommendation` both return `null` until the selection is valid.
    - Interactive choice buttons expose `data-advisor-question="<axis>"` and `data-advisor-option="<value>"` with `aria-pressed="true|false"`.
 
 ## 4. Static HTTP endpoints on GitHub Pages

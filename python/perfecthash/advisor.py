@@ -267,7 +267,7 @@ def _compute_footprints(
     is_cuda: bool,
     python_table: bool,
     dictionary_export: bool,
-    offline_dense: bool,
+    and_overflow: bool,
 ) -> list[FootprintVariant]:
     n = max(1, key_count)
     verify_elem = _key_verify_width(key_domain) if checked else 0
@@ -287,14 +287,12 @@ def _compute_footprints(
     pilot_index_bytes = max(64, math.ceil(n * 2.68 / 8.0))
     string_index_bytes = max(128, math.ceil(n * 6.0))
 
-    # Offline And reaches the uint32 vertex limit before the loader cap.
     raw_variants = []
-    if not offline_dense or and_vertices <= 0xFFFFFFFF:
+    if not and_overflow:
         raw_variants.append(("chm-and", "CHM Power-of-Two (And)", and_index_bytes))
-    if not offline_dense or n <= _MAXIMUM_CHM_KEYS:
-        raw_variants.append(
-            ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes)
-        )
+    raw_variants.append(
+        ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes)
+    )
     raw_variants.append(
         ("compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilot_index_bytes)
     )
@@ -426,6 +424,15 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
+    offline_numeric = lifecycle == "offline-codegen" and not is_string
+    if offline_numeric and effective_count > _MAXIMUM_CHM_KEYS:
+        raise ValueError(
+            f"Offline CHM accepts at most {_MAXIMUM_CHM_KEYS:,} keys per table. "
+            "Split the input into smaller tables."
+        )
+
+    # And doubles the next power of two into a uint32 vertex count.
+    and_overflow = offline_numeric and effective_count > (1 << 30)
     dictionary_export = lifecycle == "persistent-mmap" and key_domain == "u64-dense"
     offline_dense = lifecycle == "offline-codegen" and key_domain == "u64-dense"
     requested_check = membership == "checked-exact" or is_string
@@ -569,19 +576,7 @@ def advise_configuration(
         )
 
         if choose_pilot and lifecycle == "offline-codegen":
-            if offline_dense and effective_count > _MAXIMUM_CHM_KEYS:
-                notes.append(
-                    AdvisorNote(
-                        severity="warning",
-                        code="offline-u64-chm-limit",
-                        message=(
-                            f"Chm01 accepts at most {_MAXIMUM_CHM_KEYS:,} keys. "
-                            "The online CompactPilot alternative emits no offline C. "
-                            "For offline C, split the input into smaller tables."
-                        ),
-                    )
-                )
-            elif key_domain == "u64-dense" and (is_cuda or host_language == "rust"):
+            if key_domain == "u64-dense" and (is_cuda or host_language == "rust"):
                 notes.append(
                     AdvisorNote(
                         severity="warning",
@@ -693,7 +688,8 @@ def advise_configuration(
                 "u128-wide",
             }
             wants_fastrange = (
-                priority == "memory-footprint"
+                and_overflow
+                or priority == "memory-footprint"
                 or (effective_count > 16384 and host_language != "rust")
                 or use_gpu_solver
             )
@@ -966,7 +962,7 @@ def advise_configuration(
         key_domain=key_domain,
         checked=requested_check,
         dictionary_export=dictionary_export,
-        offline_dense=offline_dense,
+        and_overflow=and_overflow,
         selected_id=layout_id,
         is_cuda=is_cuda,
         python_table=python_table,
@@ -1435,7 +1431,12 @@ def _build_snippets(
             f"{python_api}"
         )
 
-    if compact_pilot:
+    if dictionary_export:
+        cuda_cpp = (
+            "// For a verified, immutable index.ph, use the dictionary-gpu reader.\n"
+            "// See examples/persistent-columnar-and-elf/README.md for CUDA setup."
+        )
+    elif compact_pilot:
         cuda_width = "64" if is_64 else "32"
         cuda_type = f"uint{cuda_width}_t"
         stage_mode = (

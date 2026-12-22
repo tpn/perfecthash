@@ -16,6 +16,7 @@
 
   // PerfectHashKeys.h limits the input before CHM graph sizing.
   const MAXIMUM_CHM_KEYS = 2000000000;
+  class OfflineKeyLimitError extends RangeError {}
 
   const QUESTION_ORDER = [
     "workload_fit",
@@ -172,7 +173,7 @@
   }
 
   function computeFootprints(
-    keyCount, keyDomain, checked, selectedId, isCuda, pythonTable, dictionaryExport, offlineDense
+    keyCount, keyDomain, checked, selectedId, isCuda, pythonTable, dictionaryExport, andOverflow
   ) {
     const n = Math.max(1, keyCount);
     let verifyElem = checked ? keyVerifyWidth(keyDomain) : 0;
@@ -190,14 +191,11 @@
     const pilotIndexBytes = Math.max(64, Math.ceil((n * 2.68) / 8.0));
     const stringIndexBytes = Math.max(128, Math.ceil(n * 6.0));
 
-    // Offline And reaches the uint32 vertex limit before the loader cap.
     const raw = [];
-    if (!offlineDense || andVertices <= 0xffffffff) {
+    if (!andOverflow) {
       raw.push(["chm-and", "CHM Power-of-Two (And)", andIndexBytes]);
     }
-    if (!offlineDense || n <= MAXIMUM_CHM_KEYS) {
-      raw.push(["chm-fastrange", "CHM Bipartite FastRange (~2.10N)", frIndexBytes]);
-    }
+    raw.push(["chm-fastrange", "CHM Bipartite FastRange (~2.10N)", frIndexBytes]);
     raw.push(["compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilotIndexBytes]);
     if (selectedId === "string-layered") {
       raw.push(["string-layered", "PhString / PhPrefix Layered Index", stringIndexBytes]);
@@ -480,7 +478,11 @@
     }
 
     let cudaCpp;
-    if (compact_pilot) {
+    if (dictionaryExport) {
+      cudaCpp =
+        "// For a verified, immutable index.ph, use the dictionary-gpu reader.\n" +
+        "// See examples/persistent-columnar-and-elf/README.md for CUDA setup.";
+    } else if (compact_pilot) {
       const cudaWidth = is64 ? "64" : "32";
       const cudaType = `uint${cudaWidth}_t`;
       const stageMode =
@@ -609,6 +611,16 @@
 
     const isCuda = platform === "cuda" || lifecycle === "gpu-device" || host_language === "cuda-cpp";
     const isString = key_domain === "byte-strings" || key_domain === "string-prefixes";
+    const offlineNumeric = lifecycle === "offline-codegen" && !isString;
+    if (offlineNumeric && effectiveCount > MAXIMUM_CHM_KEYS) {
+      throw new OfflineKeyLimitError(
+        `Offline CHM accepts at most ${formatInt(MAXIMUM_CHM_KEYS)} keys per table. ` +
+          "Split the input into smaller tables."
+      );
+    }
+
+    // And doubles the next power of two into a uint32 vertex count.
+    const andOverflow = offlineNumeric && effectiveCount > (1 << 30);
     const dictionaryExport = lifecycle === "persistent-mmap" && key_domain === "u64-dense";
     const offlineDense = lifecycle === "offline-codegen" && key_domain === "u64-dense";
     const requestedCheck = membership === "checked-exact" || isString;
@@ -729,16 +741,7 @@
             (effectiveCount >= 1000000 && priority === "batch-throughput")));
 
       if (choosePilot && lifecycle === "offline-codegen") {
-        if (offlineDense && effectiveCount > MAXIMUM_CHM_KEYS) {
-          notes.push({
-            severity: "warning",
-            code: "offline-u64-chm-limit",
-            message:
-              `Chm01 accepts at most ${formatInt(MAXIMUM_CHM_KEYS)} keys. ` +
-              "The online CompactPilot alternative emits no offline C. " +
-              "For offline C, split the input into smaller tables.",
-          });
-        } else if (key_domain === "u64-dense" && (isCuda || host_language === "rust")) {
+        if (key_domain === "u64-dense" && (isCuda || host_language === "rust")) {
           notes.push({
             severity: "warning",
             code: "offline-u64-dense-c-only",
@@ -831,6 +834,7 @@
           key_domain === "u64-sparse" ||
           key_domain === "u128-wide";
         const wantsFastrange =
+          andOverflow ||
           priority === "memory-footprint" ||
           (effectiveCount > 16384 && host_language !== "rust") ||
           useGpuSolver;
@@ -1063,7 +1067,7 @@
       isCuda,
       pythonTable,
       dictionaryExport,
-      offlineDense
+      andOverflow
     );
     const selectedFp = footprints.find((f) => f.selected) || footprints[0];
 
@@ -1285,7 +1289,7 @@
       <div class="ph-advisor-cardinality" role="group" aria-label="Distinct key count">
         <strong>Distinct Keys:</strong>
         <input type="range" min="0" max="1000" step="1" data-key-slider aria-label="Distinct key count logarithmic slider" />
-        <input type="number" min="1" max="500000000" step="1" data-key-input aria-label="Exact distinct key count" />
+        <input type="number" min="1" max="4294967295" step="1" data-key-input aria-label="Exact distinct key count" />
         <div class="ph-advisor-quick-counts" data-quick-counts></div>
       </div>
       <div class="ph-advisor-fit-alert" data-fit-alert hidden role="region" aria-label="SOTA alternative and crossover assessment"></div>
@@ -1628,14 +1632,39 @@
     }
 
     function renderRecommendation() {
-      latestRec = recommend({
-        preset: state.preset,
-        answers: state.answers,
-        key_count: state.key_count,
-      });
-
       q("[data-key-slider]").value = String(countToLogSlider(state.key_count));
       q("[data-key-input]").value = String(state.key_count);
+
+      let limitMessage;
+      try {
+        latestRec = recommend({
+          preset: state.preset,
+          answers: state.answers,
+          key_count: state.key_count,
+        });
+      } catch (error) {
+        if (!(error instanceof OfflineKeyLimitError)) throw error;
+        latestRec = null;
+        limitMessage = error.message;
+      }
+
+      const panels = ".ph-advisor-pipeline-wrap, .ph-advisor-details-grid, .ph-advisor-outputs";
+      for (const panel of host.querySelectorAll(panels)) {
+        panel.style.display = latestRec ? "" : "none";
+      }
+      q('[data-action="copy-advise-cmd"]').disabled = !latestRec;
+      q('[data-action="copy-code"]').disabled = !latestRec;
+      q("#ph-advisor-output").textContent = JSON.stringify(latestRec);
+      if (!latestRec) {
+        q("[data-fit-alert]").hidden = true;
+        q("[data-rec-badges]").replaceChildren();
+        q("[data-code-view]").textContent = "";
+        q("[data-result-banner]").dataset.verdict = "caution";
+        q("[data-rec-eyebrow]").textContent = "Offline code generation";
+        q("[data-rec-headline]").textContent = "Too many keys for one table";
+        q("[data-rec-summary]").textContent = limitMessage;
+        return;
+      }
 
       const presetObj = state.preset
         ? catalog.presets.find((p) => p.id === state.preset)
@@ -1813,7 +1842,6 @@
           ? JSON.stringify(latestRec, null, 2)
           : latestRec.snippets[state.tab] || latestRec.snippets.python_cli;
       q("[data-code-view]").textContent = codeText;
-      q("#ph-advisor-output").textContent = JSON.stringify(latestRec);
     }
 
     function refresh() {

@@ -761,7 +761,8 @@ def advise(
             key_count=key_count,
         )
     except ValueError as exc:
-        raise typer.BadParameter(str(exc)) from exc
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
 
     if output_format == "json":
         typer.echo(recommendation.model_dump_json(indent=2))
