@@ -61,8 +61,8 @@ It does not grant access to the local runner.
    ```
 
 2. In **User → Create**, enter `keys/HologramWorld-31016.keys` and keep
-   32-bit keys. For Bulk Create, enter the directory `keys`. Paths are
-   relative to the repository root. The executable defaults to the selected
+   the 32-bit binary default. For Bulk Create, enter the directory `keys`.
+   Paths are relative to the repository root. The executable defaults to the selected
    build directory's `bin` or `bin/<config>` folder. Override it for other
    layouts. The runner launches the program directly with an argument array.
    The shell choice controls preview quoting and the default executable.
@@ -77,6 +77,13 @@ It does not grant access to the local runner.
    fresh destination for binary output. CSV output is independent. A zero
    exit code can include an unsolved search. Check each row's
    `TableCreateResult` for `S_OK` before comparing results.
+
+For a single `.txt` file, **Automatic** chooses 32 bits unless a value
+exceeds 4294967295, then uses 64 bits. Select 8, 16, 32 or 64 bits to
+reject text values outside that unsigned range. For text directories,
+add `--TextKeys` in **Extra arguments**. Binary **Infer from filename**
+uses the entire number before the extension. `K16.keys` selects 16 bits,
+while `HologramWorld-31016.keys` falls back to 32 bits.
 
 See [CLI options](../USAGE.txt) for extra arguments. The UI splits these
 on whitespace outside single or double quotes and preserves backslashes.

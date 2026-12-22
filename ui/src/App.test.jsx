@@ -33,11 +33,28 @@ describe("PerfectHash UI", () => {
     expect(createCommand({ ...form, keys: "keys//sample.keys" }).args[0]).toBe("keys/sample.keys");
     expect(createCommand({ ...form, shell: "powershell", output: "C:\\" }).error).toMatch(/drive root/);
     expect(createCommand({ ...form, output: "/" }).args[1]).toBe("/./.");
-    expect(createCommand({ ...form, width: "infer", keys: "sample16.bin" }).error)
-      .toMatch(/8 or 16 bits/);
     const keys = String.raw`C:\data\sample.keys`;
     const output = String.raw`\\server\share`;
     expect(createCommand({ ...form, keys, output }).args.slice(0, 2)).toEqual([keys, output]);
+  });
+
+  it("delegates binary filename inference and fallback to the CLI", () => {
+    for (const keys of ["K8.keys", "K16.keys", "K32.keys", "K64.keys", "sample16.bin",
+                        "HologramWorld-31016.keys", "other.keys"]) {
+      const command = createCommand({ ...defaults, keys, width: "infer" });
+      expect(command.error).toBe("");
+      expect(command.args).toContain("--TryInferKeySizeFromKeysFilename");
+      expect(command.preview).not.toContain("--KeySizeInBytes");
+    }
+  });
+
+  it("applies automatic text sizing only to bulk scans with --TextKeys", () => {
+    const form = { ...defaults, mode: "bulk", keys: "keys.txt", width: "infer" };
+    expect(createCommand(form).args).toContain("--TryInferKeySizeFromKeysFilename");
+    const scan = { ...form, extra: "--TextKeys" };
+    expect(createCommand(scan).args).toContain("--TextKeys");
+    expect(createCommand(scan).preview).not.toContain("KeySize");
+    expect(createCommand({ ...scan, width: "32" }).args).toContain("--KeySizeInBytes=4");
   });
 
   it("defaults to a Windows Release build when storage is blocked", () => {
@@ -176,6 +193,25 @@ describe("Create command controls", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("distinguishes automatic text sizing from every explicit input width", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const preview = screen.getByTestId("command-preview");
+    const width = screen.getByLabelText("Key width");
+    await user.selectOptions(width, "infer");
+    await user.type(screen.getByLabelText("Keys path"), "K16.TxT");
+    expect(width).toHaveValue("auto");
+    expect(preview).not.toHaveTextContent("KeySize");
+    for (const [bits, bytes] of [["8", 1], ["16", 2], ["32", 4], ["64", 8]]) {
+      await user.selectOptions(width, bits);
+      expect(preview).toHaveTextContent("--KeySizeInBytes=" + bytes);
+      expect(preview).not.toHaveTextContent("TryInferKeySize");
+    }
+    await user.selectOptions(width, "auto");
+    expect(preview).not.toHaveTextContent("KeySize");
+  });
+
   it("keeps the sample at 32 bits and validates incompatible options", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
     renderApp("/user/create");
@@ -186,7 +222,8 @@ describe("Create command controls", () => {
     expect(run).toBeEnabled();
     expect(preview).not.toHaveTextContent("TryInferKeySize");
     await user.selectOptions(screen.getByLabelText("Key width"), "infer");
-    expect(run).toBeDisabled();
+    expect(run).toBeEnabled();
+    expect(preview).toHaveTextContent("--TryInferKeySizeFromKeysFilename");
     await user.selectOptions(screen.getByLabelText("Key width"), "64");
     expect(preview).toHaveTextContent("--KeySizeInBytes=8");
     await user.selectOptions(screen.getByLabelText("Command shell"), "powershell");

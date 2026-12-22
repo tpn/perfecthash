@@ -26,7 +26,7 @@ export const defaults = {
   algorithm: "Chm01",
   hash: "MultiplyShiftRX",
   graph: "",
-  width: "32",
+  width: "auto",
   concurrency: "8",
   cuda: "1",
   objective: "",
@@ -62,6 +62,11 @@ export function createCommand(form) {
   const defaultExe = bin + name + (windows ? ".exe" : "");
   const executable = form.executable.trim() || defaultExe;
   const extra = parseExtraArgs(form.extra);
+  const text = bulk
+    ? extra?.some((arg) => arg.toLowerCase() === "--textkeys")
+    : /\.txt$/i.test(form.keys);
+  const width = text && form.width === "infer" ? "auto" : form.width;
+  const canSkipVerification = !text && (width === "auto" || width === "32");
   // The POSIX parser searches for a separator after the first character.
   const pathArg = (value, placeholder, directory) => {
     if (!value) return placeholder;
@@ -83,8 +88,11 @@ export function createCommand(form) {
     form.concurrency || "<max-concurrency>"
   ];
 
-  if (form.width === "64") args.push("--KeySizeInBytes=8");
-  if (form.width === "infer") args.push("--TryInferKeySizeFromKeysFilename");
+  if (width === "infer") {
+    args.push("--TryInferKeySizeFromKeysFilename");
+  } else if (width !== "auto") {
+    args.push("--KeySizeInBytes=" + Number(width) / 8);
+  }
   if (form.graph) args.push(form.graph);
   if (gpu) args.push("--CuConcurrency=" + form.cuda);
   if (form.objective) {
@@ -103,7 +111,7 @@ export function createCommand(form) {
     args.push("--UsePreviousTableSize");
   }
   if (form.largePages) args.push("--TryLargePagesForKeysData");
-  if (form.width === "32" && form.skipVerify) args.push("--SkipKeysVerification");
+  if (canSkipVerification && form.skipVerify) args.push("--SkipKeysVerification");
   if (!gpu && !form.graph && form.jit) args.push("--TryUseJitHashFunction");
   if (!form.artifacts && form.indexOnly) args.push("--IndexOnly");
   if (windows && !form.artifacts && form.compile) args.push("--Compile");
@@ -123,13 +131,12 @@ export function createCommand(form) {
     error = "Enter a positive whole number of attempts.";
   } else if (!form.objective && form.threshold && !uint(form.threshold, 1)) {
     error = "Enter a positive resize threshold or leave it blank.";
-  } else if (!bulk && form.width === "infer" && /(?:8|16)\.[^./\\]+$/.test(form.keys)) {
-    error = "This name implies 8 or 16 bits. Select the actual 32- or 64-bit key width.";
   } else if (!extra) {
     error = "Close the quote in extra arguments.";
   }
 
   return {
+    text, width, canSkipVerification,
     executable, defaultExe, args, preview: formatCommand(executable, args, windows, 2),
     error, missingCli: online && !form.executable.trim()
   };
