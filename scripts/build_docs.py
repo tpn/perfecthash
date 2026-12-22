@@ -45,11 +45,28 @@ def sync_advisor_assets() -> Path:
     return target
 
 
-def _strip_qmd_frontmatter(text: str) -> str:
+_RAW_HTML_BLOCK_RE = re.compile(r"```\{=html\}\n.*?\n```\n?", re.DOTALL)
+_QUARTO_DIV_RE = re.compile(r"^:::+.*$", re.MULTILINE)
+_REL_QMD_LINK_RE = re.compile(r"\]\(([A-Za-z0-9_.-]+)\.qmd(#[^)]+)?\)")
+_REL_HTML_LINK_RE = re.compile(r"\]\(([A-Za-z0-9_.-]+\.html(?:[?#][^)]+)?)\)")
+
+
+def _clean_qmd_for_llm(text: str, base_url: str) -> str:
     if text.startswith("---\n"):
         end = text.find("\n---\n", 4)
         if end != -1:
-            return text[end + 5 :].strip()
+            text = text[end + 5 :]
+    text = _RAW_HTML_BLOCK_RE.sub("", text)
+    text = _QUARTO_DIV_RE.sub("", text)
+    text = _REL_QMD_LINK_RE.sub(
+        lambda m: f"]({base_url}/{m.group(1)}.html{m.group(2) or ''})",
+        text,
+    )
+    text = _REL_HTML_LINK_RE.sub(
+        lambda m: f"]({base_url}/{m.group(1)})",
+        text,
+    )
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 
@@ -180,6 +197,54 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             "`ph advise --preset <id> --format json`"
         ),
         "",
+        "## Task Router & 6-Stage Architecture",
+        (
+            "- Ahead-of-time C/C++17/Rust/binary/RTL codegen: "
+            "`PerfectHashCreate` / `ph create` "
+            f"([Offline CLI & Codegen]({base}/offline-codegen.html))"
+        ),
+        (
+            "- Runtime in-memory x86-64/ARM64 RawDog or LLVM JIT: "
+            "`PerfectHashOnlineJit.h` "
+            f"([Online Runtime & JIT]({base}/online-jit.html))"
+        ),
+        (
+            "- Python in-process native tables: `perfecthash.build_table()` "
+            f"([Python CLI & API]({base}/python-guide.html))"
+        ),
+        (
+            "- ~2.68 bits/key minimal perfect hashing & full-entropy 64-bit keys: "
+            "`CompactPilot` / `pilot_mphf` "
+            f"([Algorithms & Table Layouts]({base}/algorithms.html))"
+        ),
+        (
+            "- Smooth ~2.10N sizing without 4x power-of-two cliffs (zero-key safe): "
+            "`--UseFastRange` "
+            f"([Algorithms & Table Layouts]({base}/algorithms.html))"
+        ),
+        (
+            "- Rejecting non-member queries (`UINT32_MAX` on miss): slot-ordered "
+            "`OrderedKeys` & `PhOnlineJitLookupExact32/64` "
+            f"([Exact Membership]({base}/checked-lookups.html))"
+        ),
+        (
+            "- 64-bit & 128-bit UUID/IPv6/GUID projection: `PhDownsizeKeys128` "
+            f"([Key Widths & Downsizing]({base}/key-widths.html))"
+        ),
+        (
+            "- Byte strings & longest-prefix BPE tokenizers: `PhString` / `PhPrefix` "
+            f"([Strings & Prefixes]({base}/strings-and-prefixes.html))"
+        ),
+        (
+            "- GPU solving (`Chm02`) & zero-copy CUDA device tables: "
+            "`PerfectHashCudaDeviceView.cuh` "
+            f"([CUDA GPU Solving & Lookup]({base}/cuda-gpu.html))"
+        ),
+        (
+            "- Cache-line & GPU-sector graph search: `--FindBestGraph` "
+            f"([Cache-Locality Search]({base}/cache-locality.html))"
+        ),
+        "",
         "## Guide Chapters",
     ]
     for href, title, _ in chapters:
@@ -196,8 +261,10 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
 
     full_lines = [*llms_lines, "", "---", ""]
     for href, title, qmd_path in chapters:
+        if href == "index.html":
+            continue
         if qmd_path.is_file():
-            body = _strip_qmd_frontmatter(qmd_path.read_text(encoding="utf-8"))
+            body = _clean_qmd_for_llm(qmd_path.read_text(encoding="utf-8"), base)
             full_lines.extend([f"# {title} ({base}/{href})", "", body, "", "---", ""])
 
     return "\n".join(llms_lines) + "\n", "\n".join(full_lines) + "\n"
@@ -402,8 +469,8 @@ def check_site(output_dir: Path) -> None:
                 ("http://", "https://", "mailto:", "javascript:", "data:")
             ):
                 continue
-            path_And_query, _, frag = raw_href.partition("#")
-            href = path_And_query.partition("?")[0]
+            path_and_query, _, frag = raw_href.partition("#")
+            href = path_and_query.partition("?")[0]
             # Allow external gh-pages /create/ companion route
             if href.rstrip("/") in {"create", "./create", "/create"}:
                 continue
