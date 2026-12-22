@@ -42,7 +42,7 @@ function(xdp_probe tool path)
         execute_process(COMMAND "${path}" -target bpf -O2 -g -Wall -Werror
                                 -Werror=declaration-after-statement
                                 -iquote "${BPF_INCLUDE}" ${uapi_flags} ${arch_flags}
-                                -include "${probe}.h" -c "${classifier}" -o "${probe}.o"
+                                -c "${classifier}" -o "${probe}.o"
                         RESULT_VARIABLE status ERROR_VARIABLE detail)
         if(NOT status STREQUAL "0" OR NOT EXISTS "${probe}.o")
             xdp_failure("${path}" "classifier compilation failed (${status})" "${detail}")
@@ -336,26 +336,13 @@ else()
 endif()
 set(probe "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/networking-bpf")
 # Exercise the same headers, map declaration and XDP section as replay.
-# These constants describe a small CompactPilot layout for compilation only.
 set(classifier "${CMAKE_CURRENT_LIST_DIR}/classifier.bpf.c")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${classifier}")
-file(WRITE "${probe}.h" [=[/*++
-Copyright (c) 2026 Trent Nelson
-SPDX-License-Identifier: Apache-2.0
---*/
-#define USE_PILOT 1U
-#define RULE_COUNT 1001U
-#define INDEX_WORDS 81U
-#define SEED_ONE 3947884424U
-#define SEED_TWO 3127504016U
-#define PARTS 1U
-#define BUCKETS 279U
-#define SLOTS 1012U
-#define REMAPS 11U
-]=])
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+             "${classifier}" "${CMAKE_CURRENT_LIST_DIR}/table.h")
 xdp_find(compiler clang "${BPF_CLANG}" "" "")
 if(NOT compiler)
     get_property(errors DIRECTORY PROPERTY NETWORKING_XDP_ERRORS)
     message(FATAL_ERROR "Need BPF_CLANG with the BPF target, BPF_OBJDUMP and BPF_OBJCOPY"
             "${errors}")
 endif()
+configure_file("${probe}.o" "${CMAKE_CURRENT_BINARY_DIR}/classifier.o" COPYONLY)

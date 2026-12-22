@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 # SPDX-License-Identifier: Apache-2.0
-"""Compile one static rule set and check the XDP section before offline replay."""
+"""Check one reusable XDP section before offline replay."""
 
 import argparse
 import os
@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from make_flows import permute
+from packet_cases import build_cases
 from test_commands import commands
 from test_rules import synthetic_rules
 
@@ -55,8 +56,8 @@ def check_graph(code):
             if target not in edges:
                 raise ValueError("invalid instruction target")
             degree[target] += 1
-    if calls != 1 or [pc for pc in edges if not degree[pc]] != [0]:
-        raise ValueError("expected one helper and a single entry point")
+    if calls != 3 or [pc for pc in edges if not degree[pc]] != [0]:
+        raise ValueError("expected three lookups and a single entry point")
     ready = [0]
     depths = {0: 1}
     visited = 0
@@ -71,7 +72,7 @@ def check_graph(code):
     if visited != len(edges):
         raise ValueError("cycle in XDP section")
     longest = max(depths.values())
-    print(f"instructions={len(edges)} slots={len(slots)} longest={longest} calls={calls}",
+    print(f"instructions={len(edges)} slots={len(slots)} longest={longest} calls={calls} back_edges=0 loops=0",
           flush=True)
 
 
@@ -81,12 +82,12 @@ def run(*args, **kwargs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("clang", "objdump", "objcopy", "bpf_include", "arch_include"):
+    for name in ("elf", "objdump", "objcopy"):
         parser.add_argument(name)
-    parser.add_argument("--uapi")
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--keys", type=Path)
     inputs.add_argument("--synthetic", action="store_true")
+    inputs.add_argument("--packets", action="store_true")
     inputs.add_argument("--multipart", action="store_true")
     inputs.add_argument("--occupied", action="store_true")
     parser.add_argument("--commands", nargs=argparse.REMAINDER, required=True)
@@ -109,7 +110,7 @@ def main():
 
 def check_rejections(args, out):
     # A rejected image name must leave the existing file and allow retry.
-    header = out / "chm.h"
+    header = out / "chm.txt"
     image = out / "chm.bin"
     malformed = out / "malformed.bin"
     keys = args.keys.read_bytes()
@@ -228,9 +229,9 @@ def check_replay_image(replay, image, malformed):
     # Keep the count and all classifier reads intact when appending.
     # Removing the index entirely also tests the nonempty index guard.
     count, words = struct.unpack_from("<II", data)
-    if not words or len(data) != 8 + 4 * (words + count):
+    if not words or len(data) != 96 + 4 * (words + 2 * count):
         raise ValueError("unexpected emitted map dimensions")
-    empty = struct.pack("<II", count, 0) + data[8 + 4 * words:]
+    empty = struct.pack("<II", count, 0) + data[8:96] + data[96 + 4 * words:]
     # A 32-bit conversion to bytes would wrap to the correct size.
     huge = struct.pack("<II", count, words + (1 << 30)) + data[8:]
     command = [*replay[:-2], malformed, replay[-1]]
@@ -253,29 +254,28 @@ def check_report_error(command, message=b"failed to write XDP report"):
 
 
 def exercise(args, out):
-    source = Path(__file__).with_name("classifier.bpf.c")
-    uapi = ["-I", args.uapi] if args.uapi else []
-    arch = ["-I", args.arch_include] if args.arch_include else []
     modes = ("pilot",) if args.multipart else ("chm", "pilot")
+    elf = args.elf
+    raw = out / "classifier.insns"
+    run(args.objdump, "-dr", elf)
+    run(args.objcopy, "--dump-section", f"xdp={raw}", elf, out / "copy.o")
+    check_graph(raw.read_bytes())
+    if args.packets:
+        for name in build_cases(args.emit, out):
+            run(*args.replay, elf, out / f"{name}.map", out / f"{name}.packets",
+                "--packets")
+        return
     for mode in modes:
         prefix = out / mode
-        header = prefix.with_suffix(".h")
+        header = prefix.with_suffix(".txt")
         image = prefix.with_suffix(".bin")
-        elf = prefix.with_suffix(".o")
-        raw = prefix.with_suffix(".insns")
         print(mode, flush=True)
         run(*args.emit, mode, args.keys, header, image)
         if args.multipart:
-            match = re.search(r"^#define PARTS (\d+)U$", header.read_text(), re.MULTILINE)
+            match = re.search(r"^parts=(\d+)$", header.read_text(), re.MULTILINE)
             if not match or int(match.group(1)) < 2:
                 raise ValueError("expected a multipart CompactPilot table")
             print(f"parts={match.group(1)}", flush=True)
-        run(args.clang, "-target", "bpf", "-O2", "-g", "-Wall", "-Werror",
-            "-Werror=declaration-after-statement", "-iquote", args.bpf_include,
-            *uapi, *arch, "-include", header, "-c", source, "-o", elf)
-        run(args.objdump, "-dr", elf)
-        run(args.objcopy, "--dump-section", f"xdp={raw}", elf)
-        check_graph(raw.read_bytes())
         replay = [*args.replay, elf, image, args.keys]
         if args.occupied:
             result = subprocess.run([*replay, "--reserve-hints"])
@@ -296,7 +296,7 @@ def exercise(args, out):
                         raise ValueError("missing preferred hint did not report a skip")
                     check_report_error(missing, b"failed to write XDP skip report")
                 if len(args.emit) == 1:
-                    other, data = out / "result.h", out / "result.bin"
+                    other, data = out / "result.txt", out / "result.bin"
                     check_report_error([*args.emit, mode, args.keys, other, data])
                     if other.read_bytes() != header.read_bytes() or data.read_bytes() != image.read_bytes():
                         raise ValueError("report failure changed the published artifacts")

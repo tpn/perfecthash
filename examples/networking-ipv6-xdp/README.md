@@ -1,4 +1,4 @@
-# Offline IPv6 longest-prefix match and XDP experiments
+# IPv6 longest-prefix match and XDP experiments
 
 Build the standalone scalar reference with CMake 3.20+, C++17 and Python
 3.8+ for the extraction and rule generator tests. CTest uses synthetic
@@ -231,8 +231,8 @@ both words. It changes an omitted bit and checks that both scalar and
 batched lookups reject the resulting aliases for Chm01 and CompactPilot.
 Lookups run on the CPU. Outside benchmark mode a CUDA-enabled SDK
 can build CompactPilot on the GPU. Leave `PERFECT_HASH_PILOT_CUDA`
-unset or set it to `0` for CPU-only verification. The optional XDP
-path uses only IPv4.
+unset or set it to `0` for CPU-only verification. For XDP, append a one-byte action to each host or
+flow key as described [below](#xdp-snapshot-format).
 
 ### Check Windows DLL staging
 
@@ -465,33 +465,62 @@ A complete UAPI tree can supply `asm/types.h` itself. Native replay
 uses the uBPF SDK and compiler headers, adding `ARCH_INCLUDE` if explicitly
 set or if the initial native build probe fails.
 
-For each backend, `emit-ipv4` takes sorted or unsorted distinct IPv4 keys
-and writes a header and a matching map image to new files.
-It builds bipartite Chm01 with 32-bit assignments and XorShiftMultiplyRX,
-or CompactPilot with a little-endian remap followed by packed pilot bytes.
-The latter uses four 32-bit partial products for the high half of a
-64-bit multiplication.
-The one-element array's value starts with two 32-bit words for the
-rule count and index length in words. The padded index follows, then
-one full 32-bit key per occupied slot. The payload is implicit in
-membership. Replay requires a nonzero declared index length and a rule
-count matching the fixture. It checks that the image contains exactly
-`8 + 4 * (index words + rule count)` bytes before running the program.
-The classifier returns `XDP_PASS` if either the declared rule count
-or index length differs from the compiled constant. This includes
-an uninitialized map value. Equal dimensions cannot identify a
-build. Always generate the constants and image together.
+### XDP snapshot format
 
-`check_bpf.py` specializes `classifier.bpf.c` with each header, disassembles
-the object, checks the instruction graph, then runs the same ELF entry
-point in the uBPF interpreter with a simulated array lookup. Use verbose
-CTest output to inspect the disassembly. The test checks all 1,001
-members, mixed probes, a guaranteed miss, every header truncation,
-a complete and a truncated payload, the Don't Fragment flag, fragment
-offsets, unsupported headers, a missing map value, an uninitialized
-value and each nonzero dimension mismatch. An additional pass
-samples only members and checks that the explicit nonmember accounts
-for exactly one verified miss.
+CMake compiles `classifier.bpf.c` to `build/xdp/classifier.o` once at
+configuration. A single entry point, `Classify`, dispatches on a runtime
+header. To generate a replacement, run
+`emit-ipv4 MODE KEYS REPORT MAP [SEED]`. The decimal RNG seed defaults
+to 43. REPORT is a text summary. Only MAP is a classifier input.
+
+| Mode | Algorithm | One record in KEYS, network order |
+|---|---|---|
+| `chm` | Bipartite Chm01 | 4-byte IPv4 source |
+| `pilot` | CompactPilot | 4-byte IPv4 source |
+| `dest` | CompactPilot | 4-byte IPv4 destination |
+| `ipv6` | CompactPilot | 16-byte IPv6 source, 1-byte action |
+| `flow` | CompactPilot | IPv4 source, destination, source port, destination port, protocol, 1-byte action (14 bytes total) |
+
+Address-only IPv4 matches drop. Wide records select DROP (1), PASS (2)
+or TX (3). The 104-bit tuple has two 16-bit ports and a one-byte
+protocol, TCP (6) or UDP (17). For hashing, zero-extend the protocol to
+a fourth 32-bit word. `XdpFold` combines the two 64-bit halves with
+an odd multiplier and XOR. The builder rejects duplicate projections.
+The classifier compares all four original words in slot order before
+reading an action. Even a nonmember with the same fold must pass.
+
+`table.h` defines the little-endian MAP file. Its 96-byte header holds
+the ABI magic, key type, algorithm, count, seeds, masks, bank or pilot
+geometry and capacity limits. The Chm01 index contains two assignment
+banks for XorShiftMultiplyRX. CompactPilot stores remap words followed
+by pilot bytes padded to a word boundary. The remaining data contains
+all verification keys followed by all actions, each action a 32-bit
+word. The exact byte length is
+`96 + 4 * (IndexWords + Count * (KeyWords + 1))`, with one key word
+for IPv4 addresses and four for wide keys. The loader zero-pads to a
+fixed 134,217,824-byte inner array value. Budget that much per live
+snapshot plus kernel overhead. Geometry checks and a masked word
+index bound every dynamic table access. Use trusted local images.
+Header validation cannot authenticate rules or check a solver's work.
+
+The parser accepts Ethernet with zero to two in-band 802.1Q or
+802.1ad tags. It checks declared IP lengths, requires a fixed IPv4
+header without fragments, and validates TCP data offset or UDP length
+for flow rules. IPv6 matching only needs the base header and declared
+payload. It does no extension-header, jumbogram or checksum validation.
+Unsupported layouts, missing tables, truncation and nonmembers pass.
+This is an exact-match example, with no prefix or wildcard matching.
+
+### Unprivileged replay
+
+`check_bpf.py` disassembles the ELF, proves the instruction graph
+acyclic and replays the same code in uBPF with simulated map lookups.
+The synthetic test checks all 1,001 members, mixed probes, a guaranteed
+miss, header truncations, payload lengths, fragmentation, unsupported
+headers, missing and uninitialized tables and malformed metadata.
+An all-hit sampling pass checks the explicit miss is the only miss.
+`packet-xdp` also checks the five modes, counters, tagged packets,
+malformed transports, projection aliases and emitter rejection paths.
 
 The synthetic test uses `--test-missing-hint` to withhold one preferred
 address and check the skip report with writable and unwritable stdout.
@@ -539,8 +568,60 @@ cmake -S . -B build/xdp -DNETWORKING_IPV4_KEYS="$PWD/build/rules/ipv4.bin" &&
   ctest --test-dir build/xdp -C Release --no-tests=error -R '^extra-xdp$' -V
 ```
 
-The classifier drops matching source addresses in untagged, unfragmented
-IPv4 fixtures without IP options. Missing data, unsupported layouts,
-truncated frames and nonmembers pass. This example does no checksum
-validation. It never attaches to an interface. No kernel map allocation,
-verifier acceptance, JIT performance or line rate follows from these tests.
+## Optional XDP Linux kernel test
+
+`kernel_verify.c` uses Linux UAPI headers, libc and pthreads. Build the
+loader alone with `-DNETWORKING_TEST_KERNEL=ON` or use the XDP build above.
+It needs no libbpf library or headers. The BPF compiler still needs the
+helper headers. Ordinary `xdp-guest-only` CTest invocations return SKIP
+(77), even as root. Only the disposable guest runs the privileged tests.
+
+On x86-64 Linux, provide KVM access, QEMU, GNU cpio, a static C toolchain,
+a readable kernel with BPF syscall, packet socket, initramfs, serial
+console and veth support, and the matching uncompressed `veth.ko` if
+modular. Use trusted inputs and a private scratch directory. From this
+example after building the offline targets, run
+
+```sh
+PERFECT_HASH_PILOT_CUDA=0 python3 -B run_guest.py \
+  --kernel "$KERNEL" --veth "$VETH_KO" --work "$PWD/build/guest" \
+  --object build/xdp/classifier.o --emit build/xdp/emit-ipv4 \
+  --replay build/xdp/replay-ipv4 \
+  --objcopy llvm-objcopy-18 --objdump llvm-objdump-18
+```
+
+Omit `--veth` for a built-in driver. The script runs uBPF first, then
+boots a diskless four-vCPU, 4 GiB guest with no QEMU network device.
+It writes `initramfs.cpio.gz` and `serial.log` in the work directory.
+Guest PID 1 mounts proc, sysfs and bpffs, loads the driver if supplied
+and calls `BPF_PROG_LOAD` once. The guest disables IPv6 autoconfiguration
+traffic to keep live counter deltas deterministic. Raw IPv6 test frames
+still go through the XDP program via `BPF_PROG_TEST_RUN`.
+
+Each inner one-entry ARRAY is read-only to BPF. User space fills and
+freezes it before a single `BPF_MAP_UPDATE_ELEM` replaces slot zero
+of the ARRAY_OF_MAPS. Each packet looks up that slot once and uses
+one immutable snapshot for the entire decision. The kernel manages
+old references under RCU. Publication needs no Clang, program reload,
+detach or interval with an empty slot.
+
+The test swaps 16 Chm01 rules for 31 disjoint CompactPilot rules with
+different seeds. Two raw packets injected through `veth1` exchange
+DROP and PASS verdicts on the same native `veth0` attachment. A second
+test alternates source and destination tables while another thread
+checks a shared member with TEST_RUN and sends a shared nonmember
+over veth. It checks every verdict and the final counter deltas.
+This measures continuity in a controlled guest, with no guarantee of
+lossless forwarding under arbitrary traffic.
+
+### Linux 6.17 results
+
+One x86-64 KVM run with Linux 6.17.0-1033-oem and Clang 18 verified
+both algorithms together. The single program had 613 instructions in
+620 slots and a longest path of 431 instructions. The control-flow
+graph has zero back edges and zero loops. Some jumps to shared exit
+blocks have negative displacements. The kernel processed 2,777
+instructions with `max_states_per_insn=6`, `total_states=127`,
+`peak_states=110` and a 48-byte stack. All 65 packet cases passed in
+both uBPF and Linux. Both live verdict pairs incremented DROP and PASS
+by one each.

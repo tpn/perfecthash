@@ -286,13 +286,23 @@ if(WIN32 AND (NETWORKING_TEST_PHPREFIX OR NETWORKING_TEST_WIDE))
     endif()
 endif()
 
-if(NETWORKING_TEST_XDP)
-    networking_check_build(sdk_compatible sdk_log "${CMAKE_CURRENT_SOURCE_DIR}/emit.cpp"
-                           PerfectHash::PerfectHashOnlineCore)
-    if(NOT sdk_compatible)
-        message(FATAL_ERROR "Cannot build emit-ipv4 with the selected PerfectHash SDK. "
-                "Install the SDK from this checkout (see README.md).\n${sdk_log}")
+option(NETWORKING_TEST_KERNEL "Build the Linux guest loader" ${NETWORKING_TEST_XDP})
+if(NETWORKING_TEST_KERNEL)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "The XDP guest loader requires Linux")
     endif()
+    enable_language(C)
+    find_package(Threads REQUIRED)
+    add_executable(kernel-verify kernel_verify.c)
+    target_compile_features(kernel-verify PRIVATE c_std_11)
+    target_link_libraries(kernel-verify PRIVATE Threads::Threads)
+    if(BUILD_TESTING)
+        add_test(NAME xdp-guest-only COMMAND kernel-verify)
+        set_tests_properties(xdp-guest-only PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+endif()
+
+if(NETWORKING_TEST_XDP)
     find_package(ubpf CONFIG REQUIRED)
     add_executable(emit-ipv4 emit.cpp)
     target_compile_features(emit-ipv4 PRIVATE cxx_std_17)
@@ -302,15 +312,27 @@ if(NETWORKING_TEST_XDP)
     target_link_libraries(replay-ipv4 PRIVATE ubpf::ubpf)
 
     include(XdpTools.cmake)
+    set(emit_dependencies PerfectHash::PerfectHashOnlineCore)
+    if(TARGET networking-arch-headers)
+        list(APPEND emit_dependencies networking-arch-headers)
+        target_link_libraries(emit-ipv4 PRIVATE networking-arch-headers)
+    endif()
+    networking_check_build(sdk_compatible sdk_log "${CMAKE_CURRENT_SOURCE_DIR}/emit.cpp"
+                           ${emit_dependencies})
+    if(NOT sdk_compatible)
+        message(FATAL_ERROR "Cannot build emit-ipv4 with the selected PerfectHash SDK. "
+                "Install the SDK from this checkout (see README.md).\n${sdk_log}")
+    endif()
+
     if(BUILD_TESTING)
         test_command(emit-ipv4 emit)
         test_command(replay-ipv4 replay)
         function(add_xdp_replay name input)
-            literal_paths(compiler dump copy BPF_INCLUDE ARCH_INCLUDE BPF_UAPI_INCLUDE input)
+            set(elf "${CMAKE_CURRENT_BINARY_DIR}/classifier.o")
+            literal_paths(elf dump copy input)
             add_test(NAME ${name} COMMAND "${python}" -B
                      "${scripts}/check_bpf.py"
-                     "${compiler}" "${dump}" "${copy}"
-                     "${BPF_INCLUDE}" "${ARCH_INCLUDE}" "--uapi=${BPF_UAPI_INCLUDE}" "${input}"
+                     "${elf}" "${dump}" "${copy}" "${input}"
                      --commands "${keep_empty}"
                      "${emit_launcher}" "${emit_emulator}" "$<TARGET_FILE:emit-ipv4>"
                      "${replay_launcher}" "${replay_emulator}" "$<TARGET_FILE:replay-ipv4>")
@@ -324,6 +346,7 @@ if(NETWORKING_TEST_XDP)
         endfunction()
 
         add_xdp_replay(offline-xdp --synthetic)
+        add_xdp_replay(packet-xdp --packets)
         add_xdp_replay(occupied-xdp --occupied)
         set_tests_properties(occupied-xdp PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
         add_xdp_replay(multipart-xdp --multipart)
