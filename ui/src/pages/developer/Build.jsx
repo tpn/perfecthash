@@ -293,7 +293,7 @@ export default function DeveloperBuild() {
           </label>
           <label>
             Build profile
-            <select value={profile} onChange={(event) => {
+            <select disabled={pending} value={profile} onChange={(event) => {
               const next = event.target.value;
               updateSettings({ profile: next, restoreDefaults: next === "full" });
             }}>
@@ -375,6 +375,7 @@ export default function DeveloperBuild() {
             <label className="flag-item">
               <input
                 type="checkbox"
+                disabled={pending}
                 checked={restoreDefaults}
                 onChange={(event) => updateSettings({ restoreDefaults: event.target.checked })}
               />

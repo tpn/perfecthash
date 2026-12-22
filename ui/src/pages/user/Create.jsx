@@ -29,7 +29,7 @@ export default function UserCreate() {
     setCopyStatus("");
     setSubmitted(null);
     setResult(null);
-    setForm({ ...values, ...changes });
+    setForm(changes ? { ...values, ...changes } : defaults);
   };
 
   const field = (key) => ({
@@ -65,6 +65,13 @@ export default function UserCreate() {
 
   const handleRun = async () => {
     if (runDisabled) return;
+    // Recheck the displayed executable before launching, including a rerun.
+    const current = createCommand(form);
+    if (current.executable !== command.executable || current.missingCli !== command.missingCli) {
+      setSubmitted(null);
+      setResult({ error: "The selected build changed. Check the updated command before running." });
+      return;
+    }
     setSubmitted(command);
     setRunState("running");
     setResult(null);
@@ -274,7 +281,7 @@ export default function UserCreate() {
             </p>
           </details>
           <button type="button" className="button ghost"
-            onClick={() => { setForm(defaults); setResult(null); setCopyStatus(""); }}>
+            onClick={() => update()}>
             Reset defaults
           </button>
         </fieldset>
@@ -319,7 +326,10 @@ export default function UserCreate() {
               Runner connection lost. The command may still be running.
               Check the process on the runner before writing to the same destination again.
             </p>
-            <button type="button" className="button ghost" onClick={() => setRunState("idle")}>
+            <button type="button" className="button ghost" onClick={() => {
+              setSubmitted(null);
+              setRunState("idle");
+            }}>
               I verified it stopped
             </button>
           </div>

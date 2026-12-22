@@ -261,6 +261,7 @@ test("Configure waits for the platform and keeps a disconnected build active", a
   await page.goto("/developer/build");
   const configure = page.getByRole("button", { name: "Configure" });
   await expect(configure).toBeDisabled();
+  await expect(page.getByLabel("Build profile")).toBeDisabled();
   release();
   await expect(configure).toBeEnabled();
   const start = page.waitForRequest("**/api/terminal/start");
@@ -351,6 +352,9 @@ test("Test can reconnect to the runner without losing its filter", async ({ page
 });
 
 test("Test and Create use the configuration for the selected build tree", async ({ page }) => {
+  await page.context().route("**/api/platform", (route) =>
+    route.fulfill({ json: { platform: "linux" } })
+  );
   const other = await page.context().newPage();
   await other.goto("/developer/test");
   await expect(other.getByLabel("Test regex")).toBeVisible();
@@ -427,13 +431,24 @@ test("Create shows the submitted command when another tab changes trees", async 
   await other.goto("/developer/test");
   await page.goto("/user/create");
   await page.getByLabel("Keys path").fill("sample.keys");
+  const preview = page.getByTestId("command-preview");
+  const before = await preview.textContent();
   await page.route("**/api/run", async (route) => {
-    await other.getByLabel("Build directory").fill("other.build");
+    await other.getByLabel("Build directory").fill("alternate");
     await route.fulfill({ json: { exitCode: 0, durationMs: 1 } });
   });
   const start = page.waitForRequest("**/api/run");
   await page.getByRole("button", { name: "Run locally" }).click();
   const { executable } = (await start).postDataJSON();
   await expect(page.getByText(/Process exit code 0/)).toBeVisible();
-  await expect(page.getByTestId("command-preview")).toContainText(executable);
+  expect(before).toContain(executable);
+  await expect(preview).toHaveText(before);
+  await page.getByRole("button", { name: "Run locally" }).click();
+  await expect(page.getByText(/The selected build changed/)).toBeVisible();
+  await expect(preview).toContainText("alternate/bin/");
+  await page.getByRole("button", { name: "Run locally" }).click();
+  await expect(page.getByText(/Process exit code 0/)).toBeVisible();
+  await page.getByRole("button", { name: "Reset defaults" }).click();
+  await expect(preview).toContainText("<keys-path>");
+  await expect(page.getByRole("button", { name: "Run locally" })).toBeDisabled();
 });
