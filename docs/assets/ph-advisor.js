@@ -15,6 +15,7 @@
   "use strict";
 
   const QUESTION_ORDER = [
+    "workload_fit",
     "lifecycle",
     "membership",
     "key_domain",
@@ -467,6 +468,14 @@
       effectiveCount = parsedCount;
       if (!Object.prototype.hasOwnProperty.call(provided, "key_count_band")) {
         resolved.key_count_band = bandForCount(effectiveCount);
+        const uIdx = unanswered.indexOf("key_count_band");
+        if (uIdx !== -1) {
+          unanswered.splice(uIdx, 1);
+          answered.length = 0;
+          for (const qId of QUESTION_ORDER) {
+            if (!unanswered.includes(qId)) answered.push(qId);
+          }
+        }
       }
     } else if (selectedPreset && !Object.prototype.hasOwnProperty.call(provided, "key_count_band")) {
       effectiveCount = selectedPreset.key_count;
@@ -477,8 +486,16 @@
       effectiveCount = (bandChoice && bandChoice.default_count) || 31016;
     }
 
-    const { lifecycle, membership, key_domain, priority, platform, probe_pattern, host_language } =
-      resolved;
+    const {
+      workload_fit,
+      lifecycle,
+      membership,
+      key_domain,
+      priority,
+      platform,
+      probe_pattern,
+      host_language,
+    } = resolved;
 
     const isCuda = platform === "cuda" || lifecycle === "gpu-device" || host_language === "cuda-cpp";
     const isString = key_domain === "byte-strings" || key_domain === "string-prefixes";
@@ -859,6 +876,51 @@
       }
     }
 
+    const exitRamps = catalog.exit_ramps || {};
+    const cautionRules = catalog.caution_rules || {};
+    let fitVerdict = "recommended";
+    const betterAlternatives = [];
+    if (workload_fit !== "static-reused" && exitRamps[workload_fit]) {
+      const ramp = exitRamps[workload_fit];
+      fitVerdict = "prefer-alternative";
+      betterAlternatives.push({
+        name: ramp.alternative_name,
+        when_to_prefer: ramp.when_to_prefer,
+        reason: ramp.reason,
+      });
+      notes.unshift({
+        severity: "warning",
+        code: `exit-ramp-${workload_fit}`,
+        message: `${ramp.headline_prefix}: ${ramp.reason} Recommended alternative: ${ramp.alternative_name}.`,
+      });
+      docs.unshift("when-not-to-use.html");
+    } else {
+      if (isCuda && lifecycle !== "persistent-mmap" && cautionRules["gpu-amortization"]) {
+        betterAlternatives.push(Object.assign({}, cautionRules["gpu-amortization"]));
+      }
+      if (
+        !isCuda &&
+        checked &&
+        probe_pattern === "single-random" &&
+        lifecycle === "online-jit" &&
+        !isString &&
+        cautionRules["cpu-miss-dependent"]
+      ) {
+        betterAlternatives.push(Object.assign({}, cautionRules["cpu-miss-dependent"]));
+      }
+      if (
+        key_domain === "u64-dense" &&
+        effectiveCount >= 10000000 &&
+        cautionRules["genomics-spss"]
+      ) {
+        betterAlternatives.push(Object.assign({}, cautionRules["genomics-spss"]));
+      }
+      if (betterAlternatives.length > 0) {
+        fitVerdict = "caution";
+        docs.push("when-not-to-use.html");
+      }
+    }
+
     docs = dedupe(docs);
     examples = dedupe(examples);
 
@@ -910,15 +972,30 @@
         ? `${algorithm} + Bipartite + ${hashFunction}`
         : `${algorithm} + ${hashFunction} + ${maskFunction}`;
     const checkLabel = checked ? "Exact Membership" : "Pure Unchecked Index";
-    const headline = `${modeBadge} (${checkLabel})`;
-    const summary =
+    const baseHeadline = `${modeBadge} (${checkLabel})`;
+    const baseSummary =
       `Recommended for ${formatInt(effectiveCount)} keys (${key_domain}): ` +
       `${selectedFp.index_bits_per_key.toFixed(2)} index bits/key ` +
       `(${formatBytes(selectedFp.total_bytes)} total incl. verification, ${selectedFp.cache_tier}).`;
 
+    let headline = baseHeadline;
+    let summary = baseSummary;
+    if (fitVerdict === "prefer-alternative" && exitRamps[workload_fit]) {
+      const ramp = exitRamps[workload_fit];
+      headline = `${ramp.headline_prefix} (Fallback: ${baseHeadline})`;
+      summary =
+        `SOTA Exit-Ramp: prefer ${ramp.alternative_name}. ` +
+        `If your keys can be frozen/persisted instead, fallback PerfectHash sizing for ` +
+        `${formatInt(effectiveCount)} keys (${key_domain}) is ` +
+        `${selectedFp.index_bits_per_key.toFixed(2)} index bits/key ` +
+        `(${formatBytes(selectedFp.total_bytes)} total, ${selectedFp.cache_tier}).`;
+    }
+
     return {
       schema_version: catalog.schema_version,
       preset_id: selectedPreset ? selectedPreset.id : null,
+      fit_verdict: fitVerdict,
+      better_alternatives: betterAlternatives,
       headline,
       summary,
       answers: resolved,
@@ -1065,7 +1142,8 @@
         <input type="number" min="1" max="500000000" step="1" data-key-input aria-label="Exact distinct key count" />
         <div class="ph-advisor-quick-counts" data-quick-counts></div>
       </div>
-      <div class="ph-advisor-result-banner" role="region" aria-live="polite" aria-label="Recommended configuration">
+      <div class="ph-advisor-fit-alert" data-fit-alert hidden role="region" aria-label="SOTA alternative and crossover assessment"></div>
+      <div class="ph-advisor-result-banner" data-result-banner role="region" aria-live="polite" aria-label="Recommended configuration">
         <div class="ph-advisor-result-top">
           <div>
             <p class="ph-advisor-eyebrow" data-rec-eyebrow>Recommended Configuration</p>
@@ -1412,13 +1490,57 @@
       const presetObj = state.preset
         ? catalog.presets.find((p) => p.id === state.preset)
         : null;
-      q("[data-rec-eyebrow]").textContent = presetObj
-        ? `Preset: ${presetObj.title}`
-        : "Custom Decision-Tree Recommendation";
+      const bannerEl = q("[data-result-banner]");
+      bannerEl.dataset.verdict = latestRec.fit_verdict;
+      q("[data-rec-eyebrow]").textContent =
+        latestRec.fit_verdict === "prefer-alternative"
+          ? "Candid SOTA Exit-Ramp · Fallback PerfectHash Below"
+          : presetObj
+          ? `Preset: ${presetObj.title}`
+          : "Custom Decision-Tree Recommendation";
       q("[data-rec-headline]").textContent = latestRec.headline;
       q("[data-rec-summary]").textContent = latestRec.summary;
 
+      const fitAlert = q("[data-fit-alert]");
+      fitAlert.replaceChildren();
+      if (latestRec.better_alternatives && latestRec.better_alternatives.length > 0) {
+        fitAlert.hidden = false;
+        fitAlert.dataset.verdict = latestRec.fit_verdict;
+
+        const headerRow = document.createElement("div");
+        headerRow.className = "ph-advisor-fit-head";
+        const titleEl = document.createElement("strong");
+        titleEl.textContent =
+          latestRec.fit_verdict === "prefer-alternative"
+            ? "Stop / Exit-Ramp: Another SOTA Data Structure Fits Better Here"
+            : "SOTA Crossover & Amortization Check";
+        const guideLink = document.createElement("a");
+        guideLink.href = "when-not-to-use.html";
+        guideLink.textContent = "Read: When Not to Use PerfectHash →";
+        headerRow.append(titleEl, guideLink);
+        fitAlert.append(headerRow);
+
+        for (const alt of latestRec.better_alternatives) {
+          const item = document.createElement("div");
+          item.className = "ph-advisor-fit-item";
+          const nameEl = document.createElement("div");
+          nameEl.className = "ph-advisor-fit-name";
+          nameEl.textContent = `Prefer: ${alt.name}`;
+          const whenEl = document.createElement("div");
+          whenEl.className = "ph-advisor-fit-when";
+          whenEl.textContent = `When: ${alt.when_to_prefer}`;
+          const reasonEl = document.createElement("div");
+          reasonEl.className = "ph-advisor-fit-reason";
+          reasonEl.textContent = alt.reason;
+          item.append(nameEl, whenEl, reasonEl);
+          fitAlert.append(item);
+        }
+      } else {
+        fitAlert.hidden = true;
+      }
+
       const badges = [
+        `Fit: ${latestRec.fit_verdict}`,
         `Algorithm: ${latestRec.algorithm}`,
         `Hash: ${latestRec.hash_function}`,
         `Profile: ${latestRec.cmake_build_profile}${latestRec.use_cuda ? " + CUDA" : ""}`,
@@ -1612,6 +1734,7 @@
         const preset = catalog.presets.find((p) => p.id === btn.dataset.presetId);
         if (preset) {
           state.preset = preset.id;
+          state.answers.workload_fit = "static-reused";
           Object.assign(state.answers, preset.answers);
           state.key_count = preset.key_count;
           refresh();

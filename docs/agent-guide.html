@@ -83,8 +83,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-b81820d7b8e34c0c7199d5c9030ff67e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-e820054110a7cca076a39d2be09c8d96.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-17bce02341032dbed149d57d37198dae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-c67233e620c576ea1a233030bb33c913.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -454,32 +454,36 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="cli-automation-ph-advise---format-json" class="level2">
 <h2 class="anchored" data-anchor-id="cli-automation-ph-advise---format-json">1. CLI automation (<code>ph advise --format json</code>)</h2>
-<p>Agents with shell access can inspect the full 8-question schema first, or pass partial or complete workload constraints directly:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 1. Inspect every question, valid enum value, pipeline stage, and preset</span></span>
+<p>Agents with shell access can inspect the full 9-question schema first, test candid SOTA exit-ramps (<code>--workload-fit</code>), or pass partial workload constraints directly:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 1. Inspect every question, valid enum value, exit-ramp rule, pipeline stage, and preset</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--schema</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 2. List all 12 canonical presets as JSON</span></span>
 <span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--list-presets</span> <span class="at">--format</span> json</span>
 <span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="co"># 3. Query with partial constraints — next_questions tells the agent which axes</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="co">#    remain defaulted if it wants to ask the user a clarifying question!</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="dt">\</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-domain</span> u128-wide <span class="dt">\</span></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">--membership</span> checked-exact <span class="dt">\</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-count</span> 500000 <span class="dt">\</span></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> json</span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a><span class="co"># 4. Override a preset with specific target architecture or cardinality</span></span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="dt">\</span></span>
-<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>  <span class="at">--preset</span> gpu-columnar-join <span class="dt">\</span></span>
-<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-count</span> 10000000 <span class="dt">\</span></span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="co"># 3. Candid SOTA fit check: returns fit_verdict="prefer-alternative" and better_alternatives</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--workload-fit</span> mutable-dynamic <span class="at">--format</span> json</span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="co"># 4. Query with partial constraints — next_questions tells the agent which axes</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="co">#    remain defaulted if it wants to ask the user a clarifying question!</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="dt">\</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-domain</span> u128-wide <span class="dt">\</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>  <span class="at">--membership</span> checked-exact <span class="dt">\</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-count</span> 500000 <span class="dt">\</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> json</span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a><span class="co"># 5. Override a preset with specific target architecture or cardinality</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="dt">\</span></span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a>  <span class="at">--preset</span> gpu-columnar-join <span class="dt">\</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>  <span class="at">--key-count</span> 10000000 <span class="dt">\</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="json-response-contract" class="level3">
 <h3 class="anchored" data-anchor-id="json-response-contract">JSON response contract</h3>
 <p>Every <code>ph advise --format json</code> call returns an object with these top-level fields:</p>
 <ul>
+<li><code>fit_verdict</code> (<code>"recommended"</code> | <code>"caution"</code> | <code>"prefer-alternative"</code>) &amp; <code>better_alternatives</code> (<code>[{name, when_to_prefer, reason}]</code>) — check this first so your agent recommends SwissTable, direct arrays, <code>cuco::static_map</code>, multibit tries, NanoVDB, or Binary Fuse filters whenever PerfectHash is not the best tool!</li>
 <li><code>headline</code>, <code>summary</code>, <code>schema_version</code>, <code>preset_id</code></li>
-<li><code>answers</code>: resolved map of all 8 axes (<code>lifecycle</code>, <code>membership</code>, <code>key_domain</code>, <code>key_count_band</code>, <code>priority</code>, <code>platform</code>, <code>probe_pattern</code>, <code>host_language</code>)</li>
+<li><code>answers</code>: resolved map of all 9 axes (<code>workload_fit</code>, <code>lifecycle</code>, <code>membership</code>, <code>key_domain</code>, <code>key_count_band</code>, <code>priority</code>, <code>platform</code>, <code>probe_pattern</code>, <code>host_language</code>)</li>
 <li><code>answered_questions</code> &amp; <code>next_questions</code>: explicitly supplied axes vs.&nbsp;defaulted axes (ideal for multi-turn agent clarification loops)</li>
 <li><code>algorithm</code>, <code>layout</code>, <code>hash_function</code>, <code>mask_function</code>, <code>bipartite</code>, <code>fast_range</code>, <code>compact_pilot</code>, <code>checked_membership</code>, <code>find_best_graph</code>, <code>best_coverage_type</code></li>
 <li><code>cmake_build_profile</code>, <code>use_cuda</code>, <code>primary_header</code></li>

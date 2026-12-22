@@ -84,8 +84,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-b81820d7b8e34c0c7199d5c9030ff67e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-e820054110a7cca076a39d2be09c8d96.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-17bce02341032dbed149d57d37198dae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-c67233e620c576ea1a233030bb33c913.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -542,7 +542,24 @@ window.Quarto = {
 <li><strong><code>examples/cpp-console-cuco-static-map-bench</code></strong>: Standalone <code>cuco::static_map&lt;uint64_t, uint32_t&gt;</code> benchmark reading the exact same <code>.keys</code> and probe files (<code>-DCUCO_ROOT=/path/to/cuCollections</code>).</li>
 <li><strong><code>examples/cpp-console-cuco-static-multiset-bench</code></strong>: Standalone <code>cuco::static_multiset&lt;uint64_t&gt;</code> benchmark modeling duplicate-preserving <code>cudf</code>-style join substrates.</li>
 </ul>
-<p>See <a href="./cuda-gpu.html">CUDA GPU Solving &amp; Lookup</a> and <a href="./checked-lookups.html">Exact Membership</a> for full API details.</p>
+<p>See <a href="./cuda-gpu.html">CUDA GPU Solving &amp; Lookup</a>, <a href="./checked-lookups.html">Exact Membership</a>, and <a href="./when-not-to-use.html">When Not to Use PerfectHash</a> for full API and crossover details.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>When Another SOTA Database Structure Wins
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<ul>
+<li><strong>Dense <code>[min, max]</code> or invertible stride keys</strong>: Always check key range density first. A direct-addressed array (<code>key - min</code> + bitmap, as in DuckDB’s <code>perfect_ht_threshold</code>) or closed-form bit formula ran <strong>6.4× faster</strong> than GPU <code>CompactPilot</code> on 60M probes and won both build and probe in SQLite dense dimension tests.</li>
+<li><strong>One-shot ad-hoc joins &amp; low reuse (<span class="math inline">\(K &lt; K^*\)</span>)</strong>: <code>cuco::static_map</code> builds 1.5M GPU keys in <code>&lt; 1 ms</code>, and stock DuckDB hash joins win single-pass ad-hoc CPU queries (or high-temporal-locality repeated key blocks). Dynamic PerfectHash joins pay off only when a dimension index is reused across <span class="math inline">\(K^* \approx 24\text{--}800\)</span> probe passes—or persisted once at segment-write time via zero-build <code>mmap</code> (<span class="math inline">\(K^* = 1\)</span>).</li>
+<li><strong>1-to-many duplicate build keys</strong>: PerfectHash requires distinct build keys; use <code>cuco::static_multiset</code> / <code>cuco::static_multimap</code> unless deduplicating into unique keys + CSR row-offset arrays amortizes across many queries.</li>
+</ul>
+</div>
+</div>
 
 
 </section>

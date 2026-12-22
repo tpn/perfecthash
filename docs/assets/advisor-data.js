@@ -1,7 +1,7 @@
 // Auto-generated from advisor_data.json by scripts/build_docs.py.
 // Run `python3 scripts/build_docs.py --sync-only` after updates.
 globalThis.PERFECTHASH_ADVISOR_CATALOG = {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "title": "PerfectHash Configuration Advisor",
   "summary": "Decision-tree model and workload presets for selecting PerfectHash algorithms, hash functions, key projections, runtime/JIT backends, and verification contracts.",
   "pipeline_stages": [
@@ -202,10 +202,128 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       ]
     }
   ],
+  "exit_ramps": {
+    "mutable-dynamic": {
+      "headline_prefix": "Prefer Open-Addressed Hash Table Over PerfectHash",
+      "alternative_name": "SwissTable (absl::flat_hash_map / hashbrown), ankerl::unordered_dense, or cuco::dynamic_map",
+      "when_to_prefer": "Keys are inserted, updated, or deleted dynamically at runtime without batch rebuild windows.",
+      "reason": "CHM01/CHM02 and CompactPilot solve static bijections over a fixed key set S; mutating even one key requires re-solving the graph or bucket pilots (and recompiling or resynthesizing AOT, BPF, or RTL outputs)."
+    },
+    "dense-contiguous": {
+      "headline_prefix": "Prefer Direct-Addressed Array + Bitmap Over PerfectHash",
+      "alternative_name": "Direct array indexing (key - min + presence bitmap) or closed-form bit/stride formula",
+      "when_to_prefer": "Keys already span a dense [min, max] integer interval or satisfy an invertible stride/bit formula.",
+      "reason": "Direct array or formula indexing avoids hash mixing and pilot/vertex indirection completely\u2014measuring up to 6.4x faster on GPU (60M probes) and winning both build and lookup in SQLite and DuckDB dense joins."
+    },
+    "ephemeral-oneshot": {
+      "headline_prefix": "Prefer Vectorized Hash Join / cuco::static_map Over Runtime PerfectHash",
+      "alternative_name": "Stock vectorized open-addressed hash table (CPU), cuco::static_map (GPU), or .gnu.hash (cold execve)",
+      "when_to_prefer": "Table is built dynamically for a single ad-hoc scan or fewer than K* \u2248 24\u2013800 probe passes (and cannot be pre-persisted as a zero-build mmap sidecar).",
+      "reason": "Solving an acyclic 2-graph or bucket pilots costs 10x\u2013500x more upfront than inserting into an open-addressed table (e.g. cuco::static_map builds 1.5M keys in < 1 ms). PerfectHash only wins one-shot workloads when pre-built offline or memory-mapped from disk."
+    },
+    "boolean-filter-only": {
+      "headline_prefix": "Prefer Binary Fuse or Xor Filter Over PerfectHash",
+      "alternative_name": "Binary Fuse filter (Graf & Lemire), Xor filter, or Ribbon filter",
+      "when_to_prefer": "Caller only needs approximate boolean set membership (probably_contains(k)) and never uses a [0, N) slot index to gather a row or payload.",
+      "reason": "Exact membership with PerfectHash stores full-width OrderedKeys (32\u2013128 bits/key on top of the ~2.68 bpk MPHF), whereas Binary Fuse and Xor filters answer membership in ~9\u201310 bits/key total at ~0.4% false-positive rate."
+    },
+    "cidr-hierarchical-lpm": {
+      "headline_prefix": "Prefer Multibit Trie (DIR-24-8 / 8-4-4 / Poptrie) Over PerfectHash",
+      "alternative_name": "8-4-4 / POPCNT multibit trie (Poptrie, DXR, ART) or DIR-24-8 (IPv4)",
+      "when_to_prefer": "Variable-length hierarchical CIDR routing tables (/8..128) requiring longest-prefix match across nested ancestors.",
+      "reason": "On RouteViews hierarchical IPv6 LPM FIBs, an 8-4-4 multibit trie outperformed PhPrefix by 6.6x (39.3 vs 5.94 Mq/s) in smaller memory (8.86 vs 13.75 MB) by traversing prefix nesting directly. Reserve PerfectHash for exact /128 host or 5-tuple tables."
+    },
+    "spatial-3d-grid": {
+      "headline_prefix": "Prefer Sparse Morton Radix Tree / NanoVDB Over PerfectHash",
+      "alternative_name": "NanoVDB / OpenVDB or 3-level sparse brick Morton octree/radix tree",
+      "when_to_prefer": "3D voxel grids, signed-distance fields, and GPU ray marching where adjacent (x, y, z) cells are queried together.",
+      "reason": "Hashing scatters neighboring 3D coordinates across random cache sectors, hurting GPU warp ray-coalescing. On 4096^3 sparse ray marching, a 3-level Morton tree with the same occupancy bitmask beat Chm01 + mask by up to 3.86x with much faster builds."
+    },
+    "range-ordered-scan": {
+      "headline_prefix": "Prefer Sorted Array / B-Tree / cuco::static_multiset Over PerfectHash",
+      "alternative_name": "Eytzinger / SIMD sorted array, ART / B-tree, LeMonHash (monotone rank), or cuco::static_multiset (duplicates)",
+      "when_to_prefer": "Workloads requiring lower_bound(q) on non-members, [lo, hi] range iteration, or 1-to-many duplicate build keys.",
+      "reason": "PerfectHash requires distinct build keys and cannot answer predecessor/range queries over arbitrary non-members without binary-searching OrderedKeys or pre-deduplicating duplicate keys into CSR offset arrays."
+    }
+  },
+  "caution_rules": {
+    "gpu-amortization": {
+      "name": "cuCollections cuco::static_map / cuco::static_multiset (or direct array for dense IDs)",
+      "when_to_prefer": "Probe-to-build reuse is below K* \u2248 24\u2013800 full passes, build keys contain 1-to-many duplicates, or keys span a dense/invertible integer interval.",
+      "reason": "cuco::static_map builds 1.5M keys in < 1 ms (and direct formula/array indexing is up to 6.4x faster on dense domains); GPU CompactPilot and Chm02 pay off once repeated probe passes or SMEM residency (~2.68 bpk) amortize construction."
+    },
+    "cpu-miss-dependent": {
+      "name": "SwissTable (absl::flat_hash_map + XXH3) or low-load Robin Hood",
+      "when_to_prefer": "Unbatched queries are heavily miss-dominated (e.g. 95\u2013100% misses) or serial pointer-chasing under abundant L2/L3 cache.",
+      "reason": "SwissTable's 1-byte SIMD H2 control byte rejects misses in 1 load (2.03x faster on 100%-miss 104-bit flows) and low-load Robin Hood uses 1 probe on dependent p99; checked CompactPilot (2 loads) pulls ahead once its 4.1x smaller footprint avoids L3 cache spills or batches use Tag8/D32 prefetch."
+    },
+    "genomics-spss": {
+      "name": "SSHash / Fulgor / SBWT (de Bruijn k-mers) or PtrHash / SIMDRecSplit (CPU-only MPHF)",
+      "when_to_prefer": "Keys are overlapping biological de Bruijn k-mers (4\u201312 bits/k-mer) or pure-CPU archival MPHFs needing < 2.1 bits/key.",
+      "reason": "Checked CompactPilot indexes arbitrary 64-bit integers (~66.7+ bits/key with verification keys). Spectrum-preserving string sets compress (k-1)-base k-mer overlaps for 10x\u201325x less RAM; on pure-Rust CPU-only streams, PtrHash ties CompactPilot D32 within single-digit percent (while CompactPilot adds zero-copy CUDA GPU build/lookup and C/C++ RawDog JIT)."
+    }
+  },
   "questions": [
     {
-      "id": "lifecycle",
+      "id": "workload_fit",
       "step": 1,
+      "title": "Workload Fit & Mutability Check",
+      "prompt": "Is your key set static and probed repeatedly, or does one of these specialized regimes describe your workload?",
+      "default": "static-reused",
+      "choices": [
+        {
+          "value": "static-reused",
+          "label": "Static / Semi-Static Set with Repeated Lookups",
+          "tag": "Ideal PerfectHash fit",
+          "summary": "Distinct keys stay fixed across enough probe passes (or are AOT-compiled / memory-mapped) to amortize one-time index construction."
+        },
+        {
+          "value": "mutable-dynamic",
+          "label": "Mutable Set (Runtime Inserts, Deletes, or Churn)",
+          "tag": "Exit ramp -> SwissTable / cuco",
+          "summary": "Keys are inserted, updated, or deleted incrementally at runtime without batch rebuild boundaries."
+        },
+        {
+          "value": "dense-contiguous",
+          "label": "Dense Contiguous [min, max] or Formula IDs",
+          "tag": "Exit ramp -> Direct array",
+          "summary": "Keys already span a compact integer interval or follow an invertible stride/bit formula."
+        },
+        {
+          "value": "ephemeral-oneshot",
+          "label": "One-Shot / Low-Reuse Query (< 24\u2013800 Passes, No Mmap)",
+          "tag": "Exit ramp -> Hash join / cuco",
+          "summary": "Table is built dynamically for a single ad-hoc scan or cold process-startup pass and immediately discarded."
+        },
+        {
+          "value": "boolean-filter-only",
+          "label": "Approximate Membership Only (No [0, N) Slot Needed)",
+          "tag": "Exit ramp -> Binary Fuse / Xor",
+          "summary": "Caller only needs bool probably_contains(k) with a tiny false-positive rate and never indexes a payload array."
+        },
+        {
+          "value": "cidr-hierarchical-lpm",
+          "label": "Hierarchical CIDR / Variable-Length IP Routing (LPM)",
+          "tag": "Exit ramp -> Multibit trie",
+          "summary": "Nested /8..128 network prefixes requiring longest-prefix match across ancestor hierarchies."
+        },
+        {
+          "value": "spatial-3d-grid",
+          "label": "3D Spatially Coherent Voxel Grid / Ray Marching",
+          "tag": "Exit ramp -> Morton / NanoVDB",
+          "summary": "Adjacent (x, y, z) coordinates queried along coherent camera or physics rays."
+        },
+        {
+          "value": "range-ordered-scan",
+          "label": "Range Queries (lower_bound, [lo, hi]) or Duplicate Keys",
+          "tag": "Exit ramp -> B-tree / Multiset",
+          "summary": "Queries require predecessor search, sorted range iteration, or 1-to-many duplicate build keys."
+        }
+      ]
+    },
+    {
+      "id": "lifecycle",
+      "step": 2,
       "title": "Build & Deployment Lifecycle",
       "prompt": "When is the key set known, and how will your application load or compile the table?",
       "default": "online-jit",
@@ -244,7 +362,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
     },
     {
       "id": "membership",
-      "step": 2,
+      "step": 3,
       "title": "Query Membership Contract",
       "prompt": "Are all queried keys guaranteed to belong to the build set, or can non-member keys arrive?",
       "default": "guaranteed-member",
@@ -265,7 +383,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
     },
     {
       "id": "key_domain",
-      "step": 3,
+      "step": 4,
       "title": "Key Width & Domain",
       "prompt": "What is the data type and bit-entropy structure of your keys?",
       "default": "u32-nonzero",
@@ -316,7 +434,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
     },
     {
       "id": "key_count_band",
-      "step": 4,
+      "step": 5,
       "title": "Key Set Cardinality",
       "prompt": "Approximately how many distinct keys live in one table?",
       "default": "small",
@@ -353,7 +471,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
     },
     {
       "id": "priority",
-      "step": 5,
+      "step": 6,
       "title": "Primary Optimization Target",
       "prompt": "Which trade-off matters most for this workload?",
       "default": "scalar-latency",
@@ -392,7 +510,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
     },
     {
       "id": "platform",
-      "step": 6,
+      "step": 7,
       "title": "Execution Architecture",
       "prompt": "Which hardware architecture runs the hot lookup path?",
       "default": "x86_64",
@@ -425,7 +543,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
     },
     {
       "id": "probe_pattern",
-      "step": 7,
+      "step": 8,
       "title": "Probe Access Pattern",
       "prompt": "What does the runtime query stream look like?",
       "default": "single-random",
@@ -458,7 +576,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
     },
     {
       "id": "host_language",
-      "step": 8,
+      "step": 9,
       "title": "Integration Language & Surface",
       "prompt": "Which API or CLI surface will drive PerfectHash?",
       "default": "c-cpp",
@@ -506,6 +624,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "offline-codegen.html",
       "key_count": 512,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
         "membership": "guaranteed-member",
         "key_domain": "u32-nonzero",
@@ -525,6 +644,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "online-jit.html",
       "key_count": 31016,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "online-jit",
         "membership": "guaranteed-member",
         "key_domain": "u32-with-zero",
@@ -544,6 +664,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "cuda-gpu.html",
       "key_count": 2000000,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "gpu-device",
         "membership": "checked-exact",
         "key_domain": "u64-dense",
@@ -563,6 +684,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "strings-and-prefixes.html",
       "key_count": 200000,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "online-jit",
         "membership": "checked-exact",
         "key_domain": "string-prefixes",
@@ -582,6 +704,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "cuda-gpu.html",
       "key_count": 32768,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "gpu-device",
         "membership": "checked-exact",
         "key_domain": "u64-dense",
@@ -601,6 +724,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "playbooks.html#sec-playbook-ipv6-xdp",
       "key_count": 250000,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
         "membership": "checked-exact",
         "key_domain": "u128-wide",
@@ -620,6 +744,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "playbooks.html#sec-playbook-hft-rtl",
       "key_count": 16384,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "online-jit",
         "membership": "checked-exact",
         "key_domain": "u64-sparse",
@@ -639,6 +764,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "playbooks.html#sec-playbook-hft-rtl",
       "key_count": 4096,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "hardware-rtl",
         "membership": "checked-exact",
         "key_domain": "u32-with-zero",
@@ -658,6 +784,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "playbooks.html#sec-playbook-hpc-kmer",
       "key_count": 10000000,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "online-jit",
         "membership": "checked-exact",
         "key_domain": "u64-dense",
@@ -677,6 +804,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "playbooks.html#sec-playbook-game-engine",
       "key_count": 500000,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
         "membership": "checked-exact",
         "key_domain": "u128-wide",
@@ -696,6 +824,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "playbooks.html#sec-playbook-persistent",
       "key_count": 250000,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "persistent-mmap",
         "membership": "checked-exact",
         "key_domain": "u64-dense",
@@ -715,6 +844,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
       "doc_path": "cache-locality.html",
       "key_count": 31016,
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
         "membership": "guaranteed-member",
         "key_domain": "u32-nonzero",

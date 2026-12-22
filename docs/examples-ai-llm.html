@@ -84,8 +84,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-0a515332a1154b432bf321d96282393f.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-b81820d7b8e34c0c7199d5c9030ff67e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-e820054110a7cca076a39d2be09c8d96.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-17bce02341032dbed149d57d37198dae.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-c67233e620c576ea1a233030bb33c913.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -507,6 +507,22 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="ex">./build/llm/llm-inference-kernels</span> draft 65536</span>
 <span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="ex">./build/llm/llm-inference-kernels</span> dfa</span>
 <span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ex">./build/llm/llm-inference-kernels</span> embedding 65536 512 fp8 device 33554432</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>SOTA Crossover &amp; Tokenization Caveats
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<ul>
+<li><strong>Pre-tokenization regex dominates if unaccelerated</strong>: In naive Python BPE pipelines, UTF-8 regex splitting consumes <code>&gt;98%</code> of total runtime before piece dictionary lookup even runs—always pair <code>PhPrefix</code> with the native C++ Unicode piece splitter in <code>examples/llm-tokenizer-perfecthash</code> (or use stock multi-threaded Rust <code>tiktoken</code> if you do not need custom vocabulary/GPU integration).</li>
+<li><strong>Mutating live KV-cache tables</strong>: <code>CompactPilot</code> shared-memory views shine on immutable or epoch-snapshotted prefix blocks, speculative draft trees, DFA state tables, and hot embedding subsets. For per-token dynamically inserted/evicted KV-cache entries without batch snapshot boundaries, use a mutable open-addressed GPU table (<code>cuco::dynamic_map</code> or paged block tables). See <a href="./when-not-to-use.html">When Not to Use PerfectHash</a>.</li>
+</ul>
+</div>
+</div>
 
 
 </section>

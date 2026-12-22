@@ -152,7 +152,7 @@ html[data-bs-theme="dark"] .ph-advisor-modes button[aria-pressed="true"] {
 /* Stepper bar */
 .ph-advisor-stepper {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.45rem;
   margin: 1rem 0;
 }
@@ -394,6 +394,61 @@ html[data-bs-theme="dark"] .ph-advisor-btn-primary {
   background: var(--pha-bg);
 }
 
+/* Candid SOTA Fit / Exit-Ramp Alert */
+.ph-advisor-fit-alert {
+  border-radius: 10px;
+  padding: 0.95rem 1.1rem;
+  margin-bottom: 0.9rem;
+  border: 1px solid var(--pha-info);
+  background: var(--pha-info-bg);
+}
+
+.ph-advisor-fit-alert[data-verdict="prefer-alternative"] {
+  border: 2px solid var(--pha-warn);
+  background: var(--pha-warn-bg);
+}
+
+.ph-advisor-fit-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+}
+
+.ph-advisor-fit-head strong {
+  font-size: 0.95rem;
+  color: var(--pha-info);
+}
+
+.ph-advisor-fit-alert[data-verdict="prefer-alternative"] .ph-advisor-fit-head strong {
+  color: var(--pha-warn);
+}
+
+.ph-advisor-fit-head a {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.ph-advisor-fit-item {
+  padding-top: 0.5rem;
+  margin-top: 0.5rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.28);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.ph-advisor-fit-name {
+  font-weight: 700;
+  margin-bottom: 0.15rem;
+}
+
+.ph-advisor-fit-when {
+  color: var(--pha-muted);
+  margin-bottom: 0.18rem;
+}
+
 /* Recommendation banner */
 .ph-advisor-result-banner {
   background: var(--pha-accent-soft);
@@ -401,6 +456,10 @@ html[data-bs-theme="dark"] .ph-advisor-btn-primary {
   border-radius: 10px;
   padding: 1rem 1.1rem;
   margin-bottom: 1rem;
+}
+
+.ph-advisor-result-banner[data-verdict="prefer-alternative"] {
+  border-color: var(--pha-warn);
 }
 
 .ph-advisor-result-top {

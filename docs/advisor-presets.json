@@ -1,12 +1,15 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "presets": [
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "compiler-keywords",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "Chm01 + MultiplyShiftRX + And (Pure Unchecked Index)",
       "summary": "Recommended for 512 keys (u32-nonzero): 32.00 index bits/key (2.0 KiB total incl. verification, CPU L1 (<48 KiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
         "membership": "guaranteed-member",
         "key_domain": "u32-nonzero",
@@ -17,6 +20,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -117,11 +121,14 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "sqlite-dimension-join",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "Chm01 + FastRange + MultiplyShiftR (Pure Unchecked Index)",
       "summary": "Recommended for 31,016 keys (u32-with-zero): 33.60 index bits/key (127.2 KiB total incl. verification, CPU L2 (<=1 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "online-jit",
         "membership": "guaranteed-member",
         "key_domain": "u32-with-zero",
@@ -132,6 +139,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -232,11 +240,20 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "gpu-columnar-join",
+      "fit_verdict": "caution",
+      "better_alternatives": [
+        {
+          "name": "cuCollections cuco::static_map / cuco::static_multiset (or direct array for dense IDs)",
+          "when_to_prefer": "Probe-to-build reuse is below K* \u2248 24\u2013800 full passes, build keys contain 1-to-many duplicates, or keys span a dense/invertible integer interval.",
+          "reason": "cuco::static_map builds 1.5M keys in < 1 ms (and direct formula/array indexing is up to 6.4x faster on dense domains); GPU CompactPilot and Chm02 pay off once repeated probe passes or SMEM residency (~2.68 bpk) amortize construction."
+        }
+      ],
       "headline": "CompactPilot (Exact Membership)",
       "summary": "Recommended for 2,000,000 keys (u64-dense): 2.68 index bits/key (15.90 MiB total incl. verification, GPU L2 (<=32 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "gpu-device",
         "membership": "checked-exact",
         "key_domain": "u64-dense",
@@ -247,6 +264,7 @@
         "host_language": "cuda-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -333,7 +351,8 @@
         "advisor.html",
         "cuda-gpu.html",
         "checked-lookups.html",
-        "key-widths.html"
+        "key-widths.html",
+        "when-not-to-use.html"
       ],
       "relevant_examples": [
         "examples/cpp-cuda-device-view-join-remap",
@@ -349,11 +368,14 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "llm-bpe-tokenizer",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "PhPrefix (Exact Membership)",
       "summary": "Recommended for 200,000 keys (string-prefixes): 48.00 index bits/key (5.72 MiB total incl. verification, CPU L3 (<=32 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "online-jit",
         "membership": "checked-exact",
         "key_domain": "string-prefixes",
@@ -364,6 +386,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -477,11 +500,20 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "llm-inference-routing",
+      "fit_verdict": "caution",
+      "better_alternatives": [
+        {
+          "name": "cuCollections cuco::static_map / cuco::static_multiset (or direct array for dense IDs)",
+          "when_to_prefer": "Probe-to-build reuse is below K* \u2248 24\u2013800 full passes, build keys contain 1-to-many duplicates, or keys span a dense/invertible integer interval.",
+          "reason": "cuco::static_map builds 1.5M keys in < 1 ms (and direct formula/array indexing is up to 6.4x faster on dense domains); GPU CompactPilot and Chm02 pay off once repeated probe passes or SMEM residency (~2.68 bpk) amortize construction."
+        }
+      ],
       "headline": "CompactPilot (Exact Membership)",
       "summary": "Recommended for 32,768 keys (u64-dense): 2.68 index bits/key (266.7 KiB total incl. verification, GPU L2 (<1 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "gpu-device",
         "membership": "checked-exact",
         "key_domain": "u64-dense",
@@ -492,6 +524,7 @@
         "host_language": "cuda-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -578,7 +611,8 @@
         "advisor.html",
         "cuda-gpu.html",
         "checked-lookups.html",
-        "key-widths.html"
+        "key-widths.html",
+        "when-not-to-use.html"
       ],
       "relevant_examples": [
         "examples/cpp-cuda-device-view-join-remap",
@@ -594,11 +628,14 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "ipv6-xdp-routing",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "Chm01 + FastRange + Mulshrolate2RX (Exact Membership)",
       "summary": "Recommended for 250,000 keys (u128-wide): 67.20 index bits/key (5.82 MiB total incl. verification, CPU L3 (<=32 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
         "membership": "checked-exact",
         "key_domain": "u128-wide",
@@ -609,6 +646,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -712,11 +750,14 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "hft-ticker-routing",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "Chm01 + Bipartite + Mulshrolate2RX (Exact Membership)",
       "summary": "Recommended for 16,384 keys (u64-sparse): 32.00 index bits/key (192.0 KiB total incl. verification, CPU L2 (<=1 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "online-jit",
         "membership": "checked-exact",
         "key_domain": "u64-sparse",
@@ -727,6 +768,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -831,11 +873,14 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "fpga-verilog-router",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "Chm01 + Bipartite + MultiplyShiftR (Exact Membership)",
       "summary": "Recommended for 4,096 keys (u32-with-zero): 32.00 index bits/key (32.0 KiB total incl. verification, CPU L1 (<48 KiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "hardware-rtl",
         "membership": "checked-exact",
         "key_domain": "u32-with-zero",
@@ -846,6 +891,7 @@
         "host_language": "cli-only"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -948,11 +994,20 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "hpc-kmer-sparse",
+      "fit_verdict": "caution",
+      "better_alternatives": [
+        {
+          "name": "SSHash / Fulgor / SBWT (de Bruijn k-mers) or PtrHash / SIMDRecSplit (CPU-only MPHF)",
+          "when_to_prefer": "Keys are overlapping biological de Bruijn k-mers (4\u201312 bits/k-mer) or pure-CPU archival MPHFs needing < 2.1 bits/key.",
+          "reason": "Checked CompactPilot indexes arbitrary 64-bit integers (~66.7+ bits/key with verification keys). Spectrum-preserving string sets compress (k-1)-base k-mer overlaps for 10x\u201325x less RAM; on pure-Rust CPU-only streams, PtrHash ties CompactPilot D32 within single-digit percent (while CompactPilot adds zero-copy CUDA GPU build/lookup and C/C++ RawDog JIT)."
+        }
+      ],
       "headline": "CompactPilot (Exact Membership)",
       "summary": "Recommended for 10,000,000 keys (u64-dense): 2.68 index bits/key (79.49 MiB total incl. verification, Main DRAM (>32 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "online-jit",
         "membership": "checked-exact",
         "key_domain": "u64-dense",
@@ -963,6 +1018,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -1052,7 +1108,8 @@
         "online-jit.html",
         "algorithms.html",
         "checked-lookups.html",
-        "key-widths.html"
+        "key-widths.html",
+        "when-not-to-use.html"
       ],
       "relevant_examples": [
         "examples/hpc-sparse-and-kmer"
@@ -1067,11 +1124,14 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "game-engine-cook",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "Chm01 + FastRange + Mulshrolate2RX (Exact Membership)",
       "summary": "Recommended for 500,000 keys (u128-wide): 67.20 index bits/key (11.63 MiB total incl. verification, CPU L3 (<=32 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
         "membership": "checked-exact",
         "key_domain": "u128-wide",
@@ -1082,6 +1142,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -1186,11 +1247,14 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "persistent-columnar-elf",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "CompactPilot (Exact Membership)",
       "summary": "Recommended for 250,000 keys (u64-dense): 2.68 index bits/key (1.99 MiB total incl. verification, CPU L3 (<=32 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "persistent-mmap",
         "membership": "checked-exact",
         "key_domain": "u64-dense",
@@ -1201,6 +1265,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
@@ -1303,11 +1368,14 @@
       }
     },
     {
-      "schema_version": "1.0.0",
+      "schema_version": "1.1.0",
       "preset_id": "cache-optimal-offline",
+      "fit_verdict": "recommended",
+      "better_alternatives": [],
       "headline": "Chm01 + FastRange + MultiplyShiftR (Pure Unchecked Index)",
       "summary": "Recommended for 31,016 keys (u32-nonzero): 33.60 index bits/key (127.2 KiB total incl. verification, CPU L2 (<=1 MiB)).",
       "answers": {
+        "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
         "membership": "guaranteed-member",
         "key_domain": "u32-nonzero",
@@ -1318,6 +1386,7 @@
         "host_language": "c-cpp"
       },
       "answered_questions": [
+        "workload_fit",
         "lifecycle",
         "membership",
         "key_domain",
