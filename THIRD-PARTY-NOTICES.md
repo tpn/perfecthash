@@ -27,7 +27,9 @@ scripts and tests, as well as the following files.
   `theme-dark.scss` and `theme-light.scss`
 - `include/PerfectHash/PerfectHashCudaDeviceView.cuh` and
   `include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh`
-- `src/PerfectHash/Downsize128.c` and `src/PerfectHash/PerfectHashCompatView.h`
+- `src/PerfectHash/Downsize128.c`, `src/PerfectHash/PerfectHashCompatView.h`,
+  `src/PerfectHash/PerfectHashCudaPtxEmit.c` and
+  `src/PerfectHash/PerfectHashCudaPtxEmit.h`
 - `src/PerfectHashCuda/Coverage.cu` and `src/PerfectHashCuda/Coverage.cuh`
 - `src/PerfectHashCuda/PilotMphfCuda.cu` and `src/PerfectHashCuda/PilotMphfCuda.cuh`
 

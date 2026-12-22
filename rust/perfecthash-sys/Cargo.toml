@@ -24,6 +24,8 @@ bundled-source-notices = "licenses/THIRD-PARTY.txt"
 apache-2-0-files = [
     "vendor/src/PerfectHash/Downsize128.c",
     "vendor/src/PerfectHash/PerfectHashCompatView.h",
+    "vendor/src/PerfectHash/PerfectHashCudaPtxEmit.c",
+    "vendor/src/PerfectHash/PerfectHashCudaPtxEmit.h",
     "vendor/include/PerfectHash/PerfectHashCudaDeviceView.cuh",
     "vendor/include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh",
 ]
