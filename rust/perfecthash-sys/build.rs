@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Trent Nelson <trent@trent.me>
 // SPDX-License-Identifier: BSD-3-Clause
 
+use object::read::archive::ArchiveFile;
 use std::env;
 use std::path::{Path, PathBuf};
 
@@ -107,27 +108,14 @@ fn bundled(os: &str) -> (PathBuf, Vec<PathBuf>) {
     (source.join("include"), vec![config.build().join("lib")])
 }
 
-// Both MSVC libraries have the same filename. The first COFF linker
-// member indexes defined symbols, including __imp_ entries for DLL imports.
-// A static library can *reference* other imports in later object members.
+// Both MSVC libraries have the same filename. Inspect the archive's
+// *defined* symbols, since static objects can reference unrelated imports.
 fn windows_import(path: &Path) -> Option<bool> {
     let bytes = std::fs::read(path).ok()?;
-    if !bytes.starts_with(b"!<arch>\n/ ") {
-        return None;
-    }
-    // Eight-byte signature, then a 60-byte archive header. The ASCII
-    // member size is at offset 48 in the header. The index starts with
-    // a big-endian symbol count and one four-byte offset per symbol.
-    let size = std::str::from_utf8(bytes.get(56..66)?)
-        .ok()?
-        .trim()
-        .parse::<usize>()
-        .ok()?;
-    let index = bytes.get(68..)?.get(..size)?;
-    let count = u32::from_be_bytes(index.get(..4)?.try_into().ok()?) as usize;
-    let names = index.get(4..)?.get(count.checked_mul(4)?..)?;
+    let archive = ArchiveFile::parse(&*bytes).ok()?;
     let mut found = false;
-    for name in names.split(|&b| b == 0).take(count) {
+    for symbol in archive.symbols().ok()?? {
+        let name = symbol.ok()?.name();
         if name == b"__imp_PhOnlineJitOpen" {
             return Some(true);
         }
@@ -239,49 +227,43 @@ fn watch_sdk(tree: &Path) {
     }
 }
 
-// Break ties between multiple Linux x86-64 static SDKs. A merged archive
-// can both reference and define the assembly routines in different members.
-// Keep the ordinary search order within each class, including when the
-// host lacks a compatible nm.
-fn archive_rank(core: &Path, companion: Option<PathBuf>) -> (bool, bool) {
+// Resolve references across all members of a Linux x86-64 SDK. Either a
+// companion or the core archive itself can define the assembly routines.
+// Leave unknown formats (such as LTO bitcode) available as fallbacks.
+fn complete_sdk(core: &Path, companion: Option<&Path>) -> Option<bool> {
+    use object::read::elf::ElfFile64;
+    use object::{Object, ObjectSymbol};
     use std::collections::HashSet;
-    let standalone = companion.is_none();
-    let output = std::process::Command::new("nm")
-        .arg("-gP")
-        .arg(core)
-        .args(companion)
-        .output();
-    let Ok(output) = output else {
-        return (false, standalone);
-    };
-    if !output.status.success() {
-        return (true, standalone);
-    }
-    let symbols = String::from_utf8_lossy(&output.stdout);
+
     let mut required = HashSet::new();
     let mut defined = HashSet::new();
-    for line in symbols.lines() {
-        let mut fields = line.split_ascii_whitespace();
-        let (Some(name), Some(kind)) = (fields.next(), fields.next()) else {
-            continue;
-        };
-        if name == "PhOnlineJitOpen"
-            || name.starts_with("RtlCopyPages")
-            || name.starts_with("RtlFillPages")
-        {
-            match kind {
-                "U" => {
-                    required.insert(name);
+    for path in std::iter::once(core).chain(companion) {
+        let bytes = std::fs::read(path).ok()?;
+        let archive = ArchiveFile::parse(&*bytes).ok()?;
+        for member in archive.members() {
+            let data = member.ok()?.data(&*bytes).ok()?;
+            let file = ElfFile64::<object::LittleEndian>::parse(data).ok()?;
+            if file.architecture() != object::Architecture::X86_64 {
+                return Some(false);
+            }
+            for symbol in file.symbols().filter(|s| s.is_global()) {
+                let name = symbol.name_bytes().ok()?;
+                if name == b"PhOnlineJitOpen"
+                    || name.starts_with(b"RtlCopyPages")
+                    || name.starts_with(b"RtlFillPages")
+                {
+                    if symbol.is_undefined() {
+                        if !symbol.is_weak() {
+                            required.insert(name.to_vec());
+                        }
+                    } else {
+                        defined.insert(name.to_vec());
+                    }
                 }
-                "T" | "W" => {
-                    defined.insert(name);
-                }
-                _ => {}
             }
         }
     }
-    let complete = defined.contains("PhOnlineJitOpen") && required.is_subset(&defined);
-    (!complete, standalone)
+    Some(defined.contains(b"PhOnlineJitOpen".as_slice()) && required.is_subset(&defined))
 }
 
 fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
@@ -336,7 +318,12 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     if external && os == "linux" && arch == "x86_64" && archives.len() > 1 {
         archives.sort_by_cached_key(|(dir, root)| {
             let companion = find_asm(dir, asm, *root).map(|path| path.join(asm));
-            archive_rank(&dir.join(archive), companion)
+            let rank = match complete_sdk(&dir.join(archive), companion.as_deref()) {
+                Some(true) => 0,
+                None => 1,
+                Some(false) => 2,
+            };
+            (rank, companion.is_none())
         });
     }
     let mut missing_asm = false;

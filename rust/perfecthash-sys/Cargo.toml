@@ -30,6 +30,7 @@ apache-2-0-files = [
 
 [build-dependencies]
 cmake = "0.1"
+object = { version = "0.41", default-features = false, features = ["read_core", "archive", "elf"] }
 
 [dev-dependencies]
 cc = "1"

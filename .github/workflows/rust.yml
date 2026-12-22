@@ -151,6 +151,9 @@ jobs:
 
           # A standalone archive may contain the assembly definitions or
           # use the C fallbacks. Both must outrank an incomplete archive.
+          mkdir "$RUNNER_TEMP/no-nm"
+          printf '%s\n' '#!/bin/sh' 'exit 1' > "$RUNNER_TEMP/no-nm/nm"
+          chmod +x "$RUNNER_TEMP/no-nm/nm"
           for kind in merged portable; do
             export PERFECTHASH_PREFIX="$RUNNER_TEMP/$kind"
             mkdir -p "$PERFECTHASH_PREFIX/lib64"
@@ -167,7 +170,7 @@ jobs:
                 -path '*/out/lib/libPerfectHashOnlineCore.a' -print -quit)
               cp "$core" "$PERFECTHASH_PREFIX/lib64/"
             fi
-            cargo +stable test -p perfecthash --test tables
+            PATH="$RUNNER_TEMP/no-nm:$PATH" cargo +stable test -p perfecthash --test tables
           done
 
           # Start with only lib, then add a preferred shared library in lib64.

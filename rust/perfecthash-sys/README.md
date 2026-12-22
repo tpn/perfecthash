@@ -38,9 +38,8 @@ discovery.
 
 On Unix, a shared library in any eligible SDK directory takes precedence
 over static archives. When multiple Linux x86-64 static archives are
-available, discovery uses `nm -gP` to prefer archives whose assembly
-dependencies are satisfied. Without a compatible `nm`, a pair of
-archives takes precedence over a standalone archive. Use
+available, discovery inspects ELF symbols to prefer archives whose
+assembly dependencies are satisfied. Use
 `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to point to a
 separate static installation.
 
