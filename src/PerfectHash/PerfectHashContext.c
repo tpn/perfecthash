@@ -1903,7 +1903,8 @@ Return Value:
     // spare graph without wrapping the graph index.
     //
 
-    if (MaximumConcurrency == 0 || MaximumConcurrency > PH_MAX_SOLVER_CONCURRENCY) {
+    if (MaximumConcurrency == 0 ||
+        MaximumConcurrency > PH_MAX_SOLVER_CONCURRENCY) {
         return E_INVALIDARG;
     }
 

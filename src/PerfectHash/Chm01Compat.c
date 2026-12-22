@@ -1061,6 +1061,7 @@ RetryWithLargerTableSize:
 
         if (!NoFileIo(Table)) {
             ThreadpoolWait(FileWorkThreadpool);
+            CHECK_ALL_PREPARE_ERRORS();
         }
 
         //
@@ -1560,7 +1561,7 @@ End:
         }                                                            \
         PH_ERROR(                                                    \
             CreatePerfectHashTableImplChm01_ErrorDuring##Verb##Name, \
-            Result                                                   \
+            CloseResult                                              \
         );                                                           \
         CloseFileErrorCount++;                                       \
     }

@@ -17,7 +17,6 @@ def check(exe, stage):
         keys.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
         out = Path(tmp) / "out"
         out.mkdir()
-        # One worker and a fixed seed exercise a real resize before success.
         args = [
             exe,
             keys,
@@ -29,9 +28,19 @@ def check(exe, stage):
             "--Quiet",
             "--Rng=Philox43210",
             "--RngSeed=0",
-            "--AttemptsBeforeTableResize=1",
-            "--MaxNumberOfTableResizes=6",
         ]
+        if stage == "unsolved":
+            # A single colliding attempt must not mask a failed prepare callback.
+            args += [
+                "--FixedAttempts=1",
+                "--DoNotTryUseHash16Impl",
+                "--Seeds=1,1,0x1010",
+            ]
+            marker = "PH_TEST_PREPARE_FAILED"
+        else:
+            # One worker and a fixed seed exercise a real resize before success.
+            args += ["--AttemptsBeforeTableResize=1", "--MaxNumberOfTableResizes=6"]
+            marker = "PH_TEST_REMAP" if stage == "remap" else "PH_TEST_REJECTED"
         result = subprocess.run(
             args,
             timeout=10,
@@ -39,7 +48,6 @@ def check(exe, stage):
             text=True,
             env=dict(os.environ, PH_TEST_FILE_FAILURE=stage),
         )
-        marker = "PH_TEST_REMAP" if stage == "remap" else "PH_TEST_REJECTED"
         # Linux reports the low byte of PH_E_SYSTEM_CALL_FAILED.
         expected = 0 if stage == "close" else (0xE0040224 & 0xFF)
         if marker not in result.stderr or result.returncode != expected:
@@ -54,5 +62,5 @@ def check(exe, stage):
             raise AssertionError(f"{stage} left files behind after rollback")
 
 
-for fault in ("prepare", "save", "close", "remap"):
+for fault in ("prepare", "save", "close", "remap", "unsolved"):
     check(sys.argv[1], fault)

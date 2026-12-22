@@ -99,6 +99,23 @@ ThreadpoolTryAddWork(
 }
 
 HRESULT
+NTAPI
+PrepareCHeaderFileChm01(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PFILE_WORK_ITEM Item
+    )
+{
+    PFILE_WORK_CALLBACK_IMPL Prepare =
+        dlsym(RTLD_NEXT, "PrepareCHeaderFileChm01");
+
+    if (FailAt("unsolved")) {
+        fputs("PH_TEST_PREPARE_FAILED\n", stderr);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+    return Prepare ? Prepare(Context, Item) : E_UNEXPECTED;
+}
+
+HRESULT
 STDAPICALLTYPE
 PerfectHashFileMap(
     _In_ PPERFECT_HASH_FILE File
