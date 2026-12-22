@@ -202,34 +202,56 @@ PhVariableProductBits(
 }
 
 //
-// A final multiplier with N low zero bits discards the top N bits of
-// its input. Trace the surviving bits back through the rotation or
-// XOR shift. As in PhVariableProductBits, a normalized initial factor
-// also fixes the lowest set bit. Only the highest variable bit matters
-// when comparing the result with a power of two.
+// Classify keys by their lowest set bit. For each class the initial
+// product has fixed low zeros and, on normalized draws, a fixed one.
+// Propagate the variable bits through the XOR shift or rotation and
+// discard bits erased by the final factor. Bound the remaining products
+// before the vertex shift, including any carry from lower bits. A class
+// is fixed only when the whole interval selects one vertex.
 //
 
 static
 ULONG
-PhVariableInitialBits(
+PhVariableKeyClasses(
     _In_ ULONG Final,
     _In_ ULONG Count,
+    _In_ ULONG VertexShift,
     _In_ BOOLEAN XorShift,
     _In_ BOOLEAN NormalizedOnly
     )
 {
-    ULONG Bits;
+    ULONG Bit;
+    ULONG Mask;
+    ULONG Classes = 0;
 
     if (!Final || (XorShift && !Count)) {
         return 0;
     }
-    Bits = ~0u >> PhTrailingZeros32NonZero(Final);
-    if (XorShift) {
-        Bits |= Bits << Count;
-    } else {
-        Bits = RotateLeft32(Bits, Count);
+    Mask = ~0u >> PhTrailingZeros32NonZero(Final);
+    for (Bit = 1; Bit; Bit <<= 1) {
+        ULONG Fixed = NormalizedOnly ? Bit : 0;
+        ULONG Variable = 0u - Bit;
+        ULONG Minimum;
+        ULONGLONG Maximum;
+
+        if (NormalizedOnly) {
+            Variable <<= 1;
+        }
+        if (XorShift) {
+            Fixed ^= Fixed >> Count;
+            Variable |= Variable >> Count;
+        } else {
+            Fixed = RotateRight32(Fixed, Count);
+            Variable = RotateRight32(Variable, Count);
+        }
+        Variable &= Mask;
+        Minimum = (Fixed & ~Variable) * Final;
+        Maximum = Minimum + (ULONGLONG)Variable * Final;
+        if ((Minimum >> VertexShift) != (Maximum >> VertexShift)) {
+            Classes |= Bit;
+        }
     }
-    return NormalizedOnly ? Bits >> 1 : Bits;
+    return Classes;
 }
 
 //
@@ -619,14 +641,13 @@ PhSeedsForceCycle(
     if (FirstFree || SecondFree) {
         if (TwoMultiplies) {
             //
-            // With an odd final factor only the high bit alone can
-            // survive every normalized initial draw unchanged. This
-            // singleton cannot make a cycle in disjoint banks. An even
-            // final factor can discard additional variable bits.
+            // With both factors free only the high bit alone can
+            // survive every normalized draw unchanged. This singleton
+            // cannot make a cycle in disjoint banks.
             //
 
-            if ((FirstFree && (Values[3] & 1u)) ||
-                (SecondFree && (Values[4] & 1u))) {
+            if ((FirstFree && !FirstPinned) ||
+                (SecondFree && !SecondPinned)) {
                 if (Split || !NormalizedOnly || !HasCompleteOrbit) {
                     return FALSE;
                 }
@@ -790,6 +811,7 @@ PhSeedsForceCycle(
             ULONG TrialMask = Mask;
             ULONG Trial = 1 + (FirstCount * 32) + SecondCount;
             ULONGLONG VariableBits = 0;
+            ULONG VariableClasses = 0;
 
             if (!(SecondChoices & (1u << SecondCount))) {
                 continue;
@@ -877,17 +899,19 @@ PhSeedsForceCycle(
                 }
             } else if (TwoMultiplies) {
                 if (FirstFree) {
-                    VariableBits = PhVariableInitialBits(
+                    VariableClasses = PhVariableKeyClasses(
                         Values[3],
                         (Values[2] >> 8) & 31u,
+                        FirstPinned ? (Values[2] & 31u) : 0,
                         XorShift,
                         NormalizedOnly
                     );
                 }
                 if (SecondFree) {
-                    VariableBits |= PhVariableInitialBits(
+                    VariableClasses |= PhVariableKeyClasses(
                         Values[4],
                         (Values[2] >> 16) & 31u,
+                        SecondPinned ? (Values[2] & 31u) : 0,
                         XorShift,
                         NormalizedOnly
                     );
@@ -914,6 +938,7 @@ ScanEdges:
                 //
 
                 if ((!Key || Lowest > VariableBits) &&
+                    !(Lowest & VariableClasses) &&
                     (FirstPinned ||
                      PhFinalProductIsFixed(Word * Values[0],
                                            FirstShift,

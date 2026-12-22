@@ -347,7 +347,12 @@ AppendBulkKeysPath(
 {
 #ifdef PH_WINDOWS
     INT Bytes;
+#endif
 
+    if (Output >= Limit) {
+        return Limit;
+    }
+#ifdef PH_WINDOWS
     Bytes = WideCharToMultiByte(CP_UTF8,
                                 0,
                                 Path,
@@ -356,7 +361,9 @@ AppendBulkKeysPath(
                                 (INT)(Limit - Output),
                                 NULL,
                                 NULL);
-    Output += Bytes;
+    if (Bytes > 0 && Bytes <= Limit - Output) {
+        Output += Bytes;
+    }
 #else
     if (wcslen(Path) <= (SIZE_T)(Limit - Output)) {
         OUTPUT_WSTR_FAST(Path);

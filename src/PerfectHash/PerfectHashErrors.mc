@@ -469,16 +469,14 @@ Table Create Flags:
 
     --IndexOnly
 
-        When set, affects the generated C files by defining the C preprocessor
-        macro CPH_INDEX_ONLY, which results in omitting the compiled perfect
-        hash routines that deal with the underlying table values array (i.e.
-        any routine other than Index(); e.g. Insert(), Lookup(), Delete() etc),
-        as well as the array itself.  This results in a size reduction of the
-        final compiled perfect hash binary.  Additionally, only the .dll and
-        BenchmarkIndex projects will be built, as the BenchmarkFull and Test
-        projects require access to a table values array.  This flag is intended
-        to be used if you only need the Index() routine and will be managing the
-        table values array independently.
+        Use this flag when your application manages its own values.
+        The generated C library defines CPH_INDEX_ONLY and omits the
+        values array and routines such as Insert(), Lookup() and Delete().
+        The build includes Test and BenchmarkIndex and omits BenchmarkFull.
+
+        Test checks Index() for every input key. When the library includes
+        the keys, Test also checks IndexBsearch(), which returns the exact
+        index of a matching key or (CPHINDEX)-1 on a miss.
 
     --UseRwsSectionForTableValues [default]
     --DoNotUseRwsSectionForTableValues
@@ -748,12 +746,10 @@ Table Create Flags:
     --IncludeKeysInCompiledDll [default]
     --DoNotIncludeKeysInCompiledDll
 
-        When set, includes the keys in the compiled DLL file.  If you want to
-        benchmark a compiled perfect hash table DLL's index routine against a
-        normal binary search routine (i.e. IndexBsearch()), you'll need to
-        supply this flag to ensure the keys get built into the binary.  We
-        don't do this by default as they're not needed for a normal perfect
-        hash table binary.
+        By default, the CLI includes the keys in the compiled library
+        to support IndexBsearch(). Use --DoNotIncludeKeysInCompiledDll
+        to omit both the keys and IndexBsearch() from the library.
+        Test and BenchmarkIndex still use the generated _Keys.c file.
 
     --DisableSavingCallbackTableValues
 

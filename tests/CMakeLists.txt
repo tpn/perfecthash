@@ -1039,6 +1039,23 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             ${PERFECTHASH_ROOT_DIR}/data
     )
 
+    if(UNIX AND CMAKE_AR)
+        find_program(PERFECTHASH_TEST_MAKE NAMES gmake make)
+        if(PERFECTHASH_TEST_MAKE)
+            execute_process(COMMAND "${PERFECTHASH_TEST_MAKE}" --version
+                            OUTPUT_VARIABLE make_version ERROR_QUIET)
+            if(make_version MATCHES "GNU Make")
+                add_test(
+                    NAME perfecthash.cli.static-archive
+                    COMMAND ${Python3_EXECUTABLE}
+                        ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_static_archive.py
+                        $<TARGET_FILE:PerfectHashCreateExe> ${PERFECTHASH_TEST_MAKE}
+                        ${CMAKE_C_COMPILER} ${CMAKE_AR}
+                )
+            endif()
+        endif()
+    endif()
+
     add_test(
         NAME perfecthash.cli.regeneration
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_regeneration.py

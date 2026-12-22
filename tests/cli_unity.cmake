@@ -29,13 +29,26 @@ foreach(target SelfTest OmitKeys CheckUnity)
   endif()
 endforeach()
 set(callers "$<TARGET_FILE:SelfTest>\n$<TARGET_FILE:CheckUnity>\n")
-if(TEST_INDEX_ONLY)
-  # Link a separate caller through the generated public header and library.
-  # As in Test_<table>, compile a local copy of the expected keys.
-  add_executable(CheckBsearch "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c"
-                 "${PROJECT_NAME}_Keys.c")
-  target_compile_definitions(CheckBsearch PRIVATE CHECK_INDEX_ONLY)
-  target_link_libraries(CheckBsearch PRIVATE ${PROJECT_NAME})
-  string(APPEND callers "$<TARGET_FILE:CheckBsearch>\n")
+if(TEST_FULL_TABLE)
+  # Test both header orders against the two generated libraries. Keep
+  # their DLLs beside the callers for the Windows loader.
+  get_filename_component(full_dir "../${TEST_FULL_TABLE}" ABSOLUTE)
+  add_subdirectory("${full_dir}" F EXCLUDE_FROM_ALL)
+  set_target_properties(${TEST_FULL_TABLE} PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+  foreach(target CheckBsearch CheckFullFirst)
+    add_executable(${target} "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c"
+                   "${PROJECT_NAME}_Keys.c")
+    target_compile_definitions(${target} PRIVATE CHECK_INDEX_ONLY)
+    target_include_directories(${target} PRIVATE "${full_dir}")
+    target_link_libraries(${target} PRIVATE ${PROJECT_NAME} ${TEST_FULL_TABLE})
+    if(MSVC)
+      target_compile_options(${target} PRIVATE /we4005)
+    else()
+      target_compile_options(${target} PRIVATE -Werror)
+    endif()
+    string(APPEND callers "$<TARGET_FILE:${target}>\n")
+  endforeach()
+  target_compile_definitions(CheckFullFirst PRIVATE FULL_FIRST)
 endif()
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/unity-$<CONFIG>.txt" CONTENT "${callers}")

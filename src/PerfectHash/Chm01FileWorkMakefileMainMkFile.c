@@ -103,17 +103,14 @@ PrepareMakefileMainMkFileChm01(
     // prepare event failed, in which case, we immediately exit this routine.
     //
 
-#define EXPAND_AS_WRITE_SUBMAKEFILE(Verb, VUpper, Name, Upper)             \
-    SubMakefileFile = Table->Name;                                         \
-    if (!SubMakefileFile) {                                                \
-        goto Error;                                                        \
-    }                                                                      \
-    if (!IsIndexOnly(Table) ||                                             \
-        SubMakefileFile->FileId != FileMakefileBenchmarkFullMkFileId) {    \
-        SubMakefilePath = GetActivePath(SubMakefileFile);                  \
-        OUTPUT_RAW(" \\\n\t");                                             \
-        OUTPUT_UNICODE_STRING_FAST(&SubMakefilePath->FileName);            \
-    }
+#define EXPAND_AS_WRITE_SUBMAKEFILE(Verb, VUpper, Name, Upper) \
+    SubMakefileFile = Table->Name;                             \
+    if (!SubMakefileFile) {                                    \
+        goto Error;                                            \
+    }                                                          \
+    SubMakefilePath = GetActivePath(SubMakefileFile);          \
+    OUTPUT_RAW(" \\\n\t");                                     \
+    OUTPUT_UNICODE_STRING_FAST(&SubMakefilePath->FileName);
 
     SUBMAKEFILE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_WRITE_SUBMAKEFILE);
 

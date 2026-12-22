@@ -9,16 +9,27 @@ Module Name:
 
 Abstract:
 
-    Exercise standalone and index-only APIs from external callers.
+    Exercise standalone and mixed table APIs from external callers.
 
 --*/
 
 #ifdef CHECK_INDEX_ONLY
 
+#ifdef FULL_FIRST
+#include "@TEST_FULL_TABLE@.h"
+#endif
+
 #include "@PROJECT_NAME@.h"
 
 #if !defined(CPH_INDEX_ONLY) || !defined(CPH_HAS_KEYS)
 #error Expected an index-only table with keys
+#endif
+
+#ifndef FULL_FIRST
+#include "@TEST_FULL_TABLE@.h"
+#ifdef CPH_INDEX_ONLY
+#error The full table inherited index-only mode
+#endif
 #endif
 
 int
@@ -31,9 +42,16 @@ main(void)
     IndexBsearch = CompiledPerfectHash_@PROJECT_NAME@_IndexBsearch;
 
     for (Index = 0; Index < NUMBER_OF_KEYS; Index++) {
-        Key = KEYS[Index];
+        Key = @PROJECT_NAME@_Keys[Index];
         if (IndexBsearch(Key) != Index) {
             return 1;
+        }
+
+        if (CompiledPerfectHash_@TEST_FULL_TABLE@_Insert(Key, 7) != 0 ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_Lookup(Key) != 7 ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_Delete(Key) != 7 ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_Lookup(Key) != 0) {
+            return 3;
         }
 
         //

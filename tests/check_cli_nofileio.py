@@ -289,6 +289,21 @@ with tempfile.TemporaryDirectory() as tmp:
           "--Seeds=0,0,0x010100,8,8", "--FixedAttempts=1",
           hash_name="Mulshrolate4RX", expected_draws=(1, 1))
 
+    # The product itself varies. After a five-bit rotation even
+    # the largest product lies below the selected high nibble.
+    for factor in (1, 2):
+        solve(create, mixed, root / f"low-product-{factor}", "--NoFileIo",
+              f"--Seeds=0,0,0x05051c,{factor},{factor}", "--FixedAttempts=1",
+              "--MaxNumberOfTableResizes=0", hash_name="Mulshrolate4RX",
+              expected_draws=(1, 1))
+
+    # A factor of three can carry into the selected nibble. The
+    # ordinary layout now has an admissible draw.
+    solve(create, mixed, root / "product-carry", "--NoFileIo",
+          "--Seeds=0,0,0x05051c,3,3", "--AttemptsBeforeTableResize=64",
+          "--MaxNumberOfTableResizes=0", "--GraphImpl=1", "--RngSeed=2",
+          "--Rng=Philox43210", hash_name="Mulshrolate4RX")
+
     # Key 0x55555555 loops. Both other keys have the same two initial
     # products, so variable edges still collide even in disjoint banks.
     mixed.write_text("1\n0x55555555\n0x80000001\n")

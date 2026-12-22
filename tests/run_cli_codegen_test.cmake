@@ -190,7 +190,20 @@ if(DEFINED TEST_KEY_MODE)
   list(APPEND configure_options "-DCMAKE_CUDA_COMPILER=NOTFOUND")
   list(FIND flags_list "--IndexOnly" index_only)
   if(NOT index_only EQUAL -1)
-    list(APPEND configure_options "-DTEST_INDEX_ONLY=ON")
+    # Generate a sibling with identical key types and value routines.
+    set(full_input "${TEST_OUTPUT}/F.txt")
+    configure_file("${input}" "${full_input}" COPYONLY)
+    file(TO_NATIVE_PATH "${full_input}" full_keys)
+    list(REMOVE_ITEM flags_list "--IndexOnly")
+    execute_process(
+      COMMAND "${test_exe_native}" "${full_keys}" "${test_output_native}"
+              ${args_list} ${flags_list}
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    file(GLOB full_project "${TEST_OUTPUT}/F_*/CMakeLists.txt")
+    get_filename_component(full_dir "${full_project}" DIRECTORY)
+    get_filename_component(full_table "${full_dir}" NAME)
+    list(APPEND configure_options "-DTEST_FULL_TABLE=${full_table}")
   endif()
   set(original_unsorted ULONG)
   set(original_byte BYTE)
@@ -272,7 +285,7 @@ if(DEFINED TEST_KEY_MODE)
   if(index_only EQUAL -1)
     list(APPEND build_command "BenchmarkFull_${table_name}")
   else()
-    list(APPEND build_command CheckBsearch)
+    list(APPEND build_command CheckBsearch CheckFullFirst)
   endif()
 endif()
 

@@ -249,6 +249,9 @@ PrepareCHeaderFileChm01(
     //
 
     OUTPUT_RAW("#ifdef CPH_DEFINE_TABLE_ROUTINES\n"
+               "#undef CPH_DEFINE_TABLE_ROUTINES\n"
+               "#undef CPH_DEFINE_TEST_AND_BENCHMARKING_ROUTINES\n"
+               "#undef CPH_INDEX_ONLY\n"
                "#undef CPH_TABLENAME\n"
                "#undef CPH_TABLENAME_UPPER\n"
                "#undef CPH_HAS_KEYS\n"
@@ -269,6 +272,10 @@ PrepareCHeaderFileChm01(
                "#undef DECLARE_DELETE_ROUTINE\n"
                "#undef DECLARE_INTERLOCKED_INCREMENT_ROUTINE\n"
                "#endif\n\n");
+
+    if (IsIndexOnly(Table)) {
+        OUTPUT_RAW("#define CPH_INDEX_ONLY 1\n\n");
+    }
 
     OUTPUT_RAW("#ifndef CPH_TABLENAME\n"
                "#define CPH_TABLENAME ");
