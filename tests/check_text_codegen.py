@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Trent Nelson <trent@trent.me>
 # SPDX-License-Identifier: Apache-2.0
 
-"""Check generated code against the original keys in the projected text fixture."""
+"""Check generated code against the original narrow and projected text keys."""
 
 import re
 import runpy
@@ -35,17 +35,17 @@ if values != keys:
     raise AssertionError("CUDA keys differ from the sorted text input")
 
 # Supply the same expected keys to the C++ checker.
-(table / "ProjectedKeys.inc").write_text("".join(f"{key:#x}ULL,\n" for key in keys))
+(table / "ExpectedKeys.inc").write_text("".join(f"{key:#x}ULL,\n" for key in keys))
 
 if options and options[0]:
     tests = table / "tests"
     tests.mkdir(exist_ok=True)
     literals = ",\n        ".join(hex(key) for key in keys)
-    (tests / "projected.rs").write_text(f"""use perfecthash_generated as ph;
+    (tests / "text_keys.rs").write_text(f"""use perfecthash_generated as ph;
 
 #[test]
-fn projected_text_keys() {{
-    let keys: &[u64] = &[
+fn text_keys() {{
+    let keys: &[ph::OriginalKeyType] = &[
         {literals},
     ];
     assert_eq!(&ph::KEYS_STORAGE[..], keys);
@@ -55,7 +55,7 @@ fn projected_text_keys() {{
 }}
 """)
     subprocess.run(
-        [options[0], "test", "--quiet", "--offline", "--test", "projected"],
+        [options[0], "test", "--quiet", "--offline", "--test", "text_keys"],
         cwd=table,
         check=True,
         timeout=120,

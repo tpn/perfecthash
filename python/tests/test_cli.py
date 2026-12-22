@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -163,11 +164,13 @@ def test_offline_width_rejects_invalid_values(
     assert main(args) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "--key-size-bytes" in captured.err
+    # Typer may style each segment of the option name separately.
+    error = re.sub(r"\x1b\[[0-9;]*m", "", captured.err)
+    assert "--key-size-bytes" in error
     if width == "no":
-        assert "integer" in captured.err
+        assert "integer" in error
     elif width is not None:
-        assert "must be 1, 2, 4 or 8" in captured.err
+        assert "must be 1, 2, 4 or 8" in error
 
 
 def test_create_dry_run_renders_resolved_command(

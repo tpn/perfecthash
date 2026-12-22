@@ -24,8 +24,8 @@ main(
 {
     namespace Table = perfecthash::generated::@PROJECT_NAME@;
     std::size_t Rank;
-    constexpr std::uint64_t Expected[] = {
-#include "ProjectedKeys.inc"
+    constexpr Table::original_key_type Expected[] = {
+#include "ExpectedKeys.inc"
     };
 
     static_assert(sizeof(Expected) / sizeof(Expected[0]) ==

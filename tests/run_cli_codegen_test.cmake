@@ -195,19 +195,25 @@ if(CMAKE_HOST_WIN32)
   list(APPEND configure_options "-DCMAKE_POLICY_DEFAULT_CMP0092=NEW")
 endif()
 if(DEFINED TEST_KEY_MODE)
-  # Use one projected fixture for the other languages. Its keys need
-  # the high word and its source is in reverse order with comments.
+  # Compare the narrow and projected outputs against the sorted text.
+  # Only the projected case needs separate BMI2 and GPU execution.
   if(TEST_KEY_MODE STREQUAL "downsized" AND
      table_name MATCHES "_MultiplyShiftRX_" AND TEST_FLAGS MATCHES "--UseFastRange")
-    set(check_projected_text TRUE)
+    set(check_text_outputs TRUE)
     list(APPEND configure_options "-DCHECK_PROJECTED_TEXT=ON")
+  else()
+    list(APPEND configure_options "-DCMAKE_CUDA_COMPILER=NOTFOUND")
+    if(TEST_KEY_MODE STREQUAL "byte" OR TEST_KEY_MODE STREQUAL "short")
+      set(check_text_outputs TRUE)
+    endif()
+  endif()
+  if(check_text_outputs)
+    list(APPEND configure_options "-DCHECK_TEXT_OUTPUTS=ON")
     execute_process(
-      COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/check_projected_text_codegen.py"
+      COMMAND "${TEST_PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/check_text_codegen.py"
               "${input}" "${gen_dir}" "${TEST_CARGO}"
       COMMAND_ERROR_IS_FATAL ANY
     )
-  else()
-    list(APPEND configure_options "-DCMAKE_CUDA_COMPILER=NOTFOUND")
   endif()
   list(FIND flags_list "--IndexOnly" index_only)
   if(NOT index_only EQUAL -1)
@@ -316,7 +322,7 @@ if(TEST_BATCH_ONLY)
   return()
 endif()
 
-if(DEFINED TEST_KEY_MODE AND NOT check_projected_text)
+if(DEFINED TEST_KEY_MODE AND NOT check_text_outputs)
   list(APPEND build_command --target SelfTest OmitKeys CheckUnity
        "Test_${table_name}" "Unity_${table_name}"
        "BenchmarkIndex_${table_name}")
@@ -793,7 +799,7 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "Generated test executable failed with exit code ${result}")
 endif()
 
-if(DEFINED TEST_KEY_MODE AND NOT check_projected_text)
+if(DEFINED TEST_KEY_MODE AND NOT check_text_outputs)
   return()
 endif()
 
@@ -891,7 +897,7 @@ if(NOT cuda_test_path STREQUAL "")
   endif()
 endif()
 
-if(check_projected_text)
+if(check_text_outputs)
   # The independent fixture already exercised Python and optional Rust.
   return()
 endif()
