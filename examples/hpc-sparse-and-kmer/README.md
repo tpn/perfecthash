@@ -60,9 +60,9 @@ requests prefetch automatically when the pilot and remap arrays total
 at least 256 KiB.
 
 With ordinary SVE2 prefetch, the cutoff applies **per call**. Full calls
-and any tail of 64 or more keys use the portable C loop with a 32-key
-lead. Only a final call of 1–63 keys stays native. D32 and exact lookup
-keep the compiled producer on both sides of this cutoff.
+and any tail of 64 or more keys use the portable prefetch loop with a
+32-key lead. Only a final call of 1–63 keys stays native. D32 and exact
+lookup keep the compiled producer on both sides of this cutoff.
 
 ## GPU and external controls
 

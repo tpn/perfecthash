@@ -17,7 +17,7 @@ PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `in
 |---|---|---|---|
 | `PhOnlineJitBackendRawDogJit` *(recommended)* | **Zero** external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
 | `PhOnlineJitBackendLlvmJit` | `PerfectHashLLVM` (LLVM libraries) | Conventional non-bipartite CHM (`And`) with 32-bit or downsized 64-bit keys | Full LLVM IR optimization pipeline and `--JitMaxIsa` target lowering |
-| `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64; falls back gracefully to portable C/pipelined lookup if JIT executable pages are disallowed (e.g., strict W^X sandboxes) |
+| `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64. CompactPilot can use portable lookup if executable pages are unavailable and the request allows fallback. |
 
 ## Vector widths, ISA caps, and software prefetching
 
@@ -67,7 +67,7 @@ call. The 64-key cutoff applies only to ordinary prefetch.
 
 | Operation | 1–63 keys | 64 or more keys |
 |---|---|---|
-| Index with ordinary prefetch | SVE2, one vector ahead | Portable C, 32 keys ahead |
+| Index with ordinary prefetch | SVE2, one vector ahead | Portable prefetch loop, 32 keys ahead |
 | Index with D32 | SVE2 D32 | SVE2 D32 |
 | Exact lookup | Installed SVE2 producer | Installed SVE2 producer |
 
