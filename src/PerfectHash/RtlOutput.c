@@ -1268,8 +1268,6 @@ AppendCsvFieldToCharBuffer(
     SIZE_T Quotes = 0;
 #ifdef PH_WINDOWS
     INT Bytes;
-#else
-    SIZE_T Index;
 #endif
 
     //
@@ -1292,30 +1290,7 @@ AppendCsvFieldToCharBuffer(
         End += Bytes;
     }
 #else
-    for (Index = 0; Index < Count; Index++) {
-        ULONG Code = (ULONG)Source[Index];
-
-        if (Code < 0x80 || Code >= 0xffffff80u) {
-            *End++ = (CHAR)Code;
-            continue;
-        }
-        if ((Code >= 0xd800 && Code <= 0xdfff) || Code > 0x10ffff) {
-            Code = 0xfffd;
-        }
-
-        if (Code < 0x800) {
-            *End++ = (CHAR)(0xc0 | (Code >> 6));
-        } else {
-            if (Code < 0x10000) {
-                *End++ = (CHAR)(0xe0 | (Code >> 12));
-            } else {
-                *End++ = (CHAR)(0xf0 | (Code >> 18));
-                *End++ = (CHAR)(0x80 | ((Code >> 12) & 0x3f));
-            }
-            *End++ = (CHAR)(0x80 | ((Code >> 6) & 0x3f));
-        }
-        *End++ = (CHAR)(0x80 | (Code & 0x3f));
-    }
+    End = AppendPosixString(First, 4 * Count, Source, Count);
 #endif
 
     for (Next = First; Next < End; Next++) {

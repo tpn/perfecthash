@@ -550,7 +550,24 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
       ("ph-csv-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
   ASSERT_TRUE(std::filesystem::create_directory(Root));
   retryDirectory_ = Root;
-  const auto File = Root / "A.txt";
+  auto Directory = Root;
+  auto DirectoryName = Root.wstring();
+#ifndef PH_WINDOWS
+  // Truncating U+0141 to one byte selects the duplicate-key decoy.
+  Directory /= "\xc5\x81";
+  DirectoryName += L"/\u0141";
+  ASSERT_TRUE(std::filesystem::create_directory(Directory));
+  ASSERT_TRUE(std::filesystem::create_directory(Root / "A"));
+  {
+    std::ofstream Decoy(Root / "A" / "A.txt");
+    Decoy << "1\n1\n";
+    ASSERT_TRUE(Decoy.good());
+  }
+#endif
+  const auto File = Directory / "A.txt";
+  auto FileName = DirectoryName;
+  FileName += std::filesystem::path::preferred_separator;
+  FileName += L"A.txt";
   {
     std::ofstream Stream(File);
     Stream << "1\n3\n5\n7\n";
@@ -558,7 +575,10 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
   }
 
   // These are Unicode scalars, independent of the host's narrow locale.
-  const std::wstring Remark = L"--Remark=\u00e9\u0100\U0001f680";
+  const std::wstring Value = L"\u00e9\u0100\U0001f680";
+  const auto Remark = L"--Remark=" + Value;
+  const auto Comment =
+      "// [probe --Remark=" + std::string(Value.size(), '?') + "]";
   const std::string Utf8 = "\xc3\xa9\xc4\x80\xf0\x9f\x9a\x80";
   const auto Suffix = "," + Utf8 + ",\"probe --Remark=" + Utf8 + "\"";
   for (bool Bulk : {false, true}) {
@@ -566,8 +586,8 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
     const auto Output = Root / (Bulk ? "bulk" : "single");
     std::vector<std::wstring> Args = {
         Bulk ? L"PerfectHashBulkCreate" : L"PerfectHashCreate",
-        (Bulk ? Root : File).wstring(), Output.wstring(), L"Chm01",
-        L"MultiplyShiftRX", L"And", L"1", L"--Quiet", L"--NoFileIo", Remark};
+        Bulk ? DirectoryName : FileName, Output.wstring(), L"Chm01",
+        L"MultiplyShiftRX", L"And", L"1", L"--Quiet", Remark};
     if (Bulk) {
       Args.emplace_back(L"--TextKeys");
     }
@@ -587,12 +607,25 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
     Context->Vtbl->Release(Context);
     ASSERT_EQ(S_OK, Result);
 
+    const std::string Table = "A_Chm01_MultiplyShiftRX_And";
+    for (const char *Extension : {".h", ".cpp"}) {
+      std::ifstream Stream(Output / Table / (Table + Extension));
+      std::string Line;
+      while (std::getline(Stream, Line)) {
+        if (Line == Comment) {
+          break;
+        }
+      }
+      EXPECT_EQ(Line, Comment) << Extension;
+    }
+
     ASSERT_TRUE(HasCsvReport(Output));
     for (const auto &Entry : std::filesystem::directory_iterator(Output)) {
       if (Entry.path().extension() == ".csv") {
         std::ifstream Stream(Entry.path(), std::ios::binary);
         std::string Header, Row;
         ASSERT_TRUE(std::getline(Stream, Header) && std::getline(Stream, Row));
+        EXPECT_NE(Row.find(File.u8string()), std::string::npos);
         ASSERT_GE(Row.size(), Suffix.size());
         EXPECT_EQ(Row.substr(Row.size() - Suffix.size()), Suffix);
       }

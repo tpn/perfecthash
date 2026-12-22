@@ -15,6 +15,8 @@ from pathlib import Path
 
 
 E_INVALIDARG = 0x80070057
+PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED = 0x60040082
+PH_E_INVALID_ALGORITHM_ID = 0xE0040207
 PH_E_NUM_KEYS_IS_ZERO = 0xE004020B
 PH_E_KEYS_FILE_SIZE_NOT_MULTIPLE_OF_KEY_SIZE = 0xE004020F
 PH_E_DUPLICATE_KEYS_DETECTED = 0xE0040211
@@ -175,6 +177,10 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     solve(bulk, keys, root / "no-text", "--TextKeys", "--NoFileIo",
           error=PH_E_NO_KEYS_FOUND_IN_DIRECTORY)
     (keys / "A.txt").write_bytes(b"3\n5\n1")
+    solve(bulk, keys, root / "budget", "--TextKeys", "--NoFileIo",
+          "--AttemptsBeforeTableResize=0", "--MaxNumberOfTableResizes=0",
+          "--DisableCsvOutputFile", error_file="A.txt",
+          error=PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED)
     (keys / "B.tXt").write_bytes(b"6\n0x100000006\n9\n3\n10")
     if sys.platform != "win32":
         (keys / "Missing.keys").symlink_to("Absent")
@@ -269,6 +275,14 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         output = root / "long-args"
         output.mkdir()
         for exe, path in ((bulk, keys), (create, keys / "A.txt")):
+            # UTF-8 bytes preceding an ID are not numeric whitespace.
+            args = [exe, path, output, "\u00e91", "MultiplyShiftR", "And",
+                    "1", "--Quiet", "--NoFileIo"]
+            if exe == bulk:
+                args.append("--TextKeys")
+            result = subprocess.run(args, timeout=60, capture_output=True)
+            if result.returncode != (PH_E_INVALID_ALGORITHM_ID & 0xff):
+                raise AssertionError(f"{exe} accepted a malformed algorithm ID")
             for index in (1, 2, 3, 7, "combined"):
                 args = [exe, path, output, "Chm01", "MultiplyShiftR", "And",
                         "1", "--Quiet", "--NoFileIo"]

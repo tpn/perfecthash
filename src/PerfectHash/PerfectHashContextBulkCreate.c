@@ -333,8 +333,7 @@ CompareTextKeysStems(
 }
 
 //
-// Windows supplies UTF-16 names. The POSIX compatibility layer widens
-// the original filename bytes individually, so narrow them back.
+// Use the same path encoding as the CSV and the POSIX file APIs.
 //
 
 static
@@ -365,9 +364,10 @@ AppendBulkKeysPath(
         Output += Bytes;
     }
 #else
-    if (wcslen(Path) <= (SIZE_T)(Limit - Output)) {
-        OUTPUT_WSTR_FAST(Path);
-    }
+    Output = AppendPosixString(Output,
+                              (SIZE_T)(Limit - Output),
+                              Path,
+                              wcslen(Path));
 #endif
     return Output;
 }
@@ -1274,7 +1274,7 @@ Return Value:
 
     ReleaseKeys:
 
-        if (FAILED(Result) && Result != PH_E_CTRL_C_PRESSED) {
+        if (Result != S_OK && Result != PH_E_CTRL_C_PRESSED) {
             PCHAR Output;
             PCHAR Limit = RowBuffer + RowBufferSize - 1;
 

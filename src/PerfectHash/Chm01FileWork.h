@@ -37,7 +37,7 @@ OutputCommandLineComment(
             Byte = '?';
         }
 #else
-        if ((ULONG)*CommandLine > 0x7e && (ULONG)*CommandLine < 0xffffff80u) {
+        if (*CommandLine > 0x7e && !IsEscapedPosixByte((ULONG)*CommandLine)) {
             Byte = '?';
         }
 #endif

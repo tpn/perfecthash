@@ -30,19 +30,72 @@ Abstract:
 
 #define GetSystemAllocationGranularity() (max(getpagesize(), 65536))
 
-//
-// Sign-extend POSIX input bytes on both signed- and unsigned-char hosts.
-// Values above ASCII then lie outside the Unicode scalar range. This
-// lets CSV output distinguish the original bytes from native wide input.
-//
-
 static
 WCHAR
 WidenPosixByte(
-    _In_ CHAR Byte
+    _In_ CHAR Character
     )
 {
-    return (WCHAR)(signed char)Byte;
+    BYTE Value = (BYTE)Character;
+
+    return (WCHAR)(Value < 0x80 ? Value : 0xdc00 | Value);
+}
+
+//
+// Decode escaped bytes and encode native wide input as UTF-8. The
+// caller reserves four bytes per character, except for diagnostics
+// which can retry with just the filename if the full path won't fit.
+//
+
+PCHAR
+AppendPosixString(
+    _Out_writes_bytes_(Capacity) PCHAR Output,
+    _In_ SIZE_T Capacity,
+    _In_reads_(Count) PCWSTR Source,
+    _In_ SIZE_T Count
+    )
+{
+    SIZE_T Index;
+    SIZE_T Width;
+    PCHAR End = Output;
+
+    for (Index = 0; Index < Count; Index++) {
+        ULONG Code = (ULONG)Source[Index];
+
+        if (IsEscapedPosixByte(Code)) {
+            Width = 1;
+        } else {
+            if ((Code >= 0xd800 && Code <= 0xdfff) || Code > 0x10ffff) {
+                Code = 0xfffd;
+            }
+            Width = (Code < 0x80 ? 1 :
+                     Code < 0x800 ? 2 :
+                     Code < 0x10000 ? 3 : 4);
+        }
+        if (Width > Capacity) {
+            return Output;
+        }
+        Capacity -= Width;
+
+        if (Width == 1) {
+            *End++ = (CHAR)Code;
+            continue;
+        }
+        if (Width == 2) {
+            *End++ = (CHAR)(0xc0 | (Code >> 6));
+        } else {
+            if (Width == 3) {
+                *End++ = (CHAR)(0xe0 | (Code >> 12));
+            } else {
+                *End++ = (CHAR)(0xf0 | (Code >> 18));
+                *End++ = (CHAR)(0x80 | ((Code >> 12) & 0x3f));
+            }
+            *End++ = (CHAR)(0x80 | ((Code >> 6) & 0x3f));
+        }
+        *End++ = (CHAR)(0x80 | (Code & 0x3f));
+    }
+
+    return End;
 }
 
 PSTR
@@ -50,24 +103,24 @@ CreateStringFromWide(
     _In_ PCWSTR WideString
     )
 {
-    INT Index;
-    PCHAR Char;
     PSTR String;
-    PWCHAR Wide;
+    PCHAR End;
     SIZE_T Count;
 
-    Count = wcslen(WideString) + 1;
-    String = (PSTR)calloc(1, Count);
+    Count = wcslen(WideString);
+    if (Count > (SIZE_MAX - 1) / 4) {
+        SetLastError(ENOMEM);
+        return NULL;
+    }
+
+    String = (PSTR)malloc(4 * Count + 1);
     if (!String) {
         SetLastError(ENOMEM);
         return NULL;
     }
 
-    Char = String;
-    Wide = (PWCHAR)WideString;
-    for (Index = 0; Index < Count; Index++) {
-        *Char++ = *Wide++;
-    }
+    End = AppendPosixString(String, 4 * Count, WideString, Count);
+    *End = '\0';
 
     return String;
 }
