@@ -105,10 +105,15 @@ PhSaturatesOrbit(
     return (++Counts[Zeros] == (1ULL << (HighBit - Zeros)));
 }
 
+//
+// Each set bit identifies a complete class by its lowest set bit.
+// The lowest bit of the mask identifies the largest complete class.
+//
+
 static
 inline
-ULONG
-PhLargestCompleteOrbit(
+ULONGLONG
+PhCompleteOrbitMask(
     _In_ const VOID *Array,
     _In_ ULONGLONG Count,
     _In_ BOOLEAN Native
@@ -117,21 +122,17 @@ PhLargestCompleteOrbit(
     ULONGLONG Index;
     ULONG Counts[64] = { 0 };
     ULONG HighBit = Native ? 63 : 31;
-    ULONG Largest = 0;
+    ULONGLONG Mask = 0;
     ULONGLONG Key;
 
     for (Index = 0; Index < Count; Index++) {
         Key = Native ? ((const ULONGLONG *)Array)[Index] :
                        ((const ULONG *)Array)[Index];
         if (PhSaturatesOrbit(Key, HighBit, Counts)) {
-            ULONG Size = Counts[PhTrailingZeros64NonZero(Key)];
-
-            if (Size > Largest) {
-                Largest = Size;
-            }
+            Mask |= Key & (0ULL - Key);
         }
     }
-    return Largest;
+    return Mask;
 }
 
 #endif // PH_CUDA

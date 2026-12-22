@@ -42,7 +42,7 @@ if(CHECK_PROJECTED_TEXT)
   string(APPEND callers "$<TARGET_FILE:CheckProjected>\n")
 endif()
 if(CHECK_MIXED_HEADERS)
-  # Test both header orders against the generated libraries. Keep
+  # Test the include orders against the generated libraries. Keep
   # their DLLs beside the callers for the Windows loader.
   get_filename_component(full_dir "../${TEST_FULL_TABLE}" ABSOLUTE)
   get_filename_component(native_dir "../${TEST_NATIVE_TABLE}_Native64" ABSOLUTE)
@@ -59,9 +59,14 @@ if(CHECK_MIXED_HEADERS)
   set_source_files_properties("${PROJECT_NAME}.cpp" PROPERTIES
       COMPILE_DEFINITIONS "CPH_INDEX_ONLY="
       COMPILE_OPTIONS "${redefinition_error}")
-  foreach(target CheckBsearch CheckFullFirst)
+  foreach(target CheckBsearch CheckFullFirst CheckTypesFirst)
     add_executable(${target} "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c"
                    "${PROJECT_NAME}_Keys.c")
+    # Inline callers on Windows need definitions for the table arrays.
+    if(WIN32)
+      target_sources(${target} PRIVATE "${PROJECT_NAME}_TableData.c"
+          "${native_dir}/${TEST_NATIVE_TABLE}_TableData.c")
+    endif()
     target_compile_definitions(${target} PRIVATE CHECK_INDEX_ONLY)
     target_include_directories(${target} PRIVATE "${full_dir}" "${native_dir}")
     target_link_libraries(${target} PRIVATE
@@ -70,5 +75,6 @@ if(CHECK_MIXED_HEADERS)
     string(APPEND callers "$<TARGET_FILE:${target}>\n")
   endforeach()
   target_compile_definitions(CheckFullFirst PRIVATE FULL_FIRST)
+  target_compile_definitions(CheckTypesFirst PRIVATE TYPES_FIRST)
 endif()
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/unity-$<CONFIG>.txt" CONTENT "${callers}")

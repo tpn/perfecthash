@@ -306,7 +306,7 @@ if(DEFINED TEST_KEY_MODE AND NOT check_projected_text)
   if(index_only EQUAL -1)
     list(APPEND build_command "BenchmarkFull_${table_name}")
   else()
-    list(APPEND build_command CheckBsearch CheckFullFirst)
+    list(APPEND build_command CheckBsearch CheckFullFirst CheckTypesFirst)
   endif()
 endif()
 
@@ -839,6 +839,25 @@ endforeach()
 if(TEST_CUDA_CACHE AND cuda_test_path STREQUAL "")
   message(FATAL_ERROR "Missing generated CUDA test for ${table_name}")
 endif()
+if(NOT cuda_test_path STREQUAL "")
+  # Toolkit-only hosts can compile the generated test and verify its
+  # embedded keys. Only run the kernels when the driver sees a device.
+  execute_process(
+    COMMAND "${TEST_PYTHON}" -B -c [=[
+from check_cuda_device_selection import visible_devices
+raise SystemExit(0 if visible_devices() else 77)
+]=]
+    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+    RESULT_VARIABLE probe
+  )
+  if(probe EQUAL 77)
+    message(STATUS "No visible CUDA device, skipping generated GPU execution")
+    set(cuda_test_path "")
+  elseif(NOT probe EQUAL 0)
+    message(FATAL_ERROR "CUDA device probe failed (${probe})")
+  endif()
+endif()
+
 if(NOT cuda_test_path STREQUAL "")
   execute_process(
     COMMAND "${cuda_test_path}"

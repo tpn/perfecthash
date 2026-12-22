@@ -57,12 +57,6 @@ PrepareCHeaderTypesFileChm01(
                "Auto-generated.\n//\n\n"
                "#pragma once\n\n");
 
-    if (IsIndexOnly(Table)) {
-        OUTPUT_RAW("#ifndef CPH_INDEX_ONLY\n"
-                   "#define CPH_INDEX_ONLY 1\n"
-                   "#endif\n\n");
-    }
-
     //
     // Write the pre glue.
     //

@@ -491,6 +491,51 @@ PhHasTransformedOrbit(
 }
 
 //
+// The odd leg permutes the complete class. Losing its top bit gives
+// duplicate edges on both layouts. With fewer vertices than keys on
+// that leg, each leg supplies at most half as many vertices as edges.
+//
+// In a shared bank a compensating shift places all even endpoints
+// among the odd ones. When the odd leg fills its range, also test
+// whether the even products fit in that range or vanish entirely
+// during multiplication or masking.
+//
+
+static
+BOOLEAN
+PhPairedKeysForceCycle(
+    _In_ ULONG Keys,
+    _In_ ULONG OddCount,
+    _In_ ULONG EvenCount,
+    _In_ ULONG EvenShift,
+    _In_ ULONG Mask,
+    _In_ BOOLEAN Split
+    )
+{
+    ULONGLONG OddRange = 1ULL << (32 - OddCount);
+    ULONGLONG EvenRange = 1ULL << (32 - EvenCount);
+    ULONGLONG Scale = 1ULL << EvenShift;
+    ULONGLONG LowestBit;
+
+    if (OddRange > Mask + 1ULL || OddRange < Keys) {
+        return TRUE;
+    }
+    if (Split) {
+        return FALSE;
+    }
+    if (Keys >= Scale && EvenCount == OddCount + EvenShift) {
+        return TRUE;
+    }
+    if (OddRange != Keys) {
+        return FALSE;
+    }
+
+    LowestBit = (EvenRange * Scale) / (2ULL * Keys);
+    return (Keys < Scale || EvenRange <= Keys || Mask + 1ULL == Keys ||
+            LowestBit > Mask);
+}
+
+//
 // A complete trailing-zero class forces a cycle when both products
 // cover the same set and the remaining transforms are identical.
 // Leave the ordinary graph available when the seed search can break
@@ -529,6 +574,7 @@ PhSeedsForceCycle(
     CHM01_NATIVE_HASH NativeHash;
     BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
     BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
+    ULONGLONG PermutedClasses = 0;
     ULONG PairedKeys = 0;
     ULONG EvenShift = 0;
     ULARGE_INTEGER Pair;
@@ -696,13 +742,45 @@ PhSeedsForceCycle(
     // and native keys only when the seed constraints make it relevant.
     //
 
-    if (!Split && !Keys->State.HasNewProjection &&
-        HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
-        (BothOdd || (NormalizedOnly && TwoMultiplies))) {
+    if ((HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
+         Rotate || (TwoMultiplies && Values[3] && Values[4])) &&
+        ((Values[0] == 0) != (Values[1] == 0)) &&
+        !((Values[0] | Values[1]) & 1u) &&
+        (!Keys->State.HasNewProjection || HasCompleteOrbit)) {
+        ULONG HighBit = Native ? 63 : 31;
+        ULONGLONG Classes;
+
+        //
+        // A complete class with at least two keys contains a pair
+        // differing only in the top bit. One pinned even multiplier
+        // collapses that pair. The other initial multiplier must
+        // remain odd on raw draws to keep the edges distinct.
+        //
+
+        Classes = PhCompleteOrbitMask(Keys->KeyArrayBaseAddress,
+                                      Keys->NumberOfKeys.LowPart,
+                                      Native);
+        if (Classes & ~(1ULL << HighBit)) {
+            ULONG LowBit = PhTrailingZeros64NonZero(Classes);
+
+            EvenShift = PhTrailingZeros32NonZero(Values[0] | Values[1]);
+            PairedKeys = 1u << (HighBit - LowBit);
+
+            //
+            // If the even product is constant on a complete class,
+            // permuting the other leg leaves the whole set of edges
+            // unchanged. Include these edges in the fixed-edge scan.
+            //
+
+            PermutedClasses = Classes & (~0ULL << (HighBit - EvenShift));
+        }
+    } else if (!Split && !Keys->State.HasNewProjection &&
+               HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
+               (BothOdd || (NormalizedOnly && TwoMultiplies))) {
         HasCompleteOrbit = (
-            PhLargestCompleteOrbit(Keys->KeyArrayBaseAddress,
-                                   Keys->NumberOfKeys.LowPart,
-                                   Native) != 0
+            PhCompleteOrbitMask(Keys->KeyArrayBaseAddress,
+                                Keys->NumberOfKeys.LowPart,
+                                Native) != 0
         );
     }
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
@@ -730,7 +808,7 @@ PhSeedsForceCycle(
                                   Values,
                                   TwoMultiplies,
                                   XorShift,
-                                  NormalizedOnly)) {
+                                  NormalizedOnly || PairedKeys > 1)) {
             return TRUE;
         }
 
@@ -771,27 +849,12 @@ PhSeedsForceCycle(
     }
 
     //
-    // Use an odd representative only for products whose selected
-    // bits cannot change under any permitted initial multiplier.
+    // Use an odd representative when the selected bits or the
+    // complete set of edges cannot change on a successful draw.
     //
 
     FirstFree = (!FirstErased && !Values[0]);
     SecondFree = (!SecondErased && !Values[1]);
-    //
-    // With one pinned even multiplier a complete class of at least
-    // two keys contains a pair differing only in the top bit. The
-    // other multiplier must be odd or both edges are identical.
-    // Retain the largest class for the independent shift trials.
-    //
-
-    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
-        FirstFree != SecondFree && !((Values[0] | Values[1]) & 1u) &&
-        (!Keys->State.HasNewProjection || HasCompleteOrbit)) {
-        EvenShift = PhTrailingZeros32NonZero(Values[0] | Values[1]);
-        PairedKeys = PhLargestCompleteOrbit(Keys->KeyArrayBaseAddress,
-                                             Keys->NumberOfKeys.LowPart,
-                                             Native);
-    }
 
     if (FirstFree || SecondFree) {
         if (TwoMultiplies) {
@@ -1008,32 +1071,14 @@ PhSeedsForceCycle(
                     ULONG Max2 = TrialMask & (~0u >> Shift2);
                     ULONGLONG Vertices;
 
-                    //
-                    // An even product covers at most half the class.
-                    // If the other leg also loses the top bit or has
-                    // fewer vertices than keys, neither layout works.
-                    // In a common bank a compensating shift makes the
-                    // even leg a subset of the odd leg. If the even
-                    // factor erases the class entirely, zero overlaps
-                    // only when the odd leg covers the whole range.
-                    //
-
-                    if (PairedKeys > 1) {
-                        ULONG OddCount = FirstFree ? Shift1 : Shift2;
-                        ULONG EvenCount = FirstFree ? Shift2 : Shift1;
-                        ULONG Scale = 1u << EvenShift;
-                        ULONGLONG RangeSize = 1ULL << (32 - OddCount);
-
-                        if (RangeSize > TrialMask + 1ULL ||
-                            RangeSize < PairedKeys) {
-                            continue;
-                        }
-                        if (!Split &&
-                            ((PairedKeys >= Scale &&
-                              EvenCount == OddCount + EvenShift) ||
-                             (PairedKeys < Scale && RangeSize == PairedKeys))) {
-                            continue;
-                        }
+                    if (PairedKeys > 1 &&
+                        PhPairedKeysForceCycle(PairedKeys,
+                                               FirstFree ? Shift1 : Shift2,
+                                               FirstFree ? Shift2 : Shift1,
+                                               EvenShift,
+                                               TrialMask,
+                                               Split)) {
+                        continue;
                     }
 
                     //
@@ -1120,8 +1165,9 @@ ScanEdges:
                 // Native R and RX always consume the entire Key.
                 //
 
-                if ((!Key || Lowest > VariableBits) &&
-                    !(Lowest & VariableClasses) &&
+                if (((Lowest & PermutedClasses) ||
+                     ((!Key || Lowest > VariableBits) &&
+                      !(Lowest & VariableClasses))) &&
                     (FirstPinned ||
                      PhFinalProductIsFixed(Word * Values[0],
                                            FirstShift,

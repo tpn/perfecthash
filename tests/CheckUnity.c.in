@@ -40,9 +40,15 @@ main(void)
 
 #elif defined(CHECK_INDEX_ONLY)
 
-#ifdef FULL_FIRST
+#if defined(FULL_FIRST)
 #include "@TEST_NATIVE_TABLE@.h"
 #include "@TEST_FULL_TABLE@.h"
+#elif defined(TYPES_FIRST)
+#include "@PROJECT_NAME@_Types.h"
+#include "@TEST_NATIVE_TABLE@.h"
+#ifdef CPH_INDEX_ONLY
+#error The native table inherited index-only mode
+#endif
 #else
 //
 // Existing callers can define this switch without a value.
@@ -55,6 +61,14 @@ main(void)
 #if !defined(CPH_INDEX_ONLY) || !defined(CPH_HAS_KEYS)
 #error Expected an index-only table with keys
 #endif
+
+//
+// Capture both aliases before another header rebinds them. In the
+// TYPES_FIRST case the projected types header was already included.
+//
+
+typedef CPHDKEY PROJECTED_KEY;
+typedef PCPHDKEY PPROJECTED_KEY;
 
 #ifndef FULL_FIRST
 #include "@TEST_FULL_TABLE@.h"
@@ -71,7 +85,9 @@ main(void)
     CPHINDEX Index;
     CPHKEY Key;
 
-    if (sizeof(@INDEX_UPPER@_DOWNSIZE_KEY(0)) != sizeof(ULONG) ||
+    if (sizeof(PROJECTED_KEY) != sizeof(ULONG) ||
+        sizeof(*(PPROJECTED_KEY)0) != sizeof(ULONG) ||
+        sizeof(@INDEX_UPPER@_DOWNSIZE_KEY(0)) != sizeof(ULONG) ||
         sizeof(@NATIVE_UPPER@_DOWNSIZE_KEY(0)) != sizeof(ULONGLONG)) {
         return 4;
     }
@@ -82,7 +98,9 @@ main(void)
         Key = @PROJECT_NAME@_Keys[Index];
         if (IndexBsearch(Key) != Index ||
             CompiledPerfectHash_@PROJECT_NAME@_Index(Key) != Index ||
-            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Index(Key) != Index) {
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Index(Key) != Index ||
+            CompiledPerfectHash_@PROJECT_NAME@_IndexInline(Key) != Index ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_IndexInline(Key) != Index) {
             return 1;
         }
 

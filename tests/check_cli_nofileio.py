@@ -293,6 +293,28 @@ with tempfile.TemporaryDirectory() as tmp:
           "--Seeds=1,1,0x012000", "--GraphImpl=1", "--FixedAttempts=1",
           hash_name="Mulshrolate4RX", expected_draws=(1, 1))
 
+    # A pinned multiplier maps both keys to the same endpoint.
+    # The free leg permutes a two-element subset of a larger class.
+    for name, suffix in (("Mulshrolate2RX", ""), ("Mulshrolate4RX", ",1,1")):
+        for seeds in ("0,2,0x020100", "2,0,0x010200"):
+            solve(create, orbit, root / f"rotate-{name}-{seeds}", "--NoFileIo",
+                  f"--Seeds={seeds}{suffix}", "--MaxAttempts=1",
+                  hash_name=name, expected_draws=(1, 1))
+        solve(create, orbit, root / f"distinct-{name}", "--NoFileIo",
+              f"--Seeds=0,2,0x030100{suffix}", "--GraphImpl=1",
+              "--MaxAttempts=1", hash_name=name, expected_draws=(1, 1))
+
+    for flag in ("--MaxAttempts=2", "--MinAttempts=1"):
+        solve(create, orbit, root / f"conflict-{flag}", "--NoFileIo",
+              "--FixedAttempts=1", flag, expected_error=0xE00403CA)
+
+    # An even initial factor on either leg forces the opposite one
+    # to be odd, including after raw draws become available.
+    for seeds in ("0,2,0x01011c,2,1", "2,0,0x01011c,1,2"):
+        solve(create, orbit, root / f"raw-pair-{seeds}", "--NoFileIo",
+              f"--Seeds={seeds}", "--MaxNumberOfTableResizes=0",
+              hash_name="Mulshrolate4RX", expected_draws=(1, 1))
+
     # An even product compensates for the extra shift. An odd
     # opposite leg includes the fixed endpoint, and two even factors
     # would create parallel edges. Check both orders and key widths.
@@ -300,7 +322,8 @@ with tempfile.TemporaryDirectory() as tmp:
         high = 1 << (width - 2)
         orbit.write_text(f"{high:#x}\n{3 * high:#x}\n")
         native = ["--DisableImplicitKeyDownsizing"] if width == 64 else []
-        for seeds in ("2,0,0x1e1f", "0,2,0x1f1e", "4,0,0x1f1e"):
+        for seeds in ("2,0,0x1e1f", "0,2,0x1f1e", "4,0,0x1f1e",
+                      "2,0,0x1f01", "0,2,0x011f"):
             solve(create, orbit, root / f"scaled-{width}-{seeds}",
                   "--NoFileIo", *native, f"--Seeds={seeds}",
                   "--MaxNumberOfTableResizes=0", "--FixedAttempts=1",

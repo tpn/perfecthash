@@ -282,6 +282,20 @@ PrepareCHeaderFileChm01(
                "#undef DECLARE_INTERLOCKED_INCREMENT_ROUTINE\n"
                "#endif\n\n");
 
+    //
+    // The caller may have included this table's _Types.h before another
+    // table.  Its pragma once will skip the typedef bindings on re-entry.
+    // Select the working width and index-only mode here for this table.
+    //
+
+    OUTPUT_RAW("#undef CPHDKEY\n"
+               "#undef PCPHDKEY\n"
+               "#define CPHDKEY CPHDKEY_");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("\n#define PCPHDKEY PCPHDKEY_");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("\n\n");
+
     if (IsIndexOnly(Table)) {
         OUTPUT_RAW("#ifndef CPH_INDEX_ONLY\n"
                    "#define CPH_INDEX_ONLY 1\n"
