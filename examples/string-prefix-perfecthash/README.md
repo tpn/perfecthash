@@ -15,7 +15,8 @@ cmake --build build-online --config Release
 ctest --test-dir build-online -C Release -R phstring --output-on-failure
 cmake --install build-online --config Release --prefix "$PWD/sdk"
 cmake -S examples/string-prefix-perfecthash -B build-strings \
-    -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CONFIGURATION_TYPES=Release
 cmake --build build-strings --config Release
 ctest --test-dir build-strings -C Release --output-on-failure
 ```

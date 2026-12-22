@@ -30,6 +30,17 @@ Abstract:
 extern "C" int TestPhDictC(void);
 
 #ifdef PH_DICT_TEST_RETRY
+static bool FailOpen;
+extern "C" int32_t __real_PhOnlineJitOpen(PH_ONLINE_JIT_CONTEXT **);
+extern "C" int32_t __wrap_PhOnlineJitOpen(PH_ONLINE_JIT_CONTEXT **Context)
+{
+    if (FailOpen) {
+        *Context = nullptr;
+        return PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY;
+    }
+    return __real_PhOnlineJitOpen(Context);
+}
+
 // Inject a partial failure in the second compiled block only. Use the
 // actual batch routine for the preceding block and subsequent queries.
 static bool TestRetry;
@@ -479,6 +490,19 @@ int main() try
 {
     CHECK(TestPhDictC() == 0);
     CheckLegacy();
+#ifdef PH_DICT_TEST_RETRY
+    {
+        const uint32_t Keys[] = {7, 23, 42};
+        auto Dict = PhDict::Build(Keys, 3);
+        PH_DICT *Bad = Dict.Get();
+        FailOpen = true;
+        CHECK(PhDictBuild32(Keys, nullptr, 3, PH_DICT_LAYOUT_SPLIT, &Bad) ==
+              PH_DICT_NO_MEMORY && !Bad);
+        CHECK(PhDictCompile(Dict.Get()) == PH_DICT_NO_MEMORY);
+        CHECK(Dict.Find(uint32_t{42}) == 2);
+        FailOpen = false;
+    }
+#endif
     // A 64-bit solver input retains its width even when all high words are zero.
     CheckImportAndD32<uint64_t>({0, 1, 42, UINT32_MAX});
 

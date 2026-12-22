@@ -12,6 +12,6 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_definitions(perfecthash_phdict_tests PRIVATE PH_DICT_TEST_RETRY)
     target_link_options(perfecthash_phdict_tests PRIVATE
-        "LINKER:--wrap=PhOnlineJitIndex64Batch")
+        "LINKER:--wrap=PhOnlineJitIndex64Batch" "LINKER:--wrap=PhOnlineJitOpen")
 endif()
 add_test(NAME perfecthash.phdict COMMAND perfecthash_phdict_tests)

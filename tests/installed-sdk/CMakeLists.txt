@@ -5,6 +5,19 @@ cmake_minimum_required(VERSION 3.20)
 project(InstalledSDK LANGUAGES C)
 enable_testing()
 
+function(stage_sdk_runtime first)
+    if(WIN32)
+        add_custom_target(installed-sdk-runtime
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${first}>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
+                "$<TARGET_FILE_DIR:${first}>" VERBATIM)
+        foreach(client IN LISTS ARGV)
+            add_dependencies(${client} installed-sdk-runtime)
+        endforeach()
+    endif()
+endfunction()
+
 if(NOT CMAKE_CXX_COMPILER_LOADED)
     find_package(PhString CONFIG QUIET)
     if(PhString_FOUND OR NOT PhString_NOT_FOUND_MESSAGE MATCHES "Enable C")
@@ -15,10 +28,18 @@ if(NOT CMAKE_CXX_COMPILER_LOADED)
         add_executable(dictionary-c ../PhDict/TestC.c)
         target_compile_definitions(dictionary-c PRIVATE PH_DICT_STANDALONE)
         target_link_libraries(dictionary-c PRIVATE PerfectHash::PhDict)
+        stage_sdk_runtime(dictionary-c)
         add_test(NAME dictionary-c COMMAND dictionary-c)
         return()
     endif()
     enable_language(CXX)
+
+    # PhString should find the SDK next to it even with an older package
+    # earlier in the search path.
+    set(other "${CMAKE_CURRENT_BINARY_DIR}/other")
+    file(WRITE "${other}/lib/cmake/PerfectHash/PerfectHashConfig.cmake"
+        [[message(FATAL_ERROR "PhString selected an unrelated SDK")]])
+    list(PREPEND CMAKE_PREFIX_PATH "${other}")
 endif()
 
 # Exercise compatibility discovery first in a standalone build.
@@ -48,12 +69,4 @@ foreach(sdk PhString PhDict)
     add_test(NAME installed-${sdk} COMMAND installed-${sdk})
 endforeach()
 
-if(WIN32)
-    add_custom_target(installed-sdk-runtime
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:installed-PhDict>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
-            "$<TARGET_FILE_DIR:installed-PhDict>" VERBATIM)
-    add_dependencies(installed-PhString installed-sdk-runtime)
-    add_dependencies(installed-PhDict installed-sdk-runtime)
-endif()
+stage_sdk_runtime(installed-PhDict installed-PhString)

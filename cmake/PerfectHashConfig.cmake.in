@@ -8,7 +8,14 @@ if(TARGET PerfectHash::PerfectHashOnlineCoreStatic AND NOT MSVC)
 endif()
 
 if(NOT TARGET PhString::PhString)
-    add_library(PhString::PhString ALIAS PerfectHash::PhString)
+    if(CMAKE_VERSION VERSION_LESS 3.18)
+        # Older consumers cannot alias a non-global imported target.
+        add_library(PhString::PhString INTERFACE IMPORTED)
+        set_property(TARGET PhString::PhString PROPERTY
+            INTERFACE_LINK_LIBRARIES PerfectHash::PhString)
+    else()
+        add_library(PhString::PhString ALIAS PerfectHash::PhString)
+    endif()
 endif()
 
 # A Debug consumer cannot safely link a Release MSVC static archive.
