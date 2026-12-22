@@ -18,18 +18,26 @@ def check(archive, name, data):
         raise SystemExit(f"{archive}: incorrect {name}")
 
 
-def member(archive, names, name):
+def members(archive, names):
     # Native archives and sdists have a single top-level directory.
     pattern = "*.dist-info/licenses" if archive.suffix == ".whl" else "*"
     depth = len(PurePosixPath(pattern).parts) + 1
-    matches = []
+    entries = {}
+    parents = set()
     for entry in names:
         path = PurePosixPath(entry.replace("\\", "/"))
-        if len(path.parts) == depth and path.match(f"{pattern}/{name}"):
-            matches.append(entry)
-    if len(matches) != 1:
-        raise SystemExit(f"{archive}: expected one {pattern}/{name}, got {matches}")
-    return matches[0]
+        if path.name not in NOTICES or len(path.parts) != depth:
+            continue
+        if path.parent.match(pattern):
+            if path.name in entries:
+                raise SystemExit(f"{archive}: duplicate {path.name}")
+            entries[path.name] = entry
+            parents.add(path.parent)
+    if len(parents) != 1 or entries.keys() != set(NOTICES):
+        raise SystemExit(
+            f"{archive}: expected both license files together in {pattern}"
+        )
+    return entries.items()
 
 
 def verify(archive):
@@ -47,16 +55,11 @@ def verify(archive):
                 )
     elif archive.suffix in (".whl", ".zip"):
         with zipfile.ZipFile(archive) as package:
-            for name in NOTICES:
-                check(
-                    archive,
-                    name,
-                    package.read(member(archive, package.namelist(), name)),
-                )
+            for name, entry in members(archive, package.namelist()):
+                check(archive, name, package.read(entry))
     elif archive.name.endswith(".tar.gz"):
         with tarfile.open(archive) as package:
-            for name in NOTICES:
-                entry = member(archive, package.getnames(), name)
+            for name, entry in members(archive, package.getnames()):
                 with package.extractfile(entry) as stream:
                     check(archive, name, stream.read())
     else:

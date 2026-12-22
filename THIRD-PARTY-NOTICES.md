@@ -103,7 +103,7 @@ remote interaction with modified programs.
 
 - [SQLite 3.51.2](https://www.sqlite.org/2026/sqlite-amalgamation-3510200.zip)
   in `examples/sqlite-online-jit/sqlite/` includes `sqlite3.c`, `sqlite3.h`
-  and `sqlite3ext.h`. See [VERSION.txt](examples/sqlite-online-jit/sqlite/VERSION.txt).
+  and `sqlite3ext.h`. See [VERSION.txt](https://github.com/tpn/perfecthash/blob/main/examples/sqlite-online-jit/sqlite/VERSION.txt).
   The authors [dedicated the code to the public domain](https://sqlite.org/copyright.html).
   It can be used, modified and redistributed for any purpose.
 - [Portable Snippets](https://github.com/nemequ/portable-snippets/blob/master/debug-trap/debug-trap.h)
@@ -199,7 +199,7 @@ before redistributing these combinations, particularly Pomicons.
   Its C2PA metadata identifies ChatGPT and GPT-4o. No separate copyright
   or license is recorded for this image.
 - `data/mshtml-37209.keys` and `data/mshtml-37209.txt` contain numeric
-  keys. The [sample notebook](notebooks/Scratch%201%20-%20Sample%20Key%20Generation.ipynb)
+  keys. The [sample notebook](https://github.com/tpn/perfecthash/blob/main/notebooks/Scratch%201%20-%20Sample%20Key%20Generation.ipynb)
   adds random offsets to values from `mshtml.txt`. The text and binary
   fixtures encode the same 37,209 integers and carry no separate license
   notice. The [historical Windows extractor](https://github.com/tpn/perfecthash/blob/186aa3f013e4af6a492839435ff7539f2763e52b/python/perfecthash/commands.py#L49-L100)

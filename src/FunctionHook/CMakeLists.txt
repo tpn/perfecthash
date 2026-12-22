@@ -6,7 +6,9 @@ if(WIN32)
     add_library(FunctionHookAsm OBJECT "_penter_x64.asm")
     target_include_directories(FunctionHookAsm PRIVATE
         "${PERFECTHASH_ROOT_DIR}/include/PerfectHash")
+    # Both assembler languages claim .asm when NASM is enabled later.
     set_source_files_properties(_penter_x64.asm PROPERTIES
+        LANGUAGE ASM_MASM
         OBJECT_DEPENDS "${PERFECTHASH_MASM_INCLUDES}")
 endif()
 

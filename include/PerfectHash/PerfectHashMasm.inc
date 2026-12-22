@@ -15,7 +15,10 @@ PAGE_SIZE equ 4096
 
 ;
 ; Each RawDog object contains one NoPad routine.  The JIT extracts the
-; entire .text$mn$00 section and enters it at byte zero.
+; entire .text$mn$00 section and enters it at byte zero.  These objects
+; supply code bytes only.  Object unwind records cannot cover a copy in
+; JIT memory.  Templates that adjust RSP need runtime unwind support
+; there, independent of the statically linked procedures below.
 ;
 
 PH_BEGIN_CODE macro SectionName
@@ -25,9 +28,9 @@ PH_BEGIN_CODE macro SectionName
 SectionName segment align(16) alias('.text$mn$00') 'CODE'
         endm
 
-LEAF_ENTRY macro Routine, SectionName, Padding
+LEAF_ENTRY macro Routine, SectionName, OmitPadding
         PH_BEGIN_CODE SectionName
-        ifb <Padding>
+        ifb <OmitPadding>
         align 16
         endif
 Routine proc

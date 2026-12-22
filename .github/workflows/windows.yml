@@ -39,6 +39,13 @@ jobs:
         run: |
           $nasm = (Get-Command nasm.exe -ErrorAction Stop).Source
           cmake --preset ninja-multi "-DPERFECTHASH_NASM_EXECUTABLE=$nasm"
+      - name: Build the MASM hook alongside NASM
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $nasm = (Get-Command nasm.exe -ErrorAction Stop).Source
+          cmake --preset ninja-multi -B build-hook "-DPERFECTHASH_NASM_EXECUTABLE=$nasm" -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_TESTS=OFF
+          cmake --build build-hook --config Release --target FunctionHook PerfectHashAsm --parallel
       - name: Build (Release)
         run: cmake --build --preset ninja-release --parallel
       - name: Test (Release)
@@ -144,6 +151,22 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+      - name: Reject WDK assembly dependencies
+        shell: bash
+        run: |
+          if git grep -inE '(ksamd64|kxamd64|macamd64)\.inc' -- '*.asm' '*.inc' '*.cmake' '*CMakeLists.txt' '*.props' '*.vcxproj'; then
+            exit 1
+          else
+            test "$?" = 1
+          fi
+      - name: Assemble the Visual Studio project sources
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $toolset = if ([version]$env:VisualStudioVersion -ge [version]'18.0') { 'v145' } else { 'v143' }
+          foreach ($project in 'PerfectHash', 'FunctionHook') {
+            msbuild "src/$project/$project.vcxproj" /nologo '/t:PrepareForBuild;MASM' /p:Configuration=Release /p:Platform=x64 "/p:PlatformToolset=$toolset"
+          }
       - name: Build with MASM and check x64 unwind records
         shell: pwsh
         run: |
