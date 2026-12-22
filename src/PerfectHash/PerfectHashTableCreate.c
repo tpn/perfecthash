@@ -275,6 +275,36 @@ PhDenseVertexRoot(
 }
 
 //
+// A free final multiplier preserves zero. A normalized odd multiplier
+// also preserves the high bit alone. Test the input to that multiplier
+// after the pinned XOR shift or rotation. A missing count leaves only
+// zero invariant across all counts.
+//
+
+static
+BOOLEAN
+PhFinalProductIsFixed(
+    _In_ ULONG Product,
+    _In_ BYTE Count,
+    _In_ BOOLEAN XorShift,
+    _In_ BOOLEAN NormalizedOnly
+    )
+{
+    if (!Product) {
+        return TRUE;
+    }
+    if (!Count) {
+        return FALSE;
+    }
+    if (XorShift) {
+        Product ^= Product >> (Count & 31u);
+    } else {
+        Product = RotateRight32(Product, Count & 31u);
+    }
+    return (!Product || (NormalizedOnly && Product == 0x80000000u));
+}
+
+//
 // A complete trailing-zero class forces a cycle when both products
 // cover the same set and the remaining transforms are identical.
 // Leave the ordinary graph available when the seed search can break
@@ -285,7 +315,8 @@ static
 BOOLEAN
 PhSeedsForceCycle(
     _In_ PPERFECT_HASH_TABLE Table,
-    _In_ BOOLEAN Split
+    _In_ BOOLEAN Split,
+    _Out_opt_ PBOOLEAN Incomplete
     )
 {
     PPERFECT_HASH_KEYS Keys = Table->Keys;
@@ -327,8 +358,7 @@ PhSeedsForceCycle(
     BOOLEAN FirstPinned = TRUE;
     BOOLEAN SecondPinned = TRUE;
     BOOLEAN HighBitOnly = FALSE;
-    ULONG FirstMask = ~0u;
-    ULONG SecondMask = ~0u;
+    BOOLEAN XorShift;
     ULONG Byte1Choices = 0;
     ULONG Byte2Choices = 0;
     ULONG FirstChoices = 1;
@@ -345,6 +375,9 @@ PhSeedsForceCycle(
     // cycle among multiple fixed edges can rule out a shift pair.
     //
 
+    if (Incomplete) {
+        *Incomplete = FALSE;
+    }
     Rotate = (HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId);
     TrackEdges = (Keys->File && Keys->NumberOfKeys.LowPart > 1 &&
                   Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
@@ -439,9 +472,11 @@ PhSeedsForceCycle(
     // Otherwise the first multiplier must be known.
     //
 
-    if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
-        HashFunctionId ==
-            PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
+    XorShift = (
+        HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
+        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+    );
+    if (XorShift) {
         FirstErased = Counts.Byte2 && !(Counts.Byte2 & 31u);
         SecondErased = Counts.Byte3 && !(Counts.Byte3 & 31u);
     }
@@ -522,20 +557,24 @@ PhSeedsForceCycle(
     }
 
     //
-    // A free final factor preserves zero. On normalized Mulshrolate4RX
-    // draws it is odd, so it also preserves the high bit alone. For a
-    // pinned right rotation R, bit (R - 1) mod 32 becomes that high bit.
-    // Use one for the free factor only on words passing the mask below.
+    // Substitute one for a free final factor only on words whose
+    // product is invariant. XorShiftMultiplyRX has no initial factor.
     //
 
-    if (NormalizedOnly &&
-        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
-        if (!FirstPinned && First) {
-            FirstMask = ~(1u << ((First - 1u) & 31u));
+    if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
+        FirstPinned = (FirstErased || Values[0]);
+        SecondPinned = (SecondErased || Values[1]);
+        if (!FirstPinned) {
+            Values[0] = 1;
+        }
+        if (!SecondPinned) {
+            Values[1] = 1;
+        }
+    } else if (TwoMultiplies) {
+        if (!FirstPinned) {
             Values[3] = 1;
         }
-        if (!SecondPinned && Second) {
-            SecondMask = ~(1u << ((Second - 1u) & 31u));
+        if (!SecondPinned) {
             Values[4] = 1;
         }
     }
@@ -580,8 +619,10 @@ PhSeedsForceCycle(
         }
     }
 
-    if ((!FirstPinned && FirstMask == ~0u && (Values[0] & 1u)) ||
-        (!SecondPinned && SecondMask == ~0u && (Values[1] & 1u))) {
+    if ((!FirstPinned && !Byte2Choices && (Values[0] & 1u) &&
+         (!NormalizedOnly || !First)) ||
+        (!SecondPinned && (Values[1] & 1u) &&
+         (!NormalizedOnly || !Second))) {
         return FALSE;
     }
 
@@ -693,7 +734,7 @@ PhSeedsForceCycle(
         }
     } else if (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) {
         Offset = 8;
-        if (!First && FirstPinned) {
+        if (!First && (FirstPinned || Byte2Choices)) {
             FirstChoices = Byte2Choices ? Byte2Choices : Draws;
         }
         if (!Second && SecondPinned) {
@@ -716,6 +757,9 @@ PhSeedsForceCycle(
             continue;
         }
         for (SecondCount = 0; SecondCount < 32; SecondCount++) {
+            BOOLEAN ClearParents;
+            BOOLEAN Skipped;
+            BYTE FirstShift = First;
             ULONG Fixed;
             ULONG TrialMask = Mask;
             ULONG Trial = 1 + (FirstCount * 32) + SecondCount;
@@ -741,6 +785,9 @@ PhSeedsForceCycle(
                 }
             }
 
+            if (!First && Byte2Choices) {
+                FirstShift = FirstCount ? (BYTE)FirstCount : 32;
+            }
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
 
@@ -810,9 +857,8 @@ PhSeedsForceCycle(
 
 ScanEdges:
 
-            if (Parents) {
-                ZeroMemory(Parents, Capacity * sizeof(*Parents));
-            }
+            ClearParents = TRUE;
+            Skipped = FALSE;
             Fixed = 0;
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
                 ULONGLONG Key = Native ? WideWords[Index] : Words[Index];
@@ -820,15 +866,23 @@ ScanEdges:
                 ULONG Word = (ULONG)Key;
 
                 //
-                // Only the 32-bit double-multiply hashes can set
-                // HighBitOnly or leave a final multiplier unpinned.
+                // Only 32-bit hashes can set HighBitOnly or leave
+                // a final XOR or rotation multiplier unpinned.
                 // Native R and RX always consume the entire Key.
                 //
 
                 if ((!Key || Lowest > VariableBits) &&
                     (!HighBitOnly || Word == 0x80000000u) &&
-                    (FirstPinned || !(Word * Values[0] & FirstMask)) &&
-                    (SecondPinned || !(Word * Values[1] & SecondMask)) &&
+                    (FirstPinned ||
+                     PhFinalProductIsFixed(Word * Values[0],
+                                           FirstShift,
+                                           XorShift,
+                                           NormalizedOnly)) &&
+                    (SecondPinned ||
+                     PhFinalProductIsFixed(Word * Values[1],
+                                           Second,
+                                           XorShift,
+                                           NormalizedOnly)) &&
                     (!TrackEdges || ++Fixed <= MaxEdges)) {
                     if (Native) {
                         Pair.QuadPart = PhChm01HashPair64(Table,
@@ -845,6 +899,15 @@ ScanEdges:
                         ULONG A;
                         ULONG B;
 
+                        //
+                        // A persistent self-loop can reject every trial
+                        // without touching the dense array.
+                        //
+
+                        if (ClearParents) {
+                            ZeroMemory(Parents, Capacity * sizeof(*Parents));
+                            ClearParents = FALSE;
+                        }
                         if (Split) {
                             Pair.HighPart += Range;
                         }
@@ -873,6 +936,8 @@ ScanEdges:
                             break;
                         }
                         Nodes[A].Parent = B;
+                    } else if (!TrackEdges) {
+                        Skipped = TRUE;
                     }
                 }
                 if (++Index == Keys->NumberOfKeys.LowPart) {
@@ -914,6 +979,9 @@ ScanEdges:
                 goto ScanEdges;
             }
             if (Count == Keys->NumberOfKeys.LowPart) {
+                if (Incomplete) {
+                    *Incomplete = Skipped;
+                }
                 Forced = FALSE;
                 goto End;
             }
@@ -1037,6 +1105,8 @@ Return Value:
     ULONG NumberOfMasks;
     PCSEED_MASKS SeedMasks;
     BOOLEAN CheckCycles;
+    BOOLEAN CanSplit;
+    BOOLEAN Incomplete;
     BOOLEAN CustomBanks;
     ULONG ParameterIndex;
     PH_FAST_RANGE_OPTIONS Banks = { 0 };
@@ -1499,14 +1569,19 @@ Return Value:
     // Only now are the user seeds, resize policy and cached size known.
     // Check the two layouts independently. A split can admit extra
     // shifts or merge edges that were distinct on the larger mask.
-    // Keep the original layout when neither graph can peel.
+    // Keep the original layout when neither graph can peel. A partial
+    // scan can justify trying the split solver, but cannot establish
+    // that the caller needs an unsupported layout.
     //
 
+    CanSplit = (Table->GraphImpl == 3 &&
+                MaskFunctionId == PerfectHashAndMaskFunctionId &&
+                !TableCreateFlags.UseOriginalSeededHashRoutines);
     if (CheckCycles && !Table->State.UsingBipartite &&
-        PhSeedsForceCycle(Table, FALSE) &&
-        !PhSeedsForceCycle(Table, TRUE)) {
-        if (Table->GraphImpl != 3 ||
-            TableCreateFlags.UseOriginalSeededHashRoutines) {
+        PhSeedsForceCycle(Table, FALSE, NULL) &&
+        !PhSeedsForceCycle(Table, TRUE, &Incomplete) &&
+        (CanSplit || !Incomplete)) {
+        if (!CanSplit) {
             Result = PH_E_NOT_IMPLEMENTED;
             goto CloseTableSizeFile;
         }

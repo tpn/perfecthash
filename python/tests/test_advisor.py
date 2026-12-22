@@ -163,6 +163,28 @@ def test_offline_native_u64(
     assert "run_create_command" in rec.snippets.python_api
 
 
+@pytest.mark.parametrize("count", [511, 512])
+def test_native_u64_cache_locality_snippets(count: int) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "key_domain": "u64-dense",
+            "priority": "cache-locality",
+        },
+        key_count=count,
+    )
+    best = count >= 512
+    assert rec.find_best_graph == best
+    assert ("--FindBestGraph" in rec.snippets.c_cli) == best
+    assert ("--MaxAttempts=4096" in rec.snippets.c_cli) == best
+    if best:
+        assert "--BestCoverageAttempts=8" in rec.snippets.c_cli
+        assert f"--BestCoverageType={rec.best_coverage_type}" in rec.snippets.c_cli
+    for snippet in (rec.snippets.python_cli, rec.snippets.python_api):
+        assert ("first solution" in snippet) == best
+        assert ("--FindBestGraph" in snippet) == best
+
+
 def test_zero_key_and_fastrange_sizing_rules() -> None:
     rec_zero_small = advise_configuration(
         answers={
@@ -420,6 +442,14 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        {
+            "answers": {
+                "lifecycle": "offline-codegen",
+                "key_domain": "u64-dense",
+                "priority": "cache-locality",
+            },
+            "key_count": 512,
+        },
         *[
             {
                 "answers": {

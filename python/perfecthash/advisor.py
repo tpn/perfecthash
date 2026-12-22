@@ -1086,6 +1086,9 @@ def _build_snippets(
                 f"--BestCoverageType={best_coverage_type}",
             ]
         )
+        if native_c:
+            # BestCoverageAttempts counts improvements. Scores can plateau.
+            c_flags.append("--MaxAttempts=4096")
     if native_c:
         table = f"input64_Chm01_{hash_function}_And"
         directory = f"out/{table}_Native64"
@@ -1093,6 +1096,11 @@ def _build_snippets(
         mode = "fast-range" if fast_range else "bipartite"
         option = "use_fast_range" if fast_range else "use_bipartite_graph"
         probe = "Lookup" if checked else "Index"
+        python_note = (
+            "# Python stops at the first solution. Use the C CLI for --FindBestGraph.\n"
+            if find_best_graph
+            else ""
+        )
         prefix = (
             "// Lookup returns UINT32_MAX on a miss."
             if checked
@@ -1104,7 +1112,7 @@ def _build_snippets(
                 f"{' '.join(c_flags)}"
             ),
             python_cli=(
-                f"ph create {paths} --hash-function {hash_function} "
+                f"{python_note}ph create {paths} --hash-function {hash_function} "
                 f"--maximum-concurrency 1 --graph-impl 3 --{mode} "
                 "--key-size-bytes 8 --disable-implicit-key-downsizing"
             ),
@@ -1118,7 +1126,7 @@ def _build_snippets(
                 f"    return {table}_{probe}(Key);\n}}"
             ),
             python_api=(
-                "from pathlib import Path\n"
+                f"{python_note}from pathlib import Path\n"
                 "from perfecthash.c_cli import run_create_command\n"
                 "from perfecthash.models import CreateRequest\n\n"
                 "run_create_command(CreateRequest(\n"

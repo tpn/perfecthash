@@ -1196,6 +1196,17 @@ Return Value:
         }
 #endif
 
+        //
+        // Match Table->Create's default for omitted flags after the loader
+        // has resolved this file's key width.
+        //
+
+        if (!ARGUMENT_PRESENT(TableCreateFlagsPointer)) {
+            TableCreateFlags.HashAllKeysFirst = (
+                Keys->KeySizeInBytes == sizeof(ULONGLONG)
+            );
+        }
+
         Result = Table->Vtbl->Create(Table,
                                      Context,
                                      AlgorithmId,

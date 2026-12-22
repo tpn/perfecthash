@@ -343,6 +343,61 @@ TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
                           nullptr));
 }
 
+TEST_F(PerfectHashArgvTests, Native64ContextFlags) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-native-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto File = Root / "Wide.txt";
+  {
+    std::ofstream Stream(File);
+    Stream << "4294967296\n";
+    ASSERT_TRUE(Stream.good());
+  }
+
+  auto AsUnicodeString = [](std::wstring &Name) {
+    UNICODE_STRING String = {};
+    String.Buffer = Name.data();
+    String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+    String.MaximumLength = String.Length + sizeof(WCHAR);
+    return String;
+  };
+  PERFECT_HASH_KEYS_LOAD_FLAGS LoadFlags = {};
+  LoadFlags.DisableImplicitKeyDownsizing = TRUE;
+  PERFECT_HASH_CONTEXT_BULK_CREATE_FLAGS BulkFlags = {};
+  BulkFlags.TextKeys = TRUE;
+  PERFECT_HASH_TABLE_CREATE_FLAGS Disabled = {};
+
+  for (bool Bulk : {false, true}) {
+    auto InputName = (Bulk ? Root : File).wstring();
+    auto OutputName = (Root / (Bulk ? "bulk" : "single")).wstring();
+    auto Input = AsUnicodeString(InputName);
+    auto Output = AsUnicodeString(OutputName);
+    for (bool Omitted : {true, false}) {
+      SCOPED_TRACE(::testing::Message() << "bulk=" << Bulk << " omitted=" << Omitted);
+      PPERFECT_HASH_CONTEXT Context = nullptr;
+      ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+          classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
+          reinterpret_cast<void **>(&Context)));
+      auto Flags = Omitted ? nullptr : &Disabled;
+      HRESULT Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+      if (Result == S_OK) {
+        Result = Bulk ? Context->Vtbl->BulkCreate(
+            Context, &Input, &Output, PerfectHashChm01AlgorithmId,
+            PerfectHashHashMultiplyShiftRXFunctionId, PerfectHashAndMaskFunctionId,
+            &BulkFlags, &LoadFlags, Flags, nullptr, nullptr)
+          : Context->Vtbl->TableCreate(
+            Context, &Input, &Output, PerfectHashChm01AlgorithmId,
+            PerfectHashHashMultiplyShiftRXFunctionId, PerfectHashAndMaskFunctionId,
+            nullptr, &LoadFlags, Flags, nullptr, nullptr);
+      }
+      Context->Vtbl->Release(Context);
+      EXPECT_EQ(Omitted ? S_OK : PH_E_NOT_IMPLEMENTED, Result);
+    }
+  }
+}
+
 TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
   ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
   auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;

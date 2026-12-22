@@ -235,6 +235,8 @@
     else if (!checked && lifecycle === "offline-codegen") cFlags.push("--IndexOnly");
     if (find_best_graph && best_coverage_type) {
       cFlags.push("--FindBestGraph", "--BestCoverageAttempts=8", `--BestCoverageType=${best_coverage_type}`);
+      // BestCoverageAttempts counts improvements. Scores can plateau.
+      if (nativeC) cFlags.push("--MaxAttempts=4096");
     }
     if (nativeC) {
       const table = `input64_Chm01_${hash_function}_And`;
@@ -243,10 +245,13 @@
       const mode = fast_range ? "fast-range" : "bipartite";
       const option = fast_range ? "use_fast_range" : "use_bipartite_graph";
       const probe = checked ? "Lookup" : "Index";
+      const pythonNote = find_best_graph
+        ? "# Python stops at the first solution. Use the C CLI for --FindBestGraph.\n"
+        : "";
       const prefix = checked ? "// Lookup returns UINT32_MAX on a miss." : "#define CPH_OMIT_KEYS";
       return {
         c_cli: `PerfectHashCreate ${paths} Chm01 ${hash_function} And 1 ${cFlags.join(" ")}`,
-        python_cli: `ph create ${paths} --hash-function ${hash_function} --maximum-concurrency 1 --graph-impl 3 --${mode} --key-size-bytes 8 --disable-implicit-key-downsizing`,
+        python_cli: `${pythonNote}ph create ${paths} --hash-function ${hash_function} --maximum-concurrency 1 --graph-impl 3 --${mode} --key-size-bytes 8 --disable-implicit-key-downsizing`,
         cmake:
           `cmake -S ${directory} -B build -DCMAKE_BUILD_TYPE=Release\n` +
           `cmake --build build --config Release --target Test_${table}`,
@@ -255,6 +260,7 @@
           "uint32_t\nProbe(\n    uint64_t Key\n    )\n{\n" +
           `    return ${table}_${probe}(Key);\n}`,
         python_api:
+          pythonNote +
           "from pathlib import Path\n" +
           "from perfecthash.c_cli import run_create_command\n" +
           "from perfecthash.models import CreateRequest\n\n" +

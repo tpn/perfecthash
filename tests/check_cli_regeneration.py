@@ -43,10 +43,20 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     words = re.findall(r"0x[0-9a-fA-F]+", arrays)
     if [int(word, 16) for word in words] != native_keys:
         raise AssertionError("Native C source does not contain the new keys")
+    omitted = set()
     for pattern in ("*.py", "*.rs", "*.cu", "*_CppHeaderOnly*", "Cargo.toml",
                     "*_DownsizedKeys.c"):
-        if not list(projected.glob(pattern)) or list(native.glob(pattern)):
+        files = list(projected.glob(pattern))
+        if not files or list(native.glob(pattern)):
             raise AssertionError(f"Unexpected generated artifacts for {pattern}")
+        omitted.update(path.name for path in files)
+    for build in native.iterdir():
+        if (build.name in ("Makefile", "CMakeLists.txt") or
+                build.suffix in (".mk", ".vcxproj")):
+            text = build.read_text(encoding="utf-8")
+            for filename in omitted:
+                if filename in text:
+                    raise AssertionError(f"{build.name} references {filename}")
 
     # The same output directory also holds ordinary 32-bit tables.
     generate(range(1, 129))

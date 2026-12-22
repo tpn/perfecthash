@@ -251,6 +251,20 @@ with tempfile.TemporaryDirectory() as tmp:
     if count != 128:
         raise AssertionError(count)
 
+    # XOR with a one-bit shift leaves only the high bit. Both free
+    # final multipliers preserve it until a raw draw can change parity.
+    ones = root / "Ones.txt"
+    ones.write_text("0xffffffff\n")
+    for name, factors in (("XorShiftMultiplyRX", "0,0"),
+                          ("MultiplyXorShiftMultiplyRX", "1,1")):
+        flags = ("--NoFileIo", f"--Seeds={factors},0x010100",
+                 "--MaxNumberOfTableResizes=0")
+        solve(create, ones, root / f"fixed-{name}", *flags, "--FixedAttempts=1",
+              hash_name=name, expected_draws=(1, 1))
+        solve(create, ones, root / f"raw-{name}", *flags, "--DisableOddSeeds",
+              "--GraphImpl=1", "--AttemptsBeforeTableResize=64",
+              "--Rng=Philox43210", "--RngSeed=2", hash_name=name)
+
     # Before the first raw draw, the free XOR shift cannot be zero.
     normalized = root / "Normalized.8.keys"
     normalized.write_bytes(struct.pack("<QQ", 0xffffffff3fffffff,
@@ -623,6 +637,15 @@ with tempfile.TemporaryDirectory() as tmp:
     solve(create, dense, root / "dense-split", "--NoFileIo",
           "--Seeds=1,3,8224", "--FixedAttempts=1",
           "--MaxNumberOfTableResizes=0", expected_draws=(1, 1))
+
+    # The last two edges coincide even at 2^24 vertices per bank.
+    # Both fall outside the dense scan. Graph 1 cannot try the split,
+    # so the ordinary solver should report the exhausted resize limit.
+    with dense.open("a", encoding="ascii") as stream:
+        stream.write("4194304\n12582912\n29360128\n")
+    solve(create, dense, root / "partial-split", "--NoFileIo",
+          "--Seeds=1,3,8224", "--GraphImpl=1", "--MaxNumberOfTableResizes=3",
+          "--AttemptsBeforeTableResize=2", expected_error=0x60040082)
 
     # The 16-vertex graph can draw shifts through 28. Only the
     # split graph can draw 29 and separate the two second vertices.
