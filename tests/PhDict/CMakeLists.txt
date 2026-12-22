@@ -9,4 +9,9 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
     target_compile_options(perfecthash_phdict_tests PRIVATE
         $<$<COMPILE_LANGUAGE:C>:-Werror=declaration-after-statement>)
 endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(perfecthash_phdict_tests PRIVATE PH_DICT_TEST_RETRY)
+    target_link_options(perfecthash_phdict_tests PRIVATE
+        "LINKER:--wrap=PhOnlineJitIndex64Batch")
+endif()
 add_test(NAME perfecthash.phdict COMMAND perfecthash_phdict_tests)

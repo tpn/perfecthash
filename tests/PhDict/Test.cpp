@@ -29,6 +29,26 @@ Abstract:
 
 extern "C" int TestPhDictC(void);
 
+#ifdef PH_DICT_TEST_RETRY
+// Inject a partial failure in the second compiled block only. Use the
+// actual batch routine for the preceding block and subsequent queries.
+static bool TestRetry;
+static unsigned BatchCalls;
+extern "C" int32_t __real_PhOnlineJitIndex64Batch(
+    PH_ONLINE_JIT_TABLE *, const uint64_t *, size_t, uint32_t *);
+
+extern "C" int32_t __wrap_PhOnlineJitIndex64Batch(
+    PH_ONLINE_JIT_TABLE *Table, const uint64_t *Keys, size_t Count,
+    uint32_t *Slots)
+{
+    if (TestRetry && ++BatchCalls == 2 && Count) {
+        Slots[0] = UINT32_MAX;
+        return -1;
+    }
+    return __real_PhOnlineJitIndex64Batch(Table, Keys, Count, Slots);
+}
+#endif
+
 namespace {
 
 using perfect_hash::PhDict;
@@ -435,6 +455,18 @@ void RoundTrip(const char *Path)
 #endif
             CHECK(Mapped.Compile() == D32);
             Verify(Mapped);
+#ifdef PH_DICT_TEST_RETRY
+            if (D32 && sizeof(Key) == 8) {
+                std::vector<uint32_t> Output(Queries.size());
+                BatchCalls = 0;
+                TestRetry = true;
+                Mapped.FindBatch(Queries.data(), Queries.size(), Output.data());
+                CHECK(Output == Expected && BatchCalls == 2);
+                Mapped.FindBatch(Queries.data(), Queries.size(), Output.data());
+                CHECK(Output == Expected && BatchCalls > 2);
+                TestRetry = false;
+            }
+#endif
         }
         CHECK(std::filesystem::remove(Name));
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);

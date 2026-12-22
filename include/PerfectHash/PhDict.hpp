@@ -47,7 +47,8 @@ public:
         if constexpr (std::is_same_v<Key, uint32_t>) {
             Check(PhDictBuild32(Keys, Rows, Count, Layout, &Dict));
         } else {
-            static_assert(std::is_same_v<Key, uint64_t>);
+            static_assert(std::is_same_v<Key, uint64_t>,
+                          "Use uint32_t or uint64_t keys");
             Check(PhDictBuild64(Keys, Rows, Count, Layout, &Dict));
         }
         return PhDict(Dict);

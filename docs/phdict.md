@@ -32,8 +32,10 @@ int main()
 }
 ```
 
-Keys must be distinct unsigned 32-bit or 64-bit integers. Use the same
-width for queries. The dictionary must have between 1 and UINT32_MAX
+Use distinct `uint32_t` or `uint64_t` keys and the same type for queries.
+The C++ overloads use these exact types, including for literals such as
+`uint64_t{42}`. Another integer type of the same size may be a different
+type on another platform. The dictionary must have between 1 and UINT32_MAX
 entries. Omit rows to return zero-based input ordinals. Supplied rows
 may repeat. Reserve UINT32_MAX for misses. Every hit requires exact key
 equality, including after a tag match.

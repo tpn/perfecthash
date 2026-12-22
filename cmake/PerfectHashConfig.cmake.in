@@ -33,7 +33,9 @@ function(_perfecthash_map_config target)
         endif()
         # Preserve CMake's fallback for existing shared C ABI consumers,
         # including multi-config projects using a Release-only prefix.
-        if(NOT type STREQUAL "STATIC_LIBRARY")
+        # The transitive x64 assembly archive is CRT independent.
+        if(NOT type STREQUAL "STATIC_LIBRARY" OR
+           target STREQUAL "PerfectHash::PerfectHashAsm")
             list(APPEND candidates ${available})
         endif()
         set_property(TARGET "${target}"

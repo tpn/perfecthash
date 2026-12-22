@@ -488,7 +488,7 @@ shared online core.
   with a C++17 owner for buffers and mappings.
 
 On MSVC, install the configurations the consumer will build. Exported
-targets use `bin/PerfectHash/<config>` and configuration-specific library
+targets use `bin/<config>` and configuration-specific library
 directories so Debug and Release can share a prefix. The flat SDK paths
 used by standalone tools and Python retain the last installed configuration.
 Install Release last when packaging a Release wheel from a shared prefix.

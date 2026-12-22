@@ -139,7 +139,7 @@ if(PERFECTHASH_ENABLE_INSTALL)
     # hosts and static archives separate from identically named imports.
     set(ph_config_dir "")
     if(MSVC)
-        set(ph_config_dir "/PerfectHash/$<CONFIG>")
+        set(ph_config_dir "/$<CONFIG>")
         # Two configurations may have identical file timestamps. Do not
         # let the flat installation retain a mix of both runtimes.
         install(CODE [[
@@ -197,7 +197,13 @@ if(PERFECTHASH_ENABLE_INSTALL)
             "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashConfigVersion.cmake"
         DESTINATION "${PERFECTHASH_INSTALL_CMAKEDIR}"
     )
-    install(FILES cmake/PhStringConfig.cmake
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhStringConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/PhStringConfig.cmake"
+        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/PhString"
+        PATH_VARS PERFECTHASH_INSTALL_CMAKEDIR
+    )
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PhStringConfig.cmake"
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/PhString")
     install(
         EXPORT PerfectHashTargets

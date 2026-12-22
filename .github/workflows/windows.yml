@@ -73,6 +73,11 @@ jobs:
             $flat = Get-FileHash "$prefix/bin/PerfectHashOnlineCore.dll"
             $built = Get-FileHash "$sdk/bin/$config/PerfectHashOnlineCore.dll"
             if ($flat.Hash -ne $built.Hash) { throw "Incorrect flat $config runtime" }
+            if ($config -eq 'Release') {
+              # A shared C ABI client can still consume a Release-only SDK.
+              cmake -S examples/cmake-fetchcontent-consumer -B "$client-core" -G "Ninja Multi-Config" -DPERFECTHASH_CONSUMER_USE_FETCHCONTENT=OFF "-DCMAKE_PREFIX_PATH=$prefix"
+              cmake --build "$client-core" --config Debug
+            }
           }
           cmake -S tests/installed-sdk -B $client -G "Ninja Multi-Config" "-DCMAKE_PREFIX_PATH=$prefix"
           foreach ($config in $configs) {
@@ -307,7 +312,7 @@ jobs:
             $client = "$env:RUNNER_TEMP/perfecthash-client-$config"
             cmake -S tests/installed-online-jit -B $client -G Ninja "-DCMAKE_BUILD_TYPE=$config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_PREFIX_PATH=$prefix"
             cmake --build $client
-            $bin = "$prefix/bin/PerfectHash/$config"
+            $bin = "$prefix/bin/$config"
             $env:PATH = "$bin;$originalPath"
             ctest --test-dir $client --no-tests=error --output-on-failure
             $env:PATH = $originalPath

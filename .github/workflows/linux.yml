@@ -93,12 +93,14 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix"
           micromamba run -n "${{ matrix.env_name }}" cmake --build "$sdk" --parallel
           micromamba run -n "${{ matrix.env_name }}" cmake --install "$sdk"
-          micromamba run -n "${{ matrix.env_name }}" cmake -G Ninja -S tests/installed-sdk \
-            -DCMAKE_EXE_LINKER_FLAGS="$linker_flags" \
-            -B "$client" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix"
-          micromamba run -n "${{ matrix.env_name }}" cmake --build "$client"
-          micromamba run -n "${{ matrix.env_name }}" ctest --test-dir "$client" \
-            --no-tests=error --output-on-failure
+          for c_only in ON OFF; do
+            micromamba run -n "${{ matrix.env_name }}" cmake -G Ninja -S tests/installed-sdk \
+              -DCMAKE_EXE_LINKER_FLAGS="$linker_flags" -DPH_SDK_C_ONLY="$c_only" \
+              -B "$client-$c_only" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$prefix"
+            micromamba run -n "${{ matrix.env_name }}" cmake --build "$client-$c_only"
+            micromamba run -n "${{ matrix.env_name }}" ctest --test-dir "$client-$c_only" \
+              --no-tests=error --output-on-failure
+          done
 
       - name: Test installed ARM64 JIT libraries
         if: matrix.name == 'linux-arm64-py313'

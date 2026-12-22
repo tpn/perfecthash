@@ -59,3 +59,13 @@ TestPhDictC(
     PhDictClose(Dict);
     return Result;
 }
+
+#ifdef PH_DICT_STANDALONE
+int
+main(
+    void
+    )
+{
+    return TestPhDictC();
+}
+#endif

@@ -312,7 +312,8 @@ PhDictCompile(
     }
     if (Status) {
         PhOnlineJitReleaseTable(Table);
-        return PH_DICT_JIT_UNAVAILABLE;
+        return Status == PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY ?
+               PH_DICT_NO_MEMORY : PH_DICT_JIT_UNAVAILABLE;
     }
     Dict->Compiled = Table;
     return PH_DICT_SUCCESS;
@@ -360,8 +361,10 @@ PhDictBuild(
             }
         }
     }
-    if (PhOnlineJitOpen(&Context)) {
-        return Result;
+    Status = PhOnlineJitOpen(&Context);
+    if (Status) {
+        return Status == PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY ?
+               PH_DICT_NO_MEMORY : Result;
     }
     if (Width == 4) {
         Status = PhOnlineJitCreateTable32Ex(
@@ -374,18 +377,23 @@ PhDictBuild(
             Count, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table
         );
     }
+    if (Status) {
+        goto End;
+    }
     Snapshot.SizeOfStruct = sizeof(Snapshot);
-    if (Status || PhOnlineJitGetCudaTableDescriptor(Table, &Snapshot) ||
-        Snapshot.SizeOfStruct != sizeof(Snapshot) ||
+    Status = PhOnlineJitGetCudaTableDescriptor(Table, &Snapshot);
+    if (Status || Snapshot.SizeOfStruct != sizeof(Snapshot) ||
         Snapshot.HashAbiVersion != PH_DICT_HASH_ABI ||
         Snapshot.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT ||
         Snapshot.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
         Snapshot.Info.KeySizeInBytes != Width ||
         Snapshot.Info.OriginalKeySizeInBytes != Width ||
         Snapshot.Info.AssignedElementSizeInBytes != 1 ||
-        Snapshot.Info.NumberOfKeys != Count ||
-        PhOnlineJitGetCudaTableData(Table, &Packed, &PackedSize, NULL, NULL) ||
-        !Packed || PackedSize != Snapshot.TableDataSizeInBytes ||
+        Snapshot.Info.NumberOfKeys != Count) {
+        goto End;
+    }
+    Status = PhOnlineJitGetCudaTableData(Table, &Packed, &PackedSize, NULL, NULL);
+    if (Status || !Packed || PackedSize != Snapshot.TableDataSizeInBytes ||
         PackedSize != Snapshot.Info.NumberOfTableElements) {
         goto End;
     }
@@ -454,7 +462,8 @@ End:
     PhOnlineJitFreeCudaTableData(Packed);
     PhOnlineJitReleaseTable(Table);
     PhOnlineJitClose(Context);
-    return Result;
+    return Status == PH_ONLINE_JIT_CUDA_E_OUT_OF_MEMORY ?
+           PH_DICT_NO_MEMORY : Result;
 }
 
 int32_t
