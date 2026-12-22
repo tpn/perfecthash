@@ -48,6 +48,16 @@ pub enum TableMode {
 }
 
 impl TableMode {
+    fn solver_concurrency(self, requested: u32) -> u32 {
+        // Unadapted CompactPilot pools may create detached workers when
+        // the host overrides pthread defaults. A failed join would then
+        // let them access the solver's stack after table creation returns.
+        match self {
+            Self::CompactPilot if cfg!(unix) && !sys::BUNDLED => 1,
+            _ => requested,
+        }
+    }
+
     fn check_count(self, count: usize) -> Result<(), Error> {
         // CHM rounds the number of edges up to a power of two and uses
         // twice as many vertices. Both counts must fit in native u32s.
@@ -60,6 +70,19 @@ impl TableMode {
             n if n > max => Err(Error::TooManyKeys),
             _ => Ok(()),
         }
+    }
+}
+
+#[test]
+fn only_external_unix_pilot_is_serial() {
+    for requested in [0, 1, 4] {
+        let pilot = if sys::BUNDLED || cfg!(windows) {
+            requested
+        } else {
+            1
+        };
+        assert_eq!(TableMode::CompactPilot.solver_concurrency(requested), pilot);
+        assert_eq!(TableMode::Chm01.solver_concurrency(requested), requested);
     }
 }
 
@@ -272,14 +295,7 @@ impl TableBuilder<'_> {
             TableMode::Chm01 => sys::PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
             TableMode::CompactPilot => sys::PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
         };
-        // Unadapted CompactPilot pools may create detached workers when
-        // the host overrides pthread defaults. A failed join would then
-        // let them access the solver's stack after this call returns.
-        let concurrency = if cfg!(unix) && !sys::BUNDLED && self.mode == TableMode::CompactPilot {
-            1
-        } else {
-            self.max_concurrency
-        };
+        let concurrency = self.mode.solver_concurrency(self.max_concurrency);
         let lock = lifecycle();
         let context = self.context.0.as_ptr();
         let mut raw = ptr::null_mut();

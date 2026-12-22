@@ -231,6 +231,7 @@ fn watch_sdk(tree: &Path) {
 // Use the target Rust linker for SDK discovery. Object symbol scans cannot
 // infer linkability for LTO, universal libraries or split static archives.
 // This builds a probe but never runs it, including during cross compilation.
+#[derive(Clone)]
 struct Libraries {
     dirs: Vec<PathBuf>,
     libs: Vec<String>,
@@ -416,16 +417,26 @@ fn quoted_path(path: &Path) -> std::io::Result<&str> {
         .ok_or_else(|| std::io::Error::other("Cannot quote SDK path for the linker"))
 }
 
-// Pin an SDK-local runtime without adding the whole directory to -L.
-// Leave ordinary system runtimes to the platform linker.
-fn runtime_lib(
+#[derive(Hash, PartialEq)]
+enum Runtime<'a> {
+    Omit,
+    Local(PathBuf),
+    System(&'a str),
+}
+
+// Each installed runtime needs the same link check as a Core or Asm
+// archive. A nearby file might belong to another architecture.
+fn runtimes<'a>(
     os: &str,
-    stage_dir: &Path,
     root: &Path,
     dir: &Path,
     companion: Option<&Path>,
-    runtime: &str,
-) -> std::io::Result<String> {
+    requested: Option<&'a str>,
+) -> Vec<Runtime<'a>> {
+    let Some(runtime) = requested else {
+        return vec![Runtime::Omit];
+    };
+    let mut candidates = Vec::new();
     let (kind, name) = runtime.split_once('=').unwrap_or(("", runtime));
     let extensions: &[&str] = if os == "macos" {
         &["tbd", "dylib", "a"]
@@ -441,18 +452,37 @@ fn runtime_lib(
             }
             let path = base.join(format!("lib{name}.{ext}"));
             if path.is_file() {
+                let candidate = Runtime::Local(path);
+                if !candidates.contains(&candidate) {
+                    candidates.push(candidate);
+                }
+            }
+        }
+    }
+    candidates.push(Runtime::System(runtime));
+    candidates
+}
+
+impl Runtime<'_> {
+    fn add(&self, link: &mut Libraries, os: &str, dir: &Path, root: &Path) -> std::io::Result<()> {
+        match self {
+            Self::Omit => (),
+            Self::System(name) => link.libs.push((*name).to_owned()),
+            Self::Local(path) => {
+                // Pin the runtime without adding the whole SDK to -L.
+                let ext = path.extension().unwrap().to_str().unwrap();
                 let alias = format!("PerfectHashRustCxx_{ext}");
-                stage(os, stage_dir, &path, &alias, root)?;
+                stage(os, dir, path, &alias, root)?;
                 let mode = if ext == "a" {
                     "static:-bundle"
                 } else {
                     "dylib"
                 };
-                return Ok(format!("{mode}={alias}"));
+                link.libs.push(format!("{mode}={alias}"));
             }
         }
+        Ok(())
     }
-    Ok(runtime.to_owned())
 }
 
 fn static_libs(os: &str) -> Vec<String> {
@@ -602,28 +632,26 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 link.libs.push(format!("{kind}=PerfectHashRustAsm"));
             }
             let requested = runtime.as_deref().filter(|_| !import);
-            if let Some(runtime) = requested {
-                match runtime_lib(os, &stage_dir, root, &dir, companion.as_deref(), runtime) {
-                    Ok(lib) => link.libs.push(lib),
-                    Err(error) => {
-                        failures.push_str(&format!("{runtime}: {error}\n"));
-                        continue;
+            for runtime in runtimes(os, root, &dir, companion.as_deref(), requested) {
+                let mut probe = link.clone();
+                if let Err(error) = runtime.add(&mut probe, os, &stage_dir, root) {
+                    failures.push_str(&format!("{}: {error}\n", core.display()));
+                    continue;
+                }
+                if !import {
+                    probe.libs.extend_from_slice(&system);
+                }
+                let result = probe.check(&out, dependencies.as_deref());
+                if let Some(path) = &dependencies {
+                    track_probe(&out, (&core, &companion, &runtime), path, result.is_ok());
+                }
+                match result {
+                    Ok(()) => {
+                        probe.emit();
+                        return;
                     }
+                    Err(error) => failures.push_str(&format!("{}: {error}\n", core.display())),
                 }
-            }
-            if !import {
-                link.libs.extend_from_slice(&system);
-            }
-            let result = link.check(&out, dependencies.as_deref());
-            if let Some(path) = &dependencies {
-                track_probe(&out, (&core, &companion, requested), path, result.is_ok());
-            }
-            match result {
-                Ok(()) => {
-                    link.emit();
-                    return;
-                }
-                Err(error) => failures.push_str(&format!("{}: {error}\n", core.display())),
             }
         }
     }

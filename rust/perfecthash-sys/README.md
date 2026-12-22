@@ -54,7 +54,9 @@ For example, on GNU/Linux with GCC slim LTO, set both `RUSTFLAGS` and
 
 For an external static Unix SDK, set `CXXSTDLIB` to its C++ runtime
 library name if needed. The defaults are `stdc++` on Linux and `c++` on
-macOS. An empty value omits the library. The bundled Unix archive
+macOS. An empty value omits the library. The linker checks runtimes
+beside the core, beside the assembly archive and at the SDK library
+root before trying the platform search paths. The bundled Unix archive
 requires no C++ runtime.
 
 Linux CI targets glibc. Other Linux C libraries are untested.
