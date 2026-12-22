@@ -71,6 +71,9 @@ export function createCommand(form) {
   const pathArg = (value, placeholder, directory) => {
     if (!value) return placeholder;
     if (windows || /^(?:[a-z]:|\\\\)/i.test(value)) return value;
+    // A repeated separator before a filename leaves its parent ending
+    // in a slash, which breaks the native table-size path builder.
+    value = value.replace(/([^/])\/{2,}/g, "$1/");
     // The native CSV path builder rejects trailing directory separators.
     if (directory) value = value.replace(/\/+$/, "") || "/./.";
     if (value.indexOf("/", 1) >= 0) return value;
@@ -114,6 +117,8 @@ export function createCommand(form) {
   let error = "";
   if (!form.keys.trim() || !form.output.trim()) {
     error = "Enter a keys path and an output directory.";
+  } else if (windows && /^(?:[a-z]:)?[\\/]+$/i.test(form.output)) {
+    error = "Choose an output directory below the drive root.";
   } else if (!uint(form.concurrency, 0)) {
     error = "Enter a whole number of workers, or 0 for the system default.";
   } else if (gpu && (!uint(form.cuda, 1) ||

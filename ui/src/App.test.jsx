@@ -30,6 +30,8 @@ describe("PerfectHash UI", () => {
   it("keeps native paths usable with a POSIX command preview", () => {
     const form = { ...defaults, shell: "posix", keys: "sample.keys", output: "/tmp" };
     expect(createCommand(form).args.slice(0, 2)).toEqual(["./sample.keys", "/./tmp"]);
+    expect(createCommand({ ...form, keys: "keys//sample.keys" }).args[0]).toBe("keys/sample.keys");
+    expect(createCommand({ ...form, shell: "powershell", output: "C:\\" }).error).toMatch(/drive root/);
     expect(createCommand({ ...form, output: "/" }).args[1]).toBe("/./.");
     expect(createCommand({ ...form, width: "infer", keys: "sample16.bin" }).error)
       .toMatch(/8 or 16 bits/);

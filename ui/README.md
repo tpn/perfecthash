@@ -34,13 +34,14 @@ Stop signals the terminal process and, on POSIX, its process group.
 A child can outlive its parent. Check for remaining processes before
 restarting an interrupted build. After a runner restart or session
 expiry, verify the process has stopped before dismissing the session.
-Leaving the page
-can lose the controls while the command keeps running. The local runner
+Leaving the page can lose the controls while the command keeps running.
+The local runner
 accepts one Create or Bulk Create request at a time through `/api/run`.
 Other shells and build scripts can start their own processes. For
 parallel runs, use separate output directories and separate copies of
-the keys. File-producing runs can share a writable `.TableSize` file
-beside the original keys.
+the keys. File-producing runs can share a writable `.TableSize` cache.
+On POSIX it sits beside the keys. On Windows it uses an alternate
+data stream on the keys file.
 
 The terminal is output-only. On Linux, Install and Bootstrap use
 noninteractive sudo. If sudo needs a password, run the displayed

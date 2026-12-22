@@ -141,6 +141,7 @@ export function useTerminalSession({ platformInfo, windows, onError }) {
   // A runner restart can lose a session without stopping its child.
   // Release the guard only after the operator confirms it has stopped.
   const onDismiss = () => {
+    interruptBootstrap();
     active.current = false;
     setSession(null);
     onError("");
@@ -253,8 +254,9 @@ export default function TerminalSession({
     });
 
     stream.onerror = () => {
-      if (stream.readyState !== EventSource.CLOSED) return;
+      // A network outage may leave EventSource retrying indefinitely.
       setDisconnected(true);
+      if (stream.readyState !== EventSource.CLOSED) return;
       statusChange.current(session.id, { state: "stream-error", closed: true });
     };
 

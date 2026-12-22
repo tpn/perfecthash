@@ -39,7 +39,6 @@ export default function DeveloperBuild() {
   const [buildDir, setBuildDir] = useState(
     readStorageValue(BUILD_DIR_KEY, "build")
   );
-  const [buildType, setBuildType] = useState("Release");
   const [installPrefix, setInstallPrefix] = useState(
     readStorageValue(INSTALL_PREFIX_KEY, "install")
   );
@@ -149,8 +148,8 @@ export default function DeveloperBuild() {
     if (generator) {
       args.push("-G", generator);
     }
-    if (!isMultiConfig && buildType) {
-      args.push(`-DCMAKE_BUILD_TYPE=${buildType}`);
+    if (!isMultiConfig && buildConfig) {
+      args.push(`-DCMAKE_BUILD_TYPE=${buildConfig}`);
     }
     if (installPrefix) {
       args.push(`-DCMAKE_INSTALL_PREFIX=${installPrefix}`);
@@ -176,7 +175,7 @@ export default function DeveloperBuild() {
     buildDir,
     generator,
     isMultiConfig,
-    buildType,
+    buildConfig,
     installPrefix,
     cargoExecutable,
     enableNativeArch,
@@ -328,8 +327,8 @@ export default function DeveloperBuild() {
           <label>
             Build type
             <select
-              value={buildType}
-              onChange={(event) => setBuildType(event.target.value)}
+              value={buildConfig}
+              onChange={(event) => setBuildConfig(event.target.value)}
               disabled={isMultiConfig}
             >
               {buildTypes.map((type) => (
@@ -541,6 +540,7 @@ export default function DeveloperBuild() {
             <select
               value={buildConfig}
               onChange={(event) => setBuildConfig(event.target.value)}
+              disabled={!isMultiConfig}
             >
               {buildTypes.map((type) => (
                 <option key={type} value={type}>
@@ -626,6 +626,7 @@ export default function DeveloperBuild() {
             <select
               value={buildConfig}
               onChange={(event) => setBuildConfig(event.target.value)}
+              disabled={!isMultiConfig}
             >
               {buildTypes.map((type) => (
                 <option key={type} value={type}>

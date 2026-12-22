@@ -40,6 +40,12 @@ test("cmake configure preview updates", async ({ page }) => {
   await buildDirInput.fill("build.dev");
 
   const generatorSelect = page.getByLabel("Generator");
+  await generatorSelect.selectOption("Ninja");
+  await page.getByLabel("Build type").selectOption("Debug");
+  await page.reload();
+  await expect(page.getByLabel("Build type")).toHaveValue("Debug");
+  await expect(page.getByLabel("Build config").first()).toHaveValue("Debug");
+  await page.getByLabel("Build type").selectOption("Release");
   await generatorSelect.selectOption("Ninja Multi-Config");
 
   const buildTypeSelect = page.getByLabel("Build type");
@@ -251,9 +257,7 @@ test("Configure waits for the platform and keeps a disconnected build active", a
   await page.route("**/api/terminal/start", (route) =>
     route.fulfill({ json: { id: "configure" } })
   );
-  await page.route("**/api/terminal/stream/configure", (route) =>
-    route.fulfill({ status: 404 })
-  );
+  await page.route("**/api/terminal/stream/configure", (route) => route.abort());
   await page.goto("/developer/build");
   const configure = page.getByRole("button", { name: "Configure" });
   await expect(configure).toBeDisabled();
