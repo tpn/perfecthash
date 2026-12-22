@@ -81,8 +81,8 @@ extern "C" int32_t __wrap_PhOnlineJitOpen(PH_ONLINE_JIT_CONTEXT **Context)
     return __real_PhOnlineJitOpen(Context);
 }
 
-// Inject a partial failure in the second compiled block only. Use the
-// actual batch routine for the preceding block and subsequent queries.
+// Inject a partial failure in the second block during build or lookup.
+// Use the real batch routine for other blocks.
 static bool TestRetry;
 static unsigned BatchCalls;
 extern "C" int32_t __real_PhOnlineJitIndex64Batch(
@@ -509,6 +509,17 @@ void RoundTrip(const char *Path)
             CHECK(std::equal(Output.begin(), Output.end() - 1, Expected.begin()));
         }
     };
+#ifdef PH_DICT_TEST_RETRY
+    if constexpr (sizeof(Key) == 8) {
+        PH_DICT *Bad = nullptr;
+        BatchCalls = 0;
+        TestRetry = true;
+        const auto Status = PhDictBuild64(Keys.data(), Rows.data(), Count,
+                                          PH_DICT_LAYOUT_SPLIT, &Bad);
+        TestRetry = false;
+        CHECK(Status == PH_DICT_BUILD_FAILED && !Bad && BatchCalls == 2);
+    }
+#endif
     const bool D32 = CheckImportAndD32(Keys);
     for (uint32_t Layout : {PH_DICT_LAYOUT_SPLIT, PH_DICT_LAYOUT_PACKED,
                             PH_DICT_LAYOUT_COMPACT12,

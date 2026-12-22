@@ -487,6 +487,12 @@ shared online core.
   integer dictionaries. Its C API supports scalar and batched lookups,
   with a C++17 owner for buffers and mappings.
 
+The installed PhString and PhDict archives use the SDK's CPU settings.
+With `-march=native`, they may require instructions available only on
+the build host or similar CPUs. For distribution, configure the SDK
+with `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` and choose a common CPU
+baseline for both C and C++.
+
 On MSVC, install the configurations the consumer will build. Exported
 targets use `bin/<config>` and configuration-specific library
 directories so Debug and Release can share a prefix. The flat SDK paths

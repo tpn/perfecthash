@@ -36,6 +36,37 @@ struct _PH_DICT {
     int Mapped;
 };
 
+#define PH_DICT_BLOCK 256u
+
+static inline
+uint64_t
+PhDictKey(
+    _In_ const void *Keys,
+    _In_ uint32_t Width,
+    _In_ size_t Index
+    )
+{
+    return Width == 4 ? ((const uint32_t *)Keys)[Index] :
+                        ((const uint64_t *)Keys)[Index];
+}
+
+static inline
+int32_t
+PhDictIndexBatch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_reads_bytes_(Count * Width) const void *Keys,
+    _In_ uint32_t Width,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Slots
+    )
+{
+    if (Width == 4) {
+        return PhOnlineJitIndex32Batch(Table, (const uint32_t *)Keys,
+                                      Count, Slots);
+    }
+    return PhOnlineJitIndex64Batch(Table, (const uint64_t *)Keys, Count, Slots);
+}
+
 uint32_t
 PhDictPortableSlot(
     _In_ PCPH_DICT Dict,

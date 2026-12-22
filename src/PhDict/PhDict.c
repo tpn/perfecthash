@@ -337,6 +337,9 @@ PhDictBuild(
     PPH_DICT Dict = NULL;
     void *Packed = NULL;
     size_t PackedSize;
+    uint32_t Slots[PH_DICT_BLOCK];
+    size_t Block;
+    size_t Lane;
     uint8_t *Data;
     size_t Index;
     uint32_t Slot;
@@ -436,24 +439,32 @@ PhDictBuild(
     PhOnlineJitFreeCudaTableData(Packed);
     Packed = NULL;
 
-    for (Index = 0; Index < Count; Index++) {
-        Row = Rows ? Rows[Index] : (uint32_t)Index;
-        if (Width == 4) {
-            Key = ((const uint32_t *)Keys)[Index];
-            Status = PhOnlineJitIndex32(Table, (uint32_t)Key, &Slot);
-        } else {
-            Key = ((const uint64_t *)Keys)[Index];
-            Status = PhOnlineJitIndex64(Table, Key, &Slot);
+    Index = 0;
+    while (Index < Count) {
+        Block = Count - Index;
+        if (Block > PH_DICT_BLOCK) {
+            Block = PH_DICT_BLOCK;
         }
-        // Only publish images whose portable probe agrees with the solver.
-        if (Status || Slot >= Count || PhDictPortableSlot(Dict, Key) != Slot) {
+        Status = PhDictIndexBatch(Table, (const uint8_t *)Keys + Index * Width,
+                                  Width, Block, Slots);
+        if (Status) {
             goto End;
         }
-        if (Dict->Tags) {
-            Data[Dict->Tags + Slot] = PH_ONLINE_JIT_TAG8(Key);
+        for (Lane = 0; Lane < Block; Lane++, Index++) {
+            Slot = Slots[Lane];
+            Key = PhDictKey(Keys, Width, Index);
+            // Publish only if the portable probe agrees with the solver.
+            if (Slot >= Count || PhDictPortableSlot(Dict, Key) != Slot) {
+                goto End;
+            }
+            Row = Rows ? Rows[Index] : (uint32_t)Index;
+            if (Dict->Tags) {
+                Data[Dict->Tags + Slot] = PH_ONLINE_JIT_TAG8(Key);
+            }
+            memcpy(Data + Dict->Keys + Slot * Dict->Stride, &Key, Width);
+            memcpy(Data + Dict->Rows + Slot * Dict->RowStride,
+                   &Row, sizeof(Row));
         }
-        memcpy(Data + Dict->Keys + Slot * Dict->Stride, &Key, Width);
-        memcpy(Data + Dict->Rows + Slot * Dict->RowStride, &Row, sizeof(Row));
     }
     *DictPointer = Dict;
     Dict = NULL;

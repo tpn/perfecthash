@@ -148,19 +148,6 @@ PhDictFind64(
 }
 
 #define PH_DICT_DISTANCE 32u
-#define PH_DICT_BLOCK 256u
-
-static inline
-uint64_t
-PhDictKey(
-    _In_ const void *Keys,
-    _In_ uint32_t Width,
-    _In_ size_t Index
-    )
-{
-    return Width == 4 ? ((const uint32_t *)Keys)[Index] :
-                        ((const uint64_t *)Keys)[Index];
-}
 
 static inline
 int32_t
@@ -196,15 +183,7 @@ PhDictBatch(
     while (Count) {
         Block = Count < PH_DICT_BLOCK ? Count : PH_DICT_BLOCK;
         if (Compiled) {
-            if (Width == 4) {
-                Status = PhOnlineJitIndex32Batch(
-                    Compiled, (const uint32_t *)Keys, Block, Slots
-                );
-            } else {
-                Status = PhOnlineJitIndex64Batch(
-                    Compiled, (const uint64_t *)Keys, Block, Slots
-                );
-            }
+            Status = PhDictIndexBatch(Compiled, Keys, Width, Block, Slots);
             if (Status) {
                 // Discard partial slots. Retry this block and the remainder
                 // portably without changing the handle shared by readers.
