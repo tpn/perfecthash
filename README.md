@@ -592,11 +592,16 @@ Use separate C translation units when the tables have different input
 or value widths. A projected 64-bit table and a native 64-bit table
 can share a translation unit if the value types match.
 
+The filename stem supplies the table's C identifier. Start it with an
+ASCII letter or underscore. The remaining characters must be ASCII
+letters, digits or underscores after the loader replaces supported
+punctuation and spaces with underscores. For example, `My-IDs.txt`
+becomes `My_IDs`.
+
 `PerfectHashBulkCreate` scans `.keys` by default. Pass `--TextKeys` to
-scan only `.txt` files, including mixed-case extensions. The batch fails
-before table creation if two names share the same C prefix after
-replacing punctuation and folding ASCII letters to uppercase. Use ASCII
-names when writing to a case-insensitive destination.
+scan only `.txt` files, including mixed-case extensions. The text scan
+rejects conflicting names before creating tables. For example,
+`My-IDs.txt` and `my_ids.txt` both produce the C prefix `MY_IDS`.
 
 The Python CLI takes absolute paths. Its width options are
 `--key-size-bytes` and `--disable-implicit-key-downsizing`.
