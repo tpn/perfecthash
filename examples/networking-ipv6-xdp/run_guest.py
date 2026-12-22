@@ -48,12 +48,14 @@ def main():
     parser.add_argument("--objcopy", default="llvm-objcopy")
     parser.add_argument("--objdump", default="llvm-objdump")
     parser.add_argument("--cc", default="cc")
+    parser.add_argument("--arch-include", type=Path, help="parent of asm/types.h")
     args = parser.parse_args()
     source = Path(__file__).with_name("kernel_verify.c")
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         root = Path(directory)
-        subprocess.run([args.cc, "-static", "-pthread", "-O2", "-std=gnu11",
+        arch = ["-I", args.arch_include] if args.arch_include else []
+        subprocess.run([args.cc, *arch, "-static", "-pthread", "-O2", "-std=gnu11",
                         "-Wall", "-Wextra", "-Werror", "-Wdeclaration-after-statement",
                         source, "-o", root / "init"], check=True)
         files = ["init", "program", "sys", "proc"]
@@ -74,16 +76,17 @@ def main():
                                           cwd=root)
         image.write_bytes(gzip.compress(archive))
 
-    result = subprocess.run([
-        "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "4096",
-        "-kernel", args.kernel, "-initrd", image, "-nographic", "-no-reboot",
-        "-nic", "none", "-monitor", "none", "-append",
-        "console=ttyS0 panic=-1 quiet ph_xdp_guest=1 ipv6.disable=1",
-    ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
-    (args.work / "serial.log").write_bytes(result.stdout)
-    serial = result.stdout.decode(errors="replace").replace("\r", "")
+    log = args.work / "serial.log"
+    with log.open("wb") as stream:
+        subprocess.run([
+            "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "4096",
+            "-kernel", args.kernel, "-initrd", image, "-nographic", "-no-reboot",
+            "-nic", "none", "-monitor", "none", "-append",
+            "console=ttyS0 panic=-1 quiet ph_xdp_guest=1 ipv6.disable=1",
+        ], stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
+            timeout=120, check=True)
+    serial = log.read_text(errors="replace").replace("\r", "")
     print(serial)
-    result.check_returncode()
     records = [json.loads(line) for line in serial.splitlines() if line.startswith("{")]
     snapshots = {row["snapshot"]: row for row in records if "snapshot" in row}
     tables = [row["table"] for row in records if "test_run" in row]

@@ -370,3 +370,16 @@ if(NETWORKING_TEST_XDP)
         endif()
     endif()
 endif()
+
+# The guest init can be built independently of uBPF and the online SDK.
+if(NETWORKING_TEST_KERNEL)
+    if(TARGET networking-arch-headers)
+        target_link_libraries(kernel-verify PRIVATE networking-arch-headers)
+    elseif(ARCH_INCLUDE)
+        get_filename_component(arch "${ARCH_INCLUDE}" ABSOLUTE
+                               BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+        string(REPLACE ";" "\;" arch "${arch}")
+        literal_paths(arch)
+        set_property(TARGET kernel-verify APPEND PROPERTY INCLUDE_DIRECTORIES "${arch}")
+    endif()
+endif()

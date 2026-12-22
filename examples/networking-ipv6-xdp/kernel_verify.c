@@ -289,6 +289,7 @@ Now(
 static unsigned char SharedHit[64];
 static unsigned char SharedMiss[64];
 static atomic_uint Runs;
+static atomic_int Started;
 static atomic_int Stop;
 
 static
@@ -302,6 +303,9 @@ Reader(
     (void)Unused;
     if (Socket < 0) {
         Fail("reader socket");
+    }
+    while (!atomic_load(&Started)) {
+        sched_yield();
     }
     while (!atomic_load(&Stop)) {
         Test(SharedHit, sizeof(SharedHit), XDP_DROP, 1);
@@ -329,29 +333,39 @@ Stress(
     pthread_t Thread;
     unsigned int Index;
     unsigned int Before;
+    unsigned int During;
     __u64 Start;
     __u64 Elapsed;
     __u64 Drops = Counter(XDP_DROP);
     __u64 Passes = Counter(XDP_PASS);
 
     Require(!pthread_create(&Thread, NULL, Reader, NULL), "reader");
-    while (!atomic_load(&Runs)) {
-        sched_yield();
-    }
-    Before = atomic_load(&Runs);
+
+    //
+    // Only count complete pairs between the first and last updates.
+    // Require progress on every snapshot. The first increment after
+    // sampling Runs might finish an earlier probe, so wait for two.
+    //
+
     Start = Now();
-    for (Index = 0; Index < SWAPS; Index++) {
+    Update(Active, &Source);
+    atomic_store(&Started, 1);
+    for (Index = 1; Index < SWAPS; Index++) {
+        Before = atomic_load(&Runs);
+        do {
+            sched_yield();
+            During = atomic_load(&Runs);
+        } while (During - Before < 2);
         Update(Active, Index & 1 ? &Destination : &Source);
     }
     Elapsed = Now() - Start;
     atomic_store(&Stop, 1);
-    Require(!pthread_join(Thread, NULL) && atomic_load(&Runs) > Before,
-            "no concurrent probes");
+    Require(!pthread_join(Thread, NULL), "join reader");
     Require(Counter(XDP_DROP) - Drops == atomic_load(&Runs) &&
             Counter(XDP_PASS) - Passes == atomic_load(&Runs),
             "lost or unexpected verdict during swap");
     printf("{\"swaps\":%d,\"total_ns\":%llu,\"probe_pairs\":%u,"
-           "\"lost_or_unexpected\":0}\n", SWAPS, Elapsed, atomic_load(&Runs) - Before);
+           "\"lost_or_unexpected\":0}\n", SWAPS, Elapsed, During);
 }
 
 static

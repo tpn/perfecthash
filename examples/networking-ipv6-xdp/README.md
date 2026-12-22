@@ -555,9 +555,16 @@ the pair. Each link is exclusive. Interruption or a filesystem-specific
 alias can leave one complete output. The emitter never removes a
 published name. Use fresh paths on retry.
 
-Both the emitter and replay accept 2 through 5,000,000 distinct
-addresses. Pass the original rule file to replay. Generate the
-files above for the five-million-rule case and reconfigure the same build.
+For `chm` and `pilot`, pass the original 2 to 5,000,000 distinct
+IPv4 source addresses to `replay-ipv4 ELF MAP KEYS`. To exercise
+any mode, including `dest`, `ipv6` and `flow`, use
+`replay-ipv4 ELF MAP PACKETS --packets`. Each PACKETS record is a
+little-endian pair of 32-bit integers (frame length in bytes and
+expected XDP action) followed immediately by the Ethernet frame, up to
+2,048 bytes. See `packet_cases.py` for examples.
+
+Generate the files above for the five-million-rule case and reconfigure
+the same build.
 Relative values of `NETWORKING_IPV4_KEYS` start in this example's source
 directory. Use an absolute path for fixtures stored elsewhere. The index
 and image sizes printed exclude builder scratch and kernel overhead.
@@ -590,8 +597,10 @@ PERFECT_HASH_PILOT_CUDA=0 python3 -B run_guest.py \
   --objcopy llvm-objcopy-18 --objdump llvm-objdump-18
 ```
 
-Omit `--veth` for a built-in driver. The script runs uBPF first, then
-boots a diskless four-vCPU, 4 GiB guest with no QEMU network device.
+Omit `--veth` for a built-in driver. For a nonstandard architecture
+header root pass `--arch-include` with the same path as `ARCH_INCLUDE`.
+The script runs uBPF first, then boots a diskless four-vCPU, 4 GiB
+guest with no QEMU network device.
 It writes `initramfs.cpio.gz` and `serial.log` in the work directory.
 Guest PID 1 mounts proc, sysfs and bpffs, loads the driver if supplied
 and calls `BPF_PROG_LOAD` once. The guest disables IPv6 autoconfiguration
@@ -625,3 +634,25 @@ instructions with `max_states_per_insn=6`, `total_states=127`,
 `peak_states=110` and a 48-byte stack. All 65 packet cases passed in
 both uBPF and Linux. Both live verdict pairs incremented DROP and PASS
 by one each.
+
+For each snapshot, the guest repeated the first untagged DROP case
+100,000 times. These are kernel-reported `BPF_PROG_TEST_RUN` durations,
+including the counter update. They measure one repeated packet in a VM.
+They do not measure NIC forwarding throughput.
+
+| Table | Rules | ns/packet |
+|---|---:|---:|
+| Chm01 IPv4 source | 16 | 48 |
+| CompactPilot IPv4 source | 31 | 56 |
+| CompactPilot IPv4 destination | 8 | 53 |
+| CompactPilot IPv6 source | 4 | 68 |
+| CompactPilot IPv4 5-tuple | 3 | 64 |
+
+The Chm01 to CompactPilot publication syscall took 15.51 ms. With a
+concurrent reader, 64 alternating outer-map updates took 1.032 s
+(16.12 ms per update on average). The reader completed 106,630 probe
+pairs between the first and last updates with zero lost or unexpected
+verdicts. The loop includes synchronization to ensure a complete pair
+on every intermediate snapshot. Both timings exclude table construction,
+inner map population and freezing. Scheduling and RCU grace periods
+can affect update latency.
