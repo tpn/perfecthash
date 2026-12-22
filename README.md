@@ -562,16 +562,26 @@ Use `--DisableImplicitKeyDownsizing` with 8-byte keys to force native
 cannot fit. It requires `MultiplyShiftR` or `MultiplyShiftRX`, `And`,
 GraphImpl 3 and the default hash-all-keys-first mode. A zero key in text
 input selects a bipartite graph for the curated hashes. Native 64-bit
-output targets the compiled C interfaces. The 32-bit runtime cannot
-reload native 64-bit tables. Binary-only output, JIT hashing, original
-seeded routines and subset scoring are unavailable in this mode.
+output targets the compiled C interfaces. Its table directory has a
+`_Native64` suffix to keep the artifacts separate from projected tables.
+The C filenames and API symbols stay the same. Use the generated C
+functions for full-width lookups. The runtime `Index` interface takes
+only 32-bit keys. The runtime cannot reload native 64-bit tables.
+Binary-only output, JIT hashing, original seeded routines and subset
+scoring are unavailable in this mode.
 
 `PerfectHashBulkCreate` scans `.keys` by default. Pass `--TextKeys` to
-scan only `.txt` files, including mixed-case extensions. For the Python
-CLI, use `ph create Sample.txt tables --hash-function MultiplyShiftRX` or
-`ph bulk-create inputs tables --hash-function MultiplyShiftRX --text-keys`.
-The corresponding width options are `--key-size-bytes` and
-`--disable-implicit-key-downsizing`.
+scan only `.txt` files, including mixed-case extensions. The batch fails
+before table creation if two text files map to the same table name.
+
+The Python CLI takes absolute paths. Its width options are
+`--key-size-bytes` and `--disable-implicit-key-downsizing`.
+
+```sh
+ph create "$PWD/Sample.txt" "$PWD/tables" --hash-function MultiplyShiftRX
+ph bulk-create "$PWD/inputs" "$PWD/tables" \
+    --hash-function MultiplyShiftRX --text-keys
+```
 
 ### Usage
 

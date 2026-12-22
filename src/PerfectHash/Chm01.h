@@ -367,13 +367,28 @@ PhFastRange32(
 }
 
 //
-// Expand each existing 32-bit seed to a full-width multiplier.  The odd
-// constant preserves parity and gives small keys entropy in the high word.
-// The high word then uses the same shift/rotate and range reduction as a
-// 32-bit product.  No projection or truncation of input keys is involved.
+// Derive the high word using SplitMix64 and retain the seed as the low
+// word so the solver controls multiplier parity. Multiplying every seed
+// by one fixed constant would make its inverse collide with zero for
+// every seed when we take the high word of the product.
 //
 
-#define PH_CHM01_NATIVE_SEED_MULTIPLIER 0x9e3779b97f4a7c15ULL
+FORCEINLINE
+ULONGLONG
+PhChm01NativeMultiplier(
+    _In_ ULONG Seed
+    )
+{
+    ULONGLONG Value;
+
+    Value = Seed + 0x9E3779B97F4A7C15ULL;
+    Value ^= Value >> 30;
+    Value *= 0xBF58476D1CE4E5B9ULL;
+    Value ^= Value >> 27;
+    Value *= 0x94D049BB133111EBULL;
+    Value ^= Value >> 31;
+    return (Value & 0xFFFFFFFF00000000ULL) | Seed;
+}
 
 FORCEINLINE
 ULONGLONG
@@ -390,8 +405,8 @@ PhChm01HashPair64(
     BOOLEAN SharedShift;
     ULARGE_INTEGER Pair;
 
-    U1 = (ULONG)((Key * (Seeds[0] * PH_CHM01_NATIVE_SEED_MULTIPLIER)) >> 32);
-    U2 = (ULONG)((Key * (Seeds[1] * PH_CHM01_NATIVE_SEED_MULTIPLIER)) >> 32);
+    U1 = (ULONG)((Key * PhChm01NativeMultiplier(Seeds[0])) >> 32);
+    U2 = (ULONG)((Key * PhChm01NativeMultiplier(Seeds[1])) >> 32);
     SharedShift = (Table->HashFunctionId ==
                    PerfectHashHashMultiplyShiftRXFunctionId);
     Shift1 = Seeds[2] & 31u;

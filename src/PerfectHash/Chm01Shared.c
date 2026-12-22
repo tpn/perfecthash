@@ -1372,6 +1372,8 @@ PrepareTableOutputDirectory(
     PPERFECT_HASH_DIRECTORY OutputDir = NULL;
     PPERFECT_HASH_DIRECTORY BaseOutputDirectory;
     PCUNICODE_STRING BaseOutputDirectoryPath;
+    PCUNICODE_STRING DirectorySuffix = NULL;
+    const UNICODE_STRING Native64 = RTL_CONSTANT_STRING(L"Native64");
     const UNICODE_STRING EmptyString = { 0 };
 
     //
@@ -1408,8 +1410,15 @@ PrepareTableOutputDirectory(
     );
 
     //
-    // Create an output directory path name.
+    // Native tables skip several generators. Keep them separate from
+    // projected tables so an earlier Python, Rust, CUDA or C++ header
+    // cannot appear to describe the new keys. The additional directory
+    // suffix is excluded from the table name used by the build files.
     //
+
+    if (Table->Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        DirectorySuffix = &Native64;
+    }
 
     Result = PerfectHashTableCreatePath(Table,
                                         Table->Keys->File->Path,
@@ -1420,7 +1429,7 @@ PrepareTableOutputDirectory(
                                         Table->MaskFunctionId,
                                         BaseOutputDirectoryPath,
                                         NULL,           // NewBaseName
-                                        NULL,           // AdditionalSuffix
+                                        DirectorySuffix,
                                         &EmptyString,   // NewExtension
                                         NULL,           // NewStreamName
                                         &OutputPath,

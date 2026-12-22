@@ -93,7 +93,7 @@ OutputUnityIndex(
         OUTPUT_INT(Index + 1);
         OUTPUT_RAW(" ");
         if (Native) {
-            OUTPUT_HEX64(Graph->Seeds[Index] * PH_CHM01_NATIVE_SEED_MULTIPLIER);
+            OUTPUT_HEX64(PhChm01NativeMultiplier(Graph->Seeds[Index]));
             OUTPUT_RAW("ULL\n");
         } else {
             OUTPUT_HEX(Graph->Seeds[Index]);

@@ -931,7 +931,9 @@ Return Value:
     );
     if (Keys->Stats.KeysBitmap.Flags.HasZero &&
         (CheckProjection ||
-         (Keys->File && IsTextKeysPath(&Keys->File->Path->FullPath) &&
+         (Keys->File &&
+          (Keys->OriginalKeySizeInBytes < sizeof(ULONG) ||
+           IsTextKeysPath(&Keys->File->Path->FullPath)) &&
           AlgorithmId == PerfectHashChm01AlgorithmId &&
           IsGoodPerfectHashHashFunctionId(HashFunctionId)))) {
         TableCreateFlags.UseBipartiteGraph = TRUE;

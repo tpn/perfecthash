@@ -568,6 +568,24 @@ Return Value:
             PH_ERROR(PerfectHashKeysLoadStats, Result);
             goto Error;
         }
+    } else if (Keys->OriginalKeySizeInBytes != sizeof(ULONG)) {
+        ULONG Index;
+        PVOID Source = Keys->KeyArrayBaseAddress;
+
+        //
+        // Even when skipping validation, zero needs separate banks to
+        // avoid a self-loop for every seed. Unchecked files need not be
+        // sorted, so the first key alone cannot tell us this.
+        //
+
+        for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
+            if (Keys->KeySizeInBytes == sizeof(ULONGLONG) ?
+                ((PULONGLONG)Source)[Index] == 0 :
+                ((PULONG)Source)[Index] == 0) {
+                Keys->Stats.KeysBitmap.Flags.HasZero = TRUE;
+                break;
+            }
+        }
     }
 
     //

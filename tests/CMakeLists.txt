@@ -1040,6 +1040,12 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     )
 
     add_test(
+        NAME perfecthash.cli.regeneration
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_regeneration.py
+            $<TARGET_FILE:PerfectHashCreateExe>
+    )
+
+    add_test(
         NAME perfecthash.cli.nofileio
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_nofileio.py
             $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>

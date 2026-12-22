@@ -65,7 +65,7 @@ if(DEFINED TEST_KEY_MODE)
 import sys
 from pathlib import Path
 
-mode, path = sys.argv[1:]
+mode, path, flags = sys.argv[1:]
 if mode == "unsorted":
     # The standalone self-test must accept the stored binary key order.
     import struct
@@ -81,10 +81,13 @@ elif mode == "native":
     # Repeated low words ensure that truncating to uint32_t cannot work.
     keys = [(i * 0x9e3779b97f4a7c15) & ((1 << 64) - 1) for i in range(1, 257)]
     keys.append(keys[0] ^ (1 << 43))
+    if "--UseBipartiteGraph" in flags or "--UseFastRange" in flags:
+        # A common linear seed expansion mapped both keys to zero.
+        keys.extend([0, 0xF1DE83E19937733D])
 else:
     raise ValueError(mode)
 Path(path).write_text("".join(f"0x{k:X} # {k}\n" for k in reversed(keys)))
-]=] "${TEST_KEY_MODE}" "${input}"
+]=] "${TEST_KEY_MODE}" "${input}" "${TEST_FLAGS}"
     COMMAND_ERROR_IS_FATAL ANY
   )
 else()

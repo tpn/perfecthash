@@ -74,6 +74,10 @@ OutputCompiledKeyMacros(
     _Inout_ PCHAR Output
     )
 {
+    if (SkipKeysVerification(Keys) || Keys->LoadFlags.PreserveKeyOrder) {
+        OUTPUT_RAW("#define CPH_KEY_ORDER_UNVERIFIED 1\n");
+    }
+
     if (KeysWereDownsized(Keys)) {
         OUTPUT_RAW("#define ");
         OUTPUT_STRING(Upper);
@@ -161,9 +165,9 @@ OutputCompiledIndexMacros(
         }
 
         OUTPUT_RAW("#define CPH_MULTIPLIER1 0x");
-        OUTPUT_HEX64_RAW(Graph->Seeds[0] * PH_CHM01_NATIVE_SEED_MULTIPLIER);
+        OUTPUT_HEX64_RAW(PhChm01NativeMultiplier(Graph->Seeds[0]));
         OUTPUT_RAW("ULL\n#define CPH_MULTIPLIER2 0x");
-        OUTPUT_HEX64_RAW(Graph->Seeds[1] * PH_CHM01_NATIVE_SEED_MULTIPLIER);
+        OUTPUT_HEX64_RAW(PhChm01NativeMultiplier(Graph->Seeds[1]));
         OUTPUT_RAW("ULL\n#define CPH_SHIFT1 ");
         OUTPUT_INT(Shift1);
         OUTPUT_RAW("\n#define CPH_SHIFT2 ");

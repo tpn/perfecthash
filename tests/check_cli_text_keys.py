@@ -14,8 +14,10 @@ from pathlib import Path
 
 
 PH_E_NUM_KEYS_IS_ZERO = 0xE004020B
+PH_E_KEYS_FILE_SIZE_NOT_MULTIPLE_OF_KEY_SIZE = 0xE004020F
 PH_E_DUPLICATE_KEYS_DETECTED = 0xE0040211
 PH_E_INVALID_KEY_SIZE = 0xE004021D
+PH_E_DUPLICATE_DETECTED = 0xE0040350
 PH_E_INVALID_TEXT_KEY = 0xE0040426
 PH_E_TEXT_KEY_OVERFLOW = 0xE0040427
 
@@ -92,6 +94,18 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         solve(create, source, root / f"overflow{width}", flag,
               error=PH_E_TEXT_KEY_OVERFLOW)
 
+    binary = root / "Zero.keys"
+    for width, fmt in ((1, "B"), (2, "H"), (8, "Q")):
+        binary.write_bytes(struct.pack(f"<5{fmt}", 0, 1, 2, 3, 1 << (width * 8 - 4)))
+        check_keys(binary, root / f"zero{width}", width, binary.read_bytes(),
+                   f"--KeySizeInBytes={width}", "--SkipKeysVerification",
+                   "--MaxAttempts=128", "--MaxNumberOfTableResizes=0")
+
+    partial = root / "Partial.keys"
+    partial.write_bytes(struct.pack("<I", 1) + b"x")
+    solve(create, partial, root / "partial", "--KeySizeInBytes=4",
+          error=PH_E_KEYS_FILE_SIZE_NOT_MULTIPLE_OF_KEY_SIZE)
+
     for index, (payload, error) in enumerate((
         (b" \t # empty\r\n// no keys", PH_E_NUM_KEYS_IS_ZERO),
         (b"1\n-2\n3", PH_E_INVALID_TEXT_KEY),
@@ -131,3 +145,17 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         raise AssertionError(f"Incorrect text bulk selection: {rows}")
     solve(bulk, keys, root / "bulk4", "--TextKeys", "--KeySizeInBytes=4",
           "--NoFileIo", error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
+
+    # A.txt and A.TXT can coexist only on case-sensitive filesystems.
+    for first, second in (("A.txt", "A.TXT"), ("My-File.txt", "My_File.txt")):
+        directory = root / first
+        directory.mkdir()
+        (directory / first).write_text("1\n2\n3\n")
+        if (directory / second).exists():
+            continue
+        (directory / second).write_text("2\n4\n6\n8\n")
+        output = root / f"conflict-{first}"
+        solve(bulk, directory, output, "--TextKeys",
+              error=PH_E_DUPLICATE_DETECTED, error_file=second)
+        if any(output.iterdir()):
+            raise AssertionError("Conflicting text inputs produced output")

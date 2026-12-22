@@ -48,6 +48,19 @@ DECLARE_INTERLOCKED_INCREMENT_ROUTINE()
 #ifdef CPH_HAS_KEYS
 DECLARE_INDEX_BSEARCH_ROUTINE()
 {
+#ifdef CPH_KEY_ORDER_UNVERIFIED
+    CPHINDEX Index;
+
+    //
+    // Binary search requires sorted keys.  Use the assigned rank and check
+    // the original key when the input order was preserved or unchecked.
+    //
+
+    Index = INDEX_ROUTINE(Key);
+    if (Index < NUMBER_OF_KEYS && KEYS[Index] == Key) {
+        return Index;
+    }
+#else
     CPHINDEX Low;
     CPHINDEX High;
     CPHINDEX Middle;
@@ -66,6 +79,7 @@ DECLARE_INDEX_BSEARCH_ROUTINE()
             High = Middle;
         }
     }
+#endif
 
     return (CPHINDEX)-1;
 }

@@ -282,6 +282,46 @@ IsBulkKeysFile(
 }
 
 //
+// Text inputs can differ only in the spelling of .txt. Compare the stem
+// that PerfectHashPathCreate will use, including character replacement.
+//
+
+static
+INT
+CompareTextKeysStems(
+    _In_ const VOID *Left,
+    _In_ const VOID *Right
+    )
+{
+    PCWSTR First = *(PWSTR const *)Left;
+    PCWSTR Second = *(PWSTR const *)Right;
+    SIZE_T FirstLength = wcslen(First);
+    SIZE_T SecondLength = wcslen(Second);
+    SIZE_T Index;
+
+    if (FirstLength != SecondLength) {
+        return FirstLength < SecondLength ? -1 : 1;
+    }
+
+    for (Index = 0; Index + 4 < FirstLength; Index++) {
+        WCHAR A = First[Index];
+        WCHAR B = Second[Index];
+
+        if (IsReplaceableBaseNameChar(A)) {
+            A = L'_';
+        }
+        if (IsReplaceableBaseNameChar(B)) {
+            B = L'_';
+        }
+        if (A != B) {
+            return A < B ? -1 : 1;
+        }
+    }
+
+    return 0;
+}
+
+//
 // Method implementations.
 //
 
@@ -373,6 +413,8 @@ Return Value:
 
     PH_E_NO_KEYS_FOUND_IN_DIRECTORY - No keys found in directory.
 
+    PH_E_DUPLICATE_DETECTED - Two text files map to the same table name.
+
 --*/
 {
     PRTL Rtl;
@@ -384,6 +426,9 @@ Return Value:
     USHORT NumberOfPages;
     ULONG ReferenceCount;
     ULONG NumberOfKeysFiles = 0;
+    ULONG TextIndex = 0;
+    PWSTR *TextNames = NULL;
+    SIZE_T TextBytes = 0;
     BOOLEAN TextKeys;
     BOOLEAN Silent;
     BOOLEAN Terminate;
@@ -690,7 +735,7 @@ Return Value:
 
     //
     // Count matching keys files before creating the CSV to reserve space
-    // for one row per file. The second scan loads the keys.
+    // for one row per file. Include space for each text name and pointer.
     //
 
     FindHandle = FindFirstFileW(WildcardPath.Buffer, &FindData);
@@ -725,6 +770,16 @@ Return Value:
 
     do {
         if (IsBulkKeysFile(&FindData, TextKeys)) {
+            if (TextKeys) {
+                SIZE_T Bytes = (wcslen(FindData.cFileName) + 1) * sizeof(WCHAR);
+
+                if (NumberOfKeysFiles == UINT32_MAX ||
+                    TextBytes > SIZE_MAX - sizeof(PWSTR) - Bytes) {
+                    Result = E_OUTOFMEMORY;
+                    goto Error;
+                }
+                TextBytes += sizeof(PWSTR) + Bytes;
+            }
             NumberOfKeysFiles++;
         }
     } while (FindNextFileW(FindHandle, &FindData));
@@ -783,6 +838,102 @@ Return Value:
 #endif
 
     //
+    // Scan again to collect the text names or stream the binary inputs.
+    //
+
+    FindHandle = FindFirstFileW(WildcardPath.Buffer, &FindData);
+
+    if (!IsValidHandle(FindHandle)) {
+
+        //
+        // Duplicate the error handling logic from above.
+        //
+
+        FindHandle = NULL;
+        LastError = GetLastError();
+
+        if (LastError == ERROR_FILE_NOT_FOUND) {
+            Result = PH_E_NO_KEYS_FOUND_IN_DIRECTORY;
+            PH_MESSAGE(Result);
+        } else {
+            SYS_ERROR(FindFirstFileW);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+        }
+
+        goto Error;
+    }
+
+    //
+    // Keep the exact set of text names that we validate. Sort pointers to
+    // strings packed after the pointer array, then check adjacent stems
+    // before creating any CSV or table files.
+    //
+
+    if (TextKeys) {
+        ULONG Count = 0;
+        ULONG Index;
+        SIZE_T Remaining;
+        PWSTR Name;
+
+        TextNames = Allocator->Vtbl->Malloc(Allocator, TextBytes);
+        if (!TextNames) {
+            Result = E_OUTOFMEMORY;
+            goto Error;
+        }
+        Name = (PWSTR)(TextNames + NumberOfKeysFiles);
+        Remaining = TextBytes - NumberOfKeysFiles * sizeof(PWSTR);
+        do {
+            SIZE_T Bytes;
+
+            if (!IsBulkKeysFile(&FindData, TRUE)) {
+                continue;
+            }
+            Bytes = (wcslen(FindData.cFileName) + 1) * sizeof(WCHAR);
+            if (Count == NumberOfKeysFiles || Bytes > Remaining) {
+                Result = PH_E_STRING_BUFFER_OVERFLOW;
+                goto Error;
+            }
+            TextNames[Count++] = Name;
+            CopyInline(Name, FindData.cFileName, Bytes);
+            Name += Bytes / sizeof(WCHAR);
+            Remaining -= Bytes;
+        } while (FindNextFileW(FindHandle, &FindData));
+
+        if (GetLastError() != ERROR_NO_MORE_FILES) {
+            SYS_ERROR(FindNextFileW);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+        if (!Count) {
+            Result = PH_E_NO_KEYS_FOUND_IN_DIRECTORY;
+            PH_MESSAGE(Result);
+            goto Error;
+        }
+
+        NumberOfKeysFiles = Count;
+        qsort(TextNames, Count, sizeof(PWSTR), CompareTextKeysStems);
+        for (Index = 1; Index < Count; Index++) {
+            if (CompareTextKeysStems(&TextNames[Index - 1],
+                                     &TextNames[Index]) == 0) {
+                PCHAR Output = RowBuffer;
+
+                OUTPUT_RAW("Conflicting text keys files: ");
+                OUTPUT_WSTR_FAST(TextNames[Index - 1]);
+                OUTPUT_RAW(" and ");
+                OUTPUT_WSTR_FAST(TextNames[Index]);
+                OUTPUT_CHR('\n');
+                WriteFile(GetStdHandle(STD_ERROR_HANDLE),
+                          RowBuffer,
+                          (ULONG)(Output - RowBuffer),
+                          &BytesWritten,
+                          NULL);
+                Result = PH_E_DUPLICATE_DETECTED;
+                goto Error;
+            }
+        }
+    }
+
+    //
     // Now that we know how many inputs to expect in the target directory,
     // ignoring the unlikely case where keys are being added/deleted from the
     // directory whilst this routine is running, we can prepare our .csv file,
@@ -838,33 +989,6 @@ Return Value:
             goto Error;
         }
         CsvFile = Context->BulkCreateCsvFile;
-    }
-
-    //
-    // Create a new file handle.  This is the one we'll use to drive the
-    // table create operations.
-    //
-
-    FindHandle = FindFirstFileW(WildcardPath.Buffer, &FindData);
-
-    if (!IsValidHandle(FindHandle)) {
-
-        //
-        // Duplicate the error handling logic from above.
-        //
-
-        FindHandle = NULL;
-        LastError = GetLastError();
-
-        if (LastError == ERROR_FILE_NOT_FOUND) {
-            Result = PH_E_NO_KEYS_FOUND_IN_DIRECTORY;
-            PH_MESSAGE(Result);
-        } else {
-            SYS_ERROR(FindFirstFileW);
-            Result = PH_E_SYSTEM_CALL_FAILED;
-        }
-
-        goto Error;
     }
 
     //
@@ -929,7 +1053,7 @@ Return Value:
         goto ReleaseTable;            \
     }
 
-        if (!IsBulkKeysFile(&FindData, TextKeys)) {
+        if (!TextKeys && !IsBulkKeysFile(&FindData, FALSE)) {
             goto NextFile;
         }
 
@@ -938,7 +1062,7 @@ Return Value:
         //
 
         Dest = (PWSTR)RtlOffsetToPointer(KeysPathString.Buffer, BaseLength);
-        Source = (PWSTR)FindData.cFileName;
+        Source = TextKeys ? TextNames[TextIndex] : FindData.cFileName;
 
         while (*Source) {
             *Dest++ = *Source++;
@@ -1220,7 +1344,11 @@ Return Value:
             break;
         }
 
-        if (!FindNextFileW(FindHandle, &FindData)) {
+        if (TextKeys) {
+            if (++TextIndex == NumberOfKeysFiles) {
+                break;
+            }
+        } else if (!FindNextFileW(FindHandle, &FindData)) {
             if (GetLastError() != ERROR_NO_MORE_FILES) {
                 SYS_ERROR(FindNextFileW);
                 if (SUCCEEDED(BatchResult)) {
@@ -1267,6 +1395,10 @@ End:
     RELEASE(Table);
     RELEASE(TablePath);
     RELEASE(TableFile);
+
+    if (TextNames) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&TextNames));
+    }
 
 #ifdef PH_LINUX
     if (Bounds && munmap(Bounds, BoundsSize) && SUCCEEDED(Result)) {

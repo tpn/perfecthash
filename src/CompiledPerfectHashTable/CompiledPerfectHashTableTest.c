@@ -56,6 +56,9 @@ Return Value:
     CPHVALUE Previous;
     ULONG NumberOfErrors = 0;
     const CPHKEY *Source;
+#ifdef CPH_HAS_KEYS
+    CPHINDEX ZeroIndex = (CPHINDEX)-1;
+#endif
 
     //
     // Check the complete key before using an index for a value access.
@@ -65,10 +68,20 @@ Return Value:
     FOR_EACH_KEY {
         Key = *Source++;
         ASSERT(INDEX_ROUTINE(Key) == Index);
+#ifdef CPH_HAS_KEYS
+        ASSERT(INDEX_BSEARCH_ROUTINE(Key) == Index);
+        if (Key == 0) {
+            ZeroIndex = Index;
+        }
+#endif
         if (NumberOfErrors) {
             return NumberOfErrors;
         }
     }
+
+#ifdef CPH_HAS_KEYS
+    ASSERT(INDEX_BSEARCH_ROUTINE(0) == ZeroIndex);
+#endif
 
     Key = *KEYS;
 
