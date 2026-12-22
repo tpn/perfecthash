@@ -102,19 +102,33 @@ void CheckStagingCollision(const std::string &Directory)
 #else
     const unsigned Process = static_cast<unsigned>(getpid());
 #endif
-    // Occupy the first per-process candidate before any other file writes.
-    char Name[32];
-    std::snprintf(Name, sizeof(Name), ".ph%08x", Process + 0x9e3779b9u);
-    const auto Sibling = Directory + "/" + Name;
+    // Windows and the POSIX fallback use this per-process sequence.
+    // With mkostemp these names are unrelated siblings to preserve.
+    const auto Candidate = [&](unsigned Serial) {
+        char Name[32];
+        std::snprintf(Name, sizeof(Name), ".ph%08x",
+                      Process + 0x9e3779b9u * Serial);
+        return Directory + "/" + Name;
+    };
     const auto Path = Directory + "/index";
-    const uint32_t Key = 42;
-    CHECK(std::ofstream(Sibling) << "reserved");
-    PhDict::Build(&Key, 1).WriteFile(Path.c_str());
-    CHECK(PhDict::OpenFile(Path.c_str()).Find(Key) == 0);
-    std::string Contents;
-    CHECK(std::ifstream(Sibling) >> Contents);
-    CHECK(Contents == "reserved");
-    CHECK(std::filesystem::remove(Sibling));
+    const uint32_t Keys[] = {42, 99};
+    CHECK(std::ofstream(Candidate(1)) << "reserved");
+    PhDict::Build(Keys, 1).WriteFile(Path.c_str());
+    CHECK(PhDict::OpenFile(Path.c_str()).Find(Keys[0]) == 0);
+
+    // A writer restarting at 1 would now exhaust all 64 retries.
+    for (unsigned Serial = 2; Serial <= 64; ++Serial) {
+        CHECK(std::ofstream(Candidate(Serial)) << "reserved");
+    }
+    PhDict::Build(Keys, 2).WriteFile(Path.c_str());
+    CHECK(PhDict::OpenFile(Path.c_str()).Find(Keys[1]) == 1);
+    for (unsigned Serial = 1; Serial <= 64; ++Serial) {
+        const auto Sibling = Candidate(Serial);
+        std::string Contents;
+        CHECK(std::ifstream(Sibling) >> Contents);
+        CHECK(Contents == "reserved" && std::filesystem::file_size(Sibling) == 8);
+        CHECK(std::filesystem::remove(Sibling));
+    }
     CHECK(std::filesystem::remove(Path));
 }
 
@@ -492,7 +506,11 @@ void RoundTrip(const char *Path)
         auto Borrowed = PhDict::OpenBuffer({Data.data() + 1, Bytes.Size});
         CHECK(Borrowed.Bytes().Data == Data.data() + 1);
         PH_DICT_SPLIT_VIEW View{};
-        CHECK(PhDictGetSplitView(Borrowed.Get(), &View) != 0);
+        CHECK(PhDictGetSplitView(Built.Get(), &View) ==
+              (Layout == PH_DICT_LAYOUT_SPLIT ? PH_DICT_SUCCESS :
+                                                PH_DICT_INVALID_ARGUMENT));
+        CHECK(PhDictGetSplitView(Borrowed.Get(), &View) ==
+              PH_DICT_INVALID_ARGUMENT);
         Verify(Borrowed);
         CHECK(Borrowed.Compile() == D32);
         Verify(Borrowed);
