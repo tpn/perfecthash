@@ -59,6 +59,8 @@ main(
     UNICODE_STRING Input = { 0 };
     UNICODE_STRING Destination = { 0 };
     ULONG Words[] = { 0xfffffff3, 0xfffffff3, 0xfffffffe };
+    ULONG Word = 0xfffffff3;
+    ULONGLONG Pair = 0xfffffff3fffffff3ULL;
     RTL_BITMAP Bitmap = { 0 };
 
     CHECK_RTL(RtlCompareMemory("abc", "abc", 3) == 3);
@@ -74,9 +76,43 @@ main(
     Bitmap.SizeOfBitMap = 65;
     CHECK_RTL(RtlNumberOfSetBits(&Bitmap) == 60);
     CHECK_RTL(RtlFindLongestRunClear(&Bitmap, &Index) == 2 && Index == 2);
+
+    //
+    // A longer clear run spans two bytes of the last word. Truncate
+    // the bitmap inside that run, excluding the last two clear bits.
+    //
+
+    Words[2] = 0xfffff03f;
+    Bitmap.SizeOfBitMap = 78;
+    CHECK_RTL(RtlNumberOfSetBits(&Bitmap) == 68);
+    CHECK_RTL(RtlFindLongestRunClear(&Bitmap, &Index) == 6 && Index == 70);
+    Bitmap.SizeOfBitMap = 74;
+    CHECK_RTL(RtlNumberOfSetBits(&Bitmap) == 66);
+    CHECK_RTL(RtlFindLongestRunClear(&Bitmap, &Index) == 4 && Index == 70);
+
+    Words[0] = 0x3fffffff;
+    Words[1] = 0xfffffffc;
+    Bitmap.SizeOfBitMap = 35;
+    CHECK_RTL(RtlNumberOfSetBits(&Bitmap) == 31);
+    CHECK_RTL(RtlFindLongestRunClear(&Bitmap, &Index) == 4 && Index == 30);
+
+    Bitmap.Buffer = (PULONG)&Pair;
+    Bitmap.SizeOfBitMap = 64;
+    CHECK_RTL(RtlNumberOfSetBits(&Bitmap) == 60);
+    CHECK_RTL(RtlFindLongestRunClear(&Bitmap, &Index) == 2 && Index == 2);
+    Bitmap.Buffer = &Word;
+    Bitmap.SizeOfBitMap = 32;
+    CHECK_RTL(RtlNumberOfSetBits(&Bitmap) == 30);
+    CHECK_RTL(RtlFindLongestRunClear(&Bitmap, &Index) == 2 && Index == 2);
     Bitmap.SizeOfBitMap = 2;
+    CHECK_RTL(RtlNumberOfSetBits(&Bitmap) == 2);
     CHECK_RTL(RtlFindLongestRunClear(&Bitmap, &Index) == 0 && Index == 0);
 
+    Bitmap.SizeOfBitMap = 0;
+    CHECK_RTL(RtlNumberOfSetBits(&Bitmap) == 0);
+    CHECK_RTL(RtlFindLongestRunClear(&Bitmap, &Index) == 0 && Index == 0);
+
+    CHECK_RTL(RtlEqualUnicodeString(&Destination, &Input, FALSE));
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
         Input.Buffer = Cases[Index].Text;
         Input.Length = (USHORT)(sizeof(WCHAR) * wcslen(Input.Buffer));
@@ -105,6 +141,10 @@ main(
     Destination.Length = Input.Length;
     Destination.MaximumLength = 4 * sizeof(WCHAR) - 1;
     CHECK_RTL(RtlEqualUnicodeString(&Destination, &Input, FALSE));
+    CHECK_RTL(!RtlEqualUnicodeString(&Destination, &Input, TRUE));
+    Output[1] = L'3';
+    CHECK_RTL(!RtlEqualUnicodeString(&Destination, &Input, FALSE));
+    Output[1] = L'2';
     CHECK_RTL(RtlAppendUnicodeStringToString(&Destination, &Input) ==
               STATUS_BUFFER_TOO_SMALL);
     CHECK_RTL(Destination.Length == Input.Length && Output[2] == L'7');
@@ -114,6 +154,17 @@ main(
     CHECK_RTL(Destination.Length == 4 * sizeof(WCHAR) && Output[4] == L'9');
     CHECK_RTL(Output[2] == L'4' && Output[3] == L'2');
     CHECK_RTL(!RtlEqualUnicodeString(&Destination, &Input, FALSE));
+
+    //
+    // A single spare byte cannot hold a terminator.
+    //
+
+    Destination.MaximumLength++;
+    Destination.Length = Input.Length;
+    CHECK_RTL(RtlAppendUnicodeStringToString(&Destination, &Input) ==
+              STATUS_SUCCESS);
+    CHECK_RTL(Destination.Length == 4 * sizeof(WCHAR) && Output[4] == L'9');
+
     Destination.MaximumLength = sizeof(Output);
     Destination.Length = Input.Length;
     CHECK_RTL(RtlAppendUnicodeStringToString(&Destination, &Destination) ==

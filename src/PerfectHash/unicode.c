@@ -16,6 +16,11 @@ Abstract:
 #include "stdafx.h"
 #include <string.h>
 
+//
+// POSIX callers compare counted paths and arguments exactly. Reject a
+// request for case folding, which the POSIX runtime does not support.
+//
+
 BOOLEAN
 NTAPI
 RtlEqualUnicodeString(

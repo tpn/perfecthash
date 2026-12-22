@@ -411,6 +411,14 @@ if(UNIX)
     list(REMOVE_ITEM sources PerfectHashCompat.c)
     list(APPEND sources "${compat_copy}" "${CMAKE_CURRENT_SOURCE_DIR}/Random.c")
 
+    # Older vendor trees omitted the Unix runtime helpers.
+    foreach(helper IN ITEMS bitmap.c mem.c unicode.c)
+        if(NOT helper IN_LIST sources)
+            message(FATAL_ERROR
+                "Missing ${helper} in OnlineCore. Rerun scripts/stage-vendor.py.")
+        endif()
+    endforeach()
+
     # The native CLI constructor takes over SIGINT before main(). Retain
     # the solver's flag without modifying the embedding process's signals.
     if(NOT "dllmain.c" IN_LIST sources)

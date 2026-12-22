@@ -27,21 +27,31 @@ RtlNumberOfSetBits(
     const BYTE *Buffer;
     ULONG Remaining;
     ULONG Count;
-    ULONGLONG Word;
+    ULONGLONG Pair;
+    ULONG Word;
+    ULONG Bits;
 
     Buffer = (const BYTE *)Bitmap->Buffer;
     Remaining = Bitmap->SizeOfBitMap;
     Count = 0;
     while (Remaining >= 64) {
-        memcpy(&Word, Buffer, sizeof(Word));
-        Count += (ULONG)__builtin_popcountll(Word);
-        Buffer += sizeof(Word);
+        memcpy(&Pair, Buffer, sizeof(Pair));
+        Count += (ULONG)__builtin_popcountll(Pair);
+        Buffer += sizeof(Pair);
         Remaining -= 64;
     }
-    if (Remaining) {
-        Word = 0;
-        memcpy(&Word, Buffer, (Remaining + 7) / 8);
-        Count += (ULONG)__builtin_popcountll(Word & ((1ULL << Remaining) - 1));
+
+    //
+    // Bits are numbered from the low end of each native ULONG. The
+    // backing store includes a full word even for a partial tail.
+    //
+
+    while (Remaining) {
+        Bits = Remaining < 32 ? Remaining : 32;
+        memcpy(&Word, Buffer, sizeof(Word));
+        Count += (ULONG)__builtin_popcount(Word & (0xffffffffU >> (32 - Bits)));
+        Buffer += sizeof(Word);
+        Remaining -= Bits;
     }
     return Count;
 }
@@ -57,17 +67,23 @@ RtlFindLongestRunClear(
     ULONG Index;
     ULONG Length;
     ULONG Best;
+    ULONG Word;
 
     Buffer = (const BYTE *)Bitmap->Buffer;
     *StartingIndex = 0;
-    Length = Best = 0;
+    Length = Best = Word = 0;
     for (Index = 0; Index < Bitmap->SizeOfBitMap; Index++) {
-        if (Buffer[Index / 8] & (1u << (Index % 8))) {
+        if (!(Index % 32)) {
+            memcpy(&Word, Buffer, sizeof(Word));
+            Buffer += sizeof(Word);
+        }
+        if (Word & 1) {
             Length = 0;
         } else if (++Length > Best) {
             Best = Length;
             *StartingIndex = Index + 1 - Best;
         }
+        Word >>= 1;
     }
     return Best;
 }
