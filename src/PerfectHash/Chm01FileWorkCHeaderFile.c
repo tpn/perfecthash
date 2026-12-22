@@ -274,7 +274,9 @@ PrepareCHeaderFileChm01(
                "#endif\n\n");
 
     if (IsIndexOnly(Table)) {
-        OUTPUT_RAW("#define CPH_INDEX_ONLY 1\n\n");
+        OUTPUT_RAW("#ifndef CPH_INDEX_ONLY\n"
+                   "#define CPH_INDEX_ONLY 1\n"
+                   "#endif\n\n");
     }
 
     OUTPUT_RAW("#ifndef CPH_TABLENAME\n"

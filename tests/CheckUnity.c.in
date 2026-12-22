@@ -17,6 +17,11 @@ Abstract:
 
 #ifdef FULL_FIRST
 #include "@TEST_FULL_TABLE@.h"
+#else
+//
+// Existing callers can define this switch without a value.
+//
+#define CPH_INDEX_ONLY
 #endif
 
 #include "@PROJECT_NAME@.h"
