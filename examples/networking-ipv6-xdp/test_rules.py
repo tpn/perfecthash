@@ -18,13 +18,14 @@ def test_graph():
     def instruction(opcode, offset=0, immediate=0):
         return struct.pack("<BBhi", opcode, 0, offset, immediate)
 
-    lookup = instruction(0x85, immediate=1) * 3
+    lookup = instruction(0x85, immediate=1)
+    calls = lookup * 3
     end = instruction(0x95)
-    check_graph(lookup + end)
-    for invalid in (lookup + instruction(0x15, -1) + end,
-                    lookup + instruction(0x05, 7) + end,
-                    lookup + instruction(0x18),
-                    instruction(0x85, immediate=2) + end):
+    check_graph(calls + end)
+    for invalid in (calls + instruction(0x15, -1) + end,
+                    calls + instruction(0x05, 7) + end,
+                    calls + instruction(0x18),
+                    lookup * 2 + instruction(0x85, immediate=2) + end):
         try:
             check_graph(invalid)
         except ValueError:

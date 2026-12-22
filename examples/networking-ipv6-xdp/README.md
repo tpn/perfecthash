@@ -599,7 +599,11 @@ PERFECT_HASH_PILOT_CUDA=0 python3 -B run_guest.py \
 
 Omit `--veth` for a built-in driver. For a nonstandard architecture
 header root pass `--arch-include` with the same path as `ARCH_INCLUDE`.
-The script runs uBPF first, then boots a diskless four-vCPU, 4 GiB
+Invocations sharing a work directory wait for an exclusive lock.
+The script forces CPU construction with `PERFECT_HASH_PILOT_CUDA=0`.
+It checks for Linux 6.17 by default. Use `--expect-release` for an
+exact guest release such as `6.17.0-1033-oem`.
+It runs uBPF first, then boots a diskless four-vCPU, 4 GiB
 guest with no QEMU network device.
 It writes `initramfs.cpio.gz` and `serial.log` in the work directory.
 Guest PID 1 mounts proc, sysfs and bpffs, loads the driver if supplied
@@ -609,17 +613,20 @@ still go through the XDP program via `BPF_PROG_TEST_RUN`.
 
 Each inner one-entry ARRAY is read-only to BPF. User space fills and
 freezes it before a single `BPF_MAP_UPDATE_ELEM` replaces slot zero
-of the ARRAY_OF_MAPS. Each packet looks up that slot once and uses
-one immutable snapshot for the entire decision. The kernel manages
+of the ARRAY_OF_MAPS. The loader closes the inner descriptor immediately
+and reads back the active ID to check that publication succeeded.
+Each packet looks up that slot once and uses one immutable snapshot
+for the entire decision. The kernel manages
 old references under RCU. Publication needs no Clang, program reload,
 detach or interval with an empty slot.
 
 The test swaps 16 Chm01 rules for 31 disjoint CompactPilot rules with
 different seeds. Two raw packets injected through `veth1` exchange
 DROP and PASS verdicts on the same native `veth0` attachment. A second
-test alternates source and destination tables while another thread
-checks a shared member with TEST_RUN and sends a shared nonmember
-over veth. It checks every verdict and the final counter deltas.
+test alternates freshly populated source and destination maps while
+another thread injects shared members and nonmembers through veth.
+It verifies every verdict, checks the final counter deltas and probes
+a destination-only match via TEST_RUN on every stable snapshot.
 This measures continuity in a controlled guest, with no guarantee of
 lossless forwarding under arbitrary traffic.
 
@@ -642,17 +649,20 @@ They do not measure NIC forwarding throughput.
 
 | Table | Rules | ns/packet |
 |---|---:|---:|
-| Chm01 IPv4 source | 16 | 48 |
-| CompactPilot IPv4 source | 31 | 56 |
-| CompactPilot IPv4 destination | 8 | 53 |
-| CompactPilot IPv6 source | 4 | 68 |
-| CompactPilot IPv4 5-tuple | 3 | 64 |
+| Chm01 IPv4 source | 16 | 37 |
+| CompactPilot IPv4 source | 31 | 46 |
+| CompactPilot IPv4 destination | 8 | 104 |
+| CompactPilot IPv6 source | 4 | 53 |
+| CompactPilot IPv4 5-tuple | 3 | 54 |
 
-The Chm01 to CompactPilot publication syscall took 15.51 ms. With a
-concurrent reader, 64 alternating outer-map updates took 1.032 s
-(16.12 ms per update on average). The reader completed 106,630 probe
-pairs between the first and last updates with zero lost or unexpected
-verdicts. The loop includes synchronization to ensure a complete pair
-on every intermediate snapshot. Both timings exclude table construction,
-inner map population and freezing. Scheduling and RCU grace periods
-can affect update latency.
+The Chm01 to CompactPilot publication syscall took 15.45 ms. With a
+concurrent reader, 64 alternating outer-map update calls took 714.64 ms
+in total (11.17 ms per call on average). These timings exclude table
+construction, inner map population, freezing and reader synchronization.
+Scheduling and RCU grace periods can affect update latency.
+
+The reader injected 289,721 pairs over veth, including at least 288,847
+complete pairs between the first and last stress updates. After
+subtracting the distinguishing TEST_RUN probes, DROP and PASS each
+increased by exactly 289,721. The loader checked each published map ID
+after closing the descriptor.

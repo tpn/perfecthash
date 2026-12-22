@@ -3,8 +3,10 @@
 """Boot a private diskless KVM guest with the locally built XDP fixtures."""
 
 import argparse
+import fcntl
 import gzip
 import json
+import os
 import re
 import shutil
 import struct
@@ -44,14 +46,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("kernel", "object", "emit", "replay", "work"):
         parser.add_argument("--" + arg, type=Path, required=True)
+    parser.add_argument("--expect-release", help="exact guest release (default Linux 6.17.x)")
     parser.add_argument("--veth", type=Path, help="uncompressed veth.ko if modular")
     parser.add_argument("--objcopy", default="llvm-objcopy")
     parser.add_argument("--objdump", default="llvm-objdump")
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--arch-include", type=Path, help="parent of asm/types.h")
     args = parser.parse_args()
-    source = Path(__file__).with_name("kernel_verify.c")
+    os.environ["PERFECT_HASH_PILOT_CUDA"] = "0"
     args.work.mkdir(parents=True, exist_ok=True)
+    with (args.work / ".guest.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        verify(args)
+
+
+def verify(args):
+    source = Path(__file__).with_name("kernel_verify.c")
     with tempfile.TemporaryDirectory(dir=args.work) as directory:
         root = Path(directory)
         arch = ["-I", args.arch_include] if args.arch_include else []
@@ -78,16 +88,25 @@ def main():
 
     log = args.work / "serial.log"
     with log.open("wb") as stream:
-        subprocess.run([
-            "qemu-system-x86_64", "-enable-kvm", "-cpu", "host", "-smp", "4", "-m", "4096",
-            "-kernel", args.kernel, "-initrd", image, "-nographic", "-no-reboot",
-            "-nic", "none", "-monitor", "none", "-append",
-            "console=ttyS0 panic=-1 quiet ph_xdp_guest=1 ipv6.disable=1",
-        ], stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
-            timeout=120, check=True)
-    serial = log.read_text(errors="replace").replace("\r", "")
-    print(serial)
+        try:
+            subprocess.run([
+                "qemu-system-x86_64", "-enable-kvm", "-cpu", "host",
+                "-smp", "4", "-m", "4096", "-kernel", args.kernel,
+                "-initrd", image, "-nographic", "-no-reboot", "-nic", "none",
+                "-monitor", "none", "-append",
+                "console=ttyS0 panic=-1 quiet ph_xdp_guest=1 ipv6.disable=1",
+            ], stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
+                timeout=120, check=True)
+        finally:
+            serial = log.read_text(errors="replace")
+            print(serial, flush=True)
     records = [json.loads(line) for line in serial.splitlines() if line.startswith("{")]
+    release, = (row["kernel"] for row in records if "kernel" in row)
+    if args.expect_release:
+        if release != args.expect_release:
+            raise SystemExit(f"expected {args.expect_release}, got {release}")
+    elif not re.match(r"^6\.17(?:[.-]|$)", release):
+        raise SystemExit(f"expected Linux 6.17, got {release}")
     snapshots = {row["snapshot"]: row for row in records if "snapshot" in row}
     tables = [row["table"] for row in records if "test_run" in row]
     attached = [row for row in records if row.get("veth0") == "XDP_FLAGS_DRV_MODE"]
@@ -96,7 +115,7 @@ def main():
             or len(attached) != 2 or len(snapshots) != 5
             or snapshots["chm"]["seeds"] == snapshots["pilot"]["seeds"]
             or snapshots["chm"]["count"] == snapshots["pilot"]["count"]
-            or not any(row.get("probe_pairs", 0) > 0 for row in records)):
+            or not any(row.get("probe_pairs", 0) >= 256 for row in records)):
         raise SystemExit("guest did not complete kernel verification")
 
 

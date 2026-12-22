@@ -169,7 +169,8 @@ Open(
 static
 int
 Snapshot(
-    _In_ const char *Name
+    _In_ const char *Name,
+    _In_ int Report
     )
 {
     FILE *File;
@@ -194,9 +195,11 @@ Snapshot(
     Update(Map, Image);
     Freeze.map_fd = Map;
     Bpf(BPF_MAP_FREEZE, &Freeze);
-    printf("{\"snapshot\":\"%s\",\"fd\":%d,\"count\":%u,"
-           "\"seeds\":[%u,%u]}\n", Name, Map, Image->Header.Count,
-           Image->Header.Seed1, Image->Header.Seed2);
+    if (Report) {
+        printf("{\"snapshot\":\"%s\",\"fd\":%d,\"count\":%u,"
+               "\"seeds\":[%u,%u]}\n", Name, Map, Image->Header.Count,
+               Image->Header.Seed1, Image->Header.Seed2);
+    }
     free(Image);
     return Map;
 }
@@ -288,8 +291,9 @@ Now(
 
 static unsigned char SharedHit[64];
 static unsigned char SharedMiss[64];
+static unsigned char DestinationOnly[64];
 static atomic_uint Runs;
-static atomic_int Started;
+static atomic_uint Probe;
 static atomic_int Stop;
 
 static
@@ -304,11 +308,14 @@ Reader(
     if (Socket < 0) {
         Fail("reader socket");
     }
-    while (!atomic_load(&Started)) {
-        sched_yield();
-    }
     while (!atomic_load(&Stop)) {
-        Test(SharedHit, sizeof(SharedHit), XDP_DROP, 1);
+        unsigned int Expected = atomic_load(&Probe);
+
+        if (Expected) {
+            Test(DestinationOnly, sizeof(DestinationOnly), Expected, 1);
+            atomic_store(&Probe, 0);
+        }
+        InjectFrame(Socket, SharedHit, sizeof(SharedHit), XDP_DROP);
         InjectFrame(Socket, SharedMiss, sizeof(SharedMiss), XDP_PASS);
         atomic_fetch_add(&Runs, 1);
     }
@@ -317,55 +324,103 @@ Reader(
 }
 
 //
-// The same packet must be a member throughout the source/destination
-// swap. A missing map or a partially populated table could pass it.
-// In parallel with publication, inject a nonmember via the attached
-// driver. Every sent frame must reach the PASS counter.
+// Userspace lookups on an ARRAY_OF_MAPS return an inner map ID. Check
+// publication independently of the reader's invariant packet verdicts.
+// Drop the last userspace reference before checking the live slot.
+//
+
+static
+__u64
+Publish(
+    _In_ int Map
+    )
+{
+    __u64 Start;
+    __u64 Elapsed;
+    __u32 Id;
+    struct bpf_map_info Info = {0};
+    union bpf_attr Query = {
+        .info.bpf_fd = Map,
+        .info.info_len = sizeof(Info),
+        .info.info = ADDRESS(&Info)
+    };
+    union bpf_attr Lookup = {
+        .map_fd = Active,
+        .key = ADDRESS(&Zero),
+        .value = ADDRESS(&Id)
+    };
+
+    Bpf(BPF_OBJ_GET_INFO_BY_FD, &Query);
+    Start = Now();
+    Update(Active, &Map);
+    Elapsed = Now() - Start;
+    if (close(Map)) {
+        Fail("close published map");
+    }
+    Bpf(BPF_MAP_LOOKUP_ELEM, &Lookup);
+    Require(Id && Id == Info.id, "unexpected active map");
+    return Elapsed;
+}
+
+//
+// The shared member must always drop. A missing or partial table
+// could pass it. The shared nonmember must always pass. Inject both
+// through the attached driver while retiring and replacing maps.
 //
 
 static
 void
 Stress(
-    _In_ int Source,
-    _In_ int Destination
+    void
     )
 {
     pthread_t Thread;
     unsigned int Index;
     unsigned int Before;
     unsigned int During;
-    __u64 Start;
     __u64 Elapsed;
-    __u64 Drops = Counter(XDP_DROP);
-    __u64 Passes = Counter(XDP_PASS);
+    __u64 Drops;
+    __u64 Passes;
 
+    Elapsed = Publish(Snapshot("chm", 0));
+    Drops = Counter(XDP_DROP);
+    Passes = Counter(XDP_PASS);
     Require(!pthread_create(&Thread, NULL, Reader, NULL), "reader");
 
     //
     // Only count complete pairs between the first and last updates.
     // Require progress on every snapshot. The first increment after
-    // sampling Runs might finish an earlier probe, so wait for two.
+    // sampling Runs might finish an earlier probe, so wait for five.
+    // The reader also checks the expected verdict of a distinguishing
+    // packet before we allow another update. Only this thread publishes.
     //
 
-    Start = Now();
-    Update(Active, &Source);
-    atomic_store(&Started, 1);
+    atomic_store(&Probe, XDP_PASS);
     for (Index = 1; Index < SWAPS; Index++) {
+        int Map = Snapshot(Index & 1 ? "dest" : "chm", 0);
+
         Before = atomic_load(&Runs);
         do {
             sched_yield();
             During = atomic_load(&Runs);
-        } while (During - Before < 2);
-        Update(Active, Index & 1 ? &Destination : &Source);
+        } while (During - Before < 5 || atomic_load(&Probe));
+        Elapsed += Publish(Map);
+        atomic_store(&Probe, Index & 1 ? XDP_DROP : XDP_PASS);
     }
-    Elapsed = Now() - Start;
+    while (atomic_load(&Probe)) {
+        sched_yield();
+    }
     atomic_store(&Stop, 1);
     Require(!pthread_join(Thread, NULL), "join reader");
-    Require(Counter(XDP_DROP) - Drops == atomic_load(&Runs) &&
-            Counter(XDP_PASS) - Passes == atomic_load(&Runs),
+
+    // Exclude the single TEST_RUN for each stable snapshot.
+    Drops = Counter(XDP_DROP) - Drops - SWAPS / 2;
+    Passes = Counter(XDP_PASS) - Passes - (SWAPS + 1) / 2;
+    Require(Drops == atomic_load(&Runs) && Passes == atomic_load(&Runs),
             "lost or unexpected verdict during swap");
-    printf("{\"swaps\":%d,\"total_ns\":%llu,\"probe_pairs\":%u,"
-           "\"lost_or_unexpected\":0}\n", SWAPS, Elapsed, During);
+    printf("{\"swaps\":%d,\"publish_total_ns\":%llu,\"probe_pairs\":%u,"
+           "\"sent_pairs\":%u,\"drop\":%llu,\"pass\":%llu}\n",
+           SWAPS, Elapsed, During, atomic_load(&Runs), Drops, Passes);
 }
 
 static
@@ -381,16 +436,13 @@ Exercise(
     unsigned int Record[2];
     unsigned int Count = 0;
     unsigned int Duration = 0;
-    __u64 Start;
     __u64 Elapsed;
     FILE *File;
     char Path[64];
 
     snprintf(Path, sizeof(Path), "%s.packets", Name);
     File = Open(Path);
-    Start = Now();
-    Update(Active, &Map);
-    Elapsed = Now() - Start;
+    Elapsed = Publish(Map);
     for (;;) {
         size_t Bytes = fread(Record, 1, sizeof(Record), File);
 
@@ -416,6 +468,8 @@ Exercise(
                 memcpy(Drop, Frame, sizeof(Drop));
                 if (!strcmp(Name, "chm")) {
                     memcpy(SharedHit, Frame, sizeof(SharedHit));
+                } else {
+                    memcpy(DestinationOnly, Frame, sizeof(DestinationOnly));
                 }
             } else {
                 Require(Record[1] == XDP_PASS, "veth nonmember fixture");
@@ -440,8 +494,6 @@ main(
     struct utsname Kernel;
     int Module;
     int Source;
-    int Pilot;
-    int Destination;
 
     if (getpid() != 1 || geteuid() || !Guest || strcmp(Guest, "1")) {
         puts("SKIP kernel verification requires the disposable guest init");
@@ -463,21 +515,16 @@ main(
         close(Module);
     }
 
-    Source = Snapshot("chm");
+    Source = Snapshot("chm", 1);
     Active = Create(BPF_MAP_TYPE_ARRAY_OF_MAPS, sizeof(int), Source, 0);
     Counters = Create(BPF_MAP_TYPE_ARRAY, 4 * sizeof(__u64), 0, 0);
     Load();
     Exercise("chm", Source, 1);
-    Pilot = Snapshot("pilot");
-    Exercise("pilot", Pilot, 1);
-    close(Pilot);
-    Destination = Snapshot("dest");
-    Exercise("dest", Destination, 0);
-    Stress(Source, Destination);
-    close(Destination);
-    close(Source);
-    Exercise("ipv6", Snapshot("ipv6"), 0);
-    Exercise("flow", Snapshot("flow"), 0);
+    Exercise("pilot", Snapshot("pilot", 1), 1);
+    Exercise("dest", Snapshot("dest", 1), 0);
+    Stress();
+    Exercise("ipv6", Snapshot("ipv6", 1), 0);
+    Exercise("flow", Snapshot("flow", 1), 0);
     puts("XDP guest PASS");
     PowerOff();
 }

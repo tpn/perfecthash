@@ -375,7 +375,7 @@ endif()
 if(NETWORKING_TEST_KERNEL)
     if(TARGET networking-arch-headers)
         target_link_libraries(kernel-verify PRIVATE networking-arch-headers)
-    elseif(ARCH_INCLUDE)
+    elseif(NOT NETWORKING_TEST_XDP AND ARCH_INCLUDE)
         get_filename_component(arch "${ARCH_INCLUDE}" ABSOLUTE
                                BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
         string(REPLACE ";" "\;" arch "${arch}")
