@@ -1,12 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { formatCommand } from "../../command.js";
+import { useBuildSettings } from "../../useBuildSettings.js";
 import { usePlatform } from "../../usePlatform.js";
 import TerminalSession, { useTerminalSession } from "../../components/TerminalSession.jsx";
 
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
-
-const BUILD_DIR_KEY = "perfecthash.buildDir";
-const BUILD_CONFIG_KEY = "perfecthash.buildConfig";
 
 // Use the cases registered by tests/CMakeLists.txt so CTest supplies the
 // executable, fixtures, toolchain and per-test output directories.
@@ -24,24 +22,9 @@ const testFilters = [
 const uiUnitArgs = ["--prefix", "ui", "test"];
 const uiE2EArgs = ["--prefix", "ui", "run", "test:e2e"];
 
-const readStorageValue = (key, fallback) => {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const value = window.localStorage.getItem(key);
-    return value || fallback;
-  } catch (error) {
-    return fallback;
-  }
-};
-
 export default function DeveloperTest() {
   const { platformInfo, platformError, retryPlatform, windows } = usePlatform();
-  const [buildDir, setBuildDir] = useState(() =>
-    readStorageValue(BUILD_DIR_KEY, "build")
-  );
-  const [buildConfig, setBuildConfig] = useState(() =>
-    readStorageValue(BUILD_CONFIG_KEY, "Release")
-  );
+  const { buildDir, setBuildDir, buildConfig, setBuildConfig } = useBuildSettings(windows);
   const [ctestParallel, setCtestParallel] = useState("");
   const [outputOnFailure, setOutputOnFailure] = useState(true);
   const [ctestRegex, setCtestRegex] = useState("");
@@ -51,15 +34,6 @@ export default function DeveloperTest() {
     windows,
     onError: setActionStatus
   });
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(BUILD_DIR_KEY, buildDir);
-      window.localStorage.setItem(BUILD_CONFIG_KEY, buildConfig);
-    } catch (error) {
-      // Ignore storage errors.
-    }
-  }, [buildDir, buildConfig]);
 
   const ctestArgs = ["--test-dir", buildDir, "-C", buildConfig, "--no-tests=error"];
   if (outputOnFailure) ctestArgs.push("--output-on-failure");

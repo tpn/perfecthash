@@ -219,6 +219,7 @@ export default function TerminalSession({
     return () => {
       cancelled = true;
       if (observer) observer.disconnect();
+      xtermRef.current = null;
       if (terminal) terminal.dispose();
     };
   }, []);
@@ -231,7 +232,11 @@ export default function TerminalSession({
     stream.onopen = () => {
       setDisconnected(false);
       pendingOutput.current = [];
-      xtermRef.current?.reset();
+      // Queue the reset after pending writes and before the replay.
+      const terminal = xtermRef.current;
+      terminal?.write("", () => {
+        if (xtermRef.current === terminal) terminal.reset();
+      });
     };
 
     stream.addEventListener("output", (event) => {

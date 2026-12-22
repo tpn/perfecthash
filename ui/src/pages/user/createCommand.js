@@ -40,9 +40,9 @@ export const defaults = {
 function buildDirectory(windows) {
   try {
     const dir = window.localStorage.getItem("perfecthash.buildDir") || "build";
-    const config = window.localStorage.getItem("perfecthash.buildConfig") || "Release";
     const profiles = JSON.parse(window.localStorage.getItem("perfecthash.buildProfiles") || "{}");
     const settings = profiles?.[buildDirectoryKey(dir, windows)];
+    const config = settings?.config || window.localStorage.getItem("perfecthash.buildConfig") || "Release";
     const generator = settings?.generator;
     const multi = generator ? /Multi-Config|Visual Studio/.test(generator) : windows;
     const separator = dir.endsWith("/") || (windows && dir.endsWith("\\")) ? "" : "/";

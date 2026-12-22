@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { buildDirectoryKey, formatCommand } from "../../command.js";
+import { formatCommand } from "../../command.js";
+import { useBuildSettings } from "../../useBuildSettings.js";
 import { usePlatform } from "../../usePlatform.js";
 import TerminalSession, { useTerminalSession } from "../../components/TerminalSession.jsx";
 
 const buildTypes = ["Debug", "Release", "RelWithDebInfo", "MinSizeRel"];
 
-const BUILD_DIR_KEY = "perfecthash.buildDir";
-const BUILD_PROFILES_KEY = "perfecthash.buildProfiles";
-const BUILD_CONFIG_KEY = "perfecthash.buildConfig";
 const INSTALL_PREFIX_KEY = "perfecthash.installPrefix";
 const CARGO_EXECUTABLE_KEY = "perfecthash.cargoExecutable";
 
@@ -36,9 +34,8 @@ const multiConfigGenerators = new Set([
 export default function DeveloperBuild() {
   const { platformInfo, platformError, retryPlatform, windows } = usePlatform();
   const [sourceDir, setSourceDir] = useState(".");
-  const [buildDir, setBuildDir] = useState(
-    readStorageValue(BUILD_DIR_KEY, "build")
-  );
+  const { buildDir, setBuildDir, settings, updateSettings, buildConfig, setBuildConfig } =
+    useBuildSettings(windows);
   const [installPrefix, setInstallPrefix] = useState(
     readStorageValue(INSTALL_PREFIX_KEY, "install")
   );
@@ -46,32 +43,14 @@ export default function DeveloperBuild() {
     readStorageValue(CARGO_EXECUTABLE_KEY, "")
   );
   const [enableNativeArch, setEnableNativeArch] = useState(true);
-  const [profiles, setProfiles] = useState(() => {
-    try {
-      return JSON.parse(readStorageValue(BUILD_PROFILES_KEY, "{}")) ?? {};
-    } catch {
-      return {};
-    }
-  });
-  const profileKey = buildDirectoryKey(buildDir, windows);
-  const settings = profiles[profileKey] ?? {};
   const { profile = "full", restoreDefaults = false } = settings;
   const generator = settings.generator || (windows ? "Visual Studio 17 2022" : "Ninja");
-  const updateSettings = (changes) => {
-    setProfiles((current) => ({
-      ...current,
-      [profileKey]: { ...current[profileKey], ...changes }
-    }));
-  };
   const [enableGBench, setEnableGBench] = useState(false);
   const [enableTests, setEnableTests] = useState(true);
   const [enableInstall, setEnableInstall] = useState(true);
   const [enableCuda, setEnableCuda] = useState(false);
   const [enablePenter, setEnablePenter] = useState(false);
   const [cudaArch, setCudaArch] = useState("");
-  const [buildConfig, setBuildConfig] = useState(
-    readStorageValue(BUILD_CONFIG_KEY, "Release")
-  );
   const [buildTarget, setBuildTarget] = useState("");
   const [buildParallel, setBuildParallel] = useState("");
   const [cleanFirst, setCleanFirst] = useState(false);
@@ -83,25 +62,6 @@ export default function DeveloperBuild() {
     windows,
     onError: setActionStatus
   });
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(BUILD_DIR_KEY, buildDir);
-      window.localStorage.setItem(BUILD_PROFILES_KEY, JSON.stringify(profiles));
-    } catch (error) {
-      // Ignore storage errors.
-    }
-  }, [buildDir, profiles]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(BUILD_CONFIG_KEY, buildConfig);
-    } catch (error) {
-      // Ignore storage errors.
-    }
-  }, [buildConfig]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

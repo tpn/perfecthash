@@ -349,3 +349,71 @@ test("Test can reconnect to the runner without losing its filter", async ({ page
   await expect(run).toBeEnabled();
   await expect(page.getByLabel("Test regex")).toHaveValue("my-test");
 });
+
+test("Test and Create use the configuration for the selected build tree", async ({ page }) => {
+  await page.goto("/developer/build");
+  const dir = page.getByLabel("Build directory").first();
+  const generator = page.getByLabel("Generator");
+  await dir.fill("release.multi");
+  await generator.selectOption("Ninja Multi-Config");
+  await page.getByLabel("Build config").first().selectOption("Release");
+  await dir.fill("debug.single");
+  await generator.selectOption("Ninja");
+  await page.getByLabel("Build type").selectOption("Debug");
+
+  await page.goto("/developer/test");
+  const preview = page.locator("pre.command-preview").first();
+  await expect(preview).toContainText("debug.single -C Debug");
+  await dir.fill("release.multi");
+  await expect(preview).toContainText("release.multi -C Release");
+  await page.goto("/user/create");
+  await expect(page.getByTestId("command-preview")).toContainText("release.multi/bin/Release/PerfectHashCreate");
+
+  await page.goto("/developer/test");
+  await page.getByLabel("Build config").selectOption("RelWithDebInfo");
+  await page.goto("/developer/build");
+  await expect(page.getByLabel("Build config").first()).toHaveValue("RelWithDebInfo");
+  await dir.fill("./debug.single/");
+  await expect(page.getByLabel("Build type")).toHaveValue("Debug");
+  await expect(page.locator("pre.command-preview").first()).toContainText("-DCMAKE_BUILD_TYPE=Debug");
+});
+
+test("terminal replay replaces writes still queued before reconnect", async ({ page }) => {
+  await page.route("**/api/platform", (route) =>
+    route.fulfill({ json: { platform: "linux" } })
+  );
+  await page.route("**/api/terminal/start", (route) =>
+    route.fulfill({ json: { id: "queued-output" } })
+  );
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      constructor() {
+        super();
+        window.testStream = this;
+      }
+      close() {}
+    };
+  });
+  await page.goto("/developer/test");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const rows = page.locator(".xterm-rows");
+  await expect(rows).toBeVisible();
+
+  // Keep the first write, reconnect and replay in one task so xterm
+  // cannot drain its asynchronous queue before the second open.
+  await page.evaluate(() => {
+    const stream = window.testStream;
+    const emit = (type, payload) => stream.dispatchEvent(
+      new MessageEvent(type, { data: JSON.stringify(payload) })
+    );
+    const diagnostic = "build-diagnostic\r\n";
+    stream.onopen();
+    emit("output", { chunk: diagnostic });
+    stream.onopen();
+    emit("output", { chunk: diagnostic + "end-of-replay\r\n" });
+    emit("status", { state: "exit", ok: true, exitCode: 0 });
+  });
+
+  await expect(rows).toContainText("end-of-replay");
+  expect((await rows.textContent()).match(/build-diagnostic/g)).toHaveLength(1);
+});
