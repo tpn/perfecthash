@@ -60,6 +60,21 @@ add_subdirectory("${PERFECTHASH_SOURCE}" perfecthash)
                     (ROOT / name).read_bytes(),
                 )
 
+    def test_unknown_release_artifact(self):
+        checker = ROOT / "scripts/check-package-notices.py"
+        with tempfile.TemporaryDirectory() as directory:
+            with zipfile.ZipFile(Path(directory) / "release.zip", "w") as archive:
+                for name in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
+                    archive.write(ROOT / name, f"package/{name}")
+            (Path(directory) / "extra.tar.xz").touch()
+            result = subprocess.run(
+                [sys.executable, str(checker), directory],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("extra.tar.xz", result.stderr)
+
     def test_notice_pair(self):
         checker = ROOT / "scripts/check-package-notices.py"
         with tempfile.TemporaryDirectory() as directory:

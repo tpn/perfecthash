@@ -3,7 +3,7 @@
 
 """Compare license files in release and conda archives with the checkout."""
 
-import sys
+import argparse
 import tarfile
 import tempfile
 import zipfile
@@ -48,11 +48,10 @@ def verify(archive):
         with tempfile.TemporaryDirectory() as directory:
             extract(str(archive.resolve()), dest_dir=directory)
             for name in NOTICES:
-                check(
-                    archive,
-                    name,
-                    (Path(directory) / "info/licenses" / name).read_bytes(),
-                )
+                notice = Path(directory) / "info/licenses" / name
+                if not notice.is_file():
+                    raise SystemExit(f"{archive}: missing info/licenses/{name}")
+                check(archive, name, notice.read_bytes())
     elif archive.suffix in (".whl", ".zip"):
         with zipfile.ZipFile(archive) as package:
             for name, entry in members(archive, package.namelist()):
@@ -63,18 +62,25 @@ def verify(archive):
                 with package.extractfile(entry) as stream:
                     check(archive, name, stream.read())
     else:
-        return False
+        raise SystemExit(f"Unsupported release artifact: {archive}")
     print(f"Verified license files in {archive}")
-    return True
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: check-package-notices.py ARCHIVE_DIRECTORY")
-    directory = Path(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument(
+        "--conda", action="store_true", help="Only inspect packages in a conda channel"
+    )
+    args = parser.parse_args()
     checked = 0
-    for path in directory.rglob("*"):
-        if path.is_file() and verify(path):
-            checked += 1
+    for path in args.directory.rglob("*"):
+        if not path.is_file() or path.name == ".gitignore" or path.suffix == ".sha256":
+            continue
+        # conda-build also writes channel metadata. Match the upload globs.
+        if args.conda and not path.name.endswith((".conda", ".tar.bz2")):
+            continue
+        verify(path)
+        checked += 1
     if not checked:
-        raise SystemExit(f"No package archives in {directory}")
+        raise SystemExit(f"No package archives in {args.directory}")

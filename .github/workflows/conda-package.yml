@@ -95,7 +95,7 @@ jobs:
 
       - name: Check package license metadata
         shell: bash -l {0}
-        run: python scripts/check-package-notices.py conda/out
+        run: python scripts/check-package-notices.py --conda conda/out
 
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4
