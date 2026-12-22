@@ -8,6 +8,7 @@ import ctypes
 import sys
 from array import array
 from collections.abc import Buffer, Iterable
+from itertools import islice
 from typing import Literal, TypeVar, overload
 
 Keys = Iterable[int] | Buffer
@@ -70,7 +71,11 @@ def _uint_view(data: Buffer, width: int) -> memoryview:
 
 
 def _coerce_key_array(
-    keys: Keys, *, key_size_bytes: Literal[4, 8], allow_empty: bool = False
+    keys: Keys,
+    *,
+    key_size_bytes: Literal[4, 8],
+    allow_empty: bool = False,
+    capacity: int | None = None,
 ) -> tuple[KeyArray, int, tuple[int, ...] | None]:
     width = key_size_bytes
     snapshot = None
@@ -91,8 +96,11 @@ def _coerce_key_array(
     else:
         maximum = (1 << (8 * width)) - 1
         name = f"uint{8 * width}"
+        # One extra key proves the output is too short, even for an
+        # unbounded iterator. Never exhaust the remainder on that error.
+        values = keys if capacity is None else islice(keys, capacity + 1)
         validated = (
-            _validate_int_key(k, max_value=maximum, range_name=name) for k in keys
+            _validate_int_key(k, max_value=maximum, range_name=name) for k in values
         )
         if not allow_empty:
             snapshot = tuple(validated)
@@ -154,13 +162,16 @@ class IndexBatch:
             if view and ctypes.addressof(ctypes.c_uint32.from_buffer(view)) % 4:
                 raise ValueError("unaligned uint32 output")
         source, count, _ = _coerce_key_array(
-            keys, key_size_bytes=self.key_size_bytes, allow_empty=True
+            keys,
+            key_size_bytes=self.key_size_bytes,
+            allow_empty=True,
+            capacity=len(view) if out is not None else None,
         )
         if out is None:
             allocated = array("I", [0]) * count
             view = memoryview(allocated)
         if len(view) < count:
-            raise ValueError(f"output buffer too small: need {count} elements")
+            raise ValueError(f"output buffer too small: need at least {count} elements")
         if count:
             dest = (ctypes.c_uint32 * count).from_buffer(view)
             src, dst = ctypes.addressof(source), ctypes.addressof(dest)
