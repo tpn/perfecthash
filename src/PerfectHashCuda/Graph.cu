@@ -3003,8 +3003,8 @@ GraphCuGenerateCandidate(
     curand_init(Batch.Seed, Subsequence, Batch.Offset, &State);
     for (Index = 0; Index < Batch.NumberOfSeeds; Index++) {
         //
-        // Discard zeros as the host generator does. Bound the work per
-        // candidate on the device and report failure at ten zero draws.
+        // The host retries zero draws without a limit. On the device,
+        // reject the candidate after ten zeros across all its seeds.
         //
 
         for (;;) {

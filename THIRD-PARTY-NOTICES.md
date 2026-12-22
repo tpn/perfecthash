@@ -61,12 +61,6 @@ the Microsoft material.
   device attribute identifiers. The optional CUDA solver uses cuRAND
   from the installed toolkit. See NVIDIA Corporation's
   [CUDA Toolkit terms](https://docs.nvidia.com/cuda/eula/index.html).
-- `src/PerfectHash/RngPhilox4x32.c` is the project's BSD-3-Clause
-  implementation of Philox-4x32-10, based on section 4.3 of
-  [Salmon et al. (SC11)](https://www.thesalmons.org/john/random123/papers/random123sc11.pdf).
-  `rust/perfecthash-sys/tests/Philox.c` uses the first four words of the
-  [Random123 zero vector](https://github.com/DEShawResearch/random123/blob/main/tests/kat_vectors)
-  as a reference.
 
 ## Runtime and build files with separate terms
 
@@ -130,6 +124,12 @@ remote interaction with modified programs.
 - `src/PerfectHash/Graph.c` adapts the 53-bit fraction calculation from
   Isaku Wada's `genrand_res53` in [mt19937ar.c](https://www.math.sci.hiroshima-u.ac.jp/m-mat/MT/MT2002/CODES/mt19937ar.c).
   See the [three-clause BSD notice](#mt19937).
+- `src/PerfectHash/RngPhilox4x32.c` is the project's BSD-3-Clause
+  implementation of Philox-4x32-10, based on section 4.3 of
+  [Salmon et al. (SC11)](https://www.thesalmons.org/john/random123/papers/random123sc11.pdf).
+  `rust/perfecthash-sys/tests/Philox.c` uses the first four words of the
+  [Random123 zero vector](https://github.com/DEShawResearch/random123/blob/main/tests/kat_vectors)
+  as a reference.
 - `src/PerfectHash/_strtod.c` adapts [Sprite strtod](https://github.com/OSPreservProject/sprite/blob/master/src/lib/c/stdlib/strtod.c).
   Copyright 1988 Regents of the University of California. Use, copying,
   modification and distribution are permitted without fee for any purpose.

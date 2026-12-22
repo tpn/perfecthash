@@ -70,7 +70,7 @@ CheckPhiloxStream(
     for (Index = 0; Index < ARRAYSIZE(Offsets); Index++) {
         Rng.Offset = Offsets[Index];
         RngPhilox43210Init(State);
-        ZeroMemory(Window, sizeof(Window));
+        memset(Window, 0, sizeof(Window));
         Result = RngPhilox43210GenerateRandomBytes(State,
                                                   sizeof(Window),
                                                   (PBYTE)Window);
