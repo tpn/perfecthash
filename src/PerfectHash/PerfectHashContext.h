@@ -1778,6 +1778,22 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
+// Use the same admission policy for graph allocation, reservation and
+// last-worker completion. Preserve the legacy policy for mapped keys
+// and online inputs unless they require a new projection.
+//
+
+FORCEINLINE
+BOOLEAN
+PhUsesBoundedChm01Attempts(
+    _In_opt_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    return (Keys && (Keys->State.HasNewProjection ||
+                     PhDecodedOrNativeFileKeys(Keys)));
+}
+
+//
 // Limit graph allocations to the number of draws that can run at
 // once. Before a win the resize threshold applies. Exceeding that
 // threshold requires at least one completed draw.
@@ -1792,7 +1808,7 @@ PhProjectedChm01Concurrency(
 {
     ULONG Limit;
 
-    if (!Keys->State.HasNewProjection) {
+    if (!PhUsesBoundedChm01Attempts(Keys)) {
         return Context->MaximumConcurrency;
     }
 
@@ -1898,7 +1914,21 @@ PhPublishAttempt(
 }
 
 //
-// Reserve a projected or best-graph Chm01 attempt, or retire this
+// Use the same budget for admission and worker retirement.
+//
+
+FORCEINLINE
+ULONG
+PhChm01AttemptLimit(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    return (Context->FixedAttempts ?
+            Context->FixedAttempts : Context->MaxAttempts);
+}
+
+//
+// Reserve a bounded or best-graph Chm01 attempt, or retire this
 // worker. Reaching a budget stops admission only. A peer may still
 // publish a solution and continue a fixed or best-graph search.
 //
@@ -1917,8 +1947,7 @@ PhTryReserveProjectedAttempt(
 
     *Expired = FALSE;
 
-    Limit = (Context->FixedAttempts ?
-             Context->FixedAttempts : Context->MaxAttempts);
+    Limit = PhChm01AttemptLimit(Context);
 
     //
     // The cursor orders admission with the stop or timer end. Closing

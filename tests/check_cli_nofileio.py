@@ -539,6 +539,28 @@ with tempfile.TemporaryDirectory() as tmp:
     solve(create, pinned_keys, root / "native-r-masked", *native_flags,
           "--Seeds=1,0,513", "--FixedAttempts=1")
 
+    # For shift 30 the first edge loops. Shift 31 leaves only two
+    # vertices. A free odd multiplier can also fix a nonzero vertex.
+    weights = ",".join(["0"] * 30 + ["1", "1"])
+    for width in (4, 8):
+        scale = 1 << (8 * width - 32)
+        flags = ["--NoFileIo", f"--KeySizeInBytes={width}",
+                 "--DisableImplicitKeyDownsizing", "--FixedAttempts=1"]
+        pinned_keys.write_text(f"{0x60000000 * scale}\n{0xa0000000 * scale}\n")
+        solve(create, pinned_keys, root / f"mixed-shifts-{width}", *flags,
+              "--Seeds=1,5,7936", f"--Seed3Byte1MaskCounts={weights}")
+        pinned_keys.write_text(f"{0x08000000 * scale}\n{0x40000000 * scale}\n")
+        solve(create, pinned_keys, root / f"odd-product-{width}", *flags,
+              "--Seeds=2,0,6940")
+
+    # Narrow inputs widen before multiplication. The selected bits
+    # of the high key are always zero even when the second seed varies.
+    for width in (1, 2, 4):
+        pinned_keys.write_text(f"2\n{1 << (8 * width - 1)}\n")
+        solve(create, pinned_keys, root / f"masked-{width}", "--NoFileIo",
+              f"--KeySizeInBytes={width}", "--Seeds=2,0,513",
+              "--FixedAttempts=1")
+
     # Multiplying by three swaps these keys, so the ordinary graph
     # contains the same undirected edge twice at either key width.
     for width in (4, 8):
@@ -548,6 +570,43 @@ with tempfile.TemporaryDirectory() as tmp:
               "--NoFileIo", f"--KeySizeInBytes={width}",
               "--DisableImplicitKeyDownsizing", "--Seeds=1,3",
               "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
+    # A partial class can still give (2, 6) and (6, 2). A low bit
+    # discarded by both shifts leaves that cycle intact. The last pair
+    # gives (2, 6) and (2, 7), which need a classic 16-vertex graph.
+    for width in (4, 8):
+        shift = 8 * width - 32
+        first = 0x20000000 << shift
+        for other in (0x60000000, 0x60000001, 0x26000000):
+            pinned_keys.write_text(f"{first}\n{other << shift}\n")
+            solve(create, pinned_keys, root / f"rx-pair-{width}-{other:x}",
+                  "--NoFileIo", f"--KeySizeInBytes={width}",
+                  "--DisableImplicitKeyDownsizing", "--Seeds=1,3,28",
+                  "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
+    # In 4096 vertices per bank, multiplying i by 2**20 + 1 gives
+    # first vertex i. The native keys use the same product in the
+    # upper word. No idle worker may cancel an admitted attempt.
+    words = range(1, 4096)
+    text = root / "Budget.txt"
+    projected = root / "BudgetWide.txt"
+    narrow = root / "BudgetShort.keys"
+    native = root / "BudgetNative.keys"
+    text.write_text("".join(f"{i}\n" for i in words))
+    projected.write_text("".join(f"{i << 32}\n" for i in words))
+    narrow.write_bytes(struct.pack("<4095H", *words))
+    native.write_bytes(struct.pack("<4095Q", *(i << 32 for i in words)))
+    for source, flags in (
+        (text, []),
+        (projected, []),
+        (narrow, ["--KeySizeInBytes=2"]),
+        (native, ["--KeySizeInBytes=8", "--DisableImplicitKeyDownsizing"]),
+    ):
+        for limit, budget in (("MaxAttempts", 1), ("FixedAttempts", 2)):
+            solve(create, source, root / f"{source.stem}-{limit}", *flags,
+                  "--NoFileIo", "--Bipartite", "--Seeds=1048577,1048577",
+                  f"--{limit}={budget}", hash_name="MultiplyShiftRX",
+                  workers=2, expected_draws=(budget, budget))
 
     # Pinned RX products collide at 512 vertices per bank. The default
     # retry limit must permit growth before the first coverage improvement.

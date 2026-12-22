@@ -47,3 +47,17 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
                     "*_DownsizedKeys.c"):
         if not list(projected.glob(pattern)) or list(native.glob(pattern)):
             raise AssertionError(f"Unexpected generated artifacts for {pattern}")
+
+    # A cached 32-vertex graph has room for only 16 edges. Grow the same
+    # file without allowing a solver resize to hide an undersized cache.
+    source = Path(tmp) / "Grow.txt"
+    cache = Path(f"{source}:Chm01_MultiplyShiftRX_And.TableSize")
+    flags = ("--UsePreviousTableSize", "--MaxNumberOfTableResizes=0",
+             "--AttemptsBeforeTableResize=1024")
+    for count, vertices in ((16, 32), (17, 64)):
+        generate(range(1, count + 1), *flags)
+        saved = int.from_bytes(cache.read_bytes(), "little")
+        if saved != vertices:
+            raise AssertionError(
+                f"{count} keys cached {saved} vertices, expected {vertices}"
+            )

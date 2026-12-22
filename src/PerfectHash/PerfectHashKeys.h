@@ -78,6 +78,28 @@ typedef PERFECT_HASH_KEYS_STATE *PPERFECT_HASH_KEYS_STATE;
 
 #ifndef PH_CUDA
 
+static
+inline
+INT
+CompareUlongLongKeys(
+    _In_ const VOID *Left,
+    _In_ const VOID *Right
+    )
+{
+    const ULONGLONG A = *(const ULONGLONG *)Left;
+    const ULONGLONG B = *(const ULONGLONG *)Right;
+
+    if (A < B) {
+        return -1;
+    }
+
+    if (A > B) {
+        return 1;
+    }
+
+    return 0;
+}
+
 //
 // Odd multipliers permute keys with the same number of trailing
 // zeros. A complete class gives both legs the same vertex set under
@@ -252,6 +274,22 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_KEYS {
 
 } PERFECT_HASH_KEYS;
 typedef PERFECT_HASH_KEYS *PPERFECT_HASH_KEYS;
+
+//
+// For a file the heap bit describes the decoded original array (text
+// or widened binary keys). Projection alone does not set it.
+//
+
+FORCEINLINE
+BOOLEAN
+PhDecodedOrNativeFileKeys(
+    _In_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    return (Keys->File &&
+            (KeysKeyArrayWasHeapAllocated(Keys) ||
+             Keys->KeySizeInBytes == sizeof(ULONGLONG)));
+}
 
 #define TryAcquirePerfectHashKeysLockExclusive(Keys) \
     TryAcquireSRWLockExclusive(&Keys->Lock)

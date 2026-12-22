@@ -7183,8 +7183,7 @@ GraphBudgetExhausted(
         return TRUE;
     }
 
-    Limit = (Context->FixedAttempts ?
-             Context->FixedAttempts : Context->MaxAttempts);
+    Limit = PhChm01AttemptLimit(Context);
 
     //
     // A peer can be between reserving and publishing its ordinal.
@@ -7483,14 +7482,13 @@ End:
         //
         // Exhaustion closes admission only.  Finish the budget after
         // the last draw, before the outer Chm01 callback can signal
-        // success or failure.  For projected keys the callback itself
+        // success or failure. For bounded file keys the callback
         // already performs this step. If a late callback skips the
         // loop, the last callback finalizes any completed timed budget.
         //
 
         if (--Context->RemainingBestGraphWorkers == 0 &&
-            !(Context->Table->Keys &&
-              Context->Table->Keys->State.HasNewProjection) &&
+            !PhUsesBoundedChm01Attempts(Context->Table->Keys) &&
             PhFinishProjectedAttempts(Context)) {
             if (SetEvent(Context->TryLargerTableSizeEvent)) {
                 SetStopSolving(Context);
@@ -8351,8 +8349,7 @@ Return Value:
     }
 #endif
 
-    if ((Context->Table->Keys &&
-         Context->Table->Keys->State.HasNewProjection) ||
+    if (PhUsesBoundedChm01Attempts(Context->Table->Keys) ||
         GraphRetainsCpuWinner(Context)) {
         Graph->Attempt = GraphReserveAttempt(Context);
         if (!Graph->Attempt && GraphRetainsCpuWinner(Context)) {
@@ -8717,7 +8714,7 @@ End:
 
 
 //
-// Called by the last projected or retained Chm01 worker. All admitted
+// Called by the last bounded or retained Chm01 worker. All admitted
 // attempts have finished. As in GraphResetForAttempt, a resize
 // takes precedence over an equal attempt cap when no graph won.
 //

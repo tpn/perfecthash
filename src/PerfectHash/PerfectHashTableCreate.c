@@ -85,11 +85,8 @@ PhNeedsCycleCheck(
         return TRUE;
     }
 
-    return (Keys->File &&
-            (SkipKeysVerification(Keys) ||
-             Keys->KeySizeInBytes == sizeof(ULONGLONG) ||
-             Keys->OriginalKeySizeInBytes < sizeof(ULONG) ||
-             IsTextKeysPath(&Keys->File->Path->FullPath)));
+    return (PhDecodedOrNativeFileKeys(Keys) ||
+            (Keys->File && SkipKeysVerification(Keys)));
 }
 
 static
@@ -170,6 +167,55 @@ PhWeightedSeedByte(
 }
 
 //
+// Multiplication preserves all zero bits below a key's lowest set
+// bit. An odd multiplier also preserves that set bit. Move the mask
+// down one bit for odd products so a single comparison with the
+// lowest bit detects when all selected bits are fixed.
+//
+
+static
+ULONGLONG
+PhVariableProductBits(
+    _In_ ULONG Mask,
+    _In_ ULONG Shift,
+    _In_ BOOLEAN Native,
+    _In_ BOOLEAN Odd
+    )
+{
+    ULONGLONG Bits = (ULONGLONG)(Mask << Shift);
+
+    if (Native) {
+        Bits <<= 32;
+    }
+    return Odd ? Bits >> 1 : Bits;
+}
+
+//
+// In the largest reachable graph, encode each unordered pair using
+// 31 bits per vertex and one direction bit. Reversed edges are then
+// neighbors differing only in bit zero. A smaller power-of-two graph
+// keeps the cycle or collapses it into a self-loop.
+//
+
+static
+BOOLEAN
+PhHasReversedEdges(
+    _Inout_updates_(Count) PULONGLONG Edges,
+    _In_ ULONG Count
+    )
+{
+    ULONG Index;
+
+    qsort(Edges, Count, sizeof(*Edges), CompareUlongLongKeys);
+    for (Index = 1; Index < Count; Index++) {
+        if ((Edges[Index] ^ Edges[Index - 1]) == 1ULL) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
 // A complete trailing-zero class forces a cycle when both products
 // cover the same set and the remaining transforms are identical.
 // Leave the ordinary graph available when the seed search can break
@@ -189,12 +235,14 @@ PhSeedsForceCycle(
     ULONG Count;
     ULONG Values[5] = { 0 };
     ULONG Mask = ~0u;
-    ULONG MinimumShift;
     ULONG_BYTES Counts;
     BYTE First = 0;
     BYTE Second = 0;
     PULONG Words;
     PULONGLONG WideWords;
+    PULONGLONG Edges = NULL;
+    PALLOCATOR Allocator = Table->Allocator;
+    BOOLEAN Forced = TRUE;
     CHM01_NATIVE_HASH NativeHash;
     BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
     BOOLEAN HasCompleteOrbit = Keys->State.ProjectionHasCompleteOrbit;
@@ -204,6 +252,8 @@ PhSeedsForceCycle(
     ULONG Threshold = Context->ResizeTableThreshold;
     BOOLEAN NormalizedOnly;
     BOOLEAN BothOdd;
+    BOOLEAN FirstFree = FALSE;
+    BOOLEAN SecondFree = FALSE;
     BOOLEAN TwoMultiplies;
     BOOLEAN FirstErased = FALSE;
     BOOLEAN SecondErased = FALSE;
@@ -259,27 +309,13 @@ PhSeedsForceCycle(
     }
 
     //
-    // A forest needs more vertices than edges. With independent
-    // shifts the smaller shift gives the larger vertex range. Use
-    // the smallest admissible count on either leg, including weights.
+    // A forest needs more vertices than edges. Check the shared RX
+    // shift here. Independent shifts need a separate check for each
+    // pair because some pairs can force loops and others lack capacity.
     //
 
-    MinimumShift = Counts.Byte1 & 31u;
-    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-        ULONG OtherShift = Counts.Byte2 & 31u;
-
-        if (Byte1Choices) {
-            MinimumShift = PhTrailingZeros32NonZero(Byte1Choices);
-        }
-        if (Byte2Choices) {
-            OtherShift = PhTrailingZeros32NonZero(Byte2Choices);
-        }
-        if (OtherShift < MinimumShift) {
-            MinimumShift = OtherShift;
-        }
-    }
-    if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
-        Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - MinimumShift))) {
+    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - (Counts.Byte1 & 31u)))) {
         return TRUE;
     }
 
@@ -425,10 +461,24 @@ PhSeedsForceCycle(
     //
 
     if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-        if ((!Values[0] || !Values[1]) &&
+        FirstFree = (Values[0] == 0);
+        SecondFree = (Values[1] == 0);
+        if ((FirstFree || SecondFree) &&
             !Counts.Byte1 && !Counts.Byte2 &&
             !Byte1Choices && !Byte2Choices) {
             return FALSE;
+        }
+
+        //
+        // Use an odd representative only for products whose selected
+        // bits cannot change under any permitted multiplier.
+        //
+
+        if (FirstFree) {
+            Values[0] = 1;
+        }
+        if (SecondFree) {
+            Values[1] = 1;
         }
     } else if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
         if (!NormalizedOnly || !TwoMultiplies || !HasCompleteOrbit) {
@@ -560,6 +610,25 @@ PhSeedsForceCycle(
     // per pair. A free multiplier must leave its input unchanged.
     //
 
+    //
+    // Pinned products can also force a two-edge cycle without any
+    // self-loops. Only decoded and native inputs with two specified
+    // multipliers need scratch space. Without it the normal solver
+    // still checks each draw for cycles.
+    //
+
+    if (PhDecodedOrNativeFileKeys(Keys) &&
+        Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+        !FirstFree && !SecondFree && Values[0] && Values[1] &&
+        (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
+         HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId)) {
+        ULONGLONG Size = Keys->NumberOfKeys.QuadPart * sizeof(*Edges);
+
+        if ((SIZE_T)Size == Size) {
+            Edges = Allocator->Vtbl->Malloc(Allocator, (SIZE_T)Size);
+        }
+    }
+
     Index = 0;
     Words = (PULONG)Keys->KeyArrayBaseAddress;
     WideWords = (PULONGLONG)Keys->KeyArrayBaseAddress;
@@ -594,63 +663,91 @@ PhSeedsForceCycle(
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
 
-            //
-            // The product of a key and any multiplier is divisible by
-            // the key's lowest set bit. Even an unpinned multiplier
-            // must yield vertex zero when every selected product bit
-            // falls below that bit. Native keys use the upper word.
-            //
-
             if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-                if (!Values[0]) {
-                    VariableBits |= TrialMask << (Values[2] & 31u);
+                ULONG Shift1 = Values[2] & 31u;
+                ULONG Shift2 = (Values[2] >> 8) & 31u;
+                ULONG Smaller = Shift1 < Shift2 ? Shift1 : Shift2;
+                ULONG MaxVertex = TrialMask & (~0u >> Smaller);
+                BOOLEAN Alternate;
+
+                if (Keys->NumberOfKeys.QuadPart > MaxVertex ||
+                    (BothOdd && HasCompleteOrbit && Shift1 == Shift2)) {
+                    continue;
                 }
-                if (!Values[1]) {
-                    VariableBits |= TrialMask << ((Values[2] >> 8) & 31u);
+
+                //
+                // For equal shifts GraphLoadNewSeeds can make one
+                // free leg even on alternate attempts. It chooses the
+                // second leg when both are free.
+                //
+
+                Alternate = (!BothOdd && Shift1 == Shift2 &&
+                             (Values[0] & Values[1] & 1u) != 0);
+                if (FirstFree) {
+                    VariableBits = PhVariableProductBits(
+                        TrialMask,
+                        Shift1,
+                        Native,
+                        NormalizedOnly && (!Alternate || SecondFree)
+                    );
+                }
+                if (SecondFree) {
+                    VariableBits |= PhVariableProductBits(
+                        TrialMask,
+                        Shift2,
+                        Native,
+                        NormalizedOnly && !Alternate
+                    );
                 }
             }
             if (Native) {
                 PhChm01PrepareHash64(Table, Values, &NativeHash);
                 NativeHash.Mask = TrialMask;
-                VariableBits <<= 32;
             }
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
-                if (Native) {
-                    ULONGLONG Key = WideWords[Index];
-                    ULONGLONG Lowest = Key & (~Key + 1ULL);
+                ULONGLONG Key = Native ? WideWords[Index] : Words[Index];
+                ULONGLONG Lowest = Key & (~Key + 1ULL);
+                ULONG Word = (ULONG)Key;
 
-                    if (!VariableBits || Lowest > VariableBits) {
+                if ((!Key || Lowest > VariableBits) &&
+                    (!HighBitOnly || Word == 0x80000000u) &&
+                    (FirstPinned || !(Word * Values[0] & FirstMask)) &&
+                    (SecondPinned || !(Word * Values[1] & SecondMask))) {
+                    if (Native) {
                         Pair.QuadPart = PhChm01HashPair64(Table,
                                                           Key,
                                                           &NativeHash);
-                        if (Pair.LowPart == Pair.HighPart) {
-                            break;
-                        }
-                    }
-                } else {
-                    ULONG Word = Words[Index];
-                    ULONG Lowest = Word & (~Word + 1u);
-
-                    if ((!VariableBits || Lowest > VariableBits) &&
-                        (!HighBitOnly || Word == 0x80000000u) &&
-                        (FirstPinned || !(Word * Values[0] & FirstMask)) &&
-                        (SecondPinned || !(Word * Values[1] & SecondMask))) {
+                    } else {
                         Pair.QuadPart = Hash(Word, Values, TrialMask);
-                        if (Pair.LowPart == Pair.HighPart) {
-                            break;
-                        }
+                    }
+                    if (Pair.LowPart == Pair.HighPart) {
+                        break;
+                    }
+                    if (Edges) {
+                        ULONGLONG A = Pair.LowPart;
+                        ULONGLONG B = Pair.HighPart;
+
+                        Edges[Count] = (A < B ? (A << 32) | (B << 1) :
+                                                (B << 32) | (A << 1) | 1);
                     }
                 }
                 if (++Index == Keys->NumberOfKeys.LowPart) {
                     Index = 0;
                 }
             }
-            if (Count == Keys->NumberOfKeys.LowPart) {
-                return FALSE;
+            if (Count == Keys->NumberOfKeys.LowPart &&
+                (!Edges || !PhHasReversedEdges(Edges, Count))) {
+                Forced = FALSE;
+                goto End;
             }
         }
     }
-    return TRUE;
+
+End:
+    if (Edges) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&Edges));
+    }
+    return Forced;
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
