@@ -1566,7 +1566,17 @@ Return Value:
         goto AddParam;
     }
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(ValueSizeInBytes);
+    if (IS_EQUAL(ValueSizeInBytes)) {
+        ULONGLONG Width;
+
+        if (!TryParseULongLongFromUnicodeString(ValueString, &Width) ||
+            (Width != 4 && Width != 8)) {
+            return PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER;
+        }
+        SET_PARAM_ID(ValueSizeInBytes);
+        LocalParam.AsULong = (ULONG)Width;
+        goto AddParam;
+    }
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(GraphImpl);
 

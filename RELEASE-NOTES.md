@@ -171,7 +171,9 @@
   than keys after the key set grows.
 - Generated C tables now retain all 64 bits of values written with
   `--ValueSizeInBytes=8`, including carries on interlocked increments.
-  The default value width remains four bytes.
+  The default value width remains four bytes. Creation now rejects
+  value widths other than 4 and 8, including values previously rounded
+  up to a supported width.
 - Combining `--FixedAttempts` with `--MinAttempts` or `--MaxAttempts`
   now returns the documented argument error before starting the search.
 - Generated C `IndexBsearch` compares the original full-width key and

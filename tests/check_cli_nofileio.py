@@ -868,6 +868,17 @@ with tempfile.TemporaryDirectory() as tmp:
               "--AttemptsBeforeTableResize=2", "--MaxNumberOfTableResizes=0",
               hash_name=f"MultiplyShift{suffix}", expected_error=0x60040082)
 
+    # The pinned leg maps all three keys to zero. Even with a free
+    # multiplier the other bank has at most two reachable vertices.
+    pinned_keys.write_text("1\n2\n3\n")
+    for name, seeds in (("MultiplyShiftRX", "1,0,31"),
+                        ("MultiplyShiftRX", "0,1,31"),
+                        ("MultiplyXorShiftMultiplyRX", "1,0,0x01011f,1,0")):
+        solve(create, pinned_keys, root / f"capacity-{name}-{seeds}",
+              "--NoFileIo", "--GraphImpl=1", f"--Seeds={seeds}",
+              "--AttemptsBeforeTableResize=2", "--MaxNumberOfTableResizes=0",
+              hash_name=name, expected_error=0x60040082)
+
     # Halving the vertex range merges two directed edges. A split
     # would not solve the cycle, so keep the ordinary failure code.
     pinned_keys.write_text("0x10000000\n0x38000000\n0x3c000000\n0xb0000000\n")

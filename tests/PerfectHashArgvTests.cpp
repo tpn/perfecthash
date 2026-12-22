@@ -457,6 +457,17 @@ TEST_F(PerfectHashArgvTests, Native64IndexDispatch) {
     const ULONGLONG Expected = (ULONGLONG{Case.Second} << 32) | Case.First;
     EXPECT_EQ(Expected, Vtbl->HashEx(retryTable_, 1));
 
+    if (!Case.Bipartite) {
+      ULONG Swapped[] = {Seeds[1], Seeds[0], Seeds[2]};
+      ULONGLONG Pair = 0;
+      ASSERT_EQ(S_OK, Vtbl->SeededHash(retryTable_, 1, 3, Swapped, &Pair));
+      EXPECT_EQ((9ULL << 32) | 3, Pair);
+      ASSERT_EQ(S_OK, Vtbl->Hash(retryTable_, 1, &Pair));
+      EXPECT_EQ(Expected, Pair);
+      EXPECT_EQ(PH_E_INVALID_NUMBER_OF_SEEDS,
+                Vtbl->SeededHash(retryTable_, 1, 2, Swapped, &Pair));
+    }
+
     // The public runtime methods take only representable members.
     ULONG Rank = 0;
     for (ULONG Member : Members) {
@@ -622,11 +633,13 @@ TEST_F(PerfectHashArgvTests, RejectedValueSizeRetryUsesDefault) {
   Flags.NoFileIo = TRUE;
   Flags.Quiet = TRUE;
   Width.Id = TableCreateParameterValueSizeInBytesId;
-  Width.AsULong = 16;
   Parameters.SizeOfStruct = sizeof(Parameters);
   Parameters.NumberOfElements = 1;
   Parameters.Params = &Width;
-  ASSERT_EQ(PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER, Create(&Parameters));
+  for (ULONG Size : {3u, 5u, 7u, 16u}) {
+    Width.AsULong = Size;
+    ASSERT_EQ(PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER, Create(&Parameters));
+  }
   ASSERT_EQ(S_OK, Create(nullptr));
   EXPECT_TRUE(TestTableUsesDefaultValues(retryTable_));
 }
@@ -1417,6 +1430,16 @@ TEST_F(PerfectHashArgvTests, InvalidRngParameters) {
     EXPECT_EQ(E_INVALIDARG, RunTableCreate({
         "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
         "1", "--CuAttemptShard=3,8", arg})) << arg;
+  }
+}
+
+TEST_F(PerfectHashArgvTests, RejectsInvalidValueSizes) {
+  for (const char *Value : {"", "0", "1", "2", "3", "5", "7", "16", "-4",
+                            "8junk", "4294967300",
+                            "18446744073709551624"}) {
+    EXPECT_EQ(PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+        "1", std::string("--ValueSizeInBytes=") + Value})) << Value;
   }
 }
 

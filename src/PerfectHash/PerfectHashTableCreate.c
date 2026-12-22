@@ -1011,6 +1011,8 @@ PhSeedsForceCycle(
     //
     // Use an odd representative when the selected bits or the
     // complete set of edges cannot change on a successful draw.
+    // Otherwise a free multiplier can still leave too few distinct
+    // endpoints. We cannot conclude that a split graph would peel.
     //
 
     FirstFree = (!FirstErased && !Values[0]);
@@ -1027,14 +1029,14 @@ PhSeedsForceCycle(
             if ((FirstFree && !FirstPinned) ||
                 (SecondFree && !SecondPinned)) {
                 if (Split || !NormalizedOnly || !HasCompleteOrbit) {
-                    return FALSE;
+                    goto Inconclusive;
                 }
                 TrackEdges = FALSE;
             }
         } else if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId ||
                    (!First && !Second && !Byte2Choices &&
                     (Rotate || !Byte1Choices))) {
-            return FALSE;
+            goto Inconclusive;
         }
         if (FirstFree) {
             Values[0] = 1;
@@ -1048,7 +1050,7 @@ PhSeedsForceCycle(
          (!NormalizedOnly || !First)) ||
         (!SecondPinned && (Values[1] & 1u) &&
          (!NormalizedOnly || !Second))) {
-        return FALSE;
+        goto Inconclusive;
     }
 
     //
@@ -2412,12 +2414,11 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
     ULONG Index;
     ULONG Count;
     ULONG GraphImpl;
     ULONG FixedAttempts;
-    ULONGLONG ValueSize;
+    ULONG ValueSize;
     HRESULT Result = S_OK;
     BOOLEAN Invalid;
     BOOLEAN SawAutoResize = FALSE;
@@ -2445,7 +2446,6 @@ Return Value:
         return E_POINTER;
     }
 
-    Rtl = Table->Rtl;
     Context = Table->Context;
     TableCreateParams = Table->TableCreateParameters;
 
@@ -2665,7 +2665,7 @@ Return Value:
                 break;
 
             case TableCreateParameterValueSizeInBytesId:
-                ValueSize = Rtl->RoundUpPowerOfTwo32(Param->AsULong);
+                ValueSize = Param->AsULong;
                 if (ValueSize == sizeof(ULONG)) {
                     Table->ValueType = LongType;
                 } else if (ValueSize == sizeof(ULONGLONG)) {
