@@ -559,51 +559,36 @@ Return Value:
     Wide = Path->Extension.Buffer - 2;
 
     ASSERT(*(Wide + 1) == L'.');
-    ASSERT((ULONG_PTR)Wide > (ULONG_PTR)Path->FileName.Buffer);
+    ASSERT((ULONG_PTR)Wide >= (ULONG_PTR)Path->FileName.Buffer);
 
     //
-    // Attempt to look for either 8, 16, 32 or 64 as the bit size.
+    // Match the entire numeric suffix. A count such as 31016 in
+    // HologramWorld-31016.keys is not a request for 16-bit keys.
     //
 
-    if (Path->BaseName.Length >= sizeof(WCHAR)) {
-
-        //
-        // There is at least one character we can dereference; determine if it
-        // is 8.
-        //
-
-        if (*Wide == L'8') {
-            KeySizeInBytes = 1;
-            goto End;
-        }
+    if (*Wide == L'8' &&
+        (Path->BaseName.Length == sizeof(WCHAR) ||
+         Wide[-1] < L'0' || Wide[-1] > L'9')) {
+        KeySizeInBytes = 1;
+        goto End;
     }
 
-    if (Path->BaseName.Length >= (sizeof(WCHAR) * 2)) {
-
-        //
-        // There are at least two characters we can dereference; determine if
-        // they are 16, 32 or 64.
-        //
-
-        if (*Wide == L'6' && *(Wide - 1) == L'1') {
+    if (Path->BaseName.Length >= 2 * sizeof(WCHAR) &&
+        (Path->BaseName.Length == 2 * sizeof(WCHAR) ||
+         Wide[-2] < L'0' || Wide[-2] > L'9')) {
+        if (Wide[-1] == L'1' && *Wide == L'6') {
             KeySizeInBytes = 2;
             goto End;
         }
-
-        if (*Wide == L'2' && *(Wide - 1) == L'3') {
+        if (Wide[-1] == L'3' && *Wide == L'2') {
             KeySizeInBytes = 4;
             goto End;
         }
-
-        if (*Wide == L'4' && *(Wide - 1) == L'6') {
+        if (Wide[-1] == L'6' && *Wide == L'4') {
             KeySizeInBytes = 8;
             goto End;
         }
     }
-
-    //
-    // If we get here, we weren't able to extract a key size.
-    //
 
     Result = PH_S_NO_KEY_SIZE_EXTRACTED_FROM_FILENAME;
     goto End;

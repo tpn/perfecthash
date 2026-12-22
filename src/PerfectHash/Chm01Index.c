@@ -56,9 +56,14 @@ Return Value:
     ULARGE_INTEGER Hash;
 
     if (Table->TableInfoOnDisk->KeySizeInBytes == sizeof(ULONGLONG)) {
+        CHM01_NATIVE_HASH NativeHash;
+
+        PhChm01PrepareHash64(Table,
+                             &Table->TableInfoOnDisk->FirstSeed,
+                             &NativeHash);
         *Index = PhChm01Index64(Table,
                                 Key,
-                                &Table->TableInfoOnDisk->FirstSeed,
+                                &NativeHash,
                                 Table->Assigned,
                                 FALSE);
         if (*Index >= Table->TableInfoOnDisk->NumberOfKeys.QuadPart) {
@@ -151,9 +156,12 @@ Routine Description:
 
     TableInfo = Table->TableInfoOnDisk;
     if (TableInfo->KeySizeInBytes == sizeof(ULONGLONG)) {
+        CHM01_NATIVE_HASH NativeHash;
+
+        PhChm01PrepareHash64(Table, &TableInfo->FirstSeed, &NativeHash);
         *Index = PhChm01Index64(Table,
                                 Key,
-                                &TableInfo->FirstSeed,
+                                &NativeHash,
                                 Table->Assigned16,
                                 TRUE);
         if (*Index >= Table->TableInfoOnDisk->NumberOfKeys.QuadPart) {

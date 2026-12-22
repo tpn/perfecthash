@@ -70,7 +70,7 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 
 static
 BOOLEAN
-PhHasProjectionSeedOverride(
+PhHasSeedOverride(
     _In_ PPERFECT_HASH_TABLE Table
     )
 {
@@ -107,6 +107,38 @@ PhHasProjectionSeedOverride(
         }
     }
     return FALSE;
+}
+
+//
+// A pair of identical nonzero multiplier overrides fixes both products.
+// RX shares one shift. R still has two independent draws unless the
+// user pins both shift bytes to the same effective value.
+//
+
+static
+BOOLEAN
+PhNativeSeedsForceLoop(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    ULONG_BYTES Shifts;
+    PVALUE_ARRAY Seeds = Table->Context->UserSeeds;
+
+    if (!Seeds || !Seeds->Values || Seeds->ValueSizeInBytes != sizeof(ULONG) ||
+        Seeds->NumberOfValues < 2 || !Seeds->Values[0] ||
+        Seeds->Values[0] != Seeds->Values[1]) {
+        return FALSE;
+    }
+    if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
+        return TRUE;
+    }
+    if (Seeds->NumberOfValues < 3) {
+        return FALSE;
+    }
+
+    Shifts.AsULong = Seeds->Values[2];
+    return (Shifts.Byte1 && Shifts.Byte2 &&
+            (Shifts.Byte1 & 31u) == (Shifts.Byte2 & 31u));
 }
 
 //
@@ -827,9 +859,6 @@ Return Value:
         }
 
         TableCreateFlags.HashAllKeysFirst = TRUE;
-        if (Keys->Stats.KeysBitmap.Flags.HasZero) {
-            TableCreateFlags.UseBipartiteGraph = TRUE;
-        }
     }
 
     if (!TryAcquirePerfectHashContextLockExclusive(Context)) {
@@ -932,9 +961,12 @@ Return Value:
     if (Keys->Stats.KeysBitmap.Flags.HasZero &&
         (CheckProjection ||
          (Keys->File &&
-          (Keys->OriginalKeySizeInBytes < sizeof(ULONG) ||
+          (SkipKeysVerification(Keys) ||
+           Keys->KeySizeInBytes == sizeof(ULONGLONG) ||
+           Keys->OriginalKeySizeInBytes < sizeof(ULONG) ||
            IsTextKeysPath(&Keys->File->Path->FullPath)) &&
-          AlgorithmId == PerfectHashChm01AlgorithmId &&
+          (AlgorithmId == PerfectHashChm01AlgorithmId ||
+           AlgorithmId == PerfectHashChm02AlgorithmId) &&
           IsGoodPerfectHashHashFunctionId(HashFunctionId)))) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
@@ -1135,8 +1167,10 @@ Return Value:
     // Rebind index routines if the pinned legs require disjoint ranges.
     //
 
-    if (CheckProjection && !Table->State.UsingBipartite &&
-        PhProjectionForcesCycle(Table)) {
+    if (!Table->State.UsingBipartite &&
+        ((CheckProjection && PhProjectionForcesCycle(Table)) ||
+         (Keys->KeySizeInBytes == sizeof(ULONGLONG) &&
+          PhNativeSeedsForceLoop(Table)))) {
         if (Table->GraphImpl != 3 ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
@@ -1917,15 +1951,16 @@ Return Value:
         //
         // Pinned seeds can repeat the same cycle or duplicate edge
         // until the graph grows. Bound retries on new projections
-        // even if the first graph has no self-loop.
+        // and native keys even if the first graph has no self-loop.
         //
 
         if ((Table->TableCreateFlags.UseBipartiteGraph ||
              Table->TableCreateFlags.UseFastRange ||
-             (Table->Keys->State.HasNewProjection &&
-              !Table->Keys->State.ProjectionHasLiteralZero &&
+             ((Table->Keys->KeySizeInBytes == sizeof(ULONGLONG) ||
+               (Table->Keys->State.HasNewProjection &&
+                !Table->Keys->State.ProjectionHasLiteralZero)) &&
               IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
-              PhHasProjectionSeedOverride(Table))) &&
+              PhHasSeedOverride(Table))) &&
             !SawFixedAttempts &&
             !SawMinAttempts &&
             !SawMaxAttempts &&

@@ -161,13 +161,15 @@ Return Value:
     if (Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
         PULONGLONG Source64;
         BOOLEAN UsingAssigned16;
+        CHM01_NATIVE_HASH Hash;
 
         UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
         Source64 = (PULONGLONG)Keys->KeyArrayBaseAddress;
+        PhChm01PrepareHash64(Table, &Table->TableInfoOnDisk->FirstSeed, &Hash);
         for (Index = 0; Index < NumberOfKeys; Index++) {
             ValueIndex = PhChm01Index64(Table,
                                         Source64[Index],
-                                        &Table->TableInfoOnDisk->FirstSeed,
+                                        &Hash,
                                         Table->Assigned,
                                         UsingAssigned16);
             if (ValueIndex != Index) {

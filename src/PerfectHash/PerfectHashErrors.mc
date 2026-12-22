@@ -339,8 +339,9 @@ Keys Load Flags:
 
     --TryInferKeySizeFromKeysFilename
 
-        For binary files, use a trailing 8, 16, 32 or 64 in the base name
-        as the key width in bits (e.g. foo64.keys). Otherwise use 32 bits.
+        For binary files, use the final number in the base name as a bit
+        width if it is 8, 16, 32 or 64 (e.g. foo64.keys). Other numbers
+        such as the count in Keys-31016.keys select the 32-bit default.
         This flag overrides --KeySizeInBytes for binary inputs only.
 
 Table Create Flags:

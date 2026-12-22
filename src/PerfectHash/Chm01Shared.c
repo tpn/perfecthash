@@ -1385,6 +1385,15 @@ PrepareTableOutputDirectory(
     }
 
     //
+    // Array loads have neither an input path nor retained file keys.
+    // They are supported by the in-memory path only.
+    //
+
+    if (!Table->Keys->File || !Table->Keys->OriginalKeyArrayBaseAddress) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
+
+    //
     // Invariant check: if Table->OutputDirectory is set, ensure the table
     // requires renames after table resize events.
     //

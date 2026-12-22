@@ -420,6 +420,27 @@ def run_chm02(
     return row, res.stderr
 
 
+def check_implicit_zero_split(exe: str, root: Path) -> None:
+    # Zero needs disjoint vertex ranges. These inputs must select them
+    # without an explicit layout flag and keep sorted, zero-extended keys.
+    for width in (1, 2, 4):
+        if width == 4:
+            path = root / "Zero.txt"
+            keys = make_sorted_keys(257, include_zero=True)
+            path.write_text("".join(f"0x{key:X}\n" for key in reversed(keys)))
+            flags = []
+        else:
+            path = root / f"Zero{width}.keys"
+            keys = [*range(128), (1 << (8 * width)) - 1]
+            fmt = "B" if width == 1 else "H"
+            path.write_bytes(struct.pack(f"<{len(keys)}{fmt}", *keys))
+            flags = [f"--KeySizeInBytes={width}"]
+        out = root / f"out-zero-{width}"
+        run_chm02(exe, path, out, "MultiplyShiftRX", ["--BinaryOnly", *flags])
+        table, = out.glob("*/*.pht1")
+        verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
 def check_projected_attempt_cap(exe: str, root: Path) -> None:
     # The first key loops at 16 vertices, but not at 32. Chm02 checks
     # the solve-wide attempt cap before resizing, so it must split now.
@@ -804,6 +825,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
         check_asymmetric_banks(exe, root)
+        check_implicit_zero_split(exe, root)
         check_philox_offset(exe, root)
         check_shard_output(exe, root)
         check_high_degree_scalar(exe, root)

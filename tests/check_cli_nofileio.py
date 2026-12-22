@@ -477,6 +477,15 @@ with tempfile.TemporaryDirectory() as tmp:
           "--KeySizeInBytes=8", mask="Modulus",
           expected_error=PH_E_INVALID_MASK_FUNCTION_ID)
 
+    # Identical fixed multipliers and a common shift force a self-loop
+    # in a classic graph, even without a zero key. Both keys separate
+    # on the first attempt once the legs use disjoint banks.
+    native = root / "Pinned.txt"
+    native.write_text("1\n2\n")
+    solve(create, native, root / "native-pinned", "--NoFileIo",
+          "--KeySizeInBytes=8", "--DisableImplicitKeyDownsizing",
+          "--Seeds=1,1", "--FixedAttempts=1", hash_name="MultiplyShiftRX")
+
     # A 33rd mandatory position leaves a full-width key buffer.
     # Never feed halves of those records to a 32-bit CHM solver.
     prefix = 0xfffffffe00000000

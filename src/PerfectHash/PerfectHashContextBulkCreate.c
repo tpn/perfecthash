@@ -282,9 +282,26 @@ IsBulkKeysFile(
 }
 
 //
-// Text inputs can differ only in the spelling of .txt. Compare the stem
-// that PerfectHashPathCreate will use, including character replacement.
+// Match the uppercase C prefix produced by PerfectHashPathCreate. This
+// also protects case-insensitive destinations when the inputs are on a
+// different filesystem.
 //
+
+static
+WCHAR
+TextTableNameCharacter(
+    _In_ WCHAR Character
+    )
+{
+    if (IsReplaceableBaseNameChar(Character)) {
+        return L'_';
+    }
+    if (Character >= L'a' && Character <= L'z') {
+        return (WCHAR)(Character - L'a' + L'A');
+    }
+
+    return Character;
+}
 
 static
 INT
@@ -304,15 +321,9 @@ CompareTextKeysStems(
     }
 
     for (Index = 0; Index + 4 < FirstLength; Index++) {
-        WCHAR A = First[Index];
-        WCHAR B = Second[Index];
+        WCHAR A = TextTableNameCharacter(First[Index]);
+        WCHAR B = TextTableNameCharacter(Second[Index]);
 
-        if (IsReplaceableBaseNameChar(A)) {
-            A = L'_';
-        }
-        if (IsReplaceableBaseNameChar(B)) {
-            B = L'_';
-        }
         if (A != B) {
             return A < B ? -1 : 1;
         }
@@ -1104,13 +1115,13 @@ Return Value:
             Bytes = (ULONG)WideCharToMultiByte(CP_UTF8,
                                                 0,
                                                 KeysPathString.Buffer,
-                                                Length / sizeof(WCHAR),
+                                                (INT)(Length / sizeof(WCHAR)),
                                                 RowBuffer,
                                                 (INT)RowBufferSize - 1,
                                                 NULL,
                                                 NULL);
 #else
-            Bytes = Length / sizeof(WCHAR);
+            Bytes = (ULONG)(Length / sizeof(WCHAR));
             if (Bytes < RowBufferSize) {
                 PCHAR Output = RowBuffer;
 

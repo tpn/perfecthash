@@ -222,6 +222,7 @@ GraphHashKeysNative64(
     VERTEX_PAIR Pair;
     PULONGLONG Source;
     HRESULT Result = S_OK;
+    CHM01_NATIVE_HASH Hash;
     PPERFECT_HASH_TABLE Table;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
@@ -236,10 +237,9 @@ GraphHashKeysNative64(
     Source = (PULONGLONG)Table->Keys->KeyArrayBaseAddress;
     START_GRAPH_COUNTER();
 
+    PhChm01PrepareHash64(Table, &Graph->FirstSeed, &Hash);
     for (Edge = 0; Edge < NumberOfKeys; Edge++) {
-        Pair.AsULongLong = PhChm01HashPair64(Table,
-                                             Source[Edge],
-                                             &Graph->FirstSeed);
+        Pair.AsULongLong = PhChm01HashPair64(Table, Source[Edge], &Hash);
         if (Pair.Vertex1 == Pair.Vertex2) {
             Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
             break;
@@ -267,6 +267,7 @@ GraphVerifyNative64(
     ULONG Edge;
     ULONG Index;
     PULONGLONG Keys;
+    CHM01_NATIVE_HASH Hash;
     PPERFECT_HASH_TABLE Table;
 
     if (!ARGUMENT_PRESENT(Graph)) {
@@ -279,10 +280,11 @@ GraphVerifyNative64(
     Table = Graph->Context->Table;
     Keys = (PULONGLONG)Table->Keys->KeyArrayBaseAddress;
 
+    PhChm01PrepareHash64(Table, &Graph->FirstSeed, &Hash);
     for (Edge = 0; Edge < Graph->NumberOfKeys; Edge++) {
         Index = PhChm01Index64(Table,
                                Keys[Edge],
-                               &Graph->FirstSeed,
+                               &Hash,
                                Graph->Assigned,
                                IsUsingAssigned16(Graph));
         if (Index != Edge) {

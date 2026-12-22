@@ -192,7 +192,7 @@ ParseTextKeys(
     }
 
     *NumberOfKeys = Count;
-    *KeySize = Width ? Width : sizeof(ULONG);
+    *KeySize = Width ? Width : (ULONG)sizeof(ULONG);
     return Count ? S_OK : PH_E_NUM_KEYS_IS_ZERO;
 }
 
@@ -246,7 +246,7 @@ DecodeKeysFile(
     // type for the compiled interface and zero-extend smaller inputs.
     //
 
-    Width = KeySize < sizeof(ULONG) ? sizeof(ULONG) : KeySize;
+    Width = KeySize < sizeof(ULONG) ? (ULONG)sizeof(ULONG) : KeySize;
     if (Text || Width != KeySize) {
 #if SIZE_MAX < UINT64_MAX
         if (Count > SIZE_MAX / Width) {
@@ -568,7 +568,7 @@ Return Value:
             PH_ERROR(PerfectHashKeysLoadStats, Result);
             goto Error;
         }
-    } else if (Keys->OriginalKeySizeInBytes != sizeof(ULONG)) {
+    } else {
         ULONG Index;
         PVOID Source = Keys->KeyArrayBaseAddress;
 

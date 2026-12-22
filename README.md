@@ -572,7 +572,8 @@ scoring are unavailable in this mode.
 
 `PerfectHashBulkCreate` scans `.keys` by default. Pass `--TextKeys` to
 scan only `.txt` files, including mixed-case extensions. The batch fails
-before table creation if two text files map to the same table name.
+before table creation if two names share the same uppercase C prefix
+after replacing punctuation. This protects case-insensitive destinations.
 
 The Python CLI takes absolute paths. Its width options are
 `--key-size-bytes` and `--disable-implicit-key-downsizing`.

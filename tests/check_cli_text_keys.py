@@ -95,11 +95,23 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
               error=PH_E_TEXT_KEY_OVERFLOW)
 
     binary = root / "Zero.keys"
-    for width, fmt in ((1, "B"), (2, "H"), (8, "Q")):
-        binary.write_bytes(struct.pack(f"<5{fmt}", 0, 1, 2, 3, 1 << (width * 8 - 4)))
-        check_keys(binary, root / f"zero{width}", width, binary.read_bytes(),
-                   f"--KeySizeInBytes={width}", "--SkipKeysVerification",
-                   "--MaxAttempts=128", "--MaxNumberOfTableResizes=0")
+    for width, fmt in ((1, "B"), (2, "H"), (4, "I"), (8, "Q")):
+        high = 1 << (width * 8 - 4)
+        for order, values in (("sorted", (0, 1, 2, 3, high)),
+                              ("unsorted", (1, 2, 0, 3, high))):
+            binary.write_bytes(struct.pack(f"<5{fmt}", *values))
+            check_keys(binary, root / f"zero{width}{order}", width,
+                       binary.read_bytes(), f"--KeySizeInBytes={width}",
+                       "--SkipKeysVerification", "--MaxAttempts=128",
+                       "--MaxNumberOfTableResizes=0")
+
+    for stem, width, fmt in (("K8", 1, "B"), ("K16", 2, "H"),
+                             ("K32", 4, "I"), ("K64", 8, "Q"),
+                             ("Keys-31016", 4, "I"), ("K", 4, "I")):
+        binary = root / f"{stem}.keys"
+        binary.write_bytes(struct.pack(f"<4{fmt}", 1, 3, 7, 9))
+        check_keys(binary, root / f"infer{stem}", width, binary.read_bytes(),
+                   "--TryInferKeySizeFromKeysFilename")
 
     partial = root / "Partial.keys"
     partial.write_bytes(struct.pack("<I", 1) + b"x")
@@ -147,7 +159,8 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
           "--NoFileIo", error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
 
     # A.txt and A.TXT can coexist only on case-sensitive filesystems.
-    for first, second in (("A.txt", "A.TXT"), ("My-File.txt", "My_File.txt")):
+    for first, second in (("A.txt", "A.TXT"), ("My-File.txt", "My_File.txt"),
+                          ("Other-File.txt", "other_file.TXT")):
         directory = root / first
         directory.mkdir()
         (directory / first).write_text("1\n2\n3\n")
