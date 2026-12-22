@@ -62,6 +62,10 @@ jobs:
       - name: Test an installed shared SDK
         if: matrix.os == 'ubuntu-24.04'
         run: |
+          if ! command -v nasm >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y nasm
+          fi
           export PERFECTHASH_PREFIX="$RUNNER_TEMP/sdk"
           cmake -S .. -B "$RUNNER_TEMP/shared" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PERFECTHASH_PREFIX" -DBUILD_TESTING=OFF \
@@ -73,6 +77,17 @@ jobs:
           mkdir -p "$multiarch"
           mv "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so" "$multiarch/"
           LD_LIBRARY_PATH="$multiarch" cargo +stable test --workspace
+      - name: Test a Unix SDK with separate static archives
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cmake --build "$RUNNER_TEMP/shared" --target PerfectHashOnlineCoreStatic --parallel 4
+          export PERFECTHASH_INCLUDE_DIR="$RUNNER_TEMP/sdk/include"
+          export PERFECTHASH_LIB_DIR="$RUNNER_TEMP/static/lib/static/Release"
+          mkdir -p "$PERFECTHASH_LIB_DIR"
+          cp "$RUNNER_TEMP/shared/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR"
+          cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
+          cargo +stable test --workspace
+          CXXSTDLIB=stdc++ cargo +stable test --workspace
       - name: Test the Windows static SDK layout
         if: runner.os == 'Windows'
         run: |
@@ -100,7 +115,8 @@ jobs:
           $source = Get-Item "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/build/source" | Select-Object -First 1
           cmake -S $source.FullName -B "$sdk/build" -G Ninja "-DCMAKE_INSTALL_PREFIX=$sdk" `
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF `
-            -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF
+            -DPERFECTHASH_NASM_EXECUTABLE= -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit `
+            -DPERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS=OFF
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build "$sdk/build" --target install --parallel 4
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -121,16 +137,35 @@ jobs:
           GIT_CONFIG_KEY_0: status.showUntrackedFiles
           GIT_CONFIG_VALUE_0: 'no'
         run: |
-          extra=$(mktemp --suffix=.rs perfecthash-sys/tests/extra-XXXXXX)
-          trap 'rm -f "$extra"' EXIT
-          if python scripts/stage-vendor.py --package > "$RUNNER_TEMP/dirty.log" 2>&1; then
-            exit 1
-          fi
-          grep -F 'Commit the Rust workspace changes' "$RUNNER_TEMP/dirty.log"
-      - name: Build and verify both crates from their archives
+          for prefix in extra build; do
+            extra=$(mktemp --suffix=.rs "perfecthash-sys/tests/$prefix-XXXXXX")
+            if python scripts/stage-vendor.py --package > "$RUNNER_TEMP/dirty.log" 2>&1; then
+              exit 1
+            fi
+            grep -F 'Commit the Rust workspace changes' "$RUNNER_TEMP/dirty.log"
+            mv "$extra" "$RUNNER_TEMP/"
+          done
+      - name: Build and test both crates from their archives
         env:
           RUSTUP_TOOLCHAIN: stable
-        run: python scripts/stage-vendor.py --package
+          CARGO_TARGET_DIR: ${{ runner.temp }}/ph
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          subprocess.run([sys.executable, "scripts/stage-vendor.py", "--package"], check=True)
+          # Cargo verifies rlibs. Link and run tests from the unpacked sources too.
+          packages = Path(os.environ["CARGO_TARGET_DIR"]) / "package"
+          (ffi,) = packages.glob("perfecthash-sys-*/Cargo.toml")
+          (safe,) = packages.glob("perfecthash-[0-9]*/Cargo.toml")
+          patch = "patch.crates-io.perfecthash-sys.path=" + json.dumps(ffi.parent.as_posix())
+          for manifest in (ffi, safe):
+              subprocess.run(["cargo", "test", "--offline", "--manifest-path", manifest,
+                              "--config", patch], check=True)
       - name: Check the bundled generator and thread limits
         if: matrix.os == 'ubuntu-24.04'
         run: |
@@ -139,3 +174,5 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DPH_RUST_NATIVE_TESTS=ON
           cmake --build "$RUNNER_TEMP/solver" --parallel 4
           ctest --test-dir "$RUNNER_TEMP/solver" --output-on-failure --no-tests=error
+          PERFECTHASH_LIB_DIR="$RUNNER_TEMP/solver/lib" PERFECTHASH_INCLUDE_DIR="$PWD/../include" \
+            CXXSTDLIB= cargo +stable test --workspace

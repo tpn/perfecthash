@@ -66,7 +66,11 @@ def main():
         if output != DEFAULT:
             parser.error("--package requires the default vendor directory")
         if subprocess.check_output(
-            ["git", "status", "--porcelain", "--untracked-files=all", "--", "rust"],
+            # Cargo's explicit include list also packages Git-ignored files.
+            ["git", "status", "--porcelain", "--untracked-files=all",
+             "--ignored=matching", "--", "rust/Cargo.toml", "rust/Cargo.lock",
+             "rust/perfecthash", "rust/perfecthash-sys",
+             ":(exclude)rust/perfecthash-sys/vendor"],
             cwd=ROOT
         ):
             parser.error("Commit the Rust workspace changes before packaging")
@@ -78,8 +82,8 @@ def main():
         ["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, text=True
     ).strip()
     archive = subprocess.check_output(
-        ["git", "-c", "core.autocrlf=false", "archive", "--format=zip",
-         revision, "--", *SOURCES], cwd=ROOT
+        ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+         "archive", "--format=zip", revision, "--", *SOURCES], cwd=ROOT
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -97,7 +101,7 @@ def main():
             line for line in cmake.read_bytes().splitlines(keepends=True)
             if line.strip() not in excluded
         ))
-        (staged / MARKER).write_text(revision + "\n", encoding="ascii")
+        (staged / MARKER).write_bytes((revision + "\n").encode("ascii"))
         if output.exists():
             shutil.rmtree(output)
         staged.rename(output)

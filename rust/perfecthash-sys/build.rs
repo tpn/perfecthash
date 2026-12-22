@@ -13,11 +13,13 @@ fn watch(path: &Path) {
 fn sdk(os: &str, arch: &str) -> Option<(PathBuf, Vec<PathBuf>)> {
     let path = |name| {
         println!("cargo:rerun-if-env-changed={name}");
-        env::var_os(name).map(|value| {
-            let path = PathBuf::from(value);
-            assert!(path.is_absolute(), "{name} must be an absolute path");
-            path
-        })
+        env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(|value| {
+                let path = PathBuf::from(value);
+                assert!(path.is_absolute(), "{name} must be an absolute path");
+                path
+            })
     };
     let prefix = path("PERFECTHASH_PREFIX");
     let lib = path("PERFECTHASH_LIB_DIR");
@@ -128,7 +130,7 @@ fn windows_import(path: &Path) -> Option<bool> {
 const CONFIGS: [&str; 4] = ["Release", "RelWithDebInfo", "MinSizeRel", "Debug"];
 
 // Accept both lib/static/<config> (SDK) and lib/<config>/static (CMake).
-fn windows_dirs(dir: &Path, asm: bool) -> Vec<PathBuf> {
+fn sdk_dirs(dir: &Path, asm: bool) -> Vec<PathBuf> {
     let mut paths = vec![dir.to_owned(), dir.join("static")];
     for config in CONFIGS {
         if asm || config != "Debug" {
@@ -142,7 +144,7 @@ fn windows_dirs(dir: &Path, asm: bool) -> Vec<PathBuf> {
     paths
 }
 
-fn windows_layout(dir: &Path) -> (&Path, &str) {
+fn sdk_layout(dir: &Path) -> (&Path, &str) {
     let mut lib = dir;
     let mut config = "";
     let mut archive = false;
@@ -184,8 +186,8 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
     };
     let mut missing_asm = false;
     for dir in dirs {
-        let paths = if windows && external {
-            windows_dirs(dir, false)
+        let paths = if external {
+            sdk_dirs(dir, false)
         } else {
             vec![dir.to_owned(), dir.join("static")]
         };
@@ -193,36 +195,32 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
             if !subdir.join(shared).is_file() && !subdir.join(archive).is_file() {
                 continue;
             }
-            let (import, asm_dir) = if windows && external {
-                let (lib, config) = windows_layout(&subdir);
+            let (lib, config) = sdk_layout(&subdir);
+            let import = if windows && external {
                 if lib.parent().is_some() {
                     watch(lib);
                 }
                 let Some(import) = windows_import(&subdir.join(archive)) else {
                     continue;
                 };
-                // An import library can only satisfy a dynamic request.
                 if force_static == Some(import) {
                     continue;
                 }
-                // MASM is configuration-independent. Prefer the matching
-                // archive before looking in sibling SDK configurations.
-                let asm_dir = [subdir.clone(), lib.join(config)]
-                    .into_iter()
-                    .chain(windows_dirs(lib, true))
-                    .find(|p| p.join(asm).is_file());
-                (import, asm_dir)
+                import
             } else {
-                let lib = if subdir.ends_with("static") {
-                    subdir.parent().unwrap()
-                } else {
-                    dir
-                };
-                let asm_dir = [subdir.clone(), lib.to_owned()]
-                    .into_iter()
-                    .find(|p| p.join(asm).is_file());
-                (!windows && subdir.join(shared).is_file(), asm_dir)
+                !windows && subdir.join(shared).is_file()
             };
+            // SDKs can keep the assembly archive beside Core, beside its
+            // configuration directory or at the root of the library tree.
+            let asm_dir = [subdir.clone(), lib.join(config), lib.to_owned()]
+                .into_iter()
+                .chain(
+                    (windows && external)
+                        .then(|| sdk_dirs(lib, true))
+                        .into_iter()
+                        .flatten(),
+                )
+                .find(|p| p.join(asm).is_file());
             if windows && !import && asm_dir.is_none() {
                 missing_asm = true;
                 continue;
