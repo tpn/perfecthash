@@ -5386,7 +5386,8 @@ End:
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         return Result;
     }
-    ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
+    ElapsedMilliseconds = (Deferred ? 0ULL :
+                           GetTickCount64() - Context->StartMilliseconds);
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
@@ -9370,7 +9371,8 @@ End:
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         return Result;
     }
-    ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
+    ElapsedMilliseconds = (Deferred ? 0ULL :
+                           GetTickCount64() - Context->StartMilliseconds);
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
