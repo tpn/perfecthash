@@ -91,6 +91,7 @@ PhDictOpenFile(
     );
 
 //
+// Use a trusted directory and keep the path stable during publication.
 // On POSIX an existing destination must be a regular file. Symlinks
 // and other non-regular files cause PH_DICT_IO_ERROR.
 //

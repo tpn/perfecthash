@@ -3431,8 +3431,8 @@ if(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS)
     endforeach()
 endif()
 
-# Build the selected profile for installation. Dependency builds with
-# installation disabled need only the targets linked by the consumer.
+# Build the selected profile for installation. In a subproject with
+# installation disabled, exclude unused core libraries from ALL.
 set(PERFECTHASH_EXCLUDE_FROM_ALL_TARGETS)
 if(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-jit")
     list(

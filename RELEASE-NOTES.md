@@ -62,8 +62,9 @@
 
 ### Changed
 - FetchContent and subdirectory builds with installation enabled now build
-  the entire exported profile. Set `PERFECTHASH_ENABLE_INSTALL=OFF` to
-  build only linked dependencies.
+  the entire exported profile. With `PERFECTHASH_ENABLE_INSTALL=OFF`
+  these builds exclude unused core and companion libraries from the
+  default build. Assembly and resource targets can still build.
 - MSVC installs keep separate CMake artifacts for each configuration.
   Standalone tools still use the flat files from the last installation.
 - Windows x64 assembly builds no longer need WDK headers. The source

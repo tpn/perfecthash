@@ -14,6 +14,9 @@ Abstract:
 
 --*/
 
+#ifdef _MSC_VER
+#include <PerfectHash/PerfectHash.h>
+#endif
 #include <PerfectHash/PerfectHashOnlineJit.h>
 
 #if defined(PH_SDK_EXPECT_RELEASE) && (defined(_DEBUG) || !defined(NDEBUG))

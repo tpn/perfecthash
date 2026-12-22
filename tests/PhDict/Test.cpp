@@ -38,6 +38,18 @@ extern "C" int TestPhDictC(void);
 #ifdef PH_DICT_TEST_RETRY
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/stat.h>
+
+static bool FailMetadata;
+extern "C" int __real_lstat(const char *, struct stat *);
+extern "C" int __wrap_lstat(const char *Path, struct stat *Info)
+{
+    if (FailMetadata) {
+        errno = EIO;
+        return -1;
+    }
+    return __real_lstat(Path, Info);
+}
 
 static bool FailWrite;
 static bool CloseOnExec;
@@ -520,6 +532,19 @@ void RoundTrip(const char *Path)
         const auto MissingParent = std::string(Path) + "/items.bin";
         CHECK(PhDictWriteFile(Built.Get(), MissingParent.c_str()) ==
               PH_DICT_IO_ERROR);
+#ifndef _WIN32
+        // A dangling symlink is an existing directory entry. Neither a
+        // successful metadata check nor an I/O failure may replace it.
+        std::filesystem::create_symlink("absent", Name);
+        CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
+#ifdef PH_DICT_TEST_RETRY
+        FailMetadata = true;
+        CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
+        FailMetadata = false;
+#endif
+        CHECK(std::filesystem::read_symlink(Name) == "absent");
+        CHECK(std::filesystem::remove(Name));
+#endif
         std::ofstream(Name, std::ios::binary) << "PHDICT";
         PH_DICT *Bad = Built.Get();
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);

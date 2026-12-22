@@ -276,7 +276,11 @@ PhDictWriteFile(
         return PH_DICT_IO_ERROR;
     }
 #else
-    if (lstat(Path, &Info) == 0 && !S_ISREG(Info.st_mode)) {
+    if (lstat(Path, &Info) == 0) {
+        if (!S_ISREG(Info.st_mode)) {
+            return PH_DICT_IO_ERROR;
+        }
+    } else if (errno != ENOENT) {
         return PH_DICT_IO_ERROR;
     }
     Base = strrchr(Path, '/');

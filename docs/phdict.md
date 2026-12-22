@@ -54,6 +54,8 @@ Publication rejects symbolic links and other file types with
 including when replacing an existing file. Set access permissions after
 publication if other users need to read it. This operation requires a
 trusted, writable parent directory and does not guarantee crash durability.
+Keep the path stable during publication. The type check and rename are
+separate operations.
 
 Open checks the header and exact image size in constant time. It neither
 scans the payload nor solves or compiles anything. CPU probes bound

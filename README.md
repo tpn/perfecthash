@@ -499,8 +499,10 @@ configuring a Visual Studio or Ninja Multi-Config consumer.
 
 The [FetchContent example](https://github.com/tpn/perfecthash/tree/main/examples/cmake-fetchcontent-consumer) enables
 installation, so the default build produces every exported library in the
-selected profile. To build only linked dependencies in your own project,
-set `PERFECTHASH_ENABLE_INSTALL=OFF` before adding PerfectHash.
+selected profile. In a parent project, set `PERFECTHASH_ENABLE_INSTALL=OFF`
+before adding PerfectHash to exclude unused core and companion libraries
+from the default build. Assembly and Windows resource targets can still
+build independently.
 
 ### Usage
 
