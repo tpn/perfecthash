@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "spatial.cuh"
+#include "workload.hpp"
 #ifdef GAME_CUDA_PATH
 #include "runtime.hpp"
 #endif
@@ -74,7 +75,7 @@ struct Benchmark {
         : S(Input), Count(Row(S.Keys.size())), Rays(N), Repeats(Runs),
           Camera(S, S.Rays(N, false), "camera"),
           Bounce(S, S.Rays(N, true), "diffuse"),
-          Hits(S, S.Hits(N), "hits"),
+          Hits(S, ClusteredHits(S.Keys, N * Steps), "hits"),
           Keys(S.Keys), Output(N * Steps), Results(N * Steps)
     {
         Check(cudaDeviceSynchronize());

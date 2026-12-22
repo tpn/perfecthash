@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <stdexcept>
 #include <cstddef>
 #include <random>
 #include <vector>
@@ -54,6 +56,25 @@ inline Entry MakeEntry(Domain Kind, uint32_t Row)
     const uint32_t Component = ComponentId(Bit);
     // The source bit determines whether the transition adds or removes.
     return {(Key(Source) << 32) | Component, Source ^ (1u << Bit)};
+}
+
+// Replay runs of adjacent ranks from the sorted Morton keys. Use a
+// separate input buffer so no method can reuse a verification pointer.
+inline std::vector<Key> ClusteredHits(const std::vector<Key> &Keys, size_t Count)
+{
+    if (Keys.empty()) {
+        throw std::invalid_argument("missing Morton keys");
+    }
+    std::vector<Key> Input(Count);
+    std::mt19937 Random(123);
+    for (size_t I = 0; I < Count; I += 256) {
+        const size_t Start = Random() % Keys.size();
+        const size_t Length = std::min(size_t(256), Count - I);
+        for (size_t J = 0; J < Length; ++J) {
+            Input[I + J] = Keys[(Start + J) % Keys.size()];
+        }
+    }
+    return Input;
 }
 
 struct Workload {

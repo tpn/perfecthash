@@ -133,22 +133,6 @@ struct Scene {
         }
     }
 
-    // Replay runs of adjacent Morton ranks from across the scene. Use a
-    // separate input buffer so no method can reuse a verification pointer.
-    std::vector<Key> Hits(Row Count) const
-    {
-        std::vector<Key> Input(Count * Steps);
-        std::mt19937 Random(123);
-        for (size_t I = 0; I < Input.size(); I += 256) {
-            const size_t Start = Random() % Keys.size();
-            const size_t Length = std::min(size_t(256), Input.size() - I);
-            for (size_t J = 0; J < Length; ++J) {
-                Input[I + J] = Keys[(Start + J) % Keys.size()];
-            }
-        }
-        return Input;
-    }
-
     std::vector<Ray> Rays(Row Count, bool Diffuse) const
     {
         std::vector<Ray> Result(Count);
