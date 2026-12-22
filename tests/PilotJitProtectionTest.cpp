@@ -389,6 +389,101 @@ TEST(PerfectHashOnlineJitTests, PilotExecuteDenied)
 
 #if defined(__aarch64__)
 
+template <typename Key, typename Create, typename Batch, typename Lookup>
+static void
+CheckSve2PilotRouting(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    Create NewTable,
+    Batch IndexBatch,
+    Batch Prefetch,
+    Lookup Exact
+    )
+{
+    SCOPED_TRACE(sizeof(Key));
+    constexpr auto Deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
+    constexpr auto Ordinary = PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH;
+    PH_ONLINE_JIT_TABLE *Table = nullptr;
+    std::vector<Key> Keys(1000000);
+    std::vector<Key> Ordered(Keys.size());
+    std::vector<uint32_t> Slots(Keys.size());
+    std::array<Key, 64> Probes;
+    std::array<uint32_t, 64> Output;
+    PH_ONLINE_JIT_VERIFY Verify{};
+
+    for (size_t Index = 0; Index < Keys.size(); ++Index) {
+        Keys[Index] = Key(Index * 0x9E3779B97F4A7C15ULL);
+    }
+    ASSERT_EQ(NewTable(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
+                       Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                       &Table), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        Owner(Table, PhOnlineJitReleaseTable);
+    ASSERT_EQ(IndexBatch(Table, Keys.data(), Keys.size(), Slots.data()), S_OK);
+    for (size_t Index = 0; Index < Slots.size(); ++Index) {
+        ASSERT_LT(Slots[Index], Ordered.size());
+        Ordered[Slots[Index]] = Keys[Index];
+    }
+    Verify.SizeOfStruct = sizeof(Verify);
+    Verify.NumberOfSlots = Ordered.size();
+    Verify.Keys = Ordered.data();
+
+    //
+    // The real member maps to slot two. The recording entries return
+    // zero and one, so identical slot math cannot mask a dispatch change.
+    // This table also triggers automatic prefetch with no explicit flag.
+    //
+
+    Probes.fill(Ordered[2]);
+    for (auto Flag : {0u, Ordinary, Deep}) {
+        SCOPED_TRACE(Flag);
+        ASSERT_EQ(PhOnlineJitCompileTableEx(
+            Context, Table, PhOnlineJitBackendRawDogJit, 16,
+            PhOnlineJitMaxIsaSve2, Flag, nullptr, nullptr), S_OK);
+        ASSERT_NE(Table->PilotBatch, nullptr);
+        ASSERT_EQ(Table->PilotShortPrefetch, Flag != Deep);
+        auto Recording = *Table;
+        Recording.PilotBatch = PilotDispatchProbe;
+        for (auto Call : {IndexBatch, Prefetch}) {
+            for (size_t Count : {63u, 64u}) {
+                Output.fill(UINT32_MAX);
+                ASSERT_EQ(Call(&Recording, Probes.data(), Count, Output.data()),
+                          S_OK);
+                EXPECT_EQ(Output[0], Flag == Deep ? 1u : (Count < 64 ? 0u : 2u));
+            }
+        }
+        if (Flag != Deep) {
+            Recording.PilotBatch = [](const void *, uint32_t *Out,
+                                      size_t Count, uint64_t *) {
+                std::fill_n(Out, Count, 0u);
+            };
+            Output.fill(2u);
+            ASSERT_EQ(Exact(&Recording, Probes.data(), Probes.size(), &Verify,
+                            Output.data()), S_OK);
+            for (auto Row : Output) {
+                EXPECT_EQ(Row, UINT32_MAX);
+            }
+        }
+    }
+}
+
+TEST(PerfectHashOnlineJitTests, PilotGuardedSve2IndexRouting)
+{
+    if (!PhTestPilotHasSve2()) {
+        GTEST_SKIP() << "SVE2 unavailable";
+    }
+    PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+    ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+        Client(Context, PhOnlineJitClose);
+    ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(Context, 123456789, 1), S_OK);
+    CheckSve2PilotRouting<uint32_t>(
+        Context, PhOnlineJitCreateTable32Ex, PhOnlineJitIndex32Batch,
+        PhOnlineJitIndex32BatchPrefetch, PhOnlineJitLookupExact32);
+    CheckSve2PilotRouting<uint64_t>(
+        Context, PhOnlineJitCreateTable64Ex, PhOnlineJitIndex64Batch,
+        PhOnlineJitIndex64BatchPrefetch, PhOnlineJitLookupExact64);
+}
+
 TEST(PerfectHashOnlineJitTests, PilotWithoutNeon)
 {
     struct NeonOverride {
