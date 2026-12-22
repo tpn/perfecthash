@@ -31,9 +31,9 @@ cannot verify the SDK's behavior.
 On Windows, set `PERFECTHASH_STATIC=1` for a static SDK or
 `PERFECTHASH_STATIC=0` for an import library if automatic detection is
 ambiguous. Static SDKs need `PerfectHashAsm.lib` and must use the CRT's
-`__C_specific_handler`. For SDKs that define their own handler, use the
-DLL or the bundled build so the host can handle exceptions before opening
-a context.
+`__C_specific_handler` and `memset`. For SDKs defining their own versions,
+use the DLL or the bundled build. The latter includes only the page-copy
+and page-fill assembly helpers.
 
 Cargo recursively watches dedicated SDK library directories for additions.
 If a prefix contains only one of `lib` and `lib64`, this includes the
@@ -109,7 +109,9 @@ External Windows SDKs that allocate this pool without closing it can leak
 resources on repeated CHM builds. Use the bundled build or a corrected SDK.
 
 Check HRESULTs before reading outputs. Keep contexts alive through table
-release and serialize lifecycle operations. Concurrent lookups require
+release and serialize lifecycle operations. When contexts overlap, close
+the first factory last so the native library releases all shared components.
+The safe wrapper handles this ordering automatically. Concurrent lookups require
 a stable compiled table and separate output buffers. Never recompile or
 release a table with outstanding queries. The separate device API in
 PerfectHashCuda is outside the scope of these bindings.

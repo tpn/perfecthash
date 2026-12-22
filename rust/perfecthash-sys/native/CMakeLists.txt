@@ -338,6 +338,10 @@ function(install_bundled target name)
 endfunction()
 install_bundled(PerfectHashOnlineCoreStatic Core)
 if(TARGET PerfectHashAsm)
+    # Rust needs the two page helpers. Leave memset to the MSVC CRT.
+    get_target_property(asm_sources PerfectHashAsm SOURCES)
+    list(FILTER asm_sources INCLUDE REGEX "Rtl(Copy|Fill)Pages_x64[.]asm$")
+    set_property(TARGET PerfectHashAsm PROPERTY SOURCES "${asm_sources}")
     install_bundled(PerfectHashAsm Asm)
 endif()
 

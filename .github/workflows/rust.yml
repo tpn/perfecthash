@@ -139,6 +139,18 @@ jobs:
           grep -E 'Rtl(Copy|Fill)Pages.*AVX2' "$RUNNER_TEMP/incomplete.log"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
           cargo +stable test --workspace
+          # Check final executables, including a merged archive where the
+          # NASM replacement is a member of Core itself.
+          check_memset() {
+            binary=$(cargo +stable test -p perfecthash --test tables --no-run --message-format=json |
+              jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") | .executable')
+            nm -D "$binary" | grep -E ' U memset(@|$)'
+          }
+          check_memset
+          # GNU ld needs the local static C++ runtime after both archives.
+          cp "$(g++ -print-file-name=libstdc++.a)" "$PERFECTHASH_LIB_DIR/libstdc++.a"
+          RUSTFLAGS="-C link-arg=-fuse-ld=bfd" check_memset
+          rm "$PERFECTHASH_LIB_DIR/libstdc++.a"
           # Two assembly candidates share one core. A second build while
           # the preferred companion is broken must retain its file watch.
           preferred="$PERFECTHASH_LIB_DIR/libPerfectHashAsm.a"
@@ -323,6 +335,7 @@ jobs:
               cp "$core" "$PERFECTHASH_PREFIX/lib64/libPerfectHashOnlineCore.a"
             fi
             PATH="$RUNNER_TEMP/no-nm:$PATH" cargo +stable test -p perfecthash --test tables
+            check_memset
           done
 
           # Each standalone core must also work alone, beside an unusable
@@ -466,6 +479,9 @@ jobs:
           $core = Get-ChildItem "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/lib/PerfectHashRustBundledCore.lib" | Select-Object -First 1
           Copy-Item $core.FullName "$lib/PerfectHashOnlineCore.lib"
           Copy-Item (Join-Path $core.DirectoryName 'PerfectHashRustBundledAsm.lib') "$sdk/lib/PerfectHashAsm.lib"
+          $members = dumpbin /nologo /linkermember:1 "$sdk/lib/PerfectHashAsm.lib"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($members -match '\s+memset\s*$') { throw "Unexpected CRT replacement" }
           # Hosted runners might lack the privilege entirely. Also check
           # that the archive cannot call the token adjustment API.
           $symbols = dumpbin /nologo /symbols $core.FullName

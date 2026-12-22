@@ -141,10 +141,24 @@ impl std::ops::BitOr for CompileFlags {
     }
 }
 
-// Native factories and component teardown share global state across contexts.
+// ComponentRelease tears down shared components only when the first
+// factory closes. Retain that factory until the last overlapping context
+// (including all of its tables) has gone away. Count ContextInner objects,
+// not Arc references, so the last drop and a concurrent open are serialized.
+struct Factories {
+    first: Option<NonNull<sys::PH_ONLINE_JIT_CONTEXT>>,
+    live: usize,
+}
+
+// SAFETY: handles are thread independent and only accessed under the lock.
+unsafe impl Send for Factories {}
+
 // Queries only read a stable table and never acquire this lock.
-fn lifecycle() -> MutexGuard<'static, ()> {
-    static LOCK: Mutex<()> = Mutex::new(());
+fn lifecycle() -> MutexGuard<'static, Factories> {
+    static LOCK: Mutex<Factories> = Mutex::new(Factories {
+        first: None,
+        live: 0,
+    });
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -157,9 +171,17 @@ unsafe impl Sync for ContextInner {}
 
 impl Drop for ContextInner {
     fn drop(&mut self) {
-        let _lock = lifecycle();
-        // SAFETY: last Arc, all dependent tables have been released.
-        unsafe { sys::PhOnlineJitClose(self.0.as_ptr()) }
+        let mut factories = lifecycle();
+        factories.live -= 1;
+        if factories.first != Some(self.0) {
+            // SAFETY: last Arc, all dependent tables have been released.
+            unsafe { sys::PhOnlineJitClose(self.0.as_ptr()) }
+        }
+        if factories.live == 0 {
+            // SAFETY: no context can use this retained handle again.
+            let first = factories.first.take().unwrap();
+            unsafe { sys::PhOnlineJitClose(first.as_ptr()) }
+        }
     }
 }
 
@@ -169,7 +191,7 @@ pub struct Context(Arc<ContextInner>);
 impl Context {
     /// Open a factory and check the native hash ABI.
     pub fn new() -> Result<Self, Error> {
-        let _lock = lifecycle();
+        let mut factories = lifecycle();
         // SAFETY: no inputs or preconditions.
         let version = unsafe { sys::PhOnlineJitGetHashAbiVersion() };
         if version != sys::PH_ONLINE_JIT_HASH_ABI_VERSION {
@@ -178,9 +200,10 @@ impl Context {
         let mut context = ptr::null_mut();
         // SAFETY: writable out pointer, transferred to exactly one owner.
         check(unsafe { sys::PhOnlineJitOpen(&mut context) })?;
-        Ok(Self(Arc::new(ContextInner(
-            NonNull::new(context).ok_or(Error::InvalidTable)?,
-        ))))
+        let handle = NonNull::new(context).ok_or(Error::InvalidTable)?;
+        factories.first.get_or_insert(handle);
+        factories.live += 1;
+        Ok(Self(Arc::new(ContextInner(handle))))
     }
 
     /// Start with Chm01, MultiplyShiftRX, RawDog and a requested width of 16.

@@ -446,7 +446,23 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str, runtime: bool) -> std::i
     } else {
         // Import libraries and Mach-O dylibs contain their runtime names.
         // Copy bytes to avoid inheriting read-only SDK permissions.
-        std::fs::write(alias, std::fs::read(path)?)
+        let bytes = std::fs::read(path)?;
+        if os == "windows" && name != "PerfectHashRustShared" {
+            // rustc bundles both static libraries into the rlib. A CRT-free
+            // archive can then override memset throughout the executable.
+            let invalid = std::io::Error::other;
+            let archive = ArchiveFile::parse(&*bytes).map_err(invalid)?;
+            if let Some(symbols) = archive.symbols().map_err(invalid)? {
+                for symbol in symbols {
+                    if symbol.map_err(invalid)?.name() == b"memset" {
+                        return Err(std::io::Error::other(
+                            "Custom memset in static SDK. Use the DLL or bundled build.",
+                        ));
+                    }
+                }
+            }
+        }
+        std::fs::write(alias, bytes)
     }
 }
 
@@ -516,22 +532,42 @@ fn runtimes<'a>(
     candidates
 }
 
+// Repacking an external Unix archive into an rlib can lose its LTO
+// symbol index. On Linux, rustc also moves static libraries ahead of
+// dynamic ones in downstream binaries. Ask for the exact archive filename
+// in the same group as libc so both the probe and final link use the order
+// libc, Core, Asm, C++ runtime. The linker still reads the static .a file.
+fn archive_lib(os: &str, name: &str) -> String {
+    match os {
+        "windows" => format!("static={name}"),
+        "linux" => format!("dylib:+verbatim=lib{name}.a"),
+        _ => format!("static:-bundle={name}"),
+    }
+}
+
 impl Runtime<'_> {
     fn add(&self, link: &mut Libraries, os: &str, dir: &Path) -> std::io::Result<()> {
         match self {
             Self::Omit => (),
-            Self::System(name) => link.libs.push((*name).to_owned()),
+            Self::System(name) => {
+                let archive = name
+                    .strip_prefix("static=")
+                    .or_else(|| name.strip_prefix("static:-bundle="));
+                match archive {
+                    Some(lib) if os == "linux" => link.libs.push(archive_lib(os, lib)),
+                    _ => link.libs.push((*name).to_owned()),
+                }
+            }
             Self::Local(path) => {
                 // Pin the runtime without adding the whole SDK to -L.
                 let ext = path.extension().unwrap().to_str().unwrap();
                 let alias = format!("PerfectHashRustCxx_{ext}");
                 stage(os, dir, path, &alias, true)?;
-                let mode = if ext == "a" {
-                    "static:-bundle"
+                link.libs.push(if ext == "a" {
+                    archive_lib(os, &alias)
                 } else {
-                    "dylib"
-                };
-                link.libs.push(format!("{mode}={alias}"));
+                    format!("dylib={alias}")
+                });
             }
         }
         Ok(())
@@ -657,15 +693,12 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     if !windows {
         candidates.sort_by_key(|(import, _, _)| !import);
     }
-    // Repacking a GCC slim-LTO archive into an rlib loses the plugin's
-    // symbol index. Let the target linker consume external Unix SDKs intact.
-    let kind = if windows { "static" } else { "static:-bundle" };
     let mut failures = String::new();
     for (import, dir, root) in candidates {
-        let (filename, name, linkage) = if import {
-            (shared, "PerfectHashRustShared", "dylib")
+        let (filename, name) = if import {
+            (shared, "PerfectHashRustShared")
         } else {
-            (archive, "PerfectHashRustStatic", kind)
+            (archive, "PerfectHashRustStatic")
         };
         let core = dir.join(filename);
         let mut companions = Vec::new();
@@ -686,15 +719,25 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
         for companion in companions {
             let mut link = Libraries {
                 dirs: vec![stage_dir.clone()],
-                libs: vec![format!("{linkage}={name}")],
+                libs: Vec::new(),
             };
+            if import {
+                link.libs.push(format!("dylib={name}"));
+            } else {
+                // Resolve memset ahead of any NASM replacement, including
+                // SDKs with assembly merged into Core.
+                if os == "linux" && arch == "x86_64" {
+                    link.libs.push("c".to_owned());
+                }
+                link.libs.push(archive_lib(os, name));
+            }
             if let Some(asm_dir) = &companion {
                 let path = asm_dir.join(asm);
                 if let Err(error) = stage(os, &stage_dir, &path, "PerfectHashRustAsm", false) {
                     failures.push_str(&format!("{}: {error}\n", path.display()));
                     continue;
                 }
-                link.libs.push(format!("{kind}=PerfectHashRustAsm"));
+                link.libs.push(archive_lib(os, "PerfectHashRustAsm"));
             }
             // A failed standalone or wrong-architecture Core says
             // nothing about the runtime of another archive pair.
