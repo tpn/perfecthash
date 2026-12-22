@@ -413,13 +413,19 @@ def _check_hresult(name: str, result: int) -> None:
 
 def _cleanup_jit_handles(
     library: ctypes.CDLL,
-    context_value: int | None,
-    table_value: int | None,
+    context: _ContextPointer,
+    table: _TablePointer,
 ) -> None:
-    if table_value:
-        library.PhOnlineJitReleaseTable(_TablePointer(table_value))
-    if context_value:
-        library.PhOnlineJitClose(_ContextPointer(context_value))
+    # Construction can be interrupted after the finalizer is registered.
+    # Both cleanup paths share these handles and release them only once.
+    table_value, context_value = table.value, context.value
+    table.value = context.value = None
+    try:
+        if table_value:
+            library.PhOnlineJitReleaseTable(_TablePointer(table_value))
+    finally:
+        if context_value:
+            library.PhOnlineJitClose(_ContextPointer(context_value))
 
 
 class OnlineJitTable(IndexBatch):
@@ -455,8 +461,8 @@ class OnlineJitTable(IndexBatch):
             self,
             _cleanup_jit_handles,
             library,
-            context.value,
-            table.value,
+            context,
+            table,
         )
 
     @property
@@ -504,16 +510,8 @@ class OnlineJitTable(IndexBatch):
         if self._closed:
             return
         self._closed = True
-        if self._finalizer.alive:
-            self._finalizer.detach()
-        _cleanup_jit_handles(
-            self._library,
-            self._context.value,
-            self._table.value,
-        )
+        self._finalizer()
         self._entries = None
-        self._table = _TablePointer()
-        self._context = _ContextPointer()
 
     def index(self, key: int) -> int:
         self._ensure_open()
@@ -707,14 +705,14 @@ def build_jit_table(
         compile_flags |= PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH
 
     context = _ContextPointer()
-    result = library.PhOnlineJitOpen(ctypes.byref(context))
-    _check_hresult("PhOnlineJitOpen", result)
-
     table = _TablePointer()
     effective_backend = ctypes.c_int32(backend_id)
     effective_vector_width = ctypes.c_uint32(1)
 
     try:
+        result = library.PhOnlineJitOpen(ctypes.byref(context))
+        _check_hresult("PhOnlineJitOpen", result)
+
         if key_size_bytes == 4:
             if hasattr(library, "PhOnlineJitCreateTable32Ex"):
                 result = library.PhOnlineJitCreateTable32Ex(
@@ -814,30 +812,23 @@ def build_jit_table(
                     _check_hresult("PhOnlineJitCompileTableEx", compile_result)
                 effective_backend = ctypes.c_int32(PH_ONLINE_JIT_BACKEND_AUTO)
                 effective_vector_width = ctypes.c_uint32(0)
-    except Exception:
-        if table:
-            library.PhOnlineJitReleaseTable(table)
-        if context:
-            library.PhOnlineJitClose(context)
-        raise
 
-    online = OnlineJitTable(
-        library=library,
-        context=context,
-        table=table,
-        hash_function=hash_function,
-        key_count=count,
-        keys_snapshot=keys_snapshot,
-        key_size_bytes=key_size_bytes,
-        preserve_order=preserve_order,
-        effective_backend_id=int(effective_backend.value),
-        effective_vector_width=int(effective_vector_width.value),
-        library_path=resolved_library_path,
-    )
-    if exact:
-        try:
+        online = OnlineJitTable(
+            library=library,
+            context=context,
+            table=table,
+            hash_function=hash_function,
+            key_count=count,
+            keys_snapshot=keys_snapshot,
+            key_size_bytes=key_size_bytes,
+            preserve_order=preserve_order,
+            effective_backend_id=int(effective_backend.value),
+            effective_vector_width=int(effective_vector_width.value),
+            library_path=resolved_library_path,
+        )
+        if exact:
             online._prepare_exact(c_keys)
-        except BaseException:
-            online.close()
-            raise
-    return online
+        return online
+    except BaseException:
+        _cleanup_jit_handles(library, context, table)
+        raise

@@ -149,13 +149,19 @@ def _load_library(library_path: Path | None = None) -> ctypes.CDLL:
 
 def _cleanup_rawdog_handles(
     library: ctypes.CDLL,
-    context_value: int | None,
-    table_value: int | None,
+    context: _ContextPointer,
+    table: _TablePointer,
 ) -> None:
-    if table_value:
-        library.PhOnlineRawdogReleaseTable(_TablePointer(table_value))
-    if context_value:
-        library.PhOnlineRawdogClose(_ContextPointer(context_value))
+    # Construction can be interrupted after the finalizer is registered.
+    # Both cleanup paths share these handles and release them only once.
+    table_value, context_value = table.value, context.value
+    table.value = context.value = None
+    try:
+        if table_value:
+            library.PhOnlineRawdogReleaseTable(_TablePointer(table_value))
+    finally:
+        if context_value:
+            library.PhOnlineRawdogClose(_ContextPointer(context_value))
 
 
 class RawdogJitTable(IndexBatch):
@@ -184,8 +190,8 @@ class RawdogJitTable(IndexBatch):
             self,
             _cleanup_rawdog_handles,
             library,
-            context.value,
-            table.value,
+            context,
+            table,
         )
 
     def _ensure_open(self) -> None:
@@ -196,15 +202,7 @@ class RawdogJitTable(IndexBatch):
         if self._closed:
             return
         self._closed = True
-        if self._finalizer.alive:
-            self._finalizer.detach()
-        _cleanup_rawdog_handles(
-            self._library,
-            self._context.value,
-            self._table.value,
-        )
-        self._table = _TablePointer()
-        self._context = _ContextPointer()
+        self._finalizer()
 
     def index(self, key: int) -> int:
         self._ensure_open()
@@ -277,9 +275,6 @@ def build_rawdog_jit_table(
     library = _load_library(resolved_library_path)
 
     context = _ContextPointer()
-    result = library.PhOnlineRawdogOpen(ctypes.byref(context))
-    _check_hresult("PhOnlineRawdogOpen", result)
-
     create_flags = 0
     if preserve_order:
         create_flags |= PH_ONLINE_RAWDOG_CREATE_FLAG_PRESERVE_KEY_ORDER
@@ -294,6 +289,9 @@ def build_rawdog_jit_table(
     table = _TablePointer()
 
     try:
+        result = library.PhOnlineRawdogOpen(ctypes.byref(context))
+        _check_hresult("PhOnlineRawdogOpen", result)
+
         if hasattr(library, "PhOnlineRawdogCreateTable32Ex"):
             result = library.PhOnlineRawdogCreateTable32Ex(
                 context,
@@ -329,22 +327,19 @@ def build_rawdog_jit_table(
             # PH_E_NOT_IMPLEMENTED for a requested vector width or target ISA.
             if compile_result not in (0, PH_E_NOT_IMPLEMENTED):
                 _check_hresult("PhOnlineRawdogCompileTable", compile_result)
-    except Exception:
-        if table:
-            library.PhOnlineRawdogReleaseTable(table)
-        if context:
-            library.PhOnlineRawdogClose(context)
-        raise
 
-    return RawdogJitTable(
-        library=library,
-        context=context,
-        table=table,
-        hash_function=hash_function,
-        keys=key_tuple,
-        library_path=resolved_library_path,
-        preserve_order=preserve_order,
-    )
+        return RawdogJitTable(
+            library=library,
+            context=context,
+            table=table,
+            hash_function=hash_function,
+            keys=key_tuple,
+            library_path=resolved_library_path,
+            preserve_order=preserve_order,
+        )
+    except BaseException:
+        _cleanup_rawdog_handles(library, context, table)
+        raise
 
 
 __all__ = [

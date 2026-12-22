@@ -15,6 +15,7 @@ from perfecthash.online import (
     build_rawdog_table,
     find_default_jit_library_path,
     jit,
+    rawdog_jit,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -331,3 +332,39 @@ def test_exact_unsupported_table(monkeypatch: pytest.MonkeyPatch) -> None:
         assert online.index_many([1]) == [online.index(1)]
         with pytest.raises(NotImplementedError):
             online.lookup_exact_many([1])
+
+
+@pytest.mark.parametrize("stage", ["rawdog", "jit", "exact"])
+def test_interrupt_releases_handles(
+    stage: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if stage == "rawdog":
+        library = rawdog_jit._load_library()
+        monkeypatch.setattr(rawdog_jit, "_load_library", Mock(return_value=library))
+        prefix = "PhOnlineRawdog"
+    else:
+        library, path = jit._load_jit_library()
+        monkeypatch.setattr(
+            jit, "_load_jit_library", Mock(return_value=(library, path))
+        )
+        prefix = "PhOnlineJit"
+
+    release = Mock(wraps=getattr(library, prefix + "ReleaseTable"))
+    close = Mock(wraps=getattr(library, prefix + "Close"))
+    monkeypatch.setattr(library, prefix + "ReleaseTable", release)
+    monkeypatch.setattr(library, prefix + "Close", close)
+    interrupt = Mock(side_effect=KeyboardInterrupt)
+    if stage == "exact":
+        monkeypatch.setattr(jit.OnlineJitTable, "_prepare_exact", interrupt)
+    else:
+        compile_name = "CompileTable" if stage == "rawdog" else "CompileTableEx"
+        monkeypatch.setattr(library, prefix + compile_name, interrupt, raising=False)
+
+    with pytest.raises(KeyboardInterrupt):
+        if stage == "rawdog":
+            build_rawdog_table(range(1, 34), GoodHashFunction.MultiplyShiftR)
+        else:
+            build_jit_table(range(1, 34))
+    interrupt.assert_called_once()
+    release.assert_called_once()
+    close.assert_called_once()
