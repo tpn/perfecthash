@@ -212,15 +212,15 @@ fn link(os: &str, dirs: &[PathBuf], external: bool) {
             };
             // SDKs can keep the assembly archive beside Core, beside its
             // configuration directory or at the root of the library tree.
-            let asm_dir = [subdir.clone(), lib.join(config), lib.to_owned()]
-                .into_iter()
-                .chain(
-                    (windows && external)
-                        .then(|| sdk_dirs(lib, true))
-                        .into_iter()
-                        .flatten(),
-                )
-                .find(|p| p.join(asm).is_file());
+            let mut companions = vec![subdir.clone()];
+            if external {
+                if subdir != lib {
+                    companions.push(subdir.parent().unwrap().to_owned());
+                }
+                companions.push(lib.join(config));
+                companions.extend(sdk_dirs(lib, true));
+            }
+            let asm_dir = companions.into_iter().find(|p| p.join(asm).is_file());
             if windows && !import && asm_dir.is_none() {
                 missing_asm = true;
                 continue;

@@ -55,6 +55,30 @@ SOURCES = [
 ]
 
 
+def check_package_inputs(parser):
+    # Include the staging helper, Cargo manifests and both crate trees.
+    if subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=all", "--", "rust"],
+        cwd=ROOT,
+    ):
+        parser.error("Commit the Rust workspace changes before packaging")
+
+    # Cargo's explicit sys include list can also pick up ignored files.
+    # Ask Cargo which ones it would ship, leaving ordinary scratch files alone.
+    crate = DEFAULT.parent
+    ignored = subprocess.check_output(
+        ["git", "ls-files", "--others", "--ignored", "--exclude-standard",
+         "-z", "--", ".", ":(exclude)vendor"],
+        cwd=crate,
+    ).split(b"\0")
+    if any(ignored):
+        files = subprocess.check_output(
+            ["cargo", "package", "--list", "--allow-dirty"], cwd=crate
+        ).splitlines()
+        if set(ignored).intersection(files):
+            parser.error("Commit the Rust workspace changes before packaging")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT)
@@ -65,15 +89,7 @@ def main():
     if args.package:
         if output != DEFAULT:
             parser.error("--package requires the default vendor directory")
-        if subprocess.check_output(
-            # Cargo's explicit include list also packages Git-ignored files.
-            ["git", "status", "--porcelain", "--untracked-files=all",
-             "--ignored=matching", "--", "rust/Cargo.toml", "rust/Cargo.lock",
-             "rust/perfecthash", "rust/perfecthash-sys",
-             ":(exclude)rust/perfecthash-sys/vendor"],
-            cwd=ROOT
-        ):
-            parser.error("Commit the Rust workspace changes before packaging")
+        check_package_inputs(parser)
     if output.is_symlink() or (output.exists() and not (output / MARKER).is_file()):
         parser.error(f"Refusing to replace unmanaged directory {output}")
 

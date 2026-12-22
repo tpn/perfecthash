@@ -87,6 +87,7 @@ jobs:
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashOnlineCore.a" "$PERFECTHASH_LIB_DIR"
           cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib"
           cargo +stable test --workspace
+          mv "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" "$RUNNER_TEMP/static/lib/static/"
           CXXSTDLIB=stdc++ cargo +stable test --workspace
       - name: Test the Windows static SDK layout
         if: runner.os == 'Windows'
@@ -130,21 +131,28 @@ jobs:
             throw "Expected a static SDK diagnostic. $log"
           }
           exit 0
-      - name: Reject untracked package sources even if Git hides them
+      - name: Reject local changes to package inputs
         if: matrix.os == 'ubuntu-24.04'
         env:
           GIT_CONFIG_COUNT: 1
           GIT_CONFIG_KEY_0: status.showUntrackedFiles
           GIT_CONFIG_VALUE_0: 'no'
         run: |
-          for prefix in extra build; do
-            extra=$(mktemp --suffix=.rs "perfecthash-sys/tests/$prefix-XXXXXX")
+          expect_dirty() {
             if python scripts/stage-vendor.py --package > "$RUNNER_TEMP/dirty.log" 2>&1; then
               exit 1
             fi
             grep -F 'Commit the Rust workspace changes' "$RUNNER_TEMP/dirty.log"
+          }
+          for prefix in extra build; do
+            extra=$(mktemp --suffix=.rs "perfecthash-sys/tests/$prefix-XXXXXX")
+            expect_dirty
             mv "$extra" "$RUNNER_TEMP/"
           done
+          cp scripts/stage-vendor.py "$RUNNER_TEMP/original.py"
+          echo '# local edit' >> scripts/stage-vendor.py
+          expect_dirty
+          cp "$RUNNER_TEMP/original.py" scripts/stage-vendor.py
       - name: Build and test both crates from their archives
         env:
           RUSTUP_TOOLCHAIN: stable

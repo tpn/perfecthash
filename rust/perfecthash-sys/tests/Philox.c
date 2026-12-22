@@ -85,6 +85,39 @@ CheckPhiloxStream(
     return TRUE;
 }
 
+static
+BOOLEAN
+CheckSkippedZero(
+    VOID
+    )
+{
+    RNG Rng = { 0 };
+    PRNG_STATE_PHILOX43210 State;
+    ULONG Value;
+    HRESULT Result;
+
+    //
+    // The reference stream has a zero at this word offset. One output
+    // word consumes two stream words, including the rejected zero.
+    //
+
+    Rng.Seed = 0x2019090319811025ULL;
+    Rng.Subsequence = 2;
+    Rng.Offset = 119835461;
+    State = &Rng.Philox43210;
+    RngPhilox43210Init(State);
+    Result = RngPhilox43210GenerateRandomBytes(State,
+                                              sizeof(Value),
+                                              (PBYTE)&Value);
+    if (Result != S_OK || Value != 0xD383C6BFU ||
+        State->CurrentCount != 3 || State->TotalCount != 2 ||
+        State->TotalBytes != 8 || State->NumberOfZeroLongsEncountered != 1) {
+        fprintf(stderr, "Philox zero rejection mismatch\n");
+        return FALSE;
+    }
+    return TRUE;
+}
+
 int
 main(
     void
@@ -105,7 +138,8 @@ main(
         0x1E17878FU, 0xBF525EA1U, 0x2B8CC723U, 0x16A618EBU
     };
 
-    if (!CheckPhiloxStream(0, 0, ZeroStream) ||
+    if (!CheckSkippedZero() ||
+        !CheckPhiloxStream(0, 0, ZeroStream) ||
         !CheckPhiloxStream(0x2019090319811025ULL,
                            0x4567891234567890ULL,
                            SeededStream)) {
