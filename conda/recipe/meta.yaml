@@ -83,10 +83,12 @@ outputs:
         - perfecthash-online-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
-        - test -f $PREFIX/lib/libPerfectHashLLVM.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-online-llvm-jit
@@ -119,10 +121,12 @@ outputs:
         - perfecthash-online-rawdog-and-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
-        - test -f $PREFIX/lib/libPerfectHashLLVM.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-full
@@ -156,10 +160,12 @@ outputs:
         - perfecthash-online-rawdog-and-llvm-jit <0a0
         - perfecthash-online-rawdog-jit <0a0
     test:
+      requires:
+        - python
       commands:
         - test -f $PREFIX/include/PerfectHash/PerfectHash.h
         - test -f $PREFIX/lib/libPerfectHashOnlineCore.so
-        - test -f $PREFIX/lib/libPerfectHashLLVM.so
+        - python -c "import ctypes, sys; ctypes.CDLL(sys.argv[1])" "$PREFIX/lib/libPerfectHashLLVM.so"
         - test -f $PREFIX/lib/cmake/PerfectHash/PerfectHashConfig.cmake
 
   - name: perfecthash-python
