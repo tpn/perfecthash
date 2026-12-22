@@ -263,6 +263,23 @@ jobs:
             exit 1
           fi
           grep -F 'Cannot link the x86_64 PerfectHash SDK' "$RUNNER_TEMP/thin.log"
+          # In a non-recursive SDK, a rejected archive with missing members
+          # must not keep invalidating a working sibling on every build.
+          sdk="$RUNNER_TEMP/.local/lib"
+          mkdir -p "$sdk/static"
+          cp "$PERFECTHASH_LIB_DIR/"*.a "$sdk/static/"
+          cp "$RUNNER_TEMP/shared/lib/libPerfectHashAsm.a" "$sdk/"
+          echo 'INPUT(-lstdc++)' > "$sdk/libph_test_cxx.so"
+          export PERFECTHASH_LIB_DIR="$sdk/static" CXXSTDLIB=ph_test_cxx
+          cargo +stable build -p perfecthash-sys
+          cargo +stable build -p perfecthash-sys --message-format=json |
+            jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          # Replacing the custom runtime alone must invalidate the build.
+          echo 'stale' > "$sdk/libph_test_cxx.so"
+          if cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/runtime.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'libph_test_cxx.so' "$RUNNER_TEMP/runtime.log"
       - name: Link a GCC slim-LTO SDK with the GNU linker
         if: matrix.os == 'ubuntu-24.04'
         run: |

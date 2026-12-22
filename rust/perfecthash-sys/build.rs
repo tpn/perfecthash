@@ -303,7 +303,12 @@ fn watch_thin_members(path: &Path) -> std::io::Result<()> {
         if name.contains(['\n', '\r']) {
             return Err(std::io::Error::other("Invalid archive member path"));
         }
-        watch(&path.parent().unwrap().join(name));
+        // A rejected archive may reference deleted objects. Watching
+        // nonexistent paths would invalidate the working SDK on every build.
+        let member = path.parent().unwrap().join(name);
+        if member.is_file() {
+            watch(&member);
+        }
     }
     Ok(())
 }
@@ -334,16 +339,33 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str) -> std::io::Result<()> {
     }
 }
 
-fn static_libs(os: &str, external: bool) -> Vec<String> {
-    let mut libs = Vec::new();
-    // Only external Unix archives may use the upstream C++ pool.
-    if external && os != "windows" {
-        println!("cargo:rerun-if-env-changed=CXXSTDLIB");
-        let default = if os == "macos" { "c++" } else { "stdc++" };
-        let runtime = env::var("CXXSTDLIB").unwrap_or_else(|_| default.to_owned());
-        if !runtime.is_empty() {
-            libs.push(runtime);
+fn watch_runtime(os: &str, dirs: &[PathBuf], runtime: &str) {
+    // System and package-manager SDK directories are not watched
+    // recursively. Track any local implementation of the requested runtime.
+    let name = runtime.rsplit('=').next().unwrap();
+    let extensions: &[&str] = if os == "macos" {
+        &["a", "dylib", "tbd"]
+    } else {
+        &["a", "so"]
+    };
+    for dir in dirs {
+        for ext in extensions {
+            let path = dir.join(format!("lib{name}.{ext}"));
+            if path.is_file() {
+                watch(&path);
+                if os == "linux" && *ext == "a" {
+                    // The linker may have preferred the shared library.
+                    let _ = watch_thin_members(&path);
+                }
+            }
         }
+    }
+}
+
+fn static_libs(os: &str, runtime: Option<&str>) -> Vec<String> {
+    let mut libs = Vec::new();
+    if let Some(name) = runtime {
+        libs.push(name.to_owned());
     }
     let system: &[&str] = match os {
         "windows" => &[
@@ -363,7 +385,16 @@ fn static_libs(os: &str, external: bool) -> Vec<String> {
 
 fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     let windows = os == "windows";
-    let system = static_libs(os, external);
+    // Only external Unix archives may use the upstream C++ pool.
+    let runtime = if external && !windows {
+        println!("cargo:rerun-if-env-changed=CXXSTDLIB");
+        let default = if os == "macos" { "c++" } else { "stdc++" };
+        let name = env::var("CXXSTDLIB").unwrap_or_else(|_| default.to_owned());
+        (!name.is_empty()).then_some(name)
+    } else {
+        None
+    };
+    let system = static_libs(os, runtime.as_deref());
     if !external {
         let mut libs = vec!["static=PerfectHashOnlineCore".to_owned()];
         if windows {
@@ -491,6 +522,9 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             }
             match link.check(&out) {
                 Ok(()) => {
+                    if let Some(runtime) = runtime.as_deref().filter(|_| !import) {
+                        watch_runtime(os, &link.dirs[1..], runtime);
+                    }
                     link.emit();
                     return;
                 }
