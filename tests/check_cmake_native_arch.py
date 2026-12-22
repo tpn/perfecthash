@@ -35,12 +35,17 @@ set(CMAKE_CXX_FLAGS_RELEASE "-DPH_RELEASE ${TEST_CPP_RELEASE}")
 if(TEST_INTERFACE)
     if(TEST_INTERFACE STREQUAL "local")
         add_library(cpu_options INTERFACE)
-    elseif(TEST_INTERFACE STREQUAL "fallback")
+    elseif(TEST_INTERFACE STREQUAL "fallback" OR TEST_INTERFACE STREQUAL "both")
         add_library(cpu_options STATIC IMPORTED)
         target_compile_options(cpu_options INTERFACE "$<$<CONFIG:Release>:-DPH_FALLBACK>")
         set_target_properties(cpu_options PROPERTIES
             IMPORTED_CONFIGURATIONS RELEASE
             IMPORTED_LOCATION_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/libcpu.a")
+        if(TEST_INTERFACE STREQUAL "both")
+            set_target_properties(cpu_options PROPERTIES
+                IMPORTED_CONFIGURATIONS "DEBUG;RELEASE"
+                IMPORTED_LOCATION_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/libcpud.a")
+        endif()
     else()
         add_library(cpu_options INTERFACE IMPORTED)
     endif()
@@ -55,6 +60,9 @@ if(TEST_INTERFACE)
     elseif(TEST_INTERFACE STREQUAL "guarded")
         add_library(ph::cpu ALIAS cpu_options)
         link_libraries("$<BUILD_INTERFACE:$<$<BOOL:ON>:ph::cpu>>")
+    elseif(TEST_INTERFACE STREQUAL "group")
+        add_library(base INTERFACE)
+        link_libraries("$<BUILD_INTERFACE:base$<SEMICOLON>cpu_options>")
     elseif(TEST_INTERFACE STREQUAL "negated")
         link_libraries("$<$<NOT:$<CONFIG:Debug>>:cpu_options>")
     else()
@@ -194,20 +202,24 @@ def main():
         check(False, option="-march=armv8.2-a")
         check(False, option="-march=armv8.2-a", boundary="backslash")
         check(False, option="$<LOWER_CASE:-MARCH=ARMV8.2-A>")
+        check(False, option="-$<LOWER_CASE:MARCH>=armv8.2-a")
+        check(False, option="-$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:Xcompiler=->march=armv8.2-a")
         check(False, option="-m$<IF:$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>,cpu=x,arch=armv8.2-a>")
         check(True, option="$<$<BOOL:$<TARGET_PROPERTY:POSITION_INDEPENDENT_CODE>>:-Wall>",
               option_flags="")
         check(False, option="-march=armv8.2-a", interface=True)
         check(False, option="-march=armv8.2-a", interface="property")
         check(False, option="-march=armv8.2-a", interface="guarded")
+        check(False, option="-march=armv8.2-a", interface="group")
         configs = ("Release",) if generator == "Ninja Multi-Config" else ("Debug", "Release")
         for config in configs:
             for mode in ("conditional", "negated"):
                 check(False, option="-march=armv8.2-a", interface=mode,
                       release_only=True, build_type=config)
             guarded_arch = "$<$<CONFIG:Release>:-march=armv8.2-a>"
-            check(False, option=guarded_arch, interface="local", release_only=True,
-                  build_type=config)
+            for mode in ("local", "both"):
+                check(False, option=guarded_arch, interface=mode, release_only=True,
+                      build_type=config)
             check(False, option=guarded_arch, interface="mapped", build_type=config)
             check(False, option=guarded_arch, interface="fallback", build_type=config)
             check(True, option="$<$<CONFIG:Release>:-O3>;-Wa,-march=armv8-a",
@@ -223,6 +235,8 @@ def main():
         )
         check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;-Wa,-march=armv8-a",
               option_flags="-Wa,-march=armv8-a")
+        check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;-Xassembler;-march=armv8-a",
+              option_flags="-Xassembler -march=armv8-a")
         check(True, option="$<$<C_COMPILER_ID:GNU>:-Wall>;SHELL:-Xassembler -march=armv8-a",
               option_flags="-Xassembler -march=armv8-a")
         check(False, option="$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-g;-Wa,>-march=armv8.2-a")
@@ -313,6 +327,7 @@ def main():
         check(True, option="$<$<BOOL:1>:-Wa,>-march=armv8-a", option_flags="-Wa,-march=armv8-a")
         check(True, c="-Xassembler -march=armv8-a+crc")
         check(True, c="-Wa,-march=armv8-a+crc")
+        check(True, c=r"-Wa,-march=armv8-a+crc -Iinc\\ -Iother")
         check(True, c="-mtune=generic")
 
 
