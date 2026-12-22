@@ -22,7 +22,7 @@ RUNNER = CliRunner()
 
 def test_catalog_integrates_real_repo_paths_and_hashes() -> None:
     catalog = load_advisor_catalog()
-    assert catalog.schema_version == "1.0.0"
+    assert catalog.schema_version == "1.1.0"
     assert len(catalog.questions) == 9
     assert len(catalog.exit_ramps) == 7
     assert len(catalog.caution_rules) == 3
@@ -241,7 +241,7 @@ def test_cli_advise_json_and_schema() -> None:
     res_schema = RUNNER.invoke(app, ["advise", "--schema"])
     assert res_schema.exit_code == 0
     schema_obj = json.loads(res_schema.stdout)
-    assert schema_obj["schema_version"] == "1.0.0"
+    assert schema_obj["schema_version"] == "1.1.0"
 
     res_presets = RUNNER.invoke(app, ["advise", "--list-presets", "--format", "json"])
     assert res_presets.exit_code == 0

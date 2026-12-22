@@ -1,7 +1,7 @@
 // Auto-generated from advisor_data.json by scripts/build_docs.py.
 // Run `python3 scripts/build_docs.py --sync-only` after updates.
 globalThis.PERFECTHASH_ADVISOR_CATALOG = {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
   "title": "PerfectHash Configuration Advisor",
   "summary": "Decision-tree model and workload presets for selecting PerfectHash algorithms, hash functions, key projections, runtime/JIT backends, and verification contracts.",
   "pipeline_stages": [
@@ -218,7 +218,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
     "ephemeral-oneshot": {
       "headline_prefix": "Prefer Vectorized Hash Join / cuco::static_map Over Runtime PerfectHash",
       "alternative_name": "Stock vectorized open-addressed hash table (CPU), cuco::static_map (GPU), or .gnu.hash (cold execve)",
-      "when_to_prefer": "Table is built dynamically for a single ad-hoc scan or fewer than K* \u2248 20\u2013800 probe passes (and cannot be pre-persisted as a zero-build mmap sidecar).",
+      "when_to_prefer": "Table is built dynamically for a single ad-hoc scan or fewer than K* \u2248 24\u2013800 probe passes (and cannot be pre-persisted as a zero-build mmap sidecar).",
       "reason": "Solving an acyclic 2-graph or bucket pilots costs 10x\u2013500x more upfront than inserting into an open-addressed table (e.g. cuco::static_map builds 1.5M keys in < 1 ms). PerfectHash only wins one-shot workloads when pre-built offline or memory-mapped from disk."
     },
     "boolean-filter-only": {
@@ -291,7 +291,7 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
         },
         {
           "value": "ephemeral-oneshot",
-          "label": "One-Shot / Low-Reuse Query (< 20\u2013100 Passes, No Mmap)",
+          "label": "One-Shot / Low-Reuse Query (< 24\u2013800 Passes, No Mmap)",
           "tag": "Exit ramp -> Hash join / cuco",
           "summary": "Table is built dynamically for a single ad-hoc scan or cold process-startup pass and immediately discarded."
         },
