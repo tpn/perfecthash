@@ -399,7 +399,7 @@ fn watch_thin_members(path: &Path) -> std::io::Result<()> {
 // Even SEARCH_DIR at the start of a linker script follows every -L,
 // including search paths added by downstream consumers after the probe.
 // Leave general-purpose linker programs to the platform linker.
-fn forwarding_input(path: &Path, local: &Path, root: &Path, archive: bool) -> Option<PathBuf> {
+fn forwarder(path: &Path, archive: bool) -> Option<(bool, Vec<String>)> {
     if path.metadata().ok()?.len() > 4096 {
         return None;
     }
@@ -410,7 +410,30 @@ fn forwarding_input(path: &Path, local: &Path, root: &Path, archive: bool) -> Op
     if !matches!(command.trim(), "INPUT" | "GROUP") {
         return None;
     }
-    let name = args.strip_suffix(')')?.trim().strip_prefix("-l")?;
+    let arg = args.strip_suffix(')')?.trim();
+    let group = command.trim() == "GROUP";
+    // The linker can fail before writing a dependency report, even on
+    // the first discovery. Watch a literal file before trying to link.
+    let literal = if let Some(quoted) = arg.strip_prefix('"') {
+        quoted.strip_suffix('"')?
+    } else if !arg.contains(char::is_whitespace) && !arg.contains([',', '(', ')']) {
+        arg
+    } else {
+        return None;
+    };
+    if literal.starts_with('/')
+        && !literal.starts_with("/*")
+        && !literal.contains(['"', '\n', '\r', '\\'])
+    {
+        let file = Path::new(literal);
+        // stage() watches files that exist. Never recursively watch a
+        // directory named by a malformed script.
+        if !file.exists() {
+            watch(file);
+        }
+        return Some((group, vec![literal.to_owned()]));
+    }
+    let name = literal.strip_prefix("-l")?;
     if name.is_empty()
         || name.contains(['/', '(', ')', ',', '"'])
         || name.contains(char::is_whitespace)
@@ -423,21 +446,20 @@ fn forwarding_input(path: &Path, local: &Path, root: &Path, archive: bool) -> Op
         None if archive => vec![format!("lib{name}.a")],
         None => vec![format!("lib{name}.so"), format!("lib{name}.a")],
     };
-    for base in [local, root] {
-        for file in &files {
-            let candidate = base.join(file);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
+    Some((group, files))
 }
 
 // Give the selected files private names so neither another -L path nor a
 // system library with the SDK's usual name can satisfy the probe instead.
 // Use these same names for the final consumer link.
-fn stage(os: &str, dir: &Path, path: &Path, name: &str, root: &Path) -> std::io::Result<()> {
+fn stage(
+    os: &str,
+    dir: &Path,
+    path: &Path,
+    name: &str,
+    root: &Path,
+    system_runtime: bool,
+) -> std::io::Result<()> {
     watch(path);
     let ext = path.extension().unwrap().to_str().unwrap();
     let prefix = if os == "windows" { "" } else { "lib" };
@@ -448,12 +470,34 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str, root: &Path) -> std::io:
         let local = path.parent().unwrap();
         let mut input = path.to_owned();
         let mut seen = std::collections::HashSet::new();
-        while let Some(next) = forwarding_input(&input, local, root, ext == "a") {
-            if !seen.insert(input) {
-                return Err(std::io::Error::other("Cyclic SDK library forwarder"));
+        let mut command = "INPUT";
+        while let Some((group, names)) = forwarder(&input, ext == "a") {
+            // Skip the script itself when it forwards to a same-named
+            // library at the root. Only the C++ runtime may forward to
+            // system names. Never substitute a Core or Asm from -L.
+            seen.insert(input.clone());
+            let mut matches = [local, root]
+                .into_iter()
+                .flat_map(|base| names.iter().map(move |name| base.join(name)))
+                .filter(|path| path.is_file())
+                .peekable();
+            if matches.peek().is_none() {
+                if system_runtime {
+                    break;
+                }
+                return Err(std::io::Error::other(format!(
+                    "Missing SDK forwarder input {names:?} in {}",
+                    input.display()
+                )));
             }
-            watch(&next);
-            input = next;
+            input = matches
+                .find(|path| !seen.contains(path))
+                .ok_or_else(|| std::io::Error::other("Cyclic SDK library forwarder"))?;
+            watch(&input);
+            // Preserve a request to rescan archives inside a nested script.
+            if group {
+                command = "GROUP";
+            }
         }
         watch_thin_members(&input)?;
         // A GNU linker script preserves relative thin-archive references
@@ -466,7 +510,7 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str, root: &Path) -> std::io:
         let path = quoted_path(&input)?;
         std::fs::write(
             alias,
-            format!("SEARCH_DIR(\"{local}\") SEARCH_DIR(\"{root}\") INPUT(\"{path}\")\n"),
+            format!("SEARCH_DIR(\"{local}\") SEARCH_DIR(\"{root}\") {command}(\"{path}\")\n"),
         )
     } else {
         // Import libraries and Mach-O dylibs contain their runtime names.
@@ -536,7 +580,7 @@ impl Runtime<'_> {
                 // Pin the runtime without adding the whole SDK to -L.
                 let ext = path.extension().unwrap().to_str().unwrap();
                 let alias = format!("PerfectHashRustCxx_{ext}");
-                stage(os, dir, path, &alias, root)?;
+                stage(os, dir, path, &alias, root, true)?;
                 let mode = if ext == "a" {
                     "static:-bundle"
                 } else {
@@ -628,6 +672,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     // Watch caller-supplied overrides, including a changed linker path.
     let target = env::var("TARGET").unwrap().to_uppercase().replace('-', "_");
     println!("cargo:rerun-if-env-changed=RUSTFLAGS");
+    println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
     println!("cargo:rerun-if-env-changed=CARGO_BUILD_RUSTFLAGS");
     println!("cargo:rerun-if-env-changed=CARGO_TARGET_{target}_RUSTFLAGS");
     println!("cargo:rerun-if-env-changed=CARGO_TARGET_{target}_LINKER");
@@ -685,7 +730,7 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             failures.push_str(&format!("{} requires PerfectHashAsm.lib\n", core.display()));
             continue;
         }
-        if let Err(error) = stage(os, &stage_dir, &core, name, root) {
+        if let Err(error) = stage(os, &stage_dir, &core, name, root, false) {
             failures.push_str(&format!("{}: {error}\n", core.display()));
             continue;
         }
@@ -696,7 +741,8 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             };
             if let Some(asm_dir) = &companion {
                 let path = asm_dir.join(asm);
-                if let Err(error) = stage(os, &stage_dir, &path, "PerfectHashRustAsm", root) {
+                if let Err(error) = stage(os, &stage_dir, &path, "PerfectHashRustAsm", root, false)
+                {
                     failures.push_str(&format!("{}: {error}\n", path.display()));
                     continue;
                 }

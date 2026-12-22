@@ -128,12 +128,34 @@ jobs:
           echo 'stale' > "$root/libph_core_impl.so"
           PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-Lnative=$other" \
             cargo +stable test -p perfecthash --test tables
+          # A valid archive on -L must not repair a missing SDK input.
+          mv "$root/static/Release/libph_archive.a" "$other/libph_archive.a"
+          if PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-Lnative=$other" \
+            cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/missing.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Missing SDK forwarder input' "$RUNNER_TEMP/missing.log"
           echo 'GROUP(-lPerfectHashOnlineCore)' > "$root/libph_core_impl.a"
           if PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
             cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/cycle.log" 2>&1; then
             exit 1
           fi
           grep -F 'Cyclic SDK library forwarder' "$RUNNER_TEMP/cycle.log"
+          # A same-name forwarder can lead to a GROUP at the SDK root.
+          # GNU ld needs a second pass over the first archive for the RTL
+          # functions referenced by the second archive.
+          cp "$core" "$root/rest.a"
+          (
+            cd "$root"
+            ar x rest.a RtlOnline.c.o
+            ar rcs rtl.a RtlOnline.c.o
+            ar d rest.a RtlOnline.c.o
+            echo 'INPUT(-lPerfectHashOnlineCore)' > static/Release/libPerfectHashOnlineCore.a
+            echo 'GROUP(-lph_pair)' > libPerfectHashOnlineCore.a
+            printf 'INPUT("%s" "%s")\n' "$root/rtl.a" "$root/rest.a" > static/Release/libph_pair.a
+          )
+          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-C link-arg=-fuse-ld=bfd" \
+            cargo +stable test -p perfecthash --test tables
           if RUSTFLAGS="--emit=llvm-ir -Lnative=$other" \
             cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
             exit 1
@@ -160,14 +182,14 @@ jobs:
               (.package_id | contains("perfecthash-sys"))) | .out_dir' "$RUNNER_TEMP/asm.json")
             grep -F "$1" "$out/sdk/libPerfectHashRustAsm.a"
           }
-          check_asm "$preferred"
+          check_asm "$object"
           echo 'stale' > "$object"
           # Preserve the backing-file watch across a runtime change.
           CXXSTDLIB=dylib=stdc++ check_asm "$alternate"
           touch "$preferred"
           CXXSTDLIB=dylib=stdc++ check_asm "$alternate"
           cp "$alternate" "$object"
-          CXXSTDLIB=dylib=stdc++ check_asm "$preferred"
+          CXXSTDLIB=dylib=stdc++ check_asm "$object"
           mv "$preferred" "$RUNNER_TEMP/tested-asm-script"
           # A conflicting archive must not shadow the chosen SDK during
           # the final link. Resolve a custom runtime from the SDK itself.
@@ -210,14 +232,14 @@ jobs:
           # A preferred linker script can fail before the linker emits a
           # dependency file. Repair only its backing file after fallback.
           backing="$RUNNER_TEMP/preferred.so"
-          cp "$shared" "$backing"
+          echo 'stale' > "$backing"
           printf 'INPUT("%s")\n' "$backing" > "$multiarch/libPerfectHashOnlineCore.so"
           # Use the original installation for runtime loading by SONAME.
           export LD_LIBRARY_PATH="$(dirname "$shared")"
-          check_shared
-          for failure in corrupt remove; do
-            # A runtime override must not drop the shared candidate's watches.
-            export CXXSTDLIB=ph_test_cxx
+          for failure in initial corrupt remove; do
+            # The first probe has never seen a working backing file.
+            # A runtime change must also preserve the shared candidate's watches.
+            if [ "$failure" != initial ]; then export CXXSTDLIB=ph_test_cxx; fi
             if [ "$failure" = remove ]; then
               mv "$backing" "$RUNNER_TEMP/removed.so"
             else

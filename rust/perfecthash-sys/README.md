@@ -46,7 +46,9 @@ static installation. Linux SDKs require a linker supporting GNU
 the selected SDK binaries. It also follows chains of simple forwarders
 inside the SDK. Each file can contain a single `INPUT(-lname)` or
 `GROUP(-lname)` directive with optional whitespace and a trailing
-semicolon, up to 4 KiB. Other scripts, including scripts with comments,
+semicolon, up to 4 KiB. A single absolute path also works in place of
+`-lname`. For Core and Asm, a missing named input fails discovery of
+that candidate. Other scripts, including scripts with comments,
 follow the linker's normal search rules. Use absolute paths in such
 scripts if downstream library search paths could conflict.
 With GNU ld or LLD supporting `--dependency-file`, Cargo also tracks
