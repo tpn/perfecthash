@@ -277,15 +277,29 @@ impl Libraries {
             .output()
             .expect("Cannot start the Rust SDK link check");
         if output.status.success() {
-            if let Some(path) = deps {
-                watch_link_inputs(path, out);
-            }
-            Ok(())
-        } else if deps.is_some() {
-            // Older linkers may not understand --dependency-file.
+            return Ok(());
+        }
+        let error = String::from_utf8_lossy(&output.stderr);
+        // Only retry if the driver or linker rejected the extra flag.
+        // An ordinary unresolved symbol must not trigger a second probe.
+        let unsupported = error.lines().any(|line| {
+            let line = line.to_lowercase();
+            (line.contains("dependency-file") || line.contains("-xlinker"))
+                && [
+                    "unknown option",
+                    "unknown argument",
+                    "unrecognized",
+                    "unsupported",
+                    "not recognized",
+                    "invalid option",
+                ]
+                .iter()
+                .any(|msg| line.contains(msg))
+        });
+        if deps.is_some() && unsupported {
             self.check(out, None)
         } else {
-            Err(String::from_utf8_lossy(&output.stderr).into_owned())
+            Err(error.into_owned())
         }
     }
 
@@ -297,6 +311,22 @@ impl Libraries {
             println!("cargo:rustc-link-lib={lib}");
         }
     }
+}
+
+// A link failure can occur before the linker writes its dependency
+// file. Retain the last successful list per candidate so repairing an
+// existing backing file can restore a preferred SDK after fallback.
+fn track_probe(out: &Path, core: &Path, deps: &Path, success: bool) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    core.hash(&mut hash);
+    let last = out.join(format!("sdk-{:016x}.d", hash.finish()));
+    if success && deps.metadata().is_ok_and(|m| m.len() > 0) {
+        std::fs::copy(deps, &last).expect("Cannot save SDK dependency list");
+    } else {
+        watch_link_inputs(&last, out);
+    }
+    watch_link_inputs(deps, out);
 }
 
 fn watch_link_inputs(deps: &Path, out: &Path) {
@@ -561,9 +591,18 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
                 }
             }
             if !import {
+                // A standalone Core in a configuration or multiarch
+                // directory can share the SDK root's C++ runtime.
+                if !windows && !link.dirs.iter().any(|d| d == root) {
+                    link.dirs.push(root.to_owned());
+                }
                 link.libs.extend_from_slice(&system);
             }
-            match link.check(&out, dependencies.as_deref()) {
+            let result = link.check(&out, dependencies.as_deref());
+            if let Some(path) = &dependencies {
+                track_probe(&out, &core, path, result.is_ok());
+            }
+            match result {
                 Ok(()) => {
                     if let Some(runtime) = runtime.as_deref().filter(|_| !import) {
                         watch_runtime(os, &link.dirs[1..], runtime);

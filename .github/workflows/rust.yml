@@ -94,6 +94,13 @@ jobs:
             -path '*/out/lib/libPerfectHashOnlineCore.a' -print -quit)
           cp "$core" "$other/"
           PERFECTHASH_LIB_DIR="$other" cargo +stable test -p perfecthash --test tables
+          # A nested standalone Core may use a runtime at the library root.
+          root="$RUNNER_TEMP/standalone/lib"
+          mkdir -p "$root/static/Release"
+          cp "$core" "$root/static/Release/"
+          echo 'INPUT(-lstdc++)' > "$root/libph_test_cxx.so"
+          PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB=ph_test_cxx \
+            cargo +stable test -p perfecthash --test tables
           if RUSTFLAGS="--emit=llvm-ir -Lnative=$other" \
             cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
             exit 1
@@ -138,6 +145,24 @@ jobs:
           }
           shared="$RUNNER_TEMP/sdk/lib/$(gcc -print-multiarch)/libPerfectHashOnlineCore.so"
           cp "$shared" "$multiarch/"
+          check_shared
+
+          # A preferred linker script can fail before the linker emits a
+          # dependency file. Repair only its backing file after fallback.
+          backing="$RUNNER_TEMP/preferred.so"
+          cp "$shared" "$backing"
+          printf 'INPUT("%s")\n' "$backing" > "$multiarch/libPerfectHashOnlineCore.so"
+          # Use the original installation for runtime loading by SONAME.
+          export LD_LIBRARY_PATH="$(dirname "$shared")"
+          check_shared
+          echo 'stale' > "$backing"
+          cargo +stable test -p perfecthash --test tables --no-run \
+            --message-format=json > "$RUNNER_TEMP/fallback.json"
+          exe=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") |
+            .executable' "$RUNNER_TEMP/fallback.json")
+          if readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'; then exit 1; fi
+          "$exe"
+          cp "$shared" "$backing"
           check_shared
 
           # Also cover a prefix where the entire lib directory is new.

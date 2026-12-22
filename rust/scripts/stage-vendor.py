@@ -6,6 +6,7 @@
 
 import argparse
 import io
+import os
 import shutil
 import subprocess
 import tempfile
@@ -75,6 +76,9 @@ def check_package_inputs(parser):
         files = subprocess.check_output(
             ["cargo", "package", "--list", "--allow-dirty"], cwd=crate
         ).splitlines()
+        # Git uses forward slashes even on Windows.
+        if os.name == "nt":
+            files = [name.replace(b"\\", b"/") for name in files]
         if set(ignored).intersection(files):
             parser.error("Commit the Rust workspace changes before packaging")
 
