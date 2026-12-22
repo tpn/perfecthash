@@ -52,12 +52,17 @@ query output, code, allocator overhead, validation and temporary build
 storage. Cached scatter requires a fixed contribution order.
 
 The CPU benchmark requests an AVX-512 cap on x86-64 and an SVE2 cap on
-ARM64. The SDK can select AVX2 or NEON respectively. The `keys` command
-uses `PhOnlineJitIndex64Batch` without a prefetch flag. When the pilot and
-remap arrays total at least 256 KiB, the SDK requests prefetch automatically.
-With ordinary SVE2 prefetch, each worker's batch stays native through 63
-keys and uses the portable 32-key prefetch loop from 64 keys onward. This
-cutoff does not apply to D32 or exact lookup.
+ARM64. The SDK can select AVX2 or NEON respectively.
+
+In the `keys` command, each worker calls `PhOnlineJitIndex64Batch` with
+up to 4,096 keys at a time. The command sets no prefetch flag. The SDK
+requests prefetch automatically when the pilot and remap arrays total
+at least 256 KiB.
+
+With ordinary SVE2 prefetch, the cutoff applies **per call**. Full calls
+and any tail of 64 or more keys use the portable C loop with a 32-key
+lead. Only a final call of 1–63 keys stays native. D32 and exact lookup
+keep the compiled producer on both sides of this cutoff.
 
 ## GPU and external controls
 
