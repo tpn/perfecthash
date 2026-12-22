@@ -216,6 +216,7 @@ PerfectHashContextSaveCommandLine(
     return PH_E_CONTEXT_LOCKED;
 }
 
+static
 VOID
 PerfectHashContextResetBestGraph(
     _Inout_ PPERFECT_HASH_CONTEXT Context
@@ -230,26 +231,11 @@ Routine Description:
 
 --*/
 {
-    PERFECT_HASH_CONTEXT_STATE Clear;
-
-    //
-    // Preserve concurrent console requests when discarding stop reasons
-    // for the previous geometry.  The configured target still applies.
-    // Leave MostRecentSolvedAttempt intact until the next solution as a
-    // console reader may have sampled the previous FinishedCount.
-    //
-
-    Clear.AsLong = 0;
-    Clear.FixedAttemptsReached = TRUE;
-    Clear.MaxAttemptsReached = TRUE;
-    Clear.BestCoverageTargetValueFound = TRUE;
-#ifdef PH_WINDOWS
-    InterlockedAnd(&Context->State.AsLong, ~Clear.AsLong);
-#else
-    __atomic_fetch_and(&Context->State.AsLong, ~Clear.AsLong, __ATOMIC_RELAXED);
-#endif
-
     _Benign_race_begin_
+    Context->State.FixedAttemptsReached = FALSE;
+    Context->State.MaxAttemptsReached = FALSE;
+    Context->State.BestCoverageTargetValueFound = FALSE;
+    Context->MostRecentSolvedAttempt = 0;
     Context->BestGraphShadowGeometry = 0;
     Context->BestGraphShadowValueBits = 0;
     Context->BestGraph = NULL;
@@ -263,6 +249,47 @@ Routine Description:
     Context->RunningSolutionsFoundRatio = 0.0;
     ZeroArrayInline(Context->BestGraphInfo);
     _Benign_race_end_
+}
+
+VOID
+ClearStopSolving(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+/*++
+
+Routine Description:
+
+    Both Chm01 coordinators clear the stop flag after draining the last
+    generation and before submitting console or solver work.  Clear the
+    old winner here so even the first console refresh sees new counters.
+
+--*/
+{
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+        PPERFECT_HASH_TABLE Table;
+
+        Table = Context->Table;
+        if (Context->NumberOfTableResizeEvents) {
+
+            //
+            // A completion callback may have copied coverage during a
+            // manual resize.  The table allocates the larger 16-bit
+            // structure for either width.
+            //
+
+            if (Context->FinishedCount && Table && Table->Coverage16) {
+                Table->State.CoverageUsesAssigned16 = FALSE;
+                ZeroStructPointerInline(Table->Coverage16);
+            }
+            PerfectHashContextResetBestGraph(Context);
+        }
+        _Benign_race_begin_
+        Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
+        Context->WaitingBestGraphWorkers = 0;
+        _Benign_race_end_
+    }
+
+    Context->State.StopSolving = FALSE;
 }
 
 //
@@ -391,7 +418,6 @@ Return Value:
     Context->State.AsULong = 0;
     ClearStopSolving(Context);
     Context->Flags.AsULong = 0;
-    Context->MostRecentSolvedAttempt = 0;
     PerfectHashContextResetBestGraph(Context);
 
     //
@@ -1348,7 +1374,6 @@ Return Value:
     Context->LowMemoryObserved = 0;
     Context->State.AllGraphsFailedMemoryAllocation = FALSE;
     Context->State.SolveTimeoutExpired = FALSE;
-    Context->MostRecentSolvedAttempt = 0;
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
     Context->BestCoverageType = BestCoverageTypeNullId;

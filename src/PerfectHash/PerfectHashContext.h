@@ -269,15 +269,11 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
     (InterlockedCompareExchange(&(Context)->StopRequested, 0, 0) != 0)
 #define SetStopSolving(Context) \
     InterlockedExchange(&(Context)->StopRequested, TRUE)
-#define ClearStopSolving(Context) \
-    InterlockedExchange(&(Context)->StopRequested, FALSE)
 #else
 #define StopSolving(Context) \
     (__atomic_load_n(&(Context)->StopRequested, __ATOMIC_ACQUIRE) != 0)
 #define SetStopSolving(Context) \
     __atomic_store_n(&(Context)->StopRequested, TRUE, __ATOMIC_RELEASE)
-#define ClearStopSolving(Context) \
-    __atomic_store_n(&(Context)->StopRequested, FALSE, __ATOMIC_RELEASE)
 #endif
 
 #define IsContextBulkCreate(Context) ((Context)->State.IsBulkCreate == TRUE)
@@ -722,6 +718,17 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     volatile LONGLONG BestGraphShadowValueBits;
 
     //
+    // Count workers before their callbacks decrement RemainingSolverLoops
+    // and signal the coordinator.  Waiting workers hold no reservation.
+    //
+
+    _Guarded_by_(BestGraphCriticalSection)
+    LONG RemainingBestGraphWorkers;
+
+    _Guarded_by_(BestGraphCriticalSection)
+    LONG WaitingBestGraphWorkers;
+
+    //
     // Captures the attempt number of the first solved graph.
     //
 
@@ -912,13 +919,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     volatile LONG GraphRegisterSolvedTsxStarted;
     volatile LONG StopRequested;
-
-    //
-    // Count down under BestGraphCriticalSection before the callbacks
-    // decrement RemainingSolverLoops and signal the coordinator.
-    //
-
-    LONG RemainingBestGraphWorkers;
 
     //
     // N.B. All events are created as named events, using the random object
@@ -1329,7 +1329,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
 
 VOID
-PerfectHashContextResetBestGraph(
+ClearStopSolving(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 
@@ -1680,6 +1680,18 @@ PhProjectedChm01Concurrency(
             Limit : Context->MaximumConcurrency);
 }
 
+FORCEINLINE
+BOOLEAN
+GraphHasSolutionLimit(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    return (Context->TargetNumberOfSolutions &&
+            !Context->FixedAttempts &&
+            Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            FindBestMemoryCoverage(Context));
+}
+
 //
 // Reserve a projected or best-graph Chm01 attempt, or retire this
 // worker. Reaching a budget stops admission only. A peer may still
@@ -1705,16 +1717,18 @@ PhReserveProjectedAttempt(
             (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
             return 0;
         }
-        if (Previous >= Context->ResizeTableThreshold) {
-#ifdef PH_WINDOWS
-            Finished = InterlockedCompareExchange64(&Context->FinishedCount,
-                                                     0,
-                                                     0);
-#else
-            Finished = __atomic_load_n(&Context->FinishedCount,
-                                       __ATOMIC_RELAXED);
-#endif
-            if (!Finished) {
+        //
+        // Recheck solution admission on every CAS retry.  Once the
+        // limiting draw has peeled, peers can finish existing draws
+        // but must not start new ones while it competes for promotion.
+        //
+
+        if (Previous >= Context->ResizeTableThreshold ||
+            GraphHasSolutionLimit(Context)) {
+            Finished = PhLoadSolverCounter(&Context->FinishedCount);
+            if ((!Finished && Previous >= Context->ResizeTableThreshold) ||
+                (GraphHasSolutionLimit(Context) &&
+                 Finished >= Context->TargetNumberOfSolutions)) {
                 return 0;
             }
         }

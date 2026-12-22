@@ -14,6 +14,9 @@ Abstract:
 
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
+#ifndef PH_WINDOWS
+#include <unistd.h>
+#endif
 #ifdef PH_HAS_ARM64_NEON
 #include <arm_neon.h>
 #endif
@@ -555,6 +558,35 @@ Return Value:
 // Implement main vtbl routines.
 //
 
+static
+VOID
+GraphExpireSolveDeadline(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    SetEvent(Context->SolveTimeoutExpiredEvent);
+
+#ifndef PH_WINDOWS
+    //
+    // The compatibility pool has no timer callback.  A retained winner
+    // still needs a duration when the deadline ends a best-graph search.
+    //
+
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+        FindBestMemoryCoverage(Context)) {
+        EnterCriticalSection(&Context->BestGraphCriticalSection);
+        if (!StopSolving(Context)) {
+            CONTEXT_END_TIMERS(Solve);
+            SetStopSolving(Context);
+        }
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+        return;
+    }
+#endif
+
+    SetStopSolving(Context);
+}
+
 GRAPH_SHOULD_WE_CONTINUE_TRYING_TO_SOLVE GraphShouldWeContinueTryingToSolve;
 
 _Use_decl_annotations_
@@ -598,8 +630,7 @@ Return Value:
 
     if (Context->SolveDeadlineMilliseconds &&
         GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-        SetEvent(Context->SolveTimeoutExpiredEvent);
-        SetStopSolving(Context);
+        GraphExpireSolveDeadline(Context);
     }
 
     //
@@ -786,18 +817,6 @@ Routine Description:
     }
 
     return 0;
-}
-
-FORCEINLINE
-BOOLEAN
-GraphHasSolutionLimit(
-    _In_ PPERFECT_HASH_CONTEXT Context
-    )
-{
-    return (Context->TargetNumberOfSolutions &&
-            !Context->FixedAttempts &&
-            Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-            FindBestMemoryCoverage(Context));
 }
 
 FORCEINLINE
@@ -1052,8 +1071,7 @@ Return Value:
     // and coordinator processing may complete after this acceptance point.
     if (Context->SolveDeadlineMilliseconds &&
         GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-        SetEvent(Context->SolveTimeoutExpiredEvent);
-        SetStopSolving(Context);
+        GraphExpireSolveDeadline(Context);
         Result = PH_S_STOP_GRAPH_SOLVING;
         goto End;
     }
@@ -5776,22 +5794,14 @@ SkipComparatorCheck:
         }
     }
 
+    if (StopGraphSolving && !StopSolving(Context)) {
+        CONTEXT_END_TIMERS(Solve);
+        SetStopSolving(Context);
+    }
+
     LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
-    //
-    // Communicate back to the context that solving can stop if indicated.
-    //
-
     if (StopGraphSolving) {
-
-        SetStopSolving(Context);
-
-        //
-        // Stop the solve timers here.  (These are less useful when not in
-        // "first graph wins" mode.)
-        //
-
-        CONTEXT_END_TIMERS(Solve);
 
         //
         // Submit the finished threadpool work regardless of whether or
@@ -6072,35 +6082,6 @@ Return Value:
 
     if (!ARGUMENT_PRESENT(Info)) {
         return E_POINTER;
-    }
-
-    //
-    // Chm01 sets up graph zero before dispatch, including after a resize.
-    // A Chm02 worker can create an index-zero CPU oracle mid-search.
-    //
-
-    if (Graph->Index == 0 && Info->Context &&
-        Info->Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
-        PPERFECT_HASH_CONTEXT Context;
-        PPERFECT_HASH_TABLE Table;
-
-        Context = Info->Context;
-        Table = Context->Table;
-        Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
-
-        //
-        // A completion callback can copy coverage while the coordinator
-        // drains a user-requested resize.  The table allocates the larger
-        // 16-bit coverage structure for either width.
-        //
-
-        if (Info->PrevInfo) {
-            if (Context->FinishedCount && Table && Table->Coverage16) {
-                Table->State.CoverageUsesAssigned16 = FALSE;
-                ZeroStructPointerInline(Table->Coverage16);
-            }
-            PerfectHashContextResetBestGraph(Context);
-        }
     }
 
     Graph->Info = Info;
@@ -7037,6 +7018,69 @@ End:
 }
 
 
+static
+ULONGLONG
+GraphRetryAfterResizeThreshold(
+    _Inout_ PGRAPH Graph
+    )
+/*++
+
+Routine Description:
+
+    A resize threshold closes admission only until the first solution.
+    Keep workers available while the last draws could still succeed.
+    A fixed or maximum budget cannot reopen.
+
+--*/
+{
+    ULONG Limit;
+    PPERFECT_HASH_CONTEXT Context;
+
+    Context = Graph->Context;
+    Limit = (Context->FixedAttempts ?
+             Context->FixedAttempts : Context->MaxAttempts);
+    if ((Limit && PhLoadSolverCounter(&Context->Attempts) >= Limit) ||
+        (GraphHasSolutionLimit(Context) &&
+         PhLoadSolverCounter(&Context->FinishedCount) >=
+             Context->TargetNumberOfSolutions)) {
+        return 0;
+    }
+
+    //
+    // Wait only at the unsolved threshold.  If a draw aborted without
+    // contributing a failure, the worker count still lets us drain.
+    // Never hold the winner lock while waiting for another worker.
+    //
+
+    EnterCriticalSection(&Context->BestGraphCriticalSection);
+    Context->WaitingBestGraphWorkers++;
+    while (Context->WaitingBestGraphWorkers <
+               InterlockedCompareExchange(&Context->ActiveSolvingLoops, 0, 0) &&
+           !PhLoadSolverCounter(&Context->FinishedCount) &&
+           PhLoadSolverCounter(&Context->FailedAttempts) <
+               Context->ResizeTableThreshold &&
+           !StopSolving(Context)) {
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+#ifdef PH_WINDOWS
+        Sleep(1);
+#else
+        usleep(1000);
+#endif
+        if (!GraphShouldWeContinueTryingToSolve(Graph)) {
+            EnterCriticalSection(&Context->BestGraphCriticalSection);
+            break;
+        }
+        EnterCriticalSection(&Context->BestGraphCriticalSection);
+    }
+    Context->WaitingBestGraphWorkers--;
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
+
+    if (!GraphShouldWeContinueTryingToSolve(Graph)) {
+        return 0;
+    }
+    return PhReserveProjectedAttempt(Context);
+}
+
 #ifndef PH_USE_CUDA
 static
 #endif
@@ -7139,6 +7183,11 @@ Return Value:
         (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
          FindBestMemoryCoverage(Context))) {
         Graph->Attempt = PhReserveProjectedAttempt(Context);
+        if (!Graph->Attempt &&
+            !(Context->Table->Keys &&
+              Context->Table->Keys->State.HasNewProjection)) {
+            Graph->Attempt = GraphRetryAfterResizeThreshold(Graph);
+        }
         if (!Graph->Attempt) {
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
@@ -9638,22 +9687,14 @@ SkipComparatorCheck:
         }
     }
 
+    if (StopGraphSolving && !StopSolving(Context)) {
+        CONTEXT_END_TIMERS(Solve);
+        SetStopSolving(Context);
+    }
+
     LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
-    //
-    // Communicate back to the context that solving can stop if indicated.
-    //
-
     if (StopGraphSolving) {
-
-        SetStopSolving(Context);
-
-        //
-        // Stop the solve timers here.  (These are less useful when not in
-        // "first graph wins" mode.)
-        //
-
-        CONTEXT_END_TIMERS(Solve);
 
         //
         // Submit the finished threadpool work regardless of whether or

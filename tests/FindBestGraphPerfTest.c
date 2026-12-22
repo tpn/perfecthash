@@ -51,6 +51,7 @@ typedef enum _SEARCH_MODE {
     FixedBudget,
     EqualLimit,
     SolutionLimit,
+    DeadlineAfterWinner,
     ResizeAfterWinner
 } SEARCH_MODE;
 
@@ -206,6 +207,7 @@ static PGRAPH_REGISTER_SOLVED OriginalRegister;
 static PGRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE OriginalCoverage;
 static BOOLEAN FirstWinnerUses16;
 static BOOLEAN ResizeFlagsCleared;
+static BOOLEAN UnexpectedAdmission;
 static ULONG Attempts;
 static LONG Assignments;
 static LONG Registrations;
@@ -219,6 +221,19 @@ CountAssignment(
     _In_ PGRAPH Graph
     )
 {
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+
+    //
+    // Simulate peer admission while the limiting solution is being
+    // materialized, before registration can request a global stop.
+    //
+
+    if (GraphHasSolutionLimit(Context) &&
+        Graph->SolutionNumber == Context->TargetNumberOfSolutions &&
+        PhReserveProjectedAttempt(Context) != 0) {
+        UnexpectedAdmission = TRUE;
+    }
+
     Assignments++;
     return OriginalAssign(Graph);
 }
@@ -323,6 +338,25 @@ ObserveSolve(
     return Result;
 }
 
+#ifndef PH_WINDOWS
+static
+HRESULT
+STDAPICALLTYPE
+ExpireAfterWinner(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    HRESULT Result;
+
+    Result = GraphSolve(Graph, NewGraph);
+    if (Result == PH_S_USE_NEW_GRAPH_FOR_SOLVING) {
+        Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
+    }
+    return Result;
+}
+#endif
+
 static
 HRESULT
 STDAPICALLTYPE
@@ -399,6 +433,13 @@ SolveAfterResize(
 // worker fails the test instead of hanging the process.
 //
 
+typedef enum _PEER_WAIT {
+    PeerAtPeel,
+    PeerExited,
+    PeerAtThreshold,
+    PeerSolved
+} PEER_WAIT;
+
 static volatile LONG Peels;
 static volatile LONG Timeouts;
 static PGRAPH_IS_ACYCLIC OriginalPeel[2];
@@ -407,16 +448,23 @@ static
 VOID
 WaitForPeer(
     _In_ PGRAPH Graph,
-    _In_ BOOLEAN WaitForExit
+    _In_ PEER_WAIT Condition
     )
 {
     BOOLEAN Ready;
     ULONGLONG Start = GetTickCount64();
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
 
     for (;;) {
-        if (WaitForExit) {
+        if (Condition == PeerAtThreshold) {
+            EnterCriticalSection(&Context->BestGraphCriticalSection);
+            Ready = (Context->WaitingBestGraphWorkers == 1);
+            LeaveCriticalSection(&Context->BestGraphCriticalSection);
+        } else if (Condition == PeerSolved) {
+            Ready = (PhLoadSolverCounter(&Graph->Context->FinishedCount) == 2);
+        } else if (Condition == PeerExited) {
             Ready = (InterlockedCompareExchange(
-                &Graph->Context->RemainingSolverLoops, 0, 0
+                &Context->RemainingSolverLoops, 0, 0
             ) == 1);
         } else if (Graph->Attempt == 1) {
             Ready = (InterlockedCompareExchange(&Peels, 0, 0) == 2);
@@ -451,8 +499,33 @@ SolveAfterPeerExit(
     // AddKeys. The admitted draw must survive the subsequent stop check.
     //
 
-    WaitForPeer(Graph, TRUE);
+    WaitForPeer(Graph, PeerExited);
     return GraphSolve(Graph, NewGraph);
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+SolveAtThreshold(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    HRESULT Result;
+
+    //
+    // Hold attempt one until the other worker reaches the resize limit.
+    // Keep this worker here until the peer solves the second attempt.
+    // A single worker cannot satisfy both waits.
+    //
+
+    if (Graph->Attempt != 1) {
+        return GraphSolve(Graph, NewGraph);
+    }
+    WaitForPeer(Graph, PeerAtThreshold);
+    Result = GraphSolve(Graph, NewGraph);
+    WaitForPeer(Graph, PeerSolved);
+    return Result;
 }
 
 static
@@ -467,7 +540,7 @@ WaitAfterPeel(
     Result = OriginalPeel[Graph->Attempt - 1](Graph);
     if (SUCCEEDED(Result)) {
         InterlockedIncrement(&Peels);
-        WaitForPeer(Graph, FALSE);
+        WaitForPeer(Graph, PeerAtPeel);
     }
     return Result;
 }
@@ -556,6 +629,8 @@ Search(
         Budget = (Geometry->NumberOfKeys == 35000) ? 5 : 2;
     } else if (Solve == SolveAfterPeerExit) {
         Budget = 1;
+    } else if (Solve == SolveAtThreshold) {
+        Budget = 2;
     }
     Solver16 = (Geometry->Emit16 &&
                 Geometry->NumberOfKeys <= 32767 &&
@@ -583,7 +658,8 @@ Search(
                    TableCreateParameterFixedAttemptsId;
     Params[5].AsULong = StopOnSolutions ? FIXED_ATTEMPTS : Budget;
     Params[6].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-    Params[6].AsULong = Resize ? 64 : FIXED_ATTEMPTS;
+    Params[6].AsULong = (Solve == SolveAtThreshold) ? 1 :
+                        (Resize ? 64 : FIXED_ATTEMPTS);
     Params[7].Id = TableCreateParameterBestCoverageAttemptsId;
     Params[7].AsULongLong = FIXED_ATTEMPTS;
     Params[8].Id = TableCreateParameterMaxNumberOfEqualBestGraphsId;
@@ -629,6 +705,7 @@ Search(
 
     FirstWinnerUses16 = FALSE;
     ResizeFlagsCleared = FALSE;
+    UnexpectedAdmission = FALSE;
     Attempts = 0;
     Peels = 0;
     Timeouts = 0;
@@ -655,14 +732,18 @@ Search(
 
     Result = E_UNEXPECTED;
     Info = Table->TableInfoOnDisk;
-    if (!FindBestMemoryCoverage(Context) ||
+    if (UnexpectedAdmission || !FindBestMemoryCoverage(Context) ||
         Table->State.CoverageUsesAssigned16 != Solver16 ||
         Table->State.UsingAssigned16 != Geometry->Emit16 ||
         Table->State.UsingFastRange != Geometry->FastRange ||
         !Context->FinishedCount || !Context->NewBestGraphCount ||
         !Info->NumberOfSeeds || Info->NumberOfSeeds > MAX_NUMBER_OF_SEEDS ||
         (Context->NumberOfTableResizeEvents != 0) != Resize ||
-        (!StopOnTies && !StopOnSolutions &&
+        (Mode == DeadlineAfterWinner &&
+         (Context->Attempts != 1 || Context->State.FixedAttemptsReached ||
+          Context->SolveElapsedMicroseconds.QuadPart <= 0 ||
+          Table->SolveDurationInSeconds <= 0.0)) ||
+        (!StopOnTies && !StopOnSolutions && Mode != DeadlineAfterWinner &&
          !Context->State.FixedAttemptsReached)) {
         goto End;
     }
@@ -687,6 +768,12 @@ Search(
         (Snapshot->Solutions != ((Solve == SolveAtBarrier) ? 1 : 2) ||
          Context->State.BestCoverageTargetValueFound ||
          Context->State.MaxAttemptsReached)) {
+        goto End;
+    }
+    if (Solve == SolveAtThreshold &&
+        (Timeouts || Context->Attempts != 2 || Snapshot->Solutions != 2 ||
+         Context->State.MaxAttemptsReached ||
+         Context->State.BestCoverageTargetValueFound)) {
         goto End;
     }
     if ((Solve == SolveAtBarrier || Solve == SolveAfterPeerExit) &&
@@ -934,6 +1021,15 @@ TestGeometry(
         goto End;
     }
     if (Geometry->NumberOfKeys == 777) {
+#ifndef PH_WINDOWS
+        Result = Search(Context, Keys, Geometry,
+                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                        ExpireAfterWinner, DeadlineAfterWinner, &Actual);
+        if (Result != S_OK) {
+            goto End;
+        }
+#endif
+
         Result = Context->Vtbl->SetMaximumConcurrency(Context, 2);
         if (FAILED(Result)) {
             goto End;
@@ -947,6 +1043,12 @@ TestGeometry(
         Result = Search(Context, Keys, Geometry,
                         BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                         SolveAfterPeerExit, FixedBudget, &Actual);
+        if (Result != S_OK) {
+            goto End;
+        }
+        Result = Search(Context, Keys, Geometry,
+                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                        SolveAtThreshold, FixedBudget, &Actual);
         if (Result != S_OK) {
             goto End;
         }
