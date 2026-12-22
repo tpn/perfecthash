@@ -9,6 +9,7 @@ description = "Python CLI and API scaffolding for PerfectHash."
 readme = "README-python.md"
 requires-python = ">=3.12"
 license = "BSD-3-Clause"
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md"]
 authors = [
   { name = "Trent Nelson" },
 ]
@@ -63,6 +64,7 @@ include = [
   "/.pre-commit-config.yaml",
   "/hatch_build.py",
   "/LICENSE",
+  "/THIRD-PARTY-NOTICES.md",
   "/README-python.md",
   "/pyproject.toml",
   "/python/perfecthash",

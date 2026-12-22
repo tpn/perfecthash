@@ -1,5 +1,9 @@
 # Release Engineering Log
 
+## 2026-12-21
+- Include third-party notices with the license in native archives,
+  CMake installs, Python distributions and conda packages.
+
 ## 2026-03-13
 - Added GitHub OIDC trusted publishing to `.github/workflows/release.yml` for
   bundled Python wheels:

@@ -80,6 +80,8 @@ set(ALL_FILES ${Assembly_Source_Files})
 
 add_library(${target} STATIC ${ALL_FILES})
 if (ASM_LANGUAGE STREQUAL "ASM_MASM")
+    set_source_files_properties(${Assembly_Source_Files} PROPERTIES
+        OBJECT_DEPENDS "${PERFECTHASH_MASM_INCLUDES}")
     set(CMAKE_ASM_MASM_CREATE_STATIC_LIBRARY
         "<CMAKE_AR> /NOLOGO /OUT:<TARGET> <LINK_FLAGS> <OBJECTS>")
 elseif (WIN32 AND ASM_LANGUAGE STREQUAL "ASM_NASM")

@@ -20,6 +20,9 @@ on:
       - hatch_build.py
       - python/**
       - scripts/build-python-release.py
+      - scripts/check-package-notices.py
+      - LICENSE
+      - THIRD-PARTY-NOTICES.md
 
 permissions:
   contents: read
@@ -89,6 +92,10 @@ jobs:
         shell: bash -l {0}
         run: |
           conda-build conda/recipe --output-folder conda/out --no-anaconda-upload
+
+      - name: Check package license metadata
+        shell: bash -l {0}
+        run: python scripts/check-package-notices.py --conda conda/out
 
       - name: Upload package artifacts
         uses: actions/upload-artifact@v4

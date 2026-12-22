@@ -59,6 +59,8 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <None Include="..\..\include\PerfectHash\PerfectHash.inc" />
+    <None Include="..\..\include\PerfectHash\PerfectHashMasm.inc" />
     <None Include="PerfectHash.def" />
     <None Include="PerfectHashEvents.man" />
     <None Include="PerfectHashJitIndexMulshrolate4RX_arm64.s" />

@@ -125,6 +125,14 @@ set(
 )
 
 if(PERFECTHASH_ENABLE_INSTALL)
+    # A parent that included GNUInstallDirs can pass down its own
+    # documentation directory. Keep its LICENSE separate from ours.
+    if(PERFECTHASH_IS_TOP_LEVEL_PROJECT)
+        set(_perfecthash_docdir "${CMAKE_INSTALL_DOCDIR}")
+    else()
+        set(_perfecthash_docdir "${CMAKE_INSTALL_DATAROOTDIR}/doc/PerfectHash")
+    endif()
+    install(FILES LICENSE THIRD-PARTY-NOTICES.md DESTINATION "${_perfecthash_docdir}")
     install(DIRECTORY "${PERFECTHASH_ROOT_DIR}/include/" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)

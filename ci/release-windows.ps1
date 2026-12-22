@@ -194,7 +194,7 @@ if (-not $SkipPackage) {
 
     if (-not $DryRun) {
         Copy-Item -Recurse -Force (Join-Path $InstallDir "*") $StageDir
-        foreach ($doc in @("README.md", "LICENSE", "USAGE.txt")) {
+        foreach ($doc in @("README.md", "LICENSE", "THIRD-PARTY-NOTICES.md", "USAGE.txt")) {
             $src = Join-Path $rootDir $doc
             if (Test-Path $src) {
                 Copy-Item -Force $src $StageDir
@@ -203,7 +203,7 @@ if (-not $SkipPackage) {
         New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
     } else {
         Write-Host "+ Copy-Item -Recurse -Force $InstallDir\\* $StageDir"
-        Write-Host "+ Copy-Item -Force README.md LICENSE USAGE.txt -> $StageDir"
+        Write-Host "+ Copy-Item -Force README.md LICENSE THIRD-PARTY-NOTICES.md USAGE.txt -> $StageDir"
         Write-Host "+ New-Item -ItemType Directory -Force -Path $DistDir"
     }
 

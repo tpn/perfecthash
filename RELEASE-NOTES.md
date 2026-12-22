@@ -49,6 +49,10 @@
   `--cuda-pilot` to build a CompactPilot table from device keys.
 
 ### Changed
+- Windows x64 assembly builds no longer need WDK headers. The source
+  tree no longer bundles IACA, pdbex, timemem or deviceQuery.
+- Native archives, CMake installs, Python distributions and conda packages
+  include `THIRD-PARTY-NOTICES.md` alongside the project license.
 - CUDA `Chm02` can screen wider batches during long FastRange searches
   on small graphs when the first solution wins and coverage is skipped.
   A single search using two to eight GPUs can now screen up to 128

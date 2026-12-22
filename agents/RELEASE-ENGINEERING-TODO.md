@@ -17,6 +17,7 @@
   - Remaining: optional machine-readable artifact manifest (`manifest.json`).
 
 ## CMake Packaging + Consumer Experience
+- [x] Include third-party notices with the project license in packages.
 - [x] Add install/export package config support (`PerfectHashConfig.cmake`, `PerfectHashTargets.cmake`, version config).
 - [x] Provide `FetchContent`/CPM consumer example under `examples/`.
 - [x] Migrate all maintained examples to GitHub-backed FetchContent-first workflows with local fallback.

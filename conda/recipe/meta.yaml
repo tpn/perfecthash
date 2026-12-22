@@ -22,7 +22,9 @@ about:
   home: https://github.com/tpn/perfecthash
   summary: Perfect hash table generation and online JIT runtime libraries.
   license: BSD-3-Clause
-  license_file: LICENSE
+  license_file:
+    - LICENSE
+    - THIRD-PARTY-NOTICES.md
 
 description: |
   PerfectHash builds fast perfect hash table generation/runtime libraries with

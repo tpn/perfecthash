@@ -22,8 +22,23 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Configure
-        run: cmake --preset ninja-multi
+      - name: Check for NASM
+        id: nasm
+        shell: pwsh
+        run: |
+          if (!(Get-Command nasm.exe -ErrorAction SilentlyContinue)) {
+            'install=true' >> $env:GITHUB_OUTPUT
+          }
+      - name: Install NASM
+        if: steps.nasm.outputs.install == 'true'
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+        with:
+          version: '2.16.01'
+      - name: Configure with NASM
+        shell: pwsh
+        run: |
+          $nasm = (Get-Command nasm.exe -ErrorAction Stop).Source
+          cmake --preset ninja-multi "-DPERFECTHASH_NASM_EXECUTABLE=$nasm"
       - name: Build (Release)
         run: cmake --build --preset ninja-release --parallel
       - name: Test (Release)
@@ -115,6 +130,96 @@ jobs:
             cmake --build "$scratch/sqlite-online-jit" --config $config --parallel
             $sqlite = & "$scratch/sqlite-online-jit/$config/sqlite-online-jit.exe" --backend rawdog-jit --vector-width 1 --dim-size 512 --fact-size 4096 --iterations 1
             if (!($sqlite -match 'jit enabled:\s+1$')) { throw "SQLite example did not use the JIT. $sqlite" }
+          }
+
+      - name: Build the MASM hook alongside NASM
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $nasm = (Get-Command nasm.exe -ErrorAction Stop).Source
+          cmake --preset ninja-multi -B build-hook -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl `
+            "-DPERFECTHASH_NASM_EXECUTABLE=$nasm" -DPERFECTHASH_ENABLE_PENTER=ON -DPERFECTHASH_ENABLE_TESTS=OFF
+          cmake --build build-hook --config Release --parallel `
+            --target FunctionHook PerfectHashAsm PerfectHashOnline PerfectHashOnlineCore
+          # PENTER builds the hook library. Instrument only the caller in
+          # this link test, after building the hook itself without /Gh.
+          cmake -E env "CL=$env:CL /Gh" cmake --build build-hook --config Release --parallel --target PerfectHash
+          $imports = dumpbin /imports:FunctionHook.dll build-hook/bin/Release/PerfectHash.dll
+          if (!($imports -cmatch '\b_penter\s*$')) { throw 'Missing _penter import' }
+          $hook = Get-ChildItem build-hook/src/FunctionHook -Recurse -Filter _penter_x64.asm.obj
+          if ($hook.Count -ne 1) { throw 'Expected the FunctionHook assembly object' }
+          $hooks = llvm-readobj --unwind $hook.FullName
+          if (($hooks -match 'ALLOC_SMALL size=120').Count -ne 2) {
+            throw 'Missing _penter stack allocations'
+          }
+
+  masm:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Ninja
+        run: choco install ninja -y
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Check for references to the removed headers and tools
+        shell: bash
+        run: |
+          if git grep -inIE \
+            -e 'wdk[\\/]+10[\\/]+|(ks|kx|mac)amd64\.inc' \
+            -e 'bin[\\/]+(timemem|iaca|pdbex)\.exe|deviceQuery\.exe' \
+            -e 'timemem(\.exe)?[[:space:]]+(\.[\\/]+)?PerfectHash' \
+            -- ':!.github/workflows/windows.yml'; then
+            exit 1
+          else
+            test "$?" = 1
+          fi
+      - name: Build with MASM and check x64 unwind records
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cmake --preset ninja-multi -DPERFECTHASH_NASM_EXECUTABLE=
+          if (!(Select-String -Quiet -Path build/CMakeCache.txt -Pattern '^PERFECTHASH_HAS_RAWDOG_JIT_BLOBS:BOOL=ON$')) {
+            throw 'Expected preassembled RawDog JIT templates'
+          }
+          cmake --build --preset ninja-release --parallel
+          $archive = 'build/lib/Release/PerfectHashAsm.lib'
+          $library = llvm-readobj --unwind $archive
+          if (!($library -match 'SAVE_NONVOL reg=RDI, offset=0x8')) {
+            throw 'Missing MASM memset register save'
+          }
+          # Each public label pair must bracket one patchable instruction.
+          $labels = @{}
+          foreach ($line in (llvm-nm --extern-only --defined-only $archive)) {
+            if ($line -cmatch '^([0-9a-fA-F]+) T PatchInstruction(\w+)$') {
+              $labels[$Matches[2]] = [Convert]::ToInt32($Matches[1], 16)
+            }
+          }
+          foreach ($name in 'Seed1', 'Seed2', 'Seed3', 'HashMask', 'IndexMask') {
+            $start = $labels[$name + 'Begin']
+            $end = $labels[$name + 'End']
+            $size = if ($name -eq 'Seed2') { 6 } else { 5 }
+            if ($null -eq $start -or $null -eq $end -or ($end - $start) -ne $size) {
+              throw "Invalid MASM patch labels for $name"
+            }
+          }
+      - name: Test (Release)
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 300
+      - name: Assemble the Visual Studio project sources
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $toolset = if ([version]$env:VisualStudioVersion -ge [version]'18.0') { 'v145' } else { 'v143' }
+          foreach ($project in 'PerfectHash', 'FunctionHook') {
+            $objDir = Join-Path $env:RUNNER_TEMP "asm-$project"
+            msbuild "src/$project/$project.vcxproj" /nologo '/t:PrepareForBuild;_MASM' `
+              /p:Configuration=Release /p:Platform=x64 "/p:PlatformToolset=$toolset" "/p:IntDir=$objDir/"
+            $expected = if ($project -eq 'PerfectHash') { 4 } else { 1 }
+            $objects = Get-ChildItem $objDir -Filter *.obj
+            if ($objects.Count -ne $expected) { throw "Expected $expected MASM objects in $project" }
           }
 
   arm64-jit:

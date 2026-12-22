@@ -88,6 +88,10 @@ jobs:
           fi
           micromamba run -n "${{ matrix.env_name }}" python scripts/build-python-release.py "${args[@]}"
 
+      - name: Check packaged notices
+        shell: bash
+        run: python3 scripts/check-package-notices.py out/release/*/*/*/dist
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -152,6 +156,10 @@ jobs:
             --dist-dir "${dist_dir}" \
             --smoke-test-wheel
 
+      - name: Check packaged notices
+        shell: bash
+        run: python3 scripts/check-package-notices.py out/release/*/*/*/dist
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -211,6 +219,10 @@ jobs:
             --native-root $nativeRoot `
             --dist-dir $distDir `
             --smoke-test-wheel
+
+      - name: Check packaged notices
+        shell: bash
+        run: python scripts/check-package-notices.py out/release/*/*/*/dist
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

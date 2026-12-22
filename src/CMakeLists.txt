@@ -44,6 +44,12 @@ endif()
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
+# Ninja does not discover ml64 INCLUDE dependencies.
+set(PERFECTHASH_MASM_INCLUDES
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHash.inc"
+    "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashMasm.inc"
+)
+
 if(PERFECTHASH_ENABLE_PENTER)
     add_subdirectory(FunctionHook)
 endif()
@@ -63,6 +69,9 @@ endif()
 if(WIN32)
     # N.B. PerfectHashResources is defined in PerfectHash's CMakeLists.txt.
     add_dependencies(PerfectHash PerfectHashResources)
+    if(TARGET FunctionHook)
+        add_dependencies(FunctionHook PerfectHashResources)
+    endif()
     if(TARGET PerfectHashCreateExe)
         add_dependencies(PerfectHashCreateExe PerfectHashResources)
     endif()
