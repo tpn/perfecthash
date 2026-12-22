@@ -149,6 +149,27 @@ jobs:
           cp -r "$mixed" "$PERFECTHASH_PREFIX/lib/"
           cargo +stable test -p perfecthash --test tables
 
+          # A standalone archive may contain the assembly definitions or
+          # use the C fallbacks. Both must outrank an incomplete archive.
+          for kind in merged portable; do
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/$kind"
+            mkdir -p "$PERFECTHASH_PREFIX/lib64"
+            cp -r "$RUNNER_TEMP/paired/lib" "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+            if [ "$kind" = merged ]; then
+              (
+                cd "$RUNNER_TEMP/alternate/lib64"
+                printf '%s\n' 'create merged.a' 'addlib libPerfectHashOnlineCore.a' \
+                  'addlib libPerfectHashAsm.a' save end | ar -M
+                mv merged.a "$PERFECTHASH_PREFIX/lib64/libPerfectHashOnlineCore.a"
+              )
+            else
+              core=$(find "${CARGO_TARGET_DIR:-target}/debug/build" \
+                -path '*/out/lib/libPerfectHashOnlineCore.a' -print -quit)
+              cp "$core" "$PERFECTHASH_PREFIX/lib64/"
+            fi
+            cargo +stable test -p perfecthash --test tables
+          done
+
           # Start with only lib, then add a preferred shared library in lib64.
           export PERFECTHASH_PREFIX="$RUNNER_TEMP/reverse"
           export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib64"

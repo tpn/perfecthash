@@ -239,6 +239,51 @@ fn watch_sdk(tree: &Path) {
     }
 }
 
+// Break ties between multiple Linux x86-64 static SDKs. A merged archive
+// can both reference and define the assembly routines in different members.
+// Keep the ordinary search order within each class, including when the
+// host lacks a compatible nm.
+fn archive_rank(core: &Path, companion: Option<PathBuf>) -> (bool, bool) {
+    use std::collections::HashSet;
+    let standalone = companion.is_none();
+    let output = std::process::Command::new("nm")
+        .arg("-gP")
+        .arg(core)
+        .args(companion)
+        .output();
+    let Ok(output) = output else {
+        return (false, standalone);
+    };
+    if !output.status.success() {
+        return (true, standalone);
+    }
+    let symbols = String::from_utf8_lossy(&output.stdout);
+    let mut required = HashSet::new();
+    let mut defined = HashSet::new();
+    for line in symbols.lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let (Some(name), Some(kind)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        if name == "PhOnlineJitOpen"
+            || name.starts_with("RtlCopyPages")
+            || name.starts_with("RtlFillPages")
+        {
+            match kind {
+                "U" => {
+                    required.insert(name);
+                }
+                "T" | "W" => {
+                    defined.insert(name);
+                }
+                _ => {}
+            }
+        }
+    }
+    let complete = defined.contains("PhOnlineJitOpen") && required.is_subset(&defined);
+    (!complete, standalone)
+}
+
 fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     let windows = os == "windows";
     let force_static = if windows && external {
@@ -289,19 +334,9 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
         }
     }
     if external && os == "linux" && arch == "x86_64" && archives.len() > 1 {
-        // Prefer an installed pair. Among unpaired archives favour an
-        // SDK built without NASM over one referencing the assembly page
-        // routines. This is only a tie-breaker, never a reason to reject
-        // a standalone archive (which may contain its own definitions).
         archives.sort_by_cached_key(|(dir, root)| {
-            if find_asm(dir, asm, *root).is_some() {
-                return 0;
-            }
-            let symbol = b"RtlCopyPages_AVX2";
-            match std::fs::read(dir.join(archive)) {
-                Ok(data) if !data.windows(symbol.len()).any(|part| part == symbol) => 1,
-                _ => 2,
-            }
+            let companion = find_asm(dir, asm, *root).map(|path| path.join(asm));
+            archive_rank(&dir.join(archive), companion)
         });
     }
     let mut missing_asm = false;

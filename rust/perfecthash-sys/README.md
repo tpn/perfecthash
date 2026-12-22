@@ -29,17 +29,20 @@ a context.
 
 Cargo recursively watches dedicated SDK library directories for additions.
 If a prefix contains only one of `lib` and `lib64`, this includes the
-prefix itself to detect creation of the other directory. Updates to unrelated files there
-can also trigger rebuilds. Use an explicit library directory to narrow
-the search. Under `/usr`, system library directories, Homebrew, Conda and
+prefix itself to detect creation of the other directory. Updates to
+unrelated files there can also trigger rebuilds. Use an explicit library
+directory to narrow the search. Under `/usr`, system library directories, Homebrew, Conda and
 `~/.local`, Cargo watches the selected libraries individually. After adding
 a library to such a tree, use `cargo clean -p perfecthash-sys` to repeat
 discovery.
 
 On Unix, a shared library in any eligible SDK directory takes precedence
-over static archives. On Linux x86-64, when multiple static archives
-are available, discovery prefers one with its assembly companion. Use `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR`
-to point to a separate static installation.
+over static archives. When multiple Linux x86-64 static archives are
+available, discovery uses `nm -gP` to prefer archives whose assembly
+dependencies are satisfied. Without a compatible `nm`, a pair of
+archives takes precedence over a standalone archive. Use
+`PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to point to a
+separate static installation.
 
 For an external static Unix SDK, set `CXXSTDLIB` to its C++ runtime
 library name if needed. The defaults are `stdc++` on Linux and `c++` on
