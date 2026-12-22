@@ -39,7 +39,7 @@ function(xdp_probe tool path)
     set(valid FALSE PARENT_SCOPE)
     if(tool STREQUAL "clang")
         file(REMOVE "${probe}.o")
-        execute_process(COMMAND "${path}" -target bpf -O2 -g -Wall -Werror
+        execute_process(COMMAND "${path}" -target bpf -O2 -g -H -Wall -Werror
                                 -Werror=declaration-after-statement
                                 -iquote "${BPF_INCLUDE}" ${uapi_flags} ${arch_flags}
                                 -c "${classifier}" -o "${probe}.o"
@@ -65,6 +65,19 @@ function(xdp_probe tool path)
         if(NOT copy)
             return()
         endif()
+        # Track the successful compiler's actual include tree, including
+        # transitive UAPI and helper headers. Clang -H prints one line
+        # per file, prefixed by dots for its include depth.
+        string(REPLACE ";" "\;" includes "${detail}")
+        string(REPLACE "\n" ";" includes "${includes}")
+        foreach(line IN LISTS includes)
+            if(line MATCHES "^[.]+ (.+)$")
+                get_filename_component(header "${CMAKE_MATCH_1}" ABSOLUTE
+                                       BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+                string(REPLACE ";" "\;" header "${header}")
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${header}")
+            endif()
+        endforeach()
         set(dump "${dump}" PARENT_SCOPE)
         set(copy "${copy}" PARENT_SCOPE)
     elseif(tool STREQUAL "llvm-objdump")

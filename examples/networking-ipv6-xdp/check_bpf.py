@@ -263,6 +263,28 @@ def snapshot_elf(source, out):
     return elf
 
 
+def check_seeds(args, elf, out):
+    keys = out / "pilot.keys"
+    images = []
+    for label, seed in (("default", []), ("43", ["43"]), ("44", ["44"])):
+        image = out / f"seed-{label}.map"
+        run(*args.emit, "pilot", keys, out / f"seed-{label}.report", image, *seed)
+        run(*args.replay, elf, image, out / "pilot.packets", "--packets")
+        images.append(image.read_bytes())
+    default, fixed, changed = images
+    # Seed1 and Seed2 occupy bytes 48..55 of the shared image header.
+    if default != fixed or fixed[48:56] == changed[48:56]:
+        raise ValueError("unexpected CompactPilot seed selection")
+
+    report, image = out / "bad-seed.report", out / "bad-seed.map"
+    for seed in ("-1", "43x", str(1 << 64)):
+        result = subprocess.run([*args.emit, "pilot", keys, report, image, seed],
+                                capture_output=True)
+        if (result.returncode != 1 or b"unsigned decimal seed" not in result.stderr
+                or report.exists() or image.exists()):
+            raise ValueError(f"emitter accepted invalid seed {seed}")
+
+
 def check_packet_records(replay, elf, out):
     path = out / "invalid.packets"
     invalid = b"invalid packet fixture"
@@ -291,6 +313,7 @@ def exercise(args, out):
             run(*args.replay, elf, out / f"{name}.map", out / f"{name}.packets",
                 "--packets")
         check_packet_records(args.replay, elf, out)
+        check_seeds(args, elf, out)
         return
     for mode in modes:
         prefix = out / mode

@@ -470,8 +470,9 @@ the native C headers separately.
 ### XDP snapshot format
 
 CMake compiles `classifier.bpf.c` to `build/xdp/classifier.o` once at
-configuration. A single entry point, `Classify`, dispatches on a runtime
-header. To generate a replacement, run
+configuration. Changes to the source or headers traced by Clang trigger
+reconfiguration on the next build. A single entry point, `Classify`,
+dispatches on a runtime header. To generate a replacement, run
 `emit-ipv4 MODE KEYS REPORT MAP [SEED]`. The decimal RNG seed defaults
 to 43. Set `PERFECT_HASH_PILOT_CUDA=0` for CPU construction.
 REPORT is a text summary. Only MAP is a classifier input.
@@ -525,7 +526,9 @@ headers, missing and uninitialized tables and malformed metadata.
 An all-hit sampling pass checks the explicit miss is the only miss.
 `packet-xdp` also checks the five modes, counters, tagged packets,
 malformed transports, projection aliases, malformed replay records and
-emitter rejection paths.
+emitter rejection paths. It checks that seed 43 reproduces the default
+CompactPilot image and that a different seed changes the hash parameters
+without changing the verdicts.
 
 The synthetic test uses `--test-missing-hint` to withhold one preferred
 address and check the skip report with writable and unwritable stdout.
