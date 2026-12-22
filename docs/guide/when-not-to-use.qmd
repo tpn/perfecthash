@@ -1,0 +1,85 @@
+# When Not to Use PerfectHash & SOTA Alternatives
+
+Perfect hashing trades **upfront static construction work** for **collision-free, branch-free $O(1)$ lookups and compact `[0, N)` indexing**. That trade-off delivers sub-nanosecond scalar/SIMD lookups and ~2.68 bits/key device-resident MPHFs when your key set is static and probed repeatedly—but it is the **wrong tool** when keys mutate, span a dense integer range, run only once, or carry hierarchical/spatial structure that hashing destroys.
+
+This guide summarizes every regime where empirical benchmarks in the PerfectHash evaluation suite show another state-of-the-art (SOTA) data structure outperforming PerfectHash, and what to use instead.
+
+::: {.callout-tip}
+## Agent & CLI Exit-Ramps
+Both the [Interactive Configuration Advisor](advisor.qmd) and `ph advise --format json` evaluate these boundaries directly via Step 1 (`--workload-fit`) and return `fit_verdict` (`"recommended"`, `"caution"`, or `"prefer-alternative"`) alongside structured `better_alternatives`.
+:::
+
+## Quick "Stop / Check First" Decision Matrix
+
+| Workload regime | Why PerfectHash is suboptimal | Measured gap in PerfectHash benchmarks | Recommended SOTA alternative |
+|---|---|---|---|
+| **Mutable key sets** (runtime inserts, deletes, churn) | CHM and `CompactPilot` solve over a fixed set $S$; adding one key requires re-solving | Incremental insert is $O(N)$ rebuild vs. $O(1)$ amortized open addressing | **SwissTable** (`absl::flat_hash_map`, Rust `hashbrown`), `ankerl::unordered_dense`, or GPU `cuco::dynamic_map` |
+| **Dense `[min, max]` or closed-form stride IDs** | Hash mixing and vertex/pilot loads are pure overhead when `key - min` or bit-shift arithmetic maps directly to `[0, N)` | Closed-form formula ran **6.4× faster** than GPU `CompactPilot` on 60M probes (`0.84` vs. `5.40 ms`); dense array beat PH on both build and probe in SQLite & DuckDB | **Direct-addressed array + presence bitmap** (`key - min`) or closed-form bit/stride arithmetic |
+| **One-shot / low-reuse dynamic queries ($K < K^*$)** | Acyclic graph peeling or pilot search costs $10\times\text{--}500\times$ more upfront than open-addressed insertion | One-shot CPU DuckDB `100K` sparse join lost (`478` vs. `244 ms`); GPU `cuco::static_map` builds 1.5M keys in `< 1 ms` and leads below $K^* \approx 24\text{--}800$ passes | **Stock vectorized hash join** / `absl::flat_hash_map` (CPU), **`cuco::static_map`** (GPU), or pre-built **zero-copy `mmap`** |
+| **Cold process-startup ELF relocation (`ld.so` `execve`)** | Single-pass symbol lookup hits early DSOs before `.ph.hash` setup/binary-search hops pay back | `.gnu.hash` won **8/8** early-owner (DSO #1) trials (`2` memory ops vs. `4–6`) and edged cold `Pass 0` (`838` vs. `851 ns`) | **`.gnu.hash`** for one-shot `execve` startup (reserve `.ph.hash` for repeated resident `dlsym` / plugin late-scope lookups) |
+| **Miss-heavy unbatched probes & abundant-RAM dependent p99** | Checked `CompactPilot` does 2 serial loads (`Pilots[b]` $\to$ `OrderedKeys[slot]`); SIMD open addressing rejects misses in 1 load | `absl::flat_hash_map + XXH3` won 100%-miss 104-bit flows by **2.03×** (`182.9` vs. `89.9 Mq/s`); low-load (`0.24`) Robin Hood beat `CompactPilot` on dependent p99 (`46.7` vs. `65.6 ns`) when 96 MiB fit in cache | **SwissTable (`absl::flat_hash_map`)** (`H2` 1-byte SIMD tag) or **low-load Robin Hood** when RAM/L3 is unconstrained |
+| **Hierarchical CIDR / IP Longest-Prefix Match (LPM)** | Probing candidate prefix lengths ignores prefix nesting across `/8..128` ancestors | An **8-4-4 multibit trie** beat `PhPrefix` on RouteViews IPv6 LPM by **6.6×** (`39.3` vs. `5.94 Mq/s`) in smaller RAM (`8.86` vs. `13.75 MB`) | **`DIR-24-8`** (IPv4), **8-4-4 / POPCNT multibit tries** (Poptrie, DXR, ART), or hardware TCAM |
+| **3D spatially coherent voxel grids & GPU ray marching** | Hashing deliberately scatters adjacent `(x, y, z)` cells across random cache sectors, breaking GPU warp ray-coalescing | On $4096^3$ ray marching (`98.4%` empty space), a **3-level sparse Morton radix tree** with the same $8^3$ occupancy mask beat `Chm01 + mask` by up to **3.86×** (`51.2` vs. `197.6 µs` on RTX A6000) | **NanoVDB / OpenVDB** or **sparse brick Morton octrees / radix trees** |
+| **Overlapping biological de Bruijn $k$-mer sets** | Checked 64-bit `CompactPilot` treats keys as arbitrary independent integers (`~66.7+ bits/key` with verification keys) | Spectrum-preserving string sets exploit $(k-1)$-base overlaps to achieve exact lookup in **4–12 bits/$k$-mer** ($10\times\text{--}25\times$ smaller) | **`SSHash`**, **`Fulgor`**, or **`SBWT`** for contiguous genomic $k$-mer spectra |
+| **Approximate boolean membership only (no `[0, N)` slot)** | Exact MPHF verification stores full-width 32/64/128-bit `OrderedKeys` (`32–128 bits/key`) | Probabilistic static filters answer `probably_contains(k)` without key storage in **~9–10 bits/key** total | **Binary Fuse filters** (Graf & Lemire), **Xor filters**, or **Ribbon filters** |
+| **Range queries (`lower_bound`, `[lo, hi]`) or duplicate build keys** | MPHFs require distinct build keys and cannot locate non-member predecessors without binary search | 1-to-many joins require pre-deduplicating keys + CSR offsets | **Eytzinger / SIMD sorted arrays**, **B-trees / ART**, **`LeMonHash`**, or GPU **`cuco::static_multiset` / `static_multimap`** |
+
+---
+
+## 1. The Build-vs-Probe Amortization Rule ($K^*$)
+
+Whenever keys are discovered **at runtime** rather than compiled offline or memory-mapped from disk, compute the break-even pass count $K^*$ against your fastest open-addressed baseline:
+
+$$
+K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil
+$$
+
+- If $T_{\text{probe, PH}} \ge T_{\text{probe, base}}$ (for example, when keys are dense `[min, max]` integers or probe blocks have extreme temporal locality that keeps a stock hash table in L1 cache), **$K^* = \infty$**—PerfectHash never amortizes.
+- Across measured database and networking workloads:
+  - **GPU `CompactPilot` vs. `cuco::static_map`**: $K^* \approx 24\text{--}800$ full passes over the probe stream depending on stage cardinality, hit rate, and whether the ~2.68 bits/key pilot table fits in GPU shared memory / L2 while `cuco` spills to HBM.
+  - **CPU 50M-key `CompactPilot D32` vs. `absl::flat_hash_map`**: Single-thread setup crosses native `absl::flat_hash_map::find` after $\sim 135\text{M}\text{--}630\text{M}$ total probes (or immediately at **$K^* = 1$** when the `CompactPilot` sidecar is persisted to disk and loaded via `mmap`, dropping $T_{\text{build, reader}}$ to `0`).
+  - **Offline `--FindBestGraph` locality search**: Spending `10 s` searching candidate graphs vs. `9 ms` `FirstGraphWins` yields `3%–13%` faster cache-thrashing or windowed scans, requiring $10^9\text{--}10^{11}$ lookups (such as hot AOT compiler/router binaries or shared libraries) to pay back build CPU time.
+
+## 2. Dense Integer Domains & Closed-Form Formulas
+
+Before reaching for *any* hash function—perfect or open-addressed—check key density:
+
+$$
+\text{Density} = \frac{N}{\max(S) - \min(S) + 1}
+$$
+
+When $\text{Density} \gtrsim 0.10\text{--}0.25$ (or when keys obey a known bit-packing rule such as `(((key >> 5) << 3) | (key & 7)) - 1`), a flat lookup array `Slot = DenseMap[Key - MinKey]` (or `PresenceBitmap` + rank/payload gather) executes zero multiplies, zero pilot lookups, and preserves spatial locality across sequential IDs. Both DuckDB (`perfect_ht_threshold`) and our SQLite benchmarks confirm that direct dense indexing wins both build time and probe time whenever the key range is bounded.
+
+## 3. Miss-Heavy Lookups & Cache-Unconstrained Open Addressing
+
+Why can `absl::flat_hash_map` (SwissTable) or a low-load Robin Hood table beat checked `CompactPilot` when memory is plentiful?
+
+1. **1-load SIMD miss filtering (`H2` control bytes)**: On a miss, SwissTable hashes the key once, loads one 16-byte control group (`_mm_cmpeq_epi8` against 7-bit `H2` tags), and immediately returns `end()` without touching the key/value slot array. Checked `CompactPilot` must read `Pilots[bucket]` **first** to compute `slot`, and then read `OrderedKeys[slot]` (or `Tags[slot]`)—two dependent memory accesses unless the entire `Pilots[]` array stays pinned in L1/L2 cache or batch prefetching (`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` + `Tag8`) overlaps both loads across 32 in-flight keys.
+2. **Low-load single-probe dependent p99**: At load factor `0.24` (`96 MiB` for an options book vs. `23.4 MiB` packed `CompactPilot`), Robin Hood resolves virtually every hit in **1 cache line read**, beating `CompactPilot`'s 2 dependent loads on unbatched pointer-chasing chains (`46.7` vs. `65.6 ns`)—until co-resident workloads squeeze L3 cache below 64 MiB, where `CompactPilot`'s **4.1× smaller footprint** wins tail p99.
+
+## 4. Structural Keys: Hierarchical Prefixes, 3D Space, and Biological $k$-mers
+
+Perfect hashing intentionally destroys input key correlation so edges distribute uniformly. Whenever your query algorithm relies on **structural correlation between neighboring keys**, specialized data structures win:
+
+- **Variable-length CIDR routing (IPv4 / IPv6 LPM)**: Nested prefixes (`/24`, `/48`, `/64`, `/128`) share ancestor paths. Multibit tries (`DIR-24-8`, `8-4-4`, Poptrie) resolve longest-prefix match in 2–4 compact table hops (`6.6×` faster and smaller than `PhPrefix` on RouteViews IPv6 RIBs). Use PerfectHash in networking for **exact** `/128` host tables, 5-tuple flow tables with high hit rates, or fixed-vocabulary protocol tokens.
+- **3D voxel grids & ray marching**: Camera and shadow rays step across adjacent `(x, y, z)` cells within a brick. Hierarchical Morton/Z-order brick trees (OpenVDB, NanoVDB) keep spatially adjacent voxels in the same cache line across all 32 threads of a GPU warp (`up to 3.86×` faster than `Chm01` with an identical coarse occupancy bitmask). Use PerfectHash in game engines for **non-spatial** 128-bit shader permutation (PSO) descriptors and cooked asset GUIDs.
+- **Contiguous genomic $k$-mer spectra**: Adjacent $k$-mers along a unitig overlap by $k-1$ nucleotides. Spectrum-preserving string sets (`SSHash`, `Fulgor`, `SBWT`) super-string those overlaps into `4–12 bits/k-mer`, whereas `CompactPilot` + 64-bit `OrderedKeys` (`~66.7+ bits/key`) targets **arbitrary, non-overlapping 64-bit integer sets** (sparse `(row, col)` matrix coordinates, random 64-bit hashes, distributed object IDs).
+
+## 5. CPU-Only MPHF Trade-Offs (`PtrHash`, `PTHash`, `SIMDRecSplit`, `PHOBIC`)
+
+Even when an MPHF *is* the right abstraction, compare PerfectHash against peer MPHF libraries honestly:
+
+- **Pure-Rust CPU-only codebases (`PtrHash`)**: Under matched 2-stage software prefetching and packed `{Key, Row}` slots at 50M–500M keys, Rust `PtrHash` and PerfectHash `CompactPilot D32` perform in a virtual dead heat on x86-64 and ARM64 (`~9.2–12.4 ns/key` checked DRAM probes). If your stack is 100% Rust on CPU and you do not need order-preserving CHM, C/C++ RawDog JIT, or CUDA GPU construction/probing, `PtrHash` is an idiomatic native Rust choice.
+- **Minimum space near $1.44\text{ bits/key}$ (`SIMDRecSplit`, `PHOBIC`, `PTHash`, `MorphisHash`)**: `CompactPilot` targets fast construction (`170+ Mkeys/s` 64T CPU, `430–950 Mkeys/s` GPU) and fast probes at **~2.65–2.68 bits/key**. If archival index size between `1.56` and `2.10 bits/key` matters more than lookup latency or build throughput, splitting/bijection schemes like `SIMDRecSplit` or `PHOBIC` pack closer to the information-theoretic $1.44\text{ bpk}$ lower bound.
+
+---
+
+## Summary: Where PerfectHash *Does* Uniquely Win
+
+Reach for PerfectHash when your workload matches these strengths:
+
+1. **Sub-nanosecond order-preserving scalar & SIMD lookups (`0.36–0.67 ns/key`)**: `Chm01` (`--UseFastRange` / `And`) maps static keys directly to caller-prescribed `[0, N)` ordinals in two independent loads with **zero** auxiliary `Perm[]` indirection array.
+2. **Zero-compiler `< 60 µs` runtime native codegen (`RawDog` JIT)**: Emits architecture-tuned x86-64 (AVX2/AVX-512) and ARM64 (NEON/SVE2) vector gather and 32-ahead prefetch loops in memory without linking LLVM or spawning `cc`.
+3. **GPU-native MPHF construction & zero-copy SMEM `DeviceView` (`430–950 Mkeys/s` build)**: `PhOnlineJitCreateTableFromDeviceKeys{32,64,128}Ex` builds ~2.68 bits/key `CompactPilot` tables directly on CUDA streams so 32K–400K-key indexes stage inside per-block GPU shared memory (`PerfectHashCudaDeviceView.cuh`).
+4. **Zero-build persistent `mmap` sidecars**: Pre-computed `CompactPilot + OrderedKeys` images beside immutable Parquet/Arrow segments give cold readers instant $O(1)$ exact lookups (`K* = 1`, zero runtime solve or allocation).
+5. **128-bit wide-key downsizing (`PhDownsizeKeys128`) & static BPE tokenizers (`PhPrefix`)**: Hardware-friendly `PEXT` / SVE2 bit-extract and verified 128→32/64 projections for cooked shader PSOs, asset GUIDs, exact `/128` host tables, and `cl100k`/`o200k` vocabulary scanning.

@@ -13,16 +13,19 @@ The PerfectHash Configuration Advisor is designed from the ground up so **AI cod
 
 ## 1. CLI automation (`ph advise --format json`)
 
-Agents with shell access can inspect the full 8-question schema first, or pass partial or complete workload constraints directly:
+Agents with shell access can inspect the full 9-question schema first, test candid SOTA exit-ramps (`--workload-fit`), or pass partial workload constraints directly:
 
 ```bash
-# 1. Inspect every question, valid enum value, pipeline stage, and preset
+# 1. Inspect every question, valid enum value, exit-ramp rule, pipeline stage, and preset
 ph advise --schema
 
 # 2. List all 12 canonical presets as JSON
 ph advise --list-presets --format json
 
-# 3. Query with partial constraints — next_questions tells the agent which axes
+# 3. Candid SOTA fit check: returns fit_verdict="prefer-alternative" and better_alternatives
+ph advise --workload-fit mutable-dynamic --format json
+
+# 4. Query with partial constraints — next_questions tells the agent which axes
 #    remain defaulted if it wants to ask the user a clarifying question!
 ph advise \
   --key-domain u128-wide \
@@ -30,7 +33,7 @@ ph advise \
   --key-count 500000 \
   --format json
 
-# 4. Override a preset with specific target architecture or cardinality
+# 5. Override a preset with specific target architecture or cardinality
 ph advise \
   --preset gpu-columnar-join \
   --key-count 10000000 \
@@ -41,8 +44,9 @@ ph advise \
 
 Every `ph advise --format json` call returns an object with these top-level fields:
 
+- `fit_verdict` (`"recommended"` | `"caution"` | `"prefer-alternative"`) & `better_alternatives` (`[{name, when_to_prefer, reason}]`) — check this first so your agent recommends SwissTable, direct arrays, `cuco::static_map`, multibit tries, NanoVDB, or Binary Fuse filters whenever PerfectHash is not the best tool!
 - `headline`, `summary`, `schema_version`, `preset_id`
-- `answers`: resolved map of all 8 axes (`lifecycle`, `membership`, `key_domain`, `key_count_band`, `priority`, `platform`, `probe_pattern`, `host_language`)
+- `answers`: resolved map of all 9 axes (`workload_fit`, `lifecycle`, `membership`, `key_domain`, `key_count_band`, `priority`, `platform`, `probe_pattern`, `host_language`)
 - `answered_questions` & `next_questions`: explicitly supplied axes vs. defaulted axes (ideal for multi-turn agent clarification loops)
 - `algorithm`, `layout`, `hash_function`, `mask_function`, `bipartite`, `fast_range`, `compact_pilot`, `checked_membership`, `find_best_graph`, `best_coverage_type`
 - `cmake_build_profile`, `use_cuda`, `primary_header`

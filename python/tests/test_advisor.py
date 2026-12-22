@@ -23,7 +23,9 @@ RUNNER = CliRunner()
 def test_catalog_integrates_real_repo_paths_and_hashes() -> None:
     catalog = load_advisor_catalog()
     assert catalog.schema_version == "1.0.0"
-    assert len(catalog.questions) == 8
+    assert len(catalog.questions) == 9
+    assert len(catalog.exit_ramps) == 7
+    assert len(catalog.caution_rules) == 3
     assert len(catalog.presets) >= 12
     assert len(catalog.pipeline_stages) == 6
 
@@ -268,6 +270,36 @@ def test_cli_advise_json_and_schema() -> None:
     assert "## Selected Pipeline" in res_md.stdout
 
 
+def test_workload_fit_exit_ramps_and_cautions() -> None:
+    catalog = load_advisor_catalog()
+    rec_clean = advise_configuration(preset="compiler-keywords")
+    assert rec_clean.fit_verdict == "recommended"
+    assert rec_clean.better_alternatives == []
+
+    for fit_key, rule in catalog.exit_ramps.items():
+        rec_exit = advise_configuration(answers={"workload_fit": fit_key})
+        assert rec_exit.fit_verdict == "prefer-alternative"
+        assert len(rec_exit.better_alternatives) == 1
+        assert rec_exit.better_alternatives[0].name == rule.alternative_name
+        assert rec_exit.relevant_docs[0] == "when-not-to-use.html"
+        assert any(n.code == f"exit-ramp-{fit_key}" for n in rec_exit.notes)
+
+    rec_gpu = advise_configuration(preset="gpu-columnar-join")
+    assert rec_gpu.fit_verdict == "caution"
+    assert "when-not-to-use.html" in rec_gpu.relevant_docs
+    assert any("cuco::static_map" in a.name for a in rec_gpu.better_alternatives)
+
+    rec_kmer = advise_configuration(preset="hpc-kmer-sparse")
+    assert rec_kmer.fit_verdict == "caution"
+    assert any("SSHash" in a.name for a in rec_kmer.better_alternatives)
+
+    res_cli = RUNNER.invoke(
+        app, ["advise", "--workload-fit", "mutable-dynamic", "--format", "markdown"]
+    )
+    assert res_cli.exit_code == 0
+    assert "Candid Fit Assessment: Prefer SOTA Alternative" in res_cli.stdout
+
+
 def test_javascript_engine_matches_python_engine() -> None:
     node = shutil.which("node")
     if node is None:
@@ -336,6 +368,27 @@ def test_javascript_engine_matches_python_engine() -> None:
                 "membership": "checked-exact",
             },
             "key_count": 4096,
+        },
+        *[
+            {"answers": {"workload_fit": wf}, "key_count": 65536}
+            for wf in [
+                "mutable-dynamic",
+                "dense-contiguous",
+                "ephemeral-oneshot",
+                "boolean-filter-only",
+                "cidr-hierarchical-lpm",
+                "spatial-3d-grid",
+                "range-ordered-scan",
+            ]
+        ],
+        {
+            "answers": {
+                "lifecycle": "online-jit",
+                "membership": "checked-exact",
+                "key_domain": "u32-nonzero",
+                "probe_pattern": "single-random",
+            },
+            "key_count": 65536,
         },
     ]
     cases = preset_cases + extra_cases

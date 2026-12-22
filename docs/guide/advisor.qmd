@@ -15,7 +15,7 @@ format:
 
 ::: {.ph-landing}
 
-Walk through the 8 multiple-choice questions below—or pick one of the **12 Workload Presets**—to select the right PerfectHash algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust **Distinct Keys** to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
+Walk through the 9 multiple-choice questions below—starting with an upfront **Workload Fit & Mutability Check** that flags when another SOTA data structure beats PerfectHash—or pick one of the **12 Workload Presets** to select the right algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust **Distinct Keys** to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
 
 ```{=html}
 <div data-ph-advisor></div>

@@ -552,6 +552,17 @@ def advise(
             help="Start from a named workload preset (use --list-presets to inspect).",
         ),
     ] = None,
+    workload_fit: Annotated[
+        str | None,
+        typer.Option(
+            "--workload-fit",
+            help=(
+                "Workload fit check: static-reused, mutable-dynamic, "
+                "dense-contiguous, ephemeral-oneshot, boolean-filter-only, "
+                "cidr-hierarchical-lpm, spatial-3d-grid, or range-ordered-scan."
+            ),
+        ),
+    ] = None,
     lifecycle: Annotated[
         str | None,
         typer.Option(
@@ -670,6 +681,7 @@ def advise(
         raise typer.Exit()
 
     raw_answers = {
+        "workload_fit": workload_fit,
         "lifecycle": lifecycle,
         "membership": membership,
         "key_domain": key_domain,

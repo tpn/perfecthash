@@ -88,4 +88,11 @@ When benchmarking GPU perfect hashing against open-addressed GPU hash tables on 
 - **`examples/cpp-console-cuco-static-map-bench`**: Standalone `cuco::static_map<uint64_t, uint32_t>` benchmark reading the exact same `.keys` and probe files (`-DCUCO_ROOT=/path/to/cuCollections`).
 - **`examples/cpp-console-cuco-static-multiset-bench`**: Standalone `cuco::static_multiset<uint64_t>` benchmark modeling duplicate-preserving `cudf`-style join substrates.
 
-See [CUDA GPU Solving & Lookup](cuda-gpu.qmd) and [Exact Membership](checked-lookups.qmd) for full API details.
+See [CUDA GPU Solving & Lookup](cuda-gpu.qmd), [Exact Membership](checked-lookups.qmd), and [When Not to Use PerfectHash](when-not-to-use.qmd) for full API and crossover details.
+
+::: {.callout-warning}
+## When Another SOTA Database Structure Wins
+- **Dense `[min, max]` or invertible stride keys**: Always check key range density first. A direct-addressed array (`key - min` + bitmap, as in DuckDB's `perfect_ht_threshold`) or closed-form bit formula ran **6.4× faster** than GPU `CompactPilot` on 60M probes and won both build and probe in SQLite dense dimension tests.
+- **One-shot ad-hoc joins & low reuse ($K < K^*$)**: `cuco::static_map` builds 1.5M GPU keys in `< 1 ms`, and stock DuckDB hash joins win single-pass ad-hoc CPU queries (or high-temporal-locality repeated key blocks). Dynamic PerfectHash joins pay off only when a dimension index is reused across $K^* \approx 24\text{--}800$ probe passes—or persisted once at segment-write time via zero-build `mmap` ($K^* = 1$).
+- **1-to-many duplicate build keys**: PerfectHash requires distinct build keys; use `cuco::static_multiset` / `cuco::static_multimap` unless deduplicating into unique keys + CSR row-offset arrays amortizes across many queries.
+:::

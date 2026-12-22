@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 AdvisorQuestionId = Literal[
+    "workload_fit",
     "lifecycle",
     "membership",
     "key_domain",
@@ -20,6 +21,7 @@ AdvisorQuestionId = Literal[
 ]
 
 QUESTION_ORDER: tuple[AdvisorQuestionId, ...] = (
+    "workload_fit",
     "lifecycle",
     "membership",
     "key_domain",
@@ -29,6 +31,8 @@ QUESTION_ORDER: tuple[AdvisorQuestionId, ...] = (
     "probe_pattern",
     "host_language",
 )
+
+FitVerdict = Literal["recommended", "caution", "prefer-alternative"]
 
 
 class PipelineNode(BaseModel):
@@ -81,6 +85,23 @@ class AdvisorPreset(BaseModel):
     answers: dict[AdvisorQuestionId, str]
 
 
+class ExitRampRule(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    headline_prefix: str
+    alternative_name: str
+    when_to_prefer: str
+    reason: str
+
+
+class AlternativeApproach(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    when_to_prefer: str
+    reason: str
+
+
 class AdvisorCatalog(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -88,6 +109,8 @@ class AdvisorCatalog(BaseModel):
     title: str
     summary: str
     pipeline_stages: list[PipelineStage]
+    exit_ramps: dict[str, ExitRampRule] = Field(default_factory=dict)
+    caution_rules: dict[str, AlternativeApproach] = Field(default_factory=dict)
     questions: list[AdvisorQuestion]
     presets: list[AdvisorPreset]
 
@@ -130,6 +153,8 @@ class AdvisorRecommendation(BaseModel):
 
     schema_version: str
     preset_id: str | None = None
+    fit_verdict: FitVerdict = "recommended"
+    better_alternatives: list[AlternativeApproach] = Field(default_factory=list)
     headline: str
     summary: str
     answers: dict[AdvisorQuestionId, str]
@@ -345,6 +370,7 @@ def advise_configuration(
         )
         effective_count = band_choice.default_count or 31016
 
+    workload_fit = resolved["workload_fit"]
     lifecycle = resolved["lifecycle"]
     membership = resolved["membership"]
     key_domain = resolved["key_domain"]
@@ -807,6 +833,53 @@ def advise_configuration(
         if selected_preset.example_path not in examples:
             examples.insert(0, selected_preset.example_path)
 
+    fit_verdict: FitVerdict = "recommended"
+    better_alternatives: list[AlternativeApproach] = []
+    if workload_fit != "static-reused" and workload_fit in catalog.exit_ramps:
+        ramp = catalog.exit_ramps[workload_fit]
+        fit_verdict = "prefer-alternative"
+        better_alternatives.append(
+            AlternativeApproach(
+                name=ramp.alternative_name,
+                when_to_prefer=ramp.when_to_prefer,
+                reason=ramp.reason,
+            )
+        )
+        notes.insert(
+            0,
+            AdvisorNote(
+                severity="warning",
+                code=f"exit-ramp-{workload_fit}",
+                message=(
+                    f"{ramp.headline_prefix}: {ramp.reason} "
+                    f"Recommended alternative: {ramp.alternative_name}."
+                ),
+            ),
+        )
+        docs.insert(0, "when-not-to-use.html")
+    else:
+        if is_cuda and lifecycle != "persistent-mmap":
+            rule = catalog.caution_rules.get("gpu-amortization")
+            if rule is not None:
+                better_alternatives.append(rule)
+        if (
+            not is_cuda
+            and checked
+            and probe_pattern == "single-random"
+            and lifecycle == "online-jit"
+            and not is_string
+        ):
+            rule = catalog.caution_rules.get("cpu-miss-dependent")
+            if rule is not None:
+                better_alternatives.append(rule)
+        if key_domain == "u64-dense" and effective_count >= 10_000_000:
+            rule = catalog.caution_rules.get("genomics-spss")
+            if rule is not None:
+                better_alternatives.append(rule)
+        if better_alternatives:
+            fit_verdict = "caution"
+            docs.append("when-not-to-use.html")
+
     docs = list(dict.fromkeys(docs))
     examples = list(dict.fromkeys(examples))
 
@@ -863,17 +936,32 @@ def advise_configuration(
         )
     )
     check_label = "Exact Membership" if checked else "Pure Unchecked Index"
-    headline = f"{mode_badge} ({check_label})"
+    base_headline = f"{mode_badge} ({check_label})"
     total_str = _format_bytes(selected_fp.total_bytes)
-    summary = (
+    base_summary = (
         f"Recommended for {effective_count:,} keys ({key_domain}): "
         f"{selected_fp.index_bits_per_key:.2f} index bits/key "
         f"({total_str} total incl. verification, {selected_fp.cache_tier})."
     )
+    if fit_verdict == "prefer-alternative" and workload_fit in catalog.exit_ramps:
+        ramp = catalog.exit_ramps[workload_fit]
+        headline = f"{ramp.headline_prefix} (Fallback: {base_headline})"
+        summary = (
+            f"SOTA Exit-Ramp: prefer {ramp.alternative_name}. "
+            f"If your keys can be frozen/persisted instead, fallback PerfectHash "
+            f"sizing for {effective_count:,} keys ({key_domain}) is "
+            f"{selected_fp.index_bits_per_key:.2f} index bits/key "
+            f"({total_str} total, {selected_fp.cache_tier})."
+        )
+    else:
+        headline = base_headline
+        summary = base_summary
 
     return AdvisorRecommendation(
         schema_version=catalog.schema_version,
         preset_id=selected_preset.id if selected_preset is not None else None,
+        fit_verdict=fit_verdict,
+        better_alternatives=better_alternatives,
         headline=headline,
         summary=summary,
         answers=resolved,
@@ -1239,17 +1327,39 @@ def format_recommendation_markdown(rec: AdvisorRecommendation) -> str:
         f"# {rec.headline}",
         "",
         rec.summary,
-        "",
-        "## Selected Pipeline",
-        f"- **Algorithm / Layout**: `{rec.algorithm}` (`{rec.layout}`)",
-        f"- **Hash / Mask**: `{rec.hash_function}` / `{rec.mask_function}`{mode_flag}",
-        f"- **Membership**: `{member_desc}`",
-        f"- **CMake Profile**: `-DPERFECTHASH_BUILD_PROFILE={rec.cmake_build_profile}`"
-        f"{cuda_flag}",
-        f"- **Primary Header**: `{rec.primary_header}`",
-        "",
-        "## Why This Configuration",
     ]
+    if rec.better_alternatives:
+        heading = (
+            "## Candid Fit Assessment: Prefer SOTA Alternative"
+            if rec.fit_verdict == "prefer-alternative"
+            else "## SOTA Crossover & Trade-Off Check"
+        )
+        lines.extend(["", heading])
+        for alt in rec.better_alternatives:
+            lines.append(f"- **Alternative**: `{alt.name}`")
+            lines.append(f"  - *When to prefer*: {alt.when_to_prefer}")
+            lines.append(f"  - *Why*: {alt.reason}")
+    lines.extend(
+        [
+            "",
+            "## Selected Pipeline",
+            f"- **Fit Verdict**: `{rec.fit_verdict}`",
+            f"- **Algorithm / Layout**: `{rec.algorithm}` (`{rec.layout}`)",
+            (
+                f"- **Hash / Mask**: `{rec.hash_function}` / "
+                f"`{rec.mask_function}`{mode_flag}"
+            ),
+            f"- **Membership**: `{member_desc}`",
+            (
+                "- **CMake Profile**: "
+                f"`-DPERFECTHASH_BUILD_PROFILE={rec.cmake_build_profile}`"
+                f"{cuda_flag}"
+            ),
+            f"- **Primary Header**: `{rec.primary_header}`",
+            "",
+            "## Why This Configuration",
+        ]
+    )
     for item in rec.rationale:
         lines.append(f"- {item}")
     if rec.notes:

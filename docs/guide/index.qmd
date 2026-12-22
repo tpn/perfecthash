@@ -138,7 +138,7 @@ PerfectHashCreate keys/HologramWorld-31016.keys out \
 </div>
 
 <h2 class="ph-section-heading">Jump straight to your workload</h2>
-<p class="ph-section-sub">Not sure which mode fits best? Walk through the <a href="advisor.html">8-step Configuration Advisor</a> or pick a guide below.</p>
+<p class="ph-section-sub">Not sure which mode fits best—or whether another data structure beats PerfectHash for your case? Walk through the <a href="advisor.html">9-step Configuration Advisor</a> or pick a guide below.</p>
 
 <div class="ph-card-grid ph-card-grid-3">
   <a class="ph-feature-card" href="algorithms.html">
@@ -194,6 +194,17 @@ PerfectHashCreate keys/HologramWorld-31016.keys out \
     </div>
     <span class="ph-card-meta">Networking, HFT &amp; FPGA RTL &rarr;</span>
   </a>
+</div>
+
+<div class="ph-candid-strip">
+  <div>
+    <span class="ph-card-kicker">Candid Engineering · SOTA Boundaries</span>
+    <strong>Know when <em>not</em> to use PerfectHash</strong>
+    <p>Mutable keys, dense <code>[min, max]</code> integer IDs, one-shot unpersisted joins, hierarchical IPv6 CIDR LPM, 3D spatial voxel ray marching, and approximate boolean filters are better served by SwissTable, direct arrays, <code>cuco::static_map</code>, multibit tries, NanoVDB/Morton trees, or Binary Fuse filters.</p>
+  </div>
+  <div class="ph-hero-actions">
+    <a class="ph-btn" href="when-not-to-use.html">When Not to Use PerfectHash &rarr;</a>
+  </div>
 </div>
 
 <div class="ph-agent-strip">

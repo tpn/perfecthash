@@ -6,6 +6,8 @@ from .advisor import (
     AdvisorPreset,
     AdvisorQuestion,
     AdvisorRecommendation,
+    AlternativeApproach,
+    ExitRampRule,
     advise_configuration,
     load_advisor_catalog,
 )
@@ -24,7 +26,9 @@ __all__ = [
     "AdvisorPreset",
     "AdvisorQuestion",
     "AdvisorRecommendation",
+    "AlternativeApproach",
     "BuildTableOptions",
+    "ExitRampRule",
     "GoodHashFunction",
     "Table",
     "TableAlgorithm",

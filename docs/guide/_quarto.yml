@@ -61,6 +61,8 @@ website:
           contents:
             - text: "Algorithms & Table Layouts"
               href: algorithms.qmd
+            - text: "When Not to Use PerfectHash"
+              href: when-not-to-use.qmd
             - text: "Hash Functions & Seeds"
               href: hash-functions.qmd
             - text: "Key Widths & Downsizing"

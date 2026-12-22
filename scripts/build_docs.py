@@ -89,6 +89,11 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             GUIDE_DIR / "algorithms.qmd",
         ),
         (
+            "when-not-to-use.html",
+            "When Not to Use PerfectHash & SOTA Alternatives",
+            GUIDE_DIR / "when-not-to-use.qmd",
+        ),
+        (
             "hash-functions.html",
             "Curated Hash Functions and Odd Seed Rules",
             GUIDE_DIR / "hash-functions.qmd",
@@ -182,7 +187,8 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
         "## Machine-Readable Agent Endpoints",
         (
             f"- [Advisor Schema & Decision Tree JSON]({base}/advisor-schema.json): "
-            "Full 8-question decision tree, pipeline stages, and 12 presets."
+            "Full 9-question decision tree, SOTA exit-ramps, pipeline stages, "
+            "and 12 presets."
         ),
         (
             f"- [Preset Recommendations JSON]({base}/advisor-presets.json): "
@@ -198,6 +204,12 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
         ),
         "",
         "## Task Router & 6-Stage Architecture",
+        (
+            "- Candid fit & SOTA exit-ramps (mutable sets, dense IDs, one-shot "
+            "joins, IPv6 CIDR LPM, 3D voxels, boolean filters): "
+            "`ph advise --workload-fit ...` "
+            f"([When Not to Use PerfectHash]({base}/when-not-to-use.html))"
+        ),
         (
             "- Ahead-of-time C/C++17/Rust/binary/RTL codegen: "
             "`PerfectHashCreate` / `ph create` "
@@ -395,6 +407,7 @@ def check_site(output_dir: Path) -> None:
         "quickstart.html",
         "advisor.html",
         "algorithms.html",
+        "when-not-to-use.html",
         "hash-functions.html",
         "key-widths.html",
         "checked-lookups.html",
@@ -432,8 +445,8 @@ def check_site(output_dir: Path) -> None:
     presets = json.loads(
         (output_abs / "advisor-presets.json").read_text(encoding="utf-8")
     )
-    if len(schema.get("questions", [])) != 8:
-        raise RuntimeError("advisor-schema.json does not contain 8 questions.")
+    if len(schema.get("questions", [])) != 9:
+        raise RuntimeError("advisor-schema.json does not contain 9 questions.")
     if len(presets.get("presets", [])) < 12:
         raise RuntimeError(
             "advisor-presets.json has fewer than 12 preset recommendations."

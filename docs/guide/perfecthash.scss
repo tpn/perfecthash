@@ -379,8 +379,28 @@ html[data-bs-theme="dark"] .ph-card-meta {
   color: var(--phl-accent);
 }
 
+.ph-candid-strip {
+  margin-top: 2rem;
+  padding: 1.1rem 1.25rem;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.08);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ph-candid-strip p {
+  margin: 0.3rem 0 0;
+  font-size: 0.88rem;
+  color: var(--phl-muted);
+  max-width: 54rem;
+}
+
 .ph-agent-strip {
-  margin-top: 2.25rem;
+  margin-top: 1rem;
   padding: 1.1rem 1.25rem;
   border-radius: 10px;
   border: 1px solid var(--phl-accent);
