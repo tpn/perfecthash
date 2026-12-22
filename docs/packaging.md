@@ -107,8 +107,9 @@ Behavior:
 
 - `publish-testpypi` runs for release tags and for manual `workflow_dispatch`
   runs of the `full` profile.
-- Manual `workflow_dispatch` TestPyPI runs should provide an explicit unique
-  release version input.
+- Manual builds require an explicit version (`vX.Y.Z` or `X.Y.Z`) so native
+  archives and wheels share the same staging directory. Use a unique version
+  for TestPyPI.
 - `publish-pypi` runs only for release tags, and only after `publish-testpypi`
   succeeds.
 - Both jobs publish bundled wheels only.

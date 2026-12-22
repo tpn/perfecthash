@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (tag pushes use the tag; set explicitly for workflow_dispatch)"
-        required: false
+        description: "Release version for this manual build (vX.Y.Z or X.Y.Z)"
+        required: true
         type: string
       profile:
         description: "Build profile"

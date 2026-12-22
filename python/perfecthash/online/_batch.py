@@ -89,11 +89,16 @@ def _coerce_key_array(
             isinstance(keys, memoryview)
             and keys.ndim == 1
             and keys.c_contiguous
-            and keys.format in ("b", "B", "@b", "@B")
+            and keys.itemsize == 1
+            and keys.format.lstrip("@=<>!") in ("b", "B")
         )
     ):
         view = _uint_view(keys, width)
     else:
+        if isinstance(keys, memoryview):
+            # Python cannot iterate prefixed ctypes formats such as <B.
+            # A one-byte element has no byte order. Preserve its signedness.
+            keys = keys.cast("b" if keys.format.endswith("b") else "B")
         maximum = (1 << (8 * width)) - 1
         name = f"uint{8 * width}"
         # One extra key proves the output is too short, even for an

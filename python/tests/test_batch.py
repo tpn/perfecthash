@@ -228,15 +228,25 @@ def test_invalid_output_does_not_consume_keys(exact: bool) -> None:
         memoryview(bytes(range(1, 34))),
         memoryview(bytes(range(1, 34))).cast("@b"),
         memoryview(bytes(range(1, 34))).cast("@B"),
+        memoryview((ctypes.c_ubyte * 33)(*range(1, 34))),
+        memoryview((ctypes.c_byte * 33)(*range(1, 34))),
     ],
 )
 def test_byte_iterables(keys: bytes | bytearray | array[int] | memoryview) -> None:
     with build_rawdog_table(keys, GoodHashFunction.MultiplyShiftR) as rawdog:
-        assert rawdog.index_many(keys) == [rawdog.index(k) for k in keys]
+        assert rawdog.index_many(keys) == [rawdog.index(k) for k in range(1, 34)]
     with build_table(keys, preserve_order=True) as table:
         assert table.index_many(keys) == list(range(len(keys)))
         require_exact()
         assert table.lookup_exact_many(keys) == list(range(len(keys)))
+
+
+def test_signed_byte_view_range() -> None:
+    with (
+        build_table(range(1, 34)) as table,
+        pytest.raises(ValueError, match="out of uint32 range"),
+    ):
+        table.index_many(memoryview((ctypes.c_byte * 1)(-1)))
 
 
 def test_rawdog_batch() -> None:
