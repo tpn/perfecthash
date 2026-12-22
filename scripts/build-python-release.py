@@ -116,11 +116,17 @@ def smoke_test_wheel(
         )
         ph_exe = venv_dir / ("Scripts/ph.exe" if sys.platform == "win32" else "bin/ph")
 
+        excluded = {
+            "PYTHONHOME",
+            "PYTHONOPTIMIZE",
+            "PYTHONPATH",
+            "CONDA_PREFIX",
+            "LD_LIBRARY_PATH",
+        }
         smoke_env = {
             key: value
             for key, value in os.environ.items()
-            if not key.startswith(("PERFECTHASH_", "DYLD_"))
-            and key not in {"PYTHONPATH", "CONDA_PREFIX", "LD_LIBRARY_PATH"}
+            if key not in excluded and not key.startswith(("PERFECTHASH_", "DYLD_"))
         }
 
         def smoke(*args: str | Path) -> None:

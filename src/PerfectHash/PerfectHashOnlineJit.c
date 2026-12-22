@@ -5200,8 +5200,13 @@ PhOnlineJitPrepareExactEntries(
     PPH_ONLINE_JIT_ENTRY32 Packed32 = Entries;
     PPH_ONLINE_JIT_ENTRY64 Packed64 = Entries;
 
-    if (!Table || !Keys || !Entries || Table->Count128 ||
-        (KeySizeInBytes != sizeof(*Keys32) &&
+    if (!Table || !Keys || !Entries) {
+        return E_INVALIDARG;
+    }
+    if (Table->Count128) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    if ((KeySizeInBytes != sizeof(*Keys32) &&
          KeySizeInBytes != sizeof(*Keys64)) ||
         NumberOfKeys > SIZE_MAX / (KeySizeInBytes * 2)) {
         return E_INVALIDARG;
@@ -5213,6 +5218,11 @@ PhOnlineJitPrepareExactEntries(
     if (Info.NumberOfKeys != NumberOfKeys ||
         Info.OriginalKeySizeInBytes != KeySizeInBytes) {
         return E_INVALIDARG;
+    }
+
+    Result = PhLookupBatch(Table, NULL, 0, KeySizeInBytes, NULL, NULL);
+    if (FAILED(Result)) {
+        return Result;
     }
 
     //

@@ -1324,6 +1324,10 @@ TEST(PerfectHashOnlineJitTests, WideKeyMembership) {
                 PH_E_NOT_IMPLEMENTED);
       EXPECT_EQ(PhOnlineJitLookupExact64(created, nullptr, 0, nullptr, nullptr),
                 PH_E_NOT_IMPLEMENTED);
+      std::vector<PH_ONLINE_JIT_ENTRY64> prepared(keys.size());
+      EXPECT_EQ(PhOnlineJitPrepareExactEntries(created, keys.data(), keys.size(),
+                                               sizeof(uint64_t), prepared.data()),
+                PH_E_NOT_IMPLEMENTED);
       ASSERT_EQ(PhOnlineJitGetDownsizePlan128(created, &plan), S_OK);
       ASSERT_EQ(plan.OutputBits, pilot ? 64u : 32u);
       if (family == &one_hot) {
