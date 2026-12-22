@@ -202,7 +202,6 @@ Return Value:
     PPERFECT_HASH_KEYS Keys = NULL;
     PPERFECT_HASH_TABLE Table = NULL;
     PPERFECT_HASH_CONTEXT Context = NULL;
-    BOOLEAN TlsContextSet = FALSE;
     BOOLEAN AllocatorOverrideSet = FALSE;
     BOOLEAN PrevDisableGlobalAllocator = FALSE;
     PALLOCATOR PrevAllocator = NULL;
@@ -300,6 +299,8 @@ Return Value:
 
     //
     // Establish TLS context early so we can honor an allocator override.
+    // From here on, clear our stack context on every exit, including
+    // failures before the solver context has been created.
     //
 
     TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
@@ -416,7 +417,6 @@ Return Value:
     }
 
     TlsContext->Context = Context;
-    TlsContextSet = TRUE;
 
     //
     // Load keys from the in-memory array.
@@ -472,10 +472,7 @@ Return Value:
         AllocatorOverrideSet = FALSE;
     }
 
-    if (TlsContextSet) {
-        PerfectHashTlsClearContextIfActive(&LocalTlsContext);
-        TlsContextSet = FALSE;
-    }
+    PerfectHashTlsClearContextIfActive(&LocalTlsContext);
 
     //
     // Table creation has dropped its references to Keys and Context.
@@ -497,10 +494,7 @@ Error:
         AllocatorOverrideSet = FALSE;
     }
 
-    if (TlsContextSet) {
-        PerfectHashTlsClearContextIfActive(&LocalTlsContext);
-        TlsContextSet = FALSE;
-    }
+    PerfectHashTlsClearContextIfActive(&LocalTlsContext);
 
     RELEASE(Table);
     RELEASE(Keys);

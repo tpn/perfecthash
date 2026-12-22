@@ -1370,11 +1370,23 @@ PhPilotThreadProc(
         }
         Generation = Shared->Generation;
         Phase = Shared->Phase;
-        PH_PILOT_UNLOCK(Shared);
-
         if (!Phase) {
-            break;
+            PVOID Scratch = Task->SortedHx;
+
+            //
+            // Acknowledge shutdown under the lock. After unlocking, the
+            // worker must never touch the caller's stack, even if a join
+            // fails. Only the private scratch allocation remains.
+            //
+
+            if (--Shared->Pending == 0u) {
+                PH_PILOT_WAKE_CALLER(Shared);
+            }
+            PH_PILOT_UNLOCK(Shared);
+            PhPilotFreeAligned(Scratch);
+            return 0;
         }
+        PH_PILOT_UNLOCK(Shared);
         Phase(Task);
 
         PH_PILOT_LOCK(Shared);
@@ -1382,9 +1394,6 @@ PhPilotThreadProc(
             PH_PILOT_WAKE_CALLER(Shared);
         }
     }
-
-    PhPilotFreeAligned(Task->SortedHx);
-    return 0;
 }
 
 static
@@ -1711,6 +1720,9 @@ PhPilotStartPool(
         PPH_PILOT_THREAD_TASK Task = &Tasks[ThreadIndex];
 #ifdef PH_WINDOWS
         HANDLE Thread;
+#else
+        pthread_attr_t Attributes;
+        int Status;
 #endif
 
         Task->Shared = Shared;
@@ -1733,10 +1745,24 @@ PhPilotStartPool(
         }
         Shared->Threads[ThreadIndex - 1u] = Thread;
 #else
-        if (pthread_create(&Shared->Threads[ThreadIndex - 1u],
-                           NULL,
-                           PhPilotThreadProc,
-                           Task) != 0) {
+        //
+        // The host's default pthread attributes can request detached
+        // threads. Only start workers we can join before returning.
+        //
+
+        if (pthread_attr_init(&Attributes) != 0) {
+            break;
+        }
+        Status = pthread_attr_setdetachstate(&Attributes,
+                                             PTHREAD_CREATE_JOINABLE);
+        if (!Status) {
+            Status = pthread_create(&Shared->Threads[ThreadIndex - 1u],
+                                    &Attributes,
+                                    PhPilotThreadProc,
+                                    Task);
+        }
+        pthread_attr_destroy(&Attributes);
+        if (Status) {
             break;
         }
 #endif
@@ -1758,7 +1784,7 @@ PhPilotStartPool(
 }
 
 static
-VOID
+HRESULT
 PhPilotStopPool(
     _Inout_ PPH_PILOT_THREAD_TASK Caller,
     _In_ uint32_t RequestedThreads
@@ -1766,21 +1792,43 @@ PhPilotStopPool(
 {
     PPH_PILOT_BUILD_SHARED Shared = Caller->Shared;
     const uint32_t Spawned = Shared->ThreadCount - 1u;
+    HRESULT Result = S_OK;
     uint32_t Index;
 
     PhPilotRunParallelPhase(Caller, NULL);
 #ifdef PH_WINDOWS
     UNREFERENCED_PARAMETER(RequestedThreads);
     if (Spawned > 0u) {
-        WaitForMultipleObjects(Spawned, Shared->Threads, TRUE, INFINITE);
+        if (WaitForMultipleObjects(Spawned,
+                                   Shared->Threads,
+                                   TRUE,
+                                   INFINITE) == WAIT_FAILED) {
+            Result = E_FAIL;
+        }
         for (Index = 0u; Index < Spawned; Index++) {
             CloseHandle(Shared->Threads[Index]);
         }
     }
 #else
     for (Index = 0u; Index < Spawned; Index++) {
-        pthread_join(Shared->Threads[Index], NULL);
+        if (pthread_join(Shared->Threads[Index], NULL) != 0) {
+            Result = E_FAIL;
+        }
     }
+#endif
+    if (FAILED(Result)) {
+        //
+        // A failed wait does not establish the worker's lifetime. Wait
+        // for every worker to relinquish the stack and shared locks.
+        //
+
+        PH_PILOT_LOCK(Shared);
+        while (Shared->Pending != 0u) {
+            PH_PILOT_WAIT(Shared, Done);
+        }
+        PH_PILOT_UNLOCK(Shared);
+    }
+#ifndef PH_WINDOWS
     if (RequestedThreads > 1u) {
         pthread_cond_destroy(&Shared->Done);
         pthread_cond_destroy(&Shared->Work);
@@ -1788,6 +1836,7 @@ PhPilotStopPool(
     }
 #endif
     PhPilotFreeAligned(Caller->SortedHx);
+    return Result;
 }
 
 static
@@ -2144,7 +2193,10 @@ PhPilotMphfCreateInternal(
         }
     }
 
-    PhPilotStopPool(Tasks, ThreadCount);
+    if (FAILED(PhPilotStopPool(Tasks, ThreadCount))) {
+        Result = E_FAIL;
+        goto Error;
+    }
     if (Result == S_FALSE) {
         Result = PhPilotDiagnoseFailure<KeyType>(&Shared);
     }

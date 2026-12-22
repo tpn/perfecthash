@@ -78,22 +78,9 @@ set_property(SOURCE "${PH_SOURCE}/src/PerfectHash/_pow.c"
              TARGET_DIRECTORY PerfectHashOnlineCoreStatic
              APPEND PROPERTY COMPILE_DEFINITIONS scalbn=PerfectHashRustScalbn)
 
-# CHM installs stack-local TLS before allocating its components. Arm
-# both cleanup paths at installation so failures during setup cannot
-# leave the calling thread pointing into the returned stack frame.
 set(create_source "${PH_SOURCE}/src/PerfectHash/PerfectHashOnlineCreate.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${create_source}")
 file(READ "${create_source}" create)
-set(install_tls "TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);")
-set(arm_cleanup "TlsContextSet = TRUE;")
-string(FIND "${create}" "${install_tls}" install_pos)
-string(FIND "${create}" "${arm_cleanup}" arm_pos)
-if(NOT "PerfectHashOnlineCreate.c" IN_LIST sources OR
-   install_pos LESS 0 OR arm_pos LESS install_pos)
-    message(FATAL_ERROR "Cannot identify OnlineCore TLS setup")
-endif()
-string(REPLACE "${arm_cleanup}" "" create "${create}")
-string(REPLACE "${install_tls}" "${install_tls}\n    ${arm_cleanup}" create "${create}")
 string(REPLACE "#include \"stdafx.h\"" "#include <PerfectHash/stdafx.h>" create "${create}")
 
 # Parallel CHM callbacks race on the winning graph, coverage and context
@@ -103,7 +90,8 @@ string(FIND "${create}" "        ULONG MaximumConcurrency = 0;" first)
 string(FIND "${create}" "    Result = Online->Vtbl->CreateInstance(Online,
                                           NULL,
                                           &IID_PERFECT_HASH_TABLE," last)
-if(first LESS 0 OR last LESS_EQUAL first)
+if(NOT "PerfectHashOnlineCreate.c" IN_LIST sources OR
+   first LESS 0 OR last LESS_EQUAL first)
     message(FATAL_ERROR "Cannot identify the CHM concurrency configuration")
 endif()
 string(SUBSTRING "${create}" 0 ${first} prefix)
@@ -238,8 +226,8 @@ if(WIN32)
     list(APPEND sources "${rtl_dir}/PagesRust.c")
 
     # PH_ONLINE_ONLY forces NoFileIo on every solve. Avoid allocating an
-    # unused file pool (and one worker per CPU) that Windows rundown never
-    # closes. Priority setters still need an initialized callback environment.
+    # unused file pool and one worker per CPU. Priority setters still
+    # need an initialized callback environment.
     file(READ "${rtl_dir}/PerfectHashContext.c" context)
     # Reserve no workers on the main pool until OnlineCreateRust.c calls
     # SetMaximumConcurrency. Leave that setter and both helper pools intact.
@@ -292,63 +280,6 @@ if(WIN32)
 endif()
 
 if(UNIX)
-    # CompactPilot has a separate worker pool. A host can default to
-    # detached threads. Require joinable workers before dispatch and
-    # successful joins before destroying the shared locks and storage.
-    # Keep the language and per-source flags selected by OnlineCore.
-    set(pilot_name PilotMphf.c)
-    if("PilotMphf.cpp" IN_LIST sources)
-        set(pilot_name PilotMphf.cpp)
-    endif()
-    set(pilot_source "${PH_SOURCE}/src/PerfectHash/${pilot_name}")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pilot_source}")
-    file(READ "${pilot_source}" pilot)
-    set(start_worker [=[        if (pthread_create(&Shared->Threads[ThreadIndex - 1u],
-                           NULL,
-                           PhPilotThreadProc,
-                           Task) != 0) {
-            break;
-        }]=])
-    set(join_worker "pthread_join(Shared->Threads[Index], NULL);")
-    string(FIND "${pilot}" "${start_worker}" start_pos)
-    string(FIND "${pilot}" "${join_worker}" join_pos)
-    if(NOT pilot_name IN_LIST sources OR start_pos LESS 0 OR join_pos LESS start_pos)
-        message(FATAL_ERROR "Cannot identify CompactPilot worker lifetime")
-    endif()
-    string(REPLACE "${start_worker}" [=[        {
-            pthread_attr_t Attributes;
-            int Result;
-
-            if (pthread_attr_init(&Attributes) != 0) {
-                break;
-            }
-            Result = pthread_attr_setdetachstate(&Attributes,
-                                                 PTHREAD_CREATE_JOINABLE);
-            if (!Result) {
-                Result = pthread_create(&Shared->Threads[ThreadIndex - 1u],
-                                        &Attributes,
-                                        PhPilotThreadProc,
-                                        Task);
-            }
-            pthread_attr_destroy(&Attributes);
-            if (Result) {
-                break;
-            }
-        }]=] pilot "${pilot}")
-    string(REPLACE "${join_worker}" [=[if (pthread_join(Shared->Threads[Index], NULL) != 0) {
-            abort();
-        }]=] pilot "${pilot}")
-    set(pilot_copy "${CMAKE_CURRENT_BINARY_DIR}/Rust${pilot_name}")
-    file(CONFIGURE OUTPUT "${pilot_copy}" CONTENT "@pilot@" @ONLY)
-    get_source_file_property(pilot_options "${pilot_source}"
-        TARGET_DIRECTORY PerfectHashOnlineCoreStatic COMPILE_OPTIONS)
-    if(pilot_options)
-        set_property(SOURCE "${pilot_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
-                     PROPERTY COMPILE_OPTIONS "${pilot_options}")
-    endif()
-    list(REMOVE_ITEM sources "${pilot_name}")
-    list(APPEND sources "${pilot_copy}")
-
     # Reuse the static library's per-thread pointer on Unix. The
     # compatibility constructor would allocate a process-wide pthread
     # key and call exit() on failure, before the host enters main.
@@ -396,7 +327,7 @@ if(UNIX)
     string(SUBSTRING "${compat}" ${last} -1 suffix)
     set(compat_copy "${CMAKE_CURRENT_BINARY_DIR}/CompatRust.c")
     file(CONFIGURE OUTPUT "${compat_copy}" CONTENT "@prefix@@suffix@" @ONLY)
-    set_property(SOURCE "${compat_copy}" "${tls_copy}" "${pilot_copy}"
+    set_property(SOURCE "${compat_copy}" "${tls_copy}"
                  TARGET_DIRECTORY PerfectHashOnlineCoreStatic
                  APPEND PROPERTY INCLUDE_DIRECTORIES "${PH_SOURCE}/src/PerfectHash")
     list(REMOVE_ITEM sources PerfectHashCompat.c)

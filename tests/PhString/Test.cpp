@@ -20,6 +20,12 @@ Abstract:
 #include <random>
 #include <stdexcept>
 #include <string>
+#if defined(PH_STRING_TEST_DETACHED) && defined(__GLIBC__) && defined(_GNU_SOURCE)
+#if __GLIBC_PREREQ(2, 18)
+#include <pthread.h>
+#define PH_STRING_CHANGE_THREAD_DEFAULTS
+#endif
+#endif
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/mman.h>
 #include <unistd.h>
@@ -175,6 +181,18 @@ int main() try
         Window.back()[30] = char(I);
     }
     Test(Window);
+#ifdef PH_STRING_CHANGE_THREAD_DEFAULTS
+    // Run last. Only this test process changes the pthread defaults.
+    pthread_attr_t Attributes;
+    Check(!pthread_attr_init(&Attributes));
+    Check(!pthread_attr_setdetachstate(&Attributes, PTHREAD_CREATE_DETACHED));
+    Check(!pthread_setattr_default_np(&Attributes));
+    Check(!pthread_attr_destroy(&Attributes));
+    PhString Detached({"alpha", "alphabet"});
+    Check(!Detached.UsesChm());
+    Check(Detached.Find("alpha") == 0 && Detached.Find("beta") == PhString::Miss);
+    Check(Detached.Shortest("alphabet") == 0 && Detached.Longest("alphabet") == 1);
+#endif
     return 0;
 } catch (const std::exception &Error) {
     std::fprintf(stderr, "%s\n", Error.what());

@@ -87,8 +87,9 @@ jobs:
           linker_flags="-Wl,-rpath-link,$(dirname "$cxx_runtime")"
           configs=(Release)
           if [[ "${{ matrix.sdk_profile }}" == online-rawdog-jit ]]; then
-            # Install both before linking either client. Debug iterators
-            # give PhString a different std::vector ABI on libstdc++.
+            # Only PhString has per-configuration archives on Linux.
+            # Debug iterators change its std::vector ABI on libstdc++.
+            # The C libraries use the last installed configuration.
             configs+=(Debug)
           fi
           options=(-G "Ninja Multi-Config" -DCMAKE_CXX_FLAGS_DEBUG=-D_GLIBCXX_DEBUG
@@ -102,6 +103,12 @@ jobs:
             micromamba run -n "${{ matrix.env_name }}" cmake --build "$sdk" --config "$config" --parallel
             micromamba run -n "${{ matrix.env_name }}" cmake --install "$sdk" --config "$config"
           done
+          micromamba run -n "${{ matrix.env_name }}" cmake -E rename "$prefix" "$prefix-relocated"
+          prefix="$prefix-relocated"
+          if [[ "${{ matrix.sdk_profile }}" == online-rawdog-jit ]]; then
+            # Also require an optimized client to select Release over Debug.
+            configs+=(RelWithDebInfo)
+          fi
           for c_only in ON OFF; do
             micromamba run -n "${{ matrix.env_name }}" cmake "${options[@]}" -S tests/installed-sdk \
               -DPH_SDK_C_ONLY="$c_only" -B "$client-$c_only" -DCMAKE_PREFIX_PATH="$prefix"

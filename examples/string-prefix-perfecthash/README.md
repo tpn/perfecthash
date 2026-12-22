@@ -24,7 +24,11 @@ ctest --test-dir build-strings -C Release --output-on-failure
 ## Consume the installed library
 
 Use the same SDK for headers, archives and the online core shared library.
-PhString installs a separate archive for each configuration. Match the
+PhString installs a separate archive for each configuration. Outside
+MSVC, the archive stays in `<libdir>/PhString/<config>/`, for example
+`lib/PhString/Release/libPhString.a` with the default Release build.
+Use that directory when linking the archive manually and pass
+`-pthread` on Linux. Match the
 C++ standard library ABI in the archive and client, including iterator
 debug settings such as `_GLIBCXX_DEBUG`. On MSVC, also match the runtime
 and install each configuration you consume. For a Release-only installation
@@ -74,8 +78,10 @@ C constructor. Finish all reads before destruction.
 Each populated length selects up to eight offsets from its first and last
 128 bytes by minimizing remaining equal pairs on up to 512 samples. A
 shared XorShiftMultiplyRX graph indexes distinct 32-bit projections. A sorted
-range resolves projection aliases. If the bounded graph search exhausts
-its budget, lookup binary-searches the sorted codes. Every candidate
+range resolves projection aliases. Lookup binary-searches the sorted
+codes if graph search exhausts its budget or the host has set glibc's
+thread defaults to detached. The solver requires joinable workers.
+Keep process-wide thread defaults stable during construction. Every candidate
 needs exact verification. A hit can read the entire key. The benchmark
 requires a solved graph and exits before running controls if the search
 budget is exhausted.

@@ -1106,6 +1106,25 @@ Return Value:
     }
 
     //
+    // Even an in-memory CHM build reserves workers in the file pool.
+    // Release its work object before closing the pool.
+    //
+
+    if (Context->FileCleanupGroup) {
+        CloseThreadpoolCleanupGroupMembers(Context->FileCleanupGroup,
+                                           TRUE,
+                                           NULL);
+        Context->FileWork = NULL;
+        CloseThreadpoolCleanupGroup(Context->FileCleanupGroup);
+        Context->FileCleanupGroup = NULL;
+    }
+
+    if (Context->FileThreadpool) {
+        CloseThreadpool(Context->FileThreadpool);
+        Context->FileThreadpool = NULL;
+    }
+
+    //
     // The Finished and Error threadpools do not have a cleanup group associated
     // with them, so we can close their work items directly, if applicable.
     //
