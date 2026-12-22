@@ -441,14 +441,14 @@ PhChm01HashPair64(
             U1 = RotateRight32(U1, Hash->Shift1);
             U2 = RotateRight32(U2, Hash->Shift2);
         }
-        Pair.LowPart = PhFastRange32(U1, Table->HashModulus);
-        Pair.HighPart = Table->HashModulus +
-                        PhFastRange32(U2, Table->HashMask);
+        Pair.LowPart = PhFastRange32(U1, Table->Bank1Elements);
+        Pair.HighPart = Table->Bank1Elements +
+                        PhFastRange32(U2, Table->Bank2Elements);
     } else {
         Pair.LowPart = (U1 >> Hash->Shift1) & Hash->Mask;
         Pair.HighPart = (U2 >> Hash->Shift2) & Hash->Mask;
         if (Table->State.UsingBipartite) {
-            Pair.HighPart += Table->HashModulus;
+            Pair.HighPart += Table->Bank1Elements;
         }
     }
 

@@ -140,9 +140,9 @@ Return Value:
     }
 
     OUTPUT_RAW("#define BANK1_ELEMENTS ");
-    OUTPUT_INT(Table->HashModulus);
+    OUTPUT_INT(Table->Bank1Elements);
     OUTPUT_RAW("u\n#define BANK2_ELEMENTS ");
-    OUTPUT_INT(Fast ? Table->HashMask : Table->HashMask + 1u);
+    OUTPUT_INT(Fast ? Table->Bank2Elements : Table->Bank1Elements);
     OUTPUT_RAW("u\n#define INDEX_MASK ");
     OUTPUT_HEX(Table->IndexMask);
     OUTPUT_RAW("u\n\n");

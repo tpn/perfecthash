@@ -159,8 +159,8 @@ OutputCompiledIndexMacros(
         OUTPUT_RAW("ULL\n");
     }
 
-    Bank1 = Table->HashModulus;
-    Bank2 = Table->State.UsingFastRange ? Table->HashMask : Bank1;
+    Bank1 = Table->Bank1Elements;
+    Bank2 = Table->State.UsingFastRange ? Table->Bank2Elements : Bank1;
     OUTPUT_RAW("\n#define ");
     OUTPUT_STRING(Upper);
     OUTPUT_RAW("_HASH_MASK 0x");
