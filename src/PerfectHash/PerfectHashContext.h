@@ -1748,8 +1748,14 @@ GraphHasSolutionLimit(
     _In_ PPERFECT_HASH_CONTEXT Context
     )
 {
+    //
+    // A fixed budget overrides the solution count only in ranked
+    // searches. Both NoBestCoverage paths stop at the requested
+    // solution count even when given a fixed budget.
+    //
+
     return (Context->TargetNumberOfSolutions &&
-            !Context->FixedAttempts &&
+            (!Context->FixedAttempts || !FindBestMemoryCoverage(Context)) &&
             GraphRetainsCpuWinner(Context));
 }
 

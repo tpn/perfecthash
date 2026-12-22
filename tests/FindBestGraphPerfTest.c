@@ -587,18 +587,24 @@ RequestResizeAfterWinner(
     Context->State.UserRequestedResize = TRUE;
 
     //
-    // Admit a peer immediately before a console stop.  Its ordinal
-    // remains valid, but a retry after the stop gets no ticket.
+    // Pause two peers after reservation but before publication. The
+    // console must include both draws even if the first resumes late.
     //
 
     Previous = Context->Attempts;
-    if (PhReserveProjectedAttempt(Context) != (ULONGLONG)Previous + 1) {
+    if (PhCompareExchangeAttempt(&Context->AttemptCursor,
+                                 Previous + 1,
+                                 Previous) != Previous ||
+        PhCompareExchangeAttempt(&Context->AttemptCursor,
+                                 Previous + 2,
+                                 Previous + 1) != Previous + 1) {
         return E_UNEXPECTED;
     }
     PerfectHashContextEndSolveTimers(Context);
     EndCounter = Context->SolveEndCounter;
+    PhPublishAttempt(Context, Previous + 1);
     if (StopSolving(Context) || PhReserveProjectedAttempt(Context) ||
-        Context->Attempts != Previous + 1 ||
+        Context->Attempts != Previous + 2 ||
         Context->SolveEndCounter.QuadPart != EndCounter.QuadPart) {
         return E_UNEXPECTED;
     }
@@ -618,7 +624,7 @@ RequestResizeAfterWinner(
     if (WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) !=
             WAIT_OBJECT_0 ||
         PhReserveProjectedAttempt(Context) ||
-        Context->Attempts != Previous + 1 ||
+        Context->Attempts != Previous + 2 ||
         Context->SolveEndCounter.QuadPart != EndCounter.QuadPart ||
         !Context->SolveEndCounter.QuadPart ||
         !Context->SolveElapsedMicroseconds.QuadPart) {
@@ -1065,9 +1071,17 @@ Search(
                              2.0 : 0.0;
         Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
         Params[8].AsULong = (Solve == SolveAtBarrier) ? 1 : 2;
-    } else if (Solve == SolveAtThreshold) {
+        if (Geometry->Fallback && Solve == SolveAtBarrier) {
+            //
+            // Below the ranking threshold, the solution cap still
+            // applies when a fixed draw budget is specified.
+            //
+
+            Params[5].Id = TableCreateParameterFixedAttemptsId;
+        }
+    } else if (Solve == SolveAtThreshold && !Geometry->Fallback) {
         //
-        // A single solution must not close the fixed budget.
+        // Ranked fixed budgets ignore a solution cap.
         //
 
         Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
@@ -1076,7 +1090,7 @@ Search(
                (Type == BestCoverageTypeHighestRankId ||
                 Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId)) {
         //
-        // A fixed budget takes precedence over a solution limit.
+        // A ranked fixed budget takes precedence over a solution limit.
         //
 
         Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
