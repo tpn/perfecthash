@@ -7,7 +7,6 @@ import os
 from array import array
 from unittest.mock import Mock
 
-import numpy as np
 import pytest
 
 from perfecthash import GoodHashFunction, build_table
@@ -65,6 +64,7 @@ def test_single_native_call_without_copies(
     bits: int, compact_pilot: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     require_exact(bits)
+    np = pytest.importorskip("numpy")
     keys = np.arange(1, 8196, 2, dtype=np.uint32 if bits == 32 else np.uint64)
     out = np.empty(keys.size, dtype=np.uint32)
     with build_jit_table(
@@ -125,6 +125,7 @@ def test_pilot_deep_prefetch_flag(
 def test_batch_buffers_and_lifetime(exact: bool) -> None:
     if exact:
         require_exact()
+    np = pytest.importorskip("numpy")
     keys = np.arange(1, 9, dtype=np.uint32)
     with build_table(keys) as table:
         query = table.lookup_exact_many if exact else table.index_many
@@ -225,6 +226,8 @@ def test_invalid_output_does_not_consume_keys(exact: bool) -> None:
         bytearray(range(1, 34)),
         array("B", range(1, 34)),
         memoryview(bytes(range(1, 34))),
+        memoryview(bytes(range(1, 34))).cast("@b"),
+        memoryview(bytes(range(1, 34))).cast("@B"),
     ],
 )
 def test_byte_iterables(keys: bytes | bytearray | array[int] | memoryview) -> None:

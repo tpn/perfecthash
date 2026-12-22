@@ -139,8 +139,10 @@ with build_table(keys, preserve_order=True) as table:
 
 Both methods return a list by default. Pass a writable uint32 buffer
 as `out=` to reuse storage and avoid creating Python integers. The method
-returns that same buffer and writes only the first `len(probes)` slots.
-`index_into(keys, out)` returns the number written.
+returns that same buffer and writes one slot per key, leaving any extra
+capacity untouched. For a raw PyArrow input, the key count is the buffer
+size in bytes divided by `key_size_bytes`. `index_into(keys, out)` returns
+the number written.
 
 - Use aligned, one-dimensional, contiguous, native-endian unsigned buffers.
   Examples include `array("I")`, `memoryview` and NumPy `uint32` arrays.
@@ -150,7 +152,8 @@ returns that same buffer and writes only the first `len(probes)` slots.
 - Read-only inputs work. Keep buffers separate and stable during the call.
   Finish all queries before closing the table. Other integer iterables are
   validated and packed once. For compatibility, each element of a `bytes`,
-  `bytearray`, byte-sized `array` or byte-sized `memoryview` input is one key.
+  `bytearray`, byte-sized integer `array` or contiguous 1-D `memoryview`
+  of signed or unsigned bytes is one key.
   NumPy and PyArrow are optional.
 - Slots are table indexes. Chm01 with `preserve_order=True` returns input
   positions. CompactPilot assigns its own permutation. Chm01 requires

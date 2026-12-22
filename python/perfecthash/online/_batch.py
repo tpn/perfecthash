@@ -89,7 +89,7 @@ def _coerce_key_array(
             isinstance(keys, memoryview)
             and keys.ndim == 1
             and keys.c_contiguous
-            and keys.format in ("b", "B")
+            and keys.format in ("b", "B", "@b", "@B")
         )
     ):
         view = _uint_view(keys, width)
