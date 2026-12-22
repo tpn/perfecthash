@@ -288,6 +288,22 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
             }
         }
     }
+    if external && os == "linux" && arch == "x86_64" && archives.len() > 1 {
+        // Prefer an installed pair. Among unpaired archives favour an
+        // SDK built without NASM over one referencing the assembly page
+        // routines. This is only a tie-breaker, never a reason to reject
+        // a standalone archive (which may contain its own definitions).
+        archives.sort_by_cached_key(|(dir, root)| {
+            if find_asm(dir, asm, *root).is_some() {
+                return 0;
+            }
+            let symbol = b"RtlCopyPages_AVX2";
+            match std::fs::read(dir.join(archive)) {
+                Ok(data) if !data.windows(symbol.len()).any(|part| part == symbol) => 1,
+                _ => 2,
+            }
+        });
+    }
     let mut missing_asm = false;
     for (subdir, root) in archives {
         let import = if windows && external {

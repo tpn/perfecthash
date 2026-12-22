@@ -138,6 +138,27 @@ jobs:
           cp "$multiarch/libPerfectHashOnlineCore.a" "$mixed/"
           cp "$shared" "$PERFECTHASH_PREFIX/lib/"
           check_shared
+
+          # With no shared library available, prefer a complete archive pair.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/paired"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib64"
+          mkdir -p "$PERFECTHASH_PREFIX/lib64"
+          cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+          cp -r "$RUNNER_TEMP/alternate/lib64/." "$PERFECTHASH_PREFIX/lib64/"
+          mkdir "$PERFECTHASH_PREFIX/lib"
+          cp -r "$mixed" "$PERFECTHASH_PREFIX/lib/"
+          cargo +stable test -p perfecthash --test tables
+
+          # Start with only lib, then add a preferred shared library in lib64.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/reverse"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib64"
+          mkdir -p "$PERFECTHASH_PREFIX/lib"
+          cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+          cp -r "$RUNNER_TEMP/alternate/lib64/." "$PERFECTHASH_PREFIX/lib/"
+          cargo +stable test -p perfecthash --test tables
+          mkdir "$PERFECTHASH_PREFIX/lib64"
+          cp "$shared" "$PERFECTHASH_PREFIX/lib64/"
+          check_shared
       - name: Test a static SDK without assembly
         if: matrix.os == 'ubuntu-24.04-arm' || runner.os == 'macOS'
         run: |

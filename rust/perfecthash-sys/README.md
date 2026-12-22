@@ -37,7 +37,8 @@ a library to such a tree, use `cargo clean -p perfecthash-sys` to repeat
 discovery.
 
 On Unix, a shared library in any eligible SDK directory takes precedence
-over static archives. Use `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR`
+over static archives. On Linux x86-64, when multiple static archives
+are available, discovery prefers one with its assembly companion. Use `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR`
 to point to a separate static installation.
 
 For an external static Unix SDK, set `CXXSTDLIB` to its C++ runtime
