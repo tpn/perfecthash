@@ -245,9 +245,14 @@ CompletePerfectHashTableInitialization(
     Table->IndexImplString = NULL;
 
     if (Table->Keys && Table->Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
-        Table->IndexImplString = (Table->State.UsingFastRange ?
-                                  Native64FastRangeIndexImplString :
-                                  Native64IndexImplString);
+        if (Table->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            MaskFunctionId == PerfectHashAndMaskFunctionId &&
+            (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
+             HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId)) {
+            Table->IndexImplString = (Table->State.UsingFastRange ?
+                                      Native64FastRangeIndexImplString :
+                                      Native64IndexImplString);
+        }
         return;
     }
 

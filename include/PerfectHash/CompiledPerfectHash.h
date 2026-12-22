@@ -507,6 +507,8 @@ Return Value:
 typedef COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT
       *PCOMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT;
 
+#endif // #ifndef CPH_INDEX_ONLY
+
 //
 // Typedefs of methods for testing and benchmarking.
 //
@@ -534,6 +536,8 @@ Return Value:
 
 --*/
 typedef TEST_COMPILED_PERFECT_HASH_TABLE *PTEST_COMPILED_PERFECT_HASH_TABLE;
+
+#ifndef CPH_INDEX_ONLY
 
 typedef
 ULONG

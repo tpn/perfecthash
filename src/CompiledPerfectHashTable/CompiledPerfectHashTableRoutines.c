@@ -45,6 +45,8 @@ DECLARE_INTERLOCKED_INCREMENT_ROUTINE()
     return New;
 }
 
+#endif // CPH_INDEX_ONLY
+
 #ifdef CPH_HAS_KEYS
 DECLARE_INDEX_BSEARCH_ROUTINE()
 {
@@ -83,6 +85,4 @@ DECLARE_INDEX_BSEARCH_ROUTINE()
 
     return (CPHINDEX)-1;
 }
-#endif
-
 #endif

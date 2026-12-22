@@ -265,6 +265,38 @@ with tempfile.TemporaryDirectory() as tmp:
               "--GraphImpl=1", "--AttemptsBeforeTableResize=64",
               "--Rng=Philox43210", "--RngSeed=2", hash_name=name)
 
+    # The final even factor discards all variable bits of the shifted
+    # odd product. The first leg also always leaves the high bit alone.
+    mixed = root / "Mixed.txt"
+    mixed.write_text("0x8000\n")
+    solve(create, mixed, root / "mixed-factors", "--NoFileIo",
+          "--Seeds=0x10001,0,0x011000,0,0x20000", "--FixedAttempts=1",
+          hash_name="MultiplyXorShiftMultiplyRX", expected_draws=(1, 1))
+
+    for name in ("Mulshrolate4RX", "MultiplyXorShiftMultiplyRX"):
+        flags = ("--NoFileIo", "--Seeds=0,0,0x010100,0x20000,0x20000",
+                 "--MaxNumberOfTableResizes=0")
+        solve(create, mixed, root / f"even-{name}", *flags, "--FixedAttempts=1",
+              hash_name=name, expected_draws=(1, 1))
+        solve(create, mixed, root / f"even-raw-{name}", *flags,
+              "--DisableOddSeeds", "--GraphImpl=1", "--Rng=Philox43210",
+              "--RngSeed=2", "--AttemptsBeforeTableResize=64", hash_name=name)
+
+    # Rotating either product right by one and multiplying by eight
+    # discards every set bit, regardless of the initial factor.
+    mixed.write_text("0x40000000\n")
+    solve(create, mixed, root / "erased-products", "--NoFileIo",
+          "--Seeds=0,0,0x010100,8,8", "--FixedAttempts=1",
+          hash_name="Mulshrolate4RX", expected_draws=(1, 1))
+
+    # Key 0x55555555 loops. Both other keys have the same two initial
+    # products, so variable edges still collide even in disjoint banks.
+    mixed.write_text("1\n0x55555555\n0x80000001\n")
+    solve(create, mixed, root / "mixed-collision", "--NoFileIo",
+          "--Seeds=2,2,0x020200", "--GraphImpl=1",
+          "--AttemptsBeforeTableResize=2", "--MaxNumberOfTableResizes=0",
+          hash_name="MultiplyXorShiftMultiplyRX", expected_error=0x60040082)
+
     # Before the first raw draw, the free XOR shift cannot be zero.
     normalized = root / "Normalized.8.keys"
     normalized.write_bytes(struct.pack("<QQ", 0xffffffff3fffffff,
@@ -712,7 +744,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (native, ["--KeySizeInBytes=8", "--DisableImplicitKeyDownsizing"]),
     ):
         for limit, budget in (("MaxAttempts", 1), ("FixedAttempts", 2)):
-            layout = [] if source == unchecked else ["--Bipartite"]
+            layout = [] if source == unchecked else ["--UseBipartiteGraph"]
             solve(create, source, root / f"{source.stem}-{limit}", *flags,
                   "--NoFileIo", *layout, "--Seeds=1048577,1048577",
                   f"--{limit}={budget}", hash_name="MultiplyShiftRX",

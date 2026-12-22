@@ -163,15 +163,19 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
           "--NoFileIo", error=PH_E_TEXT_KEY_OVERFLOW, error_file="B.tXt")
 
     # A.txt and A.TXT can coexist only on case-sensitive filesystems.
-    for first, second in (("A.txt", "A.TXT"), ("My-File.txt", "My_File.txt"),
-                          ("Other-File.txt", "other_file.TXT")):
-        directory = root / first
+    for index, (first, second) in enumerate((
+        ("A.txt", "A.TXT"),
+        ("My-File.txt", "My_File.txt"),
+        ("Other-File.txt", "other_file.TXT"),
+        ("\u6f22-A.txt", "\u6f22_A.txt"),
+    )):
+        directory = root / f"collision-{index}"
         directory.mkdir()
         (directory / first).write_text("1\n2\n3\n")
         if (directory / second).exists():
             continue
         (directory / second).write_text("2\n4\n6\n8\n")
-        output = root / f"conflict-{first}"
+        output = root / f"conflict-{index}"
         solve(bulk, directory, output, "--TextKeys",
               error=PH_E_DUPLICATE_DETECTED, error_file=second)
         if any(output.iterdir()):

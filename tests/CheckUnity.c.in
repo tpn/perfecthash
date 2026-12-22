@@ -9,9 +9,48 @@ Module Name:
 
 Abstract:
 
-    Exercise the standalone API from a caller without the built-in selftest.
+    Exercise standalone and index-only APIs from external callers.
 
 --*/
+
+#ifdef CHECK_INDEX_ONLY
+
+#include "@PROJECT_NAME@.h"
+
+#if !defined(CPH_INDEX_ONLY) || !defined(CPH_HAS_KEYS)
+#error Expected an index-only table with keys
+#endif
+
+int
+main(void)
+{
+    PCOMPILED_PERFECT_HASH_TABLE_INDEX IndexBsearch;
+    CPHINDEX Index;
+    CPHKEY Key;
+
+    IndexBsearch = CompiledPerfectHash_@PROJECT_NAME@_IndexBsearch;
+
+    for (Index = 0; Index < NUMBER_OF_KEYS; Index++) {
+        Key = KEYS[Index];
+        if (IndexBsearch(Key) != Index) {
+            return 1;
+        }
+
+        //
+        // The downsized fixture uses bits 0 through 61. Keep the low
+        // word intact to catch accidental truncation on a miss.
+        //
+
+        Key ^= 1ULL << 62;
+        if (IndexBsearch(Key) != (CPHINDEX)-1) {
+            return 2;
+        }
+    }
+
+    return 0;
+}
+
+#else
 
 #include "@PROJECT_NAME@_Unity.c"
 
@@ -47,3 +86,5 @@ main(void)
 
     return 0;
 }
+
+#endif

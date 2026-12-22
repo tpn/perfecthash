@@ -176,19 +176,21 @@ PrepareCMakeListsTextFileChm01(
     // BenchmarkFull executable.
     //
 
-    OUTPUT_RAW("add_executable(BenchmarkFull_");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("\n");
-    OUTPUT_FILE4("_Support.c");
-    OUTPUT_FILE4("_Keys.c");
-    OUTPUT_FILE4("_BenchmarkFull.c");
-    OUTPUT_FILE4("_BenchmarkFullExe.c");
-    OUTPUT_RAW(")\n\n");
-    OUTPUT_RAW("target_link_libraries(BenchmarkFull_");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("\n    ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("\n)\n\n");
+    if (!IsIndexOnly(Table)) {
+        OUTPUT_RAW("add_executable(BenchmarkFull_");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("\n");
+        OUTPUT_FILE4("_Support.c");
+        OUTPUT_FILE4("_Keys.c");
+        OUTPUT_FILE4("_BenchmarkFull.c");
+        OUTPUT_FILE4("_BenchmarkFullExe.c");
+        OUTPUT_RAW(")\n\n");
+        OUTPUT_RAW("target_link_libraries(BenchmarkFull_");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("\n    ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("\n)\n\n");
+    }
 
     //
     // C++ unity build.

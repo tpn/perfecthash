@@ -51,9 +51,11 @@ Return Value:
 {
     CPHINDEX Index;
     CPHKEY Key;
+#ifndef CPH_INDEX_ONLY
     CPHKEY Rotated;
     CPHVALUE Value;
     CPHVALUE Previous;
+#endif
     ULONG NumberOfErrors = 0;
     const CPHKEY *Source;
 #ifdef CPH_HAS_KEYS
@@ -83,6 +85,7 @@ Return Value:
     ASSERT(INDEX_BSEARCH_ROUTINE(0) == ZeroIndex);
 #endif
 
+#ifndef CPH_INDEX_ONLY
     Key = *KEYS;
 
     //
@@ -183,6 +186,8 @@ Return Value:
         ASSERT(Value == 0);
 
     }
+
+#endif // CPH_INDEX_ONLY
 
     //
     // We're finished!  Return the number of errors.

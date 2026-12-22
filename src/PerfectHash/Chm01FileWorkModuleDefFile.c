@@ -62,9 +62,11 @@ PrepareModuleDefFileChm01(
     OUTPUT_RAW("\n")
 
     WRITE_PH_EXPORT(TableData);
-    WRITE_PH_EXPORT(TableValues);
-    WRITE_PH_EXPORT(NumberOfTableValues);
-    WRITE_PH_EXPORT(TableValueSizeInBytes);
+    if (!IsIndexOnly(Table)) {
+        WRITE_PH_EXPORT(TableValues);
+        WRITE_PH_EXPORT(NumberOfTableValues);
+        WRITE_PH_EXPORT(TableValueSizeInBytes);
+    }
 
     WRITE_PH_EXPORT(Seeds);
     WRITE_PH_EXPORT(NumberOfSeeds);
@@ -93,10 +95,12 @@ PrepareModuleDefFileChm01(
     if (IncludeKeys) {
         WRITE_CPH_EXPORT(IndexBsearch);
     }
-    WRITE_CPH_EXPORT(Insert);
-    WRITE_CPH_EXPORT(Lookup);
-    WRITE_CPH_EXPORT(Delete);
-    WRITE_CPH_EXPORT(InterlockedIncrement);
+    if (!IsIndexOnly(Table)) {
+        WRITE_CPH_EXPORT(Insert);
+        WRITE_CPH_EXPORT(Lookup);
+        WRITE_CPH_EXPORT(Delete);
+        WRITE_CPH_EXPORT(InterlockedIncrement);
+    }
 
     //
     // Aliases for the table-related exports.
@@ -112,9 +116,11 @@ PrepareModuleDefFileChm01(
     OUTPUT_RAW("\n")
 
     WRITE_PH_EXPORT_ALIAS(TableData);
-    WRITE_PH_EXPORT_ALIAS(TableValues);
-    WRITE_PH_EXPORT_ALIAS(NumberOfTableValues);
-    WRITE_PH_EXPORT_ALIAS(TableValueSizeInBytes);
+    if (!IsIndexOnly(Table)) {
+        WRITE_PH_EXPORT_ALIAS(TableValues);
+        WRITE_PH_EXPORT_ALIAS(NumberOfTableValues);
+        WRITE_PH_EXPORT_ALIAS(TableValueSizeInBytes);
+    }
 
     WRITE_PH_EXPORT_ALIAS(Seeds);
     WRITE_PH_EXPORT_ALIAS(NumberOfSeeds);
@@ -145,10 +151,12 @@ PrepareModuleDefFileChm01(
     if (IncludeKeys) {
         WRITE_CPH_EXPORT_ALIAS(IndexBsearch);
     }
-    WRITE_CPH_EXPORT_ALIAS(Insert);
-    WRITE_CPH_EXPORT_ALIAS(Lookup);
-    WRITE_CPH_EXPORT_ALIAS(Delete);
-    WRITE_CPH_EXPORT_ALIAS(InterlockedIncrement);
+    if (!IsIndexOnly(Table)) {
+        WRITE_CPH_EXPORT_ALIAS(Insert);
+        WRITE_CPH_EXPORT_ALIAS(Lookup);
+        WRITE_CPH_EXPORT_ALIAS(Delete);
+        WRITE_CPH_EXPORT_ALIAS(InterlockedIncrement);
+    }
 
     //
     // Finish up.

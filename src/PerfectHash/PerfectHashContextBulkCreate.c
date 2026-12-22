@@ -333,6 +333,39 @@ CompareTextKeysStems(
 }
 
 //
+// Windows supplies UTF-16 names. The POSIX compatibility layer widens
+// the original filename bytes individually, so narrow them back.
+//
+
+static
+PCHAR
+AppendBulkKeysPath(
+    _In_z_ PWSTR Path,
+    _Out_writes_bytes_(Limit - Output) PCHAR Output,
+    _In_ PCHAR Limit
+    )
+{
+#ifdef PH_WINDOWS
+    INT Bytes;
+
+    Bytes = WideCharToMultiByte(CP_UTF8,
+                                0,
+                                Path,
+                                (INT)wcslen(Path),
+                                Output,
+                                (INT)(Limit - Output),
+                                NULL,
+                                NULL);
+    Output += Bytes;
+#else
+    if (wcslen(Path) <= (SIZE_T)(Limit - Output)) {
+        OUTPUT_WSTR_FAST(Path);
+    }
+#endif
+    return Output;
+}
+
+//
 // Method implementations.
 //
 
@@ -927,11 +960,14 @@ Return Value:
             if (CompareTextKeysStems(&TextNames[Index - 1],
                                      &TextNames[Index]) == 0) {
                 PCHAR Output = RowBuffer;
+                PCHAR Limit = Output + RowBufferSize - 1;
 
                 OUTPUT_RAW("Conflicting text keys files: ");
-                OUTPUT_WSTR_FAST(TextNames[Index - 1]);
+                Output = AppendBulkKeysPath(TextNames[Index - 1],
+                                            Output,
+                                            Limit - 5);
                 OUTPUT_RAW(" and ");
-                OUTPUT_WSTR_FAST(TextNames[Index]);
+                Output = AppendBulkKeysPath(TextNames[Index], Output, Limit);
                 OUTPUT_CHR('\n');
                 WriteFile(GetStdHandle(STD_ERROR_HANDLE),
                           RowBuffer,
@@ -1103,7 +1139,7 @@ Return Value:
                                   KeySizeInBytes);
 
         if (FAILED(Result)) {
-            ULONG Bytes;
+            PCHAR Output = RowBuffer;
 
             //
             // Reuse the idle CSV buffer to report the failing path without
@@ -1111,28 +1147,14 @@ Return Value:
             //
 
             PH_KEYS_ERROR(PerfectHashKeysLoad, Result);
-#ifdef PH_WINDOWS
-            Bytes = (ULONG)WideCharToMultiByte(CP_UTF8,
-                                                0,
-                                                KeysPathString.Buffer,
-                                                (INT)(Length / sizeof(WCHAR)),
-                                                RowBuffer,
-                                                (INT)RowBufferSize - 1,
-                                                NULL,
-                                                NULL);
-#else
-            Bytes = (ULONG)(Length / sizeof(WCHAR));
-            if (Bytes < RowBufferSize) {
-                PCHAR Output = RowBuffer;
-
-                OUTPUT_UNICODE_STRING_FAST(&KeysPathString);
-            }
-#endif
-            if (Bytes && Bytes < RowBufferSize) {
-                RowBuffer[Bytes++] = '\n';
+            Output = AppendBulkKeysPath(KeysPathString.Buffer,
+                                        Output,
+                                        Output + RowBufferSize - 1);
+            if (Output != RowBuffer) {
+                OUTPUT_CHR('\n');
                 WriteFile(GetStdHandle(STD_ERROR_HANDLE),
                           RowBuffer,
-                          Bytes,
+                          (ULONG)(Output - RowBuffer),
                           &BytesWritten,
                           NULL);
             }

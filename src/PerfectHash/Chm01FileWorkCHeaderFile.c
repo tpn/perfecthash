@@ -162,15 +162,25 @@ OutputCompiledIndexMacros(
             Shift1 = Shift2 = 0;
         }
 
-        OUTPUT_RAW("#define CPH_MULTIPLIER1 0x");
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_MULTIPLIER1 0x");
         OUTPUT_HEX64_RAW(PhChm01NativeMultiplier(Graph->Seeds[0]));
-        OUTPUT_RAW("ULL\n#define CPH_MULTIPLIER2 0x");
+        OUTPUT_RAW("ULL\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_MULTIPLIER2 0x");
         OUTPUT_HEX64_RAW(PhChm01NativeMultiplier(Graph->Seeds[1]));
-        OUTPUT_RAW("ULL\n#define CPH_SHIFT1 ");
+        OUTPUT_RAW("ULL\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SHIFT1 ");
         OUTPUT_INT(Shift1);
-        OUTPUT_RAW("\n#define CPH_SHIFT2 ");
+        OUTPUT_RAW("\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SHIFT2 ");
         OUTPUT_INT(Shift2);
-        OUTPUT_RAW("\n#define CPH_SECOND_OFFSET ");
+        OUTPUT_RAW("\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SECOND_OFFSET ");
         OUTPUT_INT(Table->State.UsingBipartite ? Bank1 : 0);
         OUTPUT_RAW("u\n\n");
     }
@@ -233,6 +243,33 @@ PrepareCHeaderFileChm01(
 
     OUTPUT_INCLUDE_STDAFX_H();
 
+    //
+    // A second generated header can use the same key and value types.
+    // Release the previous table's short names before binding this one.
+    //
+
+    OUTPUT_RAW("#ifdef CPH_DEFINE_TABLE_ROUTINES\n"
+               "#undef CPH_TABLENAME\n"
+               "#undef CPH_TABLENAME_UPPER\n"
+               "#undef CPH_HAS_KEYS\n"
+               "#undef CPH_KEY_ORDER_UNVERIFIED\n"
+               "#undef CPH_DECLARE_INDEX_BSEARCH\n"
+               "#undef CPH_INDEX_BSEARCH_ROUTINE\n"
+               "#undef CPH_INDEX_BSEARCH_INLINE_ROUTINE\n"
+               "#undef INDEX_ROUTINE\n"
+               "#undef INDEX_BSEARCH_ROUTINE\n"
+               "#undef DECLARE_INDEX_ROUTINE\n"
+               "#undef DECLARE_INDEX_BSEARCH_ROUTINE\n"
+               "#undef LOOKUP_ROUTINE\n"
+               "#undef INSERT_ROUTINE\n"
+               "#undef DELETE_ROUTINE\n"
+               "#undef INTERLOCKED_INCREMENT_ROUTINE\n"
+               "#undef DECLARE_LOOKUP_ROUTINE\n"
+               "#undef DECLARE_INSERT_ROUTINE\n"
+               "#undef DECLARE_DELETE_ROUTINE\n"
+               "#undef DECLARE_INTERLOCKED_INCREMENT_ROUTINE\n"
+               "#endif\n\n");
+
     OUTPUT_RAW("#ifndef CPH_TABLENAME\n"
                "#define CPH_TABLENAME ");
     OUTPUT_STRING(Name);
@@ -293,17 +330,19 @@ PrepareCHeaderFileChm01(
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_TableData[];\n");
 
-    OUTPUT_RAW("extern CPHVALUE ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("_TableValues[];\n");
+    if (!IsIndexOnly(Table)) {
+        OUTPUT_RAW("extern CPHVALUE ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("_TableValues[];\n");
 
-    OUTPUT_RAW("extern const ULONG ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("_TableValueSizeInBytes;\n");
+        OUTPUT_RAW("extern const ULONG ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("_TableValueSizeInBytes;\n");
 
-    OUTPUT_RAW("extern const ULONG ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("_NumberOfTableValues;\n\n");
+        OUTPUT_RAW("extern const ULONG ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("_NumberOfTableValues;\n\n");
+    }
 
     OUTPUT_RAW("extern const CPHKEY ");
     OUTPUT_STRING(Name);

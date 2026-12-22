@@ -1187,12 +1187,19 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     add_key_codegen_test(u unsorted MultiplyShiftRX --SkipKeysVerification)
     add_key_codegen_test(b byte MultiplyShiftR --KeySizeInBytes=1)
     add_key_codegen_test(s short MultiplyShiftRX --KeySizeInBytes=2)
-    add_key_codegen_test(d1 downsized MultiplyShiftR --UseFastRange)
-    add_key_codegen_test(d2 downsized MultiplyShiftRX --UseBipartiteGraph)
+    add_key_codegen_test(i downsized MultiplyShiftRX --IndexOnly)
+    # Exercise both disjoint layouts with every 32-bit hash after
+    # projecting sparse 64-bit inputs. Keep output directories short.
+    set(hash_id 0)
+    foreach(hash MultiplyShiftR MultiplyShiftRX Mulshrolate2RX Mulshrolate4RX
+                 XorShiftMultiplyRX MultiplyXorShiftMultiplyRX)
+        math(EXPR hash_id "${hash_id} + 1")
+        add_key_codegen_test(dp${hash_id} downsized ${hash} --UseBipartiteGraph)
+        add_key_codegen_test(df${hash_id} downsized ${hash} --UseFastRange
+                              --DoNotTryUseHash16Impl)
+    endforeach()
     add_key_codegen_test(d3 downsized Mulshrolate2RX --DoNotTryUseHash16Impl)
-    add_key_codegen_test(d4 downsized Mulshrolate4RX --UseFastRange --DoNotTryUseHash16Impl)
     add_key_codegen_test(d5 downsized XorShiftMultiplyRX --KeySizeInBytes=8)
-    add_key_codegen_test(d6 downsized MultiplyXorShiftMultiplyRX --UseBipartiteGraph)
     foreach(id R RX)
         set(hash MultiplyShift${id})
         add_key_codegen_test(n${id} native ${hash} --DisableImplicitKeyDownsizing)

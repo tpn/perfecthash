@@ -33,6 +33,8 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 
 The default output includes `_Unity.c` for the six curated hashes. [Native 64-bit Chm01](key-widths.qmd#sec-native-offline) targets compiled C. In this mode the generator omits the language-specific C++ header, Rust, Python and CUDA outputs, and `--BinaryOnly` is unavailable.
 
+Choose an output mode according to the files you need. `--IndexOnly` affects the multi-file C library. The standalone `_Unity.c` still includes the key array and exact lookup unless you define `CPH_OMIT_KEYS` when compiling it.
+
 | Mode flag | Files written | Use case |
 |---|---|---|
 | *(default full source tree)* | C library/test/benchmark files, C++17 header-only `.hpp`, Rust crate (`Cargo.toml` + `src/lib.rs`), Python module, CUDA `.cu`, `.pht1` binary, `CMakeLists.txt`, `Makefile`, Visual Studio `.vcxproj`, and CSV metrics | Embedding directly into C, C++17, Rust, Python, or CUDA builds |

@@ -187,17 +187,13 @@ PrepareVSSolutionFileChm01(
                "MinimumVisualStudioVersion = " MIN_VS_VERSION "\r\n");
 
     //
-    // If we're in index-only mode, the only projects we write are the Dll and
-    // BenchmarkIndex.  (The others require TableValues[] and Insert, Lookup,
-    // and Delete routines.)  Define a helper macro to detect this condition.
+    // Only the full benchmark requires the value routines.
     //
 
-#define MAYBE_SKIP_PROJECT_FILE()                                          \
-    if (IsIndexOnly(Table)) {                                              \
-        if (ProjectFile->FileId != FileVCProjectDllFileId &&               \
-            ProjectFile->FileId != FileVCProjectBenchmarkIndexExeFileId) { \
-            continue;                                                      \
-        }                                                                  \
+#define MAYBE_SKIP_PROJECT_FILE()                                         \
+    if (IsIndexOnly(Table) &&                                             \
+        ProjectFile->FileId == FileVCProjectBenchmarkFullExeFileId) {     \
+        continue;                                                         \
     }
 
     //

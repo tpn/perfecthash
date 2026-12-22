@@ -28,5 +28,14 @@ foreach(target SelfTest OmitKeys CheckUnity)
         -O3 -Wall -Wextra -Wpedantic -Werror -Werror=declaration-after-statement)
   endif()
 endforeach()
-file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/unity-$<CONFIG>.txt"
-              CONTENT "$<TARGET_FILE:SelfTest>\n$<TARGET_FILE:CheckUnity>\n")
+set(callers "$<TARGET_FILE:SelfTest>\n$<TARGET_FILE:CheckUnity>\n")
+if(TEST_INDEX_ONLY)
+  # Link a separate caller through the generated public header and library.
+  # As in Test_<table>, compile a local copy of the expected keys.
+  add_executable(CheckBsearch "${CMAKE_CURRENT_BINARY_DIR}/CheckUnity.c"
+                 "${PROJECT_NAME}_Keys.c")
+  target_compile_definitions(CheckBsearch PRIVATE CHECK_INDEX_ONLY)
+  target_link_libraries(CheckBsearch PRIVATE ${PROJECT_NAME})
+  string(APPEND callers "$<TARGET_FILE:CheckBsearch>\n")
+endif()
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/unity-$<CONFIG>.txt" CONTENT "${callers}")

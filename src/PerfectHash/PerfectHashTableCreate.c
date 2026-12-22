@@ -202,6 +202,37 @@ PhVariableProductBits(
 }
 
 //
+// A final multiplier with N low zero bits discards the top N bits of
+// its input. Trace the surviving bits back through the rotation or
+// XOR shift. As in PhVariableProductBits, a normalized initial factor
+// also fixes the lowest set bit. Only the highest variable bit matters
+// when comparing the result with a power of two.
+//
+
+static
+ULONG
+PhVariableInitialBits(
+    _In_ ULONG Final,
+    _In_ ULONG Count,
+    _In_ BOOLEAN XorShift,
+    _In_ BOOLEAN NormalizedOnly
+    )
+{
+    ULONG Bits;
+
+    if (!Final || (XorShift && !Count)) {
+        return 0;
+    }
+    Bits = ~0u >> PhTrailingZeros32NonZero(Final);
+    if (XorShift) {
+        Bits |= Bits << Count;
+    } else {
+        Bits = RotateLeft32(Bits, Count);
+    }
+    return NormalizedOnly ? Bits >> 1 : Bits;
+}
+
+//
 // Keep a disjoint set for the vertices fixed by the seed overrides.
 // A cycle in the largest reachable graph survives at smaller sizes
 // as a cycle, parallel edges or a self-loop. Index only the endpoints
@@ -357,7 +388,6 @@ PhSeedsForceCycle(
     BOOLEAN SecondErased = FALSE;
     BOOLEAN FirstPinned = TRUE;
     BOOLEAN SecondPinned = TRUE;
-    BOOLEAN HighBitOnly = FALSE;
     BOOLEAN XorShift;
     ULONG Byte1Choices = 0;
     ULONG Byte2Choices = 0;
@@ -580,41 +610,37 @@ PhSeedsForceCycle(
     }
 
     //
-    // A free initial factor usually leaves the product unknown. On
-    // double-multiply hashes it stays odd through every normalized
-    // draw. The high bit is the only nonzero word fixed by all odd
-    // factors. It forms a complete trailing-zero class on its own.
+    // Use an odd representative only for products whose selected
+    // bits cannot change under any permitted initial multiplier.
     //
 
-    if (Rotate || HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-        FirstFree = (Values[0] == 0);
-        SecondFree = (Values[1] == 0);
-        if ((FirstFree || SecondFree) &&
-            !First && !Second && !Byte2Choices && (Rotate || !Byte1Choices)) {
+    FirstFree = (!FirstErased && !Values[0]);
+    SecondFree = (!SecondErased && !Values[1]);
+    if (FirstFree || SecondFree) {
+        if (TwoMultiplies) {
+            //
+            // With an odd final factor only the high bit alone can
+            // survive every normalized initial draw unchanged. This
+            // singleton cannot make a cycle in disjoint banks. An even
+            // final factor can discard additional variable bits.
+            //
+
+            if ((FirstFree && (Values[3] & 1u)) ||
+                (SecondFree && (Values[4] & 1u))) {
+                if (Split || !NormalizedOnly || !HasCompleteOrbit) {
+                    return FALSE;
+                }
+                TrackEdges = FALSE;
+            }
+        } else if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId ||
+                   (!First && !Second && !Byte2Choices &&
+                    (Rotate || !Byte1Choices))) {
             return FALSE;
         }
-
-        //
-        // Use an odd representative only for products whose selected
-        // bits cannot change under any permitted multiplier.
-        //
-
         if (FirstFree) {
             Values[0] = 1;
         }
         if (SecondFree) {
-            Values[1] = 1;
-        }
-    } else if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
-        if (Split || !NormalizedOnly || !TwoMultiplies || !HasCompleteOrbit) {
-            return FALSE;
-        }
-        HighBitOnly = TRUE;
-        TrackEdges = FALSE;
-        if (!Values[0]) {
-            Values[0] = 1;
-        }
-        if (!Values[1]) {
             Values[1] = 1;
         }
     }
@@ -849,6 +875,23 @@ PhSeedsForceCycle(
                         NormalizedOnly && !Alternate
                     );
                 }
+            } else if (TwoMultiplies) {
+                if (FirstFree) {
+                    VariableBits = PhVariableInitialBits(
+                        Values[3],
+                        (Values[2] >> 8) & 31u,
+                        XorShift,
+                        NormalizedOnly
+                    );
+                }
+                if (SecondFree) {
+                    VariableBits |= PhVariableInitialBits(
+                        Values[4],
+                        (Values[2] >> 16) & 31u,
+                        XorShift,
+                        NormalizedOnly
+                    );
+                }
             }
             if (Native) {
                 PhChm01PrepareHash64(Table, Values, &NativeHash);
@@ -866,13 +909,11 @@ ScanEdges:
                 ULONG Word = (ULONG)Key;
 
                 //
-                // Only 32-bit hashes can set HighBitOnly or leave
-                // a final XOR or rotation multiplier unpinned.
+                // Only 32-bit hashes can leave a final multiplier free.
                 // Native R and RX always consume the entire Key.
                 //
 
                 if ((!Key || Lowest > VariableBits) &&
-                    (!HighBitOnly || Word == 0x80000000u) &&
                     (FirstPinned ||
                      PhFinalProductIsFixed(Word * Values[0],
                                            FirstShift,
@@ -939,6 +980,13 @@ ScanEdges:
                     } else if (!TrackEdges) {
                         Skipped = TRUE;
                     }
+                } else {
+                    //
+                    // Variable endpoints can still coincide for every
+                    // draw. Their absence cannot certify a split.
+                    //
+
+                    Skipped = TRUE;
                 }
                 if (++Index == Keys->NumberOfKeys.LowPart) {
                     Index = 0;
