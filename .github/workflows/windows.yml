@@ -73,10 +73,14 @@ jobs:
             $flat = Get-FileHash "$prefix/bin/PerfectHashOnlineCore.dll"
             $built = Get-FileHash "$sdk/bin/$config/PerfectHashOnlineCore.dll"
             if ($flat.Hash -ne $built.Hash) { throw "Incorrect flat $config runtime" }
+            # A shared C ABI client keeps its own runtime definitions.
+            $other = if ($config -eq 'Release') { 'Debug' } else { 'Release' }
+            $core = "$client-core-$other"
+            cmake --install $sdk --config $config --prefix "$prefix-$config"
+            cmake -S tests/installed-sdk -B $core -G "Ninja Multi-Config" -DPH_SDK_CORE_ONLY=ON "-DCMAKE_PREFIX_PATH=$prefix-$config"
+            cmake --build $core --config $other
+            ctest --test-dir $core -C $other --no-tests=error --output-on-failure
             if ($config -eq 'Release') {
-              # A shared C ABI client can still consume a Release-only SDK.
-              cmake -S examples/cmake-fetchcontent-consumer -B "$client-core" -G "Ninja Multi-Config" -DPERFECTHASH_CONSUMER_USE_FETCHCONTENT=OFF "-DCMAKE_PREFIX_PATH=$prefix"
-              cmake --build "$client-core" --config Debug
               # A static companion requires a matching Debug CRT.
               & {
                 $PSNativeCommandUseErrorActionPreference = $false

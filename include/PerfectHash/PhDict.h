@@ -90,6 +90,11 @@ PhDictOpenFile(
     _Outptr_result_maybenull_ PPH_DICT *DictPointer
     );
 
+//
+// On POSIX an existing destination must be a regular file. Symlinks
+// and other non-regular files cause PH_DICT_IO_ERROR.
+//
+
 int32_t
 PhDictWriteFile(
     _In_ PCPH_DICT Dict,

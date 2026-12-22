@@ -14,5 +14,5 @@ Abstract:
 
 --*/
 
-// A consumer can copy this source and retain the example include path.
+// The forwarding headers require this repository's directory layout.
 #include <PerfectHash/PhString.inc>

@@ -261,8 +261,9 @@ function(perfecthash_apply_common_definitions target)
     target_compile_definitions(
         ${target}
         PUBLIC
-        "$<$<CONFIG:Debug>:_DEBUG>"
-        "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>"
+        # $<CONFIG:Debug> can match a mapped DLL configuration. Compare
+        # the actual consumer configuration for its runtime definitions.
+        "$<IF:$<STREQUAL:$<UPPER_CASE:$<CONFIG>>,DEBUG>,_DEBUG,NDEBUG>"
         "PH_COMPILER_$<UPPER_CASE:$<C_COMPILER_ID>>"
     )
 
