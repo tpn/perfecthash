@@ -1,0 +1,70 @@
+# CLI Flag, Header, and Error Reference {#sec-reference}
+
+This appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes. For definitions of benchmarking metrics (`K*`, `bpk`, `II = 1`), graph/MPHF terminology, and SOTA baseline structures, see **[Glossary & Notation](glossary.qmd)**.
+
+## High-leverage `PerfectHashCreate` / `BulkCreate` flags
+
+| Flag / Parameter | Category | Purpose |
+|---|---|---|
+| `--UseFastRange` (`--FastRange`) | Layout | Lemire non-power-of-two bipartite sizing (~$2.10N$ vertices; `Assigned16` up to 65,536 keys; implies `--UseBipartiteGraph`) |
+| `--UseBipartiteGraph` (`--Bipartite`) | Layout | Disjoint $[0, V/2)$ and $[V/2, V)$ vertex halves; eliminates self-loops and supports literal key `0` |
+| `--GraphImpl=3` | Solver | Fastest SIMD-accelerated CPU graph solver (default `3`; AVX2/AVX-512 on x64, NEON on ARM64) |
+| `--IndexOnly` | Codegen | Emits `CPH_INDEX_ONLY` (omits `Values[]` array and `Insert`/`Lookup`/`Delete` helpers) |
+| `--BinaryOnly` | Output | Writes only `.pht1` + `:Info` metadata stream and CSV row (skips source/build file templates) |
+| `--NoFileIo` | Output | Solves in memory without writing `.pht1` or source files (pair with `--DisableCsvOutputFile` for zero writes) |
+| `--Compile` | Build | Compiles generated C output after creation (or combines with `--Jit` for LLVM JIT benchmarking) |
+| `--KeySizeInBytes=4|8` | Keys | Input `.keys` element width (8-byte / 64-bit files auto-downsize to $\le 32$ bits unless `--DisableImplicitKeyDownsizing` is set) |
+| `--TryInferKeySizeFromKeysFilename` | Keys | Treats `*64.keys` filenames as 64-bit (`KeySizeInBytes=8`) |
+| `--SkipTestAfterCreate` | Create | Skips post-create verification and benchmark pass |
+| `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
+| `--BestCoverageTargetValue=D` | Search | Early-stops `--FindBestGraph` once the target predicate threshold (e.g. `HighestRank` `0.5`) is met |
+| `--MaxNumberOfEqualBestGraphs=N` | Search | Stops `--FindBestGraph` after encountering `N` ties at the current record value |
+| `--MaxSolveTimeInSeconds=S` | Solver | Bounds per-table wall-clock solve time |
+| `--CuConcurrency=N` | CUDA | Mandatory GPU solver worker count for `Chm02` ($1 \le N \le \text{MaximumConcurrency}$) |
+| `--CuDevices=d0[,d1,...]` | CUDA | Explicit CUDA device ordinals for `Chm02` |
+| `--CuAttemptShard=R,W` | CUDA | Deterministic multi-process search sharding: rank `R` of `W` evaluates attempts $1 + R + (L-1)W$ |
+| `--Rng=Philox43210|System` | RNG | Deterministic counter-based `Philox43210` (default; pair with `--RngSeed`) vs. OS entropy `System` |
+| `--DisableOddSeeds` | RNG | Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons |
+
+For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) or use the interactive [CLI Flag Builder](https://perfecthash.trent.me/create/).
+
+## Console output progress legend
+
+When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate` print single-character status markers per table:
+
+| Char | Meaning |
+|---|---|
+| `.` | Table solved and created successfully |
+| `+` | Table resize event occurred (attempt threshold reached at current vertex count) |
+| `x` | Failed to solve within attempt and resize limits |
+| `F` | Target predicate/solution count was not reached within `--FixedAttempts` |
+| `t` | `--MaxSolveTimeInSeconds` timeout reached before solving |
+| `*` / `!` / `L` | Worker scratch allocation failure (`*`), out of memory (`!`), or low-memory ~90% RAM abort (`L`) |
+| `V` | Graph solved, but post-create `Values[]` test array allocation failed (bypass with `--SkipTestAfterCreate`) |
+| `T` | Requested number of table elements exceeded representation limits |
+| `S` | External shutdown event received |
+
+## Public header map (`include/PerfectHash/`)
+
+| Header | Purpose |
+|---|---|
+| `PerfectHash/PerfectHashOnlineRawdog.h` | Minimal zero-macro C/C++ API for 32-bit online CHM01 + RawDog JIT |
+| `PerfectHash/PerfectHashOnlineJit.h` | Full online C/C++ API: 32/64/128-bit keys, `Chm01`/`Chm02`/`CompactPilot`, RawDog & LLVM JIT, `LookupExact32/64`, CUDA device build & NVRTC export |
+| `PerfectHash/PerfectHashOnline.h` | Convenience umbrella header including `PerfectHashOnlineJit.h` |
+| `PerfectHash/PerfectHashCudaDeviceView.cuh` | Non-owning CUDA C++17 `perfecthash::cuda::static_mphf_ref<Key, Stage, SinglePart>` device views (`staging::none`, `pilots`, `table`) |
+| `PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh` | Precompiled shape-specialized CUDA C++17 `Prepare()` + `Launch()` batch lookup plans (unchecked and exact membership) |
+| `PerfectHash/CompiledPerfectHash.h` | Common runtime macros and types for offline generated C tables |
+| `PerfectHash/PerfectHash.h` | Full COM-style core generator interface (`PerfectHashContext`, `PerfectHashTable`, `PerfectHashKeys`, X-macro flag tables) |
+| `PerfectHash/PerfectHashErrors.h` | `PH_E_*` and `PH_I_*` `HRESULT` status codes |
+| `PerfectHash/PhString.h` / `PhString.hpp` | Immutable exact byte-string and prefix tables (`examples/string-prefix-perfecthash/include/`) |
+
+## Deep-dive engineering notes in `docs/`
+
+Maintainers and researchers looking for implementation and benchmark details can also consult the standalone notes in the repository's `docs/` directory:
+
+- [`ARCHITECTURE.md`](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md): High-level component layout across `src/PerfectHash`, `src/PerfectHashCuda`, `src/CompiledPerfectHashTable`, and `python/`.
+- [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md): Device Philox screening waves, scratch growth, `--CompareGpuAndCpuGraphs`, and `--CuAttemptShard=R,W` semantics.
+- [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): Deterministic `--FindBestGraph` GPU sector experiments and endpoint-true CPU cache-locality scoring math.
+- [`docs/chm02-fixed-benchmark.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md): Fixed-attempt throughput benchmarking methodology.
+- [`docs/python-cli-and-api.md`](https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md): Design notes on the `ph` CLI and `perfecthash` Python package.
+- [`docs/packaging.md`](https://github.com/tpn/perfecthash/blob/main/docs/packaging.md) & [`docs/release-process.md`](https://github.com/tpn/perfecthash/blob/main/docs/release-process.md): Multi-output Conda recipes, PyPI OIDC wheel bundling, and tag-driven release automation.

@@ -1,6 +1,16 @@
 from __future__ import annotations
 
 from ._version import __version__
+from .advisor import (
+    AdvisorCatalog,
+    AdvisorPreset,
+    AdvisorQuestion,
+    AdvisorRecommendation,
+    AlternativeApproach,
+    ExitRampRule,
+    advise_configuration,
+    load_advisor_catalog,
+)
 from .hash_functions import GOOD_HASH_FUNCTIONS, GoodHashFunction
 from .table import (
     BuildTableOptions,
@@ -12,11 +22,19 @@ from .table import (
 
 __all__ = [
     "GOOD_HASH_FUNCTIONS",
+    "AdvisorCatalog",
+    "AdvisorPreset",
+    "AdvisorQuestion",
+    "AdvisorRecommendation",
+    "AlternativeApproach",
     "BuildTableOptions",
+    "ExitRampRule",
     "GoodHashFunction",
     "Table",
     "TableAlgorithm",
     "TableBackend",
     "__version__",
+    "advise_configuration",
     "build_table",
+    "load_advisor_catalog",
 ]

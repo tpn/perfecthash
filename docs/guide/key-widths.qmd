@@ -1,0 +1,63 @@
+# Key Widths and Injective Downsizing {#sec-key-widths}
+
+PerfectHash handles 32-bit, 64-bit, and 128-bit integer keys. Choosing the right representation depends on how many **discriminative bits** are needed to separate every distinct member of your build set $S$.
+
+::: {.callout-important}
+## Downsizing is an injective projection on $S$, not a membership proof
+An injective projection guarantees $p(k_1) \neq p(k_2)$ for all distinct build keys $k_1, k_2 \in S$. An arbitrary **non-member** key $q \notin S$ can still project to the same 32-bit or 64-bit value as a valid member (`alias`). Whenever queries are not restricted to $S$, verify the **original full-width key** (`uint64_t` or `PH_KEY128`) at the returned slot ([Exact Membership](checked-lookups.qmd)).
+:::
+
+## Width decision matrix
+
+| Input key width | Entropy / bit structure | Best path | Primary API / Flag |
+|---|---|---|---|
+| `uint32_t` (4 B) | No literal `0` | Native 32-bit CHM (`And` or `FastRange`) or `CompactPilot` | Default (`KeySizeInBytes=4`) |
+| `uint32_t` (4 B) | May contain literal `0` | `--UseBipartiteGraph`, `--UseFastRange`, or `CompactPilot` | `--UseFastRange` / `FASTRANGE` |
+| `uint64_t` (8 B) | $\le 32$ separating bits (pointers, packed tickers, structured IDs) | Automatic 64→32 bit-run or parallel-prefix downsizing into CHM | `--KeySizeInBytes=8` / `PhOnlineJitCreateTable64Ex` |
+| `uint64_t` (8 B) | $> 32$ separating bits (random 64-bit hashes, k-mers, dense IDs) | Native full-width 64-bit **`CompactPilot`** (no downsizing needed!) | `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` / `PhOnlineJitCreateTableFromDeviceKeys64Ex` |
+| `PH_KEY128` (16 B) | UUIDs, IPv6 routes, 128-bit asset GUIDs | `PhDownsizeKeys128` onto 32 bits (CHM) or 64 bits (`CompactPilot`) | `PhDownsizeKeys128` + `OrderedKeys128` check |
+
+## Automatic 64-bit to 32-bit downsizing
+
+When you load 64-bit keys into CHM (`--KeySizeInBytes=8`, `--TryInferKeySizeFromKeysFilename` on `*64.keys`, or `PhOnlineJitCreateTable64Ex` without `COMPACT_PILOT`), the key loader automatically searches for a `uint64_t DownsizeBitmap` with at most 32 set bits that keeps every key distinct:
+
+1. If the bitwise OR of all keys already has `popcount <= 32`, that mask is used directly.
+2. Otherwise, constant bits across the set are dropped and separating bit positions between sorted neighbors are selected (joining adjacent bit runs where budget permits and avoiding introducing an unnecessary zero projection).
+3. At lookup time:
+   - **CPU x86-64 / ARM64**: RawDog and LLVM JIT emit `PEXT` (BMI2) or compact shift-mask bit-run extraction (`Index64`).
+   - **CUDA (`PerfectHashOnlineJitCudaRuntime.cuh`)**: `Prepare()` specializes the kernel template by exact contiguous bit-run count (`EXTRACTION::Runs1` through `Runs4`) or parallel prefix compaction (`EXTRACTION::Prefix`), avoiding loop overhead on GPU.
+
+::: {.callout-note}
+Because bit extraction can map a non-zero 64-bit key to `0u`, prefer `--UseBipartiteGraph` or `--UseFastRange` whenever building CHM tables over downsized 64-bit keys. To force native full-width 64-bit hashing without downsizing, use `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` or `--DisableImplicitKeyDownsizing` where supported).
+:::
+
+## Full-width 64-bit keys with `CompactPilot`
+
+Random or cryptographic 64-bit keys with $N \gtrsim 2^{16}$ frequently require more than 32 bits to separate all pairs (by the birthday bound). Rather than failing with projection exhaustion, **`CompactPilot`** hashes all 64 bits natively:
+
+- **CPU**: `PhOnlineJitCreateTable64Ex(..., PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table)` or Python `build_table(keys64, algorithm="pilot_mphf", key_size_bytes=8)`.
+- **GPU**: `PhOnlineJitCreateTableFromDeviceKeys64Ex(d_keys64, count, &opts, &gpu_table)` + `perfecthash::cuda::static_mphf_ref<uint64_t>`.
+
+## 128-bit wide keys (`PH_KEY128` and `PhDownsizeKeys128`)
+
+Represent 128-bit keys as two little-endian `uint64_t` numeric words (`PH_KEY128{Low, High}`; decode big-endian network bytes such as IPv6 addresses into host `uint64_t` limbs first so adjacent prefixes stay numerically ordered).
+
+`PhDownsizeKeys128` plans an injective projection onto `OutputBits` (`32` for CHM or `64` for `CompactPilot`):
+
+```c
+#include <PerfectHash/PerfectHashOnlineJit.h>
+
+PH_DOWNSIZE_PLAN128 Plan = {0};
+// Try 32-bit projection first for CHM; retry with OutputBits = 64 + CompactPilot if exhausted.
+int32_t Hr = PhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, Projected32);
+if (Hr == PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED) {
+    Hr = PhDownsizeKeys128(Ctx, Keys128, Count, 64, &Plan, Projected64);
+}
+```
+
+How `PhDownsizeKeys128` chooses a plan:
+
+1. **Bitmask extraction (`Plan.Seed == 0`)**: Tries varying-bit and neighbor-MSB masks across `Mask.Low` and `Mask.High` (`LowBits = popcount(Mask.Low)`).
+2. **Verified seeded 64-bit fold (`Plan.Seed != 0`)**: When masks exceed the bit budget, tests seeded `PhFoldKey128(Key, Seed)` mixes (`__host__ __device__` identical arithmetic on CPU and CUDA) and verifies zero collisions across all `Count` build keys before returning success.
+
+On GPU, `PhOnlineJitCreateTableFromDeviceKeys128Ex` accepts the resulting `PH_DOWNSIZE_PLAN128`, rejects any device duplicate/collision, and populates `OrderedKeys` (16 bytes/key) for exact 128-bit device verification (`examples/downsize-64-128`, `examples/networking-ipv6-xdp`, `examples/game-engine-lookups`).

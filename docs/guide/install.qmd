@@ -1,0 +1,116 @@
+# Install and Build Profiles {#sec-install}
+
+PerfectHash ships both as pre-bundled Python wheels / Conda packages and as a CMake-first C/C++17/CUDA SDK with slim profile targets so downstream applications link only what they need.
+
+## Python package (`tpn-perfecthash`)
+
+The published PyPI distribution is named `tpn-perfecthash` and exposes the `perfecthash` Python module plus the `ph` command-line tool:
+
+```bash
+python -m pip install tpn-perfecthash
+ph --version
+ph advise --list-presets
+```
+
+Bundled platform wheels stage native shared libraries and CLI binaries under `perfecthash/_native/`, so `perfecthash.build_table()` and `ph create` work out of the box without a separate C compiler.
+
+For a local editable source checkout:
+
+```bash
+./scripts/install-python-native-prefix.sh
+export PERFECTHASH_PREFIX="$PWD/.perfecthash-prefix"
+env -u PYTHONPATH uv sync
+```
+
+## Conda packages
+
+The multi-output Conda recipe under `conda/recipe/` separates full CLI tooling from minimal online JIT runtimes:
+
+| Conda package | Contents |
+|---|---|
+| `perfecthash` | Meta-package installing `perfecthash-full` + `perfecthash-python` |
+| `perfecthash-full` | Full native library, `PerfectHashCreate`, `PerfectHashBulkCreate`, and online runtimes |
+| `perfecthash-python` | Python `perfecthash` API and `ph` CLI backed by `perfecthash-full` |
+| `perfecthash-online-rawdog-jit` | Minimal zero-LLVM x64/ARM64 runtime library (`PerfectHashOnlineCore`) |
+| `perfecthash-online-rawdog-and-llvm-jit` | Online runtime with both RawDog JIT and LLVM MCJIT |
+| `perfecthash-online-llvm-jit` | LLVM-only online JIT runtime |
+
+## CMake build profiles
+
+When building from source or embedding PerfectHash via CMake `FetchContent` / `find_package`, select `-DPERFECTHASH_BUILD_PROFILE=<profile>` to match your deployment footprint:
+
+| `PERFECTHASH_BUILD_PROFILE` | Exported CMake targets | Best for |
+|---|---|---|
+| `full` *(default)* | `PerfectHash::PerfectHash`, `PerfectHash::PerfectHashOnline`, `PerfectHash::PerfectHashOnlineCore`, `PerfectHashCreateExe`, `PerfectHashBulkCreateExe` (+ `PerfectHashCuda`, `PerfectHashLLVM` when enabled) | Offline code generation, benchmarks, CUDA builds, and full development |
+| `online-rawdog-jit` | `PerfectHash::PerfectHashOnlineCore` | Smallest embeddable C/C++17 runtime for x86-64 and ARM64 with **no LLVM dependency** |
+| `online-rawdog-and-llvm-jit` | `PerfectHash::PerfectHashOnlineCore`, `PerfectHash::PerfectHashLLVM`, `PerfectHash::PerfectHash` | Runtime A/B comparison between RawDog JIT and LLVM MCJIT |
+| `online-llvm-jit` | `PerfectHash::PerfectHashOnlineCore`, `PerfectHash::PerfectHashLLVM`, `PerfectHash::PerfectHash` | LLVM-only JIT deployments |
+
+::: {.panel-tabset}
+
+## Minimal RawDog Runtime (CPU)
+
+```bash
+cmake -S . -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DPERFECTHASH_ENABLE_TESTS=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install"
+cmake --build build --parallel
+cmake --install build
+```
+
+## Full SDK (CPU + CLI Tools)
+
+```bash
+cmake -S . -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=full \
+  -DPERFECTHASH_ENABLE_LLVM=OFF \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install"
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+## Full SDK + CUDA GPU Support
+
+```bash
+cmake -S . -B build-cuda -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=full \
+  -DPERFECTHASH_USE_CUDA=ON \
+  -DCMAKE_CUDA_ARCHITECTURES=native \
+  -DCMAKE_INSTALL_PREFIX="$PWD/install-cuda"
+cmake --build build-cuda --parallel
+cmake --install build-cuda
+```
+
+:::
+
+## Consuming PerfectHash from downstream CMake
+
+PerfectHash supports both `find_package(PerfectHash CONFIG REQUIRED)` against an installed prefix and direct `FetchContent` consumption (when used as a subproject, `PERFECTHASH_ENABLE_TESTS` and `PERFECTHASH_BUILD_EXES` automatically default to `OFF`):
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(my_lookup_service LANGUAGES C CXX)
+
+find_package(PerfectHash CONFIG REQUIRED)
+
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE PerfectHash::PerfectHashOnlineCore)
+```
+
+See `examples/cmake-fetchcontent-consumer` for a complete dual-mode `FetchContent` + `find_package` consumer template.
+
+## Key CMake options
+
+| Option | Default | Effect |
+|---|---|---|
+| `PERFECTHASH_BUILD_PROFILE` | `full` | Selects `full`, `online-rawdog-jit`, `online-rawdog-and-llvm-jit`, or `online-llvm-jit` |
+| `PERFECTHASH_USE_CUDA` | `OFF` | Builds `PerfectHashCuda` (`Chm02` GPU solver and device `CompactPilot` builder) |
+| `PERFECTHASH_ENABLE_RAWDOG_JIT` | `ON` | Enables RawDog native machine-code JIT on x86-64 and ARM64 |
+| `PERFECTHASH_ENABLE_LLVM` | `ON` | Enables LLVM MCJIT backend if an LLVM installation is detected |
+| `PERFECTHASH_ENABLE_NATIVE_ARCH` | `ON` | Enables `-march=native` when no explicit target CPU flag is supplied |
+| `PERFECTHASH_BUILD_EXES` | `ON` (top-level) | Builds `PerfectHashCreate` and `PerfectHashBulkCreate` |
+| `PERFECTHASH_ENABLE_PGO_GENERATE` / `USE` | `OFF` | Two-stage Profile-Guided Optimization builds acrossClang, GCC, and MSVC |

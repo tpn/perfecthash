@@ -1,0 +1,94 @@
+# LLM Tokenizers & Inference
+
+Modern LLM pipelines rely on static or semi-static dictionaries at two latency-critical boundaries: **CPU/GPU byte-piece tokenization** (`cl100k_base`, `o200k_base`) and **GPU inference block/adapter routing** (prefix KV-cache lookup, speculative-decoding draft trees, constrained-decoding DFAs, and sparse embedding remaps).
+
+::: {.callout-tip}
+## Open in Configuration Advisor
+- BPE vocabulary & string prefix preset: [`advisor.html?preset=llm-bpe-tokenizer`](advisor.html?preset=llm-bpe-tokenizer)
+- GPU LLM inference kernel preset: [`advisor.html?preset=llm-inference-routing`](advisor.html?preset=llm-inference-routing)
+:::
+
+## 1. Exact BPE Tokenization Verified Against `tiktoken` (`examples/llm-tokenizer-perfecthash`)
+
+`examples/llm-tokenizer-perfecthash` pairs PerfectHash's layered byte-prefix engine (`PhString` / `PhPrefix` in [Strings & Prefixes](strings-and-prefixes.qmd)) with a native UTF-8 piece splitter (`pybind11` + C++17) and verifies exact token-ID parity against OpenAI's Rust `tiktoken` (`0.14.0`) across `cl100k_base` (~100K pieces) and `o200k_base` (~200K pieces):
+
+- `plan.py` prepares trusted vocabulary, merge-rule, and prefix-length metadata for an encoding.
+- Candidate piece lookups avoid pointer-chasing radix tries by probing length-bucketed perfect hash tables guarded by root bloom masks (`PhPrefixLongest`).
+- Supports both CPU encoding and optional GPU batch encoding (`model.encode(*prepare(text), 1)`).
+
+```bash
+# Build and install the minimal RawDog online SDK
+cmake -S . -B build/sdk \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+      -DPERFECTHASH_ENABLE_TESTS=OFF \
+      -DCMAKE_INSTALL_PREFIX="$PWD/build/prefix"
+cmake --build build/sdk --target install --parallel
+
+# Build and verify the native BPE tokenizer extension
+cmake -S examples/llm-tokenizer-perfecthash \
+      -B build/bpe \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_PREFIX_PATH="$PWD/build/prefix" \
+      -Dpybind11_DIR="$(python -m pybind11 --cmakedir)" \
+      -DPython_EXECUTABLE="$(command -v python)"
+cmake --build build/bpe --parallel
+ctest --test-dir build/bpe --output-on-failure
+
+# Compare token-for-token output against stock tiktoken cl100k_base & o200k_base
+PYTHONPATH=build/bpe python examples/llm-tokenizer-perfecthash/verify.py \
+  examples/llm-tokenizer-perfecthash/model.cpp
+```
+
+## 2. Static Byte Strings & Prefix Tables (`examples/string-prefix-perfecthash`)
+
+If you are indexing general variable-length byte slices (HTTP header names, URI routes, JSON schema keys, or compiler symbol tables) outside BPE tokenization, `examples/string-prefix-perfecthash` provides a standalone library (`PhString.h`, `PhPrefix.h`) and benchmark suite comparing layered `PhString` / `PhPrefix` tables against `gperf` and Rust static maps:
+
+```bash
+cmake -S . -B build-online \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+      -DBUILD_TESTING=OFF
+cmake --build build-online --config Release --parallel
+cmake --install build-online --config Release --prefix "$PWD/sdk"
+
+cmake -S examples/string-prefix-perfecthash \
+      -B build-strings \
+      -DCMAKE_PREFIX_PATH="$PWD/sdk" \
+      -DCMAKE_BUILD_TYPE=Release
+cmake --build build-strings --config Release --parallel
+ctest --test-dir build-strings -C Release --output-on-failure
+```
+
+## 3. CUDA Shared-Memory Kernels for LLM Serving (`examples/llm-inference-kernels`)
+
+During autoregressive decoding, active GPU kernels frequently map 64-bit hashes or sparse IDs to dense block slots. Because a `CompactPilot` table takes only **~2.68 bits/key** (~22 KiB for 65,536 keys), the entire index fits inside a single CUDA thread block's dynamic shared memory (`perfecthash::cuda::staging::table` or `staging::pilots`), replacing uncoalesced HBM hash probes with single-cycle SMEM pilot reads.
+
+`examples/llm-inference-kernels` benchmarks three inference patterns built via `PhOnlineJitCreateTableFromDeviceKeys64Ex` and `PerfectHashCudaDeviceView.cuh` (with optional `-DCUCO_ROOT=...` `cuco::static_map` controls):
+
+1. **`draft`**: Speculative-decoding draft-tree node/token lookup (`65,536` 64-bit keys).
+2. **`dfa`**: Structured/grammar-constrained decoding state-transition lookup.
+3. **`embedding`**: Hot vocabulary subset FP8 embedding gather from device HBM or host-mapped memory.
+
+```bash
+# Requires CUDA-enabled PerfectHash SDK installed in $PWD/install
+cmake -S examples/llm-inference-kernels \
+      -B build/llm \
+      -DCMAKE_PREFIX_PATH="$PWD/install" \
+      -DCMAKE_CUDA_ARCHITECTURES=native \
+      -DCMAKE_BUILD_TYPE=Release
+cmake --build build/llm --config Release --parallel
+ctest --test-dir build/llm -C Release --output-on-failure
+
+export CUDA_MODULE_LOADING=EAGER
+./build/llm/llm-inference-kernels smoke
+./build/llm/llm-inference-kernels draft 65536
+./build/llm/llm-inference-kernels dfa
+./build/llm/llm-inference-kernels embedding 65536 512 fp8 device 33554432
+```
+
+::: {.callout-warning}
+## SOTA Crossover & Tokenization Caveats
+- **Pre-tokenization regex dominates if unaccelerated**: In naive Python BPE pipelines, UTF-8 regex splitting consumes `>98%` of total runtime before piece dictionary lookup even runs—always pair `PhPrefix` with the native C++ Unicode piece splitter in `examples/llm-tokenizer-perfecthash` (or use stock multi-threaded Rust `tiktoken` if you do not need custom vocabulary/GPU integration).
+- **Mutating live KV-cache tables**: `CompactPilot` shared-memory views shine on immutable or epoch-snapshotted prefix blocks, speculative draft trees, DFA state tables, and hot embedding subsets. For per-token dynamically inserted/evicted KV-cache entries without batch snapshot boundaries, use a mutable open-addressed GPU table (`cuco::dynamic_map` or paged block tables). See [When & When Not to Use PerfectHash](when-to-use.qmd).
+:::

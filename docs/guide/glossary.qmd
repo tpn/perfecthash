@@ -1,0 +1,119 @@
+# Glossary & Notation
+
+This glossary defines the benchmarking notation, perfect-hashing terminology, runtime/hardware concepts, and state-of-the-art (SOTA) baseline structures referenced across the PerfectHash documentation and [Configuration Advisor](advisor.qmd).
+
+---
+
+## Benchmarking & Amortization Metrics
+
+### `K` and `K*` (Break-Even Pass Count) {#sec-glossary-k-star}
+
+- **`K`** is the number of lookup passes (or query batches) executed against a table after constructing it once.
+- **`K*`** ("K-star") is the **break-even pass count**—the minimum number of passes required for PerfectHash's faster lookup speed to pay back its extra upfront construction cost relative to a fast-building baseline (such as `absl::flat_hash_map` or `cuco::static_map`):
+  $$
+  K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{probe, base}} - T_{\text{probe, PH}}} \right\rceil
+  $$
+  - **`K* = 1`**: PerfectHash wins on the very first pass—either because the table was built ahead of time (`PerfectHashCreate` AOT codegen or a persistent `mmap` sidecar, so runtime $T_{\text{build, reader}} = 0$), or because `build + 1 pass` already beats 1 baseline pass (e.g., vs. a SQLite B-tree scan on a sparse dimension).
+  - **`K* = ∞` ("never")**: The baseline's per-lookup time is already equal to or faster than PerfectHash (for example, a direct flat array `arr[key - min]` on dense integer IDs), so running more passes never amortizes build cost.
+  - *(Note: CS optimization and online ski-rental literature uses star superscripts like $k^*$ or $n^*$ for critical crossover thresholds; PerfectHash benchmarks use uppercase $K^*$ specifically for full probe-stream passes to distinguish pass count from individual scalar query count.)*
+
+### `bpk` (Bits Per Key) {#sec-glossary-bpk}
+
+Memory footprint divided by the number of distinct build keys $N$:
+
+$$
+\text{bpk} = \frac{\text{Bytes} \times 8}{N}
+$$
+
+PerfectHash distinguishes two `bpk` figures in the [Configuration Advisor](advisor.qmd):
+
+- **Index `bpk`**: Size of the PerfectHash routing structure alone (e.g., `~2.65–2.68 bpk` for `CompactPilot`, or `~33.6 bpk` for 16-bit `Chm01 --UseFastRange`).
+- **Total `bpk`**: Index bytes plus any slot-ordered `OrderedKeys[]` verification array (`+32`, `+64`, or `+128 bpk`) and optional `SlotToRowId[]` (`+32 bpk`) or `Tag8[]` (`+8 bpk`) columns used for exact membership and row remapping.
+
+### `II` (Initiation Interval) {#sec-glossary-ii}
+
+In FPGA / ASIC hardware pipelines (`examples/hft-ticker-routing/router.sv`), the number of clock cycles between accepting consecutive lookup keys. `II = 1` with a 5-cycle pipeline latency means the circuit accepts **one new key every clock cycle** and emits one verified result every clock cycle (5 cycles after entry) with zero stall states.
+
+### MLP & Software Prefetch Ring (`D16` / `D32`) {#sec-glossary-mlp}
+
+**Memory-Level Parallelism (MLP)** is the number of concurrent cache/DRAM line fills a CPU core or GPU warp keeps in flight at once. When a table exceeds L2/L3 cache, `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (`D32`) maintains a 32-key circular lookahead buffer: Stage 1 hashes key `i + 32` and prefetches `Pilots[bucket]`; Stage 2 resolves the slot for key `i + 16` and prefetches `OrderedKeys[slot]`; Stage 3 verifies key `i` from L1 cache—hiding 80–120 ns DRAM latency across the batch.
+
+---
+
+## Perfect Hashing & Graph Layouts
+
+### PHF vs. MPHF (Perfect vs. Minimal Perfect Hash Function) {#sec-glossary-mphf}
+
+- **Perfect Hash Function (PHF)**: Maps a static set $S$ of $N$ distinct keys into $[0, M)$ ($M \ge N$) with **zero collisions**.
+- **Minimal Perfect Hash Function (MPHF)**: A PHF with $M = N$ ($100\%$ load factor), mapping $S$ bijectively onto $[0, N)$ with zero empty slots (`CompactPilot`, or order-preserving `Chm01`/`Chm02` returning `[0, N)`).
+
+### Order-Preserving MPHF vs. Arbitrary-Order MPHF (`Perm[]`) {#sec-glossary-order-preserving}
+
+- **Order-preserving (prescribed-ID) MPHF (`Chm01` / `Chm02`)**: Returns the key's exact input array ordinal (`0..N-1`) directly from `Assigned[v1] + Assigned[v2]`.
+- **Arbitrary-order MPHF (`CompactPilot`, `PtrHash`, `PTHash`, `RecSplit`)**: Bijects $S$ onto $[0, N)$, but each key lands at whichever slot its bucket pilot selects. Payloads stored in **slot order** need no extra indirection; mapping back to **original input row IDs** requires a `uint32_t SlotToRowId[slot]` (`Perm[]`) array (`+32 bpk` and one extra load).
+
+### CHM (`Chm01` and `Chm02`) & Hypergraph Peeling {#sec-glossary-chm}
+
+Named after **Czech, Havas, and Majewski (1992)**. Each key $x \in S$ hashes to two vertices $(v_1(x), v_2(x))$ forming an edge labeled with $x$'s target index. **Peeling** (2-core reduction) iteratively strips degree-1 vertices; if all $N$ edges peel away, the graph is **acyclic** (a forest), and walking edges in reverse peel order assigns `Assigned[]` values so `(Assigned[v1] + Assigned[v2]) mod M` recovers every target index in two independent array reads:
+
+- **`Chm01`**: CPU solver (`--GraphImpl=3` array-based XOR-edge peeling—using 16-bit `Hash16` state on `Assigned16` tables and packed 32-bit `(Degree8 << 24) | XorEdge24` vertex words on 32-bit tables with $N < 2^{24}$—paired with AVX2/AVX-512/NEON `GraphHashKeys`).
+- **`Chm02`**: CUDA GPU solver screening waves of up to 128 candidate Philox graphs concurrently per GPU.
+
+### Bipartite 2-Graph (`--UseBipartiteGraph`) {#sec-glossary-bipartite}
+
+Partitions the CHM vertex array into two disjoint banks—$v_1(x) \in [0, V/2)$ and $v_2(x) \in [V/2, V)$—making self-loops ($v_1 == v_2$) and odd-length cycles structurally impossible. Required whenever literal key `0` (or a downsized zero projection) can appear, because pure multiplicative/rotate hashes send `0` to `(0, 0)` in a non-bipartite graph.
+
+### FastRange (`--UseFastRange`) {#sec-glossary-fastrange}
+
+Daniel Lemire's division-free range map $\lfloor (h \cdot R) / 2^{32} \rfloor$, replacing power-of-two bitmasking (`And`). In PerfectHash, `--UseFastRange` implies `--UseBipartiteGraph`, sizes $V \approx 2.10 N$ smoothly instead of rounding up to the next power of two (eliminating $4\times$ memory cliffs right past $2^k$), and extends 2-byte `Assigned16` tables from `16,384` keys up to **`65,536` keys**.
+
+### `Assigned16` (`Hash16`) vs. `Assigned32` {#sec-glossary-assigned16}
+
+Automatic vertex-width specialization in CHM tables: when vertex/index bounds fit in `uint16_t` ($\le 16,384$ keys with `And`, or $\le 65,536$ keys with `--UseFastRange`), `Assigned[]` stores 2 bytes per vertex instead of 4 bytes, halving L1/L2 cache footprint.
+
+### `CompactPilot` (`PilotMphf`) {#sec-glossary-compact-pilot}
+
+PerfectHash's bucket-pilot MPHF (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` in C/C++, `algorithm="pilot_mphf"` in Python, `PhOnlineJitCreateTableFromDeviceKeys*Ex` on CUDA). Keys partition into shards and buckets sorted from highest to lowest occupancy; an 8-bit `uint8_t Pilot` per bucket steers all keys in that bucket onto unclaimed slots in $[0, S)$ ($S \approx 1.01 N$), and a small `uint32_t Remap[]` array folds slots $\ge N$ back into open holes in $[0, N)$—achieving **~2.65–2.68 index bits/key** and native full-entropy 64-bit support.
+
+---
+
+## Membership, Projection & Runtimes
+
+### Unchecked (Pure) Lookup vs. Checked (Exact Membership) {#sec-glossary-membership}
+
+Because any hash formula evaluates to *some* integer slot even for a non-member key $q \notin S$, **unchecked lookup** (`Index(q)`) is valid only when upstream logic guarantees $q \in S$. **Checked lookup** (`PhOnlineJitLookupExact32/64`, `PhOnlineJitFind64/128`, `static_mphf_ref::find`) compares `OrderedKeys[slot] == q` at the full original key width and returns **`UINT32_MAX`** (`0xFFFFFFFFu`) on a miss.
+
+### Injective Downsizing & Projection Alias (`PEXT`, `PhDownsizeKeys128`) {#sec-glossary-downsizing}
+
+Extracting $\le 32$ (or $\le 64$) discriminative bits from 64-bit or 128-bit (`PH_KEY128`) build keys so every member of $S$ remains distinct (using x86 BMI2 `PEXT`, ARMv9 `SVE2` bit-extract, contiguous bit-run shifts, or a collision-checked seeded fold `PhFoldKey128`). A **projection alias** is an external non-member key $q \notin S$ whose extracted bits match a valid member $k \in S$; comparing the full original 64- or 128-bit key in `OrderedKeys[slot]` eliminates projection aliases.
+
+### `Tag8` (`PH_ONLINE_JIT_TAG8`) {#sec-glossary-tag8}
+
+An optional 1-byte secondary hash fingerprint stored per slot (`Verify.Tags`). During miss-heavy checked batch lookups, checking `Tags[slot] == Tag8(query)` filters ~`99.6%` (`255/256`) of non-member queries before touching the wider `OrderedKeys[]` and `SlotToRowId[]` arrays.
+
+### `RawDog` JIT vs. LLVM JIT vs. AOT {#sec-glossary-rawdog}
+
+- **AOT (Ahead-of-Time)**: Offline C, header-only C++17, Rust, CUDA, or SystemVerilog source generated by `PerfectHashCreate` and compiled into your binary at build time.
+- **`RawDog` JIT**: PerfectHash's built-in zero-dependency machine-code generator (`PerfectHashOnlineCore`), emitting native x86-64 (scalar/AVX2/AVX-512) and ARM64 (scalar/NEON/SVE2) lookup routines in `18–58 µs` warm (`< 100 µs` interleaved) with table pointers and seeds baked in as immediates.
+- **LLVM JIT**: Optional online LLVM MCJIT backend (`online-rawdog-and-llvm-jit` profile) that compiles generated LLVM IR at runtime (`~1–6 ms`).
+
+### `DeviceView` (`static_mphf_ref`) & Shared-Memory Staging (`SMEM`) {#sec-glossary-device-view}
+
+`PerfectHashCudaDeviceView.cuh` wraps a GPU-resident `CompactPilot` table in a lightweight C++17 value type (`perfecthash::cuda::static_mphf_ref<Key, Stage>`) for custom CUDA kernels. When a table's ~2.68 bpk index fits in per-block CUDA dynamic shared memory (`staging::table` up to ~160 KiB / ~450K keys, or `staging::pilots` up to ~900K keys), threads probe single-cycle on-chip `SMEM` instead of global HBM.
+
+### Endpoint-True Locality & `+33` Cache-Line Skew (`--FindBestGraph`) {#sec-glossary-locality}
+
+Multi-attempt offline CHM search (`--FindBestGraph`) scoring candidate acyclic graphs by the actual cache lines or 32B GPU memory sectors touched by `(v1, v2)` pairs (including `0`-valued tree roots), paired with an odd `+33` cache-line inter-bank offset (`Assigned2Base`) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets and way predictors.
+
+---
+
+## SOTA Alternative Data Structures Referenced in Guides
+
+- **SwissTable (`absl::flat_hash_map`, Rust `hashbrown`)**: SIMD open-addressed hash table using 1-byte `H2` control metadata per slot to probe 16 slots in parallel and reject misses in a single cache-line read; preferred for **mutable** key sets and **100%-miss unbatched** CPU lookups.
+- **Robin Hood Hashing (`ankerl::unordered_dense`, flat Robin Hood)**: Open-addressed hash table minimizing probe-distance variance; at low load factors under abundant L3 cache, resolves single dependent probes in 1 memory access.
+- **`cuCollections` (`cuco::static_map`, `cuco::static_multiset`, `cuco::dynamic_map`)**: NVIDIA's header-only CUDA open-addressed GPU hash tables (`< 1 ms` build at 1.5M keys); preferred on GPU for **low-reuse ephemeral joins** ($K < K^*$), **1-to-many duplicate keys** (`static_multiset`), and **mutable GPU tables** (`dynamic_map`).
+- **Multibit Tries (`DIR-24-8`, `8-4-4`, Poptrie, ART)**: Prefix trees stepping 4–24 bits per hop; preferred over hashing for **hierarchical IPv4/IPv6 CIDR longest-prefix match (LPM)**.
+- **Sparse Morton Brick Trees (`NanoVDB` / `OpenVDB`)**: Hierarchical 3D Z-order/octree grids preserving spatial `(x, y, z)` warp locality; preferred over hashing for **3D voxel grids and GPU ray marching**.
+- **Spectrum-Preserving String Sets — SPSS (`SSHash`, `Fulgor`, `SBWT`)**: Bioinformatics indexes compressing $(k-1)$-base overlaps along de Bruijn unitigs into `4–12 bits/k-mer`; preferred for **contiguous biological $k$-mer spectra** (vs. general arbitrary 64-bit integer sets).
+- **Peer CPU MPHFs (`PtrHash`, `PTHash`, `SIMDRecSplit`, `PHOBIC`, `LeMonHash`)**: Static CPU MPHF constructions—`PtrHash` targets fast Rust streamed lookups (`~2.1–3.0 bpk`), `SIMDRecSplit` / `PHOBIC` approach the $1.44\text{ bpk}$ space lower bound (`~1.56–2.10 bpk`), and `LeMonHash` exploits monotone key distributions for rank queries.
+- **Binary Fuse, Xor, & Ribbon Filters**: Static probabilistic filters answering approximate boolean membership (`probably_contains(k)` with false-positive rate $\epsilon$, no `[0, N)` slot index) in **~9–10 bits/key** total without storing `OrderedKeys`.

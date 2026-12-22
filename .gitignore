@@ -54,7 +54,11 @@ examples/*/TODO.md
 conda/out/
 conda/out-*/
 .envrc
+.venv
 .venv/
+docs/guide/_book/
+docs/guide/_site/
+docs/guide/.quarto/
 .perfecthash-prefix/
 .coverage
 .coverage.*

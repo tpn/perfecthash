@@ -8,6 +8,11 @@ from typing import Annotated, Literal
 import typer
 
 from ._version import __version__
+from .advisor import (
+    advise_configuration,
+    format_recommendation_markdown,
+    load_advisor_catalog,
+)
 from .c_argv import render_bulk_create_c_argv, render_create_c_argv
 from .c_cli import (
     format_command,
@@ -499,9 +504,7 @@ def build_online(
         )
     )
     effective_hash = (
-        hash_function
-        if hash_function is not None
-        else GoodHashFunction.Mulshrolate2RX
+        hash_function if hash_function is not None else GoodHashFunction.Mulshrolate2RX
     )
 
     try:
@@ -517,9 +520,7 @@ def build_online(
         ) as table:
             indexes = table.index_many(memoryview(key_buf))
             if len(indexes) != len(set(indexes)):
-                typer.echo(
-                    "Verification failed: duplicate index detected.", err=True
-                )
+                typer.echo("Verification failed: duplicate index detected.", err=True)
                 raise typer.Exit(code=1)
             if table.algorithm == TableAlgorithm.PilotMphf and any(
                 idx < 0 or idx >= table.key_count for idx in indexes
@@ -540,6 +541,172 @@ def build_online(
     except (ValueError, RuntimeError, TypeError, OSError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
+
+
+@app.command("advise")
+def advise(
+    preset: Annotated[
+        str | None,
+        typer.Option(
+            "--preset",
+            help="Start from a named workload preset (use --list-presets to inspect).",
+        ),
+    ] = None,
+    workload_fit: Annotated[
+        str | None,
+        typer.Option(
+            "--workload-fit",
+            help=(
+                "Workload fit check: static-reused, mutable-dynamic, "
+                "dense-contiguous, ephemeral-oneshot, boolean-filter-only, "
+                "cidr-hierarchical-lpm, spatial-3d-grid, or range-ordered-scan."
+            ),
+        ),
+    ] = None,
+    lifecycle: Annotated[
+        str | None,
+        typer.Option(
+            "--lifecycle",
+            help=(
+                "Build/load lifecycle: offline-codegen, online-jit, "
+                "persistent-mmap, gpu-device, or hardware-rtl."
+            ),
+        ),
+    ] = None,
+    membership: Annotated[
+        str | None,
+        typer.Option(
+            "--membership",
+            help="Membership contract: guaranteed-member or checked-exact.",
+        ),
+    ] = None,
+    key_domain: Annotated[
+        str | None,
+        typer.Option(
+            "--key-domain",
+            help=(
+                "Key domain: u32-nonzero, u32-with-zero, u64-sparse, "
+                "u64-dense, u128-wide, byte-strings, or string-prefixes."
+            ),
+        ),
+    ] = None,
+    key_count_band: Annotated[
+        str | None,
+        typer.Option(
+            "--key-count-band",
+            help="Cardinality band: tiny, small, medium, or large.",
+        ),
+    ] = None,
+    key_count: Annotated[
+        int | None,
+        typer.Option(
+            "--key-count",
+            min=1,
+            max=4_294_967_295,
+            help="Exact expected distinct key count for footprint/cache sizing.",
+        ),
+    ] = None,
+    priority: Annotated[
+        str | None,
+        typer.Option(
+            "--priority",
+            help=(
+                "Optimization priority: scalar-latency, memory-footprint, "
+                "batch-throughput, cache-locality, or fast-build."
+            ),
+        ),
+    ] = None,
+    platform: Annotated[
+        str | None,
+        typer.Option(
+            "--platform",
+            help="Target platform: x86_64, arm64, cuda, or portable.",
+        ),
+    ] = None,
+    probe_pattern: Annotated[
+        str | None,
+        typer.Option(
+            "--probe-pattern",
+            help=(
+                "Query pattern: single-random, skewed-hotset, "
+                "sequential-window, or vector-batch."
+            ),
+        ),
+    ] = None,
+    host_language: Annotated[
+        str | None,
+        typer.Option(
+            "--host-language",
+            help="Consumer surface: c-cpp, python, cuda-cpp, rust, or cli-only.",
+        ),
+    ] = None,
+    schema: Annotated[
+        bool,
+        typer.Option(
+            "--schema",
+            help="Emit the full machine-readable decision-tree catalog as JSON.",
+        ),
+    ] = False,
+    list_presets: Annotated[
+        bool,
+        typer.Option(
+            "--list-presets",
+            help="List available workload presets and exit.",
+        ),
+    ] = False,
+    output_format: Annotated[
+        Literal["markdown", "json"],
+        typer.Option(
+            "--format",
+            help="Output format (use 'json' for agent and tool automation).",
+        ),
+    ] = "markdown",
+) -> None:
+    """Recommend PerfectHash algorithms, flags, and snippets for a workload."""
+    catalog = load_advisor_catalog()
+    if schema:
+        typer.echo(catalog.model_dump_json(indent=2))
+        raise typer.Exit()
+
+    if list_presets:
+        if output_format == "json":
+            payload = [p.model_dump() for p in catalog.presets]
+            import json as _json
+
+            typer.echo(_json.dumps(payload, indent=2))
+        else:
+            for item in catalog.presets:
+                typer.echo(f"{item.id:25s}  {item.title} ({item.key_count:,} keys)")
+                typer.echo(f"  {item.summary}")
+        raise typer.Exit()
+
+    raw_answers = {
+        "workload_fit": workload_fit,
+        "lifecycle": lifecycle,
+        "membership": membership,
+        "key_domain": key_domain,
+        "key_count_band": key_count_band,
+        "priority": priority,
+        "platform": platform,
+        "probe_pattern": probe_pattern,
+        "host_language": host_language,
+    }
+    provided = {k: v for k, v in raw_answers.items() if v is not None}
+
+    try:
+        recommendation = advise_configuration(
+            preset=preset,
+            answers=provided,
+            key_count=key_count,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    if output_format == "json":
+        typer.echo(recommendation.model_dump_json(indent=2))
+    else:
+        typer.echo(format_recommendation_markdown(recommendation))
+    raise typer.Exit()
 
 
 def main(argv: Sequence[str] | None = None) -> int:

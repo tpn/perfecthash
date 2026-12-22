@@ -1,0 +1,114 @@
+# Python CLI and Programmatic API {#sec-python-guide}
+
+The `perfecthash` Python package (`tpn-perfecthash` on PyPI) provides two deliberately distinct tracks plus the configuration advisor:
+
+1. **In-process native tables** via `perfecthash.build_table()` (backed by the native Online JIT / `CompactPilot` C ABI—table lookups stay in compiled C/SIMD, never pure Python loops).
+2. **Command-line workflows** via `ph` (`python -m perfecthash`):
+   - `ph advise`: flag-driven Markdown/JSON configuration advisor ([Configuration Advisor](advisor.qmd), [Agent & JSON Automation](agent-guide.qmd)).
+   - `ph build-online`: build and verify an in-memory `chm01` or `pilot_mphf` table directly from a `.keys` file.
+   - `ph create` / `ph bulk-create`: Python-idiomatic wrappers around offline `PerfectHashCreate` and `PerfectHashBulkCreate`.
+
+## Programmatic API (`perfecthash.build_table`)
+
+```python
+from array import array
+from perfecthash import BuildTableOptions, TableAlgorithm, TableBackend, build_table
+
+# Zero-copy buffer protocol inputs (array, memoryview, numpy.ndarray) or Python sequences
+keys = array("I", [0, 10, 20, 35, 99, 1024, 65535])
+
+with build_table(
+    memoryview(keys),
+    algorithm=TableAlgorithm.Chm01,   # or "chm01" | "pilot_mphf"
+    hash_function="MultiplyShiftR",   # any of the 6 GOOD_HASH_FUNCTIONS
+    backend=TableBackend.Auto,        # "auto" | "rawdog_jit" | "llvm_jit"
+    fast_range=True,                  # smooth ~2.10N bipartite sizing (zero-key safe)
+    prefetch=False,                   # set True for large DRAM-bound batch streams
+    vector_width=16,
+    key_size_bytes=4,                 # 4 (uint32) or 8 (uint64)
+) as table:
+    single_slot = table.index(35)
+    all_slots = table.index_many(memoryview(keys))
+
+    # Write batch results directly into a preallocated uint32 buffer without list allocation
+    out = array("I", [0]) * len(keys)
+    table.index_into(memoryview(keys), memoryview(out))
+```
+
+### Choosing `chm01` vs. `pilot_mphf` in Python
+
+| Parameter | `algorithm="chm01"` | `algorithm="pilot_mphf"` (`CompactPilot`) |
+|---|---|---|
+| Typical memory | ~33–68 bits/key (`fast_range=True`) | **~2.65–2.68 bits/key** |
+| 64-bit keys (`key_size_bytes=8`) | Requires $\le 32$ separating bits (auto-downsized) | **Full 64-bit entropy supported** |
+| Slot ordering | Preserves sorted key rank (`preserve_order=True` optional) | Dense `[0, key_count)` permutation |
+| Best for | Lowest scalar point-lookup latency & small/medium sets | Large tables ($\ge 250\text{K}$ keys) & arbitrary 64-bit hashes |
+
+### Table metadata properties
+
+Every `Table` context manager exposes:
+
+- `table.algorithm` (`TableAlgorithm.Chm01` or `TableAlgorithm.PilotMphf`)
+- `table.backend` (`TableBackend`)
+- `table.hash_function` (`GoodHashFunction`)
+- `table.key_count` (`int`)
+- `table.table_size_bytes` (`int`) and `table.bits_per_key` (`float`)
+- `table.vector_width` (`int`) and `table.library_path` (`Path`)
+
+## Python CLI (`ph`)
+
+::: {.panel-tabset}
+
+## `ph advise`
+
+```bash
+# List all 12 workload presets
+ph advise --list-presets
+
+# Get Markdown or JSON configuration advice
+ph advise --preset hpc-kmer-sparse --key-count 10000000
+ph advise --lifecycle online-jit --key-domain u64-dense --format json
+```
+
+## `ph build-online`
+
+```bash
+# Build, verify bijectivity, and print byte size & bits/key on a .keys file
+ph build-online keys/HologramWorld-31016.keys \
+  --algorithm chm01 \
+  --hash-function MultiplyShiftR \
+  --fast-range
+
+ph build-online keys/random64.keys \
+  --algorithm pilot_mphf \
+  --key-size-bytes 8 \
+  --prefetch
+```
+
+## `ph create` & `ph bulk-create`
+
+```bash
+# Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly
+ph create keys/HologramWorld-31016.keys out \
+  --hash-function MultiplyShiftR \
+  --fast-range \
+  --graph-impl 3 \
+  --dry-run
+
+ph bulk-create keys/ out/ \
+  --hash-function MultiplyShiftR \
+  --fast-range \
+  --skip-test-after-create
+```
+
+:::
+
+## Native binary and library discovery order
+
+When resolving `PerfectHashOnlineCore` or `PerfectHashCreate`, `perfecthash.discovery` searches in deterministic installation-first order:
+
+1. Explicit environment overrides (`PERFECTHASH_ONLINE_JIT_LIB`, `PERFECTHASH_CREATE_BINARY`, etc.).
+2. Wheel-bundled native directories under `perfecthash/_native/`.
+3. Explicit prefix variable `PERFECTHASH_PREFIX`.
+4. Active Python / Conda environment prefix (`sys.prefix`, `CONDA_PREFIX`).
+5. Local source-tree CMake build directories (`build/`, `install/`).

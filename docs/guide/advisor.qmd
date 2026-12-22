@@ -1,0 +1,74 @@
+---
+pagetitle: "Configuration Advisor — PerfectHash"
+title-block-style: none
+sidebar: false
+toc: false
+page-layout: full
+format:
+  html:
+    include-in-header:
+      - text: |
+          <link rel="stylesheet" href="assets/ph-advisor.css" />
+          <script src="assets/advisor-data.js" defer></script>
+          <script src="assets/ph-advisor.js" defer></script>
+---
+
+::: {.ph-landing}
+
+Walk through the 9 multiple-choice questions below—starting with an upfront **Workload Fit & Mutability Check** that flags when another SOTA data structure beats PerfectHash—or pick one of the **12 Workload Presets** to select the right algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust **Distinct Keys** to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
+
+```{=html}
+<div data-ph-advisor></div>
+<div class="ph-advisor-fallback">
+  <p><strong>JavaScript is disabled or unavailable.</strong> Run the exact same decision engine from the terminal with <code>ph advise</code> (see <a href="agent-guide.html">Agent &amp; JSON Automation</a>) or consult the static decision summary below:</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Workload</th>
+        <th>Recommended Mode</th>
+        <th>Key Flags / API</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Static 32-bit IDs / keywords (&le;16K keys, non-zero)</td>
+        <td>Offline <code>Chm01</code> + <code>MultiplyShiftRX</code> + <code>And</code></td>
+        <td><code>PerfectHashCreate keys.keys out Chm01 MultiplyShiftRX And 0 --IndexOnly</code></td>
+      </tr>
+      <tr>
+        <td>32-bit keys including <code>0</code> or &gt;16K keys avoiding 4x power-of-two cliffs</td>
+        <td><code>Chm01</code> + <code>--UseFastRange</code> (bipartite, ~2.10N, <code>Assigned16</code> up to 65,536 keys)</td>
+        <td><code>--UseFastRange</code> / <code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code></td>
+      </tr>
+      <tr>
+        <td>Full-entropy 64-bit keys or smallest footprint (~2.68 bits/key)</td>
+        <td>Online <code>CompactPilot</code> (<code>PilotMphf</code>)</td>
+        <td><code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code> / <code>build_table(..., algorithm="pilot_mphf")</code></td>
+      </tr>
+      <tr>
+        <td>128-bit keys (UUIDs, IPv6, asset GUIDs)</td>
+        <td>Injective 128&rarr;32/64 downsizing + exact 128-bit check</td>
+        <td><code>PhDownsizeKeys128</code> + <code>OrderedKeys128[Slot] == Key</code></td>
+      </tr>
+      <tr>
+        <td>Byte strings or BPE tokenizer prefixes</td>
+        <td><code>PhString</code> / <code>PhPrefix</code></td>
+        <td><code>PhStringCreate</code> + <code>PhStringFind</code> / <code>PhPrefixLongest</code></td>
+      </tr>
+      <tr>
+        <td>GPU device columns &amp; CUDA kernel joins</td>
+        <td>Zero-copy CUDA <code>CompactPilot</code> + <code>static_mphf_ref</code></td>
+        <td><code>PhOnlineJitCreateTableFromDeviceKeys64Ex</code> + <code>PerfectHashCudaDeviceView.cuh</code></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+```
+
+### Reading the advisor outputs
+
+- **6-Stage Execution Pipeline**: Highlights the active choice across *Key Projection*, *Solver Engine*, *Table Layout*, *Hash / Mixer*, *Lookup Tier*, and *Membership Check*. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.
+- **Memory Footprint & Cache Residency**: Compares your active layout against `CHM Power-of-Two (And)`, `CHM Bipartite FastRange (~2.10N)`, and `CompactPilot MPHF (~2.68 bits/key)` at your exact key count. Try clicking **`65,537 (2^16+1 cliff)`** in the quick-pick bar to observe how `--UseFastRange` and `CompactPilot` avoid the $4\times$ power-of-two jump from `uint16_t` to `uint32_t` vertices.
+- **Shareable URLs & Agent Automation**: Every selection updates the page URL query parameters (`?preset=...&lifecycle=...&keys=...`) and serializes the full structured recommendation into `#ph-advisor-output` (and `window.PerfectHashAdvisor.getState()`). Terminal agents can query the identical engine via `ph advise --format json` ([Agent & JSON Automation](agent-guide.qmd)).
+
+:::

@@ -3,10 +3,11 @@
 [![macos](https://github.com/tpn/perfecthash/actions/workflows/macos.yml/badge.svg)](https://github.com/tpn/perfecthash/actions/workflows/macos.yml)
 [![linux](https://github.com/tpn/perfecthash/actions/workflows/linux.yml/badge.svg)](https://github.com/tpn/perfecthash/actions/workflows/linux.yml)
 [![windows](https://github.com/tpn/perfecthash/actions/workflows/windows.yml/badge.svg)](https://github.com/tpn/perfecthash/actions/workflows/windows.yml)
+[![docs](https://github.com/tpn/perfecthash/actions/workflows/docs.yml/badge.svg)](https://perfecthash.trent.me/)
 
-[Helper Utility for Generating Command Line Syntax](https://tpn.github.io/perfecthash-ui/)
-The `ui/` directory contains the companion web UI (submodule) for generating
-command line syntax. See [ui/README.md](ui/README.md) for details.
+- **[User Guide & Documentation](https://perfecthash.trent.me/)** (`docs/guide/`, rendered with Quarto via `python3 scripts/build_docs.py`)
+- **[Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)** (9-step decision tree with SOTA exit-ramps, 12 workload presets, memory/cache estimator, and CLI/agent JSON API via `ph advise`)
+- **[Helper Utility for Generating Command Line Syntax](https://perfecthash.trent.me/create/)** (`ui/`, companion web UI for low-level CLI flag construction; see [ui/README.md](ui/README.md))
 
 ## Project Status (2026)
 

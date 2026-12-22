@@ -1,0 +1,70 @@
+# Algorithms and Table Layouts {#sec-algorithms}
+
+PerfectHash provides two complementary algorithm families—2-part acyclic hypergraphs (**CHM**: `Chm01` on CPU, `Chm02` on CUDA) and bucket-pilot minimal perfect hashing (**`CompactPilot`** / `PilotMphf`)—plus three CHM vertex-sizing modes (`And`, `Bipartite`, and `FastRange`).
+
+## Side-by-side comparison
+
+| Layout | Output slot range | Typical index size | Supports key `0`? | Native full-width `uint64_t`? | Best when |
+|---|---|---|---|---|---|
+| `Chm01` / `Chm02` Classic (`And`) |Order-preserved `[0, N)` (or `[0, 2^k)`) | $2 \times \text{pow2}(N)$ elements (`uint16_t` $\le 16\text{K}$ keys, else `uint32_t`) | Only if `0` does not self-loop | Via $\le 32$-bit downsizing | Small static tables ($\le 16,384$ non-zero keys) needing ~6-cycle scalar latency |
+| `Chm01` / `Chm02` `--UseBipartiteGraph` | Order-preserved `[0, N)` | $2 \times \text{pow2}(N)$ elements | **Yes** | Via $\le 32$-bit downsizing | Power-of-two masking where literal `0` can appear or odd cycles/self-loops hurt solve rate |
+| `Chm01` / `Chm02` `--UseFastRange` | Order-preserved `[0, N)` | $\approx 2.10 N$ elements (`uint16_t` up to **$65,536$ keys**, else `uint32_t`) | **Yes** (implies bipartite) | Via $\le 32$-bit downsizing | General CHM default above 16K keys; eliminates $4\times$ power-of-two memory cliffs |
+| `CompactPilot` (`PilotMphf`) | Dense minimal `[0, N)` | **~2.65–2.68 bits/key** (`uint8_t Pilots[]` + `uint32_t Remap[]`) | **Yes** | **Yes** (full 64-bit entropy) | Large key sets, full-entropy 64-bit keys, GPU shared-memory/L2 tables, and persistent `mmap` |
+
+: PerfectHash table layouts and trade-offs. {#tbl-algorithms}
+
+## Acyclic 2-graph CHM (`Chm01` and `Chm02`)
+
+In a CHM perfect hash table, each key $x$ hashes to two vertices $(v_1(x), v_2(x))$ representing an undirected edge labeled with $x$'s desired output index. If the resulting $N$-edge graph is **acyclic**, a simple tree traversal assigns vertex values `Assigned[]` such that:
+
+$$
+\text{Index}(x) = (\text{Assigned}[v_1(x)] + \text{Assigned}[v_2(x)]) \bmod M
+$$
+
+Every lookup executes two independent array loads with zero pointer chasing and zero data-dependent branches.
+
+- **`Chm01` (`--GraphImpl=3`, default)** solves graphs on the CPU using vectorized key-hashing kernels (`GraphHashKeys` in x86-64 AVX2/AVX-512 and ARM64 NEON) and automatic 16-bit `USHORT` graph state (`Hash16`) whenever vertex counts fit in 16 bits.
+- **`Chm02`** solves the exact same table representation on NVIDIA GPUs using device Philox RNG waves (`IsAcyclic`, `Assign`, `Verify` on GPU), screening up to 128 candidate graphs per device per wave and supporting multi-process fleet sharding via `--CuAttemptShard=R,W` ([CUDA GPU Solving & Lookup](cuda-gpu.qmd)).
+
+### Classic `And` vs. `--UseBipartiteGraph`
+
+In classic CHM (`And` without bipartite partitioning), $v_1$ and $v_2$ both draw from $[0, V)$. Two subtleties follow:
+
+1. **Literal key `0`**: Purely multiplicative/shift/rotate hashes map `0` to `(0, 0)`, creating an immediate self-loop ($v_1 == v_2$).
+2. **`Assigned16` boundary**: Because internal `GraphImpl=3` reserves sentinel `USHORT` values above `65,534`, power-of-two `And` uses 2-byte `uint16_t` assignments up to $V = 32,768$ ($N \le 16,384$ keys), jumping to 4-byte `uint32_t` assignments at $N = 16,385$.
+
+Adding **`--UseBipartiteGraph`** (`--Bipartite`, or `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`) splits the vertex array into two disjoint halves:
+
+$$
+v_1(x) \in [0, V/2), \qquad v_2(x) \in [V/2, V)
+$$
+
+Self-loops ($v_1 == v_2$) and odd-length cycles become structurally impossible, and literal key `0` maps cleanly to edge `(0, V/2)` across all six curated hash functions with zero extra scalar lookup instructions.
+
+### Eliminating power-of-two cliffs with `--UseFastRange`
+
+Power-of-two sizing suffers a sharp **$4\times$ memory cliff** right past powers of two. At $N = 65,537 = 2^{16} + 1$ keys:
+
+- Classic `And` rounds up to $2^{17} = 131,072$, doubles to $V = 262,144$ vertices, and widens from `uint16_t` to `uint32_t`—jumping from **64 KiB** (at 16,384 keys) and **512 KiB** (at 65,536 keys) to **1,024 KiB** (`128 bits/key`).
+- **`--UseFastRange`** (`--FastRange`, or `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE`) replaces power-of-two bitmasks with Lemire's `FastRange32` high-multiply range reduction:
+  $$
+  v_1(x) = \left\lfloor \frac{h_1(x) \cdot (V/2)}{2^{32}} \right\rfloor, \qquad v_2(x) = \frac{V}{2} + \left\lfloor \frac{h_2(x) \cdot (V/2)}{2^{32}} \right\rfloor
+  $$
+  where $V \approx 2.10 N$. It grows smoothly with $N$ and uses modular `uint16_t` / `uint32_t` direct-sum assignment—extending 2-byte `Assigned16` tables all the way to **$N = 65,536$ keys** (~269 KiB) and holding $N = 65,537$ to ~538 KiB instead of 1,024 KiB.
+
+::: {.callout-note}
+`--UseFastRange` automatically implies `--UseBipartiteGraph`, so literal key `0` is always supported.
+:::
+
+## Minimal bucket-pilot hashing (`CompactPilot` / `PilotMphf`)
+
+When your table exceeds L2/L3 cache—or your keys are full-entropy 64-bit integers whose separating bits cannot fit into a 32-bit CHM projection—select **`CompactPilot`** (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` in C/C++, `algorithm="pilot_mphf"` in Python, or `PhOnlineJitCreateTableFromDeviceKeys*Ex` on CUDA):
+
+1. Keys partition across shards and hash into small variable-density buckets sorted from largest to smallest.
+2. For each bucket $b$, the solver finds an 8-bit **`uint8_t Pilot`** value (`Pilots[b]`) that mixes with the key hash to land every key in $b$ on an unclaimed slot in $[0, S)$ ($S \approx 1.01 N$).
+3. The few keys landing in $[N, S)$ are redirected back into unused holes in $[0, N)$ through a tiny `uint32_t Remap[]` array.
+
+The resulting packed table (`Remap[]` followed immediately by `Pilots[]`) consumes only **~2.65–2.68 bits/key**:
+
+- **1,000,000 keys** take **~327 KiB** (~335 KB; comfortably inside a single CPU core's L2 cache or a GPU's L2 cache, vs. 8–16 MiB for a CHM `uint32_t` array).
+- **Slot ordinals** are a dense permutation of $[0, N)$. Note that `CompactPilot` slots are determined by pilot placement rather than input array order; if you need original row IDs, store a dense `SlotToRowId[Slot]` column (built automatically on GPU with `PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID`, or supplied in `PH_ONLINE_JIT_VERIFY.Rows` on CPU; see [Exact Membership](checked-lookups.qmd)).

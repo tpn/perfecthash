@@ -1,0 +1,88 @@
+# CUDA GPU Solving and Device Lookups {#sec-cuda-gpu}
+
+PerfectHash treats **where you solve the table** and **where you probe the table** independently. Build with `-DPERFECTHASH_USE_CUDA=ON` ([Install & Build Profiles](install.qmd)) to unlock GPU graph solving (`Chm02`), zero-copy GPU `CompactPilot` construction, and three CUDA C++17 kernel lookup paths.
+
+## Choosing your GPU workflow
+
+| Goal | Build / Solve API | Device Lookup Surface | Example |
+|---|---|---|---|
+| **Zero-copy GPU build + fused kernel join / remap** (32-, 64-, or 128-bit device columns) | `PhOnlineJitCreateTableFromDeviceKeys{32,64,128}Ex` (CUB + `cudaMallocAsync`, zero PCIe key/table copies) | `PerfectHashCudaDeviceView.cuh` (`perfecthash::cuda::static_mphf_ref`) inside your own `__global__` kernel | `examples/cpp-cuda-device-view-join-remap`, `examples/llm-inference-kernels` |
+| **Host online table + precompiled CUDA batch lookup** (no runtime NVRTC compilation) | `PhOnlineJitCreateTable*Ex` (CPU `Chm01`, GPU `CUDA_SOLVE` `Chm02`, or `COMPACT_PILOT`) | `PerfectHashOnlineJitCudaRuntime.cuh` (`perfecthash::cuda::Prepare` + `Launch`) | `examples/cpp-console-online-cuda-nvrtc` |
+| **Table-specialized PTX / LTO codegen** (immediates baked into SASS) | `PhOnlineJitGetCudaSourceEx` + `PhOnlineJitGetCudaTableData` | NVRTC / `nvJitLink` compiled `index_kernel` or `index_smem_kernel` | `examples/cpp-console-online-cuda-nvrtc` |
+| **Massive offline multi-GPU CHM search** | `PerfectHashCreate ... Chm02` with `--CuConcurrency` & `--CuAttemptShard=R,W` | CPU AOT/JIT or CUDA kernels | `docs/chm02-cuda-mainline.md` |
+
+## 1. Zero-copy device `CompactPilot` and `static_mphf_ref`
+
+When keys already reside in GPU memory (such as a `uint64_t` dimension column or KV-cache block table), build a `CompactPilot` table directly on the active `cudaStream_t`:
+
+```cpp
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
+
+PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {};
+Opts.SizeOfStruct = sizeof(Opts);
+Opts.Stream = stream;
+Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS |
+             PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;
+
+PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;
+int32_t Hr = PhOnlineJitCreateTableFromDeviceKeys64Ex(
+    d_build_keys, num_keys, &Opts, &GpuTable);
+
+PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};
+PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);
+
+perfecthash::cuda::static_mphf_ref<uint64_t> View{};
+perfecthash::cuda::static_mphf_ref<uint64_t>::make(View, Snap);
+```
+
+Pass `View` **by value** into your CUDA kernel alongside `Snap.OrderedKeys` and `Snap.SlotToRowId`. Inside a kernel, choose among three shared-memory staging modes via `perfecthash::cuda::staging`:
+
+- **`staging::table`**: Stages both `Remap[]` and `Pilots[]` into dynamic shared memory (`View.shared_bytes<staging::table>()`). Best when total index bytes fit in per-block SMEM ($\lesssim 96\text{--}160\text{ KiB}$, covering up to ~300K–450K keys at 2.68 bits/key!).
+- **`staging::pilots`**: Stages the hot `uint8_t Pilots[]` array in shared memory while keeping `Remap[]` in global/L2 (`make_smem_view`). Doubles the key count that fits in SMEM.
+- **`staging::none`**: Reads directly from read-only global memory / L2 cache with zero shared-memory reservation. If `Snap.Descriptor.NumParts == 1`, pass `SinglePart = true` (`static_mphf_ref<uint64_t, staging::none, true>`) to elide the partition division.
+
+Order `PhOnlineJitReleaseCudaTable(GpuTable, stream)` after the last kernel reading table-owned device buffers.
+
+## 2. Precompiled CUDA runtime plans (`PerfectHashOnlineJitCudaRuntime.cuh`)
+
+If you construct a table via `PerfectHashOnlineJit.h` on the host (either CHM or `CompactPilot`) and want to launch GPU batch lookups **without** invoking NVRTC at runtime:
+
+```cpp
+#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>
+
+PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};
+PhOnlineJitGetCudaTableDescriptor(Table, &Desc);
+
+perfecthash::cuda::PLAN Plan{};
+cudaError_t Err = perfecthash::cuda::Prepare(Plan, Desc, ProbeCount);
+
+// Unchecked lookup (pass nullptr for OrderedBuildKeys) or exact membership
+// (pass d_ordered_build_keys; misses receive UINT32_MAX):
+Err = perfecthash::cuda::Launch(
+    Plan,
+    d_table_data,
+    d_probe_keys,
+    d_out_indexes,
+    d_ordered_build_keys, // or nullptr for pure unchecked lookup
+    stream
+);
+```
+
+`Prepare()` inspects `Desc` once on the host and selects a shape-specialized precompiled kernel (specializing hash function, `Assigned16` vs `Assigned32`, `And` vs `Bipartite` vs `FastRange`, and 64-bit downsize `Runs1..4` vs `Prefix`).
+
+## 3. GPU `Chm02` solving and multi-process `--CuAttemptShard`
+
+To accelerate CHM graph construction on GPU:
+
+- **In-process Online API**: Set `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` on `PhOnlineJitCreateTable*Ex` (optionally tuning device ordinal, concurrency, and resize attempt threshold via `PhOnlineJitSetCudaSolveOptions`).
+- **Offline CLI (`Chm02`)**: Pass `Chm02` as the algorithm and specify `--CuConcurrency=<N>` (must be $\ge 1$ and $\le \text{MaximumConcurrency}$; when equal, solving is 100% GPU-only using device Philox43210 waves of up to 128 candidates per GPU).
+- **Multi-process GPU fleet sharding**: Split a large deterministic search across $W$ independent processes or nodes with `--CuAttemptShard=R,W` ($0 \le R < W$) using identical `--Rng=Philox43210 --RngSeed=<S>`:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 PerfectHashCreate keys.keys out0 \
+  Chm02 Mulshrolate2RX And 1 \
+  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
+  --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=0,4
+```
+
+Rank $R$ deterministically evaluates global attempts $1 + R + (L - 1)W$, preserving exact single-process seed reproducibility across distributed GPU fleets.

@@ -1,0 +1,76 @@
+# Cache-Locality Search (`--FindBestGraph`) {#sec-cache-locality}
+
+Many distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in **`--FirstGraphWins`** mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.
+
+When you build a static table offline and query it millions or billions of times, **`--FindBestGraph`** continues solving across an attempt or improvement budget and retains the graph that optimizes a hardware cache-locality predicate (`--BestCoverageType`).
+
+::: {.callout-note}
+## Minimum key-count threshold
+Tables with fewer than 512 keys occupy only a handful of 64-byte cache lines, so cache-packing variance is negligible. `--FindBestGraph` automatically falls back to `--FirstGraphWins` below `--MinNumberOfKeysForFindBestGraph=512` unless you lower that threshold explicitly.
+:::
+
+## Endpoint-true CPU locality objectives (`Chm01`)
+
+Every CHM lookup `Assigned[v1(x)] + Assigned[v2(x)]` reads **both** vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (`HighestScore`, `HighestNumberOfEmptyCacheLines`) ignored. For `Chm01` CPU workloads (without `--KeysSubset`), prefer the **endpoint-true** predicates evaluated directly over `VertexPairs` on 64-byte cache lines:
+
+| `--BestCoverageType` | Target probe pattern | What it optimizes |
+|---|---|---|
+| `HighestHardwareLocalityScore` | **General & skewed/Zipfian CPU probes** *(recommended default)* | Combines same-line coalescing, 256-key window reuse, and empty lines with an L2 set-access $\chi^2$ imbalance penalty to prevent cache-set pile-ups |
+| `LowestWindowedEndpointCacheLines` | **Sequential / clustered key streams** | Minimizes mean distinct 64B cache lines touched across sliding 256-key windows (stride 128); terminates early if the theoretical per-window floor is reached |
+| `LowestNumberOfEndpointUsedCacheLines` | **Working-set footprint pressure** | Minimizes total distinct 64B cache lines touched across all `{v1(x), v2(x)}` endpoints |
+| `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` | **Non-bipartite `And` point lookups** | Maximizes keys whose two vertex loads land in the **same** 64B cache line (1 cache miss instead of 2 on cold probes) |
+
+: Endpoint-true CPU cache-locality objectives. {#tbl-endpoint-objectives}
+
+::: {.callout-warning}
+## Same-cache-line objective vs. Bipartite / FastRange
+On `--UseBipartiteGraph` and `--UseFastRange` tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 ($v_1$) and Bank 2 ($v_2$) occupy disjoint cache lines by construction, so `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` is provably `0` (and stops immediately after the first solved graph unless `--FixedAttempts` is set). Use `HighestHardwareLocalityScore` or `LowestNumberOfEndpointUsedCacheLines` for bipartite and FastRange tables.
+:::
+
+## GPU sector and bulk-create objectives
+
+- **GPU 32-byte sector packing (`Chm02` or GPU lookup tables)**: Use `--BestCoverageType=HighestGpuSectorScore` (or `LowestNumberOfUsedGpuSectors`) to concentrate assignments into 32-byte GPU memory sectors (`docs/chm02-cache-search.md`).
+- **Known hot key subset (`--KeysSubset`)**: When a small profiled subset of keys dominates traffic, supply `--KeysSubset=k1,k2,...` (ascending integers) with `LowestNumberOfCacheLinesUsedByKeysSubset` or `LowestNumberOfGpuSectorsUsedByKeysSubset` (`PerfectHashCreate` only).
+- **Bulk creation across varying table sizes (`PerfectHashBulkCreate`)**: Raw line counts and sum-of-squares scores depend on $N$. Use normalized rank (`--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5`) together with `--MaxNumberOfEqualBestGraphs=10` so every table across a heterogeneous directory stops once tightly packed.
+
+## Example commands
+
+::: {.panel-tabset}
+
+## Skewed / General CPU Hot Table
+
+```bash
+PerfectHashCreate keys/HologramWorld-31016.keys out \
+  Chm01 MultiplyShiftR And 0 \
+  --GraphImpl=3 --UseFastRange \
+  --FindBestGraph \
+  --BestCoverageType=HighestHardwareLocalityScore \
+  --BestCoverageAttempts=8 \
+  --MaxNumberOfEqualBestGraphs=16 \
+  --MaxSolveTimeInSeconds=30
+```
+
+## Non-Bipartite Same-Line Coalescing
+
+```bash
+PerfectHashCreate keys/HologramWorld-31016.keys out \
+  Chm01 MultiplyShiftRX And 0 \
+  --GraphImpl=3 \
+  --FindBestGraph \
+  --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine \
+  --BestCoverageAttempts=10
+```
+
+## Deterministic GPU `Chm02` Sector Search
+
+```bash
+PerfectHashCreate keys/HologramWorld-31016.keys out \
+  Chm02 MultiplyShiftR And 1 \
+  --CuConcurrency=1 --CuDevices=0 --UseFastRange \
+  --Rng=Philox43210 --RngSeed=11 \
+  --FindBestGraph \
+  --BestCoverageType=HighestGpuSectorScore \
+  --FixedAttempts=256
+```
+
+:::

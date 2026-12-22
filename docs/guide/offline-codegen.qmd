@@ -1,0 +1,84 @@
+# Offline CLI and Generated Artifacts {#sec-offline-codegen}
+
+Use **`PerfectHashCreate`** (single `.keys` file) or **`PerfectHashBulkCreate`** (directory of `.keys` files) when your key set is known at build or asset-cook time and you want zero runtime solver or JIT dependencies.
+
+## Command syntax
+
+```bash
+PerfectHashCreate <KeysPath> <OutputDirectory> \
+  <Algorithm> <HashFunction> <MaskFunction> <MaximumConcurrency> \
+  [CreateFlags] [KeysLoadFlags] [TableCreateFlags] [TableCreateParameters]
+```
+
+- **`Algorithm`**: `Chm01` (CPU SIMD solver) or `Chm02` (CUDA GPU solver; requires `--CuConcurrency=<N>`).
+- **`HashFunction`**: One of `MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`, `XorShiftMultiplyRX`, or `MultiplyXorShiftMultiplyRX` ([Hash Functions & Seeds](hash-functions.qmd)).
+- **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](algorithms.qmd)).
+- **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
+
+## Output modes
+
+Choose one of three file-emission modes depending on what your build pipeline consumes:
+
+| Mode flag | Files written | Use case |
+|---|---|---|
+| *(default full source tree)* | C library/test/benchmark files, C++17 header-only `.hpp`, Rust crate (`Cargo.toml` + `src/lib.rs`), Python module, CUDA `.cu`, `.pht1` binary, `CMakeLists.txt`, `Makefile`, Visual Studio `.vcxproj`, and CSV metrics | Embedding directly into C, C++17, Rust, Python, or CUDA builds |
+| `--IndexOnly` | Defines `CPH_INDEX_ONLY`, omitting `Values[]`, `Insert()`, `Lookup()`, and `Delete()` from C targets | Smallest compiled binary when your application manages payload arrays separately (`Payloads[Index(Key)]`) |
+| `--BinaryOnly` | Writes **only** `<Table>.pht1` + `:Info` metadata stream and CSV metrics (skips all source/project templates) | Persistent binary artifacts loaded via `mmap` or `PerfectHashTableLoad` without C compilation |
+| `--NoFileIo` | Solves and verifies in memory without writing table or source files (add `--DisableCsvOutputFile` for zero output writes) | Pure solver throughput benchmarking and `--CuAttemptShard` parameter sweeps |
+
+::: {.callout-warning}
+## Output staging and `old/` directory rotation
+When publishing `--BinaryOnly` outputs or runs using `--IncludeNumberOfTableResizeEventsInOutputPath` / `--IncludeNumberOfTableElementsInOutputPath`, PerfectHash stages files in a temporary directory and rotates any pre-existing target directory into `<OutputDirectory>/old/...` on success. Use a dedicated output directory per writer and prune `old/` periodically during repeated sweeps.
+:::
+
+## Consuming generated language targets
+
+For a key file `Widgets.keys` solved with `Chm01 MultiplyShiftRX And`, the generated sub-directory `<OutputDir>/Widgets_<N>_Chm01_MultiplyShiftRX_And/` contains ready-to-use multi-language bindings:
+
+::: {.panel-tabset}
+
+## Header-Only C++17 (`*_CppHeaderOnly.hpp`)
+
+Drop the generated `*_CppHeaderOnly.hpp` file straight into any C++17 target—no library link step required:
+
+```cpp
+#include "Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"
+
+uint32_t lookup_slot(uint32_t key) noexcept {
+    return Widgets_31016_Chm01_MultiplyShiftRX_And::Index(key);
+}
+```
+
+## C Library (`*.h` + `*.c` / `*_TableData.c`)
+
+Compile `<Base>.c` and `<Base>_TableData.c` (plus `<Base>_Support.c` if building standalone executables) or include the generated `CMakeLists.txt`:
+
+```c
+#define CPH_INDEX_ONLY
+#include "Widgets_31016_Chm01_MultiplyShiftRX_And.h"
+
+uint32_t Slot = CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index(Key);
+```
+
+## Rust Crate (`Cargo.toml` + `*_RustLib.rs`)
+
+Each output directory includes a self-contained Rust crate with `index()`, unit tests (`*_RustTest.rs`), and benchmark harness (`*_RustBench.rs`):
+
+```bash
+cd out/Widgets_31016_Chm01_MultiplyShiftRX_And
+cargo test --release
+```
+
+:::
+
+## Bulk creation (`PerfectHashBulkCreate` / `ph bulk-create`)
+
+To solve an entire directory of `.keys` files in one pass and collect consolidated CSV telemetry:
+
+```bash
+PerfectHashBulkCreate keys/ out/ \
+  Chm01 MultiplyShiftR And 0 \
+  --GraphImpl=3 --UseFastRange --SkipTestAfterCreate
+```
+
+Add `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` when filtering large corpus sweeps.
