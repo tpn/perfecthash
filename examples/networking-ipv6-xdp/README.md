@@ -467,6 +467,31 @@ uses the uBPF SDK and compiler headers, adding `ARCH_INCLUDE` if explicitly
 set or if the initial native build probe fails. The guest loader checks
 the native C headers separately.
 
+To check incremental rebuilds with a literal bracket in the helper path,
+set `BPF_INCLUDE` to the directory containing `bpf/bpf_helpers.h`. After
+installing the two SDKs above, run this from the example directory. The
+second build must detect the change in the private header copy.
+
+```sh
+(
+set -e
+work=$(mktemp -d "$PWD/build/header-test.XXXXXX")
+inc="$work/sdk[dev"
+mkdir -p "$inc/bpf"
+cp "${BPF_INCLUDE:?}/bpf/bpf_helpers.h" "$inc/bpf/"
+cp "$BPF_INCLUDE/bpf/bpf_helper_defs.h" "$inc/bpf/"
+chmod u+w "$inc/bpf/bpf_helper_defs.h"
+cmake -G Ninja -S . -B "$work/out" -DNETWORKING_TEST_XDP=ON \
+  -DCMAKE_PREFIX_PATH="$PWD/build/ph-sdk;$PWD/build/sdk" -DBPF_INCLUDE="$inc"
+cmake --build "$work/out"
+printf '\n#error changed_helper_header\n' >> "$inc/bpf/bpf_helper_defs.h"
+if cmake --build "$work/out" > "$work/rebuild.log" 2>&1; then
+    exit 1
+fi
+grep -F changed_helper_header "$work/rebuild.log"
+)
+```
+
 ### XDP snapshot format
 
 CMake compiles `classifier.bpf.c` to `build/xdp/classifier.o` once at
@@ -662,20 +687,20 @@ They do not measure NIC forwarding throughput.
 
 | Table | Rules | ns/packet |
 |---|---:|---:|
-| Chm01 IPv4 source | 16 | 46 |
-| CompactPilot IPv4 source | 31 | 47 |
-| CompactPilot IPv4 destination | 8 | 49 |
-| CompactPilot IPv6 source | 4 | 53 |
-| CompactPilot IPv4 5-tuple | 3 | 53 |
+| Chm01 IPv4 source | 16 | 39 |
+| CompactPilot IPv4 source | 31 | 50 |
+| CompactPilot IPv4 destination | 8 | 55 |
+| CompactPilot IPv6 source | 4 | 62 |
+| CompactPilot IPv4 5-tuple | 3 | 57 |
 
-The Chm01 to CompactPilot publication syscall took 14.99 ms. In the stress
+The Chm01 to CompactPilot publication syscall took 15.73 ms. In the stress
 test, one initial publication and 63 replacements while the reader ran
-took 763.39 ms in total (11.93 ms per call on average). These timings exclude
+took 800.50 ms in total (12.51 ms per call on average). These timings exclude
 table construction, inner map population, freezing and reader synchronization.
 Scheduling and RCU grace periods can affect update latency.
 
-The reader injected 332,629 pairs over veth, including at least 331,818
+The reader injected 371,683 pairs over veth, including at least 370,766
 complete pairs between the first and last stress updates. After
 subtracting the distinguishing TEST_RUN probes, DROP and PASS each
-increased by exactly 332,629. The loader checked each published map ID
+increased by exactly 371,683. The loader checked each published map ID
 after closing the descriptor.

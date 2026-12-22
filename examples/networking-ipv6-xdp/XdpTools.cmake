@@ -34,6 +34,35 @@ function(xdp_failure path reason detail)
                  "\n${path}: ${reason}\n${detail}")
 endfunction()
 
+# Clang -H prints one line per header, prefixed by dots for its depth.
+# Read each path separately. Unmatched brackets break CMake lists.
+function(xdp_track_headers trace)
+    string(APPEND trace "\n")
+    while(NOT trace STREQUAL "")
+        string(FIND "${trace}" "\n" end)
+        string(SUBSTRING "${trace}" 0 ${end} line)
+        math(EXPR next "${end} + 1")
+        string(SUBSTRING "${trace}" ${next} -1 trace)
+        if(NOT line MATCHES "^[.]+ (.+)$")
+            continue()
+        endif()
+        get_filename_component(header "${CMAKE_MATCH_1}" ABSOLUTE
+                               BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+        if(NOT EXISTS "${header}" OR IS_DIRECTORY "${header}")
+            continue()
+        endif()
+        if(header MATCHES "[][]")
+            # configure_file registers the dependency without passing
+            # this path through the CMAKE_CONFIGURE_DEPENDS list.
+            string(SHA256 id "${header}")
+            configure_file("${header}" "${probe}-${id}.h" COPYONLY)
+        else()
+            string(REPLACE ";" "\;" header "${header}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${header}")
+        endif()
+    endwhile()
+endfunction()
+
 # A successful compiler probe also supplies the two compatible object tools.
 function(xdp_probe tool path)
     set(valid FALSE PARENT_SCOPE)
@@ -65,19 +94,7 @@ function(xdp_probe tool path)
         if(NOT copy)
             return()
         endif()
-        # Track the successful compiler's actual include tree, including
-        # transitive UAPI and helper headers. Clang -H prints one line
-        # per file, prefixed by dots for its include depth.
-        string(REPLACE ";" "\;" includes "${detail}")
-        string(REPLACE "\n" ";" includes "${includes}")
-        foreach(line IN LISTS includes)
-            if(line MATCHES "^[.]+ (.+)$")
-                get_filename_component(header "${CMAKE_MATCH_1}" ABSOLUTE
-                                       BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
-                string(REPLACE ";" "\;" header "${header}")
-                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${header}")
-            endif()
-        endforeach()
+        xdp_track_headers("${detail}")
         set(dump "${dump}" PARENT_SCOPE)
         set(copy "${copy}" PARENT_SCOPE)
     elseif(tool STREQUAL "llvm-objdump")

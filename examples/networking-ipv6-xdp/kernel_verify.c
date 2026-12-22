@@ -79,6 +79,11 @@ Require(
     }
 }
 
+//
+// The kernel checks the entire attribute buffer, including unused
+// bytes beyond the selected union member. Clear it before assignment.
+//
+
 static
 int
 Bpf(
@@ -103,11 +108,12 @@ Counter(
     )
 {
     VERDICTS Stats;
-    union bpf_attr Attributes = {
-        .map_fd = Counters,
-        .key = ADDRESS(&Zero),
-        .value = ADDRESS(&Stats)
-    };
+    union bpf_attr Attributes;
+
+    memset(&Attributes, 0, sizeof(Attributes));
+    Attributes.map_fd = Counters;
+    Attributes.key = ADDRESS(&Zero);
+    Attributes.value = ADDRESS(&Stats);
 
     Bpf(BPF_MAP_LOOKUP_ELEM, &Attributes);
     return Stats.Count[Action];
@@ -124,14 +130,15 @@ Create(
     _In_ unsigned int Flags
     )
 {
-    union bpf_attr Attributes = {
-        .map_type = Type,
-        .key_size = sizeof(Zero),
-        .value_size = Size,
-        .max_entries = 1,
-        .map_flags = Flags,
-        .inner_map_fd = Template
-    };
+    union bpf_attr Attributes;
+
+    memset(&Attributes, 0, sizeof(Attributes));
+    Attributes.map_type = Type;
+    Attributes.key_size = sizeof(Zero);
+    Attributes.value_size = Size;
+    Attributes.max_entries = 1;
+    Attributes.map_flags = Flags;
+    Attributes.inner_map_fd = Template;
 
     return Bpf(BPF_MAP_CREATE, &Attributes);
 }
@@ -143,11 +150,12 @@ Update(
     _In_ const void *Value
     )
 {
-    union bpf_attr Attributes = {
-        .map_fd = Map,
-        .key = ADDRESS(&Zero),
-        .value = ADDRESS(Value)
-    };
+    union bpf_attr Attributes;
+
+    memset(&Attributes, 0, sizeof(Attributes));
+    Attributes.map_fd = Map;
+    Attributes.key = ADDRESS(&Zero);
+    Attributes.value = ADDRESS(Value);
 
     Bpf(BPF_MAP_UPDATE_ELEM, &Attributes);
 }
@@ -178,7 +186,7 @@ Snapshot(
     size_t Size;
     char Path[64];
     PRULE_SET Image;
-    union bpf_attr Freeze = {0};
+    union bpf_attr Freeze;
 
     snprintf(Path, sizeof(Path), "%s.map", Name);
     File = Open(Path);
@@ -193,14 +201,16 @@ Snapshot(
     fclose(File);
     Map = Create(BPF_MAP_TYPE_ARRAY, sizeof(*Image), 0, BPF_F_RDONLY_PROG);
     Update(Map, Image);
+    memset(&Freeze, 0, sizeof(Freeze));
     Freeze.map_fd = Map;
     Bpf(BPF_MAP_FREEZE, &Freeze);
     if (Report) {
-        union bpf_attr Write = {
-            .map_fd = Map,
-            .key = ADDRESS(&Zero),
-            .value = ADDRESS(Image)
-        };
+        union bpf_attr Write;
+
+        memset(&Write, 0, sizeof(Write));
+        Write.map_fd = Map;
+        Write.key = ADDRESS(&Zero);
+        Write.value = ADDRESS(Image);
 
         Require(syscall(SYS_bpf, BPF_MAP_UPDATE_ELEM, &Write,
                         sizeof(Write)) < 0 && errno == EPERM,
@@ -226,15 +236,16 @@ Load(
     unsigned int Count = Bytes / sizeof(*Code);
     unsigned int Index;
     int Error;
-    union bpf_attr Attributes = {
-        .prog_type = BPF_PROG_TYPE_XDP,
-        .insn_cnt = Count,
-        .insns = ADDRESS(Code),
-        .license = ADDRESS("Apache 2.0"),
-        .log_level = 1 | 4,
-        .log_size = sizeof(Log),
-        .log_buf = ADDRESS(Log)
-    };
+    union bpf_attr Attributes;
+
+    memset(&Attributes, 0, sizeof(Attributes));
+    Attributes.prog_type = BPF_PROG_TYPE_XDP;
+    Attributes.insn_cnt = Count;
+    Attributes.insns = ADDRESS(Code);
+    Attributes.license = ADDRESS("Apache 2.0");
+    Attributes.log_level = 1 | 4;
+    Attributes.log_size = sizeof(Log);
+    Attributes.log_buf = ADDRESS(Log);
 
     Require(Count && Bytes == Count * sizeof(*Code) &&
             fgetc(File) == EOF && !ferror(File), "program size");
@@ -269,12 +280,13 @@ Test(
     _In_ unsigned int Repeat
     )
 {
-    union bpf_attr Attributes = {
-        .test.prog_fd = Program,
-        .test.data_in = ADDRESS(Frame),
-        .test.data_size_in = Size,
-        .test.repeat = Repeat
-    };
+    union bpf_attr Attributes;
+
+    memset(&Attributes, 0, sizeof(Attributes));
+    Attributes.test.prog_fd = Program;
+    Attributes.test.data_in = ADDRESS(Frame);
+    Attributes.test.data_size_in = Size;
+    Attributes.test.repeat = Repeat;
 
     Bpf(BPF_PROG_TEST_RUN, &Attributes);
     if (Attributes.test.retval != Action) {
@@ -348,16 +360,18 @@ Publish(
     __u64 Elapsed;
     __u32 Id;
     struct bpf_map_info Info = {0};
-    union bpf_attr Query = {
-        .info.bpf_fd = Map,
-        .info.info_len = sizeof(Info),
-        .info.info = ADDRESS(&Info)
-    };
-    union bpf_attr Lookup = {
-        .map_fd = Active,
-        .key = ADDRESS(&Zero),
-        .value = ADDRESS(&Id)
-    };
+    union bpf_attr Query;
+    union bpf_attr Lookup;
+
+    memset(&Query, 0, sizeof(Query));
+    Query.info.bpf_fd = Map;
+    Query.info.info_len = sizeof(Info);
+    Query.info.info = ADDRESS(&Info);
+
+    memset(&Lookup, 0, sizeof(Lookup));
+    Lookup.map_fd = Active;
+    Lookup.key = ADDRESS(&Zero);
+    Lookup.value = ADDRESS(&Id);
 
     Bpf(BPF_OBJ_GET_INFO_BY_FD, &Query);
     Start = Now();

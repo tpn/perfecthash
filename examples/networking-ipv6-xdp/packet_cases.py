@@ -121,11 +121,14 @@ def build_cases(emit, out):
     # the same projected table. Refuse unrepresentable input up front.
     for mode, key in (("ipv6", hosts[0]), ("flow", udp)):
         rule = key + bytes([DROP])
-        for other, diagnostic in (
+        rejections = [
             (alias(key) + bytes([TX]), b"folded collision"),
             (key + b"\x00", b"invalid XDP action"),
             (key, b"invalid wide fixture"),
-        ):
+        ]
+        if mode == "flow":
+            rejections.append((pair + bytes([1, DROP]), b"expected a TCP or UDP rule"))
+        for other, diagnostic in rejections:
             invalid = out / "invalid.keys"
             invalid.write_bytes(rule + other)
             report, image = out / "bad.txt", out / "bad.map"
