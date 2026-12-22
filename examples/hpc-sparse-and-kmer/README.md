@@ -18,9 +18,11 @@ build/sparse/sparse-bench keys 10000000 10000000 50
 When CTest finds Python 3.7 or newer, it checks the CSV output, exit codes
 and error messages. Otherwise it runs smoke tests that rely on the
 benchmarks' own result checks. Use CMake 3.31 or newer for test launchers
-that require empty arguments. Add `-DPH_TEST_D32=ON` when configuring
-on a D32-capable host to include the four pipeline tests. The command
-itself always requires native D32 and fails if the SDK cannot provide it.
+that require empty arguments. The four pipeline tests run by default.
+If D32 compilation returns `PH_E_NOT_IMPLEMENTED`, the command exits
+with code 77 and CTest reports a skip. Configure with
+`-DPH_REQUIRE_D32=ON` to make this a test failure. Other compilation
+errors and unexpected backend or width results always fail.
 
 The mesh side is in cells. Each hex or tet emits all ordered node pairs.
 Each pass zeros the CSR values and atomically adds one per pair. The
@@ -312,7 +314,8 @@ the same pinned logical CPU with native release builds (GCC 13.3 and
 Rust 1.99.1). Each row uses one pair of fresh processes. CompactPilot
 ran first for hits and PtrHash first for half misses. Each process
 measured split before packed and stage one before stage two, taking
-the median of seven passes after a warmup. The two layouts share one
+the median of seven passes after a warmup. PtrHash uses `default_fast`
+at 65,536 keys and `default` at 1M and above. The two layouts share one
 checked index per producer. Setups count the chosen layout, including
 the SDK slot mapping for CompactPilot and direct slot scatter for PtrHash.
 The rates below exclude setup. The miss percentage rounds down to

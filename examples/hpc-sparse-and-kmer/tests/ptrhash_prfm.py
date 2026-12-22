@@ -18,7 +18,7 @@ bench = str(Path(sys.argv[1]).resolve())
 producer = ("ptrhash-prfm" if platform.machine().lower() in ("aarch64", "arm64")
             else "ptrhash")
 with tempfile.TemporaryDirectory() as directory:
-    stage = Path(directory) / "staged"
+    stage = Path(directory).resolve() / "staged"
     subprocess.run([sys.executable, example / "ptrhash/stage_prfm.py", stage],
                    check=True)
     # The Arm code is conditionally compiled out on x86.
@@ -30,10 +30,10 @@ with tempfile.TemporaryDirectory() as directory:
     consumer = target / "release" / ("ptr-baseline.exe" if os.name == "nt" else "ptr-baseline")
     env = dict(os.environ, OMP_NUM_THREADS="1", PERFECT_HASH_PILOT_CUDA="0")
     args = ["65536", "8193", "50"]
-    prefix = Path(directory) / "input"
-    subprocess.run([bench, "export", *args, prefix], env=env, check=True)
+    # Keep the narrow C++ argv and Rust file prefix identical on Windows.
+    subprocess.run([bench, "export", *args, "input"], cwd=directory, env=env, check=True)
     pilot = subprocess.check_output([bench, "pipeline", *args], env=env, text=True)
-    ptr = subprocess.check_output([consumer, prefix, "1", "7"], text=True)
+    ptr = subprocess.check_output([consumer, "input", "1", "7"], cwd=directory, text=True)
     output = subprocess.check_output(
         [sys.executable, example / "compare.py", producer, "checked", "--matched"],
         input=pilot + ptr, text=True)

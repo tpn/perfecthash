@@ -10,6 +10,9 @@ import sys
 pipeline = sys.argv[1] == "--pipeline"
 code, pattern, *command = sys.argv[2 if pipeline else 1:]
 result = subprocess.run(command, capture_output=True)
+if pipeline and result.returncode == 77 and b"D32 unavailable" in result.stderr:
+    sys.stderr.buffer.write(result.stderr)
+    raise SystemExit(77)
 output = result.stderr if int(code) else result.stdout
 text = output.decode("utf-8", errors="replace").replace("\r\n", "\n")
 if result.returncode != int(code) or not re.search(pattern, text):

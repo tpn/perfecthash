@@ -44,7 +44,7 @@ void Pt(const Run &B);
 void Gpu(const Run &B);
 
 #if !defined(WITH_CUDA) && !defined(WITH_PTHASH)
-void Cpu(const Run &B, bool Pipeline)
+int Cpu(const Run &B, bool Pipeline)
 {
     const auto &W = B.W;
     const auto N = W.Keys.size();
@@ -116,8 +116,16 @@ void Cpu(const Run &B, bool Pipeline)
     const Row Flags = Pipeline ? PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH : 0;
     PH_ONLINE_JIT_BACKEND Backend{};
     Row Width = 0;
-    Check(PhOnlineJitCompileTableEx(T.Context, T.Handle, PhOnlineJitBackendRawDogJit,
-                                    0, Isa, Flags, &Backend, &Width));
+    const auto Status = PhOnlineJitCompileTableEx(
+        T.Context, T.Handle, PhOnlineJitBackendRawDogJit,
+        0, Isa, Flags, &Backend, &Width);
+    // The standalone online header does not define PH_E_NOT_IMPLEMENTED.
+    constexpr uint32_t NotImplemented = 0xE0040230u;
+    if (Pipeline && uint32_t(Status) == NotImplemented) {
+        std::cerr << "D32 unavailable for this CPU or SDK\n";
+        return 77;
+    }
+    Check(Status);
     if (Pipeline) {
         Require(Backend == PhOnlineJitBackendRawDogJit && Width == 16,
                 "expected D32 RawDog batch producer");
@@ -211,7 +219,7 @@ void Cpu(const Run &B, bool Pipeline)
         Verify.Rows = nullptr;
         Verify.Entries = Entries.data();
         Sweep<true>(B, T.Handle, S, Verify, Out);
-        return;
+        return 0;
     }
     B.Measure(S, [&] {
         if (W.Assembly) {
@@ -228,6 +236,7 @@ void Cpu(const Run &B, bool Pipeline)
             }
         });
     }, Validate);
+    return 0;
 }
 #endif
 
@@ -312,7 +321,10 @@ int main(int argc, char **argv) try
 #elif defined(WITH_PTHASH)
     Pt({W, Threads, 7});
 #else
-    Cpu({W, Threads, 7}, Pipeline);
+    const auto Status = Cpu({W, Threads, 7}, Pipeline);
+    if (Status) {
+        return Status;
+    }
     if (Pipeline) {
         std::cout.flush();
         Require(std::cout.good(), "cannot write pipeline CSV");

@@ -376,8 +376,10 @@ execution and other loader work. It does not measure application startup.
 
 ### Where repeated searches pay off
 
-In the original #178 experiment with 150 shared objects and successful
-mangled-name searches, the owner position changed the result. For a last
+These original #178 timings predate the 256-entry coefficient table
+now shared by the mapped and ELF readers. The ELF measurements have
+not been repeated with that change. In the experiment with 150 shared
+objects and successful mangled-name searches, owner position mattered. For a last
 owner, resident `.ph.hash` won all eight seed/order pairs (four seeds, both
 orders). Across the 40 resident batches the medians were 433 ns/name for
 `.ph.hash` and 591 for `.gnu.hash`. With the owner first, GNU won all eight
