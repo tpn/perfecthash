@@ -270,32 +270,23 @@ Routine Description:
 
 --*/
 {
-    BOOLEAN Best;
-
-    Best = FindBestMemoryCoverage(Context);
-    if (Best) {
-        EnterCriticalSection(&Context->SolveLimitCriticalSection);
-    }
-
+    EnterCriticalSection(&Context->SolveLimitCriticalSection);
     if (RequestStop) {
         InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
     }
 
     //
-    // Setup can fail before the timers start.  Outside best-graph
-    // searches only explicit timer completion records elapsed time.
+    // A retained winner can survive a timeout or a console finish.
+    // Setup can fail before the timers start.
     //
 
-    if (Best) {
-        if (Context->SolveStartCounter.QuadPart &&
-            Context->Frequency.QuadPart &&
-            !Context->SolveEndCounter.QuadPart) {
-            CONTEXT_CAPTURE_TIMERS(Solve);
-        }
-        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-    } else if (!RequestStop) {
+    if ((!RequestStop || !FirstSolvedGraphWins(Context)) &&
+        Context->SolveStartCounter.QuadPart &&
+        Context->Frequency.QuadPart &&
+        !Context->SolveEndCounter.QuadPart) {
         CONTEXT_CAPTURE_TIMERS(Solve);
     }
+    LeaveCriticalSection(&Context->SolveLimitCriticalSection);
 }
 
 VOID
@@ -336,12 +327,10 @@ Routine Description:
 
 --*/
 {
-    if (FindBestMemoryCoverage(Context)) {
-        Context->SolveEndCounter.QuadPart = 0;
-        Context->SolveEndCycles.QuadPart = 0;
-        Context->SolveElapsedMicroseconds.QuadPart = 0;
-        Context->SolveElapsedCycles.QuadPart = 0;
-    }
+    Context->SolveEndCounter.QuadPart = 0;
+    Context->SolveEndCycles.QuadPart = 0;
+    Context->SolveElapsedMicroseconds.QuadPart = 0;
+    Context->SolveElapsedCycles.QuadPart = 0;
 
     if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
         PPERFECT_HASH_TABLE Table;

@@ -5949,15 +5949,11 @@ Return Value:
 
 End:
 
-    if (Context->TargetNumberOfSolutions > 0) {
-        if (Graph->SolutionNumber >= Context->TargetNumberOfSolutions) {
-
-            //
-            // We've found sufficient solutions; stop solving.
-            //
-
-            StopGraphSolving = TRUE;
-        }
+    if (GraphReachedSolutionLimit(Graph) ||
+        (Context->AlgorithmId == PerfectHashChm02AlgorithmId &&
+         Context->TargetNumberOfSolutions &&
+         Graph->SolutionNumber >= Context->TargetNumberOfSolutions)) {
+        StopGraphSolving = TRUE;
     }
 
     if (StopGraphSolving) {
@@ -6276,8 +6272,7 @@ End:
     // includes solutions that skipped registration on any worker.
     //
 
-    if (FindBestMemoryCoverage(Graph->Context) &&
-        Graph->Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+    if (GraphRetainsCpuWinner(Graph->Context)) {
         PPERFECT_HASH_CONTEXT Context;
 
         Context = Graph->Context;
@@ -6292,7 +6287,8 @@ End:
         //
 
         if (--Context->RemainingBestGraphWorkers == 0 &&
-            !Context->Table->Keys->State.HasNewProjection &&
+            !(Context->Table->Keys &&
+              Context->Table->Keys->State.HasNewProjection) &&
             PhFinishProjectedAttempts(Context)) {
             if (SetEvent(Context->TryLargerTableSizeEvent)) {
                 SetStopSolving(Context);
@@ -7122,12 +7118,9 @@ Return Value:
 
     if ((Context->Table->Keys &&
          Context->Table->Keys->State.HasNewProjection) ||
-        (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-         FindBestMemoryCoverage(Context))) {
+        GraphRetainsCpuWinner(Context)) {
         Graph->Attempt = PhReserveProjectedAttempt(Context);
-        if (!Graph->Attempt &&
-            Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-            FindBestMemoryCoverage(Context)) {
+        if (!Graph->Attempt && GraphRetainsCpuWinner(Context)) {
             Graph->Attempt = GraphRetryAfterResizeThreshold(Graph);
         }
         if (!Graph->Attempt) {
@@ -7486,7 +7479,7 @@ End:
 
 
 //
-// Called by the last projected or best-graph Chm01 worker. All admitted
+// Called by the last projected or retained Chm01 worker. All admitted
 // attempts have finished. As in GraphResetForAttempt, a resize
 // takes precedence over an equal attempt cap when no graph won.
 //
@@ -9858,15 +9851,11 @@ Return Value:
 
 End:
 
-    if (Context->TargetNumberOfSolutions > 0) {
-        if (Graph->SolutionNumber >= Context->TargetNumberOfSolutions) {
-
-            //
-            // We've found sufficient solutions; stop solving.
-            //
-
-            StopGraphSolving = TRUE;
-        }
+    if (GraphReachedSolutionLimit(Graph) ||
+        (Context->AlgorithmId == PerfectHashChm02AlgorithmId &&
+         Context->TargetNumberOfSolutions &&
+         Graph->SolutionNumber >= Context->TargetNumberOfSolutions)) {
+        StopGraphSolving = TRUE;
     }
 
     if (StopGraphSolving) {

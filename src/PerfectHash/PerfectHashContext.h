@@ -1704,6 +1704,22 @@ PhProjectedChm01Concurrency(
             Limit : Context->MaximumConcurrency);
 }
 
+//
+// A small key set can disable FindBestGraph while leaving a fixed
+// budget or solution target in effect.  Both modes retain a winner
+// and must let admitted Chm01 draws drain before finalizing a budget.
+//
+
+FORCEINLINE
+BOOLEAN
+GraphRetainsCpuWinner(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    return (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            !FirstSolvedGraphWins(Context));
+}
+
 FORCEINLINE
 BOOLEAN
 GraphHasSolutionLimit(
@@ -1712,8 +1728,7 @@ GraphHasSolutionLimit(
 {
     return (Context->TargetNumberOfSolutions &&
             !Context->FixedAttempts &&
-            Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
-            FindBestMemoryCoverage(Context));
+            GraphRetainsCpuWinner(Context));
 }
 
 #ifndef __CUDA_ARCH__
@@ -1732,64 +1747,30 @@ PhReserveProjectedAttempt(
 {
     LONGLONG Previous;
     LONGLONG Finished;
+    ULONGLONG Attempt;
 
     //
-    // Order each ticket with the first stop and any solution limit.
-    // An admitted ordinal is permanent.  Retraction could invalidate a
-    // later ordinal that another worker has already promoted.
+    // Deliberately serialize only ticket allocation with the first
+    // stop request, timer completion and solution cap.  Rolling back
+    // a ticket after a lock-free increment could invalidate a higher
+    // winning ordinal.  No scoring or winner selection runs here.
     //
 
-    if (FindBestMemoryCoverage(Context)) {
-        ULONGLONG Attempt;
-
-        EnterCriticalSection(&Context->SolveLimitCriticalSection);
-        Previous = PhLoadSolverCounter(&Context->Attempts);
-        Finished = PhLoadSolverCounter(&Context->FinishedCount);
-        if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
-            (GraphHasSolutionLimit(Context) &&
-             Finished >= Context->TargetNumberOfSolutions) ||
-            (Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
-            (Context->MaxAttempts && Previous >= Context->MaxAttempts) ||
-            (!Finished && Previous >= Context->ResizeTableThreshold)) {
-            Attempt = 0;
-        } else {
-            Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
-        }
-        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-        return Attempt;
+    EnterCriticalSection(&Context->SolveLimitCriticalSection);
+    Previous = PhLoadSolverCounter(&Context->Attempts);
+    Finished = PhLoadSolverCounter(&Context->FinishedCount);
+    if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
+        (GraphHasSolutionLimit(Context) &&
+         Finished >= Context->TargetNumberOfSolutions) ||
+        (Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
+        (Context->MaxAttempts && Previous >= Context->MaxAttempts) ||
+        (!Finished && Previous >= Context->ResizeTableThreshold)) {
+        Attempt = 0;
+    } else {
+        Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
     }
-
-    for (;;) {
-#ifdef PH_WINDOWS
-        Previous = InterlockedCompareExchange64(&Context->Attempts, 0, 0);
-#else
-        Previous = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
-#endif
-        if (StopSolving(Context) ||
-            (Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
-            (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
-            return 0;
-        }
-        if (Previous >= Context->ResizeTableThreshold &&
-            !PhLoadSolverCounter(&Context->FinishedCount)) {
-            return 0;
-        }
-
-#ifdef PH_WINDOWS
-        if (InterlockedCompareExchange64(&Context->Attempts,
-                                         Previous + 1,
-                                         Previous) == Previous) {
-#else
-        if (__atomic_compare_exchange_n(&Context->Attempts,
-                                        &Previous,
-                                        Previous + 1,
-                                        FALSE,
-                                        __ATOMIC_RELAXED,
-                                        __ATOMIC_RELAXED)) {
-#endif
-            return (ULONGLONG)Previous + 1;
-        }
-    }
+    LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+    return Attempt;
 }
 
 #endif // !__CUDA_ARCH__

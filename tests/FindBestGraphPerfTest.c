@@ -16,6 +16,8 @@ Abstract:
 
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
+#include <stdio.h>
+#include <string.h>
 #ifndef PH_WINDOWS
 #include <unistd.h>
 #endif
@@ -30,7 +32,7 @@ typedef struct _TEST_GEOMETRY {
     BOOLEAN FastRange;
     BOOLEAN Emit16;
     BOOLEAN CrossWidth;
-    BYTE Padding;
+    BOOLEAN Fallback;
 } TEST_GEOMETRY, *PTEST_GEOMETRY;
 
 typedef struct _SEARCH_RESULT {
@@ -368,6 +370,7 @@ RequestResizeAfterWinner(
     _Inout_ PGRAPH *NewGraph
     )
 {
+    LARGE_INTEGER EndCounter;
     LONGLONG Previous;
     HRESULT Result;
     PPERFECT_HASH_CONTEXT Context;
@@ -423,9 +426,18 @@ RequestResizeAfterWinner(
     if (PhReserveProjectedAttempt(Context) != (ULONGLONG)Previous + 1) {
         return E_UNEXPECTED;
     }
+    PerfectHashContextEndSolveTimers(Context);
+    EndCounter = Context->SolveEndCounter;
+    if (StopSolving(Context) || PhReserveProjectedAttempt(Context) ||
+        Context->Attempts != Previous + 1 ||
+        Context->SolveEndCounter.QuadPart != EndCounter.QuadPart) {
+        return E_UNEXPECTED;
+    }
+
     SetStopSolving(Context);
     if (PhReserveProjectedAttempt(Context) ||
         Context->Attempts != Previous + 1 ||
+        Context->SolveEndCounter.QuadPart != EndCounter.QuadPart ||
         !Context->SolveEndCounter.QuadPart ||
         !Context->SolveElapsedMicroseconds.QuadPart) {
         return E_UNEXPECTED;
@@ -687,7 +699,7 @@ Search(
     Params[2].Id = TableCreateParameterRngSeedId;
     Params[2].AsULongLong = 0x2021050819811025ULL;
     Params[3].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
-    Params[3].AsULong = 1;
+    Params[3].AsULong = Geometry->Fallback ? 1000 : 1;
     Params[4].Id = TableCreateParameterBestCoverageTypeId;
     Params[4].AsBestCoverageType = Type;
     Params[5].Id = (StopOnTies || StopOnSolutions) ?
@@ -712,6 +724,13 @@ Search(
                              2.0 : 0.0;
         Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
         Params[8].AsULong = (Solve == SolveAtBarrier) ? 1 : 2;
+    } else if (Solve == SolveAtThreshold) {
+        //
+        // A single solution must not close the fixed budget.
+        //
+
+        Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[8].AsULong = 1;
     } else if (Mode == FixedBudget && Solve == ObserveSolve &&
                (Type == BestCoverageTypeHighestRankId ||
                 Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId)) {
@@ -770,7 +789,8 @@ Search(
 
     Result = E_UNEXPECTED;
     Info = Table->TableInfoOnDisk;
-    if (UnexpectedAdmission || !FindBestMemoryCoverage(Context) ||
+    if (UnexpectedAdmission || FirstSolvedGraphWins(Context) ||
+        FindBestMemoryCoverage(Context) == Geometry->Fallback ||
         Table->State.CoverageUsesAssigned16 != Solver16 ||
         Table->State.UsingAssigned16 != Geometry->Emit16 ||
         Table->State.UsingFastRange != Geometry->FastRange ||
@@ -924,7 +944,8 @@ Search(
             goto End;
         }
     }
-    if (Solve != SolveEager && Snapshot->NewBest <= MAX_BEST_GRAPH_INFO) {
+    if (!Geometry->Fallback && Solve != SolveEager &&
+        Snapshot->NewBest <= MAX_BEST_GRAPH_INFO) {
         PBEST_GRAPH_INFO Winner;
         LONGLONG Attempt;
         INT Difference;
@@ -996,6 +1017,70 @@ CheckReplay(
         return E_UNEXPECTED;
     }
     return S_OK;
+}
+
+static
+HRESULT
+CheckLimits(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _Inout_ PPERFECT_HASH_KEYS Keys,
+    _In_ PTEST_GEOMETRY Geometry
+    )
+{
+    ULONG WasProjected = Keys->State.HasNewProjection;
+    SEARCH_RESULT Actual;
+    HRESULT Result;
+
+    Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    ExpireAfterWinner, DeadlineAfterWinner, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+
+    Result = Context->Vtbl->SetMaximumConcurrency(Context, 2);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    SolveAtBarrier, SolutionLimit, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    SolveAfterPeerExit, FixedBudget, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+    //
+    // Only one attempt is available for a two-solution search.
+    // The admitted worker must still publish the winning graph.
+    //
+
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    SolveAfterPeerExit, SolutionLimit, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    SolveAtThreshold, FixedBudget, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+    Keys->State.HasNewProjection = TRUE;
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    SolveAtThreshold, FixedBudget, &Actual);
+    Keys->State.HasNewProjection = WasProjected;
+    return Result;
 }
 
 static
@@ -1091,53 +1176,14 @@ TestGeometry(
         goto End;
     }
     if (Geometry->NumberOfKeys == 777) {
-        ULONG WasProjected = Keys->State.HasNewProjection;
+        TEST_GEOMETRY Small = *Geometry;
 
-        Result = Search(Context, Keys, Geometry,
-                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                        ExpireAfterWinner, DeadlineAfterWinner, &Actual);
+        Result = CheckLimits(Context, Keys, &Small);
         if (Result != S_OK) {
             goto End;
         }
-
-        Result = Context->Vtbl->SetMaximumConcurrency(Context, 2);
-        if (FAILED(Result)) {
-            goto End;
-        }
-        Result = Search(Context, Keys, Geometry,
-                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                        SolveAtBarrier, SolutionLimit, &Actual);
-        if (Result != S_OK) {
-            goto End;
-        }
-        Result = Search(Context, Keys, Geometry,
-                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                        SolveAfterPeerExit, FixedBudget, &Actual);
-        if (Result != S_OK) {
-            goto End;
-        }
-        //
-        // Only one attempt is available for a two-solution search.
-        // The admitted worker must still publish the winning graph.
-        //
-
-        Result = Search(Context, Keys, Geometry,
-                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                        SolveAfterPeerExit, SolutionLimit, &Actual);
-        if (Result != S_OK) {
-            goto End;
-        }
-        Result = Search(Context, Keys, Geometry,
-                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                        SolveAtThreshold, FixedBudget, &Actual);
-        if (Result != S_OK) {
-            goto End;
-        }
-        Keys->State.HasNewProjection = TRUE;
-        Result = Search(Context, Keys, Geometry,
-                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                        SolveAtThreshold, FixedBudget, &Actual);
-        Keys->State.HasNewProjection = WasProjected;
+        Small.Fallback = TRUE;
+        Result = CheckLimits(Context, Keys, &Small);
         if (Result != S_OK) {
             goto End;
         }
