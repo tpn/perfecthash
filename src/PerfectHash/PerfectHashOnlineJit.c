@@ -4318,7 +4318,12 @@ PhOnlineJitIndex32BatchChmNoPrefetch(
         NumberOfKeys >= (size_t)Width &&
         SUCCEEDED(PhGetOnlineJitInterface(Table, &Jit))) {
 
-        if (Jit->Vtbl->Index32Batch &&
+        //
+        // The interface batch loop only dispatches widths 4, 8 and 16.
+        // Send pairs to Index32x2 below before handling an odd tail.
+        //
+
+        if (Width != 2 && Jit->Vtbl->Index32Batch &&
             SUCCEEDED(Jit->Vtbl->Index32Batch(Jit,
                                               (const ULONG *)Keys,
                                               (PULONG)Indexes,

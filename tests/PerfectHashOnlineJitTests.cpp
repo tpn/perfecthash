@@ -124,6 +124,24 @@ HRESULT STDAPICALLTYPE ScriptedCompileTable(
   return scripted_rawdog_result;
 }
 
+#if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
+static HRESULT QueryTableJit(PPERFECT_HASH_TABLE inner,
+                             PPERFECT_HASH_TABLE_JIT_INTERFACE *jit) {
+  struct TableShim {
+    PPERFECT_HASH_TABLE_VTBL Vtbl;
+  };
+  auto *shim = reinterpret_cast<TableShim *>(inner);
+  return shim->Vtbl->QueryInterface(
+      inner,
+#ifdef PH_WINDOWS
+      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#else
+      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+#endif
+      reinterpret_cast<void **>(jit));
+}
+#endif
+
 }  // namespace
 
 #if defined(PH_HAS_RAWDOG_JIT)
@@ -478,6 +496,41 @@ static void VerifyCheckedBatch(PH_ONLINE_JIT_CONTEXT *context, uint32_t flags,
       EXPECT_EQ(result.back(), UINT32_MAX);
     }
     check_layouts();
+
+    if constexpr (sizeof(Key) == 4) {
+      ASSERT_EQ(PhOnlineJitCompileTableEx(
+                    context, raw, PhOnlineJitBackendLlvmJit, 2,
+                    PhOnlineJitMaxIsaAuto,
+                    PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                    nullptr, nullptr), S_OK);
+      check_layouts();
+
+      // Give every pair the wrong slot through a private copy of the
+      // interface. Only the odd scalar tail should still find slot one.
+      PPERFECT_HASH_TABLE_JIT_INTERFACE jit = nullptr;
+      ASSERT_EQ(QueryTableJit(raw->Table, &jit), S_OK);
+      ASSERT_NE(jit, nullptr);
+      auto *original = jit->Vtbl;
+      auto recording = *original;
+      recording.Index32x2 = [](PPERFECT_HASH_TABLE_JIT_INTERFACE, ULONG, ULONG,
+                               PULONG first, PULONG second) -> HRESULT {
+        *first = *second = 0;
+        return S_OK;
+      };
+      std::array<Key, 515> repeated;
+      std::array<uint32_t, 515> results{};
+      repeated.fill(ordered[1]);
+      jit->Vtbl = &recording;
+      const auto status = lookup(raw, repeated.data(), repeated.size(),
+                                 &verify, results.data());
+      jit->Vtbl = original;
+      jit->Vtbl->Release(jit);
+      ASSERT_EQ(status, S_OK);
+      for (size_t i = 0; i + 1 < results.size(); ++i) {
+        ASSERT_EQ(results[i], UINT32_MAX) << i;
+      }
+      EXPECT_EQ(results.back(), 1u);
+    }
   }
 #endif
 #if defined(PH_HAS_RAWDOG_JIT)
@@ -1796,21 +1849,8 @@ TEST(PerfectHashOnlineJitTests, DuplicateKeysWithPreserveKeyOrderRejected) {
 static void CheckRawDogDispatch(PH_ONLINE_JIT_TABLE *table,
                                 uint32_t width,
                                 PH_ONLINE_JIT_MAX_ISA requested_isa) {
-  struct TableShim {
-    PPERFECT_HASH_TABLE_VTBL Vtbl;
-  };
-  auto *inner = table->Table;
-  auto *shim = reinterpret_cast<TableShim *>(inner);
   PPERFECT_HASH_TABLE_JIT_INTERFACE jit = nullptr;
-  const HRESULT query = shim->Vtbl->QueryInterface(
-      inner,
-#ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
-#endif
-      reinterpret_cast<void **>(&jit));
-  ASSERT_GE(query, 0);
+  ASSERT_GE(QueryTableJit(table->Table, &jit), 0);
   ASSERT_NE(jit, nullptr);
   PERFECT_HASH_TABLE_JIT_INFO info = {};
   const HRESULT result = jit->Vtbl->GetInfo(jit, &info);
