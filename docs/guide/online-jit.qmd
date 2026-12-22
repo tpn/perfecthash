@@ -62,8 +62,12 @@ request it automatically when the pilot and remap arrays together occupy
 at least 256 KiB. `PhOnlineJitIndex32BatchPrefetch` and
 `PhOnlineJitIndex64BatchPrefetch` always request it.
 
-With SVE2 installed, the index path depends on the number of keys in each
-call. The 64-key cutoff applies only to ordinary prefetch.
+For index calls that request prefetch, the SDK switches to the portable
+loop at 64 keys per call if the installed producer lacks prefetch
+instructions or prefetches just one SVE2 vector ahead. Without a prefetch
+request, indexing keeps the installed producer.
+
+The following table shows the paths for a compiled SVE2 table.
 
 | Operation | 1–63 keys | 64 or more keys |
 |---|---|---|
@@ -71,10 +75,8 @@ call. The 64-key cutoff applies only to ordinary prefetch.
 | Index with D32 | SVE2 D32 | SVE2 D32 |
 | Exact lookup | Installed SVE2 producer | Installed SVE2 producer |
 
-A producer without prefetch instructions follows the same cutoff when the
-caller requests prefetch. Without a prefetch request, indexing keeps the
-installed producer. SVE2 D32 uses a short vector loop for up to 32 keys
-and the 32-key ring for longer batches.
+SVE2 D32 uses a short vector loop for up to 32 keys and the 32-key ring
+for longer batches. Both paths stay native.
 
 ### Exact lookup with a compiled table
 
