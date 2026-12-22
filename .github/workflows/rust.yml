@@ -234,6 +234,27 @@ jobs:
               jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
           )
 
+          # Retire a runtime from a previously working installation.
+          # A dependency report from the old link must not keep the
+          # fallback stale once both the script and its input disappear.
+          (
+            export PERFECTHASH_PREFIX="$RUNNER_TEMP/retire" CXXSTDLIB=ph_test_cxx
+            mkdir -p "$PERFECTHASH_PREFIX/lib" "$PERFECTHASH_PREFIX/lib64"
+            cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+            for dir in lib lib64; do
+              cp "$core" "$PERFECTHASH_PREFIX/$dir/libPerfectHashOnlineCore.a"
+            done
+            script="$PERFECTHASH_PREFIX/lib/libph_test_cxx.so"
+            ar rcs "$RUNNER_TEMP/retire.a"
+            printf 'INPUT("%s" -lstdc++)\n' "$RUNNER_TEMP/retire.a" > "$script"
+            echo 'INPUT(-lstdc++)' > "$PERFECTHASH_PREFIX/lib64/libph_test_cxx.so"
+            check_runtime "$script"
+            rm "$script" "$RUNNER_TEMP/retire.a"
+            check_runtime "$PERFECTHASH_PREFIX/lib64/libph_test_cxx.so"
+            cargo +stable build -p perfecthash-sys --message-format=json |
+              jq -es 'any(.[]; .target.name=="perfecthash_sys" and .fresh)'
+          )
+
           # A misleading .so script must not outrank a real shared
           # library, even if it could link the standalone static Core.
           mv "$multiarch/libPerfectHashOnlineCore.so" "$PERFECTHASH_PREFIX/lib/libPerfectHashOnlineCore.so.2"

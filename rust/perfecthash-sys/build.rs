@@ -338,13 +338,13 @@ fn track_probe(
     } else {
         // The same broken archive can be probed with a different runtime
         // after a CXXSTDLIB change. Keep its former backing files visible.
-        watch_link_inputs(&archives, out, true);
-        watch_link_inputs(&last, out, true);
+        watch_link_inputs(&archives, out);
+        watch_link_inputs(&last, out);
     }
-    watch_link_inputs(deps, out, false);
+    watch_link_inputs(deps, out);
 }
 
-fn watch_link_inputs(deps: &Path, out: &Path, previous: bool) {
+fn watch_link_inputs(deps: &Path, out: &Path) {
     let Ok(list) = std::fs::read_to_string(deps) else {
         return;
     };
@@ -362,11 +362,10 @@ fn watch_link_inputs(deps: &Path, out: &Path, previous: bool) {
         } else {
             Path::new(&unescaped)
         };
-        // Keep previously linked inputs visible across removal and repair.
-        // Cargo will reprobe a missing input instead of recursively scanning
-        // an arbitrary parent such as a system or package manager prefix.
-        if path.starts_with(out) || (!previous && !path.is_file()) || !seen.insert(path.to_owned())
-        {
+        // Retain watches for existing inputs of rejected pairs. Deleted
+        // dependencies would invalidate an unrelated fallback on every
+        // build. Only the selected pair can request a runtime retry.
+        if path.starts_with(out) || !path.is_file() || !seen.insert(path.to_owned()) {
             continue;
         }
         watch(path);
