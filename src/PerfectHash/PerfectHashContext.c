@@ -255,10 +255,37 @@ Routine Description:
 }
 
 static
-VOID
+BOOLEAN
+PerfectHashContextBudgetComplete(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    ULONG Limit;
+    LONGLONG Attempts;
+    LONGLONG Finished;
+    LONGLONG Failed;
+
+    //
+    // Called with admission closed by the caller's lock. Reservations
+    // alone are insufficient. Count only draws accepted by GraphSolve.
+    // An unsolved resize still has priority over an equal attempt limit.
+    //
+
+    Limit = (Context->FixedAttempts ?
+             Context->FixedAttempts : Context->MaxAttempts);
+    Attempts = PhLoadSolverCounter(&Context->Attempts);
+    Finished = PhLoadSolverCounter(&Context->FinishedCount);
+    Failed = PhLoadSolverCounter(&Context->FailedAttempts);
+    return (Limit && Attempts == Limit && Attempts - Failed == Finished &&
+            (Finished || Attempts != Context->ResizeTableThreshold));
+}
+
+static
+BOOLEAN
 PerfectHashContextFinishSearch(
     _Inout_ PPERFECT_HASH_CONTEXT Context,
-    _In_ BOOLEAN RequestStop
+    _In_ BOOLEAN RequestStop,
+    _In_ BOOLEAN Expired
     )
 /*++
 
@@ -281,20 +308,75 @@ Routine Description:
         if (RequestStop) {
             InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
         }
-        return;
+        return FALSE;
     }
 
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
+    if (Expired) {
+        if (GraphRetainsCpuWinner(Context) &&
+            (Context->SolveEndCounter.QuadPart ||
+             PerfectHashContextBudgetComplete(Context))) {
+            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+            return FALSE;
+        }
+        if (!SetEvent(Context->SolveTimeoutExpiredEvent)) {
+            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+            SYS_ERROR(SetEvent);
+            PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+        }
+    }
+    if (RequestStop && !Expired && GraphRetainsCpuWinner(Context) &&
+        !InterlockedCompareExchange(&Context->RemainingSolverLoops, 0, 0) &&
+        Context->SolveDeadlineMilliseconds &&
+        !PhLoadSolverCounter(&Context->FinishedCount) &&
+        PerfectHashContextBudgetComplete(Context) &&
+        WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
+            WAIT_OBJECT_0) {
+        //
+        // On Windows a queued callback can notice a deadline before
+        // entering the graph loop. It sets the event directly. The
+        // last callback always stops after decrementing the loop
+        // count. Restore the completed no-winner result here, before
+        // the coordinator joins that callback and checks the event.
+        //
+
+        if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
+            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+            SYS_ERROR(ResetEvent);
+            PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+        }
+        if (Context->FixedAttempts) {
+            Context->State.FixedAttemptsReached = TRUE;
+        } else {
+            Context->State.MaxAttemptsReached = TRUE;
+        }
+    }
     if (RequestStop) {
         InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
     }
 
-    if ((!RequestStop || !FirstSolvedGraphWins(Context)) &&
+    if ((!RequestStop || Expired || !FirstSolvedGraphWins(Context)) &&
         Context->Frequency.QuadPart &&
         !Context->SolveEndCounter.QuadPart) {
         CONTEXT_CAPTURE_TIMERS(Solve);
     }
     LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+
+    //
+    // Both Windows coordinators call here after waking and before
+    // checking for a resize.  Success may have woken them between
+    // the console publishing its request and signaling the event.
+    // Repeat the signal even on a repeated stop.  The manual-reset
+    // event stays set until the coordinator drains the callbacks.
+    //
+
+    if (RequestStop && Context->State.UserRequestedResize &&
+        Context->TryLargerTableSizeEvent &&
+        !SetEvent(Context->TryLargerTableSizeEvent)) {
+        SYS_ERROR(SetEvent);
+        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+    }
+    return TRUE;
 }
 
 VOID
@@ -310,7 +392,7 @@ PerfectHashContextEndSolveTimers(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    PerfectHashContextFinishSearch(Context, FALSE);
+    PerfectHashContextFinishSearch(Context, FALSE, FALSE);
 }
 
 VOID
@@ -318,22 +400,15 @@ SetStopSolving(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    PerfectHashContextFinishSearch(Context, TRUE);
+    PerfectHashContextFinishSearch(Context, TRUE, FALSE);
+}
 
-    //
-    // Both Windows coordinators call here after waking and before
-    // checking for a resize.  Success may have woken them between
-    // the console publishing its request and signaling the event.
-    // Repeat the signal even on a repeated stop.  The manual-reset
-    // event stays set until the coordinator drains the callbacks.
-    //
-
-    if (Context->State.UserRequestedResize &&
-        Context->TryLargerTableSizeEvent &&
-        !SetEvent(Context->TryLargerTableSizeEvent)) {
-        SYS_ERROR(SetEvent);
-        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
-    }
+BOOLEAN
+PerfectHashContextExpireSolve(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    return PerfectHashContextFinishSearch(Context, TRUE, TRUE);
 }
 
 VOID
@@ -1681,15 +1756,9 @@ Return Value:
 
     Context = (PPERFECT_HASH_CONTEXT)Ctx;
 
-    PerfectHashContextEndSolveTimers(Context);
-
-    // Publish the deadline before workers can finish.
-    if (!SetEvent(Context->SolveTimeoutExpiredEvent)) {
-        SYS_ERROR(SetEvent);
-        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+    if (PerfectHashContextExpireSolve(Context)) {
+        SubmitThreadpoolWork(Context->FinishedWork);
     }
-    SetStopSolving(Context);
-    SubmitThreadpoolWork(Context->FinishedWork);
 
     return;
 }

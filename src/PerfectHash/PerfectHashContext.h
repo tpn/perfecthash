@@ -1321,6 +1321,11 @@ PerfectHashContextEndVerifyTimers(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 
+BOOLEAN
+PerfectHashContextExpireSolve(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
 VOID
 PerfectHashContextEndSolveTimers(
     _Inout_ PPERFECT_HASH_CONTEXT Context
@@ -1477,20 +1482,33 @@ UpdateRunningSolutionsFoundRatio(
     QueryPerformanceCounter(&Context->Name##StartCounter); \
     Context->Name##StartCycles.QuadPart = CONTEXT_READ_CYCLES()
 
-#define CONTEXT_CAPTURE_TIMERS(Name)                        \
-    Context->Name##EndCycles.QuadPart = CONTEXT_READ_CYCLES();          \
-    QueryPerformanceCounter(&Context->Name##EndCounter);    \
-    Context->Name##ElapsedCycles.QuadPart = (               \
-        Context->Name##EndCycles.QuadPart -                 \
-        Context->Name##StartCycles.QuadPart                 \
-    );                                                      \
-    Context->Name##ElapsedMicroseconds.QuadPart = (         \
-        Context->Name##EndCounter.QuadPart -                \
-        Context->Name##StartCounter.QuadPart                \
-    );                                                      \
-    Context->Name##ElapsedMicroseconds.QuadPart *= 1000000; \
-    Context->Name##ElapsedMicroseconds.QuadPart /= (        \
-        Context->Frequency.QuadPart                         \
+FORCEINLINE
+ULONGLONG
+PhElapsedMicroseconds(
+    _In_ ULONGLONG Ticks,
+    _In_ ULONGLONG Frequency
+    )
+{
+    //
+    // At 1 GHz, scaling the full counter delta wraps in just over
+    // five hours. Only scale the subsecond remainder in ticks.
+    //
+
+    return (Ticks / Frequency) * 1000000ULL +
+           ((Ticks % Frequency) * 1000000ULL) / Frequency;
+}
+
+#define CONTEXT_CAPTURE_TIMERS(Name)                                  \
+    Context->Name##EndCycles.QuadPart = CONTEXT_READ_CYCLES();        \
+    QueryPerformanceCounter(&Context->Name##EndCounter);              \
+    Context->Name##ElapsedCycles.QuadPart = (                         \
+        Context->Name##EndCycles.QuadPart -                           \
+        Context->Name##StartCycles.QuadPart                           \
+    );                                                                \
+    Context->Name##ElapsedMicroseconds.QuadPart = PhElapsedMicroseconds( \
+        (ULONGLONG)(Context->Name##EndCounter.QuadPart -              \
+                    Context->Name##StartCounter.QuadPart),            \
+        (ULONGLONG)Context->Frequency.QuadPart                        \
     )
 
 #define CONTEXT_END_TIMERS(Name) PerfectHashContextEnd##Name##Timers(Context)
@@ -1740,6 +1758,7 @@ PhTryReserveProjectedAttempt(
     _Out_ PBOOLEAN Expired
     )
 {
+    ULONG Limit;
     LONGLONG Previous;
     LONGLONG Finished;
     ULONGLONG Attempt;
@@ -1761,13 +1780,14 @@ PhTryReserveProjectedAttempt(
     // from a later clock sample after dropping the lock.
     //
 
+    Limit = (Context->FixedAttempts ?
+             Context->FixedAttempts : Context->MaxAttempts);
     Previous = PhLoadSolverCounter(&Context->Attempts);
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
     if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
         (GraphHasSolutionLimit(Context) &&
          Finished >= Context->TargetNumberOfSolutions) ||
-        (Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
-        (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
+        (Limit && Previous >= Limit)) {
         Attempt = 0;
     } else if (Context->SolveDeadlineMilliseconds &&
                GetTickCount64() >= Context->SolveDeadlineMilliseconds) {

@@ -558,16 +558,6 @@ Return Value:
 // Implement main vtbl routines.
 //
 
-static
-VOID
-GraphExpireSolveDeadline(
-    _Inout_ PPERFECT_HASH_CONTEXT Context
-    )
-{
-    SetEvent(Context->SolveTimeoutExpiredEvent);
-    SetStopSolving(Context);
-}
-
 GRAPH_SHOULD_WE_CONTINUE_TRYING_TO_SOLVE GraphShouldWeContinueTryingToSolve;
 
 _Use_decl_annotations_
@@ -611,7 +601,8 @@ Return Value:
 
     if (Context->SolveDeadlineMilliseconds &&
         GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-        GraphExpireSolveDeadline(Context);
+        PerfectHashContextExpireSolve(Context);
+        return FALSE;
     }
 
     //
@@ -1023,7 +1014,7 @@ Return Value:
     // and coordinator processing may complete after this acceptance point.
     if (Context->SolveDeadlineMilliseconds &&
         GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-        GraphExpireSolveDeadline(Context);
+        PerfectHashContextExpireSolve(Context);
         Result = PH_S_STOP_GRAPH_SOLVING;
         goto End;
     }
@@ -1044,7 +1035,7 @@ Return Value:
         if (Context->SolveDeadlineMilliseconds &&
             GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
             LeaveCriticalSection(&Context->SolveLimitCriticalSection);
-            GraphExpireSolveDeadline(Context);
+            PerfectHashContextExpireSolve(Context);
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
         if (Context->FinishedCount >= Context->TargetNumberOfSolutions) {
@@ -1193,6 +1184,17 @@ End:
 
 Failed:
 
+    //
+    // As for successful peels, check the deadline before accepting
+    // a failed draw. The loop can retire without polling again.
+    //
+
+    if (Context->SolveDeadlineMilliseconds &&
+        GraphRetainsCpuWinner(Context) &&
+        GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+        PerfectHashContextExpireSolve(Context);
+        return PH_S_GRAPH_SOLVING_STOPPED;
+    }
     InterlockedIncrement64(&Context->FailedAttempts);
 
     return PH_S_CONTINUE_GRAPH_SOLVING;
@@ -6229,21 +6231,22 @@ Return Value:
             break;
         }
 
+        //
+        // Retire after any final draw, including a collision or a
+        // strict loser. A later clock sample cannot change its result.
+        // Peers still own their admitted draws until they also retire.
+        //
+
+        if (GraphRetainsCpuWinner(Graph->Context) &&
+            GraphBudgetExhausted(Graph->Context)) {
+            break;
+        }
+
         if (Result == PH_S_USE_NEW_GRAPH_FOR_SOLVING) {
             ULONG PreviousNumberOfVertices = Graph->NumberOfVertices;
 
             if (NewGraph == NULL) {
                 PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
-            }
-
-            //
-            // No admitted ordinal is ever withdrawn.  Once the budget
-            // closes, the spare cannot be used in this generation.
-            //
-
-            if (GraphRetainsCpuWinner(Graph->Context) &&
-                GraphBudgetExhausted(Graph->Context)) {
-                break;
             }
 
             //
@@ -7011,7 +7014,7 @@ GraphReserveAttempt(
 
     Attempt = PhTryReserveProjectedAttempt(Context, &Expired);
     if (Expired) {
-        GraphExpireSolveDeadline(Context);
+        PerfectHashContextExpireSolve(Context);
     }
     return Attempt;
 }

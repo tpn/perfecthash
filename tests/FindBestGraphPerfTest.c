@@ -54,6 +54,7 @@ typedef enum _SEARCH_MODE {
     EqualLimit,
     SolutionLimit,
     DeadlineAfterWinner,
+    DeadlineAfterFailure,
     ResizeAfterWinner
 } SEARCH_MODE;
 
@@ -109,6 +110,76 @@ CompareCoverage(
 #undef COMPARE_PREDICATE
 #undef COMPARE_FIELD
 #undef FIELD_VALUE
+}
+
+static
+BOOLEAN
+VerifyWindowMean(
+    _In_ PGRAPH Graph
+    )
+{
+    static BYTE Seen[32768];
+    ULONG Lines;
+    ULONG Slots;
+    ULONG Start;
+    ULONG End;
+    ULONG Size;
+    ULONG EdgeIndex;
+    ULONG First;
+    ULONG Second;
+    ULONG Windows;
+    ULONGLONG Sum;
+    DOUBLE Actual;
+
+    //
+    // The eager replay has one worker. Recount each window from
+    // scratch without epochs or cached line indices. The emitted
+    // element width can differ from the vertex-pair width.
+    //
+
+    Slots = CACHE_LINE_SIZE / (Graph->Context->Table->State.UsingAssigned16 ?
+                               sizeof(USHORT) : sizeof(ULONG));
+    Lines = (Graph->NumberOfVertices + Slots - 1) / Slots;
+    if (Lines > ARRAYSIZE(Seen)) {
+        return FALSE;
+    }
+    Size = min(Graph->NumberOfKeys, 256u);
+    Sum = 0;
+    Windows = 0;
+    Start = 0;
+    for (;;) {
+        memset(Seen, 0, Lines);
+        Windows++;
+        End = Start + Size;
+        for (EdgeIndex = Start; EdgeIndex < End; EdgeIndex++) {
+            if (IsUsingAssigned16(Graph)) {
+                First = Graph->Vertex16Pairs[EdgeIndex].Vertex1 / Slots;
+                Second = Graph->Vertex16Pairs[EdgeIndex].Vertex2 / Slots;
+            } else {
+                First = Graph->VertexPairs[EdgeIndex].Vertex1 / Slots;
+                Second = Graph->VertexPairs[EdgeIndex].Vertex2 / Slots;
+            }
+            if (First >= Lines || Second >= Lines) {
+                return FALSE;
+            }
+            if (!Seen[First]) {
+                Seen[First] = TRUE;
+                Sum++;
+            }
+            if (!Seen[Second]) {
+                Seen[Second] = TRUE;
+                Sum++;
+            }
+        }
+        if (End == Graph->NumberOfKeys) {
+            break;
+        }
+        Start = min(Start + 128u, Graph->NumberOfKeys - Size);
+    }
+    Actual = IsUsingAssigned16(Graph) ?
+             Graph->Assigned16MemoryCoverage.WindowedEndpointCacheLines :
+             Graph->AssignedMemoryCoverage.WindowedEndpointCacheLines;
+    return (Actual == (DOUBLE)Sum / (DOUBLE)Windows);
 }
 
 //
@@ -171,6 +242,12 @@ SolveEager(
         RECORD_TRAVERSALS(Graph->AssignedMemoryCoverage);
     }
 #undef RECORD_TRAVERSALS
+
+    if (DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType) &&
+        !VerifyWindowMean(Graph)) {
+        fprintf(stderr, "Window mean differs from a full recount\n");
+        return E_UNEXPECTED;
+    }
 
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
     EnterCriticalSection(&Context->BestGraphCriticalSection);
@@ -354,6 +431,47 @@ ObserveSolve(
     Graph->Vtbl->CalculateAssignedMemoryCoverage = OriginalCoverage;
     if (Graph->SolvedTime.AsULongLong != 0) {
         Timestamps++;
+    }
+    return Result;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+RejectDraw(
+    _In_ PGRAPH Graph
+    )
+{
+    UNREFERENCED_PARAMETER(Graph);
+    return PH_E_GRAPH_CYCLIC_FAILURE;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+ExpireAfterFailure(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraph
+    )
+{
+    HRESULT Result;
+    PGRAPH_IS_ACYCLIC Original;
+
+    //
+    // The only draw failed within the budget. Simulate preemption
+    // between its completion and the next iteration of the loop.
+    //
+
+    Original = Graph->Vtbl->IsAcyclic;
+    Graph->Vtbl->IsAcyclic = RejectDraw;
+    Result = GraphSolve(Graph, NewGraph);
+    Graph->Vtbl->IsAcyclic = Original;
+    Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
+    if (PerfectHashContextExpireSolve(Graph->Context) ||
+        WaitForSingleObject(Graph->Context->SolveTimeoutExpiredEvent, 0) !=
+            WAIT_TIMEOUT) {
+        fprintf(stderr, "Late timer replaced the completed draw\n");
+        UnexpectedAdmission = TRUE;
     }
     return Result;
 }
@@ -751,7 +869,7 @@ Search(
     //
 
     Budget = Resize ? 128 : FIXED_ATTEMPTS;
-    if (Solve == SolveAfterPeerExit) {
+    if (Solve == SolveAfterPeerExit || Mode == DeadlineAfterFailure) {
         Budget = 1;
     } else if (Mode == SolutionLimit) {
         Budget = (Geometry->NumberOfKeys == 35000) ? 5 : 2;
@@ -876,6 +994,32 @@ Search(
                                  &Flags,
                                  &Create);
     GraphInterface.Solve = OriginalSolve;
+    if (Mode == DeadlineAfterFailure) {
+        if (UnexpectedAdmission ||
+            Result != PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ||
+            !Context->State.FixedAttemptsReached ||
+            Context->Attempts != 1 || Context->FailedAttempts != 1 ||
+            Context->FinishedCount != 0) {
+            fprintf(stderr, "Final failure returned %#x, fixed %d\n",
+                    (unsigned)Result, (INT)Context->State.FixedAttemptsReached);
+            Result = E_UNEXPECTED;
+        } else {
+            //
+            // A late worker can signal the timeout directly before
+            // entering the solver. Replay its last stop after drain.
+            //
+
+            Result = E_UNEXPECTED;
+            if (SetEvent(Context->SolveTimeoutExpiredEvent)) {
+                SetStopSolving(Context);
+                if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
+                        WAIT_TIMEOUT && Context->State.FixedAttemptsReached) {
+                    Result = S_OK;
+                }
+            }
+        }
+        goto End;
+    }
     if (Result != S_OK) {
         goto End;
     }
@@ -1141,6 +1285,12 @@ CheckLimits(
     }
     Result = Search(Context, Keys, Geometry,
                     BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    ExpireAfterFailure, DeadlineAfterFailure, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                     ExpireAfterWinner, DeadlineAfterWinner, &Actual);
     if (Result != S_OK) {
         return Result;
@@ -1345,6 +1495,13 @@ main(
     HRESULT Result;
     PICLASSFACTORY Factory;
     PPERFECT_HASH_CONTEXT Context;
+
+    if (PhElapsedMicroseconds(21600123456789ULL, 1000000000ULL) !=
+            21600123456ULL ||
+        PhElapsedMicroseconds(10, 3) != 3333333ULL) {
+        fprintf(stderr, "Incorrect counter conversion\n");
+        return 1;
+    }
 
     Result = PerfectHashDllGetClassObject(&CLSID_PERFECT_HASH,
                                           &IID_PERFECT_HASH_ICLASSFACTORY,
