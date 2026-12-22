@@ -104,12 +104,29 @@ jobs:
           export LD_LIBRARY_PATH="$multiarch"
           cargo +stable test --workspace
           # Installing a preferred .so must update the existing Cargo build.
-          cp "$RUNNER_TEMP/sdk/lib/$(gcc -print-multiarch)/libPerfectHashOnlineCore.so" "$multiarch/"
-          cargo +stable test -p perfecthash --test tables --no-run --message-format=json > "$RUNNER_TEMP/tests.json"
-          exe=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") |
-            .executable' "$RUNNER_TEMP/tests.json")
-          readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'
-          "$exe"
+          check_shared() {
+            cargo +stable test -p perfecthash --test tables --no-run \
+              --message-format=json > "$RUNNER_TEMP/tests.json"
+            exe=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="tables") |
+              .executable' "$RUNNER_TEMP/tests.json")
+            readelf -d "$exe" | grep -F 'libPerfectHashOnlineCore.so'
+            "$exe"
+          }
+          shared="$RUNNER_TEMP/sdk/lib/$(gcc -print-multiarch)/libPerfectHashOnlineCore.so"
+          cp "$shared" "$multiarch/"
+          check_shared
+
+          # Also cover a prefix where the entire lib directory is new.
+          export PERFECTHASH_PREFIX="$RUNNER_TEMP/alternate"
+          export LD_LIBRARY_PATH="$PERFECTHASH_PREFIX/lib"
+          mkdir -p "$PERFECTHASH_PREFIX/lib64"
+          cp -r "$RUNNER_TEMP/sdk/include" "$PERFECTHASH_PREFIX/"
+          cp "$multiarch/libPerfectHashOnlineCore.a" "$RUNNER_TEMP/static/lib/libPerfectHashAsm.a" \
+            "$PERFECTHASH_PREFIX/lib64/"
+          cargo +stable test -p perfecthash --test tables
+          mkdir "$PERFECTHASH_PREFIX/lib"
+          cp "$shared" "$PERFECTHASH_PREFIX/lib/"
+          check_shared
       - name: Ignore x86 assembly when using an AArch64 SDK
         if: matrix.os == 'ubuntu-24.04-arm'
         run: |

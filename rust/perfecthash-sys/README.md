@@ -27,11 +27,14 @@ ambiguous. Static SDKs need `PerfectHashAsm.lib` and must use the CRT's
 DLL or the bundled build so the host can handle exceptions before opening
 a context.
 
-Cargo watches the library directory of a dedicated SDK for additions,
-such as a newly installed shared library. For system library trees
-(including Homebrew), it watches the selected libraries individually.
-After adding a new library to such a tree, use `cargo clean -p perfecthash-sys`
-to repeat discovery.
+Cargo recursively watches dedicated SDK library directories for additions.
+If a prefix contains only `lib64`, this includes the prefix itself so a
+new `lib` directory takes precedence. Updates to unrelated files there
+can also trigger rebuilds. Use an explicit library directory to narrow
+the search. Under `/usr`, system library directories, Homebrew, Conda and
+`~/.local`, Cargo watches the selected libraries individually. After adding
+a library to such a tree, use `cargo clean -p perfecthash-sys` to repeat
+discovery.
 
 For an external static Unix SDK, set `CXXSTDLIB` to its C++ runtime
 library name if needed. The defaults are `stdc++` on Linux and `c++` on

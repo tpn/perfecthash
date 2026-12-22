@@ -27,7 +27,14 @@ fn sdk(os: &str, arch: &str) -> Option<(PathBuf, Vec<PathBuf>)> {
     match (prefix, lib, include) {
         (None, None, None) => None,
         (Some(root), None, None) => {
-            let mut dirs = vec![root.join("lib"), root.join("lib64")];
+            let lib = root.join("lib");
+            let lib64 = root.join("lib64");
+            // With only lib64 installed, the first preferred library
+            // directory can appear outside the current library tree.
+            if !lib.is_dir() && lib64.is_dir() {
+                watch_sdk(&root);
+            }
+            let mut dirs = vec![lib, lib64];
             if os == "linux" && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu") {
                 dirs.insert(0, root.join(format!("lib/{arch}-linux-gnu")));
             }
@@ -211,18 +218,19 @@ fn find_asm(dir: &Path, name: &str, root: Option<&Path>) -> Option<PathBuf> {
 // shared library) in a dedicated SDK. Cargo scans watched directories
 // recursively, so only track selected files in system library trees.
 fn watch_sdk(tree: &Path) {
-    let system = [
-        "/usr/lib",
-        "/usr/lib64",
-        "/usr/local/lib",
-        "/usr/local/lib64",
-        "/lib",
-        "/lib64",
-        "/opt/homebrew/lib",
-    ];
-    if tree.parent().is_some() && !system.iter().any(|path| tree.starts_with(path)) {
-        watch(tree);
+    let Ok(resolved) = tree.canonicalize() else {
+        return;
+    };
+    let system = ["/usr", "/lib", "/lib64", "/opt/homebrew"];
+    if resolved.parent().is_none()
+        || system.iter().any(|path| resolved.starts_with(path))
+        || resolved.ancestors().any(|p| {
+            p.ends_with(".local") || p.ends_with(".linuxbrew") || p.join("conda-meta").is_dir()
+        })
+    {
+        return;
     }
+    watch(tree);
 }
 
 fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
