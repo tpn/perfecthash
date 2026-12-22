@@ -1739,12 +1739,16 @@ Return Value:
     // A relative timer may be armed late if its submitting thread is paused.
     // Keep the original monotonic deadline authoritative before LoadInfo can
     // allocate memory, and do not let already-published timeouts allocate.
-    if ((Context->SolveDeadlineMilliseconds &&
-         GetTickCount64() >= Context->SolveDeadlineMilliseconds) ||
-        WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
-            WAIT_OBJECT_0) {
+    if (Chm01SolveTimedOut(Context)) {
         SetEvent(Context->SolveTimeoutExpiredEvent);
         SetStopSolving(Context);
+    }
+
+    //
+    // A peer can also stop the solve while this worker is queued.
+    //
+
+    if (StopSolving(Context)) {
         goto SolverFinished;
     }
 

@@ -9,9 +9,9 @@ Module Name:
 
 Abstract:
 
-    Reproduce a seed failure reported after a resize has already woken
-    the Windows CHM01 coordinator. Only this executable overrides the
-    threadpool imports of the static online library.
+    Reproduce a late seed failure during a Windows CHM01 resize and
+    verify low-memory cancellation precedes the file preparation wait.
+    Only this executable overrides the static library's threadpool imports.
 
 --*/
 
@@ -30,6 +30,25 @@ static DWORD Coordinator;
 static PTP_WORK Pending;
 static BOOLEAN Inject;
 static BOOL Released;
+static PTP_WORK Preparation;
+static PPERFECT_HASH_CONTEXT LowMemory;
+static BOOL Cancelled;
+static BOOL Prepared;
+
+static
+VOID
+CALLBACK
+HoldPreparation(
+    _Inout_ PTP_CALLBACK_INSTANCE Instance,
+    _In_opt_ PVOID Argument,
+    _Inout_ PTP_WORK Work
+    )
+{
+    (void)Instance;
+    (void)Argument;
+    (void)Work;
+    Prepared = WaitForSingleObject(Draining, 10000) == WAIT_OBJECT_0;
+}
 
 static
 HRESULT
@@ -68,13 +87,34 @@ TestSubmit(
         if (Context && Work == Context->MainWork &&
             Context->MainWorkList->NumberOfEntries == 1) {
 
+            Inject = FALSE;
+            if (Preparation) {
+
+                //
+                // Online solves use a regular event for low memory. Leave
+                // the graph queued and stand in for an outstanding file
+                // preparation only during the coordinator's wait.
+                //
+
+                if (!Context->FileWork && NoFileIo(Context->Table) &&
+                    SetEvent(Context->LowMemoryEvent)) {
+                    Pending = Work;
+                    LowMemory = Context;
+                    Context->FileWork = Preparation;
+                    Context->Table->TableCreateFlags.NoFileIo = FALSE;
+                    SubmitWork(Preparation);
+                    return;
+                }
+                SubmitWork(Work);
+                return;
+            }
+
             //
             // The sole graph is queued but has not been submitted yet.
             // Its vtable is private to this graph. Force the resize limit
             // so a retry cannot hide a premature read of the worker error.
             //
 
-            Inject = FALSE;
             Pending = Work;
             Context->NumberOfTableResizeEvents = Context->ResizeLimit;
             Entry = Context->MainWorkList->ListHead.Flink;
@@ -93,9 +133,44 @@ TestWait(
     _In_ BOOL CancelPending
     )
 {
-    if (GetCurrentThreadId() == Coordinator && Work == Pending) {
-        Pending = NULL;
-        Released = SetEvent(Draining);
+    if (GetCurrentThreadId() == Coordinator) {
+        if (Work == Pending) {
+            Pending = NULL;
+            if (LowMemory) {
+                PLIST_ENTRY Entry = LowMemory->MainWorkList->ListHead.Flink;
+                PGRAPH Graph = CONTAINING_RECORD(Entry, GRAPH, ListEntry);
+
+                //
+                // Let the queued worker start just as the coordinator
+                // requests cancellation. It must retire without loading
+                // graph storage, even when the OS cannot cancel it.
+                //
+
+                SubmitWork(Work);
+                WaitWork(Work, FALSE);
+                Cancelled = CancelPending && LowMemory->LowMemoryObserved &&
+                            StopSolving(LowMemory) &&
+                            LowMemory->RemainingSolverLoops == 0 &&
+                            !Graph->Flags.IsInfoLoaded;
+            } else {
+                Released = SetEvent(Draining);
+            }
+        } else if (LowMemory && Work == Preparation) {
+
+            //
+            // Restore online state before error cleanup. Release the file
+            // callback even if the coordinator waited in the wrong order.
+            //
+
+            Released = Cancelled && !CancelPending &&
+                       WaitForSingleObject(LowMemory->ShutdownEvent, 0) ==
+                       WAIT_TIMEOUT;
+            LowMemory->Table->TableCreateFlags.NoFileIo = TRUE;
+            LowMemory->FileWork = NULL;
+            LowMemory = NULL;
+            Pending = NULL;
+            SetEvent(Draining);
+        }
     }
     WaitWork(Work, CancelPending);
 }
@@ -129,6 +204,28 @@ CheckDrain(
                 (unsigned)Status, Released);
         PhOnlineJitReleaseTable(Table);
         return 2;
+    }
+
+    Preparation = CreateThreadpoolWork(HoldPreparation, NULL, NULL);
+    if (!Preparation) {
+        return 7;
+    }
+    Inject = TRUE;
+    Released = FALSE;
+    Status = PhOnlineJitCreateTable32(Context,
+                                      PhOnlineJitHashXorShiftMultiplyRX,
+                                      Keys,
+                                      ARRAYSIZE(Keys),
+                                      &Table);
+    WaitWork(Preparation, FALSE);
+    CloseThreadpoolWork(Preparation);
+    Preparation = NULL;
+    if (!Cancelled || !Released || !Prepared ||
+        Status != PH_E_ONLINE_LOW_MEMORY || Table) {
+        fprintf(stderr, "Low-memory status 0x%08x, cancelled %d, released %d\n",
+                (unsigned)Status, Cancelled, Released);
+        PhOnlineJitReleaseTable(Table);
+        return 8;
     }
 
     //

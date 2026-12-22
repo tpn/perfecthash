@@ -3,6 +3,7 @@
 
 """Exercise CHM01 file rollback and synchronous close after a rejected job."""
 
+import csv
 import os
 import struct
 import subprocess
@@ -11,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 
-def check(exe, stage):
+def check(exe, stage, embedded_strings):
     with tempfile.TemporaryDirectory() as tmp:
         keys = Path(tmp) / "Test.keys"
         keys.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
@@ -71,7 +72,14 @@ def check(exe, stage):
             raise AssertionError(
                 f"{stage} returned {result.returncode}\n{result.stderr}"
             )
-        if stage == "close":
+        if timeout:
+            (report,) = out.glob("*.csv")
+            with report.open(newline="") as stream:
+                (row,) = csv.DictReader(stream)
+            status = row["TableCreateResult"]
+            if embedded_strings and status != "PH_I_SOLVE_TIMEOUT_EXPIRED":
+                raise AssertionError(f"{stage} reported {status}")
+        elif stage == "close":
             (table,) = out.rglob("*.pht1")
             if not table.stat().st_size or not Path(f"{table}:Info").stat().st_size:
                 raise AssertionError("Missing table data after synchronous close")
@@ -91,4 +99,4 @@ for fault in (
     "allocation",
     "allocation_timeout",
 ):
-    check(sys.argv[1], fault)
+    check(sys.argv[1], fault, sys.argv[2] == "1")

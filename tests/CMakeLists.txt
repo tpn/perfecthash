@@ -845,7 +845,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         add_test(NAME perfecthash.cli.chm01.file_failure
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/check_chm01_file_failure.py
-                $<TARGET_FILE:perfecthash_chm01_file_failure>)
+                $<TARGET_FILE:perfecthash_chm01_file_failure>
+                $<BOOL:${PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS}>)
         set_tests_properties(perfecthash.cli.chm01.file_failure PROPERTIES TIMEOUT 60)
     endif()
 
