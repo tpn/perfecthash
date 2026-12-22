@@ -22,6 +22,13 @@
 use core::ffi::{c_char, c_void};
 use core::marker::{PhantomData, PhantomPinned};
 
+// Cargo can keep multiple native build variants in the same deps
+// directory. Give rustc distinct crate hashes even when only the native
+// objects differ. Otherwise a transitive dependency can pick up an old
+// rlib compiled with different linker flags. Direct ABI probes need no
+// Cargo environment.
+const _: Option<&str> = option_env!("OUT_DIR");
+
 /// Whether this library uses the bundled native build with its host adaptations.
 pub const BUNDLED: bool = cfg!(perfecthash_bundled);
 

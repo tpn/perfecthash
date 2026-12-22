@@ -13,7 +13,7 @@ links = "PerfectHashOnlineCore"
 # The staging script places native/Philox.c directly in the vendor tree.
 include = [
     "src/**", "native/CMakeLists.txt", "native/CtrlC.c",
-    "native/Threadpool.c", "native/RtlOnline.c", "tests/**",
+    "native/Threadpool.c", "native/RtlOnline.c", "native/Random.c", "tests/**",
     "build.rs", "LICENSE", "licenses/**", "README.md", "vendor/**",
 ]
 

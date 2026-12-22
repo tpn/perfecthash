@@ -74,7 +74,8 @@ beside the core, beside the assembly archive and at the SDK library
 root before trying the platform search paths. The bundled Unix archive
 requires no C++ runtime.
 
-Linux CI targets glibc. Other Linux C libraries are untested.
+Linux CI targets glibc. The bundled Unix random byte provider uses
+`getentropy`, available in glibc 2.25+. Other Linux C libraries are untested.
 Use matching headers and binaries with hash ABI 2, exact lookup and D32
 support. The packed exact lookup path relies on the native CompactPilot
 guarantee that every slot is in range, including queries for nonmembers.
@@ -83,6 +84,10 @@ PerfectHashOnlineCore at runtime. An external SDK retains its own signal
 handling and thread pool behavior. The bundled Unix build leaves SIGINT
 to the application and starts solver workers only for submitted graphs.
 If a worker cannot start, the submitting thread completes that work.
+Bundled Unix CHM creation leaves the application's C random sequence
+alone. The bundled Windows build requires no standard handles and
+leaves console input to the host. External SDKs may reseed the C
+random generator on Unix or read and flush console input on Windows.
 
 Both bundled Unix solvers explicitly create joinable workers. When using
 an external Unix SDK that inherits detached thread defaults, set the

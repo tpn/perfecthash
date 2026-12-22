@@ -106,6 +106,24 @@ if(WIN32)
     # unused file pool (and one worker per CPU) that Windows rundown never
     # closes. Priority setters still need an initialized callback environment.
     file(READ "${rtl_dir}/PerfectHashContext.c" context)
+    # An embedding application owns its console and may have no standard
+    # handles. Chm01 skips ReadConsoleInput and FlushConsoleInputBuffer
+    # when InputHandle is NULL. OnlineJit always requests quiet solves.
+    string(FIND "${context}" "    // Obtain stdin and stdout handles." first)
+    string(FIND "${context}" "    // Create a temporary buffer that can be used to construct console output." last)
+    if(first LESS 0 OR last LESS_EQUAL first)
+        message(FATAL_ERROR "Cannot identify Windows console setup in OnlineCore")
+    endif()
+    string(SUBSTRING "${context}" 0 ${first} before_console)
+    string(SUBSTRING "${context}" ${last} -1 after_console)
+    string(CONCAT context "${before_console}"
+        "    // Leave the application console untouched.\n    //\n\n"
+        "    Context->InputHandle = NULL;\n    Context->OutputHandle = NULL;\n\n"
+        "    //\n" "${after_console}")
+    if(context MATCHES "GetStdHandle")
+        message(FATAL_ERROR "Unexpected standard handle access in OnlineCore")
+    endif()
+
     string(FIND "${context}" "    // Create the File threadpool structures." first)
     string(FIND "${context}" "    // Create the Finished and Error threadpools" last)
     if(NOT "PerfectHashContext.c" IN_LIST sources OR first LESS 0 OR last LESS_EQUAL first)
@@ -182,6 +200,26 @@ if(UNIX)
     endif()
     list(REMOVE_ITEM sources "${pilot_name}")
     list(APPEND sources "${pilot_copy}")
+
+    # The Unix compatibility function seeds the application's C library
+    # RNG. Omit just that definition so all callers, including UUID
+    # generation in the same translation unit, use our private adapter.
+    set(compat_source "${PH_SOURCE}/src/PerfectHash/PerfectHashCompat.c")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${compat_source}")
+    file(READ "${compat_source}" compat)
+    string(FIND "${compat}" "_Use_decl_annotations_\nHRESULT\nRtlGenerateRandomBytes(" first)
+    string(FIND "${compat}" "_Use_decl_annotations_\nHRESULT\nRtlCreateUuidString(" last)
+    if(NOT "PerfectHashCompat.c" IN_LIST sources OR first LESS 0 OR last LESS_EQUAL first)
+        message(FATAL_ERROR "Cannot identify the Unix random byte provider")
+    endif()
+    string(SUBSTRING "${compat}" 0 ${first} prefix)
+    string(SUBSTRING "${compat}" ${last} -1 suffix)
+    set(compat_copy "${CMAKE_CURRENT_BINARY_DIR}/CompatRust.c")
+    file(CONFIGURE OUTPUT "${compat_copy}" CONTENT "@prefix@@suffix@" @ONLY)
+    set_property(SOURCE "${compat_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
+                 APPEND PROPERTY INCLUDE_DIRECTORIES "${PH_SOURCE}/src/PerfectHash")
+    list(REMOVE_ITEM sources PerfectHashCompat.c)
+    list(APPEND sources "${compat_copy}" "${CMAKE_CURRENT_SOURCE_DIR}/Random.c")
 
     # The native CLI constructor takes over SIGINT before main(). Retain
     # the solver's flag without modifying the embedding process's signals.
