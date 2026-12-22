@@ -813,7 +813,10 @@ exe, ptxas = sys.argv[1:]
 device = subprocess.run([exe, "--gpu-arch"], stdout=subprocess.PIPE, text=True)
 if device.returncode:
     sys.exit(device.returncode)
-arch = device.stdout.strip()
+ordinal, arch = device.stdout.strip().split()
+if int(arch[3:]) < 70:
+    print(f"Skipping offline cubins. {arch} is below sm_70.")
+    sys.exit(77)
 targets = subprocess.check_output([ptxas, "--help"], text=True)
 if arch not in re.findall(r"\bsm_[0-9]+\b", targets):
     print(f"Skipping offline cubins. {ptxas} does not support {arch}.")
@@ -828,7 +831,7 @@ with tempfile.TemporaryDirectory(dir=".") as directory:
     subprocess.run([exe, "--emit-reuse", directory, *options], check=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
         list(workers.map(assemble, pathlib.Path(directory).glob("*.ptx")))
-    sys.exit(subprocess.call([exe, "--gpu-cubin", directory]))
+    sys.exit(subprocess.call([exe, "--gpu-cubin", directory, ordinal, arch]))
 ]=])
             add_test(NAME perfecthash.cuda.ptx_cubin
                 COMMAND "${Python3_EXECUTABLE}" -B "${ph_cubin_test}"

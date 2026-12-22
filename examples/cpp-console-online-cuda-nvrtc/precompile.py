@@ -21,7 +21,7 @@ def precompile(source, output, ptxas):
         raise ValueError("Choose different paths for source and output")
     with source.open("rb") as stream:
         ptx = stream.read(1024 * 1024 + 1)
-    target = re.search(rb"^\.target (sm_[0-9]+)$", ptx, re.MULTILINE)
+    target = re.search(rb"^\.target (sm_[0-9]+)\r?$", ptx, re.MULTILINE)
     if not target or len(ptx) > 1024 * 1024:
         raise ValueError("Expected benchmark PTX with a numeric SM target")
     # Assemble exactly the bytes recorded in this package, even if the

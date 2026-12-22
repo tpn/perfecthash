@@ -334,8 +334,8 @@ PhFoldKey128(
 // KEYS_ARE_SORTED validates (High, Low) order and preserves the original
 // ordinals for CHM even when a projection reorders the keys. The table
 // owns the keys in slot order. CompileTable, GetTableInfo and CUDA
-// source export apply to the inner projected table. Use Find128 for
-// checked probes. Misses return success with index UINT32_MAX.
+// source or PTX export apply to the inner projected table. Use Find128
+// for checked probes. Misses return success with index UINT32_MAX.
 //
 
 PH_ONLINE_JIT_API
@@ -503,10 +503,11 @@ PhOnlineJitFreeCudaSource(
 
 //
 // Emit PTX without a CUDA toolkit or driver. Pass NULL Options for defaults,
-// or zero-initialize and set SizeOfStruct to sizeof(*Options). A zero target
-// selects sm_80. Use a documented baseline SM target supported by the driver.
-// ItemsPerThread accepts 1 (default), 2, 4 or 8. SymbolPrefix defaults to "ph"
-// and must be an ASCII C identifier of at most 128 characters.
+// or zero-initialize, set SizeOfStruct to sizeof(*Options) and leave Reserved
+// zero. A zero target selects sm_80. Use a documented baseline SM target
+// supported by the driver. ItemsPerThread accepts 1 (default), 2, 4 or 8.
+// SymbolPrefix defaults to "ph" and must be an ASCII C identifier of at most
+// 128 characters.
 //
 // The NUL-terminated module defines <prefix>_index_kernel and
 // <prefix>_index_smem_kernel. Launch a 1D grid of 1D blocks with arguments
@@ -518,10 +519,13 @@ PhOnlineJitFreeCudaSource(
 //
 // CHECK_MEMBERSHIP requires OrderedKeys[slot] in original key width and
 // returns UINT32_MAX for misses. Otherwise only build keys have defined
-// results. BAKE_DEVICE_POINTERS embeds TableDataDeviceVa and (when checking
-// membership) OrderedKeysDeviceVa and removes both pointer arguments. Keep
-// those allocations valid in the launching context. STREAM_IO requests
-// streaming loads and stores for the query and result arrays.
+// results. For 128-bit tables created by PhOnlineJitCreateTable128[Ex], PTX
+// is emitted for the inner 32-bit or 64-bit projected table, so Keys and
+// OrderedKeys carry projected words rather than 128-bit keys.
+// BAKE_DEVICE_POINTERS embeds TableDataDeviceVa and (when checking membership)
+// OrderedKeysDeviceVa and removes both pointer arguments. Keep those
+// allocations valid in the launching context. STREAM_IO requests streaming
+// loads and stores for the query and result arrays.
 //
 // OMIT_KERNELS emits only a device function fragment, without a module
 // header. Append one or more uniquely prefixed fragments after the caller's

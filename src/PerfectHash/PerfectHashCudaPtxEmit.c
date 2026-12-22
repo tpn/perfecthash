@@ -180,7 +180,7 @@ PtxDownsize(
     Count = Emit->Parameterized ? Emit->Table->RunCount :
                                   PhGetCudaDownsizeRuns(Bitmap, Runs);
     if (!Count) {
-        PtxWrite(Emit, "cvt.u32.u64 %d, %key;\n");
+        PtxWrite(Emit, "mov.u32 %d, 0;\n");
         return;
     }
 
@@ -887,7 +887,7 @@ PhEmitCudaPtx(
 
     if (!Options) {
         Options = &Defaults;
-    } else if (Options->SizeOfStruct < sizeof(*Options)) {
+    } else if (Options->SizeOfStruct < sizeof(*Options) || Options->Reserved) {
         return E_INVALIDARG;
     }
 

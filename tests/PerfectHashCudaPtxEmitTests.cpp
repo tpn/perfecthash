@@ -111,6 +111,9 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     Settings.SizeOfStruct += 8;
     REQUIRE(Default == Emit(Table, &Settings));
     Settings.SizeOfStruct = sizeof(Settings);
+    Settings.Reserved = 1;
+    Reject();
+    Settings.Reserved = 0;
     Settings.ItemsPerThread = 3;
     Reject();
     Settings.ItemsPerThread = 0x10001u;
@@ -167,7 +170,58 @@ TestOptions(PH_ONLINE_JIT_CONTEXT *Context)
     REQUIRE(DirectPtx.find("ph_dim0_index_kernel") != std::string::npos);
     REQUIRE(DirectPtx.find("_index_smem_kernel") == std::string::npos);
     REQUIRE(DirectPtx.find(".shared") == std::string::npos);
+
+    // Exercise every documented PtxTarget SM row, .version, and cp.async threshold.
+    struct TargetExpectation {
+        uint32_t Major;
+        uint32_t Minor;
+        const char *Version;
+    };
+    constexpr TargetExpectation Targets[] = {
+        {5, 0, "7.0"}, {5, 2, "7.0"}, {5, 3, "7.0"}, {6, 0, "7.0"},
+        {6, 1, "7.0"}, {6, 2, "7.0"}, {7, 0, "7.0"}, {7, 2, "7.0"},
+        {7, 5, "7.0"}, {8, 0, "7.0"}, {8, 6, "7.1"}, {8, 7, "7.4"},
+        {8, 8, "9.0"}, {8, 9, "7.8"}, {9, 0, "7.8"}, {10, 0, "8.6"},
+        {10, 1, "8.6"}, {10, 3, "8.8"}, {10, 7, "9.4"}, {11, 0, "9.0"},
+        {12, 0, "8.7"}, {12, 1, "8.8"}
+    };
+    for (auto const &Sm : Targets) {
+        Options TargetOpts{};
+        TargetOpts.SizeOfStruct = sizeof(TargetOpts);
+        TargetOpts.TargetSmMajor = Sm.Major;
+        TargetOpts.TargetSmMinor = Sm.Minor;
+        auto TargetPtx = Emit(Table, &TargetOpts);
+        auto ExpectedHeader = std::string(".version ") + Sm.Version +
+                              "\n.target sm_" + std::to_string(Sm.Major) +
+                              std::to_string(Sm.Minor);
+        REQUIRE(TargetPtx.find(ExpectedHeader) != std::string::npos);
+        REQUIRE((TargetPtx.find("cp.async") != std::string::npos) ==
+                (Sm.Major >= 8));
+    }
     PhOnlineJitReleaseTable(Table);
+
+    const PH_KEY128 WideKeys[] = {
+        {0x10ULL, 0x100ULL}, {0x20ULL, 0x200ULL}, {0x30ULL, 0x300ULL},
+        {0x40ULL, 0x400ULL}, {0x50ULL, 0x500ULL}
+    };
+    for (uint32_t WideFlags : {uint32_t(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
+                               uint32_t(Pilot)}) {
+        PH_ONLINE_JIT_TABLE *WideTable = nullptr;
+        REQUIRE(PhOnlineJitCreateTable128Ex(
+                    Context, PhOnlineJitHashMultiplyShiftRX, WideKeys, 5,
+                    WideFlags, &WideTable) == 0);
+        Descriptor WideDesc{};
+        WideDesc.SizeOfStruct = sizeof(WideDesc);
+        REQUIRE(PhOnlineJitGetCudaTableDescriptor(WideTable, &WideDesc) == 0);
+        REQUIRE(WideDesc.Info.OriginalKeySizeInBytes ==
+                (WideFlags == Pilot ? 8u : 4u));
+        auto WidePtx = Emit(WideTable, nullptr);
+        REQUIRE(WidePtx.find("ph_index_kernel") != std::string::npos);
+        REQUIRE(WidePtx.find(WideFlags == Pilot ? "ld.global.nc.u8"
+                                                : "ld.global.nc.u16") !=
+                std::string::npos);
+        PhOnlineJitReleaseTable(WideTable);
+    }
 }
 
 using ImageShape = std::array<uint32_t, 7>;
@@ -338,6 +392,82 @@ TestFusion(PH_ONLINE_JIT_CONTEXT *Context)
     REQUIRE(cudaFree(DataA) == cudaSuccess);
     REQUIRE(cudaFree(DataB) == cudaSuccess);
     REQUIRE(cudaFree(Out) == cudaSuccess);
+
+    // Execute inner-table PTX on GPU for 32-bit CHM and 64-bit CompactPilot
+    // 128-bit projected tables and compare against PhOnlineJitFind128Batch.
+    auto ExtractLimb = [](uint64_t Value, uint64_t Bits) {
+        uint64_t Result = 0;
+        unsigned OutBit = 0;
+        while (Bits) {
+            uint64_t Lsb = Bits & (~Bits + 1ULL);
+            if (Value & Lsb) {
+                Result |= 1ULL << OutBit;
+            }
+            Bits ^= Lsb;
+            ++OutBit;
+        }
+        return Result;
+    };
+    const PH_KEY128 WideKeys[] = {
+        {0x11ULL, 0x100ULL}, {0x22ULL, 0x200ULL}, {0x33ULL, 0x300ULL},
+        {0x44ULL, 0x400ULL}, {0x55ULL, 0x500ULL}
+    };
+    for (uint32_t WideFlags : {uint32_t(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
+                               uint32_t(Pilot)}) {
+        Label = WideFlags == Pilot ? "projected128 pilot" : "projected128 chm";
+        PH_ONLINE_JIT_TABLE *WideTable = nullptr;
+        REQUIRE(PhOnlineJitCreateTable128Ex(
+                    Context, PhOnlineJitHashMultiplyShiftRX, WideKeys, 5,
+                    WideFlags, &WideTable) == 0);
+        PH_DOWNSIZE_PLAN128 Plan{};
+        REQUIRE(PhOnlineJitGetDownsizePlan128(WideTable, &Plan) == 0);
+        uint32_t Expected128[5]{}, Actual128[5]{};
+        REQUIRE(PhOnlineJitFind128Batch(WideTable, WideKeys, 5, Expected128) ==
+                0);
+        void *WideData = UploadTable(WideTable);
+        void *WideOut = Upload(nullptr, sizeof(Actual128));
+        void *WideInput = nullptr;
+        if (WideFlags == Pilot) {
+            uint64_t Projected64[5]{};
+            for (size_t I = 0; I < 5; ++I) {
+                Projected64[I] =
+                    Plan.Seed ? PhFoldKey128(WideKeys[I], Plan.Seed)
+                              : (ExtractLimb(WideKeys[I].Low, Plan.Mask.Low) |
+                                 (ExtractLimb(WideKeys[I].High, Plan.Mask.High)
+                                  << Plan.LowBits));
+            }
+            WideInput = Upload(Projected64, sizeof(Projected64));
+        } else {
+            uint32_t Projected32[5]{};
+            for (size_t I = 0; I < 5; ++I) {
+                uint64_t Val =
+                    Plan.Seed ? PhFoldKey128(WideKeys[I], Plan.Seed)
+                              : (ExtractLimb(WideKeys[I].Low, Plan.Mask.Low) |
+                                 (ExtractLimb(WideKeys[I].High, Plan.Mask.High)
+                                  << Plan.LowBits));
+                Projected32[I] = uint32_t(Val);
+            }
+            WideInput = Upload(Projected32, sizeof(Projected32));
+        }
+        Options WideOpts{};
+        WideOpts.SizeOfStruct = sizeof(WideOpts);
+        WideOpts.TargetSmMajor = Major >= 8 ? 8 : 7;
+        WideOpts.Flags = Direct;
+        auto WideMod = Load(Emit(WideTable, &WideOpts));
+        uint64_t WideCount = 5;
+        void *WideArgs[] = {&WideInput, &WideOut, &WideCount, &WideData};
+        Launch(WideMod, "ph_index_kernel", 1, 32, 0, WideArgs);
+        REQUIRE(cudaMemcpy(Actual128, WideOut, sizeof(Actual128),
+                           cudaMemcpyDeviceToHost) == cudaSuccess);
+        for (size_t I = 0; I < 5; ++I) {
+            REQUIRE(Actual128[I] == Expected128[I]);
+        }
+        Unload(WideMod);
+        REQUIRE(cudaFree(WideData) == cudaSuccess);
+        REQUIRE(cudaFree(WideInput) == cudaSuccess);
+        REQUIRE(cudaFree(WideOut) == cudaSuccess);
+        PhOnlineJitReleaseTable(WideTable);
+    }
 }
 
 template<typename Key>
@@ -356,14 +486,16 @@ VerifyGpu(PH_ONLINE_JIT_TABLE *Table, Descriptor &D,
     }
 
     // Build the membership column from the CPU permutation. Never call
-    // the unchecked index API on nonmembers. Zero is absent in all cases.
+    // the unchecked index API on nonmembers.
     std::vector<Key> Ordered(Members);
+    std::vector<bool> Seen(Members);
     for (size_t Index = 0; Index < Members; ++Index) {
         auto Slot = Expected[Index];
-        REQUIRE(Slot < Members && !Ordered[Slot]);
+        REQUIRE(Slot < Members && !Seen[Slot]);
+        Seen[Slot] = true;
         Ordered[Slot] = Probes[Index];
     }
-    Probes.push_back(0);
+    Probes.push_back((Members == 1 && Probes[0] == 0) ? Key(2) : Key(0));
     Probes.push_back(Miss);
     const auto Bytes = Probes.size() * sizeof(uint32_t);
     std::vector<uint32_t> Actual(Probes.size());
@@ -588,7 +720,10 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
         REQUIRE(D.Info.AssignedElementSizeInBytes == (Flags & Wide ? 4u : 2u));
         REQUIRE(Ptx.find(Flags & Wide ? "ld.global.nc.u32" : "ld.global.nc.u16") !=
                 std::string::npos);
-        if (Runs == 8) {
+        if (sizeof(Key) == 8 && Runs == 0) {
+            REQUIRE(Ptx.find("mov.u32 %d, 0;") != std::string::npos);
+            REQUIRE(Ptx.find("cvt.u32.u64") == std::string::npos);
+        } else if (Runs == 8) {
             REQUIRE(Ptx.find("bfe.u64") != std::string::npos);
         } else if (Runs > 8) {
             REQUIRE(Ptx.find("bfe.u64") == std::string::npos);
@@ -606,8 +741,9 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
         // For downsized keys, change a discarded bit. Membership must
         // reject the alias even though it hashes to the same slot.
         auto Unused = ~D.Info.DownsizeBitmap;
-        Key Miss = Runs ? Key(Keys[0] ^ (Unused & (~Unused + 1))) :
-                          Keys[0] * Key(Keys.size() + 1);
+        Key Miss = (sizeof(Key) == 8 && !(Flags & Pilot))
+                       ? Key(Keys[0] ^ (Unused & (~Unused + 1)))
+                       : Keys[0] * Key(Keys.size() + 1);
         VerifyGpu(Table, D, Keys, Miss, Images);
     }
 #else
@@ -627,7 +763,7 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
             Context, 0x3187bce5490216dfULL, 1) == 0);
     }
     std::vector<uint32_t> Keys;
-    std::vector<uint64_t> TwoRuns, FourRuns;
+    std::vector<uint64_t> OneRun, TwoRuns, ThreeRuns, FourRuns;
     std::vector<uint64_t> Runs, Scattered;
     const unsigned Size = Second ? 521u : 1049u;
     for (uint32_t Index = 1; Index <= Size; ++Index) {
@@ -639,15 +775,27 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
             Bits |= Mask << (2 * Bit + 1);
         }
         Keys.push_back(Value);
+        OneRun.push_back(uint64_t(Value) << (Second ? 4 : 12));
         auto Two = (uint64_t(Value & 0xffff0000u) << 16) | (Value & 0xffffu);
+        auto Three = (uint64_t(Value & 0xfff00000u) << 20) |
+                     (uint64_t(Value & 0x000fff00u) << 10) | (Value & 0xffu);
         auto Four = (uint64_t(Value & 0xff000000u) << 24) |
                     (uint64_t(Value & 0x00ff0000u) << 16) |
                     (uint64_t(Value & 0x0000ff00u) << 8) | (Value & 0xffu);
         TwoRuns.push_back(Two << (Second ? 16 : 0));
+        ThreeRuns.push_back(Three << (Second ? 6 : 0));
         FourRuns.push_back(Four << (Second ? 8 : 0));
         Runs.push_back(Groups);
         Scattered.push_back(Bits);
     }
+
+    TestTable(Context, PhOnlineJitHashMulshrolate4RX,
+              PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, std::vector<uint64_t>{0ULL},
+              0, Gpu, Cache);
+    TestTable(Context, PhOnlineJitHashMulshrolate4RX, 0u, OneRun, 1, Gpu,
+              Cache);
+    TestTable(Context, PhOnlineJitHashMulshrolate4RX, Fast, ThreeRuns, 3, Gpu,
+              Cache);
 
     for (auto Solve : {0u, GpuSolve}) {
         if ((Solve && !Gpu) || (Gpu && Cache && bool(Solve) != Second)) {
@@ -698,33 +846,121 @@ main(int Argc, char **Argv)
 {
     const std::string Mode = Argc > 1 ? Argv[1] : "";
     bool Generate = Mode == "--emit-reuse" && (Argc == 3 || Argc == 4);
-    bool Cubin = Mode == "--gpu-cubin" && Argc == 3;
+    bool Cubin = Mode == "--gpu-cubin" && (Argc == 3 || Argc == 5);
     bool Gpu = Cubin || (Argc == 2 && (Mode == "--gpu" ||
                          Mode == "--gpu-reuse" || Mode == "--gpu-arch"));
     REQUIRE(Argc == 1 || Gpu || Generate);
-    if (Argc == 4) {
+    if (Generate && Argc == 4) {
         REQUIRE(std::strcmp(Argv[3], "--sm70") == 0);
         Major = 7;
     }
 #ifdef PH_TEST_CUDA_PTX
     int Ordinal = 0;
     if (Gpu) {
-        int Result = SelectChm02TestDevice(1, &Ordinal);
-        if (Result) {
-            return Result;
-        }
-        REQUIRE(cudaSetDevice(Ordinal) == cudaSuccess);
-        // Older runtimes can defer context creation until the first
-        // allocation. The reuse tests load driver modules before then.
-        REQUIRE(cudaFree(nullptr) == cudaSuccess);
-        REQUIRE(cudaDeviceGetAttribute(&Major, cudaDevAttrComputeCapabilityMajor,
-                                       Ordinal) == cudaSuccess);
-        if (Mode == "--gpu-arch") {
+        if (Cubin && Argc == 5) {
+            char *EndPtr = nullptr;
+            long Parsed = std::strtol(Argv[3], &EndPtr, 10);
+            REQUIRE(Argv[3][0] != '\0' && EndPtr != nullptr && *EndPtr == '\0');
+            int DeviceCount = 0;
+            cudaError_t CountRes = cudaGetDeviceCount(&DeviceCount);
+            if (CountRes == cudaErrorInsufficientDriver ||
+#if CUDART_VERSION >= 11010
+                CountRes == cudaErrorStubLibrary ||
+#endif
+                CountRes == cudaErrorNoDevice) {
+                return 77;
+            }
+            if (CountRes != cudaSuccess) {
+                std::fprintf(stderr, "CUDA device count query failed: %s\n",
+                             cudaGetErrorString(CountRes));
+                return 1;
+            }
+            if (Parsed < 0 || Parsed >= DeviceCount) {
+                std::printf("Skipping offline cubins: device %ld unavailable.\n",
+                            Parsed);
+                return 77;
+            }
+            Ordinal = static_cast<int>(Parsed);
+            int ComputeMode = 0;
+            cudaError_t ModeRes = cudaDeviceGetAttribute(
+                &ComputeMode, cudaDevAttrComputeMode, Ordinal);
+            if (ModeRes != cudaSuccess) {
+                std::fprintf(stderr, "CUDA compute-mode query failed: %s\n",
+                             cudaGetErrorString(ModeRes));
+                return 1;
+            }
+            if (ComputeMode != cudaComputeModeDefault &&
+                ComputeMode != cudaComputeModeExclusiveProcess) {
+                std::printf("Skipping offline cubins: device %d prohibited or exclusive-thread.\n",
+                            Ordinal);
+                return 77;
+            }
+            cudaError_t SetRes = cudaSetDevice(Ordinal);
+            if (SetRes == cudaErrorDevicesUnavailable ||
+                SetRes == cudaErrorDeviceAlreadyInUse) {
+                (void)cudaGetLastError();
+                std::printf("Skipping offline cubins: device %d busy or unavailable.\n",
+                            Ordinal);
+                return 77;
+            }
+            if (SetRes != cudaSuccess) {
+                std::fprintf(stderr, "cudaSetDevice(%d) failed: %s\n",
+                             Ordinal, cudaGetErrorString(SetRes));
+                return 1;
+            }
+            cudaError_t FreeRes = cudaFree(nullptr);
+            if (FreeRes == cudaErrorDevicesUnavailable ||
+                FreeRes == cudaErrorDeviceAlreadyInUse) {
+                (void)cudaGetLastError();
+                std::printf("Skipping offline cubins: device %d busy during context init.\n",
+                            Ordinal);
+                return 77;
+            }
+            if (FreeRes != cudaSuccess) {
+                std::fprintf(stderr, "cudaFree(0) on device %d failed: %s\n",
+                             Ordinal, cudaGetErrorString(FreeRes));
+                return 1;
+            }
             int Minor = 0;
+            REQUIRE(cudaDeviceGetAttribute(&Major, cudaDevAttrComputeCapabilityMajor,
+                                           Ordinal) == cudaSuccess);
             REQUIRE(cudaDeviceGetAttribute(&Minor, cudaDevAttrComputeCapabilityMinor,
                                            Ordinal) == cudaSuccess);
-            std::printf("sm_%d%d\n", Major, Minor);
-            return 0;
+            if (Major < 7) {
+                std::printf("Skipping offline cubins: device %d is sm_%d%d (< sm_70).\n",
+                            Ordinal, Major, Minor);
+                return 77;
+            }
+            char ActualArch[32];
+            std::snprintf(ActualArch, sizeof(ActualArch), "sm_%d%d", Major, Minor);
+            if (std::strcmp(ActualArch, Argv[4]) != 0) {
+                std::printf("Skipping offline cubins: device %d is %s, expected %s.\n",
+                            Ordinal, ActualArch, Argv[4]);
+                return 77;
+            }
+        } else {
+            int Result = SelectChm02TestDevice(1, &Ordinal);
+            if (Result) {
+                return Result;
+            }
+            REQUIRE(cudaSetDevice(Ordinal) == cudaSuccess);
+            // Older runtimes can defer context creation until the first
+            // allocation. The reuse tests load driver modules before then.
+            REQUIRE(cudaFree(nullptr) == cudaSuccess);
+            int Minor = 0;
+            REQUIRE(cudaDeviceGetAttribute(&Major, cudaDevAttrComputeCapabilityMajor,
+                                           Ordinal) == cudaSuccess);
+            REQUIRE(cudaDeviceGetAttribute(&Minor, cudaDevAttrComputeCapabilityMinor,
+                                           Ordinal) == cudaSuccess);
+            if (Major < 7) {
+                std::printf("Skipping CUDA PTX tests: device %d is sm_%d%d (< sm_70).\n",
+                            Ordinal, Major, Minor);
+                return 77;
+            }
+            if (Mode == "--gpu-arch") {
+                std::printf("%d sm_%d%d\n", Ordinal, Major, Minor);
+                return 0;
+            }
         }
         REQUIRE(cudaDeviceGetAttribute(&DefaultShared, cudaDevAttrMaxSharedMemoryPerBlock,
                                        Ordinal) == cudaSuccess);
