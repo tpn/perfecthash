@@ -215,6 +215,7 @@ static LONG Assignments;
 static LONG Registrations;
 static LONG FullScans;
 static LONG Timestamps;
+static ULONGLONG FirstAssignmentElapsed;
 
 static
 HRESULT
@@ -237,6 +238,23 @@ CountAssignment(
     }
 
     Assignments++;
+    if (Assignments == 1 && Context->MaxNumberOfEqualBestGraphs) {
+        HRESULT Result;
+
+        //
+        // Make the first promotion span a timer tick.  The winner's
+        // elapsed time must include its deferred assignment.
+        //
+
+#ifdef PH_WINDOWS
+        Sleep(25);
+#else
+        usleep(25000);
+#endif
+        Result = OriginalAssign(Graph);
+        FirstAssignmentElapsed = GetTickCount64() - Context->StartMilliseconds;
+        return Result;
+    }
     return OriginalAssign(Graph);
 }
 
@@ -810,6 +828,7 @@ Search(
     Registrations = 0;
     FullScans = 0;
     Timestamps = 0;
+    FirstAssignmentElapsed = 0;
     OriginalSolve = GraphInterface.Solve;
     GraphInterface.Solve = (Mode == ResizeAfterWinner &&
                             Solve == ObserveSolve) ?
@@ -925,6 +944,13 @@ Search(
            (Geometry->CrossWidth && !FirstWinnerUses16) ||
            Info->NumberOfTableElements.QuadPart <=
                Context->InitialTableSize)))) {
+        goto End;
+    }
+    if (StopOnTies &&
+        (!FirstAssignmentElapsed ||
+         Context->BestGraphInfo[0].ElapsedMilliseconds <
+             FirstAssignmentElapsed)) {
+        fprintf(stderr, "Winner timestamp precedes assignment\n");
         goto End;
     }
     if (StopOnTies && (Snapshot->Solutions != 3 ||

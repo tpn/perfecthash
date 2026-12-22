@@ -5016,7 +5016,7 @@ Routine Description:
 
     Keep the winner lock until assignment and coverage are complete.
     This confines the extra work to promotions without exposing a
-    partially assigned graph to a competing worker or the console.
+    partially assigned graph to a competing worker.
 
     A traced tie needs the same coverage as a winner.  Only the
     general Found event needs that information for arbitrary losers.
@@ -5156,7 +5156,6 @@ Return Value:
     Coverage = &Graph->AssignedMemoryCoverage;
     CoverageType = Context->BestCoverageType;
     Attempt = (Deferred ? (LONGLONG)Graph->Attempt : Coverage->Attempt);
-    ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
     IsCoverageValueDouble = DoesBestCoverageTypeUseDouble(CoverageType);
 
     //
@@ -5316,6 +5315,7 @@ End:
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         return Result;
     }
+    ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
@@ -9071,7 +9071,6 @@ Return Value:
     Coverage = &Graph->Assigned16MemoryCoverage;
     CoverageType = Context->BestCoverageType;
     Attempt = (Deferred ? (LONGLONG)Graph->Attempt : Coverage->Attempt);
-    ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
     IsCoverageValueDouble = DoesBestCoverageTypeUseDouble(CoverageType);
 
     //
@@ -9231,6 +9230,7 @@ End:
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
         return Result;
     }
+    ElapsedMilliseconds = GetTickCount64() - Context->StartMilliseconds;
     Result = PH_S_CONTINUE_GRAPH_SOLVING;
 
     if (FoundEqualBestGraph) {
