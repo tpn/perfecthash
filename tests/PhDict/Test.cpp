@@ -40,17 +40,14 @@ extern "C" int TestPhDictC(void);
 #include <fcntl.h>
 #include <sys/stat.h>
 
-// Older glibc and large-file builds redirect lstat to other symbols.
-#if defined(__GLIBC__) && !defined(__USE_FILE_OFFSET64)
-#if __GLIBC_PREREQ(2, 33)
-#define PH_DICT_TEST_LSTAT
-#endif
-#endif
-
+// The C compiler may redirect lstat even if the C++ compiler does not.
+// Observe which entry point the writer actually called.
+static bool MetadataIntercepted;
 static bool FailMetadata;
 extern "C" int __real_lstat(const char *, struct stat *);
 extern "C" int __wrap_lstat(const char *Path, struct stat *Info)
 {
+    MetadataIntercepted = true;
     if (FailMetadata) {
         FailMetadata = false;
         errno = EIO;
@@ -543,7 +540,13 @@ void RoundTrip(const char *Path)
 #ifndef _WIN32
         // A dangling symlink is an existing directory entry.
         std::filesystem::create_symlink("absent", Name);
+#ifdef PH_DICT_TEST_RETRY
+        MetadataIntercepted = false;
+#endif
         CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
+#ifdef PH_DICT_TEST_RETRY
+        const bool CanInject = MetadataIntercepted;
+#endif
         CHECK(std::filesystem::read_symlink(Name) == "absent");
         CHECK(std::filesystem::remove(Name));
 #endif
@@ -551,13 +554,13 @@ void RoundTrip(const char *Path)
         PH_DICT *Bad = Built.Get();
         CHECK(PhDictOpenFile(Path, &Bad) != 0 && !Bad);
 #ifdef PH_DICT_TEST_RETRY
-#ifdef PH_DICT_TEST_LSTAT
-        // This regular file is replaceable. The injected error must be
-        // consumed and the original bytes must survive both failures.
-        FailMetadata = true;
-        CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
-        CHECK(!FailMetadata);
-#endif
+        if (CanInject) {
+            // The regular file is replaceable. Check both that the error
+            // was injected and that the writer stopped before replacement.
+            FailMetadata = true;
+            CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
+            CHECK(!FailMetadata);
+        }
         CloseOnExec = false;
         FailWrite = true;
         CHECK(PhDictWriteFile(Built.Get(), Path) == PH_DICT_IO_ERROR);
