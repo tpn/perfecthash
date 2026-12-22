@@ -43,10 +43,12 @@ a separate assembly dependency within each static installation. Use
 `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to select a separate
 static installation. Linux SDKs require a linker supporting GNU
 `INPUT` and `SEARCH_DIR` scripts, such as GNU ld or LLD. The build pins
-the selected SDK binaries and resolves a simple single-library forwarder
-such as `INPUT(-lname)` to the corresponding SDK file. More complex
-scripts follow the linker's normal search rules. Use absolute paths
-in such scripts if downstream library search paths could conflict.
+the selected SDK binaries. It also follows chains of simple forwarders
+inside the SDK. Each file can contain a single `INPUT(-lname)` or
+`GROUP(-lname)` directive with optional whitespace and a trailing
+semicolon, up to 4 KiB. Other scripts, including scripts with comments,
+follow the linker's normal search rules. Use absolute paths in such
+scripts if downstream library search paths could conflict.
 With GNU ld or LLD supporting `--dependency-file`, Cargo also tracks
 backing files named in linker scripts. If an input of a previously
 working SDK disappears, Cargo may repeat discovery on each build until

@@ -199,9 +199,15 @@ set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
 # The upstream online profile installs the shared target only. Export its
 # static counterpart to a fixed location for single- and multi-config builds.
 add_custom_target(archives ALL DEPENDS PerfectHashOnlineCoreStatic)
-install(TARGETS PerfectHashOnlineCoreStatic ARCHIVE DESTINATION lib)
+# Rust's bundled safety guarantees rely on these adapted objects. Give
+# them private names so that an earlier SDK search path cannot replace them.
+function(install_bundled target name)
+    install(FILES "$<TARGET_FILE:${target}>" DESTINATION lib
+            RENAME "${CMAKE_STATIC_LIBRARY_PREFIX}PerfectHashRustBundled${name}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+endfunction()
+install_bundled(PerfectHashOnlineCoreStatic Core)
 if(TARGET PerfectHashAsm)
-    install(TARGETS PerfectHashAsm ARCHIVE DESTINATION lib)
+    install_bundled(PerfectHashAsm Asm)
 endif()
 
 # Exercise the bundled solver independently of the Rust integration tests.

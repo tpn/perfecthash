@@ -59,6 +59,20 @@ jobs:
       - run: cargo +stable clippy --workspace --all-targets -- -D warnings
       - run: cargo +stable test --workspace
       - run: cargo +stable doc --workspace --no-deps
+      - name: Keep the bundled build independent of SDK search paths
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+
+          decoy = Path(os.environ["RUNNER_TEMP"]) / "competing-sdk"
+          decoy.mkdir()
+          for lib in ("PerfectHashOnlineCore", "PerfectHashAsm"):
+              name = f"{lib}.lib" if os.name == "nt" else f"lib{lib}.a"
+              (decoy / name).write_bytes(b"stale")
+          os.environ["CARGO_ENCODED_RUSTFLAGS"] = f"-Lnative={decoy}"
+          subprocess.run(["cargo", "+stable", "test", "--workspace"], check=True)
       - name: Test an installed shared SDK
         if: matrix.os == 'ubuntu-24.04'
         run: |
@@ -91,13 +105,13 @@ jobs:
           other="$RUNNER_TEMP/competing"
           mkdir "$other"
           core=$(find "${CARGO_TARGET_DIR:-target}/debug/build" \
-            -path '*/out/lib/libPerfectHashOnlineCore.a' -print -quit)
-          cp "$core" "$other/"
+            -path '*/out/lib/libPerfectHashRustBundledCore.a' -print -quit)
+          cp "$core" "$other/libPerfectHashOnlineCore.a"
           PERFECTHASH_LIB_DIR="$other" cargo +stable test -p perfecthash --test tables
           # A nested standalone Core may use a runtime at the library root.
           root="$RUNNER_TEMP/standalone/lib"
           mkdir -p "$root/static/Release"
-          cp "$core" "$root/static/Release/"
+          cp "$core" "$root/static/Release/libPerfectHashOnlineCore.a"
           echo 'stale' > "$root/libm.so"
           PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
             cargo +stable test -p perfecthash --test tables
@@ -106,12 +120,20 @@ jobs:
             cargo +stable test -p perfecthash --test tables
           # Nested linker scripts resolve named SDK inputs without
           # allowing the sibling libm.so to override the system library.
-          mv "$root/static/Release/libPerfectHashOnlineCore.a" "$root/libph_core_impl.a"
-          echo 'INPUT(-lph_core_impl)' > "$root/static/Release/libPerfectHashOnlineCore.a"
+          mv "$root/static/Release/libPerfectHashOnlineCore.a" "$root/static/Release/libph_archive.a"
+          echo 'INPUT(-lph_archive)' > "$root/libph_core_impl.a"
+          echo 'INPUT(-lph_core_impl) ;' > "$root/static/Release/libPerfectHashOnlineCore.a"
           echo 'stale' > "$other/libph_core_impl.a"
+          echo 'stale' > "$other/libph_archive.a"
           echo 'stale' > "$root/libph_core_impl.so"
           PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= RUSTFLAGS="-Lnative=$other" \
             cargo +stable test -p perfecthash --test tables
+          echo 'GROUP(-lPerfectHashOnlineCore)' > "$root/libph_core_impl.a"
+          if PERFECTHASH_LIB_DIR="$root/static/Release" CXXSTDLIB= \
+            cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/cycle.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'Cyclic SDK library forwarder' "$RUNNER_TEMP/cycle.log"
           if RUSTFLAGS="--emit=llvm-ir -Lnative=$other" \
             cargo +stable build -p perfecthash-sys > "$RUNNER_TEMP/shadow.log" 2>&1; then
             exit 1
@@ -268,8 +290,8 @@ jobs:
               )
             else
               core=$(find "${CARGO_TARGET_DIR:-target}/debug/build" \
-                -path '*/out/lib/libPerfectHashOnlineCore.a' -print -quit)
-              cp "$core" "$PERFECTHASH_PREFIX/lib64/"
+                -path '*/out/lib/libPerfectHashRustBundledCore.a' -print -quit)
+              cp "$core" "$PERFECTHASH_PREFIX/lib64/libPerfectHashOnlineCore.a"
             fi
             PATH="$RUNNER_TEMP/no-nm:$PATH" cargo +stable test -p perfecthash --test tables
           done
@@ -389,8 +411,8 @@ jobs:
           fi
           mkdir -p "$lib"
           cp -r ../include "$PERFECTHASH_PREFIX/include"
-          core=$(find target/debug/build -path '*/out/lib/libPerfectHashOnlineCore.a' -print | sed -n '1p')
-          cp "$core" "$lib/"
+          core=$(find target/debug/build -path '*/out/lib/libPerfectHashRustBundledCore.a' -print | sed -n '1p')
+          cp "$core" "$lib/libPerfectHashOnlineCore.a"
           # AArch64 must ignore x86 companions even at a multiarch root.
           if [ "$RUNNER_ARCH" = ARM64 ]; then
             echo 'wrong architecture' > "$PERFECTHASH_PREFIX/lib/libPerfectHashAsm.a"
@@ -412,9 +434,9 @@ jobs:
           $lib = Join-Path $sdk 'lib/static/Release'
           New-Item -ItemType Directory -Path $lib -Force
           Copy-Item ../include $sdk -Recurse
-          $core = Get-ChildItem "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/lib/PerfectHashOnlineCore.lib" | Select-Object -First 1
-          Copy-Item $core.FullName $lib
-          Copy-Item (Join-Path $core.DirectoryName 'PerfectHashAsm.lib') "$sdk/lib"
+          $core = Get-ChildItem "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/lib/PerfectHashRustBundledCore.lib" | Select-Object -First 1
+          Copy-Item $core.FullName "$lib/PerfectHashOnlineCore.lib"
+          Copy-Item (Join-Path $core.DirectoryName 'PerfectHashRustBundledAsm.lib') "$sdk/lib/PerfectHashAsm.lib"
           # Native exception handling must work before PhOnlineJitOpen.
           cl /nologo /MD /GS- /O2 /DPERFECT_HASH_ONLINE_JIT_STATIC /I../include `
             perfecthash-sys/tests/Exception.c "/Fo$sdk/probe.obj" "/Fe$sdk/probe.exe" `
@@ -440,10 +462,9 @@ jobs:
           $sdk = Join-Path $env:RUNNER_TEMP 'shared'
           # Keep the message compiler's generated headers in the CMake copy.
           $source = Get-Item "$env:CARGO_TARGET_DIR/debug/build/perfecthash-sys-*/out/build/source" | Select-Object -First 1
-          # Include the root notices when installing this private SDK.
-          Copy-Item ../LICENSE $source.FullName
+          # Some SDK versions install the two root notices.
           if (Test-Path ../THIRD-PARTY-NOTICES.md) {
-            Copy-Item ../THIRD-PARTY-NOTICES.md $source.FullName
+            Copy-Item ../LICENSE,../THIRD-PARTY-NOTICES.md $source.FullName
           }
           cmake -S $source.FullName -B "$sdk/build" -G Ninja "-DCMAKE_INSTALL_PREFIX=$sdk" `
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF `

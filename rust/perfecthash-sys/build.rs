@@ -399,12 +399,14 @@ fn watch_thin_members(path: &Path) -> std::io::Result<()> {
 // Even SEARCH_DIR at the start of a linker script follows every -L,
 // including search paths added by downstream consumers after the probe.
 // Leave general-purpose linker programs to the platform linker.
-fn forwarding_input(path: &Path, root: &Path) -> Option<PathBuf> {
+fn forwarding_input(path: &Path, local: &Path, root: &Path, archive: bool) -> Option<PathBuf> {
     if path.metadata().ok()?.len() > 4096 {
         return None;
     }
     let script = std::fs::read_to_string(path).ok()?;
-    let (command, args) = script.trim().trim_end_matches(';').split_once('(')?;
+    let (command, args) = script
+        .trim_end_matches(|c: char| c.is_whitespace() || c == ';')
+        .split_once('(')?;
     if !matches!(command.trim(), "INPUT" | "GROUP") {
         return None;
     }
@@ -418,13 +420,13 @@ fn forwarding_input(path: &Path, root: &Path) -> Option<PathBuf> {
     let files = match name.strip_prefix(':') {
         Some(file) => vec![file.to_owned()],
         // rustc passes -Bstatic for the archive aliases.
-        None if path.extension().is_some_and(|ext| ext == "a") => vec![format!("lib{name}.a")],
+        None if archive => vec![format!("lib{name}.a")],
         None => vec![format!("lib{name}.so"), format!("lib{name}.a")],
     };
-    for base in [path.parent()?, root] {
+    for base in [local, root] {
         for file in &files {
             let candidate = base.join(file);
-            if candidate != path && candidate.is_file() {
+            if candidate.is_file() {
                 return Some(candidate);
             }
         }
@@ -441,20 +443,27 @@ fn stage(os: &str, dir: &Path, path: &Path, name: &str, root: &Path) -> std::io:
     let prefix = if os == "windows" { "" } else { "lib" };
     let alias = dir.join(format!("{prefix}{name}.{ext}"));
     if os == "linux" {
-        let input = forwarding_input(path, root);
-        if let Some(input) = &input {
-            watch(input);
+        // A chain can refer back to the directory containing the
+        // original library, even when an intermediate script is in lib.
+        let local = path.parent().unwrap();
+        let mut input = path.to_owned();
+        let mut seen = std::collections::HashSet::new();
+        while let Some(next) = forwarding_input(&input, local, root, ext == "a") {
+            if !seen.insert(input) {
+                return Err(std::io::Error::other("Cyclic SDK library forwarder"));
+            }
+            watch(&next);
+            input = next;
         }
-        let path = input.as_deref().unwrap_or(path);
-        watch_thin_members(path)?;
+        watch_thin_members(&input)?;
         // A GNU linker script preserves relative thin-archive references
         // and the runtime path for a shared library without a SONAME.
         // SEARCH_DIR is a fallback after the driver's platform paths.
         // It permits nested scripts to resolve INPUT(-lname) without an
         // SDK-wide -L that could shadow system libraries.
-        let local = quoted_path(path.parent().unwrap())?;
+        let local = quoted_path(local)?;
         let root = quoted_path(root)?;
-        let path = quoted_path(path)?;
+        let path = quoted_path(&input)?;
         std::fs::write(
             alias,
             format!("SEARCH_DIR(\"{local}\") SEARCH_DIR(\"{root}\") INPUT(\"{path}\")\n"),
@@ -571,9 +580,9 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     };
     let system = static_libs(os);
     if !external {
-        let mut libs = vec!["static=PerfectHashOnlineCore".to_owned()];
+        let mut libs = vec!["static=PerfectHashRustBundledCore".to_owned()];
         if windows {
-            libs.push("static=PerfectHashAsm".into());
+            libs.push("static=PerfectHashRustBundledAsm".into());
         }
         libs.extend(system);
         Libraries {
@@ -615,8 +624,13 @@ fn link(os: &str, arch: &str, dirs: &[PathBuf], external: bool) {
     let stage_dir = out.join("sdk");
     let dependencies = (os == "linux").then(|| out.join("sdk-inputs.d"));
     std::fs::create_dir_all(&stage_dir).expect("Cannot create SDK directory");
-    println!("cargo:rerun-if-env-changed=CARGO_ENCODED_RUSTFLAGS");
-    println!("cargo:rerun-if-env-changed=RUSTC_LINKER");
+    // Cargo fingerprints the effective target flags even with --target.
+    // Watch caller-supplied overrides, including a changed linker path.
+    let target = env::var("TARGET").unwrap().to_uppercase().replace('-', "_");
+    println!("cargo:rerun-if-env-changed=RUSTFLAGS");
+    println!("cargo:rerun-if-env-changed=CARGO_BUILD_RUSTFLAGS");
+    println!("cargo:rerun-if-env-changed=CARGO_TARGET_{target}_RUSTFLAGS");
+    println!("cargo:rerun-if-env-changed=CARGO_TARGET_{target}_LINKER");
     watch(Path::new("tests/link.rs"));
     watch(Path::new("tests/linker.rs"));
     watch(Path::new("src/lib.rs"));
