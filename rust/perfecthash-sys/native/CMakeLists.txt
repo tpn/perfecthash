@@ -161,16 +161,6 @@ set_property(SOURCE "${chm_copy}" TARGET_DIRECTORY PerfectHashOnlineCoreStatic
 list(REMOVE_ITEM sources "${chm_name}")
 list(APPEND sources "${chm_copy}")
 
-# The release archive stages Philox.c at the path expected by upstream.
-# Apply the same substitution to the development build without editing it.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
-    if(NOT "RngPhilox4x32.c" IN_LIST sources)
-        message(FATAL_ERROR "Cannot identify the solver RNG in OnlineCore")
-    endif()
-    list(REMOVE_ITEM sources RngPhilox4x32.c)
-    list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/Philox.c")
-endif()
-
 # OnlineJit reports failures through HRESULT. A duplicate key should
 # not print native source paths to an embedding application's stderr.
 # Keep the original signature shared by the Windows and Unix printers.

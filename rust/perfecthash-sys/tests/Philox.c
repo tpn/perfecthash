@@ -9,7 +9,7 @@ Module Name:
 
 Abstract:
 
-    Check the Rust package's native Philox stream and word offsets.
+    Check the shared native Philox stream and word offsets.
 
 --*/
 
@@ -87,6 +87,40 @@ CheckPhiloxStream(
 
 static
 BOOLEAN
+CheckCounterCarry(
+    VOID
+    )
+{
+    RNG Rng = { 0 };
+    PRNG_STATE_PHILOX43210 State;
+    ULONG Values[2];
+    HRESULT Result;
+
+    //
+    // Start on the last word of block 0x4ffffffff. The next block
+    // carries into the upper half of the block number.
+    //
+
+    Rng.Offset = (5ULL << 34) - 1;
+    State = &Rng.Philox43210;
+    RngPhilox43210Init(State);
+    Result = RngPhilox43210GenerateRandomBytes(State,
+                                              sizeof(Values),
+                                              (PBYTE)Values);
+    if (Result != S_OK || Values[0] != 0x76C80478U ||
+        Values[1] != 0x68BC134EU ||
+        State->Counter.X != 0 || State->Counter.Y != 5 ||
+        State->CurrentCount != 1 || State->TotalCount != 2 ||
+        State->TotalBytes != 8) {
+        fprintf(stderr, "Philox counter carry mismatch\n");
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+static
+BOOLEAN
 CheckSkippedZero(
     VOID
     )
@@ -115,6 +149,23 @@ CheckSkippedZero(
         fprintf(stderr, "Philox zero rejection mismatch\n");
         return FALSE;
     }
+
+    //
+    // A long stream can contain more than nine zeros. Count the
+    // tenth rejection and continue at the next word.
+    //
+
+    RngPhilox43210Init(State);
+    State->NumberOfZeroLongsEncountered = 9;
+    Result = RngPhilox43210GenerateRandomBytes(State,
+                                              sizeof(Value),
+                                              (PBYTE)&Value);
+    if (Result != S_OK || Value != 0xD383C6BFU ||
+        State->NumberOfZeroLongsEncountered != 10) {
+        fprintf(stderr, "Philox repeated zero rejection mismatch\n");
+        return FALSE;
+    }
+
     return TRUE;
 }
 
@@ -125,8 +176,8 @@ main(
 {
     //
     // The first block is the Random123 philox4x32-10 zero vector from
-    // tests/kat_vectors.  The other blocks were captured from the native
-    // PerfectHash solver before substituting the package implementation.
+    // tests/kat_vectors. The other blocks and the counter carry pair
+    // come from the original native PerfectHash solver.
     //
 
     static const ULONG ZeroStream[] = {
@@ -138,7 +189,8 @@ main(
         0x1E17878FU, 0xBF525EA1U, 0x2B8CC723U, 0x16A618EBU
     };
 
-    if (!CheckSkippedZero() ||
+    if (!CheckCounterCarry() ||
+        !CheckSkippedZero() ||
         !CheckPhiloxStream(0, 0, ZeroStream) ||
         !CheckPhiloxStream(0x2019090319811025ULL,
                            0x4567891234567890ULL,

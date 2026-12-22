@@ -373,6 +373,15 @@ if(PERFECTHASH_HAS_CUDA)
     set_tests_properties(perfecthash.fast.unit PROPERTIES RESOURCE_LOCK cuda_gpu)
 endif()
 
+# Exercise the same reference vectors as the bundled Rust solver.
+add_executable(perfecthash_philox_test
+    "${PERFECTHASH_ROOT_DIR}/rust/perfecthash-sys/tests/Philox.c")
+target_link_libraries(perfecthash_philox_test PRIVATE PerfectHashOnlineCoreStatic)
+target_compile_definitions(perfecthash_philox_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+target_include_directories(perfecthash_philox_test PRIVATE "${PERFECTHASH_SRC_DIR}")
+add_test(NAME perfecthash_unit_tests.Philox COMMAND perfecthash_philox_test)
+set_tests_properties(perfecthash_unit_tests.Philox PROPERTIES LABELS fast)
+
 add_executable(perfecthash_subset_hits_test GraphKeysSubsetTest.c)
 target_link_libraries(perfecthash_subset_hits_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_subset_hits_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)

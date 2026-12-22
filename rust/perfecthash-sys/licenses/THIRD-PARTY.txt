@@ -199,7 +199,7 @@ NVIDIA CUDA Driver API
 vendor/src/PerfectHash/Cu.h
 vendor/src/PerfectHash/CuDeviceAttributes.h
 
-Cu.h contains result code descriptions from NVIDIA's CUDA Driver API.
+Cu.h declares NVIDIA CUDA Driver API types and result codes.
 CuDeviceAttributes.h maps device attribute identifiers.
 
 https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__TYPES.html
@@ -288,7 +288,7 @@ https://github.com/tpn/perfecthash/commit/549b69c16d118f57284de5b84943d5835fa586
 vendor/src/PerfectHash/RngPhilox4x32.c
 tests/Philox.c
 
-The crate's independent implementation of Philox-4x32-10 follows section
+The shared native implementation of Philox-4x32-10 follows section
 4.3 of Salmon et al., "Parallel Random Numbers: As Easy as 1, 2, 3" (SC11).
 The test credits Random123 for the first four words of the zero stream.
 https://www.thesalmons.org/john/random123/papers/random123sc11.pdf

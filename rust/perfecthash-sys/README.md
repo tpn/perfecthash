@@ -134,8 +134,7 @@ PerfectHashCuda is outside the scope of these bindings.
 
 ## Bundled sources
 
-The crate uses an independent implementation of the Philox-4x32-10
-solver RNG in place of the upstream implementation. The package stages
+The crate shares the native solver's Philox-4x32-10 generator and stages
 it as `vendor/src/PerfectHash/RngPhilox4x32.c`. The online Unix build supplies
 its own bitmap operations for graph verification and key statistics.
 It omits the upstream CLI, file handling helpers and their ReactOS imports.
