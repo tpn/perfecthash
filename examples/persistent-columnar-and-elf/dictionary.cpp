@@ -18,7 +18,7 @@ try {
         const View Index(File.Data, File.Size);
         const auto Probes = Load<Key>(Argv[3]);
         std::vector<Row> Rows(Probes.size());
-        Index.FindBatch(Probes.data(), Probes.size(), Rows.data());
+        Index.Probe(Probes.data(), Probes.size(), Rows.data());
         Save(Argv[4], Rows);
     } else {
         std::cerr << "dictionary build keys.u64 index.ph\n"

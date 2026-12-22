@@ -18,7 +18,9 @@ build/sparse/sparse-bench keys 10000000 10000000 50
 When CTest finds Python 3.7 or newer, it checks the CSV output, exit codes
 and error messages. Otherwise it runs smoke tests that rely on the
 benchmarks' own result checks. Use CMake 3.31 or newer for test launchers
-that require empty arguments.
+that require empty arguments. Add `-DPH_TEST_D32=ON` when configuring
+on a D32-capable host to include the four pipeline tests. The command
+itself always requires native D32 and fails if the SDK cannot provide it.
 
 The mesh side is in cells. Each hex or tet emits all ordered node pairs.
 Each pass zeros the CSR values and atomically adds one per pair. The
@@ -217,8 +219,10 @@ Neither method uses a probabilistic membership check.
   `PhOnlineJitIndex64Batch` so the split verifier uses the same native
   producer. The SDK's split exact API uses a different portable pipeline.
   The split stage-two loop starts hinting at slot 32 in each window.
-  Comparing split and packed timings mixes verifier implementation,
-  startup and storage effects, so it cannot isolate the cost of layout.
+  Moving from `pilot-packed-1` to `pilot-packed-2` also replaces the
+  example's bounds check and conditional row selection with the SDK's
+  branchless verifier for in-range pilot slots. Neither that timing
+  difference nor the split-to-packed comparison isolates a single effect.
 - PtrHash uses upstream `index_stream` with a 32-slot ring added for
   stage two. Its Rayon chunks span at most 16,384 probes. The Rust
   verifier uses relaxed atomic loads and conditionally reads the row
@@ -228,8 +232,9 @@ Neither method uses a probabilistic membership check.
 
 For a paired sweep, build the C++ consumer with `-DCMAKE_CXX_FLAGS=-march=native`
 and the Rust binary as above. Use the same pinned CPU for both commands
-and hold the host benchmark lock throughout the run. Here is a single-worker
-Linux sweep.
+and serialize runs with other benchmarks. For example, wrap the sweep
+script with `flock "$shared_lock" bash sweep.sh` where all cooperating
+processes use the same lock file. Here is a single-worker Linux sweep.
 
 ```sh
 set -e
@@ -288,6 +293,15 @@ RUSTFLAGS="-C target-cpu=native" cargo build --release --locked \
     --manifest-path build/ptr-prfm/Cargo.toml --target-dir build/ptr-prfm/target
 ptr=build/ptr-prfm/target/release/ptr-baseline
 producer=ptrhash-prfm
+```
+
+To test the staging step on a native D32 host, run the optional
+integration check from the repository root. It builds a fresh locked
+copy, exports a mixed workload and verifies all four matched pairs.
+Expect `ptrhash-prfm` on Arm and `ptrhash` on x86-64.
+
+```sh
+python3 examples/hpc-sparse-and-kmer/tests/ptrhash_prfm.py build/sparse/sparse-bench
 ```
 
 #### Single-worker measurements

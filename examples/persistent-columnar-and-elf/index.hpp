@@ -208,6 +208,19 @@ struct View : PilotView {
         return Verify(Input, Candidate(Input));
     }
 
+    // On small dimensions the pilot and slot arrays can stay hot and
+    // the extra bookkeeping can outweigh the benefit of prefetching.
+    void Probe(const Key *Inputs, size_t Count, Row *Output) const
+    {
+        if (H.Count <= 16384 || Count < 32) {
+            for (size_t I = 0; I < Count; ++I) {
+                Output[I] = Find(Inputs[I]);
+            }
+            return;
+        }
+        FindBatch(Inputs, Count, Output);
+    }
+
     // The SDK accepts live tables only. Pipeline the immutable v1 image
     // in place, keeping the same checked, unaligned reads as Find().
     void FindBatch(const Key *Inputs, size_t Count, Row *Output) const

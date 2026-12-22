@@ -144,7 +144,9 @@ The header stores magic, version, endian marker, hash ABI, key count,
 partition geometry, remap count, seed, total bytes and an FNV-1a checksum
 of the preceding 56 bytes. The table holds little-endian remap words
 followed by byte pilots. The reader derives all offsets from the counts.
-The CPU `probe` command streams blocks of 32 queries through three stages.
+The CPU `probe` command keeps the scalar loop for at most 16,384 keys or
+fewer than 32 probes. Otherwise it streams blocks of 32 queries through
+three stages.
 It locates and prefetches pilots, resolves the previous block and prefetches
 both slot arrays, then checks the oldest block against the full keys.
 Remapped slots are bounds-checked before forming either address. Rows outside
@@ -267,8 +269,9 @@ These are paired reruns on one pinned Threadripper PRO 7975WX logical CPU
 using GCC 13.3 Release and Abseil 20260107.1. The first six streams are
 SF10 TPC-H-derived columns. The last four use sparse 64-bit integers.
 Each method ran in 11 fresh processes per stream, rotating the order
-and using identical probes and expected ordinals. The benchmark lock
-excludes other participating runs. Host load can vary.
+and using identical probes and expected ordinals. An exclusive Linux
+`flock` on a shared file serialized cooperating benchmarks. Other host
+load can vary.
 
 The table gives median **setup + first probe pass** in ms with a warm
 filesystem cache. Old is the original scalar executable. Scalar (`mmap`)
@@ -288,6 +291,11 @@ to Abseil. Plain Abseil had the lower one-pass median on every stream.
 | Sparse 100K, hits | 100,000 | 1,000,000 | 9.194 | 8.257 | 7.468 | 5.266 | 7.113 | 21.767 |
 | Sparse 1M, ~5% hits | 1,000,000 | 1,000,000 | 12.568 | 11.782 | 7.517 | 46.443 | 47.007 | 203.184 |
 | Sparse 1M, hits | 1,000,000 | 1,000,000 | 11.909 | 10.601 | 7.273 | 51.799 | 52.527 | 198.240 |
+
+The table measures the two strategies separately. The CLI cutoff is a
+heuristic based on these data. The 4,010- and 13,452-key dimensions favor
+scalar lookup, and batch wins on the 20,037-key dimension. The 100K
+sparse mix shows that key count alone cannot predict the faster path.
 
 For the 1M all-hit stream, batch mapping and header checks took 0.020 ms
 and the first probe pass took 7.254 ms (separate medians). The one-pass

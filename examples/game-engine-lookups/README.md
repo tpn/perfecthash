@@ -367,9 +367,12 @@ rays through the 4096³ shell missed on 4,128,768 of 4,194,304 samples
 36.576 µs in the first run. **The 4.34× gain came from adding the 16 MiB
 occupancy mask** to that same graph. Searching for a better sector score
 alone took the pass to 157.088 µs. The same mask worked with the sparse
-Morton tree, which took 33.536 µs. On the RTX A6000 the masked tree also
-led at 51.2 µs versus 197.6–198.8 µs for masked first Chm02 across three
-builds. Neighboring rays can share paths in this VDB-style radix tree.
+Morton tree, which took 33.536 µs.
+
+The three RTX A6000 builds also show the benefit of the mask. On the
+same camera workload, `chm-first` took 1,190.624–1,191.936 µs,
+`chm-first-mask` took 197.632–198.848 µs and `tree-mask` took 51.200 µs
+in all three. Neighboring rays can share paths in this VDB-style radix tree.
 This comparison measures the tree in this example, without a full VDB
 implementation.
 
