@@ -202,12 +202,28 @@ PhVariableProductBits(
 }
 
 //
-// Classify keys by their lowest set bit. For each class the initial
-// product has fixed low zeros and, on normalized draws, a fixed one.
-// Propagate the variable bits through the XOR shift or rotation and
-// discard bits erased by the final factor. Bound the remaining products
-// before the vertex shift, including any carry from lower bits. A class
-// is fixed only when the whole interval selects one vertex.
+// A vertex interval spans at most half the word. If two products
+// select the same vertex, their difference is the shorter signed
+// step modulo 2^32. The sum of 32 such steps fits in a LONGLONG.
+//
+
+static
+LONGLONG
+PhProductStep(
+    _In_ ULONG Change,
+    _In_ ULONG Final
+    )
+{
+    ULONG Step = Change * Final;
+
+    return (Step & 0x80000000u) ? -(LONGLONG)(0u - Step) : (LONGLONG)Step;
+}
+
+//
+// Classify keys by their lowest set bit. All higher product bits are
+// free. The lowest bit is fixed for normalized (odd) multipliers.
+// Find the range of the final product by switching on free bits from
+// low to high. Every partial choice is itself a possible product.
 //
 
 static
@@ -229,7 +245,6 @@ PhVariableKeyClasses(
     for (Bit = 1; Bit; Bit <<= 1) {
         ULONG Fixed = NormalizedOnly ? Bit : 0;
         ULONG Variable = 0u - Bit;
-        ULONG PairedShift = 0;
         LONGLONG Minimum;
         LONGLONG Maximum;
 
@@ -238,49 +253,50 @@ PhVariableKeyClasses(
         }
         if (XorShift) {
             Fixed ^= Fixed >> Count;
-
-            //
-            // With disjoint fields each variable bit toggles its
-            // shifted copy too. For overlapping fields use a safe
-            // upper bound by allowing each output bit to vary.
-            //
-
-            if (Variable & (Variable >> Count)) {
-                Variable |= Variable >> Count;
-                Fixed &= ~Variable;
-            } else {
-                PairedShift = Count;
-            }
         } else {
             Fixed = RotateRight32(Fixed, Count);
             Variable = RotateRight32(Variable, Count);
         }
 
-        //
-        // Each variable bit contributes a step modulo 2^32. Use the
-        // shorter signed step so wrapping products that stay within
-        // the same vertex interval do not appear to change vertices.
-        // At most 32 steps fit comfortably in signed 64-bit bounds.
-        //
-
         Minimum = Fixed * Final;
         Maximum = Minimum;
         while (Variable) {
-            ULONG LowBit = Variable & (0u - Variable);
-            ULONG Change = LowBit | (LowBit >> PairedShift);
-            ULONG Step = ((Fixed ^ Change) - Fixed) * Final;
+            ULONG Current = Variable & (0u - Variable);
+            ULONG Copy = XorShift ? Current >> Count : 0;
+            ULONG Change = (Fixed ^ Current ^ Copy) - Fixed;
+            LONGLONG Step = PhProductStep(Change, Final);
+            LONGLONG OnMin = Minimum + Step;
+            LONGLONG OnMax = Maximum + Step;
 
-            if (Step & 0x80000000u) {
-                Minimum -= (0u - Step);
-            } else {
-                Maximum += Step;
+            //
+            // Rotated bits vary independently. With XOR, setting the
+            // next bit Count places above Current also flips Current.
+            // Track both ranges, with Current clear and set, until
+            // the chain ends. Each free bit is visited exactly once.
+            //
+
+            Variable ^= Current;
+            while (XorShift && (Current << Count) != 0) {
+                ULONG Next = Current << Count;
+                LONGLONG Add = PhProductStep(Next + Current, Final);
+                LONGLONG Subtract = PhProductStep(Next - Current, Final);
+                LONGLONG Low = min(Minimum + Add, OnMin + Subtract);
+                LONGLONG High = max(Maximum + Add, OnMax + Subtract);
+
+                Minimum = min(Minimum, OnMin);
+                Maximum = max(Maximum, OnMax);
+                OnMin = Low;
+                OnMax = High;
+                Current = Next;
+                Variable ^= Current;
             }
+            Minimum = min(Minimum, OnMin);
+            Maximum = max(Maximum, OnMax);
             if (Minimum < 0 ||
                 (Minimum >> VertexShift) != (Maximum >> VertexShift)) {
                 Classes |= Bit;
                 break;
             }
-            Variable &= Variable - 1u;
         }
     }
     return Classes;

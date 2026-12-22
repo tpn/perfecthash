@@ -251,7 +251,9 @@ CompletePerfectHashTableInitialization(
             (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
              HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId)) {
             Vtbl->Index = PerfectHashTableIndexNative64ImplChm01;
-            Vtbl->SlowIndex = Vtbl->Index;
+            if (Table->State.UsingAssigned16 == FALSE) {
+                Vtbl->SlowIndex = Vtbl->Index;
+            }
             Vtbl->FastIndex = NULL;
             Table->IndexImplString = (Table->State.UsingFastRange ?
                                       Native64FastRangeIndexImplString :

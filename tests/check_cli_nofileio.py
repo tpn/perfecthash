@@ -311,6 +311,14 @@ with tempfile.TemporaryDirectory() as tmp:
           "--MaxNumberOfTableResizes=0", "--GraphImpl=1", "--RngSeed=2",
           "--Rng=Philox43210", hash_name="Mulshrolate4RX")
 
+    # The XOR shift overlaps both free bits. All four possible
+    # products have their high bit set, so both legs select vertex 1.
+    mixed.write_text("0x20000000\n")
+    solve(create, mixed, root / "overlapping-xor", "--NoFileIo",
+          "--Seeds=0,0,0x01011f,3,3", "--FixedAttempts=1",
+          "--MaxNumberOfTableResizes=0", hash_name="MultiplyXorShiftMultiplyRX",
+          expected_draws=(1, 1))
+
     # Key 0x55555555 loops. Both other keys have the same two initial
     # products, so variable edges still collide even in disjoint banks.
     mixed.write_text("1\n0x55555555\n0x80000001\n")

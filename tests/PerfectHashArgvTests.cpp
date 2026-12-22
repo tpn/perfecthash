@@ -114,7 +114,8 @@ protected:
   }
 
   void OpenRetryTable(const std::filesystem::path &keysPath,
-                      ULONG keySize = sizeof(ULONG)) {
+                      ULONG keySize = sizeof(ULONG),
+                      PPERFECT_HASH_KEYS_LOAD_FLAGS LoadFlags = nullptr) {
     auto keysName = keysPath.wstring();
     UNICODE_STRING keysString = {};
     keysString.Length = static_cast<USHORT>(keysName.size() * sizeof(WCHAR));
@@ -128,7 +129,8 @@ protected:
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_KEYS),
         reinterpret_cast<void **>(&retryKeys_)));
-    ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, nullptr, &keysString, keySize));
+    ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, LoadFlags,
+                                            &keysString, keySize));
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_TABLE),
         reinterpret_cast<void **>(&retryTable_)));
@@ -341,6 +343,68 @@ TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
                           PerfectHashHashMultiplyShiftRXFunctionId,
                           PerfectHashAndMaskFunctionId, retryKeys_, &Flags,
                           nullptr));
+}
+
+TEST_F(PerfectHashArgvTests, Native64IndexDispatch) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-index-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto File = Root / "Native.txt";
+  const ULONG Members[] = {1u, 17u, 0x80000000u, 0xffffffffu};
+  {
+    std::ofstream Stream(File);
+    for (ULONG Member : Members) {
+      Stream << Member << '\n';
+    }
+    // The two wide members share low words with the first two keys.
+    Stream << "0x100000001\n0x100000011\n";
+    ASSERT_TRUE(Stream.good());
+  }
+
+  PERFECT_HASH_KEYS_LOAD_FLAGS LoadFlags = {};
+  LoadFlags.DisableImplicitKeyDownsizing = TRUE;
+  ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+  for (bool Force32 : {false, true}) {
+    SCOPED_TRACE(::testing::Message() << "Force32=" << Force32);
+    ASSERT_NO_FATAL_FAILURE(OpenRetryTable(File, sizeof(ULONGLONG), &LoadFlags));
+    PERFECT_HASH_KEYS_FLAGS KeyFlags = {};
+    ASSERT_EQ(S_OK, retryKeys_->Vtbl->GetFlags(retryKeys_, sizeof(KeyFlags),
+                                               &KeyFlags));
+    ASSERT_FALSE(KeyFlags.DownsizingOccurred);
+
+    auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+    Flags.NoFileIo = TRUE;
+    Flags.Quiet = TRUE;
+    Flags.HashAllKeysFirst = TRUE;
+    Flags.DoNotTryUseHash16Impl = Force32;
+    ASSERT_EQ(S_OK, Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                                 PerfectHashHashMultiplyShiftRXFunctionId,
+                                 PerfectHashAndMaskFunctionId, retryKeys_,
+                                 &Flags, nullptr));
+
+    PERFECT_HASH_TABLE_FLAGS Actual = {};
+    ASSERT_EQ(S_OK, Vtbl->GetFlags(retryTable_, sizeof(Actual), &Actual));
+    EXPECT_EQ(Actual.AssignedElementSizeInBits << 3, Force32 ? 32u : 16u);
+    ASSERT_NE(Vtbl->Index, nullptr);
+    EXPECT_EQ(Vtbl->FastIndex, nullptr);
+    EXPECT_EQ(Vtbl->SlowIndex, Force32 ? Vtbl->Index : nullptr);
+
+    // The public Index method accepts only the representable members.
+    ULONG Rank = 0;
+    for (ULONG Member : Members) {
+      ULONG Index = ~0u;
+      ASSERT_EQ(S_OK, Vtbl->Index(retryTable_, Member, &Index));
+      EXPECT_EQ(Index, Rank);
+      ++Rank;
+    }
+    Vtbl->Release(retryTable_);
+    retryTable_ = nullptr;
+    retryKeys_->Vtbl->Release(retryKeys_);
+    retryKeys_ = nullptr;
+  }
 }
 
 TEST_F(PerfectHashArgvTests, Native64ContextFlags) {
