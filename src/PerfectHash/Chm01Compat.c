@@ -744,7 +744,26 @@ RetryWithLargerTableSize:
         ASSERT(NumberOfGraphs - 1 == Concurrency);
     }
 
+#ifdef PH_ONLINE_ONLY
+    //
+    // Online callers such as PhString request a single solver. Run it
+    // on this thread after releasing the graph lock. Only a parallel
+    // solve needs the context-owned worker pool.
+    //
+
+    if (Concurrency > 1) {
+        if (!Context->MainThreadpool) {
+            Context->MainThreadpool = ThreadpoolInit(Concurrency);
+            if (!Context->MainThreadpool) {
+                Result = PH_E_SYSTEM_CALL_FAILED;
+                goto Error;
+            }
+        }
+        GraphThreadpool = Context->MainThreadpool;
+    }
+#else
     GraphThreadpool = Context->MainThreadpool;
+#endif
 
     for (Index = 0; Index < NumberOfGraphs; Index++) {
 
@@ -795,7 +814,13 @@ RetryWithLargerTableSize:
 
         } else {
             Graph->Flags.IsSpare = FALSE;
-            ThreadpoolAddWork(GraphThreadpool, GraphCallbackChm01Compat, Graph);
+            if (GraphThreadpool) {
+                ThreadpoolAddWork(GraphThreadpool,
+                                  GraphCallbackChm01Compat,
+                                  Graph);
+            } else {
+                GraphCallbackChm01Compat(Graph);
+            }
         }
 
     }
@@ -804,7 +829,9 @@ RetryWithLargerTableSize:
     // Wait on the graph threadpool.
     //
 
-    ThreadpoolWait(GraphThreadpool);
+    if (GraphThreadpool) {
+        ThreadpoolWait(GraphThreadpool);
+    }
 
     if (CtrlCPressed) {
         Result = PH_E_CTRL_C_PRESSED;

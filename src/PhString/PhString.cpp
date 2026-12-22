@@ -25,13 +25,6 @@ Abstract:
 #include <stdexcept>
 #include <utility>
 
-#if defined(__GLIBC__) && defined(_GNU_SOURCE)
-#if __GLIBC_PREREQ(2, 18)
-#include <pthread.h>
-#define PH_STRING_HAS_PTHREAD_DEFAULTS
-#endif
-#endif
-
 #if defined(_MSC_VER)
 #include <intrin.h>
 #endif
@@ -345,21 +338,6 @@ struct Graph {
         if (Codes.empty()) {
             return;
         }
-#ifdef PH_STRING_HAS_PTHREAD_DEFAULTS
-        // The CHM pool joins std::threads even for a single solver.
-        // A host that defaults to detached threads makes join throw
-        // during destruction. Keep the sorted index in that case.
-        pthread_attr_t Attributes;
-        if (pthread_getattr_default_np(&Attributes) != 0) {
-            return;
-        }
-        int State;
-        const int Status = pthread_attr_getdetachstate(&Attributes, &State);
-        pthread_attr_destroy(&Attributes);
-        if (Status != 0 || State != PTHREAD_CREATE_JOINABLE) {
-            return;
-        }
-#endif
         PH_ONLINE_JIT_CONTEXT *Raw = nullptr;
         Check(PhOnlineJitOpen(&Raw));
         std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>

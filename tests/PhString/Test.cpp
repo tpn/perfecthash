@@ -189,7 +189,7 @@ int main() try
     Check(!pthread_setattr_default_np(&Attributes));
     Check(!pthread_attr_destroy(&Attributes));
     PhString Detached({"alpha", "alphabet"});
-    Check(!Detached.UsesChm());
+    Check(Detached.UsesChm());
     Check(Detached.Find("alpha") == 0 && Detached.Find("beta") == PhString::Miss);
     Check(Detached.Shortest("alphabet") == 0 && Detached.Longest("alphabet") == 1);
 #endif

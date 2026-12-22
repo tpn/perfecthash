@@ -795,8 +795,12 @@ Return Value:
         Result = PH_E_SYSTEM_CALL_FAILED;
         goto Error;
     }
-#else // PH_COMPAT
+#elif !defined(PH_ONLINE_ONLY)
 
+    //
+    // Online CHM has no file work. It decides whether it needs a pool
+    // after applying the caller's concurrency limit in Chm01Compat.
+    //
 
     Context->FileThreadpool = ThreadpoolInit(MaximumConcurrency);
     if (!Context->FileThreadpool) {
@@ -848,6 +852,17 @@ Return Value:
     ASSERT(ComputerName->Length < MAX_COMPUTERNAME_LENGTH);
     ComputerName->Length = (USHORT)ComputerNameLength;
 
+#if defined(PH_WINDOWS) && defined(PH_ONLINE_ONLY)
+
+    //
+    // Online clients own their console and may have no standard handles.
+    // Keep stdout optional for callers requesting final solver statistics.
+    //
+
+    Context->InputHandle = NULL;
+    Context->OutputHandle = GetStdHandle(STD_OUTPUT_HANDLE);
+#else
+
     //
     // Obtain stdin and stdout handles.
     //
@@ -873,6 +888,7 @@ Return Value:
         PH_ERROR(GetStdHandle_NoStdOutputHandle, Result);
         goto Error;
     }
+#endif
 
     //
     // Create a temporary buffer that can be used to construct console output.

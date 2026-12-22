@@ -30,19 +30,34 @@ if(NOT WIN32 AND TARGET PerfectHashOnlineCoreStatic)
         INCLUDE_DIRECTORIES "${PERFECTHASH_SRC_DIR}/PerfectHash")
     target_link_libraries(string-tls PRIVATE
         "$<TARGET_FILE:PhString>" PerfectHashOnlineCoreStatic)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(string-tls PRIVATE PH_STRING_CHECK_POOLS)
+        target_link_options(string-tls PRIVATE "LINKER:--wrap=ThreadpoolInit")
+        add_test(NAME perfecthash.phstring.no_workers COMMAND string-tls no-workers)
+        set_tests_properties(perfecthash.phstring.no_workers PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=4" TIMEOUT 30)
+    endif()
 else()
     target_link_libraries(string-tls PRIVATE PerfectHash::PhString)
 endif()
 add_test(NAME perfecthash.phstring.tls COMMAND string-tls)
 set_tests_properties(perfecthash.phstring.tls PROPERTIES
-    ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=invalid")
+    ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=invalid" TIMEOUT 30)
+
+if(WIN32)
+    add_executable(string-console TestConsole.c)
+    target_link_libraries(string-console PRIVATE PerfectHash::PhString)
+    add_test(NAME perfecthash.phstring.no_console COMMAND string-console)
+    add_test(NAME perfecthash.phstring.queued_input COMMAND string-console queued)
+    set_tests_properties(perfecthash.phstring.queued_input PROPERTIES SKIP_RETURN_CODE 77)
+endif()
 
 # These tests require recompiling the implementation with a forced
 # fallback or a particular instruction set. The default test uses the SDK.
 function(ph_string_add_variant name)
     ph_string_add_test(string-${name} perfecthash.phstring.${name})
     target_sources(string-${name} PRIVATE "${PERFECTHASH_SRC_DIR}/PhString/PhString.cpp")
-    target_link_libraries(string-${name} PRIVATE PerfectHashOnlineCore Threads::Threads)
+    target_link_libraries(string-${name} PRIVATE PerfectHashOnlineCore)
 endfunction()
 
 ph_string_add_variant(fallback)

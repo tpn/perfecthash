@@ -243,24 +243,6 @@ if(WIN32)
         message(FATAL_ERROR "Cannot identify the initial Windows worker reservation")
     endif()
     string(REPLACE "${eager}" "" context "${context}")
-    # An embedding application owns its console and may have no standard
-    # handles. Chm01 skips ReadConsoleInput and FlushConsoleInputBuffer
-    # when InputHandle is NULL. OnlineJit always requests quiet solves.
-    string(FIND "${context}" "    // Obtain stdin and stdout handles." first)
-    string(FIND "${context}" "    // Create a temporary buffer that can be used to construct console output." last)
-    if(first LESS 0 OR last LESS_EQUAL first)
-        message(FATAL_ERROR "Cannot identify Windows console setup in OnlineCore")
-    endif()
-    string(SUBSTRING "${context}" 0 ${first} before_console)
-    string(SUBSTRING "${context}" ${last} -1 after_console)
-    string(CONCAT context "${before_console}"
-        "    // Leave the application console untouched.\n    //\n\n"
-        "    Context->InputHandle = NULL;\n    Context->OutputHandle = NULL;\n\n"
-        "    //\n" "${after_console}")
-    if(context MATCHES "GetStdHandle")
-        message(FATAL_ERROR "Unexpected standard handle access in OnlineCore")
-    endif()
-
     string(FIND "${context}" "    // Create the File threadpool structures." first)
     string(FIND "${context}" "    // Create the Finished and Error threadpools" last)
     if(NOT "PerfectHashContext.c" IN_LIST sources OR first LESS 0 OR last LESS_EQUAL first)

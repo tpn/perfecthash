@@ -18,13 +18,49 @@ Abstract:
 #endif
 #include <PerfectHash/PhString.h>
 
+#ifdef PH_STRING_CHECK_POOLS
+static int PoolRequested;
+
+PTHREADPOOL
+DenyPool(
+    _In_ int Threads
+    ) __asm__("__wrap_ThreadpoolInit");
+
+PTHREADPOOL
+DenyPool(
+    _In_ int Threads
+    )
+{
+    (void)Threads;
+    PoolRequested = 1;
+    return NULL;
+}
+#endif
+
 int
 main(
-    void
+    _In_ int Argc,
+    _In_reads_(Argc) char **Argv
     )
 {
     PH_STRING_VIEW Keys[] = { { "red", 3 }, { "blue", 4 } };
     PPH_STRING_TABLE Table;
+
+    (void)Argc;
+    (void)Argv;
+#ifdef PH_STRING_CHECK_POOLS
+    if (Argc == 2) {
+        int Correct;
+
+        Table = PhStringCreate(Keys, ARRAYSIZE(Keys));
+        if (!Table) {
+            return 3;
+        }
+        Correct = (PhStringFind(Table, Keys[1]) == 1);
+        PhStringDestroy(Table);
+        return PoolRequested || !Correct || PerfectHashTlsGetContext() != NULL;
+    }
+#endif
 
     //
     // The invalid concurrency override fails after CHM installs its TLS

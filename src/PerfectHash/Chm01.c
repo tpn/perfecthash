@@ -719,11 +719,13 @@ RetryWithLargerTableSize:
     Context->ActiveSolvingLoops = 0;
     ClearStopSolving(Context);
 
+#ifndef PH_ONLINE_ONLY
     //
-    // Submit the console thread work.
+    // Only the command-line solver may read or flush console input.
     //
 
     SubmitThreadpoolWork(Context->ConsoleWork);
+#endif
 
     //
     // For each graph instance, set the graph info, and, if we haven't reached
@@ -1162,7 +1164,7 @@ FinishedSolution:
 
     ASSERT(Context->FinishedCount > 0);
 
-    if (!TableCreateFlags.Quiet) {
+    if (!TableCreateFlags.Quiet && IsValidHandle(Context->OutputHandle)) {
         Result = PrintCurrentContextStatsChm01(Context);
         if (FAILED(Result)) {
             PH_ERROR(PrintCurrentContextStatsChm01, Result);

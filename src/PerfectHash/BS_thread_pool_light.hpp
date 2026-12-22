@@ -48,7 +48,16 @@ public:
      */
     thread_pool_light(const concurrency_t thread_count_ = 0) : thread_count(determine_thread_count(thread_count_)), threads(std::make_unique<std::thread[]>(determine_thread_count(thread_count_)))
     {
-        create_threads();
+        try
+        {
+            create_threads();
+        }
+        catch (...)
+        {
+            // A partial array still owns the workers that started.
+            destroy_threads();
+            throw;
+        }
     }
 
     /**
@@ -221,11 +230,18 @@ private:
      */
     void destroy_threads()
     {
-        running = false;
+        {
+            // Serialize shutdown with the worker's wait predicate.
+            std::scoped_lock tasks_lock(tasks_mutex);
+            running = false;
+        }
         task_available_cv.notify_all();
         for (concurrency_t i = 0; i < thread_count; ++i)
         {
-            threads[i].join();
+            if (threads[i].joinable())
+            {
+                threads[i].join();
+            }
         }
     }
 
