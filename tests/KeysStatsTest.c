@@ -9,8 +9,8 @@ Module Name:
 
 Abstract:
 
-    Compare sorted 32-bit key statistics with scalar counts and check
-    validation at the boundaries between batches.
+    Compare retained and downsized key statistics with scalar counts and
+    check validation at the boundaries between batches.
 
 --*/
 
@@ -33,7 +33,7 @@ CheckStats(
     ULONG Index;
     ULONG Bitmap = 0;
     ULONG BitCount[64] = { 0 };
-    ULONG PopCount[64] = { 0 };
+    ULONG PopCount[65] = { 0 };
     HRESULT Result;
     PERFECT_HASH_KEYS Keys = { 0 };
 
@@ -77,6 +77,83 @@ CheckStats(
     return TRUE;
 }
 
+static
+BOOLEAN
+CheckWideStats(
+    _In_ PICLASSFACTORY Factory,
+    _In_reads_(Count) PULONGLONG Values,
+    _In_ ULONG Count,
+    _In_ BOOLEAN PreserveOrder,
+    _In_ BOOLEAN DisableDownsizing,
+    _In_ ULONG ExpectedKeySize,
+    _In_ ULONGLONG ExpectedMask
+    )
+{
+    HRESULT Result;
+    ULONG Index;
+    ULONG Bit;
+    ULONG Population;
+    ULONG BitCount[64] = { 0 };
+    ULONG PopCount[65] = { 0 };
+    ULONGLONG Bitmap = 0;
+    ULONGLONG Key;
+    ULONGLONG Actual;
+    BOOLEAN Success = FALSE;
+    PPERFECT_HASH_KEYS Keys;
+    PERFECT_HASH_KEYS_LOAD_FLAGS Flags = { 0 };
+
+    Result = Factory->Vtbl->CreateInstance(Factory, NULL,
+                                           &IID_PERFECT_HASH_KEYS, PPV(&Keys));
+    if (FAILED(Result)) {
+        return FALSE;
+    }
+
+    Flags.PreserveKeyOrder = PreserveOrder;
+    Flags.DisableImplicitKeyDownsizing = DisableDownsizing;
+    Result = PerfectHashKeysLoadFromArray(Keys, &Flags, sizeof(*Values),
+                                          Count, Values);
+    if (FAILED(Result) || Keys->DownsizeBitmap != ExpectedMask ||
+        Keys->OriginalKeySizeInBytes != sizeof(*Values) ||
+        Keys->KeySizeInBytes != ExpectedKeySize ||
+        Keys->Flags.DownsizingOccurred != (ExpectedKeySize == sizeof(ULONG))) {
+        goto End;
+    }
+
+    for (Index = 0; Index < Count; Index++) {
+        Key = Values[Index];
+        if (ExpectedKeySize == sizeof(ULONG)) {
+            Key = ExtractBits64_C(Key, ExpectedMask);
+            Actual = ((PULONG)Keys->KeyArrayBaseAddress)[Index];
+        } else {
+            Actual = ((PULONGLONG)Keys->KeyArrayBaseAddress)[Index];
+        }
+        if (Actual != Key) {
+            goto End;
+        }
+        Bitmap |= Key;
+        Population = 0;
+        for (Bit = 0; Bit < 64; Bit++) {
+            ULONG Set = (ULONG)((Key >> Bit) & 1);
+
+            BitCount[Bit] += Set;
+            Population += Set;
+        }
+        PopCount[Population]++;
+    }
+
+    Success = (Keys->Stats.KeysBitmap.Bitmap == Bitmap &&
+               memcmp(BitCount, Keys->Stats.BitCount, sizeof(BitCount)) == 0 &&
+               memcmp(PopCount, Keys->Stats.PopCount, sizeof(PopCount)) == 0);
+
+End:
+    if (!Success) {
+        fprintf(stderr, "Incorrect wide statistics for %u keys (0x%08x)\n",
+                (unsigned)Count, (unsigned)Result);
+    }
+    Keys->Vtbl->Release(Keys);
+    return Success;
+}
+
 int
 main(
     VOID
@@ -84,6 +161,9 @@ main(
 {
     static const ULONG Counts[] = { 1, 254, 255, 256, 509, 510, 511 };
     ULONG Values[511] = { 0 };
+    ULONGLONG Wide[] = { 0, 1, 0xffffffff00000000ULL, ~0ULL };
+    ULONGLONG Reversed[34];
+    const ULONGLONG Mask = 0x8000000080000001ULL;
     ULONG Index;
     ULONG Count;
     ULONG Trial;
@@ -100,9 +180,46 @@ main(
     }
     Result = Factory->Vtbl->CreateInstance(Factory, NULL,
                                             &IID_PERFECT_HASH_RTL, PPV(&Rtl));
-    Factory->Vtbl->Release(Factory);
     if (FAILED(Result)) {
+        Factory->Vtbl->Release(Factory);
         return 1;
+    }
+
+    //
+    // A single zero has a zero mask whether or not it is downsized.
+    //
+
+    if (!CheckWideStats(Factory, Wide, 1, FALSE, FALSE, 4, 0) ||
+        !CheckWideStats(Factory, Wide, 1, FALSE, TRUE, 8, 0)) {
+        goto End;
+    }
+
+    //
+    // Only positions 0, 31 and 63 distinguish adjacent pairs.  Check both
+    // the projected histogram and the full-width bin for all 64 bits set.
+    //
+
+    if (!CheckWideStats(Factory, Wide, 4, FALSE, FALSE, 4, Mask) ||
+        !CheckWideStats(Factory, Wide, 4, FALSE, TRUE, 8, 0)) {
+        goto End;
+    }
+    Wide[0] = ~0ULL;
+    Wide[3] = 0;
+    if (!CheckWideStats(Factory, Wide, 4, TRUE, FALSE, 4, Mask)) {
+        goto End;
+    }
+
+    //
+    // Thirty-three critical bits force retention after the sorted scratch
+    // copy has been released.  The original input must stay in order.
+    //
+
+    for (Index = 0; Index < 33; Index++) {
+        Reversed[Index] = 1ULL << (32 - Index);
+    }
+    Reversed[33] = 0;
+    if (!CheckWideStats(Factory, Reversed, 34, TRUE, FALSE, 8, 0)) {
+        goto End;
     }
 
     if (!CheckStats(Rtl, Values, 0, PH_E_NUM_KEYS_IS_ZERO)) {
@@ -150,6 +267,7 @@ main(
 
 End:
 
+    Factory->Vtbl->Release(Factory);
     Rtl->Vtbl->Release(Rtl);
     return ExitCode;
 }
