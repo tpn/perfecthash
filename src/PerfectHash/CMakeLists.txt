@@ -3229,7 +3229,7 @@ if(WIN32)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${PERFECTHASH_MC_DIR}"
         COMMAND mc.exe -v -o -c -b -h "${PERFECTHASH_MC_DIR}" -x .
                 -km PerfectHashEvents.man PerfectHashErrors.mc
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        COMMAND "${CMAKE_COMMAND}" -E copy
                 "${PERFECTHASH_MC_DIR}/PerfectHashErrors.h" "${PERFECTHASH_ERRORS_HEADER}"
         BYPRODUCTS "${PERFECTHASH_MC_DIR}/PerfectHashErrors.h"
                    ${PERFECTHASH_ERRORS_RC_INPUTS} ${PERFECTHASH_ERRORS_DBG}
