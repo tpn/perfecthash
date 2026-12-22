@@ -176,7 +176,7 @@
 
   function computeFootprints(
     keyCount, keyDomain, checked, selectedId, isCuda, pythonTable,
-    offlineCodegen, dictionaryExport, andOverflow
+    generatedC, dictionaryExport, andOverflow
   ) {
     const n = Math.max(1, keyCount);
     let verifyElem = checked ? keyVerifyWidth(keyDomain) : 0;
@@ -185,7 +185,7 @@
 
     const edges = nextPowerOfTwo(n);
     // Generated C uses GetContainingType on the initial edge count.
-    const andElem = offlineCodegen
+    const andElem = generatedC
       ? (edges <= 128 ? 1 : edges <= 65536 ? 2 : 4)
       : (n <= 32767 ? 2 : 4);
     const andIndexBytes = 2 * edges * andElem;
@@ -199,7 +199,8 @@
 
     const raw = [];
     if (!andOverflow) {
-      raw.push(["chm-and", "CHM Power-of-Two (And)", andIndexBytes]);
+      const label = "CHM Power-of-Two (And)" + (generatedC ? " · generated C" : "");
+      raw.push(["chm-and", label, andIndexBytes]);
     }
     if (n <= MAXIMUM_CHM_KEYS) {
       raw.push(["chm-fastrange", "CHM Bipartite FastRange (~2.10N)", frIndexBytes]);
@@ -890,7 +891,7 @@
           bipartite = true;
           layoutId = "chm-fastrange";
           rationale.push(
-            "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys and And through 32,767."
+            "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys."
           );
         } else if (needsZeroSafe) {
           bipartite = true;
@@ -1125,7 +1126,7 @@
       layoutId,
       isCuda,
       pythonTable,
-      lifecycle === "offline-codegen",
+      lifecycle === "offline-codegen" && !isCuda && host_language !== "rust",
       dictionaryExport,
       andOverflow
     );

@@ -268,7 +268,7 @@ def _compute_footprints(
     selected_id: str,
     is_cuda: bool,
     python_table: bool,
-    offline_codegen: bool,
+    generated_c: bool,
     dictionary_export: bool,
     and_overflow: bool,
 ) -> list[FootprintVariant]:
@@ -280,7 +280,7 @@ def _compute_footprints(
     verify_bytes = n * verify_elem
 
     edges = _next_power_of_two(n)
-    if offline_codegen:
+    if generated_c:
         # Generated C uses GetContainingType on the initial edge count.
         and_elem = 1 if edges <= 128 else 2 if edges <= 65_536 else 4
     else:
@@ -296,7 +296,10 @@ def _compute_footprints(
 
     raw_variants = []
     if not and_overflow:
-        raw_variants.append(("chm-and", "CHM Power-of-Two (And)", and_index_bytes))
+        label = "CHM Power-of-Two (And)"
+        if generated_c:
+            label += " · generated C"
+        raw_variants.append(("chm-and", label, and_index_bytes))
     if n <= _MAXIMUM_CHM_KEYS:
         raw_variants.append(
             ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes)
@@ -711,7 +714,7 @@ def advise_configuration(
                 rationale.append(
                     "--UseFastRange uses about 2.10N vertices without rounding "
                     "to a power of two. FastRange uses 16-bit entries through "
-                    "65,536 keys and And through 32,767."
+                    "65,536 keys."
                 )
             elif needs_zero_safe:
                 bipartite = True
@@ -987,7 +990,9 @@ def advise_configuration(
         selected_id=layout_id,
         is_cuda=is_cuda,
         python_table=python_table,
-        offline_codegen=lifecycle == "offline-codegen",
+        generated_c=(
+            lifecycle == "offline-codegen" and not is_cuda and host_language != "rust"
+        ),
     )
     selected_fp = next((fp for fp in footprints if fp.selected), footprints[0])
 

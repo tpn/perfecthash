@@ -281,6 +281,33 @@ def test_runtime_and_storage(count: int, size: int) -> None:
 
 
 @pytest.mark.parametrize(
+    "host,platform,generated_c",
+    [
+        ("c-cpp", "portable", True),
+        ("python", "portable", True),
+        ("cli-only", "portable", True),
+        ("rust", "portable", False),
+        ("cuda-cpp", "portable", False),
+        ("c-cpp", "cuda", False),
+    ],
+)
+def test_offline_and_storage(host: str, platform: str, generated_c: bool) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "key_domain": "u32-nonzero",
+            "priority": "scalar-latency",
+            "host_language": host,
+            "platform": platform,
+        },
+        key_count=32_768,
+    )
+    table = next(fp for fp in rec.footprints if fp.id == "chm-and")
+    assert table.index_bytes == 65_536 * (2 if generated_c else 4)
+    assert ("generated C" in table.label) == generated_c
+
+
+@pytest.mark.parametrize(
     "domain", ["u32-nonzero", "u32-with-zero", "u64-sparse", "u64-dense", "u128-wide"]
 )
 @pytest.mark.parametrize("membership", ["guaranteed-member", "checked-exact"])
@@ -702,6 +729,23 @@ def test_javascript_engine_matches_python_engine() -> None:
                 65_536,
                 65_537,
                 2_000_000_000,
+            )
+        ],
+        *[
+            {
+                "answers": {
+                    "lifecycle": "offline-codegen",
+                    "key_domain": "u32-nonzero",
+                    "priority": "scalar-latency",
+                    "host_language": host,
+                    "platform": platform,
+                },
+                "key_count": 32_768,
+            }
+            for host, platform in (
+                ("rust", "portable"),
+                ("cuda-cpp", "portable"),
+                ("c-cpp", "cuda"),
             )
         ],
         {
