@@ -56,7 +56,8 @@ When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate`
 | `PerfectHash/CompiledPerfectHash.h` | Common runtime macros and types for offline generated C tables |
 | `PerfectHash/PerfectHash.h` | Full COM-style core generator interface (`PerfectHashContext`, `PerfectHashTable`, `PerfectHashKeys`, X-macro flag tables) |
 | `PerfectHash/PerfectHashErrors.h` | `PH_E_*` and `PH_I_*` `HRESULT` status codes |
-| `PerfectHash/PhString.h` / `PhString.hpp` | Immutable exact byte-string and prefix tables (`examples/string-prefix-perfecthash/include/`) |
+| `PerfectHash/PhString.h` / `PerfectHash/PhString.hpp` | `PerfectHash::PhString` for exact byte-string and prefix tables |
+| `PerfectHash/PhDict.h` / `PerfectHash/PhDict.hpp` | `PerfectHash::PhDict` for memory-mapped 32-bit and 64-bit integer dictionaries |
 
 ## Deep-dive engineering notes in `docs/`
 
