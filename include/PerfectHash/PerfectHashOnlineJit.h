@@ -217,6 +217,10 @@ PhOnlineJitSetCudaSolveOptions(
 // incompatible with COMPACT_PILOT. Three zeros restore the defaults.
 // An invalid request leaves the previous configuration intact.
 //
+// Unequal banks are supported by the RawDog scalar and SIMD backends,
+// CUDA source generation, the CUDA runtime and device view, and direct
+// and reusable PTX and cubin lookups.
+//
 
 PH_ONLINE_JIT_API
 int32_t

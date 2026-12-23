@@ -348,19 +348,34 @@ PhOnlineJitCheckProjectedSize(
         Table.State.UsingCacheSkew = CreateFlags.UseCacheSkew;
         Result = PhChm01InitializeFastRangeBanks(&Table,
                                                  Banks ? Banks : &DefaultBanks);
-        if (FAILED(Result) || !Context->InitialResizes) {
+        if (FAILED(Result)) {
             return Result;
         }
 
-        PhPopulateOnlineJitCreateParameters(Context,
-                                            FALSE,
-                                            FALSE,
-                                            Params,
-                                            &CreateParams,
-                                            &Pointer);
-        Table.TableCreateParameters = Pointer;
-        Result = PhChm01ResizeFastRangeBanks(&Table, Context->InitialResizes);
-        return PhNormalizeOnlineJitResult(Result);
+        if (Context->InitialResizes) {
+            PhPopulateOnlineJitCreateParameters(Context,
+                                                FALSE,
+                                                FALSE,
+                                                Params,
+                                                &CreateParams,
+                                                &Pointer);
+            Table.TableCreateParameters = Pointer;
+            Result = PhChm01ResizeFastRangeBanks(&Table,
+                                                  Context->InitialResizes);
+            if (Result != S_OK) {
+                return PhNormalizeOnlineJitResult(Result);
+            }
+        }
+
+        //
+        // PrepareGraphInfoChm01 uses one edge per FastRange key. Initial
+        // resizes can bring an undersized pair above that edge count.
+        //
+
+        if (Table.RequestedNumberOfTableElements.QuadPart <= NumberOfKeys) {
+            return PH_E_NUM_VERTICES_LESS_THAN_OR_EQUAL_NUM_EDGES;
+        }
+        return S_OK;
     }
 }
 

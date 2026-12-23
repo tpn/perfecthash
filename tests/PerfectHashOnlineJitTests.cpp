@@ -2399,6 +2399,17 @@ TEST(PerfectHashOnlineJitTests, AsymmetricProjectedInitialResizes) {
   EXPECT_EQ(PhOnlineJitCreateTable128(raw, hash, pairs.data(), pairs.size(),
                                       &out), PH_E_TOO_MANY_VERTICES);
   EXPECT_EQ(out, nullptr);
+
+  // Two 64-element banks cannot hold 129 edges until the first resize.
+  ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0.25, 0.25, 0), S_OK);
+  EXPECT_EQ(PhOnlineJitCreateTable128(raw, hash, pairs.data(), pairs.size(),
+                                      &out),
+            PH_E_NUM_VERTICES_LESS_THAN_OR_EQUAL_NUM_EDGES);
+  EXPECT_EQ(out, nullptr);
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 1, nullptr, 0), S_OK);
+  EXPECT_EQ(PhOnlineJitCreateTable128(raw, hash, pairs.data(), pairs.size(),
+                                      &out), PH_E_DUPLICATE_KEYS_DETECTED);
+  EXPECT_EQ(out, nullptr);
 }
 
 #if defined(PH_HAS_RAWDOG_JIT)
