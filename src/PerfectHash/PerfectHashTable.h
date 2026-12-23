@@ -93,11 +93,9 @@ typedef union _PERFECT_HASH_TABLE_STATE {
 
         ULONG CoverageUsesAssigned16:1;
 
-        //
-        // Unused bits.
-        //
-
-        ULONG Unused:23;
+        ULONG UsingCacheSkew:1;
+        ULONG UsingAsymmetricBipartite:1;
+        ULONG Unused:21;
     };
     LONG AsLong;
     ULONG AsULong;

@@ -547,6 +547,7 @@ typedef struct _BATCH_PROBE {
     BOOLEAN EarlyCopy;
     BOOLEAN Published;
     BOOLEAN HighDegree;
+    BOOLEAN Asymmetric;
     BOOLEAN Fallback;
     PPERFECT_HASH_CONTEXT Retained;
     PPH_CU_DEVICE_CONTEXT Devices;
@@ -661,7 +662,9 @@ LaunchBatchWithFault(
 
         if (Batch->HashFunctionId != Probe.Hash || !Batch->Normalize ||
             Batch->Bipartite != (Probe.Mode != 0) ||
-            Batch->FastRange != Fast) {
+            Batch->FastRange != Fast ||
+            (Fast && (Batch->Bank1Vertices != Batch->Bank2Vertices) !=
+                     Probe.Asymmetric)) {
             return E_UNEXPECTED;
         }
     } else if (Stream == Probe.Devices[1].Stream) {
@@ -1311,7 +1314,7 @@ ResetWithBatchFault(
     if (Probe.Fault == ObserveHash) {
         PPH_CU_CANDIDATE Candidate;
 
-        if (Probe.HighDegree) {
+        if (Probe.HighDegree || Probe.Asymmetric) {
             Runtime->ValidateBatch = TRUE;
         }
         Probe.Launch = Runtime->LaunchBatch;
@@ -2396,6 +2399,43 @@ CheckSeedOrder(
         Table->TableInfoOnDisk->NumberOfSolutionsFound != 27 ||
         Table->TableInfoOnDisk->NumberOfTableResizeEvents) {
         goto Error;
+    }
+    RELEASE(Table);
+
+    //
+    // Observe a real unequal-bank launch, with scalar replay of the
+    // screened rows.  A debug solve alone would bypass the batch path.
+    //
+
+    Params[6].Id = TableCreateParameterFastRangeBank1RatioId;
+    Params[6].AsDouble = 0.5;
+    memset(&Probe, 0, sizeof(Probe));
+    Probe.Fault = ObserveHash;
+    Probe.Hash = PerfectHashHashMulshrolate4RXFunctionId;
+    Probe.Mode = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    Probe.Asymmetric = TRUE;
+    GraphCuInterface.Reset = ResetWithBatchFault;
+    Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+        Online->Online,
+        PerfectHashChm02AlgorithmId,
+        Probe.Hash,
+        PerfectHashAndMaskFunctionId,
+        sizeof(ULONG),
+        ARRAYSIZE(Keys),
+        Keys,
+        NULL,
+        &Flags,
+        &Create,
+        1,
+        &Table
+    );
+    GraphCuInterface.Reset = OriginalReset;
+    if (Result != S_OK || !Table || !Table->State.UsingAsymmetricBipartite ||
+        (!Probe.Fallback && (!Probe.LaunchMask || !Probe.Published))) {
+        goto Error;
+    }
+    if (Probe.Fallback) {
+        fprintf(stderr, "Skipping asymmetric batch check: no scratch.\n");
     }
     RELEASE(Table);
     return 0;

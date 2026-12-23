@@ -94,7 +94,7 @@ GraphCuSelectHashKernel(
     _In_ Selector Select
     )
 {
-    if (Graph->VertexMask != Graph->VertexModulus) {
+    if (!IsGraphFastRange(Graph)) {
         return Select(GRAPH_CU_HASH_ID<PerfectHashNullHashFunctionId>{});
     }
 
@@ -156,7 +156,6 @@ GraphCuHashKey(
             );
         }
     } else {
-        const ULONG HalfVertices = Graph->VertexModulus;
         const ULONG Shift1 = GraphSeeds.Seed3Bytes.Byte1 & 31u;
         const ULONG Shift2 = GraphSeeds.Seed3Bytes.Byte2 & 31u;
         const ULONG Shift3 = GraphSeeds.Seed3Bytes.Byte3 & 31u;
@@ -191,8 +190,9 @@ GraphCuHashKey(
             U2 *= GraphSeeds.Seed5;
         }
 
-        Hash.Vertex1 = (VertexType)__umulhi(U1, HalfVertices);
-        Hash.Vertex2 = (VertexType)(HalfVertices + __umulhi(U2, HalfVertices));
+        Hash.Vertex1 = (VertexType)__umulhi(U1, Graph->Bank1Vertices);
+        Hash.Vertex2 = (VertexType)(Graph->Bank1Vertices +
+                                    __umulhi(U2, Graph->Bank2Vertices));
     }
 
     return Hash;
@@ -212,7 +212,7 @@ GraphCuUseBitmaps(
     _In_ const GRAPH *Graph
     )
 {
-    return Graph->VertexMask == Graph->VertexModulus &&
+    return IsGraphFastRange(Graph) &&
            Graph->NumberOfVertices >= (1u << 22) &&
            Graph->NumberOfKeys <= Graph->NumberOfVertices / 2u;
 }
@@ -733,7 +733,7 @@ GraphCuLaunchAddKeys(
     )
 {
     auto *DeviceGraph = (GraphType *)Graph->CuDeviceGraph;
-    const bool Separate = Graph->VertexMask != Graph->VertexModulus;
+    const bool Separate = !IsGraphFastRange(Graph);
     PVOID Args[] = { &DeviceGraph, &Graph->GraphSeeds };
     PVOID Kernel;
     ULONG AddBlocks = Blocks;
@@ -792,6 +792,24 @@ GraphCuLaunchAddKeys(
     return S_OK;
 }
 
+//
+// Presence of this export certifies support for unequal FastRange banks
+// in both the scalar and batched solver entry points.
+//
+
+EXTERN_C
+#ifdef PH_WINDOWS
+__declspec(dllexport)
+#endif
+HOST
+BOOLEAN
+GraphCuSupportsAsymmetricBipartite(
+    VOID
+    )
+{
+    return TRUE;
+}
+
 EXTERN_C
 HOST
 HRESULT
@@ -804,7 +822,7 @@ GraphCuAddKeysV3(
 {
     PGRAPH DeviceGraph = Graph->CuDeviceGraph;
     CUstream_st *Stream;
-    const bool FastRange = Graph->VertexMask == Graph->VertexModulus;
+    const bool FastRange = IsGraphFastRange(Graph);
     const bool Small = IsUsingAssigned16(Graph);
     const bool Sparse = !Small && GraphCuUseBitmaps(Graph);
     PGRAPH Staging = Graph->CuDeviceGraphStaging;
@@ -829,7 +847,7 @@ GraphCuAddKeysV3(
     Stream = (CUstream_st *)Graph->CuSolveContext->Stream;
 
     //
-    // FastRange endpoints live in disjoint halves. Fuse insertion or
+    // FastRange endpoints live in disjoint banks. Fuse insertion or
     // bitmap construction. Other graphs can fail on self-loops, so check
     // the collision counters before touching Vertices3 in a second kernel.
     //
@@ -3311,8 +3329,8 @@ GraphCuLaunchBatch(
         return E_INVALIDARG;
     }
     if (Batch->FastRange) {
-        if (Modulus != (Batch->NumberOfVertices >> 1u) ||
-            Batch->VertexMask != Modulus) {
+        if (!IsGraphFastRange(Batch) || Batch->Bank1Vertices < 16u ||
+            Batch->Bank2Vertices < 16u) {
             return E_INVALIDARG;
         }
     } else if (Batch->HashShift == 0 || Batch->HashShift >= 32 ||

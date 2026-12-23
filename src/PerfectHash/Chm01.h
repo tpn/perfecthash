@@ -195,18 +195,25 @@ PhChm01ComputeInitialFastRangeVertices(
 }
 
 //
-// Computes a cache-set-skewed FastRange vertex count (2 * HalfVertices) such
-// that Bank 2 starts at an odd +33 cache-line (2,112-byte = half-L1d + 1 set)
-// offset mod 4,096 relative to Bank 1 whenever total assignment storage exceeds
-// 32 KiB (L1d capacity).  Adjusting HalfVertices directly avoids introducing
-// an unindexed gap between Bank 1 [0, Half) and Bank 2 [Half, 2 * Half) while
-// growing each bank by less than one 4 KiB page.
+// Keep the second bank 33 cache lines past a 4 KiB boundary once the
+// first bank exceeds 32 KiB.  The extra elements belong to Bank 1.
 //
-// N.B. Staged as an opt-in helper (exercised by tests/GraphKeysSubsetTest.c)
-//      rather than replacing PhChm01ComputeInitialFastRangeVertices by default
-//      so persisted .pht1 table dimensions and pinned benchmark seeds remain
-//      unchanged.
-//
+
+FORCEINLINE
+ULONGLONG
+PhChm01SkewBank(
+    _In_ ULONGLONG Bank,
+    _In_ BOOLEAN Assigned16
+    )
+{
+    ULONGLONG Page = Assigned16 ? 2048 : 1024;
+    ULONGLONG Target = Assigned16 ? 1056 : 528;
+
+    if (Bank > 8 * Page) {
+        Bank += (Target - Bank) & (Page - 1);
+    }
+    return Bank;
+}
 
 FORCEINLINE
 ULONGLONG
@@ -215,30 +222,123 @@ PhChm01ComputeCacheSkewedFastRangeVertices(
     _In_ BOOLEAN UsingAssigned16
     )
 {
-    ULONGLONG TotalVertices;
-    ULONGLONG Half;
-    ULONGLONG MinSkewHalf;
-    ULONGLONG PageElements;
-    ULONGLONG TargetResidue;
-    ULONGLONG CurrentResidue;
+    ULONGLONG Half = PhChm01ComputeInitialFastRangeVertices(NumberOfKeys) / 2;
+    ULONGLONG Alignment = UsingAssigned16 ? 32 : 16;
 
-    TotalVertices = PhChm01ComputeInitialFastRangeVertices(NumberOfKeys);
-    Half = TotalVertices >> 1ULL;
-    MinSkewHalf = UsingAssigned16 ? 8192ULL : 4096ULL;
-    PageElements = UsingAssigned16 ? 2048ULL : 1024ULL;
-    TargetResidue = UsingAssigned16 ? 1056ULL : 528ULL;
+    return 2 * PhChm01SkewBank(ALIGN_UP(Half, Alignment), UsingAssigned16);
+}
 
-    if (Half > MinSkewHalf) {
-        CurrentResidue = Half & (PageElements - 1ULL);
-        if (CurrentResidue <= TargetResidue) {
-            Half += (TargetResidue - CurrentResidue);
+//
+// Compute in 64 bits and publish the pair together only on success.
+//
+
+FORCEINLINE
+BOOLEAN
+PhChm01GrowFastRangeBanks(
+    _Inout_ PULONG Bank1,
+    _Inout_ PULONG Bank2,
+    _In_ BOOLEAN Assigned16,
+    _In_ BOOLEAN Skew
+    )
+{
+    ULONGLONG Alignment = Assigned16 ? 32 : 16;
+    ULONGLONG First = *Bank1;
+    ULONGLONG Second = *Bank2;
+
+    First = ALIGN_UP(First + (First >> 2) + Alignment, Alignment);
+    Second = ALIGN_UP(Second + (Second >> 2) + Alignment, Alignment);
+    if (Skew) {
+        First = PhChm01SkewBank(First, Assigned16);
+        if (*Bank1 == *Bank2) {
+            Second = First;
+        }
+    }
+    if (First + Second > 0xffffffffULL) {
+        return FALSE;
+    }
+
+    *Bank1 = (ULONG)First;
+    *Bank2 = (ULONG)Second;
+    return TRUE;
+}
+
+//
+// Keep the cache targets in elements.  Converting the target to a ratio
+// and back can round a full cache line up, or move the skew to the next
+// page.  Derive the other bank again after applying the DTLB cap.
+//
+
+FORCEINLINE
+VOID
+PhChm01PresetCounts(
+    _In_ ULONG Preset,
+    _In_ ULONG NumberOfKeys,
+    _In_ ULONG ElementBytes,
+    _In_ ULONG PageBytes,
+    _Out_ DOUBLE *Count1,
+    _Out_ DOUBLE *Count2
+    )
+{
+    DOUBLE Keys = NumberOfKeys;
+    DOUBLE Product = 1.10 * Keys * Keys;
+    DOUBLE Limit = (8u << 20) / ElementBytes;
+    DOUBLE L1 = (24u << 10) / ElementBytes;
+    DOUBLE L2 = ((512u << 10) - 4096 + 2112) / ElementBytes;
+    DOUBLE First;
+    DOUBLE Second;
+
+    if (Preset == FastRangePresetAuto) {
+        if (Keys * 0.18 <= L1) {
+            Preset = FastRangePresetL1;
+        } else if (Keys * 1.05 > Limit) {
+            Preset = FastRangePresetL3;
         } else {
-            Half += (PageElements - CurrentResidue + TargetResidue);
+            Preset = FastRangePresetL2;
         }
     }
 
-    return (Half << 1ULL);
+    if (Preset == FastRangePresetL3) {
+        First = 0.44 * Keys;
+        Second = 2.50 * Keys;
+    } else {
+        if (Preset == FastRangePresetL1) {
+            First = L1 < 0.18 * Keys ? 0.18 * Keys : L1;
+        } else {
+            First = L2 < 0.20 * Keys ? 0.20 * Keys : L2;
+        }
+        First = First > Keys ? Keys : First;
+        Second = Product / First;
+    }
+
+    if (PageBytes == 4096 && Limit >= 1.05 * Keys && Second > Limit) {
+        Second = Limit;
+        First = Product / Second;
+        First = First < 0.44 * Keys ? 0.44 * Keys : First;
+    }
+    *Count1 = First;
+    *Count2 = Second;
 }
+
+typedef struct _PH_FAST_RANGE_OPTIONS {
+    DOUBLE Ratio1;
+    DOUBLE Ratio2;
+    ULONG Elements1;
+    ULONG Elements2;
+    ULONG Preset;
+    ULONG Padding;
+} PH_FAST_RANGE_OPTIONS, *PPH_FAST_RANGE_OPTIONS;
+
+HRESULT
+PhChm01InitializeFastRangeBanks(
+    _Inout_ PPERFECT_HASH_TABLE Table,
+    _In_ PPH_FAST_RANGE_OPTIONS Options
+    );
+
+HRESULT
+PhChm01ResizeFastRangeBanks(
+    _Inout_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONG Count
+    );
 
 FORCEINLINE
 ULONGLONG
@@ -246,12 +346,14 @@ PhChm01GrowFastRangeVertices(
     _In_ ULONGLONG CurrentVertices
     )
 {
-    ULONGLONG PrevHalf = (CurrentVertices + 1ULL) >> 1ULL;
-    ULONGLONG NewHalf = ALIGN_UP(PrevHalf + (PrevHalf >> 2ULL) + 16ULL, 16ULL);
-    if (NewHalf <= PrevHalf) {
-        NewHalf = PrevHalf + 16ULL;
+    ULONG First = (ULONG)((CurrentVertices + 1) >> 1);
+    ULONG Second = First;
+
+    if (CurrentVertices > 0xffffffffULL ||
+        !PhChm01GrowFastRangeBanks(&First, &Second, FALSE, FALSE)) {
+        return 0x100000000ULL;
     }
-    return (NewHalf << 1ULL);
+    return (ULONGLONG)First + Second;
 }
 
 FORCEINLINE
@@ -278,7 +380,6 @@ PhChm01HashPair32(
     if (Table->State.UsingFastRange != FALSE) {
         ULONG U1 = 0;
         ULONG U2 = 0;
-        const ULONG HalfVertices = Mask;
         const ULONG Seed1 = Seeds[0];
         const ULONG Seed2 = Seeds[1];
         ULONG_BYTES Seed3;
@@ -324,8 +425,9 @@ PhChm01HashPair32(
                 return Result.QuadPart;
         }
 
-        Result.LowPart = PhFastRange32(U1, HalfVertices);
-        Result.HighPart = HalfVertices + PhFastRange32(U2, HalfVertices);
+        Result.LowPart = PhFastRange32(U1, Table->Bank1Elements);
+        Result.HighPart = Table->Bank1Elements +
+                          PhFastRange32(U2, Table->Bank2Elements);
         return Result.QuadPart;
     }
 

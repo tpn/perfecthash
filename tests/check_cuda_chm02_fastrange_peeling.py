@@ -288,7 +288,11 @@ def verify_fastrange_pht1(
         )
     fmt = f"<{num_elements}{'H' if assigned16 else 'I'}"
     table = struct.unpack(fmt, raw)
-    half = num_elements >> 1
+    info = Path(str(pht1_path) + ":Info").read_bytes()
+    flags, = struct.unpack_from("<I", info, 12)
+    bank2, bank1 = struct.unpack_from("<I12xI", info, 80)
+    if bank1 + bank2 != num_elements or bool(flags & 32) != (bank1 != bank2):
+        raise AssertionError(f"Inconsistent FastRange banks {bank1=} {bank2=}")
     hash_type = row["HashFunction"]
     is_five_seed = hash_type in ("Mulshrolate4RX", "MultiplyXorShiftMultiplyRX")
     seed1 = int(row["Seed1"], 0)
@@ -313,7 +317,15 @@ def verify_fastrange_pht1(
     index_mask = 0xFFFF if assigned16 else 0xFFFFFFFF
 
     for expected_idx, key in enumerate(keys):
-        if hash_type == "Mulshrolate4RX":
+        if hash_type == "MultiplyShiftR":
+            u1 = rotr32(key * seed1, seed3 & 31)
+            u2 = rotr32(key * seed2, s3_b2)
+        elif hash_type == "MultiplyShiftRX":
+            u1, u2 = key * seed1, key * seed2
+        elif hash_type == "Mulshrolate2RX":
+            u1 = rotr32(key * seed1, s3_b2)
+            u2 = rotr32(key * seed2, s3_b3)
+        elif hash_type == "Mulshrolate4RX":
             u1 = (rotr32((key * seed1) & 0xFFFFFFFF, s3_b2) * seed4) & 0xFFFFFFFF
             u2 = (rotr32((key * seed2) & 0xFFFFFFFF, s3_b3) * seed5) & 0xFFFFFFFF
         elif hash_type == "XorShiftMultiplyRX":
@@ -326,8 +338,8 @@ def verify_fastrange_pht1(
             u2 = ((p2 ^ (p2 >> s3_b3)) * seed5) & 0xFFFFFFFF
         else:
             raise AssertionError(f"Unsupported hash_type in verifier: {hash_type}")
-        v1 = fastrange32(u1, half)
-        v2 = half + fastrange32(u2, half)
+        v1 = fastrange32(u1, bank1)
+        v2 = bank1 + fastrange32(u2, bank2)
         got = (table[v1] + table[v2]) & index_mask
         if got != expected_idx:
             raise AssertionError(
@@ -747,6 +759,38 @@ def check_bulk_comparison(exe: str, bulk: str, root: Path) -> None:
         verify_loaded_pht1_via_table_index(exe, table, keys)
 
 
+def check_asymmetric_banks(exe: str, root: Path) -> None:
+    keys = make_sorted_keys(31016, include_zero=True)
+    path = root / "Asymmetric.keys"
+    write_keys(path, keys)
+    for index, name in enumerate((
+        "MultiplyShiftR", "MultiplyShiftRX", "Mulshrolate2RX",
+        "Mulshrolate4RX", "XorShiftMultiplyRX", "MultiplyXorShiftMultiplyRX",
+    )):
+        out = root / f"asym-{index}"
+        flags = ["--BinaryOnly", "--FastRangeBank2Ratio=2.50",
+                 "--AttemptsBeforeTableResize=32", "--Rng=Philox43210"]
+        if index % 2:
+            flags.append("--DoNotTryUseHash16Impl")
+        flags.append("--RngSeed=12391")
+        row, _ = run_chm02(exe, path, out, name, flags,
+                           require_debug_tokens=False,
+                           extra_env={"PH_VERIFY_CUDA_BATCH": "1"})
+        scalar, _ = run_chm02(exe, path, root / f"scalar-{index}", name, flags)
+        for field in ("Attempts", "NumberOfVertices", "Seed1", "Seed2",
+                      "Seed3", "Seed4", "Seed5"):
+            if row[field] != scalar[field]:
+                raise AssertionError(f"Scalar and ordered {name} differ in {field}")
+        table, = out.glob("*/*.pht1")
+        info = Path(str(table) + ":Info").read_bytes()
+        bank2, bank1 = struct.unpack_from("<I12xI", info, 80)
+        if bank1 >= bank2 or bank1 + bank2 <= 65536 or info[12] & 48 != 48:
+            raise AssertionError(f"Expected two unequal banks for {name}")
+        verify_fastrange_pht1(table, keys, row, assigned16=index % 2 == 0,
+                              expect_normalized_seeds=False)
+        verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
 def main() -> int:
     if len(sys.argv) < 3:
         raise SystemExit(
@@ -759,6 +803,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
+        check_asymmetric_banks(exe, root)
         check_philox_offset(exe, root)
         check_shard_output(exe, root)
         check_high_degree_scalar(exe, root)

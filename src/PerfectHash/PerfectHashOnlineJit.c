@@ -2579,7 +2579,14 @@ PhCreateOnlineJitTable(
         return E_UNEXPECTED;
     }
 
+    //
+    // Only expose a table to the online emitters if both FastRange
+    // legs can be reduced with the single range they currently use.
+    //
+
     if (!ARGUMENT_PRESENT(Table->TableInfoOnDisk) ||
+        (Table->State.UsingFastRange &&
+         Table->Bank1Elements != Table->Bank2Elements) ||
         Table->TableInfoOnDisk->KeySizeInBytes > sizeof(ULONG)) {
         Table->Vtbl->Release(Table);
         return PH_E_NOT_IMPLEMENTED;

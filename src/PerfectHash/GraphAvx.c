@@ -211,10 +211,10 @@ GraphHashKeys##Name##_AVX2(                                                    \
             __m256i UnpackHi;                                                  \
                                                                                \
             AVX2_FR_BODY                                                       \
-            Vertex1Ymm = PhAvx2FastRange32(U1Ymm, HashMaskYmm);                \
+            Vertex1Ymm = PhAvx2FastRange32(U1Ymm, BipartiteOffsetYmm);         \
             Vertex2Ymm = _mm256_add_epi32(                                     \
                 PhAvx2FastRange32(U2Ymm, HashMaskYmm),                         \
-                HashMaskYmm);                                                  \
+                BipartiteOffsetYmm);                                           \
                                                                                \
             UnpackLo = _mm256_unpacklo_epi32(Vertex1Ymm, Vertex2Ymm);          \
             UnpackHi = _mm256_unpackhi_epi32(Vertex1Ymm, Vertex2Ymm);          \
@@ -434,11 +434,11 @@ GraphHashKeys16##Name##_AVX2(                                                  \
                                                                                \
             AVX2_FR_BODY                                                       \
             Vertex1Ymm = _mm256_and_si256(                                     \
-                PhAvx2FastRange32(U1Ymm, HashMaskYmm),                         \
+                PhAvx2FastRange32(U1Ymm, BipartiteOffsetYmm),                  \
                 Mask16Ymm);                                                    \
             Vertex2Ymm = _mm256_and_si256(                                     \
                 _mm256_add_epi32(PhAvx2FastRange32(U2Ymm, HashMaskYmm),        \
-                                 HashMaskYmm),                                 \
+                                 BipartiteOffsetYmm),                          \
                 Mask16Ymm);                                                    \
                                                                                \
             PackedYmm = _mm256_or_si256(Vertex1Ymm,                            \
@@ -624,10 +624,10 @@ GraphHashKeys##Name##_AVX512(                                                  \
             __m512i Vertex2Zmm;                                                \
                                                                                \
             AVX512_FR_BODY                                                     \
-            Vertex1Zmm = PhAvx512FastRange32(U1Zmm, HashMaskZmm);              \
+            Vertex1Zmm = PhAvx512FastRange32(U1Zmm, BipartiteOffsetZmm);       \
             Vertex2Zmm = _mm512_add_epi32(                                     \
                 PhAvx512FastRange32(U2Zmm, HashMaskZmm),                       \
-                HashMaskZmm);                                                  \
+                BipartiteOffsetZmm);                                           \
                                                                                \
             _mm512_storeu_si512(                                               \
                 VertexPairsZmm,                                                \
@@ -816,11 +816,11 @@ GraphHashKeys16##Name##_AVX512(                                                \
                                                                                \
             AVX512_FR_BODY                                                     \
             Vertex1Zmm = _mm512_and_si512(                                     \
-                PhAvx512FastRange32(U1Zmm, HashMaskZmm),                       \
+                PhAvx512FastRange32(U1Zmm, BipartiteOffsetZmm),                \
                 Mask16Zmm);                                                    \
             Vertex2Zmm = _mm512_and_si512(                                     \
                 _mm512_add_epi32(PhAvx512FastRange32(U2Zmm, HashMaskZmm),      \
-                                 HashMaskZmm),                                 \
+                                 BipartiteOffsetZmm),                          \
                 Mask16Zmm);                                                    \
                                                                                \
             PackedZmm = _mm512_or_si512(Vertex1Zmm,                            \

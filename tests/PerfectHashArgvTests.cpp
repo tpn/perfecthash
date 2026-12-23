@@ -153,7 +153,7 @@ protected:
     ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
   }
 
-  enum class TableShape { Classic, Clamped, Bipartite, FastRange };
+  enum class TableShape { Classic, Clamped, Bipartite, FastRange, Asymmetric };
   void CheckLoadMasks(TableShape Shape);
 
   void CheckContextMask(bool Bulk) {
@@ -846,6 +846,10 @@ void PerfectHashArgvTests::CheckLoadMasks(TableShape Shape) {
     Args.emplace_back("--Seeds=0x20000001,0x20000001,30");
   } else if (Shape == TableShape::FastRange) {
     Args.emplace_back("--UseFastRange");
+  } else {
+    Args.emplace_back("--FastRangeBank1Elements=16385");
+    Args.emplace_back("--FastRangeBank2Elements=49001");
+    Args.emplace_back("--InitialNumberOfTableResizes=1");
   }
   ASSERT_EQ(S_OK, RunTableCreate(Args));
   std::filesystem::path TablePath;
@@ -916,7 +920,32 @@ void PerfectHashArgvTests::CheckLoadMasks(TableShape Shape) {
       IndexSizeOffset, 0u, PH_E_INVARIANT_CHECK_FAILED));
   ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
       EdgeCountOffset, 0u, PH_E_INVARIANT_CHECK_FAILED));
-  if (Shape == TableShape::FastRange) {
+  if (Shape == TableShape::Asymmetric) {
+    constexpr std::streamoff FlagsOffset = 12;
+    constexpr std::streamoff Bank1Offset = 96;
+    auto Read = [&](std::streamoff Offset) {
+      ULONG Word = 0;
+      std::ifstream Info(InfoPath, std::ios::binary);
+      Info.seekg(Offset);
+      Info.read(reinterpret_cast<char *>(&Word), sizeof(Word));
+      EXPECT_TRUE(Info.good());
+      return Word;
+    };
+    // Initial banks round to 17440 and 49024 elements. Growth and skew
+    // must preserve the split even when the solver needs 32-bit vertices.
+    const ULONG First = Read(Bank1Offset);
+    const ULONG Second = Read(HashMaskOffset);
+    ASSERT_EQ(First, 23584u);
+    ASSERT_EQ(Second, 61312u);
+    ASSERT_EQ(Read(HashSizeOffset), First + Second);
+    ASSERT_EQ(std::filesystem::file_size(TablePath), 2ULL * (First + Second));
+    ASSERT_EQ(Read(FlagsOffset) & 63u, 63u);
+    ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+        FlagsOffset, Read(FlagsOffset) & ~32u, PH_E_INVARIANT_CHECK_FAILED));
+    ASSERT_NO_FATAL_FAILURE(CheckInvalidField(
+        Bank1Offset, 0u, PH_E_INVARIANT_CHECK_FAILED));
+  }
+  if (Shape == TableShape::FastRange || Shape == TableShape::Asymmetric) {
     // Keep both bank sizes and the index mask intact.  Set the key and
     // edge counts to the combined bank size, leaving no spare vertex.
     constexpr std::streamoff Counts[] = {
@@ -985,6 +1014,30 @@ TEST_F(PerfectHashArgvTests, LoadRejectsInvalidBipartiteMasksAndShift) {
 
 TEST_F(PerfectHashArgvTests, LoadRejectsInvalidFastRangeMasks) {
   CheckLoadMasks(TableShape::FastRange);
+}
+
+TEST_F(PerfectHashArgvTests, LoadAsymmetricFastRangeAfterResize) {
+  CheckLoadMasks(TableShape::Asymmetric);
+}
+
+TEST_F(PerfectHashArgvTests, RejectInvalidFastRangeOptions) {
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.UseCacheSkew = TRUE;
+  Flags.DisableCacheSkew = TRUE;
+  EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
+
+  for (const auto Arg : {"--FastRangeBank1Elements=4294967296",
+                         "--FastRangeBank2Elements=-1",
+                         "--FastRangeBank1Ratio=0",
+                         "--FastRangeBank2Ratio=0.2x",
+                         "--FastRangeBank1Ratio=1e",
+                         "--FastRangeBank2Ratio=1e+",
+                         "--FastRangeBank1Ratio=1e9999999999999",
+                         "--FastRangeAsymmetryPreset=L4"}) {
+    EXPECT_EQ(E_INVALIDARG,
+              RunTableCreate({"PerfectHashCreate", "keys", "out", "Chm01",
+                              "MultiplyShiftR", "And", "1", Arg})) << Arg;
+  }
 }
 
 TEST_F(PerfectHashArgvTests, MissingTableCreateParamValue) {
@@ -1525,6 +1578,16 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
              "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
              "--SkipTestAfterCreate", "--UseFastRange", "--FindBestGraph",
              "--BestCoverageType=LowestWindowedEndpointCacheLines",
+             "--BestCoverageAttempts=1"}));
+
+    ASSERT_EQ(
+        S_OK,
+        runFreshContext(
+            false,
+            {"PerfectHashCreate", mixedKeysPath.string(), mixedOut.string(),
+             "Chm01", "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+             "--FastRangeAsymmetryPreset=L1", "--FindBestGraph",
+             "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
              "--BestCoverageAttempts=1"}));
 
     // Rejected double-target request followed by integer endpoint request on

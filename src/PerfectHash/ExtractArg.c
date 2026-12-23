@@ -296,6 +296,8 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(UseBipartiteGraph);
     DECL_ARG(Bipartite);
     DECL_ARG(UseFastRange);
+    DECL_ARG(UseCacheSkew);
+    DECL_ARG(DisableCacheSkew);
     DECL_ARG(FastRange);
     DECL_ARG(DisableOddSeeds);
     DECL_ARG(UseRawSeeds);
@@ -326,6 +328,8 @@ TryExtractArgTableCreateFlags(
     SET_FLAG_AND_RETURN_IF_EQUAL(IncludeNumberOfTableElementsInOutputPath);
     SET_FLAG_AND_RETURN_IF_EQUAL(NoFileIo);
     SET_FLAG_AND_RETURN_IF_EQUAL(BinaryOnly);
+    SET_FLAG_AND_RETURN_IF_EQUAL(UseCacheSkew);
+    SET_FLAG_AND_RETURN_IF_EQUAL(DisableCacheSkew);
     SET_FLAG_AND_RETURN_IF_EQUAL(Silent);
     SET_FLAG_AND_RETURN_IF_EQUAL(Paranoid);
     SET_FLAG_AND_RETURN_IF_EQUAL(SkipMemoryCoverageInFirstGraphWinsMode);
@@ -1235,6 +1239,11 @@ Return Value:
     //
 
     DECL_ARG(High);
+    DECL_ARG(None);
+    DECL_ARG(Auto);
+    DECL_ARG(L1);
+    DECL_ARG(L2);
+    DECL_ARG(L3);
     DECL_ARG(Normal);
     DECL_ARG(Low);
 
@@ -1373,6 +1382,52 @@ Return Value:
         return E_INVALIDARG;
     }
 
+    if (IS_EQUAL(FastRangeBank1Elements) || IS_EQUAL(FastRangeBank2Elements)) {
+        ULONGLONG Elements;
+
+        if (!TryParseULongLongFromUnicodeString(ValueString, &Elements) ||
+            !Elements || Elements > 0xffffffffULL) {
+            return E_INVALIDARG;
+        }
+        LocalParam.Id = IS_EQUAL(FastRangeBank1Elements) ?
+            TableCreateParameterFastRangeBank1ElementsId :
+            TableCreateParameterFastRangeBank2ElementsId;
+        LocalParam.AsULong = (ULONG)Elements;
+        goto AddParam;
+    }
+
+    if (IS_EQUAL(FastRangeBank1Ratio) || IS_EQUAL(FastRangeBank2Ratio)) {
+        //
+        // The CRT-free converter accumulates a signed integer exponent
+        // and accepts an empty one.  Bound it before conversion.
+        //
+
+        Count = ValueString->Length / sizeof(WCHAR);
+        for (Index = 0; Index < Count; Index++) {
+            if (Source[Index] == L'e' || Source[Index] == L'E') {
+                Index++;
+                if (Index < Count &&
+                    (Source[Index] == L'+' || Source[Index] == L'-')) {
+                    Index++;
+                }
+                if (Index == Count || Count - Index > 3) {
+                    return E_INVALIDARG;
+                }
+                break;
+            }
+        }
+        Double = wstrtod(ValueString->Buffer, &End);
+        if (End != ValueString->Buffer + ValueString->Length / sizeof(WCHAR) ||
+            !(Double > 0.0 && Double <= 4294967295.0)) {
+            return E_INVALIDARG;
+        }
+        LocalParam.Id = IS_EQUAL(FastRangeBank1Ratio) ?
+            TableCreateParameterFastRangeBank1RatioId :
+            TableCreateParameterFastRangeBank2RatioId;
+        LocalParam.AsDouble = Double;
+        goto AddParam;
+    }
+
     //
     // This pair has fixed length. Parse directly into the parameter
     // instead of allocating an array. A partial parse or wrap could
@@ -1485,6 +1540,24 @@ Return Value:
 
 #define IS_VALUE_EQUAL(ValueName) \
     Rtl->RtlEqualUnicodeString(ValueString, &ValueName, FALSE)
+
+    if (IS_EQUAL(FastRangeAsymmetryPreset)) {
+        SET_PARAM_ID(FastRangeAsymmetryPreset);
+        if (IS_VALUE_EQUAL(None)) {
+            LocalParam.AsULong = FastRangePresetNone;
+        } else if (IS_VALUE_EQUAL(Auto)) {
+            LocalParam.AsULong = FastRangePresetAuto;
+        } else if (IS_VALUE_EQUAL(L1)) {
+            LocalParam.AsULong = FastRangePresetL1;
+        } else if (IS_VALUE_EQUAL(L2)) {
+            LocalParam.AsULong = FastRangePresetL2;
+        } else if (IS_VALUE_EQUAL(L3)) {
+            LocalParam.AsULong = FastRangePresetL3;
+        } else {
+            return E_INVALIDARG;
+        }
+        goto AddParam;
+    }
 
 #define ADD_PARAM_IF_EQUAL_AND_VALUE_EQUAL(Name, ValueName) \
     if (IS_EQUAL(Name) && IS_VALUE_EQUAL(ValueName)) {      \

@@ -3223,7 +3223,9 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         //
 
         ULONGLONG BinaryOnly:1;
-        ULONGLONG Unused:17;
+        ULONGLONG UseCacheSkew:1;
+        ULONGLONG DisableCacheSkew:1;
+        ULONGLONG Unused:15;
     };
 
     LONGLONG AsLongLong;
@@ -3261,6 +3263,10 @@ IsValidTableCreateFlags(
 {
 
     if (!ARGUMENT_PRESENT(TableCreateFlags)) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
+
+    if (TableCreateFlags->UseCacheSkew && TableCreateFlags->DisableCacheSkew) {
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 
@@ -3991,7 +3997,20 @@ IsValidPerfectHashCuRngId(
     ENTRY(CuCudaDevRuntimeLibPath)                                   \
     ENTRY(CuNumberOfRandomHostSeeds)                                 \
     ENTRY(Remark)                                                    \
-    LAST_ENTRY(CuAttemptShard)
+    ENTRY(CuAttemptShard)                                            \
+    ENTRY(FastRangeBank1Ratio)                                       \
+    ENTRY(FastRangeBank2Ratio)                                       \
+    ENTRY(FastRangeBank1Elements)                                    \
+    ENTRY(FastRangeBank2Elements)                                    \
+    LAST_ENTRY(FastRangeAsymmetryPreset)
+
+typedef enum _PERFECT_HASH_FAST_RANGE_ASYMMETRY_PRESET {
+    FastRangePresetNone,
+    FastRangePresetAuto,
+    FastRangePresetL1,
+    FastRangePresetL2,
+    FastRangePresetL3
+} PERFECT_HASH_FAST_RANGE_ASYMMETRY_PRESET;
 
 #define TABLE_CREATE_PARAMETER_TABLE_ENTRY(ENTRY) \
     TABLE_CREATE_PARAMETER_TABLE(ENTRY, ENTRY, ENTRY)

@@ -1149,6 +1149,17 @@ C_ASSERT(sizeof(GRAPH_FLAGS) == sizeof(ULONG));
 #define WantsCuRandomHostSeeds(Graph) \
     ((Graph)->Flags.WantsCuRandomHostSeeds != FALSE)
 #define IsGraphParanoid(Graph) ((Graph)->Flags.Paranoid != FALSE)
+//
+// FastRange stores both bank sizes.  For the two power-of-two layouts
+// the second field is a mask, so the sum can never equal the total.
+// This applies to both GRAPH and the CUDA batch packet.
+//
+
+#define IsGraphFastRange(Graph) (                                      \
+    ((ULONGLONG)(Graph)->Bank1Vertices + (Graph)->Bank2Vertices) ==     \
+        (ULONGLONG)(Graph)->NumberOfVertices                            \
+)
+
 #define IsUsingAssigned16(Graph) ((Graph)->Flags.UsingAssigned16 != FALSE)
 #define IsCudaDebugGraph(Graph) ((Graph)->Flags.DebugCudaChm02 != FALSE)
 

@@ -16,6 +16,10 @@ Abstract:
 #include "Chm01.h"
 #include "Chm02Private.h"
 
+#ifndef PH_WINDOWS
+#include <dlfcn.h>
+#endif
+
 #ifdef PH_LINUX
 #include <errno.h>
 #include <sys/mman.h>
@@ -1794,6 +1798,27 @@ Return Value:
     //
 
     CuRuntimeContext = Context->CuRuntimeContext;
+    Cu = CuRuntimeContext->Cu;
+
+    //
+    // An older solver treats unequal banks as an And mask.  Check the
+    // module before submitting either scalar or batch attempts, including
+    // when a bulk solve reuses a pool from a symmetric table.
+    //
+
+    if (Context->Table->State.UsingAsymmetricBipartite) {
+        PCSTR Name = "GraphCuSupportsAsymmetricBipartite";
+
+#ifdef PH_WINDOWS
+        if (!GetProcAddress(Cu->PerfectHashCudaModule, Name)) {
+#else
+        if (!dlsym(Cu->PerfectHashCudaModule, Name)) {
+            (VOID)dlerror();
+#endif
+            return PH_E_NOT_IMPLEMENTED;
+        }
+    }
+
     //
     // AOT kernels consume the graph snapshot. Only linked PTX reads
     // this separate copy of the per-size metadata.
@@ -1802,7 +1827,6 @@ Return Value:
     if (!CuRuntimeContext->CuCudaDevRuntimeLibPath) {
         return S_OK;
     }
-    Cu = CuRuntimeContext->Cu;
     DeviceContexts = CuRuntimeContext->CuDeviceContexts;
     NumberOfDeviceContexts = DeviceContexts->NumberOfDeviceContexts;
 

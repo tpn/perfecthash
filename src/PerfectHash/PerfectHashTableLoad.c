@@ -69,9 +69,12 @@ IsValidAndTableLayout(
 
     if (Info->Flags.UsingFastRange) {
         ULONG IndexMask = Info->Flags.UsingAssigned16 ? 0xffffu : 0xffffffffu;
+        BOOLEAN Asymmetric = (Info->Bank1Elements != Info->Bank2Elements);
 
-        return (2ULL * Info->Bank1Elements == Vertices &&
-                Info->Bank2Elements == Info->Bank1Elements &&
+        return (Info->Flags.UsingAsymmetricBipartite == Asymmetric &&
+                Info->Bank1Elements >= 16 && Info->Bank2Elements >= 16 &&
+                (ULONGLONG)Info->Bank1Elements + Info->Bank2Elements ==
+                    Vertices &&
                 Edges == Keys &&
                 Edges - 1u <= IndexMask &&
                 Info->IndexMask == IndexMask);
@@ -83,7 +86,8 @@ IsValidAndTableLayout(
     //
 
     HashRange = Info->Flags.UsingBipartite ? Vertices >> 1 : Vertices;
-    if (!IsPowerOfTwo(Vertices) ||
+    if (Info->Flags.UsingAsymmetricBipartite || Info->Flags.UsingCacheSkew ||
+        !IsPowerOfTwo(Vertices) ||
         (Info->Flags.UsingAssigned16 && Vertices > 65536u) ||
         Info->HashModulus != HashRange ||
         Info->HashMask != HashRange - 1u ||
@@ -663,6 +667,9 @@ Return Value:
         TableInfoOnDisk->Flags.UsingFastRange
     );
     Table->State.UsingFastRange = TableInfoOnDisk->Flags.UsingFastRange;
+    Table->State.UsingAsymmetricBipartite =
+        TableInfoOnDisk->Flags.UsingAsymmetricBipartite;
+    Table->State.UsingCacheSkew = TableInfoOnDisk->Flags.UsingCacheSkew;
 
     //
     // Complete initialization of the table now that the algo/hash/mask IDs
