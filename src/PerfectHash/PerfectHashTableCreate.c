@@ -40,6 +40,7 @@ Abstract:
 //
 
 #define DEFAULT_MIN_NUMBER_OF_KEYS_FOR_FIND_BEST_GRAPH 512
+#define DEFAULT_TUNE_BEST_GRAPH_ATTEMPTS 256
 
 //
 // Forward decls.
@@ -790,6 +791,13 @@ Return Value:
         return PH_E_INVALID_ALGORITHM_ID;
     }
 
+    if (TableCreateFlags.TuneBestGraph) {
+        if (AlgorithmId != PerfectHashChm01AlgorithmId) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        TableCreateFlags.FindBestGraph = TRUE;
+    }
+
     if (!IsValidPerfectHashHashFunctionId(HashFunctionId)) {
         return PH_E_INVALID_HASH_FUNCTION_ID;
     }
@@ -1388,7 +1396,14 @@ Return Value:
     Context->FixedAttempts = 0;
     Context->InitialResizes = 0;
     Context->SolveDeadlineMilliseconds = 0;
-    Context->BestCoverageType = BestCoverageTypeNullId;
+    Context->TuneBestGraphOrder = TuneBestGraphOrderAuto;
+    Context->BestGraphShortlistCount = Table->TableCreateFlags.TuneBestGraph ?
+        3 : 0;
+    Context->TuneBestGraphDefaultCoverage =
+        (Table->TableCreateFlags.TuneBestGraph != FALSE);
+    Context->BestCoverageType = Context->TuneBestGraphDefaultCoverage ?
+        BestCoverageTypeLowestWindowedEndpointCacheLinesId :
+        BestCoverageTypeNullId;
     Context->BestCoverageAttempts = 0;
     Context->BestCoverageDtlbEntries = DEFAULT_BEST_COVERAGE_DTLB_ENTRIES;
     Context->BestCoverageTargetValue.AsULongLong = 0;
@@ -1510,7 +1525,38 @@ Return Value:
                 Context->BestCoverageDtlbEntries = Param->AsULong;
                 break;
 
+            case TableCreateParameterTuneBestGraphOrderId:
+                if (!Table->TableCreateFlags.TuneBestGraph ||
+                    Param->AsULong > TuneBestGraphOrderRandom) {
+                    Result = E_INVALIDARG;
+                    goto Error;
+                }
+                Context->TuneBestGraphOrder = Param->AsTuneBestGraphOrder;
+                break;
+
+            case TableCreateParameterBestGraphShortlistCountId:
+                if (!Table->TableCreateFlags.TuneBestGraph ||
+                    (Param->AsULong != 3 && Param->AsULong != 5)) {
+                    Result = E_INVALIDARG;
+                    goto Error;
+                }
+                Context->BestGraphShortlistCount = Param->AsULong;
+                break;
+
             case TableCreateParameterBestCoverageTypeId:
+
+                //
+                // A target already decoded using the tuning default cannot
+                // be reinterpreted under a different coverage type.
+                //
+
+                if (Table->TableCreateFlags.TuneBestGraph &&
+                    IsLookingForBestCoverageTargetValue(Context)) {
+                    Result =
+                        PH_E_BEST_COVERAGE_TYPE_MUST_COME_BEFORE_BEST_COVERAGE_TARGET_VALUE;
+                    goto Error;
+                }
+                Context->TuneBestGraphDefaultCoverage = FALSE;
                 Context->BestCoverageType = Param->AsBestCoverageType;
                 break;
 
@@ -1675,14 +1721,10 @@ Return Value:
 
             case TableCreateParameterBestCoverageTargetValueId:
 
-                //
-                // Invariant check: Context->BestCoverageType should be valid
-                // at this stage.
-                //
-
                 CoverageType = Context->BestCoverageType;
                 if (!IsValidPerfectHashBestCoverageTypeId(CoverageType)) {
-                    PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
+                    Result = PH_E_INVALID_BEST_COVERAGE_TYPE_ID;
+                    goto Error;
                 }
 
                 Context->State.HasBestCoverageTargetValue = TRUE;
@@ -1719,7 +1761,8 @@ Return Value:
 
     if (Context->MinNumberOfKeysForFindBestGraph == 0) {
         Context->MinNumberOfKeysForFindBestGraph =
-            DEFAULT_MIN_NUMBER_OF_KEYS_FOR_FIND_BEST_GRAPH;
+            Table->TableCreateFlags.TuneBestGraph ?
+            1 : DEFAULT_MIN_NUMBER_OF_KEYS_FOR_FIND_BEST_GRAPH;
     }
 
     //
@@ -1739,7 +1782,35 @@ Return Value:
         (ULONGLONG)Context->MinNumberOfKeysForFindBestGraph) {
 
         Table->TableCreateFlags.FindBestGraph = FALSE;
+        Table->TableCreateFlags.TuneBestGraph = FALSE;
+        Context->BestGraphShortlistCount = 0;
+        Context->TuneBestGraphDefaultCoverage = FALSE;
         Context->State.HasBestCoverageTargetValue = FALSE;
+    }
+
+    //
+    // Use a bounded search when tuning without an explicit budget. An
+    // explicit attempt or solution limit must still be able to stop the
+    // search even if the primary metric never improves.
+    //
+
+    if (Table->TableCreateFlags.TuneBestGraph && SawMinAttempts) {
+        Result = PH_E_MIN_ATTEMPTS_CONFLICTS_WITH_FIND_BEST_GRAPH;
+        goto Error;
+    }
+
+    //
+    // Only explicit fixed-attempt benchmarks can succeed with no table.
+    // Use a maximum so implicit exhaustion reports the normal failure.
+    //
+
+    if (Table->TableCreateFlags.TuneBestGraph &&
+        !SawFixedAttempts && !SawMaxAttempts && !SawTargetNumberOfSolutions &&
+        !Context->BestCoverageAttempts &&
+        !Context->MaxNumberOfEqualBestGraphs && !Table->MaxSolveTimeInSeconds &&
+        !IsLookingForBestCoverageTargetValue(Context)) {
+        Context->MaxAttempts = DEFAULT_TUNE_BEST_GRAPH_ATTEMPTS;
+        SawMaxAttempts = TRUE;
     }
 
     //
@@ -1762,6 +1833,7 @@ Return Value:
             !Context->BestCoverageType ||
             !IsValidPerfectHashBestCoverageTypeId(Context->BestCoverageType) ||
             (
+                !Table->TableCreateFlags.TuneBestGraph &&
                 (FixedAttempts == 0) &&
                 (!Context->BestCoverageAttempts) &&
                 (!IsLookingForBestCoverageTargetValue(Context))
@@ -1783,7 +1855,8 @@ Return Value:
             Context->State.BestMemoryCoverageForKeysSubset = TRUE;
         }
 
-        if (DoesBestCoverageTypeRequireHostVertexPairs(
+        if (Table->TableCreateFlags.TuneBestGraph ||
+            DoesBestCoverageTypeRequireHostVertexPairs(
                 Context->BestCoverageType)) {
             PKEYS_SUBSET Subset = Context->KeysSubset;
 
@@ -1879,6 +1952,7 @@ Return Value:
 
         if (SawMinAttempts || SawMaxAttempts) {
             Result = PH_E_FIXED_ATTEMPTS_CONFLICTS_WITH_MINMAX_ATTEMPTS;
+            goto Error;
         }
 
         Context->MinAttempts = 0;
@@ -2029,6 +2103,9 @@ Return Value:
 
 Error:
 
+    Context->TuneBestGraphOrder = TuneBestGraphOrderAuto;
+    Context->BestGraphShortlistCount = 0;
+    Context->TuneBestGraphDefaultCoverage = FALSE;
     Context->BestCoverageType = BestCoverageTypeNullId;
     Context->BestCoverageAttempts = 0;
     Context->BestCoverageDtlbEntries = DEFAULT_BEST_COVERAGE_DTLB_ENTRIES;

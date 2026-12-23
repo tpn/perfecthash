@@ -235,7 +235,8 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #define ScoresKeysSubset(Context) (                                       \
     BestMemoryCoverageForKeysSubset(Context) ||                           \
     (FindBestMemoryCoverage(Context) && (Context)->KeysSubset &&           \
-     DoesBestCoverageTypeRequireHostVertexPairs((Context)->BestCoverageType)) \
+     ((Context)->BestGraphShortlistCount ||                               \
+      DoesBestCoverageTypeRequireHostVertexPairs((Context)->BestCoverageType))) \
 )
 
 #define IsLookingForBestCoverageTargetValue(Context) \
@@ -342,6 +343,35 @@ typedef struct _BEST_GRAPH_INFO {
 
 } BEST_GRAPH_INFO, *PBEST_GRAPH_INFO;
 #define MAX_BEST_GRAPH_INFO 32
+
+//
+// A zero attempt marks an empty slot. The first three objectives are
+// line reuse, read concentration and page reuse, in that order.
+//
+
+#define MAX_BEST_GRAPH_SHORTLIST 5
+
+typedef ULONG GRAPH_TUNE_SELECT_WINNER(
+    _In_ ULONG Count,
+    _In_reads_(Count) LONGLONG Ticks[][4],
+    _Out_ DOUBLE *Speedup
+    );
+typedef GRAPH_TUNE_SELECT_WINNER *PGRAPH_TUNE_SELECT_WINNER;
+
+typedef struct _BEST_GRAPH_SHORTLIST_ENTRY {
+    ULONGLONG Attempt;
+    ULONGLONG SolutionNumber;
+    DOUBLE WindowedEndpointCacheLines;
+    DOUBLE WindowedEndpointPages;
+    ULONGLONG EndpointReadConcentration;
+    ULONGLONG SimulatedDtlbMisses;
+    ULONGLONG RngSeed;
+    ULONGLONG RngSubsequence;
+    ULONGLONG RngCurrentOffset;
+    ULONG NumberOfEndpointUsedCacheLines;
+    ULONG Padding;
+    ULONG Seeds[MAX_NUMBER_OF_SEEDS];
+} BEST_GRAPH_SHORTLIST_ENTRY, *PBEST_GRAPH_SHORTLIST_ENTRY;
 
 typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
@@ -789,6 +819,25 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     volatile LONGLONG BestGraphShadowGeometry;
     volatile LONGLONG BestGraphShadowValueBits;
+
+    //
+    // Zero slots disables tuning. Only the monotone thresholds are read
+    // outside the lock. The coordinator owns the result after worker drain.
+    //
+
+    volatile LONGLONG ShortlistThresholds[MAX_BEST_GRAPH_SHORTLIST];
+    _Guarded_by_(BestGraphCriticalSection)
+    BEST_GRAPH_SHORTLIST_ENTRY Shortlist[MAX_BEST_GRAPH_SHORTLIST];
+    PGRAPH_TUNE_SELECT_WINNER SelectTuneWinner;
+    ULONGLONG TuneWinningAttempt;
+    ULONGLONG TuneElapsedMicroseconds;
+    DOUBLE TuneSpeedup;
+    ULONG TuneWinningSlot;
+    ULONG TuneFinalistCount;
+    ULONG BestGraphShortlistCount;
+    PERFECT_HASH_TUNE_BEST_GRAPH_ORDER TuneBestGraphOrder;
+    BOOLEAN TuneBestGraphDefaultCoverage;
+    BYTE TunePadding[7];
 
     //
     // Handle to a low-memory resource notification event.
@@ -1982,6 +2031,10 @@ PerfectHashContextPrepareTableCreateFlags(
     _In_ ULONG Jit
     )
 {
+    if (Flags->TuneBestGraph) {
+        Flags->FindBestGraph = TRUE;
+    }
+
     if (Flags->BinaryOnly && Compile && !Jit) {
         return PH_E_INVALID_TABLE_COMPILE_FLAGS;
     }

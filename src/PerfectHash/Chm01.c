@@ -1107,6 +1107,21 @@ FinishedSolution:
 
     ASSERT(Context->FinishedCount > 0);
 
+    //
+    // Workers have drained. Publish the same winner to the final console
+    // report and the verification and save callbacks.
+    //
+
+    if (Context->BestGraphShortlistCount) {
+        EnterCriticalSection(&Context->BestGraphCriticalSection);
+        Result = GraphTuneBestGraph(&Context->BestGraph, NumberOfGraphs, Graphs);
+        LeaveCriticalSection(&Context->BestGraphCriticalSection);
+        if (FAILED(Result)) {
+            PH_ERROR(GraphTuneBestGraph, Result);
+            goto Error;
+        }
+    }
+
     if (!TableCreateFlags.Quiet) {
         Result = PrintCurrentContextStatsChm01(Context);
         if (FAILED(Result)) {

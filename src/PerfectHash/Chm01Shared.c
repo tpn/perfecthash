@@ -844,7 +844,8 @@ Return Value:
 
     Info->EndpointLocalityScratchSizeInBytes = (
         (FindBestMemoryCoverage(Context) &&
-         DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType))
+         (Context->BestGraphShortlistCount ||
+          DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType)))
             ? GetEndpointLocalityScratchSizeInBytes(
                   (ULONG)BYTES_TO_CACHE_LINES(
                       NumberOfVertices.QuadPart << GpuAssignedShift
@@ -875,6 +876,19 @@ Return Value:
             }
         }
         Info->EndpointPageShift = Shift;
+        if (Context->BestGraphShortlistCount) {
+            ULONGLONG Bytes;
+            ULONGLONG Stamps;
+
+            //
+            // One past the last overlapping window to see each line/page.
+            //
+
+            Bytes = NumberOfVertices.QuadPart << GpuAssignedShift;
+            Stamps = BYTES_TO_CACHE_LINES(Bytes) + 1 + ((Bytes - 1) >> Shift);
+            Info->EndpointLocalityScratchSizeInBytes +=
+                ALIGN_UP(Stamps * sizeof(ULONG), YMMWORD_ALIGNMENT);
+        }
         if (Context->KeysSubset) {
             Info->EndpointLocalityScratchSizeInBytes += ALIGN_UP(
                 (ULONGLONG)Context->KeysSubset->NumberOfValues * sizeof(ULONG),

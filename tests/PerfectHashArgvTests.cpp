@@ -153,6 +153,18 @@ protected:
     ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
   }
 
+  void CheckTuneBestGraphBudgetConflict(const char *First, const char *Second) {
+    ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+    EXPECT_EQ(PH_E_FIXED_ATTEMPTS_CONFLICTS_WITH_MINMAX_ATTEMPTS,
+              RunTableCreate({
+                  "PerfectHashCreate",
+                  (retryDirectory_ / "Projected.8.keys").string(),
+                  (retryDirectory_ / "out").string(), "Chm01",
+                  "MultiplyShiftRX", "And", "1", "--NoFileIo", "--Quiet",
+                  "--DisableCsvOutputFile", "--KeySizeInBytes=8",
+                  "--TuneBestGraph", First, Second}));
+  }
+
   enum class TableShape { Classic, Clamped, Bipartite, FastRange, Asymmetric };
   void CheckLoadMasks(TableShape Shape);
 
@@ -1040,6 +1052,105 @@ TEST_F(PerfectHashArgvTests, RejectInvalidFastRangeOptions) {
   }
 }
 
+TEST_F(PerfectHashArgvTests, RejectInvalidTuneBestGraphOptions) {
+  for (const char *Arg : {"--TuneBestGraphOrder=",
+                          "--TuneBestGraphOrder=Mix",
+                          "--BestGraphShortlistCount=",
+                          "--BestGraphShortlistCount=0",
+                          "--BestGraphShortlistCount=4",
+                          "--BestGraphShortlistCount=3x",
+                          "--BestGraphShortlistCount=4294967299"}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+        "1", "--TuneBestGraph", Arg})) << Arg;
+  }
+
+  for (bool TuneFirst : {false, true}) {
+    EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+        "1", TuneFirst ? "--TuneBestGraph" : "--FirstGraphWins",
+        TuneFirst ? "--FirstGraphWins" : "--TuneBestGraph"}));
+  }
+}
+
+TEST_F(PerfectHashArgvTests, RejectTuneBestGraphFixedThenMaxAttempts) {
+  CheckTuneBestGraphBudgetConflict("--FixedAttempts=4", "--MaxAttempts=8");
+}
+
+TEST_F(PerfectHashArgvTests, RejectTuneBestGraphMaxThenFixedAttempts) {
+  CheckTuneBestGraphBudgetConflict("--MaxAttempts=8", "--FixedAttempts=4");
+}
+
+TEST_F(PerfectHashArgvTests, RejectTuneBestGraphOriginalSeededHash) {
+  EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, RunTableCreate({
+      "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+      "1", "--TuneBestGraph", "--DoNotHashAllKeysFirst",
+      "--UseOriginalSeededHashRoutines"}));
+}
+
+TEST_F(PerfectHashArgvTests, RejectTuneBestGraphTargetParameters) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto Table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.NoFileIo = TRUE;
+  Flags.Quiet = TRUE;
+  Flags.TuneBestGraph = TRUE;
+  PERFECT_HASH_TABLE_CREATE_PARAMETER Params[3] = {};
+  Params[0].Id = TableCreateParameterBestCoverageTargetValueId;
+  Params[0].AsULong = 1;
+  Params[1].Id = TableCreateParameterBestCoverageTypeId;
+  Params[1].AsBestCoverageType = BestCoverageTypeHighestScoreId;
+  Params[2].Id = TableCreateParameterFixedAttemptsId;
+  Params[2].AsULong = 4;
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = {};
+  Create.SizeOfStruct = sizeof(Create);
+  Create.NumberOfElements = 3;
+  Create.Params = Params;
+  auto CreateTable = [&]() {
+    return Table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                         PerfectHashHashMultiplyShiftRXFunctionId,
+                         PerfectHashAndMaskFunctionId, retryKeys_, &Flags,
+                         &Create);
+  };
+  EXPECT_EQ(PH_E_BEST_COVERAGE_TYPE_MUST_COME_BEFORE_BEST_COVERAGE_TARGET_VALUE,
+            CreateTable());
+
+  Params[1] = Params[0];
+  Params[0].Id = TableCreateParameterBestCoverageTypeId;
+  for (auto Type : {BestCoverageTypeNullId, BestCoverageTypeInvalidId}) {
+    Params[0].AsBestCoverageType = Type;
+    EXPECT_EQ(PH_E_INVALID_BEST_COVERAGE_TYPE_ID, CreateTable());
+  }
+}
+
+TEST_F(PerfectHashArgvTests, OrderRequiresTuneBestGraph) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+      "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+      (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "--KeySizeInBytes=8", "--TuneBestGraphOrder=Auto"}));
+}
+
+TEST_F(PerfectHashArgvTests, TuneBestGraphRequiresChm01) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  EXPECT_EQ(PH_E_NOT_IMPLEMENTED, RunTableCreate({
+      "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+      (retryDirectory_ / "out").string(), "Chm02", "MultiplyShiftRX", "And",
+      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "--KeySizeInBytes=8", "--TuneBestGraph", "--TuneBestGraphOrder=Random"}));
+}
+
+TEST_F(PerfectHashArgvTests, TuneBestGraphWithDefaultBudgetAndPrimary) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  EXPECT_EQ(S_OK, RunTableCreate({
+      "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+      (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "--KeySizeInBytes=8", "--TuneBestGraphOrder=Sorted",
+      "--TuneBestGraph", "--BestGraphShortlistCount=5"}));
+}
+
 TEST_F(PerfectHashArgvTests, RejectInvalidBestCoverageDtlbEntries) {
   for (const auto Value : {"", "-1", "0", "15", "257", "64x", "4294967360"}) {
     EXPECT_EQ(E_INVALIDARG, RunTableCreate({
@@ -1255,6 +1366,60 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
 
     return std::make_pair(splitCsv(headerLine), splitCsv(rowLine));
   };
+
+  // For MultiplyShiftR, zero always touches one line. The maximum
+  // objective ties on the next solution. The minimum hits its floor on
+  // the first solution, well before the time limit. An explicit one-best
+  // budget must also retain its only solution.
+  for (int Budget = 0; Budget < 3; ++Budget) {
+    const bool Tie = Budget == 0;
+    const auto Output = retryDirectory_ / ("tune-" + std::to_string(Budget));
+    ASSERT_TRUE(std::filesystem::create_directory(Output));
+    ASSERT_EQ(S_OK, runFreshContext(false, {
+        "PerfectHashCreate", keysPath.string(), Output.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+        "--SkipTestAfterCreate", "--TuneBestGraph", "--KeysSubset=0",
+        Budget == 1 ? "--BestCoverageType=LowestWindowedEndpointCacheLines"
+                    : "--BestCoverageType=HighestWindowedEndpointCacheLines",
+        Tie ? "--MaxNumberOfEqualBestGraphs=1"
+            : Budget == 1 ? "--MaxSolveTimeInSeconds=30"
+                          : "--BestCoverageAttempts=1"}));
+    const auto Row = parseFirstCsv(Output);
+    const auto &Columns = Row.first;
+    const auto &Values = Row.second;
+    ASSERT_EQ(Columns.size(), Values.size());
+    auto Field = [&](const std::string &Name) -> std::string {
+      for (size_t Index = 0; Index < Columns.size(); ++Index) {
+        if (Columns[Index] == Name) {
+          return Values[Index];
+        }
+      }
+      return {};
+    };
+    EXPECT_EQ("0", Field("FixedAttempts"));
+    EXPECT_EQ(Budget == 2 ? "1" : "0", Field("BestCoverageAttempts"));
+    EXPECT_EQ(Tie ? "2" : "1", Field("SuccessfulAttempts"));
+    EXPECT_EQ(Tie ? "1" : "0", Field("EqualBestGraphCount"));
+  }
+
+  // Equal multipliers and shifts force a collision on every draw.
+  // Only an explicit fixed-attempt benchmark may succeed without a table.
+  for (bool Fixed : {false, true}) {
+    const auto Output = retryDirectory_ / (Fixed ? "fixed" : "implicit");
+    ASSERT_TRUE(std::filesystem::create_directory(Output));
+    std::vector<std::string> Args = {
+        "PerfectHashCreate", keysPath.string(), Output.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--Silent", "--BinaryOnly",
+        "--TuneBestGraph", "--Seeds=1,1,0x1010"};
+    if (Fixed) {
+      Args.push_back("--FixedAttempts=4");
+    }
+    EXPECT_EQ(Fixed ? S_OK : PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION,
+              runFreshContext(false, Args));
+    for (const auto &File : std::filesystem::recursive_directory_iterator(Output)) {
+      EXPECT_NE(".pht1", File.path().extension());
+    }
+  }
 
   // Single-table CSV with native Assigned16 + HighestGpuSectorRank.
   ASSERT_EQ(

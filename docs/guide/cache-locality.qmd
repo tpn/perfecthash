@@ -36,6 +36,12 @@ For sorted 32-bit input, `--UseKeyDeltaPreFilter` can reduce search work for the
 On `--UseBipartiteGraph` and `--UseFastRange` tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 ($v_1$) and Bank 2 ($v_2$) occupy disjoint cache lines by construction, so `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` is provably `0` (and stops immediately after the first solved graph unless `--FixedAttempts` is set). Use `HighestHardwareLocalityScore` or `LowestNumberOfEndpointUsedCacheLines` for bipartite and FastRange tables.
 :::
 
+## Timing finalists on the target CPU
+
+Use `--TuneBestGraph` when you build a Chm01 table on the CPU that will run the lookups. It enables `--FindBestGraph`, lowers the default key threshold to one, and uses at most 256 attempts unless you supply a search budget. The default primary rule is `LowestWindowedEndpointCacheLines`. The shortlist also tracks the highest endpoint read concentration and the fewest windowed pages. Set `--BestGraphShortlistCount=5` to add the fewest used endpoint lines and the fewest simulated data TLB misses.
+
+With `--TuneBestGraphOrder=Auto`, timing follows `--KeysSubset` when supplied. Without a subset, explicit windowed and simulated TLB rules use sorted probes. `HighestScore`, `HighestRank`, `HighestEndpointReadConcentration` and `LowestNumberOfEndpointUsedCacheLines` use random probes. Other rules and an unspecified primary mix sorted and random probes equally. Override the order with `Sorted` or `Random` to match your workload. A single finalist skips timing. A challenger must win both trial orders and reduce median lookup time by at least 1.5%. Timing can change the winner between runs.
+
 ## GPU sector and bulk-create objectives
 
 - **GPU 32-byte sector packing (`Chm02` or GPU lookup tables)**: Use `--BestCoverageType=HighestGpuSectorScore` (or `LowestNumberOfUsedGpuSectors`) to concentrate assignments into 32-byte GPU memory sectors (`docs/chm02-cache-search.md`).

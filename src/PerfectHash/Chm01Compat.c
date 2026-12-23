@@ -1109,6 +1109,13 @@ FinishedSolution:
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
         ASSERT(Graph != NULL);
+        if (Context->BestGraphShortlistCount) {
+            Result = GraphTuneBestGraph(&Graph, NumberOfGraphs, Graphs);
+            if (FAILED(Result)) {
+                PH_ERROR(GraphTuneBestGraph, Result);
+                goto Error;
+            }
+        }
         GraphCompleteEndpointPageCoverage(Graph);
 
         if (IsUsingAssigned16(Graph)) {

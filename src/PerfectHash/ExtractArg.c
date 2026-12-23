@@ -245,6 +245,7 @@ TryExtractArgTableCreateFlags(
     PCUNICODE_STRING Arg = Argument;
     DECL_ARG(FirstGraphWins);
     DECL_ARG(FindBestGraph);
+    DECL_ARG(TuneBestGraph);
     DECL_ARG(SkipGraphVerification);
     DECL_ARG(CreateOnly);
     DECL_ARG(TryLargePagesForTableData);
@@ -305,20 +306,13 @@ TryExtractArgTableCreateFlags(
 
     UNREFERENCED_PARAMETER(Allocator);
 
-    //
-    // FirstGraphWins isn't actually a flag as it's the default behavior.
-    // However, it's explicitly referenced in the usage string, so, add a
-    // test for it that simply returns S_OK.
-    //
-
-    if (IS_EQUAL(FirstGraphWins)) {
+    if (IS_EQUAL(TuneBestGraph)) {
+        Flags->TuneBestGraph = TRUE;
+        Flags->FindBestGraph = TRUE;
         return S_OK;
     }
 
-    //
-    // Continue with additional flag extraction.
-    //
-
+    SET_FLAG_AND_RETURN_IF_EQUAL(FirstGraphWins);
     SET_FLAG_AND_RETURN_IF_EQUAL(FindBestGraph);
     SET_FLAG_AND_RETURN_IF_EQUAL(SkipGraphVerification);
     SET_FLAG_AND_RETURN_IF_EQUAL(CreateOnly);
@@ -1243,6 +1237,8 @@ Return Value:
     DECL_ARG(High);
     DECL_ARG(None);
     DECL_ARG(Auto);
+    DECL_ARG(Sorted);
+    DECL_ARG(Random);
     DECL_ARG(L1);
     DECL_ARG(L2);
     DECL_ARG(L3);
@@ -1382,6 +1378,16 @@ Return Value:
 
     if (RTL_LAST_CHAR(ValueString) != L'\0') {
         return E_INVALIDARG;
+    }
+
+    if (IS_EQUAL(BestGraphShortlistCount)) {
+        if (ValueString->Length != sizeof(WCHAR) ||
+            (*Source != L'3' && *Source != L'5')) {
+            return E_INVALIDARG;
+        }
+        LocalParam.Id = TableCreateParameterBestGraphShortlistCountId;
+        LocalParam.AsULong = (ULONG)(*Source - L'0');
+        goto AddParam;
     }
 
     if (IS_EQUAL(BestCoverageDtlbEntries)) {
@@ -1555,6 +1561,20 @@ Return Value:
 
 #define IS_VALUE_EQUAL(ValueName) \
     Rtl->RtlEqualUnicodeString(ValueString, &ValueName, FALSE)
+
+    if (IS_EQUAL(TuneBestGraphOrder)) {
+        SET_PARAM_ID(TuneBestGraphOrder);
+        if (IS_VALUE_EQUAL(Auto)) {
+            LocalParam.AsTuneBestGraphOrder = TuneBestGraphOrderAuto;
+        } else if (IS_VALUE_EQUAL(Sorted)) {
+            LocalParam.AsTuneBestGraphOrder = TuneBestGraphOrderSorted;
+        } else if (IS_VALUE_EQUAL(Random)) {
+            LocalParam.AsTuneBestGraphOrder = TuneBestGraphOrderRandom;
+        } else {
+            return E_INVALIDARG;
+        }
+        goto AddParam;
+    }
 
     if (IS_EQUAL(FastRangeAsymmetryPreset)) {
         SET_PARAM_ID(FastRangeAsymmetryPreset);

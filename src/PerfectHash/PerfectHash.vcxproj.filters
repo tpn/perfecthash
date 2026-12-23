@@ -684,6 +684,9 @@
     <ClInclude Include="GraphKeyDelta.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="GraphTune.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Debugger.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>

@@ -423,6 +423,18 @@ set_tests_properties(perfecthash_unit_tests.FindBestGraphPerfTest PROPERTIES
     PROCESSORS 8
     TIMEOUT 300)
 
+add_executable(FindBestGraphShortlistTest FindBestGraphShortlistTest.c)
+target_link_libraries(FindBestGraphShortlistTest PRIVATE PerfectHashOnlineCoreStatic)
+target_compile_definitions(FindBestGraphShortlistTest PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+target_include_directories(FindBestGraphShortlistTest PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+if(PERFECTHASH_HAS_RAWDOG_JIT)
+    target_compile_definitions(FindBestGraphShortlistTest PRIVATE PH_HAS_RAWDOG_JIT)
+endif()
+add_test(NAME perfecthash_unit_tests.FindBestGraphShortlistTest COMMAND FindBestGraphShortlistTest)
+set_tests_properties(perfecthash_unit_tests.FindBestGraphShortlistTest PROPERTIES
+    PROCESSORS 8
+    TIMEOUT 300)
+
 add_executable(EndpointPredicatesTest EndpointPredicatesTest.c)
 target_link_libraries(EndpointPredicatesTest PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(EndpointPredicatesTest PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
@@ -1119,6 +1131,19 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -DTEST_DIRECT_MAKE=ON
             -DTEST_ARGS=Chm01|MultiplyShiftR|And|1
             -DTEST_FLAGS=--Quiet
+            ${_ph_codegen_args}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
+    )
+
+    add_test(
+        NAME perfecthash.cli.codegen.shortlist
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_KEYS=${TEST_KEYS_FILE}
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-tune
+            -DTEST_ARGS=Chm01|MultiplyShiftR|And|1
+            -DTEST_FLAGS=--Quiet|--TuneBestGraph|--Rng=Philox43210|--RngSeed=0x2021050819811025|--FixedAttempts=128|--InitialNumberOfTableResizes=2
+            -DTEST_TUNED_OUTPUT=ON
             ${_ph_codegen_args}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
     )

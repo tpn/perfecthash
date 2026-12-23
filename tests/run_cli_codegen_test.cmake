@@ -260,6 +260,45 @@ require_file("${gen_dir}/${table_name}_RustTest.rs")
 require_file("${gen_dir}/${table_name}_RustBench.rs")
 require_file("${gen_dir}/${table_name}.cu")
 require_file("${gen_dir}/${table_name}.sv")
+
+if(TEST_TUNED_OUTPUT)
+  # Pin the TABLE_INFO_ON_DISK offsets independently of the loader. Generated
+  # tests check lookups below. Also compare every assignment, even unused ones.
+  execute_process(
+    COMMAND "${TEST_PYTHON}" -c [=[
+import pathlib, re, struct, sys
+
+base = sys.argv[1]
+info = pathlib.Path(base + '.pht1:Info').read_bytes()
+count, = struct.unpack_from('<I', info, 104)
+seeds = struct.unpack_from(f'<{count}I', info, 108)
+width, = struct.unpack_from('<I', info, 140)
+size, = struct.unpack_from('<Q', info, 56)
+data = struct.unpack(f'<{size}' + {2: 'H', 4: 'I'}[width],
+                     pathlib.Path(base + '.pht1').read_bytes())
+
+def words(text):
+    return tuple(int(x, 16) for x in re.findall(r'0x[0-9a-fA-F]+', text))
+
+for suffix, seed_field, array_field in [
+    ('_TableData.c', '_Seeds[', '_TableData['),
+    ('_CppHeaderOnly.hpp', ' seed1 = ', ' table_data = '),
+    ('_RustLib.rs', 'const SEEDS:', 'const TABLE_DATA:'),
+]:
+    text = pathlib.Path(base + suffix).read_text()
+    actual = words(text.split(seed_field, 1)[1].split(array_field, 1)[0])
+    if actual[:count] != seeds:
+        raise SystemExit('Saved seeds disagree with ' + suffix)
+    actual = words(text.split(array_field, 1)[1].split(';\n', 1)[0])
+    if actual != data:
+        raise SystemExit('Saved assignments disagree with ' + suffix)
+]=] "${gen_dir}/${table_name}"
+    RESULT_VARIABLE tuned_result
+  )
+  if(NOT tuned_result EQUAL 0)
+    message(FATAL_ERROR "Inconsistent tuned table output")
+  endif()
+endif()
 require_file("${gen_dir}/${table_name}_SvTest.cpp")
 require_file("${gen_dir}/Makefile")
 require_file("${gen_dir}/main.mk")
