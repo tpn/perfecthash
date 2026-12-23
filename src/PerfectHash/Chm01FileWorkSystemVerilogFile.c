@@ -34,7 +34,6 @@ SystemVerilogFileSize(
     )
 {
     PTABLE_INFO_ON_DISK Info;
-    ULONGLONG Elements;
     ULONGLONG TableSlots;
     ULONGLONG KeySlots;
     ULONGLONG RequiredSize;
@@ -45,20 +44,28 @@ SystemVerilogFileSize(
     //
 
     Table = Context->Table;
-    Info = &Context->GraphInfoOnDisk->TableInfoOnDisk;
-    if (Info->Flags.UsingAsymmetricBipartite ||
-        Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+    if (Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
         !IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
         return 64 * 1024;
     }
 
     //
-    // Include padding in both ROMs.  Splitting the table into two equal
-    // banks gives the same total padded depth as a single ROM.
+    // Each FastRange bank has its own address width.  Rounding the sum
+    // can miss padding, e.g. 3072 + 5120 needs 4096 + 8192 ROM words.
+    // Power-of-two tables already have exact depths.
     //
 
-    Elements = Info->NumberOfTableElements.QuadPart;
-    TableSlots = SystemVerilogRomDepth(Context->Rtl, Elements);
+    Info = &Context->GraphInfoOnDisk->TableInfoOnDisk;
+
+    if (Info->Flags.UsingFastRange) {
+        TableSlots = SystemVerilogRomDepth(Context->Rtl, Info->Bank1Elements) +
+                     SystemVerilogRomDepth(Context->Rtl, Info->Bank2Elements);
+    } else {
+        TableSlots = SystemVerilogRomDepth(
+            Context->Rtl,
+            Info->NumberOfTableElements.QuadPart
+        );
+    }
     KeySlots = SystemVerilogRomDepth(
         Context->Rtl,
         Context->Table->Keys->NumberOfKeys.QuadPart
@@ -116,13 +123,29 @@ OutputSystemVerilogTableRom(
     _In_ ULONGLONG Elements,
     _In_ ULONGLONG Depth,
     _In_ ULONG DataBits,
-    _In_ ULONG IndexMask
+    _In_ ULONG IndexMask,
+    _In_ BOOLEAN AllowDistributed
     )
 {
     ULONG Value;
     ULONGLONG Index;
 
-    OUTPUT_RAW("    (* ram_style = \"block\" *) logic [DATA_BITS-1:0] ");
+    if (AllowDistributed) {
+        //
+        // Yosys 0.33 prunes read-only memories from its XC7 distributed
+        // RAM mappings.  Request LUT logic for a constant ROM instead.
+        //
+
+        OUTPUT_RAW("`ifdef YOSYS\n"
+                   "    (* ram_style = USE_LUTRAM ? \"logic\" : \"block\" *)\n"
+                   "`else\n"
+                   "    (* ram_style = USE_LUTRAM ? "
+                   "\"distributed\" : \"block\" *)\n"
+                   "`endif\n");
+    } else {
+        OUTPUT_RAW("    (* ram_style = \"block\" *)\n");
+    }
+    OUTPUT_RAW("    logic [DATA_BITS-1:0] ");
     OUTPUT_CSTR(Name);
     OUTPUT_RAW(" [0:");
     OUTPUT_CSTR(DepthName);
@@ -348,11 +371,16 @@ OutputSystemVerilogHash(
         OUTPUT_RAW(";\n");                                  \
     } while (0)
 
+//
+// An unequal bank can have 32 address bits.  Its padded depth then
+// needs one more bit than the logical element count.
+//
+
 #define SV_ROM_SIZE(Name, Count)                                        \
     OUTPUT_RAW("    localparam int unsigned " #Name "_ADDR_BITS =\n"    \
                "        (" #Count " <= 1) ? 1 : $clog2(" #Count ");\n"  \
-               "    localparam int unsigned " #Name "_DEPTH = "         \
-               "1 << " #Name "_ADDR_BITS;\n")
+               "    localparam logic [32:0] " #Name "_DEPTH = "         \
+               "33'd1 << " #Name "_ADDR_BITS;\n")
 
 _Use_decl_annotations_
 HRESULT
@@ -402,8 +430,7 @@ SaveSystemVerilogFileChm01(
 
     Base = Output = (PCHAR)File->BaseAddress;
     Hash = Table->HashFunctionId;
-    Supported = (!Info->Flags.UsingAsymmetricBipartite &&
-                 Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+    Supported = (Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
                  IsGoodPerfectHashHashFunctionId(Table->HashFunctionId));
     Bipartite = (Info->Flags.UsingBipartite != FALSE);
     FastRange = (Info->Flags.UsingFastRange != FALSE);
@@ -414,14 +441,17 @@ SaveSystemVerilogFileChm01(
     );
     Bitmap = KeysWereDownsized(Keys) ? Keys->DownsizeBitmap : 0;
     Elements = Info->NumberOfTableElements.QuadPart;
-    Bank1Elements = Bipartite ? Elements / 2 : Elements;
-    if (Info->Flags.UsingAsymmetricBipartite) {
-        Bank1Elements = Info->Bank1Elements;
-    }
-    Bank2Elements = Bipartite ? Elements - Bank1Elements : Elements;
     if (FastRange) {
+        Bank1Elements = Info->Bank1Elements;
+        Bank2Elements = Info->Bank2Elements;
+        if (!Bipartite || !Bank1Elements || !Bank2Elements ||
+            Bank1Elements + Bank2Elements != Elements) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
         DataBits = Assigned16 ? 16 : 32;
     } else {
+        Bank1Elements = Bipartite ? Elements / 2 : Elements;
+        Bank2Elements = Bipartite ? Elements - Bank1Elements : Elements;
         DataBits = Rtl->PopulationCount32(Info->IndexMask);
         DataBits = max(DataBits, 1UL);
     }
@@ -432,6 +462,7 @@ SaveSystemVerilogFileChm01(
     OUTPUT_STRING(&GetActivePath(File)->TableNameA);
     OUTPUT_RAW(" #(\n"
                "    parameter bit CHECK_KEY = 1'b1,\n"
+               "    parameter int unsigned LUTRAM_MAX_ELEMENTS = 1024,\n"
                "    localparam int unsigned ORIGINAL_KEY_BITS = ");
     OUTPUT_INT(Keys->OriginalKeySizeInBytes * 8);
     OUTPUT_RAW("\n"
@@ -459,6 +490,9 @@ SaveSystemVerilogFileChm01(
     SV_PARAMETER(DATA_BITS, DataBits);
     SV_PARAMETER(BANK1_ELEMENTS, Bank1Elements);
     SV_PARAMETER(BANK2_ELEMENTS, Bank2Elements);
+    OUTPUT_RAW("    localparam bit USE_LUTRAM =\n"
+               "        BANK1_ELEMENTS < BANK2_ELEMENTS &&\n"
+               "        BANK1_ELEMENTS <= LUTRAM_MAX_ELEMENTS;\n");
     SV_ROM_SIZE(BANK1, BANK1_ELEMENTS);
     SV_ROM_SIZE(BANK2, BANK2_ELEMENTS);
     SV_ROM_SIZE(TABLE, NUMBER_OF_TABLE_ELEMENTS);
@@ -518,6 +552,7 @@ SaveSystemVerilogFileChm01(
     OUTPUT_RAW("        ALGORITHM_ID, HASH_FUNCTION_ID, MASK_FUNCTION_ID,\n"
                "        KEY_SIZE_BYTES, ORIGINAL_KEY_SIZE_BYTES, KEY_BITS,\n"
                "        USING_BIPARTITE, USING_ASSIGNED16, DATA_BITS,\n"
+               "        USE_LUTRAM,\n"
                "        BANK1_DEPTH, BANK2_DEPTH, TABLE_DEPTH, TAG_DEPTH,\n"
                "        HASH_MASK, HASH_MASK1, HASH_MASK2, INDEX_MASK,\n"
                "        DOWNSIZE_BITMAP, NUMBER_OF_SEEDS, SEED1, SEED2,\n"
@@ -538,17 +573,19 @@ SaveSystemVerilogFileChm01(
     if (Bipartite) {
         Output = OutputSystemVerilogTableRom(
             Output, Graph, "bank1_data", "BANK1_DEPTH", 0, Bank1Elements,
-            SystemVerilogRomDepth(Rtl, Bank1Elements), DataBits, Info->IndexMask
+            SystemVerilogRomDepth(Rtl, Bank1Elements), DataBits,
+            Info->IndexMask, TRUE
         );
         Output = OutputSystemVerilogTableRom(
             Output, Graph, "bank2_data", "BANK2_DEPTH", Bank1Elements,
             Bank2Elements, SystemVerilogRomDepth(Rtl, Bank2Elements),
-            DataBits, Info->IndexMask
+            DataBits, Info->IndexMask, FALSE
         );
     } else {
         Output = OutputSystemVerilogTableRom(
             Output, Graph, "table_data", "TABLE_DEPTH", 0, Elements,
-            SystemVerilogRomDepth(Rtl, Elements), DataBits, Info->IndexMask
+            SystemVerilogRomDepth(Rtl, Elements), DataBits, Info->IndexMask,
+            FALSE
         );
     }
 

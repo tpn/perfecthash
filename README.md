@@ -424,6 +424,8 @@ the module compares the original key against a tag ROM (`CHECK_KEY=1`); setting
 `CHECK_KEY=0` omits the tag ROM and reduces latency by one clock for
 known-member workloads. With CMake 3.20+ and Verilator 5.020+ on `PATH`,
 generated projects expose `SvLint_<TableName>` and `SvTest_<TableName>`.
+See [SystemVerilog synthesis](docs/systemverilog-synthesis.md) for bank
+padding, the `LUTRAM_MAX_ELEMENTS` threshold and measured XC7 cell counts.
 
 ```
 cmake -S . -B build-tests -G Ninja -DPERFECTHASH_ENABLE_TESTS=ON -DBUILD_TESTING=ON

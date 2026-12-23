@@ -1066,6 +1066,18 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_test.cmake
     )
 
+    if(NOT CMAKE_CROSSCOMPILING)
+        find_program(YOSYS_EXECUTABLE yosys)
+        if(YOSYS_EXECUTABLE)
+            add_test(
+                NAME perfecthash.cli.codegen.systemverilog.memory
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/check_systemverilog_memory.py
+                    $<TARGET_FILE:PerfectHashCreateExe> "${YOSYS_EXECUTABLE}"
+            )
+        endif()
+    endif()
+
     find_program(VERILATOR_EXECUTABLE verilator)
     if(NOT DEFINED VERILATOR_ROOT)
         set(VERILATOR_ROOT "$ENV{VERILATOR_ROOT}")
