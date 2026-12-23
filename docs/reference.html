@@ -44,8 +44,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-c1ce3fb7cf2b0172bad57386b1d03587.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-433d281934d7aac3ed7ec174a42f4a68.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-ae058c8bd2e9aa8da97872bb945e0194.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-30d1b61019dfe15936d32d9b35770c6d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-81d1f58ae0d19c756384b967440bea33.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -419,6 +419,26 @@ window.Quarto = {
 <td>Lemire non-power-of-two bipartite sizing (~<span class="math inline">\(2.10N\)</span> vertices; <code>Assigned16</code> up to 65,536 keys; implies <code>--UseBipartiteGraph</code>)</td>
 </tr>
 <tr class="even">
+<td><code>--FastRangeBank1Ratio=A</code>, <code>--FastRangeBank2Ratio=B</code></td>
+<td>Layout</td>
+<td>Size each bank as a positive multiple of the key count. Omit one bank to derive it for a ratio product of at least 1.10.</td>
+</tr>
+<tr class="odd">
+<td><code>--FastRangeBank1Elements=M</code>, <code>--FastRangeBank2Elements=N</code></td>
+<td>Layout</td>
+<td>Set positive element counts. After alignment and initial growth, the total must exceed the key count.</td>
+</tr>
+<tr class="even">
+<td><code>--FastRangeAsymmetryPreset=Auto</code></td>
+<td>Layout</td>
+<td>Select a cache target based on size and page reach. Use <code>L1</code>, <code>L2</code> or <code>L3</code> for a specific target, or <code>None</code> for the default.</td>
+</tr>
+<tr class="odd">
+<td><code>--UseCacheSkew</code>, <code>--DisableCacheSkew</code></td>
+<td>Layout</td>
+<td>Enable or disable skew. Above 32 KiB, the first bank ends 33 cache lines past a 4 KiB boundary when skew is enabled.</td>
+</tr>
+<tr class="even">
 <td><code>--UseBipartiteGraph</code> (<code>--Bipartite</code>)</td>
 <td>Layout</td>
 <td>Disjoint <span class="math inline">\([0, V/2)\)</span> and <span class="math inline">\([V/2, V)\)</span> vertex halves; eliminates self-loops and supports literal key <code>0</code></td>
@@ -510,6 +530,7 @@ window.Quarto = {
 </tr>
 </tbody>
 </table>
+<p>Explicit bank sizes and active presets enable FastRange and skew by default. Choose either a preset or explicit sizes. Unequal banks require <code>--NoFileIo</code> or <code>--BinaryOnly</code>. Source generation and online JIT currently require equal banks.</p>
 <p>For the exhaustive 1,000-line CLI flag listing, see <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt"><code>USAGE.txt</code></a> or use the interactive <a href="https://perfecthash.trent.me/create/">CLI Flag Builder</a>.</p>
 </section>
 <section id="console-output-progress-legend" class="level2">
