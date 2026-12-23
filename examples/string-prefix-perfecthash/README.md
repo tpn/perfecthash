@@ -4,6 +4,12 @@ The PerfectHash SDK installs PhString and PhPrefix in every build
 profile. The example links the SDK's static PhString library. Table
 construction runs on the CPU and needs no GPU.
 
+For a small application, try the [phone prefix example](../phone-prefix-perfecthash/README.md).
+It maps a longest match back to a routing rule and includes an optional
+[libphonenumber comparison](https://trent.me/posts/libphonenumber-perfecthash/).
+The [WordPiece study](https://trent.me/posts/wordpiece-perfecthash/)
+shows how often a tokenizer can skip prefix search entirely.
+
 From the repository root, build and install the SDK, then run the example
 tests. Python 3.8 or newer enables the query generator and driver tests.
 The C and C++ lookup tests run in the SDK build with testing enabled.
