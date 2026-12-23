@@ -89,7 +89,7 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         // another CreateTable() is serviced.
         //
 
-        ULONG NeedsReset:1;
+        USHORT NeedsReset:1;
 
         //
         // When set, indicates that the first graph to be solved, "wins".  If
@@ -97,30 +97,34 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         // solution, we skip the graph assign step if this bit is set.
         //
 
-        ULONG FirstSolvedGraphWins:1;
+        USHORT FirstSolvedGraphWins:1;
 
         //
         // When set, indicates multiple graph solutions will be found, and the
         // one with the best memory coverage will win.
         //
 
-        ULONG FindBestMemoryCoverage:1;
+        USHORT FindBestMemoryCoverage:1;
 
         //
         // In conjunction with the bit above being set, indicates that the
         // best memory coverage mode we're looking for uses a subset of keys.
         //
 
-        ULONG BestMemoryCoverageForKeysSubset:1;
+        USHORT BestMemoryCoverageForKeysSubset:1;
 
-        ULONG ReservedStopBit:1;
+        //
+        // The stop request now occupies a separate atomic word.
+        //
+
+        USHORT ReservedStopBit:1;
 
         //
         // When set, indicates a bulk create operation is active.  This can be
         // used to alter console output and logging operations.
         //
 
-        ULONG IsBulkCreate:1;
+        USHORT IsBulkCreate:1;
 
         //
         // When set, indicates the graph solving failed because every worker
@@ -129,51 +133,46 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         // E_OUTOFMEMORY).
         //
 
-        ULONG AllGraphsFailedMemoryAllocation:1;
+        USHORT AllGraphsFailedMemoryAllocation:1;
 
         //
         // When set, indicates a table create operation is active.  This can be
         // used to alter console output and logging operations.
         //
 
-        ULONG IsTableCreate:1;
+        USHORT IsTableCreate:1;
 
         //
         // When set, indicates a solve timeout expired.
         //
 
-        ULONG SolveTimeoutExpired:1;
+        USHORT SolveTimeoutExpired:1;
 
         //
         // When set, indicates the fixed number of attempts were reached.
         //
 
-        ULONG FixedAttemptsReached:1;
+        USHORT FixedAttemptsReached:1;
 
         //
         // When set, indicates the max number of attempts were reached.
         //
 
-        ULONG MaxAttemptsReached:1;
+        USHORT MaxAttemptsReached:1;
 
-        //
-        // When set, indicates the current resize request was manually signaled
-        // via the console.
-        //
-
-        ULONG UserRequestedResize:1;
+        USHORT ReservedResize:1;
 
         //
         // When set, indicates function hook infrastructure is active.
         //
 
-        ULONG HasFunctionHooking:1;
+        USHORT HasFunctionHooking:1;
 
         //
         // When set, indicates a best coverage target value is present.
         //
 
-        ULONG HasBestCoverageTargetValue:1;
+        USHORT HasBestCoverageTargetValue:1;
 
         //
         // When set, indicates the best coverage target value is a double.
@@ -183,20 +182,21 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         //      bitfield to be considered valid.
         //
 
-        ULONG BestCoverageTargetValueIsDouble:1;
+        USHORT BestCoverageTargetValueIsDouble:1;
+
+        USHORT Unused:1;
 
         //
-        // When set, indicates a solution was found that met the best coverage
-        // target value criteria.
+        // The console can request a resize while a worker records a
+        // ranking stop under the winner lock. Keep the console byte
+        // separate from the two flags written under that lock and
+        // read by the coordinator after callback drain.
         //
 
-        ULONG BestCoverageTargetValueFound:1;
-
-        //
-        // Unused bits.
-        //
-
-        ULONG Unused:16;
+        volatile BOOLEAN UserRequestedResize;
+        BOOLEAN BestCoverageTargetValueFound:1;
+        BOOLEAN RankingStopped:1;
+        BOOLEAN ReservedRanking:6;
     };
     LONG AsLong;
     ULONG AsULong;
@@ -257,27 +257,6 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #else
 #define READ_CHM02_WORKER_ERROR(Context) \
     ((HRESULT)__atomic_load_n(&(Context)->Chm02WorkerError, __ATOMIC_ACQUIRE))
-#endif
-
-//
-// A coordinator can abort while workers are still starting up or updating
-// adjacent state bits. Publish cancellation through a separate atomic word.
-//
-
-#ifdef PH_WINDOWS
-#define StopSolving(Context) \
-    (InterlockedCompareExchange(&(Context)->StopRequested, 0, 0) != 0)
-#define SetStopSolving(Context) \
-    InterlockedExchange(&(Context)->StopRequested, TRUE)
-#define ClearStopSolving(Context) \
-    InterlockedExchange(&(Context)->StopRequested, FALSE)
-#else
-#define StopSolving(Context) \
-    (__atomic_load_n(&(Context)->StopRequested, __ATOMIC_ACQUIRE) != 0)
-#define SetStopSolving(Context) \
-    __atomic_store_n(&(Context)->StopRequested, TRUE, __ATOMIC_RELEASE)
-#define ClearStopSolving(Context) \
-    __atomic_store_n(&(Context)->StopRequested, FALSE, __ATOMIC_RELEASE)
 #endif
 
 #define IsContextBulkCreate(Context) ((Context)->State.IsBulkCreate == TRUE)
@@ -574,7 +553,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     // includes both failed and successfully-solved graphs.  If you want to
     // generate a fixed number of solutions, use TargetNumberOfSolutions.
     //
-    // FixedAttempts, if non-zero, trumps everything else.
+    // FixedAttempts takes precedence over the solution count for
+    // ranked Chm01 searches. Unranked searches honor both limits.
     //
 
     ULONG MinAttempts;
@@ -706,11 +686,29 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     CRITICAL_SECTION BestGraphCriticalSection;
 
+    //
+    // Order bounded solutions and final timed completions with stops.
+    // Never acquire the winner lock while holding this one.
+    //
+
+    CRITICAL_SECTION SolveLimitCriticalSection;
+
     _Guarded_by_(BestGraphCriticalSection)
     struct _GRAPH *BestGraph;
 
     _Guarded_by_(BestGraphCriticalSection)
     struct _GRAPH *SpareGraph;
+
+    //
+    // Count workers before their callbacks decrement RemainingSolverLoops
+    // and signal the coordinator.  Waiting workers hold no reservation.
+    //
+
+    _Guarded_by_(BestGraphCriticalSection)
+    LONG RemainingBestGraphWorkers;
+
+    _Guarded_by_(BestGraphCriticalSection)
+    LONG WaitingBestGraphWorkers;
 
     //
     // Captures the attempt number of the first solved graph.
@@ -746,9 +744,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     volatile LONG EqualBestGraphCount;
 
     //
-    // Each time a graph is solved, the running value of solutions found ratio
-    // is updated (number of solved attempts divided by number of total
-    // attempts).
+    // Updated at registration and worker completion.  Strict losers can
+    // skip registration, so only the final ratio includes every solution.
     //
 
     _Guarded_by_(BestGraphCriticalSection)
@@ -769,6 +766,16 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     _Guarded_by_(BestGraphCriticalSection)
     BEST_GRAPH_INFO BestGraphInfo[MAX_BEST_GRAPH_INFO];
+
+    //
+    // Keep the read-mostly shadow away from the per-solution counters.
+    // Zero geometry means no winner.  Reset both slots on each resize.
+    // During a solve the key and vertex counts are immutable,
+    // and only the winning value changes, monotonically, under the lock.
+    //
+
+    volatile LONGLONG BestGraphShadowGeometry;
+    volatile LONGLONG BestGraphShadowValueBits;
 
     //
     // Handle to a low-memory resource notification event.
@@ -903,7 +910,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
 
     volatile LONG GraphRegisterSolvedTsxStarted;
-    volatile LONG StopRequested;
+    ULONG Padding3;
 
     //
     // N.B. All events are created as named events, using the random object
@@ -925,6 +932,13 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     //
 
     volatile LONGLONG Attempts;
+
+    //
+    // Chm01 reserves projected and retained draws here. Closing
+    // this cursor never puts a sentinel in Attempts.
+    //
+
+    volatile LONGLONG AttemptCursor;
 
     //
     // Used to capture current vs total attempts per second in console output.
@@ -1119,7 +1133,13 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     PTP_WORK FileWork;
 
     volatile LONG GraphRegisterSolvedTsxSuccess;
-    ULONG Padding4;
+
+    //
+    // Keep stop polling away from the frequently updated attempt
+    // counters. The request is sticky until this generation drains.
+    //
+
+    volatile LONG StopRequested;
 
     //
     // The algorithm is responsible for registering an appropriate callback
@@ -1310,8 +1330,95 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     SRWLOCK CommandLineLock;
 
+    //
+    // Accepted draws in a timed, finite search. A failed draw can
+    // still owe its diagnostic counters when the last draw completes.
+    //
+
+    volatile LONGLONG TimedCompletions;
+
 } PERFECT_HASH_CONTEXT;
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
+
+VOID
+PerfectHashContextEndVerifyTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+VOID
+PerfectHashContextCloseAttemptCursor(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+BOOLEAN
+PerfectHashContextExpireSolve(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+VOID
+PerfectHashContextEndSolveTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+FORCEINLINE
+BOOLEAN
+StopSolving(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+#ifdef PH_WINDOWS
+    return (ReadAcquire(&Context->StopRequested) != 0);
+#else
+    return (__atomic_load_n(&Context->StopRequested, __ATOMIC_ACQUIRE) != 0);
+#endif
+}
+
+VOID
+SetStopSolving(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+VOID
+ClearStopSolving(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+FORCEINLINE
+LONGLONG
+PhLoadSolverCounter(
+    _Inout_ volatile LONGLONG *Slot
+    )
+{
+#if defined(PH_WINDOWS) && defined(_WIN64)
+    return ReadAcquire64(Slot);
+#elif defined(PH_WINDOWS)
+    return InterlockedCompareExchange64(Slot, 0, 0);
+#else
+    return __atomic_load_n(Slot, __ATOMIC_ACQUIRE);
+#endif
+}
+
+FORCEINLINE
+VOID
+UpdateRunningSolutionsFoundRatio(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    LONGLONG Attempts;
+    LONGLONG Finished;
+
+    //
+    // Read the numerator first so every solution has a corresponding
+    // attempt.  Count admitted attempts, including work still in flight.
+    //
+
+    Finished = PhLoadSolverCounter(&Context->FinishedCount);
+    Attempts = PhLoadSolverCounter(&Context->Attempts);
+    if (Attempts > 0) {
+        Context->RunningSolutionsFoundRatio =
+            (DOUBLE)Finished / (DOUBLE)Attempts;
+    }
+}
 
 #define TryAcquirePerfectHashContextLockExclusive(Context) \
     TryAcquireSRWLockExclusive(&Context->Lock)
@@ -1406,21 +1513,36 @@ typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
     QueryPerformanceCounter(&Context->Name##StartCounter); \
     Context->Name##StartCycles.QuadPart = CONTEXT_READ_CYCLES()
 
-#define CONTEXT_END_TIMERS(Name)                            \
-    Context->Name##EndCycles.QuadPart = CONTEXT_READ_CYCLES();          \
-    QueryPerformanceCounter(&Context->Name##EndCounter);    \
-    Context->Name##ElapsedCycles.QuadPart = (               \
-        Context->Name##EndCycles.QuadPart -                 \
-        Context->Name##StartCycles.QuadPart                 \
-    );                                                      \
-    Context->Name##ElapsedMicroseconds.QuadPart = (         \
-        Context->Name##EndCounter.QuadPart -                \
-        Context->Name##StartCounter.QuadPart                \
-    );                                                      \
-    Context->Name##ElapsedMicroseconds.QuadPart *= 1000000; \
-    Context->Name##ElapsedMicroseconds.QuadPart /= (        \
-        Context->Frequency.QuadPart                         \
+FORCEINLINE
+ULONGLONG
+PhElapsedMicroseconds(
+    _In_ ULONGLONG Ticks,
+    _In_ ULONGLONG Frequency
     )
+{
+    //
+    // At 1 GHz, scaling the full counter delta wraps in just over
+    // five hours. Only scale the subsecond remainder in ticks.
+    //
+
+    return (Ticks / Frequency) * 1000000ULL +
+           ((Ticks % Frequency) * 1000000ULL) / Frequency;
+}
+
+#define CONTEXT_CAPTURE_TIMERS(Name)                                  \
+    Context->Name##EndCycles.QuadPart = CONTEXT_READ_CYCLES();        \
+    QueryPerformanceCounter(&Context->Name##EndCounter);              \
+    Context->Name##ElapsedCycles.QuadPart = (                         \
+        Context->Name##EndCycles.QuadPart -                           \
+        Context->Name##StartCycles.QuadPart                           \
+    );                                                                \
+    Context->Name##ElapsedMicroseconds.QuadPart = PhElapsedMicroseconds( \
+        (ULONGLONG)(Context->Name##EndCounter.QuadPart -              \
+                    Context->Name##StartCounter.QuadPart),            \
+        (ULONGLONG)Context->Frequency.QuadPart                        \
+    )
+
+#define CONTEXT_END_TIMERS(Name) PerfectHashContextEnd##Name##Timers(Context)
 
 #define CONTEXT_SAVE_TIMERS_TO_TABLE_INFO_ON_DISK(Name) \
     TableInfoOnDisk->Name##Cycles.QuadPart = (          \
@@ -1626,9 +1748,186 @@ PhProjectedChm01Concurrency(
 }
 
 //
-// Reserve a projected Chm01 attempt, or return zero to retire this
+// A small key set can disable FindBestGraph while leaving a fixed
+// budget or solution target in effect.  Both modes retain a winner
+// and must let admitted Chm01 draws drain before finalizing a budget.
+//
+
+FORCEINLINE
+BOOLEAN
+GraphRetainsCpuWinner(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    return (Context->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            !FirstSolvedGraphWins(Context));
+}
+
+FORCEINLINE
+BOOLEAN
+GraphHasSolutionLimit(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    //
+    // A fixed budget overrides the solution count only in ranked
+    // searches. Both NoBestCoverage paths stop at the requested
+    // solution count even when given a fixed budget.
+    //
+
+    return (Context->TargetNumberOfSolutions &&
+            (!Context->FixedAttempts || !FindBestMemoryCoverage(Context)) &&
+            GraphRetainsCpuWinner(Context));
+}
+
+#ifndef __CUDA_ARCH__
+
+FORCEINLINE
+LONGLONG
+PhCompareExchangeAttempt(
+    _Inout_ volatile LONGLONG *Slot,
+    _In_ LONGLONG Desired,
+    _In_ LONGLONG Previous
+    )
+{
+#ifdef PH_WINDOWS
+    return InterlockedCompareExchange64(Slot, Desired, Previous);
+#else
+    __atomic_compare_exchange_n(Slot,
+                                 &Previous,
+                                 Desired,
+                                 FALSE,
+                                 __ATOMIC_ACQ_REL,
+                                 __ATOMIC_ACQUIRE);
+    return Previous;
+#endif
+}
+
+//
+// A worker can be preempted immediately after reserving an ordinal.
+// Publish the high-water mark before starting that draw. A later
+// worker or the closing thread may already have published it.
+//
+
+FORCEINLINE
+VOID
+PhPublishAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ LONGLONG Attempt
+    )
+{
+    LONGLONG Previous;
+
+    Previous = Attempt - 1;
+    do {
+        LONGLONG Observed;
+
+        Observed = PhCompareExchangeAttempt(&Context->Attempts,
+                                            Attempt,
+                                            Previous);
+        if (Observed == Previous) {
+            break;
+        }
+        Previous = Observed;
+    } while (Previous < Attempt);
+}
+
+//
+// Reserve a projected or best-graph Chm01 attempt, or retire this
 // worker. Reaching a budget stops admission only. A peer may still
 // publish a solution and continue a fixed or best-graph search.
+//
+
+FORCEINLINE
+ULONGLONG
+PhTryReserveProjectedAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _Out_ PBOOLEAN Expired
+    )
+{
+    ULONG Limit;
+    LONGLONG Previous;
+    LONGLONG Finished;
+    ULONGLONG Attempt;
+
+    *Expired = FALSE;
+
+    Limit = (Context->FixedAttempts ?
+             Context->FixedAttempts : Context->MaxAttempts);
+
+    //
+    // The cursor orders admission with the stop or timer end. Closing
+    // it invalidates a pending compare-exchange. Never retract a draw
+    // that another worker may already have passed.
+    //
+
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+        LONGLONG Observed;
+
+        Previous = PhLoadSolverCounter(&Context->AttemptCursor);
+        while (Previous >= 0 && (!Limit || Previous < Limit)) {
+            if (StopSolving(Context)) {
+                break;
+            }
+            if (Context->SolveDeadlineMilliseconds &&
+                GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+
+                //
+                // A peer may have closed the cursor or reserved the
+                // last draw while we were sampling the clock.
+                //
+
+                Observed = PhLoadSolverCounter(&Context->AttemptCursor);
+                if (Observed != Previous) {
+                    Previous = Observed;
+                    continue;
+                }
+                *Expired = TRUE;
+                break;
+            }
+            if (Previous >= Context->ResizeTableThreshold &&
+                !PhLoadSolverCounter(&Context->FinishedCount)) {
+                break;
+            }
+            Observed = PhCompareExchangeAttempt(&Context->AttemptCursor,
+                                                Previous + 1,
+                                                Previous);
+            if (Observed == Previous) {
+                PhPublishAttempt(Context, Previous + 1);
+                return (ULONGLONG)Previous + 1;
+            }
+            Previous = Observed;
+        }
+        return 0;
+    }
+
+    //
+    // Standalone callers without a Chm01 generation use Attempts
+    // directly. They do not initialize a separate cursor.
+    //
+
+    EnterCriticalSection(&Context->SolveLimitCriticalSection);
+    Previous = PhLoadSolverCounter(&Context->Attempts);
+    Finished = PhLoadSolverCounter(&Context->FinishedCount);
+    if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
+        (Limit && Previous >= Limit)) {
+        Attempt = 0;
+    } else if (Context->SolveDeadlineMilliseconds &&
+               GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+        *Expired = TRUE;
+        Attempt = 0;
+    } else if (!Finished && Previous >= Context->ResizeTableThreshold) {
+        Attempt = 0;
+    } else {
+        Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
+    }
+    LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+    return Attempt;
+}
+
+//
+// The reservation-only interface also serves shared-library clients.
+// Only the solver publishes the stop and timeout event.
 //
 
 FORCEINLINE
@@ -1637,49 +1936,17 @@ PhReserveProjectedAttempt(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    LONGLONG Previous;
-    LONGLONG Finished;
+    BOOLEAN Expired;
 
-    for (;;) {
-#ifdef PH_WINDOWS
-        Previous = InterlockedCompareExchange64(&Context->Attempts, 0, 0);
-#else
-        Previous = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
-#endif
-        if ((Context->FixedAttempts && Previous >= Context->FixedAttempts) ||
-            (Context->MaxAttempts && Previous >= Context->MaxAttempts)) {
-            return 0;
-        }
-        if (Previous >= Context->ResizeTableThreshold) {
-#ifdef PH_WINDOWS
-            Finished = InterlockedCompareExchange64(&Context->FinishedCount,
-                                                     0,
-                                                     0);
-#else
-            Finished = __atomic_load_n(&Context->FinishedCount,
-                                       __ATOMIC_RELAXED);
-#endif
-            if (!Finished) {
-                return 0;
-            }
-        }
-
-#ifdef PH_WINDOWS
-        if (InterlockedCompareExchange64(&Context->Attempts,
-                                         Previous + 1,
-                                         Previous) == Previous) {
-#else
-        if (__atomic_compare_exchange_n(&Context->Attempts,
-                                        &Previous,
-                                        Previous + 1,
-                                        FALSE,
-                                        __ATOMIC_RELAXED,
-                                        __ATOMIC_RELAXED)) {
-#endif
-            return (ULONGLONG)Previous + 1;
-        }
-    }
+    return PhTryReserveProjectedAttempt(Context, &Expired);
 }
+
+ULONGLONG
+GraphReserveAttempt(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    );
+
+#endif // !__CUDA_ARCH__
 
 BOOLEAN
 PhFinishProjectedAttempts(

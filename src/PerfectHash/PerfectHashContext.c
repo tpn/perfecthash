@@ -216,6 +216,348 @@ PerfectHashContextSaveCommandLine(
     return PH_E_CONTEXT_LOCKED;
 }
 
+static
+VOID
+PerfectHashContextResetBestGraph(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+/*++
+
+Routine Description:
+
+    Discard results belonging to the previous geometry.  A user can
+    request a resize after a promotion.  The coordinator drains workers
+    before reusing the winner as an ordinary graph in the new search.
+
+--*/
+{
+    _Benign_race_begin_
+    Context->State.FixedAttemptsReached = FALSE;
+    Context->State.MaxAttemptsReached = FALSE;
+    Context->State.UserRequestedResize = FALSE;
+    Context->State.BestCoverageTargetValueFound = FALSE;
+    Context->State.RankingStopped = FALSE;
+    Context->MostRecentSolvedAttempt = 0;
+    Context->BaselineAttempts = 0;
+    Context->BaselineFileTime.AsULongLong = 0;
+    Context->BestGraphShadowGeometry = 0;
+    Context->BestGraphShadowValueBits = 0;
+    Context->BestGraph = NULL;
+    Context->SpareGraph = NULL;
+    Context->SolvedContext = NULL;
+    Context->FinishedCount = 0;
+    Context->NewBestGraphCount = 0;
+    Context->EqualBestGraphCount = 0;
+    Context->CurrentBestGraphEqualCount = 0;
+    Context->FirstAttemptSolved = 0;
+    Context->RunningSolutionsFoundRatio = 0.0;
+    ZeroArrayInline(Context->BestGraphInfo);
+    _Benign_race_end_
+}
+
+static
+BOOLEAN
+PerfectHashContextBudgetComplete(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    ULONG Limit;
+    LONGLONG Attempts;
+    LONGLONG Finished;
+    LONGLONG Failed;
+
+    //
+    // The caller excludes the last timed completion. Reservations
+    // alone are insufficient. Count only draws accepted by GraphSolve.
+    // An unsolved resize still has priority over an equal attempt limit.
+    //
+
+    Limit = (Context->FixedAttempts ?
+             Context->FixedAttempts : Context->MaxAttempts);
+    Attempts = PhLoadSolverCounter(&Context->Attempts);
+    Finished = PhLoadSolverCounter(&Context->FinishedCount);
+    Failed = PhLoadSolverCounter(&Context->FailedAttempts);
+    return (Limit && Attempts == Limit &&
+            (Attempts - Failed == Finished ||
+             PhLoadSolverCounter(&Context->TimedCompletions) == Limit) &&
+            (Finished || Attempts != Context->ResizeTableThreshold));
+}
+
+VOID
+PerfectHashContextCloseAttemptCursor(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    LONGLONG Last;
+
+    //
+    // Invalidate pending reservations and publish any ordinal whose
+    // owner paused after reserving it. Only a drained generation can
+    // reopen admission.
+    //
+
+#ifdef PH_WINDOWS
+    Last = InterlockedExchange64(&Context->AttemptCursor, -1);
+#else
+    Last = __atomic_exchange_n(&Context->AttemptCursor, -1, __ATOMIC_ACQ_REL);
+#endif
+    if (Last > 0) {
+        PhPublishAttempt(Context, Last);
+    }
+}
+
+static
+BOOLEAN
+PerfectHashContextFinishSearch(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ BOOLEAN RequestStop,
+    _In_ BOOLEAN Expired
+    )
+/*++
+
+Routine Description:
+
+    Coordinate the first stop request and elapsed time with admission.
+    A console finish can cancel queued workers.  The deadline can also
+    be detected by a worker before a timer callback starts.  Preserve
+    the first timestamp, even when these paths overlap.
+
+--*/
+{
+    BOOLEAN LastCallback;
+    BOOLEAN DeferTimer = FALSE;
+
+    //
+    // Standalone graph registration has no live solve, admission lock
+    // or timer.  Setup can also fail before the timers start.  Both
+    // coordinators start the timer before submitting solver work.
+    //
+
+    if (!Context->SolveStartCounter.QuadPart) {
+        if (RequestStop) {
+            InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
+        }
+        return FALSE;
+    }
+
+    EnterCriticalSection(&Context->SolveLimitCriticalSection);
+
+    //
+    // A resize ends only this generation. The timer remains live
+    // through the drain, including at the last allowed resize.
+    //
+
+    LastCallback = (RequestStop && !Expired &&
+                    !InterlockedCompareExchange(&Context->RemainingSolverLoops,
+                                                0,
+                                                0));
+    if ((Expired || (RequestStop && Context->SolveDeadlineMilliseconds)) &&
+        GraphRetainsCpuWinner(Context) &&
+        !Context->State.UserRequestedResize &&
+        WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
+            WAIT_TIMEOUT) {
+        BOOLEAN Complete;
+        BOOLEAN LateTimeout;
+        BOOLEAN SolutionLimitReached;
+
+        SolutionLimitReached = (
+            GraphHasSolutionLimit(Context) &&
+            Context->FinishedCount >= Context->TargetNumberOfSolutions
+        );
+        Complete = (SolutionLimitReached ||
+                    PerfectHashContextBudgetComplete(Context));
+        if (Expired && (Complete || Context->SolveEndCounter.QuadPart)) {
+            LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+            return FALSE;
+        }
+
+        //
+        // A late callback may skip GraphEnterSolvingLoop entirely.
+        // Both coordinators stop after the last callback decrements
+        // RemainingSolverLoops. Recover a completed budget here even
+        // if the compatibility worker correctly omitted the timeout
+        // signal. A Windows callback can set that event directly.
+        // Preserve a prior stop for a solution or coverage target
+        // reached on the last draw, just as in an untimed search.
+        //
+
+        LateTimeout = (Complete &&
+                       WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
+                                           0) == WAIT_OBJECT_0);
+
+        //
+        // Acceptance precedes assignment. Close admission immediately,
+        // but leave the clock running until the winner is ready.
+        // An explicit console finish is different. The coordinator
+        // repeats the stop after shutdown and can then cancel queued
+        // callbacks, so this may be the final stop request.
+        //
+
+        DeferTimer = (LateTimeout && !LastCallback &&
+                      WaitForSingleObject(Context->ShutdownEvent, 0) !=
+                          WAIT_OBJECT_0);
+
+        //
+        // On failure Chm01 checks the clock again after the workers
+        // drain. Retire the deadline only for a completed, unsolved
+        // budget. A pending resize still needs the original deadline.
+        //
+
+        if (LastCallback && Complete && !Context->FinishedCount) {
+            Context->SolveDeadlineMilliseconds = 0;
+        }
+
+        if (LastCallback && Complete &&
+            (!StopSolving(Context) || LateTimeout)) {
+            if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {
+                LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+                SYS_ERROR(ResetEvent);
+                PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+            }
+
+            //
+            // The raw timeout event can arrive after a winning
+            // registration requested the stop. Clear that stale
+            // event without changing the reason for completion.
+            //
+
+            if (!Context->State.RankingStopped && !SolutionLimitReached) {
+                if (Context->FixedAttempts) {
+                    Context->State.FixedAttemptsReached = TRUE;
+                } else {
+                    Context->State.MaxAttemptsReached = TRUE;
+                }
+            }
+        }
+    }
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+        PerfectHashContextCloseAttemptCursor(Context);
+    }
+
+    //
+    // The console checks the stop flag as soon as the timeout wakes it.
+    //
+
+    if (RequestStop) {
+        InterlockedCompareExchange(&Context->StopRequested, TRUE, FALSE);
+    }
+    if (Expired && !SetEvent(Context->SolveTimeoutExpiredEvent)) {
+        LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+        SYS_ERROR(SetEvent);
+        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+    }
+
+    if (!DeferTimer &&
+        (!RequestStop || Expired || !FirstSolvedGraphWins(Context)) &&
+        Context->Frequency.QuadPart &&
+        !Context->SolveEndCounter.QuadPart) {
+        CONTEXT_CAPTURE_TIMERS(Solve);
+    }
+    LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+
+    //
+    // Both Windows coordinators call here after waking and before
+    // checking for a resize.  Success may have woken them between
+    // the console publishing its request and signaling the event.
+    // Repeat the signal even on a repeated stop.  The manual-reset
+    // event stays set until the coordinator drains the callbacks.
+    //
+
+    if (RequestStop && Context->State.UserRequestedResize &&
+        Context->TryLargerTableSizeEvent &&
+        !SetEvent(Context->TryLargerTableSizeEvent)) {
+        SYS_ERROR(SetEvent);
+        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+    }
+    return TRUE;
+}
+
+VOID
+PerfectHashContextEndVerifyTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    CONTEXT_CAPTURE_TIMERS(Verify);
+}
+
+VOID
+PerfectHashContextEndSolveTimers(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PerfectHashContextFinishSearch(Context, FALSE, FALSE);
+}
+
+VOID
+SetStopSolving(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PerfectHashContextFinishSearch(Context, TRUE, FALSE);
+}
+
+BOOLEAN
+PerfectHashContextExpireSolve(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    return PerfectHashContextFinishSearch(Context, TRUE, TRUE);
+}
+
+VOID
+ClearStopSolving(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+/*++
+
+Routine Description:
+
+    Both Chm01 coordinators clear the stop flag after draining the last
+    generation and before submitting console or solver work.  Clear the
+    old winner here so even the first console refresh sees new counters.
+
+--*/
+{
+    //
+    // Retained unranked winners use the same publication word for
+    // Chm01 and Chm02.  No callbacks are active at this point.
+    //
+
+    Context->BestGraphShadowGeometry = 0;
+    Context->SolveEndCounter.QuadPart = 0;
+    Context->SolveEndCycles.QuadPart = 0;
+    Context->SolveElapsedMicroseconds.QuadPart = 0;
+    Context->SolveElapsedCycles.QuadPart = 0;
+
+    if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+        PPERFECT_HASH_TABLE Table;
+
+        Table = Context->Table;
+        if (Context->NumberOfTableResizeEvents) {
+
+            //
+            // A completion callback may have copied coverage during a
+            // manual resize.  The table allocates the larger 16-bit
+            // structure for either width.
+            //
+
+            if (Context->FinishedCount && Table && Table->Coverage16) {
+                Table->State.CoverageUsesAssigned16 = FALSE;
+                ZeroStructPointerInline(Table->Coverage16);
+            }
+            PerfectHashContextResetBestGraph(Context);
+        }
+        _Benign_race_begin_
+        Context->AttemptCursor = Context->Attempts;
+        Context->TimedCompletions = 0;
+        Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
+        Context->WaitingBestGraphWorkers = 0;
+        _Benign_race_end_
+    }
+
+    Context->StopRequested = FALSE;
+}
+
 //
 // Main context creation routine.
 //
@@ -324,9 +666,9 @@ Return Value:
     }
 
     //
-    // Rundown can follow any failure from this point on. Initialize the
-    // lock before creating the lists and publish the allocator only once
-    // the critical section is ready to be deleted.
+    // Rundown can follow any failure from this point on. Initialize both
+    // locks before creating the lists and publish the allocator only once
+    // both critical sections are ready to be deleted.
     //
 
     if (!InitializeCriticalSectionAndSpinCount(
@@ -337,11 +679,21 @@ Return Value:
         goto Error;
     }
 
+    if (!InitializeCriticalSectionAndSpinCount(
+            &Context->SolveLimitCriticalSection,
+            BEST_GRAPH_CS_SPINCOUNT)) {
+        DeleteCriticalSection(&Context->BestGraphCriticalSection);
+        RELEASE(Allocator);
+        Result = PH_E_SYSTEM_CALL_FAILED;
+        goto Error;
+    }
+
     Context->Allocator = Allocator;
     Context->SizeOfStruct = sizeof(*Context);
     Context->State.AsULong = 0;
     ClearStopSolving(Context);
     Context->Flags.AsULong = 0;
+    PerfectHashContextResetBestGraph(Context);
 
     //
     // Create guarded lists.
@@ -1200,6 +1552,7 @@ Return Value:
 
     CONTEXT_FILE_WORK_TABLE_ENTRY(EXPAND_AS_RELEASE);
 
+    DeleteCriticalSection(&Context->SolveLimitCriticalSection);
     DeleteCriticalSection(&Context->BestGraphCriticalSection);
 
     RELEASE(Context->MainWorkList);
@@ -1242,13 +1595,9 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
-
     if (!ARGUMENT_PRESENT(Context)) {
         return E_POINTER;
     }
-
-    Rtl = Context->Rtl;
 
     Context->AlgorithmId = PerfectHashNullAlgorithmId;
     Context->HashFunctionId = PerfectHashNullHashFunctionId;
@@ -1256,16 +1605,16 @@ Return Value:
 
     Context->AlgorithmContext = NULL;
     Context->HashFunctionContext = NULL;
-    Context->SolvedContext = NULL;
 
     Context->Attempts = 0;
+    Context->AttemptCursor = 0;
+    Context->TimedCompletions = 0;
     Context->MinAttempts = 0;
     Context->MaxAttempts = 0;
     Context->ResizeLimit = 0;
     Context->InitialTableSize = 0;
     Context->StartMilliseconds = 0;
     Context->ResizeTableThreshold = 0;
-    Context->MostRecentSolvedAttempt = 0;
     Context->TargetNumberOfSolutions = 0;
     Context->HighestDeletedEdgesCount = 0;
     Context->NumberOfTableResizeEvents = 0;
@@ -1287,10 +1636,6 @@ Return Value:
     Context->VerifyElapsedMicroseconds.QuadPart = 0;
 
     Context->FailedAttempts = 0;
-    Context->FinishedCount = 0;
-
-    Context->BaselineAttempts = 0;
-    Context->BaselineFileTime.AsULongLong = 0;
 
     Context->GraphRegisterSolvedTsxStarted = 0;
     Context->GraphRegisterSolvedTsxSuccess = 0;
@@ -1299,16 +1644,14 @@ Return Value:
 
     Context->ActiveSolvingLoops = 0;
     Context->RemainingSolverLoops = 0;
+    Context->StopRequested = FALSE;
     Context->GraphMemoryFailures = 0;
     Context->Chm02WorkerError = S_OK;
     Context->LowMemoryObserved = 0;
     Context->State.AllGraphsFailedMemoryAllocation = FALSE;
     Context->State.SolveTimeoutExpired = FALSE;
-    Context->State.FixedAttemptsReached = FALSE;
-    Context->State.MaxAttemptsReached = FALSE;
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
-    Context->State.BestCoverageTargetValueFound = FALSE;
     Context->BestCoverageType = BestCoverageTypeNullId;
     Context->BestCoverageAttempts = 0;
     Context->BestCoverageTargetValue.AsULongLong = 0;
@@ -1335,19 +1678,7 @@ Return Value:
     Context->Seed3Byte1MaskCounts = NULL;
     Context->Seed3Byte2MaskCounts = NULL;
 
-    //
-    // Suppress concurrency warnings.
-    //
-
-    _Benign_race_begin_
-    Context->BestGraph = NULL;
-    Context->SpareGraph = NULL;
-    Context->NewBestGraphCount = 0;
-    Context->FirstAttemptSolved = 0;
-    Context->EqualBestGraphCount = 0;
-    Context->RunningSolutionsFoundRatio = 0.0;
-    ZeroArray(Context->BestGraphInfo);
-    _Benign_race_end_
+    PerfectHashContextResetBestGraph(Context);
 
     return S_OK;
 }
@@ -1522,16 +1853,9 @@ Return Value:
 
     Context = (PPERFECT_HASH_CONTEXT)Ctx;
 
-    CONTEXT_END_TIMERS(Solve);
-    //
-    // Publish the deadline before asking the workers to stop.
-    //
-    if (!SetEvent(Context->SolveTimeoutExpiredEvent)) {
-        SYS_ERROR(SetEvent);
-        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
+    if (PerfectHashContextExpireSolve(Context)) {
+        SubmitThreadpoolWork(Context->FinishedWork);
     }
-    SetStopSolving(Context);
-    SubmitThreadpoolWork(Context->FinishedWork);
 
     return;
 }
@@ -1661,6 +1985,16 @@ Return Value:
     WaitForThreadpoolWorkCallbacks(Context->MainWork, CancelPending);
 
     //
+    // A ranking stop can cancel queued callbacks, so the last active
+    // worker may never see RemainingSolverLoops reach zero. Finish
+    // any deferred timer now that all assignments have completed.
+    //
+
+    if (Context->SolveDeadlineMilliseconds && GraphRetainsCpuWinner(Context)) {
+        PerfectHashContextEndSolveTimers(Context);
+    }
+
+    //
     // Chm02 reserves a solution number before GPU assignment. A worker
     // failure may leave a positive count without a graph to publish.
     //
@@ -1680,6 +2014,7 @@ Return Value:
         //
 
         EnterCriticalSection(&Context->BestGraphCriticalSection);
+        UpdateRunningSolutionsFoundRatio(Context);
 
         if (Context->BestGraph) {
 
