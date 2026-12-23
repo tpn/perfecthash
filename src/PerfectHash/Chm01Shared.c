@@ -212,7 +212,7 @@ PhChm01ResizeFastRangeBanks(
     _In_ ULONG Count
     )
 {
-    BOOLEAN Skew = Table->State.UsingCacheSkew;
+    BOOLEAN Skew = (Table->State.UsingCacheSkew != FALSE);
     BOOLEAN Assigned16 = PhChm01FastRangeAssigned16(Table);
     ULONG Index;
 

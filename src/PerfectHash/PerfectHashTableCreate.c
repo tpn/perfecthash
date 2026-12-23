@@ -723,7 +723,7 @@ Return Value:
             PPERFECT_HASH_TABLE_CREATE_PARAMETER Param =
                 &TableCreateParameters->Params[ParameterIndex];
 
-            switch (Param->Id) {
+            switch ((ULONG)Param->Id) {
                 case TableCreateParameterFastRangeBank1RatioId:
                 case TableCreateParameterFastRangeBank2RatioId:
                     if (!(Param->AsDouble > 0.0 &&
@@ -1126,7 +1126,7 @@ Return Value:
     // Dispatch remaining creation work to the algorithm-specific routine.
     //
 
-    Table->State.UsingCacheSkew = TableCreateFlags.UseCacheSkew;
+    Table->State.UsingCacheSkew = (TableCreateFlags.UseCacheSkew != FALSE);
     Table->State.UsingAsymmetricBipartite = FALSE;
     if (TableCreateFlags.UseFastRange) {
         Result = PhChm01InitializeFastRangeBanks(Table, &Banks);
