@@ -76,67 +76,6 @@ typedef union _PERFECT_HASH_KEYS_STATE {
 C_ASSERT(sizeof(PERFECT_HASH_KEYS_STATE) == sizeof(ULONG));
 typedef PERFECT_HASH_KEYS_STATE *PPERFECT_HASH_KEYS_STATE;
 
-#ifndef PH_CUDA
-
-//
-// Odd multipliers permute keys with the same number of trailing
-// zeros. A complete class gives both legs the same vertex set under
-// a common shift, so the graph has at most as many vertices as edges.
-// The smallest classes are the high bit and the pair at one and three
-// quarters of the key domain. Repeated inputs to a multiplier also
-// count as separate edges and cannot increase the vertex bound.
-//
-
-static
-inline
-BOOLEAN
-PhSaturatesOrbit(
-    _In_ ULONGLONG Key,
-    _In_ ULONG HighBit,
-    _Inout_updates_(HighBit + 1) PULONG Counts
-    )
-{
-    ULONG Zeros;
-
-    if (!Key) {
-        return FALSE;
-    }
-    Zeros = PhTrailingZeros64NonZero(Key);
-    return (++Counts[Zeros] == (1ULL << (HighBit - Zeros)));
-}
-
-//
-// Each set bit identifies a complete class by its lowest set bit.
-// The lowest bit of the mask identifies the largest complete class.
-//
-
-static
-inline
-ULONGLONG
-PhCompleteOrbitMask(
-    _In_ const VOID *Array,
-    _In_ ULONGLONG Count,
-    _In_ BOOLEAN Native
-    )
-{
-    ULONGLONG Index;
-    ULONG Counts[64] = { 0 };
-    ULONG HighBit = Native ? 63 : 31;
-    ULONGLONG Mask = 0;
-    ULONGLONG Key;
-
-    for (Index = 0; Index < Count; Index++) {
-        Key = Native ? ((const ULONGLONG *)Array)[Index] :
-                       ((const ULONG *)Array)[Index];
-        if (PhSaturatesOrbit(Key, HighBit, Counts)) {
-            Mask |= Key & (0ULL - Key);
-        }
-    }
-    return Mask;
-}
-
-#endif // PH_CUDA
-
 #define IsLoadedKeys(Keys) ((Keys)->State.Loaded == TRUE)
 #define SkipKeysVerification(Keys) \
     ((Keys)->LoadFlags.SkipKeysVerification == TRUE)

@@ -64,14 +64,13 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 //
 
 //
-// Preserve the legacy graph choice for verified binary files and
-// online input. New projections and decoded file inputs can require
-// disjoint banks for zero or for pinned seeds that force a cycle.
+// Bound pinned searches on decoded, native and unchecked file keys.
+// Preserve the existing policy for projections of verified inputs.
 //
 
 static
 BOOLEAN
-PhNeedsCycleCheck(
+PhUsesBoundedSeedSearch(
     _In_ PPERFECT_HASH_KEYS Keys
     )
 {
@@ -173,516 +172,6 @@ PhWeightedSeedByte(
 }
 
 //
-// Multiplication preserves all zero bits below a key's lowest set
-// bit. An odd multiplier also preserves that set bit. Move the mask
-// down one bit for odd products so a single comparison with the
-// lowest bit detects when all selected bits are fixed.
-//
-
-static
-ULONGLONG
-PhVariableProductBits(
-    _In_ ULONG Mask,
-    _In_ ULONG Shift,
-    _In_ BOOLEAN Rotate,
-    _In_ BOOLEAN Native,
-    _In_ BOOLEAN Odd
-    )
-{
-    ULONGLONG Bits;
-
-    //
-    // Trace the selected vertex bits back to the product, before
-    // rotating it right or shifting it down to the vertex mask.
-    //
-
-    if (Rotate) {
-        Bits = Shift ? RotateLeft32(Mask, Shift) : Mask;
-    } else {
-        Bits = (ULONGLONG)(Mask << Shift);
-    }
-    if (Native) {
-        Bits <<= 32;
-    }
-    return Odd ? Bits >> 1 : Bits;
-}
-
-//
-// A vertex interval spans at most half the word. If two products
-// select the same vertex, their difference is the shorter signed
-// step modulo 2^32. The sum of 32 such steps fits in a LONGLONG.
-//
-
-static
-LONGLONG
-PhProductStep(
-    _In_ ULONG Change,
-    _In_ ULONG Final
-    )
-{
-    ULONG Step = Change * Final;
-
-    return (Step & 0x80000000u) ? -(LONGLONG)(0u - Step) : (LONGLONG)Step;
-}
-
-//
-// Classify keys by their lowest set bit. All higher product bits are
-// free. The lowest bit is fixed for normalized (odd) multipliers.
-// Find the range of the final product by switching on free bits from
-// low to high. Every partial choice is itself a possible product.
-//
-
-static
-ULONG
-PhVariableKeyClasses(
-    _In_ ULONG Final,
-    _In_ ULONG Count,
-    _In_ ULONG VertexShift,
-    _In_ BOOLEAN XorShift,
-    _In_ BOOLEAN NormalizedOnly
-    )
-{
-    ULONG Bit;
-    ULONG Classes = 0;
-
-    if (!Final || (XorShift && !Count)) {
-        return 0;
-    }
-    for (Bit = 1; Bit; Bit <<= 1) {
-        ULONG Fixed = NormalizedOnly ? Bit : 0;
-        ULONG Variable = 0u - Bit;
-        LONGLONG Minimum;
-        LONGLONG Maximum;
-
-        if (NormalizedOnly) {
-            Variable <<= 1;
-        }
-        if (XorShift) {
-            Fixed ^= Fixed >> Count;
-        } else {
-            Fixed = RotateRight32(Fixed, Count);
-            Variable = RotateRight32(Variable, Count);
-        }
-
-        Minimum = Fixed * Final;
-        Maximum = Minimum;
-        while (Variable) {
-            ULONG Current = Variable & (0u - Variable);
-            ULONG Copy = XorShift ? Current >> Count : 0;
-            ULONG Change = (Fixed ^ Current ^ Copy) - Fixed;
-            LONGLONG Step = PhProductStep(Change, Final);
-            LONGLONG OnMin = Minimum + Step;
-            LONGLONG OnMax = Maximum + Step;
-
-            //
-            // Rotated bits vary independently. With XOR, setting the
-            // next bit Count places above Current also flips Current.
-            // Track both ranges, with Current clear and set, until
-            // the chain ends. Each free bit is visited exactly once.
-            //
-
-            Variable ^= Current;
-            while (XorShift && (Current << Count) != 0) {
-                ULONG Next = Current << Count;
-                LONGLONG Add = PhProductStep(Next + Current, Final);
-                LONGLONG Subtract = PhProductStep(Next - Current, Final);
-                LONGLONG Low = min(Minimum + Add, OnMin + Subtract);
-                LONGLONG High = max(Maximum + Add, OnMax + Subtract);
-
-                Minimum = min(Minimum, OnMin);
-                Maximum = max(Maximum, OnMax);
-                OnMin = Low;
-                OnMax = High;
-                Current = Next;
-                Variable ^= Current;
-            }
-            Minimum = min(Minimum, OnMin);
-            Maximum = max(Maximum, OnMax);
-            if (Minimum < 0 ||
-                (Minimum >> VertexShift) != (Maximum >> VertexShift)) {
-                Classes |= Bit;
-                break;
-            }
-        }
-    }
-    return Classes;
-}
-
-//
-// Keep a disjoint set for the vertices fixed by the seed overrides.
-// A cycle in the largest reachable graph survives at smaller sizes
-// as a cycle, parallel edges or a self-loop. Index only the endpoints
-// touched by this trial. The shift pair identifies the trial, so a new
-// pair does not require clearing the array.
-//
-
-#define MAX_PINNED_VERTEX_BYTES (64u * 1024u * 1024u)
-
-typedef struct _PINNED_VERTEX {
-    ULONG Trial;
-    ULONG Vertex;
-    ULONG Parent;
-} PINNED_VERTEX, *PPINNED_VERTEX;
-
-static
-ULONG
-PhPinnedVertexRoot(
-    _Inout_updates_(Capacity) PPINNED_VERTEX Nodes,
-    _In_ ULONG Capacity,
-    _In_ ULONG Trial,
-    _In_ ULONG Vertex,
-    _Inout_opt_ PULONG Occupied
-    )
-{
-    ULONG Slot;
-    ULONG Parent;
-
-    Slot = PhFastRange32(Vertex * 0x9e3779b9u, Capacity);
-    while (Nodes[Slot].Trial == Trial) {
-        if (Nodes[Slot].Vertex == Vertex) {
-            while (Nodes[Slot].Parent != Slot) {
-                Parent = Nodes[Slot].Parent;
-                Slot = Nodes[Slot].Parent = Nodes[Parent].Parent;
-            }
-            return Slot;
-        }
-        if (++Slot == Capacity) {
-            Slot = 0;
-        }
-    }
-
-    if (Occupied) {
-        (*Occupied)++;
-    }
-    Nodes[Slot].Trial = Trial;
-    Nodes[Slot].Vertex = Vertex;
-    Nodes[Slot].Parent = Slot;
-    return Slot;
-}
-
-//
-// On a complete class of N keys, multiplying all inputs by an odd
-// value only reorders them. Fix one leg and try the N possible odd
-// factors on the free leg to cover all relative pairings. Bound the
-// quadratic scan at 64 keys. For larger classes use the linear bound
-// on distinct vertices, which is independent of the pairing.
-//
-
-#define MAX_EXACT_CLASS_SIZE 64u
-
-static
-BOOLEAN
-PhClassMayPeel(
-    _Inout_updates_(Capacity) PPINNED_VERTEX Nodes,
-    _In_ ULONG Capacity,
-    _Inout_ PULONG Tag,
-    _In_ ULONG Zeros,
-    _In_ PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash,
-    _Inout_updates_(5) PULONG Probe,
-    _In_ ULONG FreeLeg,
-    _Inout_ PULONGLONG Remaining,
-    _In_ BOOLEAN Split
-    )
-{
-    ULONG Size = 0x80000000u >> Zeros;
-    ULONG Multiplier = Probe[FreeLeg];
-    BOOLEAN Exact = Size <= MAX_EXACT_CLASS_SIZE;
-    ULONG Choices = Exact ? Size : 1;
-    ULONG Choice;
-
-    for (Choice = 0; Choice < Choices; Choice++) {
-        ULONG Occupied = 0;
-        ULONG Index;
-
-        if (*Remaining < Size) {
-            *Remaining = 0;
-            return TRUE;
-        }
-        *Remaining -= Size;
-        *Tag += 32 * 32;
-        Probe[FreeLeg] = Multiplier * (2u * Choice + 1u);
-        for (Index = 0; Index < Size; Index++) {
-            ULONG Key = ((2u * Index) + 1u) << Zeros;
-            ULARGE_INTEGER Pair;
-            ULONG A;
-            ULONG B;
-
-            Pair.QuadPart = Hash(Key, Probe, ~0u);
-            if (Split) {
-                Pair.HighPart |= 0x80000000u;
-            }
-            A = PhPinnedVertexRoot(Nodes, Capacity, *Tag, Pair.LowPart,
-                                   &Occupied);
-            B = PhPinnedVertexRoot(Nodes, Capacity, *Tag, Pair.HighPart,
-                                   &Occupied);
-            if (!Exact) {
-                if (Occupied > Size) {
-                    return TRUE;
-                }
-            } else if (A == B) {
-                break;
-            } else {
-                Nodes[A].Parent = B;
-            }
-        }
-        if (Exact && Index == Size) {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-//
-// An odd factor permutes the whole input class. A factor with S
-// trailing zeros visits the same set as 2^S, including the zero
-// product once S reaches the remaining word width. Test each set
-// once. Two even factors always collapse a top-bit pair.
-//
-// Reserve trial numbers 1 through 1024 for the fixed-edge scans.
-// Each class and multiplier choice uses a fresh tag above them.
-//
-
-static
-BOOLEAN
-PhClassForcesCycle(
-    _Inout_updates_(Capacity) PPINNED_VERTEX Nodes,
-    _In_ ULONG Capacity,
-    _In_ ULONG Trial,
-    _In_ ULONG Classes,
-    _In_ PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash,
-    _In_reads_(5) PULONG Seeds,
-    _In_ ULONG FreeLeg,
-    _In_ BOOLEAN FirstMayBeEven,
-    _In_ BOOLEAN SecondMayBeEven,
-    _Inout_ PULONGLONG Remaining,
-    _In_ BOOLEAN Split
-    )
-{
-    ULONG Tag = Trial;
-    ULONG Probe[5] = { 0 };
-
-    Probe[2] = Seeds[2];
-    Probe[3] = Seeds[3];
-    Probe[4] = Seeds[4];
-
-    while (Classes) {
-        ULONG Zeros = PhTrailingZeros32NonZero(Classes);
-        ULONG Size = 0x80000000u >> Zeros;
-        ULONG Width = 32 - Zeros;
-        ULONG Choice;
-
-        Classes &= Classes - 1;
-        if (Size < 2 || Size > Capacity / 3) {
-            continue;
-        }
-
-        //
-        // Choice zero uses the pinned factors or odd representatives.
-        // Each other choice makes exactly one free factor even.
-        //
-
-        for (Choice = 0; Choice <= 2 * Width; Choice++) {
-            Probe[0] = Seeds[0];
-            Probe[1] = Seeds[1];
-            if (Choice > Width) {
-                if (!SecondMayBeEven || !(Probe[0] & 1u)) {
-                    continue;
-                }
-                Probe[1] = (ULONG)(1ULL << (Choice - Width));
-            } else if (Choice) {
-                if (!FirstMayBeEven || !(Probe[1] & 1u)) {
-                    continue;
-                }
-                Probe[0] = (ULONG)(1ULL << Choice);
-            }
-
-            if (PhClassMayPeel(Nodes,
-                               Capacity,
-                               &Tag,
-                               Zeros,
-                               Hash,
-                               Probe,
-                               FreeLeg,
-                               Remaining,
-                               Split)) {
-                break;
-            }
-        }
-
-        //
-        // The last complete trial can consume the entire budget.
-        //
-
-        if (Choice > 2 * Width) {
-            return TRUE;
-        }
-        if (!*Remaining) {
-            return FALSE;
-        }
-    }
-    return FALSE;
-}
-
-//
-// A dense map needs just a parent per vertex. Zero denotes a root.
-// Store the parent plus one so vertex zero remains addressable.
-//
-
-static
-ULONG
-PhDenseVertexRoot(
-    _Inout_ PULONG Parents,
-    _In_ ULONG Vertex
-    )
-{
-    ULONG Parent;
-
-    while (Parents[Vertex]) {
-        Parent = Parents[Vertex] - 1;
-        if (!Parents[Parent]) {
-            return Parent;
-        }
-        Parents[Vertex] = Parents[Parent];
-        Vertex = Parents[Vertex] - 1;
-    }
-    return Vertex;
-}
-
-//
-// A free final multiplier preserves zero. A normalized odd multiplier
-// also preserves the high bit alone. Test the input to that multiplier
-// after the pinned XOR shift or rotation. A missing count leaves only
-// zero invariant across all counts.
-//
-
-static
-BOOLEAN
-PhFinalProductIsFixed(
-    _In_ ULONG Product,
-    _In_ BYTE Count,
-    _In_ BOOLEAN XorShift,
-    _In_ BOOLEAN NormalizedOnly
-    )
-{
-    if (!Product) {
-        return TRUE;
-    }
-    if (!Count) {
-        return FALSE;
-    }
-    if (XorShift) {
-        Product ^= Product >> (Count & 31u);
-    } else {
-        Product = RotateRight32(Product, Count & 31u);
-    }
-    return (!Product || (NormalizedOnly && Product == 0x80000000u));
-}
-
-//
-// Return the lowest set bit before the common vertex shift. A free
-// odd factor preserves it. Before a rotation or XOR shift by S, this
-// argument requires at least S trailing zeros, so none of the free
-// product bits can move below the shifted low bit. Zero contributes
-// no evidence when the class varies or the product vanishes.
-//
-
-static
-ULONG
-PhProductClass(
-    _In_ ULONG Key,
-    _In_ ULONG Initial,
-    _In_ ULONG Shift,
-    _In_ ULONG Final,
-    _In_ BOOLEAN XorShift
-    )
-{
-    ULONG Word;
-
-    if (Initial) {
-        Word = Key * Initial;
-    } else if (Key & ((1u << Shift) - 1u)) {
-        return 0;
-    } else {
-        Word = Key;
-    }
-    if (XorShift) {
-        Word ^= Word >> Shift;
-    } else {
-        Word = RotateRight32(Word, Shift);
-    }
-    if (Final) {
-        Word *= Final;
-    }
-    return Word & (0u - Word);
-}
-
-//
-// Count edges confined to a single class after both products. Both
-// endpoints then draw from the same bounded set of vertices, even
-// if repeated products map multiple keys to the same pair.
-//
-
-static
-BOOLEAN
-PhHasTransformedOrbit(
-    _In_ PPERFECT_HASH_KEYS Keys,
-    _In_reads_(5) const ULONG *Seeds,
-    _In_ BOOLEAN TwoMultiplies,
-    _In_ BOOLEAN XorShift,
-    _In_ BOOLEAN NormalizedOnly
-    )
-{
-    ULONG Index;
-    ULONG Counts[32] = { 0 };
-    PULONG Words = (PULONG)Keys->KeyArrayBaseAddress;
-    ULONG Initial1 = TwoMultiplies ? Seeds[0] : 1;
-    ULONG Initial2 = TwoMultiplies ? Seeds[1] : 1;
-    ULONG Shift1 = (Seeds[2] >> 8) & 31u;
-    ULONG Shift2 = (Seeds[2] >> 16) & 31u;
-    ULONG Final1 = TwoMultiplies ? Seeds[3] : Seeds[0];
-    ULONG Final2 = TwoMultiplies ? Seeds[4] : Seeds[1];
-
-    if (!NormalizedOnly && !(Initial1 && Initial2 && Final1 && Final2)) {
-        return FALSE;
-    }
-    for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
-        ULONG Key = Words[Index];
-        ULONG Bit1 = PhProductClass(Key, Initial1, Shift1, Final1, XorShift);
-        ULONG Bit2 = PhProductClass(Key, Initial2, Shift2, Final2, XorShift);
-
-        if (Bit1 == Bit2 && PhSaturatesOrbit(Bit1, 31, Counts)) {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-//
-// The factors commute across a pinned zero rotation. Put a free
-// factor first so that the same input-class analysis applies to
-// either order. When both are pinned, put an even factor first to
-// expose pairs collapsed by the product.
-//
-
-static
-VOID
-PhOrderZeroRotationFactors(
-    _Inout_ PULONG Initial,
-    _Inout_ PULONG Final
-    )
-{
-    if (!*Final) {
-        *Final = *Initial ? *Initial : 1;
-        *Initial = 0;
-    } else if ((*Initial & 1u) && !(*Final & 1u)) {
-        ULONG Value = *Initial;
-
-        *Initial = *Final;
-        *Final = Value;
-    }
-}
-
-//
 // A complete trailing-zero class forces a cycle when both products
 // cover the same set and the remaining transforms are identical.
 // Leave the ordinary graph available when the seed search can break
@@ -691,10 +180,8 @@ PhOrderZeroRotationFactors(
 
 static
 BOOLEAN
-PhSeedsForceCycle(
-    _In_ PPERFECT_HASH_TABLE Table,
-    _In_ BOOLEAN Split,
-    _Out_opt_ PBOOLEAN Incomplete
+PhProjectionForcesCycle(
+    _In_ PPERFECT_HASH_TABLE Table
     )
 {
     PPERFECT_HASH_KEYS Keys = Table->Keys;
@@ -708,39 +195,20 @@ PhSeedsForceCycle(
     BYTE First = 0;
     BYTE Second = 0;
     PULONG Words;
-    PULONGLONG WideWords;
-    PPINNED_VERTEX Nodes = NULL;
-    PULONG Parents = NULL;
-    ULONG VertexCount = 0;
-    ULONG Range = 0;
-    ULONG Capacity = 0;
-    ULONG MaxEdges = 0;
-    BOOLEAN TrackEdges;
-    PALLOCATOR Allocator = Table->Allocator;
-    BOOLEAN Forced = TRUE;
-    CHM01_NATIVE_HASH NativeHash;
-    BOOLEAN Native = (Keys->KeySizeInBytes == sizeof(ULONGLONG));
-    BOOLEAN HasCompleteOrbit = (Keys->State.ProjectionHasCompleteOrbit != 0);
-    ULONGLONG Remaining;
-    ULONGLONG PairedClasses = 0;
-    ULONG PairedKeys = 0;
-    ULONG EvenShift = 0;
     ULARGE_INTEGER Pair;
     ULONG Cap = Context->FixedAttempts ?
                 Context->FixedAttempts : Context->MaxAttempts;
     ULONG Threshold = Context->ResizeTableThreshold;
     BOOLEAN NormalizedOnly;
     BOOLEAN BothOdd;
-    BOOLEAN FirstFree = FALSE;
-    BOOLEAN SecondFree = FALSE;
-    BOOLEAN TestPinnedLeg = FALSE;
-    BOOLEAN Rotate;
     BOOLEAN TwoMultiplies;
     BOOLEAN FirstErased = FALSE;
     BOOLEAN SecondErased = FALSE;
-    BOOLEAN FirstPinned;
-    BOOLEAN SecondPinned;
-    BOOLEAN XorShift;
+    BOOLEAN FirstPinned = TRUE;
+    BOOLEAN SecondPinned = TRUE;
+    BOOLEAN HighBitOnly = FALSE;
+    ULONG FirstMask = ~0u;
+    ULONG SecondMask = ~0u;
     ULONG Byte1Choices = 0;
     ULONG Byte2Choices = 0;
     ULONG FirstChoices = 1;
@@ -751,22 +219,6 @@ PhSeedsForceCycle(
     ULONG Offset = 0;
     PVALUE_ARRAY Seeds = Context->UserSeeds;
     PPERFECT_HASH_TABLE_SEEDED_HASH_EX Hash;
-
-    //
-    // The two banks cannot share a vertex. In a split graph only a
-    // cycle among multiple fixed edges can rule out a shift pair.
-    //
-
-    if (Incomplete) {
-        *Incomplete = FALSE;
-    }
-    Rotate = (HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId);
-    TrackEdges = (Keys->File && Keys->NumberOfKeys.LowPart > 1 &&
-                  Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
-                  PhHasSeedOverride(Table));
-    if (Split && !TrackEdges) {
-        return FALSE;
-    }
 
     if (Seeds && Seeds->Values && Seeds->ValueSizeInBytes == sizeof(ULONG)) {
         Count = Seeds->NumberOfValues;
@@ -804,6 +256,17 @@ PhSeedsForceCycle(
     }
 
     //
+    // A forest needs more vertices than edges. A common RX shift
+    // can restrict the graph to too few vertices regardless of the
+    // multipliers. Growth cannot recover the discarded bits.
+    //
+
+    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Keys->NumberOfKeys.QuadPart >= (1ULL << (32 - (Counts.Byte1 & 31u)))) {
+        return TRUE;
+    }
+
+    //
     // GraphLoadNewSeeds admits the first raw draw at attempt 68.
     // GraphResetForAttempt stops late Chm01 workers on projected
     // keys. Chm02 bounds the reservation itself.
@@ -814,12 +277,20 @@ PhSeedsForceCycle(
         ((Threshold && Threshold < 68) || (Cap && Cap < 68))
     );
 
+    //
+    // Multiplication commutes across a fixed zero rotation. If only
+    // the last multiplier is pinned, put it first so that the zero
+    // product test below also works for a free initial multiplier.
+    //
+
     if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
-        if (Counts.Byte2 && !(Counts.Byte2 & 31u)) {
-            PhOrderZeroRotationFactors(&Values[0], &Values[3]);
+        if (!Values[0] && Counts.Byte2 && !(Counts.Byte2 & 31u)) {
+            Values[0] = Values[3];
+            Values[3] = 0;
         }
-        if (Counts.Byte3 && !(Counts.Byte3 & 31u)) {
-            PhOrderZeroRotationFactors(&Values[1], &Values[4]);
+        if (!Values[1] && Counts.Byte3 && !(Counts.Byte3 & 31u)) {
+            Values[1] = Values[4];
+            Values[4] = 0;
         }
     }
 
@@ -828,84 +299,11 @@ PhSeedsForceCycle(
     // Otherwise the first multiplier must be known.
     //
 
-    XorShift = (
-        HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
-        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
-    );
-    if (XorShift) {
+    if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId ||
+        HashFunctionId ==
+            PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
         FirstErased = Counts.Byte2 && !(Counts.Byte2 & 31u);
         SecondErased = Counts.Byte3 && !(Counts.Byte3 & 31u);
-    }
-
-    TwoMultiplies = (
-        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
-        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
-    );
-    FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
-    SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
-
-    //
-    // A forest needs more vertices than edges. An even final factor
-    // confines a leg to multiples of a power of two before the common
-    // shift. The possible ranges are nested in a shared bank. Check
-    // independent MultiplyShiftR shifts separately for each trial.
-    //
-
-    if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
-        Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
-        ULONG Shift = Counts.Byte1 & 31u;
-        ULONGLONG Limit1 = 1ULL << (32 - Shift);
-        ULONGLONG Limit2 = Limit1;
-        ULONGLONG Vertices;
-
-        if (TwoMultiplies || XorShift) {
-            ULONG Final1 = TwoMultiplies ? Values[3] : Values[0];
-            ULONG Final2 = TwoMultiplies ? Values[4] : Values[1];
-
-            if (FirstErased) {
-                Limit1 = 1;
-            } else if (Final1) {
-                Limit1 = min(Limit1,
-                             1ULL << (32 - PhTrailingZeros32NonZero(Final1)));
-            }
-            if (SecondErased) {
-                Limit2 = 1;
-            } else if (Final2) {
-                Limit2 = min(Limit2,
-                             1ULL << (32 - PhTrailingZeros32NonZero(Final2)));
-            }
-        }
-        Vertices = Split ? Limit1 + Limit2 : max(Limit1, Limit2);
-        if (Keys->NumberOfKeys.QuadPart >= Vertices) {
-            return TRUE;
-        }
-    }
-
-    //
-    // GraphApplyUserSeeds checks a byte before GraphApplySeedMasks
-    // reduces it to five bits. A nonzero byte can pin a zero count.
-    //
-
-    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-        First = Counts.Byte1;
-        Second = Counts.Byte2;
-    } else if (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) {
-        First = Counts.Byte2;
-        Second = Counts.Byte3;
-    }
-
-    //
-    // Free shifts and rotations can make an orbit scan unnecessary.
-    // Keep checking a pinned final shift when normalized rotations
-    // exclude zero. For example, rotating bit 31 by any nonzero count
-    // moves it below the only bit retained by a final shift of 31.
-    //
-
-    if ((!Values[0] || !Values[1]) && !First && !Second && !Byte2Choices &&
-        ((Rotate && (!NormalizedOnly || !Counts.Byte1)) ||
-         (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
-          !Byte1Choices))) {
-        goto Inconclusive;
     }
 
     //
@@ -914,166 +312,106 @@ PhSeedsForceCycle(
     // Let the solver report that failure. The per-word test below
     // still catches a singleton mapped to zero.
     //
-    // Free factors start odd. GraphLoadNewSeeds can alternate parity
-    // on the second attempt for MultiplyShiftR, MultiplyShiftRX and
-    // Mulshrolate2RX. Other factors stay odd until the first raw draw.
+    // Free factors start odd. Single-multiply hashes can alternate
+    // parity only if the graph reaches a second attempt. With two
+    // multiplies the factors stay odd until the first raw draw.
     //
 
-    if (NormalizedOnly &&
-        (XorShift || TwoMultiplies || Threshold == 1 || Cap == 1)) {
+    TwoMultiplies = (
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
+        HashFunctionId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
+    );
+    if (NormalizedOnly && (TwoMultiplies || Threshold == 1 || Cap == 1)) {
         BothOdd = ((!Values[0] || (Values[0] & 1u)) &&
                    (!Values[1] || (Values[1] & 1u)));
     } else {
         BothOdd = ((Values[0] & Values[1] & 1u) != 0);
     }
-
-    //
-    // The projection loader caches this property. Check decoded words
-    // and native keys only when the seed constraints make it relevant.
-    //
-
-    if ((!Keys->State.HasNewProjection || HasCompleteOrbit) &&
-        (!Values[0] || !Values[1]) &&
-        (Rotate || (TwoMultiplies && FirstPinned && SecondPinned) ||
-         (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId &&
-          (Values[0] | Values[1]) && !((Values[0] | Values[1]) & 1u)))) {
-        ULONG HighBit = Native ? 63 : 31;
-        ULONG Pinned = Values[0] | Values[1];
-        ULONGLONG Classes;
-
-        Classes = PhCompleteOrbitMask(Keys->KeyArrayBaseAddress,
-                                      Keys->NumberOfKeys.LowPart,
-                                      Native);
-        HasCompleteOrbit = (Classes != 0);
-        if (Classes & ~(1ULL << HighBit)) {
-            ULONG LowBit = PhTrailingZeros64NonZero(Classes);
-
-            PairedKeys = 1u << (HighBit - LowBit);
-            PairedClasses = Classes;
-
-            //
-            // A pinned even factor collapses a top-bit pair.
-            // The other factor must retain odd parity on every
-            // successful draw. Keep classes whose pinned product
-            // is constant for the fixed-edge scan.
-            //
-
-            if (Pinned) {
-                EvenShift = PhTrailingZeros32NonZero(Pinned);
-            }
-            if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-                PairedClasses &= ~0ULL << (HighBit - EvenShift);
-            }
-        }
-    } else if (!Split && !Keys->State.HasNewProjection &&
-               HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
-               (BothOdd || (NormalizedOnly && TwoMultiplies))) {
-        HasCompleteOrbit = (
-            PhCompleteOrbitMask(Keys->KeyArrayBaseAddress,
-                                Keys->NumberOfKeys.LowPart,
-                                Native) != 0
-        );
-    }
     if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        if (!Split && BothOdd && HasCompleteOrbit) {
+        if (BothOdd && Keys->State.ProjectionHasCompleteOrbit) {
             return TRUE;
         }
     } else {
-        if (!Split && First && Second && (TwoMultiplies || XorShift) &&
-            PhHasTransformedOrbit(Keys,
-                                  Values,
-                                  TwoMultiplies,
-                                  XorShift,
-                                  NormalizedOnly || EvenShift != 0)) {
-            return TRUE;
+        //
+        // GraphApplyUserSeeds checks a byte before GraphApplySeedMasks
+        // reduces it to five bits. A nonzero byte can pin a zero count.
+        //
+
+        if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+            First = Counts.Byte1;
+            Second = Counts.Byte2;
+        } else {
+            First = Counts.Byte2;
+            Second = Counts.Byte3;
         }
+        FirstPinned = (FirstErased || !TwoMultiplies || Values[3]);
+        SecondPinned = (SecondErased || !TwoMultiplies || Values[4]);
 
-        //
-        // The original class also suffices when both legs apply
-        // identical transforms after their first odd multipliers.
-        //
-
-        if (!Split && First && Second && BothOdd && HasCompleteOrbit &&
+        if (First && Second && BothOdd &&
+            Keys->State.ProjectionHasCompleteOrbit &&
             ((First ^ Second) & 31u) == 0 &&
-            HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId &&
-            (!TwoMultiplies || (Values[3] && Values[3] == Values[4]))) {
-            return TRUE;
+            HashFunctionId != PerfectHashHashXorShiftMultiplyRXFunctionId) {
+            //
+            // With zero rotations each leg reduces to one product.
+            // Different odd final factors still permute the class.
+            //
+
+            if (HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId &&
+                !(First & 31u)) {
+                if (((Values[3] & 1u) || (!Values[3] && NormalizedOnly)) &&
+                    ((Values[4] & 1u) || (!Values[4] && NormalizedOnly))) {
+                    return TRUE;
+                }
+            } else if (!TwoMultiplies ||
+                       (Values[3] && Values[3] == Values[4])) {
+                return TRUE;
+            }
         }
     }
 
     //
-    // Substitute one for a free final factor only on words whose
-    // product is invariant. XorShiftMultiplyRX has no initial factor.
+    // A free final factor preserves zero. On normalized Mulshrolate4RX
+    // draws it is odd, so it also preserves the high bit alone. For a
+    // pinned right rotation R, bit (R - 1) mod 32 becomes that high bit.
+    // Use one for the free factor only on words passing the mask below.
     //
 
-    if (HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
-        FirstPinned = (FirstErased || Values[0]);
-        SecondPinned = (SecondErased || Values[1]);
-        if (!FirstPinned) {
-            Values[0] = 1;
-        }
-        if (!SecondPinned) {
-            Values[1] = 1;
-        }
-    } else if (TwoMultiplies) {
-        if (!FirstPinned) {
+    if (NormalizedOnly &&
+        HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId) {
+        if (!FirstPinned && First) {
+            FirstMask = ~(1u << ((First - 1u) & 31u));
             Values[3] = 1;
         }
-        if (!SecondPinned) {
+        if (!SecondPinned && Second) {
+            SecondMask = ~(1u << ((Second - 1u) & 31u));
             Values[4] = 1;
         }
     }
 
     //
-    // Use an odd representative when the selected bits or the
-    // complete set of edges cannot change on a successful draw.
-    // Otherwise a free multiplier can still leave too few distinct
-    // endpoints. We cannot conclude that a split graph would peel.
+    // A free initial factor usually leaves the product unknown. On
+    // double-multiply hashes it stays odd through every normalized
+    // draw. The high bit is the only nonzero word fixed by all odd
+    // factors. It forms a complete trailing-zero class on its own.
     //
 
-    FirstFree = (!FirstErased && !Values[0]);
-    SecondFree = (!SecondErased && !Values[1]);
-
-    if (FirstFree || SecondFree) {
-        if (TwoMultiplies) {
-            //
-            // With both factors free only the high bit alone can
-            // survive every normalized draw unchanged. This singleton
-            // cannot make a cycle in disjoint banks.
-            //
-
-            if ((FirstFree && !FirstPinned) ||
-                (SecondFree && !SecondPinned)) {
-                if (Split || !NormalizedOnly || !HasCompleteOrbit) {
-                    goto Inconclusive;
-                }
-                TrackEdges = FALSE;
-            }
-        } else if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-            //
-            // When the caller cannot split, check whether the pinned
-            // leg alone would let every edge peel. Leave the other
-            // multiplier at zero so all of its endpoints coincide.
-            //
-
-            if (!Incomplete || Native || FirstFree == SecondFree) {
-                goto Inconclusive;
-            }
-            TestPinnedLeg = TRUE;
+    if ((!FirstErased && !Values[0]) || (!SecondErased && !Values[1])) {
+        if (!NormalizedOnly || !TwoMultiplies ||
+            !Keys->State.ProjectionHasCompleteOrbit) {
+            return FALSE;
         }
-        if (FirstFree && !TestPinnedLeg) {
+        HighBitOnly = TRUE;
+        if (!Values[0]) {
             Values[0] = 1;
         }
-        if (SecondFree && !TestPinnedLeg) {
+        if (!Values[1]) {
             Values[1] = 1;
         }
     }
 
-    if ((!FirstPinned && !Byte2Choices && (Values[0] & 1u) &&
-         (!NormalizedOnly || !First)) ||
-        (!SecondPinned && (Values[1] & 1u) &&
-         (!NormalizedOnly || !Second))) {
-        goto Inconclusive;
+    if ((!FirstPinned && FirstMask == ~0u && (Values[0] & 1u)) ||
+        (!SecondPinned && SecondMask == ~0u && (Values[1] & 1u))) {
+        return FALSE;
     }
 
     //
@@ -1134,20 +472,13 @@ PhSeedsForceCycle(
         //
         // On normalized draws independent RX counts are nonzero.
         // MultiplyShiftR can draw at most the shift of the smallest
-        // bank. Splitting halves each bank, admitting one more shift.
-        // Weighted and explicit bytes override normalization.
+        // graph. Weighted and explicit bytes override normalization.
         //
 
-        if (Split && Bits <= 1) {
-            return FALSE;
-        }
         if (NormalizedOnly) {
             if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
                 ULONG Minimum = Initial < 31 - Bits ? Bits + Initial : 31;
 
-                if (Split) {
-                    Minimum--;
-                }
                 Draws >>= Minimum - 1;
             } else {
                 Draws &= ~1u;
@@ -1155,10 +486,6 @@ PhSeedsForceCycle(
         }
 
         Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
-        VertexCount = 1u << Bits;
-        if (Split) {
-            Bits--;
-        }
         Shift = 32 - Bits;
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             Mask = (1u << Bits) - 1u;
@@ -1184,7 +511,7 @@ PhSeedsForceCycle(
         }
     } else if (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) {
         Offset = 8;
-        if (!First && (FirstPinned || Byte2Choices)) {
+        if (!First && FirstPinned) {
             FirstChoices = Byte2Choices ? Byte2Choices : Draws;
         }
         if (!Second && SecondPinned) {
@@ -1193,52 +520,21 @@ PhSeedsForceCycle(
     }
 
     //
-    // Share the vertex map between the class counts and the edge scan.
-    // Each class reuses the slots of the preceding class.
+    // Different words can rule out different count pairs. Stop at
+    // the first pair without a forced self-loop. Start each scan at
+    // the last conflicting word so a persistent loop costs one hash
+    // per pair. A free multiplier must leave its input unchanged.
     //
 
-    if (TrackEdges && PairedKeys && (Rotate || TwoMultiplies)) {
-        ULONG Limit = MAX_PINNED_VERTEX_BYTES / (3 * sizeof(*Nodes));
-        ULONG Size = min(PairedKeys, Limit);
-
-        Capacity = 3 * Size;
-        Nodes = Allocator->Vtbl->Calloc(Allocator, Capacity, sizeof(*Nodes));
-        if (Nodes) {
-            MaxEdges = Size;
-        }
-    }
-
-    //
-    // Different words can rule out different shift pairs. Stop at the
-    // first pair without a forced cycle. Start each scan at the last
-    // conflicting word so a persistent self-loop costs one hash per pair.
-    //
-    // Bound aggregate work across all shift pairs, products and map
-    // retries. Allow a fixed budget for small classes plus linear work
-    // for larger inputs. A partial proof leaves the choice to the solver.
-    //
-
-    Remaining = (1ULL << 20) + 16ULL * Keys->NumberOfKeys.LowPart;
     Index = 0;
     Words = (PULONG)Keys->KeyArrayBaseAddress;
-    WideWords = (PULONGLONG)Keys->KeyArrayBaseAddress;
     Hash = SeededHashExRoutines[HashFunctionId];
     for (FirstCount = 0; FirstCount < 32; FirstCount++) {
         if (!(FirstChoices & (1u << FirstCount))) {
             continue;
         }
         for (SecondCount = 0; SecondCount < 32; SecondCount++) {
-            BOOLEAN ClearParents;
-            BOOLEAN Skipped;
-            BYTE FirstShift = First;
-            ULONG Fixed;
-            ULONG FreeRange = 0;
             ULONG TrialMask = Mask;
-            ULONG Trial = 1 + (FirstCount * 32) + SecondCount;
-            ULONGLONG PermutedClasses = PairedClasses;
-            ULONGLONG VariableBits = 0;
-            ULONG VariableClasses = 0;
-            BOOLEAN Alternate = FALSE;
 
             if (!(SecondChoices & (1u << SecondCount))) {
                 continue;
@@ -1259,373 +555,29 @@ PhSeedsForceCycle(
                     TrialMask &= ~0u >> SecondCount;
                 }
             }
-
-            if (!First && Byte2Choices) {
-                FirstShift = FirstCount ? (BYTE)FirstCount : 32;
-            }
             Values[2] = Counts.AsULong |
                         ((FirstCount | (SecondCount << 8)) << Offset);
-
-            if (Rotate ||
-                HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-                ULONG Shift1 = (Values[2] >> Offset) & 31u;
-                ULONG Shift2 = (Values[2] >> (Offset + 8)) & 31u;
-                ULONG Selected = TrialMask;
-
-                if (Rotate) {
-                    Selected = ~0u << (Counts.Byte1 & 31u);
-                } else {
-                    ULONG Max1 = TrialMask & (~0u >> Shift1);
-                    ULONG Max2 = TrialMask & (~0u >> Shift2);
-                    ULONGLONG Vertices;
-
-                    //
-                    // The odd leg must retain the top bit to break
-                    // the pair, and cover at least the complete class.
-                    // A compensating shift puts the even endpoints
-                    // among the odd ones in a shared bank.
-                    //
-
-                    if (PairedKeys) {
-                        ULONG OddCount = FirstFree ? Shift1 : Shift2;
-                        ULONG EvenCount = FirstFree ? Shift2 : Shift1;
-                        ULONGLONG OddRange = 1ULL << (32 - OddCount);
-
-                        if (OddRange > TrialMask + 1ULL ||
-                            OddRange < PairedKeys ||
-                            (!Split && PairedKeys >= (1u << EvenShift) &&
-                             EvenCount == OddCount + EvenShift)) {
-                            continue;
-                        }
-                    }
-
-                    //
-                    // A classic graph shares the larger vertex range.
-                    // Disjoint banks contribute both ranges.
-                    //
-
-                    if (Split) {
-                        Vertices = (ULONGLONG)Max1 + Max2 + 2;
-                    } else {
-                        Vertices = (Max1 > Max2 ? Max1 : Max2) + 1ULL;
-                        if (FirstFree != SecondFree) {
-                            ULONG Last = FirstFree ? Max1 : Max2;
-
-                            if (Last < Keys->NumberOfKeys.LowPart) {
-                                FreeRange = Last + 1;
-                            }
-                        }
-                        if (BothOdd && HasCompleteOrbit && Shift1 == Shift2) {
-                            continue;
-                        }
-                    }
-                    if (Keys->NumberOfKeys.QuadPart >= Vertices) {
-                        continue;
-                    }
-                }
-
-                //
-                // For equal shifts GraphLoadNewSeeds can make one
-                // free leg even on alternate attempts. It chooses the
-                // second leg when both are free.
-                //
-
-                Alternate = (!Split && !BothOdd && Shift1 == Shift2 &&
-                             (Values[0] & Values[1] & 1u) != 0);
-                if (FirstFree) {
-                    VariableBits = PhVariableProductBits(
-                        Selected,
-                        Shift1,
-                        Rotate,
-                        Native,
-                        NormalizedOnly && (!Alternate || SecondFree)
-                    );
-                }
-                if (SecondFree) {
-                    VariableBits |= PhVariableProductBits(
-                        Selected,
-                        Shift2,
-                        Rotate,
-                        Native,
-                        NormalizedOnly && !Alternate
-                    );
-                }
-            } else if (TwoMultiplies) {
-                if (FirstFree) {
-                    VariableClasses = PhVariableKeyClasses(
-                        Values[3],
-                        (Values[2] >> 8) & 31u,
-                        FirstPinned ? (Values[2] & 31u) : 0,
-                        XorShift,
-                        NormalizedOnly
-                    );
-                }
-                if (SecondFree) {
-                    VariableClasses |= PhVariableKeyClasses(
-                        Values[4],
-                        (Values[2] >> 16) & 31u,
-                        SecondPinned ? (Values[2] & 31u) : 0,
-                        XorShift,
-                        NormalizedOnly
-                    );
-                }
-            }
-            if (PairedClasses && (Rotate || TwoMultiplies)) {
-                BOOLEAN FirstRaw;
-                BOOLEAN SecondRaw;
-
-                FirstRaw = FirstFree &&
-                           (!NormalizedOnly || (Alternate && !SecondFree));
-                SecondRaw = SecondFree && (!NormalizedOnly || Alternate);
-                if (Nodes &&
-                    PhClassForcesCycle(Nodes,
-                                       Capacity,
-                                       Trial,
-                                       (ULONG)PairedClasses,
-                                       Hash,
-                                       Values,
-                                       FirstFree ? 0 : 1,
-                                       FirstRaw,
-                                       SecondRaw,
-                                       &Remaining,
-                                       Split)) {
-                    continue;
-                }
-
-                //
-                // When one leg is constant over the complete class
-                // and the other only permutes it, even the pairings
-                // are fixed as a set. Include them in the edge scan.
-                //
-
-                if (FirstFree != SecondFree &&
-                    (EvenShift || (!FirstRaw && !SecondRaw))) {
-                    ULONG OffsetBits = FirstFree ? 16 : 8;
-                    ULONG Shift = (Values[2] >> OffsetBits) & 31u;
-                    ULONG Final = Rotate ? 1 : Values[FirstFree ? 4 : 3];
-                    ULONG Variable;
-
-                    Variable = PhVariableKeyClasses(Final,
-                                                    Shift,
-                                                    Values[2] & 31u,
-                                                    XorShift,
-                                                    TRUE);
-                    PermutedClasses &= ~(ULONGLONG)(Variable >> EvenShift);
-                } else {
-                    PermutedClasses = 0;
-                }
-            }
-            if (Native) {
-                PhChm01PrepareHash64(Table, Values, &NativeHash);
-                NativeHash.Mask = TrialMask;
-            }
-
-            //
-            // The free leg cannot leave its vertex range. If N
-            // fixed endpoints also land in that range of N vertices,
-            // those N edges force a cycle, even on a partial class.
-            //
-
-            if (FreeRange) {
-                ULONG Inside = 0;
-
-                for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
-                    ULONG Vertex;
-
-                    if (!Remaining) {
-                        goto Inconclusive;
-                    }
-                    Remaining--;
-                    if (Native) {
-                        Pair.QuadPart = PhChm01HashPair64(Table,
-                                                          WideWords[Count],
-                                                          &NativeHash);
-                    } else {
-                        Pair.QuadPart = Hash(Words[Count], Values, TrialMask);
-                    }
-                    Vertex = FirstFree ? Pair.HighPart : Pair.LowPart;
-                    if (Vertex < FreeRange && ++Inside == FreeRange) {
-                        break;
-                    }
-                }
-                if (Inside == FreeRange) {
-                    continue;
-                }
-            }
-
-ScanEdges:
-
-            ClearParents = TRUE;
-            Skipped = FALSE;
-            Fixed = 0;
             for (Count = 0; Count < Keys->NumberOfKeys.LowPart; Count++) {
-                ULONGLONG Key = Native ? WideWords[Index] : Words[Index];
-                ULONGLONG Lowest = Key & (~Key + 1ULL);
-                ULONG Word = (ULONG)Key;
+                ULONG Word = Words[Index];
 
-                if (!Remaining) {
-                    goto Inconclusive;
-                }
-                Remaining--;
-
-                //
-                // Only 32-bit hashes can leave a final multiplier free.
-                // Native R and RX always consume the entire Key.
-                //
-
-                if (((Lowest & PermutedClasses) ||
-                     ((!Key || Lowest > VariableBits) &&
-                      !(Lowest & VariableClasses))) &&
-                    (FirstPinned ||
-                     PhFinalProductIsFixed(Word * Values[0],
-                                           FirstShift,
-                                           XorShift,
-                                           NormalizedOnly)) &&
-                    (SecondPinned ||
-                     PhFinalProductIsFixed(Word * Values[1],
-                                           Second,
-                                           XorShift,
-                                           NormalizedOnly)) &&
-                    (!TrackEdges || ++Fixed <= MaxEdges)) {
-                    if (Native) {
-                        Pair.QuadPart = PhChm01HashPair64(Table,
-                                                          Key,
-                                                          &NativeHash);
-                    } else {
-                        Pair.QuadPart = Hash(Word, Values, TrialMask);
-                    }
-                    if (!Split && Pair.LowPart == Pair.HighPart) {
+                if ((!HighBitOnly || Word == 0x80000000u) &&
+                    (FirstPinned || !(Word * Values[0] & FirstMask)) &&
+                    (SecondPinned || !(Word * Values[1] & SecondMask))) {
+                    Pair.QuadPart = Hash(Word, Values, TrialMask);
+                    if (Pair.LowPart == Pair.HighPart) {
                         break;
                     }
-                    if (Parents && Pair.LowPart < Range &&
-                        Pair.HighPart < Range) {
-                        ULONG A;
-                        ULONG B;
-
-                        //
-                        // A persistent self-loop can reject every trial
-                        // without touching the dense array.
-                        //
-
-                        if (ClearParents) {
-                            if (Remaining < Capacity) {
-                                goto Inconclusive;
-                            }
-                            Remaining -= Capacity;
-                            ZeroInline(Parents, Capacity * sizeof(*Parents));
-                            ClearParents = FALSE;
-                        }
-                        if (Split) {
-                            Pair.HighPart += Range;
-                        }
-                        A = PhDenseVertexRoot(Parents, Pair.LowPart);
-                        B = PhDenseVertexRoot(Parents, Pair.HighPart);
-                        if (A == B) {
-                            break;
-                        }
-                        Parents[A] = B + 1;
-                    } else if (Nodes) {
-                        ULONG A;
-                        ULONG B;
-
-                        if (Split) {
-                            Pair.HighPart |= 0x80000000u;
-                        }
-                        A = PhPinnedVertexRoot(Nodes,
-                                               Capacity,
-                                               Trial,
-                                               Pair.LowPart,
-                                               NULL);
-                        B = PhPinnedVertexRoot(Nodes,
-                                               Capacity,
-                                               Trial,
-                                               Pair.HighPart,
-                                               NULL);
-                        if (A == B) {
-                            break;
-                        }
-                        Nodes[A].Parent = B;
-                    } else if (!TrackEdges) {
-                        Skipped = TRUE;
-                    }
-                } else {
-                    //
-                    // Variable endpoints can still coincide for every
-                    // draw. Their absence cannot certify a split.
-                    //
-
-                    Skipped = TRUE;
                 }
                 if (++Index == Keys->NumberOfKeys.LowPart) {
                     Index = 0;
                 }
             }
-            if (Fixed > MaxEdges) {
-                //
-                // Reserve two endpoints per fixed edge plus probing
-                // space. Reuse the map for subsequent shift pairs.
-                // If the sparse map would exceed its budget, use a
-                // dense parent array. For larger graphs, check the
-                // subgraph that fits, with equal room in both banks.
-                // A cycle found there is conclusive. Leave any other
-                // cycles to the bounded solver. Always test self-loops.
-                //
-
-                if (Nodes) {
-                    Allocator->Vtbl->FreePointer(Allocator, PPV(&Nodes));
-                }
-                if (Fixed <= MAX_PINNED_VERTEX_BYTES / (3 * sizeof(*Nodes))) {
-                    Capacity = Fixed * 3;
-                    Nodes = Allocator->Vtbl->Calloc(Allocator,
-                                                    Capacity,
-                                                    sizeof(*Nodes));
-                } else {
-                    Capacity = MAX_PINNED_VERTEX_BYTES / sizeof(*Parents);
-                    if (VertexCount < Capacity) {
-                        Capacity = VertexCount;
-                    }
-                    Range = Split ? Capacity >> 1 : Capacity;
-                    Parents = Allocator->Vtbl->Malloc(
-                        Allocator,
-                        Capacity * sizeof(*Parents)
-                    );
-                }
-                MaxEdges = Fixed;
-                TrackEdges = (Nodes != NULL);
-                goto ScanEdges;
-            }
             if (Count == Keys->NumberOfKeys.LowPart) {
-                if (Incomplete) {
-                    *Incomplete = Skipped;
-                }
-                Forced = FALSE;
-                goto End;
+                return FALSE;
             }
         }
     }
-    //
-    // A cycle with an artificially collapsed leg says nothing about
-    // whether the actual free multiplier can separate those edges.
-    //
-
-    if (!TestPinnedLeg) {
-        goto End;
-    }
-
-Inconclusive:
-    if (Incomplete) {
-        *Incomplete = TRUE;
-    }
-    Forced = FALSE;
-
-End:
-    if (Parents) {
-        Allocator->Vtbl->FreePointer(Allocator, PPV(&Parents));
-    }
-    if (Nodes) {
-        Allocator->Vtbl->FreePointer(Allocator, PPV(&Nodes));
-    }
-    return Forced;
+    return TRUE;
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
@@ -1734,9 +686,7 @@ Return Value:
     ULONG NumberOfSeeds;
     ULONG NumberOfMasks;
     PCSEED_MASKS SeedMasks;
-    BOOLEAN CheckCycles;
-    BOOLEAN CanSplit;
-    BOOLEAN Incomplete = FALSE;
+    BOOLEAN CheckFileKeys;
     BOOLEAN CustomBanks;
     ULONG ParameterIndex;
     PH_FAST_RANGE_OPTIONS Banks = { 0 };
@@ -2010,13 +960,13 @@ Return Value:
     // Zero always hashes to the same vertex on both legs.
     //
 
-    CheckCycles = (
+    CheckFileKeys = (
         (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
         IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
-        PhNeedsCycleCheck(Keys)
+        PhUsesBoundedSeedSearch(Keys)
     );
-    if (CheckCycles && Keys->Stats.KeysBitmap.Flags.HasZero) {
+    if (CheckFileKeys && Keys->Stats.KeysBitmap.Flags.HasZero) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 
@@ -2213,27 +1163,16 @@ Return Value:
 
     //
     // Only now are the user seeds, resize policy and cached size known.
-    // Check the two layouts independently. A split can admit extra
-    // shifts or merge edges that were distinct on the larger mask.
-    // Keep the original layout when neither graph can peel. A partial
-    // scan can justify trying the split solver, but cannot establish
-    // that the caller needs an unsupported layout. A zero Chm01
-    // threshold admits no draws, so neither layout can be tried.
+    // Rebind index routines if the pinned legs require disjoint ranges.
     //
 
-    if (AlgorithmId == PerfectHashChm01AlgorithmId &&
-        !Context->ResizeTableThreshold) {
-        CheckCycles = FALSE;
-    }
-
-    CanSplit = (Table->GraphImpl == 3 &&
-                MaskFunctionId == PerfectHashAndMaskFunctionId &&
-                !TableCreateFlags.UseOriginalSeededHashRoutines);
-    if (CheckCycles && !Table->State.UsingBipartite &&
-        PhSeedsForceCycle(Table, FALSE, NULL) &&
-        !PhSeedsForceCycle(Table, TRUE, CanSplit ? NULL : &Incomplete) &&
-        (CanSplit || !Incomplete)) {
-        if (!CanSplit) {
+    if (CheckFileKeys &&
+        Keys->State.HasNewProjection &&
+        !Keys->State.ProjectionHasLiteralZero &&
+        !Table->State.UsingBipartite &&
+        PhProjectionForcesCycle(Table)) {
+        if (Table->GraphImpl != 3 ||
+            TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
             goto CloseTableSizeFile;
         }
@@ -3012,7 +1951,7 @@ Return Value:
     //
 
     Constrained = (
-        PhNeedsCycleCheck(Table->Keys) &&
+        PhUsesBoundedSeedSearch(Table->Keys) &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
         PhHasSeedOverride(Table)
     );

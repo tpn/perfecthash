@@ -34,10 +34,8 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 - **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](algorithms.qmd)).
 - **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
 
-When you pin seeds with `--Seeds` for a text input, the solver can select a
-bipartite graph if it detects that the seeds force a cycle in the classic
-graph. This check is conservative. If the search exhausts its attempt
-budget, try `--UseBipartiteGraph` explicitly or relax the seed constraints.
+If a search with `--Seeds` exhausts its attempt budget, try
+`--UseBipartiteGraph` explicitly or relax the seed constraints.
 Use `--FixedAttempts` on its own or set bounds with `--MinAttempts` and
 `--MaxAttempts`.
 
