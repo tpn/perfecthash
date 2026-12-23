@@ -79,6 +79,11 @@ else
 endif
 
 -include $(objects:.o=.d)
+else
+# A previous full build can leave programs that cannot use the new library.
+ifneq ($(wildcard $(TARGET_DIR)/$(TARGET)),)
+all: clean_$(TARGET)
+endif
 endif
 
 # A previous generation can have extra objects, e.g. table values.
@@ -97,7 +102,7 @@ $(eval TGT_LDFLAGS :=)
 $(eval TGT_LDLIBS :=)
 $(eval TGT_PREREQS :=)
 $(eval include $(1))
-$(eval objdir := $(BUILD_DIR)/$(TARGET).objs)
+$(eval override objdir := $(BUILD_DIR)/$(TARGET).objs)
 $(eval objects := $(addprefix $(objdir)/,$(SOURCES:.c=.o)))
 $(eval $(call table_rules,$(1)))
 endef

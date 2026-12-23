@@ -260,7 +260,11 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
     WORKING_DIRECTORY "${gen_dir}"
     COMMAND_ERROR_IS_FATAL ANY
   )
-  run_make("${gen_dir}" clean)
+  # Overriding an internal variable must not redirect cleanup.
+  file(WRITE "${gen_dir}/unrelated.o" "")
+  run_make("${gen_dir}" clean objdir=.)
+  require_file("${gen_dir}/unrelated.o")
+  file(REMOVE "${gen_dir}/unrelated.o")
   check_clean("${gen_dir}")
 
   # Regenerate a full table in place as index-only without cleaning first.
@@ -291,6 +295,9 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
       if(NOT members MATCHES "_TableValues[.]o")
         message(FATAL_ERROR "Full archive is missing table values")
       endif()
+    elseif(EXISTS "${target_dir}/Test_${table_name}" OR
+           EXISTS "${target_dir}/BenchmarkFull_${table_name}")
+      message(FATAL_ERROR "Index-only build retained full-mode executables")
     elseif(members MATCHES "_TableValues[.]o")
       message(FATAL_ERROR "Index-only archive retained table values")
     endif()
