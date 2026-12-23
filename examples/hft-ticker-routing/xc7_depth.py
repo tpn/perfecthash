@@ -57,7 +57,7 @@ def audit(module, stream):
         elif kind.startswith("RAM"):
             # Distributed RAM writes are synchronous, reads are asynchronous.
             sinks.extend((name, p, b) for p, b in inputs)
-            fanin = [b for p, b in inputs if p.startswith(("A", "DPA", "SPO"))]
+            fanin = [b for p, b in inputs if p.startswith(("A", "DPRA"))]
             for bit in outputs:
                 edges[bit] = (kind, fanin)
             continue

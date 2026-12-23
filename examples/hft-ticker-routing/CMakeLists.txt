@@ -77,7 +77,10 @@ if(BUILD_TESTING AND HFT_RTL)
         set(dir "${CMAKE_CURRENT_BINARY_DIR}/${kind}")
         set(top "${kind}_router")
         set(sources ${kind}_memory.sv ${kind}_mul.sv ${top}.sv ${kind}_test.cpp)
+        set(sim_args)
         if(kind STREQUAL "pilot")
+            # Check the expected model width independently of the RTL port.
+            string(REGEX REPLACE "^pilot" "" sim_args "${name}")
             list(APPEND sources pilot_delay.sv pilot_mul64.sv)
         else()
             list(APPEND sources reload_lane.sv)
@@ -90,7 +93,7 @@ if(BUILD_TESTING AND HFT_RTL)
         set_tests_properties(hft-${name}-build PROPERTIES
             WORKING_DIRECTORY "${dir}" FIXTURES_SETUP ${name}_model)
         add_test(NAME hft-${name}-sim
-            COMMAND "${dir}/obj_${name}/V${top}${CMAKE_EXECUTABLE_SUFFIX}")
+            COMMAND "${dir}/obj_${name}/V${top}${CMAKE_EXECUTABLE_SUFFIX}" ${sim_args})
         set_tests_properties(hft-${name}-sim PROPERTIES
             WORKING_DIRECTORY "${dir}"
             FIXTURES_REQUIRED "${kind}_image;${name}_model" TIMEOUT 600)

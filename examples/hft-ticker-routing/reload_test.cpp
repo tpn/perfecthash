@@ -208,6 +208,40 @@ class Bench {
         dut.wr_en = 0;
     }
 
+    // A read of the write-only command register must veto ACTIVATE
+    // whether AR is accepted on the permission check or the commit edge.
+    void activation_faults() {
+        const Word previous = read(0x10);
+        for (bool on_execute : {false, true}) {
+            dut.s_axi_awaddr = 4;
+            dut.s_axi_wdata = Activate;
+            dut.s_axi_wstrb = 15;
+            dut.s_axi_awvalid = dut.s_axi_wvalid = 1;
+            require(dut.s_axi_awready && dut.s_axi_wready, "ACTIVATE handshake");
+            tick();
+            dut.s_axi_awvalid = dut.s_axi_wvalid = 0;
+            dut.s_axi_araddr = 4;
+            require(dut.s_axi_arready, "fault read during decode");
+            dut.s_axi_arvalid = !on_execute;
+            tick();
+            require(!dut.s_axi_bvalid && dut.s_axi_arready == on_execute,
+                    "ACTIVATE decode timing");
+            dut.s_axi_arvalid = on_execute;
+            tick();
+            dut.s_axi_arvalid = 0;
+            require(dut.s_axi_rvalid && dut.s_axi_rresp == 2 &&
+                    dut.s_axi_bvalid && dut.s_axi_bresp == 2, "ACTIVATE fault responses");
+            dut.s_axi_bready = dut.s_axi_rready = 1;
+            tick();
+            dut.s_axi_bready = dut.s_axi_rready = 0;
+            require((read(0x0c) & 1) && (read(8) & 15) == Complete &&
+                    read(0x10) == previous && !dut.ready_in && (read(0x0c) & 1),
+                    "ACTIVATE ignored sticky bus error");
+            write(0x0c, 0x3ff);
+            require(!read(0x0c), "ACTIVATE error clear");
+        }
+    }
+
     void load(const Image& img, Word generation, Word loader) {
         configure(img, generation, loader);
         write(4, Seal);
@@ -244,6 +278,7 @@ class Bench {
             }
         }
         require(!read(0x0c), "load error");
+        if (generation == 2) activation_faults();
         write(4, Activate);
         wait(Run);
         require(read(0x10) == generation, "activation");

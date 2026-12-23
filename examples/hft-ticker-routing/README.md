@@ -64,7 +64,7 @@ range. A separate bound test rejects padding even if the tag compares equal.
 | Rising edge | Registered data |
 | --- | --- |
 | t | Extract selected bits from the packed 64-bit input |
-| t+1 | Low 32 bits of each multiply |
+| t+1 | Bank addresses from the shifted low 32-bit products |
 | t+2 | Synchronous reads from two independent banks |
 | t+3 | Masked candidate sum |
 | t+4 | Full tag and delayed slot |
@@ -194,9 +194,10 @@ and uses the supplied contiguous index mask for And.
    assignments. A bad stream word stops loading until a new begin.
 4. Wait for COMPLETE (7), check counters and errors. Set cursor and issue
    read word, poll read valid and fetch both halves to verify contents.
-   Activate enters ARM (8) then RUN and publishes the new epoch. Reset
-   drops all pending work and requires a fresh load. The loader checks
-   coverage and dimensions. The host owns image integrity.
+   Activate requires clear errors through the execution edge, including
+   concurrent AXI reads. It enters ARM (8) then RUN and publishes the new
+   epoch. Reset drops all pending work and requires a fresh load. The
+   loader checks coverage and dimensions. The host owns image integrity.
 
 ### Query timing and reload evidence
 
@@ -263,7 +264,9 @@ The remaining 64-bit query and 32-bit slot pairs are test vectors.
   in the low 64 bits and book in the next 32. Preserve request order
   and identity. Hold payloads until transfer. On a bus error the result
   reports `out_error`. An ID or epoch mismatch sets `protocol_error` and
-  requires coordinated reset. Only accept a book on a transferred hit.
+  stops new requests. A request already offered stays valid until
+  accepted or reset. Reset the router and adapter together after this
+  fault. Only accept a book on a transferred hit.
 * A 256-query window bounds the queues. Exact throughput depends on the
   verifier and sink. With the simulated adapter accepting a read per
   clock, requests transferred at +92 and responses eight clocks later.
@@ -274,7 +277,9 @@ Both Verilator models sustained 1,500,000 consecutive member hits at II=1,
 including 21,196 remapped slots. Both rejected every absent strike after
 verification. The empirical rejection rates below use one absent strike
 tick per member. Directed collisions, stalls, resets, bubbles, bus faults
-and mismatched response identities were tested separately.
+and mismatched response identities were tested separately. A second
+image replaces one member at the same slot and checks that only the
+new strike hits after reloading.
 
 | Filter | Unknown queries | Verifier reads | Rejected on chip | False final hits |
 |---|---:|---:|---:|---:|
@@ -313,17 +318,17 @@ storage and the bus bridge.
 
 | Profile | ABC LUT | Mapped LUT | FF | DSP48E1 | RAMB18E1 | RAMB36E1 | RAM64M |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Reload | 7050 | 6981 | 9873 | 20 | 0 | 80 | 0 |
-| Hybrid | 6650 | 6583 | 8847 | 20 | 0 | 64 | 176 |
-| Pilot8 | 2964 | 2937 | 4995 | 58 | 1 | 492 | 0 |
-| Pilot16 | 3805 | 3779 | 7948 | 58 | 1 | 860 | 0 |
+| Reload | 7056 | 6964 | 9873 | 20 | 0 | 80 | 0 |
+| Hybrid | 6721 | 6524 | 8847 | 20 | 0 | 64 | 176 |
+| Pilot8 | 2961 | 2949 | 4996 | 58 | 1 | 492 | 0 |
+| Pilot16 | 3808 | 3796 | 7949 | 58 | 1 | 860 | 0 |
 
 | Profile | Raw ltp | Logic ltp | LUT | MUXF | CARRY4 | LUTRAM |
 |---|---:|---:|---:|---:|---:|---:|
-| Reload | 311 | 16 | 7 | 6 | 9 | 0 |
-| Hybrid | 320 | 16 | 7 | 6 | 9 | 1 |
-| Pilot8 | 524 | 11 | 6 | 5 | 9 | 0 |
-| Pilot16 | 524 | 11 | 5 | 5 | 9 | 0 |
+| Reload | 331 | 16 | 7 | 6 | 9 | 0 |
+| Hybrid | 223 | 15 | 7 | 6 | 9 | 1 |
+| Pilot8 | 522 | 11 | 6 | 5 | 9 | 0 |
+| Pilot16 | 523 | 11 | 5 | 5 | 9 | 0 |
 
 Raw `ltp -noff` traverses sequential Xilinx primitives and reports
 feedback loops. The second pass selects combinational cells. The last
@@ -343,6 +348,7 @@ budget substantially, especially with 16-bit tags.
 ### Vivado out-of-context flow
 
 ```sh
+set -e
 for profile in reload pilot8 pilot16; do
     mkdir -p "$profile"
     (cd "$profile" && vivado -mode batch -source "$HFT/synth_ooc_timing.tcl" \

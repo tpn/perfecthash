@@ -8,6 +8,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using Word = std::uint32_t;
@@ -19,6 +20,11 @@ constexpr Word delay = 8;
 
 static void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+static Word tag16(Key key) {
+    const Key product = (key ^ (key >> 31)) * 0xa0761d6478bd642fULL;
+    return Word(product >> 48);
 }
 
 struct Record {
@@ -77,10 +83,13 @@ struct Token {
     Word id, cycle;
     Query query;
 };
-enum class Test { Hits, Unknowns, Directed, Stalls, BusError, BadId, BadEpoch };
+enum class Test {
+    Hits, Unknowns, Directed, Stalls, BusError, BadId, BadEpoch, Replacement
+};
 
 class Simulation {
     const Image& image;
+    const Word tag_width;
     Vpilot_router dut;
     Word epoch = 0, next_id = 0;
     void edge() {
@@ -116,12 +125,14 @@ class Simulation {
     }
 
     Word tag(Key key) const {
-        const Key product = (key ^ (key >> 31)) * 0xa0761d6478bd642fULL;
-        return Word(product >> (64 - dut.tag_width));
+        return tag16(key) >> (16 - tag_width);
     }
 
 public:
-    explicit Simulation(const Image& data) : image(data) {}
+    Simulation(const Image& data, Word width) : image(data), tag_width(width) {
+        dut.eval();
+        require(dut.tag_width == width, "compiled tag width mismatch");
+    }
     ~Simulation() { dut.final(); }
 
     void invalid_images() {
@@ -141,13 +152,12 @@ public:
 
     void start() {
         reset();
-        require(dut.tag_width == 8 || dut.tag_width == 16, "tag width");
         load(image.seed);
         for (Word p : image.pilot) load(p);
         for (Word r : image.remap) load(r);
         for (Word i = 0; i < count; ++i) {
             const auto& r = image.records[i];
-            const Word stored = r.tag >> (16 - dut.tag_width);
+            const Word stored = r.tag >> (16 - tag_width);
             require(tag(r.key) == stored, "incorrect stored tag");
             load(stored, i == count - 1);
         }
@@ -186,7 +196,10 @@ public:
                 std::to_string(cycle) + ", accepted " + std::to_string(accepted) +
                 ", checked " + std::to_string(checked));
         };
-        while (checked != n) {
+        // For BadId, let four reads through and stall the fifth until
+        // the malformed first reply retires. A joint reset cancels the tail.
+        const bool queued_fault = mode == Test::BadId;
+        while (checked != (queued_fault ? 1 : n)) {
             check(cycle < 4*n + 1024, "timeout");
             // Stall request issue long enough to fill the entire window.
             // Alternate true members, natural misses and a forced collision.
@@ -197,7 +210,8 @@ public:
             }
             dut.in_valid = accepted < n && (!stalls || holding_in || cycle % 13 != 3);
             dut.key_in = dut.in_valid ? image.queries[probe].key : 0;
-            dut.req_ready = !stalls || (cycle > 400 && cycle % 7 != 1);
+            dut.req_ready = queued_fault ? sent < 4 :
+                            !stalls || (cycle > 400 && cycle % 7 != 1);
             dut.out_ready = !stalls || cycle % 5 > 1;
             dut.rsp_valid = !replies.empty() && replies.front().cycle <= cycle;
             if (dut.rsp_valid) {
@@ -274,6 +288,23 @@ public:
             }
             ++cycle;
         }
+        if (queued_fault) {
+            check(holding_req && requests.size() > 1 && replies.size() == 3 &&
+                  !pipeline.empty() && accepted == n, "fault coverage");
+            const auto& held = requests.front();
+            dut.req_ready = 1;
+            dut.eval();
+            check(dut.req_valid && dut.req_id == held.id &&
+                  dut.req_slot == held.query.slot && dut.req_epoch == epoch,
+                  "changed stalled read after fault");
+            edge();
+            for (Word i = 0; i < 128; ++i) {
+                check(dut.protocol_error && !dut.in_ready && !dut.req_valid &&
+                      !dut.rsp_ready && !dut.out_valid, "traffic after fault");
+                edge();
+            }
+            return;
+        }
         check(dut.idle && pipeline.empty() && retire.empty() && requests.empty()
               && replies.empty() && sent == answered && accepted == n &&
               !dut.out_valid && !dut.req_valid, "incomplete drain");
@@ -291,17 +322,21 @@ public:
             std::cout << sent << " verifier reads for " << n
                       << " distinct unknown strikes, 0 false hits\n";
         }
+        if (mode == Test::Replacement)
+            check(misses == 1 && sent == 1, "replacement coverage");
         if (mode == Test::Directed)
             check(misses == n && sent && tag(image.queries.back().key) ==
                   tag(image.records[image.queries.back().slot].key), "collision");
     }
 };
 
-int main() try {
-    const Image image;
+int main(int argc, char** argv) try {
+    const std::string width = argc == 2 ? argv[1] : "";
+    require(width == "8" || width == "16", "usage: Vpilot_router 8|16");
+    Image image;
     Verilated::randSeed(123);
     Verilated::randReset(2);
-    auto sim = std::make_unique<Simulation>(image);
+    auto sim = std::make_unique<Simulation>(image, width == "8" ? 8 : 16);
     sim->invalid_images();
     sim->start();
     sim->abort_pending();
@@ -311,9 +346,25 @@ int main() try {
     sim->run(Test::Directed, 2 * count, Word(image.queries.size()) - 2 * count);
     sim->run(Test::Stalls, 0, 4096);
     sim->run(Test::BusError, 0, 1);
-    sim->run(Test::BadId, 0, 1);
+    sim->run(Test::BadId, 0, 100);
+
+    // Replace a member with an absent strike mapped by the C oracle
+    // to that same slot. Choose distinct tags at both widths.
+    const Word first = Word(image.queries.size());
+    for (Word i = count; i < 2 * count; ++i) {
+        const Query added = image.queries[i];
+        auto& record = image.records[added.slot];
+        const Word next = tag16(added.key);
+        if ((next >> 8) == (record.tag >> 8)) continue;
+        image.queries.push_back(added);
+        image.queries.push_back({record.key, added.slot});
+        record = {added.key, record.book, next};
+        break;
+    }
+    require(image.queries.size() == first + 2, "no replacement pair");
     sim->start();
-    sim->run(Test::BadEpoch, 0, 1);
+    sim->run(Test::Replacement, first, 2);
+    sim->run(Test::BadEpoch, first, 1);
     std::cout << "Collision, backpressure, reload and verifier fault checks passed\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

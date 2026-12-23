@@ -221,22 +221,26 @@ module pilot_router #(
     wire [63:0] original = keys[head[7:0]];
     wire advance = !out_valid || out_ready;
     wire available = !reset && !protocol_error && head != produced;
+    // On a protocol fault finish only a request already offered. Its
+    // address stays at the queue head until the handshake or joint reset.
+    logic held_request;
     assign req_epoch = epoch;
-    assign req_valid = !reset && sent != queued;
+    assign req_valid = !reset && (held_request || (!protocol_error && sent != queued));
     assign {req_id,req_slot} = requests[sent[7:0]];
     assign rsp_ready = available && front[21] && sent != answered && advance;
     wire send = req_valid && req_ready;
     wire reply = rsp_ready && rsp_valid;
     wire pop = (available && !front[21] && advance) || reply;
     wire bad_id = rsp_id != head || rsp_epoch != epoch;
+    wire bad_reply = reply && bad_id;
+    wire enqueue = candidate_valid && candidate_verify && !protocol_error && !bad_reply;
 
     always_ff @(posedge clk) begin
         if (take) keys[accepted[7:0]] <= key_in;
-        if (candidate_valid) begin
+        if (candidate_valid)
             results[produced[7:0]] <= {candidate_verify,candidate_slot};
-            if (candidate_verify)
-                requests[queued[7:0]] <= {produced,candidate_slot};
-        end
+        if (enqueue) requests[queued[7:0]] <= {produced,candidate_slot};
+        held_request <= req_valid && !req_ready;
         if (reset) begin
             accepted <= 0;
             produced <= 0;
@@ -250,10 +254,10 @@ module pilot_router #(
             pending <= pending + 9'(take) - 9'(out_valid && out_ready);
             if (take) accepted <= accepted + 1'b1;
             if (candidate_valid) produced <= produced + 1'b1;
-            if (candidate_valid && candidate_verify) queued <= queued + 1'b1;
+            if (enqueue) queued <= queued + 1'b1;
             if (send) sent <= sent + 1'b1;
             if (reply) answered <= answered + 1'b1;
-            if (reply && bad_id) protocol_error <= 1;
+            if (bad_reply) protocol_error <= 1;
             if (pop) head <= head + 1'b1;
         end
     end

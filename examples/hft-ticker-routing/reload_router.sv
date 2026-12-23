@@ -186,6 +186,12 @@ module reload_router
             awaddr == 'h0c || awaddr == 'h74 || awaddr == 'h78 ||
             awaddr == 'h7c || awaddr == 'h80)) write_error = 0;
     end
+    // An independent read can set BUS_ERR on the decode or execution
+    // edge. Recheck the error interlock before accepting ACTIVATE.
+    logic read_error;
+    wire activation_blocked = awaddr == 'h04 && wdata == ACTIVATE &&
+        wstrb == '1 && (|errors || (read_csr && read_error));
+    wire write_ok = checked_error == 0 && !activation_blocked;
     wire apply_write = execute && wstrb == '1 && checked_error == 0;
     wire command = apply_write && awaddr == 'h04;
     wire start_image = command && wdata == BEGIN_IMAGE;
@@ -194,7 +200,6 @@ module reload_router
     wire push = (stream_take && transfer_error == 0) || indirect_write;
 
     logic [31:0] rdata;
-    logic read_error;
     always_comb begin
         read_error = 0;
         rdata = 0;
@@ -250,7 +255,7 @@ module reload_router
                 aw_full <= 0;
                 w_full <= 0;
                 s_axi_bvalid <= 1;
-                s_axi_bresp <= checked_error == 0 ? 2'b00 : 2'b10;
+                s_axi_bresp <= write_ok ? 2'b00 : 2'b10;
             end else if (s_axi_bready) s_axi_bvalid <= 0;
             if (read_csr) begin
                 s_axi_rvalid <= 1;
@@ -330,7 +335,7 @@ module reload_router
                     FREEZE: state <= DRAIN;
                     BEGIN_IMAGE: state <= CONFIG;
                     SEAL: state <= VALIDATE;
-                    ACTIVATE: state <= ARM;
+                    ACTIVATE: if (!activation_blocked) state <= ARM;
                     RESUME_OLD: state <= RUN;
                     default: ; // READ_WORD leaves the state unchanged.
                 endcase

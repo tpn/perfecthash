@@ -469,11 +469,12 @@ if(TEST_VERILATOR)
     COMMAND_ERROR_IS_FATAL ANY
   )
 
-  # Replay an offline asymmetric solve through the same AXI loader as
+  # Replay offline And and asymmetric solves through the AXI loader in
   # the online HFT example. The generated project already checked the
   # compiler, make and path prerequisites for the static model.
-  if(TEST_EXPECT_ASYMMETRIC AND TEST_HASH STREQUAL "MultiplyShiftRX" AND
-     TEST_EXPECT_ASSIGNED16 AND NOT TEST_CROSSCOMPILING AND
+  if(TEST_HASH STREQUAL "MultiplyShiftRX" AND NOT TEST_CROSSCOMPILING AND
+     ((TEST_EXPECT_ASYMMETRIC AND TEST_EXPECT_ASSIGNED16) OR
+      TEST_FLAGS MATCHES "--UseBipartiteGraph") AND
      EXISTS "${build_dir}/sv_obj/VPerfectHashSv")
     set(hft "${CMAKE_CURRENT_LIST_DIR}/../examples/hft-ticker-routing")
     set(model "${build_dir}/sv_reload")
