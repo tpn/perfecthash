@@ -636,6 +636,18 @@ if(PERFECTHASH_HAS_CUDA)
                 LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
         endif()
 
+        add_executable(perfecthash_cuda_gf2_retrieval
+            PerfectHashGf2RetrievalCudaTest.cu)
+        perfecthash_apply_cuda_settings(perfecthash_cuda_gf2_retrieval)
+        target_link_libraries(perfecthash_cuda_gf2_retrieval PRIVATE CUDA::cudart)
+        set_target_properties(perfecthash_cuda_gf2_retrieval PROPERTIES
+            CUDA_RUNTIME_LIBRARY Shared
+            CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+        add_test(NAME perfecthash.cuda.gf2_retrieval
+                 COMMAND perfecthash_cuda_gf2_retrieval)
+        set_tests_properties(perfecthash.cuda.gf2_retrieval PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
+
         add_executable(perfecthash_cuda_device_view_test
             PerfectHashCudaDeviceViewTest.cu)
         perfecthash_apply_cuda_settings(perfecthash_cuda_device_view_test)
