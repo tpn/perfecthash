@@ -37,14 +37,14 @@ inline std::string nvrtc_ptx(const Table* tables, bool stage)
 
         const auto& dim = tables[i].dim;
         setup << "const auto* global" << i << " = (const unsigned char*)"
-              << reinterpret_cast<std::uintptr_t>(dim.view.Index.Remap) << "ULL;\n";
+              << reinterpret_cast<std::uintptr_t>(tables[i].index.data) << "ULL;\n";
         if (stage) {
             setup << "__shared__ __align__(4) unsigned char local" << i
                   << "[dim" << i << "::table_data_bytes];\n"
                   << "dim" << i << "::load_table_to_smem(local" << i
                   << ", global" << i << ");\n";
         }
-        probes << "{\nconst unsigned key = " << "abc"[i] << "[row];\n"
+        probes << "{\nconst unsigned key = __ldg(" << "abc"[i] << " + row);\n"
                << "const unsigned slot = dim" << i << "::index_from_key_"
                << (stage ? "smem(key, local" : "global(key, global") << i << ");\n"
                << "const auto* keys = (const unsigned*)"

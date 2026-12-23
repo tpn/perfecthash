@@ -26,9 +26,13 @@ if(CUCO_ROOT)
 endif()
 
 if(BUILD_TESTING)
+    set(hit_trial first)
+    set(half_trial warm)
+    set(filter_trial profile)
     foreach(size 4096 2097152)
         foreach(mode hit half filter)
-            add_test(NAME star_${size}_${mode} COMMAND star-join 100003 ${size} ${mode} 2)
+            add_test(NAME star_${size}_${mode}
+                COMMAND star-join 1000003 ${size} ${mode} 2 ${${mode}_trial})
             set_tests_properties(star_${size}_${mode} PROPERTIES
                 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1"
                 LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)

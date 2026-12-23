@@ -53,7 +53,7 @@ std::string rawdog_ptx(const Table* tables, bool stage)
                      PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS |
                      PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP;
         opts.SymbolPrefix = name.c_str();
-        opts.TableDataDeviceVa = uintptr_t(d.view.Index.Remap);
+        opts.TableDataDeviceVa = uintptr_t(tables[i].index.data);
         opts.OrderedKeysDeviceVa = uintptr_t(d.view.OrderedKeys);
         char* text = nullptr;
         ph(PhOnlineJitGetCudaPtxEx(tables[i].handle, &opts, &text, nullptr));

@@ -43,7 +43,7 @@ cmake --build build/star --config Release
 ctest --test-dir build/star -C Release --output-on-failure
 export PERFECT_HASH_PILOT_CUDA=1
 bench=build/star/star-join
-compute-sanitizer --tool memcheck --leak-check full "$bench" 100003 4096 half 1
+compute-sanitizer --tool memcheck --leak-check full "$bench" 1000003 4096 half 1 warm
 ```
 
 Pass `-DCUCO_ROOT=/path/to/cuCollections` at example configuration for the
@@ -53,6 +53,8 @@ the SDK, toolkit and CUDA driver libraries on the loader path. CTest sets
 the solver switch and serializes these cases on one GPU. Once the executable
 loads, it skips with exit 77 if CUDA reports no device, an insufficient
 driver or a stub driver, or if the selected GPU predates SM 8.0.
+The half-hit tests also exercise unloading and reloading each module.
+The filter tests exercise the profiler start and stop calls.
 
 ## Experiments
 
@@ -93,7 +95,9 @@ common uploads, context creation, verification and teardown are excluded.
 
 `emit_ms` covers PTX stitching or C++ generation and NVRTC compilation.
 `query_codegen_ms` includes that work plus driver module load and function
-resolution. `first_exec_ms` times the first result clear, launch sequence
+resolution. RawDog runs before NVRTC and can pay one-time driver
+initialization costs that the next module avoids. `first_exec_ms` times
+the first result clear, launch sequence
 and synchronization on the host. Their sum with setup
 (`dim_build_ms + scratch_ms + query_codegen_ms + first_exec_ms`) is the
 single-query `ad_hoc_total_ms`. Shared setup is charged once per alternative.

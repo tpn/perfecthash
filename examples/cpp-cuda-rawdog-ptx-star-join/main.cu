@@ -170,8 +170,6 @@ struct Module {
             driver(status);
         }
         driver(cuModuleGetFunction(&kernel, module, raw ? "RawDogStar" : "NvrtcStar"));
-        int registers;
-        driver(cuFuncGetAttribute(&registers, CU_FUNC_ATTRIBUTE_NUM_REGS, kernel));
         codegen_ms = elapsed(start);
     }
 
