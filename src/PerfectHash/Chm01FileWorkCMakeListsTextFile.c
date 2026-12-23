@@ -337,6 +337,8 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_RAW("        set(sv_std "
                "\"${CMAKE_CXX23_EXTENSION_COMPILE_OPTION}\")\n");
     OUTPUT_RAW("    endif()\n");
+    OUTPUT_RAW("    set(SV_CXX_STANDARD_FLAG \"${sv_std}\" CACHE INTERNAL\n");
+    OUTPUT_RAW("        \"C++ standard option for Verilator scoreboards\")\n");
     OUTPUT_RAW("    set(sv_skip \"\")\n");
     OUTPUT_RAW("    if(CMAKE_CROSSCOMPILING)\n");
     OUTPUT_RAW("        set(sv_skip \"cross-compiling\")\n");

@@ -102,7 +102,13 @@ SaveSystemVerilogTestFileChm01(
         if (Info->Flags.UsingAssigned16) {
             Mode |= 16;
         }
-        if (!KeysWereDownsized(Table->Keys)) {
+
+        //
+        // The singleton zero key can downsize with an empty bitmap.
+        // Match the static lookup's low-word path in that case.
+        //
+
+        if (!KeysWereDownsized(Table->Keys) || !Table->Keys->DownsizeBitmap) {
             Mode |= 32;
         }
         OUTPUT_RAW("#include <iostream>\n"
