@@ -62,7 +62,9 @@ typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |     \
     PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS | \
     PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |        \
-    PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE     \
+    PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE |   \
+    PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |        \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW  \
 )
 
 static
@@ -121,7 +123,13 @@ PhResolveOnlineJitCreateFlags(
     TableCreateFlags->DoNotTryUseHash16Impl =
         ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16) != 0) ? TRUE : FALSE;
 
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) != 0) {
+    TableCreateFlags->UseCacheSkew =
+        !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW);
+    TableCreateFlags->DisableCacheSkew =
+        !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW);
+
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) ||
+        TableCreateFlags->UseCacheSkew || TableCreateFlags->DisableCacheSkew) {
         TableCreateFlags->UseFastRange = TRUE;
         TableCreateFlags->UseBipartiteGraph = TRUE;
     } else if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0) {
@@ -137,11 +145,36 @@ PhResolveOnlineJitCreateFlags(
 }
 
 //
-// The RNG, its seed, literal seeds, one resize parameter, the attempt
-// budget and two CUDA options. Initial and maximum resizes are exclusive.
+// Keep the existing context prefix for internal callers that supply their
+// own context. PhOnlineJitOpen records the allocation size in Reserved.
+// An older or caller-supplied context has no FastRange extension.
 //
 
-#define PH_ONLINE_JIT_MAX_CREATE_PARAMS 7
+typedef struct _PH_ONLINE_JIT_CONTEXT_EX {
+    PH_ONLINE_JIT_CONTEXT Base;
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Banks[2];
+    ULONG BankParamCount;
+    ULONG Padding;
+} PH_ONLINE_JIT_CONTEXT_EX, *PPH_ONLINE_JIT_CONTEXT_EX;
+
+FORCEINLINE
+ULONG
+PhOnlineJitBankParamCount(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context
+    )
+{
+    if (Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX)) {
+        return 0;
+    }
+    return ((PPH_ONLINE_JIT_CONTEXT_EX)Context)->BankParamCount;
+}
+
+//
+// RNG, seed, literal seeds, one resize parameter, attempt budget, two
+// CUDA options and either a preset or up to two FastRange ratios.
+//
+
+#define PH_ONLINE_JIT_MAX_CREATE_PARAMS 9
 #define PH_ONLINE_JIT_FIXED_SIZE_CPU_ATTEMPTS 4096u
 
 static
@@ -212,6 +245,16 @@ PhPopulateOnlineJitCreateParameters(
             (ULONG)Context->SeedCount;
         Params[ParamCount].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
         ParamCount++;
+    }
+
+    if (PhOnlineJitBankParamCount(Context)) {
+        PPH_ONLINE_JIT_CONTEXT_EX Extended;
+
+        Extended = (PPH_ONLINE_JIT_CONTEXT_EX)Context;
+        memcpy(&Params[ParamCount],
+               Extended->Banks,
+               Extended->BankParamCount * sizeof(*Params));
+        ParamCount += Extended->BankParamCount;
     }
 
     if (ParamCount > 0) {
@@ -353,10 +396,16 @@ PhValidateOnlineJitCreate(
         return E_INVALIDARG;
     }
 
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW) &&
+        (Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW)) {
+        return E_INVALIDARG;
+    }
+
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
-        (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
-                   PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
-                   PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED))) {
+        (PhOnlineJitBankParamCount(Context) ||
+         (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
+                    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)))) {
         return E_INVALIDARG;
     }
 
@@ -1764,7 +1813,11 @@ PhEmitOnlineCudaSource(
         } else {
             return PH_E_NOT_IMPLEMENTED;
         }
-        OUTPUT_RAW("    return slot_pair_type{fast_range32(u1, hash_mask), hash_mask + fast_range32(u2, hash_mask)};\n");
+        OUTPUT_RAW("    constexpr uint32_t bank1_elements = ");
+        OUTPUT_HEX(TableInfo->Bank1Elements);
+        OUTPUT_RAW("u;\n");
+        OUTPUT_RAW("    return slot_pair_type{fast_range32(u1, bank1_elements), "
+                   "bank1_elements + fast_range32(u2, hash_mask)};\n");
     } else if (Table->State.UsingBipartite != FALSE) {
         OUTPUT_RAW("    constexpr uint32_t half_elements = hash_mask + 1u;\n");
         if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
@@ -2203,7 +2256,10 @@ PhOnlineJitOpen(
 
     *ContextPointer = NULL;
 
-    Context = (PH_ONLINE_JIT_CONTEXT *)calloc(1, sizeof(*Context));
+    Context = (PH_ONLINE_JIT_CONTEXT *)calloc(
+        1,
+        sizeof(PH_ONLINE_JIT_CONTEXT_EX)
+    );
     if (!Context) {
         return E_OUTOFMEMORY;
     }
@@ -2225,6 +2281,7 @@ PhOnlineJitOpen(
         goto Error;
     }
 
+    Context->Reserved = sizeof(PH_ONLINE_JIT_CONTEXT_EX);
     Context->ClassFactory = ClassFactory;
     Context->Online = Online;
     Context->CuConcurrency = 1;
@@ -2314,6 +2371,43 @@ PhOnlineJitSetCudaSolveOptions(
     Context->CuDeviceOrdinal = (ULONG)DeviceOrdinal;
     Context->CuConcurrency = CuConcurrency;
     Context->AttemptsBeforeTableResize = AttemptsBeforeTableResize;
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetFastRangeOptions(
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ double Bank1Ratio,
+    _In_ double Bank2Ratio,
+    _In_ uint32_t Preset
+    )
+{
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Banks;
+    ULONG Count = 0;
+
+    if (!Context || Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX) ||
+        Preset > FastRangePresetL3 ||
+        !(Bank1Ratio >= 0.0 && Bank1Ratio <= UINT32_MAX) ||
+        !(Bank2Ratio >= 0.0 && Bank2Ratio <= UINT32_MAX) ||
+        (Preset && (Bank1Ratio || Bank2Ratio))) {
+        return E_INVALIDARG;
+    }
+
+    Banks = ((PPH_ONLINE_JIT_CONTEXT_EX)Context)->Banks;
+    if (Preset) {
+        Banks[Count].Id = TableCreateParameterFastRangeAsymmetryPresetId;
+        Banks[Count++].AsULong = Preset;
+    }
+    if (Bank1Ratio) {
+        Banks[Count].Id = TableCreateParameterFastRangeBank1RatioId;
+        Banks[Count++].AsDouble = Bank1Ratio;
+    }
+    if (Bank2Ratio) {
+        Banks[Count].Id = TableCreateParameterFastRangeBank2RatioId;
+        Banks[Count++].AsDouble = Bank2Ratio;
+    }
+    ((PPH_ONLINE_JIT_CONTEXT_EX)Context)->BankParamCount = Count;
     return S_OK;
 }
 
@@ -2502,6 +2596,10 @@ PhCreateOnlineJitTable(
         return S_OK;
     }
 
+    if (PhOnlineJitBankParamCount(Context)) {
+        Flags |= PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    }
+
     Result = PhResolveOnlineJitCreateFlags(Flags,
                                            &KeysLoadFlags,
                                            &TableCreateFlags);
@@ -2579,14 +2677,7 @@ PhCreateOnlineJitTable(
         return E_UNEXPECTED;
     }
 
-    //
-    // Only expose a table to the online emitters if both FastRange
-    // legs can be reduced with the single range they currently use.
-    //
-
     if (!ARGUMENT_PRESENT(Table->TableInfoOnDisk) ||
-        (Table->State.UsingFastRange &&
-         Table->Bank1Elements != Table->Bank2Elements) ||
         Table->TableInfoOnDisk->KeySizeInBytes > sizeof(ULONG)) {
         Table->Vtbl->Release(Table);
         return PH_E_NOT_IMPLEMENTED;
@@ -3509,7 +3600,7 @@ PhOnlineJitGetCudaTableDescriptor(
 
     if (Table->Table->State.UsingBipartite) {
         Descriptor->Flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
-        Descriptor->SecondOffset = Table->Table->HashModulus;
+        Descriptor->SecondOffset = Table->Table->Bank1Elements;
     }
     if (Table->Table->State.UsingFastRange) {
         Descriptor->Flags |= PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
@@ -4092,8 +4183,9 @@ PhOnlineJitIndex32x16(
 //
 // 2-stage software-prefetched streaming ring-buffer batch lookup for CHM
 // tables (standard And, Bipartite And, and Bipartite FastRange, Assigned16 &
-// Assigned32).  Prefetches 2 * 32 = 64 cache lines ahead in Assigned[] to hide
-// L3/DRAM latency on large tables (n >= 10^6).
+// Assigned32). Look ahead 32 keys. For asymmetric tables with a small
+// first bank and a large second bank, spend prefetches on Bank 2 only.
+// V2 already includes the offset to the second bank.
 //
 
 #define PH_CHM_PREFETCH_DISTANCE 32u
@@ -4114,6 +4206,21 @@ PhChm01SupportsPrefetchBatch(
 }
 
 FORCEINLINE
+BOOLEAN
+PhChm01PrefetchSecondOnly(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    ULONGLONG Bytes;
+
+    Bytes = Table->TableInfoOnDisk->AssignedElementSizeInBytes;
+    return Table->State.UsingAsymmetricBipartite &&
+           Table->Bank1Elements < Table->Bank2Elements &&
+           Table->Bank1Elements * Bytes <= (32u << 20) &&
+           Table->Bank2Elements * Bytes >= (2u << 20);
+}
+
+FORCEINLINE
 VOID
 PhChm01ComputeVerticesFastInline(
     _In_ uint32_t Key,
@@ -4128,7 +4235,7 @@ PhChm01ComputeVerticesFastInline(
     _In_ uint32_t Seed4,
     _In_ uint32_t Seed5,
     _In_ uint32_t HashMask,
-    _In_ uint32_t HashModulus,
+    _In_ uint32_t Bank1Elements,
     _Out_ uint32_t *OutV1,
     _Out_ uint32_t *OutV2
     )
@@ -4166,9 +4273,13 @@ PhChm01ComputeVerticesFastInline(
                 U2 = RotateRight32(Key * Seed2, Seed3Byte3) * Seed5;
                 break;
         }
-        *OutV1 = (uint32_t)(((uint64_t)U1 * (uint64_t)HashMask) >> 32);
-        *OutV2 = HashMask +
-                 (uint32_t)(((uint64_t)U2 * (uint64_t)HashMask) >> 32);
+        //
+        // In FastRange mode HashMask holds Bank2Elements. V2 is an
+        // absolute vertex, including the base of the second bank.
+        //
+
+        *OutV1 = PhFastRange32(U1, Bank1Elements);
+        *OutV2 = Bank1Elements + PhFastRange32(U2, HashMask);
         return;
     }
 
@@ -4203,16 +4314,17 @@ PhChm01ComputeVerticesFastInline(
     }
 
     *OutV1 = U1;
-    *OutV2 = UsingBipartite ? (HashModulus + U2) : U2;
+    *OutV2 = UsingBipartite ? (Bank1Elements + U2) : U2;
 }
 
-static
+FORCEINLINE
 HRESULT
-PhChm01Index32BatchPrefetchInternal(
+PhChm01Index32BatchPrefetchLoop(
     _In_ PPERFECT_HASH_TABLE InnerTable,
     _In_reads_(NumberOfKeys) const uint32_t *Keys,
     _In_ size_t NumberOfKeys,
-    _Out_writes_(NumberOfKeys) uint32_t *Indexes
+    _Out_writes_(NumberOfKeys) uint32_t *Indexes,
+    _In_ BOOLEAN SecondOnly
     )
 {
     PTABLE_INFO_ON_DISK TableInfo = InnerTable->TableInfoOnDisk;
@@ -4229,27 +4341,15 @@ PhChm01Index32BatchPrefetchInternal(
     uint32_t Seed4;
     uint32_t Seed5;
     uint32_t HashMask;
-    uint32_t HashModulus;
+    uint32_t Bank1Elements;
     uint32_t IndexMask;
     uint32_t RingV1[PH_CHM_PREFETCH_DISTANCE];
     uint32_t RingV2[PH_CHM_PREFETCH_DISTANCE];
     size_t MainLimit;
     size_t Index;
 
-    if (!ARGUMENT_PRESENT(TableInfo)) {
-        return E_INVALIDARG;
-    }
-
-    if (!PhChm01SupportsPrefetchBatch(InnerTable)) {
-        return PH_E_NOT_IMPLEMENTED;
-    }
-
-    if (NumberOfKeys == 0u) {
-        return S_OK;
-    }
-
     HashId = InnerTable->HashFunctionId;
-    UsingFastRange = (InnerTable->State.UsingFastRange != FALSE);
+    UsingFastRange = SecondOnly || InnerTable->State.UsingFastRange;
     UsingBipartite = (InnerTable->State.UsingBipartite != FALSE);
     Seed1 = TableInfo->Seed1;
     Seed2 = TableInfo->Seed2;
@@ -4260,7 +4360,7 @@ PhChm01Index32BatchPrefetchInternal(
     Seed4 = TableInfo->Seed4;
     Seed5 = TableInfo->Seed5;
     HashMask = InnerTable->HashMask;
-    HashModulus = InnerTable->HashModulus;
+    Bank1Elements = InnerTable->Bank1Elements;
     IndexMask = InnerTable->IndexMask;
     Is16 = (TableInfo->AssignedElementSizeInBytes == sizeof(USHORT));
 
@@ -4282,7 +4382,7 @@ PhChm01Index32BatchPrefetchInternal(
                                                  Seed4,
                                                  Seed5,
                                                  HashMask,
-                                                 HashModulus,
+                                                 Bank1Elements,
                                                  &V1,
                                                  &V2);
                 Indexes[Index] =
@@ -4306,7 +4406,7 @@ PhChm01Index32BatchPrefetchInternal(
                                                  Seed4,
                                                  Seed5,
                                                  HashMask,
-                                                 HashModulus,
+                                                 Bank1Elements,
                                                  &V1,
                                                  &V2);
                 Indexes[Index] = (Assigned32[V1] + Assigned32[V2]) & IndexMask;
@@ -4334,11 +4434,13 @@ PhChm01Index32BatchPrefetchInternal(
                                              Seed4,
                                              Seed5,
                                              HashMask,
-                                             HashModulus,
+                                             Bank1Elements,
                                              &V1,
                                              &V2);
-            PH_JIT_PREFETCH_L1(&Assigned16[V1]);
             PH_JIT_PREFETCH_L1(&Assigned16[V2]);
+            if (!SecondOnly) {
+                PH_JIT_PREFETCH_L1(&Assigned16[V1]);
+            }
             RingV1[Index] = V1;
             RingV2[Index] = V2;
         }
@@ -4362,12 +4464,14 @@ PhChm01Index32BatchPrefetchInternal(
                 Seed4,
                 Seed5,
                 HashMask,
-                HashModulus,
+                Bank1Elements,
                 &NextV1,
                 &NextV2
             );
-            PH_JIT_PREFETCH_L1(&Assigned16[NextV1]);
             PH_JIT_PREFETCH_L1(&Assigned16[NextV2]);
+            if (!SecondOnly) {
+                PH_JIT_PREFETCH_L1(&Assigned16[NextV1]);
+            }
 
             Slot = Index & PH_CHM_PREFETCH_MASK;
             CurV1 = RingV1[Slot];
@@ -4401,11 +4505,13 @@ PhChm01Index32BatchPrefetchInternal(
                                              Seed4,
                                              Seed5,
                                              HashMask,
-                                             HashModulus,
+                                             Bank1Elements,
                                              &V1,
                                              &V2);
-            PH_JIT_PREFETCH_L1(&Assigned32[V1]);
             PH_JIT_PREFETCH_L1(&Assigned32[V2]);
+            if (!SecondOnly) {
+                PH_JIT_PREFETCH_L1(&Assigned32[V1]);
+            }
             RingV1[Index] = V1;
             RingV2[Index] = V2;
         }
@@ -4429,12 +4535,14 @@ PhChm01Index32BatchPrefetchInternal(
                 Seed4,
                 Seed5,
                 HashMask,
-                HashModulus,
+                Bank1Elements,
                 &NextV1,
                 &NextV2
             );
-            PH_JIT_PREFETCH_L1(&Assigned32[NextV1]);
             PH_JIT_PREFETCH_L1(&Assigned32[NextV2]);
+            if (!SecondOnly) {
+                PH_JIT_PREFETCH_L1(&Assigned32[NextV1]);
+            }
 
             Slot = Index & PH_CHM_PREFETCH_MASK;
             CurV1 = RingV1[Slot];
@@ -4452,6 +4560,46 @@ PhChm01Index32BatchPrefetchInternal(
     }
 
     return S_OK;
+}
+
+static
+HRESULT
+PhChm01Index32BatchPrefetchInternal(
+    _In_ PPERFECT_HASH_TABLE InnerTable,
+    _In_reads_(NumberOfKeys) const uint32_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _Out_writes_(NumberOfKeys) uint32_t *Indexes
+    )
+{
+    if (!ARGUMENT_PRESENT(InnerTable->TableInfoOnDisk)) {
+        return E_INVALIDARG;
+    }
+
+    if (!PhChm01SupportsPrefetchBatch(InnerTable)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys == 0u) {
+        return S_OK;
+    }
+
+    //
+    // Select the schedule once per batch. The Bank 2 only loop always
+    // uses FastRange, so neither decision needs a per-key branch.
+    //
+
+    if (PhChm01PrefetchSecondOnly(InnerTable)) {
+        return PhChm01Index32BatchPrefetchLoop(InnerTable,
+                                               Keys,
+                                               NumberOfKeys,
+                                               Indexes,
+                                               TRUE);
+    }
+    return PhChm01Index32BatchPrefetchLoop(InnerTable,
+                                           Keys,
+                                           NumberOfKeys,
+                                           Indexes,
+                                           FALSE);
 }
 
 static
@@ -4971,10 +5119,12 @@ PhLocateChmBlock(
     PTABLE_INFO_ON_DISK Info;
     ULONG_BYTES Seed3;
     const uint32_t *Input;
+    BOOLEAN SecondOnly;
     uint32_t Narrow[PH_LOOKUP_BLOCK_SIZE];
     SIZE_T Index;
 
     Info = Table->TableInfoOnDisk;
+    SecondOnly = PhChm01PrefetchSecondOnly(Table);
     Seed3.AsULong = Info->Seed3;
     if (Wide) {
         PhDownsizeKeys64To32(Table->Rtl,
@@ -5003,17 +5153,21 @@ PhLocateChmBlock(
                                          Info->Seed4,
                                          Info->Seed5,
                                          Table->HashMask,
-                                         Table->HashModulus,
+                                         Table->Bank1Elements,
                                          &First,
                                          &Second);
         Block->Pending.Chm.First[Index] = First;
         Block->Pending.Chm.Second[Index] = Second;
         if (Info->AssignedElementSizeInBytes == sizeof(USHORT)) {
-            PH_JIT_PREFETCH_L1(&Table->Assigned16[First]);
             PH_JIT_PREFETCH_L1(&Table->Assigned16[Second]);
+            if (!SecondOnly) {
+                PH_JIT_PREFETCH_L1(&Table->Assigned16[First]);
+            }
         } else {
-            PH_JIT_PREFETCH_L1(&Table->Assigned[First]);
             PH_JIT_PREFETCH_L1(&Table->Assigned[Second]);
+            if (!SecondOnly) {
+                PH_JIT_PREFETCH_L1(&Table->Assigned[First]);
+            }
         }
     }
 }

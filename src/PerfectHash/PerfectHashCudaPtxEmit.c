@@ -267,6 +267,7 @@ PtxChm(
     ULONG Hash;
     ULONG Shift;
     ULONG Rotate;
+    ULONG Leg;
     ULONG Vertex;
     ULONG Offset;
     BOOLEAN FastRange;
@@ -277,14 +278,20 @@ PtxChm(
     Hash = Info->HashFunctionId;
     FastRange = !!(Emit->Table->Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
     Narrow = (Info->AssignedElementSizeInBytes == sizeof(USHORT));
-    Offset = FastRange ? Info->HashMask : Emit->Table->SecondOffset;
+    Offset = Emit->Table->SecondOffset;
 
     PtxWrite(Emit, ".reg .b32 %d, %t, %v;\n"
                    ".reg .b64 %bits, %move;\n");
     PtxWrite(Emit, Narrow ? ".reg .u16 %a, %b;\n" : ".reg .u32 %a, %b;\n");
     PtxDownsize(Emit);
 
-    for (Vertex = 0; Vertex < 2; Vertex++) {
+    //
+    // Issue the cold Bank 2 read first for FastRange. SecondOffset is
+    // both its base and the range of Bank 1, even in reusable kernels.
+    //
+
+    for (Leg = 0; Leg < 2; Leg++) {
+        Vertex = FastRange ? (1u - Leg) : Leg;
         Shift = Info->Seed3 & 31;
         Rotate = (Info->Seed3 >> (Vertex ? 16 : 8)) & 31;
         if (Hash == PhOnlineJitHashMultiplyShiftR) {
@@ -320,7 +327,9 @@ PtxChm(
         }
 
         if (FastRange) {
-            PtxValue(Emit, "mul.hi.u32 %v, %v, ", Info->HashMask, "%range");
+            PtxValue(Emit, "mul.hi.u32 %v, %v, ",
+                     Vertex ? Info->HashMask : Offset,
+                     Vertex ? "%range" : "%second");
         } else {
             PtxValue(Emit, "shr.u32 %v, %v, ", Shift,
                      Hash == PhOnlineJitHashMultiplyShiftR ?
@@ -331,8 +340,7 @@ PtxChm(
             }
         }
         if (Vertex && (Offset || Emit->Parameterized)) {
-            PtxValue(Emit, "add.u32 %v, %v, ", Offset,
-                     FastRange ? "%range" : "%second");
+            PtxValue(Emit, "add.u32 %v, %v, ", Offset, "%second");
         }
         PtxWrite(Emit, Narrow ? "mad.wide.u32 %addr, %v, 2, %table;\n" :
                                 "mad.wide.u32 %addr, %v, 4, %table;\n");
@@ -697,11 +705,12 @@ PtxLoadDescriptor(
         PtxLoadField(Emit, "ld.param.u32 %seed5", PTX_OFFSET(Info.Seed5));
     }
     if (!(Emit->Table->Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE)) {
-        PtxWrite(Emit, ".reg .u32 %indexMask, %second;\n");
+        PtxWrite(Emit, ".reg .u32 %indexMask;\n");
         PtxLoadField(Emit, "ld.param.u32 %indexMask",
                      PTX_OFFSET(Info.IndexMask));
-        PtxLoadField(Emit, "ld.param.u32 %second", PTX_OFFSET(SecondOffset));
     }
+    PtxWrite(Emit, ".reg .u32 %second;\n");
+    PtxLoadField(Emit, "ld.param.u32 %second", PTX_OFFSET(SecondOffset));
 }
 
 static

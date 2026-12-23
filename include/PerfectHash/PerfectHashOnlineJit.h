@@ -124,6 +124,22 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE    (1u << 9)
 
 //
+// Both skew flags imply FastRange and are mutually exclusive. Custom
+// sizing enables skew by default. Plain FastRange keeps its old layout.
+//
+
+#define PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW         (1u << 10)
+#define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW (1u << 11)
+
+typedef enum _PH_ONLINE_JIT_FAST_RANGE_PRESET {
+    PhOnlineJitFastRangePresetNone = 0,
+    PhOnlineJitFastRangePresetAuto,
+    PhOnlineJitFastRangePresetL1,
+    PhOnlineJitFastRangePresetL2,
+    PhOnlineJitFastRangePresetL3
+} PH_ONLINE_JIT_FAST_RANGE_PRESET;
+
+//
 // Require the requested batch width. A failed compile keeps the table's
 // previous index implementation available to subsequent lookups.
 //
@@ -192,6 +208,23 @@ PhOnlineJitSetCudaSolveOptions(
     int32_t DeviceOrdinal,
     uint32_t CuConcurrency,
     uint32_t AttemptsBeforeTableResize
+    );
+
+//
+// Configure subsequent CHM creations on this context, including projected
+// keys. Supply positive elements-per-key ratios (zero derives that leg)
+// or a PH_ONLINE_JIT_FAST_RANGE_PRESET. Either implies FastRange and is
+// incompatible with COMPACT_PILOT. Three zeros restore the defaults.
+// An invalid request leaves the previous configuration intact.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetFastRangeOptions(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    double Bank1Ratio,
+    double Bank2Ratio,
+    uint32_t Preset
     );
 
 PH_ONLINE_JIT_API
@@ -633,6 +666,8 @@ PhOnlineJitFreeCudaTableData(
 // HashAbiVersion identifies the public hash IDs used in Info.HashFunctionId.
 // Flags contains only BIPARTITE, FASTRANGE and COMPACT_PILOT create flags.
 // For CHM, SecondOffset is zero or the second vertex partition's base.
+// With FASTRANGE, SecondOffset and Info.HashMask are the two bank sizes.
+// Their sum is Info.NumberOfTableElements. Either bank may be larger.
 // For PilotMphf, Info.HashMask gives the number of buckets per part and
 // Info.Seed1, Info.Seed2 are the low and high words of the global seed.
 //

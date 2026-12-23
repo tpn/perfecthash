@@ -15,7 +15,7 @@ Abstract:
 
 --*/
 
-#include <PerfectHash/PerfectHashOnlineJit.h>
+#include <PerfectHash/PerfectHashCudaDeviceView.cuh>
 
 #include <array>
 #include <cstdio>
@@ -603,6 +603,12 @@ struct ReuseCache {
         bool Shared = !(Settings.Flags & Direct);
         REQUIRE((Text.find("_index_smem_kernel") != std::string::npos) == Shared);
         REQUIRE((Text.find("%dynamic_smem_size") != std::string::npos) == Shared);
+        if (Shape[3] & Fast) {
+            auto Cold = Text.find("mul.hi.u32 %v, %v, %range;");
+            auto Base = Text.find("add.u32 %v, %v, %second;");
+            auto Hot = Text.find("mul.hi.u32 %v, %v, %second;");
+            REQUIRE(Cold < Base && Base < Hot && Hot != std::string::npos);
+        }
         auto [Entry, New] = Images.try_emplace(Text);
         auto &Item = Entry->second;
         if (New) {
@@ -687,15 +693,41 @@ template<typename Key>
 void
 TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
           uint32_t Flags, const std::vector<Key> &Keys, unsigned Runs, bool Gpu,
-          ReuseCache *Cache = nullptr)
+          ReuseCache *Cache = nullptr, bool Asymmetric = false,
+          const std::vector<PH_KEY128> *Pairs = nullptr)
 {
     Label = "hash=" + std::to_string(Hash) + " flags=" + std::to_string(Flags) +
             " width=" + std::to_string(sizeof(Key)) + " runs=" +
             std::to_string(Runs) + " count=" + std::to_string(Keys.size());
+    if (Asymmetric) {
+        Label += " asymmetric";
+    }
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     if constexpr (sizeof(Key) == 4) {
-        REQUIRE(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(), Keys.size(),
-                                           Flags, &Table) == 0);
+        if (Pairs) {
+            // The descriptor and GPU kernels operate on the projected
+            // words. Check them against full-width lookup before upload.
+            Label += " projected128";
+            REQUIRE(Pairs->size() == Keys.size());
+            REQUIRE(PhOnlineJitCreateTable128Ex(
+                Context, Hash, Pairs->data(), Pairs->size(), Flags, &Table) == 0);
+            PH_DOWNSIZE_PLAN128 Plan{};
+            REQUIRE(PhOnlineJitGetDownsizePlan128(Table, &Plan) == 0);
+            perfecthash::cuda::projection128 Projection{};
+            REQUIRE(Projection.prepare(Plan));
+            for (size_t Index = 0; Index < Keys.size(); ++Index) {
+                REQUIRE(Projection.project((*Pairs)[Index]) == Keys[Index]);
+            }
+            std::vector<uint32_t> Expected(Keys.size()), Actual(Keys.size());
+            REQUIRE(PhOnlineJitFind128Batch(Table, Pairs->data(), Pairs->size(),
+                                           Expected.data()) == 0);
+            REQUIRE(PhOnlineJitIndex32Batch(Table, Keys.data(), Keys.size(),
+                                           Actual.data()) == 0);
+            REQUIRE(Actual == Expected);
+        } else {
+            REQUIRE(PhOnlineJitCreateTable32Ex(
+                Context, Hash, Keys.data(), Keys.size(), Flags, &Table) == 0);
+        }
     } else {
         REQUIRE(PhOnlineJitCreateTable64Ex(Context, Hash, Keys.data(), Keys.size(),
                                            Flags, &Table) == 0);
@@ -729,7 +761,26 @@ TestTable(PH_ONLINE_JIT_CONTEXT *Context, PH_ONLINE_JIT_HASH_FUNCTION Hash,
             REQUIRE(Ptx.find("bfe.u64") == std::string::npos);
         }
         if (Flags & Fast) {
-            REQUIRE(Ptx.find("mul.hi.u32") != std::string::npos);
+            REQUIRE(uint64_t(D.SecondOffset) + D.Info.HashMask ==
+                    D.Info.NumberOfTableElements);
+            REQUIRE((D.SecondOffset != D.Info.HashMask) == Asymmetric);
+            if (Flags & PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW) {
+                auto Bytes = uint64_t(D.SecondOffset) *
+                             D.Info.AssignedElementSizeInBytes;
+                REQUIRE(Bytes > 32768 && Bytes % 4096 == 33 * 64);
+                REQUIRE(D.Info.NumberOfTableElements > 65536);
+            }
+            auto Hex = [](uint32_t Value) {
+                char Text[16];
+                std::snprintf(Text, sizeof(Text), "0x%x;", unsigned(Value));
+                return std::string(Text);
+            };
+            auto Cold = Ptx.find("mul.hi.u32 %v, %v, " + Hex(D.Info.HashMask));
+            auto Base = Ptx.find("add.u32 %v, %v, " + Hex(D.SecondOffset));
+            REQUIRE(Cold < Base && Base != std::string::npos);
+            auto Hot = Ptx.find("mul.hi.u32 %v, %v, " + Hex(D.SecondOffset),
+                                Base);
+            REQUIRE(Hot != std::string::npos);
         }
     }
     Variants Images{};
@@ -763,6 +814,7 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
             Context, 0x3187bce5490216dfULL, 1) == 0);
     }
     std::vector<uint32_t> Keys;
+    std::vector<PH_KEY128> Pairs;
     std::vector<uint64_t> OneRun, TwoRuns, ThreeRuns, FourRuns;
     std::vector<uint64_t> Runs, Scattered;
     const unsigned Size = Second ? 521u : 1049u;
@@ -775,6 +827,8 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
             Bits |= Mask << (2 * Bit + 1);
         }
         Keys.push_back(Value);
+        Pairs.push_back({uint64_t(Value & 0xffffu) << 32,
+                         uint64_t(Value >> 16) << 32});
         OneRun.push_back(uint64_t(Value) << (Second ? 4 : 12));
         auto Two = (uint64_t(Value & 0xffff0000u) << 16) | (Value & 0xffffu);
         auto Three = (uint64_t(Value & 0xfff00000u) << 20) |
@@ -823,8 +877,34 @@ TestMatrix(PH_ONLINE_JIT_CONTEXT *Context, bool Gpu, ReuseCache *Cache,
                     }
                 }
             }
+
+            // Reuse the same parameterized PTX and offline cubins as the
+            // symmetric shapes above. Vary both bank sizes across passes.
+            REQUIRE(PhOnlineJitSetFastRangeOptions(
+                Context, Second ? 0.75 : 0.5, Second ? 1.75 : 2.5, 0) == 0);
+            for (auto Width : {0u, Wide}) {
+                auto Flags = Solve | Fast | Width;
+                TestTable(Context, Hash, Flags, Keys, 0, Gpu, Cache, true);
+                TestTable(Context, Hash, Flags, Runs, 8, Gpu, Cache, true);
+                TestTable(Context, Hash, Flags, Keys, 0, Gpu, Cache, true,
+                          &Pairs);
+            }
+            REQUIRE(PhOnlineJitSetFastRangeOptions(Context, 0, 0, 0) == 0);
         }
     }
+
+    // A skewed first bank with vertices beyond the 16-bit assigned range.
+    Keys.clear();
+    for (uint32_t Index = 1; Index <= 25001; ++Index) {
+        Keys.push_back(Index * 2654435761u);
+    }
+    REQUIRE(PhOnlineJitSetFastRangeOptions(Context, 0.75, 2.0, 0) == 0);
+    for (auto Width : {0u, Wide}) {
+        TestTable(Context, PhOnlineJitHashMulshrolate4RX,
+                  Fast | Width | PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW,
+                  Keys, 0, Gpu, Cache, true);
+    }
+    REQUIRE(PhOnlineJitSetFastRangeOptions(Context, 0, 0, 0) == 0);
 
     std::vector<uint64_t> Full;
     for (auto Count : {Size, Second ? 294913u : 262145u}) {

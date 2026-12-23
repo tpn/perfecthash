@@ -34,6 +34,10 @@ typedef struct _RAWDOG_TEST_KERNEL_INFO {
     uint32_t BatchSimdLanes;
     uint32_t BatchVecMulCount;
     uint32_t BatchHasAvx2Ops;
+    uint32_t UsingFastRange;
+    uint32_t UsingAsymmetricBipartite;
+    uint32_t BatchBank1RangeVec;
+    uint32_t BatchBank2RangeVec;
 } RAWDOG_TEST_KERNEL_INFO;
 
 int

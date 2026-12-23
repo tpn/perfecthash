@@ -3349,10 +3349,6 @@ PerfectHashTableCompileJitRawDog(
         return E_POINTER;
     }
 
-    if (Table->State.UsingAsymmetricBipartite) {
-        return PH_E_NOT_IMPLEMENTED;
-    }
-
     if (!Table->Flags.Created) {
         return PH_E_TABLE_NOT_CREATED;
     }

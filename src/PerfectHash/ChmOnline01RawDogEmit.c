@@ -342,7 +342,6 @@ RawDogBuildEmitSpecFromTable(
     Spec->Shift2 = (ULONG)Seed3Bytes.Byte1 & 31u;
     Spec->Rot1 = (ULONG)Seed3Bytes.Byte2 & 31u;
     Spec->Rot2 = (ULONG)Seed3Bytes.Byte3 & 31u;
-    Spec->HashMask = Table->HashMask;
     Spec->IndexMask = Table->IndexMask;
     Spec->UseAssigned16 = (Table->State.UsingAssigned16 != FALSE);
     Spec->UseFastRange = (Table->State.UsingFastRange != FALSE);
@@ -352,20 +351,21 @@ RawDogBuildEmitSpecFromTable(
     );
 
     if (Spec->UseBipartite) {
-        const ULONG HalfVertices = Spec->UseFastRange
-            ? Table->HashMask
-            : Table->HashModulus;
         const uint64_t ElemBytes = Spec->UseAssigned16
             ? sizeof(uint16_t)
             : sizeof(uint32_t);
-        Spec->HalfVertices = HalfVertices;
-        Spec->Assigned2Base = AssignedBase + (uint64_t)HalfVertices * ElemBytes;
+
+        Spec->Bank1Vertices = Table->Bank1Elements;
+        Spec->Assigned2Base = AssignedBase + Spec->Bank1Vertices * ElemBytes;
     }
 
     if (Spec->UseFastRange) {
+        Spec->Bank2Vertices = Table->Bank2Elements;
         Spec->OmitIndexMask = TRUE;
         Spec->Shift1 = 0;
         Spec->Shift2 = 0;
+    } else {
+        Spec->HashMask = Table->HashMask;
     }
 
     switch ((ULONG)Table->HashFunctionId) {
@@ -1108,6 +1108,32 @@ X64EmitShrReg64Imm8(
 }
 
 //
+// IMUL sign-extends its immediate.  Materialize larger unsigned ranges in a
+// zero-extended scratch register, independently for each bank.
+//
+
+FORCEINLINE
+VOID
+X64EmitMultiplyByRange(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Reg,
+    _In_ ULONG Range,
+    _In_ ULONG ScratchReg
+    )
+{
+    if (Range <= 0x7FFFFFFFu) {
+        X64EmitImulReg64Imm32(Buf, Reg, Reg, Range);
+    } else {
+        if (ScratchReg >= 8u) {
+            RawDogEmitU8(Buf, 0x41u);
+        }
+        RawDogEmitU8(Buf, (BYTE)(0xB8u + (ScratchReg & 7u)));
+        RawDogEmitU32(Buf, Range);
+        X64EmitImulReg64Reg64(Buf, Reg, ScratchReg);
+    }
+}
+
+//
 // Emits scalar hash computation of Key (in KeyReg, may equal V1Reg) producing
 // Vertex1 in V1Reg and Vertex2 in V2Reg. Computes V2Reg first so
 // KeyReg == V1Reg is never overwritten before V2Reg reads it.
@@ -1170,25 +1196,15 @@ X64EmitScalarVerticesToRegs(
     }
 
     if (Spec->UseFastRange) {
-        if (Spec->HalfVertices <= 0x7FFFFFFFu) {
-            X64EmitImulReg64Imm32(Buf, V2Reg, V2Reg, Spec->HalfVertices);
-            X64EmitImulReg64Imm32(Buf, V1Reg, V1Reg, Spec->HalfVertices);
-        } else {
-            if (ScratchReg >= 8u) {
-                RawDogEmitU8(Buf, 0x41u);
-            }
-            RawDogEmitU8(Buf, (BYTE)(0xB8u + (ScratchReg & 7u)));
-            RawDogEmitU32(Buf, Spec->HalfVertices);
-            X64EmitImulReg64Reg64(Buf, V2Reg, ScratchReg);
-            X64EmitImulReg64Reg64(Buf, V1Reg, ScratchReg);
-        }
+        X64EmitMultiplyByRange(Buf, V2Reg, Spec->Bank2Vertices, ScratchReg);
+        X64EmitMultiplyByRange(Buf, V1Reg, Spec->Bank1Vertices, ScratchReg);
         X64EmitShrReg64Imm8(Buf, V2Reg, 32u);
         X64EmitShrReg64Imm8(Buf, V1Reg, 32u);
     }
 }
 
 // ---------------------------------------------------------------------------
-// VEX (AVX / AVX2) and EVEX (AVX-512) Vector Helpers (vec0..vec9)
+// VEX (AVX / AVX2) and EVEX (AVX-512) Vector Helpers (vec0..vec10)
 // ---------------------------------------------------------------------------
 
 FORCEINLINE
@@ -2021,12 +2037,33 @@ X64EmitStoreReg32ToR9Disp(
 }
 
 //
+// Reuse vec7 for equal banks.  FastRange never needs a hash mask, leaving
+// vec5 free unless Seed4 occupies it.  AVX-512 gathers use vec8 and vec9.
+//
+
+FORCEINLINE
+ULONG
+X64Bank2RangeVec(
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG SimdWidth
+    )
+{
+    if (Spec->Bank2Vertices == Spec->Bank1Vertices) {
+        return 7u;
+    }
+    if (!Spec->HasSeed4) {
+        return 5u;
+    }
+    return (SimdWidth == 16u) ? 10u : 8u;
+}
+
+//
 // Emits one in-register SIMD sub-chunk of SimdWidth (4, 8, or 16) at
 // BaseDispBytes from R8/R9 without touching RSP, issuing cold/secondary Bank 2
 // loads ahead of primary Bank 1 loads:
 //   R8 = Keys, R9 = Outputs, R10 = AssignedBase, RDI = Assigned2Base
 //   vec3 = Seed1, vec4 = Seed2, vec5 = HashMask or Seed4, vec6 = Seed5
-//   vec7 = HalfVertices (if UseFastRange) or IndexMask (if !OmitIndexMask)
+//   vec7 = Bank1Vertices (if UseFastRange) or IndexMask (if !OmitIndexMask)
 //
 static
 VOID
@@ -2092,8 +2129,10 @@ X64EmitVectorSubChunkBody(
     }
 
     if (Spec->UseFastRange) {
+        ULONG Range2 = X64Bank2RangeVec(Spec, SimdWidth);
+
         X64EmitVecFastRange32(Buf, 1u, 7u, 0u, SimdWidth, UseAvx2ForX4);
-        X64EmitVecFastRange32(Buf, 2u, 7u, 0u, SimdWidth, UseAvx2ForX4);
+        X64EmitVecFastRange32(Buf, 2u, Range2, 0u, SimdWidth, UseAvx2ForX4);
     }
 
     if (SimdWidth == 4u) {
@@ -2383,9 +2422,16 @@ X64EmitVectorSeedBroadcasts(
     if (Spec->UseFastRange) {
         X64EmitBroadcastImm32ToVec(Buf,
                                    7u,
-                                   Spec->HalfVertices,
+                                   Spec->Bank1Vertices,
                                    VectorWidth,
                                    UseAvx2ForX4);
+        if (Spec->Bank2Vertices != Spec->Bank1Vertices) {
+            X64EmitBroadcastImm32ToVec(Buf,
+                                       X64Bank2RangeVec(Spec, VectorWidth),
+                                       Spec->Bank2Vertices,
+                                       VectorWidth,
+                                       UseAvx2ForX4);
+        }
         if (VectorWidth == 16u) {
             // mov eax, 0xAAAA; kmovw k1, eax (C5 F8 92 C8)
             X64EmitMovEaxImm32(Buf, 0xAAAAu);
@@ -2410,6 +2456,7 @@ typedef struct _RAWDOG_X64_WIN_UNWIND {
     BOOLEAN SaveXmm7;
     BOOLEAN SaveXmm8;
     BOOLEAN SaveXmm9;
+    BOOLEAN SaveXmm10;
     BOOLEAN HasXmmFrame;
     BYTE PushRsiEnd;
     BYTE PushRdiEnd;
@@ -2418,11 +2465,38 @@ typedef struct _RAWDOG_X64_WIN_UNWIND {
     BYTE SaveXmm7End;
     BYTE SaveXmm8End;
     BYTE SaveXmm9End;
+    BYTE SaveXmm10End;
     BYTE PrologEnd;
-    BYTE Reserved[2];
+    BYTE FrameSize;
 } RAWDOG_X64_WIN_UNWIND;
 typedef RAWDOG_X64_WIN_UNWIND *PRAWDOG_X64_WIN_UNWIND;
 typedef const RAWDOG_X64_WIN_UNWIND *PCRAWDOG_X64_WIN_UNWIND;
+
+static
+VOID
+X64InitWinVectorUnwind(
+    _Inout_ PRAWDOG_X64_WIN_UNWIND Unw,
+    _In_ PCRAWDOG_EMIT_SPEC Spec,
+    _In_ ULONG SimdWidth
+    )
+{
+    ULONG Range2 = Spec->UseFastRange ? X64Bank2RangeVec(Spec, SimdWidth) : 0u;
+
+    Unw->SaveXmm6 = (Spec->HasSeed5 != FALSE);
+    Unw->SaveXmm7 = (Spec->UseFastRange != FALSE ||
+                     (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu));
+    Unw->SaveXmm8 = (SimdWidth == 16u || Range2 == 8u);
+    Unw->SaveXmm9 = (SimdWidth == 16u);
+    Unw->SaveXmm10 = (Range2 == 10u);
+    Unw->HasXmmFrame = (Unw->SaveXmm6 || Unw->SaveXmm7 ||
+                        Unw->SaveXmm8 || Unw->SaveXmm9 || Unw->SaveXmm10);
+
+    //
+    // After two pushes, add eight bytes to keep RSP 16-byte aligned.
+    //
+
+    Unw->FrameSize = Unw->SaveXmm10 ? 0x58u : 0x48u;
+}
 
 static
 VOID
@@ -2442,11 +2516,11 @@ X64EmitWinProlog(
     Unw->PushRdiEnd = (BYTE)Buf->Length;
 
     if (Unw->HasXmmFrame) {
-        // sub rsp, 0x48 -> 48 83 EC 48
+        // sub rsp, FrameSize
         RawDogEmitU8(Buf, 0x48u);
         RawDogEmitU8(Buf, 0x83u);
         RawDogEmitU8(Buf, 0xECu);
-        RawDogEmitU8(Buf, 0x48u);
+        RawDogEmitU8(Buf, Unw->FrameSize);
         Unw->SubRspEnd = (BYTE)Buf->Length;
 
         if (Unw->SaveXmm6) {
@@ -2464,6 +2538,10 @@ X64EmitWinProlog(
         if (Unw->SaveXmm9) {
             X64EmitVecStoreToRspOffset(Buf, 9u, 0x30u);
             Unw->SaveXmm9End = (BYTE)Buf->Length;
+        }
+        if (Unw->SaveXmm10) {
+            X64EmitVecStoreToRspOffset(Buf, 10u, 0x40u);
+            Unw->SaveXmm10End = (BYTE)Buf->Length;
         }
     }
 
@@ -2494,11 +2572,14 @@ X64EmitWinEpilog(
         if (Unw->SaveXmm9) {
             X64EmitVecLoadFromRspOffset(Buf, 9u, 0x30u);
         }
-        // Canonical Windows x64 epilog begins here: add rsp, 0x48; pop; ret.
+        if (Unw->SaveXmm10) {
+            X64EmitVecLoadFromRspOffset(Buf, 10u, 0x40u);
+        }
+        // Canonical Windows x64 epilog begins here with add rsp, FrameSize.
         RawDogEmitU8(Buf, 0x48u);
         RawDogEmitU8(Buf, 0x83u);
         RawDogEmitU8(Buf, 0xC4u);
-        RawDogEmitU8(Buf, 0x48u);
+        RawDogEmitU8(Buf, Unw->FrameSize);
     }
 
     RawDogEmitU8(Buf, 0x5Fu); // pop rdi
@@ -2539,7 +2620,8 @@ X64FinalizeWinExecutableCode(
                 (Unw->SaveXmm6 ? 2u : 0u) +
                 (Unw->SaveXmm7 ? 2u : 0u) +
                 (Unw->SaveXmm8 ? 2u : 0u) +
-                (Unw->SaveXmm9 ? 2u : 0u);
+                (Unw->SaveXmm9 ? 2u : 0u) +
+                (Unw->SaveXmm10 ? 2u : 0u);
 
     //
     // Emit Windows x64 UNWIND_INFO (Version=1, Flags=0, no frame pointer)
@@ -2551,6 +2633,12 @@ X64FinalizeWinExecutableCode(
     RawDogEmitU8(Buf, (BYTE)CodeSlots);
     RawDogEmitU8(Buf, 0x00u);
 
+    if (Unw->SaveXmm10) {
+        RawDogEmitU8(Buf, Unw->SaveXmm10End);
+        RawDogEmitU8(Buf, (BYTE)((10u << 4) | 8u)); // UWOP_SAVE_XMM128
+        RawDogEmitU8(Buf, 4u);
+        RawDogEmitU8(Buf, 0u);
+    }
     if (Unw->SaveXmm9) {
         RawDogEmitU8(Buf, Unw->SaveXmm9End);
         RawDogEmitU8(Buf, (BYTE)((9u << 4) | 8u)); // UWOP_SAVE_XMM128
@@ -2577,7 +2665,8 @@ X64FinalizeWinExecutableCode(
     }
     if (Unw->HasXmmFrame) {
         RawDogEmitU8(Buf, Unw->SubRspEnd);
-        RawDogEmitU8(Buf, (BYTE)((8u << 4) | 2u)); // UWOP_ALLOC_SMALL (72B)
+        // UWOP_ALLOC_SMALL encodes (allocation in bytes / 8) - 1.
+        RawDogEmitU8(Buf, (BYTE)(((Unw->FrameSize / 8u - 1u) << 4) | 2u));
     }
     RawDogEmitU8(Buf, Unw->PushRdiEnd);
     RawDogEmitU8(Buf, (BYTE)((X64_RDI << 4) | 0u)); // UWOP_PUSH_NONVOL RDI
@@ -2721,13 +2810,7 @@ RawDogEmitVectorFixedPtrEx(
 #ifdef PH_WINDOWS
     ZeroStructInline(Unw);
     Unw.SaveGprs = TRUE;
-    Unw.SaveXmm6 = (Spec->HasSeed5 != FALSE);
-    Unw.SaveXmm7 = (Spec->UseFastRange != FALSE ||
-                    (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu));
-    Unw.SaveXmm8 = (SimdWidth == 16u);
-    Unw.SaveXmm9 = (SimdWidth == 16u);
-    Unw.HasXmmFrame = (Unw.SaveXmm6 || Unw.SaveXmm7 ||
-                       Unw.SaveXmm8 || Unw.SaveXmm9);
+    X64InitWinVectorUnwind(&Unw, Spec, SimdWidth);
     X64EmitWinProlog(&Buf, &Unw);
     X64EmitMovReg64(&Buf, X64_R8, X64_RCX);
     X64EmitMovReg64(&Buf, X64_R9, X64_RDX);
@@ -2839,14 +2922,9 @@ RawDogEmitIndex32BatchEx(
 #ifdef PH_WINDOWS
     ZeroStructInline(Unw);
     Unw.SaveGprs = (HasVecLoop || NeedsDedicatedBase2);
-    Unw.SaveXmm6 = (HasVecLoop && Spec->HasSeed5 != FALSE);
-    Unw.SaveXmm7 = (HasVecLoop &&
-                    (Spec->UseFastRange != FALSE ||
-                     (!Spec->OmitIndexMask && Spec->IndexMask != 0xFFFFFFFFu)));
-    Unw.SaveXmm8 = (HasVecLoop && SimdWidth == 16u);
-    Unw.SaveXmm9 = (HasVecLoop && SimdWidth == 16u);
-    Unw.HasXmmFrame = (Unw.SaveXmm6 || Unw.SaveXmm7 ||
-                       Unw.SaveXmm8 || Unw.SaveXmm9);
+    if (HasVecLoop) {
+        X64InitWinVectorUnwind(&Unw, Spec, SimdWidth);
+    }
     X64EmitWinProlog(&Buf, &Unw);
     X64EmitMovReg64(&Buf, X64_R11, X64_R8);
     X64EmitMovReg64(&Buf, X64_R8, X64_RCX);
@@ -3810,8 +3888,9 @@ A64EmitPadToOffsetOrAlign(
 //   w12 = Seed2
 //   w13 = Seed4
 //   w14 = Seed5
-//   w15 = HalfVertices (FastRange) or HashMask (NEON or non-contiguous)
+//   w15 = Bank1Vertices (FastRange) or HashMask (NEON or non-contiguous)
 //   w16 = IndexMask (only when non-contiguous and not omitted)
+//   w17 = Bank2Vertices (asymmetric FastRange only)
 //
 static
 VOID
@@ -3840,7 +3919,10 @@ A64EmitLoadConstants(
         A64EmitMovImm32(Buf, 14u, Spec->Seed5);
     }
     if (Spec->UseFastRange) {
-        A64EmitMovImm32(Buf, 15u, Spec->HalfVertices);
+        A64EmitMovImm32(Buf, 15u, Spec->Bank1Vertices);
+        if (Spec->Bank2Vertices != Spec->Bank1Vertices) {
+            A64EmitMovImm32(Buf, 17u, Spec->Bank2Vertices);
+        }
     } else if (Spec->HasHashMask &&
                (NeedNeonMasks ||
                 (Spec->HashMask != 0xFFFFFFFFu && HashMaskWidth == 0u))) {
@@ -3981,9 +4063,11 @@ A64EmitScalarVerticesToRegs(
     }
 
     if (Spec->UseFastRange) {
+        ULONG Range2 = (Spec->Bank2Vertices == Spec->Bank1Vertices) ? 15u : 17u;
+
         RawDogEmitU32(Buf,
                       0x9BA07C00u |
-                      (15u << 16) |
+                      (Range2 << 16) |
                       ((V2Reg & 31u) << 5) |
                       (V2Reg & 31u));
         RawDogEmitU32(Buf,
@@ -4146,7 +4230,10 @@ A64EmitNeonBroadcasts(
         A64NeonDup4SFromW(Buf, 6u, 14u); // Seed5
     }
     if (Spec->UseFastRange) {
-        A64NeonDup4SFromW(Buf, 7u, 15u); // HalfVertices
+        A64NeonDup4SFromW(Buf, 7u, 15u); // Bank1Vertices
+        if (Spec->Bank2Vertices != Spec->Bank1Vertices) {
+            A64NeonDup4SFromW(Buf, 16u, 17u); // Bank2Vertices
+        }
     }
 }
 
@@ -4194,7 +4281,19 @@ A64EmitNeonBlock4(
     )
 {
     ULONG Base2Reg;
+    ULONG ScratchVec;
+    ULONG LaneReg;
+    BOOLEAN Asymmetric;
 
+    //
+    // Keep v16 live across blocks and w17 live into the scalar tail.
+    // Asymmetric FastRange omits the index mask, freeing w16 for lane 1.
+    //
+
+    Asymmetric = (Spec->UseFastRange &&
+                  Spec->Bank2Vertices != Spec->Bank1Vertices);
+    ScratchVec = Asymmetric ? 19u : 16u;
+    LaneReg = Asymmetric ? 16u : 17u;
     Base2Reg = (Spec->UseBipartite &&
                 Spec->Assigned2Base != Spec->AssignedBase)
         ? 10u
@@ -4241,13 +4340,13 @@ A64EmitNeonBlock4(
         A64NeonUshr4S(Buf, 1u, 1u, Spec->Shift1);
 
         if (Spec->HasRot2) {
-            A64NeonRor4S(Buf, 2u, 16u, Spec->Rot2);
+            A64NeonRor4S(Buf, 2u, ScratchVec, Spec->Rot2);
         } else if (Spec->HasPostXorShift) {
             if ((Spec->Rot2 & 31u) == 0u) {
                 A64NeonEor16B(Buf, 2u, 2u, 2u);
             } else {
-                A64NeonUshr4S(Buf, 16u, 2u, Spec->Rot2);
-                A64NeonEor16B(Buf, 2u, 2u, 16u);
+                A64NeonUshr4S(Buf, ScratchVec, 2u, Spec->Rot2);
+                A64NeonEor16B(Buf, 2u, 2u, ScratchVec);
             }
         }
         if (Spec->HasSeed5) {
@@ -4262,8 +4361,8 @@ A64EmitNeonBlock4(
     }
 
     if (Spec->UseFastRange) {
-        A64NeonFastRange4S(Buf, 1u, 7u, 0u, 16u);
-        A64NeonFastRange4S(Buf, 2u, 7u, 17u, 18u);
+        A64NeonFastRange4S(Buf, 1u, 7u, 0u, ScratchVec);
+        A64NeonFastRange4S(Buf, 2u, Asymmetric ? 16u : 7u, 17u, 18u);
     }
 
     //
@@ -4275,7 +4374,7 @@ A64EmitNeonBlock4(
     RawDogEmitU32(Buf, 0x9E660023u); // fmov x3, d1  (w3=v1[0], x3>>32=v1[1])
     RawDogEmitU32(Buf, 0x9E660047u); // fmov x7, d2  (w7=v2[0], x7>>32=v2[1])
     RawDogEmitU32(Buf, 0xD360FC64u); // lsr  x4, x3, #32
-    RawDogEmitU32(Buf, 0xD360FCF1u); // lsr  x17, x7, #32
+    RawDogEmitU32(Buf, 0xD360FCE0u | LaneReg); // lsr LaneReg, x7, #32
     RawDogEmitU32(Buf, 0x0E143C25u); // umov w5, v1.s[2]
     RawDogEmitU32(Buf, 0x0E143C48u); // umov w8, v2.s[2]
 
@@ -4283,7 +4382,11 @@ A64EmitNeonBlock4(
         // Issue cold/wide Bank 2 loads ahead of hot Bank 1 loads on each lane.
         RawDogEmitU32(Buf, 0x78605800u | (7u << 16) | (Base2Reg << 5) | 7u);
         RawDogEmitU32(Buf, 0x78605800u | (3u << 16) | (9u << 5) | 3u);
-        RawDogEmitU32(Buf, 0x78605800u | (17u << 16) | (Base2Reg << 5) | 17u);
+        RawDogEmitU32(Buf,
+                      0x78605800u |
+                      (LaneReg << 16) |
+                      (Base2Reg << 5) |
+                      LaneReg);
         RawDogEmitU32(Buf, 0x78605800u | (4u << 16) | (9u << 5) | 4u);
         RawDogEmitU32(Buf, 0x0E1C3C26u); // umov w6, v1.s[3]
         A64EmitAdd32(Buf, 3u, 3u, 7u);
@@ -4292,14 +4395,18 @@ A64EmitNeonBlock4(
         RawDogEmitU32(Buf, 0x78605800u | (5u << 16) | (9u << 5) | 5u);
         RawDogEmitU32(Buf, 0x78605800u | (7u << 16) | (Base2Reg << 5) | 7u);
         RawDogEmitU32(Buf, 0x78605800u | (6u << 16) | (9u << 5) | 6u);
-        A64EmitAdd32(Buf, 4u, 4u, 17u);
+        A64EmitAdd32(Buf, 4u, 4u, LaneReg);
         A64EmitAdd32(Buf, 5u, 5u, 8u);
         A64EmitAdd32(Buf, 6u, 6u, 7u);
     } else {
         // Issue cold/wide Bank 2 loads ahead of hot Bank 1 loads on each lane.
         RawDogEmitU32(Buf, 0xB8605800u | (7u << 16) | (Base2Reg << 5) | 7u);
         RawDogEmitU32(Buf, 0xB8605800u | (3u << 16) | (9u << 5) | 3u);
-        RawDogEmitU32(Buf, 0xB8605800u | (17u << 16) | (Base2Reg << 5) | 17u);
+        RawDogEmitU32(Buf,
+                      0xB8605800u |
+                      (LaneReg << 16) |
+                      (Base2Reg << 5) |
+                      LaneReg);
         RawDogEmitU32(Buf, 0xB8605800u | (4u << 16) | (9u << 5) | 4u);
         RawDogEmitU32(Buf, 0x0E1C3C26u); // umov w6, v1.s[3]
         A64EmitAdd32(Buf, 3u, 3u, 7u);
@@ -4308,7 +4415,7 @@ A64EmitNeonBlock4(
         RawDogEmitU32(Buf, 0xB8605800u | (5u << 16) | (9u << 5) | 5u);
         RawDogEmitU32(Buf, 0xB8605800u | (7u << 16) | (Base2Reg << 5) | 7u);
         RawDogEmitU32(Buf, 0xB8605800u | (6u << 16) | (9u << 5) | 6u);
-        A64EmitAdd32(Buf, 4u, 4u, 17u);
+        A64EmitAdd32(Buf, 4u, 4u, LaneReg);
         A64EmitAdd32(Buf, 5u, 5u, 8u);
         A64EmitAdd32(Buf, 6u, 6u, 7u);
     }
