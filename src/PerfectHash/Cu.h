@@ -1739,7 +1739,14 @@ typedef enum _CU_COVERAGE_OPERATION {
     CuCoverageUpload,
     CuCoverageCalculate,
     CuCoverageCopy,
-    CuCoverageScoreEndpoints,
+
+    //
+    // Reserve a separate operation range for hosts that provide
+    // endpoint staging after the graph descriptor. A host with a
+    // descriptor alone must never address that storage.
+    //
+
+    CuCoverageScoreEndpoints = 0x100,
     CuCoverageCompleteEndpoints,
     CuCoverageFinishDtlb
 } CU_COVERAGE_OPERATION;

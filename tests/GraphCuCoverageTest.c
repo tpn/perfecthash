@@ -47,6 +47,7 @@ typedef struct _TEST_COUNTS {
 
 static GRAPH Cpu;
 static GRAPH Gpu;
+static GRAPH Staging;
 static GRAPH_INFO Info;
 static TEST_COUNTS Expected;
 static TEST_COUNTS Actual;
@@ -286,6 +287,7 @@ RunCase(
         Cpu.Flags.WantsAssignedMemoryCoverageForKeysSubset = (HotKeys != 0);
     Gpu.Info = Cpu.Info = &Info;
     Gpu.Context = Cpu.Context = &Context;
+    Gpu.CuDeviceGraphStaging = &Staging;
     Gpu.Assigned = HostAssigned;
     if (Narrow) {
         Cpu.Assigned16 = Input.Narrow;
@@ -405,6 +407,16 @@ RunCase(
     } else {
         CUDA_CHECK(cudaMalloc(&Gpu.CuDeviceAssigned, Bytes));
     }
+
+    //
+    // A host with only a descriptor has no endpoint staging tail.
+    // Reject the old endpoint operation codes before touching it.
+    //
+
+    CHECK(GraphCuAssignedCoverageV3(&Gpu, (CU_COVERAGE_OPERATION)4) ==
+          E_INVALIDARG);
+    CHECK(GraphCuAssignedCoverageV3(&Gpu, (CU_COVERAGE_OPERATION)5) ==
+          E_INVALIDARG);
 
     if (HotKeys) {
         CHECK(GraphCuAssignedCoverageV3(&Gpu, CuCoverageUpload) == S_OK);

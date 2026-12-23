@@ -340,8 +340,17 @@ CalculateEndpoints(
         }
     }
     if (ExceedsCapacity && !AlreadyScored && (Complete || Dtlb || Finish)) {
-        GraphCuEndpointDtlbKernel<<<1, 32, 0, Stream>>>(Input, Entries, Device);
-        if (cudaGetLastError() != cudaSuccess) {
+        uint32_t DtlbEntries = Entries;
+        void *Args[] = { &Input, &DtlbEntries, &Device };
+
+        //
+        // Winner replay runs on the caller's thread. Check this launch
+        // directly without consuming an unrelated pending CUDA error.
+        //
+
+        if (cudaLaunchKernel(GraphCuEndpointDtlbKernel,
+                             dim3(1), dim3(32), Args, 0, Stream) !=
+            cudaSuccess) {
             return PH_E_CUDA_ERROR;
         }
     }
@@ -515,6 +524,9 @@ GraphCuAssignedCoverageV3(
     if (Operation != CuCoverageCalculate) {
         return E_INVALIDARG;
     }
+    if (!Graph->CuDeviceGraphStaging) {
+        return E_UNEXPECTED;
+    }
 
     if (Subset) {
         const GRAPH *Spare = Graph->CuHostSpareGraph;
@@ -577,8 +589,15 @@ GraphCuAssignedCoverageV3(
             );
     }
 
+    //
+    // Reuse the idle descriptor mirror for the assigned summary.
+    // A failed stream wait can outlive this call. Rundown retains
+    // the mirror until the transfer completes.
+    //
+
+    static_assert(sizeof(ASSIGNED_MEMORY_COVERAGE) >= sizeof(Summary));
     if (cudaGetLastError() != cudaSuccess ||
-        cudaMemcpyAsync(&Summary,
+        cudaMemcpyAsync(&Graph->CuDeviceGraphStaging->AssignedMemoryCoverage,
                         Device,
                         sizeof(Summary),
                         cudaMemcpyDeviceToHost,
@@ -587,6 +606,8 @@ GraphCuAssignedCoverageV3(
         return PH_E_CUDA_ERROR;
     }
 
+    memcpy(&Summary, &Graph->CuDeviceGraphStaging->AssignedMemoryCoverage,
+           sizeof(Summary));
     if (Narrow) {
         StoreCoverage(Summary, &Graph->Assigned16MemoryCoverage, false);
     } else {
