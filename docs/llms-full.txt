@@ -1940,10 +1940,15 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--DisableOddSeeds` | RNG | Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons |
 
 Explicit bank sizes and active presets enable FastRange and skew by default.
-Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA and
-Python output support unequal banks. For online RawDog and CUDA lookups,
-configure the split with `PhOnlineJitSetFastRangeOptions`. SystemVerilog
-emits an unsupported stub for unequal banks.
+Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA,
+Python and SystemVerilog output support unequal banks. For online RawDog and
+CUDA lookups, configure the split with `PhOnlineJitSetFastRangeOptions`.
+
+The generated SystemVerilog module pads each ROM independently. If the
+first bank is smaller than the second and fits in `LUTRAM_MAX_ELEMENTS`
+(default 1,024), the module requests LUT storage for the first bank.
+Set this parameter to zero to request block RAM for both banks. The
+optional key tag ROM always requests block RAM.
 
 For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) or use the interactive [CLI Flag Builder](https://perfecthash.trent.me/create/).
 

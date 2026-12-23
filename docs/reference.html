@@ -545,7 +545,8 @@ window.Quarto = {
 </tr>
 </tbody>
 </table>
-<p>Explicit bank sizes and active presets enable FastRange and skew by default. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA and Python output support unequal banks. For online RawDog and CUDA lookups, configure the split with <code>PhOnlineJitSetFastRangeOptions</code>. SystemVerilog emits an unsupported stub for unequal banks.</p>
+<p>Explicit bank sizes and active presets enable FastRange and skew by default. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA, Python and SystemVerilog output support unequal banks. For online RawDog and CUDA lookups, configure the split with <code>PhOnlineJitSetFastRangeOptions</code>.</p>
+<p>The generated SystemVerilog module pads each ROM independently. If the first bank is smaller than the second and fits in <code>LUTRAM_MAX_ELEMENTS</code> (default 1,024), the module requests LUT storage for the first bank. Set this parameter to zero to request block RAM for both banks. The optional key tag ROM always requests block RAM.</p>
 <p>For the exhaustive 1,000-line CLI flag listing, see <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt"><code>USAGE.txt</code></a> or use the interactive <a href="https://perfecthash.trent.me/create/">CLI Flag Builder</a>.</p>
 </section>
 <section id="console-output-progress-legend" class="level2">
