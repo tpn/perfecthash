@@ -478,14 +478,28 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
   # Exercise the generated Makefile itself, independently of CMake's generator.
   find_program(gnu_make NAMES gmake make REQUIRED)
   find_program(archiver NAMES ar llvm-ar REQUIRED)
-  set(products lib${table_name}.so lib${table_name}.a BenchmarkIndex_${table_name})
-  set(full_products ${products} Test_${table_name} BenchmarkFull_${table_name})
+  set(products lib${table_name}.so lib${table_name}.a
+               Test_${table_name} BenchmarkIndex_${table_name})
+  set(full_products ${products} BenchmarkFull_${table_name})
   set(make_command "${CMAKE_COMMAND}" -E env --unset=BUILD_DIR --unset=TARGET_DIR
                    "${gnu_make}" -j2)
 
   function(run_make directory)
     execute_process(
       COMMAND ${make_command} ${ARGN}
+      WORKING_DIRECTORY "${directory}"
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+  endfunction()
+
+  function(run_table_test directory)
+    set(library_path "${directory}")
+    if(NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
+      string(APPEND library_path ":$ENV{LD_LIBRARY_PATH}")
+    endif()
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${library_path}"
+              "./Test_${table_name}"
       WORKING_DIRECTORY "${directory}"
       COMMAND_ERROR_IS_FATAL ANY
     )
@@ -509,16 +523,7 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
   endforeach()
   # Empty overrides must resolve to the same paths as the defaults.
   run_make("${gen_dir}" -q BUILD_DIR= TARGET_DIR=)
-  set(library_path "${gen_dir}")
-  if(NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
-    string(APPEND library_path ":$ENV{LD_LIBRARY_PATH}")
-  endif()
-  execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${library_path}"
-            "./Test_${table_name}"
-    WORKING_DIRECTORY "${gen_dir}"
-    COMMAND_ERROR_IS_FATAL ANY
-  )
+  run_table_test("${gen_dir}")
   # Overriding an internal variable must not redirect cleanup.
   file(WRITE "${gen_dir}/unrelated.o" "")
   run_make("${gen_dir}" clean objdir=.)
@@ -543,20 +548,19 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
     foreach(product IN LISTS products)
       require_file("${target_dir}/${product}")
     endforeach()
+    run_table_test("${target_dir}")
     execute_process(
       COMMAND "${archiver}" t "${target_dir}/lib${table_name}.a"
       OUTPUT_VARIABLE members
       COMMAND_ERROR_IS_FATAL ANY
     )
     if(mode STREQUAL "")
-      require_file("${target_dir}/Test_${table_name}")
       require_file("${target_dir}/BenchmarkFull_${table_name}")
       if(NOT members MATCHES "_TableValues[.]o")
         message(FATAL_ERROR "Full archive is missing table values")
       endif()
-    elseif(EXISTS "${target_dir}/Test_${table_name}" OR
-           EXISTS "${target_dir}/BenchmarkFull_${table_name}")
-      message(FATAL_ERROR "Index-only build retained full-mode executables")
+    elseif(EXISTS "${target_dir}/BenchmarkFull_${table_name}")
+      message(FATAL_ERROR "Index-only build retained the full benchmark")
     elseif(members MATCHES "_TableValues[.]o")
       message(FATAL_ERROR "Index-only archive retained table values")
     endif()
