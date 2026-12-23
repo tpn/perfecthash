@@ -24,14 +24,21 @@ typedef struct _PH_PILOT_REFERENCE {
 } PH_PILOT_REFERENCE, *PPH_PILOT_REFERENCE;
 
 //
-// Reference bytes from PilotMphf.c at 697f2323, identical with one or eight
-// requested workers.  The first two-shard case is 262144.  Base seed 111
-// forces a retry on the million-key 64-bit input.
+// Reference bytes from PilotMphf.c at 697f2323, except for the 67 and
+// 117 key cases from PilotMphf.cpp before the root degree cutoff.  The
+// 67-key wide case scans all pilots without reaching the lower bound.
+// At 117 keys both widths reinsert a larger bucket whose own squared
+// size would stop the search too early and change the table.
+//
+// The first two-shard case is 262144.  Base seed 111 forces a retry on
+// the million-key 64-bit input.
 //
 
 static const PH_PILOT_REFERENCE References[] = {
     {        1u, 0xA197BC13619A487AULL, 0xA197BC13619A487AULL },
     {       17u, 0x52CE46C75081F5FEULL, 0x5BE161124CD529A0ULL },
+    {       67u, 0x8E1A4B5DF647959AULL, 0x03369CBA2F2BB738ULL },
+    {      117u, 0xCE7AB9BEE4706411ULL, 0xB0BC5B1BCBE09031ULL },
     {    31016u, 0xE953FBF2AC9B47E0ULL, 0x5EE6C0DAB3A63240ULL },
     {   100000u, 0x190C0CB5208F9BF9ULL, 0x1A8F1C6FA82D36D3ULL },
     {   131072u, 0xFF8A3778B6C5DB03ULL, 0xFEA4CF168C859A31ULL },
