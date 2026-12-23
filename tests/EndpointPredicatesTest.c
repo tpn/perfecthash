@@ -312,13 +312,42 @@ ObserveSolve(
     ULONG PreviousCalls = HashCalls;
     REFERENCE_SCORE Score = { 0 };
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    BOOLEAN CheckFilter;
+    BOOLEAN ExpectSkip = FALSE;
 
+    //
+    // Force known strides after a winner. Multiplying the key delta
+    // 100003 by Seed1 gives 0x01000067 or 0x66000001. Rotating right
+    // by 8 makes the first stride long and the second short. Without
+    // rotation (MultiplyShiftRX) their roles reverse. Both exceed four
+    // lines. Only the long stride exceeds four pages for all base page
+    // sizes from 4 through 64 KiB. Seed2 gives 0x66666667, always long.
+    //
+
+    CheckFilter = (Test->Filter && Test->FirstBank && Solutions &&
+                   (Graph->Attempt & 3u) != 1);
+    if (CheckFilter) {
+        BOOLEAN Odd = (Graph->Attempt & 1u) != 0;
+        BOOLEAN Rotate = (Context->Table->HashFunctionId ==
+                          PerfectHashHashMultiplyShiftRFunctionId);
+
+        Graph->Seed1 = Odd ? 0x31b36f6du : 0x76425d0bu;
+        Graph->Seed2 = 0x0c27d16du;
+        Graph->Seed3Bytes.Byte1 = 8;
+        Graph->Seed3Bytes.Byte2 = 8;
+        ExpectSkip = (Context->BestCoverageType ==
+                      BestCoverageTypeLowestWindowedEndpointCacheLinesId ||
+                      Odd == Rotate);
+    }
     OriginalAddKeys = Graph->Vtbl->AddKeys;
     Graph->Vtbl->AddKeys = CountAddKeys;
     Result = GraphSolve(Graph, NewGraph);
     Graph->Vtbl->AddKeys = OriginalAddKeys;
+    if (CheckFilter && (HashCalls == PreviousCalls) != ExpectSkip) {
+        Failed = TRUE;
+    }
     if (HashCalls == PreviousCalls &&
-        (!Test->Filter || !Solutions || (Graph->Attempt & 3u) == 0)) {
+        (!Test->Filter || !Solutions || (Graph->Attempt & 3u) == 1)) {
         Failed = TRUE;
     }
     if (Test->Filter &&
@@ -349,10 +378,6 @@ CheckWinner(
 {
     PTABLE_INFO_ON_DISK Info = Table->TableInfoOnDisk;
     BOOLEAN Solver16 = (Test->Emit16 && Test->Keys <= 32767);
-    BOOLEAN Pages = (Type == BestCoverageTypeLowestWindowedEndpointPagesId ||
-                     Type == BestCoverageTypeHighestWindowedEndpointPagesId);
-    BOOLEAN Dtlb = (Type == BestCoverageTypeLowestSimulatedDtlbMissesId ||
-                    Type == BestCoverageTypeHighestSimulatedDtlbMissesId);
 
 #define FIELD(Name) (Solver16 ? Table->Coverage16->Name : Table->Coverage->Name)
 
@@ -370,8 +395,8 @@ CheckWinner(
         FIELD(NumberOfKeysWithVerticesMappingToSameCacheLine) != Best.Same ||
         FIELD(WindowedEndpointCacheLines) != Best.Lines ||
         FIELD(EndpointReadConcentration) != Best.Concentration ||
-        (Pages && FIELD(WindowedEndpointPages) != Best.Pages) ||
-        (Dtlb && FIELD(SimulatedDtlbMisses) != Best.Misses)) {
+        FIELD(WindowedEndpointPages) != Best.Pages ||
+        FIELD(SimulatedDtlbMisses) != Best.Misses) {
         return FALSE;
     }
 #undef FIELD
@@ -405,13 +430,14 @@ static
 BOOLEAN
 Search(
     _In_ PPERFECT_HASH_ONLINE Online,
-    _In_ COVERAGE_TYPE Type
+    _In_ COVERAGE_TYPE Type,
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID Hash
     )
 {
     static ULONG Keys[35000];
     ULONG Index;
     ULONG Count = 0;
-    ULONG Budget = Test->Filter ? 256u : 64u;
+    ULONG Budget = Test->Filter && !Test->FirstBank ? 256u : 64u;
     HRESULT Result;
     BOOLEAN Passed;
     PGRAPH_SOLVE OriginalSolve;
@@ -480,8 +506,7 @@ Search(
     Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
         Online,
         PerfectHashChm01AlgorithmId,
-        Test->Filter ? PerfectHashHashMultiplyShiftRFunctionId :
-                       PerfectHashHashXorShiftMultiplyRXFunctionId,
+        Hash,
         PerfectHashAndMaskFunctionId,
         sizeof(ULONG),
         Test->Keys,
@@ -497,9 +522,10 @@ Search(
               CheckWinner(Table, Type, Budget));
     if (!Passed) {
         fprintf(stderr,
-                "Predicate %u, keys %u, subset %u, entries %u, "
+                "Predicate %u, hash %u, keys %u, subset %u, entries %u, "
                 "solutions %u, hashes %u, tie wins %u, result %#x\n",
-                (unsigned)Type, (unsigned)Test->Keys, (unsigned)Test->Subset,
+                (unsigned)Type, (unsigned)Hash,
+                (unsigned)Test->Keys, (unsigned)Test->Subset,
                 (unsigned)Test->Entries, (unsigned)Solutions,
                 (unsigned)HashCalls, (unsigned)TieWins, (unsigned)Result);
     }
@@ -522,8 +548,16 @@ main(
         { 35000, 317, 24576, 131072, 16, TRUE, TRUE, FALSE, FALSE },
         { 777, 0, 8192, 262144, 256, FALSE, FALSE, FALSE, FALSE },
         { 777, 0, 0, 0, 0, TRUE, FALSE, TRUE, FALSE },
+
+        //
+        // The table spans more than 16 pages even on 64 KiB hosts.
+        // Two probes can visit at most four of those pages.
+        //
+
+        { 777, 2, 8192, 262144, 16, FALSE, FALSE, TRUE, FALSE },
         { 777, REPEATED_PROBES, 8192, 32768, 0, TRUE, FALSE, TRUE, FALSE },
-        { 4095, 0, 0, 0, 0, FALSE, FALSE, FALSE, TRUE }
+        { 4095, 0, 0, 0, 0, FALSE, FALSE, FALSE, TRUE },
+        { 777, 0, 196608, 245760, 16, FALSE, FALSE, FALSE, TRUE }
     };
     SYSTEM_INFO SystemInfo;
     PICLASSFACTORY Factory;
@@ -554,17 +588,37 @@ main(
         if (Test->Subset == REPEATED_PROBES) {
             Passed = Search(
                 Online,
-                BestCoverageTypeHighestEndpointReadConcentrationId
+                BestCoverageTypeHighestEndpointReadConcentrationId,
+                PerfectHashHashXorShiftMultiplyRXFunctionId
             );
         } else if (Test->Filter) {
-            Passed = Search(
-                Online,
-                BestCoverageTypeLowestWindowedEndpointCacheLinesId
-            );
+            static const PERFECT_HASH_HASH_FUNCTION_ID Hashes[] = {
+                PerfectHashHashMultiplyShiftRFunctionId,
+                PerfectHashHashMultiplyShiftRXFunctionId
+            };
+            ULONG Slot;
+            ULONG Count = Test->FirstBank ? (ULONG)ARRAYSIZE(Hashes) : 1;
+
+            for (Slot = 0; Passed && Slot < Count; Slot++) {
+                Passed = Search(
+                    Online,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    Hashes[Slot]
+                );
+                if (Passed && Test->FirstBank) {
+                    Passed = Search(
+                        Online,
+                        BestCoverageTypeLowestWindowedEndpointPagesId,
+                        Hashes[Slot]
+                    );
+                }
+            }
         } else {
             Id = Test->StopAtOptimum ? 77 : (Test->Subset == 31 ? 63 : 73);
             for (; Passed && Id <= 78; Id++) {
-                Passed = Search(Online, (COVERAGE_TYPE)Id);
+                Passed = Search(Online,
+                                (COVERAGE_TYPE)Id,
+                                PerfectHashHashXorShiftMultiplyRXFunctionId);
             }
         }
     }

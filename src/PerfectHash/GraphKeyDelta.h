@@ -214,11 +214,11 @@ GraphShouldFilterSeeds(
 
     //
     // The caller has already observed a winner for this geometry.
-    // Always admit every fourth draw so the heuristic cannot stall
-    // a search that requires more solutions.
+    // Admit one draw in four unconditionally. Offset these draws
+    // from the periodic raw seeds used by GraphLoadNewSeeds.
     //
 
-    if ((Graph->Attempt & 3u) == 0) {
+    if ((Graph->Attempt & 3u) == 1) {
         return FALSE;
     }
 

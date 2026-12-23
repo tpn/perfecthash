@@ -21,6 +21,9 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--TryInferKeySizeFromKeysFilename` | Keys | Treats `*64.keys` filenames as 64-bit (`KeySizeInBytes=8`) |
 | `--SkipTestAfterCreate` | Create | Skips post-create verification and benchmark pass |
 | `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
+| `--KeysSubset=k1,k2,...` | Search | Score selected probes in ascending order with Chm01 endpoint predicates in `PerfectHashCreate`. Use at least two keys. |
+| `--BestCoverageDtlbEntries=N` | Search | Set the capacity of the simulated data TLB to 16 through 256 entries (default 64). |
+| `--UseKeyDeltaPreFilter` | Search | After the first winner, screen multipliers for minimum windowed line or page searches on sorted 32-bit keys. This can skip good candidates. |
 | `--BestCoverageTargetValue=D` | Search | Early-stops `--FindBestGraph` once the target predicate threshold (e.g. `HighestRank` `0.5`) is met |
 | `--MaxNumberOfEqualBestGraphs=N` | Search | Stops `--FindBestGraph` after encountering `N` ties at the current record value |
 | `--MaxSolveTimeInSeconds=S` | Solver | Bounds per-table wall-clock solve time |

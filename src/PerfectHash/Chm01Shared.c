@@ -844,6 +844,14 @@ Return Value:
             0ULL
     );
 
+    //
+    // Capture the system allocation granularity.  This is used to align the
+    // backing memory maps used for the table array.
+    //
+
+    GetSystemInfo(&SystemInfo);
+    Info->AllocationGranularity = SystemInfo.dwAllocationGranularity;
+
     Info->EndpointLocalityScratchSizeInBytes = (
         (FindBestMemoryCoverage(Context) &&
          DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType))
@@ -856,7 +864,6 @@ Return Value:
     );
 
     if (Info->EndpointLocalityScratchSizeInBytes) {
-        SYSTEM_INFO SystemInfo;
         ULONG Shift;
 
         //
@@ -868,7 +875,6 @@ Return Value:
             Table->Flags.TableDataUsesLargePages) {
             Shift = LARGE_PAGE_SHIFT;
         } else {
-            GetSystemInfo(&SystemInfo);
             for (Shift = 12; Shift <= 16; Shift++) {
                 if ((1u << Shift) == SystemInfo.dwPageSize) {
                     break;
@@ -1025,14 +1031,6 @@ Return Value:
     Info->IndexBitmapBufferSizeInBytes = (
         IndexBitmapBufferSizeInBytes.QuadPart
     );
-
-    //
-    // Capture the system allocation granularity.  This is used to align the
-    // backing memory maps used for the table array.
-    //
-
-    GetSystemInfo(&SystemInfo);
-    Info->AllocationGranularity = SystemInfo.dwAllocationGranularity;
 
     //
     // Copy the dimensions over.
@@ -1212,7 +1210,11 @@ Return Value:
         NumberOfVertices.QuadPart
     );
 
-    CopyInline(&GraphInfoOnDisk->Dimensions, Dim, sizeof(*Dim));
+    //
+    // Dimensions has ULONG alignment. CopyInline assumes DWORD64 alignment.
+    //
+
+    GraphInfoOnDisk->Dimensions = *Dim;
 
     //
     // Capture ratios.

@@ -2551,6 +2551,10 @@ extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE_FOR_KEYS_SUBSET
     GraphCalculateAssignedMemoryCoverageForKeysSubset;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved16;
+VOID
+GraphCompleteEndpointPageCoverage(
+    _Inout_ PGRAPH Graph
+    );
 PGRAPH
 GraphGetReplacementForNewBest(
     _In_ PGRAPH Graph,

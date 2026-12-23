@@ -642,7 +642,8 @@ GraphRegisterSolved16Core(
 static
 BOOLEAN
 GraphScoreEndpointCandidate(
-    _Inout_ PGRAPH Graph
+    _Inout_ PGRAPH Graph,
+    _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
     );
 
 static
@@ -1112,7 +1113,7 @@ Return Value:
         // a subscribed event needs the assignment and full histograms.
         //
 
-        if (!GraphScoreEndpointCandidate(Graph) ||
+        if (!GraphScoreEndpointCandidate(Graph, Context->BestCoverageType) ||
             GraphIsStrictlyWorse(Graph)) {
             return PH_S_CONTINUE_GRAPH_SOLVING;
         }
@@ -3129,7 +3130,12 @@ Return Value:
                                                       TotalPages,
                                                       FirstBank);
         }
-        if (TotalPages <= GraphDtlbEntries(BestGraph)) {
+        //
+        // A small probe stream can fit even when the table does not.
+        //
+
+        if (GraphMaximumEndpointUnits(NumberOfKeys, TotalPages, FirstBank) <=
+            GraphDtlbEntries(BestGraph)) {
             return TRUE;
         }
         if (CoverageType == BestCoverageTypeLowestSimulatedDtlbMissesId) {
@@ -3606,7 +3612,13 @@ GraphSimulateEndpointDtlb(
     PageShift = GraphEndpointPageShift(Graph);
     TotalPages = GraphEndpointUnits(TotalLines, PageShift);
     Capacity = GraphDtlbEntries(Graph);
-    if (TotalPages <= Capacity) {
+    Count = GraphEndpointCount(Graph);
+    if (TotalPages <= Capacity ||
+        GraphMaximumEndpointUnits(
+            Count,
+            TotalPages,
+            GraphDisjointBankUnits(Graph, PageShift - ElementShift)
+        ) <= Capacity) {
         *Misses = 0;
         return TRUE;
     }
@@ -3616,7 +3628,6 @@ GraphSimulateEndpointDtlb(
     // construction. No page-sized clear is needed between candidates.
     //
 
-    Count = GraphEndpointCount(Graph);
     Dtlb.Head = 0;
     Dtlb.Used = 0;
     for (Pass = 0; Pass < 2; Pass++) {
@@ -3627,6 +3638,11 @@ GraphSimulateEndpointDtlb(
                                        Index,
                                        PageShift - ElementShift,
                                        TotalPages);
+            //
+            // The model defines a stable first-then-second endpoint
+            // stream independent of generated instruction order.
+            //
+
             MissCount += GraphTouchEndpointPage(&Dtlb, Slots, Capacity,
                                                 Pages.Vertex1);
             MissCount += GraphTouchEndpointPage(&Dtlb, Slots, Capacity,
@@ -3729,7 +3745,7 @@ Return Value:
     PUSHORT LineEpochs;
 
     NumberOfKeys = GraphEndpointCount(Graph);
-    Type = Graph->Context->BestCoverageType;
+    Type = Predicate ? Predicate : Graph->Context->BestCoverageType;
     Summary->WindowedEndpointPages = 0.0;
     Summary->SimulatedDtlbMisses = 0;
 
@@ -4013,7 +4029,8 @@ Return Value:
 static
 BOOLEAN
 GraphScoreEndpointCandidate(
-    _Inout_ PGRAPH Graph
+    _Inout_ PGRAPH Graph,
+    _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
     )
 /*++
 
@@ -4028,10 +4045,8 @@ Routine Description:
     ULONG TotalLines;
     BOOLEAN Use16;
     ENDPOINT_LOCALITY_SUMMARY Summary;
-    PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
 
     Use16 = IsUsingAssigned16(Graph);
-    Type = Graph->Context->BestCoverageType;
     TotalLines = (Use16 ?
                   Graph->Assigned16MemoryCoverage.TotalNumberOfCacheLines :
                   Graph->AssignedMemoryCoverage.TotalNumberOfCacheLines);
@@ -4119,6 +4134,44 @@ Routine Description:
 #undef SET_FIELD
 
     return TRUE;
+}
+
+VOID
+GraphCompleteEndpointPageCoverage(
+    _Inout_ PGRAPH Graph
+    )
+/*++
+
+Routine Description:
+
+    Fill in the missing page metrics once for the final Chm01 winner.
+    Keep the extra passes out of candidate scoring and the winner lock.
+    The Highest variants request just the metric, without pruning or
+    computing the line tie-breaker.
+
+--*/
+{
+    PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
+
+    if (!ShouldCalculateEndpointLocalityCoverage(Graph)) {
+        return;
+    }
+
+    Type = Graph->Context->BestCoverageType;
+    if (Type != BestCoverageTypeLowestWindowedEndpointPagesId &&
+        Type != BestCoverageTypeHighestWindowedEndpointPagesId) {
+        GraphScoreEndpointCandidate(
+            Graph,
+            BestCoverageTypeHighestWindowedEndpointPagesId
+        );
+    }
+    if (Type != BestCoverageTypeLowestSimulatedDtlbMissesId &&
+        Type != BestCoverageTypeHighestSimulatedDtlbMissesId) {
+        GraphScoreEndpointCandidate(
+            Graph,
+            BestCoverageTypeHighestSimulatedDtlbMissesId
+        );
+    }
 }
 
 static
