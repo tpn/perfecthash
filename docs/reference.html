@@ -545,7 +545,7 @@ window.Quarto = {
 </tr>
 </tbody>
 </table>
-<p>Explicit bank sizes and active presets enable FastRange and skew by default. Choose either a preset or explicit sizes. Unequal banks require <code>--NoFileIo</code> or <code>--BinaryOnly</code>. Source generation and online JIT currently require equal banks.</p>
+<p>Explicit bank sizes and active presets enable FastRange and skew by default. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA and Python output support unequal banks. For online RawDog and CUDA lookups, configure the split with <code>PhOnlineJitSetFastRangeOptions</code>. SystemVerilog emits an unsupported stub for unequal banks.</p>
 <p>For the exhaustive 1,000-line CLI flag listing, see <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt"><code>USAGE.txt</code></a> or use the interactive <a href="https://perfecthash.trent.me/create/">CLI Flag Builder</a>.</p>
 </section>
 <section id="console-output-progress-legend" class="level2">

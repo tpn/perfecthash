@@ -1940,9 +1940,10 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--DisableOddSeeds` | RNG | Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons |
 
 Explicit bank sizes and active presets enable FastRange and skew by default.
-Choose either a preset or explicit sizes. Unequal banks require `--NoFileIo`
-or `--BinaryOnly`. Source generation and online JIT currently require equal
-banks.
+Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA and
+Python output support unequal banks. For online RawDog and CUDA lookups,
+configure the split with `PhOnlineJitSetFastRangeOptions`. SystemVerilog
+emits an unsupported stub for unequal banks.
 
 For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) or use the interactive [CLI Flag Builder](https://perfecthash.trent.me/create/).
 
