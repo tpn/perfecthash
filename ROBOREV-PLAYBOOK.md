@@ -41,8 +41,21 @@ scripts/roborev-matrix-review.sh HEAD^..HEAD
 ```
 
 8. Read the synthesized summary in `.roborev/last-review.md`.
-9. Fix actionable findings, rerun targeted validation, and commit again.
-10. Repeat until the relevant review comes back clean.
+9. Triage findings against `ROBOREV-CONTEXT.md` and the requested goal: fix
+   concrete in-scope correctness, ABI, memory-safety, build, or docs defects,
+   rerun targeted validation, and commit again.
+10. **Enforce convergence (max 3 review-fix rounds)**:
+    - Cap iterative review-and-fix passes (across `roborev` and any external
+      agent reviewers) at **3 rounds** per feature or PR.
+    - Never chase unanimous zero findings by layering complex defensive
+      subsystems onto simple helpers, examples, or CMake scripts. If a defensive
+      fix grows substantially larger than the code it protects or starts
+      attracting secondary review findings of its own, revert to the simple
+      implementation and document the scope boundary instead.
+    - After Round 3 (or immediately for out-of-threat-model hypotheticals such
+      as adversarial local TOCTOU filesystem races), address only genuine
+      High-severity functional/crash/UB/CI bugs and disposition remaining
+      advisory items in 1–2 sentences in the PR description or session notes.
 
 ## Final Pre-Push Gate
 
