@@ -85,6 +85,16 @@ target_link_libraries(perfecthash_unit_tests
 if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
     target_sources(perfecthash_unit_tests PRIVATE PerfectHashCompatTests.cpp)
     target_link_libraries(perfecthash_unit_tests PRIVATE Threads::Threads)
+
+    add_executable(perfecthash_posix_rtl PosixRtlTest.c)
+    perfecthash_apply_common_definitions(perfecthash_posix_rtl)
+    target_compile_definitions(perfecthash_posix_rtl PRIVATE
+        _PERFECT_HASH_INTERNAL_BUILD)
+    target_include_directories(perfecthash_posix_rtl PRIVATE
+        "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    set_target_properties(perfecthash_posix_rtl PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(perfecthash_posix_rtl PRIVATE PerfectHash)
+    add_test(NAME perfecthash.posix.rtl COMMAND perfecthash_posix_rtl)
 endif()
 
 if(PERFECTHASH_IS_LINUX AND PERFECTHASH_PAGE_SHIFT LESS 16)

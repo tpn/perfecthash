@@ -25,9 +25,6 @@ OMIT = {
     "bsthreadpool.cpp",
     "thpool.c",
     "thpool.h",
-    "bitmap.c",
-    "mem.c",
-    "unicode.c",
 }
 
 # CMake checks source lists even for targets excluded from the default build.

@@ -136,8 +136,8 @@ PerfectHashCuda is outside the scope of these bindings.
 
 The crate shares the native solver's Philox-4x32-10 generator and stages
 it as `vendor/src/PerfectHash/RngPhilox4x32.c`. The online Unix build supplies
-its own bitmap operations for graph verification and key statistics.
-It omits the upstream CLI, file handling helpers and their ReactOS imports.
+the same bitmap, memory and string helpers as the native library.
+It omits the CLI and file output.
 
 The Rust bindings use BSD-3-Clause. The bundled native sources retain
 their individual notices. The archive includes the Apache-2.0 text and

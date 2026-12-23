@@ -3480,8 +3480,6 @@ extern RTL_FILL_PAGES RtlFillPages_AVX2;
 #endif
 
 #ifdef PH_COMPAT
-extern RTL_COPY_MEMORY RtlCopyMemory;
-extern RTL_MOVE_MEMORY RtlMoveMemory;
 extern RTL_COMPARE_MEMORY RtlCompareMemory;
 extern RTL_NUMBER_OF_SET_BITS RtlNumberOfSetBits;
 extern RTL_EQUAL_UNICODE_STRING RtlEqualUnicodeString;

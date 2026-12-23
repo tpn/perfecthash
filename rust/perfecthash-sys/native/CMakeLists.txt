@@ -401,16 +401,22 @@ if(UNIX)
     list(REMOVE_ITEM sources PerfectHashCompat.c)
     list(APPEND sources "${compat_copy}" "${CMAKE_CURRENT_SOURCE_DIR}/Random.c")
 
+    # Older vendor trees omitted the Unix runtime helpers.
+    foreach(helper IN ITEMS bitmap.c mem.c unicode.c)
+        if(NOT helper IN_LIST sources)
+            message(FATAL_ERROR
+                "Missing ${helper} in OnlineCore. Rerun scripts/stage-vendor.py.")
+        endif()
+    endforeach()
+
     # The native CLI constructor takes over SIGINT before main(). Retain
     # the solver's flag without modifying the embedding process's signals.
     if(NOT "dllmain.c" IN_LIST sources)
         message(FATAL_ERROR "Cannot identify the CLI signal handler in OnlineCore")
     endif()
-    list(REMOVE_ITEM sources dllmain.c thpool.c bsthreadpool.cpp
-                             bitmap.c mem.c unicode.c)
+    list(REMOVE_ITEM sources dllmain.c thpool.c bsthreadpool.cpp)
     list(APPEND sources "${CMAKE_CURRENT_SOURCE_DIR}/CtrlC.c"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c"
-                        "${CMAKE_CURRENT_SOURCE_DIR}/RtlOnline.c")
+                        "${CMAKE_CURRENT_SOURCE_DIR}/Threadpool.c")
 endif()
 set_property(TARGET PerfectHashOnlineCoreStatic PROPERTY SOURCES "${sources}")
 
