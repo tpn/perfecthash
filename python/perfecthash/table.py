@@ -72,6 +72,10 @@ class BuildTableOptions(BaseModel):
     keys_are_sorted: bool = False
     bipartite: bool = False
     fast_range: bool = False
+    bank1_ratio: float | None = None
+    bank2_ratio: float | None = None
+    asymmetry_preset: str | None = None
+    cache_skew: bool | None = None
     disable_odd_seeds: bool = False
     prefetch: bool = False
     deep_prefetch_batch: bool = True
@@ -170,6 +174,10 @@ def build_table(
     keys_are_sorted: bool = False,
     bipartite: bool = False,
     fast_range: bool = False,
+    bank1_ratio: float | None = None,
+    bank2_ratio: float | None = None,
+    asymmetry_preset: str | None = None,
+    cache_skew: bool | None = None,
     disable_odd_seeds: bool = False,
     prefetch: bool = False,
     deep_prefetch_batch: bool = True,
@@ -178,6 +186,17 @@ def build_table(
     key_size_bytes: Literal[4, 8] = 4,
     library_path: str | Path | None = None,
 ) -> Table:
+    """Build a table, optionally using FastRange bank ratios or a preset.
+
+    Use bank1_ratio and/or bank2_ratio for elements per key, or choose
+    asymmetry_preset="Auto", "L1", "L2" or "L3". Any of these options
+    enables FastRange and cache skew. Set cache_skew=False to disable
+    skew, or cache_skew=True alone for skewed symmetric FastRange.
+    """
+    fast_range = fast_range or any(
+        value is not None
+        for value in (bank1_ratio, bank2_ratio, asymmetry_preset, cache_skew)
+    )
     normalized_algorithm = normalize_table_algorithm(algorithm)
     normalized_hash_function = (
         hash_function
@@ -213,6 +232,10 @@ def build_table(
         keys_are_sorted=keys_are_sorted,
         bipartite=(bipartite or fast_range) if not is_pilot else False,
         fast_range=fast_range if not is_pilot else False,
+        bank1_ratio=bank1_ratio,
+        bank2_ratio=bank2_ratio,
+        asymmetry_preset=asymmetry_preset,
+        cache_skew=cache_skew,
         disable_odd_seeds=disable_odd_seeds if not is_pilot else False,
         prefetch=prefetch,
         deep_prefetch_batch=deep_prefetch_batch,
@@ -235,6 +258,10 @@ def build_table(
         keys_are_sorted=options.keys_are_sorted,
         bipartite=options.bipartite,
         fast_range=options.fast_range,
+        bank1_ratio=options.bank1_ratio,
+        bank2_ratio=options.bank2_ratio,
+        asymmetry_preset=options.asymmetry_preset,
+        cache_skew=options.cache_skew,
         disable_odd_seeds=options.disable_odd_seeds,
         compact_pilot=is_pilot,
         prefetch=options.prefetch,

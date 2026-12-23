@@ -92,6 +92,16 @@ PhIndex64BatchInternal(
     _Out_writes_opt_(NumberOfKeys) uint32_t *Indexes
     );
 
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+HRESULT
+PhOnlineJitCheckProjectedSize(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ ULONG NumberOfKeys,
+    _In_ uint32_t Flags
+    );
+
 HRESULT
 PhValidateOnlineJitCreate(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,

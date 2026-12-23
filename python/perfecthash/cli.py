@@ -453,6 +453,22 @@ def build_online(
         bool,
         typer.Option("--fast-range", help="Enable Lemire FastRange sizing."),
     ] = False,
+    bank1_ratio: Annotated[
+        float | None,
+        typer.Option("--bank1-ratio", help="FastRange bank 1 elements per key."),
+    ] = None,
+    bank2_ratio: Annotated[
+        float | None,
+        typer.Option("--bank2-ratio", help="FastRange bank 2 elements per key."),
+    ] = None,
+    asymmetry_preset: Annotated[
+        str | None,
+        typer.Option("--asymmetry-preset", help="FastRange preset (Auto, L1, L2, L3)."),
+    ] = None,
+    cache_skew: Annotated[
+        bool | None,
+        typer.Option("--cache-skew/--no-cache-skew", help="Override FastRange skew."),
+    ] = None,
     disable_odd_seeds: Annotated[
         bool,
         typer.Option(
@@ -497,6 +513,10 @@ def build_online(
             if (
                 bipartite
                 or fast_range
+                or bank1_ratio is not None
+                or bank2_ratio is not None
+                or asymmetry_preset is not None
+                or cache_skew is not None
                 or disable_odd_seeds
                 or hash_function is not None
             )
@@ -514,6 +534,10 @@ def build_online(
             hash_function=effective_hash,
             bipartite=bipartite,
             fast_range=fast_range,
+            bank1_ratio=bank1_ratio,
+            bank2_ratio=bank2_ratio,
+            asymmetry_preset=asymmetry_preset,
+            cache_skew=cache_skew,
             disable_odd_seeds=disable_odd_seeds,
             prefetch=prefetch,
             deep_prefetch_batch=False,

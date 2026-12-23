@@ -50,6 +50,7 @@ template<class Key, class Element, unsigned Mode, unsigned Hash, bool FastRange>
 __global__ void
 ProbeLegacyHelpers(
     const Ph::DESCRIPTOR D,
+    const Ph::fast_range_device_view<Key, Element, Hash> View,
     const Element *Assigned,
     const Key *Keys,
     const Key *OrderedKeys,
@@ -67,6 +68,13 @@ ProbeLegacyHelpers(
     const uint32_t Slot =
         (uint32_t(Assigned[Pair.x]) + uint32_t(Assigned[Pair.y])) &
         D.Info.IndexMask;
+    if constexpr (FastRange) {
+        if (View.lookup(Input) != Slot) {
+            // Leave the sentinel in place so readback catches a mismatch,
+            // including for nonmembers which would otherwise compare equal.
+            return;
+        }
+    }
     if (OrderedKeys &&
         (Slot >= D.Info.NumberOfKeys || OrderedKeys[Slot] != Input)) {
         Out[Index] = UINT32_MAX;
@@ -90,11 +98,24 @@ LaunchLegacyHelpers(
     const auto *Input = static_cast<const Key *>(Keys);
     const auto *Ordered = static_cast<const Key *>(OrderedKeys);
     const unsigned Blocks = unsigned((Count + 127) / 128);
+    auto Launch = [&](auto HashTag) {
+        constexpr auto Hash = decltype(HashTag)::value;
+        using Ref = Ph::fast_range_device_view<Key, Element, Hash>;
+        Ref View{};
+        if constexpr (FastRange) {
+            auto Invalid = D;
+            ++Invalid.SecondOffset;
+            if (Ref::make(View, Invalid, Table) || !Ref::make(View, D, Table)) {
+                std::fprintf(stderr, "Invalid FastRange view validation\n");
+                std::exit(1);
+            }
+        }
+        ProbeLegacyHelpers<Key, Element, Mode, Hash, FastRange>
+            <<<Blocks, 128>>>(D, View, Assigned, Input, Ordered, Out, Count);
+    };
 #define PH_LAUNCH_LEGACY(Name)                                              \
     case PhOnlineJitHash##Name:                                             \
-        ProbeLegacyHelpers<Key, Element, Mode, PhOnlineJitHash##Name,       \
-                           FastRange><<<Blocks, 128>>>(                     \
-            D, Assigned, Input, Ordered, Out, Count);                       \
+        Launch(std::integral_constant<unsigned, PhOnlineJitHash##Name>{});  \
         return
 
     switch (D.Info.HashFunctionId) {
@@ -144,6 +165,26 @@ VerifyAot(
         }
         Corrupt = Descriptor;
     };
+    if (Descriptor.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) {
+        const auto Total = uint32_t(Descriptor.Info.NumberOfTableElements);
+        Corrupt.Flags &= ~PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
+        Reject("FastRange without bipartite flag");
+        ++Corrupt.SecondOffset;
+        Reject("FastRange bank sum does not match table");
+        Corrupt.SecondOffset = 15;
+        Corrupt.Info.HashMask = Total - 15;
+        Reject("FastRange Bank 1 below minimum");
+        Corrupt.SecondOffset = Total - 15;
+        Corrupt.Info.HashMask = 15;
+        Reject("FastRange Bank 2 below minimum");
+        Corrupt.SecondOffset = UINT32_MAX;
+        Corrupt.Info.HashMask = Total + 1;
+        Reject("FastRange bank sum wrapping at 32 bits");
+    } else if (Descriptor.Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) {
+        --Corrupt.SecondOffset;
+        ++Corrupt.Info.HashMask;
+        Reject("unequal power-of-two banks");
+    }
     if (Descriptor.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
         Descriptor.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE) {
         Corrupt.DownsizeMode = PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS;

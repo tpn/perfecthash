@@ -57,9 +57,12 @@ typedef struct _RAWDOG_EMIT_SPEC {
     ULONG Shift2;
     ULONG Rot1;
     ULONG Rot2;
-    ULONG HashMask;
+    union {
+        ULONG HashMask;
+        ULONG Bank2Vertices;
+    };
     ULONG IndexMask;
-    ULONG HalfVertices;
+    ULONG Bank1Vertices;
     BOOLEAN UseAssigned16;
     BOOLEAN UseBipartite;
     BOOLEAN UseFastRange;
@@ -76,6 +79,9 @@ typedef struct _RAWDOG_EMIT_SPEC {
 typedef RAWDOG_EMIT_SPEC *PRAWDOG_EMIT_SPEC;
 typedef const RAWDOG_EMIT_SPEC *PCRAWDOG_EMIT_SPEC;
 
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
 _Must_inspect_result_
 HRESULT
 RawDogBuildEmitSpecFromTable(
@@ -84,6 +90,9 @@ RawDogBuildEmitSpecFromTable(
     _Out_ PRAWDOG_EMIT_SPEC Spec
     );
 
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
 _Must_inspect_result_
 HRESULT
 RawDogEmitScalarIndex32(

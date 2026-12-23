@@ -1960,7 +1960,8 @@ int main() {
 
     auto verify = [&](const auto &keys, PH_ONLINE_JIT_HASH_FUNCTION hash,
                       uint32_t flags, uint32_t downsize,
-                      uint32_t run_count = 0) {
+                      uint32_t run_count = 0,
+                      const std::vector<PH_KEY128> *pairs = nullptr) {
       using Key = typename std::decay_t<decltype(keys)>::value_type;
       PH_ONLINE_JIT_TABLE *raw = nullptr;
       const auto label = "hash=" + std::to_string(hash) +
@@ -1969,7 +1970,10 @@ int main() {
                          " downsize=" + std::to_string(downsize) +
                          " runs=" + std::to_string(run_count);
       int32_t hr;
-      if constexpr (sizeof(Key) == 4) {
+      if (pairs) {
+        hr = PhOnlineJitCreateTable128Ex(ph_ctx.get(), hash, pairs->data(),
+                                         pairs->size(), flags, &raw);
+      } else if constexpr (sizeof(Key) == 4) {
         hr = PhOnlineJitCreateTable32Ex(ph_ctx.get(), hash, keys.data(),
                                         keys.size(), flags, &raw);
       } else {
@@ -1990,7 +1994,10 @@ int main() {
         std::exit(1);
       }
       std::vector<uint32_t> expected(keys.size());
-      if constexpr (sizeof(Key) == 4) {
+      if (pairs) {
+        hr = PhOnlineJitFind128Batch(raw, pairs->data(), pairs->size(),
+                                     expected.data());
+      } else if constexpr (sizeof(Key) == 4) {
         hr = PhOnlineJitIndex32Batch(raw, keys.data(), keys.size(), expected.data());
       } else {
         hr = PhOnlineJitIndex64Batch(raw, keys.data(), keys.size(), expected.data());
@@ -2038,6 +2045,18 @@ int main() {
       verify(packed, PhOnlineJitHashMulshrolate4RX, sorted,
              PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, count);
     }
+    // NVRTC kernels consume the projected 32-bit words. Use the original
+    // pairs for the CPU oracle, including bits from both 64-bit halves.
+    std::vector<PH_KEY128> pairs;
+    for (auto key : keys32) {
+      pairs.push_back({uint64_t(key & 0xffffu) << 32, uint64_t(key >> 16) << 32});
+    }
+    std::vector<uint32_t> projected(pairs.size());
+    PH_DOWNSIZE_PLAN128 plan{};
+    if (PhDownsizeKeys128(ph_ctx.get(), pairs.data(), pairs.size(), 32, &plan,
+                          projected.data()) < 0) {
+      return 1;
+    }
     for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
                       PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX,
                       PhOnlineJitHashXorShiftMultiplyRX,
@@ -2057,6 +2076,18 @@ int main() {
         verify(scattered, hash, sorted | solve | PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
                    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
                PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX, 31);
+      }
+      if (PhOnlineJitSetFastRangeOptions(ph_ctx.get(), 0.5, 2.5, 0) < 0) {
+        return 1;
+      }
+      for (auto width : {0u, PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16}) {
+        verify(keys32, hash, sorted | width, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
+        verify(runs, hash, sorted | width, PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS, 2);
+        verify(projected, hash, sorted | width, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE,
+               0, &pairs);
+      }
+      if (PhOnlineJitSetFastRangeOptions(ph_ctx.get(), 0, 0, 0) < 0) {
+        return 1;
       }
       verify(keys32, hash, pilot, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);
       verify(full, hash, pilot, PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE);

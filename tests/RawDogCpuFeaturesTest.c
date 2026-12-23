@@ -109,6 +109,8 @@ InspectRawDogCompiledKernels(
         return 0;
     }
 
+    Out->UsingFastRange = Inner->State.UsingFastRange;
+    Out->UsingAsymmetricBipartite = Inner->State.UsingAsymmetricBipartite;
     Jit = Inner->Jit;
     Out->Index32Function = Jit->Index32Function;
     Out->Index32BatchFunction = Jit->Index32BatchFunction;
@@ -162,6 +164,16 @@ InspectRawDogCompiledKernels(
                    Word == 0x3DC00000u) {
             SeenKeyLoad = TRUE;
             FirstKeyLoadOffset = Offset;
+        } else if (SeenKeyLoad && (Word & 0xFFE0FC00u) == 0x2EA0C000u) {
+            // umull Vd.2d, Vn.2s, Vm.2s
+            ULONG Src = (Word >> 5) & 31u;
+            ULONG RangeVec = (Word >> 16) & 31u;
+
+            if (Src == 1u) {
+                Out->BatchBank1RangeVec = RangeVec;
+            } else if (Src == 2u) {
+                Out->BatchBank2RangeVec = RangeVec;
+            }
         } else if ((Word & 0xFFE0FC00u) == 0x4EA09C00u) {
             Out->BatchSimdLanes = 4u;
             Out->BatchVecMulCount++;
@@ -216,6 +228,25 @@ InspectRawDogCompiledKernels(
                      Op[5] == 0x00u))) {
             SeenKeyLoad = TRUE;
             FirstKeyLoadOffset = Offset;
+        } else if (SeenKeyLoad &&
+                   ((Op[0] == 0xC4u && (Op[1] & 0xDFu) == 0xC1u &&
+                     Op[3] == 0xF4u) ||
+                    (Op[0] == 0x62u && (Op[1] & 0xDFu) == 0xD1u &&
+                     Op[4] == 0xF4u))) {
+            //
+            // VPMULUDQ even lanes use vec1/vec2 as destinations. The
+            // inverted B bit extends the ModRM range register to vec8+.
+            //
+
+            ULONG ModRm = Op[(Op[0] == 0xC4u) ? 4u : 5u];
+            ULONG Dst = (ModRm >> 3) & 7u;
+            ULONG RangeVec = (ModRm & 7u) | ((Op[1] & 0x20u) ? 0u : 8u);
+
+            if (Dst == 1u) {
+                Out->BatchBank1RangeVec = RangeVec;
+            } else if (Dst == 2u) {
+                Out->BatchBank2RangeVec = RangeVec;
+            }
         } else if ((Op[0] == 0xC4u &&
                     (Op[1] & 0x5Fu) == 0x42u &&
                     (Op[2] & 0xFBu) == 0x79u &&

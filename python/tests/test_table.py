@@ -156,6 +156,34 @@ def test_build_table_bipartite_and_fast_range_support_zero_key_all_good_hashes(
             assert set(indexes) == set(range(len(keys)))
 
 
+def test_build_table_fast_range_options(tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+
+    from perfecthash.cli import app
+
+    # With 32-bit assignments, bank 2 gets 1.10 / 0.50 elements per key
+    # and skew rounds bank 1 up to 33 cache lines into a 4 KiB page.
+    keys = array("I", (i * 2654435761 & 0xFFFFFFFF for i in range(80_000)))
+    with build_table(keys, bank1_ratio=0.5, preserve_order=True) as table:
+        assert table.fast_range and table.bipartite
+        assert table.table_size_bytes == 4 * (40_464 + 176_000)
+        assert table.index_many(keys) == list(range(len(keys)))
+
+    with build_table(keys, asymmetry_preset="l3", cache_skew=False) as table:
+        assert table.table_size_bytes == 4 * (35_200 + 200_000)
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        build_table(keys, asymmetry_preset="Auto", bank2_ratio=2.5)
+    with pytest.raises(ValueError, match="chm01"):
+        build_table(keys, algorithm="pilot", cache_skew=False)
+
+    path = tmp_path / "online.keys"
+    path.write_bytes(keys.tobytes())
+    args = ["build-online", str(path), "--bank1-ratio", "0.5", "--bank2-ratio", "2.5"]
+    result = CliRunner().invoke(app, [*args, "--no-cache-skew"])
+    assert result.exit_code == 0, result.output
+    assert "algorithm=chm01 keys=80000 bytes=960000 " in result.output
+
+
 def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
     keys32 = array(
         "I",

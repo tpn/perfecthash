@@ -9,8 +9,9 @@ Module Name:
 
 Abstract:
 
-    Non-owning CUDA C++17 references to dense CompactPilot tables. Construct
-    on the host with make(), then pass the reference by value to a kernel.
+    Non-owning CUDA C++17 references to CompactPilot and FastRange tables.
+    Construct on the host with make(), then pass the reference by value
+    to a kernel.
     Keep every backing allocation immutable and alive through the last use.
     Match the original unsigned key width and supply payloads in slot order.
     Rebuild CUDA and host C++ translation units together when updating this
@@ -449,6 +450,159 @@ struct projection128 {
         return Plan.Mask.High ?
                Value | (High.extract(Key.High) << Plan.LowBits) : Value;
     }
+};
+
+namespace detail {
+
+inline bool
+ValidFastRangeBanks(const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D) noexcept
+{
+    const uint64_t Bank1 = D.SecondOffset;
+    const uint64_t Bank2 = D.Info.HashMask;
+    return Bank1 >= 16 && Bank2 >= 16 &&
+           Bank1 + Bank2 == D.Info.NumberOfTableElements &&
+           D.Info.NumberOfTableElements <= UINT32_MAX;
+}
+
+#ifdef PH_VIEW_DEVICE
+template<unsigned Hash, bool FastRange, bool Bipartite>
+PH_VIEW_DEVICE uint2
+ChmVertices(
+    const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
+    uint32_t ShiftA,
+    uint32_t ShiftB,
+    uint32_t ShiftC,
+    uint32_t Key
+    )
+{
+    const auto &Info = D.Info;
+    const uint32_t Mask = Info.HashMask;
+    uint32_t X = Key;
+    uint32_t Y = Key;
+
+    if constexpr (Hash == PhOnlineJitHashXorShiftMultiplyRX) {
+        X ^= X >> ShiftB;
+        Y ^= Y >> ShiftC;
+    }
+    X *= Info.Seed1;
+    Y *= Info.Seed2;
+
+    if constexpr (Hash == PhOnlineJitHashMultiplyShiftR) {
+        if constexpr (FastRange) {
+            X = __funnelshift_r(X, X, ShiftA);
+            Y = __funnelshift_r(Y, Y, ShiftB);
+        } else {
+            X >>= ShiftA;
+            Y >>= ShiftB;
+        }
+    } else {
+        if constexpr (Hash == PhOnlineJitHashMulshrolate2RX ||
+                      Hash == PhOnlineJitHashMulshrolate4RX) {
+            X = __funnelshift_r(X, X, ShiftB);
+            Y = __funnelshift_r(Y, Y, ShiftC);
+        }
+        if constexpr (Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
+            X ^= X >> ShiftB;
+            Y ^= Y >> ShiftC;
+        }
+        if constexpr (Hash == PhOnlineJitHashMulshrolate4RX ||
+                      Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
+            X *= Info.Seed4;
+            Y *= Info.Seed5;
+        }
+        if constexpr (!FastRange) {
+            X >>= ShiftA;
+            Y >>= ShiftA;
+        }
+    }
+
+    if constexpr (FastRange) {
+        return make_uint2(__umulhi(X, D.SecondOffset),
+                          D.SecondOffset + __umulhi(Y, Mask));
+    }
+    const uint32_t Offset = Bipartite ? D.SecondOffset : 0;
+    return make_uint2(X & Mask, Offset + (Y & Mask));
+}
+
+#endif
+
+} // namespace detail
+
+//
+// CHM FastRange tables use their own view so CompactPilot kernels keep
+// their original layout. Supply the snapshot from GetCudaTableDescriptor
+// and the matching device copy of GetCudaTableData. For a 128-bit CHM
+// table the snapshot describes the inner 32-bit table. Use projection128
+// before lookup and compare the full key for exact membership.
+//
+
+template<class Key, class Element, unsigned Hash>
+struct fast_range_device_view {
+    static_assert(std::is_unsigned_v<Key> &&
+                  (sizeof(Key) == 4 || sizeof(Key) == 8));
+    static_assert(std::is_same_v<Element, uint16_t> ||
+                  std::is_same_v<Element, uint32_t>);
+    static_assert(Hash <= PhOnlineJitHashMultiplyXorShiftMultiplyRX);
+
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor;
+    const Element *Assigned;
+    projection128::limb Downsize;
+
+    static bool
+    make(
+        fast_range_device_view &View,
+        const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &D,
+        const void *Table
+        ) noexcept
+    {
+        constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
+                               PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+        const auto &Info = D.Info;
+        if (!Table || uintptr_t(Table) % alignof(Element) ||
+            D.SizeOfStruct != sizeof(D) ||
+            D.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
+            D.Flags != Flags || !detail::ValidFastRangeBanks(D) ||
+            Info.HashFunctionId != Hash || !Info.NumberOfKeys ||
+            Info.NumberOfKeys > UINT32_MAX ||
+            Info.KeySizeInBytes != 4 ||
+            Info.OriginalKeySizeInBytes != sizeof(Key) ||
+            Info.AssignedElementSizeInBytes != sizeof(Element) ||
+            D.TableDataSizeInBytes > SIZE_MAX ||
+            D.TableDataSizeInBytes !=
+                Info.NumberOfTableElements * sizeof(Element)) {
+            return false;
+        }
+        projection128::limb Projection{};
+        if constexpr (sizeof(Key) == 8) {
+            if ((D.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS &&
+                 D.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_PREFIX) ||
+                Projection.prepare(Info.DownsizeBitmap) > 32) {
+                return false;
+            }
+        } else if (D.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
+                   Info.DownsizeBitmap) {
+            return false;
+        }
+        View = {D, static_cast<const Element *>(Table), Projection};
+        return true;
+    }
+
+#ifdef PH_VIEW_DEVICE
+    PH_VIEW_DEVICE uint32_t lookup(Key Value) const noexcept
+    {
+        uint32_t Projected = uint32_t(Value);
+        if constexpr (sizeof(Key) == 8) {
+            Projected = uint32_t(Downsize.extract(Value));
+        }
+        const auto Seed = Descriptor.Info.Seed3;
+        const auto Pair = detail::ChmVertices<Hash, true, true>(
+            Descriptor, Seed & 31u, (Seed >> 8) & 31u, (Seed >> 16) & 31u,
+            Projected);
+        const uint32_t Y = __ldg(Assigned + Pair.y);
+        const uint32_t X = __ldg(Assigned + Pair.x);
+        return (X + Y) & Descriptor.Info.IndexMask;
+    }
+#endif
 };
 
 struct device_view128 {

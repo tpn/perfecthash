@@ -33,6 +33,10 @@ PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
 PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE = 1 << 5
 PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT = 1 << 6
 PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 7
+PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW = 1 << 10
+PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW = 1 << 11
+
+_FAST_RANGE_PRESETS = {"auto": 1, "l1": 2, "l2": 3, "l3": 4}
 
 PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH = 1 << 0
 PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH = 1 << 1
@@ -232,6 +236,15 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
 
     library.PhOnlineJitClose.argtypes = [_ContextPointer]
     library.PhOnlineJitClose.restype = None
+
+    if hasattr(library, "PhOnlineJitSetFastRangeOptions"):
+        library.PhOnlineJitSetFastRangeOptions.argtypes = [
+            _ContextPointer,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_uint32,
+        ]
+        library.PhOnlineJitSetFastRangeOptions.restype = ctypes.c_int32
 
     library.PhOnlineJitCreateTable32.argtypes = [
         _ContextPointer,
@@ -643,6 +656,10 @@ def build_jit_table(
     keys_are_sorted: bool = False,
     bipartite: bool = False,
     fast_range: bool = False,
+    bank1_ratio: float | None = None,
+    bank2_ratio: float | None = None,
+    asymmetry_preset: str | None = None,
+    cache_skew: bool | None = None,
     disable_odd_seeds: bool = False,
     compact_pilot: bool = False,
     prefetch: bool = False,
@@ -652,6 +669,24 @@ def build_jit_table(
     compile_jit: bool = True,
     library_path: str | Path | None = None,
 ) -> OnlineJitTable:
+    """Build a CHM or compact pilot table.
+
+    Either bank ratio (elements per key) or a preset selects FastRange.
+    The solver derives a missing ratio. Set cache_skew to override the
+    default, enabled for custom bank sizing and disabled otherwise.
+    """
+    preset = 0
+    if asymmetry_preset is not None:
+        if bank1_ratio is not None or bank2_ratio is not None:
+            raise ValueError("asymmetry_preset and bank ratios are mutually exclusive")
+        preset = _FAST_RANGE_PRESETS.get(asymmetry_preset.lower(), 0)
+        if not preset:
+            raise ValueError("asymmetry_preset must be Auto, L1, L2 or L3")
+    for ratio in (bank1_ratio, bank2_ratio):
+        if ratio is not None and not 0 < ratio <= 0xFFFFFFFF:
+            raise ValueError("bank ratios must be positive and at most 4294967295")
+    custom_banks = preset != 0 or bank1_ratio is not None or bank2_ratio is not None
+    fast_range = fast_range or custom_banks or cache_skew is not None
     if preserve_order and keys_are_sorted:
         raise ValueError("preserve_order and keys_are_sorted are mutually exclusive")
     if compact_pilot and preserve_order:
@@ -686,6 +721,13 @@ def build_jit_table(
         prefer_full=prefer_full,
     )
 
+    if (custom_banks or cache_skew is not None) and not hasattr(
+        library, "PhOnlineJitSetFastRangeOptions"
+    ):
+        raise NotImplementedError(
+            "Loaded PerfectHash library does not support FastRange sizing options"
+        )
+
     create_flags = 0
     if preserve_order:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER
@@ -703,6 +745,13 @@ def build_jit_table(
     elif bipartite:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE
 
+    if cache_skew is not None:
+        create_flags |= (
+            PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW
+            if cache_skew
+            else PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW
+        )
+
     if disable_odd_seeds:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS
 
@@ -719,6 +768,12 @@ def build_jit_table(
     try:
         result = library.PhOnlineJitOpen(ctypes.byref(context))
         _check_hresult("PhOnlineJitOpen", result)
+
+        if custom_banks:
+            result = library.PhOnlineJitSetFastRangeOptions(
+                context, bank1_ratio or 0.0, bank2_ratio or 0.0, preset
+            )
+            _check_hresult("PhOnlineJitSetFastRangeOptions", result)
 
         if key_size_bytes == 4:
             if hasattr(library, "PhOnlineJitCreateTable32Ex"):

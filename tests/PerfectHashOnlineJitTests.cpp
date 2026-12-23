@@ -14,6 +14,7 @@
 #include <cstring>
 #include <fstream>
 #include <future>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -1942,6 +1943,11 @@ static void CheckRawDogDispatch(PH_ONLINE_JIT_TABLE *table,
   EXPECT_NE(kinfo.BatchHasBackEdge, 0u);
   EXPECT_EQ(kinfo.BatchSimdLanes, 4u);
   EXPECT_GE(kinfo.BatchVecMulCount, width / 2u);
+  if (kinfo.UsingFastRange) {
+    EXPECT_EQ(kinfo.BatchBank1RangeVec, 7u);
+    EXPECT_EQ(kinfo.BatchBank2RangeVec,
+              kinfo.UsingAsymmetricBipartite ? 16u : 7u);
+  }
 #elif defined(__x86_64__) || defined(_M_X64)
   EXPECT_NE(info.TargetFeatures[0], '\0');
   if (requested_isa == PhOnlineJitMaxIsaAvx) {
@@ -1972,6 +1978,16 @@ static void CheckRawDogDispatch(PH_ONLINE_JIT_TABLE *table,
     EXPECT_EQ(kinfo.BatchSimdLanes, 8u);
   }
   EXPECT_GE(kinfo.BatchVecMulCount * kinfo.BatchSimdLanes, 2u * width);
+  if (kinfo.UsingFastRange) {
+    EXPECT_EQ(kinfo.BatchBank1RangeVec, 7u);
+    const bool seed4 =
+        table->HashFunction == PhOnlineJitHashMulshrolate4RX ||
+        table->HashFunction == PhOnlineJitHashMultiplyXorShiftMultiplyRX;
+    const uint32_t asym_vec = seed4
+        ? (kinfo.BatchSimdLanes == 16u ? 10u : 8u) : 5u;
+    EXPECT_EQ(kinfo.BatchBank2RangeVec,
+              kinfo.UsingAsymmetricBipartite ? asym_vec : 7u);
+  }
 #endif
 
   if (width == 4) {
@@ -2276,6 +2292,233 @@ TEST(PerfectHashOnlineJitTests, Downsized64Bmi2BatchChunkBoundariesParity) {
   }
 }
 #endif // defined(PH_HAS_RAWDOG_JIT)
+
+TEST(PerfectHashOnlineJitTests, AsymmetricFastRangeOptions) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  constexpr auto skew = PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW;
+  constexpr auto disable = PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW;
+  constexpr auto fast = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+  constexpr auto pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+  constexpr auto hash = PhOnlineJitHashMulshrolate4RX;
+
+  ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0.75, 2, 0), S_OK);
+  EXPECT_EQ(PhOnlineJitSetFastRangeOptions(nullptr, 0, 0, 0), E_INVALIDARG);
+  EXPECT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0, 0, 5), E_INVALIDARG);
+  EXPECT_EQ(PhOnlineJitSetFastRangeOptions(raw, 1, 0, 1), E_INVALIDARG);
+  EXPECT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0, -1, 0), E_INVALIDARG);
+  EXPECT_EQ(PhOnlineJitSetFastRangeOptions(
+                raw, std::numeric_limits<double>::quiet_NaN(), 0, 0),
+            E_INVALIDARG);
+
+  std::vector<uint32_t> keys(25001);
+  for (uint32_t i = 0; i < keys.size(); ++i) {
+    keys[i] = i * 2654435761u;
+  }
+  PH_ONLINE_JIT_TABLE *table = nullptr;
+  for (auto flags : {skew | disable, pilot}) {
+    EXPECT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), keys.size(),
+                                         flags, &table), E_INVALIDARG);
+    EXPECT_EQ(table, nullptr);
+  }
+  auto check = [&](uint32_t flags, bool unequal, bool skewed) {
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), keys.size(),
+                                         flags, &table), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        owner(table, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR d{};
+    d.SizeOfStruct = sizeof(d);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(table, &d), S_OK);
+    ASSERT_NE(d.Flags & fast, 0u);
+    EXPECT_EQ(d.Info.NumberOfTableElements, uint64_t(d.SecondOffset) + d.Info.HashMask);
+    EXPECT_EQ(d.SecondOffset != d.Info.HashMask, unequal);
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(table, &metrics), S_OK);
+    constexpr uint32_t usingCacheSkew = 1u << 4;
+    EXPECT_EQ((metrics.Flags & usingCacheSkew) != 0, skewed);
+    if (skewed && uint64_t(d.SecondOffset) * d.Info.AssignedElementSizeInBytes >
+                      32u * 1024u) {
+      EXPECT_EQ((uint64_t(d.SecondOffset) * d.Info.AssignedElementSizeInBytes)
+                    % 4096u, 2112u);
+    }
+  };
+  check(0, true, true);
+  check(disable, true, false);
+  ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0, 0, PhOnlineJitFastRangePresetL3),
+            S_OK);
+  check(0, true, true);
+  ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0, 0, 0), S_OK);
+  check(fast, false, false);
+  check(skew, false, true);
+}
+
+TEST(PerfectHashOnlineJitTests, AsymmetricProjectedInitialResizes) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  constexpr auto hash = PhOnlineJitHashMultiplyShiftRX;
+  std::vector<uint32_t> keys(129);
+  std::vector<PH_KEY128> pairs(keys.size());
+  for (uint32_t i = 0; i < keys.size(); ++i) {
+    keys[i] = i;
+    pairs[i] = {i, 42};
+  }
+
+  // Power-of-two growth would overflow. Both implicit FastRange modes fit.
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 23, nullptr, 0), S_OK);
+  for (auto flags : {0u, PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW}) {
+    ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, flags ? 0 : 0.5,
+                                              flags ? 0 : 2.5, 0), S_OK);
+    PH_ONLINE_JIT_TABLE *table = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), keys.size(),
+                                         flags, &table), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        native(table, &PhOnlineJitReleaseTable);
+    ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, hash, pairs.data(), pairs.size(),
+                                          flags, &table), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        projected(table, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR a{}, b{};
+    a.SizeOfStruct = b.SizeOfStruct = sizeof(a);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(native.get(), &a), S_OK);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(projected.get(), &b), S_OK);
+    EXPECT_EQ(a.SecondOffset, b.SecondOffset);
+    EXPECT_EQ(a.Info.HashMask, b.Info.HashMask);
+  }
+
+  // Reject a custom bank overflow before scanning the duplicate pair.
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, nullptr, 0), S_OK);
+  ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, UINT32_MAX, 2, 0), S_OK);
+  pairs[1] = pairs[0];
+  PH_ONLINE_JIT_TABLE *out = nullptr;
+  EXPECT_EQ(PhOnlineJitCreateTable128(raw, hash, pairs.data(), pairs.size(),
+                                      &out), PH_E_TOO_MANY_VERTICES);
+  EXPECT_EQ(out, nullptr);
+
+  // Two 64-element banks cannot hold 129 edges until the first resize.
+  ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0.25, 0.25, 0), S_OK);
+  EXPECT_EQ(PhOnlineJitCreateTable128(raw, hash, pairs.data(), pairs.size(),
+                                      &out),
+            PH_E_NUM_VERTICES_LESS_THAN_OR_EQUAL_NUM_EDGES);
+  EXPECT_EQ(out, nullptr);
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 1, nullptr, 0), S_OK);
+  EXPECT_EQ(PhOnlineJitCreateTable128(raw, hash, pairs.data(), pairs.size(),
+                                      &out), PH_E_DUPLICATE_KEYS_DETECTED);
+  EXPECT_EQ(out, nullptr);
+}
+
+#if defined(PH_HAS_RAWDOG_JIT)
+TEST(PerfectHashOnlineJitTests, AsymmetricRawDogAllHashesAndKeyWidths) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  constexpr uint32_t count = 1039;
+  std::vector<uint32_t> keys, expected;
+  std::vector<uint64_t> wide;
+  std::vector<PH_KEY128> pairs;
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto value = i * 2654435761u;
+    keys.push_back(value);
+    wide.push_back(uint64_t(value) << 25);
+    pairs.push_back({uint64_t(value & 0xffffu) << 32, uint64_t(value >> 16) << 32});
+    expected.push_back(i);
+  }
+  for (auto hash : {PhOnlineJitHashMultiplyShiftR, PhOnlineJitHashMultiplyShiftRX,
+                    PhOnlineJitHashMulshrolate2RX, PhOnlineJitHashMulshrolate4RX,
+                    PhOnlineJitHashXorShiftMultiplyRX,
+                    PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
+    SCOPED_TRACE(hash);
+    for (auto size : {2u, 4u}) {
+      SCOPED_TRACE(size);
+      const auto flags = PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
+          (size == 4 ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
+      // Exercise both orders, including a second bank above the prefetch
+      // threshold and vertex numbers that exceed the 16-bit assignment.
+      const bool cold = hash == PhOnlineJitHashMulshrolate4RX;
+      ASSERT_EQ(PhOnlineJitSetFastRangeOptions(
+          raw, cold ? 0.5 : 2.5, cold ? 1024.0 : 0.5, 0), S_OK);
+      for (auto bits : {32, 64, 128}) {
+        SCOPED_TRACE(bits);
+        PH_ONLINE_JIT_TABLE *t = nullptr;
+        const auto result = bits == 32
+            ? PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), count, flags, &t)
+            : bits == 64
+                ? PhOnlineJitCreateTable64Ex(raw, hash, wide.data(), count, flags, &t)
+                : PhOnlineJitCreateTable128Ex(raw, hash, pairs.data(), count, flags, &t);
+        ASSERT_EQ(result, S_OK);
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+            table(t, &PhOnlineJitReleaseTable);
+        PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR d{};
+        d.SizeOfStruct = sizeof(d);
+        ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(t, &d), S_OK);
+        ASSERT_EQ(d.Info.AssignedElementSizeInBytes, size);
+        ASSERT_NE(d.SecondOffset, d.Info.HashMask);
+        ASSERT_EQ(d.SecondOffset < d.Info.HashMask, cold);
+        if (cold) {
+          ASSERT_GE(d.Info.HashMask * size, 2u << 20);
+        }
+        PH_ONLINE_JIT_VERIFY verify{};
+        verify.SizeOfStruct = sizeof(verify);
+        verify.NumberOfSlots = count;
+        verify.Keys = bits == 64 ? static_cast<const void *>(wide.data()) : keys.data();
+        auto check = [&](bool prefetch) {
+          std::vector<uint32_t> out(count, UINT32_MAX);
+          if (bits == 128) {
+            ASSERT_EQ(PhOnlineJitFind128Batch(t, pairs.data(), count, out.data()), S_OK);
+          } else if (bits == 64) {
+            auto batch = prefetch ? PhOnlineJitIndex64BatchPrefetch : PhOnlineJitIndex64Batch;
+            ASSERT_EQ(batch(t, wide.data(), count, out.data()), S_OK);
+          } else {
+            auto batch = prefetch ? PhOnlineJitIndex32BatchPrefetch : PhOnlineJitIndex32Batch;
+            ASSERT_EQ(batch(t, keys.data(), count, out.data()), S_OK);
+          }
+          ASSERT_EQ(out, expected);
+          if (bits != 128) {
+            std::fill(out.begin(), out.end(), UINT32_MAX);
+            ASSERT_EQ(bits == 64
+                ? PhOnlineJitLookupExact64(t, wide.data(), count, &verify, out.data())
+                : PhOnlineJitLookupExact32(t, keys.data(), count, &verify, out.data()),
+                S_OK);
+            ASSERT_EQ(out, expected);
+          }
+        };
+        check(true);
+        for (auto width : {1u, 4u, 8u, 16u}) {
+          SCOPED_TRACE(width);
+          uint32_t actual = 0;
+          constexpr auto strict = PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH;
+          const auto hr = PhOnlineJitCompileTableEx(
+              raw, t, PhOnlineJitBackendRawDogJit, width, PhOnlineJitMaxIsaAuto,
+              strict, nullptr, &actual);
+          if (width > 1 && hr == PH_E_NOT_IMPLEMENTED) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+            FAIL() << "NEON batch unavailable";
+#elif defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+            ASSERT_FALSE(__builtin_cpu_supports("avx2"));
+#endif
+            continue;
+          }
+          ASSERT_EQ(hr, S_OK);
+          ASSERT_EQ(actual, width);
+          CheckRawDogDispatch(t, width, PhOnlineJitMaxIsaAuto);
+          check(false);
+        }
+        ASSERT_EQ(PhOnlineJitCompileTableEx(
+            raw, t, PhOnlineJitBackendRawDogJit, 1, PhOnlineJitMaxIsaAuto,
+            PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, nullptr, nullptr), S_OK);
+        check(false);
+      }
+    }
+  }
+}
+#endif
 
 TEST(PerfectHashOnlineJitTests, NoTableResizeIsPerCreation) {
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
@@ -5716,18 +5959,13 @@ TEST(PerfectHashOnlineJitTests, RawDogSequentialCompileRotationParity) {
 
 #if defined(_WIN32) && defined(_M_X64)
 TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
-  PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
-  ASSERT_EQ(PhOnlineJitOpen(&raw_ctx), S_OK);
-  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
-      ctx(raw_ctx, &PhOnlineJitClose);
-
   std::vector<uint32_t> keys(33);
   for (size_t i = 0; i < keys.size(); ++i) {
     keys[i] = static_cast<uint32_t>((i + 1) * 2654435761u);
   }
 
   // Test both MultiplyShiftRX (minimal XMM saves) and Mulshrolate4RX
-  // (Seed5 + FastRange + wide vector scratch XMM6..XMM9 saves).
+  // (Seed5 + asymmetric FastRange + wide gather scratch saves up to XMM10).
   const PH_ONLINE_JIT_HASH_FUNCTION kHashes[] = {
       PhOnlineJitHashMultiplyShiftRX,
       PhOnlineJitHashMulshrolate4RX,
@@ -5736,10 +5974,19 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
   bool saw_vec_compile = false;
   bool saw_xmm_unwind_codes = false;
 
-  for (auto hash : kHashes) {
-    for (uint32_t create_flags :
-         {0u, static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
-                                    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16)}) {
+  enum class Shape { Classic, Symmetric, Asymmetric };
+  for (auto shape : {Shape::Classic, Shape::Symmetric, Shape::Asymmetric}) {
+    PH_ONLINE_JIT_CONTEXT *raw_ctx = nullptr;
+    ASSERT_EQ(PhOnlineJitOpen(&raw_ctx), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+        ctx(raw_ctx, &PhOnlineJitClose);
+    const uint32_t create_flags = shape == Shape::Classic
+        ? 0u : PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |
+               PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
+    if (shape == Shape::Asymmetric) {
+      ASSERT_EQ(PhOnlineJitSetFastRangeOptions(ctx.get(), 0.5, 2.5, 0), S_OK);
+    }
+    for (auto hash : kHashes) {
       PH_ONLINE_JIT_TABLE *raw_table = nullptr;
       ASSERT_GE(PhOnlineJitCreateTable32Ex(
                     ctx.get(), hash, keys.data(), keys.size(), create_flags,
@@ -5769,8 +6016,8 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
                 nullptr);
 
       // Compile AVX2-capped widths 4 and 8 (exercising fixed-width x4/x8 and
-      // 8-lane XMM8/9 omission even on AVX-512 hosts) plus Auto width 16
-      // (exercising x16 and 16-lane XMM8/9 saves on AVX-512 hosts), verifying
+      // XMM8 for unequal banks with Seed4) plus Auto width 16 (including
+      // XMM10 for the same case on AVX-512 hosts), verifying
       // RtlVirtualUnwind across partial prolog, body, scalar tail, XMM-restore
       // pre-epilog, and canonical epilog boundaries for every framed routine.
       struct VecReq {
@@ -5841,6 +6088,11 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
           const uint8_t code_count = uinfo[2];
           ASSERT_GE(code_count, 2u);
 
+          const bool extra_range = shape == Shape::Asymmetric &&
+              hash == PhOnlineJitHashMulshrolate4RX;
+          const bool wide = fn_case.simd_lanes == 16u;
+          const uint32_t frame_size = extra_range && wide ? 0x58u : 0x48u;
+
           // Decode UNWIND_CODE array to verify exact prolog offsets and saved
           // XMM128 slot records.
           uint8_t push_rsi_end = 0;
@@ -5862,14 +6114,14 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
               }
               slot += 1u;
             } else if (uw_op == 2u) {  // UWOP_ALLOC_SMALL
-              EXPECT_EQ(uw_reg, 8u);  // (8 * 8) + 8 = 72 bytes (0x48)
+              EXPECT_EQ((uw_reg + 1u) * 8u, frame_size);
               sub_rsp_end = code_off;
               slot += 1u;
             } else if (uw_op == 8u) {  // UWOP_SAVE_XMM128
               ASSERT_LT(static_cast<uint32_t>(slot + 1u),
                         static_cast<uint32_t>(code_count));
               ASSERT_GE(uw_reg, 6u);
-              ASSERT_LE(uw_reg, 9u);
+              ASSERT_LE(uw_reg, 10u);
               const uint16_t scaled_off = static_cast<uint16_t>(
                   uinfo[4u + (slot + 1u) * 2u] |
                   (static_cast<uint16_t>(uinfo[4u + (slot + 1u) * 2u + 1u])
@@ -5889,7 +6141,8 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
           EXPECT_EQ(push_rdi_end, 6u);  // + push rdi (1B)
           const bool has_xmm_frame = (sub_rsp_end != 0u);
           if (has_xmm_frame) {
-            EXPECT_EQ(sub_rsp_end, 10u);  // + sub rsp, 0x48 (4B)
+            EXPECT_EQ(sub_rsp_end, 10u);  // + sub rsp, imm8 (4B)
+            EXPECT_EQ(code_bytes[sub_rsp_end - 1u], frame_size);
             EXPECT_NE(saved_xmm_mask, 0u);
             saw_xmm_unwind_codes = true;
           } else {
@@ -5899,15 +6152,12 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
             EXPECT_EQ(saved_xmm_mask & ((1u << 6) | (1u << 7)),
                       ((1u << 6) | (1u << 7)));
           }
-          if (fn_case.simd_lanes <= 8u) {
-            EXPECT_EQ(saved_xmm_mask & ((1u << 8) | (1u << 9)), 0u);
-          } else if (fn_case.simd_lanes == 16u) {
-            EXPECT_EQ(saved_xmm_mask & ((1u << 8) | (1u << 9)),
-                      ((1u << 8) | (1u << 9)));
-          }
+          EXPECT_EQ((saved_xmm_mask & (1u << 8)) != 0u, wide || extra_range);
+          EXPECT_EQ((saved_xmm_mask & (1u << 9)) != 0u, wide);
+          EXPECT_EQ((saved_xmm_mask & (1u << 10)) != 0u, wide && extra_range);
 
           uint32_t xmm_restore_bytes = 0u;
-          for (uint32_t reg = 6u; reg <= 9u; ++reg) {
+          for (uint32_t reg = 6u; reg <= 10u; ++reg) {
             if ((saved_xmm_mask & (1u << reg)) != 0u) {
               EXPECT_EQ(xmm_slot_bytes[reg], (reg - 6u) * 16u);
               xmm_restore_bytes += (xmm_slot_bytes[reg] == 0u) ? 6u : 10u;
@@ -5927,22 +6177,24 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
           const uint64_t kPoisonRsi = 0xDEAD0006DEAD0006ULL;
           const uint64_t kPoisonRdi = 0xDEAD0007DEAD0007ULL;
           const uint64_t kReturnRip = 0x1122334455667788ULL;
-          const M128A kCanaryXmm[4] = {
+          const M128A kCanaryXmm[5] = {
               {0x6666666666666666ULL, 0x1616161616161616ULL},
               {0x7777777777777777ULL, 0x1717171717171717ULL},
               {0x8888888888888888ULL, 0x1818181818181818ULL},
               {0x9999999999999999ULL, 0x1919191919191919ULL},
+              {0xAAAAAAAAAAAAAAAAULL, 0x1A1A1A1A1A1A1A1AULL},
           };
-          const M128A kPoisonXmm[4] = {
+          const M128A kPoisonXmm[5] = {
               {0xBAD6BAD6BAD6BAD6ULL, 0x0606060606060606ULL},
               {0xBAD7BAD7BAD7BAD7ULL, 0x0707070707070707ULL},
               {0xBAD8BAD8BAD8BAD8ULL, 0x0808080808080808ULL},
               {0xBAD9BAD9BAD9BAD9ULL, 0x0909090909090909ULL},
+              {0xBADABADABADABADAULL, 0x0A0A0A0A0A0A0A0AULL},
           };
 
-          const size_t gpr_off = has_xmm_frame ? 0x48u : 0u;
+          const size_t gpr_off = has_xmm_frame ? frame_size : 0u;
           if (has_xmm_frame) {
-            for (uint32_t i = 0; i < 4u; ++i) {
+            for (uint32_t i = 0; i < frame_size / 16u; ++i) {
               std::memcpy(body_sp + i * 0x10u, &kCanaryXmm[i], sizeof(M128A));
             }
           }
@@ -5976,7 +6228,7 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
             // Partial prolog boundary 3: after sub rsp, before XMM saves.
             probes.push_back({base + sub_rsp_end, sp_body, true, true, 0u});
             uint32_t prefix_xmm_mask = 0u;
-            for (uint32_t reg = 6u; reg <= 9u; ++reg) {
+            for (uint32_t reg = 6u; reg <= 10u; ++reg) {
               if ((saved_xmm_mask & (1u << reg)) != 0u) {
                 prefix_xmm_mask |= (1u << reg);
                 probes.push_back({base + xmm_save_end[reg], sp_body,
@@ -6020,11 +6272,11 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
             EXPECT_EQ(code_bytes[pre_epilog_off], 0xC4u);
             probes.push_back(
                 {base + pre_epilog_off, sp_body, true, true, saved_xmm_mask});
-            // Canonical epilog start: add rsp, 0x48 (XMM loads already ran).
+            // Canonical epilog start: add rsp, imm8 (XMM loads already ran).
             EXPECT_EQ(code_bytes[entry->EndAddress - 7u], 0x48u);
             EXPECT_EQ(code_bytes[entry->EndAddress - 6u], 0x83u);
             EXPECT_EQ(code_bytes[entry->EndAddress - 5u], 0xC4u);
-            EXPECT_EQ(code_bytes[entry->EndAddress - 4u], 0x48u);
+            EXPECT_EQ(code_bytes[entry->EndAddress - 4u], frame_size);
             probes.push_back(
                 {base + entry->EndAddress - 7u, sp_body, true, true, 0u});
           }
@@ -6049,6 +6301,7 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
             uctx.Xmm7 = kPoisonXmm[1];
             uctx.Xmm8 = kPoisonXmm[2];
             uctx.Xmm9 = kPoisonXmm[3];
+            uctx.Xmm10 = kPoisonXmm[4];
 
             PVOID handler_data = nullptr;
             DWORD64 establisher_frame = 0;
@@ -6059,10 +6312,10 @@ TEST(PerfectHashOnlineJitTests, RawDogWin64UnwindPrologBodyTailAndEpilog) {
             EXPECT_EQ(uctx.Rsi, kCanaryRsi);
             EXPECT_EQ(uctx.Rdi, kCanaryRdi);
 
-            const M128A *ctx_xmms[4] = {
-                &uctx.Xmm6, &uctx.Xmm7, &uctx.Xmm8, &uctx.Xmm9,
+            const M128A *ctx_xmms[5] = {
+                &uctx.Xmm6, &uctx.Xmm7, &uctx.Xmm8, &uctx.Xmm9, &uctx.Xmm10,
             };
-            for (uint32_t i = 0; i < 4u; ++i) {
+            for (uint32_t i = 0; i < 5u; ++i) {
               const uint32_t reg = 6u + i;
               const M128A &expected_xmm =
                   ((probe.unwound_xmm_mask & (1u << reg)) != 0u)

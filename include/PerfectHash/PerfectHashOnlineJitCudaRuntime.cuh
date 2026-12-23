@@ -167,52 +167,8 @@ template<unsigned Hash, bool FastRange, bool Bipartite>
 __device__ __forceinline__ uint2
 Vertices(const DESCRIPTOR &D, const SCHEDULE &Schedule, uint32_t Key)
 {
-    const auto &Info = D.Info;
-    const uint32_t Mask = Info.HashMask;
-    uint32_t X = Key;
-    uint32_t Y = Key;
-
-    if constexpr (Hash == PhOnlineJitHashXorShiftMultiplyRX) {
-        X ^= X >> Schedule.ShiftB;
-        Y ^= Y >> Schedule.ShiftC;
-    }
-    X *= Info.Seed1;
-    Y *= Info.Seed2;
-
-    if constexpr (Hash == PhOnlineJitHashMultiplyShiftR) {
-        if constexpr (FastRange) {
-            X = __funnelshift_r(X, X, Schedule.ShiftA);
-            Y = __funnelshift_r(Y, Y, Schedule.ShiftB);
-        } else {
-            X >>= Schedule.ShiftA;
-            Y >>= Schedule.ShiftB;
-        }
-    } else {
-        if constexpr (Hash == PhOnlineJitHashMulshrolate2RX ||
-                      Hash == PhOnlineJitHashMulshrolate4RX) {
-            X = __funnelshift_r(X, X, Schedule.ShiftB);
-            Y = __funnelshift_r(Y, Y, Schedule.ShiftC);
-        }
-        if constexpr (Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
-            X ^= X >> Schedule.ShiftB;
-            Y ^= Y >> Schedule.ShiftC;
-        }
-        if constexpr (Hash == PhOnlineJitHashMulshrolate4RX ||
-                      Hash == PhOnlineJitHashMultiplyXorShiftMultiplyRX) {
-            X *= Info.Seed4;
-            Y *= Info.Seed5;
-        }
-        if constexpr (!FastRange) {
-            X >>= Schedule.ShiftA;
-            Y >>= Schedule.ShiftA;
-        }
-    }
-
-    if constexpr (FastRange) {
-        return make_uint2(__umulhi(X, Mask), Mask + __umulhi(Y, Mask));
-    }
-    const uint32_t Offset = Bipartite ? D.SecondOffset : 0;
-    return make_uint2(X & Mask, Offset + (Y & Mask));
+    return ChmVertices<Hash, FastRange, Bipartite>(
+        D, Schedule.ShiftA, Schedule.ShiftB, Schedule.ShiftC, Key);
 }
 
 template<unsigned Hash, bool FastRange>
@@ -327,8 +283,8 @@ struct Chm {
         }
 #pragma unroll
         for (unsigned I = 0; I < Items; ++I) {
-            const uint32_t X = Load<Smem>(Data + Pair[I].x);
             const uint32_t Y = Load<Smem>(Data + Pair[I].y);
+            const uint32_t X = Load<Smem>(Data + Pair[I].x);
             Slots[I] = (X + Y) & D.Info.IndexMask;
         }
     }
@@ -702,8 +658,10 @@ Select(const DESCRIPTOR &D, bool Smem)
         Info.KeySizeInBytes != 4 || !Range ||
         Info.NumberOfTableElements > UINT32_MAX ||
         (Width == 4) != (D.DownsizeMode == PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE) ||
-        Range + D.SecondOffset != Info.NumberOfTableElements ||
-        D.SecondOffset != (Bipartite ? Range : 0) || !ValidDownsize(D)) {
+        (FastRange ? !ValidFastRangeBanks(D) :
+                     (Range + D.SecondOffset != Info.NumberOfTableElements ||
+                      D.SecondOffset != (Bipartite ? Range : 0))) ||
+        !ValidDownsize(D)) {
         return {};
     }
     if (Bytes == 2) {
