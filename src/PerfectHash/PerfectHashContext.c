@@ -396,6 +396,17 @@ Routine Description:
         DeferTimer = (LateTimeout && !LastCallback &&
                       WaitForSingleObject(Context->ShutdownEvent, 0) !=
                           WAIT_OBJECT_0);
+
+        //
+        // On failure Chm01 checks the clock again after the workers
+        // drain. Retire the deadline only for a completed, unsolved
+        // budget. A pending resize still needs the original deadline.
+        //
+
+        if (LastCallback && Complete && !Context->FinishedCount) {
+            Context->SolveDeadlineMilliseconds = 0;
+        }
+
         if (LastCallback && Complete &&
             (!StopSolving(Context) || LateTimeout)) {
             if (!ResetEvent(Context->SolveTimeoutExpiredEvent)) {

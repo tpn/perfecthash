@@ -910,7 +910,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
 
     volatile LONG GraphRegisterSolvedTsxStarted;
-    volatile LONG StopRequested;
+    ULONG Padding3;
 
     //
     // N.B. All events are created as named events, using the random object
@@ -1133,7 +1133,13 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     PTP_WORK FileWork;
 
     volatile LONG GraphRegisterSolvedTsxSuccess;
-    ULONG Padding4;
+
+    //
+    // Keep stop polling away from the frequently updated attempt
+    // counters. The request is sticky until this generation drains.
+    //
+
+    volatile LONG StopRequested;
 
     //
     // The algorithm is responsible for registering an appropriate callback
