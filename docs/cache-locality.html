@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-c1ce3fb7cf2b0172bad57386b1d03587.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-30d1b61019dfe15936d32d9b35770c6d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-81d1f58ae0d19c756384b967440bea33.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-433d281934d7aac3ed7ec174a42f4a68.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-ae058c8bd2e9aa8da97872bb945e0194.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -512,7 +512,7 @@ window.Quarto = {
 </div>
 <section id="endpoint-true-cpu-locality-objectives-chm01" class="level2">
 <h2 class="anchored" data-anchor-id="endpoint-true-cpu-locality-objectives-chm01">Endpoint-true CPU locality objectives (<code>Chm01</code>)</h2>
-<p>Every CHM lookup <code>Assigned[v1(x)] + Assigned[v2(x)]</code> reads <strong>both</strong> vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (<code>HighestScore</code>, <code>HighestNumberOfEmptyCacheLines</code>) ignored. For <code>Chm01</code> CPU workloads (without <code>--KeysSubset</code>), prefer the <strong>endpoint-true</strong> predicates evaluated directly over <code>VertexPairs</code> on 64-byte cache lines:</p>
+<p>Every CHM lookup <code>Assigned[v1(x)] + Assigned[v2(x)]</code> reads <strong>both</strong> vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (<code>HighestScore</code>, <code>HighestNumberOfEmptyCacheLines</code>) ignored. On <code>Chm01</code>, endpoint predicates count both reads using the emitted table width, including when 32-bit vertex pairs produce a 16-bit table. Supply <code>--KeysSubset=k1,k2,...</code> to score just those probes in order. The CLI accepts one or more distinct keys in ascending order. API callers can provide repeated or out-of-order probes. A key absent from the construction set is hashed with the candidate seeds. The solver still constructs and verifies the full table.</p>
 <div id="tbl-endpoint-objectives" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-endpoint-objectives-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -544,11 +544,26 @@ Table&nbsp;1: Endpoint-true CPU cache-locality objectives.
 <td>Minimizes mean distinct 64B cache lines touched across sliding 256-key windows (stride 128); terminates early if the theoretical per-window floor is reached</td>
 </tr>
 <tr class="odd">
+<td><code>LowestWindowedEndpointPages</code></td>
+<td>Clustered probes with translation pressure</td>
+<td>Minimizes the mean number of distinct table pages per window</td>
+</tr>
+<tr class="even">
+<td><code>HighestEndpointReadConcentration</code></td>
+<td>Random probes</td>
+<td>Maximizes the sum of squared read counts per 64-byte line, counting two reads even for a same-line pair</td>
+</tr>
+<tr class="odd">
+<td><code>LowestSimulatedDtlbMisses</code></td>
+<td>Repeated ordered probes</td>
+<td>Minimizes second-pass misses in a fully associative LRU model after one warm pass</td>
+</tr>
+<tr class="even">
 <td><code>LowestNumberOfEndpointUsedCacheLines</code></td>
 <td><strong>Working-set footprint pressure</strong></td>
 <td>Minimizes total distinct 64B cache lines touched across all <code>{v1(x), v2(x)}</code> endpoints</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>HighestNumberOfKeysWithVerticesMappingToSameCacheLine</code></td>
 <td><strong>Non-bipartite <code>And</code> point lookups</strong></td>
 <td>Maximizes keys whose two vertex loads land in the <strong>same</strong> 64B cache line (1 cache miss instead of 2 on cold probes)</td>
@@ -558,6 +573,9 @@ Table&nbsp;1: Endpoint-true CPU cache-locality objectives.
 </div>
 </figure>
 </div>
+<p>The page and line windows contain up to 256 keys. Full windows advance by 128 keys, with the last window anchored at the end of the stream. Equal minimum page counts or simulated miss counts favor the smaller line mean. The reverse objectives are <code>HighestWindowedEndpointPages</code>, <code>LowestEndpointReadConcentration</code> and <code>HighestSimulatedDtlbMisses</code>.</p>
+<p>The model assumes a page-aligned table and uses the host page size, or 2 MiB when large pages are requested for table data. Actual backing can differ if allocation falls back. Set <code>--BestCoverageDtlbEntries=N</code> from 16 to 256 (default 64). When the table fits, either miss objective reaches zero on the first solution. Use <code>--FixedAttempts</code> to continue comparing ties. The model only tracks table reads and visits the first endpoint before the second, independent of instruction scheduling. A probe stream that cannot exceed the configured capacity also reaches zero on the first solution. Measure representative lookups on the target CPU before choosing a rule.</p>
+<p>For sorted 32-bit input, <code>--UseKeyDeltaPreFilter</code> can reduce search work for the two minimum window objectives with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code>. Once a winner exists, the filter estimates the stride of each multiplier from up to four frequent adjacent key differences. It can skip a draw if both mean strides exceed four lines or four pages. Four consecutive draws in each block of sixteen are retained unconditionally so all seed phases remain eligible. Skipped draws count against the attempt budget and can include good solutions. The filter is off by default.</p>
 <div class="callout callout-style-default callout-warning callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">

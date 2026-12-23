@@ -741,16 +741,25 @@ Tables with fewer than 512 keys occupy only a handful of 64-byte cache lines, so
 
 ## Endpoint-true CPU locality objectives (`Chm01`)
 
-Every CHM lookup `Assigned[v1(x)] + Assigned[v2(x)]` reads **both** vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (`HighestScore`, `HighestNumberOfEmptyCacheLines`) ignored. For `Chm01` CPU workloads (without `--KeysSubset`), prefer the **endpoint-true** predicates evaluated directly over `VertexPairs` on 64-byte cache lines:
+Every CHM lookup `Assigned[v1(x)] + Assigned[v2(x)]` reads **both** vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (`HighestScore`, `HighestNumberOfEmptyCacheLines`) ignored. On `Chm01`, endpoint predicates count both reads using the emitted table width, including when 32-bit vertex pairs produce a 16-bit table. Supply `--KeysSubset=k1,k2,...` to score just those probes in order. The CLI accepts one or more distinct keys in ascending order. API callers can provide repeated or out-of-order probes. A key absent from the construction set is hashed with the candidate seeds. The solver still constructs and verifies the full table.
 
 | `--BestCoverageType` | Target probe pattern | What it optimizes |
 |---|---|---|
 | `HighestHardwareLocalityScore` | **General & skewed/Zipfian CPU probes** *(recommended default)* | Combines same-line coalescing, 256-key window reuse, and empty lines with an L2 set-access $\chi^2$ imbalance penalty to prevent cache-set pile-ups |
 | `LowestWindowedEndpointCacheLines` | **Sequential / clustered key streams** | Minimizes mean distinct 64B cache lines touched across sliding 256-key windows (stride 128); terminates early if the theoretical per-window floor is reached |
+| `LowestWindowedEndpointPages` | Clustered probes with translation pressure | Minimizes the mean number of distinct table pages per window |
+| `HighestEndpointReadConcentration` | Random probes | Maximizes the sum of squared read counts per 64-byte line, counting two reads even for a same-line pair |
+| `LowestSimulatedDtlbMisses` | Repeated ordered probes | Minimizes second-pass misses in a fully associative LRU model after one warm pass |
 | `LowestNumberOfEndpointUsedCacheLines` | **Working-set footprint pressure** | Minimizes total distinct 64B cache lines touched across all `{v1(x), v2(x)}` endpoints |
 | `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` | **Non-bipartite `And` point lookups** | Maximizes keys whose two vertex loads land in the **same** 64B cache line (1 cache miss instead of 2 on cold probes) |
 
 : Endpoint-true CPU cache-locality objectives. {#tbl-endpoint-objectives}
+
+The page and line windows contain up to 256 keys. Full windows advance by 128 keys, with the last window anchored at the end of the stream. Equal minimum page counts or simulated miss counts favor the smaller line mean. The reverse objectives are `HighestWindowedEndpointPages`, `LowestEndpointReadConcentration` and `HighestSimulatedDtlbMisses`.
+
+The model assumes a page-aligned table and uses the host page size, or 2 MiB when large pages are requested for table data. Actual backing can differ if allocation falls back. Set `--BestCoverageDtlbEntries=N` from 16 to 256 (default 64). When the table fits, either miss objective reaches zero on the first solution. Use `--FixedAttempts` to continue comparing ties. The model only tracks table reads and visits the first endpoint before the second, independent of instruction scheduling. A probe stream that cannot exceed the configured capacity also reaches zero on the first solution. Measure representative lookups on the target CPU before choosing a rule.
+
+For sorted 32-bit input, `--UseKeyDeltaPreFilter` can reduce search work for the two minimum window objectives with `MultiplyShiftR` or `MultiplyShiftRX`. Once a winner exists, the filter estimates the stride of each multiplier from up to four frequent adjacent key differences. It can skip a draw if both mean strides exceed four lines or four pages. Four consecutive draws in each block of sixteen are retained unconditionally so all seed phases remain eligible. Skipped draws count against the attempt budget and can include good solutions. The filter is off by default.
 
 ## Same-cache-line objective vs. Bipartite / FastRange
 On `--UseBipartiteGraph` and `--UseFastRange` tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 ($v_1$) and Bank 2 ($v_2$) occupy disjoint cache lines by construction, so `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` is provably `0` (and stops immediately after the first solved graph unless `--FixedAttempts` is set). Use `HighestHardwareLocalityScore` or `LowestNumberOfEndpointUsedCacheLines` for bipartite and FastRange tables.
@@ -1918,6 +1927,9 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--TryInferKeySizeFromKeysFilename` | Keys | Treats `*64.keys` filenames as 64-bit (`KeySizeInBytes=8`) |
 | `--SkipTestAfterCreate` | Create | Skips post-create verification and benchmark pass |
 | `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
+| `--KeysSubset=k1,k2,...` | Search | Supply one or more distinct keys in ascending order to score Chm01 lookup probes in `PerfectHashCreate`. A probe may be absent from the input. |
+| `--BestCoverageDtlbEntries=N` | Search | Set the capacity of the simulated data TLB to 16 through 256 entries (default 64). |
+| `--UseKeyDeltaPreFilter` | Search | After the first winner, screen multipliers for minimum windowed line or page searches on sorted 32-bit keys. This can skip good candidates. |
 | `--BestCoverageTargetValue=D` | Search | Early-stops `--FindBestGraph` once the target predicate threshold (e.g. `HighestRank` `0.5`) is met |
 | `--MaxNumberOfEqualBestGraphs=N` | Search | Stops `--FindBestGraph` after encountering `N` ties at the current record value |
 | `--MaxSolveTimeInSeconds=S` | Solver | Bounds per-table wall-clock solve time |

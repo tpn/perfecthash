@@ -44,8 +44,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-c1ce3fb7cf2b0172bad57386b1d03587.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-30d1b61019dfe15936d32d9b35770c6d.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-81d1f58ae0d19c756384b967440bea33.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-433d281934d7aac3ed7ec174a42f4a68.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-ae058c8bd2e9aa8da97872bb945e0194.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -489,41 +489,56 @@ window.Quarto = {
 <td>Searches across <code>--BestCoverageAttempts=N</code> (or <code>--FixedAttempts=N</code>) for the best <code>--BestCoverageType=&lt;Predicate&gt;</code></td>
 </tr>
 <tr class="even">
+<td><code>--KeysSubset=k1,k2,...</code></td>
+<td>Search</td>
+<td>Supply one or more distinct keys in ascending order to score Chm01 lookup probes in <code>PerfectHashCreate</code>. A probe may be absent from the input.</td>
+</tr>
+<tr class="odd">
+<td><code>--BestCoverageDtlbEntries=N</code></td>
+<td>Search</td>
+<td>Set the capacity of the simulated data TLB to 16 through 256 entries (default 64).</td>
+</tr>
+<tr class="even">
+<td><code>--UseKeyDeltaPreFilter</code></td>
+<td>Search</td>
+<td>After the first winner, screen multipliers for minimum windowed line or page searches on sorted 32-bit keys. This can skip good candidates.</td>
+</tr>
+<tr class="odd">
 <td><code>--BestCoverageTargetValue=D</code></td>
 <td>Search</td>
 <td>Early-stops <code>--FindBestGraph</code> once the target predicate threshold (e.g.&nbsp;<code>HighestRank</code> <code>0.5</code>) is met</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--MaxNumberOfEqualBestGraphs=N</code></td>
 <td>Search</td>
 <td>Stops <code>--FindBestGraph</code> after encountering <code>N</code> ties at the current record value</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--MaxSolveTimeInSeconds=S</code></td>
 <td>Solver</td>
 <td>Bounds per-table wall-clock solve time</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--CuConcurrency=N</code></td>
 <td>CUDA</td>
 <td>Mandatory GPU solver worker count for <code>Chm02</code> (<span class="math inline">\(1 \le N \le \text{MaximumConcurrency}\)</span>)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--CuDevices=d0[,d1,...]</code></td>
 <td>CUDA</td>
 <td>Explicit CUDA device ordinals for <code>Chm02</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--CuAttemptShard=R,W</code></td>
 <td>CUDA</td>
 <td>Deterministic multi-process search sharding: rank <code>R</code> of <code>W</code> evaluates attempts <span class="math inline">\(1 + R + (L-1)W\)</span></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--Rng=Philox43210|System</code></td>
 <td>RNG</td>
 <td>Deterministic counter-based <code>Philox43210</code> (default; pair with <code>--RngSeed</code>) vs.&nbsp;OS entropy <code>System</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--DisableOddSeeds</code></td>
 <td>RNG</td>
 <td>Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons</td>
