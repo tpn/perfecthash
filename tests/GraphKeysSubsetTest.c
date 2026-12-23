@@ -2051,7 +2051,7 @@ TestEndpointLocalityCoverageAndSkew(
     }
 
     SkewedSmall16 = PhChm01ComputeCacheSkewedFastRangeVertices(1000u, TRUE);
-    if (SkewedSmall16 != PhChm01ComputeInitialFastRangeVertices(1000u)) {
+    if (SkewedSmall16 != 2 * 1088u) {
         return 81;
     }
 
@@ -2710,6 +2710,49 @@ main(
     Status = TestGpuSectorSubsetLocality();
     if (Status != 0) {
         return Status;
+    }
+
+    {
+        DOUBLE First;
+        DOUBLE Second;
+        ULONG Bank1 = 0xffffff00u;
+        ULONG Bank2 = 128;
+        ULONG Preset;
+
+        for (Preset = FastRangePresetAuto;
+             Preset <= FastRangePresetL3;
+             Preset++) {
+            PhChm01PresetCounts(Preset, 1000000, 4, 4096, &First, &Second);
+            if (First * Second < 1.10e12 || Second > (8u << 20) / 4) {
+                return 101;
+            }
+        }
+        PhChm01PresetCounts(FastRangePresetAuto, 1000000, 4, 65536,
+                            &First, &Second);
+        if (First != 200000 || Second != 5500000) {
+            return 102;
+        }
+        PhChm01PresetCounts(FastRangePresetAuto, 10000000, 4, 4096,
+                            &First, &Second);
+        if (First != 4400000 || Second != 25000000) {
+            return 103;
+        }
+        PhChm01PresetCounts(FastRangePresetAuto, 16457, 2, 4096,
+                            &First, &Second);
+        if (First != 12288) {
+            return 105;
+        }
+        PhChm01PresetCounts(FastRangePresetAuto, 131609, 4, 4096,
+                            &First, &Second);
+        if (First != 130576) {
+            return 106;
+        }
+        if (PhChm01SkewBank(8192, FALSE) != 8192 ||
+            PhChm01SkewBank(16384, TRUE) != 16384 ||
+            PhChm01GrowFastRangeBanks(&Bank1, &Bank2, FALSE, TRUE) ||
+            Bank1 != 0xffffff00u || Bank2 != 128) {
+            return 104;
+        }
     }
 
     Status = TestOddSectorGuardPageAndMixedFastRange();

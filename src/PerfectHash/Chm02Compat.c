@@ -135,8 +135,6 @@ Return Value:
     PGRAPH *Graphs;
     PGRAPH Graph;
     PGRAPH RetainedGraph = NULL;
-    DOUBLE Limit;
-    DOUBLE Current;
     BOOLEAN Silent;
     BOOLEAN Success;
     BOOLEAN TryLargerTableSize;
@@ -283,38 +281,15 @@ Return Value:
         goto Cleanup;
     }
 
-    if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table)) {
-        Limit = Table->AutoResizeWhenKeysToEdgesRatioExceeds;
-        Current = Table->Keys->KeysToEdgesRatio;
-        if (Current > Limit) {
-            Context->InitialResizes = 1;
-        }
-    }
-
     if (Context->InitialResizes > 0) {
         ULONG InitialResizes;
         ULARGE_INTEGER NumberOfEdges;
         ULARGE_INTEGER NumberOfVertices;
 
         if (Table->TableCreateFlags.UseFastRange != FALSE) {
-            Table->RequestedNumberOfTableElements.QuadPart =
-                PhChm01ComputeInitialFastRangeVertices(
-                    Table->Keys->NumberOfKeys.LowPart
-                );
-
-            for (InitialResizes = Context->InitialResizes;
-                 InitialResizes > 0;
-                 InitialResizes--) {
-
-                Table->RequestedNumberOfTableElements.QuadPart =
-                    PhChm01GrowFastRangeVertices(
-                        Table->RequestedNumberOfTableElements.QuadPart
-                    );
-
-                if (Table->RequestedNumberOfTableElements.HighPart) {
-                    Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-                    goto Cleanup;
-                }
+            Result = PhChm01ResizeFastRangeBanks(Table, Context->InitialResizes);
+            if (Result != S_OK) {
+                goto Error;
             }
         } else {
             NumberOfEdges.QuadPart = Table->Keys->NumberOfKeys.QuadPart;
@@ -747,8 +722,10 @@ RetryWithLargerTableSize:
         Context->HighestDeletedEdgesCount = 0;
 
         if (Table->TableCreateFlags.UseFastRange != FALSE) {
-            Table->RequestedNumberOfTableElements.QuadPart =
-                PhChm01GrowFastRangeVertices(Info.Dimensions.NumberOfVertices);
+            Result = PhChm01ResizeFastRangeBanks(Table, 1);
+            if (Result != S_OK) {
+                goto Error;
+            }
         } else {
             Table->RequestedNumberOfTableElements.QuadPart = (
                 Info.Dimensions.NumberOfVertices

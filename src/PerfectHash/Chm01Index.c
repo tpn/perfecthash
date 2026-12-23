@@ -66,6 +66,7 @@ Return Value:
             goto Error;
         }
         Assigned = Table->Assigned;
+        // Start the potentially cold Bank 2 load first.
         Vertex2 = Assigned[Hash.HighPart];
         Vertex1 = Assigned[Hash.LowPart];
         *Index = (ULONG)((Vertex1 + Vertex2) & TableInfo->IndexMask);
@@ -149,6 +150,7 @@ Routine Description:
             goto Error;
         }
         Assigned = Table->Assigned16;
+        // Start the potentially cold Bank 2 load first.
         Vertex2 = Assigned[Pair32.HighPart];
         Vertex1 = Assigned[Pair32.LowPart];
         Combined = (ULONG)Vertex1 + (ULONG)Vertex2;

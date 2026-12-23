@@ -4,6 +4,7 @@
 """Exercise --NoFileIo with missing and existing table-size caches."""
 
 import csv
+import random
 import struct
 import subprocess
 import sys
@@ -112,6 +113,41 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise AssertionError(f"{name} used {ignored} and {reused} vertices")
             if cache_bytes(sidecar) != expected_bytes:
                 raise AssertionError(f"{name} changed the cached size")
+
+    # Custom banks cannot be recovered from a single cached size. Neither
+    # binary output nor a rejected source emitter may clobber that cache.
+    solve(create, path, root / "unequal", "--BinaryOnly",
+          "--FastRangeBank1Ratio=0.5")
+    solve(create, path, root / "reject-codegen", "--FastRangeBank2Ratio=2.5",
+          expected_error=0xE0040230)
+    if cache_bytes(sidecar) != expected_bytes:
+        raise AssertionError("Custom banks overwrote the symmetric size cache")
+
+    with read_only(keys):
+        options = ("--NoFileIo", previous, "--UseFastRange")
+        initial = solve(create, path, root / "initial", *options,
+                        "--InitialNumberOfTableResizes=1")
+        automatic = solve(create, path, root / "automatic", *options,
+                          "--AutoResizeWhenKeysToEdgesRatioExceeds=0.1")
+        if automatic != initial:
+            raise AssertionError(f"Expected {initial} vertices, got {automatic}")
+
+    # Decimal equivalents of aligned counts must not add a page of skew.
+    ratio_keys = root / "Ratio.keys"
+    sample = sorted(random.Random(88).sample(range(1, 1 << 32), 21440))
+    ratio_keys.write_bytes(struct.pack("<21440I", *sample))
+    for name, option in (("ratio", "--FastRangeBank1Ratio=1.10"),
+                         ("count", "--FastRangeBank1Elements=23584")):
+        vertices = solve(create, ratio_keys, root / name, "--NoFileIo",
+                         "--Rng=Philox43210", "--RngSeed=12391",
+                         "--AttemptsBeforeTableResize=256",
+                         "--FastRangeBank2Elements=23584", option,
+                         hash_name="Mulshrolate4RX")
+        if vertices != 2 * 23584:
+            raise AssertionError(f"{option} produced {vertices} vertices")
+    solve(create, ratio_keys, root / "too-small", "--NoFileIo",
+          "--FastRangeBank1Ratio=0.25", "--FastRangeBank2Ratio=0.25",
+          expected_error=0xE0040318)
 
     # An empty cache can be visible before a writer has extended it.
     sidecar.write_bytes(b"")

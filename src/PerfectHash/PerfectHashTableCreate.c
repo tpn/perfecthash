@@ -403,12 +403,6 @@ PhProjectionForcesCycle(
         ULONG Limit = Context->ResizeLimit;
         ULONGLONG Size = Table->RequestedNumberOfTableElements.QuadPart;
 
-        if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table) &&
-            Keys->KeysToEdgesRatio >
-                Table->AutoResizeWhenKeysToEdgesRatioExceeds) {
-            Initial = 1;
-        }
-
         //
         // Chm02 reserves from a solve-wide budget before checking
         // for growth. Each resize must leave at least one attempt.
@@ -666,6 +660,9 @@ Return Value:
     ULONG NumberOfMasks;
     PCSEED_MASKS SeedMasks;
     BOOLEAN CheckProjection;
+    BOOLEAN CustomBanks;
+    ULONG ParameterIndex;
+    PH_FAST_RANGE_OPTIONS Banks = { 0 };
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
     PPERFECT_HASH_FILE TableSizeFile = NULL;
     PULARGE_INTEGER RequestedNumberOfTableElements;
@@ -709,6 +706,78 @@ Return Value:
     }
 
     VALIDATE_FLAGS(TableCreate, TABLE_CREATE, ULongLong);
+
+    //
+    // Select the layout before binding the index routine or validating
+    // solver options.  Direct Create callers can bypass argument parsing.
+    //
+
+    if (TableCreateParameters) {
+        if ((TableCreateParameters->NumberOfElements == 0) !=
+            (TableCreateParameters->Params == NULL)) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        }
+        for (ParameterIndex = 0;
+             ParameterIndex < TableCreateParameters->NumberOfElements;
+             ParameterIndex++) {
+            PPERFECT_HASH_TABLE_CREATE_PARAMETER Param =
+                &TableCreateParameters->Params[ParameterIndex];
+
+            switch (Param->Id) {
+                case TableCreateParameterFastRangeBank1RatioId:
+                case TableCreateParameterFastRangeBank2RatioId:
+                    if (!(Param->AsDouble > 0.0 &&
+                          Param->AsDouble <= 4294967295.0)) {
+                        return E_INVALIDARG;
+                    }
+                    if (Param->Id == TableCreateParameterFastRangeBank1RatioId) {
+                        Banks.Ratio1 = Param->AsDouble;
+                    } else {
+                        Banks.Ratio2 = Param->AsDouble;
+                    }
+                    break;
+
+                case TableCreateParameterFastRangeBank1ElementsId:
+                case TableCreateParameterFastRangeBank2ElementsId:
+                    if (!Param->AsULong) {
+                        return E_INVALIDARG;
+                    }
+                    if (Param->Id ==
+                        TableCreateParameterFastRangeBank1ElementsId) {
+                        Banks.Elements1 = Param->AsULong;
+                    } else {
+                        Banks.Elements2 = Param->AsULong;
+                    }
+                    break;
+
+                case TableCreateParameterFastRangeAsymmetryPresetId:
+                    if (Param->AsULong > FastRangePresetL3) {
+                        return E_INVALIDARG;
+                    }
+                    Banks.Preset = Param->AsULong;
+                    break;
+
+                default:
+                    continue;
+            }
+        }
+    }
+
+    if ((Banks.Ratio1 && Banks.Elements1) ||
+        (Banks.Ratio2 && Banks.Elements2) ||
+        (Banks.Preset && (Banks.Ratio1 || Banks.Ratio2 ||
+                          Banks.Elements1 || Banks.Elements2))) {
+        return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+    }
+
+    CustomBanks = (Banks.Preset || Banks.Ratio1 || Banks.Ratio2 ||
+                   Banks.Elements1 || Banks.Elements2);
+    if (CustomBanks) {
+        TableCreateFlags.UseFastRange = TRUE;
+        TableCreateFlags.UseCacheSkew = !TableCreateFlags.DisableCacheSkew;
+    } else if (TableCreateFlags.UseCacheSkew && !TableCreateFlags.UseFastRange) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
 
 #ifdef PH_ONLINE_ONLY
     if (TableCreateFlags.BinaryOnly) {
@@ -944,12 +1013,6 @@ Return Value:
     // Apply this request before the validator checks shard positions.
     //
 
-    if (TableCreateParameters &&
-        ((TableCreateParameters->NumberOfElements == 0) !=
-         (TableCreateParameters->Params == NULL))) {
-        Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
-        goto Error;
-    }
     Result = PerfectHashContextInitializeRng(Context,
                                              &TableCreateFlags,
                                              Table->TableCreateParameters);
@@ -979,6 +1042,8 @@ Return Value:
 #endif
 
     //
+    // A single cached vertex count cannot describe two custom banks
+    // or the skew policy. Leave the legacy cache alone in these modes.
     // Fixed-size shard workers may share a keys file. They never need
     // to read or write its table size, even with file output enabled.
     // NoFileIo only needs the sidecar if a previous size was requested.
@@ -986,7 +1051,8 @@ Return Value:
     //
 
     RequestedNumberOfTableElements = &Table->RequestedNumberOfTableElements;
-    if (!Table->CuAttemptStride && Keys->File && Keys->File->Path &&
+    if (!CustomBanks && !TableCreateFlags.UseCacheSkew &&
+        !Table->CuAttemptStride && Keys->File && Keys->File->Path &&
         (!TableCreateFlags.NoFileIo || TableCreateFlags.UsePreviousTableSize)) {
 
         ULONGLONG CachedVertices;
@@ -1026,6 +1092,16 @@ Return Value:
     }
 
     //
+    // Initial growth overrides a cached size for both CHM solvers.
+    // Resolve it before projection checks and FastRange sizing.
+    //
+
+    if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table) &&
+        Keys->KeysToEdgesRatio > Table->AutoResizeWhenKeysToEdgesRatioExceeds) {
+        Context->InitialResizes = 1;
+    }
+
+    //
     // Only now are the user seeds, resize policy and cached size known.
     // Rebind index routines if the pinned legs require disjoint ranges.
     //
@@ -1049,6 +1125,15 @@ Return Value:
     //
     // Dispatch remaining creation work to the algorithm-specific routine.
     //
+
+    Table->State.UsingCacheSkew = TableCreateFlags.UseCacheSkew;
+    Table->State.UsingAsymmetricBipartite = FALSE;
+    if (TableCreateFlags.UseFastRange) {
+        Result = PhChm01InitializeFastRangeBanks(Table, &Banks);
+        if (FAILED(Result)) {
+            goto CloseTableSizeFile;
+        }
+    }
 
     Result = CreationRoutines[AlgorithmId](Table);
 
@@ -1535,6 +1620,13 @@ Return Value:
                 // Handled by the context.
                 //
 
+                break;
+
+            case TableCreateParameterFastRangeBank1RatioId:
+            case TableCreateParameterFastRangeBank2RatioId:
+            case TableCreateParameterFastRangeBank1ElementsId:
+            case TableCreateParameterFastRangeBank2ElementsId:
+            case TableCreateParameterFastRangeAsymmetryPresetId:
                 break;
 
             case TableCreateParameterSolutionsFoundRatioId:

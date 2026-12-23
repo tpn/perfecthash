@@ -7,6 +7,10 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | Flag / Parameter | Category | Purpose |
 |---|---|---|
 | `--UseFastRange` (`--FastRange`) | Layout | Lemire non-power-of-two bipartite sizing (~$2.10N$ vertices; `Assigned16` up to 65,536 keys; implies `--UseBipartiteGraph`) |
+| `--FastRangeBank1Ratio=A`, `--FastRangeBank2Ratio=B` | Layout | Size each bank as a positive multiple of the key count. Omit one bank to derive it for a ratio product of at least 1.10. |
+| `--FastRangeBank1Elements=M`, `--FastRangeBank2Elements=N` | Layout | Set positive element counts. After alignment and initial growth, the total must exceed the key count. |
+| `--FastRangeAsymmetryPreset=Auto` | Layout | Select a cache target based on size and page reach. Use `L1`, `L2` or `L3` for a specific target, or `None` for the default. |
+| `--UseCacheSkew`, `--DisableCacheSkew` | Layout | Enable or disable skew. Above 32 KiB, the first bank ends 33 cache lines past a 4 KiB boundary when skew is enabled. |
 | `--UseBipartiteGraph` (`--Bipartite`) | Layout | Disjoint $[0, V/2)$ and $[V/2, V)$ vertex halves; eliminates self-loops and supports literal key `0` |
 | `--GraphImpl=3` | Solver | Fastest SIMD-accelerated CPU graph solver (default `3`; AVX2/AVX-512 on x64, NEON on ARM64) |
 | `--IndexOnly` | Codegen | Emits `CPH_INDEX_ONLY` (omits `Values[]` array and `Insert`/`Lookup`/`Delete` helpers) |
@@ -25,6 +29,11 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--CuAttemptShard=R,W` | CUDA | Deterministic multi-process search sharding: rank `R` of `W` evaluates attempts $1 + R + (L-1)W$ |
 | `--Rng=Philox43210|System` | RNG | Deterministic counter-based `Philox43210` (default; pair with `--RngSeed`) vs. OS entropy `System` |
 | `--DisableOddSeeds` | RNG | Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons |
+
+Explicit bank sizes and active presets enable FastRange and skew by default.
+Choose either a preset or explicit sizes. Unequal banks require `--NoFileIo`
+or `--BinaryOnly`. Source generation and online JIT currently require equal
+banks.
 
 For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) or use the interactive [CLI Flag Builder](https://perfecthash.trent.me/create/).
 

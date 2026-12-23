@@ -2538,9 +2538,9 @@ Return Value:
         BestGraph->Context->Table != NULL &&
         (BestGraph->Context->Table->State.UsingBipartite != FALSE ||
          BestGraph->Context->Table->State.UsingFastRange != FALSE) &&
-        (((((ULONGLONG)(BestGraph->NumberOfVertices >> 1))
-           << EmittedElementShift) &
-          (CACHE_LINE_SIZE - 1ULL)) == 0ULL)
+        (((BestGraph->Context->Table->State.UsingAsymmetricBipartite ?
+           BestGraph->Bank1Vertices : (BestGraph->NumberOfVertices >> 1)) &
+          (ElementsPerLine - 1u)) == 0)
     );
 
     //

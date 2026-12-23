@@ -6231,7 +6231,9 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
         continue;
       }
 
-      for (BOOLEAN use_fast_range : {FALSE, TRUE}) {
+      for (int layout : {0, 1, 2}) {
+        const bool use_fast_range = layout == 1;
+        const bool asymmetric = layout == 2;
         // First solve once with fixed RNG seed to obtain a valid deterministic seed vector.
         PERFECT_HASH_TABLE_CREATE_FLAGS solve_flags = {0};
         solve_flags.NoFileIo = TRUE;
@@ -6240,17 +6242,19 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
         solve_flags.UseFastRange = use_fast_range;
 
         ULONGLONG rng_seed = 0x123456789ABCDEF0ULL;
-        PERFECT_HASH_TABLE_CREATE_PARAMETER solve_params[3] = {};
+        PERFECT_HASH_TABLE_CREATE_PARAMETER solve_params[4] = {};
         solve_params[0].Id = TableCreateParameterGraphImplId;
         solve_params[0].AsULong = 3;
         solve_params[1].Id = TableCreateParameterRngId;
         solve_params[1].AsRngId = PerfectHashRngPhilox43210Id;
         solve_params[2].Id = TableCreateParameterRngSeedId;
         solve_params[2].AsULongLong = rng_seed;
+        solve_params[3].Id = TableCreateParameterFastRangeBank1RatioId;
+        solve_params[3].AsDouble = 0.44;
 
         PERFECT_HASH_TABLE_CREATE_PARAMETERS solve_create_params = {};
         solve_create_params.SizeOfStruct = sizeof(solve_create_params);
-        solve_create_params.NumberOfElements = 3;
+        solve_create_params.NumberOfElements = asymmetric ? 4 : 3;
         solve_create_params.Params = solve_params;
 
         PPERFECT_HASH_TABLE solved_table = nullptr;
@@ -6269,11 +6273,21 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
                       reinterpret_cast<void **>(&solved_table)),
                   0)
             << "key_count=" << key_count << " hash=" << hash_id
-            << " fast_range=" << static_cast<int>(use_fast_range);
+            << " layout=" << layout;
         ASSERT_NE(solved_table, nullptr);
 
         // Extract winning seeds via PhOnlineJit table info or replay identical RNG seed across 4 SIMD modes!
         auto *solved_shim = reinterpret_cast<PerfectHashTableShim *>(solved_table);
+        if (asymmetric) {
+          PH_ONLINE_JIT_TABLE_METRICS metrics = {};
+          ASSERT_EQ(S_OK, PhOnlineGetRawTableMetrics(solved_table, &metrics));
+          EXPECT_EQ(metrics.Flags & 0x34u, 0x34u);
+          PERFECT_HASH_TABLE_COMPILE_FLAGS compile = {};
+          compile.Jit = TRUE;
+          compile.JitBackendRawDog = TRUE;
+          EXPECT_EQ(PH_E_NOT_IMPLEMENTED,
+                    online_->Vtbl->CompileTable(online_, solved_table, &compile));
+        }
         std::vector<ULONG> ref_indexes(keys.size(), 0);
         for (size_t i = 0; i < keys.size(); ++i) {
           ASSERT_GE(solved_shim->Vtbl->Index(solved_table, keys[i], &ref_indexes[i]), 0);
@@ -6311,7 +6325,7 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
                         reinterpret_cast<void **>(&table)),
                     0)
               << "key_count=" << key_count << " hash=" << hash_id
-              << " fast_range=" << static_cast<int>(use_fast_range)
+              << " layout=" << layout
               << " mode=" << mode;
           ASSERT_NE(table, nullptr);
           auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
@@ -6323,7 +6337,7 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
           EXPECT_EQ(cur_indexes, ref_indexes)
               << "SIMD parity mismatch key_count=" << key_count
               << " hash=" << hash_id
-              << " fast_range=" << static_cast<int>(use_fast_range)
+              << " layout=" << layout
               << " mode=" << mode;
           shim->Vtbl->Release(table);
         }
@@ -6356,6 +6370,7 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
     const char *hash_name;
   };
   const FastRangePht1Case pht1_cases[] = {
+      {31016, "Mulshrolate4RX"},
       {32769, "Mulshrolate4RX"},
       {65536, "Mulshrolate4RX"},
       {65536, "XorShiftMultiplyRX"},
@@ -6414,6 +6429,14 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
         "--DisableCsvOutputFile",
         "--UseFastRange",
     };
+    if (key_count == 31016) {
+      // Start below the acyclicity threshold and cross the 16-bit vertex
+      // boundary during resizing. The emitted array stays 16-bit.
+      args.insert(args.end(), {"--BinaryOnly", "--FastRangeBank1Ratio=0.20",
+                               "--FastRangeBank2Ratio=1.10",
+                               "--AttemptsBeforeTableResize=16",
+                               "--DisableCacheSkew"});
+    }
 
 #ifdef PH_WINDOWS
     std::vector<std::wstring> wide_args;
@@ -6489,6 +6512,11 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
     EXPECT_EQ(loaded_metrics.AssignedElementSizeInBytes, 2u)
         << "Expected 16-bit Assigned16 table at key_count=" << key_count;
     EXPECT_EQ(loaded_metrics.NumberOfKeys, key_count);
+    if (key_count == 31016) {
+      EXPECT_GT(loaded_metrics.NumberOfTableResizeEvents, 0u);
+      EXPECT_GT(loaded_metrics.NumberOfTableElements, 65536u);
+      EXPECT_EQ(loaded_metrics.Flags & 0x30u, 0x20u);
+    }
 
     std::vector<uint8_t> seen(key_count, 0);
     for (size_t i = 0; i < key_count; ++i) {

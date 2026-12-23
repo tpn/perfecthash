@@ -1560,7 +1560,7 @@ PrepareChm02Candidates(
 
     if (First > PH_CU_WIDEN_AFTER_ATTEMPTS && Runtime->LaunchWideBatch &&
         FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) &&
-        Table->State.UsingFastRange &&
+        IsGraphFastRange(Graph) &&
         Graph->NumberOfVertices <= PH_CU_MAX_WIDE_VERTICES) {
         Width = PH_CU_MAX_WIDE_CANDIDATES;
 
@@ -1643,7 +1643,7 @@ PrepareChm02Candidates(
     Batch.VertexMask = Graph->VertexMask;
     Batch.Normalize = !IsDisableOddSeeds(Table);
     Batch.Bipartite = Table->State.UsingBipartite;
-    Batch.FastRange = Table->State.UsingFastRange;
+    Batch.FastRange = IsGraphFastRange(Graph);
     if (Context->SeedMasks) {
         CopyInline(Batch.SeedMasks, &Context->SeedMasks->Mask1,
                    Batch.NumberOfSeeds * sizeof(ULONG));

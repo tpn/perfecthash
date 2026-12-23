@@ -474,6 +474,35 @@ Table Create Flags:
         and extending 16-bit Assigned16 tables up to n = 65,536 keys.  Implies
         bipartite vertex partitioning.
 
+    --FastRangeBank1Ratio=<ratio> | --FastRangeBank1Elements=<count>
+    --FastRangeBank2Ratio=<ratio> | --FastRangeBank2Elements=<count>
+
+        Size each bank by a positive multiple of the key count or a positive
+        element count. Omit one bank to derive it for a ratio product of at
+        least 1.10. The total after alignment and initial growth must exceed
+        the key count. Both banks grow by about 25 percent on resize and
+        round up to whole cache lines.
+
+    --FastRangeAsymmetryPreset=None|Auto|L1|L2|L3
+
+        Select a preset instead of explicit bank sizes. Auto targets a 24 KiB
+        first bank for small tables, 512 KiB for medium tables or a 0.44/2.50
+        split for large tables. On 4 KiB pages the second bank stays within
+        8 MiB initially if a symmetric bank would fit. None is the default.
+
+    --UseCacheSkew | --DisableCacheSkew
+
+        Explicit bank sizes and active presets enable FastRange and cache
+        skew by default. Above 32 KiB in the first bank, skew places the
+        second bank at byte offset 2112 modulo 4096. Plain --UseFastRange
+        keeps its symmetric dimensions unless skew is requested. Use only
+        one skew flag. Unequal banks require --NoFileIo or --BinaryOnly.
+        JIT and source generation for unequal banks are unavailable.
+
+        Explicit sizes, active presets and skew bypass the single-count
+        size cache. CUDA attempt shards use the 4 KiB preset limits so
+        each worker searches the same graph dimensions.
+
     --DisableOddSeeds | --UseRawSeeds
 
         By default, 32-bit multiplicative seed draws are forced odd (seed |= 1,

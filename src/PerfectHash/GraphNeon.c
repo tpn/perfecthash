@@ -966,38 +966,39 @@ PhNeonEmitFastRangePair4S(
     _Inout_ PPH_NEON_EMIT_BUFFER Buffer,
     _In_ ULONG VLeg1,
     _In_ ULONG VLeg2,
-    _In_ ULONG VRange
+    _In_ ULONG VBank1,
+    _In_ ULONG VBank2
     )
 {
     //
     // Interleave both legs' widened 32x32->64 multiplies ahead of UZP2 so
     // narrow 2-pipe cores (Cortex-A725) hide UMULL2 latency:
-    //   umull  v20.2d, VLeg1.2s, VRange.2s
-    //   umull2 v21.2d, VLeg1.4s, VRange.4s
-    //   umull  v22.2d, VLeg2.2s, VRange.2s
-    //   umull2 v23.2d, VLeg2.4s, VRange.4s
+    //   umull  v20.2d, VLeg1.2s, VBank1.2s
+    //   umull2 v21.2d, VLeg1.4s, VBank1.4s
+    //   umull  v22.2d, VLeg2.2s, VBank2.2s
+    //   umull2 v23.2d, VLeg2.4s, VBank2.4s
     //   uzp2   VLeg1.4s, v20.4s, v21.4s
     //   uzp2   VLeg2.4s, v22.4s, v23.4s
-    //   add    VLeg2.4s, VLeg2.4s, VRange.4s
+    //   add    VLeg2.4s, VLeg2.4s, VBank1.4s
     //
 
     PhNeonEmitWord(Buffer,
-                   0x2EA0C000u | ((VRange & 31u) << 16) |
+                   0x2EA0C000u | ((VBank1 & 31u) << 16) |
                        ((VLeg1 & 31u) << 5) | 20u);
     PhNeonEmitWord(Buffer,
-                   0x6EA0C000u | ((VRange & 31u) << 16) |
+                   0x6EA0C000u | ((VBank1 & 31u) << 16) |
                        ((VLeg1 & 31u) << 5) | 21u);
     PhNeonEmitWord(Buffer,
-                   0x2EA0C000u | ((VRange & 31u) << 16) |
+                   0x2EA0C000u | ((VBank2 & 31u) << 16) |
                        ((VLeg2 & 31u) << 5) | 22u);
     PhNeonEmitWord(Buffer,
-                   0x6EA0C000u | ((VRange & 31u) << 16) |
+                   0x6EA0C000u | ((VBank2 & 31u) << 16) |
                        ((VLeg2 & 31u) << 5) | 23u);
     PhNeonEmitWord(Buffer,
                    0x4E805800u | (21u << 16) | (20u << 5) | (VLeg1 & 31u));
     PhNeonEmitWord(Buffer,
                    0x4E805800u | (23u << 16) | (22u << 5) | (VLeg2 & 31u));
-    PhNeonEmitAdd4S(Buffer, VLeg2, VLeg2, VRange);
+    PhNeonEmitAdd4S(Buffer, VLeg2, VLeg2, VBank1);
 }
 
 //
@@ -1176,7 +1177,7 @@ PhNeonEmitKernel(
         Spec->MaskLeg1 != FALSE ||
         Spec->MaskLeg2 != FALSE
     );
-    HasBipartiteParam = (Spec->Layout == PhNeonLayoutBipartite);
+    HasBipartiteParam = (Spec->Layout != PhNeonLayoutClassicPow2);
 
     //
     // cbz w2, DoneZero
@@ -1517,6 +1518,7 @@ PhNeonEmitKernel(
             PhNeonEmitFastRangePair4S(Buffer,
                                       Leg1Regs[Block],
                                       Leg2Regs[Block],
+                                      31u,
                                       30u);
         }
         if (Spec->Assigned16 != FALSE) {
@@ -2640,7 +2642,7 @@ PhNeonAotMsrxBipartite(
 }
 
 //
-// Let X be the low 32 bits of Key * Seed and R the even half-graph
+// Let X be the low 32 bits of Key * Seed and R the leg's even bank
 // size.  For odd seeds, 2^31 * Seed == 2^31 modulo 2^32.  Toggling
 // the key's top bit once thus toggles the top bit of both products.
 // Interpreted as signed, each product is now X - 2^31.  SQDMULH
@@ -2667,14 +2669,17 @@ PhNeonAotMsrxEvenRange32(
     uint32x4_t Sign;
     uint32x4_t Bias1;
     uint32x4_t Bias2;
-    int32x4_t Scale;
+    int32x4_t Scale1;
+    int32x4_t Scale2;
 
     Seed1 = vdupq_n_u32(Params->Seed1);
     Seed2 = vdupq_n_u32(Params->Seed2);
     Sign = vdupq_n_u32(0x80000000u);
-    Bias1 = vdupq_n_u32(Params->Mask >> 1);
-    Bias2 = vaddq_u32(Bias1, vdupq_n_u32(Params->Mask));
-    Scale = vreinterpretq_s32_u32(Bias1);
+    Bias1 = vdupq_n_u32(Params->BipartiteOffset >> 1);
+    Bias2 = vdupq_n_u32(Params->Mask >> 1);
+    Scale1 = vreinterpretq_s32_u32(Bias1);
+    Scale2 = vreinterpretq_s32_u32(Bias2);
+    Bias2 = vaddq_u32(Bias2, vdupq_n_u32(Params->BipartiteOffset));
 
     for (Edge = 0; Edge < VectorEnd4; Edge += 4) {
         uint32x4_t Input;
@@ -2687,8 +2692,8 @@ PhNeonAotMsrxEvenRange32(
         Input = veorq_u32(Input, Sign);
         A = vreinterpretq_s32_u32(vmulq_u32(Input, Seed1));
         B = vreinterpretq_s32_u32(vmulq_u32(Input, Seed2));
-        A = vqdmulhq_s32(A, Scale);
-        B = vqdmulhq_s32(B, Scale);
+        A = vqdmulhq_s32(A, Scale1);
+        B = vqdmulhq_s32(B, Scale2);
         Vertex1 = vaddq_u32(Bias1, vreinterpretq_u32_s32(A));
         Vertex2 = vaddq_u32(Bias2, vreinterpretq_u32_s32(B));
         PhNeonStorePairs32((uint32_t *)Output, Vertex1, Vertex2, TRUE);
@@ -2707,20 +2712,23 @@ PhNeonAotMsrxFastRange(
     _In_ ULONG VectorEnd16,
     _In_ ULONG Seed1,
     _In_ ULONG Seed2,
-    _In_ ULONG HalfVertices,
+    _In_ ULONG Bank1Vertices,
+    _In_ ULONG Bank2Vertices,
     _In_ BOOLEAN Assigned16
     )
 {
     EDGE Edge;
     uint32x4_t Seed1Vec;
     uint32x4_t Seed2Vec;
-    uint32x4_t RangeVec;
+    uint32x4_t Bank1Vec;
+    uint32x4_t Bank2Vec;
     PVERTEX16_PAIR Out16;
     PVERTEX_PAIR Out32;
 
     Seed1Vec = vdupq_n_u32(Seed1);
     Seed2Vec = vdupq_n_u32(Seed2);
-    RangeVec = vdupq_n_u32(HalfVertices);
+    Bank1Vec = vdupq_n_u32(Bank1Vertices);
+    Bank2Vec = vdupq_n_u32(Bank2Vertices);
     Out16 = (PVERTEX16_PAIR)Output;
     Out32 = (PVERTEX_PAIR)Output;
 
@@ -2743,18 +2751,18 @@ PhNeonAotMsrxFastRange(
             K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);
             K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);
             K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);
-            A0 = PhNeonFastRange32(vmulq_u32(K0, Seed1Vec), RangeVec);
-            B0 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K0, Seed2Vec), RangeVec),
-                           RangeVec);
-            A1 = PhNeonFastRange32(vmulq_u32(K1, Seed1Vec), RangeVec);
-            B1 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K1, Seed2Vec), RangeVec),
-                           RangeVec);
-            A2 = PhNeonFastRange32(vmulq_u32(K2, Seed1Vec), RangeVec);
-            B2 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K2, Seed2Vec), RangeVec),
-                           RangeVec);
-            A3 = PhNeonFastRange32(vmulq_u32(K3, Seed1Vec), RangeVec);
-            B3 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K3, Seed2Vec), RangeVec),
-                           RangeVec);
+            A0 = PhNeonFastRange32(vmulq_u32(K0, Seed1Vec), Bank1Vec);
+            B0 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K0, Seed2Vec), Bank2Vec),
+                           Bank1Vec);
+            A1 = PhNeonFastRange32(vmulq_u32(K1, Seed1Vec), Bank1Vec);
+            B1 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K1, Seed2Vec), Bank2Vec),
+                           Bank1Vec);
+            A2 = PhNeonFastRange32(vmulq_u32(K2, Seed1Vec), Bank1Vec);
+            B2 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K2, Seed2Vec), Bank2Vec),
+                           Bank1Vec);
+            A3 = PhNeonFastRange32(vmulq_u32(K3, Seed1Vec), Bank1Vec);
+            B3 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K3, Seed2Vec), Bank2Vec),
+                           Bank1Vec);
             vst1q_u32((uint32_t *)&Out16[Edge], PhNeonPackLow16Pairs(A0, B0));
             vst1q_u32((uint32_t *)&Out16[Edge + 4],
                       PhNeonPackLow16Pairs(A1, B1));
@@ -2783,18 +2791,18 @@ PhNeonAotMsrxFastRange(
             K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);
             K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);
             K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);
-            A0 = PhNeonFastRange32(vmulq_u32(K0, Seed1Vec), RangeVec);
-            B0 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K0, Seed2Vec), RangeVec),
-                           RangeVec);
-            A1 = PhNeonFastRange32(vmulq_u32(K1, Seed1Vec), RangeVec);
-            B1 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K1, Seed2Vec), RangeVec),
-                           RangeVec);
-            A2 = PhNeonFastRange32(vmulq_u32(K2, Seed1Vec), RangeVec);
-            B2 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K2, Seed2Vec), RangeVec),
-                           RangeVec);
-            A3 = PhNeonFastRange32(vmulq_u32(K3, Seed1Vec), RangeVec);
-            B3 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K3, Seed2Vec), RangeVec),
-                           RangeVec);
+            A0 = PhNeonFastRange32(vmulq_u32(K0, Seed1Vec), Bank1Vec);
+            B0 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K0, Seed2Vec), Bank2Vec),
+                           Bank1Vec);
+            A1 = PhNeonFastRange32(vmulq_u32(K1, Seed1Vec), Bank1Vec);
+            B1 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K1, Seed2Vec), Bank2Vec),
+                           Bank1Vec);
+            A2 = PhNeonFastRange32(vmulq_u32(K2, Seed1Vec), Bank1Vec);
+            B2 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K2, Seed2Vec), Bank2Vec),
+                           Bank1Vec);
+            A3 = PhNeonFastRange32(vmulq_u32(K3, Seed1Vec), Bank1Vec);
+            B3 = vaddq_u32(PhNeonFastRange32(vmulq_u32(K3, Seed2Vec), Bank2Vec),
+                           Bank1Vec);
             Dst = (uint32_t *)&Out32[Edge];
             PhNeonStorePairs32(Dst, A0, B0, FALSE);
             PhNeonStorePairs32(Dst + 8, A1, B1, FALSE);
@@ -2943,14 +2951,14 @@ PhNeonRunAotGeneral16(
                 RotRight1, RotLeft1, RotRight2, RotLeft2,
                 &A3, &B3);
 
-            A0 = PhNeonFastRange32(A0, MaskVec);
-            B0 = vaddq_u32(PhNeonFastRange32(B0, MaskVec), MaskVec);
-            A1 = PhNeonFastRange32(A1, MaskVec);
-            B1 = vaddq_u32(PhNeonFastRange32(B1, MaskVec), MaskVec);
-            A2 = PhNeonFastRange32(A2, MaskVec);
-            B2 = vaddq_u32(PhNeonFastRange32(B2, MaskVec), MaskVec);
-            A3 = PhNeonFastRange32(A3, MaskVec);
-            B3 = vaddq_u32(PhNeonFastRange32(B3, MaskVec), MaskVec);
+            A0 = PhNeonFastRange32(A0, OffsetVec);
+            B0 = vaddq_u32(PhNeonFastRange32(B0, MaskVec), OffsetVec);
+            A1 = PhNeonFastRange32(A1, OffsetVec);
+            B1 = vaddq_u32(PhNeonFastRange32(B1, MaskVec), OffsetVec);
+            A2 = PhNeonFastRange32(A2, OffsetVec);
+            B2 = vaddq_u32(PhNeonFastRange32(B2, MaskVec), OffsetVec);
+            A3 = PhNeonFastRange32(A3, OffsetVec);
+            B3 = vaddq_u32(PhNeonFastRange32(B3, MaskVec), OffsetVec);
 
             if (Spec->Assigned16 != FALSE) {
                 vst1q_u32((uint32_t *)&Out16[Edge],
@@ -3318,8 +3326,8 @@ PhNeonRunCleanup4(
                                &Vertex2);
 
         if (Spec->Layout == PhNeonLayoutFastRange) {
-            Vertex1 = PhNeonFastRange32(Vertex1, MaskVec);
-            Vertex2 = vaddq_u32(PhNeonFastRange32(Vertex2, MaskVec), MaskVec);
+            Vertex1 = PhNeonFastRange32(Vertex1, OffsetVec);
+            Vertex2 = vaddq_u32(PhNeonFastRange32(Vertex2, MaskVec), OffsetVec);
             if (Spec->Assigned16 != FALSE) {
                 vst1q_u32((uint32_t *)&Out16[Edge],
                           PhNeonPackLow16Pairs(Vertex1, Vertex2));
@@ -3441,7 +3449,7 @@ HashKeysNeonDispatch(
     if (Variant == PhNeonMultiplyShiftRX &&
         Spec.Layout == PhNeonLayoutFastRange &&
         Spec.Assigned16 == FALSE &&
-        (Params.Mask & 1u) == 0u &&
+        ((Params.Mask | Params.BipartiteOffset) & 1u) == 0u &&
         (Params.Seed1 & Params.Seed2 & 1u) != 0u &&
         StoreMode != PhNeonStoreZip &&
         ExecMode != PhNeonExecForceRawDog) {
@@ -3468,6 +3476,7 @@ HashKeysNeonDispatch(
                                               VectorEnd16,
                                               Params.Seed1,
                                               Params.Seed2,
+                                              Params.BipartiteOffset,
                                               Params.Mask,
                                               Spec.Assigned16);
             } else if (Spec.Layout == PhNeonLayoutBipartite) {

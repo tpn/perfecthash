@@ -106,8 +106,6 @@ Return Value:
     PULONG Keys;
     PGRAPH *Graphs = NULL;
     PGRAPH Graph;
-    DOUBLE Limit;
-    DOUBLE Current;
     BOOLEAN Silent;
     BOOLEAN Success;
     BOOLEAN LimitConcurrency;
@@ -283,14 +281,6 @@ Return Value:
         return PH_E_INVALID_NUMBER_OF_SEEDS;
     }
 
-    if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table)) {
-        Limit = Table->AutoResizeWhenKeysToEdgesRatioExceeds;
-        Current = Table->Keys->KeysToEdgesRatio;
-        if (Current > Limit) {
-            Context->InitialResizes = 1;
-        }
-    }
-
     if (Context->InitialResizes > 0) {
         ULONG InitialResizes;
         ULARGE_INTEGER NumberOfEdges;
@@ -308,24 +298,9 @@ Return Value:
         //
 
         if (Table->TableCreateFlags.UseFastRange != FALSE) {
-            Table->RequestedNumberOfTableElements.QuadPart =
-                PhChm01ComputeInitialFastRangeVertices(
-                    Table->Keys->NumberOfKeys.LowPart
-                );
-
-            for (InitialResizes = Context->InitialResizes;
-                 InitialResizes > 0;
-                 InitialResizes--) {
-
-                Table->RequestedNumberOfTableElements.QuadPart =
-                    PhChm01GrowFastRangeVertices(
-                        Table->RequestedNumberOfTableElements.QuadPart
-                    );
-
-                if (Table->RequestedNumberOfTableElements.HighPart) {
-                    Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-                    goto Error;
-                }
+            Result = PhChm01ResizeFastRangeBanks(Table, Context->InitialResizes);
+            if (Result != S_OK) {
+                goto Error;
             }
         } else {
 
@@ -990,8 +965,10 @@ RetryWithLargerTableSize:
         //
 
         if (Table->TableCreateFlags.UseFastRange != FALSE) {
-            Table->RequestedNumberOfTableElements.QuadPart =
-                PhChm01GrowFastRangeVertices(Info.Dimensions.NumberOfVertices);
+            Result = PhChm01ResizeFastRangeBanks(Table, 1);
+            if (Result != S_OK) {
+                goto Error;
+            }
         } else {
             Table->RequestedNumberOfTableElements.QuadPart = (
                 Info.Dimensions.NumberOfVertices

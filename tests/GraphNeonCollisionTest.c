@@ -980,16 +980,17 @@ RunFullMatrixAndCollisionLanes(
         TestTable.HashFunctionId = HashId;
         TestGraph.NumberOfSeeds = HashRoutineNumberOfSeeds[HashId];
 
-        for (LayoutIndex = 0; LayoutIndex < 3; LayoutIndex++) {
+        for (LayoutIndex = 0; LayoutIndex < 4; LayoutIndex++) {
             TestTable.State.UsingBipartite = (LayoutIndex >= 1);
-            TestTable.State.UsingFastRange = (LayoutIndex == 2);
+            TestTable.State.UsingFastRange = (LayoutIndex >= 2);
 
             for (Bits = FirstWidth; Bits <= 32; Bits += 16) {
                 TestGraph.Flags.UsingAssigned16 = (Bits == 16);
 
-                if (LayoutIndex == 2) {
+                if (LayoutIndex >= 2) {
                     TestTable.HashMask = (Bits == 16 ? 32576u : 105008u);
-                    TestTable.HashModulus = TestTable.HashMask;
+                    TestTable.Bank1Elements = LayoutIndex == 3 ?
+                        (Bits == 16 ? 12320u : 46096u) : TestTable.HashMask;
                 } else if (LayoutIndex == 1) {
                     TestTable.HashMask = (Bits == 16 ? 0x7FFFu : 0x1FFFFu);
                     TestTable.HashModulus = (Bits == 16 ? 0x8000u : 0x20000u);
@@ -1011,7 +1012,7 @@ RunFullMatrixAndCollisionLanes(
                         Seed3.AsULong = 0;
                         Seed3.Byte1 = (BYTE)ShiftIndex;
                         if (HashId == PerfectHashHashMultiplyShiftRFunctionId) {
-                            if (LayoutIndex == 2) {
+                            if (LayoutIndex >= 2) {
                                 Seed3.Byte1 = Rotates[RotIndex].Rot1;
                                 Seed3.Byte2 = Rotates[RotIndex].Rot2;
                             } else {
@@ -1096,7 +1097,7 @@ RunFullMatrixAndCollisionLanes(
                                 Count >= 16u && !ExecuteDenied &&
                                 TestGraph.Flags.UsedNeonRawDogKernel !=
                                     (StoreMode == PhNeonStoreSt2 &&
-                                     LayoutIndex != 2)) {
+                                     LayoutIndex < 2)) {
                                 fprintf(stderr, "MSRX dispatch mismatch\n");
                                 return FALSE;
                             }

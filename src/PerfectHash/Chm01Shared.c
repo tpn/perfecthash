@@ -15,6 +15,242 @@ Abstract:
 #include "stdafx.h"
 #include "Chm01.h"
 #include "Chm01Private.h"
+#include <float.h>
+
+//
+// Try the same explicit large-page allocation as the retained table.
+// A requested flag or a nonzero GetLargePageMinimum alone does not mean
+// the host has huge pages available.
+//
+
+static
+ULONG
+PhChm01PageSize(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONGLONG Bytes
+    )
+{
+    ULONG PageSize;
+#ifdef PH_WINDOWS
+    SYSTEM_INFO SystemInfo;
+
+    GetSystemInfo(&SystemInfo);
+    PageSize = SystemInfo.dwPageSize;
+#else
+    long Size = sysconf(_SC_PAGESIZE);
+
+    PageSize = Size > 0 ? (ULONG)Size : 4096;
+#endif
+
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
+    //
+    // Shards must search identical layouts, regardless of whether a
+    // transient large-page reservation succeeds on any given worker.
+    //
+
+    if (Table->CuAttemptStride) {
+        return 4096;
+    }
+
+    if (Table->TableCreateFlags.TryLargePagesForTableData &&
+        PageSize == 4096 && Bytes <= SIZE_MAX) {
+        SIZE_T Large = GetLargePageMinimum();
+        PVOID Probe;
+
+        if (Large && Bytes <= SIZE_MAX - (Large - 1)) {
+            Bytes = ALIGN_UP(Bytes, Large);
+            Probe = VirtualAlloc(NULL, (SIZE_T)Bytes,
+                                 MEM_COMMIT | MEM_RESERVE | MEM_LARGE_PAGES,
+                                 PAGE_READWRITE);
+            if (Probe) {
+                VirtualFree(Probe, VFS((SIZE_T)Bytes), MEM_RELEASE);
+                PageSize = (ULONG)Large;
+            }
+        }
+    }
+#else
+    UNREFERENCED_PARAMETER(Table);
+    UNREFERENCED_PARAMETER(Bytes);
+#endif
+    return PageSize;
+}
+
+static
+BOOLEAN
+PhChm01FastRangeAssigned16(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    return (Table->GraphImpl == 3 &&
+            Table->Keys->NumberOfKeys.QuadPart <= 65536 &&
+            !BestMemoryCoverageForKeysSubset(Table->Context) &&
+            !Table->TableCreateFlags.DoNotTryUseHash16Impl);
+}
+
+//
+// Allow for roundoff in the ratio and its product with the key count.
+// For example, 1.10 * 21440 can be just above 23584.  Rounding that
+// up a line would move a bank already at +33 lines to the next page.
+//
+
+static
+ULONGLONG
+PhChm01AlignBank(
+    _In_ DOUBLE Count,
+    _In_ ULONGLONG Alignment
+    )
+{
+    ULONGLONG Whole = (ULONGLONG)Count;
+
+    if (Count - (DOUBLE)Whole > Count * (4.0 * DBL_EPSILON)) {
+        Whole++;
+    }
+    return ALIGN_UP(Whole, Alignment);
+}
+
+HRESULT
+PhChm01InitializeFastRangeBanks(
+    _Inout_ PPERFECT_HASH_TABLE Table,
+    _In_ PPH_FAST_RANGE_OPTIONS Options
+    )
+{
+    ULONG Keys = Table->Keys->NumberOfKeys.LowPart;
+    BOOLEAN Assigned16 = PhChm01FastRangeAssigned16(Table);
+    ULONG Bytes = Assigned16 ? 2 : 4;
+    ULONGLONG Alignment = 64 / Bytes;
+    ULONGLONG First;
+    ULONGLONG Second;
+    DOUBLE Ratio1 = Options->Ratio1;
+    DOUBLE Ratio2 = Options->Ratio2;
+    DOUBLE Count1;
+    DOUBLE Count2;
+
+    if (!Keys) {
+        return E_INVALIDARG;
+    }
+
+    if (!Options->Preset && !Options->Elements1 && !Options->Elements2 &&
+        !Ratio1 && !Ratio2) {
+        ULONGLONG Requested = Table->RequestedNumberOfTableElements.QuadPart;
+
+        //
+        // Preserve the original symmetric dimensions, including explicit
+        // initial resizes and the legacy single-count size cache.
+        //
+
+        if (Requested && !Table->Context->InitialResizes) {
+            if (Requested > 0xffffffffULL) {
+                return PH_E_TOO_MANY_VERTICES;
+            }
+            First = ALIGN_UP((Requested + 1) >> 1, 16ULL);
+            if (First <= Keys) {
+                First = ALIGN_UP(Keys + 8ULL, 16ULL);
+            }
+        } else {
+            First = PhChm01ComputeInitialFastRangeVertices(Keys) / 2;
+        }
+        if (Table->State.UsingCacheSkew) {
+            First = PhChm01SkewBank(ALIGN_UP(First, Alignment), Assigned16);
+        }
+        Second = First;
+    } else {
+        if (Options->Preset) {
+            ULONGLONG ProbeBytes;
+            ULONG PageSize;
+
+            //
+            // Allow two lines of rounding and a page of skew when probing
+            // for large pages before applying the DTLB limit.
+            //
+
+            PhChm01PresetCounts(Options->Preset, Keys, Bytes, 0,
+                                &Count1, &Count2);
+            ProbeBytes = (ULONGLONG)((Count1 + Count2) * Bytes) +
+                         2 * CACHE_LINE_SIZE + 4096;
+            PageSize = PhChm01PageSize(Table, ProbeBytes);
+            PhChm01PresetCounts(Options->Preset, Keys, Bytes, PageSize,
+                                &Count1, &Count2);
+        } else {
+            if (Options->Elements1) {
+                Ratio1 = (DOUBLE)Options->Elements1 / Keys;
+            }
+            if (Options->Elements2) {
+                Ratio2 = (DOUBLE)Options->Elements2 / Keys;
+            }
+            if (!Ratio2) {
+                Ratio2 = max(1.10 / Ratio1, 1.05);
+            } else if (!Ratio1) {
+                Ratio1 = max(1.10 / Ratio2, 0.10);
+            }
+
+            Count1 = Options->Elements1 ? Options->Elements1 : Ratio1 * Keys;
+            Count2 = Options->Elements2 ? Options->Elements2 : Ratio2 * Keys;
+        }
+        if (!(Count1 <= 4294967295.0 && Count2 <= 4294967295.0)) {
+            return PH_E_TOO_MANY_VERTICES;
+        }
+
+        First = PhChm01AlignBank(Count1, Alignment);
+        Second = PhChm01AlignBank(Count2, Alignment);
+        if (Table->State.UsingCacheSkew) {
+            First = PhChm01SkewBank(First, Assigned16);
+        }
+    }
+
+    if (First + Second > 0xffffffffULL) {
+        return PH_E_TOO_MANY_VERTICES;
+    }
+    Table->Bank1Elements = (ULONG)First;
+    Table->Bank2Elements = (ULONG)Second;
+    Table->RequestedNumberOfTableElements.QuadPart = First + Second;
+    return S_OK;
+}
+
+HRESULT
+PhChm01ResizeFastRangeBanks(
+    _Inout_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONG Count
+    )
+{
+    BOOLEAN Skew = Table->State.UsingCacheSkew;
+    BOOLEAN Assigned16 = PhChm01FastRangeAssigned16(Table);
+    ULONG Index;
+
+    //
+    // Legacy symmetric tables always grew in 16-element steps, regardless
+    // of the output width. Keep that sequence for pinned seeds.
+    //
+
+    if (Assigned16 && !Skew && Table->Bank1Elements == Table->Bank2Elements) {
+        PPERFECT_HASH_TABLE_CREATE_PARAMETERS Params =
+            Table->TableCreateParameters;
+
+        Assigned16 = FALSE;
+        for (Index = 0; Index < Params->NumberOfElements; Index++) {
+            PPERFECT_HASH_TABLE_CREATE_PARAMETER Param = &Params->Params[Index];
+
+            if ((Param->Id >= TableCreateParameterFastRangeBank1RatioId &&
+                 Param->Id <= TableCreateParameterFastRangeBank2ElementsId) ||
+                (Param->Id == TableCreateParameterFastRangeAsymmetryPresetId &&
+                 Param->AsULong != FastRangePresetNone)) {
+                Assigned16 = TRUE;
+                break;
+            }
+        }
+    }
+
+    while (Count--) {
+        if (!PhChm01GrowFastRangeBanks(&Table->Bank1Elements,
+                                        &Table->Bank2Elements,
+                                        Assigned16,
+                                        Skew)) {
+            return PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
+        }
+    }
+    Table->RequestedNumberOfTableElements.QuadPart =
+        (ULONGLONG)Table->Bank1Elements + Table->Bank2Elements;
+    return S_OK;
+}
 
 PREPARE_GRAPH_INFO PrepareGraphInfoChm01;
 
@@ -226,83 +462,68 @@ Return Value:
     // precedence.  Otherwise, determine the vertices heuristically.
     //
 
-    if (Table->RequestedNumberOfTableElements.QuadPart) {
+    if (UsingFastRange) {
+        NumberOfVertices.QuadPart =
+            (ULONGLONG)Table->Bank1Elements + Table->Bank2Elements;
+        Table->State.UsingAsymmetricBipartite =
+            (Table->Bank1Elements != Table->Bank2Elements);
+
+        //
+        // Offline emitters still assume identical bank sizes.  Reject
+        // before scheduling any file work, including on a resize.
+        //
+
+        if (Table->State.UsingAsymmetricBipartite &&
+            !TableCreateFlags.NoFileIo && !TableCreateFlags.BinaryOnly) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+    } else if (Table->RequestedNumberOfTableElements.QuadPart) {
+        NumberOfVertices = Table->RequestedNumberOfTableElements;
+
+        //
+        // Round the vertex count up to a power of two.
+        //
 
         NumberOfVertices.QuadPart = (
-            Table->RequestedNumberOfTableElements.QuadPart
+            RoundUpPowerOfTwo32(NumberOfVertices.LowPart)
         );
 
-        if (UsingFastRange) {
-            ULONGLONG HalfVertices = ALIGN_UP(
-                (NumberOfVertices.QuadPart + 1ULL) >> 1ULL,
-                16ULL
-            );
-            if (HalfVertices < 16ULL) {
-                HalfVertices = 16ULL;
-            }
-            if (HalfVertices <= NumberOfEdges.QuadPart) {
-                HalfVertices = ALIGN_UP(NumberOfEdges.QuadPart + 8ULL, 16ULL);
-            }
-            NumberOfVertices.QuadPart = (HalfVertices << 1ULL);
+        //
+        // If we're clamping number of edges, use number of keys rounded up
+        // to a power of two.  Otherwise, use the number of vertices shifted
+        // right by one (divided by two).
+        //
 
+        if (Table->TableCreateFlags.ClampNumberOfEdges) {
+            NumberOfEdges.QuadPart = RoundUpPowerOfTwo32(NumberOfKeys);
         } else {
-
-            //
-            // Round the vertex count up to a power of two.
-            //
-
-            NumberOfVertices.QuadPart = (
-                RoundUpPowerOfTwo32(NumberOfVertices.LowPart)
-            );
-
-            //
-            // If we're clamping number of edges, use number of keys rounded up
-            // to a power of two.  Otherwise, use the number of vertices shifted
-            // right by one (divided by two).
-            //
-
-            if (Table->TableCreateFlags.ClampNumberOfEdges) {
-                NumberOfEdges.QuadPart = RoundUpPowerOfTwo32(NumberOfKeys);
-            } else {
-                NumberOfEdges.QuadPart = NumberOfVertices.QuadPart >> 1ULL;
-            }
-
+            NumberOfEdges.QuadPart = NumberOfVertices.QuadPart >> 1ULL;
         }
-
     } else {
 
-        if (UsingFastRange) {
+        //
+        // Round up the edges to a power of 2.
+        //
 
-            NumberOfVertices.QuadPart =
-                PhChm01ComputeInitialFastRangeVertices(NumberOfKeys);
+        NumberOfEdges.QuadPart = RoundUpPowerOfTwo32(NumberOfEdges.LowPart);
 
-        } else {
+        //
+        // Make sure we haven't overflowed.
+        //
 
-            //
-            // Round up the edges to a power of 2.
-            //
-
-            NumberOfEdges.QuadPart = RoundUpPowerOfTwo32(NumberOfEdges.LowPart);
-
-            //
-            // Make sure we haven't overflowed.
-            //
-
-            if (NumberOfEdges.HighPart) {
-                Result = PH_E_TOO_MANY_EDGES;
-                goto Error;
-            }
-
-            //
-            // For the number of vertices, round the number of edges up to the
-            // next power of 2.
-            //
-
-            NumberOfVertices.QuadPart = (
-                RoundUpNextPowerOfTwo32(NumberOfEdges.LowPart)
-            );
-
+        if (NumberOfEdges.HighPart) {
+            Result = PH_E_TOO_MANY_EDGES;
+            goto Error;
         }
+
+        //
+        // For the number of vertices, round the number of edges up to the
+        // next power of 2.
+        //
+
+        NumberOfVertices.QuadPart = (
+            RoundUpNextPowerOfTwo32(NumberOfEdges.LowPart)
+        );
     }
 
     //
@@ -392,11 +613,7 @@ Return Value:
 
     UseTableAssigned16 = (
         UseAssigned16 ||
-        ((GraphImpl == 3) &&
-         (UsingFastRange != FALSE) &&
-         (NumberOfKeys <= 0x00010000) &&
-         !UseSubsetCoverage &&
-         (TableCreateFlags.DoNotTryUseHash16Impl == FALSE))
+        (UsingFastRange && PhChm01FastRangeAssigned16(Table))
     );
 
     Table->State.UsingBipartite = UsingBipartite;
@@ -809,7 +1026,7 @@ Return Value:
     if (UsingFastRange) {
 
         Info->EdgeMask = UseTableAssigned16 ? 0x0000ffffUL : 0xffffffffUL;
-        Info->VertexMask = NumberOfVertices.LowPart >> 1;
+        Info->VertexMask = Table->Bank2Elements;
 
         Table->TableDataArrayType = UseTableAssigned16 ? ShortType : LongType;
 
@@ -876,10 +1093,8 @@ Return Value:
     Table->IndexSize = NumberOfEdges.LowPart;
 
     if (UsingFastRange) {
-        Table->HashModulus = NumberOfVertices.LowPart >> 1;
         Table->HashShift = 0;
         Table->IndexShift = 0;
-        Table->HashMask = Table->HashModulus;
         Table->IndexMask = UseTableAssigned16 ? 0x0000ffffUL : 0xffffffffUL;
         Table->HashFold = 0;
         Table->IndexFold = 0;
@@ -916,6 +1131,9 @@ Return Value:
     TableInfoOnDisk->Flags.UsingAssigned16 = (UseTableAssigned16 != FALSE);
     TableInfoOnDisk->Flags.UsingBipartite = (UsingBipartite != FALSE);
     TableInfoOnDisk->Flags.UsingFastRange = (UsingFastRange != FALSE);
+    TableInfoOnDisk->Flags.UsingCacheSkew = Table->State.UsingCacheSkew;
+    TableInfoOnDisk->Flags.UsingAsymmetricBipartite =
+        Table->State.UsingAsymmetricBipartite;
     TableInfoOnDisk->Flags.CuratedHashSetV2 = TRUE;
     TableInfoOnDisk->Concurrency = Context->MaximumConcurrency;
     TableInfoOnDisk->AlgorithmId = Context->AlgorithmId;

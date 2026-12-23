@@ -131,11 +131,9 @@ typedef union _TABLE_INFO_ON_DISK_FLAGS {
 
         ULONG CuratedHashSetV2:1;
 
-        //
-        // Unused bits.
-        //
-
-        ULONG Unused:28;
+        ULONG UsingCacheSkew:1;
+        ULONG UsingAsymmetricBipartite:1;
+        ULONG Unused:26;
 
     };
 
