@@ -90,9 +90,36 @@ PhNormalizeOnlineJitResult(
     return (int32_t)Result;
 }
 
+//
+// Keep the existing context prefix for internal callers that supply their
+// own context. PhOnlineJitOpen records the allocation size in Reserved.
+// An older or caller-supplied context has no FastRange extension.
+//
+
+typedef struct _PH_ONLINE_JIT_CONTEXT_EX {
+    PH_ONLINE_JIT_CONTEXT Base;
+    PH_FAST_RANGE_OPTIONS Banks;
+} PH_ONLINE_JIT_CONTEXT_EX, *PPH_ONLINE_JIT_CONTEXT_EX;
+
+FORCEINLINE
+PPH_FAST_RANGE_OPTIONS
+PhOnlineJitBanks(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context
+    )
+{
+    PPH_FAST_RANGE_OPTIONS Banks;
+
+    if (Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX)) {
+        return NULL;
+    }
+    Banks = &((PPH_ONLINE_JIT_CONTEXT_EX)Context)->Banks;
+    return (Banks->Ratio1 || Banks->Ratio2 || Banks->Preset) ? Banks : NULL;
+}
+
 static
 HRESULT
 PhResolveOnlineJitCreateFlags(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ uint32_t Flags,
     _Out_ PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags,
     _Out_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags
@@ -128,6 +155,10 @@ PhResolveOnlineJitCreateFlags(
     TableCreateFlags->DisableCacheSkew =
         !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW);
 
+    if (PhOnlineJitBanks(Context)) {
+        TableCreateFlags->UseCacheSkew = !TableCreateFlags->DisableCacheSkew;
+    }
+
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) ||
         TableCreateFlags->UseCacheSkew || TableCreateFlags->DisableCacheSkew) {
         TableCreateFlags->UseFastRange = TRUE;
@@ -142,31 +173,6 @@ PhResolveOnlineJitCreateFlags(
             : FALSE;
 
     return S_OK;
-}
-
-//
-// Keep the existing context prefix for internal callers that supply their
-// own context. PhOnlineJitOpen records the allocation size in Reserved.
-// An older or caller-supplied context has no FastRange extension.
-//
-
-typedef struct _PH_ONLINE_JIT_CONTEXT_EX {
-    PH_ONLINE_JIT_CONTEXT Base;
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Banks[2];
-    ULONG BankParamCount;
-    ULONG Padding;
-} PH_ONLINE_JIT_CONTEXT_EX, *PPH_ONLINE_JIT_CONTEXT_EX;
-
-FORCEINLINE
-ULONG
-PhOnlineJitBankParamCount(
-    _In_ PH_ONLINE_JIT_CONTEXT *Context
-    )
-{
-    if (Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX)) {
-        return 0;
-    }
-    return ((PPH_ONLINE_JIT_CONTEXT_EX)Context)->BankParamCount;
 }
 
 //
@@ -190,6 +196,7 @@ PhPopulateOnlineJitCreateParameters(
     )
 {
     ULONG ParamCount = 0;
+    PPH_FAST_RANGE_OPTIONS Banks = PhOnlineJitBanks(Context);
 
     memset(Params, 0, sizeof(*Params) * PH_ONLINE_JIT_MAX_CREATE_PARAMS);
     memset(CreateParams, 0, sizeof(*CreateParams));
@@ -247,14 +254,20 @@ PhPopulateOnlineJitCreateParameters(
         ParamCount++;
     }
 
-    if (PhOnlineJitBankParamCount(Context)) {
-        PPH_ONLINE_JIT_CONTEXT_EX Extended;
-
-        Extended = (PPH_ONLINE_JIT_CONTEXT_EX)Context;
-        memcpy(&Params[ParamCount],
-               Extended->Banks,
-               Extended->BankParamCount * sizeof(*Params));
-        ParamCount += Extended->BankParamCount;
+    if (Banks) {
+        if (Banks->Preset) {
+            Params[ParamCount].Id =
+                TableCreateParameterFastRangeAsymmetryPresetId;
+            Params[ParamCount++].AsULong = Banks->Preset;
+        }
+        if (Banks->Ratio1) {
+            Params[ParamCount].Id = TableCreateParameterFastRangeBank1RatioId;
+            Params[ParamCount++].AsDouble = Banks->Ratio1;
+        }
+        if (Banks->Ratio2) {
+            Params[ParamCount].Id = TableCreateParameterFastRangeBank2RatioId;
+            Params[ParamCount++].AsDouble = Banks->Ratio2;
+        }
     }
 
     if (ParamCount > 0) {
@@ -264,6 +277,90 @@ PhPopulateOnlineJitCreateParameters(
         *CreateParamsPointer = CreateParams;
     } else {
         *CreateParamsPointer = NULL;
+    }
+}
+
+//
+// Reject impossible CHM sizes before reading or copying 128-bit keys.
+// Use the same parameter list, element width and growth policy that the
+// solver will receive for the projected 32-bit keys.
+//
+
+HRESULT
+PhOnlineJitCheckProjectedSize(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ ULONG NumberOfKeys,
+    _In_ uint32_t Flags
+    )
+{
+    PRTL Rtl = Context->Online->Rtl;
+    PPH_FAST_RANGE_OPTIONS Banks = PhOnlineJitBanks(Context);
+    PERFECT_HASH_KEYS_LOAD_FLAGS LoadFlags;
+    PERFECT_HASH_TABLE_CREATE_FLAGS CreateFlags;
+    HRESULT Result;
+
+    if (NumberOfKeys > PH_MAXIMUM_CHM_KEYS) {
+        return PH_E_TOO_MANY_KEYS;
+    }
+
+    Result = PhResolveOnlineJitCreateFlags(Context,
+                                           Flags,
+                                           &LoadFlags,
+                                           &CreateFlags);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    if (!CreateFlags.UseFastRange) {
+        ULONG Edges = max(NumberOfKeys, 8u);
+        ULONG Remaining = Context->InitialResizes;
+        ULONGLONG Vertices;
+
+        Edges = (ULONG)Rtl->RoundUpPowerOfTwo32(Edges);
+        Vertices = Rtl->RoundUpNextPowerOfTwo32(Edges);
+        if (Vertices > UINT32_MAX) {
+            return PH_E_TOO_MANY_VERTICES;
+        }
+        while (Remaining--) {
+            Vertices <<= 1;
+            if (Vertices > UINT32_MAX) {
+                return PH_E_ONLINE_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
+            }
+        }
+        return S_OK;
+    }
+
+    {
+        PERFECT_HASH_TABLE Table = { 0 };
+        PERFECT_HASH_KEYS Keys = { 0 };
+        PERFECT_HASH_CONTEXT Solver = { 0 };
+        PH_FAST_RANGE_OPTIONS DefaultBanks = { 0 };
+        PERFECT_HASH_TABLE_CREATE_PARAMETER
+            Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
+        PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
+        PPERFECT_HASH_TABLE_CREATE_PARAMETERS Pointer;
+
+        Keys.NumberOfKeys.QuadPart = NumberOfKeys;
+        Table.Keys = &Keys;
+        Table.Context = &Solver;
+        Table.GraphImpl = 3;
+        Table.TableCreateFlags = CreateFlags;
+        Table.State.UsingCacheSkew = CreateFlags.UseCacheSkew;
+        Result = PhChm01InitializeFastRangeBanks(&Table,
+                                                 Banks ? Banks : &DefaultBanks);
+        if (FAILED(Result) || !Context->InitialResizes) {
+            return Result;
+        }
+
+        PhPopulateOnlineJitCreateParameters(Context,
+                                            FALSE,
+                                            FALSE,
+                                            Params,
+                                            &CreateParams,
+                                            &Pointer);
+        Table.TableCreateParameters = Pointer;
+        Result = PhChm01ResizeFastRangeBanks(&Table, Context->InitialResizes);
+        return PhNormalizeOnlineJitResult(Result);
     }
 }
 
@@ -402,7 +499,7 @@ PhValidateOnlineJitCreate(
     }
 
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
-        (PhOnlineJitBankParamCount(Context) ||
+        (PhOnlineJitBanks(Context) ||
          (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
                     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
                     PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)))) {
@@ -2383,8 +2480,7 @@ PhOnlineJitSetFastRangeOptions(
     _In_ uint32_t Preset
     )
 {
-    PPERFECT_HASH_TABLE_CREATE_PARAMETER Banks;
-    ULONG Count = 0;
+    PPH_FAST_RANGE_OPTIONS Banks;
 
     if (!Context || Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX) ||
         Preset > FastRangePresetL3 ||
@@ -2394,20 +2490,10 @@ PhOnlineJitSetFastRangeOptions(
         return E_INVALIDARG;
     }
 
-    Banks = ((PPH_ONLINE_JIT_CONTEXT_EX)Context)->Banks;
-    if (Preset) {
-        Banks[Count].Id = TableCreateParameterFastRangeAsymmetryPresetId;
-        Banks[Count++].AsULong = Preset;
-    }
-    if (Bank1Ratio) {
-        Banks[Count].Id = TableCreateParameterFastRangeBank1RatioId;
-        Banks[Count++].AsDouble = Bank1Ratio;
-    }
-    if (Bank2Ratio) {
-        Banks[Count].Id = TableCreateParameterFastRangeBank2RatioId;
-        Banks[Count++].AsDouble = Bank2Ratio;
-    }
-    ((PPH_ONLINE_JIT_CONTEXT_EX)Context)->BankParamCount = Count;
+    Banks = &((PPH_ONLINE_JIT_CONTEXT_EX)Context)->Banks;
+    Banks->Ratio1 = Bank1Ratio;
+    Banks->Ratio2 = Bank2Ratio;
+    Banks->Preset = Preset;
     return S_OK;
 }
 
@@ -2596,11 +2682,8 @@ PhCreateOnlineJitTable(
         return S_OK;
     }
 
-    if (PhOnlineJitBankParamCount(Context)) {
-        Flags |= PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
-    }
-
-    Result = PhResolveOnlineJitCreateFlags(Flags,
+    Result = PhResolveOnlineJitCreateFlags(Context,
+                                           Flags,
                                            &KeysLoadFlags,
                                            &TableCreateFlags);
     if (FAILED(Result)) {

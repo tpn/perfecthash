@@ -363,49 +363,11 @@ PhOnlineJitCreateTable128Ex(
     }
 
     if (!Pilot) {
-        PRTL Rtl = Context->Online->Rtl;
-        ULONGLONG Vertices;
-        ULONG Remaining = Context->InitialResizes;
-        BOOLEAN FastRange = !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE);
-
-        if (NumberOfKeys > PH_MAXIMUM_CHM_KEYS) {
-            return PH_E_TOO_MANY_KEYS;
-        }
-
-        //
-        // Apply the same initial sizing as PrepareGraphInfoChm01
-        // before scanning or copying the original key pairs.
-        //
-
-        if (FastRange) {
-            Vertices = PhChm01ComputeInitialFastRangeVertices(
-                (ULONG)NumberOfKeys
-            );
-        } else {
-            ULONG Edges = (ULONG)NumberOfKeys;
-
-            if (Edges < 8) {
-                Edges = 8;
-            }
-            Edges = (ULONG)Rtl->RoundUpPowerOfTwo32(Edges);
-            Vertices = Rtl->RoundUpNextPowerOfTwo32(Edges);
-        }
-        if (Vertices > UINT32_MAX) {
-            return PH_E_TOO_MANY_VERTICES;
-        }
-
-        //
-        // CHM grows the graph before the first solve when the caller
-        // requests initial resizes. Reject overflow before projection.
-        //
-
-        while (Remaining > 0) {
-            Vertices = FastRange ? PhChm01GrowFastRangeVertices(Vertices) :
-                                   Vertices << 1;
-            if (Vertices > UINT32_MAX) {
-                return PH_E_ONLINE_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-            }
-            Remaining--;
+        Result = PhOnlineJitCheckProjectedSize(Context,
+                                                (ULONG)NumberOfKeys,
+                                                Flags);
+        if (FAILED(Result)) {
+            return Result;
         }
     }
 

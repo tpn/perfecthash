@@ -6282,15 +6282,27 @@ TEST_F(PerfectHashOnlineTests, BipartiteAndFastRangeScalarVsAvx2VsAvx512HashKeys
           PH_ONLINE_JIT_TABLE_METRICS metrics = {};
           ASSERT_EQ(S_OK, PhOnlineGetRawTableMetrics(solved_table, &metrics));
           EXPECT_EQ(metrics.Flags & 0x34u, 0x34u);
-          PERFECT_HASH_TABLE_COMPILE_FLAGS compile = {};
-          compile.Jit = TRUE;
-          compile.JitBackendRawDog = TRUE;
-          EXPECT_EQ(PH_E_NOT_IMPLEMENTED,
-                    online_->Vtbl->CompileTable(online_, solved_table, &compile));
         }
         std::vector<ULONG> ref_indexes(keys.size(), 0);
         for (size_t i = 0; i < keys.size(); ++i) {
           ASSERT_GE(solved_shim->Vtbl->Index(solved_table, keys[i], &ref_indexes[i]), 0);
+        }
+        if (asymmetric) {
+          PERFECT_HASH_TABLE_COMPILE_FLAGS compile = {};
+          compile.Jit = TRUE;
+          compile.JitBackendRawDog = TRUE;
+#if defined(PH_HAS_RAWDOG_JIT)
+          ASSERT_EQ(S_OK, online_->Vtbl->CompileTable(online_, solved_table,
+                                                     &compile));
+          for (size_t i = 0; i < keys.size(); ++i) {
+            ULONG slot = 0;
+            ASSERT_EQ(S_OK, solved_shim->Vtbl->Index(solved_table, keys[i], &slot));
+            ASSERT_EQ(slot, ref_indexes[i]);
+          }
+#else
+          EXPECT_EQ(PH_E_NOT_IMPLEMENTED,
+                    online_->Vtbl->CompileTable(online_, solved_table, &compile));
+#endif
         }
         solved_shim->Vtbl->Release(solved_table);
 

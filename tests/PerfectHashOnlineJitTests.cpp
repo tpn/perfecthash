@@ -2335,7 +2335,12 @@ TEST(PerfectHashOnlineJitTests, AsymmetricFastRangeOptions) {
     ASSERT_NE(d.Flags & fast, 0u);
     EXPECT_EQ(d.Info.NumberOfTableElements, uint64_t(d.SecondOffset) + d.Info.HashMask);
     EXPECT_EQ(d.SecondOffset != d.Info.HashMask, unequal);
-    if (skewed) {
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(table, &metrics), S_OK);
+    constexpr uint32_t usingCacheSkew = 1u << 4;
+    EXPECT_EQ((metrics.Flags & usingCacheSkew) != 0, skewed);
+    if (skewed && uint64_t(d.SecondOffset) * d.Info.AssignedElementSizeInBytes >
+                      32u * 1024u) {
       EXPECT_EQ((uint64_t(d.SecondOffset) * d.Info.AssignedElementSizeInBytes)
                     % 4096u, 2112u);
     }
@@ -2344,10 +2349,56 @@ TEST(PerfectHashOnlineJitTests, AsymmetricFastRangeOptions) {
   check(disable, true, false);
   ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0, 0, PhOnlineJitFastRangePresetL3),
             S_OK);
-  check(0, true, false);
+  check(0, true, true);
   ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, 0, 0, 0), S_OK);
   check(fast, false, false);
   check(skew, false, true);
+}
+
+TEST(PerfectHashOnlineJitTests, AsymmetricProjectedInitialResizes) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  constexpr auto hash = PhOnlineJitHashMultiplyShiftRX;
+  std::vector<uint32_t> keys(129);
+  std::vector<PH_KEY128> pairs(keys.size());
+  for (uint32_t i = 0; i < keys.size(); ++i) {
+    keys[i] = i;
+    pairs[i] = {i, 42};
+  }
+
+  // Power-of-two growth would overflow. Both implicit FastRange modes fit.
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 23, nullptr, 0), S_OK);
+  for (auto flags : {0u, PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW}) {
+    ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, flags ? 0 : 0.5,
+                                              flags ? 0 : 2.5, 0), S_OK);
+    PH_ONLINE_JIT_TABLE *table = nullptr;
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(raw, hash, keys.data(), keys.size(),
+                                         flags, &table), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        native(table, &PhOnlineJitReleaseTable);
+    ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, hash, pairs.data(), pairs.size(),
+                                          flags, &table), S_OK);
+    std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+        projected(table, &PhOnlineJitReleaseTable);
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR a{}, b{};
+    a.SizeOfStruct = b.SizeOfStruct = sizeof(a);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(native.get(), &a), S_OK);
+    ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(projected.get(), &b), S_OK);
+    EXPECT_EQ(a.SecondOffset, b.SecondOffset);
+    EXPECT_EQ(a.Info.HashMask, b.Info.HashMask);
+  }
+
+  // Reject a custom bank overflow before scanning the duplicate pair.
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, 0, nullptr, 0), S_OK);
+  ASSERT_EQ(PhOnlineJitSetFastRangeOptions(raw, UINT32_MAX, 2, 0), S_OK);
+  pairs[1] = pairs[0];
+  PH_ONLINE_JIT_TABLE *out = nullptr;
+  EXPECT_EQ(PhOnlineJitCreateTable128(raw, hash, pairs.data(), pairs.size(),
+                                      &out), PH_E_TOO_MANY_VERTICES);
+  EXPECT_EQ(out, nullptr);
 }
 
 #if defined(PH_HAS_RAWDOG_JIT)
