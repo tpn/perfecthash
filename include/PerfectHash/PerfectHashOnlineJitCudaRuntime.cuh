@@ -345,7 +345,9 @@ ProbeTile(
     // Vector tiles assign four consecutive keys to each thread. Scalar
     // tiles stripe the rows across threads to keep each row coalesced.
     //
-    if (Items == 4 && Vector) {
+    if constexpr (Items == 1) {
+        Input[0] = Schedule.Streaming ? LoadStreaming(Keys) : __ldg(Keys);
+    } else if (Vector) {
         if constexpr (sizeof(Key) == 4) {
             const uint4 Values = __ldg(reinterpret_cast<const uint4 *>(Keys));
             Input[0] = Values.x;
@@ -384,14 +386,19 @@ ProbeTile(
             const uint32_t Slot = Slots[Index];
             const uint32_t Safe = Slot < Last ? Slot : Last;
             const Key Member = __ldg(OrderedBuildKeys + Safe);
-            Slots[Index] = Slot <= Last && Member == Input[Index] ? Slot : UINT32_MAX;
+            Slots[Index] = (Slot <= Last && Member == Input[Index]) ?
+                           Slot : UINT32_MAX;
         }
     }
 
-    if (Items == 4 && Vector) {
-        *reinterpret_cast<uint4 *>(Indexes) =
-            make_uint4(Slots[0], Slots[1], Slots[2], Slots[3]);
-    } else if (Schedule.Streaming) {
+    if constexpr (Items == 4) {
+        if (Vector) {
+            *reinterpret_cast<uint4 *>(Indexes) =
+                make_uint4(Slots[0], Slots[1], Slots[2], Slots[3]);
+            return;
+        }
+    }
+    if (Schedule.Streaming) {
 #pragma unroll
         for (Index = 0; Index < Items; ++Index) {
             StoreStreaming(Indexes + Index * blockDim.x, Slots[Index]);
@@ -441,7 +448,9 @@ Probe(
 
     //
     // A vector needs just four keys. Striped loads need a complete block
-    // tile. Distribute the remaining keys once, even for one-thread blocks.
+    // tile. The last striped block handles its partial tile one row at
+    // a time. Distribute a vector tail across the first threads of the
+    // grid, even for one-thread blocks.
     //
     Base = Vector ? First * Items :
                     size_t(blockIdx.x) * blockDim.x * Items + threadIdx.x;
@@ -450,7 +459,10 @@ Probe(
             D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys,
             Vector);
     }
-    for (Base = End + First; Base < Count; Base += Step) {
+    if (Vector) {
+        Base = End + First;
+    }
+    for (; Base < Count; Base += Vector ? Step : blockDim.x) {
         ProbeTile<Shape, Smem, CheckMembership, 1>(
             D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys,
             false);
@@ -801,6 +813,7 @@ PreparePlan(
     const uint32_t Seed = Descriptor.Info.Seed3;
     size_t SharedBytes = 0;
     size_t Tile, Tiles;
+    size_t Groups;
     int Sms = 0;
     int BlockLimit = INT_MAX;
     int OptIn = 0;
@@ -868,7 +881,16 @@ PreparePlan(
     }
 
     Tile = size_t(Threads) * Items;
-    Tiles = 1 + (Count - 1) / Tile;
+    //
+    // A final one to three keys never need another block to stage a
+    // copy of the table. Both probe paths can drain them in place.
+    //
+    Groups = Count / Items;
+    if (Smem) {
+        Tiles = Groups ? 1 + (Groups - 1) / Threads : 1;
+    } else {
+        Tiles = 1 + (Count - 1) / Tile;
+    }
     Blocks = Tiles > size_t(BlockLimit) ? BlockLimit : int(Tiles);
     Plan = {Kernels.Index, Blocks, Threads, SharedBytes, Count, Descriptor,
             Kernels.Membership, {Seed & 31u, (Seed >> 8) & 31u,

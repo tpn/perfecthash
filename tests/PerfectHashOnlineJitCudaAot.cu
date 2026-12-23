@@ -176,6 +176,10 @@ VerifyBatches(
             std::fprintf(stderr, "[%s] wrong block width\n", Label);
             std::exit(1);
         }
+        if (Smem && Count == 1027 && Plan.Blocks != 1) {
+            std::fprintf(stderr, "[%s] extra block for scalar tail\n", Label);
+            std::exit(1);
+        }
         if (Smem && Count == Large) {
             auto Active = [&](int Width) {
                 int A, B;
@@ -188,7 +192,8 @@ VerifyBatches(
                 return (std::max)(1, (std::min)(A, B));
             };
             const int Resident = Active(Plan.Threads);
-            const int Tiles = int(1 + (Count - 1) / (4 * Plan.Threads));
+            const int Groups = int(Count / 4);
+            const int Tiles = (Groups + Plan.Threads - 1) / Plan.Threads;
             if (Plan.Blocks != (std::min)(Tiles, Sms * Resident) ||
                 (!Threads && Plan.Threads * Resident <
                     (std::max)({256 * Active(256), 512 * Active(512),
@@ -255,7 +260,9 @@ VerifyBatches(
             for (Index = 1; Index <= 67; ++Index) {
                 Run(Index, FitsShared, Streaming, 0, 0, 0, Table);
             }
+            Run(7, FitsShared, Streaming, 1, 0, 0, Table);
             Run(513, false, Streaming, 0, 0, 0, Table);
+            Run(1027, FitsShared, Streaming, 256, 0, 0, Table);
             Run(4097, FitsShared, Streaming, 0, 0, 0, Shifted + 4);
             for (Offset = 1; Offset < 16 / sizeof(Key); ++Offset) {
                 Run(4097, FitsShared, Streaming, 96, Offset, 0, Table);

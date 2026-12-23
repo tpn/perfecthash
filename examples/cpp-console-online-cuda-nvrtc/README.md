@@ -383,9 +383,10 @@ number of threads per block can vary at launch.
 
 ### Lookup Modes & Cache Controls
 
-- `direct` uses warp-striped coalesced key loads (`tile_base + item * blockDim.x + threadIdx.x`)
-  and computes several independent hashes before table gathers (vertex pairs for
-  `Chm01` and `Chm02`, pilot buckets and remapped slots for `PilotMphf`).
+- `direct` computes several independent hashes before global table gathers
+  (vertex pairs for `Chm01` and `Chm02`, pilot buckets and remapped slots for
+  `PilotMphf`). NVRTC stripes keys across a warp using
+  `tile_base + item * blockDim.x + threadIdx.x`.
 - `smem` stages the table in each persistent CTA's dynamic shared memory up to the
   device opt-in shared-memory limit (`CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN`).
   For host tables, `--table-load-mode readonly` selects read-only global
@@ -393,10 +394,10 @@ number of threads per block can vary at launch.
   also supports `generic` global pointer loads for these tables.
 
 With `--cuda-pilot`, only `readonly` is supported. The direct device view
-reads the index with `__ldg`. In shared-memory mode the block calls
-`load_to_smem`, which uses asynchronous pipeline copies where available
-and falls back to `memcpy`. The staged view reads the index from shared
-memory.
+reads the index with `__ldg`. In shared-memory mode NVRTC uses
+`load_to_smem` and AOT uses the runtime's table loader. Both use
+asynchronous copies where available and read the staged index from
+shared memory.
 
 Both CHM solvers support additional NVRTC modes.
 
@@ -425,10 +426,16 @@ Both CHM solvers support additional NVRTC modes.
   The two PTX modes accept `--dump-fragment` and `--source-out`.
   The cubin mode requires `--cubin` and rejects both source options.
 - `aot` supports `direct` and `smem`, with four items per thread and
-  `readonly` table loads. These are the AOT defaults. Its `smem` grid
-  has at most as many persistent CTAs as the GPU has SMs. It rejects
-  `--embed-table-data`,
-  `--dump-fragment`, `--source-out` and incompatible tiling or load options.
+  `readonly` table loads. When both key and index buffers are aligned
+  to 16 bytes and streaming is off, each thread handles four consecutive
+  queries using 128-bit transfers.
+  Streaming I/O and less-aligned slices use striped scalar transfers.
+  Tails use scalar I/O. In `smem` mode the runtime can stage several
+  CTAs per SM, limited by the occupancy of both lookup kernels.
+  This example passes its thread count explicitly. Callers that omit
+  it let `Prepare` choose a staged block size for the batch.
+  AOT rejects `--embed-table-data`, `--dump-fragment`, `--source-out` and
+  incompatible tiling or load options.
   Use `direct` for tables larger than the opt-in shared-memory limit.
 - `--compact-pilot` supports `direct` and `smem` (and `--cpu-backend auto` for host baselines).
 - External `--probe-keys-file` device membership filtering (`0xFFFFFFFF` for
