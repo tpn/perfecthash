@@ -30,7 +30,8 @@ if(BUILD_TESTING)
         foreach(mode hit half filter)
             add_test(NAME star_${size}_${mode} COMMAND star-join 100003 ${size} ${mode} 2)
             set_tests_properties(star_${size}_${mode} PROPERTIES
-                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1" SKIP_RETURN_CODE 77)
+                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1"
+                LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
         endforeach()
     endforeach()
 endif()

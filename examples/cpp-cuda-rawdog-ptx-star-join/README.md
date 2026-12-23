@@ -49,8 +49,10 @@ compute-sanitizer --tool memcheck --leak-check full "$bench" 100003 4096 half 1
 Pass `-DCUCO_ROOT=/path/to/cuCollections` at example configuration for the
 optional baseline. Use headers compatible with the toolkit's CCCL.
 With a multi-config generator use the executable under `Release/`. Keep
-the SDK and toolkit shared libraries on the loader path. CTest sets the
-solver switch and treats exit 77 as a skip for an unavailable GPU or driver.
+the SDK, toolkit and CUDA driver libraries on the loader path. CTest sets
+the solver switch and serializes these cases on one GPU. Once the executable
+loads, it skips with exit 77 if CUDA reports no device, an insufficient
+driver or a stub driver, or if the selected GPU predates SM 8.0.
 
 ## Experiments
 

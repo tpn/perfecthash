@@ -259,6 +259,17 @@ unsigned number(const std::string& text, unsigned limit)
     return n;
 }
 
+// First positive K with extra < K * saving for this and all larger K.
+constexpr double crossover(double extra, double saving)
+{
+    if (saving <= 0) {
+        return saving == 0 && extra < 0 ? 1 : 0;
+    }
+    return std::max(1.0, std::floor(extra / saving) + 1);
+}
+
+static_assert(crossover(-1, 0) == 1 && crossover(0, 0) == 0 && crossover(1, 0) == 0);
+
 int main(int argc, char** argv) try
 {
     if (argc < 5 || argc > 6) {
@@ -282,6 +293,9 @@ int main(int argc, char** argv) try
     int devices = 0;
     const auto status = cudaGetDeviceCount(&devices);
     if (status == cudaErrorNoDevice || status == cudaErrorInsufficientDriver ||
+#if CUDART_VERSION >= 11010
+        status == cudaErrorStubLibrary ||
+#endif
         (status == cudaSuccess && !devices)) {
         return 77;
     }
@@ -354,8 +368,7 @@ int main(int argc, char** argv) try
         const double kernel = (samples[(repeats - 1) / 2] + samples[repeats / 2]) / 2.0;
         if (std::string(name) == "view") { view_ms = kernel; }
         const double extra = (setup - build_ms) + (scratch - scratch_ms) + codegen;
-        const double k = kernel < view_ms ?
-            std::max(1.0, std::floor(extra / (view_ms - kernel)) + 1) : 0;
+        const double k = crossover(extra, view_ms - kernel);
         std::cout << n << ',' << size << ',' << mode << ',' << option << ','
                   << name << ',' << setup << ',' << scratch << ',' << emit << ',' << codegen << ','
                   << first_ms << ',' << setup + scratch + codegen + first_ms << ','
