@@ -37,6 +37,9 @@ Abstract:
 #endif
 #include <limits.h>
 
+// Consecutive keys per thread for aligned, non-streaming batches.
+#define PH_ONLINE_JIT_CUDA_VECTOR_ITEMS 4
+
 namespace perfecthash::cuda {
 
 using DESCRIPTOR = PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR;
@@ -112,7 +115,7 @@ Launch(
 
 namespace detail {
 
-inline constexpr unsigned Items = 4;
+inline constexpr unsigned Items = PH_ONLINE_JIT_CUDA_VECTOR_ITEMS;
 
 // Keep native 32-bit input, exact run counts and parallel prefix distinct
 // from the public PH_ONLINE_JIT_CUDA_DOWNSIZE_* mode constants.
@@ -448,9 +451,8 @@ Probe(
 
     //
     // A vector needs just four keys. Striped loads need a complete block
-    // tile. The last striped block handles its partial tile one row at
-    // a time. Distribute a vector tail across the first threads of the
-    // grid, even for one-thread blocks.
+    // tile. Start both scalar tails at End with the same grid stride
+    // so the full-tile loop need not track the last block or row.
     //
     Base = Vector ? First * Items :
                     size_t(blockIdx.x) * blockDim.x * Items + threadIdx.x;
@@ -459,10 +461,7 @@ Probe(
             D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys,
             Vector);
     }
-    if (Vector) {
-        Base = End + First;
-    }
-    for (; Base < Count; Base += Vector ? Step : blockDim.x) {
+    for (Base = End + First; Base < Count; Base += Step) {
         ProbeTile<Shape, Smem, CheckMembership, 1>(
             D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys,
             false);

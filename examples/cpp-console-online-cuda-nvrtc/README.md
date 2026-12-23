@@ -430,7 +430,8 @@ Both CHM solvers support additional NVRTC modes.
   to 16 bytes and streaming is off, each thread handles four consecutive
   queries using 128-bit transfers.
   Streaming I/O and less-aligned slices use striped scalar transfers.
-  Tails use scalar I/O. In `smem` mode the runtime can stage several
+  Slot reuse analysis counts the last one to three queries separately
+  when they follow vector transfers. In `smem` mode the runtime can stage several
   CTAs per SM, limited by the occupancy of both lookup kernels.
   This example passes its thread count explicitly. Callers that omit
   it let `Prepare` choose a staged block size for the batch.
