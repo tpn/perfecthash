@@ -548,6 +548,7 @@ typedef struct _BATCH_PROBE {
     BOOLEAN Published;
     BOOLEAN HighDegree;
     BOOLEAN Asymmetric;
+    BOOLEAN Wide;
     BOOLEAN Fallback;
     PPERFECT_HASH_CONTEXT Retained;
     PPH_CU_DEVICE_CONTEXT Devices;
@@ -1314,9 +1315,15 @@ ResetWithBatchFault(
     if (Probe.Fault == ObserveHash) {
         PPH_CU_CANDIDATE Candidate;
 
-        if (Probe.HighDegree || Probe.Asymmetric) {
-            Runtime->ValidateBatch = TRUE;
+        //
+        // Replay rejected rows as well as winners through the single-seed
+        // CUDA kernels. Check the solver width before any output narrowing.
+        //
+
+        if (!Probe.HighDegree && IsUsingAssigned16(Graph) == Probe.Wide) {
+            return E_UNEXPECTED;
         }
+        Runtime->ValidateBatch = TRUE;
         Probe.Launch = Runtime->LaunchBatch;
         Runtime->LaunchBatch = LaunchBatchWithFault;
         Result = OriginalReset(Graph);
@@ -1645,6 +1652,16 @@ BatchSupport(
     return Cooperative ? S_OK : S_FALSE;
 }
 
+#define HASH_PAIR(Name) \
+    { PhOnlineJitHash##Name, PerfectHashHash##Name##FunctionId },
+static const struct {
+    PH_ONLINE_JIT_HASH_FUNCTION Jit;
+    PERFECT_HASH_HASH_FUNCTION_ID Id;
+} BatchHashes[] = {
+    PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(HASH_PAIR)
+};
+#undef HASH_PAIR
+
 //
 // Check device seed normalization with a single worker. The solver replays
 // the host Philox draw for every committed candidate, including rejections.
@@ -1653,18 +1670,12 @@ BatchSupport(
 static
 int
 CheckBatchHashes(
-    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    _In_ PH_ONLINE_JIT_CONTEXT *Online,
+    _In_ BOOLEAN Wide
     )
 {
-#define HASH_PAIR(Name) \
-    { PhOnlineJitHash##Name, PerfectHashHash##Name##FunctionId },
-    const struct {
-        PH_ONLINE_JIT_HASH_FUNCTION Jit;
-        PERFECT_HASH_HASH_FUNCTION_ID Id;
-    } Hashes[] = {
-        PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(HASH_PAIR)
-    };
-#undef HASH_PAIR
+    const uint32_t Flags = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
+        (Wide ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
     const uint32_t Modes[] = {
         0, PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
         PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE
@@ -1687,24 +1698,25 @@ CheckBatchHashes(
     }
     qsort(Keys, ARRAYSIZE(Keys), sizeof(Keys[0]), CompareTestKeys);
 
-    for (Index = 0; Index < ARRAYSIZE(Hashes); Index++) {
+    for (Index = 0; Index < ARRAYSIZE(BatchHashes); Index++) {
         for (Mode = 0; Mode < ARRAYSIZE(Modes); Mode++) {
             memset(&Probe, 0, sizeof(Probe));
             Probe.Fault = ObserveHash;
-            Probe.Hash = Hashes[Index].Id;
+            Probe.Hash = BatchHashes[Index].Id;
             Probe.Mode = Modes[Mode];
+            Probe.Wide = Wide;
             OriginalReset = GraphCuInterface.Reset;
             if (Support == S_OK) {
                 GraphCuInterface.Reset = ResetWithBatchFault;
             }
             Result = PhOnlineJitCreateTable32Ex(
-                Online, Hashes[Index].Jit, Keys, ARRAYSIZE(Keys),
-                PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE | Probe.Mode, &Table
+                Online, BatchHashes[Index].Jit, Keys, ARRAYSIZE(Keys),
+                Flags | Probe.Mode, &Table
             );
             GraphCuInterface.Reset = OriginalReset;
-            if (Result != S_OK || !Table ||
-                (Support == S_OK && !Probe.Fallback &&
-                 (!Probe.LaunchMask || !Probe.Published))) {
+            if (Result != S_OK || !Table || !Table->Table ||
+                (Support == S_OK &&
+                 (Probe.Fallback || !Probe.LaunchMask || !Probe.Published))) {
                 goto Error;
             }
             Result = PhOnlineJitIndex32Batch(Table, Keys, ARRAYSIZE(Keys),
@@ -1713,7 +1725,13 @@ CheckBatchHashes(
                 goto Error;
             }
             for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
-                if (Indexes[Offset] != Offset) {
+                ULONG Actual;
+
+                Result = Table->Table->Vtbl->Index(Table->Table,
+                                                   Keys[Offset],
+                                                   &Actual);
+                if (Result != S_OK || Actual != Offset ||
+                    Indexes[Offset] != Offset) {
                     goto Error;
                 }
             }
@@ -1721,13 +1739,23 @@ CheckBatchHashes(
             Table = NULL;
         }
     }
+    if (Support == S_OK) {
+        printf("CUDA %u-bit batch and scalar parity passed for %u hashes "
+               "across %u layouts.\n", Wide ? 32u : 16u,
+               (unsigned)ARRAYSIZE(BatchHashes), (unsigned)ARRAYSIZE(Modes));
+    } else {
+        fprintf(stderr, "Skipping %u-bit batch checks: "
+                        "cooperative launch unavailable or disabled.\n",
+                Wide ? 32u : 16u);
+    }
     return PhOnlineJitSetDeterministicRngSeed(Online, 0, 0) != S_OK;
 
 Error:
-    fprintf(stderr, "CUDA hash %u mode %u launch=%u winner=%u: 0x%08x\n",
-            (unsigned)Probe.Hash, (unsigned)Probe.Mode,
+    fprintf(stderr, "CUDA hash %u mode %u width %u launch=%u winner=%u "
+                    "fallback=%u: 0x%08x\n",
+            (unsigned)Probe.Hash, (unsigned)Probe.Mode, Wide ? 32u : 16u,
             (unsigned)Probe.LaunchMask, (unsigned)Probe.Published,
-            (unsigned)Result);
+            (unsigned)Probe.Fallback, (unsigned)Result);
     if (Table) {
         PhOnlineJitReleaseTable(Table);
     }
@@ -2222,6 +2250,95 @@ LoadUnderPressure(
 }
 
 //
+// Start both Pow2 layouts at 2^22 vertices. Exercise the sparse reset on
+// repeated GPU attempts, then repeat with the CPU oracle and full clears.
+//
+
+static
+int
+CheckSparsePow2(
+    _In_ PH_ONLINE_JIT_CONTEXT *Online
+    )
+{
+    const ULONG Count = 1u << 18;
+    ULONG Ordinal = Online->CuDeviceOrdinal;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
+    PPERFECT_HASH_TABLE Table = NULL;
+    PTABLE_INFO_ON_DISK Info;
+    PULONG Keys;
+    ULONG Mode;
+    ULONG Index;
+    ULONG Actual;
+    HRESULT Result;
+
+    Keys = (PULONG)malloc(Count * sizeof(*Keys));
+    if (!Keys) {
+        return 1;
+    }
+    for (Index = 0; Index < Count; Index++) {
+        Keys[Index] = Index + 1;
+    }
+
+    InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
+    Flags.UseFastRange = FALSE;
+    Params[2].Id = TableCreateParameterRngSeedId;
+    Params[2].AsULongLong = 70;
+    Params[4].Id = TableCreateParameterInitialNumberOfTableResizesId;
+    Params[4].AsULong = 3;
+    Params[5].Id = TableCreateParameterFixedAttemptsId;
+    Params[5].AsULong = 4;
+    Create.NumberOfElements = 6;
+
+    for (Mode = 0; Mode < 4; Mode++) {
+        Flags.UseBipartiteGraph = (Mode & 1u) != 0;
+        Flags.CompareGpuAndCpuGraphs = (Mode & 2u) != 0;
+        Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+            Online->Online,
+            PerfectHashChm02AlgorithmId,
+            PerfectHashHashMulshrolate4RXFunctionId,
+            PerfectHashAndMaskFunctionId,
+            sizeof(ULONG),
+            Count,
+            Keys,
+            NULL,
+            &Flags,
+            &Create,
+            1,
+            &Table
+        );
+        if (Result != S_OK || !Table || !Table->TableInfoOnDisk) {
+            goto Error;
+        }
+        Info = Table->TableInfoOnDisk;
+        if (Info->NumberOfTableElements.QuadPart != (1u << 22) ||
+            Info->NumberOfAttempts != 4 || Info->NumberOfSolutionsFound < 2 ||
+            Table->State.UsingBipartite != Flags.UseBipartiteGraph ||
+            Table->State.UsingFastRange) {
+            goto Error;
+        }
+        for (Index = 0; Index < Count; Index++) {
+            Result = Table->Vtbl->Index(Table, Keys[Index], &Actual);
+            if (Result != S_OK || Actual != Index) {
+                goto Error;
+            }
+        }
+        RELEASE(Table);
+    }
+
+    free(Keys);
+    return 0;
+
+Error:
+    fprintf(stderr, "Sparse CUDA Pow2 mode %u failed: 0x%08x\n",
+            (unsigned)Mode, (unsigned)Result);
+    RELEASE(Table);
+    free(Keys);
+    return 1;
+}
+
+//
 // The first solvable Philox subsequence for this sorted permutation is 51.
 // With coverage enabled, attempts use 23,25,... and the first winner is
 // attempt 15. The next winners are 46,48,49. Without coverage the stream
@@ -2257,6 +2374,7 @@ CheckSeedOrder(
     ULONG Offset;
     ULONG Value;
     ULONG Actual;
+    ULONG Wide;
     HRESULT Result;
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
@@ -2355,6 +2473,8 @@ CheckSeedOrder(
 
     Result = BatchSupport(Ordinal);
     if (Result == S_FALSE) {
+        fprintf(stderr, "Skipping high-degree and unequal-bank batches: "
+                        "cooperative launch unavailable or disabled.\n");
         return 0;
     }
     if (FAILED(Result)) {
@@ -2403,41 +2523,58 @@ CheckSeedOrder(
     RELEASE(Table);
 
     //
-    // Observe a real unequal-bank launch, with scalar replay of the
-    // screened rows.  A debug solve alone would bypass the batch path.
+    // Unequal banks use the raw solver interface. Require a real batch
+    // for each hash and compare every key against the scalar CPU index.
     //
 
     Params[6].Id = TableCreateParameterFastRangeBank1RatioId;
     Params[6].AsDouble = 0.5;
-    memset(&Probe, 0, sizeof(Probe));
-    Probe.Fault = ObserveHash;
-    Probe.Hash = PerfectHashHashMulshrolate4RXFunctionId;
-    Probe.Mode = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
-    Probe.Asymmetric = TRUE;
-    GraphCuInterface.Reset = ResetWithBatchFault;
-    Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
-        Online->Online,
-        PerfectHashChm02AlgorithmId,
-        Probe.Hash,
-        PerfectHashAndMaskFunctionId,
-        sizeof(ULONG),
-        ARRAYSIZE(Keys),
-        Keys,
-        NULL,
-        &Flags,
-        &Create,
-        1,
-        &Table
-    );
-    GraphCuInterface.Reset = OriginalReset;
-    if (Result != S_OK || !Table || !Table->State.UsingAsymmetricBipartite ||
-        (!Probe.Fallback && (!Probe.LaunchMask || !Probe.Published))) {
-        goto Error;
+    for (Index = 0; Index < ARRAYSIZE(BatchHashes); Index++) {
+        for (Wide = 0; Wide < 2; Wide++) {
+            Flags.DoNotTryUseHash16Impl = (Wide != 0);
+            memset(&Probe, 0, sizeof(Probe));
+            Probe.Fault = ObserveHash;
+            Probe.Hash = BatchHashes[Index].Id;
+            Probe.Mode = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+            Probe.Asymmetric = TRUE;
+            Probe.Wide = (Wide != 0);
+            GraphCuInterface.Reset = ResetWithBatchFault;
+            Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+                Online->Online,
+                PerfectHashChm02AlgorithmId,
+                Probe.Hash,
+                PerfectHashAndMaskFunctionId,
+                sizeof(ULONG),
+                ARRAYSIZE(Keys),
+                Keys,
+                NULL,
+                &Flags,
+                &Create,
+                1,
+                &Table
+            );
+            GraphCuInterface.Reset = OriginalReset;
+            if (Result != S_OK || !Table ||
+                !Table->State.UsingAsymmetricBipartite || Probe.Fallback ||
+                !Probe.LaunchMask || !Probe.Published) {
+                fprintf(stderr, "Unequal CUDA hash %u width %u launch=%u "
+                                "winner=%u fallback=%u\n",
+                        (unsigned)Probe.Hash, Wide ? 32u : 16u,
+                        (unsigned)Probe.LaunchMask, (unsigned)Probe.Published,
+                        (unsigned)Probe.Fallback);
+                goto Error;
+            }
+            for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
+                Result = Table->Vtbl->Index(Table, Keys[Offset], &Actual);
+                if (Result != S_OK || Actual != Offset) {
+                    goto Error;
+                }
+            }
+            RELEASE(Table);
+        }
     }
-    if (Probe.Fallback) {
-        fprintf(stderr, "Skipping asymmetric batch check: no scratch.\n");
-    }
-    RELEASE(Table);
+    printf("CUDA unequal-bank batch and scalar parity passed for %u hashes "
+           "at 16 and 32 bits.\n", (unsigned)ARRAYSIZE(BatchHashes));
     return 0;
 
 Error:
@@ -5477,10 +5614,16 @@ main(
     } else {
         ExitCode = CheckAssignmentFailures(Online, FALSE);
         if (ExitCode == 0) {
-            ExitCode = CheckBatchHashes(Online);
+            ExitCode = CheckBatchHashes(Online, FALSE);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckBatchHashes(Online, TRUE);
         }
         if (ExitCode == 0) {
             ExitCode = CheckSeedOrder(Online, FALSE);
+        }
+        if (ExitCode == 0) {
+            ExitCode = CheckSparsePow2(Online);
         }
         if (ExitCode == 0) {
             ExitCode = CheckWideBatch(Online);
