@@ -193,7 +193,7 @@ export default function TerminalSession({
 
       terminal = new Terminal({
         theme: terminalTheme,
-        fontFamily: "Comic Mono NF, monospace",
+        fontFamily: "Comic Mono, monospace",
         fontSize: 12,
         lineHeight: 1.3,
         scrollback: 10000,

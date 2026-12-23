@@ -24,7 +24,6 @@ PrepareMakefileMainMkFileChm01(
     PFILE_WORK_ITEM Item
     )
 {
-    BYTE Index;
     PCHAR Base;
     PCHAR Output;
     ULONG WaitResult;
@@ -85,6 +84,17 @@ PrepareMakefileMainMkFileChm01(
                          "-Wall"
                          "\n\n");
 
+    //
+    // Include every fragment for clean, even when regenerating a full
+    // project in place without the operations used by these programs.
+    //
+
+    OUTPUT_RAW("CLEAN_ONLY :=");
+    if (IsIndexOnly(Table)) {
+        OUTPUT_RAW(" Test_% BenchmarkFull_%");
+    }
+    OUTPUT_RAW("\n\n");
+
     OUTPUT_RAW("SUBMAKEFILES :=");
 
     //
@@ -102,7 +112,6 @@ PrepareMakefileMainMkFileChm01(
     OUTPUT_RAW(" \\\n\t");                                     \
     OUTPUT_UNICODE_STRING_FAST(&SubMakefilePath->FileName);
 
-    Index = 0;
     SUBMAKEFILE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_WRITE_SUBMAKEFILE);
 
     //

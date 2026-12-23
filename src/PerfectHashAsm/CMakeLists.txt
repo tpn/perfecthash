@@ -90,13 +90,6 @@ elseif (WIN32 AND ASM_LANGUAGE STREQUAL "ASM_NASM")
 endif()
 
 ################################################################################
-# Target
-################################################################################
-#use_props(${PROJECT_NAME} "${CMAKE_CONFIGURATION_TYPES}" "${DEFAULT_ASM_MASM_PROPS}")
-
-#set(ROOT_NAMESPACE PerfectHash)
-
-################################################################################
 # Compile definitions
 ################################################################################
 target_compile_definitions(

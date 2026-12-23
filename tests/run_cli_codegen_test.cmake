@@ -215,6 +215,104 @@ require_glob("${gen_dir}/*_Test.mk" "Test makefile fragment")
 require_glob("${gen_dir}/*_BenchmarkFull.mk" "BenchmarkFull makefile fragment")
 require_glob("${gen_dir}/*_BenchmarkIndex.mk" "BenchmarkIndex makefile fragment")
 
+# Check the embedded template even on hosts without GNU Make.
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E compare_files "${gen_dir}/Makefile"
+          "${CMAKE_CURRENT_LIST_DIR}/../src/CompiledPerfectHashTable/Makefile"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+
+if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
+  # Exercise the generated Makefile itself, independently of CMake's generator.
+  find_program(gnu_make NAMES gmake make REQUIRED)
+  find_program(archiver NAMES ar llvm-ar REQUIRED)
+  set(products lib${table_name}.so lib${table_name}.a BenchmarkIndex_${table_name})
+  set(full_products ${products} Test_${table_name} BenchmarkFull_${table_name})
+  set(make_command "${CMAKE_COMMAND}" -E env --unset=BUILD_DIR --unset=TARGET_DIR
+                   "${gnu_make}" -j2)
+
+  function(run_make directory)
+    execute_process(
+      COMMAND ${make_command} ${ARGN}
+      WORKING_DIRECTORY "${directory}"
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+  endfunction()
+
+  function(check_clean directory)
+    foreach(product IN LISTS full_products)
+      if(EXISTS "${directory}/${product}")
+        message(FATAL_ERROR "make clean left ${product}")
+      endif()
+    endforeach()
+    file(GLOB_RECURSE leftovers "${directory}/*.o" "${directory}/*.d")
+    if(leftovers)
+      message(FATAL_ERROR "make clean left ${leftovers}")
+    endif()
+  endfunction()
+
+  run_make("${gen_dir}")
+  foreach(product IN LISTS full_products)
+    require_file("${gen_dir}/${product}")
+  endforeach()
+  # Empty overrides must resolve to the same paths as the defaults.
+  run_make("${gen_dir}" -q BUILD_DIR= TARGET_DIR=)
+  set(library_path "${gen_dir}")
+  if(NOT "$ENV{LD_LIBRARY_PATH}" STREQUAL "")
+    string(APPEND library_path ":$ENV{LD_LIBRARY_PATH}")
+  endif()
+  execute_process(
+    COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${library_path}"
+            "./Test_${table_name}"
+    WORKING_DIRECTORY "${gen_dir}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+  # Overriding an internal variable must not redirect cleanup.
+  file(WRITE "${gen_dir}/unrelated.o" "")
+  run_make("${gen_dir}" clean objdir=.)
+  require_file("${gen_dir}/unrelated.o")
+  file(REMOVE "${gen_dir}/unrelated.o")
+  check_clean("${gen_dir}")
+
+  # Regenerate a full table in place as index-only without cleaning first.
+  # The two builds also exercise a shared output and intermediate directory.
+  set(regen_output "${test_output_native}/regenerate")
+  set(regen_dir "${regen_output}/${table_name}")
+  set(target_dir "${regen_dir}/build")
+  set(make_dirs BUILD_DIR=build TARGET_DIR=build)
+  file(MAKE_DIRECTORY "${regen_output}")
+  foreach(mode IN ITEMS "" "--IndexOnly")
+    execute_process(
+      COMMAND "${test_exe_native}" "${test_keys_native}" "${regen_output}"
+              ${args_list} --Quiet --InitialNumberOfTableResizes=2 ${mode}
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    run_make("${regen_dir}" ${make_dirs})
+    foreach(product IN LISTS products)
+      require_file("${target_dir}/${product}")
+    endforeach()
+    execute_process(
+      COMMAND "${archiver}" t "${target_dir}/lib${table_name}.a"
+      OUTPUT_VARIABLE members
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    if(mode STREQUAL "")
+      require_file("${target_dir}/Test_${table_name}")
+      require_file("${target_dir}/BenchmarkFull_${table_name}")
+      if(NOT members MATCHES "_TableValues[.]o")
+        message(FATAL_ERROR "Full archive is missing table values")
+      endif()
+    elseif(EXISTS "${target_dir}/Test_${table_name}" OR
+           EXISTS "${target_dir}/BenchmarkFull_${table_name}")
+      message(FATAL_ERROR "Index-only build retained full-mode executables")
+    elseif(members MATCHES "_TableValues[.]o")
+      message(FATAL_ERROR "Index-only archive retained table values")
+    endif()
+  endforeach()
+  run_make("${regen_dir}" ${make_dirs} clean)
+  check_clean("${target_dir}")
+endif()
+
 if(NOT CMAKE_HOST_WIN32)
   set(make_build_dir "${test_output_native}/_build_make")
   file(MAKE_DIRECTORY "${make_build_dir}")

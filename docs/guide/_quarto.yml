@@ -11,7 +11,7 @@ website:
   site-url: https://perfecthash.trent.me/
   repo-url: https://github.com/tpn/perfecthash
   issue-url: https://github.com/tpn/perfecthash/issues/new/choose
-  favicon: assets/favicon.ico
+  favicon: assets/favicon.svg
   page-navigation: true
   bread-crumbs: true
   search:
