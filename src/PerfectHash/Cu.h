@@ -1703,11 +1703,52 @@ HRESULT
     );
 typedef PERFECT_HASH_CUDA_ASSIGN *PPERFECT_HASH_CUDA_ASSIGN;
 
+//
+// Use CUDA atomic counter types on both sides of the module boundary.
+// The host descriptor allocation also owns the endpoint readback and
+// up to PH_ENDPOINT_L2_NUM_SETS counters immediately after the summary.
+// It survives any failure to drain the graph's stream.
+//
+
+typedef struct _CU_ENDPOINT_SUMMARY {
+    unsigned long long Concentration;
+    unsigned long long WindowLines;
+    unsigned long long WindowPages;
+    unsigned long long Misses;
+    unsigned int SameLine;
+    unsigned int SamePage;
+    unsigned int SameLargePage;
+    unsigned int UsedLines;
+} CU_ENDPOINT_SUMMARY;
+
+typedef struct _CU_ENDPOINT_STAGING {
+    ULONGLONG ScoredAttempt;
+    ULONG ScoredLines;
+    ULONG NeedsDtlb;
+    CU_ENDPOINT_SUMMARY Summary;
+} CU_ENDPOINT_STAGING, *PCU_ENDPOINT_STAGING;
+
+#define CU_ENDPOINT_STAGING_BYTES (sizeof(CU_ENDPOINT_STAGING) + \
+    PH_ENDPOINT_L2_NUM_SETS * sizeof(unsigned int))
+
+#define CU_ENDPOINT_HOST(Graph) \
+    ((PCU_ENDPOINT_STAGING)((Graph)->CuDeviceGraphStaging + 1))
+
 typedef enum _CU_COVERAGE_OPERATION {
     CuCoveragePrepare,
     CuCoverageUpload,
     CuCoverageCalculate,
-    CuCoverageCopy
+    CuCoverageCopy,
+
+    //
+    // Reserve a separate operation range for hosts that provide
+    // endpoint staging after the graph descriptor. A host with a
+    // descriptor alone must never address that storage.
+    //
+
+    CuCoverageScoreEndpoints = 0x100,
+    CuCoverageCompleteEndpoints,
+    CuCoverageFinishDtlb
 } CU_COVERAGE_OPERATION;
 
 //
@@ -1766,6 +1807,12 @@ HRESULT
     _In_ CU_COVERAGE_OPERATION Operation
     );
 typedef PERFECT_HASH_CUDA_COVERAGE *PPERFECT_HASH_CUDA_COVERAGE;
+
+HRESULT
+GraphCuScoreEndpoints(
+    _Inout_ struct _GRAPH *Graph,
+    _In_ CU_COVERAGE_OPERATION Operation
+    );
 
 VOID
 STDAPICALLTYPE

@@ -362,7 +362,7 @@ typedef struct _PH_CU_BUFFER {
 
 typedef struct _PH_CU_HOST_ARRAYS {
     PALLOCATOR Allocator;
-    PVOID Addresses[7];
+    PVOID Addresses[8];
 } PH_CU_HOST_ARRAYS, *PPH_CU_HOST_ARRAYS;
 
 //

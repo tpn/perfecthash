@@ -4407,6 +4407,7 @@ typedef enum _SOLVER_REUSE_ACTION {
     FailOutputLateFence,
     FailOutputEventSync,
     FailStagedWait,
+    FailSubsetWait,
     SolutionTarget,
     InvalidDevice,
     InvalidLaunch,
@@ -4439,6 +4440,7 @@ typedef enum _SOLVER_REUSE_ACTION {
 typedef struct _TRANSFER_PROBE {
     PPERFECT_HASH_TABLE Table;
     PCU_MEMCPY_DEVICE_TO_HOST_ASYNC Copy;
+    PCU_MEMCPY_HOST_TO_DEVICE_ASYNC Upload;
     PCU_STREAM_SYNCHRONIZE Wait;
     PCU_STREAM_QUERY Query;
     PCU_STREAM_DESTROY Destroy;
@@ -4512,7 +4514,8 @@ CheckOutputRelease(
 {
     PPH_CU_DEVICE_CONTEXT Device = Transfer.Device;
 
-    if (Transfer.Action == FailStagedWait) {
+    if (Transfer.Action == FailStagedWait ||
+        Transfer.Action == FailSubsetWait) {
         Transfer.Released = (Transfer.Drained && Stream == Transfer.Stream &&
                              !Device->PendingHost[0].Allocator);
         return Transfer.Destroy(Stream);
@@ -4650,7 +4653,8 @@ CheckOutputQuery(
 {
     CU_RESULT Status;
 
-    if (Transfer.UseEvent || Transfer.Action == FailStagedWait) {
+    if (Transfer.UseEvent || Transfer.Action == FailStagedWait ||
+        Transfer.Action == FailSubsetWait) {
         return CUDA_ERROR_NOT_READY;
     }
     Status = Transfer.Query(Stream);
@@ -4774,20 +4778,21 @@ FailStreamSync(
         Transfer.Drained = (CU_SUCCEEDED(Status) && Stream == Transfer.Stream);
         return Status;
     }
-    if (Transfer.Action == FailStagedWait) {
+    if (Transfer.Action == FailStagedWait ||
+        Transfer.Action == FailSubsetWait) {
         PPH_CU_HOST_ARRAYS Host = &Transfer.Device->PendingHost[0];
         CU_RESULT Status;
         ULONG Index;
 
         //
-        // Refuse the copy wait, recovery and graph rundown. The next
-        // wait is in device rundown, after graph destruction.
+        // Deny completion until graph rundown has passed ownership
+        // of the transfer buffer to the device.
         //
 
         if (Stream != Transfer.Stream) {
             Transfer.Injected = FALSE;
         }
-        if (++Transfer.Waits <= 3) {
+        if (!Host->Allocator) {
             return CUDA_ERROR_INVALID_VALUE;
         }
         for (Index = 0; Index < ARRAYSIZE(Host->Addresses); Index++) {
@@ -4826,6 +4831,37 @@ FailStreamSync(
     }
     Transfer.Drained = TRUE;
     return CUDA_SUCCESS;
+}
+
+static
+CU_RESULT
+FailSubsetUploadWait(
+    _In_ CU_DEVICE_POINTER Destination,
+    _In_reads_bytes_(Bytes) PVOID Source,
+    _In_ SIZE_T Bytes,
+    _In_opt_ CU_STREAM Stream
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Transfer.Table->Context;
+    PGRAPH Graph = Context->GpuGraphs ? Context->GpuGraphs[0] : NULL;
+    PCU Cu = Context->Cu;
+    CU_RESULT Status;
+
+    Status = Transfer.Upload(Destination, Source, Bytes, Stream);
+    if (CU_SUCCEEDED(Status) && Graph &&
+        Destination == (CU_DEVICE_POINTER)Graph->EndpointSubsetEdges &&
+        Source == Graph->EndpointLocalityScratch) {
+        Transfer.Injected = TRUE;
+        Transfer.Output = Source;
+        Transfer.Owner = Graph->Allocator;
+        Transfer.Device = Graph->CuSolveContext->DeviceContext;
+        Transfer.Stream = Stream;
+        Cu->MemcpyHtoDAsync = Transfer.Upload;
+        Cu->StreamDestroy = CheckOutputRelease;
+        Cu->StreamQuery = CheckOutputQuery;
+        Cu->StreamSynchronize = FailStreamSync;
+    }
+    return Status;
 }
 
 static
@@ -5001,6 +5037,9 @@ CheckSolverReuse(
         { 1, 0, SolveNormally },
         { 1, 0, FailSync },
         { 1, 0, SolveNormally },
+        { 1, 3, SolveNormally },
+        { 1, 3, FailSubsetWait },
+        { 1, 0, SolveNormally },
     };
     ULONG Values[] = { 0, 1, 2 };
     ULONG Cycle[] = { 0, 1, 2, 3, 4 };
@@ -5038,7 +5077,7 @@ CheckSolverReuse(
     PPERFECT_HASH_CONTEXT Context = NULL;
     PERFECT_HASH_KEYS_LOAD_FLAGS Load = { 0 };
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[8] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
     InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
@@ -5090,7 +5129,8 @@ CheckSolverReuse(
     OriginalCreateInstance = Context->Vtbl->CreateInstance;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
         Action = Cases[Index].Action;
-        if ((Mixed && !Cases[Index].CoverageKeys) ||
+        if ((Mixed && (!Cases[Index].CoverageKeys ||
+                       Action == FailSubsetWait)) ||
             (!Mixed && (Action == TwoGpuWorkers || Action == OneGpuWorker))) {
             continue;
         }
@@ -5100,7 +5140,8 @@ CheckSolverReuse(
                              Action == FailOutputLateFence ||
                              Action == FailOutputEventSync);
         OutputWait = (Action == FailOutputSync || Action == FailOutputQuery ||
-                      Action == FailStagedWait || Transfer.UseEvent);
+                      Action == FailStagedWait || Action == FailSubsetWait ||
+                      Transfer.UseEvent);
         if (Debug && (Action == FailOutputCopy || OutputWait)) {
             continue;
         }
@@ -5187,7 +5228,15 @@ CheckSolverReuse(
                    Online->CuDeviceOrdinal);
         Create.NumberOfElements = (Flags.FindBestGraph ? 7 :
                                    Cases[Index].Budget ? 5 : 4);
-        if (LegacyImpl) {
+        if (Action == FailSubsetWait) {
+            Create.NumberOfElements = 8;
+            Params[6].AsBestCoverageType =
+                BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId;
+            Params[7].Id = TableCreateParameterKeysSubsetId;
+            Params[7].AsKeysSubset.Values = Values;
+            Params[7].AsKeysSubset.NumberOfValues = ARRAYSIZE(Values);
+            Params[7].AsKeysSubset.ValueSizeInBytes = sizeof(ULONG);
+        } else if (LegacyImpl) {
             Create.NumberOfElements = 5;
             Params[4].Id = TableCreateParameterGraphImplId;
             Params[4].AsULong = (Action == ParanoidImpl1 ? 1 : 2);
@@ -5273,6 +5322,7 @@ CheckSolverReuse(
             Transfer.Fence = Cu->EventSynchronize;
             Transfer.Poll = Cu->EventQuery;
             Transfer.Copy = Cu->MemcpyDtoHAsync;
+            Transfer.Upload = Cu->MemcpyHtoDAsync;
             Transfer.Free = Cu->MemFree;
             Transfer.ExpectedFrees = 0;
             Transfer.CompletedFrees = 0;
@@ -5282,6 +5332,8 @@ CheckSolverReuse(
                 Context->InputHandle = NULL;
 #endif
                 Context->Cu->StreamSynchronize = FailStreamSync;
+            } else if (Action == FailSubsetWait) {
+                Cu->MemcpyHtoDAsync = FailSubsetUploadWait;
             } else {
                 Context->Cu->MemcpyDtoHAsync = FailWinnerCopy;
             }
@@ -5337,6 +5389,7 @@ CheckSolverReuse(
             Cu->EventSynchronize = Transfer.Fence;
             Cu->EventQuery = Transfer.Poll;
             Cu->MemcpyDtoHAsync = Transfer.Copy;
+            Cu->MemcpyHtoDAsync = Transfer.Upload;
             Cu->MemFree = Transfer.Free;
             RELEASE(Cu);
             Transfer.Table = NULL;

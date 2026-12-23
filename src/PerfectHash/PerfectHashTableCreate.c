@@ -1787,11 +1787,6 @@ Return Value:
                 Context->BestCoverageType)) {
             PKEYS_SUBSET Subset = Context->KeysSubset;
 
-            if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
-                Result = PH_E_NOT_IMPLEMENTED;
-                goto Error;
-            }
-
             //
             // Endpoint scoring uses the subset stream directly. Keep the
             // assigned-coverage path intact for materialized winners. Two

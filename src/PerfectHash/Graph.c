@@ -1103,6 +1103,20 @@ Return Value:
 
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
+#ifdef PH_USE_CUDA
+    } else if (IsCuGraph(Graph) && FindBestMemoryCoverage(Context) &&
+               DoesBestCoverageTypeRequireHostVertexPairs(
+                   Context->BestCoverageType
+               ) && !EventEnabledGraphFoundEvent()) {
+        Result = GraphCuScoreEndpoints(Graph, CuCoverageScoreEndpoints);
+        if (FAILED(Result)) {
+            return Result;
+        }
+        if (IsUsingAssigned16(Graph)) {
+            return GraphRegisterSolved16Core(Graph, NewGraphPointer, TRUE);
+        }
+        return GraphRegisterSolvedCore(Graph, NewGraphPointer, TRUE);
+#endif
     } else if (!IsCuGraph(Graph) && FindBestMemoryCoverage(Context) &&
                DoesBestCoverageTypeRequireHostVertexPairs(
                    Context->BestCoverageType

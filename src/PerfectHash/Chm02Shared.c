@@ -267,6 +267,35 @@ WaitForChm02WinnerStream(
     }
 
     //
+    // Only the final winner needs an unranked DTLB replay. Preserve
+    // that result in its saved best-graph record as well as the table.
+    //
+
+    if (SUCCEEDED(Result) && Graph->Info->EndpointLocalityScratchSizeInBytes &&
+        CU_ENDPOINT_HOST(Graph)->NeedsDtlb) {
+        LONG Count = Graph->Context->NewBestGraphCount;
+        PBEST_GRAPH_INFO Winner = Count > 0 && Count <= MAX_BEST_GRAPH_INFO ?
+            &Graph->Context->BestGraphInfo[Count - 1] : NULL;
+        ULONGLONG Misses;
+
+        Result = Cu->AssignedCoverage(Graph, CuCoverageFinishDtlb);
+        if (SUCCEEDED(Result)) {
+            Misses = CU_ENDPOINT_HOST(Graph)->Summary.Misses;
+            if (IsUsingAssigned16(Graph)) {
+                Graph->Assigned16MemoryCoverage.SimulatedDtlbMisses = Misses;
+                if (Winner) {
+                    Winner->Coverage16.SimulatedDtlbMisses = Misses;
+                }
+            } else {
+                Graph->AssignedMemoryCoverage.SimulatedDtlbMisses = Misses;
+                if (Winner) {
+                    Winner->Coverage.SimulatedDtlbMisses = Misses;
+                }
+            }
+        }
+    }
+
+    //
     // Even a failed submit can leave a transfer in flight. If recovery
     // fails too, keep the unpublished mapping through pool rundown.
     //
@@ -323,8 +352,16 @@ MaterializeChm02Winner(
         if (Chm02NeedsHostAssigned(Graph) != (Graph->Assigned != NULL)) {
             return PH_E_INVARIANT_CHECK_FAILED;
         }
-    } else if (Retain && !Graph->Assigned) {
-        return PH_E_INVARIANT_CHECK_FAILED;
+    } else {
+        if (Retain && !Graph->Assigned) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        //
+        // A CPU worker in a mixed pool defers the unranked page metrics
+        // until selection, just as in a standalone Chm01 search.
+        //
+
+        GraphCompleteEndpointPageCoverage(Graph);
     }
 
     if (Retain) {
@@ -1808,6 +1845,20 @@ Return Value:
 
     if (Context->Table->State.UsingAsymmetricBipartite) {
         PCSTR Name = "GraphCuSupportsAsymmetricBipartite";
+
+#ifdef PH_WINDOWS
+        if (!GetProcAddress(Cu->PerfectHashCudaModule, Name)) {
+#else
+        if (!dlsym(Cu->PerfectHashCudaModule, Name)) {
+            (VOID)dlerror();
+#endif
+            return PH_E_NOT_IMPLEMENTED;
+        }
+    }
+
+    if (FindBestMemoryCoverage(Context) &&
+        DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType)) {
+        PCSTR Name = "GraphCuSupportsEndpointCoverage";
 
 #ifdef PH_WINDOWS
         if (!GetProcAddress(Cu->PerfectHashCudaModule, Name)) {

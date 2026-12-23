@@ -259,7 +259,8 @@ ReleaseGraphCuHostArrays(
         PPV(&Coverage->NumberOfAssignedPerPage),
         PPV(&Coverage->NumberOfAssignedPerCacheLine),
         PPV(&Coverage->NumberOfAssignedPerLargePage),
-        PPV(&Coverage->SubsetHitsPerGpuSector)
+        PPV(&Coverage->SubsetHitsPerGpuSector),
+        PPV(&Graph->EndpointLocalityScratch)
     };
 
     //
@@ -286,6 +287,7 @@ ReleaseGraphCuHostArrays(
         }
     }
 
+    Graph->EndpointSubsetEdges = NULL;
     Graph->Vertices3 = NULL;
     Graph->VertexPairs = NULL;
     Graph->Flags.IsInfoLoaded = FALSE;
@@ -649,6 +651,104 @@ GraphCuVertexBytes(
     );
 }
 
+//
+// Keep the probe order, including duplicates. The immutable edge map lives
+// beyond both peeling frontiers. A probe absent from the table has no edge.
+// For that case stage the probe pairs with the current seeds on each draw.
+// The registration bounds need the same distinct counts in either case.
+//
+
+static
+HRESULT
+GraphCuPrepareEndpointSubset(
+    _Inout_ PGRAPH Graph
+    )
+{
+    PALLOCATOR Allocator = Graph->Allocator;
+    PKEYS_SUBSET Subset = Graph->Context->KeysSubset;
+    PCU Cu = Graph->Context->Cu;
+    ULONG Count = Subset->NumberOfValues;
+    PULONG Keys = (PULONG)Graph->HostKeys;
+    ULONG Index;
+    ULONG Low;
+    ULONG High;
+    ULONG Middle;
+    ULONG Key;
+    ULONG Bit;
+    PULONG Map;
+    PULONG Seen;
+    CU_RESULT Result;
+    BOOLEAN Missing = FALSE;
+    SIZE_T Words = ((SIZE_T)Graph->NumberOfKeys + 31) / 32;
+
+    Words = max(Words, (SIZE_T)Count);
+    if (Words > SIZE_MAX / sizeof(ULONG) ||
+        Count > SIZE_MAX / sizeof(ULONG) - Words) {
+        return E_OUTOFMEMORY;
+    }
+    Map = Allocator->Vtbl->AlignedMalloc(Allocator,
+                                         (Words + Count) * sizeof(ULONG),
+                                         YMMWORD_ALIGNMENT);
+    if (!Map) {
+        return E_OUTOFMEMORY;
+    }
+    //
+    // Retain the transfer source through rundown if the stream fails.
+    //
+
+    Graph->EndpointLocalityScratch = Map;
+    Seen = Map + Count;
+    memset(Seen, 0, Words * sizeof(ULONG));
+    for (Index = 0; Index < Count; Index++) {
+        Key = Subset->Values[Index];
+        Low = 0;
+        High = Graph->NumberOfKeys;
+        while (Low < High) {
+            Middle = Low + ((High - Low) >> 1);
+            if (Keys[Middle] < Key) {
+                Low = Middle + 1;
+            } else {
+                High = Middle;
+            }
+        }
+        if (Low < Graph->NumberOfKeys && Keys[Low] == Key) {
+            Map[Index] = Low;
+            Bit = 1u << (Low & 31u);
+            if (!(Seen[Low >> 5] & Bit)) {
+                Seen[Low >> 5] |= Bit;
+                Graph->DistinctSubsetEdges++;
+                Graph->MaximumDistinctProbes++;
+            }
+        } else {
+            Missing = TRUE;
+            if (!Index || Key != Subset->Values[Index - 1]) {
+                Graph->MaximumDistinctProbes++;
+            }
+        }
+    }
+
+    Graph->EndpointSubsetEdges = (PULONG)(
+        (PBYTE)Graph->CuVertexLocks + CU_COVERAGE_SCRATCH_BYTES(Graph->Info)
+    );
+    if (Missing) {
+        return S_OK;
+    }
+
+    Result = Cu->MemcpyHtoDAsync((CU_DEVICE_POINTER)Graph->EndpointSubsetEdges,
+                                 Map,
+                                 (SIZE_T)Count * sizeof(ULONG),
+                                 Graph->CuSolveContext->Stream);
+    if (CU_SUCCEEDED(Result)) {
+        Result = Cu->StreamSynchronize(Graph->CuSolveContext->Stream);
+    }
+    if (CU_FAILED(Result)) {
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+    Allocator->Vtbl->AlignedFreePointer(Allocator,
+                                        &Graph->EndpointLocalityScratch);
+    return S_OK;
+}
+
 GRAPH_LOAD_INFO GraphCuLoadInfo;
 
 _Use_decl_annotations_
@@ -690,6 +790,7 @@ Return Value:
     HRESULT Result;
     PVOID Allocation;
     BOOLEAN WantAssigned16;
+    ULONGLONG ScratchBytes;
     CU_RESULT CuResult;
     PGRAPH SpareGraph = NULL;
     PGRAPH DeviceGraph;
@@ -896,7 +997,8 @@ Return Value:
         Graph->CuDeviceGraphStaging = (PGRAPH)(
             Allocator->Vtbl->AlignedMalloc(
                 Allocator,
-                sizeof(*Graph->CuDeviceGraphStaging),
+                sizeof(*Graph->CuDeviceGraphStaging) +
+                    CU_ENDPOINT_STAGING_BYTES,
                 YMMWORD_ALIGNMENT
             )
         );
@@ -941,7 +1043,31 @@ Return Value:
     ALLOC_DEVICE_BYTES(CuDeviceVertices3, GraphCuVertexBytes(Info));
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertexPairs, VertexPairs);
     ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
-    ALLOC_DEVICE_BYTES(CuVertexLocks, CU_COVERAGE_SCRATCH_BYTES(Info));
+    CU_ENDPOINT_HOST(Graph)->ScoredAttempt = 0;
+    CU_ENDPOINT_HOST(Graph)->NeedsDtlb = FALSE;
+    ScratchBytes = CU_COVERAGE_SCRATCH_BYTES(Info);
+    if (Graph->EndpointLocalityScratch) {
+        Allocator->Vtbl->AlignedFreePointer(Allocator,
+                                            &Graph->EndpointLocalityScratch);
+    }
+    Graph->EndpointSubsetEdges = NULL;
+    Graph->DistinctSubsetEdges = 0;
+    Graph->MaximumDistinctProbes = 0;
+    if (Info->EndpointLocalityScratchSizeInBytes && Context->KeysSubset) {
+        ScratchBytes += (ULONGLONG)Context->KeysSubset->NumberOfValues *
+                        sizeof(VERTEX_PAIR);
+    }
+    if (ScratchBytes > SIZE_MAX) {
+        Result = E_OUTOFMEMORY;
+        goto Error;
+    }
+    ALLOC_DEVICE_BYTES(CuVertexLocks, ScratchBytes);
+    if (Info->EndpointLocalityScratchSizeInBytes && Context->KeysSubset) {
+        Result = GraphCuPrepareEndpointSubset(Graph);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
     ALLOC_PURE_DEVICE_ARRAY(CuEdgeLocks, CuEdgeLocks);
 
 #undef ALLOC_DEVICE_BYTES
@@ -1226,10 +1352,10 @@ End:
 // pass reached a solve-wide cap or needs a resize.
 //
 
-_Use_decl_annotations_
+static
 HRESULT
-ReserveChm02Attempt(
-    PGRAPH Graph
+TryReserveChm02Attempt(
+    _Inout_ PGRAPH Graph
     )
 {
     LONGLONG Attempts;
@@ -1306,6 +1432,35 @@ ReserveChm02Attempt(
             return S_OK;
         }
     }
+}
+
+_Use_decl_annotations_
+HRESULT
+ReserveChm02Attempt(
+    PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    HRESULT Result;
+
+    if (!GraphHasSolutionLimit(Context)) {
+        return TryReserveChm02Attempt(Graph);
+    }
+
+    //
+    // Chm02 reserves directly from Attempts. Close admission when GraphSolve
+    // counts the limiting solution, before the winner finishes assignment.
+    //
+
+    EnterCriticalSection(&Context->SolveLimitCriticalSection);
+    if (PhLoadSolverCounter(&Context->FinishedCount) >=
+        Context->TargetNumberOfSolutions) {
+        Result = PH_S_GRAPH_SOLVING_STOPPED;
+    } else {
+        Result = TryReserveChm02Attempt(Graph);
+    }
+    LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+    return Result;
 }
 
 //
@@ -1552,14 +1707,14 @@ PrepareChm02Candidates(
     }
 
     //
-    // Widen only after sustained failures at this size. A full 64-row
-    // replacement uses at most 16 MiB of vertex scratch per device.
-    // Keep the original ramp, budgets and device order. Older CUDA
-    // libraries continue to receive only V1 packets.
+    // Widen long searches at this size. Ranked searches keep their
+    // paired Philox subsequences and consume solutions in attempt order.
+    // A full 64-row replacement uses at most 16 MiB per device.
     //
 
     if (First > PH_CU_WIDEN_AFTER_ATTEMPTS && Runtime->LaunchWideBatch &&
-        FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) &&
+        (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
+         FindBestMemoryCoverage(Context)) &&
         IsGraphFastRange(Graph) &&
         Graph->NumberOfVertices <= PH_CU_MAX_WIDE_VERTICES) {
         Width = PH_CU_MAX_WIDE_CANDIDATES;
@@ -2897,6 +3052,13 @@ GraphCuAssign(
                                  Start,
                                  End,
                                  &Graph->CuAssignElapsedMicroseconds);
+
+    if (Graph->Info->EndpointLocalityScratchSizeInBytes) {
+        Result = GraphCuScoreEndpoints(Graph, CuCoverageCompleteEndpoints);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
 
     if (USES_CU_COVERAGE(Graph)) {
         Result = Cu->AssignedCoverage(Graph, CuCoverageCalculate);
