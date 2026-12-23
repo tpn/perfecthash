@@ -698,7 +698,7 @@ GraphCuPrepareEndpointSubset(
 
     Graph->EndpointLocalityScratch = Map;
     Seen = Map + Count;
-    ZeroInline(Seen, Words * sizeof(ULONG));
+    memset(Seen, 0, Words * sizeof(ULONG));
     for (Index = 0; Index < Count; Index++) {
         Key = Subset->Values[Index];
         Low = 0;
@@ -997,7 +997,8 @@ Return Value:
         Graph->CuDeviceGraphStaging = (PGRAPH)(
             Allocator->Vtbl->AlignedMalloc(
                 Allocator,
-                sizeof(*Graph->CuDeviceGraphStaging),
+                sizeof(*Graph->CuDeviceGraphStaging) +
+                    CU_ENDPOINT_STAGING_BYTES,
                 YMMWORD_ALIGNMENT
             )
         );
@@ -1042,6 +1043,8 @@ Return Value:
     ALLOC_DEVICE_BYTES(CuDeviceVertices3, GraphCuVertexBytes(Info));
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertexPairs, VertexPairs);
     ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
+    CU_ENDPOINT_HOST(Graph)->ScoredAttempt = 0;
+    CU_ENDPOINT_HOST(Graph)->NeedsDtlb = FALSE;
     ScratchBytes = CU_COVERAGE_SCRATCH_BYTES(Info);
     if (Graph->EndpointLocalityScratch) {
         Allocator->Vtbl->AlignedFreePointer(Allocator,

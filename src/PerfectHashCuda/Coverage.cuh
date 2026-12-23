@@ -461,23 +461,12 @@ typedef struct _ENDPOINT_STREAM {
     }
 } ENDPOINT_STREAM;
 
-typedef struct _ENDPOINT_SUMMARY {
-    unsigned long long Concentration;
-    unsigned long long WindowLines;
-    unsigned long long WindowPages;
-    unsigned long long Misses;
-    uint32_t SameLine;
-    uint32_t SamePage;
-    uint32_t SameLargePage;
-    uint32_t UsedLines;
-} ENDPOINT_SUMMARY;
-
 __global__
 void
 GraphCuEndpointHitsKernel(
     _In_ ENDPOINT_STREAM Input,
     _Inout_ uint32_t *Hits,
-    _Inout_ ENDPOINT_SUMMARY *Summary
+    _Inout_ CU_ENDPOINT_SUMMARY *Summary
     )
 {
     const uint32_t Index = blockIdx.x * blockDim.x + threadIdx.x;
@@ -521,7 +510,7 @@ GraphCuEndpointFoldKernel(
     _In_reads_(Lines) const uint32_t *Hits,
     _In_ uint32_t Lines,
     _Inout_opt_ uint32_t *Sets,
-    _Inout_ ENDPOINT_SUMMARY *Summary
+    _Inout_ CU_ENDPOINT_SUMMARY *Summary
     )
 {
     const uint32_t Line = blockIdx.x * blockDim.x + threadIdx.x;
@@ -555,7 +544,7 @@ GraphCuEndpointWindowsKernel(
     _In_ ENDPOINT_STREAM Input,
     _In_ uint32_t Size,
     _In_ uint32_t Step,
-    _Inout_ ENDPOINT_SUMMARY *Summary
+    _Inout_ CU_ENDPOINT_SUMMARY *Summary
     )
 {
     using SORT = cub::BlockRadixSort<uint32_t, PH_ENDPOINT_WINDOW_MAX_KEYS, 2>;
@@ -609,7 +598,7 @@ void
 GraphCuEndpointDtlbKernel(
     _In_ ENDPOINT_STREAM Input,
     _In_ uint32_t Capacity,
-    _Inout_ ENDPOINT_SUMMARY *Summary
+    _Inout_ CU_ENDPOINT_SUMMARY *Summary
     )
 {
     constexpr uint32_t Stripes = MAX_BEST_COVERAGE_DTLB_ENTRIES / 32;

@@ -70,6 +70,7 @@ static ULONG Limit;
 static ULONG DtlbEntries = 16;
 static ULONGLONG Misses;
 static BOOLEAN Mixed;
+static BOOLEAN CpuWinner;
 static volatile LONG AssignmentPhase;
 static BOOLEAN HideWide;
 static BOOLEAN CanBatch;
@@ -114,6 +115,9 @@ ObserveReset(
     PPH_CU_RUNTIME_CONTEXT Runtime = Graph->Context->CuRuntimeContext;
     PPH_CU_LAUNCH_BATCH Launch = Runtime->LaunchWideBatch;
 
+    if (CpuWinner) {
+        return PH_S_GRAPH_SOLVING_STOPPED;
+    }
     if (HideWide) {
         Runtime->LaunchWideBatch = NULL;
     }
@@ -205,10 +209,14 @@ ObserveSolve(
     HRESULT Result;
     PDRAW Draw;
     SIZE_T Bytes;
+    BOOLEAN DeviceGraph = Gpu && !CpuWinner;
 
     if (Draws >= Limit || Graph->Attempt != Draws + 1 ||
-        IsCuGraph(Graph) != Gpu || !FindBestMemoryCoverage(Context) ||
-        (Gpu && !Graph->CuDeviceVertexPairs)) {
+        IsCuGraph(Graph) != DeviceGraph || !FindBestMemoryCoverage(Context) ||
+        (DeviceGraph && !Graph->CuDeviceVertexPairs) ||
+        (Gpu && CpuWinner &&
+         (Context->AlgorithmId != PerfectHashChm02AlgorithmId ||
+          Context->NumberOfCpuThreads != 1 || Context->CuConcurrency != 1))) {
         return E_UNEXPECTED;
     }
 
@@ -330,7 +338,7 @@ Search(
         &Load,
         &Flags,
         &Create,
-        Mixed ? 2 : 1,
+        Gpu && (Mixed || CpuWinner) ? 2 : 1,
         Table
     );
     if (Result != S_OK || !*Table || !(*Table)->TableInfoOnDisk) {
@@ -354,7 +362,7 @@ Search(
         (*Table)->State.UsingFastRange != Test->FastRange ||
         (*Table)->State.UsingAsymmetricBipartite !=
             (Test->FirstBank != Test->SecondBank) ||
-        (Gpu && !Assignments) ||
+        (Gpu && (CpuWinner ? Assignments != 0 : Assignments == 0)) ||
         ((Fixed || !Target) && Draws != Limit) ||
         (Target && !Fixed && Info->NumberOfSolutionsFound != Target) ||
         (Target && Fixed && Info->NumberOfSolutionsFound <= Target)) {
@@ -373,7 +381,8 @@ Search(
         (!Widest || (Widest > PH_CU_MAX_CANDIDATES) == HideWide)) {
         return FALSE;
     }
-    if (Gpu && Assignments != (ULONG)Reference[Draws - 1].NewBest) {
+    if (Gpu && !CpuWinner &&
+        Assignments != (ULONG)Reference[Draws - 1].NewBest) {
         fprintf(stderr, "Expected %u promotions, got %u assignments\n",
                 (unsigned)Reference[Draws - 1].NewBest, (unsigned)Assignments);
         return FALSE;
@@ -423,6 +432,9 @@ SameWinner(
     CHECK(EndpointReadConcentration);
     CHECK(SimulatedDtlbMisses);
     Misses = *FIELD(Cuda, SimulatedDtlbMisses);
+    if (CpuWinner && (!Misses || !*FIELD(Cuda, WindowedEndpointPages))) {
+        return FALSE;
+    }
 #undef CHECK
 #undef FIELD
     return TRUE;
@@ -482,7 +494,8 @@ Replay(
 static
 BOOLEAN
 CheckDtlbStripes(
-    _In_ PPERFECT_HASH_ONLINE Online
+    _In_ PPERFECT_HASH_ONLINE Online,
+    _In_ BOOLEAN CanMix
     )
 {
     const ULONG Capacities[] = { 32, 33, 64 };
@@ -505,6 +518,22 @@ CheckDtlbStripes(
         Previous = Misses;
     }
     DtlbEntries = 16;
+    if (CanMix) {
+        BOOLEAN Passed;
+
+        //
+        // Retire the GPU before its first reservation. Both CPU workers
+        // use PairedSeeds. Ranking on concentration leaves both page
+        // metrics for winner materialization, checked by SameWinner.
+        //
+
+        CpuWinner = TRUE;
+        Passed = Replay(Online, &Test,
+                        BestCoverageTypeHighestEndpointReadConcentrationId,
+                        FALSE, 1);
+        CpuWinner = FALSE;
+        return Passed;
+    }
     return TRUE;
 }
 
@@ -534,6 +563,8 @@ RunTests(
     ULONG Type;
     ULONG Fixed;
     const char *Cap = getenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY");
+    BOOLEAN CanMix = (GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS) > 1 &&
+                      (!Cap || strtoull(Cap, NULL, 10) != 1));
 
     for (Index = 0; Index < ARRAYSIZE(Keys); Index++) {
         Keys[Index] = (Index + 1) * 100003u;
@@ -560,11 +591,11 @@ RunTests(
                 }
                 if (Table) {
                     Table->Vtbl->Release(Table);
+                    Table = NULL;
                 }
             }
         }
-        if (Passed && GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS) > 1 &&
-            (!Cap || strtoull(Cap, NULL, 10) != 1)) {
+        if (Passed && CanMix) {
             Mixed = TRUE;
             GraphInterface.Reset = ReserveDuringAssign;
             Passed = Search(Online, &Cases[0], BestCoverageTypeHighestRankId,
@@ -573,6 +604,7 @@ RunTests(
             Mixed = FALSE;
             if (Table) {
                 Table->Vtbl->Release(Table);
+                Table = NULL;
             }
         }
         if (!Passed || LimitsOnly) {
@@ -594,7 +626,7 @@ RunTests(
             }
         }
     }
-    if (!CheckDtlbStripes(Online)) {
+    if (!CheckDtlbStripes(Online, CanMix)) {
         return FALSE;
     }
     if (WindowsOnly) {

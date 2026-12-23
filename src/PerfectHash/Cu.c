@@ -248,6 +248,57 @@ VerifyMemoryCoverage16Invariants(
     _In_ PASSIGNED16_MEMORY_COVERAGE Coverage
     );
 
+//
+// Evaluate the floating-point terms in the same C build and in the same
+// set order as Graph.c. A parallel reduction can change exact ties.
+//
+
+static
+VOID
+GraphCuScoreHardwareLocality(
+    _Inout_ PGRAPH Graph,
+    _In_ PCU_ENDPOINT_STAGING Host
+    )
+{
+    ULONG Lines = Host->ScoredLines;
+    ULONG Active = min(Lines, PH_ENDPOINT_L2_NUM_SETS);
+    ULONG Base = Lines / PH_ENDPOINT_L2_NUM_SETS;
+    ULONG Extra = Lines % PH_ENDPOINT_L2_NUM_SETS;
+    PKEYS_SUBSET Subset = Graph->Context->KeysSubset;
+    ULONG Count = Subset ? Subset->NumberOfValues : Graph->NumberOfKeys;
+    const unsigned int *Sets = (const unsigned int *)(Host + 1);
+    DOUBLE Accesses = 2.0 * Count;
+    DOUBLE Inverse = 1.0 / Lines;
+    DOUBLE Mean = IsUsingAssigned16(Graph) ?
+        Graph->Assigned16MemoryCoverage.WindowedEndpointCacheLines :
+        Graph->AssignedMemoryCoverage.WindowedEndpointCacheLines;
+    DOUBLE Reuse = 2.0 * min(Count, PH_ENDPOINT_WINDOW_MAX_KEYS) - Mean;
+    DOUBLE ChiSquare = 0.0;
+    DOUBLE Penalty;
+    DOUBLE Score;
+    ULONG Index;
+
+    for (Index = 0; Index < Active; Index++) {
+        DOUBLE Expected = Accesses * (Base + (Index < Extra)) * Inverse;
+        DOUBLE Diff = Sets[Index] - Expected;
+
+        ChiSquare += (Diff * Diff) / Expected;
+    }
+    ChiSquare /= Active;
+    Penalty = ChiSquare > PH_ENDPOINT_L2_CHISQ_THRESHOLD ?
+              PH_ENDPOINT_L2_CHISQ_PENALTY_WEIGHT *
+              (ChiSquare - PH_ENDPOINT_L2_CHISQ_THRESHOLD) : 0.0;
+    Score = PH_ENDPOINT_SCORE_SAME_LINE_WEIGHT * Host->Summary.SameLine +
+            PH_ENDPOINT_SCORE_WINDOW_REUSE_WEIGHT * Reuse +
+            PH_ENDPOINT_SCORE_EMPTY_LINE_WEIGHT *
+            (Lines - Host->Summary.UsedLines) - Penalty;
+    if (IsUsingAssigned16(Graph)) {
+        Graph->Assigned16MemoryCoverage.HardwareLocalityScore = Score;
+    } else {
+        Graph->AssignedMemoryCoverage.HardwareLocalityScore = Score;
+    }
+}
+
 _Use_decl_annotations_
 HRESULT
 GraphCuScoreEndpoints(
@@ -259,15 +310,19 @@ GraphCuScoreEndpoints(
     PPERFECT_HASH_TABLE Table = Graph->Context->Table;
     PKEYS_SUBSET Subset = Graph->Context->KeysSubset;
     PVERTEX_PAIR Pairs = (PVERTEX_PAIR)Graph->EndpointLocalityScratch;
+    PCU_ENDPOINT_STAGING Host = CU_ENDPOINT_HOST(Graph);
     ULONG Index;
     CU_RESULT Result;
+    HRESULT Status;
 
     //
     // A subset containing foreign keys requires hashing the probe stream
-    // with the current seeds. No graph data leaves the device.
+    // with the current seeds. Assignment preserves the uploaded pairs,
+    // so a promotion can reuse them. A traced draw can go straight to
+    // assignment without a preceding score.
     //
 
-    if (Pairs) {
+    if (Pairs && Host->ScoredAttempt != Graph->Attempt) {
         for (Index = 0; Index < Subset->NumberOfValues; Index++) {
             ULONG Key = Subset->Values[Index];
 
@@ -299,7 +354,17 @@ GraphCuScoreEndpoints(
             return PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
     }
-    return Cu->AssignedCoverage(Graph, Operation);
+    Status = Cu->AssignedCoverage(Graph, Operation);
+    if (FAILED(Status)) {
+        return Status;
+    }
+    if (Operation == CuCoverageScoreEndpoints) {
+        Host->ScoredAttempt = Graph->Attempt;
+    }
+    if (Host->ScoredLines) {
+        GraphCuScoreHardwareLocality(Graph, Host);
+    }
+    return Status;
 }
 
 //

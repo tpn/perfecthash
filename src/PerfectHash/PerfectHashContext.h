@@ -565,7 +565,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     // generate a fixed number of solutions, use TargetNumberOfSolutions.
     //
     // FixedAttempts takes precedence over the solution count for
-    // ranked Chm01 searches. Unranked searches honor both limits.
+    // ranked searches. Unranked searches honor both limits.
     //
 
     ULONG MinAttempts;

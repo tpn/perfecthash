@@ -126,7 +126,9 @@ comparisons, line-window tie breaks and the limits of these models.
 After peeling, Chm02 scores the selected predicate from device vertex
 pairs. One block sorts up to 512 line indices per window. The same sort
 gives distinct line and page counts. A single warp maintains the ordered
-DTLB model when the table exceeds its capacity. For the hardware score,
+DTLB model when the table exceeds its capacity. A DTLB search runs that
+replay during ranking. Other endpoint searches defer it to the selected
+winner unless tracing needs all metrics. For the hardware score,
 the host evaluates the floating-point penalty in set order from at most
 2,048 counters. The solver transfers summaries during ranking and runs
 assignment and full coverage on promotions. Tracing can also require
