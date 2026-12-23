@@ -37,3 +37,5 @@ if __name__ == "__main__":
         check(path, 128, 1, 1)
         check(path, 128, 4, 1, "--stream-io")
         check(path, 131, 2, 2)  # Three scalar probes after one vector warp.
+        check(path, 768, 12, 3, "--stream-io")
+        check(path, 1409, 21, 6, "--stream-io")

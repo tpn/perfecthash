@@ -954,15 +954,19 @@ tile_reuse_stats analyze_slot_reuse_for_tile(std::vector<std::uint64_t> const& k
                                              std::size_t block_threads,
                                              std::size_t group_threads,
                                              std::size_t items_per_thread,
-                                             bool vector_io)
+                                             bool aot_scalar_tail,
+                                             bool streaming)
 {
   tile_reuse_stats stats;
   if (keys.empty() || block_threads == 0 || group_threads == 0 || items_per_thread == 0) {
     return stats;
   }
 
-  // AOT handles the last one to three keys in a separate scalar pass.
-  auto const full_end = vector_io ? keys.size() - keys.size() % items_per_thread : keys.size();
+  // Streaming AOT needs a full striped block tile. Vector loads need only
+  // one lane's worth of keys. Both process the remainder one row at a time.
+  auto const vector_io = aot_scalar_tail && !streaming;
+  auto const tile = streaming ? block_threads * items_per_thread : items_per_thread;
+  auto const full_end = aot_scalar_tail ? keys.size() - keys.size() % tile : keys.size();
   std::vector<std::uint32_t> requests;
   requests.reserve(group_threads * items_per_thread * 2u);
 
@@ -4277,12 +4281,12 @@ benchmark_result run_benchmark(options const& opts)
 
   if (opts.analyze_slot_reuse) {
     auto const table_hash = static_cast<PH_ONLINE_JIT_HASH_FUNCTION>(cpu_table_info.HashFunctionId);
-    // The example allocates both arrays with the CUDA driver. Older AOT
-    // headers and streaming loads retain the striped tile layout.
+    // The example uses aligned driver allocations. Older AOT headers
+    // keep the partial tile in the same striped block.
 #ifdef PH_ONLINE_JIT_CUDA_VECTOR_ITEMS
-    bool const vector_io = result.mode == compile_mode::aot && !opts.stream_io;
+    bool const aot_scalar_tail = result.mode == compile_mode::aot;
 #else
-    bool const vector_io = false;
+    bool const aot_scalar_tail = false;
 #endif
     auto const warp_stats =
       analyze_slot_reuse_for_tile(probe_keys,
@@ -4293,7 +4297,8 @@ benchmark_result run_benchmark(options const& opts)
                                   static_cast<std::size_t>(opts.threads),
                                   32u,
                                   static_cast<std::size_t>(opts.items_per_thread),
-                                  vector_io);
+                                  aot_scalar_tail,
+                                  opts.stream_io);
     auto const block_stats =
       analyze_slot_reuse_for_tile(probe_keys,
                                   table_hash,
@@ -4303,7 +4308,8 @@ benchmark_result run_benchmark(options const& opts)
                                   static_cast<std::size_t>(opts.threads),
                                   static_cast<std::size_t>(opts.threads),
                                   static_cast<std::size_t>(opts.items_per_thread),
-                                  vector_io);
+                                  aot_scalar_tail,
+                                  opts.stream_io);
     result.slot_reuse_analyzed = true;
     result.warp_unique_requests_avg = warp_stats.unique_requests_avg;
     result.warp_duplicate_ratio = warp_stats.duplicate_ratio;
