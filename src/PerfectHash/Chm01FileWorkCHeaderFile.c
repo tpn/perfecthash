@@ -302,8 +302,6 @@ SaveCHeaderFileChm01(
     PPERFECT_HASH_PATH Path;
     PPERFECT_HASH_TABLE Table;
     PTABLE_INFO_ON_DISK TableInfo;
-    ULONGLONG NumberOfElements;
-    ULONGLONG TotalNumberOfElements;
 
     //
     // Initialize aliases.
@@ -315,9 +313,7 @@ SaveCHeaderFileChm01(
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfo = Table->TableInfoOnDisk;
-    TotalNumberOfElements = TableInfo->NumberOfTableElements.QuadPart;
-    NumberOfElements = TotalNumberOfElements >> 1;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     Graph = (PGRAPH)Context->SolvedContext;
     NumberOfSeeds = Graph->NumberOfSeeds;
     Source = Graph->Assigned;
@@ -435,13 +431,23 @@ SaveCHeaderFileChm01(
     }
 
     //
-    // Write masks.
+    // Write masks and FastRange bank sizes.
     //
 
     OUTPUT_RAW("\n#define ");
     OUTPUT_STRING(Upper);
     OUTPUT_RAW("_HASH_MASK 0x");
     OUTPUT_HEX_RAW(TableInfo->HashMask);
+    if (TableInfo->Flags.UsingFastRange) {
+        OUTPUT_RAW("\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_BANK1_ELEMENTS 0x");
+        OUTPUT_HEX_RAW(TableInfo->Bank1Elements);
+        OUTPUT_RAW("\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_BANK2_ELEMENTS 0x");
+        OUTPUT_HEX_RAW(TableInfo->Bank2Elements);
+    }
     OUTPUT_RAW("\n#define ");
     OUTPUT_STRING(Upper);
     OUTPUT_RAW("_INDEX_MASK 0x");

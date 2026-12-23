@@ -27,13 +27,13 @@ SaveCppHeaderOnlyTestFileChm01(
     PCHAR Output;
     PCSTRING Name;
     PPERFECT_HASH_FILE File;
-    PPERFECT_HASH_TABLE Table;
+    PTABLE_INFO_ON_DISK TableInfo;
 
     //
     // Initialize aliases.
     //
 
-    Table = Context->Table;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     File = *Item->FilePointer;
     Name = &GetActivePath(File)->TableNameA;
 
@@ -60,7 +60,27 @@ SaveCppHeaderOnlyTestFileChm01(
     OUTPUT_RAW("        std::cout << \"unsupported\" << std::endl;\n");
     OUTPUT_RAW("        return 0;\n");
     OUTPUT_RAW("    }\n");
-    if (Table->State.UsingFastRange != FALSE) {
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
+        OUTPUT_RAW("    static_assert(bank2_base + bank2_elements == "
+                   "number_of_table_elements);\n");
+        OUTPUT_RAW("    std::vector<std::uint32_t> batch(number_of_keys);\n");
+        OUTPUT_RAW("    for (auto n : {0u, 1u, 31u, 32u, 33u, 64u}) {\n"
+                   "        if (n >= keys.size()) {\n"
+                   "            continue;\n"
+                   "        }\n"
+                   "        batch[n] = 0xffffffffu;\n"
+                   "        index_batch(keys.data(), n, batch.data());\n"
+                   "        if (batch[n] != 0xffffffffu) {\n"
+                   "            return 1;\n"
+                   "        }\n"
+                   "        for (unsigned i = 0; i < n; ++i) {\n"
+                   "            if (batch[i] != index(keys[i])) {\n"
+                   "                return 1;\n"
+                   "            }\n"
+                   "        }\n"
+                   "    }\n"
+                   "    index_batch(keys.data(), keys.size(), "
+                   "batch.data());\n");
         OUTPUT_RAW("    std::vector<std::uint8_t> seen(number_of_keys, 0);\n");
     } else {
         OUTPUT_RAW("    std::vector<std::uint8_t> seen(\n");
@@ -69,6 +89,16 @@ SaveCppHeaderOnlyTestFileChm01(
     OUTPUT_RAW("    std::size_t count = 0;\n");
     OUTPUT_RAW("    for (auto key : keys) {\n");
     OUTPUT_RAW("        const auto idx = index(key);\n");
+    if (TableInfo->Flags.UsingFastRange) {
+        OUTPUT_RAW("        if (batch[count] != idx) {\n"
+                   "            return 1;\n"
+                   "        }\n");
+    }
+    if (TableInfo->Flags.UsingAsymmetricBipartite) {
+        OUTPUT_RAW("        if (idx != count) {\n"
+                   "            return 1;\n"
+                   "        }\n");
+    }
     OUTPUT_RAW("        const auto pos = static_cast<std::size_t>(idx);\n");
     OUTPUT_RAW("        if (pos >= seen.size()) {\n");
     OUTPUT_RAW("            return 1;\n");

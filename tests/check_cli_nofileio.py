@@ -115,11 +115,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise AssertionError(f"{name} changed the cached size")
 
     # Custom banks cannot be recovered from a single cached size. Neither
-    # binary output nor a rejected source emitter may clobber that cache.
+    # binary output nor source generation may clobber that cache.
     solve(create, path, root / "unequal", "--BinaryOnly",
           "--FastRangeBank1Ratio=0.5")
-    solve(create, path, root / "reject-codegen", "--FastRangeBank2Ratio=2.5",
-          expected_error=0xE0040230)
+    solve(create, path, root / "codegen", "--FastRangeBank2Ratio=2.5")
     if cache_bytes(sidecar) != expected_bytes:
         raise AssertionError("Custom banks overwrote the symmetric size cache")
 

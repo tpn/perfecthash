@@ -504,8 +504,8 @@ Table Create Flags:
         skew by default. Above 32 KiB in the first bank, skew places the
         second bank at byte offset 2112 modulo 4096. Plain --UseFastRange
         keeps its symmetric dimensions unless skew is requested. Use only
-        one skew flag. Unequal banks require --NoFileIo or --BinaryOnly.
-        JIT and source generation for unequal banks are unavailable.
+        one skew flag. C, C++, Rust, CUDA, Python and RawDog JIT support
+        unequal banks. SystemVerilog emits an unsupported stub.
 
         Explicit sizes, active presets and skew bypass the single-count
         size cache. CUDA attempt shards use the 4 KiB preset limits so

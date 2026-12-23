@@ -66,13 +66,13 @@ SaveCppHeaderOnlyFileChm01(
     File = *Item->FilePointer;
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
-    TableInfo = Table->TableInfoOnDisk;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     TotalNumberOfElements = TableInfo->NumberOfTableElements.QuadPart;
     Graph = (PGRAPH)Context->SolvedContext;
     NumberOfSeeds = Graph->NumberOfSeeds;
     Seeds = &Graph->FirstSeed;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
-    UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
+    UsingAssigned16 = (TableInfo->Flags.UsingAssigned16 != FALSE);
     Supported = (
         Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)
@@ -91,6 +91,15 @@ SaveCppHeaderOnlyFileChm01(
     OUTPUT_RAW("#include <cstdint>\n");
     OUTPUT_RAW("#include <cstddef>\n");
     OUTPUT_RAW("#include <stdexcept>\n");
+    if (TableInfo->Flags.UsingFastRange) {
+        OUTPUT_RAW("#if defined(_MSC_VER) && !defined(__clang__)\n"
+                   "#if defined(_M_X64) || defined(_M_IX86)\n"
+                   "#include <xmmintrin.h>\n"
+                   "#elif defined(_M_ARM64)\n"
+                   "#include <intrin.h>\n"
+                   "#endif\n"
+                   "#endif\n");
+    }
     if (KeysWereDownsized(Keys)) {
         //
         // Note: real MSVC cl.exe does not define __BMI2__; its /arch:AVX2
@@ -143,6 +152,16 @@ SaveCppHeaderOnlyFileChm01(
     OUTPUT_INT((ULONG)TotalNumberOfElements);
     OUTPUT_RAW("u;\n\n");
 
+    if (TableInfo->Flags.UsingFastRange) {
+        OUTPUT_RAW("static constexpr std::uint32_t bank1_elements = ");
+        OUTPUT_INT(TableInfo->Bank1Elements);
+        OUTPUT_RAW("u;\n");
+        OUTPUT_RAW("static constexpr std::uint32_t bank2_elements = ");
+        OUTPUT_INT(TableInfo->Bank2Elements);
+        OUTPUT_RAW("u;\n");
+        OUTPUT_RAW("static constexpr std::size_t bank2_base = "
+                   "static_cast<std::size_t>(bank1_elements);\n\n");
+    }
     OUTPUT_RAW("inline constexpr std::uint32_t hash_mask = ");
     OUTPUT_HEX(TableInfo->HashMask);
     OUTPUT_RAW("u;\n");
@@ -435,52 +454,74 @@ SaveCppHeaderOnlyFileChm01(
     OUTPUT_RAW("    return (value >> shift) | (value << (32u - shift));\n");
     OUTPUT_RAW("}\n\n");
 
-    OUTPUT_RAW("inline std::uint32_t index_from_downsized(key_type downsized) {\n");
-    OUTPUT_RAW("    if constexpr (kSupported) {\n");
-    if (Table->State.UsingFastRange != FALSE) {
-        OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
+    if (TableInfo->Flags.UsingFastRange) {
+        OUTPUT_RAW("struct vertex_pair { std::uint32_t v1, v2; };\n\n");
+        OUTPUT_RAW("constexpr vertex_pair compute_vertices("
+                   "key_type downsized) noexcept {\n"
+                   "    const auto d32 = "
+                   "static_cast<std::uint32_t>(downsized);\n");
         if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-            OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte1);\n");
-            OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte2);\n");
+            OUTPUT_RAW("    const std::uint32_t u1 = "
+                       "rotr32(d32 * seed1, seed3_byte1);\n");
+            OUTPUT_RAW("    const std::uint32_t u2 = "
+                       "rotr32(d32 * seed2, seed3_byte2);\n");
         } else if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-            OUTPUT_RAW("        const std::uint32_t u1 = d32 * seed1;\n");
-            OUTPUT_RAW("        const std::uint32_t u2 = d32 * seed2;\n");
+            OUTPUT_RAW("    const std::uint32_t u1 = d32 * seed1;\n");
+            OUTPUT_RAW("    const std::uint32_t u2 = d32 * seed2;\n");
         } else if (Table->HashFunctionId == PerfectHashHashMulshrolate2RXFunctionId) {
-            OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2);\n");
-            OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte3);\n");
+            OUTPUT_RAW("    const std::uint32_t u1 = "
+                       "rotr32(d32 * seed1, seed3_byte2);\n");
+            OUTPUT_RAW("    const std::uint32_t u2 = "
+                       "rotr32(d32 * seed2, seed3_byte3);\n");
         } else if (Table->HashFunctionId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
-            OUTPUT_RAW("        const std::uint32_t u1 = (d32 ^ (d32 >> (seed3_byte2 & 31u))) * seed1;\n");
-            OUTPUT_RAW("        const std::uint32_t u2 = (d32 ^ (d32 >> (seed3_byte3 & 31u))) * seed2;\n");
+            OUTPUT_RAW("    const std::uint32_t u1 = "
+                       "(d32 ^ (d32 >> (seed3_byte2 & 31u))) * seed1;\n");
+            OUTPUT_RAW("    const std::uint32_t u2 = "
+                       "(d32 ^ (d32 >> (seed3_byte3 & 31u))) * seed2;\n");
         } else if (Table->HashFunctionId ==
                    PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
-            OUTPUT_RAW("        const std::uint32_t p1 = d32 * seed1;\n");
-            OUTPUT_RAW("        const std::uint32_t p2 = d32 * seed2;\n");
-            OUTPUT_RAW("        const std::uint32_t u1 = (p1 ^ (p1 >> (seed3_byte2 & 31u))) * seed4;\n");
-            OUTPUT_RAW("        const std::uint32_t u2 = (p2 ^ (p2 >> (seed3_byte3 & 31u))) * seed5;\n");
+            OUTPUT_RAW("    const std::uint32_t p1 = d32 * seed1;\n");
+            OUTPUT_RAW("    const std::uint32_t p2 = d32 * seed2;\n");
+            OUTPUT_RAW("    const std::uint32_t u1 = "
+                       "(p1 ^ (p1 >> (seed3_byte2 & 31u))) * seed4;\n");
+            OUTPUT_RAW("    const std::uint32_t u2 = "
+                       "(p2 ^ (p2 >> (seed3_byte3 & 31u))) * seed5;\n");
         } else {
-            OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte2) * seed4;\n");
-            OUTPUT_RAW("        const std::uint32_t u2 = rotr32(d32 * seed2, seed3_byte3) * seed5;\n");
+            OUTPUT_RAW("    const std::uint32_t u1 = "
+                       "rotr32(d32 * seed1, seed3_byte2) * seed4;\n");
+            OUTPUT_RAW("    const std::uint32_t u2 = "
+                       "rotr32(d32 * seed2, seed3_byte3) * seed5;\n");
         }
-        OUTPUT_RAW("        constexpr std::size_t bank2_base =\n"
-                   "            static_cast<std::size_t>(hash_mask);\n");
-        OUTPUT_RAW("        const std::uint32_t v1 =\n"
-                   "            static_cast<std::uint32_t>(\n"
-                   "                (static_cast<std::uint64_t>(u1) *\n"
-                   "                 static_cast<std::uint64_t>(hash_mask))"
-                   " >> 32u);\n");
-        OUTPUT_RAW("        const std::uint32_t v2 =\n"
-                   "            static_cast<std::uint32_t>(\n"
-                   "                (static_cast<std::uint64_t>(u2) *\n"
-                   "                 static_cast<std::uint64_t>(hash_mask))"
-                   " >> 32u);\n");
-        OUTPUT_RAW("        const std::uint32_t value_high =\n"
-                   "            static_cast<std::uint32_t>(\n"
-                   "                table_data[bank2_base + v2]);\n");
-        OUTPUT_RAW("        const std::uint32_t value_low =\n"
-                   "            static_cast<std::uint32_t>(table_data[v1]);\n");
-        OUTPUT_RAW("        return static_cast<std::uint32_t>(\n"
-                   "            (value_low + value_high) & index_mask);\n");
-    } else if (Table->State.UsingBipartite != FALSE) {
+        OUTPUT_RAW("    const std::uint32_t v1 =\n"
+                   "        static_cast<std::uint32_t>(\n"
+                   "            (static_cast<std::uint64_t>(u1) * "
+                   "bank1_elements) >> 32u);\n");
+        OUTPUT_RAW("    const std::uint32_t v2 =\n"
+                   "        static_cast<std::uint32_t>(\n"
+                   "            (static_cast<std::uint64_t>(u2) * "
+                   "bank2_elements) >> 32u);\n");
+        OUTPUT_RAW("    return {v1, v2};\n"
+                   "}\n\n");
+        OUTPUT_RAW("inline std::uint32_t index_from_vertices("
+                   "vertex_pair vertices) noexcept {\n"
+                   "    const auto [v1, v2] = vertices;\n");
+        OUTPUT_RAW("    const std::uint32_t value_high =\n"
+                   "        static_cast<std::uint32_t>(\n"
+                   "            table_data[bank2_base + v2]);\n");
+        OUTPUT_RAW("    const std::uint32_t value_low =\n"
+                   "        static_cast<std::uint32_t>(table_data[v1]);\n");
+        OUTPUT_RAW("    return static_cast<std::uint32_t>(\n"
+                   "        (value_low + value_high) & index_mask);\n");
+        OUTPUT_RAW("}\n\n");
+    }
+
+    OUTPUT_RAW("inline std::uint32_t index_from_downsized("
+               "key_type downsized) {\n");
+    OUTPUT_RAW("    if constexpr (kSupported) {\n");
+    if (TableInfo->Flags.UsingFastRange) {
+        OUTPUT_RAW("        return index_from_vertices("
+                   "compute_vertices(downsized));\n");
+    } else if (TableInfo->Flags.UsingBipartite != FALSE) {
         OUTPUT_RAW("        constexpr std::size_t bank2_base =\n"
                    "            static_cast<std::size_t>(hash_mask) + 1u;\n");
         if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
@@ -670,6 +711,59 @@ SaveCppHeaderOnlyFileChm01(
     OUTPUT_RAW("    throw std::logic_error("
                "\"Unsupported hash/mask combination\");\n");
     OUTPUT_RAW("}\n\n");
+
+    if (TableInfo->Flags.UsingFastRange) {
+        //
+        // Compute each pair once, including any key projection. Keep the
+        // pending vertices in a ring so the cold load can overlap the next
+        // 32 lookups without prefetching the cache-resident first bank.
+        //
+
+        OUTPUT_RAW("inline void index_batch(const original_key_type *input,\n"
+                   "                        std::size_t count,\n"
+                   "                        std::uint32_t *output) {\n"
+                   "    if constexpr (kSupported && "
+                   "bank1_elements < bank2_elements &&\n"
+                   "                  bank2_elements * sizeof(table_data[0])"
+                   " >= (2u << 20)) {\n"
+                   "        constexpr std::size_t distance = 32;\n"
+                   "        std::array<vertex_pair, distance> pending{};\n"
+                   "        for (std::size_t i = 0; i < count; ++i) {\n"
+                   "            const auto next = compute_vertices("
+                   "downsize_key(input[i]));\n"
+                   "            const auto *cold = "
+                   "&table_data[bank2_base + next.v2];\n"
+                   "#if defined(__GNUC__) || defined(__clang__)\n"
+                   "            __builtin_prefetch(cold, 0, 3);\n"
+                   "#elif defined(_MSC_VER) && "
+                   "(defined(_M_X64) || defined(_M_IX86))\n"
+                   "            _mm_prefetch(reinterpret_cast<const char *>"
+                   "(cold), _MM_HINT_T0);\n"
+                   "#elif defined(_MSC_VER) && defined(_M_ARM64)\n"
+                   "            __prefetch(cold);\n"
+                   "#else\n"
+                   "            (void)cold;\n"
+                   "#endif\n"
+                   "            auto &slot = pending[i % distance];\n"
+                   "            if (i >= distance) {\n"
+                   "                output[i - distance] = "
+                   "index_from_vertices(slot);\n"
+                   "            }\n"
+                   "            slot = next;\n"
+                   "        }\n"
+                   "        const auto tail = "
+                   "count > distance ? count - distance : 0;\n"
+                   "        for (auto i = tail; i < count; ++i) {\n"
+                   "            output[i] = index_from_vertices("
+                   "pending[i % distance]);\n"
+                   "        }\n"
+                   "    } else {\n"
+                   "        for (std::size_t i = 0; i < count; ++i) {\n"
+                   "            output[i] = index(input[i]);\n"
+                   "        }\n"
+                   "    }\n"
+                   "}\n\n");
+    }
 
     if (KeysWereDownsized(Keys)) {
         OUTPUT_RAW("namespace isa_portable {\n");

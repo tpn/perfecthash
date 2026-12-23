@@ -152,7 +152,6 @@ Return Value:
     Rtl = Context->Rtl;
     Info = (PGRAPH_INFO)Context->AlgorithmContext;
     Table = Context->Table;
-    TableInfo = Table->TableInfoOnDisk;
     Keys = Table->Keys;
 
     ASSERT(!NoFileIo(Table));
@@ -385,6 +384,7 @@ Return Value:
             }
         }
 
+        TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
         NumberOfResizeEvents = (ULONG)Context->NumberOfTableResizeEvents;
         NumberOfTableElements.QuadPart = (
             TableInfo->NumberOfTableElements.QuadPart
@@ -408,8 +408,8 @@ Return Value:
 
             case EofInitTypeAssignedSize:
                 EndOfFile.QuadPart = (
-                    Table->TableInfoOnDisk->NumberOfTableElements.QuadPart *
-                    Table->TableInfoOnDisk->AssignedElementSizeInBytes
+                    TableInfo->NumberOfTableElements.QuadPart *
+                    TableInfo->AssignedElementSizeInBytes
                 );
                 break;
 

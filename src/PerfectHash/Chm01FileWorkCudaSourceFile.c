@@ -143,7 +143,7 @@ SaveCudaSourceFileChm01(
     NumberOfSeeds = Graph->NumberOfSeeds;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
     UsingAssigned16 = (
-        Table->State.UsingAssigned16 != FALSE ||
+        TableInfo->Flags.UsingAssigned16 != FALSE ||
         TableInfo->AssignedElementSizeInBytes == sizeof(USHORT)
     );
     Supported = (
@@ -209,6 +209,23 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("inline constexpr std::uint32_t hash_mask = ");
     OUTPUT_HEX(TableInfo->HashMask);
     OUTPUT_RAW("u;\n");
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
+        //
+        // The compiled C header can precede the CUDA library in the
+        // same translation unit.  Preserve its table-specific aliases.
+        //
+
+        OUTPUT_RAW("#pragma push_macro(\"BANK1_ELEMENTS\")\n"
+                   "#pragma push_macro(\"BANK2_ELEMENTS\")\n"
+                   "#undef BANK1_ELEMENTS\n"
+                   "#undef BANK2_ELEMENTS\n");
+        OUTPUT_RAW("inline constexpr std::uint32_t BANK1_ELEMENTS = ");
+        OUTPUT_INT(TableInfo->Bank1Elements);
+        OUTPUT_RAW("u;\n");
+        OUTPUT_RAW("inline constexpr std::uint32_t BANK2_ELEMENTS = ");
+        OUTPUT_INT(TableInfo->Bank2Elements);
+        OUTPUT_RAW("u;\n");
+    }
     OUTPUT_RAW("inline constexpr std::uint32_t index_mask = ");
     OUTPUT_HEX(TableInfo->IndexMask);
     OUTPUT_RAW("u;\n");
@@ -502,7 +519,7 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("    if constexpr (kSupported) {\n");
     OUTPUT_RAW("        const key_type downsized = "
                "downsize_key(static_cast<std::uint64_t>(key));\n");
-    if (Table->State.UsingFastRange != FALSE) {
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
         OUTPUT_RAW("        const std::uint32_t d32 = static_cast<std::uint32_t>(downsized);\n");
         if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             OUTPUT_RAW("        const std::uint32_t u1 = rotr32(d32 * seed1, seed3_byte1);\n");
@@ -534,17 +551,21 @@ SaveCudaSourceFileChm01(
 
         OUTPUT_RAW("#if defined(__CUDA_ARCH__)\n");
         OUTPUT_RAW("        const std::uint32_t v1 = "
-                   "__umulhi(u1, hash_mask);\n");
+                   "__umulhi(u1, BANK1_ELEMENTS);\n");
         OUTPUT_RAW("        const std::uint32_t v2 = "
-                   "hash_mask + __umulhi(u2, hash_mask);\n");
+                   "BANK1_ELEMENTS + __umulhi(u2, BANK2_ELEMENTS);\n");
         OUTPUT_RAW("#else\n");
-        OUTPUT_RAW("        const std::uint32_t v1 = static_cast<std::uint32_t>("
-                   "(static_cast<std::uint64_t>(u1) * static_cast<std::uint64_t>(hash_mask)) >> 32u);\n");
-        OUTPUT_RAW("        const std::uint32_t v2 = hash_mask + static_cast<std::uint32_t>("
-                   "(static_cast<std::uint64_t>(u2) * static_cast<std::uint64_t>(hash_mask)) >> 32u);\n");
+        OUTPUT_RAW("        const std::uint32_t v1 = "
+                   "static_cast<std::uint32_t>(\n"
+                   "            (static_cast<std::uint64_t>(u1) * "
+                   "BANK1_ELEMENTS) >> 32u);\n");
+        OUTPUT_RAW("        const std::uint32_t v2 = BANK1_ELEMENTS + "
+                   "static_cast<std::uint32_t>(\n"
+                   "            (static_cast<std::uint64_t>(u2) * "
+                   "BANK2_ELEMENTS) >> 32u);\n");
         OUTPUT_RAW("#endif\n");
         OUTPUT_RAW("        return slot_pair_type{v1, v2};\n");
-    } else if (Table->State.UsingBipartite != FALSE) {
+    } else if (TableInfo->Flags.UsingBipartite != FALSE) {
         OUTPUT_RAW("        constexpr std::uint32_t half_elements = hash_mask + 1u;\n");
         if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             OUTPUT_RAW("        const std::uint32_t v1 = static_cast<std::uint32_t>("
@@ -652,6 +673,11 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("    (void)key;\n");
     OUTPUT_RAW("    return slot_pair_type{0u, 0u};\n");
     OUTPUT_RAW("}\n\n");
+
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
+        OUTPUT_RAW("#pragma pop_macro(\"BANK2_ELEMENTS\")\n"
+                   "#pragma pop_macro(\"BANK1_ELEMENTS\")\n\n");
+    }
 
     OUTPUT_RAW("PERFECTHASH_CUDA_HOST_DEVICE std::uint32_t "
                "index_from_key(original_key_type key, "
@@ -1156,7 +1182,7 @@ SaveCudaSourceFileChm01(
     OUTPUT_RAW("    check_cuda(cudaFree(d_indices), \"cudaFree indices\");\n");
     OUTPUT_RAW("    check_cuda(cudaFree(d_table), \"cudaFree table\");\n");
     OUTPUT_RAW("    check_cuda(cudaFree(d_keys), \"cudaFree keys\");\n");
-    if (Table->State.UsingFastRange != FALSE) {
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
         OUTPUT_RAW("    std::vector<std::uint8_t> seen(number_of_keys, 0);\n");
     } else {
         OUTPUT_RAW("    std::vector<std::uint8_t> seen("

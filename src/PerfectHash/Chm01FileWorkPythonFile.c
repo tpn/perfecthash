@@ -66,13 +66,13 @@ SavePythonFileChm01(
     File = *Item->FilePointer;
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
-    TableInfo = Table->TableInfoOnDisk;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     TotalNumberOfElements = TableInfo->NumberOfTableElements.QuadPart;
     Graph = (PGRAPH)Context->SolvedContext;
     NumberOfSeeds = Graph->NumberOfSeeds;
     Seeds = &Graph->FirstSeed;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
-    UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
+    UsingAssigned16 = (TableInfo->Flags.UsingAssigned16 != FALSE);
     Supported = (
         Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)
@@ -111,6 +111,12 @@ SavePythonFileChm01(
     OUTPUT_INT(TotalNumberOfElements);
     OUTPUT_RAW("\nHASH_MASK = ");
     OUTPUT_HEX(TableInfo->HashMask);
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
+        OUTPUT_RAW("\nBANK1_ELEMENTS = ");
+        OUTPUT_INT(TableInfo->Bank1Elements);
+        OUTPUT_RAW("\nBANK2_ELEMENTS = ");
+        OUTPUT_INT(TableInfo->Bank2Elements);
+    }
     OUTPUT_RAW("\nINDEX_MASK = ");
     OUTPUT_HEX(TableInfo->IndexMask);
     OUTPUT_RAW("\nDOWNSIZE_BITMAP = ");
@@ -368,8 +374,10 @@ SavePythonFileChm01(
 
     if (Table->MaskFunctionId == PerfectHashAndMaskFunctionId) {
 
-        if (Table->State.UsingFastRange != FALSE &&
+        if (TableInfo->Flags.UsingFastRange != FALSE &&
             IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
+            OUTPUT_RAW("def fast_range32(value, elements):\n");
+            OUTPUT_RAW("    return (value * elements) >> 32\n\n");
             OUTPUT_RAW("def index(key):\n");
             OUTPUT_RAW("    d32 = _downsize_key(key) & 0xFFFFFFFF\n");
             if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
@@ -394,10 +402,12 @@ SavePythonFileChm01(
                 OUTPUT_RAW("    u1 = (_rotr32((d32 * SEED1) & 0xFFFFFFFF, SEED3_BYTE2) * SEED4) & 0xFFFFFFFF\n");
                 OUTPUT_RAW("    u2 = (_rotr32((d32 * SEED2) & 0xFFFFFFFF, SEED3_BYTE3) * SEED5) & 0xFFFFFFFF\n");
             }
-            OUTPUT_RAW("    v1 = (u1 * HASH_MASK) >> 32\n");
-            OUTPUT_RAW("    v2 = HASH_MASK + ((u2 * HASH_MASK) >> 32)\n");
-            OUTPUT_RAW("    return (TABLE_DATA[v1] + TABLE_DATA[v2]) & INDEX_MASK\n");
-        } else if (Table->State.UsingBipartite != FALSE &&
+            OUTPUT_RAW("    v1 = fast_range32(u1, BANK1_ELEMENTS)\n");
+            OUTPUT_RAW("    v2 = BANK1_ELEMENTS + "
+                       "fast_range32(u2, BANK2_ELEMENTS)\n");
+            OUTPUT_RAW("    return (TABLE_DATA[v2] + TABLE_DATA[v1]) "
+                       "& INDEX_MASK\n");
+        } else if (TableInfo->Flags.UsingBipartite != FALSE &&
                    IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
             OUTPUT_RAW("def index(key):\n");
             OUTPUT_RAW("    key = _downsize_key(key)\n");
