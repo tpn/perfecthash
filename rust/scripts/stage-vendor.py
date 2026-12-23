@@ -17,9 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT = ROOT / "rust/perfecthash-sys/vendor"
 MARKER = ".perfecthash-source"
 
-RNG = "src/PerfectHash/RngPhilox4x32.c"
-PHILOX = "rust/perfecthash-sys/native/Philox.c"
-
 # Skip CLI templates and the Unix implementations replaced by the crate.
 OMIT = {
     "Makefile_Makefile_RawCString.h",
@@ -36,7 +33,6 @@ OMIT = {
 # CMake checks source lists even for targets excluded from the default build.
 # Keep their sources, but omit tests, CLI projects and preassembled JIT blobs.
 SOURCES = [
-    f":(exclude){RNG}",
     *[f":(exclude)src/PerfectHash/{name}" for name in sorted(OMIT)],
     "LICENSE",
     "CMakeLists.txt",
@@ -110,11 +106,6 @@ def main():
         staged = Path(tmp) / "vendor"
         with zipfile.ZipFile(io.BytesIO(archive)) as files:
             files.extractall(staged)
-        # The upstream implementation carries a redistribution restriction.
-        # Use the crate's independent implementation of the same generator.
-        (staged / RNG).write_bytes(subprocess.check_output(
-            ["git", "show", f"{revision}:{PHILOX}"], cwd=ROOT
-        ))
         cmake = staged / "src/PerfectHash/CMakeLists.txt"
         excluded = {f'"{name}"'.encode() for name in OMIT}
         cmake.write_bytes(b"".join(

@@ -3003,9 +3003,8 @@ GraphCuGenerateCandidate(
     curand_init(Batch.Seed, Subsequence, Batch.Offset, &State);
     for (Index = 0; Index < Batch.NumberOfSeeds; Index++) {
         //
-        // RngPhilox43210GenerateRandomBytes counts zero draws across
-        // all words in this subsequence. Its assertion requires fewer
-        // than ten. Report failure instead of hanging or accepting zero.
+        // The host retries zero draws without a limit. On the device,
+        // reject the candidate after ten zeros across all its seeds.
         //
 
         for (;;) {
