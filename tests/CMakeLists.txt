@@ -152,6 +152,13 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     )
 endif()
 
+add_executable(perfecthash_cuda_ptx_emit_tests PerfectHashCudaPtxEmitTests.cpp)
+target_compile_features(perfecthash_cuda_ptx_emit_tests PRIVATE cxx_std_17)
+target_link_libraries(perfecthash_cuda_ptx_emit_tests PRIVATE PerfectHash)
+add_test(NAME perfecthash.ptx.emit COMMAND perfecthash_cuda_ptx_emit_tests)
+set_tests_properties(perfecthash.ptx.emit PROPERTIES
+    LABELS fast ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+
 add_executable(perfecthash_online_jit_invalid_env
     PerfectHashOnlineJitInvalidEnv.cpp
 )
@@ -771,10 +778,93 @@ if(PERFECTHASH_HAS_CUDA)
             RESOURCE_LOCK "cuda_gpu"
     )
 
+    # Share the precompiled oracle without making the PTX test depend on NVRTC.
+    if(TARGET CUDA::cudart AND
+       (TARGET CUDA::nvrtc OR CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.3"))
+        add_library(perfecthash_test_aot OBJECT PerfectHashOnlineJitCudaAot.cu)
+        perfecthash_apply_cuda_settings(perfecthash_test_aot)
+        target_link_libraries(perfecthash_test_aot PRIVATE PerfectHash CUDA::cudart)
+        set_target_properties(perfecthash_test_aot PROPERTIES
+            CUDA_RUNTIME_LIBRARY Shared CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+    endif()
+
+    if(TARGET CUDA::cudart AND CUDAToolkit_VERSION VERSION_GREATER_EQUAL "11.3")
+        target_sources(perfecthash_cuda_ptx_emit_tests PRIVATE
+            $<TARGET_OBJECTS:perfecthash_test_aot>
+            $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
+        target_compile_definitions(perfecthash_cuda_ptx_emit_tests PRIVATE PH_TEST_CUDA_PTX)
+        target_link_libraries(perfecthash_cuda_ptx_emit_tests PRIVATE CUDA::cudart)
+        # CHM02 loads the solver plugin dynamically at table creation.
+        if(TARGET PerfectHashCuda)
+            add_dependencies(perfecthash_cuda_ptx_emit_tests PerfectHashCuda)
+        endif()
+        add_test(NAME perfecthash.cuda.ptx COMMAND perfecthash_cuda_ptx_emit_tests --gpu)
+        add_test(NAME perfecthash.cuda.ptx_reuse
+            COMMAND perfecthash_cuda_ptx_emit_tests --gpu-reuse)
+        set_tests_properties(perfecthash.cuda.ptx perfecthash.cuda.ptx_reuse
+            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+            TIMEOUT 600 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+
+        # Compile each distinct image once with the selected toolkit. Pass
+        # paths as argument vectors and keep the corpus private to this run.
+        # Recheck the chosen toolkit after a build directory is reused.
+        set(PERFECTHASH_TEST_PTXAS "" CACHE FILEPATH
+            "Optional ptxas override for the offline PTX test")
+        if(PERFECTHASH_TEST_PTXAS)
+            set(_ph_test_ptxas "${PERFECTHASH_TEST_PTXAS}")
+        else()
+            unset(_ph_test_ptxas CACHE)
+            find_program(_ph_test_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}" NO_DEFAULT_PATH)
+        endif()
+        if(_ph_test_ptxas AND NOT CMAKE_CROSSCOMPILING)
+            set(ph_cubin_test "${CMAKE_CURRENT_BINARY_DIR}/test_ptx_cubins.py")
+            file(WRITE "${ph_cubin_test}" [=[
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+import concurrent.futures
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+exe, ptxas = sys.argv[1:]
+device = subprocess.run([exe, "--gpu-arch"], stdout=subprocess.PIPE, text=True)
+if device.returncode:
+    sys.exit(device.returncode)
+ordinal, arch = device.stdout.strip().split()
+if int(arch[3:]) < 70:
+    print(f"Skipping offline cubins. {arch} is below sm_70.")
+    sys.exit(77)
+targets = subprocess.check_output([ptxas, "--help"], text=True)
+if arch not in re.findall(r"\bsm_[0-9]+\b", targets):
+    print(f"Skipping offline cubins. {ptxas} does not support {arch}.")
+    sys.exit(77)
+
+def assemble(source):
+    subprocess.run([ptxas, "-arch=" + arch, str(source),
+                    "-o", str(source.with_suffix(".cubin"))], check=True)
+
+with tempfile.TemporaryDirectory(dir=".") as directory:
+    options = ["--sm70"] if int(arch[3:]) < 80 else []
+    subprocess.run([exe, "--emit-reuse", directory, *options], check=True)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
+        list(workers.map(assemble, pathlib.Path(directory).glob("*.ptx")))
+    sys.exit(subprocess.call([exe, "--gpu-cubin", directory, ordinal, arch]))
+]=])
+            add_test(NAME perfecthash.cuda.ptx_cubin
+                COMMAND "${Python3_EXECUTABLE}" -B "${ph_cubin_test}"
+                        "$<TARGET_FILE:perfecthash_cuda_ptx_emit_tests>" "${_ph_test_ptxas}")
+            set_tests_properties(perfecthash.cuda.ptx_cubin PROPERTIES
+                LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+                TIMEOUT 600 ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        endif()
+    endif()
+
     if(CUDAToolkit_FOUND AND TARGET CUDA::nvrtc)
         add_executable(perfecthash_online_jit_cuda_runtime_tests
             PerfectHashOnlineJitCudaRuntimeTests.cpp
-            PerfectHashOnlineJitCudaAot.cu
+            $<TARGET_OBJECTS:perfecthash_test_aot>
             $<TARGET_OBJECTS:perfecthash_cuda_test_device>
         )
         target_include_directories(perfecthash_online_jit_cuda_runtime_tests

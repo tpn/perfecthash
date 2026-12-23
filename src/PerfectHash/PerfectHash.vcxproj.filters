@@ -79,6 +79,9 @@
     <ClCompile Include="PerfectHashOnlineJit.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="PerfectHashCudaPtxEmit.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="PerfectHashOnlineRawdog.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -502,6 +505,9 @@
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PerfectHashCudaSourceEmit.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PerfectHashCudaPtxEmit.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PilotMphf.h">

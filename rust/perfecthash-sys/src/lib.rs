@@ -89,6 +89,12 @@ pub const PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH: u32 = 1 << 1;
 pub const PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH: u32 = 1 << 2;
 pub const PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_KERNELS: u32 = 1 << 0;
 pub const PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA: u32 = 1 << 1;
+pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_OMIT_KERNELS: u32 = 1 << 0;
+pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_BAKE_DEVICE_POINTERS: u32 = 1 << 1;
+pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_STREAM_IO: u32 = 1 << 2;
+pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP: u32 = 1 << 3;
+pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED: u32 = 1 << 4;
+pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY: u32 = 1 << 5;
 pub const PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF: u32 = 100;
 pub const PH_ONLINE_JIT_HASH_ABI_VERSION: u32 = 2;
 pub const PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE: u32 = 128;
@@ -135,6 +141,37 @@ pub struct PH_DOWNSIZE_PLAN128 {
     pub OutputBits: u32,
 }
 pub type PPH_DOWNSIZE_PLAN128 = *mut PH_DOWNSIZE_PLAN128;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
+    pub SizeOfStruct: u32,
+    pub Flags: u32,
+    pub TargetSmMajor: u32,
+    pub TargetSmMinor: u32,
+    pub ItemsPerThread: u32,
+    pub Reserved: u32,
+    pub SymbolPrefix: *const c_char,
+    pub TableDataDeviceVa: u64,
+    pub OrderedKeysDeviceVa: u64,
+}
+pub type PPH_ONLINE_JIT_CUDA_PTX_OPTIONS = *mut PH_ONLINE_JIT_CUDA_PTX_OPTIONS;
+
+impl Default for PH_ONLINE_JIT_CUDA_PTX_OPTIONS {
+    fn default() -> Self {
+        Self {
+            SizeOfStruct: 0,
+            Flags: 0,
+            TargetSmMajor: 0,
+            TargetSmMinor: 0,
+            ItemsPerThread: 0,
+            Reserved: 0,
+            SymbolPrefix: core::ptr::null(),
+            TableDataDeviceVa: 0,
+            OrderedKeysDeviceVa: 0,
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -357,6 +394,14 @@ unsafe extern "C" {
         SourceSize: *mut usize,
     ) -> i32;
     pub fn PhOnlineJitFreeCudaSource(SourceText: *mut c_char);
+    pub fn PhOnlineJitGetCudaPtxSupportedFlags() -> u32;
+    pub fn PhOnlineJitGetCudaPtxEx(
+        Table: *mut PH_ONLINE_JIT_TABLE,
+        Options: *const PH_ONLINE_JIT_CUDA_PTX_OPTIONS,
+        PtxText: *mut *mut c_char,
+        PtxSize: *mut usize,
+    ) -> i32;
+    pub fn PhOnlineJitFreeCudaPtx(PtxText: *mut c_char);
     pub fn PhOnlineJitGetCudaTableData(
         Table: *mut PH_ONLINE_JIT_TABLE,
         TableData: *mut *mut c_void,

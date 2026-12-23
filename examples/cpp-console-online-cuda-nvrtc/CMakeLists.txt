@@ -43,6 +43,11 @@ set(
 )
 
 find_package(CUDAToolkit REQUIRED)
+set(_ph_nvrtc_default OFF)
+if(TARGET CUDA::nvrtc AND TARGET CUDA::nvJitLink)
+    set(_ph_nvrtc_default ON)
+endif()
+option(PH_ONLINE_CUDA_ENABLE_NVRTC "Build NVRTC PTX and LTO lookup modes." ${_ph_nvrtc_default})
 list(GET CUDAToolkit_INCLUDE_DIRS 0 PH_ONLINE_CUDA_NVRTC_CUDA_INCLUDE_DIR)
 
 # Reuse the same SDK for the header probe and the final link, including
@@ -148,7 +153,7 @@ int main() { return 0; }
         RESULT_VARIABLE status OUTPUT_QUIET ERROR_QUIET
     )
     if(NOT status EQUAL 0 OR NOT EXISTS "${binary}")
-        message(STATUS "nvcc probe failed. Building NVRTC only.")
+        message(STATUS "nvcc probe failed. Disabling AOT lookup.")
         set(${result} OFF PARENT_SCOPE)
     endif()
 endfunction()
@@ -282,7 +287,7 @@ if(NOT _ph_aot_mode STREQUAL "OFF")
         message(FATAL_ERROR "PH_ONLINE_CUDA_ENABLE_AOT=ON requires a PerfectHash SDK with "
             "PerfectHashOnlineJitCudaRuntime.cuh and PhOnlineJitGetCudaTableDescriptor.")
     else()
-        message(STATUS "Selected PerfectHash SDK lacks AOT support. Building NVRTC only.")
+        message(STATUS "Selected PerfectHash SDK lacks AOT support. Disabling AOT lookup.")
     endif()
 endif()
 
@@ -422,12 +427,19 @@ if(EXISTS "${_ph_headers}/PerfectHashOnlineJit.h")
         target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
             PH_ONLINE_CUDA_HAS_XOR_SHIFT_MULTIPLY)
     endif()
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_rawdog_ptx
+        REGEX "PhOnlineJitGetCudaPtxEx")
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_reusable_ptx
+        REGEX "PhOnlineJitGetCudaPtxSupportedFlags")
 endif()
 
 # The device-key entry points live in PerfectHashCuda. For an imported
 # SDK, use the same configuration as the selected online library. A newer
 # header alone does not prove that a previous build exports the new API.
 function(ph_imported_pair target config output runtime)
+    if(ARGC GREATER 4)
+        set(${ARGV4} "${config}" PARENT_SCOPE)
+    endif()
     set(path "")
     string(TOUPPER "${config}" upper)
     if(upper STREQUAL "")
@@ -445,8 +457,18 @@ function(ph_imported_pair target config output runtime)
     endif()
     foreach(name IN LISTS configs)
         set(suffix "")
+        set(matched "")
         if(name AND NOT name STREQUAL "-")
-            string(TOUPPER "_${name}" suffix)
+            string(TOUPPER "${name}" name_upper)
+            set(suffix "_${name_upper}")
+            set(matched "${name}")
+            foreach(candidate IN LISTS CMAKE_CONFIGURATION_TYPES)
+                string(TOUPPER "${candidate}" candidate_upper)
+                if(candidate_upper STREQUAL name_upper)
+                    set(matched "${candidate}")
+                    break()
+                endif()
+            endforeach()
         endif()
         if(WIN32)
             get_target_property(path ${target} "IMPORTED_IMPLIB${suffix}")
@@ -456,11 +478,30 @@ function(ph_imported_pair target config output runtime)
         endif()
         if(path)
             set(${output} "${path}" PARENT_SCOPE)
+            if(ARGC GREATER 4 AND matched)
+                set(${ARGV4} "${matched}" PARENT_SCOPE)
+            endif()
             if(WIN32)
                 get_target_property(location ${target} "IMPORTED_LOCATION${suffix}")
-                if(location MATCHES "\\.[Dd][Ll][Ll]$")
-                    set(${runtime} "${location}" PARENT_SCOPE)
+                if(suffix AND NOT location)
+                    get_target_property(location ${target} IMPORTED_LOCATION)
                 endif()
+                if(NOT location MATCHES "\\.[Dd][Ll][Ll]$")
+                    set(location "")
+                endif()
+                set(bundle "")
+                if(matched AND _ph_bundle_${matched})
+                    set(bundle "${_ph_bundle_${matched}}")
+                elseif(NOT matched AND DEFINED _ph_default_core)
+                    set(bundle "_ph_default")
+                endif()
+                if(target STREQUAL "PerfectHash::OnlineJit" AND bundle AND ${bundle}_core)
+                    # The finder already resolved every file in this bundle.
+                    set(location "${${bundle}_core}")
+                elseif(target STREQUAL PH_ONLINE_CUDA_NVRTC_TARGET AND NOT location)
+                    set(location "${PERFECTHASH_ONLINE_JIT_RUNTIME_DLL}")
+                endif()
+                set(${runtime} "${location}" PARENT_SCOPE)
             endif()
             return()
         endif()
@@ -469,6 +510,181 @@ endfunction()
 
 if(WIN32)
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/CheckDeviceDll.cmake")
+    include("${CMAKE_CURRENT_LIST_DIR}/cmake/PtxRuntime.cmake")
+endif()
+
+# Parents may provide an import library and the SDK's list of staged
+# runtime files instead of an imported DLL location. Accept literal paths
+# and the same configuration guards as the SDK finder. Do not validate
+# one copy of a DLL and then stage another copy with the same name.
+function(ph_staged_runtime config library location result)
+    set(${result} "" PARENT_SCOPE)
+    if(location)
+        get_filename_component(name "${location}" NAME)
+    else()
+        get_filename_component(stem "${library}" NAME_WE)
+        set(name "${stem}.dll")
+    endif()
+    string(TOLOWER "${name}" expected)
+    string(TOUPPER "${config}" active)
+    # A single configuration guard can enclose several DLLs. Resolve
+    # complete guards before iterating over the semicolon-separated list.
+    string(REPLACE "$<CONFIG>" "${config}" files "${PERFECTHASH_ONLINE_JIT_RUNTIME_FILES}")
+    while(files MATCHES "[$]<[$]<CONFIG:([^>]+)>:([^>]*)>")
+        set(expression "${CMAKE_MATCH_0}")
+        string(TOUPPER "${CMAKE_MATCH_1}" guard)
+        set(payload "${CMAKE_MATCH_2}")
+        string(REPLACE "," ";" guard "${guard}")
+        if(NOT active IN_LIST guard)
+            set(payload "")
+        endif()
+        string(REPLACE "${expression}" "${payload}" files "${files}")
+    endwhile()
+    foreach(file IN LISTS files)
+        get_filename_component(filename "${file}" NAME)
+        string(TOLOWER "${filename}" filename)
+        if(filename STREQUAL expected)
+            if(location)
+                ph_same_runtime("${location}" "${file}" same)
+                if(NOT same)
+                    message(STATUS "Conflicting runtime paths for ${name} in ${config}")
+                    return()
+                endif()
+            endif()
+            set(location "${file}")
+        endif()
+    endforeach()
+    set(${result} "${location}" PARENT_SCOPE)
+endfunction()
+
+# A local SDK can have current headers and an older binary. Try the
+# actual imported target so static dependencies and configuration
+# mappings match the executable. In-tree targets build with their headers.
+function(ph_check_imported_ptx config)
+    include(CheckCXXSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    set(CMAKE_TRY_COMPILE_CONFIGURATION "${config}")
+    set(CMAKE_REQUIRED_INCLUDES "${_ph_headers}")
+    get_target_property(online ${PH_ONLINE_CUDA_NVRTC_TARGET} ALIASED_TARGET)
+    if(NOT online)
+        set(online ${PH_ONLINE_CUDA_NVRTC_TARGET})
+    endif()
+    set(CMAKE_REQUIRED_LIBRARIES ${online} ${CMAKE_DL_LIBS})
+    unset(_ph_links_ptx CACHE)
+    check_cxx_source_compiles([=[
+        #include <PerfectHashOnlineJit.h>
+        int main() {
+            auto volatile emit = &PhOnlineJitGetCudaPtxEx;
+            auto volatile release = &PhOnlineJitFreeCudaPtx;
+            return !(emit && release);
+        }
+    ]=] _ph_links_ptx)
+    if(_ph_links_ptx AND _ph_reusable_ptx)
+        # The flags query was introduced with parameterized kernels.
+        # Check the import without executing target code on the host.
+        unset(_ph_links_reusable CACHE)
+        check_cxx_source_compiles([=[
+            #include <PerfectHashOnlineJit.h>
+            int main() {
+                return !(PhOnlineJitGetCudaPtxSupportedFlags() &
+                         PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED);
+            }
+        ]=] _ph_links_reusable)
+    endif()
+    set(runtime "")
+    set(effective "${config}")
+    # The SDK finder associates its runtime bundle with the public target,
+    # even when that name is an alias for the library used by try_compile.
+    ph_imported_pair(${PH_ONLINE_CUDA_NVRTC_TARGET} "${config}" library runtime effective)
+    if(library)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${library}")
+    endif()
+    if(WIN32)
+        get_target_property(type ${online} TYPE)
+        if(type STREQUAL "UNKNOWN_LIBRARY")
+            # The SDK finder can import a static archive as UNKNOWN. Check
+            # the effective definitions even when a DLL was also supplied.
+            unset(_ph_static_online CACHE)
+            check_cxx_source_compiles([=[
+                #ifndef PERFECT_HASH_ONLINE_JIT_STATIC
+                #error Expected a static online library
+                #endif
+                int main() { return 0; }
+            ]=] _ph_static_online)
+        elseif(type STREQUAL "STATIC_LIBRARY")
+            set(_ph_static_online TRUE)
+        else()
+            set(_ph_static_online FALSE)
+        endif()
+        if(NOT _ph_static_online)
+            # A parent may append DLLs after the finder selects a bundle.
+            # Keep the configured directory available to solver discovery.
+            if(NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT)
+                ph_staged_runtime("${effective}" "${library}" "${runtime}" runtime)
+            endif()
+            if(runtime)
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${runtime}")
+                ph_check_ptx_dll("${runtime}" _ph_links_runtime _ph_runtime_reusable)
+                if(NOT _ph_links_runtime)
+                    set(_ph_links_ptx FALSE)
+                else()
+                    # An imported location alone is enough to link. Stage
+                    # that exact DLL even if the parent omitted its file list.
+                    if(CMAKE_CONFIGURATION_TYPES)
+                        list(APPEND _ph_ptx_runtime "$<$<CONFIG:${config}>:${runtime}>")
+                    else()
+                        list(APPEND _ph_ptx_runtime "${runtime}")
+                    endif()
+                    set(_ph_ptx_runtime "${_ph_ptx_runtime}" PARENT_SCOPE)
+                endif()
+                if(NOT _ph_runtime_reusable)
+                    set(_ph_links_reusable FALSE)
+                endif()
+            else()
+                message(STATUS "Cannot identify the online DLL. Set PERFECTHASH_ONLINE_JIT_RUNTIME_DLL.")
+                set(_ph_links_ptx FALSE)
+            endif()
+        endif()
+    endif()
+    cmake_pop_check_state()
+    if(NOT _ph_links_ptx)
+        message(STATUS "Could not verify both PTX entry points. Disabling rawdog-ptx.")
+        set(_ph_rawdog_ptx FALSE PARENT_SCOPE)
+    elseif(_ph_reusable_ptx AND NOT _ph_links_reusable)
+        message(STATUS "Could not verify reusable PTX support. Disabling reusable PTX and cubins.")
+        set(_ph_reusable_ptx FALSE PARENT_SCOPE)
+    endif()
+endfunction()
+
+set(_ph_ptx_runtime "")
+get_target_property(_ph_online_imported ${PH_ONLINE_CUDA_NVRTC_TARGET} IMPORTED)
+if(_ph_rawdog_ptx AND _ph_online_imported)
+    if(CMAKE_CONFIGURATION_TYPES)
+        foreach(_config IN LISTS CMAKE_CONFIGURATION_TYPES)
+            ph_check_imported_ptx("${_config}")
+            if(NOT _ph_rawdog_ptx)
+                break()
+            endif()
+        endforeach()
+    else()
+        ph_check_imported_ptx("${CMAKE_BUILD_TYPE}")
+    endif()
+endif()
+if(_ph_rawdog_ptx)
+    target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
+        PH_ONLINE_CUDA_HAS_RAWDOG_PTX)
+    if(_ph_reusable_ptx)
+        target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE
+            PH_ONLINE_CUDA_HAS_REUSABLE_PTX)
+    endif()
+else()
+    set(_ph_reusable_ptx FALSE)
+    if(NOT PH_ONLINE_CUDA_ENABLE_NVRTC)
+        message(FATAL_ERROR "To build without NVRTC, select an SDK that provides "
+            "PhOnlineJitGetCudaPtxEx and PhOnlineJitFreeCudaPtx.")
+    endif()
 endif()
 
 function(ph_device_pair config)
@@ -481,34 +697,44 @@ function(ph_device_pair config)
     else()
         set(online "")
         set(runtime "")
-        ph_imported_pair(PerfectHash::OnlineJit "${config}" online runtime)
+        set(effective "${config}")
+        ph_imported_pair(PerfectHash::OnlineJit "${config}" online runtime effective)
         if(NOT online)
             return()
         endif()
         get_filename_component(directory "${online}" DIRECTORY)
     endif()
     if(NOT PH_ONLINE_CUDA_NVRTC_USE_FETCHCONTENT AND WIN32)
+        # A staged symlink and its original can have different siblings.
+        # A conflicting DLL must not hide the configured solver directory.
+        ph_staged_runtime("${effective}" "${online}" "${runtime}" staged)
+        ph_staged_runtime("${effective}" "PerfectHashCuda.lib" "" staged_solver)
+        foreach(core IN ITEMS "${runtime}" "${staged}")
+            get_filename_component(runtime_dir "${core}" DIRECTORY)
+            if(runtime_dir)
+                set(sibling "${runtime_dir}/PerfectHashCuda.dll")
+                set(excluded FALSE)
+                if(COMMAND _ph_is_excluded)
+                    _ph_is_excluded(excluded "${sibling}")
+                endif()
+                if(NOT excluded)
+                    # Honor a parent's explicit solver among the eligible
+                    # siblings. Otherwise prefer the configured SDK.
+                    set(preferred FALSE)
+                    if(staged_solver AND EXISTS "${sibling}")
+                        ph_same_runtime("${staged_solver}" "${sibling}" preferred)
+                    endif()
+                    if(preferred)
+                        list(PREPEND candidates "${staged_solver}")
+                    else()
+                        list(APPEND candidates "${sibling}")
+                    endif()
+                endif()
+            endif()
+        endforeach()
         if(COMMAND _ph_windows_layout AND COMMAND _ph_find_runtime)
             _ph_windows_layout("${directory}")
             set(library "${_ph_shared_dir}/PerfectHashCuda.lib")
-            # The SDK finder sets the imported location to the import
-            # library. Use the same core DLL it selected for staging.
-            if(NOT runtime)
-                set(bundle "${_ph_bundle_${config}}")
-                if(bundle)
-                    set(runtime "${${bundle}_core}")
-                else()
-                    set(runtime "${PERFECTHASH_ONLINE_JIT_RUNTIME_DLL}")
-                endif()
-            endif()
-            get_filename_component(runtime_dir "${runtime}" DIRECTORY)
-            if(runtime_dir AND COMMAND _ph_is_excluded)
-                set(sibling "${runtime_dir}/PerfectHashCuda.dll")
-                _ph_is_excluded(excluded "${sibling}")
-                if(NOT excluded)
-                    list(APPEND candidates "${sibling}")
-                endif()
-            endif()
             # Ask the finder for each eligible location in SDK order.
             # Exclusions live only inside this configuration probe.
             set(seen "")
@@ -528,11 +754,10 @@ function(ph_device_pair config)
             endwhile()
         else()
             # Parent-provided imported target, without our SDK finder.
-            get_filename_component(runtime "${runtime}" DIRECTORY)
             string(REGEX REPLACE "/static((/[^/]+)?)$" "\\1" directory "${directory}")
             set(library "${directory}/PerfectHashCuda.lib")
             string(REGEX REPLACE "/[Ll][Ii][Bb]((/[^/]+)?)$" "/bin\\1" bin "${directory}")
-            set(dirs "${runtime}" "${directory}" "${bin}")
+            set(dirs "${directory}" "${bin}")
             # Older Release SDKs put the runtime in bin without a
             # configuration suffix. Other configurations need their own.
             string(TOLOWER "${directory}" lower)
@@ -721,10 +946,12 @@ target_link_libraries(cpp-console-online-cuda-nvrtc
         ${PH_ONLINE_CUDA_NVRTC_TARGET}
         ${CMAKE_DL_LIBS}
         CUDA::cudart
-        CUDA::nvrtc
-        CUDA::nvJitLink
         CUDA::cuda_driver
 )
+if(PH_ONLINE_CUDA_ENABLE_NVRTC)
+    target_compile_definitions(cpp-console-online-cuda-nvrtc PRIVATE PH_ONLINE_CUDA_ENABLE_NVRTC)
+    target_link_libraries(cpp-console-online-cuda-nvrtc PRIVATE CUDA::nvrtc CUDA::nvJitLink)
+endif()
 
 if(_ph_include_parent)
     target_include_directories(cpp-console-online-cuda-nvrtc PRIVATE "${_ph_include_parent}")
@@ -775,11 +1002,10 @@ endif()
 if(PH_ONLINE_CUDA_NVRTC_LLVM_TARGET)
     list(APPEND _ph_runtime_dirs "$<TARGET_FILE_DIR:${PH_ONLINE_CUDA_NVRTC_LLVM_TARGET}>")
 endif()
-list(APPEND _ph_runtime_dirs
-    "$<TARGET_FILE_DIR:CUDA::cudart>"
-    "$<TARGET_FILE_DIR:CUDA::nvrtc>"
-    "$<TARGET_FILE_DIR:CUDA::nvJitLink>"
-)
+list(APPEND _ph_runtime_dirs "$<TARGET_FILE_DIR:CUDA::cudart>")
+if(PH_ONLINE_CUDA_ENABLE_NVRTC)
+    list(APPEND _ph_runtime_dirs "$<TARGET_FILE_DIR:CUDA::nvrtc>" "$<TARGET_FILE_DIR:CUDA::nvJitLink>")
+endif()
 list(REMOVE_DUPLICATES _ph_runtime_dirs)
 
 if(_ph_runtime_dirs AND (APPLE OR UNIX))
@@ -790,12 +1016,14 @@ if(_ph_runtime_dirs AND (APPLE OR UNIX))
     )
 endif()
 
-option(PH_ONLINE_CUDA_NVRTC_TESTS "Run solver smoke tests on a visible CUDA GPU." OFF)
+option(PH_ONLINE_CUDA_NVRTC_TESTS "Run lookup and solver tests on a visible CUDA GPU." OFF)
 if(PH_ONLINE_CUDA_NVRTC_TESTS)
-    if(NOT _ph_device_library)
-        message(FATAL_ERROR "Solver smoke tests require an SDK with the CUDA device-key API.")
+    if(NOT _ph_device_library AND NOT _ph_rawdog_ptx)
+        message(FATAL_ERROR "Smoke tests require the PTX or CUDA device-key API.")
     endif()
     enable_testing()
+    add_test(NAME perfecthash.cuda.runtime_staging
+        COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_LIST_DIR}/cmake/TestStageSolver.cmake")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_READELF)
         # CPU solving must still start when the optional solver is absent.
         add_test(NAME perfecthash.cuda.optional_solver
@@ -803,6 +1031,10 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         set_tests_properties(perfecthash.cuda.optional_solver PROPERTIES
             PASS_REGULAR_EXPRESSION "NEEDED"
             FAIL_REGULAR_EXPRESSION "NEEDED[^\n]*libPerfectHashCuda")
+        if(NOT PH_ONLINE_CUDA_ENABLE_NVRTC)
+            set_property(TEST perfecthash.cuda.optional_solver APPEND PROPERTY
+                FAIL_REGULAR_EXPRESSION "NEEDED[^\n]*lib(nvrtc|nvJitLink)")
+        endif()
     endif()
     file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_wide
         REGEX "^#define PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE ")
@@ -822,7 +1054,52 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
     set(_ph_probes "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/pilot-probes.bin")
     file(WRITE "${_ph_keys}" "0000aaaa0000bbbb0000cccc")
     file(WRITE "${_ph_probes}" "0000bbbb0000dddd0000aaaa0000bbbb")
-    set(_ph_modes ptx lto)
+    if(_ph_rawdog_ptx)
+        add_test(NAME perfecthash.cuda.rawdog_ptx_direct
+            COMMAND cpp-console-online-cuda-nvrtc --compile-mode rawdog-ptx
+                --build-threads 1 --rng-seed 12345 --synthetic-keys 4096
+                --probe-count 8193 --stream-io --iterations 1)
+        add_test(NAME perfecthash.cuda.rawdog_ptx_smem
+            COMMAND cpp-console-online-cuda-nvrtc --compile-mode rawdog-ptx
+                --compact-pilot --lookup-mode smem --iterations 1
+                --keys-file "${_ph_keys}" --probe-keys-file "${_ph_probes}")
+        set_tests_properties(perfecthash.cuda.rawdog_ptx_direct perfecthash.cuda.rawdog_ptx_smem
+            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu
+                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+    endif()
+    if(_ph_reusable_ptx)
+        add_test(NAME perfecthash.cuda.rawdog_reusable
+            COMMAND cpp-console-online-cuda-nvrtc --compile-mode rawdog-ptx-reusable
+                --compact-pilot --lookup-mode smem --iterations 1 --stream-io
+                --keys-file "${_ph_keys}" --probe-keys-file "${_ph_probes}")
+        set_tests_properties(perfecthash.cuda.rawdog_reusable PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+        # Recheck the selected toolkit on every configure. A previous
+        # configuration may have used an older assembler from PATH.
+        unset(_ph_ptxas CACHE)
+        find_program(_ph_ptxas ptxas HINTS "${CUDAToolkit_BIN_DIR}"
+            PATHS ENV PATH NO_DEFAULT_PATH)
+        if(CMAKE_CROSSCOMPILING)
+            message(STATUS "Skipping rawdog_cubin test (requires native execution)")
+        elseif(Python3_Interpreter_FOUND AND _ph_ptxas)
+            add_test(NAME perfecthash.cuda.rawdog_cubin
+                COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_precompile.py"
+                    $<TARGET_FILE:cpp-console-online-cuda-nvrtc> "${_ph_ptxas}")
+            set_tests_properties(perfecthash.cuda.rawdog_cubin PROPERTIES
+                LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77
+                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+        else()
+            message(STATUS "Skipping rawdog_cubin test (requires Python 3.8+ and ptxas)")
+        endif()
+    endif()
+endif()
+
+if(PH_ONLINE_CUDA_NVRTC_TESTS AND _ph_device_library)
+    set(_ph_modes "")
+    if(PH_ONLINE_CUDA_ENABLE_NVRTC)
+        list(APPEND _ph_modes ptx lto)
+    endif()
     if(_ph_aot)
         list(APPEND _ph_modes aot)
     endif()
@@ -834,9 +1111,20 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
         set_tests_properties(perfecthash.cuda.pilot_${_mode}
             PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
     endforeach()
-    add_test(NAME perfecthash.cuda.pilot_direct
-        COMMAND cpp-console-online-cuda-nvrtc --cuda-pilot --synthetic-keys 4097
-            --probe-count 8193 --iterations 1)
+    if(_ph_modes)
+        add_test(NAME perfecthash.cuda.pilot_direct
+            COMMAND cpp-console-online-cuda-nvrtc --cuda-pilot
+                --synthetic-keys 4097 --probe-count 8193 --iterations 1)
+        set_tests_properties(perfecthash.cuda.pilot_direct
+            PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
+        # Only the first supported mode is the default. Reject the other
+        # modes without masking a failing exit code with a pass regex.
+        list(POP_FRONT _ph_modes _ph_default_mode)
+        foreach(_mode IN LISTS _ph_modes)
+            set_property(TEST perfecthash.cuda.pilot_direct APPEND PROPERTY
+                FAIL_REGULAR_EXPRESSION ", mode=${_mode},")
+        endforeach()
+    endif()
     add_test(NAME perfecthash.cuda.chm02_solve
         COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --synthetic-keys 4096
             --cuda-attempts-before-resize 32 --iterations 1)
@@ -854,7 +1142,7 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
             LABELS cuda RESOURCE_LOCK cuda_gpu
             PASS_REGULAR_EXPRESSION "PhOnlineJitCreateTable64Ex failed: 0xE0040082")
     endif()
-    set_tests_properties(perfecthash.cuda.pilot_direct perfecthash.cuda.chm02_solve
+    set_tests_properties(perfecthash.cuda.chm02_solve
         PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
 endif()
 
@@ -897,6 +1185,15 @@ if(WIN32)
     else()
         set(_ph_runtime_files "${PERFECTHASH_ONLINE_JIT_RUNTIME_FILES}")
     endif()
+    if(_ph_rawdog_ptx)
+        list(APPEND _ph_runtime_files ${_ph_ptx_runtime})
+    else()
+        set(_ph_ptx_runtime "")
+    endif()
+    set(_ph_require_reusable OFF)
+    if(_ph_reusable_ptx)
+        set(_ph_require_reusable ON)
+    endif()
     list(APPEND _ph_runtime_files ${_ph_device_runtime})
     add_custom_target(cpp-console-online-cuda-nvrtc-runtime
         COMMAND ${CMAKE_COMMAND} "-Dfiles=${_ph_runtime_files}"
@@ -904,6 +1201,8 @@ if(WIN32)
                 "-Dstate_dir=${_ph_state}"
                 "-Dstage=${_ph_stage}"
                 "-Dsolver=${_ph_solver_dll}"
+                "-Dptx_runtime=${_ph_ptx_runtime}"
+                "-Drequire_reusable=${_ph_require_reusable}"
                 "-Dmajor=${CUDAToolkit_VERSION_MAJOR}"
                 "-Dconfigured_dumpbin:FILEPATH=${_ph_dumpbin}"
                 "-DCMAKE_LINKER=${CMAKE_LINKER}"
