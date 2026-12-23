@@ -66,13 +66,13 @@ SaveRustLibFileChm01(
     File = *Item->FilePointer;
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
-    TableInfo = Table->TableInfoOnDisk;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     TotalNumberOfElements = TableInfo->NumberOfTableElements.QuadPart;
     Graph = (PGRAPH)Context->SolvedContext;
     NumberOfSeeds = Graph->NumberOfSeeds;
     Seeds = &Graph->FirstSeed;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
-    UsingAssigned16 = (Table->State.UsingAssigned16 != FALSE);
+    UsingAssigned16 = (TableInfo->Flags.UsingAssigned16 != FALSE);
     Supported = (
         Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)
@@ -119,6 +119,14 @@ SaveRustLibFileChm01(
     OUTPUT_RAW("pub const HASH_MASK: u32 = ");
     OUTPUT_HEX(TableInfo->HashMask);
     OUTPUT_RAW(";\n");
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
+        OUTPUT_RAW("pub const BANK1_ELEMENTS: u32 = ");
+        OUTPUT_INT(TableInfo->Bank1Elements);
+        OUTPUT_RAW(";\n");
+        OUTPUT_RAW("pub const BANK2_ELEMENTS: u32 = ");
+        OUTPUT_INT(TableInfo->Bank2Elements);
+        OUTPUT_RAW(";\n");
+    }
     OUTPUT_RAW("pub const INDEX_MASK: u32 = ");
     OUTPUT_HEX(TableInfo->IndexMask);
     OUTPUT_RAW(";\n");
@@ -426,7 +434,7 @@ SaveRustLibFileChm01(
     OUTPUT_RAW("        panic!(\"Unsupported hash/mask combination\");\n");
     OUTPUT_RAW("    }\n");
     OUTPUT_RAW("    let downsized = downsize_key(key as u64);\n");
-    if (Table->State.UsingFastRange != FALSE) {
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
         OUTPUT_RAW("    let d32 = downsized as u32;\n");
         if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE1);\n");
@@ -450,12 +458,15 @@ SaveRustLibFileChm01(
             OUTPUT_RAW("    let u1 = rotr32(d32.wrapping_mul(SEED1), SEED3_BYTE2).wrapping_mul(SEED4);\n");
             OUTPUT_RAW("    let u2 = rotr32(d32.wrapping_mul(SEED2), SEED3_BYTE3).wrapping_mul(SEED5);\n");
         }
-        OUTPUT_RAW("    let v1 = (((u1 as u64) * (HASH_MASK as u64)) >> 32) as usize;\n");
-        OUTPUT_RAW("    let v2 = (HASH_MASK as usize) + ((((u2 as u64) * (HASH_MASK as u64)) >> 32) as usize);\n");
-        OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE[v2] as u32;\n");
+        OUTPUT_RAW("    let v1 = ((u1 as u64 * BANK1_ELEMENTS as u64) "
+                   ">> 32) as usize;\n");
+        OUTPUT_RAW("    let v2 = ((u2 as u64 * BANK2_ELEMENTS as u64) "
+                   ">> 32) as usize;\n");
+        OUTPUT_RAW("    let value_high = TABLE_DATA_STORAGE["
+                   "BANK1_ELEMENTS as usize + v2] as u32;\n");
         OUTPUT_RAW("    let value_low = TABLE_DATA_STORAGE[v1] as u32;\n");
         OUTPUT_RAW("    value_low.wrapping_add(value_high) & INDEX_MASK\n");
-    } else if (Table->State.UsingBipartite != FALSE) {
+    } else if (TableInfo->Flags.UsingBipartite != FALSE) {
         OUTPUT_RAW("    let half = (HASH_MASK as usize) + 1;\n");
         if (Table->HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             OUTPUT_RAW("    let v1 = (((downsized.wrapping_mul(SEED1 as KeyType) >> SEED3_BYTE1) as u32) & HASH_MASK) as usize;\n");
@@ -575,7 +586,9 @@ SaveRustLibFileChm01(
     OUTPUT_RAW("        if !SUPPORTED {\n");
     OUTPUT_RAW("            return;\n");
     OUTPUT_RAW("        }\n");
-    if (Table->State.UsingFastRange != FALSE) {
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
+        OUTPUT_RAW("        assert_eq!(BANK1_ELEMENTS as usize + "
+                   "BANK2_ELEMENTS as usize, NUMBER_OF_TABLE_ELEMENTS);\n");
         OUTPUT_RAW("        let mut seen = vec![0u8; NUMBER_OF_KEYS];\n");
     } else {
         OUTPUT_RAW("        let mut seen = vec![0u8; INDEX_MASK as usize + 1];\n");
@@ -584,6 +597,9 @@ SaveRustLibFileChm01(
     OUTPUT_RAW("        for &key in KEYS_STORAGE.iter() {\n");
     OUTPUT_RAW("            let idx = index(key);\n");
     OUTPUT_RAW("            let pos = idx as usize;\n");
+    if (TableInfo->Flags.UsingAsymmetricBipartite != FALSE) {
+        OUTPUT_RAW("            assert_eq!(pos, count);\n");
+    }
     OUTPUT_RAW("            assert!(pos < seen.len(), \"index out of range: {}\", idx);\n");
     OUTPUT_RAW("            assert_eq!(seen[pos], 0, \"collision at {}\", idx);\n");
     OUTPUT_RAW("            seen[pos] = 1;\n");

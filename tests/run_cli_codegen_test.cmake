@@ -145,6 +145,9 @@ if(TEST_CROSSCOMPILING)
 endif()
 
 set(sv_config_args "")
+if(TEST_CUDA_CACHE)
+  list(APPEND sv_config_args -C "${TEST_CUDA_CACHE}")
+endif()
 if(TEST_VERILATOR)
   list(APPEND sv_config_args "-DVERILATOR_EXECUTABLE=${TEST_VERILATOR}")
   if(TEST_VERILATOR_ROOT)
@@ -176,6 +179,25 @@ if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
   list(APPEND build_command --config "${TEST_BUILD_CONFIG}")
 endif()
 
+file(READ "${gen_cmake}" cmake_text)
+string(REGEX MATCH "project\\(([^)]+)\\)" _project_match "${cmake_text}")
+if(NOT CMAKE_MATCH_1)
+  message(FATAL_ERROR "Failed to find project() name in ${gen_cmake}")
+endif()
+
+set(table_name "${CMAKE_MATCH_1}")
+
+# Exercise the prefetch threshold without compiling every large table copy.
+if(TEST_BATCH_ONLY)
+  set(target "CppHeaderOnlyTest_${table_name}")
+  execute_process(COMMAND ${build_command} --target "${target}"
+                  COMMAND_ERROR_IS_FATAL ANY)
+  find_program(batch_test "${target}" PATHS "${build_dir}" "${build_dir}/${TEST_BUILD_CONFIG}"
+               NO_DEFAULT_PATH REQUIRED)
+  execute_process(COMMAND "${batch_test}" COMMAND_ERROR_IS_FATAL ANY)
+  return()
+endif()
+
 execute_process(
   COMMAND ${build_command}
   RESULT_VARIABLE result
@@ -188,14 +210,6 @@ if(NOT result EQUAL 0)
   message(STATUS "stderr: ${stderr}")
   message(FATAL_ERROR "CMake build failed with exit code ${result}")
 endif()
-
-file(READ "${gen_cmake}" cmake_text)
-string(REGEX MATCH "project\\(([^)]+)\\)" _project_match "${cmake_text}")
-if(NOT CMAKE_MATCH_1)
-  message(FATAL_ERROR "Failed to find project() name in ${gen_cmake}")
-endif()
-
-set(table_name "${CMAKE_MATCH_1}")
 
 require_file("${test_output_native}/CompiledPerfectHash.h")
 require_file("${test_output_native}/CompiledPerfectHashMacroGlue.h")
@@ -213,6 +227,13 @@ file(READ "${gen_dir}/${table_name}.cpp" unity_source)
 string(FIND "${unity_source}" "${expected_sal}" sal_offset)
 if(NOT generated_sal STREQUAL expected_sal OR sal_offset EQUAL -1)
   message(FATAL_ERROR "Generated SAL definitions differ from no_sal2.h")
+endif()
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../include/PerfectHash/CompiledPerfectHashMacroGlue.h" glue)
+file(READ "${test_output_native}/CompiledPerfectHashMacroGlue.h" generated_glue)
+string(FIND "${generated_glue}" "${glue}" header_offset)
+string(FIND "${unity_source}" "${glue}" unity_offset)
+if(header_offset EQUAL -1 OR unity_offset EQUAL -1)
+  message(FATAL_ERROR "Generated macro glue differs from CompiledPerfectHashMacroGlue.h")
 endif()
 require_file("${gen_dir}/${table_name}.def")
 require_file("${gen_dir}/${table_name}.pht1")
@@ -237,6 +258,7 @@ require_file("${gen_dir}/${table_name}_Python.py")
 require_file("${gen_dir}/${table_name}_RustLib.rs")
 require_file("${gen_dir}/${table_name}_RustTest.rs")
 require_file("${gen_dir}/${table_name}_RustBench.rs")
+require_file("${gen_dir}/${table_name}.cu")
 require_file("${gen_dir}/${table_name}.sv")
 require_file("${gen_dir}/${table_name}_SvTest.cpp")
 require_file("${gen_dir}/Makefile")
@@ -347,14 +369,39 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
   check_clean("${target_dir}")
 endif()
 
+if(TEST_EXPECT_ASYMMETRIC)
+  # Check the generated layout independently of the index implementation.
+  execute_process(
+    COMMAND "${TEST_PYTHON}" -c [=[
+import runpy, sys
+t = runpy.run_path(sys.argv[1])
+m1, m2 = t["BANK1_ELEMENTS"], t["BANK2_ELEMENTS"]
+assert 0 < m1 < m2 and m1 + m2 == t["NUMBER_OF_TABLE_ELEMENTS"]
+assert t["KEY_SIZE_BYTES"] == 4
+assert t["ORIGINAL_KEY_SIZE_BYTES"] == (8 if "--KeySizeInBytes=8" in sys.argv[2] else 4)
+width = 4 if "--DoNotTryUseHash16Impl" in sys.argv[2] else 2
+assert t["INDEX_MASK"] == (1 << (8 * width)) - 1
+if m1 * width > 32768:
+    assert (m1 * width) % 4096 == 2112
+]=] "${gen_dir}/${table_name}_Python.py" "${TEST_FLAGS}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+endif()
+
 # Exercise the RTL contract even when the HDL tools are absent.
 file(READ "${gen_dir}/${table_name}.sv" sv_text)
 set(sv_required "module ${table_name}" CHECK_KEY LATENCY_CYCLES
-                USING_ASSIGNED16 BANK1_ELEMENTS BANK2_ELEMENTS tag_rom)
-if(TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
-  list(APPEND sv_required bank1_data bank2_data)
+                USING_ASSIGNED16 BANK1_ELEMENTS BANK2_ELEMENTS)
+if(TEST_EXPECT_ASYMMETRIC)
+  list(APPEND sv_required "SUPPORTED = 1'b0" "LATENCY_CYCLES = 0;")
+  file(READ "${gen_dir}/${table_name}_SvTest.cpp" scoreboard)
+  if(NOT scoreboard MATCHES "RtlSupported = false" OR sv_text MATCHES "bank1_data|tag_rom")
+    message(FATAL_ERROR "Expected the unsupported RTL stub and scoreboard")
+  endif()
+elseif(TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
+  list(APPEND sv_required tag_rom bank1_data bank2_data)
 else()
-  list(APPEND sv_required table_data)
+  list(APPEND sv_required tag_rom table_data)
 endif()
 if(TEST_EXPECT_ASSIGNED32)
   list(APPEND sv_required "USING_ASSIGNED16 = 1'b0" "DATA_BITS = 32")
@@ -533,6 +580,9 @@ foreach(candidate IN LISTS cuda_candidate_paths)
   endif()
 endforeach()
 
+if(TEST_CUDA_CACHE AND cuda_test_path STREQUAL "")
+  message(FATAL_ERROR "Missing generated CUDA test for ${table_name}")
+endif()
 if(NOT cuda_test_path STREQUAL "")
   execute_process(
     COMMAND "${cuda_test_path}"
@@ -541,7 +591,7 @@ if(NOT cuda_test_path STREQUAL "")
     ERROR_VARIABLE stderr
   )
 
-  if(NOT result EQUAL 0)
+  if(NOT result EQUAL 0 OR (TEST_EXPECT_ASYMMETRIC AND NOT stdout MATCHES "^ok"))
     message(STATUS "stdout: ${stdout}")
     message(STATUS "stderr: ${stderr}")
     message(FATAL_ERROR "CUDA test failed with exit code ${result}")
@@ -568,11 +618,11 @@ foreach(test_file IN LISTS test_python)
   endif()
 endforeach()
 
-if(EXISTS "${gen_dir}/Cargo.toml")
-  if(TEST_CARGO STREQUAL "")
-    message(FATAL_ERROR "Cargo.toml present but TEST_CARGO is empty")
-  endif()
-
+if(NOT TEST_CARGO AND TEST_EXPECT_ASYMMETRIC)
+  message(STATUS "Cargo unavailable, skipping generated Rust tests")
+elseif(NOT TEST_CARGO)
+  message(FATAL_ERROR "Cargo.toml present but TEST_CARGO is empty")
+else()
   file(READ "${gen_dir}/${table_name}_RustLib.rs" rust_lib_text)
   if(TEST_EXPECT_ASSIGNED16 OR TEST_EXPECT_ASSIGNED16_HYBRID)
     string(FIND "${rust_lib_text}" "pub type TableDataType = u16;" u16_pos)

@@ -475,16 +475,6 @@ Return Value:
             (ULONGLONG)Table->Bank1Elements + Table->Bank2Elements;
         Table->State.UsingAsymmetricBipartite =
             (Table->Bank1Elements != Table->Bank2Elements);
-
-        //
-        // Offline emitters still assume identical bank sizes.  Reject
-        // before scheduling any file work, including on a resize.
-        //
-
-        if (Table->State.UsingAsymmetricBipartite &&
-            !TableCreateFlags.NoFileIo && !TableCreateFlags.BinaryOnly) {
-            return PH_E_NOT_IMPLEMENTED;
-        }
     } else if (Table->RequestedNumberOfTableElements.QuadPart) {
         NumberOfVertices = Table->RequestedNumberOfTableElements;
 

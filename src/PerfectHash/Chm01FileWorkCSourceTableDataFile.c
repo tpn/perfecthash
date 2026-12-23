@@ -51,7 +51,7 @@ SaveCSourceTableDataFileChm01(
     PPERFECT_HASH_PATH Path;
     PPERFECT_HASH_TABLE Table;
     PTABLE_INFO_ON_DISK TableInfo;
-    ULONGLONG NumberOfElements;
+    ULONGLONG SplitIndex;
     ULONGLONG TotalNumberOfElements;
     const ULONG Indent = 0x20202020;
 
@@ -65,9 +65,11 @@ SaveCSourceTableDataFileChm01(
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfo = Table->TableInfoOnDisk;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     TotalNumberOfElements = TableInfo->NumberOfTableElements.QuadPart;
-    NumberOfElements = TotalNumberOfElements >> 1;
+    SplitIndex = (TableInfo->Flags.UsingFastRange ?
+                  TableInfo->Bank1Elements :
+                  TotalNumberOfElements >> 1);
     Graph = (PGRAPH)Context->SolvedContext;
     NumberOfSeeds = Graph->NumberOfSeeds;
     Source = Graph->Assigned;
@@ -166,7 +168,9 @@ SaveCSourceTableDataFileChm01(
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_TableData[");
     OUTPUT_INT(TotalNumberOfElements);
-    OUTPUT_RAW("] = {\n\n    //\n    // 1st half.\n    //\n\n");
+    OUTPUT_CSTR(TableInfo->Flags.UsingFastRange ?
+                "] = {\n\n    //\n    // Bank 1.\n    //\n\n" :
+                "] = {\n\n    //\n    // 1st half.\n    //\n\n");
 
     if (!IsUsingAssigned16(Graph)) {
 
@@ -176,7 +180,7 @@ SaveCSourceTableDataFileChm01(
                 INDENT();
             }
 
-            if (Table->State.UsingAssigned16 != FALSE) {
+            if (TableInfo->Flags.UsingAssigned16 != FALSE) {
                 Value16 = (USHORT)*Source++;
                 OUTPUT_HEX(Value16);
             } else {
@@ -193,8 +197,10 @@ SaveCSourceTableDataFileChm01(
                 *Output++ = ' ';
             }
 
-            if (Index == NumberOfElements-1) {
-                OUTPUT_RAW("\n    //\n    // 2nd half.\n    //\n\n");
+            if (Index + 1 == SplitIndex) {
+                OUTPUT_CSTR(TableInfo->Flags.UsingFastRange ?
+                            "\n    //\n    // Bank 2.\n    //\n\n" :
+                            "\n    //\n    // 2nd half.\n    //\n\n");
             }
         }
 
@@ -219,8 +225,10 @@ SaveCSourceTableDataFileChm01(
                 *Output++ = ' ';
             }
 
-            if (Index == NumberOfElements-1) {
-                OUTPUT_RAW("\n    //\n    // 2nd half.\n    //\n\n");
+            if (Index + 1 == SplitIndex) {
+                OUTPUT_CSTR(TableInfo->Flags.UsingFastRange ?
+                            "\n    //\n    // Bank 2.\n    //\n\n" :
+                            "\n    //\n    // 2nd half.\n    //\n\n");
             }
         }
 

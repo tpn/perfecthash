@@ -1324,6 +1324,73 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
     )
 
+    # Use the configured CUDA toolchain even if nvcc is outside PATH.
+    set(_ph_cuda_cache "")
+    if(PERFECTHASH_HAS_CUDA AND NOT CMAKE_CROSSCOMPILING)
+        set(_ph_cuda_cache "${CMAKE_CURRENT_BINARY_DIR}/asym_cuda.cmake")
+        file(WRITE "${_ph_cuda_cache}" "# Generated CUDA cache for native codegen tests\n")
+        foreach(_ph_var IN ITEMS CMAKE_CUDA_COMPILER CMAKE_CUDA_HOST_COMPILER
+                                 CMAKE_CUDA_ARCHITECTURES CUDAToolkit_ROOT)
+            if(NOT "${${_ph_var}}" STREQUAL "")
+                file(APPEND "${_ph_cuda_cache}"
+                    "set(${_ph_var} [==[${${_ph_var}}]==] CACHE STRING \"\")\n")
+            endif()
+        endforeach()
+    endif()
+
+    # Keep both the directory and key stem short for Windows object paths.
+    set(_ph_case 0)
+    foreach(_ph_hash IN ITEMS MultiplyShiftR MultiplyShiftRX Mulshrolate2RX
+                              Mulshrolate4RX XorShiftMultiplyRX MultiplyXorShiftMultiplyRX)
+        string(TOLOWER "${_ph_hash}" _ph_tag)
+        foreach(_ph_key_bytes IN ITEMS 4 8)
+            foreach(_ph_width IN ITEMS 16 32)
+                math(EXPR _ph_case "${_ph_case} + 1")
+                set(_ph_count 2049)
+                set(_ph_expect "ASSIGNED${_ph_width}")
+                # Exercise real +33-line skew and hybrid 16-bit table output.
+                if(_ph_case EQUAL 1)
+                    set(_ph_count 37001)
+                    set(_ph_expect ASSIGNED16_HYBRID)
+                elseif(_ph_case EQUAL 2)
+                    set(_ph_count 19001)
+                endif()
+                add_test(
+                    NAME perfecthash.cli.codegen.asym.${_ph_tag}.k${_ph_key_bytes}.a${_ph_width}
+                    COMMAND ${CMAKE_COMMAND}
+                        -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+                        -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/a${_ph_case}
+                        -DTEST_KEY_COUNT=${_ph_count}
+                        -DTEST_EXPECT_ASYMMETRIC=ON
+                        "-DTEST_CUDA_CACHE=${_ph_cuda_cache}"
+                        -DTEST_KEY_BYTES=${_ph_key_bytes}
+                        -DTEST_HASH=${_ph_hash}
+                        -DTEST_EXPECT_${_ph_expect}=ON
+                        "-DTEST_MODE_FLAG=--FastRangeBank1Ratio=0.45|--FastRangeBank2Ratio=2.45"
+                        ${_ph_codegen_args}
+                        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+                )
+            endforeach()
+        endforeach()
+    endforeach()
+
+    # A 2 MiB second bank activates the 32-key batch prefetch loop.
+    add_test(
+        NAME perfecthash.cli.codegen.asym.prefetch
+        COMMAND ${CMAKE_COMMAND}
+            -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+            -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/ap
+            -DTEST_HASH=Mulshrolate4RX
+            -DTEST_KEY_COUNT=65
+            -DTEST_KEY_BYTES=8
+            -DTEST_EXPECT_ASSIGNED32=ON
+            -DTEST_EXPECT_ASYMMETRIC=ON
+            -DTEST_BATCH_ONLY=ON
+            "-DTEST_MODE_FLAG=--FastRangeBank1Elements=64|--FastRangeBank2Elements=524288"
+            ${_ph_codegen_args}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_bipartite_fastrange_codegen_test.cmake
+    )
+
     set(_ph_test_target_arch "unknown")
     if(PERFECTHASH_ARCH_X86_64)
         set(_ph_test_target_arch "x86_64")

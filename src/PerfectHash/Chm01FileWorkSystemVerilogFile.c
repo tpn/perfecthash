@@ -45,7 +45,9 @@ SystemVerilogFileSize(
     //
 
     Table = Context->Table;
-    if (Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+    Info = &Context->GraphInfoOnDisk->TableInfoOnDisk;
+    if (Info->Flags.UsingAsymmetricBipartite ||
+        Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
         !IsGoodPerfectHashHashFunctionId(Table->HashFunctionId)) {
         return 64 * 1024;
     }
@@ -54,8 +56,6 @@ SystemVerilogFileSize(
     // Include padding in both ROMs.  Splitting the table into two equal
     // banks gives the same total padded depth as a single ROM.
     //
-
-    Info = &Context->GraphInfoOnDisk->TableInfoOnDisk;
 
     Elements = Info->NumberOfTableElements.QuadPart;
     TableSlots = SystemVerilogRomDepth(Context->Rtl, Elements);
@@ -402,7 +402,8 @@ SaveSystemVerilogFileChm01(
 
     Base = Output = (PCHAR)File->BaseAddress;
     Hash = Table->HashFunctionId;
-    Supported = (Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+    Supported = (!Info->Flags.UsingAsymmetricBipartite &&
+                 Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
                  IsGoodPerfectHashHashFunctionId(Table->HashFunctionId));
     Bipartite = (Info->Flags.UsingBipartite != FALSE);
     FastRange = (Info->Flags.UsingFastRange != FALSE);
@@ -414,6 +415,9 @@ SaveSystemVerilogFileChm01(
     Bitmap = KeysWereDownsized(Keys) ? Keys->DownsizeBitmap : 0;
     Elements = Info->NumberOfTableElements.QuadPart;
     Bank1Elements = Bipartite ? Elements / 2 : Elements;
+    if (Info->Flags.UsingAsymmetricBipartite) {
+        Bank1Elements = Info->Bank1Elements;
+    }
     Bank2Elements = Bipartite ? Elements - Bank1Elements : Elements;
     if (FastRange) {
         DataBits = Assigned16 ? 16 : 32;

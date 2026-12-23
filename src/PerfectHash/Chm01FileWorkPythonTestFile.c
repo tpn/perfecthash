@@ -28,12 +28,14 @@ SavePythonTestFileChm01(
     PCSTRING ModuleBaseName;
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_TABLE Table;
+    PTABLE_INFO_ON_DISK TableInfo;
 
     //
     // Initialize aliases.
     //
 
     Table = Context->Table;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     File = *Item->FilePointer;
     ModuleBaseName = &GetActiveDirPath(Table->OutputDirectory)->BaseNameA;
 
@@ -59,14 +61,24 @@ SavePythonTestFileChm01(
     OUTPUT_RAW("spec.loader.exec_module(ph)\n\n");
 
     OUTPUT_RAW("def _assert_unique_indexes():\n");
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
+        OUTPUT_RAW("    if ph.BANK1_ELEMENTS + ph.BANK2_ELEMENTS "
+                   "!= len(ph.TABLE_DATA):\n");
+        OUTPUT_RAW("        raise AssertionError(\"bank size mismatch\")\n");
+    }
     OUTPUT_RAW("    seen = {}\n");
     OUTPUT_RAW("    for key in ph.KEYS:\n");
     OUTPUT_RAW("        idx = ph.index(key)\n");
+    if (TableInfo->Flags.UsingAsymmetricBipartite != FALSE) {
+        OUTPUT_RAW("        if idx != len(seen):\n");
+        OUTPUT_RAW("            raise AssertionError(\n");
+        OUTPUT_RAW("                f\"expected {len(seen)}, got {idx}\")\n");
+    }
     OUTPUT_RAW("        if idx in seen:\n");
     OUTPUT_RAW("            raise AssertionError(\n");
     OUTPUT_RAW("                f\"collision: {key} -> {idx} ");
     OUTPUT_RAW("(prev {seen[idx]})\")\n");
-    if (Table->State.UsingFastRange != FALSE) {
+    if (TableInfo->Flags.UsingFastRange != FALSE) {
         OUTPUT_RAW("        if idx < 0 or idx >= len(ph.KEYS):\n");
     } else {
         OUTPUT_RAW("        if idx < 0 or idx > ph.INDEX_MASK:\n");

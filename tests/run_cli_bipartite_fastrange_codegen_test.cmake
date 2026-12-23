@@ -24,7 +24,15 @@ endif()
 file(REMOVE_RECURSE "${TEST_OUTPUT}")
 file(MAKE_DIRECTORY "${TEST_OUTPUT}")
 
-set(keys_file "${TEST_OUTPUT}/ZB${TEST_KEY_COUNT}.keys")
+if(TEST_EXPECT_ASYMMETRIC)
+  set(keys_file "${TEST_OUTPUT}/Asym.keys")
+else()
+  set(keys_file "${TEST_OUTPUT}/ZB${TEST_KEY_COUNT}.keys")
+  set(TEST_KEY_BYTES 4)
+endif()
+if(TEST_KEY_BYTES EQUAL 8)
+  string(APPEND TEST_MODE_FLAG "|--KeySizeInBytes=8")
+endif()
 set(gen_script "${TEST_OUTPUT}/generate_keys.py")
 
 file(WRITE "${gen_script}"
@@ -38,7 +46,11 @@ file(WRITE "${gen_script}"
 "        keys.append(k)\n"
 "    i += 1\n"
 "keys.sort()\n"
-"Path(r'''${keys_file}''').write_bytes(b''.join(struct.pack('<I', v) for v in keys))\n"
+"fmt = '<I'\n"
+"if ${TEST_KEY_BYTES} == 8:\n"
+"    fmt = '<Q'\n"
+"    keys = [((v >> 16) << 40) | (v & 0xffff) for v in keys]\n"
+"Path(r'''${keys_file}''').write_bytes(b''.join(struct.pack(fmt, v) for v in keys))\n"
 )
 
 execute_process(
@@ -63,6 +75,9 @@ set(codegen_args
   "-DTEST_OUTPUT=${TEST_OUTPUT}/cg"
   "-DTEST_ARGS=Chm01|${TEST_HASH}|And|4"
   "-DTEST_FLAGS=--Quiet|${TEST_MODE_FLAG}"
+  "-DTEST_EXPECT_ASYMMETRIC=${TEST_EXPECT_ASYMMETRIC}"
+  "-DTEST_BATCH_ONLY=${TEST_BATCH_ONLY}"
+  "-DTEST_CUDA_CACHE=${TEST_CUDA_CACHE}"
   "-DTEST_EXPECT_ASSIGNED32=${TEST_EXPECT_ASSIGNED32}"
   "-DTEST_PYTHON=${TEST_PYTHON}"
   "-DTEST_CARGO=${TEST_CARGO}"
@@ -96,6 +111,6 @@ if(NOT res EQUAL 0)
   message(STATUS "stdout: ${out}")
   message(STATUS "stderr: ${err}")
   message(FATAL_ERROR "run_cli_codegen_test failed for ${TEST_MODE_FLAG} (exit ${res})")
-elseif(out MATCHES "PH_CTEST_SKIPPED:")
+elseif(out MATCHES "PH_CTEST_SKIPPED:|Cargo unavailable")
   message(STATUS "${out}")
 endif()

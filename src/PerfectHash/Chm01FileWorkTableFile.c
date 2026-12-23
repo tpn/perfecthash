@@ -52,7 +52,7 @@ SaveTableFileChm01(
     Dest = (PULONG)File->BaseAddress;
     Graph = (PGRAPH)Context->SolvedContext;
     Source = Graph->Assigned;
-    TableInfoOnDisk = Table->TableInfoOnDisk;
+    TableInfoOnDisk = &Context->GraphInfoOnDisk->TableInfoOnDisk;
 
     SizeInBytes = (
         TableInfoOnDisk->NumberOfTableElements.QuadPart *
@@ -70,7 +70,8 @@ SaveTableFileChm01(
     // narrow the 32-bit elements (already masked to 0..65535) into USHORTs.
     //
 
-    if (Table->State.UsingAssigned16 != FALSE && !IsUsingAssigned16(Graph)) {
+    if (TableInfoOnDisk->Flags.UsingAssigned16 != FALSE &&
+        !IsUsingAssigned16(Graph)) {
         ULONGLONG ElementIndex;
         const ULONGLONG ElementCount =
             TableInfoOnDisk->NumberOfTableElements.QuadPart;
