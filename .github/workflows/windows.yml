@@ -62,6 +62,51 @@ jobs:
             --version $version --native-root $prefix --dist-dir "$env:RUNNER_TEMP/wheel" `
             --repair-wheel --smoke-test-wheel
 
+      - name: Consume both SDK configurations from one prefix
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sdk = "$env:RUNNER_TEMP/sdk"
+          $prefix = "$env:RUNNER_TEMP/installed"
+          $client = "$env:RUNNER_TEMP/client"
+          $configs = 'Release', 'Debug'
+          cmake -S . -B $sdk -G "Ninja Multi-Config" -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DBUILD_TESTING=OFF
+          foreach ($config in $configs) {
+            cmake --build $sdk --config $config --parallel
+            cmake --install $sdk --config $config --prefix $prefix
+            $flat = Get-FileHash "$prefix/bin/PerfectHashOnlineCore.dll"
+            $built = Get-FileHash "$sdk/bin/$config/PerfectHashOnlineCore.dll"
+            if ($flat.Hash -ne $built.Hash) { throw "Incorrect flat $config runtime" }
+            # A shared C ABI client keeps its own runtime definitions.
+            $other = if ($config -eq 'Release') { 'Debug' } else { 'Release' }
+            $core = "$client-core-$other"
+            cmake --install $sdk --config $config --prefix "$prefix-$config"
+            cmake -S tests/installed-sdk -B $core -G "Ninja Multi-Config" -DPH_SDK_CORE_ONLY=ON "-DCMAKE_PREFIX_PATH=$prefix-$config"
+            cmake --build $core --config $other
+            ctest --test-dir $core -C $other --no-tests=error --output-on-failure
+            if ($config -eq 'Release') {
+              # A static companion requires a matching Debug CRT.
+              & {
+                $PSNativeCommandUseErrorActionPreference = $false
+                $diagnostic = cmake -S tests/installed-sdk -B "$client-mismatch" -G "Ninja Multi-Config" `
+                  -DCMAKE_CONFIGURATION_TYPES=Debug -DPH_SDK_C_ONLY=ON "-DCMAKE_PREFIX_PATH=$prefix" 2>&1 | Out-String
+                if (!$LASTEXITCODE -or $diagnostic -notmatch 'IMPORTED_LOCATION\s+not\s+set\s+for\s+imported\s+target\s+"PerfectHash::PhDict"\s+configuration\s+"Debug"') {
+                  throw "Expected a missing Debug PhDict archive. $diagnostic"
+                }
+              }
+            }
+          }
+          foreach ($cOnly in 'ON', 'OFF') {
+            $build = "$client-$cOnly"
+            cmake -S tests/installed-sdk -B $build -G "Ninja Multi-Config" "-DCMAKE_PREFIX_PATH=$prefix" "-DPH_SDK_C_ONLY=$cOnly"
+            foreach ($config in $configs) {
+              cmake --build $build --config $config --parallel
+              $expected = Get-FileHash "$sdk/bin/$config/PerfectHashOnlineCore.dll"
+              $actual = Get-FileHash "$build/$config/PerfectHashOnlineCore.dll"
+              if ($expected.Hash -ne $actual.Hash) { throw "Incorrect $config runtime" }
+              ctest --test-dir $build -C $config --no-tests=error --output-on-failure
+            }
+          }
       - name: Examples (RawDog JIT + LLVM JIT + sqlite-online-jit)
         shell: pwsh
         run: |
@@ -299,18 +344,23 @@ jobs:
           }
           cmake --preset ninja-multi -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DLLVM_DIR=$env:LLVM_DIR" -DPERFECTHASH_STATIC_LLVM=OFF -DPERFECTHASH_ENABLE_GBENCH=ON -DPERFECTHASH_REQUIRE_ARM64_SVE2_BITPERM_BUILD=ON
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build --config Release --parallel
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $PSNativeCommandUseErrorActionPreference = $true
           $prefix = "$env:RUNNER_TEMP/perfecthash-installed"
-          $client = "$env:RUNNER_TEMP/perfecthash-client"
-          cmake --install build --config Release --prefix $prefix
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake -S tests/installed-online-jit -B $client -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_PREFIX_PATH=$prefix"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build $client
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:PATH = "$prefix/bin;$env:PATH"
-          ctest --test-dir $client --no-tests=error --output-on-failure
+          $configs = 'Release', 'RelWithDebInfo'
+          foreach ($config in $configs) {
+            cmake --build build --config $config --parallel
+            cmake --install build --config $config --prefix $prefix
+          }
+          $originalPath = $env:PATH
+          foreach ($config in $configs) {
+            $client = "$env:RUNNER_TEMP/perfecthash-client-$config"
+            cmake -S tests/installed-online-jit -B $client -G Ninja "-DCMAKE_BUILD_TYPE=$config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl "-DCMAKE_PREFIX_PATH=$prefix"
+            cmake --build $client
+            $bin = "$prefix/bin/$config"
+            $env:PATH = "$bin;$originalPath"
+            ctest --test-dir $client --no-tests=error --output-on-failure
+            $env:PATH = $originalPath
+          }
       - name: Run ARM64 unit tests and exercise both JITs
         shell: pwsh
         env:
@@ -325,6 +375,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($required in @(
             'perfecthash_unit_tests.Downsize64BitPermParity',
+            'perfecthash.phstring',
+            'perfecthash.phdict',
             'perfecthash.llvm.',
             'perfecthash.cli.hash_jit',
             'perfecthash.cli.codegen.downsized64',
@@ -334,4 +386,4 @@ jobs:
               throw "Missing required Windows ARM64 CTest gate '$required'.`n$listed"
             }
           }
-          ctest --test-dir build -C Release -R '^perfecthash_unit_tests\.|^perfecthash\.llvm\.|^perfecthash\.cli\.hash_jit$|^perfecthash\.cli\.codegen\.downsized64$|^perfecthash\.benchmarks\.sota_modes$' --no-tests=error --output-on-failure --timeout 180
+          ctest --test-dir build -C Release -R '^perfecthash\.ph(string|dict)|^perfecthash_unit_tests\.|^perfecthash\.llvm\.|^perfecthash\.cli\.hash_jit$|^perfecthash\.cli\.codegen\.downsized64$|^perfecthash\.benchmarks\.sota_modes$' --no-tests=error --output-on-failure --timeout 180

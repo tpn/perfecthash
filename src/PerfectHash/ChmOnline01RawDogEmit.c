@@ -548,7 +548,7 @@ RawDogFreePilotCode(
 //
 // Keep the read-only coefficients outside JIT mappings. Data reads from
 // executable pages can be particularly expensive on Arm. The 256 pilot
-// bytes map to the same odd factors as PhPilotCoeff64() in PilotMphf.cpp.
+// bytes map to the same odd factors as PhPilotCoeff64() in PilotMphfHash.h.
 //
 
 #define RAWDOG_PILOT_PRODUCT(Index) (((Index) + 1ULL) * 0x9E3779B97F4A7C15ULL)

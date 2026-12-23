@@ -510,6 +510,9 @@
     <ClInclude Include="PilotMphf.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PilotMphfHash.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="PerfectHashCliQos.h">
       <Filter>Private Header Files</Filter>
     </ClInclude>

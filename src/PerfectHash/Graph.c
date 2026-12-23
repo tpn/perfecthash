@@ -5539,7 +5539,6 @@ Return Value:
     HRESULT Result;
     PGRAPH_INFO Info;
     PCWSTR KeysFileName;
-    PGRAPH_INFO PrevInfo;
     PALLOCATOR Allocator;
     ULONG ProtectionFlags;
     PPERFECT_HASH_KEYS Keys;
@@ -5583,7 +5582,6 @@ Return Value:
 
     Context = Info->Context;
     Rtl = Context->Rtl;
-    PrevInfo = Info->PrevInfo;
     Allocator = Graph->Allocator;
     Table = Context->Table;
     TableInfoOnDisk = Table->TableInfoOnDisk;
@@ -5954,68 +5952,49 @@ SkipGraphVtblHackery:
         !BestMemoryCoverageForKeysSubset(Context);
 
 
-#define ALLOC_ASSIGNED_ARRAY(Coverage_, Name, Type)   \
-    if (!Coverage_->Name) {                           \
-        Coverage_->Name = (PASSIGNED_##Type##_COUNT)( \
-            Allocator->Vtbl->AlignedMalloc(           \
-                Allocator,                            \
-                (ULONG_PTR)Info->Name##SizeInBytes,   \
-                YMMWORD_ALIGNMENT                     \
-            )                                         \
-        );                                            \
-    } else {                                          \
-        Coverage_->Name = (PASSIGNED_##Type##_COUNT)( \
-            Allocator->Vtbl->AlignedReAlloc(          \
-                Allocator,                            \
-                Coverage_->Name,                      \
-                (ULONG_PTR)Info->Name##SizeInBytes,   \
-                YMMWORD_ALIGNMENT                     \
-            )                                         \
-        );                                            \
-    }                                                 \
-    if (!Coverage_->Name) {                           \
-        Result = E_OUTOFMEMORY;                       \
-        goto Error;                                   \
-    }
+#define ALLOC_ASSIGNED_ARRAY(Counts, Name, Type)        \
+    do {                                                \
+        PASSIGNED_##Type##_COUNT Buffer;                \
+        if (!Counts->Name) {                            \
+            Buffer = (PASSIGNED_##Type##_COUNT)(        \
+                Allocator->Vtbl->AlignedMalloc(         \
+                    Allocator,                          \
+                    (ULONG_PTR)Info->Name##SizeInBytes, \
+                    YMMWORD_ALIGNMENT                   \
+                )                                       \
+            );                                          \
+        } else {                                        \
+            Buffer = (PASSIGNED_##Type##_COUNT)(        \
+                Allocator->Vtbl->AlignedReAlloc(        \
+                    Allocator,                          \
+                    Counts->Name,                       \
+                    (ULONG_PTR)Info->Name##SizeInBytes, \
+                    YMMWORD_ALIGNMENT                   \
+                )                                       \
+            );                                          \
+        }                                               \
+        if (!Buffer) {                                  \
+            Result = E_OUTOFMEMORY;                     \
+            goto Error;                                 \
+        }                                               \
+        Counts->Name = Buffer;                          \
+    } while (0)
 
     //
-    // The number of large pages consumed may not change between resize events;
-    // avoid a realloc if unnecessary by checking the previous info's number of
-    // large pages if applicable.
+    // A cancelled worker can skip one or more resizes. Reuse the large
+    // page counts only if this graph loaded the required dimensions.
     //
 
-#define ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Coverage_, Name)                  \
-    if (!Coverage_->Name) {                                               \
-        Coverage_->Name = (PASSIGNED_LARGE_PAGE_COUNT)(                   \
-            Allocator->Vtbl->AlignedMalloc(                               \
-                Allocator,                                                \
-                (ULONG_PTR)Info->Name##SizeInBytes,                       \
-                YMMWORD_ALIGNMENT                                         \
-            )                                                             \
-        );                                                                \
-    } else {                                                              \
-        BOOLEAN DoReAlloc = TRUE;                                         \
-        if (PrevInfo) {                                                   \
-            if (PrevInfo->Name##SizeInBytes == Info->Name##SizeInBytes) { \
-                DoReAlloc = FALSE;                                        \
-            }                                                             \
-        }                                                                 \
-        if (DoReAlloc) {                                                  \
-            Coverage_->Name = (PASSIGNED_LARGE_PAGE_COUNT)(               \
-                Allocator->Vtbl->AlignedReAlloc(                          \
-                    Allocator,                                            \
-                    Coverage_->Name,                                      \
-                    (ULONG_PTR)Info->Name##SizeInBytes,                   \
-                    YMMWORD_ALIGNMENT                                     \
-                )                                                         \
-            );                                                            \
-        }                                                                 \
-    }                                                                     \
-    if (!Coverage_->Name) {                                               \
-        Result = E_OUTOFMEMORY;                                           \
-        goto Error;                                                       \
+#define ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Counts)            \
+    if (!Counts->NumberOfAssignedPerLargePage ||           \
+        Counts->TotalNumberOfLargePages !=                 \
+            Info->AssignedArrayNumberOfLargePages) {       \
+        ALLOC_ASSIGNED_ARRAY(Counts,                       \
+                             NumberOfAssignedPerLargePage, \
+                             LARGE_PAGE);                  \
+        Counts->TotalNumberOfLargePages =                  \
+            Info->AssignedArrayNumberOfLargePages;         \
     }
-
 
     //
     // Fill out the assigned memory coverage structure and allocate buffers.
@@ -6027,9 +6006,6 @@ SkipGraphVtblHackery:
 
         Coverage->TotalNumberOfPages =
             Info->AssignedArrayNumberOfPages;
-
-        Coverage->TotalNumberOfLargePages =
-            Info->AssignedArrayNumberOfLargePages;
 
         Coverage->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
@@ -6045,8 +6021,7 @@ SkipGraphVtblHackery:
                              NumberOfAssignedPerCacheLine,
                              CACHE_LINE);
 
-        ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Coverage,
-                                        NumberOfAssignedPerLargePage);
+        ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Coverage);
 
         if (Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
             if (!Coverage->SubsetHitsPerGpuSector) {
@@ -6086,9 +6061,6 @@ SkipGraphVtblHackery:
         Coverage16->TotalNumberOfPages =
             Info->AssignedArrayNumberOfPages;
 
-        Coverage16->TotalNumberOfLargePages =
-            Info->AssignedArrayNumberOfLargePages;
-
         Coverage16->TotalNumberOfCacheLines =
             Info->AssignedArrayNumberOfCacheLines;
 
@@ -6104,8 +6076,7 @@ SkipGraphVtblHackery:
                              NumberOfAssignedPerCacheLine,
                              CACHE_LINE);
 
-        ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Coverage16,
-                                        NumberOfAssignedPerLargePage);
+        ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Coverage16);
     }
 
     if (Info->EndpointLocalityScratchSizeInBytes > 0) {

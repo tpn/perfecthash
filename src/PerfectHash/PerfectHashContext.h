@@ -113,11 +113,7 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
 
         ULONG BestMemoryCoverageForKeysSubset:1;
 
-        //
-        // When set, indicates all solving activities should be stopped.
-        //
-
-        ULONG StopSolving:1;
+        ULONG ReservedStopBit:1;
 
         //
         // When set, indicates a bulk create operation is active.  This can be
@@ -263,10 +259,26 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
     ((HRESULT)__atomic_load_n(&(Context)->Chm02WorkerError, __ATOMIC_ACQUIRE))
 #endif
 
-#define StopSolving(Context) (Context->State.StopSolving != FALSE)
+//
+// A coordinator can abort while workers are still starting up or updating
+// adjacent state bits. Publish cancellation through a separate atomic word.
+//
 
-#define SetStopSolving(Context) (Context->State.StopSolving = TRUE)
-#define ClearStopSolving(Context) (Context->State.StopSolving = FALSE)
+#ifdef PH_WINDOWS
+#define StopSolving(Context) \
+    (InterlockedCompareExchange(&(Context)->StopRequested, 0, 0) != 0)
+#define SetStopSolving(Context) \
+    InterlockedExchange(&(Context)->StopRequested, TRUE)
+#define ClearStopSolving(Context) \
+    InterlockedExchange(&(Context)->StopRequested, FALSE)
+#else
+#define StopSolving(Context) \
+    (__atomic_load_n(&(Context)->StopRequested, __ATOMIC_ACQUIRE) != 0)
+#define SetStopSolving(Context) \
+    __atomic_store_n(&(Context)->StopRequested, TRUE, __ATOMIC_RELEASE)
+#define ClearStopSolving(Context) \
+    __atomic_store_n(&(Context)->StopRequested, FALSE, __ATOMIC_RELEASE)
+#endif
 
 #define IsContextBulkCreate(Context) ((Context)->State.IsBulkCreate == TRUE)
 #define SetContextBulkCreate(Context) ((Context)->State.IsBulkCreate = TRUE)
@@ -891,7 +903,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
 
     volatile LONG GraphRegisterSolvedTsxStarted;
-    ULONG Padding3;
+    volatile LONG StopRequested;
 
     //
     // N.B. All events are created as named events, using the random object
@@ -1049,8 +1061,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     ULONG TotalNumberOfGraphs;
 
     //
-    // First unrecoverable Chm02 worker error. Also serves as the atomic
-    // cancellation signal for the other workers in this solve pass.
+    // First unrecoverable worker error, including Chm01 system RNG
+    // failures. Also serves as a cancellation signal for Chm02.
     //
 
     volatile LONG Chm02WorkerError;

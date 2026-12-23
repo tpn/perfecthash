@@ -53,9 +53,14 @@ After adding a library to an unwatched directory, use
 `cargo clean -p perfecthash-sys` to repeat discovery.
 
 For an installed SDK, the build script asks the target Rust linker to
-resolve all host symbols. It never executes the probe. Unix discovery
-prefers shared libraries, then standalone archives, then archives with
-a separate assembly dependency within each static installation. Use
+resolve every host symbol exposed by these bindings. It never executes
+the probe. The bindings expose and check `PhOnlineJitImportCompactPilot`
+when the selected SDK header declares it. Older compatible SDKs can
+still be used without this function.
+
+Unix discovery prefers shared libraries. Within each static installation,
+it prefers standalone archives over those with a separate assembly
+dependency. Use
 `PERFECTHASH_LIB_DIR` and `PERFECTHASH_INCLUDE_DIR` to select a separate
 static installation. On Linux, use the artifacts installed by PerfectHash
 CMake or symlinks to them. Core can be an ELF shared object (`.so`) or

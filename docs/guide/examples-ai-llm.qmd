@@ -42,20 +42,27 @@ PYTHONPATH=build/bpe python examples/llm-tokenizer-perfecthash/verify.py \
 
 ## 2. Static Byte Strings & Prefix Tables (`examples/string-prefix-perfecthash`)
 
-If you are indexing general variable-length byte slices (HTTP header names, URI routes, JSON schema keys, or compiler symbol tables) outside BPE tokenization, `examples/string-prefix-perfecthash` provides a standalone library (`PhString.h`, `PhPrefix.h`) and benchmark suite comparing layered `PhString` / `PhPrefix` tables against `gperf` and Rust static maps:
+For HTTP header names, URI routes and compiler symbols, link the installed
+`PerfectHash::PhString` target. The C header `PerfectHash/PhString.h`
+provides exact and prefix lookup. The C++17 wrapper is
+`PerfectHash/PhString.hpp`. See [Strings and prefixes](strings-and-prefixes.qmd)
+for the query API.
+
+From the repository root, test the native library first. Then build the
+benchmark against the installed SDK. Python 3.8 or newer enables the
+example's query and driver tests.
 
 ```bash
-cmake -S . -B build-online \
-      -DCMAKE_BUILD_TYPE=Release \
-      -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
-      -DBUILD_TESTING=OFF
+cmake -S . -B build-online -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DPERFECTHASH_ENABLE_TESTS=ON -DBUILD_TESTING=ON
 cmake --build build-online --config Release --parallel
+ctest --test-dir build-online -C Release -R '^perfecthash[.]phstring' --output-on-failure
 cmake --install build-online --config Release --prefix "$PWD/sdk"
 
-cmake -S examples/string-prefix-perfecthash \
-      -B build-strings \
-      -DCMAKE_PREFIX_PATH="$PWD/sdk" \
-      -DCMAKE_BUILD_TYPE=Release
+cmake -S examples/string-prefix-perfecthash -B build-strings \
+  -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CONFIGURATION_TYPES=Release
 cmake --build build-strings --config Release --parallel
 ctest --test-dir build-strings -C Release --output-on-failure
 ```

@@ -40,6 +40,11 @@ Return Value:
     PH_STRING_VIEW Bad = { NULL, 1 };
     PH_STRING_VIEW Original = { "a\0b", 3 };
     PH_STRING_VIEW Query = { "a\0bc", 4 };
+    PH_STRING_VIEW Queries[] = { Original, Query, Keys[1], Bad, Keys[2] };
+    uint32_t Exact[5];
+    uint32_t Longest[5];
+    uint32_t Shortest[5];
+    size_t Index;
     PPH_STRING_TABLE Table;
     int Result;
 
@@ -59,6 +64,29 @@ Return Value:
               PhPrefixShortest(Table, Query) != 1 ||
               PhStringFind(Table, Keys[1]) != 1 ||
               PhStringFind(Table, Bad) != PH_STRING_MISS);
+    PhStringFindBatch(Table, Queries, 5, Exact);
+    PhPrefixLongestBatch(Table, Queries, 5, Longest);
+    PhPrefixShortestBatch(Table, Queries, 5, Shortest);
+    for (Index = 0; Index < 5; ++Index) {
+        if (Exact[Index] != PhStringFind(Table, Queries[Index]) ||
+            Longest[Index] != PhPrefixLongest(Table, Queries[Index]) ||
+            Shortest[Index] != PhPrefixShortest(Table, Queries[Index])) {
+            Result = 1;
+        }
+    }
+
+    PhStringFindBatch(NULL, Queries, 5, Exact);
+    PhPrefixLongestBatch(Table, NULL, 5, Longest);
+    PhPrefixShortestBatch(Table, Queries, 5, NULL);
+    PhPrefixShortestBatch(Table, NULL, 0, Shortest);
+    for (Index = 0; Index < 5; ++Index) {
+        if (Exact[Index] != PH_STRING_MISS ||
+            Longest[Index] != PH_STRING_MISS ||
+            Shortest[Index] != PhPrefixShortest(Table, Queries[Index])) {
+            Result = 1;
+        }
+    }
+
     PhStringDestroy(Table);
     Keys[0] = Keys[1];
     if (PhStringCreate(Keys, 3) || PhStringCreate(&Bad, 1)) {

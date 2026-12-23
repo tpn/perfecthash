@@ -32,9 +32,17 @@ Abstract:
 
 VOID
 GraphCallbackChm01Compat(
-    PGRAPH Graph
+    _Inout_ PVOID Argument
     );
 
+static
+VOID
+Chm01FileWorkCallback(
+    _Inout_ PVOID Argument
+    )
+{
+    FileWorkItemCallbackChm01(Argument);
+}
 
 _Use_decl_annotations_
 HRESULT
@@ -668,9 +676,12 @@ RetryWithLargerTableSize:
     ZeroStructInline(Verb##Name);                     \
     Verb##Name.FileWorkId = FileWork##Verb##Name##Id; \
     Verb##Name.Context = Context;                     \
-    ThreadpoolAddWork(FileWorkThreadpool,             \
-                      FileWorkItemCallbackChm01,      \
-                      &Verb##Name);
+    if (!ThreadpoolTryAddWork(FileWorkThreadpool,     \
+                              Chm01FileWorkCallback,  \
+                              &Verb##Name)) {         \
+        Result = PH_E_SYSTEM_CALL_FAILED;             \
+        goto Error;                                   \
+    }
 
 #define SUBMIT_PREPARE_FILE_WORK() \
     PREPARE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_FILE_WORK)
@@ -744,7 +755,22 @@ RetryWithLargerTableSize:
         ASSERT(NumberOfGraphs - 1 == Concurrency);
     }
 
-    GraphThreadpool = Context->MainThreadpool;
+    //
+    // CLI contexts already own a pool. Online solves run a single graph
+    // inline, or allocate a pool sized to this solve after applying all
+    // concurrency limits. Reuse that pool across resize attempts.
+    //
+
+    if (!GraphThreadpool) {
+        GraphThreadpool = Context->MainThreadpool;
+        if (!GraphThreadpool && Concurrency > 1) {
+            GraphThreadpool = ThreadpoolInit(Concurrency);
+            if (!GraphThreadpool) {
+                Result = PH_E_SYSTEM_CALL_FAILED;
+                goto Error;
+            }
+        }
+    }
 
     for (Index = 0; Index < NumberOfGraphs; Index++) {
 
@@ -795,7 +821,16 @@ RetryWithLargerTableSize:
 
         } else {
             Graph->Flags.IsSpare = FALSE;
-            ThreadpoolAddWork(GraphThreadpool, GraphCallbackChm01Compat, Graph);
+            if (GraphThreadpool) {
+                if (!ThreadpoolTryAddWork(GraphThreadpool,
+                                          GraphCallbackChm01Compat,
+                                          Graph)) {
+                    Result = PH_E_SYSTEM_CALL_FAILED;
+                    goto Error;
+                }
+            } else {
+                GraphCallbackChm01Compat(Graph);
+            }
         }
 
     }
@@ -804,10 +839,22 @@ RetryWithLargerTableSize:
     // Wait on the graph threadpool.
     //
 
-    ThreadpoolWait(GraphThreadpool);
+    if (GraphThreadpool) {
+        ThreadpoolWait(GraphThreadpool);
+    }
 
     if (CtrlCPressed) {
         Result = PH_E_CTRL_C_PRESSED;
+        goto Error;
+    }
+
+    //
+    // A callback may have failed while obtaining seeds from the system.
+    // Chm01 and Chm02 never run on the same context at the same time.
+    //
+
+    Result = READ_CHM02_WORKER_ERROR(Context);
+    if (FAILED(Result)) {
         goto Error;
     }
 
@@ -860,6 +907,11 @@ RetryWithLargerTableSize:
             Context->State.UserRequestedResize = FALSE;
         } else if (Context->FinishedCount > 0) {
             goto FinishedSolution;
+        }
+
+        if (Chm01SolveTimedOut(Context)) {
+            Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            goto Error;
         }
 
         //
@@ -996,11 +1048,10 @@ RetryWithLargerTableSize:
 
         } else if (FailedEventSet) {
 
-            if (Context->State.AllGraphsFailedMemoryAllocation != FALSE) {
-                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
-            } else if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
-                                           0) == WAIT_OBJECT_0) {
+            if (Chm01SolveTimedOut(Context)) {
                 Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            } else if (Context->State.AllGraphsFailedMemoryAllocation) {
+                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }
@@ -1014,6 +1065,7 @@ RetryWithLargerTableSize:
 
         if (!NoFileIo(Table)) {
             ThreadpoolWait(FileWorkThreadpool);
+            CHECK_ALL_PREPARE_ERRORS();
         }
 
         //
@@ -1187,9 +1239,12 @@ FinishedSolution:
     if (!NoFileIo(Table)) {
 
         //
-        // Dispatch save file work for the table data.
+        // A failed resize can leave a file object without a mapping.
+        // Check every preparation before granting writers access.
         //
 
+        ThreadpoolWait(FileWorkThreadpool);
+        CHECK_ALL_PREPARE_ERRORS();
         SUBMIT_SAVE_FILE_WORK();
 
     } else {
@@ -1417,11 +1472,19 @@ Error:
         Result = E_UNEXPECTED;
     }
 
+    SetStopSolving(Context);
     SetEvent(Context->ShutdownEvent);
     if (GraphThreadpool) {
         ThreadpoolWait(GraphThreadpool);
     }
     if (!NoFileIo(Table) && FileWorkThreadpool) {
+
+        //
+        // The info-stream save may already be waiting for verification
+        // when submission of a later save fails. Release it before draining.
+        //
+
+        SetEvent(Context->VerifiedTableEvent);
         ThreadpoolWait(FileWorkThreadpool);
     }
 
@@ -1430,6 +1493,10 @@ Error:
     //
 
 End:
+
+    if (GraphThreadpool && GraphThreadpool != Context->MainThreadpool) {
+        ThreadpoolDestroy(GraphThreadpool);
+    }
 
     if (Result == E_OUTOFMEMORY) {
 
@@ -1453,7 +1520,8 @@ End:
     //
     // Close all files.  If we weren't successful in finding a solution, pass
     // an end-of-file value of 0 to each Close() call, which will delete the
-    // file.
+    // file. Close callbacks have no event dependencies, so a rejected
+    // submission can run inline without changing the original result.
     //
 
     if (Result != S_OK) {
@@ -1472,9 +1540,11 @@ End:
     Verb##Name.FileWorkId = FileWork##Verb##Name##Id; \
     Verb##Name.EndOfFile = EndOfFile;                 \
     Verb##Name.Context = Context;                     \
-    ThreadpoolAddWork(FileWorkThreadpool,             \
-                      FileWorkItemCallbackChm01,      \
-                      &Verb##Name);
+    if (!ThreadpoolTryAddWork(FileWorkThreadpool,     \
+                              Chm01FileWorkCallback,  \
+                              &Verb##Name)) {         \
+        FileWorkItemCallbackChm01(&Verb##Name);       \
+    }
 
 #define SUBMIT_CLOSE_FILE_WORK() \
     CLOSE_FILE_WORK_TABLE_ENTRY(EXPAND_AS_SUBMIT_CLOSE_FILE_WORK)
@@ -1495,7 +1565,7 @@ End:
         }                                                            \
         PH_ERROR(                                                    \
             CreatePerfectHashTableImplChm01_ErrorDuring##Verb##Name, \
-            Result                                                   \
+            CloseResult                                              \
         );                                                           \
         CloseFileErrorCount++;                                       \
     }
@@ -1580,7 +1650,7 @@ ReleaseGraphs:
 _Use_decl_annotations_
 VOID
 GraphCallbackChm01Compat(
-    PGRAPH Graph
+    PVOID Argument
     )
 /*++
 
@@ -1592,7 +1662,7 @@ Routine Description:
 
 Arguments:
 
-    Graph - Supplies a pointer to the graph instance for this callback.
+    Argument - Supplies a pointer to the graph instance for this callback.
 
 Return Value:
 
@@ -1600,6 +1670,7 @@ Return Value:
 
 --*/
 {
+    PGRAPH Graph = Argument;
     HRESULT Result;
     PHANDLE Event;
     ULONG WaitResult;
@@ -1633,7 +1704,10 @@ Return Value:
             Result == PH_E_NO_MORE_SEEDS
         );
 
-        if (!PermissibleErrorCode) {
+        if (Result == PH_E_FAILED_TO_GENERATE_RANDOM_BYTES) {
+            InterlockedCompareExchange(&Context->Chm02WorkerError, Result, S_OK);
+            SetStopSolving(Context);
+        } else if (!PermissibleErrorCode) {
             Result = PH_E_INVARIANT_CHECK_FAILED;
             PH_ERROR(ProcessGraphCallbackChm01_InvalidErrorCode, Result);
             PH_RAISE(Result);

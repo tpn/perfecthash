@@ -14,10 +14,8 @@ Abstract:
 
 #include "stdafx.h"
 
-#ifdef PH_WINDOWS_STATIC_ONLINE
-// The image loader gives each thread a zero-initialized context pointer,
-// including when the archive is linked into an executable without DllMain.
-static __declspec(thread) PPERFECT_HASH_TLS_CONTEXT ThreadContext;
+#ifdef PH_ONLINE_CONTEXT_TLS
+static PH_ONLINE_CONTEXT_TLS PPERFECT_HASH_TLS_CONTEXT ThreadContext;
 #elif defined(PH_WINDOWS)
 TLS_KEY_TYPE PerfectHashTlsIndex = TLS_OUT_OF_INDEXES;
 
@@ -102,7 +100,7 @@ PerfectHashTlsSetContext(
     PPERFECT_HASH_TLS_CONTEXT Context
     )
 {
-#ifdef PH_WINDOWS_STATIC_ONLINE
+#ifdef PH_ONLINE_CONTEXT_TLS
     ThreadContext = Context;
     return TRUE;
 #else
@@ -118,7 +116,7 @@ PerfectHashTlsGetContext(
     VOID
     )
 {
-#ifdef PH_WINDOWS_STATIC_ONLINE
+#ifdef PH_ONLINE_CONTEXT_TLS
     return ThreadContext;
 #else
     return (PPERFECT_HASH_TLS_CONTEXT)TlsGetValue(PerfectHashTlsIndex);

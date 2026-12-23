@@ -20,6 +20,12 @@ Abstract:
 #include <random>
 #include <stdexcept>
 #include <string>
+#if defined(PH_STRING_TEST_DETACHED) && defined(__GLIBC__) && defined(_GNU_SOURCE)
+#if __GLIBC_PREREQ(2, 18)
+#include <pthread.h>
+#define PH_STRING_CHANGE_THREAD_DEFAULTS
+#endif
+#endif
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/mman.h>
 #include <unistd.h>
@@ -65,6 +71,21 @@ static void Test(const std::vector<std::string> &Strings)
         Check(Index.Find(Q) == Exact && Index.Shortest(Q) == Short &&
               Index.Longest(Q) == Long && Index.LongestScalar(Q) == Long);
     };
+    std::vector<View> Queries(Keys);
+    Queries.emplace_back();
+    Queries.emplace_back("missing");
+    Queries.emplace_back("a\0bc", 4);
+    const auto Count = Queries.size();
+    std::vector<uint32_t> Exact(Count), Long(Count), Short(Count);
+    Index.FindBatch(Queries.data(), Count, Exact.data());
+    Index.LongestBatch(Queries.data(), Count, Long.data());
+    Index.ShortestBatch(Queries.data(), Count, Short.data());
+    for (size_t I = 0; I < Count; ++I) {
+        Check(Exact[I] == Index.Find(Queries[I]));
+        Check(Long[I] == Index.Longest(Queries[I]));
+        Check(Short[I] == Index.Shortest(Queries[I]));
+    }
+
     Compare({});
     for (auto S : Strings) {
         Check(Index.Offsets(S.size()).size() <= 8);
@@ -160,6 +181,18 @@ int main() try
         Window.back()[30] = char(I);
     }
     Test(Window);
+#ifdef PH_STRING_CHANGE_THREAD_DEFAULTS
+    // Run last. Only this test process changes the pthread defaults.
+    pthread_attr_t Attributes;
+    Check(!pthread_attr_init(&Attributes));
+    Check(!pthread_attr_setdetachstate(&Attributes, PTHREAD_CREATE_DETACHED));
+    Check(!pthread_setattr_default_np(&Attributes));
+    Check(!pthread_attr_destroy(&Attributes));
+    PhString Detached({"alpha", "alphabet"});
+    Check(Detached.UsesChm());
+    Check(Detached.Find("alpha") == 0 && Detached.Find("beta") == PhString::Miss);
+    Check(Detached.Shortest("alphabet") == 0 && Detached.Longest("alphabet") == 1);
+#endif
     return 0;
 } catch (const std::exception &Error) {
     std::fprintf(stderr, "%s\n", Error.what());

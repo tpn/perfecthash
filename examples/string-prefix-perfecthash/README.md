@@ -1,86 +1,53 @@
 # Static byte strings and prefix matching
 
-From the repository root, install the online SDK from this revision.
-Older SDKs may lack fixed-size creation or CHM table export. The export
-functions have CUDA in their names but run on the CPU. No GPU is needed.
+The PerfectHash SDK installs PhString and PhPrefix in every build
+profile. The example links the SDK's static PhString library. Table
+construction runs on the CPU and needs no GPU.
+
+From the repository root, build and install the SDK, then run the example
+tests. Python 3.8 or newer enables the query generator and driver tests.
+The C and C++ lookup tests run in the SDK build with testing enabled.
 
 ```sh
 cmake -S . -B build-online -DCMAKE_BUILD_TYPE=Release \
-    -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DBUILD_TESTING=OFF
+    -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit -DBUILD_TESTING=ON
 cmake --build build-online --config Release
+ctest --test-dir build-online -C Release -R phstring --output-on-failure
 cmake --install build-online --config Release --prefix "$PWD/sdk"
 cmake -S examples/string-prefix-perfecthash -B build-strings \
-    -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CONFIGURATION_TYPES=Release
 cmake --build build-strings --config Release
 ctest --test-dir build-strings -C Release --output-on-failure
 ```
 
 ## Consume the installed library
 
-Install the static library and both headers, then point a separate
-project at both installation prefixes. The online SDK remains a runtime
-dependency. Use headers and binaries from the same SDK build, including
-the DLL or shared library on the runtime search path. CMake checks for
-the flag declaration and required exports. An older library can expose
-the same symbols and reject the flag at runtime. The installed test
-creates tables to check the runtime as well.
-On MSVC, build and install each configuration you consume, using the same
-runtime and iterator debug settings. To add Debug to a multi-config
-installation, repeat the build and install with `--config Debug` and the
-same prefix. For a Release-only installation, limit the consuming Visual
-Studio project to `-DCMAKE_CONFIGURATION_TYPES=Release`. The imported
-target keeps Debug and Release archives separate by default on MSVC.
-Install custom configurations by name or map them to ABI-compatible
-archives. The mapping initializes all imported targets created afterward,
-including the SDK. For example, if a Profile build uses a RelWithDebInfo
-PhString archive and a Release SDK, use an ordered list before loading
-either package.
+Use the same SDK for headers, archives and the online core shared library.
+PhString installs a separate archive for each configuration. Outside
+MSVC, the archive stays in `<libdir>/PhString/<config>/`, for example
+`lib/PhString/Release/libPhString.a` with the default Release build.
+Use that directory when linking the archive manually. Match the
+C++ standard library ABI in the archive and client, including iterator
+debug settings such as `_GLIBCXX_DEBUG`. On MSVC, also match the runtime
+and install each configuration you consume. For a Release-only installation
+with a multi-config generator, configure the consumer with
+`-DCMAKE_CONFIGURATION_TYPES=Release`.
 
-```cmake
-set(CMAKE_MAP_IMPORTED_CONFIG_PROFILE RelWithDebInfo Release)
-find_package(PhString CONFIG REQUIRED)
-```
-
-To check a relocated Release installation from a POSIX shell, run
-
-```sh
-(
-    set -e
-    root=$(mktemp -d "$PWD/ph-install.XXXXXXXX")
-    cmake --install build-strings --config Release --prefix "$root/strings"
-    cmake -E rename "$root/strings" "$root/relocated"
-    cmake -S examples/string-prefix-perfecthash/tests/installed \
-        -B "$root/app" -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_CONFIGURATION_TYPES=Release \
-        -DCMAKE_PREFIX_PATH="$root/relocated;$PWD/sdk"
-    cmake --build "$root/app" --config Release
-    ctest --test-dir "$root/app" -C Release --output-on-failure
-)
-```
-
-To check MSVC archive selection with a multi-config Visual Studio
-generator, start with the same Release-only installation. Configure
-the installed test in a fresh directory with
-`-DCMAKE_CONFIGURATION_TYPES=Debug`. Generation should reject the
-missing Debug location for `PhString::PhString`. Build and install
-PhString with `--config Debug` into the same prefix, then repeat in a
-new consumer directory with `"-DCMAKE_CONFIGURATION_TYPES=Debug;Release"`.
-Build and run CTest once per configuration. For single-config Ninja,
-use separate build directories with `-DCMAKE_BUILD_TYPE=Debug` and
-`-DCMAKE_BUILD_TYPE=Release` for both PhString and the consumer.
-
-In the application CMake project, enable C++ for linking even if the
-entry point is C. For example, to build an application in `main.c` use
+Enable C++ for linking even if the entry point is C. For example, to
+build an application in `main.c` use
 
 ```cmake
 cmake_minimum_required(VERSION 3.20)
 project(my_app LANGUAGES C CXX)
-find_package(PhString CONFIG REQUIRED)
+find_package(PerfectHash CONFIG REQUIRED)
 add_executable(my_app main.c)
-target_link_libraries(my_app PRIVATE PhString::PhString)
+target_link_libraries(my_app PRIVATE PerfectHash::PhString)
 ```
 
-See `src/TestC.c` for the C interface, or use the C++17 owner.
+The compatibility target `PhString::PhString` refers to the same library.
+See [the C tests](../../tests/PhString/TestC.c) for the C interface, or
+use the C++17 owner.
 
 ```cpp
 #include <PerfectHash/PhString.hpp>
@@ -89,7 +56,17 @@ perfect_hash::PhString routes({"/v1", "/v1/items"});
 auto exact = routes.Find("/v1");                 // 0
 auto longest = routes.Longest("/v1/items/7");    // 1
 auto shortest = routes.Shortest("/v1/items/7");  // 0
+
+std::string_view queries[] = {"/v1/items/7", "/v1", "/missing"};
+uint32_t results[3];
+routes.LongestBatch(queries, 3, results);        // 1, 0, UINT32_MAX
 ```
+
+The batch methods `FindBatch`, `LongestBatch` and `ShortestBatch` write
+one result per query in input order. The C equivalents are
+`PhStringFindBatch`, `PhPrefixLongestBatch` and `PhPrefixShortestBatch`.
+They accept a table, a `PH_STRING_VIEW` array, a query count, and a
+separate output array. Each query uses the same lookup as a single call.
 
 The owner copies unique byte strings, including embedded zeros. An empty
 key matches every prefix query. A miss returns `UINT32_MAX`. Duplicate
@@ -100,8 +77,9 @@ C constructor. Finish all reads before destruction.
 Each populated length selects up to eight offsets from its first and last
 128 bytes by minimizing remaining equal pairs on up to 512 samples. A
 shared XorShiftMultiplyRX graph indexes distinct 32-bit projections. A sorted
-range resolves projection aliases. If the bounded graph search exhausts
-its budget, lookup binary-searches the sorted codes. Every candidate
+range resolves projection aliases. On Unix the online solver builds the
+graph on the calling thread. If the bounded graph search exhausts its
+budget, lookup binary-searches the sorted codes. Every candidate
 needs exact verification. A hit can read the entire key. The benchmark
 requires a solved graph and exits before running controls if the search
 budget is exhausted.
@@ -130,11 +108,13 @@ full eligible scan. This scan and the
 dense case can use SIMD. `LongestScalar` shares the filter and omits the
 parallel length scan.
 
-On Windows the build stages the SDK DLL next to the executables. Native
-x86-64 builds also test AVX2 and AVX-512F when configure-time probes
-succeed. To enable AVX2 for the benchmark with GCC or Clang add
-`-DCMAKE_CXX_FLAGS=-mavx2` when configuring a separate build. A selection
-that fits entirely in one valid 16-byte window can use a byte shuffle.
+On Windows the example stages the online core DLL next to the executable.
+Native x86-64 SDK builds also test AVX2 and AVX-512F when configure-time
+probes succeed. To select AVX2 lookup even on an AVX-512 host, configure
+the SDK with GCC or Clang and pass `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF`
+and `-DCMAKE_CXX_FLAGS="-mavx2 -mno-avx512f"`.
+
+A selection that fits entirely in one valid 16-byte window can use a byte shuffle.
 All other selections read individual bytes. For groups larger than the
 sample, tied columns favor the ends. Even a constant byte there can
 reject a miss that mutates a shared prefix. This can also prevent a

@@ -21,6 +21,9 @@
   in fresh Python environments.
 - The Linux conda recipes now share build scripts and check that the
   Python package uses the matching full native runtime.
+- All SDK profiles install `PerfectHash::PhString` for exact and prefix
+  queries and `PerfectHash::PhDict` for memory-mapped integer dictionaries.
+  PhDict supports four verification layouts and reads PHDICT64 v1 files.
 - Added `--CuAttemptShard=R,W` to split a fixed-size Chm02 Philox search
   across independent GPU processes. [Each rank searches every Wth attempt](docs/chm02-cuda-mainline.md#splitting-a-search-across-independent-processes).
 - Added `--BinaryOnly` to create and bulk create. It saves the table and
@@ -58,6 +61,12 @@
   `--cuda-pilot` to build a CompactPilot table from device keys.
 
 ### Changed
+- FetchContent and subdirectory builds with installation enabled now build
+  the entire exported profile. With `PERFECTHASH_ENABLE_INSTALL=OFF`
+  these builds exclude unused core and companion libraries from the
+  default build. Assembly and resource targets can still build.
+- MSVC installs keep separate CMake artifacts for each configuration.
+  Standalone tools still use the flat files from the last installation.
 - Windows x64 assembly builds no longer need WDK headers. The source
   tree no longer bundles IACA, pdbex, timemem or deviceQuery.
 - Native archives, CMake installs, Python distributions and conda packages

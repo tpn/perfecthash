@@ -18,6 +18,23 @@ Abstract:
 // Internal methods private to Chm01.c and Chm01Compat.c.
 //
 
+//
+// A worker can request a resize just before a peer observes the deadline.
+// After draining, check the clock too in case the timer was cancelled.
+//
+
+FORCEINLINE
+BOOLEAN
+Chm01SolveTimedOut(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    return (WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
+            WAIT_OBJECT_0 ||
+            (Context->SolveDeadlineMilliseconds != 0 &&
+             GetTickCount64() >= Context->SolveDeadlineMilliseconds));
+}
+
 typedef
 _Must_inspect_result_
 _Success_(return >= 0)

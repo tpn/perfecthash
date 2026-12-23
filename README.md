@@ -477,9 +477,38 @@ find_package(PerfectHash CONFIG REQUIRED)
 target_link_libraries(my_target PRIVATE PerfectHash::PerfectHashOnlineCore)
 ```
 
-FetchContent/CPM-style consumer example:
+All profiles also install two static companion libraries that link the
+shared online core.
 
-- `examples/cmake-fetchcontent-consumer`
+- [PerfectHash::PhString](https://github.com/tpn/perfecthash/blob/main/examples/string-prefix-perfecthash/README.md)
+  provides exact byte-string and longest/shortest prefix queries in C
+  and C++17. Enable C++ in the consumer project even for the C API.
+- [PerfectHash::PhDict](https://github.com/tpn/perfecthash/blob/main/docs/phdict.md) builds and memory-maps verified
+  integer dictionaries. Its C API supports scalar and batched lookups,
+  with a C++17 owner for buffers and mappings.
+
+The installed PhString and PhDict archives use the SDK's CPU settings.
+With `-march=native`, they may require instructions available only on
+the build host or similar CPUs. For distribution, configure the SDK
+with `-DPERFECTHASH_ENABLE_NATIVE_ARCH=OFF` and choose a common CPU
+baseline for both C and C++.
+
+On MSVC, install the configurations the consumer will build. Exported
+targets use `bin/<config>` and configuration-specific library
+directories so Debug and Release can share a prefix. The flat SDK paths
+used by standalone tools and Python retain the last installed configuration.
+Windows release archives include both copies so those tools and CMake
+consumers can use the same installation.
+Install Release last when packaging a Release wheel from a shared prefix.
+For a Release-only SDK, pass `-DCMAKE_CONFIGURATION_TYPES=Release` when
+configuring a Visual Studio or Ninja Multi-Config consumer.
+
+The [FetchContent example](https://github.com/tpn/perfecthash/tree/main/examples/cmake-fetchcontent-consumer) enables
+installation, so the default build produces every exported library in the
+selected profile. In a parent project, set `PERFECTHASH_ENABLE_INSTALL=OFF`
+before adding PerfectHash to exclude unused core and companion libraries
+from the default build. Assembly and Windows resource targets can still
+build independently.
 
 ### Usage
 

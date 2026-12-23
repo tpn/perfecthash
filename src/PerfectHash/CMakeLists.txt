@@ -79,6 +79,7 @@ set(Private_Header_Files
     "PerfectHashTimestamp.h"
     "PerfectHashTls.h"
     "PilotMphf.h"
+    "PilotMphfHash.h"
     "Rng.h"
     "Rtl.h"
     "RtlOutput.h"
@@ -3442,9 +3443,8 @@ if(PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS)
     endforeach()
 endif()
 
-# Keep default ALL builds lean. Profile defaults stay optimized for top-level
-# builds, and dependency/subproject builds only compile targets that are
-# explicitly linked by the consumer.
+# Build the selected profile for installation. In a subproject with
+# installation disabled, exclude unused core libraries from ALL.
 set(PERFECTHASH_EXCLUDE_FROM_ALL_TARGETS)
 if(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-jit")
     list(
@@ -3467,7 +3467,7 @@ elseif(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-and-llvm-jit
     )
 endif()
 
-if(NOT PERFECTHASH_IS_TOP_LEVEL_PROJECT)
+if(NOT PERFECTHASH_IS_TOP_LEVEL_PROJECT AND NOT PERFECTHASH_ENABLE_INSTALL)
     list(
         APPEND PERFECTHASH_EXCLUDE_FROM_ALL_TARGETS
         ${target}

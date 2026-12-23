@@ -108,6 +108,22 @@ jobs:
             -path '*/out/lib/libPerfectHashRustBundledCore.a' -print -quit)
           cp "$core" "$other/libPerfectHashOnlineCore.a"
           PERFECTHASH_LIB_DIR="$other" cargo +stable test -p perfecthash --test tables
+          # Simulate a pre-import ABI 2 SDK. Its matching header must
+          # work, but the new declaration must fail against the old archive.
+          legacy="$RUNNER_TEMP/pre-import"
+          mkdir -p "$legacy/lib" "$legacy/include/PerfectHash"
+          objcopy --localize-symbol=PhOnlineJitImportCompactPilot "$core" \
+            "$legacy/lib/libPerfectHashOnlineCore.a"
+          header=PerfectHash/PerfectHashOnlineJit.h
+          perl -0777 -pe 's/PH_ONLINE_JIT_API\s+int32_t\s+PhOnlineJitImportCompactPilot\([^;]+;//' \
+            "$PERFECTHASH_INCLUDE_DIR/$header" > "$legacy/include/$header"
+          PERFECTHASH_LIB_DIR="$legacy/lib" PERFECTHASH_INCLUDE_DIR="$legacy/include" \
+            cargo +stable test -p perfecthash-sys --test link
+          if PERFECTHASH_LIB_DIR="$legacy/lib" cargo +stable build -p perfecthash-sys \
+            > "$legacy/mismatch.log" 2>&1; then
+            exit 1
+          fi
+          grep -F 'PhOnlineJitImportCompactPilot' "$legacy/mismatch.log"
           # A nested standalone Core may use a runtime at the library root.
           root="$RUNNER_TEMP/standalone/lib"
           mkdir -p "$root/static/Release"

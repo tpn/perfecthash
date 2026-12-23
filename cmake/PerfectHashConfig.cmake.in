@@ -7,4 +7,75 @@ if(TARGET PerfectHash::PerfectHashOnlineCoreStatic AND NOT MSVC)
     find_dependency(Threads)
 endif()
 
+if(NOT TARGET PhString::PhString)
+    if(CMAKE_VERSION VERSION_LESS 3.18)
+        # Older consumers cannot alias a non-global imported target.
+        add_library(PhString::PhString INTERFACE IMPORTED)
+        set_property(TARGET PhString::PhString PROPERTY
+            INTERFACE_LINK_LIBRARIES PerfectHash::PhString)
+    else()
+        add_library(PhString::PhString ALIAS PerfectHash::PhString)
+    endif()
+endif()
+
+# A Debug consumer cannot safely link a Release MSVC static archive.
+# Keep CMake from silently falling back across runtime configurations.
+function(_perfecthash_map_config target)
+    # A parent may already provide all targets through FetchContent.
+    # In that case the export file leaves its build-tree aliases intact.
+    get_target_property(imported "${target}" IMPORTED)
+    get_target_property(alias "${target}" ALIASED_TARGET)
+    if(NOT imported OR alias)
+        return()
+    endif()
+    get_target_property(type "${target}" TYPE)
+    get_target_property(available "${target}" IMPORTED_CONFIGURATIONS)
+    set(configs DEBUG RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG
+        ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
+    foreach(config IN LISTS configs)
+        string(TOUPPER "${config}" name)
+        # Respect an explicit mapping supplied by the consumer.
+        get_property(mapped TARGET "${target}"
+            PROPERTY MAP_IMPORTED_CONFIG_${name} SET)
+        if(mapped)
+            continue()
+        endif()
+        # MSVC Debug and custom builds require matching static archives.
+        set(candidates "${name}")
+        if(name MATCHES "^(RELEASE|MINSIZEREL|RELWITHDEBINFO|NOCONFIG)$")
+            list(APPEND candidates RELEASE RELWITHDEBINFO MINSIZEREL NOCONFIG)
+        endif()
+        # Preserve CMake's fallback for existing shared C ABI consumers,
+        # including multi-config projects using a Release-only prefix.
+        # The transitive x64 assembly archive is CRT independent.
+        if(NOT MSVC OR NOT type STREQUAL "STATIC_LIBRARY" OR
+           target STREQUAL "PerfectHash::PerfectHashAsm")
+            list(APPEND candidates ${available})
+        endif()
+        # $<CONFIG:Debug> considers every mapped name, even when CMake
+        # links the first match. Expose only the selected configuration.
+        # If none is compatible, require the missing exact configuration.
+        set(selected "${name}")
+        foreach(candidate IN LISTS candidates)
+            list(FIND available "${candidate}" index)
+            if(NOT index EQUAL -1)
+                set(selected "${candidate}")
+                break()
+            endif()
+        endforeach()
+        set_property(TARGET "${target}"
+            PROPERTY MAP_IMPORTED_CONFIG_${name} "${selected}")
+    endforeach()
+endfunction()
+
+if(MSVC)
+    foreach(_ph_target IN ITEMS @PERFECTHASH_EXPORT_TARGETS@)
+        _perfecthash_map_config("PerfectHash::${_ph_target}")
+    endforeach()
+else()
+    # Prefer Release over Debug for optimized clients when both are
+    # installed. Retain the normal fallback for single-configuration SDKs.
+    _perfecthash_map_config(PerfectHash::PhString)
+endif()
+
 check_required_components(PerfectHash)

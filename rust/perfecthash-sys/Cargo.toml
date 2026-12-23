@@ -13,14 +13,27 @@ keywords = ["perfect-hash", "mphf", "simd", "jit", "ffi"]
 categories = ["external-ffi-bindings", "data-structures"]
 links = "PerfectHashOnlineCore"
 include = [
-    "src/**", "native/CMakeLists.txt", "native/CtrlC.c",
-    "native/Threadpool.c", "native/Random.c", "tests/**",
+    "src/**", "native/CMakeLists.txt",
+    "native/Threadpool.c", "tests/**",
     "build.rs", "LICENSE", "licenses/**", "README.md", "vendor/**",
 ]
 
 [package.metadata.perfecthash]
 bundled-source-notices = "licenses/THIRD-PARTY.txt"
 apache-2-0-files = [
+    "vendor/cmake/PhStringConfig.cmake.in",
+    "vendor/src/PhDict/CMakeLists.txt",
+    "vendor/src/PhDict/File.c",
+    "vendor/src/PhDict/Lookup.c",
+    "vendor/src/PhDict/PhDict.c",
+    "vendor/src/PhDict/PhDictInternal.h",
+    "vendor/src/PhString/CMakeLists.txt",
+    "vendor/src/PhString/PhString.cpp",
+    "vendor/src/PerfectHash/PilotMphfHash.h",
+    "vendor/include/PerfectHash/PhDict.h",
+    "vendor/include/PerfectHash/PhDict.hpp",
+    "vendor/include/PerfectHash/PhString.h",
+    "vendor/include/PerfectHash/PhString.hpp",
     "vendor/src/PerfectHash/Downsize128.c",
     "vendor/src/PerfectHash/PerfectHashCompatView.h",
     "vendor/src/PerfectHash/PerfectHashCudaPtxEmit.c",

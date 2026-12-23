@@ -46,10 +46,16 @@ typedef union _PERFECT_HASH_TLS_CONTEXT_FLAGS {
         ULONG GlobalComponentLockAcquired:1;
 
         //
+        // The online factory is creating a context for memory-backed keys.
+        //
+
+        ULONG CreatingOnlineContext:1;
+
+        //
         // Unused bits.  (Consume these before the Unused2 bits.)
         //
 
-        ULONG Unused1:3;
+        ULONG Unused1:2;
 
         //
         // The following bits, when set, prevent the global component logic
@@ -178,10 +184,18 @@ TlsContextIsGlobalComponentDisabled(
     return Result;
 }
 
-// Both Windows online archives run inside the consumer's image.
+//
+// Static Windows archives run without DllMain. Unix online libraries
+// must also work when the host has exhausted its pthread keys. In both
+// cases, use a zero-initialized per-thread pointer supplied by the loader.
+//
+
 #if defined(PH_WINDOWS) && (defined(PERFECT_HASH_ONLINE_JIT_STATIC) || \
                             defined(PERFECT_HASH_ONLINE_RAWDOG_STATIC))
 #define PH_WINDOWS_STATIC_ONLINE
+#define PH_ONLINE_CONTEXT_TLS __declspec(thread)
+#elif defined(PH_COMPAT) && defined(PH_ONLINE_ONLY)
+#define PH_ONLINE_CONTEXT_TLS _Thread_local
 #else
 extern TLS_KEY_TYPE PerfectHashTlsIndex;
 #endif

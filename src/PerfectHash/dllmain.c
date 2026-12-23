@@ -10,8 +10,8 @@ Abstract:
 
     This is the DLL main entry point for the PerfectHash component.  It hooks
     into process and thread attach and detach messages in order to provide TLS
-    glue (see PerfectHashTls.c for more information).  It also registers a
-    console control handler function to intercept Ctrl-C et al.
+    glue (see PerfectHashTls.c for more information). The full library also
+    registers a console control handler to intercept Ctrl-C.
 
 --*/
 
@@ -19,12 +19,13 @@ Abstract:
 #include "PerfectHashEventsPrivate.h"
 
 //
-// Ctrl-C glue.
+// The solver checks this flag in all builds. Online libraries leave
+// signal and console control handling to their host application.
 //
 
 volatile ULONG CtrlCPressed = 0;
 
-#ifdef PH_COMPAT
+#if defined(PH_COMPAT) && !defined(PH_ONLINE_ONLY)
 VOID
 SignalHandlerSigInt (
     INT Signal
@@ -59,6 +60,7 @@ MODULEINFO PerfectHashModuleInfo;
 
 INT _fltused = 0x9875;
 
+#ifndef PH_ONLINE_ONLY
 BOOL
 RunSingleFunctionCtrlCHandler(
     ULONG ControlType
@@ -85,6 +87,7 @@ RunSingleFunctionCtrlCHandler(
     }
     return FALSE;
 }
+#endif
 
 BOOL
 APIENTRY
@@ -111,9 +114,11 @@ _DllMainCRTStartup(
                 return FALSE;
             }
 
+#ifndef PH_ONLINE_ONLY
             if (!SetConsoleCtrlHandler(RunSingleFunctionCtrlCHandler, TRUE)) {
                 return FALSE;
             }
+#endif
 
             if (EventRegisterPerfectHash() != ERROR_SUCCESS) {
                 return FALSE;

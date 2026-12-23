@@ -9,8 +9,9 @@ Module Name:
 
 Abstract:
 
-    Defer the single online CHM graph solve until the producer releases
-    the graph lock and waits. CompactPilot uses a separate worker pool.
+    Provide the pool interface for the single-worker Unix archive.
+    Online CHM runs synchronous solves inline. CompactPilot uses a
+    separate worker pool.
 
 --*/
 
@@ -21,20 +22,8 @@ Abstract:
 #error This adapter requires the online-only POSIX CPU build.
 #endif
 
-//
-// Chm01Compat.c has one producer and submits only graph callbacks in this
-// profile. NoFileIo leaves the file pool idle. Restore the callback's
-// original signature before calling it through the generic pool interface.
-//
-
-typedef
-VOID
-(*PSOLVE_GRAPH)(
-    _Inout_ PGRAPH Graph
-    );
-
 struct _THREADPOOL {
-    PSOLVE_GRAPH Solve;
+    PTHREADPOOL_CALLBACK Solve;
     PGRAPH Graph;
 };
 
@@ -57,8 +46,19 @@ ThreadpoolAddWork(
     )
 {
     ThreadpoolWait(Pool);
-    Pool->Solve = (PSOLVE_GRAPH)Function;
+    Pool->Solve = Function;
     Pool->Graph = Argument;
+}
+
+int
+ThreadpoolTryAddWork(
+    _In_ PTHREADPOOL Pool,
+    _In_ PTHREADPOOL_CALLBACK Function,
+    _In_opt_ PVOID Argument
+    )
+{
+    ThreadpoolAddWork(Pool, Function, Argument);
+    return 1;
 }
 
 VOID
@@ -66,7 +66,7 @@ ThreadpoolWait(
     _Inout_ PTHREADPOOL Pool
     )
 {
-    PSOLVE_GRAPH Solve;
+    PTHREADPOOL_CALLBACK Solve;
     PGRAPH Graph;
 
     if (Pool->Solve) {

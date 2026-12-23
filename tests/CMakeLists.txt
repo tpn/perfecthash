@@ -1,3 +1,6 @@
+perfecthash_add_sdk_subdirectory(PhString)
+perfecthash_add_sdk_subdirectory(PhDict)
+
 include(FetchContent)
 
 if(POLICY CMP0135)
@@ -8,7 +11,7 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 if(MSVC AND POLICY CMP0091)
     cmake_policy(SET CMP0091 NEW)
-    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL" CACHE STRING "" FORCE)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "${PERFECTHASH_MSVC_RUNTIME_LIBRARY}" CACHE STRING "" FORCE)
 endif()
 
 FetchContent_Declare(
@@ -927,6 +930,23 @@ set(TEST_KEYS_DIR "${PERFECTHASH_ROOT_DIR}/keys")
 set(TEST_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/cli-out")
 
 if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(perfecthash_chm01_file_failure
+            Chm01FileFailure.c
+            "${PERFECTHASH_SRC_DIR}/PerfectHashCreateExe/PerfectHashCreateExe.c")
+        perfecthash_apply_common_settings(perfecthash_chm01_file_failure)
+        set_target_properties(perfecthash_chm01_file_failure PROPERTIES
+            ENABLE_EXPORTS TRUE LINKER_LANGUAGE CXX)
+        target_link_libraries(perfecthash_chm01_file_failure PRIVATE
+            PerfectHash ${CMAKE_DL_LIBS} Threads::Threads)
+        add_test(NAME perfecthash.cli.chm01.file_failure
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/check_chm01_file_failure.py
+                $<TARGET_FILE:perfecthash_chm01_file_failure>
+                $<BOOL:${PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS}>)
+        set_tests_properties(perfecthash.cli.chm01.file_failure PROPERTIES TIMEOUT 60)
+    endif()
+
     add_test(
         NAME perfecthash.cli.exit_codes
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_exit_codes.py

@@ -720,10 +720,13 @@ RetryWithLargerTableSize:
     ClearStopSolving(Context);
 
     //
-    // Submit the console thread work.
+    // Only CLI contexts have a console buffer. They can still report
+    // progress when stdin is redirected.
     //
 
-    SubmitThreadpoolWork(Context->ConsoleWork);
+    if (Context->ConsoleBuffer) {
+        SubmitThreadpoolWork(Context->ConsoleWork);
+    }
 
     //
     // For each graph instance, set the graph info, and, if we haven't reached
@@ -804,7 +807,7 @@ RetryWithLargerTableSize:
         if (Now >= SolveDeadline) {
             SetStopSolving(Context);
             Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
-            goto Error;
+            goto CheckPreparation;
         }
         DueTime.AsULongLong = (ULONGLONG)(
             -(LONGLONG)((SolveDeadline - Now) * 10000)
@@ -848,14 +851,15 @@ RetryWithLargerTableSize:
 
     if (WaitResult == WAIT_OBJECT_0+5) {
         InterlockedIncrement(&Context->LowMemoryObserved);
-        Result = PH_I_LOW_MEMORY;
-        goto Error;
-    }
 
-    //
-    // If the wait result indicates the try larger table size event was set,
-    // deal with that, next.
-    //
+        //
+        // Cancel queued graph allocations before waiting on file I/O.
+        //
+
+        WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
+        Result = PH_I_LOW_MEMORY;
+        goto CheckPreparation;
+    }
 
     TryLargerTableSize = (
         WaitResult == WAIT_OBJECT_0+4 || (
@@ -864,20 +868,24 @@ RetryWithLargerTableSize:
         )
     );
 
+    //
+    // A resize or another worker's solution can wake us while a system
+    // RNG call is still in flight. Drain the callbacks before reading the
+    // worker result, as in Chm02.
+    //
+
+    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
+    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
+    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
+    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
+
+    Result = READ_CHM02_WORKER_ERROR(Context);
+    if (FAILED(Result)) {
+        goto Error;
+    }
+
     if (TryLargerTableSize) {
-
-        //
-        // The number of attempts at solving this graph have exceeded the
-        // threshold.  Set the shutdown event in order to trigger all worker
-        // threads to abort their current attempts and wait on the main thread
-        // work, then finish work, to complete.
-        //
-
-        WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-        SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-        WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
         if (!NoFileIo(Table)) {
 
@@ -920,9 +928,7 @@ RetryWithLargerTableSize:
             goto FinishedSolution;
         }
 
-        // A deadline published while draining workers must survive a retry.
-        if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
-            WAIT_OBJECT_0) {
+        if (Chm01SolveTimedOut(Context)) {
             Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
             goto Error;
         }
@@ -1030,17 +1036,10 @@ RetryWithLargerTableSize:
     // events have been signaled shortly.
     //
 
-    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
-
     Success = (Context->FinishedCount > 0);
 
     if (!Success && !CtrlCPressed) {
 
-        BOOL CancelPending = TRUE;
         BOOLEAN FailedEventSet;
         BOOLEAN ShutdownEventSet;
         BOOLEAN LowMemoryEventSet = FALSE;
@@ -1077,11 +1076,10 @@ RetryWithLargerTableSize:
 
         } else if (FailedEventSet) {
 
-            if (Context->State.AllGraphsFailedMemoryAllocation != FALSE) {
-                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
-            } else if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent,
-                                           0) == WAIT_OBJECT_0) {
+            if (Chm01SolveTimedOut(Context)) {
                 Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
+            } else if (Context->State.AllGraphsFailedMemoryAllocation) {
+                Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }
@@ -1094,37 +1092,13 @@ RetryWithLargerTableSize:
         ASSERT(StopSolving(Context));
 
         //
-        // Wait for the main thread work group members.  This will block until
-        // all the worker threads have returned.  We need to put this in place
-        // prior to jumping to the End: label as that step will release all the
-        // graph references and verify the resulting reference count for each
-        // one is 0.  This won't be the case if any threads are still working.
-        //
-
-        WaitForThreadpoolWorkCallbacks(Context->MainWork, CancelPending);
-
-        //
-        // Wait for the console thread.
-        //
-
-        WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-
-        //
-        // Wait for the solve timeout, if applicable.
-        //
-
-        SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-        WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-        WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
-
-        //
-        // Perform the same operation for the file work threadpool.  Note that
-        // the only work item type we've dispatched to this pool at this point
-        // is file preparation work.
+        // Solver callbacks were drained before the resize decision.
+        // File preparation may still be in progress.
         //
 
         if (!NoFileIo(Table)) {
             WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+            CHECK_ALL_PREPARE_ERRORS();
         }
 
         //
@@ -1148,12 +1122,6 @@ RetryWithLargerTableSize:
     //
 
 FinishedSolution:
-
-    WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
-    SetThreadpoolTimer(Context->SolveTimeout, NULL, 0, 0);
-    WaitForThreadpoolTimerCallbacks(Context->SolveTimeout, TRUE);
-    WaitForThreadpoolWorkCallbacks(Context->FinishedWork, FALSE);
 
     if (CtrlCPressed) {
         Result = PH_E_CTRL_C_PRESSED;
@@ -1302,9 +1270,12 @@ FinishedSolution:
     if (!NoFileIo(Table)) {
 
         //
-        // Dispatch save file work for the table data.
+        // A failed resize can leave a file object without a mapping.
+        // Check every preparation before granting writers access.
         //
 
+        WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+        CHECK_ALL_PREPARE_ERRORS();
         SUBMIT_SAVE_FILE_WORK();
 
     } else {
@@ -1535,6 +1506,19 @@ FinishedSolution:
 
     goto End;
 
+CheckPreparation:
+
+    //
+    // A timeout during startup or a low-memory notification can stop
+    // the solve while files are being prepared. Report a preparation
+    // failure before returning an informational status.
+    //
+
+    if (!NoFileIo(Table)) {
+        WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+        CHECK_ALL_PREPARE_ERRORS();
+    }
+
 Error:
 
     if (Result == S_OK) {
@@ -1620,7 +1604,7 @@ End:
         }                                                            \
         PH_ERROR(                                                    \
             CreatePerfectHashTableImplChm01_ErrorDuring##Verb##Name, \
-            Result                                                   \
+            CloseResult                                              \
         );                                                           \
         CloseFileErrorCount++;                                       \
     }
@@ -1755,12 +1739,20 @@ Return Value:
     // A relative timer may be armed late if its submitting thread is paused.
     // Keep the original monotonic deadline authoritative before LoadInfo can
     // allocate memory, and do not let already-published timeouts allocate.
-    if ((Context->SolveDeadlineMilliseconds &&
-         GetTickCount64() >= Context->SolveDeadlineMilliseconds) ||
-        WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
-            WAIT_OBJECT_0) {
+    if (Chm01SolveTimedOut(Context)) {
         SetEvent(Context->SolveTimeoutExpiredEvent);
         SetStopSolving(Context);
+    }
+
+    if (CtrlCPressed) {
+        SetStopSolving(Context);
+    }
+
+    //
+    // A peer can also stop the solve while this worker is queued.
+    //
+
+    if (StopSolving(Context)) {
         goto SolverFinished;
     }
 
@@ -1788,7 +1780,10 @@ Return Value:
             Result == PH_E_NO_MORE_SEEDS
         );
 
-        if (!PermissibleErrorCode) {
+        if (Result == PH_E_FAILED_TO_GENERATE_RANDOM_BYTES) {
+            InterlockedCompareExchange(&Context->Chm02WorkerError, Result, S_OK);
+            SetStopSolving(Context);
+        } else if (!PermissibleErrorCode) {
             Result = PH_E_INVARIANT_CHECK_FAILED;
             PH_ERROR(ProcessGraphCallbackChm01_InvalidErrorCode, Result);
             PH_RAISE(Result);
@@ -2301,8 +2296,14 @@ Return Value:
     OUTPUT_CHR('\n');
 
     //
-    // Fast-path exit if we're not in quiet mode.
+    // The statistics include the keys file name. An in-memory solve has
+    // no keys file, even if the caller requests statistics and has stdout.
     //
+
+    if (!Context->ConsoleBuffer || !Context->Table->Keys->File ||
+        !IsValidHandle(Context->OutputHandle)) {
+        return S_OK;
+    }
 
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
 

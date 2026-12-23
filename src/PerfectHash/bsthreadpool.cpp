@@ -7,7 +7,12 @@ ThreadpoolInit (
     int NumberOfThreads
     )
 {
-    return (PTHREADPOOL) new BS::thread_pool_light(NumberOfThreads);
+    try {
+        return (PTHREADPOOL) new BS::thread_pool_light(NumberOfThreads);
+    } catch (...) {
+        // Let the C caller unwind the context and clear its TLS slot.
+        return nullptr;
+    }
 }
 
 EXTERN_C
@@ -19,6 +24,26 @@ ThreadpoolAddWork(
     )
 {
     ((BS::thread_pool_light*)Threadpool)->push_task(Function, Argument);
+}
+
+EXTERN_C
+int
+ThreadpoolTryAddWork(
+    _In_ PTHREADPOOL Threadpool,
+    _In_ PTHREADPOOL_CALLBACK Function,
+    _In_opt_ void *Argument
+    )
+{
+    if (!Threadpool || !Function) {
+        return 0;
+    }
+    try {
+        ((BS::thread_pool_light*)Threadpool)->push_task(Function, Argument);
+        return 1;
+    } catch (...) {
+        // The C caller must drain previously submitted tasks on failure.
+        return 0;
+    }
 }
 
 EXTERN_C

@@ -29,3 +29,6 @@ foreach(core IN LISTS clients)
     endif()
     add_test(NAME ${core}-client COMMAND ${core}-client "$<SHELL_PATH:${plugin}>")
 endforeach()
+
+# Exercise the companion SDKs in the installed-package CI jobs.
+add_subdirectory(../installed-sdk installed-sdk)

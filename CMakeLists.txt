@@ -69,7 +69,7 @@ function(perfecthash_add_namespace_alias target_name)
     endif()
 endfunction()
 
-set(PERFECTHASH_EXPORT_TARGETS)
+set(PERFECTHASH_EXPORT_TARGETS PhString PhDict)
 if(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-jit")
     list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashOnlineCore)
 elseif(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-and-llvm-jit" OR
@@ -138,21 +138,54 @@ if(PERFECTHASH_ENABLE_INSTALL)
         PATTERN "PerfectHashEvents.h" EXCLUDE
     )
 
+    # Isolate MSVC exports by configuration. Keep plugins next to their
+    # hosts and static archives separate from identically named imports.
+    set(ph_config_dir "")
+    if(MSVC)
+        set(ph_config_dir "/$<CONFIG>")
+        # Two configurations may have identical file timestamps. Do not
+        # let the flat installation retain a mix of both runtimes.
+        install(CODE [[
+            set(_ph_install_always "$ENV{CMAKE_INSTALL_ALWAYS}")
+            set(ENV{CMAKE_INSTALL_ALWAYS} 1)
+        ]])
+    endif()
     foreach(ph_install_target IN LISTS PERFECTHASH_EXPORT_TARGETS)
         set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}")
-        if(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
-                     ph_install_target STREQUAL "PerfectHashOnlineCoreStatic"))
+        if(NOT MSVC AND ph_install_target STREQUAL "PhString")
+            # Preserve the standalone package layout. Debug iterators can
+            # change the ABI of the std::vector accepted by PhString.
+            string(APPEND ph_archive_dir "/PhString/$<CONFIG>")
+        elseif(MSVC AND (ph_install_target STREQUAL "PerfectHashOnlineStatic" OR
+                         ph_install_target STREQUAL "PerfectHashOnlineCoreStatic"))
             # These archives share their names with the DLL import libraries.
-            set(ph_archive_dir "${CMAKE_INSTALL_LIBDIR}/static")
+            string(APPEND ph_archive_dir "/static")
+        endif()
+        if(MSVC AND NOT ph_install_target MATCHES "^(PhString|PhDict)$")
+            # Preserve the existing flat SDK for standalone find modules,
+            # command-line tools and Python wheel staging. CMake consumers
+            # use only the configuration-specific export below.
+            install(
+                TARGETS ${ph_install_target}
+                RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+                LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+                ARCHIVE DESTINATION "${ph_archive_dir}"
+            )
         endif()
         install(
             TARGETS ${ph_install_target}
             EXPORT PerfectHashTargets
-            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-            ARCHIVE DESTINATION "${ph_archive_dir}"
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}${ph_config_dir}"
+            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}${ph_config_dir}"
+            ARCHIVE DESTINATION "${ph_archive_dir}${ph_config_dir}"
         )
     endforeach()
+    if(MSVC)
+        install(CODE [[
+            set(ENV{CMAKE_INSTALL_ALWAYS} "${_ph_install_always}")
+            unset(_ph_install_always)
+        ]])
+    endif()
 
     configure_package_config_file(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PerfectHashConfig.cmake.in"
@@ -171,6 +204,14 @@ if(PERFECTHASH_ENABLE_INSTALL)
             "${CMAKE_CURRENT_BINARY_DIR}/PerfectHashConfigVersion.cmake"
         DESTINATION "${PERFECTHASH_INSTALL_CMAKEDIR}"
     )
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhStringConfig.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/PhStringConfig.cmake"
+        INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/PhString"
+        PATH_VARS PERFECTHASH_INSTALL_CMAKEDIR
+    )
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/PhStringConfig.cmake"
+        DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/PhString")
     install(
         EXPORT PerfectHashTargets
         NAMESPACE PerfectHash::

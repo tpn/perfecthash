@@ -202,7 +202,8 @@ Return Value:
     PPERFECT_HASH_KEYS Keys = NULL;
     PPERFECT_HASH_TABLE Table = NULL;
     PPERFECT_HASH_CONTEXT Context = NULL;
-    BOOLEAN TlsContextSet = FALSE;
+    PPERFECT_HASH_CONTEXT PrevContext;
+    BOOLEAN PrevCreatingOnlineContext;
     BOOLEAN AllocatorOverrideSet = FALSE;
     BOOLEAN PrevDisableGlobalAllocator = FALSE;
     PALLOCATOR PrevAllocator = NULL;
@@ -300,9 +301,12 @@ Return Value:
 
     //
     // Establish TLS context early so we can honor an allocator override.
+    // From here on, clear our stack context on every exit, including
+    // failures before the solver context has been created.
     //
 
     TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
+    PrevContext = TlsContext->Context;
 
     if (TableCreateParameters->Allocator) {
         AllocatorOverride = TableCreateParameters->Allocator;
@@ -330,10 +334,18 @@ Return Value:
         goto Error;
     }
 
+    //
+    // Both the full library and OnlineCore expose this factory. Only
+    // contexts created here are guaranteed never to submit file work.
+    //
+
+    PrevCreatingOnlineContext = (BOOLEAN)TlsContext->Flags.CreatingOnlineContext;
+    TlsContext->Flags.CreatingOnlineContext = TRUE;
     Result = Online->Vtbl->CreateInstance(Online,
                                           NULL,
                                           &IID_PERFECT_HASH_CONTEXT,
                                           PPV(&Context));
+    TlsContext->Flags.CreatingOnlineContext = PrevCreatingOnlineContext;
 
     if (FAILED(Result)) {
         PH_ERROR(PerfectHashContextCreateInstance, Result);
@@ -416,7 +428,6 @@ Return Value:
     }
 
     TlsContext->Context = Context;
-    TlsContextSet = TRUE;
 
     //
     // Load keys from the in-memory array.
@@ -472,10 +483,8 @@ Return Value:
         AllocatorOverrideSet = FALSE;
     }
 
-    if (TlsContextSet) {
-        PerfectHashTlsClearContextIfActive(&LocalTlsContext);
-        TlsContextSet = FALSE;
-    }
+    TlsContext->Context = PrevContext;
+    PerfectHashTlsClearContextIfActive(&LocalTlsContext);
 
     //
     // Table creation has dropped its references to Keys and Context.
@@ -497,10 +506,8 @@ Error:
         AllocatorOverrideSet = FALSE;
     }
 
-    if (TlsContextSet) {
-        PerfectHashTlsClearContextIfActive(&LocalTlsContext);
-        TlsContextSet = FALSE;
-    }
+    TlsContext->Context = PrevContext;
+    PerfectHashTlsClearContextIfActive(&LocalTlsContext);
 
     RELEASE(Table);
     RELEASE(Keys);
