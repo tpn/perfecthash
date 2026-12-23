@@ -83,11 +83,12 @@ depend on the ROM contents and toolchain. No frequency guarantee follows.
 
 ## Runtime Chm01 reload
 
-The same `-DHFT_RTL=ON` build also tests `reload_router.sv`. Use Verilator 5.020 or newer and GNU Make. To repeat
-the two equity models from the repository root, run
+The same `-DHFT_RTL=ON` build also tests `reload_router.sv` and
+`pilot_router.sv`. Use Verilator 5.020 or newer and GNU Make. To repeat
+the two equity models and the option models from the repository root, run
 
 ```sh
-ctest --test-dir build/hft -R 'hft-reload' -V
+ctest --test-dir build/hft -R 'hft-(reload|pilot)' -V
 ```
 
 The equity bitstream has space for 16,384 left assignments, 32,768 right
@@ -225,6 +226,140 @@ zero, all ones, aliases and out-of-range candidates. Twelve smaller
 images exercise all six hashes and both reductions for a total of 87,404
 checks per memory style. Separate cases cover torn writes, strobe errors,
 stalled responses, readback, bad epochs, padding and mid-flight reset.
+
+## CompactPilot options
+
+`pilot_router.sv` accepts the complete packed 64-bit option key. The
+fixed geometry for the 1,500,000-series synthetic directory is 15 parts,
+27,473 buckets and 101,440 slots per part. The image stores 412,095
+one-byte pilots and 21,600 overflow remaps. Each 21-bit remap replaces
+an out-of-range raw slot. An 8- or 16-bit fingerprint costs 12 or 24
+million bits. Keeping all original keys on chip would take 96 million
+bits before book IDs.
+
+`hft-pilot-emit` writes `pilot.bin`. After ASCII `PHO1` come four
+little-endian 32-bit words (count, parts, buckets/part, slots/part), the
+64-bit seed, SDK 32-bit remaps, pilot bytes, then slot records with a
+16-bit fingerprint, 64-bit original key and 32-bit book, without padding.
+The remaining 64-bit query and 32-bit slot pairs are test vectors.
+
+* Stop input and wait for `idle` before replacing an active image.
+  Reset the router and verifier together. Install the external records
+  for the new epoch. On `load_valid && load_ready` send one zero-extended
+  word per beat, in order of seed (with `load_epoch`), pilots, remaps and
+  tags. For Tag8 use the high byte of Tag16. Set `load_last` only on the
+  last tag. Reset and retry on `load_error`. Wait for `active`.
+* Take keys on `in_valid && in_ready`. The SplitMix64 finalizer completes
+  at +26, part selection at +32, integer quadratic skew at +40 and bucket
+  at +47. Read the pilot by +53, fold both halves of the 128-bit product
+  at +67, project the raw slot by +75 and select direct/remapped slot by
+  +83. The tag arrives at +89 and `candidate_valid` at +90. The high
+  bits of `(key ^ (key >> 31)) * 0xa0761d6478bd642f` modulo 2^64 form the
+  fingerprint. A positive filter result requires a full-key check.
+* An ordered external adapter accepts `req_epoch, req_id, req_slot` on
+  `req_valid && req_ready` and returns `rsp_epoch, rsp_id, rsp_key,
+  rsp_book, rsp_error` on `rsp_valid && rsp_ready`. An AXI/HBM bridge can
+  read a padded 16-byte record at `base[epoch] + 16*slot`, with full key
+  in the low 64 bits and book in the next 32. Preserve request order
+  and identity. Hold payloads until transfer. On a bus error the result
+  reports `out_error`. An ID or epoch mismatch sets `protocol_error` and
+  requires coordinated reset. Only accept a book on a transferred hit.
+* A 256-query window bounds the queues. Exact throughput depends on the
+  verifier and sink. With the simulated adapter accepting a read per
+  clock, requests transferred at +92 and responses eight clocks later.
+  Exact hits transferred at +102 with `out_ready` held high. A full-rate
+  16-byte read stream would require 5.15625 GB/s at the target clock.
+
+Both Verilator models sustained 1,500,000 consecutive member hits at II=1,
+including 21,196 remapped slots. Both rejected every absent strike after
+verification. The empirical rejection rates below use one absent strike
+tick per member. Directed collisions, stalls, resets, bubbles, bus faults
+and mismatched response identities were tested separately.
+
+| Filter | Unknown queries | Verifier reads | Rejected on chip | False final hits |
+|---|---:|---:|---:|---:|
+| Tag8 | 1,500,000 | 5,823 | 99.6118% | 0 |
+| Tag16 | 1,500,000 | 23 | 99.99847% | 0 |
+
+## Synthesis and timing
+
+Use one empty working directory per run. Set `HFT` to the absolute path
+of this example. For the default reload geometry run
+
+```sh
+yosys -Q -p "read_verilog -sv $HFT/reload*.sv
+    hierarchy -check -top reload_router
+    synth_xilinx -family xc7 -flatten -top reload_router
+    check -assert
+    stat -tech xilinx
+    write_json mapped.json
+    ltp -noff" >synth.log 2>&1
+yosys -Q -p 'read_json mapped.json
+    ltp -noff w:* t:LUT* t:CARRY4 t:MUXF* t:INV t:IBUF t:OBUF t:RAM64M' >logic.log
+python3 "$HFT/xc7_depth.py" mapped.json depth.csv
+```
+
+For the hybrid estimate, insert
+`chparam -set BANK1_RAM_STYLE \"distributed\" -set CAP_BANK1 1024 reload_router`
+before `hierarchy` inside the double quotes. This smaller left bank is
+an area example. The distributed simulation keeps the full capacity.
+For options change `reload*.sv` to `pilot*.sv`, both tops to
+`pilot_router` and insert `chparam -set TAG_BITS 8 pilot_router` or use 16.
+
+The following counts use Yosys 0.33 and ABC 1.01. ABC counts LUTs
+before final technology mapping. FF counts exclude shift registers.
+The option profiles include the verifier queues and exclude external
+storage and the bus bridge.
+
+| Profile | ABC LUT | Mapped LUT | FF | DSP48E1 | RAMB18E1 | RAMB36E1 | RAM64M |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Reload | 7050 | 6981 | 9873 | 20 | 0 | 80 | 0 |
+| Hybrid | 6650 | 6583 | 8847 | 20 | 0 | 64 | 176 |
+| Pilot8 | 2964 | 2937 | 4995 | 58 | 1 | 492 | 0 |
+| Pilot16 | 3805 | 3779 | 7948 | 58 | 1 | 860 | 0 |
+
+| Profile | Raw ltp | Logic ltp | LUT | MUXF | CARRY4 | LUTRAM |
+|---|---:|---:|---:|---:|---:|---:|
+| Reload | 311 | 16 | 7 | 6 | 9 | 0 |
+| Hybrid | 320 | 16 | 7 | 6 | 9 | 1 |
+| Pilot8 | 524 | 11 | 6 | 5 | 9 | 0 |
+| Pilot16 | 524 | 11 | 5 | 5 | 9 | 0 |
+
+Raw `ltp -noff` traverses sequential Xilinx primitives and reports
+feedback loops. The second pass selects combinational cells. The last
+four columns are independent maxima over capture pins and outputs from
+`depth.csv`. The audit conservatively includes all carry inputs per
+CARRY4 and stops at synchronous memories, DSP registers, fixed-tap
+shift registers and flip-flops. `check -assert` passed for all profiles.
+
+All DSPs used MREG=PREG=1. The Chm01 block memories mapped to true
+dual-port RAMs with both write enables wired. The RTL registers the read
+data before tile selection. Yosys left those registers outside the
+primitives (DOA_REG=DOB_REG=0). Inspect packing in the target tool.
+The mapper also reports port resizing and conversion of small pipeline
+arrays to registers. The pilot count alone understates the memory
+budget substantially, especially with 16-bit tags.
+
+### Vivado out-of-context flow
+
+```sh
+for profile in reload pilot8 pilot16; do
+    mkdir -p "$profile"
+    (cd "$profile" && vivado -mode batch -source "$HFT/synth_ooc_timing.tcl" \
+        -tclargs "$profile")
+done
+```
+
+The requested part is `xcku5p-ffvb676-2-e`. The script checks for that
+part, synthesizes out of context, optimizes, places, physically optimizes
+and routes. `constraints_322mhz.xdc` sets 3.103 ns for the 322.265625 MHz
+target and assumes 0–0.5 ns input and output delays. Replace these
+budgets for the actual system. Check `route_status.rpt`, `drc.rpt`,
+`check_timing.rpt`, `timing.rpt` (including unconstrained paths),
+`utilization.rpt` and `primitives.txt`. Negative setup or hold slack
+fails the run. Vivado was unavailable for these measurements. Fit,
+routed slack and maximum clock frequency remain unverified. A large
+option image may require a larger device or a different memory tier.
 
 ## CPU experiment
 

@@ -400,6 +400,7 @@ SaveSystemVerilogFileChm01(
     PERFECT_HASH_HASH_FUNCTION_ID Hash;
     BOOLEAN Supported;
     BOOLEAN Bipartite;
+    BOOLEAN Reloadable;
     BOOLEAN FastRange;
     BOOLEAN Assigned16;
     BOOLEAN TwoMultiplies;
@@ -433,6 +434,7 @@ SaveSystemVerilogFileChm01(
     Supported = (Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
                  IsGoodPerfectHashHashFunctionId(Table->HashFunctionId));
     Bipartite = (Info->Flags.UsingBipartite != FALSE);
+    Reloadable = (Supported && Bipartite && Keys->KeySizeInBytes == 4);
     FastRange = (Info->Flags.UsingFastRange != FALSE);
     Assigned16 = (Info->Flags.UsingAssigned16 != FALSE);
     TwoMultiplies = (
@@ -463,7 +465,7 @@ SaveSystemVerilogFileChm01(
     // just the host image, with the same RTL for every supported table.
     //
 
-    if (Supported && Bipartite && Keys->KeySizeInBytes == 4) {
+    if (Reloadable) {
         OUTPUT_RAW("`ifdef PH_RELOADABLE\n"
                    "module ");
         OUTPUT_STRING(&GetActivePath(File)->TableNameA);
@@ -663,7 +665,7 @@ SaveSystemVerilogFileChm01(
                "    end\n"
                "endmodule\n");
 
-    if (Bipartite && Keys->KeySizeInBytes == 4) {
+    if (Reloadable) {
         OUTPUT_RAW("`endif\n");
     }
 

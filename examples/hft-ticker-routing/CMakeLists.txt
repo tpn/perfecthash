@@ -62,18 +62,26 @@ if(BUILD_TESTING AND HFT_RTL)
     set_tests_properties(hft-padding PROPERTIES WORKING_DIRECTORY "${padding}"
         FIXTURES_REQUIRED simulated)
 
-    router_target(hft-reload-emit reload_emit.cpp)
-    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/reload")
-    add_test(NAME hft-reload-emit COMMAND hft-reload-emit)
-    set_tests_properties(hft-reload-emit PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/reload"
-        FIXTURES_SETUP reload_image)
+    # Both tag widths consume the same pilot solve. Keep Verilator's
+    # model directories separate so CTest can run the builds concurrently.
+    foreach(kind IN ITEMS reload pilot)
+        router_target(hft-${kind}-emit ${kind}_emit.cpp)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${kind}")
+        add_test(NAME hft-${kind}-emit COMMAND hft-${kind}-emit)
+        set_tests_properties(hft-${kind}-emit PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${kind}"
+            FIXTURES_SETUP ${kind}_image)
+    endforeach()
 
     function(router_sim kind name)
         set(dir "${CMAKE_CURRENT_BINARY_DIR}/${kind}")
         set(top "${kind}_router")
-        set(sources reload_memory.sv reload_mul.sv reload_router.sv
-                    reload_test.cpp reload_lane.sv)
+        set(sources ${kind}_memory.sv ${kind}_mul.sv ${top}.sv ${kind}_test.cpp)
+        if(kind STREQUAL "pilot")
+            list(APPEND sources pilot_delay.sv pilot_mul64.sv)
+        else()
+            list(APPEND sources reload_lane.sv)
+        endif()
         list(TRANSFORM sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
         add_test(NAME hft-${name}-build COMMAND "${VERILATOR}"
             --cc --exe --build --build-jobs 4 --language 1800-2012 -Wall
@@ -90,6 +98,8 @@ if(BUILD_TESTING AND HFT_RTL)
 
     router_sim(reload reload)
     router_sim(reload reload-distributed "-GBANK1_RAM_STYLE=\"distributed\"")
+    router_sim(pilot pilot8 -GTAG_BITS=8)
+    router_sim(pilot pilot16 -GTAG_BITS=16)
 endif()
 
 option(HFT_BENCH "Build the Linux latency benchmark" OFF)
