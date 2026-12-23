@@ -46,7 +46,6 @@ def prepare(build, output):
 
 def measure(build, output, key, writers):
     stage, dataset, order = key
-    results, setup, summary = writers
     print(stage, dataset, order, flush=True)
     path = output / f"nanp-{dataset}.tsv"
     probe = subprocess.run(
@@ -55,7 +54,13 @@ def measure(build, output, key, writers):
         capture_output=True,
         text=True,
     )
-    rows = list(csv.DictReader(probe.stdout.splitlines()))
+    report(key, writers, probe.stdout.splitlines(), probe.stderr)
+
+
+def report(key, writers, lines, diagnostics):
+    stage, _, order = key
+    results, setup, summary = writers
+    rows = list(csv.DictReader(lines))
     if len(rows) != 36:
         raise ValueError("Incomplete run")
     times = {method: [] for method in METHODS}
@@ -78,7 +83,7 @@ def measure(build, output, key, writers):
         )
         if repetition >= 0:
             times[method].append(ns / int(row["count"]))
-    (line,) = (s for s in probe.stderr.splitlines() if s.startswith("setup_ns "))
+    (line,) = (s for s in diagnostics.splitlines() if s.startswith("setup_ns "))
     fields = dict(pair.split("=") for pair in line.split()[1:])
     metrics = [int(fields[m]) for m in [*METHODS, "ph_index_bytes"]]
     setup.writerow([*key, *metrics])

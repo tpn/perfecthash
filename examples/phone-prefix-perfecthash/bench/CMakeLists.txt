@@ -51,15 +51,16 @@ target_link_libraries(phone-bench PRIVATE
     PerfectHash::PhString geocoding phonenumber)
 
 # The two input files are data only. Generate the streams outside timing.
-configure_file("${phone_SOURCE_DIR}/resources/geocoding/en/1.txt" prefixes.txt COPYONLY)
+set(inputs "${CMAKE_CURRENT_BINARY_DIR}/inputs")
+configure_file("${phone_SOURCE_DIR}/resources/geocoding/en/1.txt"
+    "${inputs}/prefixes.txt" COPYONLY)
 file(DOWNLOAD
     "https://raw.githubusercontent.com/tpn/website/c39e3e7100655961141fea998da2f6b1f71bb937/posts/libphonenumber-perfecthash/bench/exchanges.bin.gz"
-    "${CMAKE_CURRENT_BINARY_DIR}/exchanges.bin.gz"
+    "${inputs}/exchanges.bin.gz"
     EXPECTED_HASH SHA256=7e4bf7b15271e5242f508f8b97bb1f6c53635185d8809762a3be127d1ad37651)
-if(CMAKE_CONFIGURATION_TYPES)
-    add_custom_command(TARGET phone-bench POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_BINARY_DIR}/exchanges.bin.gz"
-            "${CMAKE_CURRENT_BINARY_DIR}/prefixes.txt"
-            "$<TARGET_FILE_DIR:phone-bench>" VERBATIM)
-endif()
+add_custom_target(phone-inputs
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:phone-bench>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${inputs}/exchanges.bin.gz" "${inputs}/prefixes.txt"
+        "$<TARGET_FILE_DIR:phone-bench>" VERBATIM)
+add_dependencies(phone-bench phone-inputs)

@@ -10,10 +10,12 @@ find_package(PerfectHash CONFIG REQUIRED)
 add_executable(phone-prefix PhonePrefix.cpp)
 target_link_libraries(phone-prefix PRIVATE PerfectHash::PhString)
 if(WIN32)
-    add_custom_command(TARGET phone-prefix POST_BUILD
+    add_custom_target(phone-runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:phone-prefix>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
             "$<TARGET_FILE_DIR:phone-prefix>" VERBATIM)
+    add_dependencies(phone-prefix phone-runtime)
 endif()
 if(BUILD_TESTING)
     add_test(NAME phone-prefix-routes COMMAND phone-prefix)
@@ -29,5 +31,7 @@ if(PHONE_BENCHMARK)
         add_test(NAME phone-prefix-rows COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/bench/run.py"
             "$<TARGET_FILE_DIR:phone-bench>" --check)
+        add_test(NAME phone-prefix-report COMMAND "${Python3_EXECUTABLE}"
+            -B "${CMAKE_CURRENT_SOURCE_DIR}/bench/test_report.py")
     endif()
 endif()
