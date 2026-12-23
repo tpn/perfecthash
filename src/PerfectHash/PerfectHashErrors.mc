@@ -4843,6 +4843,54 @@ Language=English
 The projection search found no collision-free mapping for the requested width.
 .
 
+MessageId=0x420
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_PREPARE_SYSTEM_VERILOG_FILE
+Language=English
+Error preparing SystemVerilog file.
+.
+
+MessageId=0x421
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_SAVE_SYSTEM_VERILOG_FILE
+Language=English
+Error saving SystemVerilog file.
+.
+
+MessageId=0x422
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_CLOSE_SYSTEM_VERILOG_FILE
+Language=English
+Error closing SystemVerilog file.
+.
+
+MessageId=0x423
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_PREPARE_SYSTEM_VERILOG_TEST_FILE
+Language=English
+Error preparing SystemVerilog test file.
+.
+
+MessageId=0x424
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_SAVE_SYSTEM_VERILOG_TEST_FILE
+Language=English
+Error saving SystemVerilog test file.
+.
+
+MessageId=0x425
+Severity=Fail
+Facility=ITF
+SymbolicName=PH_E_ERROR_DURING_CLOSE_SYSTEM_VERILOG_TEST_FILE
+Language=English
+Error closing SystemVerilog test file.
+.
+
 ;// Failure counterparts for informational online solve outcomes.
 
 MessageId=0x080

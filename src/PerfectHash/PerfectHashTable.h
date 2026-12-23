@@ -1002,9 +1002,21 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
         PPERFECT_HASH_FILE LastFile; \
     };
 
-    FILE_WORK_TABLE(EXPAND_AS_FIRST_FILE,
-                    EXPAND_AS_FILE,
-                    EXPAND_AS_LAST_FILE)
+    //
+    // The V2 LLVM plugin addresses Jit and HashJit by offset.  Keep the
+    // original 48 file pointers' space plus the space freed by moving
+    // SlowIndexTimestamp to the end.  This fits all 64 file IDs without
+    // shifting the plugin's fields when a new file type is added.
+    //
+
+    union {
+        struct {
+            FILE_WORK_TABLE(EXPAND_AS_FIRST_FILE,
+                            EXPAND_AS_FILE,
+                            EXPAND_AS_LAST_FILE)
+        };
+        BYTE V2FileStorage[48 * sizeof(PPERFECT_HASH_FILE) + sizeof(TIMESTAMP)];
+    };
 
     //
     // Benchmarking timestamps.
@@ -1017,7 +1029,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
     ULONG MaxSolveTimeInSeconds;
     FILETIME64 RelativeMaxSolveTimeInFiletime;
 
-    TIMESTAMP SlowIndexTimestamp;
     TIMESTAMP SeededHashTimestamp;
     TIMESTAMP NullSeededHashTimestamp;
 
@@ -1080,6 +1091,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
     PPH_BULK_BOUND BulkBound;
 #endif
 
+    TIMESTAMP SlowIndexTimestamp;
+
 } PERFECT_HASH_TABLE;
 typedef PERFECT_HASH_TABLE *PPERFECT_HASH_TABLE;
 
@@ -1091,8 +1104,22 @@ C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, SecondOffset) ==
          FIELD_OFFSET(PERFECT_HASH_TABLE, HashModulus));
 C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, NumberOfEdges) ==
          FIELD_OFFSET(PERFECT_HASH_TABLE, HashSize) + 9 * sizeof(ULONG));
-#if defined(PH_LINUX) && defined(__x86_64__) && defined(__GLIBC__)
-C_ASSERT(sizeof(PERFECT_HASH_TABLE) == 1880);
+C_ASSERT(NUMBER_OF_FILES * sizeof(PPERFECT_HASH_FILE) <=
+         RTL_FIELD_SIZE(PERFECT_HASH_TABLE, V2FileStorage));
+
+//
+// V2 plugins use these offsets directly.  The common component header
+// embeds a pthread lock, so pin only the measured x86-64 glibc ABI.
+//
+
+#if defined(PH_LINUX) && defined(__x86_64__) && defined(__LP64__) && \
+    defined(__GLIBC__)
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, Jit) == 1808);
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, HashJit) == 1816);
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, JitInterface) == 1824);
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, HashJitInterface) == 1840);
+C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, SlowIndexTimestamp) == 1880);
+C_ASSERT(sizeof(PERFECT_HASH_TABLE) == 2032);
 #endif
 
 //

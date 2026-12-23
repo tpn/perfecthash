@@ -287,6 +287,103 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_RAW("endif()\n\n");
 
     //
+    // Verilator's makefiles set both CXX and LINK.  Override them on
+    // the make command line, and isolate the two parameterizations.
+    //
+
+    OUTPUT_RAW("find_program(VERILATOR_EXECUTABLE verilator)\n");
+    OUTPUT_RAW("if(VERILATOR_EXECUTABLE AND "
+               "CMAKE_VERSION VERSION_GREATER_EQUAL 3.20)\n");
+    OUTPUT_RAW("    execute_process(\n");
+    OUTPUT_RAW("        COMMAND \"${VERILATOR_EXECUTABLE}\" --version\n");
+    OUTPUT_RAW("        OUTPUT_VARIABLE sv_verilator_version\n");
+    OUTPUT_RAW("        RESULT_VARIABLE sv_status ERROR_QUIET TIMEOUT 10)\n");
+    OUTPUT_RAW("    if(NOT sv_status EQUAL 0 OR\n");
+    OUTPUT_RAW("       NOT sv_verilator_version MATCHES "
+               "\"Verilator ([0-9]+[.][0-9]+)\" OR\n");
+    OUTPUT_RAW("       CMAKE_MATCH_1 VERSION_LESS 5.020)\n");
+    OUTPUT_RAW("        message(STATUS \"Skipping HDL checks. "
+               "Verilator 5.020 or newer is required.\")\n");
+    OUTPUT_RAW("        set(VERILATOR_EXECUTABLE \"\")\n");
+    OUTPUT_RAW("    endif()\n");
+    OUTPUT_RAW("endif()\n");
+    OUTPUT_RAW("if(VERILATOR_EXECUTABLE AND "
+               "CMAKE_VERSION VERSION_GREATER_EQUAL 3.20)\n");
+    OUTPUT_RAW("    set(sv_source\n");
+    OUTPUT_RAW("        \"${CMAKE_CURRENT_SOURCE_DIR}/${PROJECT_NAME}\")\n");
+    OUTPUT_RAW("    set(sv_args -Wall --prefix VPerfectHashSv\n");
+    OUTPUT_RAW("        --top-module ${PROJECT_NAME} \"${sv_source}.sv\")\n");
+    OUTPUT_RAW("    add_custom_target(SvLint_${PROJECT_NAME}\n");
+    OUTPUT_RAW("        COMMAND \"${VERILATOR_EXECUTABLE}\"\n");
+    OUTPUT_RAW("            --lint-only ${sv_args}\n");
+    OUTPUT_RAW("        COMMAND \"${VERILATOR_EXECUTABLE}\"\n");
+    OUTPUT_RAW("            --lint-only -GCHECK_KEY=0 ${sv_args}\n");
+    OUTPUT_RAW("        VERBATIM\n");
+    OUTPUT_RAW("    )\n\n");
+    OUTPUT_RAW("    find_program(SV_MAKE NAMES gmake make)\n");
+    OUTPUT_RAW("    set(sv_version \"\")\n");
+    OUTPUT_RAW("    if(SV_MAKE)\n");
+    OUTPUT_RAW("        execute_process(COMMAND \"${SV_MAKE}\" --version\n");
+    OUTPUT_RAW("            OUTPUT_VARIABLE sv_version "
+               "ERROR_QUIET TIMEOUT 5)\n");
+    OUTPUT_RAW("    endif()\n");
+    OUTPUT_RAW("    string(CONCAT sv_paths\n");
+    OUTPUT_RAW("        \""
+               "${CMAKE_CURRENT_SOURCE_DIR}${CMAKE_CURRENT_BINARY_DIR}\"\n");
+    OUTPUT_RAW("        \"${CMAKE_CXX_COMPILER}${SV_MAKE}\"\n");
+    OUTPUT_RAW("        \"${VERILATOR_EXECUTABLE}$ENV{VERILATOR_ROOT}\")\n");
+    OUTPUT_RAW("    set(sv_std \"${CMAKE_CXX23_STANDARD_COMPILE_OPTION}\")\n");
+    OUTPUT_RAW("    if(NOT sv_std)\n");
+    OUTPUT_RAW("        set(sv_std "
+               "\"${CMAKE_CXX23_EXTENSION_COMPILE_OPTION}\")\n");
+    OUTPUT_RAW("    endif()\n");
+    OUTPUT_RAW("    set(sv_skip \"\")\n");
+    OUTPUT_RAW("    if(CMAKE_CROSSCOMPILING)\n");
+    OUTPUT_RAW("        set(sv_skip \"cross-compiling\")\n");
+    OUTPUT_RAW("    elseif(CMAKE_CXX_COMPILER_ARG1)\n");
+    OUTPUT_RAW("        set(sv_skip \"the compiler requires "
+               "an extra command argument\")\n");
+    OUTPUT_RAW("    elseif(NOT sv_version MATCHES \"^GNU Make\")\n");
+    OUTPUT_RAW("        set(sv_skip \"GNU Make is unavailable\")\n");
+    OUTPUT_RAW("    elseif(MSVC OR NOT sv_std OR\n");
+    OUTPUT_RAW("           NOT CMAKE_CXX_COMPILER_ID "
+               "MATCHES \"^(GNU|Clang|AppleClang)$\")\n");
+    OUTPUT_RAW("        set(sv_skip \"a GCC or Clang C++23 flag "
+               "is required\")\n");
+    OUTPUT_RAW("    elseif(sv_paths MATCHES \"[ \\t]\")\n");
+    OUTPUT_RAW("        set(sv_skip \"a source, build or tool path "
+               "contains whitespace\")\n");
+    OUTPUT_RAW("    endif()\n");
+    OUTPUT_RAW("    if(sv_skip)\n");
+    OUTPUT_RAW("        add_custom_target(SvTest_${PROJECT_NAME}\n");
+    OUTPUT_RAW("            COMMAND \"${CMAKE_COMMAND}\" -E echo\n");
+    OUTPUT_RAW("                \"Skipping Verilator "
+               "simulation because ${sv_skip}\"\n");
+    OUTPUT_RAW("            VERBATIM\n");
+    OUTPUT_RAW("        )\n");
+    OUTPUT_RAW("    else()\n");
+    OUTPUT_RAW("        set(sv_build \"${CMAKE_COMMAND}\" -E "
+               "env \"MAKE=${SV_MAKE}\"\n");
+    OUTPUT_RAW("            \"${VERILATOR_EXECUTABLE}\" ${sv_args}\n");
+    OUTPUT_RAW("            --cc --exe --build --build-jobs 4\n");
+    OUTPUT_RAW("            -MAKEFLAGS \"CXX=${CMAKE_CXX_COMPILER}\"\n");
+    OUTPUT_RAW("            -MAKEFLAGS \"LINK=${CMAKE_CXX_COMPILER}\"\n");
+    OUTPUT_RAW("            -CFLAGS \"${sv_std} -O1\"\n");
+    OUTPUT_RAW("            \"${sv_source}_SvTest.cpp\")\n");
+    OUTPUT_RAW("        set(sv_exe VPerfectHashSv"
+               "${CMAKE_EXECUTABLE_SUFFIX})\n");
+    OUTPUT_RAW("        add_custom_target(SvTest_${PROJECT_NAME}\n");
+    OUTPUT_RAW("            COMMAND ${sv_build} --Mdir sv_obj\n");
+    OUTPUT_RAW("            COMMAND ./sv_obj/${sv_exe}\n");
+    OUTPUT_RAW("            COMMAND ${sv_build} --Mdir sv_obj0\n");
+    OUTPUT_RAW("                -GCHECK_KEY=0 -CFLAGS -DPH_SV_CHECK_KEY=0\n");
+    OUTPUT_RAW("            COMMAND ./sv_obj0/${sv_exe}\n");
+    OUTPUT_RAW("            VERBATIM\n");
+    OUTPUT_RAW("        )\n");
+    OUTPUT_RAW("    endif()\n");
+    OUTPUT_RAW("endif()\n\n");
+
+    //
     // We're done, update number of bytes written and finish up.
     //
 

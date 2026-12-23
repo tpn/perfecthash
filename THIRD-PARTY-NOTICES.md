@@ -27,6 +27,8 @@ scripts and tests, as well as the following files.
   `theme-dark.scss` and `theme-light.scss`
 - `include/PerfectHash/PerfectHashCudaDeviceView.cuh` and
   `include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh`
+- `src/PerfectHash/Chm01FileWorkSystemVerilogFile.c` and
+  `src/PerfectHash/Chm01FileWorkSystemVerilogTestFile.c`
 - `src/PerfectHash/Downsize128.c`, `src/PerfectHash/PerfectHashCompatView.h`,
   `src/PerfectHash/PerfectHashCudaPtxEmit.c` and
   `src/PerfectHash/PerfectHashCudaPtxEmit.h`

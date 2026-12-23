@@ -29,6 +29,15 @@ function(require_glob pattern label)
   endif()
 endfunction()
 
+set(emu_cmd "")
+if(TEST_CROSSCOMPILING)
+  if(NOT TEST_CROSSCOMPILING_EMULATOR)
+    message(STATUS "PH_CTEST_SKIPPED: cross-compiling without CMAKE_CROSSCOMPILING_EMULATOR")
+    return()
+  endif()
+  string(REPLACE "|" ";" emu_cmd "${TEST_CROSSCOMPILING_EMULATOR}")
+endif()
+
 file(TO_NATIVE_PATH "${TEST_EXE}" test_exe_native)
 file(TO_NATIVE_PATH "${TEST_OUTPUT}" test_output_native)
 
@@ -47,7 +56,8 @@ file(MAKE_DIRECTORY "${test_output_native}")
 include("${CMAKE_CURRENT_LIST_DIR}/copy_cli_test_keys.cmake")
 
 execute_process(
-  COMMAND "${test_exe_native}" "${test_keys_native}" "${test_output_native}" ${args_list} ${flags_list}
+  COMMAND ${emu_cmd} "${test_exe_native}" "${test_keys_native}"
+          "${test_output_native}" ${args_list} ${flags_list}
   RESULT_VARIABLE result
   OUTPUT_VARIABLE stdout
   ERROR_VARIABLE stderr
@@ -126,8 +136,30 @@ get_filename_component(gen_dir "${gen_cmake}" DIRECTORY)
 set(build_dir "${test_output_native}/_build")
 file(MAKE_DIRECTORY "${build_dir}")
 
+# Only the generator runs under the emulator. The generated tests use the
+# host's default toolchain, even when the parent exports cross compilers.
+if(TEST_CROSSCOMPILING)
+  foreach(var IN ITEMS CC CXX CFLAGS CXXFLAGS LDFLAGS CMAKE_TOOLCHAIN_FILE)
+    unset(ENV{${var}})
+  endforeach()
+endif()
+
+set(sv_config_args "")
+if(TEST_VERILATOR)
+  list(APPEND sv_config_args "-DVERILATOR_EXECUTABLE=${TEST_VERILATOR}")
+  if(TEST_VERILATOR_ROOT)
+    set(ENV{VERILATOR_ROOT} "${TEST_VERILATOR_ROOT}")
+  endif()
+  if(TEST_CXX_COMPILER AND NOT TEST_CROSSCOMPILING)
+    list(APPEND sv_config_args "-DCMAKE_CXX_COMPILER=${TEST_CXX_COMPILER}")
+    if(TEST_CXX_COMPILER_ARG1)
+      list(APPEND sv_config_args "-DCMAKE_CXX_COMPILER_ARG1=${TEST_CXX_COMPILER_ARG1}")
+    endif()
+  endif()
+endif()
+
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" -S "${gen_dir}" -B "${build_dir}"
+  COMMAND "${CMAKE_COMMAND}" -S "${gen_dir}" -B "${build_dir}" ${sv_config_args}
   RESULT_VARIABLE result
   OUTPUT_VARIABLE stdout
   ERROR_VARIABLE stderr
@@ -205,6 +237,8 @@ require_file("${gen_dir}/${table_name}_Python.py")
 require_file("${gen_dir}/${table_name}_RustLib.rs")
 require_file("${gen_dir}/${table_name}_RustTest.rs")
 require_file("${gen_dir}/${table_name}_RustBench.rs")
+require_file("${gen_dir}/${table_name}.sv")
+require_file("${gen_dir}/${table_name}_SvTest.cpp")
 require_file("${gen_dir}/Makefile")
 require_file("${gen_dir}/main.mk")
 require_file("${gen_dir}/Cargo.toml")
@@ -311,6 +345,57 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
   endforeach()
   run_make("${regen_dir}" ${make_dirs} clean)
   check_clean("${target_dir}")
+endif()
+
+# Exercise the RTL contract even when the HDL tools are absent.
+file(READ "${gen_dir}/${table_name}.sv" sv_text)
+set(sv_required "module ${table_name}" CHECK_KEY LATENCY_CYCLES
+                USING_ASSIGNED16 BANK1_ELEMENTS BANK2_ELEMENTS tag_rom)
+if(TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
+  list(APPEND sv_required bank1_data bank2_data)
+else()
+  list(APPEND sv_required table_data)
+endif()
+if(TEST_EXPECT_ASSIGNED32)
+  list(APPEND sv_required "USING_ASSIGNED16 = 1'b0" "DATA_BITS = 32")
+endif()
+foreach(field IN LISTS sv_required)
+  string(FIND "${sv_text}" "${field}" position)
+  if(position EQUAL -1)
+    message(FATAL_ERROR "Missing '${field}' in ${table_name}.sv")
+  endif()
+endforeach()
+unset(sv_text)
+
+if(TEST_VERILATOR)
+  set(sv_targets "SvLint_${table_name}")
+  if(NOT TEST_CROSSCOMPILING)
+    list(APPEND sv_targets "SvTest_${table_name}")
+  endif()
+  execute_process(
+    COMMAND ${build_command} --target ${sv_targets}
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+
+  # Exercise native 64-bit inputs with pre-solved graphs. Keep the CLI
+  # project's files intact for the remaining software tests.
+  if(TEST_DIRECT64 AND NOT TEST_CROSSCOMPILING)
+    set(direct_dir "${test_output_native}/d64")
+    file(COPY "${gen_dir}/" DESTINATION "${direct_dir}")
+    execute_process(
+      COMMAND "${TEST_DIRECT64}" "${TEST_HASH}" "${table_name}"
+      WORKING_DIRECTORY "${direct_dir}"
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" -S "${direct_dir}" -B "${direct_dir}/b" ${sv_config_args}
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" --build "${direct_dir}/b" --target ${sv_targets}
+      COMMAND_ERROR_IS_FATAL ANY
+    )
+  endif()
 endif()
 
 if(NOT CMAKE_HOST_WIN32)

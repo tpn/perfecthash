@@ -213,7 +213,8 @@ ctest --test-dir build -C Release --output-on-failure --timeout 300
 
 Adjust the Visual Studio path for your installed version/edition. Install CMake,
 Ninja, Python, and native ARM64 Rust/Cargo first; the code-generation tests compile
-and validate the emitted C, C++, Python, Rust, and, when available, CUDA outputs.
+and validate C, C++, Python and Rust outputs. They also check the generated
+SystemVerilog files and run CUDA tests when available.
 For both JITs on Windows ARM64, extract the **clang+llvm AArch64 Windows MSVC
 development archive** from an LLVM release. The following configuration was
 tested with LLVM 23.1.6. Run it in the native developer shell above and adjust
@@ -413,6 +414,16 @@ cmake --build build
 Unit tests and CLI integration tests are available via CTest.  They require a
 build with tests enabled and use the `keys/HologramWorld-31016.keys` fixture.
 The codegen tests require `cargo` (from the Rust toolchain) to be available.
+
+Offline Chm01 code generation includes a self-contained SystemVerilog module
+(`<TableName>.sv`) and a C++23 Verilator scoreboard (`<TableName>_SvTest.cpp`).
+The module accepts one original key per clock (`II = 1`), and a synchronous
+high `rst` flushes pending requests. Sample `index_out` and `hit_out` when
+`valid_out` asserts, `LATENCY_CYCLES` clocks after the input edge. By default,
+the module compares the original key against a tag ROM (`CHECK_KEY=1`); setting
+`CHECK_KEY=0` omits the tag ROM and reduces latency by one clock for
+known-member workloads. With CMake 3.20+ and Verilator 5.020+ on `PATH`,
+generated projects expose `SvLint_<TableName>` and `SvTest_<TableName>`.
 
 ```
 cmake -S . -B build-tests -G Ninja -DPERFECTHASH_ENABLE_TESTS=ON -DBUILD_TESTING=ON

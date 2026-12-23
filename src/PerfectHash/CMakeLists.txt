@@ -182,6 +182,8 @@ set(Source_Files
     "Chm01FileWorkRustLibFile.c"
     "Chm01FileWorkRustTestFile.c"
     "Chm01FileWorkRustBenchFile.c"
+    "Chm01FileWorkSystemVerilogFile.c"
+    "Chm01FileWorkSystemVerilogTestFile.c"
     "Chm01FileWorkCppSourceUnityFile.c"
     "Chm01FileWorkGraphVertexPairsFile.c"
     "Chm01FileWorkGraphVertices3File.c"

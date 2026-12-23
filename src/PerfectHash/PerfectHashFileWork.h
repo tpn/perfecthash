@@ -342,6 +342,32 @@ Abstract:
     ENTRY(                                                                 \
         Verb,                                                              \
         VUpper,                                                            \
+        SystemVerilogFile,                                                 \
+        SYSTEM_VERILOG_FILE,                                               \
+        EofInitTypeNumberOfTableElementsMultiplier,                        \
+        256,                                                               \
+        NO_SUFFIX,                                                         \
+        &SystemVerilogFileExtension,                                       \
+        NO_STREAM_NAME,                                                    \
+        NO_BASE_NAME                                                       \
+    )                                                                      \
+                                                                           \
+    ENTRY(                                                                 \
+        Verb,                                                              \
+        VUpper,                                                            \
+        SystemVerilogTestFile,                                             \
+        SYSTEM_VERILOG_TEST_FILE,                                          \
+        EofInitTypeNumberOfPages,                                          \
+        4,                                                                 \
+        SUFFIX(SvTest),                                                    \
+        &CppSourceFileExtension,                                           \
+        NO_STREAM_NAME,                                                    \
+        NO_BASE_NAME                                                       \
+    )                                                                      \
+                                                                           \
+    ENTRY(                                                                 \
+        Verb,                                                              \
+        VUpper,                                                            \
         CHeaderSupportFile,                                                \
         C_HEADER_SUPPORT_FILE,                                             \
         EofInitTypeDefault,                                                \
@@ -566,7 +592,7 @@ Abstract:
         CMakeListsTextFile,                                                \
         CMAKE_LISTS_TEXT_FILE,                                             \
         EofInitTypeNumberOfPages,                                          \
-        4,                                                                 \
+        5,                                                                 \
         NO_SUFFIX,                                                         \
         &TextFileExtension,                                                \
         NO_STREAM_NAME,                                                    \

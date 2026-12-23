@@ -53,14 +53,27 @@ if(NOT gen_res EQUAL 0)
   message(FATAL_ERROR "Failed to generate ${TEST_KEY_COUNT} keys including zero (exit ${gen_res})")
 endif()
 
+if(TEST_EXPECT_ASSIGNED32)
+  string(APPEND TEST_MODE_FLAG "|--DoNotTryUseHash16Impl")
+endif()
+
 set(codegen_args
   "-DTEST_EXE=${TEST_EXE}"
   "-DTEST_KEYS=${keys_file}"
   "-DTEST_OUTPUT=${TEST_OUTPUT}/cg"
   "-DTEST_ARGS=Chm01|${TEST_HASH}|And|4"
   "-DTEST_FLAGS=--Quiet|${TEST_MODE_FLAG}"
+  "-DTEST_EXPECT_ASSIGNED32=${TEST_EXPECT_ASSIGNED32}"
   "-DTEST_PYTHON=${TEST_PYTHON}"
   "-DTEST_CARGO=${TEST_CARGO}"
+  "-DTEST_VERILATOR=${TEST_VERILATOR}"
+  "-DTEST_VERILATOR_ROOT=${TEST_VERILATOR_ROOT}"
+  "-DTEST_CROSSCOMPILING=${TEST_CROSSCOMPILING}"
+  "-DTEST_CROSSCOMPILING_EMULATOR=${TEST_CROSSCOMPILING_EMULATOR}"
+  "-DTEST_CXX_COMPILER=${TEST_CXX_COMPILER}"
+  "-DTEST_CXX_COMPILER_ARG1=${TEST_CXX_COMPILER_ARG1}"
+  "-DTEST_DIRECT64=${TEST_DIRECT64}"
+  "-DTEST_HASH=${TEST_HASH}"
 )
 if(DEFINED TEST_BUILD_CONFIG AND NOT TEST_BUILD_CONFIG STREQUAL "")
   list(APPEND codegen_args "-DTEST_BUILD_CONFIG=${TEST_BUILD_CONFIG}")
@@ -83,4 +96,6 @@ if(NOT res EQUAL 0)
   message(STATUS "stdout: ${out}")
   message(STATUS "stderr: ${err}")
   message(FATAL_ERROR "run_cli_codegen_test failed for ${TEST_MODE_FLAG} (exit ${res})")
+elseif(out MATCHES "PH_CTEST_SKIPPED:")
+  message(STATUS "${out}")
 endif()

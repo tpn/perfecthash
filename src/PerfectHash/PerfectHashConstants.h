@@ -432,6 +432,7 @@ extern const UNICODE_STRING PerfectHashTableCreateBestCsvBaseName;
 extern const UNICODE_STRING CppHeaderFileExtension;
 extern const UNICODE_STRING TomlFileExtension;
 extern const UNICODE_STRING RustFileExtension;
+extern const UNICODE_STRING SystemVerilogFileExtension;
 
 extern const STRING NullString;
 extern const STRING DotExeSuffixA;
