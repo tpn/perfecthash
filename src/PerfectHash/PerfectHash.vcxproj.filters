@@ -412,6 +412,12 @@
     <ClCompile Include="Chm01FileWorkRustBenchFile.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Chm01FileWorkSystemVerilogFile.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Chm01FileWorkSystemVerilogTestFile.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Chm01FileWorkPythonFile.c">
       <Filter>Source Files</Filter>
     </ClCompile>

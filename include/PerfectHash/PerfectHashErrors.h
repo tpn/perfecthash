@@ -5322,6 +5322,60 @@ Abstract:
 //
 #define PH_E_PROJECTION_EXHAUSTED        ((HRESULT)0xE004041FL)
 
+//
+// MessageId: PH_E_ERROR_DURING_PREPARE_SYSTEM_VERILOG_FILE
+//
+// MessageText:
+//
+// Error preparing SystemVerilog file.
+//
+#define PH_E_ERROR_DURING_PREPARE_SYSTEM_VERILOG_FILE ((HRESULT)0xE0040420L)
+
+//
+// MessageId: PH_E_ERROR_DURING_SAVE_SYSTEM_VERILOG_FILE
+//
+// MessageText:
+//
+// Error saving SystemVerilog file.
+//
+#define PH_E_ERROR_DURING_SAVE_SYSTEM_VERILOG_FILE ((HRESULT)0xE0040421L)
+
+//
+// MessageId: PH_E_ERROR_DURING_CLOSE_SYSTEM_VERILOG_FILE
+//
+// MessageText:
+//
+// Error closing SystemVerilog file.
+//
+#define PH_E_ERROR_DURING_CLOSE_SYSTEM_VERILOG_FILE ((HRESULT)0xE0040422L)
+
+//
+// MessageId: PH_E_ERROR_DURING_PREPARE_SYSTEM_VERILOG_TEST_FILE
+//
+// MessageText:
+//
+// Error preparing SystemVerilog test file.
+//
+#define PH_E_ERROR_DURING_PREPARE_SYSTEM_VERILOG_TEST_FILE ((HRESULT)0xE0040423L)
+
+//
+// MessageId: PH_E_ERROR_DURING_SAVE_SYSTEM_VERILOG_TEST_FILE
+//
+// MessageText:
+//
+// Error saving SystemVerilog test file.
+//
+#define PH_E_ERROR_DURING_SAVE_SYSTEM_VERILOG_TEST_FILE ((HRESULT)0xE0040424L)
+
+//
+// MessageId: PH_E_ERROR_DURING_CLOSE_SYSTEM_VERILOG_TEST_FILE
+//
+// MessageText:
+//
+// Error closing SystemVerilog test file.
+//
+#define PH_E_ERROR_DURING_CLOSE_SYSTEM_VERILOG_TEST_FILE ((HRESULT)0xE0040425L)
+
 // Failure counterparts for informational online solve outcomes.
 //
 // MessageId: PH_E_ONLINE_CREATE_TABLE_ROUTINE_RECEIVED_SHUTDOWN_EVENT

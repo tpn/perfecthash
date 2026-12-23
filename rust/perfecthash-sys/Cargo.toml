@@ -34,6 +34,8 @@ apache-2-0-files = [
     "vendor/include/PerfectHash/PhDict.hpp",
     "vendor/include/PerfectHash/PhString.h",
     "vendor/include/PerfectHash/PhString.hpp",
+    "vendor/src/PerfectHash/Chm01FileWorkSystemVerilogFile.c",
+    "vendor/src/PerfectHash/Chm01FileWorkSystemVerilogTestFile.c",
     "vendor/src/PerfectHash/Downsize128.c",
     "vendor/src/PerfectHash/PerfectHashCompatView.h",
     "vendor/src/PerfectHash/PerfectHashCudaPtxEmit.c",

@@ -95,7 +95,14 @@ with tempfile.TemporaryDirectory() as tmp:
     full = root / "full"
     run(create, first, full, *solve_flags, binary=False)
     project = full / name
-    for file in ("CMakeLists.txt", "main.mk", "Cargo.toml", f"test_{name}_python.py"):
+    for file in (
+        "CMakeLists.txt",
+        "main.mk",
+        "Cargo.toml",
+        f"test_{name}_python.py",
+        f"{name}.sv",
+        f"{name}_SvTest.cpp",
+    ):
         if name.encode() not in (project / file).read_bytes():
             raise AssertionError(f"{file} did not pick up the resized table name")
 

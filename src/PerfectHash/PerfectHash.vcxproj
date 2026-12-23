@@ -178,6 +178,8 @@
     <ClCompile Include="Chm01FileWorkRustLibFile.c" />
     <ClCompile Include="Chm01FileWorkRustTestFile.c" />
     <ClCompile Include="Chm01FileWorkRustBenchFile.c" />
+    <ClCompile Include="Chm01FileWorkSystemVerilogFile.c" />
+    <ClCompile Include="Chm01FileWorkSystemVerilogTestFile.c" />
     <ClCompile Include="Chm01FileWorkPythonFile.c" />
     <ClCompile Include="Chm01FileWorkPythonTestFile.c" />
     <ClCompile Include="Chm01FileWorkCSourceBenchmarkFullExeFile.c" />
