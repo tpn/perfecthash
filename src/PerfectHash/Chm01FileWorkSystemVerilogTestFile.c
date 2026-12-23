@@ -97,13 +97,7 @@ SaveSystemVerilogTestFileChm01(
                "    if (Model.valid_out || Model.hit_out) {\n"
                "        throw std::runtime_error(\"startup reset\");\n"
                "    }\n"
-               "    constexpr bool RtlSupported = ");
-    if (Context->GraphInfoOnDisk->TableInfoOnDisk.Flags.UsingAsymmetricBipartite) {
-        OUTPUT_RAW("false;\n");
-    } else {
-        OUTPUT_RAW("Table::kSupported;\n");
-    }
-    OUTPUT_RAW("    if constexpr (!RtlSupported) {\n"
+               "    if constexpr (!Table::kSupported) {\n"
                "        for (unsigned I = 0; I < 4; ++I) {\n"
                "            const bool Valid = (I % 2 == 0);\n"
                "            Clock(false, Valid, I);\n"

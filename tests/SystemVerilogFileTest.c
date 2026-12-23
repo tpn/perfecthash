@@ -10,8 +10,9 @@ Module Name:
 Abstract:
 
     Verify that a failed extension cannot cause writes to an unmapped
-    or undersized SystemVerilog output file. Exercise direct 64-bit keys
-    with two pre-solved graphs that the CLI solver cannot construct.
+    or undersized SystemVerilog output file. Check independent bank
+    padding and exercise direct 64-bit keys with two pre-solved graphs
+    that the CLI solver cannot construct.
 
 --*/
 
@@ -89,6 +90,119 @@ EmitFile(
     }
     Written = fwrite(File->BaseAddress, 1, Size, Stream);
     return (fclose(Stream) == 0 && Written == Size);
+}
+
+static
+BOOLEAN
+CheckAsymmetric(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ PFILE_WORK_ITEM Item
+    )
+{
+    static CHAR Name[] = "SvBanks";
+    static ULONG Originals[] = { 0, 0x80000000u, 0xffffffffu };
+    static ULONG Assigned[8192];
+    static GRAPH Graph;
+    static PERFECT_HASH_PATH Path;
+    static CHAR Output[1024 * 1024];
+    PPERFECT_HASH_FILE File;
+    PPERFECT_HASH_KEYS Keys;
+    PTABLE_INFO_ON_DISK Info;
+    LONGLONG Reservation;
+    LONGLONG BankReservation;
+    BOOLEAN Success;
+
+    //
+    // The logical total is already a power of two, but the two ROMs
+    // round independently to 4096 and 8192 words.  The extra 4096
+    // initializers require three more allocation units at 48 bytes each.
+    //
+
+    Info = &Context->GraphInfoOnDisk->TableInfoOnDisk;
+    Info->NumberOfTableElements.QuadPart = ARRAYSIZE(Assigned);
+    Reservation = SystemVerilogFileSize(Context);
+    Info->Flags.UsingBipartite = TRUE;
+    Info->Flags.UsingFastRange = TRUE;
+    Info->Flags.UsingAsymmetricBipartite = TRUE;
+    Info->Bank1Elements = 3072;
+    Info->Bank2Elements = 0x80000010u;
+    Info->NumberOfTableElements.QuadPart = Info->Bank1Elements +
+                                           Info->Bank2Elements;
+    if (SystemVerilogFileSize(Context) < (48LL << 32)) {
+        return FALSE;
+    }
+
+    Info->NumberOfTableElements.QuadPart = ARRAYSIZE(Assigned);
+    Info->Bank2Elements = 5120;
+    Info->IndexMask = 0xffffffffu;
+    BankReservation = SystemVerilogFileSize(Context);
+    if (BankReservation < Reservation + (4096 * 48) ||
+        BankReservation > (LONGLONG)sizeof(Output)) {
+        return FALSE;
+    }
+
+    //
+    // With unit multipliers, these keys select the first, middle and
+    // last words of each bank.  The sums wrap to 0, 1, 2 respectively.
+    //
+
+    Context->Table->AlgorithmId = PerfectHashChm01AlgorithmId;
+    Context->Table->HashFunctionId = PerfectHashHashMultiplyShiftRXFunctionId;
+    Keys = Context->Table->Keys;
+    Keys->NumberOfKeys.QuadPart = ARRAYSIZE(Originals);
+    Keys->KeySizeInBytes = Keys->OriginalKeySizeInBytes = 4;
+    Keys->KeySizeType = Keys->OriginalKeySizeType = LongType;
+    Keys->KeyArrayBaseAddress = Originals;
+    Context->SolvedContext = &Graph;
+    Graph.Seeds[0] = Graph.Seeds[1] = 1;
+    Graph.NumberOfSeeds = 3;
+    Graph.Assigned = Assigned;
+    Assigned[0] = 0x70000000u;
+    Assigned[1536] = 1;
+    Assigned[3071] = 0x80000000u;
+    Assigned[3072] = 0x90000000u;
+    Assigned[8191] = 0x80000002u;
+    Path.TableNameA.Buffer = Name;
+    Path.TableNameA.Length = sizeof(Name) - 1;
+    Path.TableNameA.MaximumLength = sizeof(Name);
+    File = *Item->FilePointer;
+    File->Path = &Path;
+    File->BaseAddress = Output;
+
+    //
+    // The stale mapping must be rejected even if extension failure
+    // leaves it mapped.  A bad bank sum must also fail before writing.
+    //
+
+    UnmapOnFailure = FALSE;
+    File->FileInfo.EndOfFile.QuadPart = Reservation;
+    if (PrepareSystemVerilogFileChm01(Context, Item) != E_OUTOFMEMORY ||
+        SaveSystemVerilogFileChm01(Context, Item) !=
+            PH_E_ERROR_DURING_PREPARE_SYSTEM_VERILOG_FILE) {
+        return FALSE;
+    }
+    File->FileInfo.EndOfFile.QuadPart = BankReservation;
+    Info->Bank2Elements -= 16;
+    if (SaveSystemVerilogFileChm01(Context, Item) !=
+            PH_E_INVARIANT_CHECK_FAILED ||
+        File->NumberOfBytesWritten.QuadPart != 0 || Output[0] != '\0') {
+        return FALSE;
+    }
+
+    Info->Bank2Elements += 16;
+    Success = (EmitFile(Context, Item, SaveSystemVerilogFileChm01, ".sv",
+                        FALSE) &&
+               strstr(Output, " BANK1_ELEMENTS = 3072;") &&
+               strstr(Output, " BANK2_ELEMENTS = 5120;") &&
+               strstr(Output, " BANK2_DEPTH = 33'd1 << BANK2_ADDR_BITS;") &&
+               strstr(Output, " LUTRAM_MAX_ELEMENTS = 1024,") &&
+               strstr(Output, "bank1_data[3071] = 32'h80000000;") &&
+               strstr(Output, "bank1_data[4095] = '0;") &&
+               strstr(Output, "bank2_data[0] = 32'h90000000;") &&
+               strstr(Output, "bank2_data[5119] = 32'h80000002;") &&
+               strstr(Output, "bank2_data[8191] = '0;"));
+    memset(Info, 0, sizeof(*Info));
+    return Success;
 }
 
 static
@@ -287,6 +401,10 @@ main(
         if (Buffer[Index] != 0xa5) {
             return 5;
         }
+    }
+
+    if (!CheckAsymmetric(&Context, &Item)) {
+        return 11;
     }
 
     return !(CheckDirect64(&Context, &Item,
