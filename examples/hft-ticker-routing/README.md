@@ -81,6 +81,151 @@ padded zero tag to test the bound check. This is a fixed ROM image. Changing the
 requires regenerating the snapshot and resynthesizing. Resource estimates
 depend on the ROM contents and toolchain. No frequency guarantee follows.
 
+## Runtime Chm01 reload
+
+The same `-DHFT_RTL=ON` build also tests `reload_router.sv`. Use Verilator 5.020 or newer and GNU Make. To repeat
+the two equity models from the repository root, run
+
+```sh
+ctest --test-dir build/hft -R 'hft-reload' -V
+```
+
+The equity bitstream has space for 16,384 left assignments, 32,768 right
+assignments and 16,384 full tags by default. Set `CAP_BANK1`, `CAP_BANK2`
+and `CAP_TAGS` at synthesis (1 to 65,536 each). Counts within these limits,
+the hash and the directory can change without rebuilding the bitstream.
+Bipartite And and FastRange support all six curated hashes on 32-bit inputs
+or a 64-bit key projected to at most 32 bits. Use the original 64 bits
+for membership. Zero-extend native 32-bit keys. Both assignment widths
+use the same 32-bit physical words. Set `BANK1_RAM_STYLE="distributed"`
+for a small left bank. The default is `"block"`.
+
+Use `reload_router` directly, or compile `router.sv` with
+`-DPH_RELOADABLE` and this directory on the include path to expose the
+same bus interface as `router`. In the latter case compile the three
+helper files separately and let the top include `reload_router.sv`.
+Without the define, `router.sv` retains the five-cycle snapshot interface.
+
+### Offline table and host image
+
+Given a generated bipartite project with a 32-bit hash input, run these
+commands in its directory. Set `HFT` to the absolute path of this example
+and `TABLE` to the generated module name. Keep the four `reload_*.sv`
+files together when packaging the RTL. The image exporter only needs
+the generated C++ header and scoreboard.
+
+```sh
+c++ -std=c++23 -DPH_RELOAD_IMAGE "${TABLE}_SvTest.cpp" -o export-image
+./export-image >reload.txt
+verilator -Wall --cc --exe --build --build-jobs 4 --language 1800-2012 \
+  --top-module "$TABLE" --prefix Vreload_router -DPH_RELOADABLE -I"$HFT" \
+  "$TABLE.sv" "$HFT/reload_mul.sv" "$HFT/reload_lane.sv" \
+  "$HFT/reload_memory.sv" "$HFT/reload_test.cpp" -CFLAGS -std=c++17
+obj_dir/Vreload_router --image reload.txt
+```
+
+The first twelve hexadecimal words in an image are mode, key count, index
+mask, five seeds, both bank counts, bitmap and probe count. Then come
+the two assignment arrays, the original keys in slot order, and one
+`key slot hit` triple per probe. Use only the metadata and arrays for
+loading. The triples exercise the simulator. `hft-reload-emit` writes
+multiple images in this format from online solves. The generated exporter
+writes one with all member probes. Always pair arrays with their own
+solve and check the physical capacities before beginning a reload.
+
+### AXI4-Lite register map
+
+Use one clock, synchronous active-high reset and byte addresses. Tie
+the bus and stream to the lookup clock or supply a separate clock
+converter. One read and one write may be outstanding. AW and W can
+arrive in either order. Read and write responses persist until accepted.
+Write a full little-endian word (WSTRB 15). Zero strobes do nothing on
+writable registers. Partial, unaligned, unknown or disallowed accesses
+return SLVERR. A command response acknowledges the write. Poll STATUS
+for completion. Offsets below are hexadecimal.
+
+| Offset | Access | Field |
+|---|---|---|
+| 00 | R | ID and ABI, 0x50480001 |
+| 04 | W | Command, one of 1 freeze, 2 begin, 4 seal, 8 activate, 16 resume, 32 read word |
+| 08 | R | State [3:0], frozen [4], drained [5], active image [6], loader busy [7], complete [8], read valid [9], any error [10] |
+| 0C | W1C/R | Errors [0:8] in order of bus, state, config, depth, address, data, incomplete, conflict, epoch |
+| 10, 14, 18 | R | Epoch, queries in flight, lookup latency in cycles |
+| 1C | R | Hash bits [5:0], And [6], FastRange [7], Assigned16 [8], Assigned32 [9], distributed [10], maintenance writes [11] |
+| 20, 24, 28, 2C | R | Bank 1, bank 2 and tag capacities in words, then next epoch |
+| 30, 34, 38, 3C | RW | Image epoch, mode, number of keys, index mask |
+| 40…50 | RW | Seeds 1 through 5, including unused words |
+| 54 | R | Alias of seed 3. Its low three bytes provide the hash-specific shift and rotate selectors |
+| 58, 5C | RW | Bank 1 and bank 2 counts |
+| 60, 64 | RW | And masks (count minus one) or both zero for FastRange |
+| 68, 6C | RW | Downsize bitmap low and high. Selected input bits pack in ascending order |
+| 70 | RW | Loader, 0 indirect A, 1 stream A, 2 indirect B for frozen BRAM maintenance |
+| 74, 78 | RW | Cursor bank (0 left, 1 right, 2 tags) and local word address |
+| 7C, 80 | W | Assignment or low tag half, then high tag half for tags only |
+| 84, 88, 8C | R | Completed words per bank and tags |
+| 90, 94 | R | Last read word low and high |
+| 98 | R | Written configuration bitmap, 0xffff when complete |
+
+Mode bits [2:0] are the online hash ordinals 0–5 in order
+`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`,
+`XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX`. Bit 3 selects FastRange,
+bit 4 selects Assigned16 and bit 5 selects identity on the low 32 bits
+with bitmap zero. For FastRange use the actual aligned element counts,
+including solver rounding, and the unsigned high half of each product
+with its own count. Split the image at the first count. Each hardware
+bank starts at zero. Index addition wraps at 16 or 32 bits in FastRange
+and uses the supplied contiguous index mask for And.
+
+1. Reset leaves EMPTY (0). To change a running table (RUN, 1), issue
+   freeze. The last handshake on the execution edge belongs to the old
+   epoch. Hold a pending key while `ready_in` is low. DRAIN (2) continues
+   retiring results until busy reaches zero. Wait for QUIET (3). Resume
+   can return to the old image only before begin.
+2. Begin from EMPTY or QUIET. This is an in-place replacement with no
+   rollback. Write all 16 configuration words in CONFIG (4), including
+   the next epoch from 2C. Seal starts VALIDATE (5), which scans 64 bits
+   and checks the fields. A rejected image returns to CONFIG with errors.
+3. In LOAD (6) write every word of banks 0, 1 and 2 in that order with
+   contiguous addresses from zero. Indirect writes advance the cursor
+   after each completed word. Reset the cursor at each bank. Write low
+   then high to commit a 64-bit tag atomically. In stream mode hold
+   `wr_en, wr_bank_sel, wr_addr, wr_data` through `wr_ready`. Zero-extend
+   assignments. A bad stream word stops loading until a new begin.
+4. Wait for COMPLETE (7), check counters and errors. Set cursor and issue
+   read word, poll read valid and fetch both halves to verify contents.
+   Activate enters ARM (8) then RUN and publishes the new epoch. Reset
+   drops all pending work and requires a fresh load. The loader checks
+   coverage and dimensions. The host owns image integrity.
+
+### Query timing and reload evidence
+
+`valid_in && ready_in` accepts the key at t. Sample every `valid_out`
+without backpressure. The raw `index_out` is meaningful as a candidate
+even on a miss. Route only on `hit_out`. Use `epoch_out` to select the
+corresponding book mapping.
+
+| Edge after t | Registered work |
+|---|---|
+| 1–3 | Three 4:1 bit-selector levels |
+| 4–12 | Optional XOR/shift, operand registers, first pair of pipelined products |
+| 13–21 | Split rotate or XOR/shift, second products with seed 4/5 or unity |
+| 22–31 | Final shift and mask or unsigned high multiply, bank addresses |
+| 32–36 | Two synchronous reads, leaf registers, three levels of bank selection |
+| 37–40 | Wrapped sum, index mask, full bound check and safe tag address |
+| 41–45 | Tag read, leaf register and pipelined tile selection |
+| 46–47 | Four 16-bit equalities followed by hit, valid, index and epoch |
+
+In Verilator, the first 10,000-symbol image used 6,016 + 20,000 16-bit
+assignments. The next used 4,400 + 25,008 32-bit assignments and changed
+all five seeds, selectors, projection and half the members. Each stream
+sustained 25,000 consecutive queries, 10,000 hits and 15,000 misses.
+The same running model drained, reloaded and resumed without resetting.
+The scoreboard compared every raw slot with the scalar C API, including
+zero, all ones, aliases and out-of-range candidates. Twelve smaller
+images exercise all six hashes and both reductions for a total of 87,404
+checks per memory style. Separate cases cover torn writes, strobe errors,
+stalled responses, readback, bad epochs, padding and mid-flight reset.
+
 ## CPU experiment
 
 On Linux x86-64 or ARM64, install Abseil with CMake config files, the

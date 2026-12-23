@@ -32,13 +32,17 @@ endif()
 router_target(hft-emit emit.cpp)
 option(HFT_RTL "Run a Verilator scoreboard in CTest" OFF)
 if(BUILD_TESTING AND HFT_RTL)
-    find_program(VERILATOR verilator REQUIRED)
+    if(VERILATOR_EXECUTABLE)
+        set(VERILATOR "${VERILATOR_EXECUTABLE}")
+    else()
+        find_program(VERILATOR verilator REQUIRED)
+    endif()
     set(snapshot "${CMAKE_CURRENT_BINARY_DIR}/snapshot")
     file(MAKE_DIRECTORY "${snapshot}")
     add_test(NAME hft-emit COMMAND hft-emit)
     set_tests_properties(hft-emit PROPERTIES WORKING_DIRECTORY "${snapshot}"
         FIXTURES_SETUP emitted)
-    add_test(NAME hft-compile COMMAND "${VERILATOR}" --cc --exe --build
+    add_test(NAME hft-compile COMMAND "${VERILATOR}" --cc --exe --build -Wall
         --top-module router "${CMAKE_CURRENT_SOURCE_DIR}/router.sv"
         "${CMAKE_CURRENT_SOURCE_DIR}/testbench.cpp")
     set_tests_properties(hft-compile PROPERTIES WORKING_DIRECTORY "${snapshot}"
@@ -57,6 +61,35 @@ if(BUILD_TESTING AND HFT_RTL)
     add_test(NAME hft-padding COMMAND "${snapshot}/obj_dir/Vrouter" --padding)
     set_tests_properties(hft-padding PROPERTIES WORKING_DIRECTORY "${padding}"
         FIXTURES_REQUIRED simulated)
+
+    router_target(hft-reload-emit reload_emit.cpp)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/reload")
+    add_test(NAME hft-reload-emit COMMAND hft-reload-emit)
+    set_tests_properties(hft-reload-emit PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/reload"
+        FIXTURES_SETUP reload_image)
+
+    function(router_sim kind name)
+        set(dir "${CMAKE_CURRENT_BINARY_DIR}/${kind}")
+        set(top "${kind}_router")
+        set(sources reload_memory.sv reload_mul.sv reload_router.sv
+                    reload_test.cpp reload_lane.sv)
+        list(TRANSFORM sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+        add_test(NAME hft-${name}-build COMMAND "${VERILATOR}"
+            --cc --exe --build --build-jobs 4 --language 1800-2012 -Wall
+            --Mdir "obj_${name}" --top-module "${top}" -CFLAGS -std=c++17
+            ${ARGN} ${sources})
+        set_tests_properties(hft-${name}-build PROPERTIES
+            WORKING_DIRECTORY "${dir}" FIXTURES_SETUP ${name}_model)
+        add_test(NAME hft-${name}-sim
+            COMMAND "${dir}/obj_${name}/V${top}${CMAKE_EXECUTABLE_SUFFIX}")
+        set_tests_properties(hft-${name}-sim PROPERTIES
+            WORKING_DIRECTORY "${dir}"
+            FIXTURES_REQUIRED "${kind}_image;${name}_model" TIMEOUT 600)
+    endfunction()
+
+    router_sim(reload reload)
+    router_sim(reload reload-distributed "-GBANK1_RAM_STYLE=\"distributed\"")
 endif()
 
 option(HFT_BENCH "Build the Linux latency benchmark" OFF)

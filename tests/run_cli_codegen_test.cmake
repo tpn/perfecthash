@@ -436,7 +436,7 @@ file(READ "${gen_dir}/${table_name}.sv" sv_text)
 set(sv_required "module ${table_name}" CHECK_KEY LATENCY_CYCLES
                 USING_ASSIGNED16 BANK1_ELEMENTS BANK2_ELEMENTS)
 if(TEST_EXPECT_ASYMMETRIC OR TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
-  list(APPEND sv_required tag_rom bank1_data bank2_data)
+  list(APPEND sv_required tag_rom bank1_data bank2_data PH_RELOADABLE)
 else()
   list(APPEND sv_required tag_rom table_data)
 endif()
@@ -468,6 +468,36 @@ if(TEST_VERILATOR)
     COMMAND ${build_command} --target ${sv_targets}
     COMMAND_ERROR_IS_FATAL ANY
   )
+
+  # Replay an offline asymmetric solve through the same AXI loader as
+  # the online HFT example. The generated project already checked the
+  # compiler, make and path prerequisites for the static model.
+  if(TEST_EXPECT_ASYMMETRIC AND TEST_HASH STREQUAL "MultiplyShiftRX" AND
+     TEST_EXPECT_ASSIGNED16 AND NOT TEST_CROSSCOMPILING AND
+     EXISTS "${build_dir}/sv_obj/VPerfectHashSv")
+    set(hft "${CMAKE_CURRENT_LIST_DIR}/../examples/hft-ticker-routing")
+    set(model "${build_dir}/sv_reload")
+    execute_process(
+      COMMAND "${TEST_CXX_COMPILER}" -std=c++23 -DPH_RELOAD_IMAGE
+              "${gen_dir}/${table_name}_SvTest.cpp" -o "${build_dir}/sv_export"
+      COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(
+      COMMAND "${build_dir}/sv_export" OUTPUT_FILE "${build_dir}/reload.txt"
+      COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(
+      COMMAND "${TEST_VERILATOR}" --cc --exe --build --build-jobs 4 -Wall
+              --language 1800-2012 --top-module "${table_name}"
+              --prefix Vreload_router --Mdir "${model}" -DPH_RELOADABLE
+              "-I${hft}" "${gen_dir}/${table_name}.sv"
+              "${hft}/reload_lane.sv" "${hft}/reload_mul.sv"
+              "${hft}/reload_memory.sv" "${hft}/reload_test.cpp"
+              -MAKEFLAGS "CXX=${TEST_CXX_COMPILER}"
+              -MAKEFLAGS "LINK=${TEST_CXX_COMPILER}" -CFLAGS -std=c++17
+      COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(
+      COMMAND "${model}/Vreload_router" --image "${build_dir}/reload.txt"
+      COMMAND_ERROR_IS_FATAL ANY)
+  endif()
 
   # Exercise native 64-bit inputs with pre-solved graphs. Keep the CLI
   # project's files intact for the remaining software tests.
