@@ -129,6 +129,147 @@ LaunchLegacyHelpers(
 #undef PH_LAUNCH_LEGACY
 }
 
+//
+// Use the CPU permutation in slot order as an independent index oracle.
+// Repeat it to exercise grid strides even with small, highly resident tables.
+//
+
+template<class Key, class Checker>
+static void
+VerifyBatches(
+    const Ph::DESCRIPTOR &Descriptor,
+    const void *Table,
+    const Key *Ordered,
+    bool FitsShared,
+    const char *Label,
+    Checker Check
+    )
+{
+    constexpr size_t Large = 1048579;
+    constexpr uint32_t Guard = 0xA5A5A5A5u;
+    const size_t Members = Descriptor.Info.NumberOfKeys;
+    const size_t Bytes = Descriptor.TableDataSizeInBytes;
+    std::vector<Key> Column(Members);
+    std::vector<Key> Input(Large);
+    std::vector<uint32_t> Output(Large + 8);
+    Key *Keys = nullptr;
+    uint32_t *Indexes = nullptr;
+    uint8_t *Shifted = nullptr;
+    Key Miss;
+    int Device, Sms;
+    size_t Index, Offset;
+    bool Membership = false;
+
+    auto Run = [&](size_t Count, bool Smem, bool Streaming, int Threads,
+                   size_t KeyOffset, size_t OutOffset, const void *Data) {
+        Ph::PLAN Plan{};
+        const size_t Start = 4 + OutOffset;
+        const size_t Size = (Start + Count + 1) * sizeof(uint32_t);
+        size_t Position;
+
+        Check(Threads ? Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming,
+                                    Threads) :
+                        Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming),
+              "prepare batch");
+        if ((Threads && Plan.Threads != Threads) ||
+            (!Threads && (!Smem || Count <= 67) && Plan.Threads != 256)) {
+            std::fprintf(stderr, "[%s] wrong block width\n", Label);
+            std::exit(1);
+        }
+        if (Smem && Count == Large) {
+            auto Active = [&](int Width) {
+                int A, B;
+                Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+                          &A, Plan.Kernel, Width, Plan.SharedBytes),
+                      "index occupancy");
+                Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+                          &B, Plan.MembershipKernel, Width, Plan.SharedBytes),
+                      "membership occupancy");
+                return (std::max)(1, (std::min)(A, B));
+            };
+            const int Resident = Active(Plan.Threads);
+            const int Tiles = int(1 + (Count - 1) / (4 * Plan.Threads));
+            if (Plan.Blocks != (std::min)(Tiles, Sms * Resident) ||
+                (!Threads && Plan.Threads * Resident <
+                    (std::max)({256 * Active(256), 512 * Active(512),
+                                1024 * Active(1024)}))) {
+                std::fprintf(stderr, "[%s] wrong staged grid %d x %d\n",
+                             Label, Plan.Blocks, Plan.Threads);
+                std::exit(1);
+            }
+        }
+        Check(cudaMemset(Indexes, 0xA5, Size), "clear batch");
+        Check(Ph::Launch(Plan, Data, Keys + KeyOffset, Indexes + Start,
+                         Membership ? Ordered : nullptr),
+              "launch batch");
+        Check(cudaMemcpy(Output.data(), Indexes, Size, cudaMemcpyDeviceToHost),
+              "read batch");
+        for (Position = 0; Position < Start + Count + 1; ++Position) {
+            uint32_t Want = Guard;
+            if (Position >= Start && Position < Start + Count) {
+                const size_t Probe = Position - Start + KeyOffset;
+                Want = Membership && (Probe & 1) ? UINT32_MAX :
+                       uint32_t(Probe % Members);
+            }
+            if (Output[Position] != Want) {
+                std::fprintf(stderr,
+                             "[%s] batch n=%zu smem=%d stream=%d checked=%d "
+                             "threads=%d offsets=%zu/%zu at %zu: %u != %u\n",
+                             Label, Count, Smem, Streaming, Membership,
+                             Plan.Threads, KeyOffset, OutOffset, Position,
+                             Output[Position], Want);
+                std::exit(1);
+            }
+        }
+    };
+
+    Check(cudaGetDevice(&Device), "get device");
+    Check(cudaDeviceGetAttribute(&Sms, cudaDevAttrMultiProcessorCount, Device),
+          "get SM count");
+    Check(cudaMemcpy(Column.data(), Ordered, Members * sizeof(Key),
+                     cudaMemcpyDeviceToHost), "read ordered keys");
+    Miss = Column[0] ^ (Key{1} << (8 * sizeof(Key) - 1));
+    while (std::find(Column.begin(), Column.end(), Miss) != Column.end()) {
+        ++Miss;
+    }
+    Check(cudaMalloc(&Keys, Large * sizeof(Key)), "alloc batch keys");
+    Check(cudaMalloc(&Indexes, Output.size() * sizeof(uint32_t)),
+          "alloc batch indexes");
+    Check(cudaMalloc(&Shifted, Bytes + 4), "alloc shifted table");
+    Check(cudaMemcpy(Shifted + 4, Table, Bytes, cudaMemcpyDeviceToDevice),
+          "shift table");
+    for (bool Checked : {false, true}) {
+        Membership = Checked;
+        for (Index = 0; Index < Large; ++Index) {
+            Input[Index] = Checked && (Index & 1) ? Miss :
+                           Column[Index % Members];
+        }
+        Check(cudaMemcpy(Keys, Input.data(), Large * sizeof(Key),
+                         cudaMemcpyHostToDevice), "upload batch keys");
+        for (int Threads : {96, 128, 256, 512, 1024}) {
+            Run(Threads == 128 ? Large : 4097, FitsShared, false, Threads,
+                0, 0, Table);
+        }
+        Run(Large, FitsShared, false, 0, 0, 0, Table);
+        for (bool Streaming : {false, true}) {
+            for (Index = 1; Index <= 67; ++Index) {
+                Run(Index, FitsShared, Streaming, 0, 0, 0, Table);
+            }
+            Run(513, false, Streaming, 0, 0, 0, Table);
+            Run(4097, FitsShared, Streaming, 0, 0, 0, Shifted + 4);
+            for (Offset = 1; Offset < 16 / sizeof(Key); ++Offset) {
+                Run(4097, FitsShared, Streaming, 96, Offset, 0, Table);
+            }
+            for (Offset = 1; Offset < 4; ++Offset) {
+                Run(4097, FitsShared, Streaming, 128, 0, Offset, Table);
+            }
+        }
+    }
+    Check(cudaFree(Shifted), "free shifted table");
+    Check(cudaFree(Indexes), "free batch indexes");
+    Check(cudaFree(Keys), "free batch keys");
+}
+
 void
 VerifyAot(
     const PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR &Descriptor,
@@ -277,6 +418,11 @@ VerifyAot(
     Corrupt = Descriptor;
     Corrupt.TableDataSizeInBytes++;
     if (Ph::Prepare(Invalid, Corrupt, Count, false) != cudaErrorInvalidValue ||
+        Ph::Prepare(Invalid, Descriptor, 0, true) != cudaErrorInvalidValue ||
+        Ph::Prepare(Invalid, Descriptor, Count, true, false, -1) !=
+            cudaErrorInvalidValue ||
+        Ph::Prepare(Invalid, Descriptor, Count, true, false, 1025) !=
+            cudaErrorInvalidValue ||
         Ph::Prepare(Invalid, Descriptor, SIZE_MAX, false) !=
             cudaErrorInvalidValue ||
         Ph::Prepare(Invalid, Descriptor, Count, false, false, 0) !=
@@ -410,6 +556,25 @@ VerifyAot(
             CheckView(uint32_t{});
         } else {
             CheckView(uint64_t{});
+        }
+    }
+
+    //
+    // Repeat the batch matrix for one hash across the native, Runs0..4,
+    // Prefix and pilot fixtures. Include every multi-part pilot.
+    //
+
+    if (OrderedKeys && AllMembers &&
+        (Descriptor.Info.HashFunctionId == PhOnlineJitHashMulshrolate4RX ||
+         Descriptor.NumParts > 1)) {
+        if (Descriptor.Info.OriginalKeySizeInBytes == 4) {
+            VerifyBatches(Descriptor, Table,
+                          static_cast<const uint32_t *>(OrderedKeys),
+                          FitsShared, Label, Check);
+        } else {
+            VerifyBatches(Descriptor, Table,
+                          static_cast<const uint64_t *>(OrderedKeys),
+                          FitsShared, Label, Check);
         }
     }
 
