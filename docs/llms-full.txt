@@ -1168,7 +1168,18 @@ Rank $R$ deterministically evaluates global attempts $1 + R + (L - 1)W$, preserv
 
 # Byte Strings and Prefix Matching (PhString & PhPrefix) {#sec-strings-and-prefixes}
 
-While core CHM and `CompactPilot` index fixed-width 32-, 64-, and 128-bit integer keys, **`PhString`** and **`PhPrefix`** (`examples/string-prefix-perfecthash/include/PerfectHash/PhString.h` and C++17 wrapper `PhString.hpp`) build immutable exact-match and prefix-match dictionaries over arbitrary variable-length byte spans.
+Every SDK profile installs `PerfectHash::PhString` for exact byte-string
+and prefix queries. Include `PerfectHash/PhString.h` for C or
+`PerfectHash/PhString.hpp` for the C++17 owner. Enable C++ for linking
+even when the application uses the C API.
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(Queries LANGUAGES C CXX)
+find_package(PerfectHash CONFIG REQUIRED)
+add_executable(queries main.c)
+target_link_libraries(queries PRIVATE PerfectHash::PhString)
+```
 
 ## Capabilities and guarantees
 
@@ -1181,33 +1192,30 @@ While core CHM and `CompactPilot` index fixed-width 32-, 64-, and 128-bit intege
 ```c
 #include <PerfectHash/PhString.h>
 #include <assert.h>
-#include <string.h>
 
-static PH_STRING_VIEW view(const char *s) {
-    PH_STRING_VIEW v = {s, strlen(s)};
-    return v;
-}
-
-int main(void) {
+int
+main(
+    void
+    )
+{
     const PH_STRING_VIEW Keys[] = {
-        view("SELECT"),
-        view("FROM"),
-        view("WHERE"),
-        view("GROUP BY"),
+        { "SELECT", 6 }, { "FROM", 4 }, { "WHERE", 5 }, { "GROUP BY", 8 }
     };
-
+    const PH_STRING_VIEW Queries[] = { { "WHERE", 5 }, { "HAVING", 6 } };
+    uint32_t Results[2];
     PPH_STRING_TABLE Table = PhStringCreate(Keys, 4);
-    assert(Table != NULL);
 
-    assert(PhStringFind(Table, view("WHERE")) == 2u);
-    assert(PhStringFind(Table, view("HAVING")) == PH_STRING_MISS);
-
+    if (!Table) {
+        return 1;
+    }
+    assert(PhStringFind(Table, Queries[0]) == 2u);
+    PhStringFindBatch(Table, Queries, 2, Results);
     PhStringDestroy(Table);
-    return 0;
+    return Results[0] != 2u || Results[1] != PH_STRING_MISS;
 }
 ```
 
-## Longest and shortest prefix matching (`PhPrefixLongest` / `Shortest`)
+## Longest and shortest prefix matching (`PhPrefixLongest` / `PhPrefixShortest`)
 
 Tokenizer vocabularies (such as OpenAI `cl100k_base` and `o200k_base` BPE dictionaries with 100K–200K byte tokens), HTTP/URI routers, and protocol scanners frequently ask: *"Which token in my dictionary is the longest (or shortest) prefix of the remaining input byte stream?"*
 
@@ -1219,24 +1227,30 @@ uint32_t LongestId  = PhPrefixLongest(Table, Input);  // returns 2 ("alpha")
 uint32_t ShortestId = PhPrefixShortest(Table, Input); // returns 0 ("a")
 ```
 
-Under the hood, `PhPrefix` organizes distinct token lengths into length-stratified perfect hash layers guarded by a **root bloom filter** over short prefixes, pruning candidate lengths that cannot match before probing per-length tables.
+`PhPrefixLongestBatch` and `PhPrefixShortestBatch` take the same arguments
+as `PhStringFindBatch`. Use a separate output array with one result per
+query. The prefix filter skips lengths that cannot match, then the lookup
+checks the candidate bytes.
 
-## Standalone build and LLM tokenizer showcase
+## Build and test the SDK and example
 
-Build `string-prefix-perfecthash` or the full `cl100k`/`o200k` BPE tokenizer benchmark (`examples/llm-tokenizer-perfecthash`) against an installed `online-rawdog-jit` SDK prefix:
+Run these commands from the repository root. The SDK runs the C and C++
+lookup tests. The example tests require Python 3.8 or newer. See
+[LLM tokenizers](https://perfecthash.trent.me/examples-ai-llm.html) for the separate BPE benchmark.
 
 ```bash
-cmake -S . -B build-sdk -DCMAKE_BUILD_TYPE=Release \
+cmake -S . -B build-online -DCMAKE_BUILD_TYPE=Release \
   -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
-  -DBUILD_TESTING=OFF \
-  -DCMAKE_INSTALL_PREFIX="$PWD/sdk"
-cmake --build build-sdk --target install
+  -DPERFECTHASH_ENABLE_TESTS=ON -DBUILD_TESTING=ON
+cmake --build build-online --config Release --parallel
+ctest --test-dir build-online -C Release -R '^perfecthash[.]phstring' --output-on-failure
+cmake --install build-online --config Release --prefix "$PWD/sdk"
 
 cmake -S examples/string-prefix-perfecthash -B build-strings \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_PREFIX_PATH="$PWD/sdk"
-cmake --build build-strings
-ctest --test-dir build-strings --output-on-failure
+  -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CONFIGURATION_TYPES=Release
+cmake --build build-strings --config Release --parallel
+ctest --test-dir build-strings -C Release --output-on-failure
 ```
 
 ---
@@ -1458,20 +1472,27 @@ PYTHONPATH=build/bpe python examples/llm-tokenizer-perfecthash/verify.py \
 
 ## 2. Static Byte Strings & Prefix Tables (`examples/string-prefix-perfecthash`)
 
-If you are indexing general variable-length byte slices (HTTP header names, URI routes, JSON schema keys, or compiler symbol tables) outside BPE tokenization, `examples/string-prefix-perfecthash` provides a standalone library (`PhString.h`, `PhPrefix.h`) and benchmark suite comparing layered `PhString` / `PhPrefix` tables against `gperf` and Rust static maps:
+For HTTP header names, URI routes and compiler symbols, link the installed
+`PerfectHash::PhString` target. The C header `PerfectHash/PhString.h`
+provides exact and prefix lookup. The C++17 wrapper is
+`PerfectHash/PhString.hpp`. See [Strings and prefixes](https://perfecthash.trent.me/strings-and-prefixes.html)
+for the query API.
+
+From the repository root, test the native library first. Then build the
+benchmark against the installed SDK. Python 3.8 or newer enables the
+example's query and driver tests.
 
 ```bash
-cmake -S . -B build-online \
-      -DCMAKE_BUILD_TYPE=Release \
-      -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
-      -DBUILD_TESTING=OFF
+cmake -S . -B build-online -DCMAKE_BUILD_TYPE=Release \
+  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+  -DPERFECTHASH_ENABLE_TESTS=ON -DBUILD_TESTING=ON
 cmake --build build-online --config Release --parallel
+ctest --test-dir build-online -C Release -R '^perfecthash[.]phstring' --output-on-failure
 cmake --install build-online --config Release --prefix "$PWD/sdk"
 
-cmake -S examples/string-prefix-perfecthash \
-      -B build-strings \
-      -DCMAKE_PREFIX_PATH="$PWD/sdk" \
-      -DCMAKE_BUILD_TYPE=Release
+cmake -S examples/string-prefix-perfecthash -B build-strings \
+  -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_CONFIGURATION_TYPES=Release
 cmake --build build-strings --config Release --parallel
 ctest --test-dir build-strings -C Release --output-on-failure
 ```
@@ -1874,7 +1895,8 @@ When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate`
 | `PerfectHash/CompiledPerfectHash.h` | Common runtime macros and types for offline generated C tables |
 | `PerfectHash/PerfectHash.h` | Full COM-style core generator interface (`PerfectHashContext`, `PerfectHashTable`, `PerfectHashKeys`, X-macro flag tables) |
 | `PerfectHash/PerfectHashErrors.h` | `PH_E_*` and `PH_I_*` `HRESULT` status codes |
-| `PerfectHash/PhString.h` / `PhString.hpp` | Immutable exact byte-string and prefix tables (`examples/string-prefix-perfecthash/include/`) |
+| `PerfectHash/PhString.h` / `PerfectHash/PhString.hpp` | `PerfectHash::PhString` for exact byte-string and prefix tables |
+| `PerfectHash/PhDict.h` / `PerfectHash/PhDict.hpp` | `PerfectHash::PhDict` for memory-mapped 32-bit and 64-bit integer dictionaries |
 
 ## Deep-dive engineering notes in `docs/`
 

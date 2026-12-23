@@ -451,8 +451,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#capabilities-and-guarantees" id="toc-capabilities-and-guarantees" class="nav-link" data-scroll-target="#capabilities-and-guarantees">Capabilities and guarantees</a></li>
   <li><a href="#exact-string-lookup-phstringfind" id="toc-exact-string-lookup-phstringfind" class="nav-link" data-scroll-target="#exact-string-lookup-phstringfind">Exact string lookup (<code>PhStringFind</code>)</a></li>
-  <li><a href="#longest-and-shortest-prefix-matching-phprefixlongest-shortest" id="toc-longest-and-shortest-prefix-matching-phprefixlongest-shortest" class="nav-link" data-scroll-target="#longest-and-shortest-prefix-matching-phprefixlongest-shortest">Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>Shortest</code>)</a></li>
-  <li><a href="#standalone-build-and-llm-tokenizer-showcase" id="toc-standalone-build-and-llm-tokenizer-showcase" class="nav-link" data-scroll-target="#standalone-build-and-llm-tokenizer-showcase">Standalone build and LLM tokenizer showcase</a></li>
+  <li><a href="#longest-and-shortest-prefix-matching-phprefixlongest-phprefixshortest" id="toc-longest-and-shortest-prefix-matching-phprefixlongest-phprefixshortest" class="nav-link" data-scroll-target="#longest-and-shortest-prefix-matching-phprefixlongest-phprefixshortest">Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>PhPrefixShortest</code>)</a></li>
+  <li><a href="#build-and-test-the-sdk-and-example" id="toc-build-and-test-the-sdk-and-example" class="nav-link" data-scroll-target="#build-and-test-the-sdk-and-example">Build and test the SDK and example</a></li>
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
@@ -466,7 +466,12 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="sec-strings-and-prefixes" class="level1">
 <h1>Byte Strings and Prefix Matching (PhString &amp; PhPrefix)</h1>
-<p>While core CHM and <code>CompactPilot</code> index fixed-width 32-, 64-, and 128-bit integer keys, <strong><code>PhString</code></strong> and <strong><code>PhPrefix</code></strong> (<code>examples/string-prefix-perfecthash/include/PerfectHash/PhString.h</code> and C++17 wrapper <code>PhString.hpp</code>) build immutable exact-match and prefix-match dictionaries over arbitrary variable-length byte spans.</p>
+<p>Every SDK profile installs <code>PerfectHash::PhString</code> for exact byte-string and prefix queries. Include <code>PerfectHash/PhString.h</code> for C or <code>PerfectHash/PhString.hpp</code> for the C++17 owner. Enable C++ for linking even when the application uses the C API.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode cmake code-with-copy"><code class="sourceCode cmake"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="kw">cmake_minimum_required</span>(<span class="ot">VERSION</span> <span class="dt">3.20</span>)</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="kw">project</span>(Queries <span class="ot">LANGUAGES</span> <span class="ot">C</span> <span class="ot">CXX</span>)</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="kw">find_package</span>(PerfectHash <span class="ot">CONFIG</span> <span class="ot">REQUIRED</span>)</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="kw">add_executable</span>(<span class="bn">queries</span> main.c)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="kw">target_link_libraries</span>(<span class="bn">queries</span> <span class="ot">PRIVATE</span> <span class="bn">PerfectHash::PhString</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="capabilities-and-guarantees" class="level2">
 <h2 class="anchored" data-anchor-id="capabilities-and-guarantees">Capabilities and guarantees</h2>
 <ul>
@@ -477,57 +482,55 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="exact-string-lookup-phstringfind" class="level2">
 <h2 class="anchored" data-anchor-id="exact-string-lookup-phstringfind">Exact string lookup (<code>PhStringFind</code>)</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhString.h&gt;</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;assert.h&gt;</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;string.h&gt;</span></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> PH_STRING_VIEW view<span class="op">(</span><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>s<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    PH_STRING_VIEW v <span class="op">=</span> <span class="op">{</span>s<span class="op">,</span> strlen<span class="op">(</span>s<span class="op">)};</span></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> v<span class="op">;</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span> main<span class="op">(</span><span class="dt">void</span><span class="op">)</span> <span class="op">{</span></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Keys<span class="op">[]</span> <span class="op">=</span> <span class="op">{</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>        view<span class="op">(</span><span class="st">"SELECT"</span><span class="op">),</span></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a>        view<span class="op">(</span><span class="st">"FROM"</span><span class="op">),</span></span>
-<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a>        view<span class="op">(</span><span class="st">"WHERE"</span><span class="op">),</span></span>
-<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>        view<span class="op">(</span><span class="st">"GROUP BY"</span><span class="op">),</span></span>
-<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
-<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    PPH_STRING_TABLE Table <span class="op">=</span> PhStringCreate<span class="op">(</span>Keys<span class="op">,</span> <span class="dv">4</span><span class="op">);</span></span>
-<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    assert<span class="op">(</span>Table <span class="op">!=</span> NULL<span class="op">);</span></span>
-<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>    assert<span class="op">(</span>PhStringFind<span class="op">(</span>Table<span class="op">,</span> view<span class="op">(</span><span class="st">"WHERE"</span><span class="op">))</span> <span class="op">==</span> <span class="dv">2</span><span class="bu">u</span><span class="op">);</span></span>
-<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    assert<span class="op">(</span>PhStringFind<span class="op">(</span>Table<span class="op">,</span> view<span class="op">(</span><span class="st">"HAVING"</span><span class="op">))</span> <span class="op">==</span> PH_STRING_MISS<span class="op">);</span></span>
-<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    PhStringDestroy<span class="op">(</span>Table<span class="op">);</span></span>
-<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="dv">0</span><span class="op">;</span></span>
-<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-</section>
-<section id="longest-and-shortest-prefix-matching-phprefixlongest-shortest" class="level2">
-<h2 class="anchored" data-anchor-id="longest-and-shortest-prefix-matching-phprefixlongest-shortest">Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>Shortest</code>)</h2>
-<p>Tokenizer vocabularies (such as OpenAI <code>cl100k_base</code> and <code>o200k_base</code> BPE dictionaries with 100K–200K byte tokens), HTTP/URI routers, and protocol scanners frequently ask: <em>“Which token in my dictionary is the longest (or shortest) prefix of the remaining input byte stream?”</em></p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Given vocabulary {"a", "al", "alpha", "bet"} at indices 0, 1, 2, 3:</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>PH_STRING_VIEW Input <span class="op">=</span> <span class="op">{</span><span class="st">"alphabet"</span><span class="op">,</span> <span class="dv">8</span><span class="op">};</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PhString.h&gt;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;assert.h&gt;</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> LongestId  <span class="op">=</span> PhPrefixLongest<span class="op">(</span>Table<span class="op">,</span> Input<span class="op">);</span>  <span class="co">// returns 2 ("alpha")</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> ShortestId <span class="op">=</span> PhPrefixShortest<span class="op">(</span>Table<span class="op">,</span> Input<span class="op">);</span> <span class="co">// returns 0 ("a")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Under the hood, <code>PhPrefix</code> organizes distinct token lengths into length-stratified perfect hash layers guarded by a <strong>root bloom filter</strong> over short prefixes, pruning candidate lengths that cannot match before probing per-length tables.</p>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">void</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Keys<span class="op">[]</span> <span class="op">=</span> <span class="op">{</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">{</span> <span class="st">"SELECT"</span><span class="op">,</span> <span class="dv">6</span> <span class="op">},</span> <span class="op">{</span> <span class="st">"FROM"</span><span class="op">,</span> <span class="dv">4</span> <span class="op">},</span> <span class="op">{</span> <span class="st">"WHERE"</span><span class="op">,</span> <span class="dv">5</span> <span class="op">},</span> <span class="op">{</span> <span class="st">"GROUP BY"</span><span class="op">,</span> <span class="dv">8</span> <span class="op">}</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="dt">const</span> PH_STRING_VIEW Queries<span class="op">[]</span> <span class="op">=</span> <span class="op">{</span> <span class="op">{</span> <span class="st">"WHERE"</span><span class="op">,</span> <span class="dv">5</span> <span class="op">},</span> <span class="op">{</span> <span class="st">"HAVING"</span><span class="op">,</span> <span class="dv">6</span> <span class="op">}</span> <span class="op">};</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Results<span class="op">[</span><span class="dv">2</span><span class="op">];</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    PPH_STRING_TABLE Table <span class="op">=</span> PhStringCreate<span class="op">(</span>Keys<span class="op">,</span> <span class="dv">4</span><span class="op">);</span></span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(!</span>Table<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>    assert<span class="op">(</span>PhStringFind<span class="op">(</span>Table<span class="op">,</span> Queries<span class="op">[</span><span class="dv">0</span><span class="op">])</span> <span class="op">==</span> <span class="dv">2</span><span class="bu">u</span><span class="op">);</span></span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>    PhStringFindBatch<span class="op">(</span>Table<span class="op">,</span> Queries<span class="op">,</span> <span class="dv">2</span><span class="op">,</span> Results<span class="op">);</span></span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>    PhStringDestroy<span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Results<span class="op">[</span><span class="dv">0</span><span class="op">]</span> <span class="op">!=</span> <span class="dv">2</span><span class="bu">u</span> <span class="op">||</span> Results<span class="op">[</span><span class="dv">1</span><span class="op">]</span> <span class="op">!=</span> PH_STRING_MISS<span class="op">;</span></span>
+<span id="cb2-23"><a href="#cb2-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
-<section id="standalone-build-and-llm-tokenizer-showcase" class="level2">
-<h2 class="anchored" data-anchor-id="standalone-build-and-llm-tokenizer-showcase">Standalone build and LLM tokenizer showcase</h2>
-<p>Build <code>string-prefix-perfecthash</code> or the full <code>cl100k</code>/<code>o200k</code> BPE tokenizer benchmark (<code>examples/llm-tokenizer-perfecthash</code>) against an installed <code>online-rawdog-jit</code> SDK prefix:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-sdk <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>online-rawdog-jit <span class="dt">\</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DBUILD_TESTING</span><span class="op">=</span>OFF <span class="dt">\</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_INSTALL_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/sdk"</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-sdk <span class="at">--target</span> install</span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> examples/string-prefix-perfecthash <span class="at">-B</span> build-strings <span class="dt">\</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_PREFIX_PATH</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/sdk"</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-strings</span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-strings <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<section id="longest-and-shortest-prefix-matching-phprefixlongest-phprefixshortest" class="level2">
+<h2 class="anchored" data-anchor-id="longest-and-shortest-prefix-matching-phprefixlongest-phprefixshortest">Longest and shortest prefix matching (<code>PhPrefixLongest</code> / <code>PhPrefixShortest</code>)</h2>
+<p>Tokenizer vocabularies (such as OpenAI <code>cl100k_base</code> and <code>o200k_base</code> BPE dictionaries with 100K–200K byte tokens), HTTP/URI routers, and protocol scanners frequently ask: <em>“Which token in my dictionary is the longest (or shortest) prefix of the remaining input byte stream?”</em></p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Given vocabulary {"a", "al", "alpha", "bet"} at indices 0, 1, 2, 3:</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>PH_STRING_VIEW Input <span class="op">=</span> <span class="op">{</span><span class="st">"alphabet"</span><span class="op">,</span> <span class="dv">8</span><span class="op">};</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> LongestId  <span class="op">=</span> PhPrefixLongest<span class="op">(</span>Table<span class="op">,</span> Input<span class="op">);</span>  <span class="co">// returns 2 ("alpha")</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> ShortestId <span class="op">=</span> PhPrefixShortest<span class="op">(</span>Table<span class="op">,</span> Input<span class="op">);</span> <span class="co">// returns 0 ("a")</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>PhPrefixLongestBatch</code> and <code>PhPrefixShortestBatch</code> take the same arguments as <code>PhStringFindBatch</code>. Use a separate output array with one result per query. The prefix filter skips lengths that cannot match, then the lookup checks the candidate bytes.</p>
+</section>
+<section id="build-and-test-the-sdk-and-example" class="level2">
+<h2 class="anchored" data-anchor-id="build-and-test-the-sdk-and-example">Build and test the SDK and example</h2>
+<p>Run these commands from the repository root. The SDK runs the C and C++ lookup tests. The example tests require Python 3.8 or newer. See <a href="./examples-ai-llm.html">LLM tokenizers</a> for the separate BPE benchmark.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-online <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_BUILD_PROFILE</span><span class="op">=</span>online-rawdog-jit <span class="dt">\</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DPERFECTHASH_ENABLE_TESTS</span><span class="op">=</span>ON <span class="at">-DBUILD_TESTING</span><span class="op">=</span>ON</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-online <span class="at">--config</span> Release <span class="at">--parallel</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-online <span class="at">-C</span> Release <span class="at">-R</span> <span class="st">'^perfecthash[.]phstring'</span> <span class="at">--output-on-failure</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build-online <span class="at">--config</span> Release <span class="at">--prefix</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/sdk"</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> examples/string-prefix-perfecthash <span class="at">-B</span> build-strings <span class="dt">\</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_PREFIX_PATH</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/sdk"</span> <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">-DCMAKE_CONFIGURATION_TYPES</span><span class="op">=</span>Release</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-strings <span class="at">--config</span> Release <span class="at">--parallel</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-strings <span class="at">-C</span> Release <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 
 
 </section>
