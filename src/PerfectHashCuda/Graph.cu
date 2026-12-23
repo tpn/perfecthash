@@ -76,126 +76,52 @@ namespace cg = cooperative_groups;
 #define IsEmpty(Value) (Value == ((decltype(Value))EMPTY))
 
 //
-// Select the same specialization for occupancy and launch. The null
-// FastRange ID denotes the And path, which resolves its hash once per
-// thread before entering the key loop.
+// Resolve the hash and layout on the host for both occupancy and launch.
+// GRAPH and PH_CU_BATCH store the same modulus/mask or bank-size pair.
+// Test the sum first, since equal FastRange banks also halve the total.
 //
 
 template<PERFECT_HASH_HASH_FUNCTION_ID Id>
 using GRAPH_CU_HASH_ID = std::integral_constant<PERFECT_HASH_HASH_FUNCTION_ID,
                                               Id>;
 
+template<PhCuGraphLayout Layout>
+using GRAPH_CU_LAYOUT = std::integral_constant<PhCuGraphLayout, Layout>;
+
 template<typename Shape, typename Selector>
 HOST
 static
 PVOID
-GraphCuSelectHashKernel(
+GraphCuSelectHashLayoutKernel(
     _In_ const Shape *Graph,
     _In_ Selector Select
     )
 {
-    if (!IsGraphFastRange(Graph)) {
-        return Select(GRAPH_CU_HASH_ID<PerfectHashNullHashFunctionId>{});
-    }
+    using Layout = PhCuGraphLayout;
 
-#define EXPAND_AS_FAST_RANGE_KERNEL(Name)                               \
+    const auto SelectLayout = [&](auto Id) {
+        if (IsGraphFastRange(Graph)) {
+            return Select(Id, GRAPH_CU_LAYOUT<Layout::FastRange>{});
+        }
+        if (Graph->VertexModulus == (Graph->NumberOfVertices >> 1u)) {
+            return Select(Id, GRAPH_CU_LAYOUT<Layout::BipartitePow2>{});
+        }
+        return Select(Id, GRAPH_CU_LAYOUT<Layout::ClassicPow2>{});
+    };
+
+#define EXPAND_AS_HASH_KERNEL(Name)                                     \
     case PerfectHashHash##Name##FunctionId:                             \
-        return Select(GRAPH_CU_HASH_ID<PerfectHashHash##Name##FunctionId>{});
+        return SelectLayout(                                            \
+            GRAPH_CU_HASH_ID<PerfectHashHash##Name##FunctionId>{}       \
+        );
 
     switch (Graph->HashFunctionId) {
-        PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_FAST_RANGE_KERNEL)
+        PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_HASH_KERNEL)
         default:
             return nullptr;
     }
 
-#undef EXPAND_AS_FAST_RANGE_KERNEL
-}
-
-template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId,
-         typename Shape>
-FORCEINLINE
-DEVICE
-auto
-GraphCuGetAndHash(
-    _In_ const Shape *Graph
-    )
-{
-    if constexpr (HashId == PerfectHashNullHashFunctionId) {
-        return GetHashFunctionForId<typename GraphType::VertexPairType,
-                                    typename GraphType::HashVertexType,
-                                    typename GraphType::KeyType>(
-            Graph->HashFunctionId);
-    } else {
-        return nullptr;
-    }
-}
-
-template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId,
-         typename HashFnType, typename Shape>
-FORCEINLINE
-DEVICE
-typename GraphType::VertexPairType
-GraphCuHashKey(
-    _In_ const Shape *Graph,
-    _In_ HashFnType AndHash,
-    _In_ typename GraphType::KeyType Key,
-    _In_ const GRAPH_SEEDS &GraphSeeds
-    )
-{
-    using HashVertexType = typename GraphType::HashVertexType;
-    using VertexType = typename GraphType::VertexType;
-    using VertexPairType = typename GraphType::VertexPairType;
-
-    VertexPairType Hash;
-
-    if constexpr (HashId == PerfectHashNullHashFunctionId) {
-        Hash = AndHash(Key, (HashVertexType)Graph->VertexMask, GraphSeeds);
-        if (Graph->VertexModulus == (Graph->NumberOfVertices >> 1u)) {
-            Hash.Vertex2 = (VertexType)(
-                (ULONG)Hash.Vertex2 + (ULONG)Graph->VertexModulus
-            );
-        }
-    } else {
-        const ULONG Shift1 = GraphSeeds.Seed3Bytes.Byte1 & 31u;
-        const ULONG Shift2 = GraphSeeds.Seed3Bytes.Byte2 & 31u;
-        const ULONG Shift3 = GraphSeeds.Seed3Bytes.Byte3 & 31u;
-        ULONG U1 = (ULONG)Key;
-        ULONG U2 = (ULONG)Key;
-
-        if constexpr (HashId == PerfectHashHashXorShiftMultiplyRXFunctionId) {
-            U1 ^= U1 >> Shift2;
-            U2 ^= U2 >> Shift3;
-        }
-        U1 *= GraphSeeds.Seed1;
-        U2 *= GraphSeeds.Seed2;
-
-        if constexpr (HashId == PerfectHashHashMultiplyShiftRFunctionId) {
-            U1 = __funnelshift_r(U1, U1, Shift1);
-            U2 = __funnelshift_r(U2, U2, Shift2);
-        } else if constexpr (
-            HashId == PerfectHashHashMulshrolate2RXFunctionId ||
-            HashId == PerfectHashHashMulshrolate4RXFunctionId) {
-            U1 = __funnelshift_r(U1, U1, Shift2);
-            U2 = __funnelshift_r(U2, U2, Shift3);
-        } else if constexpr (
-            HashId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
-            U1 ^= U1 >> Shift2;
-            U2 ^= U2 >> Shift3;
-        }
-
-        if constexpr (
-            HashId == PerfectHashHashMulshrolate4RXFunctionId ||
-            HashId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId) {
-            U1 *= GraphSeeds.Seed4;
-            U2 *= GraphSeeds.Seed5;
-        }
-
-        Hash.Vertex1 = (VertexType)__umulhi(U1, Graph->Bank1Vertices);
-        Hash.Vertex2 = (VertexType)(Graph->Bank1Vertices +
-                                    __umulhi(U2, Graph->Bank2Vertices));
-    }
-
-    return Hash;
+#undef EXPAND_AS_HASH_KERNEL
 }
 
 //
@@ -212,9 +138,10 @@ GraphCuUseBitmaps(
     _In_ const GRAPH *Graph
     )
 {
-    return IsGraphFastRange(Graph) &&
-           Graph->NumberOfVertices >= (1u << 22) &&
-           Graph->NumberOfKeys <= Graph->NumberOfVertices / 2u;
+    return Graph->NumberOfVertices >= (1u << 22) &&
+           (Graph->NumberOfKeys <= Graph->NumberOfVertices / 8u ||
+            (IsGraphFastRange(Graph) &&
+             Graph->NumberOfKeys <= Graph->NumberOfVertices / 2u));
 }
 
 //
@@ -306,6 +233,11 @@ GraphCuAddEdge(
     atomicAdd(&Vertices[VertexIndex], GraphCuIncidence<GraphType>(Edge));
 }
 
+//
+// Only ClassicPow2 can have a self-loop or reversed endpoints.
+//
+
+template<PhCuGraphLayout Layout>
 DEVICE
 FORCEINLINE
 void
@@ -317,8 +249,11 @@ GraphCuCountCollisions(
     _In_ uint32_t Live
     )
 {
+    constexpr bool Classic = Layout == PhCuGraphLayout::ClassicPow2;
+    const uint32_t First = Classic ? min(A, B) : A;
+    const uint32_t Second = Classic ? max(A, B) : B;
     const unsigned long long Signature =
-        ((unsigned long long)min(A, B) << 32) | max(A, B);
+        ((unsigned long long)First << 32) | Second;
     const uint32_t Peers = __match_any_sync(Live, Signature);
     const uint32_t Count = __popc(Peers);
     const uint32_t Increment = Count * (Count - 1u);
@@ -326,8 +261,10 @@ GraphCuCountCollisions(
     uint32_t Previous = 0;
     uint32_t Expected;
 
-    if (A == B) {
-        AtomicAggIncCGV(VertexCollisions);
+    if constexpr (Classic) {
+        if (A == B) {
+            AtomicAggIncCGV(VertexCollisions);
+        }
     }
 
     if (Count == 1u || (threadIdx.x & 31u) != (uint32_t)(__ffs(Peers) - 1)) {
@@ -348,51 +285,71 @@ GraphCuCountCollisions(
     } while (Previous != Expected);
 }
 
+//
+// Pass the key count, array addresses and reduction parameters directly
+// to hash and verify. This avoids serialized reads of the device graph.
+// The two words alias the mask and modulus just as in GRAPH.
+//
+
+typedef struct _PH_CU_HASH_SHAPE {
+    union {
+        ULONG VertexModulus;
+        ULONG Bank1Vertices;
+    };
+    union {
+        ULONG VertexMask;
+        ULONG Bank2Vertices;
+    };
+} PH_CU_HASH_SHAPE;
+
 template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId,
-         bool Sparse>
+         PhCuGraphLayout Layout>
 GLOBAL
 VOID
 GraphCuHashKeysKernel(
     _Inout_ GraphType *Graph,
+    _In_ const __grid_constant__ PH_CU_HASH_SHAPE Shape,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) const typename GraphType::KeyType *Keys,
+    _Out_writes_(NumberOfKeys) typename GraphType::VertexPairType *Pairs,
+    _Inout_opt_ uint32_t *Seen,
+    _Inout_opt_ uint32_t *Many,
     _In_ const __grid_constant__ GRAPH_SEEDS GraphSeeds
     )
 {
-    using VertexPairType = typename GraphType::VertexPairType;
-    using KeyType = typename GraphType::KeyType;
-
-    const auto *Keys = (const KeyType *)Graph->DeviceKeys;
-    auto *Pairs = (VertexPairType *)Graph->VertexPairs;
-    auto AndHash = GraphCuGetAndHash<GraphType, HashId>(Graph);
     const size_t Stride = (size_t)gridDim.x * blockDim.x;
     size_t Index = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
 
     for (;; Index += Stride) {
-        const bool Valid = Index < Graph->NumberOfKeys;
+        const bool Valid = Index < NumberOfKeys;
         const uint32_t Live = __ballot_sync(UINT32_MAX, Valid);
 
         if (Live == 0u) {
             break;
         }
         if (Valid) {
-            const VertexPairType Pair = GraphCuHashKey<GraphType, HashId>(
-                Graph, AndHash, Keys[Index], GraphSeeds);
+            const auto Pair = GraphCuHashKey<GraphType, HashId, Layout>(
+                &Shape, Keys[Index], GraphSeeds);
             const uint32_t A = Pair.Vertex1;
             const uint32_t B = Pair.Vertex2;
 
-            GraphCuCountCollisions(&Graph->CuVertexCollisionFailures,
-                                    &Graph->CuWarpVertexCollisionFailures,
-                                    A,
-                                    B,
-                                    Live);
+            GraphCuCountCollisions<Layout>(
+                &Graph->CuVertexCollisionFailures,
+                &Graph->CuWarpVertexCollisionFailures,
+                A,
+                B,
+                Live
+            );
             Pairs[Index] = Pair;
 
-            if constexpr (Sparse) {
-                auto *Seen = (uint32_t *)Graph->CuVertexLocks;
-                auto *Many = Seen + GraphCuBitmapWords(Graph);
-
-                GraphCuMarkEndpoint(Seen, Many, A);
-                GraphCuMarkEndpoint(Seen, Many, B);
-            } else if constexpr (HashId != PerfectHashNullHashFunctionId) {
+            if constexpr (std::is_same_v<GraphType, GRAPH32>) {
+                if (Seen) {
+                    GraphCuMarkEndpoint(Seen, Many, A);
+                    GraphCuMarkEndpoint(Seen, Many, B);
+                    continue;
+                }
+            }
+            if constexpr (Layout == PhCuGraphLayout::FastRange) {
                 GraphCuAddEdge(Graph, Index, A);
                 GraphCuAddEdge(Graph, Index, B);
             }
@@ -630,8 +587,14 @@ GetKernelConfig(
     ULONG LocalBlocksPerGrid;
     HRESULT Result;
 
+    //
+    // Large sparse graphs benefit from larger thread blocks for both
+    // bitmap updates and random loads during verification.
+    //
+
     if (ThreadsPerBlock == 0) {
-        ThreadsPerBlock = DEFAULT_BLOCK_SIZE;
+        ThreadsPerBlock = (!BlocksPerGrid && GraphCuUseBitmaps(Graph)) ?
+            512u : DEFAULT_BLOCK_SIZE;
     }
 
     if (BlocksPerGrid == 0) {
@@ -720,7 +683,7 @@ GetCoopKernelConfig(
     return S_OK;
 }
 
-template<typename GraphType, bool Sparse = false>
+template<typename GraphType>
 HOST
 static
 HRESULT
@@ -733,18 +696,35 @@ GraphCuLaunchAddKeys(
     )
 {
     auto *DeviceGraph = (GraphType *)Graph->CuDeviceGraph;
-    const bool Separate = !IsGraphFastRange(Graph);
-    PVOID Args[] = { &DeviceGraph, &Graph->GraphSeeds };
+    const bool Sparse = std::is_same_v<GraphType, GRAPH32> &&
+                        GraphCuUseBitmaps(Graph);
+    const bool Separate = !Sparse && !IsGraphFastRange(Graph);
+    auto *Seen = Sparse ? (uint32_t *)Graph->CuVertexLocks : nullptr;
+    auto *Many = Sparse ? Seen + GraphCuBitmapWords(Graph) : nullptr;
+    PH_CU_HASH_SHAPE Shape = {
+        { Graph->VertexModulus },
+        { Graph->VertexMask }
+    };
+    PVOID Args[] = {
+        &DeviceGraph,
+        &Shape,
+        &Graph->NumberOfKeys,
+        &Graph->DeviceKeys,
+        &Graph->CuDeviceVertexPairs,
+        &Seen,
+        &Many,
+        &Graph->GraphSeeds
+    };
     PVOID Kernel;
     ULONG AddBlocks = Blocks;
     ULONG AddThreads = Threads;
     HRESULT Result;
 
-    Kernel = GraphCuSelectHashKernel(Graph, [](auto Id) {
+    Kernel = GraphCuSelectHashLayoutKernel(Graph, [](auto Id, auto Kind) {
         constexpr auto Hash = decltype(Id)::value;
-        constexpr bool Bitmap = Sparse && Hash != PerfectHashNullHashFunctionId;
+        constexpr auto Layout = decltype(Kind)::value;
 
-        return (PVOID)GraphCuHashKeysKernel<GraphType, Hash, Bitmap>;
+        return (PVOID)GraphCuHashKeysKernel<GraphType, Hash, Layout>;
     });
     if (!Kernel) {
         return PH_E_HASH_FUNCTION_NOT_SUPPORTED_ON_GPU;
@@ -764,7 +744,7 @@ GraphCuLaunchAddKeys(
         }
     }
 
-    if constexpr (Sparse) {
+    if (Sparse) {
         CUDA_CALL(cudaMemsetAsync(Graph->CuVertexLocks, 0,
                                   2 * GraphCuBitmapWords(Graph) *
                                       sizeof(uint32_t),
@@ -828,9 +808,7 @@ GraphCuAddKeysV3(
     PGRAPH Staging = Graph->CuDeviceGraphStaging;
     HRESULT Result;
 
-    if (!GraphIsHashFunctionSupported(Graph) ||
-        (FastRange &&
-         !IsGoodPerfectHashHashFunctionId(Graph->HashFunctionId))) {
+    if (!IsGoodPerfectHashHashFunctionId(Graph->HashFunctionId)) {
         return PH_E_HASH_FUNCTION_NOT_SUPPORTED_ON_GPU;
     }
 
@@ -847,16 +825,13 @@ GraphCuAddKeysV3(
     Stream = (CUstream_st *)Graph->CuSolveContext->Stream;
 
     //
-    // FastRange endpoints live in disjoint banks. Fuse insertion or
-    // bitmap construction. Other graphs can fail on self-loops, so check
-    // the collision counters before touching Vertices3 in a second kernel.
+    // A bitmap is cleared before each attempt, so build it even if
+    // hashing later fails. Fuse full insertion only for FastRange.
+    // Pow2 checks the collision counters before touching Vertices3.
     //
 
     if (Small) {
         Result = GraphCuLaunchAddKeys<GRAPH16>(
-            Graph, Stream, BlocksPerGrid, ThreadsPerBlock, SharedMemoryInBytes);
-    } else if (Sparse) {
-        Result = GraphCuLaunchAddKeys<GRAPH32, true>(
             Graph, Stream, BlocksPerGrid, ThreadsPerBlock, SharedMemoryInBytes);
     } else {
         Result = GraphCuLaunchAddKeys<GRAPH32>(
@@ -2624,31 +2599,34 @@ GraphCuRunAssignMultiLaunch(
     return S_OK;
 }
 
-template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId>
+template<typename GraphType, PERFECT_HASH_HASH_FUNCTION_ID HashId,
+         PhCuGraphLayout Layout>
 GLOBAL
 VOID
 GraphCuVerifyKernel(
-    _In_ GraphType *Graph,
+    _In_ const __grid_constant__ PH_CU_HASH_SHAPE Shape,
+    _In_ ULONG NumberOfKeys,
+    _In_reads_(NumberOfKeys) const typename GraphType::KeyType *Keys,
+    _In_ const typename GraphType::AssignedType *Assigned,
+    _In_ ULONG IndexMask,
     _Inout_ uint32_t *Failures,
     _In_ const __grid_constant__ GRAPH_SEEDS GraphSeeds
     )
 {
-    using AssignedType = typename GraphType::AssignedType;
-    using KeyType = typename GraphType::KeyType;
-    using VertexPairType = typename GraphType::VertexPairType;
-
-    const auto *Keys = (const KeyType *)Graph->DeviceKeys;
-    const auto *Assigned = (const AssignedType *)Graph->Assigned;
     const size_t Stride = (size_t)gridDim.x * blockDim.x;
-    const uint32_t IndexMask = Graph->EdgeMask;
-    auto AndHash = GraphCuGetAndHash<GraphType, HashId>(Graph);
     size_t Index = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
 
-    for (; Index < Graph->NumberOfKeys; Index += Stride) {
-        const VertexPairType Hash = GraphCuHashKey<GraphType, HashId>(
-            Graph, AndHash, Keys[Index], GraphSeeds);
+    //
+    // Avoid an unrolled remainder loop and its 64-bit trip count divide.
+    //
 
-        if (Hash.Vertex1 == Hash.Vertex2 ||
+#pragma unroll 1
+    for (; Index < NumberOfKeys; Index += Stride) {
+        const auto Hash = GraphCuHashKey<GraphType, HashId, Layout>(
+            &Shape, Keys[Index], GraphSeeds);
+
+        if ((Layout == PhCuGraphLayout::ClassicPow2 &&
+             Hash.Vertex1 == Hash.Vertex2) ||
             (((uint32_t)Assigned[Hash.Vertex1] +
               (uint32_t)Assigned[Hash.Vertex2]) & IndexMask) != Index) {
             const auto Group = cg::coalesced_threads();
@@ -2784,24 +2762,17 @@ GraphCuIsAcyclicV3(
         }
     }
 
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->OrderIndex,
-                              (const void *)&DeviceGraph->OrderIndex,
-                              sizeof(Staging->OrderIndex),
+    //
+    // Reuse the full descriptor allocated for the upload. Reading it back
+    // once avoids three separate pageable transfers for the order index,
+    // deleted count and phase count. Only publish those three fields.
+    //
+
+    CUDA_CALL(cudaMemcpyAsync(Staging,
+                              DeviceGraph,
+                              Graph->SizeOfStruct,
                               cudaMemcpyDeviceToHost,
                               Stream));
-
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->DeletedEdgeCount,
-                              (const void *)&DeviceGraph->DeletedEdgeCount,
-                              sizeof(Staging->DeletedEdgeCount),
-                              cudaMemcpyDeviceToHost,
-                              Stream));
-
-    CUDA_CALL(cudaMemcpyAsync((PVOID)&Staging->CuIsAcyclicPhase1Attempts,
-                              (const void *)&DeviceGraph->CuIsAcyclicPhase1Attempts,
-                              sizeof(Staging->CuIsAcyclicPhase1Attempts),
-                              cudaMemcpyDeviceToHost,
-                              Stream));
-
     CUDA_CALL(cudaStreamSynchronize(Stream));
 
     Graph->CuIsAcyclicPhase1Attempts = Staging->CuIsAcyclicPhase1Attempts ?
@@ -2902,23 +2873,34 @@ GraphCuVerifyV3(
     HRESULT Result;
     PGRAPH Staging = Graph->CuDeviceGraphStaging;
     uint32_t *DeviceFailures = nullptr;
-    PGRAPH DeviceGraph;
+    PH_CU_HASH_SHAPE Shape = {
+        { Graph->VertexModulus },
+        { Graph->VertexMask }
+    };
     PVOID Kernel;
-    PVOID Args[] = { &DeviceGraph, &DeviceFailures, &Graph->GraphSeeds };
+    PVOID Args[] = {
+        &Shape,
+        &Graph->NumberOfKeys,
+        &Graph->DeviceKeys,
+        &Graph->CuDeviceAssigned,
+        &Graph->EdgeMask,
+        &DeviceFailures,
+        &Graph->GraphSeeds
+    };
     CUstream_st *Stream;
     PPH_CU_SOLVE_CONTEXT SolveContext;
     ULONG SharedMemory = SharedMemoryInBytes;
 
     SolveContext = Graph->CuSolveContext;
-    DeviceGraph = Graph->CuDeviceGraph;
     Stream = (CUstream_st *)SolveContext->Stream;
 
-    Kernel = GraphCuSelectHashKernel(Graph, [Graph](auto Id) {
+    Kernel = GraphCuSelectHashLayoutKernel(Graph, [Graph](auto Id, auto Kind) {
         constexpr auto Hash = decltype(Id)::value;
+        constexpr auto Layout = decltype(Kind)::value;
 
         return IsUsingAssigned16(Graph) ?
-            (PVOID)GraphCuVerifyKernel<GRAPH16, Hash> :
-            (PVOID)GraphCuVerifyKernel<GRAPH32, Hash>;
+            (PVOID)GraphCuVerifyKernel<GRAPH16, Hash, Layout> :
+            (PVOID)GraphCuVerifyKernel<GRAPH32, Hash, Layout>;
     });
     if (!Kernel) {
         return PH_E_HASH_FUNCTION_NOT_SUPPORTED_ON_GPU;
@@ -3169,7 +3151,7 @@ GraphCuWalkLeaves(
 // barrier, including rows with failed seeds, collisions or no final work.
 //
 
-template<PERFECT_HASH_HASH_FUNCTION_ID HashId>
+template<PERFECT_HASH_HASH_FUNCTION_ID HashId, PhCuGraphLayout Layout>
 GLOBAL
 __launch_bounds__(PH_CU_COOP_THREADS, PH_CU_BATCH_MIN_BLOCKS)
 VOID
@@ -3185,7 +3167,6 @@ GraphCuBatchKernel(
     const ULONG Stride = gridDim.x * blockDim.x;
     auto *Vertices = (Word *)Batch.Vertices +
                      (SIZE_T)blockIdx.y * Batch.NumberOfVertices;
-    auto AndHash = GraphCuGetAndHash<GRAPH32, HashId>(&Batch);
     ULONG Base;
 
     static_assert(PH_CU_MAX_WIDE_CANDIDATES <= PH_CU_COOP_THREADS);
@@ -3228,16 +3209,18 @@ GraphCuBatchKernel(
                     break;
                 }
                 if (Valid) {
-                    const auto Pair = GraphCuHashKey<GRAPH32, HashId>(
-                        &Batch, AndHash, Batch.Keys[Index], Seeds);
+                    const auto Pair = GraphCuHashKey<GRAPH32, HashId, Layout>(
+                        &Batch, Batch.Keys[Index], Seeds);
                     const uint32_t A = Pair.Vertex1;
                     const uint32_t B = Pair.Vertex2;
 
-                    GraphCuCountCollisions(&Candidate->VertexCollision,
-                                            &Candidate->WarpCollision,
-                                            A,
-                                            B,
-                                            Live);
+                    GraphCuCountCollisions<Layout>(
+                        &Candidate->VertexCollision,
+                        &Candidate->WarpCollision,
+                        A,
+                        B,
+                        Live
+                    );
                     atomicAdd(&Vertices[A], GraphCuIncidence<GRAPH32>(B));
                     atomicAdd(&Vertices[B], GraphCuIncidence<GRAPH32>(A));
                 }
@@ -3301,7 +3284,7 @@ GraphCuLaunchBatch(
         !Batch->Rows || Batch->Rows > Batch->Width ||
         !Batch->NumberOfVertices || !Batch->NumberOfKeys ||
         Batch->NumberOfKeys > INT32_MAX || !Batch->Stride ||
-        !GraphIsHashFunctionSupported(Batch)) {
+        !IsGoodPerfectHashHashFunctionId(Batch->HashFunctionId)) {
         return E_INVALIDARG;
     }
 
@@ -3354,8 +3337,11 @@ GraphCuLaunchBatch(
         return PH_E_NOT_IMPLEMENTED;
     }
 
-    Kernel = GraphCuSelectHashKernel(Batch, [](auto Id) {
-        return (PVOID)GraphCuBatchKernel<decltype(Id)::value>;
+    Kernel = GraphCuSelectHashLayoutKernel(Batch, [](auto Id, auto Kind) {
+        constexpr auto Hash = decltype(Id)::value;
+        constexpr auto Layout = decltype(Kind)::value;
+
+        return (PVOID)GraphCuBatchKernel<Hash, Layout>;
     });
     if (!Kernel) {
         return E_INVALIDARG;
