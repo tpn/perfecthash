@@ -540,7 +540,7 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
   file(MAKE_DIRECTORY "${regen_output}")
   foreach(mode IN ITEMS "" "--IndexOnly")
     execute_process(
-      COMMAND "${test_exe_native}" "${test_keys_native}" "${regen_output}"
+      COMMAND ${emu_cmd} "${test_exe_native}" "${test_keys_native}" "${regen_output}"
               ${args_list} --Quiet --InitialNumberOfTableResizes=2 ${mode}
       COMMAND_ERROR_IS_FATAL ANY
     )
