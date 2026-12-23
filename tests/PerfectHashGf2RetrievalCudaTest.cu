@@ -342,7 +342,7 @@ TestSize(
     CHECK(View.Salt == (Count == 129 ? 2u : 1u) || Count > 159);
     CHECK(View.Salt >= 1 && View.Salt <= 64);
     if (Count) {
-        Offsets.resize(View.Bands + 1);
+        Offsets.resize(((View.Bands + 1 + 3) / 4) * 4);
         Stripes.resize(((Count + 31) / 32 + 4) * Bits);
         CUDA_CHECK(cudaMemcpy(Offsets.data(), View.Offsets,
                               Offsets.size() * sizeof(uint32_t),
@@ -350,7 +350,10 @@ TestSize(
         CUDA_CHECK(cudaMemcpy(Stripes.data(), View.Stripes,
                               Stripes.size() * sizeof(uint32_t),
                               cudaMemcpyDeviceToHost));
-        CHECK((Offsets[0] & MaxKeys) == 0 && Offsets.back() == Count);
+        CHECK((Offsets[0] & MaxKeys) == 0);
+        for (Index = View.Bands; Index < Offsets.size(); Index++) {
+            CHECK(Offsets[Index] == Count);
+        }
         for (Index = 0; Index < View.Bands; Index++) {
             uint32_t Start = Offsets[Index] & MaxKeys;
             uint32_t End = Offsets[Index + 1] & MaxKeys;

@@ -568,7 +568,7 @@ public:
         _In_ uint32_t Count
         )
     {
-        uint32_t Bands, Rows, Failure;
+        uint32_t Bands, Rows, ScanCount, Failure;
         uint32_t *Failed;
         size_t Bytes = 0;
         VIEW Next = {};
@@ -579,30 +579,40 @@ public:
         }
         Bands = (Count + 83) / 84;
         Rows = Count ? (Count + 31) / 32 + 4 : 0;
+        //
+        // Include the terminal offset and round to complete 16-byte stores.
+        // This avoids a masked tail in the CUB bulk copy, whose writes
+        // initcheck can miss. Zero padding repeats the terminal offset.
+        //
+
+        ScanCount = Count ? (Bands + 1 + 3) & ~3u : 0;
         PH_GF2_TRY(Stripes.Resize(Rows * Bits));
-        PH_GF2_TRY(Offsets.Resize(Count ? Bands + 1 : 0));
+        PH_GF2_TRY(Offsets.Resize(ScanCount));
         if (!Count) {
             Current.Salt = 1;
             return cudaSuccess;
         }
 
-        PH_GF2_TRY(Work.Counts.Resize(Bands + 2));
+        PH_GF2_TRY(Work.Counts.Resize(ScanCount + 1));
         PH_GF2_TRY(Work.Order.Resize(Bands * 128));
         PH_GF2_TRY(Work.Values.Resize(Count));
-        Failed = Work.Counts.Data + Bands + 1;
+        Failed = Work.Counts.Data + ScanCount;
         PH_GF2_TRY(cub::DeviceScan::ExclusiveSum(
-            nullptr, Bytes, Work.Counts.Data, Offsets.Data, Bands + 1));
+            nullptr, Bytes, Work.Counts.Data, Offsets.Data, ScanCount));
         PH_GF2_TRY(Work.Scan.Resize(Bytes));
 
-        Next = {Stripes.Data, Offsets.Data, Bands, 1, UINT32_MAX / Bands, Count};
+        Next = {Stripes.Data, Offsets.Data, Bands, 1,
+                UINT32_MAX / Bands, Count};
         for (; Next.Salt <= 64; Next.Salt++) {
             PH_GF2_TRY(cudaMemset(Work.Counts.Data, 0,
-                                  (Bands + 2) * sizeof(uint32_t)));
+                                  (ScanCount + 1) * sizeof(uint32_t)));
             Detail::Group<Bits><<<(Count + 255) / 256, 256>>>(
-                Next, Keys, Payloads, Work.Counts.Data, Work.Order.Data, Failed);
+                Next, Keys, Payloads, Work.Counts.Data,
+                Work.Order.Data, Failed);
             PH_GF2_TRY(cudaGetLastError());
             PH_GF2_TRY(cub::DeviceScan::ExclusiveSum(
-                Work.Scan.Data, Bytes, Work.Counts.Data, Offsets.Data, Bands + 1));
+                Work.Scan.Data, Bytes, Work.Counts.Data,
+                Offsets.Data, ScanCount));
             Detail::Solve<<<(Bands + 3) / 4, 128>>>(
                 Keys, Payloads, Work.Order.Data, Work.Counts.Data,
                 Offsets.Data, Work.Values.Data, Failed, Bands);
