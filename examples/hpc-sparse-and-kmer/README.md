@@ -50,8 +50,19 @@ Index, verification and payload columns count logical bytes used by the
 lookup plus the CSR value array for assembly. They exclude input streams,
 query output, code, allocator overhead, validation and temporary build
 storage. Cached scatter requires a fixed contribution order.
-RawDog requests an AVX-512 or SVE2 cap. The SDK chooses
-the actual instruction path, which can include portable batch prefetch.
+
+The CPU benchmark requests an AVX-512 cap on x86-64 and an SVE2 cap on
+ARM64. The SDK can select AVX2 or NEON respectively.
+
+In the `keys` command, each worker calls `PhOnlineJitIndex64Batch` with
+up to 4,096 keys at a time. The command sets no prefetch flag. The SDK
+requests prefetch automatically when the pilot and remap arrays total
+at least 256 KiB.
+
+With ordinary SVE2 prefetch, the cutoff applies **per call**. Full calls
+and any tail of 64 or more keys use the portable prefetch loop with a
+32-key lead. Only a final call of 1–63 keys stays native. D32 and exact
+lookup keep the compiled producer on both sides of this cutoff.
 
 ## GPU and external controls
 
@@ -195,11 +206,12 @@ only a pilot hint. Packed CompactPilot used 130.66 bits/key against 99.26
 for that PtrHash baseline. The padding alone cost 2 GB at 500M keys.
 Those measurements cannot attribute the packed result to the hash function.
 
-The `pipeline` command replaces the example's private hash implementation
-and distance sweep with four D32 configurations. The SDK must support
-`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` with RawDog on AVX2,
-AVX-512 or Arm NEON. Compilation failure stops the run. The `keys` command
-still provides the original SDK control.
+The `pipeline` command compares four verification strategies with the same
+CompactPilot D32 producer. It requests
+`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` at automatic width and
+checks that RawDog returns width 16. D32 supports AVX2, AVX-512, NEON and
+SVE2. On supported ARM64 systems the example's explicit SVE2 cap enables
+gather prefetch. On ARM64, `PhOnlineJitMaxIsaAuto` selects NEON.
 
 | Method suffix | Verification and payload | Prefetch targets |
 | --- | --- | --- |
@@ -208,19 +220,23 @@ still provides the original SDK control.
 | `packed-1` | one 16-byte key and row entry | pilot only |
 | `packed-2` | same entries | pilot, then entry |
 
-Both producers prefetch pilots 32 probes ahead on x86-64 and in the Arm
-PRFM control below. A second stage hints the verification data 32 probes
-ahead. Each method checks all outputs against the reference. The packed
-layouts charge four bytes of padding per slot to `index_bytes`. PtrHash
-also pays for its unused slots. CompactPilot remaps overflow slots.
+CompactPilot D32 prefetches pilots 32 probes ahead. PtrHash uses the same
+distance on x86-64 and in the Arm PRFM control below. The second stage
+prefetches verification data 32 probes ahead. Each method checks all
+outputs against the reference. The packed layouts charge four bytes of
+padding per slot to `index_bytes`. PtrHash also pays for its unused slots.
+CompactPilot remaps overflow slots.
 Neither method uses a probabilistic membership check.
 
-- CompactPilot uses the SDK D32 producer in windows of up to 512 probes.
+- CompactPilot processes up to 512 probes per window. Only
   `pilot-packed-2` calls `PhOnlineJitLookupExact64` with untagged
-  `PH_ONLINE_JIT_ENTRY64` entries. The other three controls call
-  `PhOnlineJitIndex64Batch` so the split verifier uses the same native
-  producer. The SDK's split exact API uses a different portable pipeline.
-  The split stage-two loop starts hinting at slot 32 in each window.
+  `PH_ONLINE_JIT_ENTRY64` entries. The SDK uses the same compiled slot
+  producer for packed and split exact lookups. For both untagged layouts,
+  it prefetches up to 32 records at the start of each window.
+- The other three controls call `PhOnlineJitIndex64Batch` and verify slots
+  in [`pipeline.hpp`](pipeline.hpp). In `pilot-split-2`, the first prefetch
+  targets the key and row for probe 32 while the loop verifies probe 0.
+  The first 32 probes in each window get no verification prefetch.
   Moving from `pilot-packed-1` to `pilot-packed-2` also replaces the
   example's bounds check and conditional row selection with the SDK's
   branchless verifier for in-range pilot slots. Neither that timing

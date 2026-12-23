@@ -33,9 +33,12 @@ constexpr size_t SliceBoundary(size_t Count, size_t Worker, size_t Workers)
 }
 static_assert(SliceBoundary(70000000, 62, 64) == 67812500);
 
-// Match the public packed exact lookup's 512-slot window. The one-stage
-// controls and the split two-stage control use the same D32 producer.
-// LookupExact64 uses a different, portable producer for split storage.
+// The SDK shares the compiled slot producer across packed and split exact
+// lookups. Only pilot-packed-2 calls PhOnlineJitLookupExact64 here. The
+// other controls use PhOnlineJitIndex64Batch and verify slots locally.
+// D32 stays native across the 63/64-key cutoff for ordinary SVE2 prefetch.
+// The SDK primes the first 32 records. Here pilot-split-2 prefetches the
+// key and row for probe 32 while verifying probe 0.
 template<bool Packed, bool Warm>
 int32_t Probe(PH_ONLINE_JIT_TABLE *Table, const PH_ONLINE_JIT_VERIFY &Verify,
               const Key *Input, size_t Count, Row *Output)

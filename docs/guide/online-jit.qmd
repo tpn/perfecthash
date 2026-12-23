@@ -17,7 +17,7 @@ PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `in
 |---|---|---|---|
 | `PhOnlineJitBackendRawDogJit` *(recommended)* | **Zero** external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
 | `PhOnlineJitBackendLlvmJit` | `PerfectHashLLVM` (LLVM libraries) | Conventional non-bipartite CHM (`And`) with 32-bit or downsized 64-bit keys | Full LLVM IR optimization pipeline and `--JitMaxIsa` target lowering |
-| `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64; falls back gracefully to portable C/pipelined lookup if JIT executable pages are disallowed (e.g., strict W^X sandboxes) |
+| `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64. CompactPilot can use portable lookup if executable pages are unavailable and the request allows fallback. |
 
 ## Vector widths, ISA caps, and software prefetching
 
@@ -39,10 +39,68 @@ int32_t Hr = PhOnlineJitCompileTableEx(
 );
 ```
 
-- **Logical `VectorWidth`**: `16` (or `0` for auto) lets RawDog unroll and interleave vector gathers across AVX2 (`2x8`), AVX-512 (`1x16`), or ARM64 NEON (`4x4`). Pass `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` if you want compilation to fail rather than downgrade width.
-- **`PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH`**: Enables software lookahead prefetching during `PhOnlineJitIndex32Batch` / `Index64Batch` (and `Index*BatchPrefetch`).
-- **`PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` (`CompactPilot` only)**: Installs a **32-key RawDog prefetch ring** (requires AVX2, AVX-512, or NEON at width 16/auto) to hide main-memory DRAM latency on multi-million-key MPHF tables (`examples/hpc-sparse-and-kmer`).
-- **ARM64 SVE2**: Pass `PhOnlineJitMaxIsaSve2` explicitly on SVE2-capable AArch64 hosts to opt into SVE2 gather emission (default `Auto` selects battle-tested NEON).
+`VectorWidth` sets the logical batch width. A batch can span multiple
+hardware vectors. Use `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` to
+reject a width downgrade. `JitMaxIsa` limits which instructions RawDog may use.
+
+### CompactPilot prefetch
+
+To prefetch pilot bytes 32 keys ahead (**D32**), set the flags argument
+in the call above to `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH`.
+D32 implies `PREFETCH_BATCH` and requires `CompactPilot`, RawDog and width
+`16` or `0` (automatic). It supports AVX2, AVX-512, NEON and SVE2.
+If RawDog cannot install D32, compilation fails and leaves the previous
+implementation in place.
+
+On ARM64, `PhOnlineJitMaxIsaAuto` selects NEON for CompactPilot. Request
+`PhOnlineJitMaxIsaSve2` to enable SVE2 gathers when the CPU and OS support
+them. The same cap permits NEON when SVE2 is unavailable.
+
+`PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` requests prefetch for
+`PhOnlineJitIndex32Batch` and `PhOnlineJitIndex64Batch`. These calls also
+request it automatically when the pilot and remap arrays together occupy
+at least 256 KiB. `PhOnlineJitIndex32BatchPrefetch` and
+`PhOnlineJitIndex64BatchPrefetch` always request it.
+
+For index calls that request prefetch, the SDK switches to the portable
+loop at 64 keys per call if the installed producer lacks prefetch
+instructions or prefetches just one SVE2 vector ahead. Without a prefetch
+request, indexing keeps the installed producer.
+
+For a compiled SVE2 table, a `BatchPrefetch` call requests prefetch
+without changing the installed code. A short call can therefore run
+without hints if the table was compiled without them.
+
+| Operation | 1–63 keys | 64 or more keys |
+|---|---|---|
+| Index with ordinary prefetch compiled in | SVE2, up to one vector ahead | Portable prefetch loop, 32 keys ahead |
+| `BatchPrefetch` without compiled hints | SVE2 without hints | Portable prefetch loop, 32 keys ahead |
+| Index with D32 | SVE2 D32 | SVE2 D32 |
+| Exact lookup | Installed SVE2 producer | Installed SVE2 producer |
+
+SVE2 D32 uses a short vector loop for up to 32 keys and the 32-key ring
+for longer batches. Both paths stay native.
+
+### Exact lookup with a compiled table
+
+`PhOnlineJitLookupExact32` and `PhOnlineJitLookupExact64` use the compiled
+CompactPilot or CHM batch producer whenever available. They generate up to
+512 candidate slots at a time whether `PH_ONLINE_JIT_VERIFY` supplies
+packed `Entries`, split `Keys` and `Rows`, or `Keys` alone. Optional `Tags`
+can reject misses before loading records. A tag match still requires a
+[full key comparison](checked-lookups.qmd). Tables without a compiled batch
+producer use the portable pipeline.
+
+After [building the sparse matrix and k-mer example](examples-hpc-systems.qmd),
+run its `pipeline` command from the repository root to compare four D32
+configurations on a supported CPU.
+
+```sh
+PERFECT_HASH_PILOT_CUDA=0 ./build/sparse/sparse-bench pipeline 262145 8193 50
+```
+
+Only `pilot-packed-2` calls `PhOnlineJitLookupExact64`. The other three
+controls call `PhOnlineJitIndex64Batch` and verify slots themselves.
 
 ## Concurrency and lifecycle rules
 
