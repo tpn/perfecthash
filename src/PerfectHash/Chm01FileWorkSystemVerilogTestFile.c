@@ -87,6 +87,8 @@ SaveSystemVerilogTestFileChm01(
         case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
             Mode = 5;
             break;
+        case PerfectHashNullHashFunctionId:
+        case PerfectHashInvalidHashFunctionId:
         default:
             Mode = 0xffffffffu;
             break;
