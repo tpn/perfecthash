@@ -374,6 +374,7 @@ if(TEST_EXPECT_ASYMMETRIC)
   execute_process(
     COMMAND "${TEST_PYTHON}" -c [=[
 import runpy, sys
+from pathlib import Path
 t = runpy.run_path(sys.argv[1])
 m1, m2 = t["BANK1_ELEMENTS"], t["BANK2_ELEMENTS"]
 assert 0 < m1 < m2 and m1 + m2 == t["NUMBER_OF_TABLE_ELEMENTS"]
@@ -383,7 +384,10 @@ width = 4 if "--DoNotTryUseHash16Impl" in sys.argv[2] else 2
 assert t["INDEX_MASK"] == (1 << (8 * width)) - 1
 if m1 * width > 32768:
     assert (m1 * width) % 4096 == 2112
-]=] "${gen_dir}/${table_name}_Python.py" "${TEST_FLAGS}"
+rtl = Path(sys.argv[3]).read_text()
+for field, value in (("BANK1_ELEMENTS", m1), ("BANK2_ELEMENTS", m2), ("DATA_BITS", 8 * width)):
+    assert f" {field} = {value};" in rtl, field
+]=] "${gen_dir}/${table_name}_Python.py" "${TEST_FLAGS}" "${gen_dir}/${table_name}.sv"
     COMMAND_ERROR_IS_FATAL ANY
   )
 endif()
@@ -392,16 +396,18 @@ endif()
 file(READ "${gen_dir}/${table_name}.sv" sv_text)
 set(sv_required "module ${table_name}" CHECK_KEY LATENCY_CYCLES
                 USING_ASSIGNED16 BANK1_ELEMENTS BANK2_ELEMENTS)
-if(TEST_EXPECT_ASYMMETRIC)
-  list(APPEND sv_required "SUPPORTED = 1'b0" "LATENCY_CYCLES = 0;")
-  file(READ "${gen_dir}/${table_name}_SvTest.cpp" scoreboard)
-  if(NOT scoreboard MATCHES "RtlSupported = false" OR sv_text MATCHES "bank1_data|tag_rom")
-    message(FATAL_ERROR "Expected the unsupported RTL stub and scoreboard")
-  endif()
-elseif(TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
+if(TEST_EXPECT_ASYMMETRIC OR TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
   list(APPEND sv_required tag_rom bank1_data bank2_data)
 else()
   list(APPEND sv_required tag_rom table_data)
+endif()
+if(TEST_EXPECT_ASYMMETRIC)
+  list(APPEND sv_required "SUPPORTED = 1'b1" "USING_FASTRANGE = 1'b1"
+       HASH_MASK1 HASH_MASK2 LUTRAM_MAX_ELEMENTS)
+  file(READ "${gen_dir}/${table_name}_SvTest.cpp" scoreboard)
+  if(NOT scoreboard MATCHES "Table::kSupported" OR NOT scoreboard MATCHES "Table::index")
+    message(FATAL_ERROR "Expected asymmetric RTL checks against the C++ lookup")
+  endif()
 endif()
 if(TEST_EXPECT_ASSIGNED32)
   list(APPEND sv_required "USING_ASSIGNED16 = 1'b0" "DATA_BITS = 32")

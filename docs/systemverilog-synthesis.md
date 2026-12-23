@@ -37,22 +37,34 @@ solution. Each pair lists **checked / unchecked** counts. LUT totals sum
 The counts describe mapped primitives before placement and routing. They
 give no clock frequency or board throughput.
 
-For this emitter test, the CLI saved binary-only solutions. The SystemVerilog
-save callback read the solved assignments and metadata in a separate test
-harness. The inputs were sorted little-endian words from Python 3.12
-`random.Random(42).sample(range(2**32), 1280)`. The ratio rows used
-`--FastRangeBank1Ratio=0.44 --FastRangeBank2Ratio=2.50`. The 32-bit rows
-used `--DoNotTryUseHash16Impl`. To inspect the checked design in Yosys,
-substitute the module name for `Table` and run the following commands.
-Set `LUTRAM_MAX_ELEMENTS` to zero for the block-only comparison.
+To reproduce the 0.44 / 2.50 row, run the following in an empty directory
+with Python 3.12, `PerfectHashCreate` and Yosys on the search path.
 
-```text
-read_verilog -sv Table.sv
-chparam -set CHECK_KEY 1 -set LUTRAM_MAX_ELEMENTS 1024 Table
-synth_xilinx -family xc7 -top Table
-stat
-write_json xc7.json
+```sh
+python3 - <<'END'
+import random, struct
+from pathlib import Path
+keys = sorted(random.Random(42).sample(range(2**32), 1280))
+Path("Study.keys").write_bytes(struct.pack("<1280I", *keys))
+END
+PerfectHashCreate "$PWD/Study.keys" "$PWD" Chm01 MultiplyShiftRX And 1 \
+    --Quiet --SkipTestAfterCreate --Rng=Philox43210 --RngSeed=12345 \
+    --MaxNumberOfTableResizes=0 \
+    --FastRangeBank1Ratio=0.44 --FastRangeBank2Ratio=2.50
+
+top=Study_Chm01_MultiplyShiftRX_And
+yosys -p "read_verilog -sv $top/$top.sv
+          chparam -set CHECK_KEY 1 -set LUTRAM_MAX_ELEMENTS 1024 $top
+          synth_xilinx -family xc7 -top $top
+          stat
+          write_json xc7.json"
 ```
+
+Change `LUTRAM_MAX_ELEMENTS` to zero for the block-only comparison or
+`CHECK_KEY` to zero for unchecked lookup. To compare layouts, replace
+both ratio flags with `--UseBipartiteGraph`, `--UseFastRange` or
+`--FastRangeAsymmetryPreset=L1`. Add `--DoNotTryUseHash16Impl` to
+select 32-bit assignments. Use a fresh directory for each solve.
 
 | Layout | Bank sizes | Assigned bits → DATA_BITS | Bank 1 | LUTs | DSP48E1 | RAMB18E1 | RAMB36E1 |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: |
@@ -104,4 +116,7 @@ A replay using the example's 10,000 equity symbols, 10,000 projection
 aliases and 20,000 extended-symbol misses sustained 40,000 consecutive
 results in simulation. The offline bipartite And module with
 `MultiplyShiftR` returned results three clocks after the input edge with
-checking and two without. Only the checked module can reject the misses.
+checking and two without. With the same keys and hash, the 0.44 / 2.50
+FastRange module used banks of 4,416 and 25,024 elements. It sustained
+one result per clock with four cycles of latency when checked and three
+when unchecked. Only the checked modules can reject the misses.
