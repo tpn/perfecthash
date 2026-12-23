@@ -438,7 +438,7 @@ GraphCuCoverageSubsetKernel(
 
 typedef struct _ENDPOINT_STREAM {
     const void *Pairs;
-    const uint32_t *Indices;
+    const ULONG *Indices;
     uint32_t Count;
     uint32_t LineShift;
     uint32_t PageShift;

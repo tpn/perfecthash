@@ -4461,6 +4461,7 @@ typedef struct _TRANSFER_PROBE {
     PPH_CU_FREE_ASYNC FreeAsync;
     CU_DEVICE_POINTER Queued;
     PVOID Output;
+    PVOID EndpointScratch;
     PPH_CU_DEVICE_CONTEXT Device;
 } TRANSFER_PROBE;
 
@@ -4778,6 +4779,8 @@ FailStreamSync(
         PPH_CU_HOST_ARRAYS Host = &Transfer.Device->PendingHost[0];
         CU_RESULT Status;
         ULONG Index;
+        BOOLEAN FoundOutput = FALSE;
+        BOOLEAN FoundScratch = FALSE;
 
         //
         // Refuse the copy wait, recovery and graph rundown. The next
@@ -4792,12 +4795,15 @@ FailStreamSync(
         }
         for (Index = 0; Index < ARRAYSIZE(Host->Addresses); Index++) {
             if (Host->Addresses[Index] == Transfer.Output) {
-                break;
+                FoundOutput = TRUE;
+            }
+            if (Host->Addresses[Index] == Transfer.EndpointScratch) {
+                FoundScratch = TRUE;
             }
         }
         Status = Transfer.Wait(Stream);
         Transfer.Drained = (Host->Allocator == Transfer.Owner &&
-                            Index < ARRAYSIZE(Host->Addresses) &&
+                            FoundOutput && FoundScratch &&
                             CU_SUCCEEDED(Status));
         return Status;
     }
@@ -4852,11 +4858,29 @@ FailWinnerCopy(
         return CUDA_ERROR_INVALID_VALUE;
     }
     if (Transfer.Action == FailStagedWait) {
+        PALLOCATOR Allocator = Graph->Allocator;
+
         if (Destination != Graph->Assigned ||
-            Bytes != Graph->Info->AssignedSizeInBytes) {
+            Bytes != Graph->Info->AssignedSizeInBytes ||
+            Graph->EndpointLocalityScratch) {
             return CUDA_ERROR_INVALID_VALUE;
         }
-        Transfer.Owner = Graph->Allocator;
+
+        //
+        // Simulate an endpoint upload whose staging buffer must survive
+        // the same failed stream waits as the assigned array.
+        //
+
+        Transfer.EndpointScratch = Allocator->Vtbl->AlignedMalloc(
+            Allocator,
+            YMMWORD_ALIGNMENT,
+            YMMWORD_ALIGNMENT
+        );
+        if (!Transfer.EndpointScratch) {
+            return CUDA_ERROR_OUT_OF_MEMORY;
+        }
+        Graph->EndpointLocalityScratch = Transfer.EndpointScratch;
+        Transfer.Owner = Allocator;
     } else if (Graph->Assigned ||
                Bytes != Info->NumberOfTableElements.QuadPart *
                         Info->AssignedElementSizeInBytes) {

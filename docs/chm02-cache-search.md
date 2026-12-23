@@ -74,14 +74,15 @@ stay fixed. Both algorithms can rank graphs by these addresses with
 metrics. A solver with 32-bit vertex pairs can emit a 16-bit table.
 The model assumes a cache-line-aligned table and 64-byte lines.
 
-For example, run the following with the keys from the example above and
-an existing output directory.
+Run this command from the directory containing the generated keys and an
+existing `output` directory. Pass absolute paths to the CLI.
 
 ```sh
-PerfectHashCreate Sequential31016.keys output Chm02 MultiplyShiftR And 1 \
+PerfectHashCreate "$PWD/Sequential31016.keys" "$PWD/output" \
+    Chm02 MultiplyShiftR And 1 \
     --CuConcurrency=1 --UseFastRange --NoFileIo --FindBestGraph \
     --BestCoverageType=LowestWindowedEndpointCacheLines \
-    --Rng=Philox43210 --RngSeed=11 --FixedAttempts=4096
+    --Rng=Philox43210 --RngSeed=11 --CuRngSeed=11 --FixedAttempts=4096
 ```
 
 Supply `--KeysSubset` to score a probe stream while still solving and
@@ -138,7 +139,10 @@ A smaller remaining budget shortens the wave. Screening keeps the paired
 Philox subsequences and the host consumes candidates in attempt order.
 A screened row counts as an attempt only when admitted by the solver.
 
-Use `--MaxAttempts` with `--TargetNumberOfSolutions` to bound a ranked
-search by attempts and solutions. A ranked `--FixedAttempts` budget takes
-precedence over the solution count. An explicit `--BestCoverageTargetValue`
-can still stop that search early.
+To bound a ranked search by attempts and solutions, replace
+`--FixedAttempts=4096` in the example with `--MaxAttempts=4096`
+`--TargetNumberOfSolutions=128` and `--BestCoverageAttempts=4096`.
+Without `--FixedAttempts`, provide either `--BestCoverageAttempts` or
+`--BestCoverageTargetValue`. A fixed budget takes precedence over the
+solution count. An explicit `--BestCoverageTargetValue` can still stop
+that search early.

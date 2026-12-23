@@ -259,7 +259,8 @@ ReleaseGraphCuHostArrays(
         PPV(&Coverage->NumberOfAssignedPerPage),
         PPV(&Coverage->NumberOfAssignedPerCacheLine),
         PPV(&Coverage->NumberOfAssignedPerLargePage),
-        PPV(&Coverage->SubsetHitsPerGpuSector)
+        PPV(&Coverage->SubsetHitsPerGpuSector),
+        PPV(&Graph->EndpointLocalityScratch)
     };
 
     //
@@ -286,10 +287,6 @@ ReleaseGraphCuHostArrays(
         }
     }
 
-    if (Allocator && Graph->EndpointLocalityScratch) {
-        Allocator->Vtbl->FreePointer(Allocator,
-                                     &Graph->EndpointLocalityScratch);
-    }
     Graph->EndpointSubsetEdges = NULL;
     Graph->Vertices3 = NULL;
     Graph->VertexPairs = NULL;
@@ -684,12 +681,24 @@ GraphCuPrepareEndpointSubset(
     BOOLEAN Missing = FALSE;
     SIZE_T Words = ((SIZE_T)Graph->NumberOfKeys + 31) / 32;
 
-    Words = max(Words, (SIZE_T)Count) + Count;
-    Map = Allocator->Vtbl->Calloc(Allocator, Words, sizeof(ULONG));
+    Words = max(Words, (SIZE_T)Count);
+    if (Words > SIZE_MAX / sizeof(ULONG) ||
+        Count > SIZE_MAX / sizeof(ULONG) - Words) {
+        return E_OUTOFMEMORY;
+    }
+    Map = Allocator->Vtbl->AlignedMalloc(Allocator,
+                                         (Words + Count) * sizeof(ULONG),
+                                         YMMWORD_ALIGNMENT);
     if (!Map) {
         return E_OUTOFMEMORY;
     }
+    //
+    // Retain the transfer source through rundown if the stream fails.
+    //
+
+    Graph->EndpointLocalityScratch = Map;
     Seen = Map + Count;
+    ZeroInline(Seen, Words * sizeof(ULONG));
     for (Index = 0; Index < Count; Index++) {
         Key = Subset->Values[Index];
         Low = 0;
@@ -722,7 +731,6 @@ GraphCuPrepareEndpointSubset(
         (PBYTE)Graph->CuVertexLocks + CU_COVERAGE_SCRATCH_BYTES(Graph->Info)
     );
     if (Missing) {
-        Graph->EndpointLocalityScratch = Map;
         return S_OK;
     }
 
@@ -733,8 +741,12 @@ GraphCuPrepareEndpointSubset(
     if (CU_SUCCEEDED(Result)) {
         Result = Cu->StreamSynchronize(Graph->CuSolveContext->Stream);
     }
-    Allocator->Vtbl->FreePointer(Allocator, PPV(&Map));
-    return CU_FAILED(Result) ? PH_E_CUDA_DRIVER_API_CALL_FAILED : S_OK;
+    if (CU_FAILED(Result)) {
+        return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+    }
+    Allocator->Vtbl->AlignedFreePointer(Allocator,
+                                        &Graph->EndpointLocalityScratch);
+    return S_OK;
 }
 
 GRAPH_LOAD_INFO GraphCuLoadInfo;
@@ -1032,8 +1044,8 @@ Return Value:
     ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
     ScratchBytes = CU_COVERAGE_SCRATCH_BYTES(Info);
     if (Graph->EndpointLocalityScratch) {
-        Allocator->Vtbl->FreePointer(Allocator,
-                                     &Graph->EndpointLocalityScratch);
+        Allocator->Vtbl->AlignedFreePointer(Allocator,
+                                            &Graph->EndpointLocalityScratch);
     }
     Graph->EndpointSubsetEdges = NULL;
     Graph->DistinctSubsetEdges = 0;
@@ -1337,10 +1349,10 @@ End:
 // pass reached a solve-wide cap or needs a resize.
 //
 
-_Use_decl_annotations_
+static
 HRESULT
-ReserveChm02Attempt(
-    PGRAPH Graph
+TryReserveChm02Attempt(
+    _Inout_ PGRAPH Graph
     )
 {
     LONGLONG Attempts;
@@ -1417,6 +1429,35 @@ ReserveChm02Attempt(
             return S_OK;
         }
     }
+}
+
+_Use_decl_annotations_
+HRESULT
+ReserveChm02Attempt(
+    PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    HRESULT Result;
+
+    if (!GraphHasSolutionLimit(Context)) {
+        return TryReserveChm02Attempt(Graph);
+    }
+
+    //
+    // Chm02 reserves directly from Attempts. Close admission when GraphSolve
+    // counts the limiting solution, before the winner finishes assignment.
+    //
+
+    EnterCriticalSection(&Context->SolveLimitCriticalSection);
+    if (PhLoadSolverCounter(&Context->FinishedCount) >=
+        Context->TargetNumberOfSolutions) {
+        Result = PH_S_GRAPH_SOLVING_STOPPED;
+    } else {
+        Result = TryReserveChm02Attempt(Graph);
+    }
+    LeaveCriticalSection(&Context->SolveLimitCriticalSection);
+    return Result;
 }
 
 //

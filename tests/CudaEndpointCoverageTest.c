@@ -19,6 +19,9 @@ Abstract:
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef PH_WINDOWS
+#include <unistd.h>
+#endif
 
 extern GRAPH_VTBL GraphInterface;
 extern GRAPH_CU_VTBL GraphCuInterface;
@@ -64,6 +67,10 @@ static ULONG Draws;
 static ULONG Assignments;
 static ULONG Widest;
 static ULONG Limit;
+static ULONG DtlbEntries = 16;
+static ULONGLONG Misses;
+static BOOLEAN Mixed;
+static volatile LONG AssignmentPhase;
 static BOOLEAN HideWide;
 static BOOLEAN CanBatch;
 static BOOLEAN Gpu;
@@ -125,6 +132,50 @@ ObserveReset(
     return Result;
 }
 
+//
+// Hold the CPU worker until the GPU has claimed the limiting solution.
+// Its real Chm02 reset must fail to reserve another attempt before the
+// GPU can finish assigning and publish the stop.
+//
+
+static
+BOOLEAN
+WaitForPhase(
+    _In_ LONG Phase
+    )
+{
+    ULONGLONG Start = GetTickCount64();
+
+    while (InterlockedCompareExchange(&AssignmentPhase, 0, 0) != Phase) {
+        if (GetTickCount64() - Start > 10000) {
+            return FALSE;
+        }
+#ifdef PH_WINDOWS
+        Sleep(1);
+#else
+        usleep(1000);
+#endif
+    }
+    return TRUE;
+}
+
+static
+HRESULT
+STDAPICALLTYPE
+ReserveDuringAssign(
+    _In_ PGRAPH Graph
+    )
+{
+    HRESULT Result;
+
+    if (!WaitForPhase(1)) {
+        return E_UNEXPECTED;
+    }
+    Result = GraphReset(Graph);
+    InterlockedIncrement(&AssignmentPhase);
+    return Result == PH_S_GRAPH_SOLVING_STOPPED ? Result : E_UNEXPECTED;
+}
+
 static
 HRESULT
 STDAPICALLTYPE
@@ -133,6 +184,12 @@ ObserveAssign(
     )
 {
     Assignments++;
+    if (Mixed) {
+        InterlockedIncrement(&AssignmentPhase);
+        if (!WaitForPhase(2)) {
+            return E_UNEXPECTED;
+        }
+    }
     return Assign(Graph);
 }
 
@@ -226,8 +283,10 @@ Search(
         Params[Count].Id = TableCreateParameterBestCoverageTargetValueId;
         Params[Count++].AsDouble = 2.0;
     } else {
-        Params[Count].Id = TableCreateParameterBestCoverageDtlbEntriesId;
-        Params[Count++].AsULong = 16;
+        if (DtlbEntries != DEFAULT_BEST_COVERAGE_DTLB_ENTRIES) {
+            Params[Count].Id = TableCreateParameterBestCoverageDtlbEntriesId;
+            Params[Count++].AsULong = DtlbEntries;
+        }
         Params[Count].Id = TableCreateParameterRngSubsequenceId;
         Params[Count++].AsULongLong = 19;
     }
@@ -271,7 +330,7 @@ Search(
         &Load,
         &Flags,
         &Create,
-        1,
+        Mixed ? 2 : 1,
         Table
     );
     if (Result != S_OK || !*Table || !(*Table)->TableInfoOnDisk) {
@@ -363,6 +422,7 @@ SameWinner(
     CHECK(WindowedEndpointPages);
     CHECK(EndpointReadConcentration);
     CHECK(SimulatedDtlbMisses);
+    Misses = *FIELD(Cuda, SimulatedDtlbMisses);
 #undef CHECK
 #undef FIELD
     return TRUE;
@@ -384,8 +444,8 @@ Replay(
 
     Gpu = FALSE;
     Passed = Search(Online, Test, Type, Fixed, Target, &Cpu);
-    Gpu = TRUE;
     if (Passed) {
+        Gpu = TRUE;
         Passed = Search(Online, Test, Type, Fixed, Target, &Cuda) &&
                  SameWinner(Cpu, Cuda);
     }
@@ -413,6 +473,41 @@ Replay(
     return Passed;
 }
 
+//
+// The first solution is identical at all capacities. A lower miss count
+// at 33 than 32 proves a hit at rank 32. A further drop at 64 exercises
+// the rest of the second stripe. Warm misses require more than 64 pages.
+//
+
+static
+BOOLEAN
+CheckDtlbStripes(
+    _In_ PPERFECT_HASH_ONLINE Online
+    )
+{
+    const ULONG Capacities[] = { 32, 33, 64 };
+    ULONGLONG Previous = ~0ULL;
+    GEOMETRY Test = { 0, 0, 0, TRUE, FALSE };
+    SYSTEM_INFO Info;
+    ULONG Index;
+
+    GetSystemInfo(&Info);
+    Test.FirstBank = 32 * (Info.dwPageSize / sizeof(ULONG));
+    Test.SecondBank = 96 * (Info.dwPageSize / sizeof(ULONG));
+    for (Index = 0; Index < ARRAYSIZE(Capacities); Index++) {
+        DtlbEntries = Capacities[Index];
+        if (!Replay(Online, &Test, BestCoverageTypeLowestSimulatedDtlbMissesId,
+                    FALSE, 1) || !Misses || Misses >= Previous) {
+            return FALSE;
+        }
+        printf("DTLB entries %u, misses %u\n", (unsigned)DtlbEntries,
+               (unsigned)Misses);
+        Previous = Misses;
+    }
+    DtlbEntries = 16;
+    return TRUE;
+}
+
 static
 BOOLEAN
 RunTests(
@@ -438,6 +533,7 @@ RunTests(
         BestCoverageTypeHighestEndpointReadConcentrationId;
     ULONG Type;
     ULONG Fixed;
+    const char *Cap = getenv("PERFECT_HASH_ONLINE_MAX_CONCURRENCY");
 
     for (Index = 0; Index < ARRAYSIZE(Keys); Index++) {
         Keys[Index] = (Index + 1) * 100003u;
@@ -467,6 +563,18 @@ RunTests(
                 }
             }
         }
+        if (Passed && GetMaximumProcessorCount(ALL_PROCESSOR_GROUPS) > 1 &&
+            (!Cap || strtoull(Cap, NULL, 10) != 1)) {
+            Mixed = TRUE;
+            GraphInterface.Reset = ReserveDuringAssign;
+            Passed = Search(Online, &Cases[0], BestCoverageTypeHighestRankId,
+                            FALSE, 1, &Table) && AssignmentPhase == 2;
+            GraphInterface.Reset = GraphReset;
+            Mixed = FALSE;
+            if (Table) {
+                Table->Vtbl->Release(Table);
+            }
+        }
         if (!Passed || LimitsOnly) {
             return Passed;
         }
@@ -485,6 +593,9 @@ RunTests(
                 return FALSE;
             }
         }
+    }
+    if (!CheckDtlbStripes(Online)) {
+        return FALSE;
     }
     if (WindowsOnly) {
         return TRUE;
