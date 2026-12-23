@@ -1040,6 +1040,14 @@ TEST_F(PerfectHashArgvTests, RejectInvalidFastRangeOptions) {
   }
 }
 
+TEST_F(PerfectHashArgvTests, RejectInvalidBestCoverageDtlbEntries) {
+  for (const auto Value : {"", "-1", "0", "15", "257", "64x", "4294967360"}) {
+    EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+        "1", std::string("--BestCoverageDtlbEntries=") + Value})) << Value;
+  }
+}
+
 TEST_F(PerfectHashArgvTests, MissingTableCreateParamValue) {
   const std::vector<std::string> args = {
       "PerfectHashCreate",
@@ -1344,19 +1352,83 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     EXPECT_EQ("0", sameBest1);
     EXPECT_EQ("1", newBestCount);
 
-    // Reject --KeysSubset and --GraphImpl=1|2 --DoNotHashAllKeysFirst on
-    // active endpoint predicates, while permitting disabled/below-threshold
-    // first-graph-wins solves without crashing.
+    // The input keys are multiples of 17. A subset can also contain probes
+    // outside the construction set.
     EXPECT_EQ(
-        PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
+        S_OK,
         runFreshContext(
             false,
             {"PerfectHashCreate", keysPath.string(), hwOut.string(), "Chm01",
              "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
-             "--FindBestGraph",
+             "--SkipTestAfterCreate", "--FindBestGraph",
              "--BestCoverageType="
              "HighestNumberOfKeysWithVerticesMappingToSameCacheLine",
              "--BestCoverageAttempts=1", "--KeysSubset=1,2"}));
+
+    // Two probes give four reads and a concentration between 4 and 16.
+    // The entire table fits in 16 translations. Even a request for a
+    // second DTLB improvement must finish after the first solution.
+    for (const std::string Predicate : {
+             "LowestWindowedEndpointPages", "HighestWindowedEndpointPages",
+             "HighestEndpointReadConcentration",
+             "LowestEndpointReadConcentration",
+             "LowestSimulatedDtlbMisses", "HighestSimulatedDtlbMisses"}) {
+      SCOPED_TRACE(Predicate);
+      const auto Output = tableOut.parent_path() / Predicate;
+      std::filesystem::create_directories(Output);
+      const bool Dtlb = Predicate.find("Dtlb") != std::string::npos;
+      std::vector<std::string> Args = {
+          "PerfectHashCreate", keysPath.string(), Output.string(), "Chm01",
+          "MultiplyShiftR", "And", "1", "--Silent", "--NoFileIo",
+          "--SkipTestAfterCreate", "--FindBestGraph", "--KeysSubset=17,34",
+          "--BestCoverageType=" + Predicate, "--MaxAttempts=256"};
+      if (Dtlb) {
+        Args.push_back(Predicate == "LowestSimulatedDtlbMisses"
+                           ? "--BestCoverageDtlbEntries=16"
+                           : "--BestCoverageDtlbEntries=256");
+        Args.push_back("--BestCoverageAttempts=2");
+      } else if (Predicate == "LowestWindowedEndpointPages") {
+        Args.push_back("--UseKeyDeltaPreFilter");
+        Args.push_back("--BestCoverageTargetValue=4.5");
+      } else if (Predicate == "LowestEndpointReadConcentration") {
+        Args.push_back("--BestCoverageTargetValue=4294967296");
+      } else {
+        Args.push_back("--BestCoverageAttempts=1");
+      }
+      ASSERT_EQ(S_OK, runFreshContext(false, Args));
+      const auto [Columns, Values] = parseFirstCsv(Output);
+      ASSERT_EQ(Columns.size(), Values.size());
+      auto Field = [&](const std::string &Name) -> std::string {
+        for (size_t Index = 0; Index < Columns.size(); ++Index) {
+          if (Columns[Index] == Name) {
+            return Values[Index];
+          }
+        }
+        return {};
+      };
+      EXPECT_EQ(Predicate, Field("BestCoverageType"));
+      EXPECT_EQ("2", Field("NumberOfKeysInSubset"));
+      EXPECT_EQ("Y", Field("FindBestMemoryCoverageForKeysSubset"));
+      EXPECT_EQ("N", Field("FindBestMemoryCoverage"));
+      EXPECT_EQ("1", Field("SuccessfulAttempts"));
+      const auto Value = Field("BestGraph1_Value");
+      ASSERT_FALSE(Value.empty());
+      if (Dtlb) {
+        EXPECT_EQ("0", Value);
+        EXPECT_EQ(Value, Field("SimulatedDtlbMisses"));
+      } else if (Predicate.find("Pages") != std::string::npos) {
+        EXPECT_NE(std::string::npos, Value.find('.'));
+        EXPECT_GE(std::stod(Value), 1.0);
+        EXPECT_LE(std::stod(Value), 4.0);
+        EXPECT_EQ(Value, Field("WindowedEndpointPages"));
+      } else {
+        EXPECT_GE(std::stoull(Value), 4ULL);
+        EXPECT_LE(std::stoull(Value), 16ULL);
+        EXPECT_EQ(Value, Field("EndpointReadConcentration"));
+      }
+    }
+
+    // GraphImpl 1 and 2 still require HashAllKeysFirst for endpoint ranking.
     for (const char *impl : {"--GraphImpl=1", "--GraphImpl=2"}) {
       EXPECT_EQ(
           PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH,
@@ -1604,7 +1676,8 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     retryParams[1].AsDouble = 1234.5;
     retryParams[2].Id = TableCreateParameterKeysSubsetId;
     retryParams[2].AsKeysSubset.Values = subsetValues;
-    retryParams[2].AsKeysSubset.NumberOfValues = 2;
+    // Two reads per probe must fit in a 32-bit line counter.
+    retryParams[2].AsKeysSubset.NumberOfValues = 0x80000000u;
     retryParams[2].AsKeysSubset.ValueSizeInBytes = sizeof(ULONG);
     PERFECT_HASH_TABLE_CREATE_PARAMETERS retryParameters = {};
     retryParameters.SizeOfStruct = sizeof(retryParameters);

@@ -631,11 +631,11 @@ Abstract:
                                                                                              \
     ENTRY(FindBestMemoryCoverage,                                                            \
           ((FindBestMemoryCoverage(Context) &&                                               \
-           !BestMemoryCoverageForKeysSubset(Context)) ? 'Y' : 'N'),                          \
+           !ScoresKeysSubset(Context)) ? 'Y' : 'N'),                                         \
           OUTPUT_CHR)                                                                        \
                                                                                              \
     ENTRY(FindBestMemoryCoverageForKeysSubset,                                               \
-          (BestMemoryCoverageForKeysSubset(Context) ? 'Y' : 'N'),                            \
+          (ScoresKeysSubset(Context) ? 'Y' : 'N'),                                           \
           OUTPUT_CHR)                                                                        \
                                                                                              \
     ENTRY(BestCoverageType,                                                                  \
@@ -814,6 +814,22 @@ Abstract:
           COVERAGE_POST_HISTOGRAM_FIELD(Rank),                                               \
           OUTPUT_DOUBLE)                                                                     \
                                                                                              \
+    ENTRY(WindowedEndpointCacheLines,                                                        \
+          COVERAGE_POST_HISTOGRAM_FIELD(WindowedEndpointCacheLines),                         \
+          OUTPUT_DOUBLE)                                                                     \
+                                                                                             \
+    ENTRY(WindowedEndpointPages,                                                             \
+          COVERAGE_POST_HISTOGRAM_FIELD(WindowedEndpointPages),                              \
+          OUTPUT_DOUBLE)                                                                     \
+                                                                                             \
+    ENTRY(EndpointReadConcentration,                                                         \
+          COVERAGE_POST_HISTOGRAM_FIELD(EndpointReadConcentration),                          \
+          OUTPUT_INT)                                                                        \
+                                                                                             \
+    ENTRY(SimulatedDtlbMisses,                                                               \
+          COVERAGE_POST_HISTOGRAM_FIELD(SimulatedDtlbMisses),                                \
+          OUTPUT_INT)                                                                        \
+                                                                                             \
     ENTRY(KeysMinValue,                                                                      \
           Keys->Stats.MinValue,                                                              \
           OUTPUT_HEX64)                                                                      \
@@ -935,8 +951,8 @@ Abstract:
 
 
 #define WRITE_BULK_CREATE_CSV_ROW() do {                 \
-    _dtoa_Allocator = Context->Allocator;                \
     BULK_CREATE_CSV_PRE_ROW();                           \
+    _dtoa_Allocator = Context->Allocator;                \
     BULK_CREATE_CSV_ROW_TABLE(                           \
         EXPAND_AS_WRITE_BULK_CREATE_ROW_NOT_LAST_COLUMN, \
         EXPAND_AS_WRITE_BULK_CREATE_ROW_NOT_LAST_COLUMN, \

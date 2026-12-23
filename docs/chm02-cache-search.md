@@ -75,9 +75,11 @@ memory address unchanged—`Chm01` also provides endpoint-true
 `--BestCoverageType` predicates evaluated directly over host `VertexPairs`
 (modeling 64-byte cache lines at the runtime `Assigned` element width [16-bit
 or 32-bit] relative to a 64-byte-aligned table base—generated C and C++ source
-emissions may use narrower downsized integer types; unsupported with
-`--KeysSubset` or `Chm02`, and `--HashAllKeysFirst` is required when
-`--GraphImpl` is `1` or `2`):
+emissions may use narrower downsized integer types). Supply `--KeysSubset`
+to restrict scoring to the selected probes. Graph implementations 1 and 2
+require `--HashAllKeysFirst`. These objectives remain unavailable on `Chm02`.
+The [CPU locality guide](guide/cache-locality.qmd) covers page windows,
+simulated DTLB misses and endpoint read concentration.
 
 - `LowestNumberOfEndpointUsedCacheLines` / `HighestNumberOfEndpointEmptyCacheLines`:
   minimizes distinct 64-byte cache lines touched across all `{v1(x), v2(x)}`

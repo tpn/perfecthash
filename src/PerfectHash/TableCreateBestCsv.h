@@ -624,11 +624,11 @@ Abstract:
                                                                                              \
     ENTRY(FindBestMemoryCoverage,                                                            \
           ((FindBestMemoryCoverage(Context) &&                                               \
-           !BestMemoryCoverageForKeysSubset(Context)) ? 'Y' : 'N'),                          \
+           !ScoresKeysSubset(Context)) ? 'Y' : 'N'),                                         \
           OUTPUT_CHR)                                                                        \
                                                                                              \
     ENTRY(FindBestMemoryCoverageForKeysSubset,                                               \
-          (BestMemoryCoverageForKeysSubset(Context) ? 'Y' : 'N'),                            \
+          (ScoresKeysSubset(Context) ? 'Y' : 'N'),                                           \
           OUTPUT_CHR)                                                                        \
                                                                                              \
     ENTRY(BestCoverageType,                                                                  \
@@ -806,6 +806,22 @@ Abstract:
     ENTRY(Rank,                                                                              \
           COVERAGE_POST_HISTOGRAM_FIELD(Rank),                                               \
           OUTPUT_DOUBLE)                                                                     \
+                                                                                             \
+    ENTRY(WindowedEndpointCacheLines,                                                        \
+          COVERAGE_POST_HISTOGRAM_FIELD(WindowedEndpointCacheLines),                         \
+          OUTPUT_DOUBLE)                                                                     \
+                                                                                             \
+    ENTRY(WindowedEndpointPages,                                                             \
+          COVERAGE_POST_HISTOGRAM_FIELD(WindowedEndpointPages),                              \
+          OUTPUT_DOUBLE)                                                                     \
+                                                                                             \
+    ENTRY(EndpointReadConcentration,                                                         \
+          COVERAGE_POST_HISTOGRAM_FIELD(EndpointReadConcentration),                          \
+          OUTPUT_INT)                                                                        \
+                                                                                             \
+    ENTRY(SimulatedDtlbMisses,                                                               \
+          COVERAGE_POST_HISTOGRAM_FIELD(SimulatedDtlbMisses),                                \
+          OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(BestGraph1_Attempt,                                                                \
           Context->BestGraphInfo[0].Attempt,                                                 \

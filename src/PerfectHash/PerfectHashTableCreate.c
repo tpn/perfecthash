@@ -1390,6 +1390,7 @@ Return Value:
     Context->SolveDeadlineMilliseconds = 0;
     Context->BestCoverageType = BestCoverageTypeNullId;
     Context->BestCoverageAttempts = 0;
+    Context->BestCoverageDtlbEntries = DEFAULT_BEST_COVERAGE_DTLB_ENTRIES;
     Context->BestCoverageTargetValue.AsULongLong = 0;
     Context->MaxNumberOfEqualBestGraphs = 0;
     Context->MinNumberOfKeysForFindBestGraph = 0;
@@ -1498,6 +1499,15 @@ Return Value:
 
             case TableCreateParameterBestCoverageAttemptsId:
                 Context->BestCoverageAttempts = Param->AsULongLong;
+                break;
+
+            case TableCreateParameterBestCoverageDtlbEntriesId:
+                if (Param->AsULong < MIN_BEST_COVERAGE_DTLB_ENTRIES ||
+                    Param->AsULong > MAX_BEST_COVERAGE_DTLB_ENTRIES) {
+                    Result = E_INVALIDARG;
+                    goto Error;
+                }
+                Context->BestCoverageDtlbEntries = Param->AsULong;
                 break;
 
             case TableCreateParameterBestCoverageTypeId:
@@ -1683,8 +1693,9 @@ Return Value:
                 } else if (
                     TableCreateParams->Flags.BestCoverageTargetValueIsULongLong !=
                         FALSE ||
-                    CoverageType == BestCoverageTypeLowestGpuSectorScoreId ||
-                    CoverageType == BestCoverageTypeHighestGpuSectorScoreId
+                    (DoesBestCoverageTypeUseULongLong(CoverageType) &&
+                     CoverageType != BestCoverageTypeLowestScoreId &&
+                     CoverageType != BestCoverageTypeHighestScoreId)
                 ) {
                     Context->State.BestCoverageTargetValueIsDouble = FALSE;
                     Context->BestCoverageTargetValue.AsULongLong =
@@ -1774,15 +1785,27 @@ Return Value:
 
         if (DoesBestCoverageTypeRequireHostVertexPairs(
                 Context->BestCoverageType)) {
-            if (Context->KeysSubset != NULL ||
+            PKEYS_SUBSET Subset = Context->KeysSubset;
+
+            if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
+                Result = PH_E_NOT_IMPLEMENTED;
+                goto Error;
+            }
+
+            //
+            // Endpoint scoring uses the subset stream directly. Keep the
+            // assigned-coverage path intact for materialized winners. Two
+            // reads per probe must fit in a ULONG line hit count.
+            //
+
+            if ((Subset && (!Subset->Values || !Subset->NumberOfValues ||
+                            Subset->NumberOfValues > 0x7fffffffu ||
+                            (Subset->ValueSizeInBytes &&
+                             Subset->ValueSizeInBytes != sizeof(ULONG)))) ||
                 ((GraphImpl == 1 || GraphImpl == 2) &&
                  Table->TableCreateFlags.HashAllKeysFirst == FALSE)) {
                 Result =
                     PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
-                goto Error;
-            }
-            if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
-                Result = PH_E_NOT_IMPLEMENTED;
                 goto Error;
             }
         }
@@ -2013,6 +2036,7 @@ Error:
 
     Context->BestCoverageType = BestCoverageTypeNullId;
     Context->BestCoverageAttempts = 0;
+    Context->BestCoverageDtlbEntries = DEFAULT_BEST_COVERAGE_DTLB_ENTRIES;
     Context->BestCoverageTargetValue.AsULongLong = 0;
     Context->MaxNumberOfEqualBestGraphs = 0;
     Context->MinNumberOfKeysForFindBestGraph = 0;

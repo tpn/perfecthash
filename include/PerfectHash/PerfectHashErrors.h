@@ -457,6 +457,14 @@ Abstract:
 // 
 //         N.B. See also: --TargetNumberOfSolutions, --FixedAttempts.
 // 
+//     --UseKeyDeltaPreFilter
+//
+//         With --FindBestGraph on sorted 32-bit keys, use the most frequent
+//         adjacent key differences to screen MultiplyShiftR or MultiplyShiftRX
+//         multipliers after finding a first winner. Applies to Chm01 searches
+//         for LowestWindowedEndpointCacheLines or LowestWindowedEndpointPages.
+//         This heuristic can skip good candidates. It is off by default.
+//
 //     --SkipMemoryCoverageInFirstGraphWinsMode
 // 
 //         Skips calculating memory coverage information when in "first graph wins"
@@ -992,8 +1000,9 @@ Abstract:
 //             HighestGpuSectorRank
 //             LowestGpuSectorRank
 //
-//         The following endpoint-locality predicates apply to Chm01 without
-//         --KeysSubset (and require --HashAllKeysFirst when --GraphImpl=1 or 2):
+//         The following Chm01 predicates score both endpoint reads for each
+//         key in --KeysSubset, or all keys if omitted. GraphImpl 1 and 2
+//         require --HashAllKeysFirst.
 //
 //             LowestNumberOfEndpointUsedCacheLines
 //             HighestNumberOfEndpointUsedCacheLines
@@ -1009,6 +1018,23 @@ Abstract:
 //
 //             HighestHardwareLocalityScore
 //             LowestHardwareLocalityScore
+//
+//             LowestWindowedEndpointPages
+//             HighestWindowedEndpointPages
+//
+//             HighestEndpointReadConcentration
+//             LowestEndpointReadConcentration
+//
+//             LowestSimulatedDtlbMisses
+//             HighestSimulatedDtlbMisses
+//
+//         WindowedEndpointPages counts mean distinct table pages per
+//         half-overlapping window of up to 256 keys. EndpointReadConcentration
+//         sums squared read counts per 64-byte line. SimulatedDtlbMisses
+//         counts page misses in a fully associative LRU model on a second
+//         pass after warmup. The two page-based predicates use the effective
+//         table page size. Their Lowest variants break ties by preferring
+//         fewer distinct cache lines per window.
 //
 //         The following predicates must be used in conjunction with --KeysSubset
 //         (only applies to PerfectHashCreate.exe):
@@ -1037,6 +1063,13 @@ Abstract:
 //             HighestNumberOfPagesUsedByKeysSubset
 //             LowestNumberOfPagesUsedByKeysSubset
 // 
+//     --BestCoverageDtlbEntries=N
+//
+//         Set the simulated data TLB capacity to 16 through 256 entries
+//         (default 64). When the table or maximum probe footprint fits,
+//         both miss objectives reach zero on the first solution. Use
+//         --FixedAttempts to continue comparing ties.
+//
 //     --MaxNumberOfEqualBestGraphs=N
 // 
 //         Where N is a positive integer, and represents the number of times an
@@ -1113,10 +1146,11 @@ Abstract:
 //         least in the venerable sys32 set) will eventually yield tables with
 //         a Rank of 0.5 or greater within a few seconds to a few minutes.
 // 
-//     --KeysSubset=N,N+1[,N+2,N+3,...] (e.g. --KeysSubset=10,50,123,600,670)
+//     --KeysSubset=N[,N+1,...] (e.g. --KeysSubset=10,50,123,600,670)
 // 
-//         Supplies a comma-separated list of keys in ascending key-value order.
-//         Must contain two or more elements.
+//         Supply one or more distinct keys in ascending order. Endpoint
+//         predicates score these probes in order, including keys absent
+//         from the input. Construction still uses the entire key set.
 // 
 //         N.B. Only applies to PerfectHashCreate.exe.
 // 

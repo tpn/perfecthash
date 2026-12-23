@@ -484,6 +484,9 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
     ULONG NumberOfEndpointEmptyCacheLines;
     DOUBLE WindowedEndpointCacheLines;
     DOUBLE HardwareLocalityScore;
+    DOUBLE WindowedEndpointPages;
+    ULONGLONG EndpointReadConcentration;
+    ULONGLONG SimulatedDtlbMisses;
 
 } ASSIGNED_MEMORY_COVERAGE;
 typedef ASSIGNED_MEMORY_COVERAGE *PASSIGNED_MEMORY_COVERAGE;
@@ -846,6 +849,9 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
     ULONG NumberOfEndpointEmptyCacheLines;
     DOUBLE WindowedEndpointCacheLines;
     DOUBLE HardwareLocalityScore;
+    DOUBLE WindowedEndpointPages;
+    ULONGLONG EndpointReadConcentration;
+    ULONGLONG SimulatedDtlbMisses;
 
 } ASSIGNED16_MEMORY_COVERAGE;
 typedef ASSIGNED16_MEMORY_COVERAGE *PASSIGNED16_MEMORY_COVERAGE;
@@ -1308,10 +1314,12 @@ typedef struct _GRAPH_INFO {
     GRAPH_DIMENSIONS Dimensions;
 
     //
-    // Pad out to an 8 byte boundary.
+    // Page geometry and sorted input statistics shared by all workers.
     //
 
-    ULONG Padding2;
+    ULONG EndpointPageShift;
+    ULONG KeyDeltas[4];
+    ULONG KeyDeltaCounts[4];
 
     //
     // Pointer to the owning context.
@@ -2299,6 +2307,9 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     // Preallocated per-graph scratch buffer for Chm01 endpoint scoring.
     PVOID EndpointLocalityScratch;
     SIZE_T EndpointLocalityScratchSizeInBytes;
+    PULONG EndpointSubsetEdges;
+    ULONG DistinctSubsetEdges;
+    ULONG MaximumDistinctProbes;
 
 #ifdef PH_HAS_ARM64_NEON
     //
@@ -2320,9 +2331,9 @@ C_ASSERT(FIELD_OFFSET(GRAPH, Bank1Vertices) ==
          FIELD_OFFSET(GRAPH, EdgeMask) + 3 * sizeof(ULONG));
 #if defined(PH_LINUX) && defined(__x86_64__) && defined(__GLIBC__)
 #ifdef PH_USE_CUDA
-C_ASSERT(sizeof(GRAPH) == 1576);
+C_ASSERT(sizeof(GRAPH) == 1616);
 #else
-C_ASSERT(sizeof(GRAPH) == 1296);
+C_ASSERT(sizeof(GRAPH) == 1336);
 #endif
 #endif
 
@@ -2542,6 +2553,10 @@ extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE_FOR_KEYS_SUBSET
     GraphCalculateAssignedMemoryCoverageForKeysSubset;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved16;
+VOID
+GraphCompleteEndpointPageCoverage(
+    _Inout_ PGRAPH Graph
+    );
 PGRAPH
 GraphGetReplacementForNewBest(
     _In_ PGRAPH Graph,

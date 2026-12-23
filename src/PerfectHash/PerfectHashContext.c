@@ -1653,6 +1653,7 @@ Return Value:
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
     Context->BestCoverageType = BestCoverageTypeNullId;
+    Context->BestCoverageDtlbEntries = DEFAULT_BEST_COVERAGE_DTLB_ENTRIES;
     Context->BestCoverageAttempts = 0;
     Context->BestCoverageTargetValue.AsULongLong = 0;
     Context->MaxNumberOfEqualBestGraphs = 0;

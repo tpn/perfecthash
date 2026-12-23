@@ -1109,6 +1109,7 @@ FinishedSolution:
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
 
         ASSERT(Graph != NULL);
+        GraphCompleteEndpointPageCoverage(Graph);
 
         if (IsUsingAssigned16(Graph)) {
             Table->State.CoverageUsesAssigned16 = TRUE;

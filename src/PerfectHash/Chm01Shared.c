@@ -15,6 +15,7 @@ Abstract:
 #include "stdafx.h"
 #include "Chm01.h"
 #include "Chm01Private.h"
+#include "GraphKeyDelta.h"
 #include <float.h>
 
 //
@@ -431,6 +432,13 @@ Return Value:
 
     NumberOfKeys = Table->Keys->NumberOfKeys.LowPart;
 
+    if (TableCreateFlags.UseKeyDeltaPreFilter) {
+        Result = GraphInitializeKeyDeltas(Table, Info);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
+
     //
     // FastRange uses one edge per key.  Other modes round the edge count
     // up to a power of two.
@@ -836,6 +844,14 @@ Return Value:
             0ULL
     );
 
+    //
+    // Capture the system allocation granularity.  This is used to align the
+    // backing memory maps used for the table array.
+    //
+
+    GetSystemInfo(&SystemInfo);
+    Info->AllocationGranularity = SystemInfo.dwAllocationGranularity;
+
     Info->EndpointLocalityScratchSizeInBytes = (
         (FindBestMemoryCoverage(Context) &&
          DoesBestCoverageTypeRequireHostVertexPairs(Context->BestCoverageType))
@@ -846,6 +862,36 @@ Return Value:
               )
             : 0ULL
     );
+
+    if (Info->EndpointLocalityScratchSizeInBytes) {
+        ULONG Shift;
+
+        //
+        // Model the intended output mapping.  The table allocation may
+        // happen only after the winning graph has been selected.
+        //
+
+        if (TableCreateFlags.TryLargePagesForTableData ||
+            Table->Flags.TableDataUsesLargePages) {
+            Shift = LARGE_PAGE_SHIFT;
+        } else {
+            for (Shift = 12; Shift <= 16; Shift++) {
+                if ((1u << Shift) == SystemInfo.dwPageSize) {
+                    break;
+                }
+            }
+            if (Shift > 16) {
+                Shift = PAGE_SHIFT;
+            }
+        }
+        Info->EndpointPageShift = Shift;
+        if (Context->KeysSubset) {
+            Info->EndpointLocalityScratchSizeInBytes += ALIGN_UP(
+                (ULONGLONG)Context->KeysSubset->NumberOfValues * sizeof(ULONG),
+                YMMWORD_ALIGNMENT
+            );
+        }
+    }
 
     //
     // Array sizes for the number of assigned per page, large page and cache
@@ -985,14 +1031,6 @@ Return Value:
     Info->IndexBitmapBufferSizeInBytes = (
         IndexBitmapBufferSizeInBytes.QuadPart
     );
-
-    //
-    // Capture the system allocation granularity.  This is used to align the
-    // backing memory maps used for the table array.
-    //
-
-    GetSystemInfo(&SystemInfo);
-    Info->AllocationGranularity = SystemInfo.dwAllocationGranularity;
 
     //
     // Copy the dimensions over.
@@ -1172,7 +1210,11 @@ Return Value:
         NumberOfVertices.QuadPart
     );
 
-    CopyInline(&GraphInfoOnDisk->Dimensions, Dim, sizeof(*Dim));
+    //
+    // Dimensions has ULONG alignment. CopyInline assumes DWORD64 alignment.
+    //
+
+    GraphInfoOnDisk->Dimensions = *Dim;
 
     //
     // Capture ratios.
