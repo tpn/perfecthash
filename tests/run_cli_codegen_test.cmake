@@ -228,7 +228,7 @@ if(DEFINED TEST_KEY_MODE)
         list(APPEND flags_list "--DisableImplicitKeyDownsizing")
       endif()
       execute_process(
-        COMMAND "${test_exe_native}" "${full_keys}" "${test_output_native}"
+        COMMAND ${emu_cmd} "${test_exe_native}" "${full_keys}" "${test_output_native}"
                 ${args_list} ${flags_list}
         COMMAND_ERROR_IS_FATAL ANY
       )
