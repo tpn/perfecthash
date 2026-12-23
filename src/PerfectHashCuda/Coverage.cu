@@ -14,6 +14,7 @@ Abstract:
 
 --*/
 
+#include <cub/block/block_radix_sort.cuh>
 #include <cuda.h>
 #include <cuda_runtime.h>
 #include <curand_kernel.h>
@@ -171,6 +172,195 @@ StoreCoverage(
 }
 
 //
+// Evaluate the weighted score on the host, in CPU set order. A parallel
+// floating-point reduction would change ties. Only the active bins are
+// transferred and only for a hardware score or complete record.
+//
+
+template<typename CoverageType>
+static
+void
+StoreEndpointCoverage(
+    _Inout_ CoverageType *Coverage,
+    _In_ const ENDPOINT_SUMMARY &Summary,
+    _In_ uint32_t Count,
+    _In_ uint32_t Lines,
+    _In_ uint32_t Windows,
+    _In_reads_(Active) const uint32_t *Sets,
+    _In_ uint32_t Active
+    )
+{
+    const uint32_t Base = Lines / PH_ENDPOINT_L2_NUM_SETS;
+    const uint32_t Extra = Lines % PH_ENDPOINT_L2_NUM_SETS;
+    const double Accesses = 2.0 * Count;
+    const double Inverse = 1.0 / Lines;
+    const double Mean = (double)Summary.WindowLines / Windows;
+    const double Reuse = 2.0 * min(Count, PH_ENDPOINT_WINDOW_MAX_KEYS) - Mean;
+    double ChiSquare = 0.0;
+    double Penalty;
+    uint32_t Index;
+
+    Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine = Summary.SameLine;
+    Coverage->NumberOfKeysWithVerticesMappingToSamePage = Summary.SamePage;
+    Coverage->NumberOfKeysWithVerticesMappingToSameLargePage =
+        Summary.SameLargePage;
+    Coverage->NumberOfEndpointUsedCacheLines = Summary.UsedLines;
+    Coverage->NumberOfEndpointEmptyCacheLines = Lines - Summary.UsedLines;
+    Coverage->WindowedEndpointCacheLines = Mean;
+    Coverage->WindowedEndpointPages = (double)Summary.WindowPages / Windows;
+    Coverage->EndpointReadConcentration = Summary.Concentration;
+    Coverage->SimulatedDtlbMisses = Summary.Misses;
+    if (!Active) {
+        return;
+    }
+    for (Index = 0; Index < Active; Index++) {
+        const double Expected = Accesses * (Base + (Index < Extra)) * Inverse;
+        const double Diff = Sets[Index] - Expected;
+
+        ChiSquare += (Diff * Diff) / Expected;
+    }
+    ChiSquare /= Active;
+    Penalty = ChiSquare > PH_ENDPOINT_L2_CHISQ_THRESHOLD ?
+              PH_ENDPOINT_L2_CHISQ_PENALTY_WEIGHT *
+              (ChiSquare - PH_ENDPOINT_L2_CHISQ_THRESHOLD) : 0.0;
+    Coverage->HardwareLocalityScore =
+        PH_ENDPOINT_SCORE_SAME_LINE_WEIGHT * Summary.SameLine +
+        PH_ENDPOINT_SCORE_WINDOW_REUSE_WEIGHT * Reuse +
+        PH_ENDPOINT_SCORE_EMPTY_LINE_WEIGHT * (Lines - Summary.UsedLines) -
+        Penalty;
+}
+
+static
+HRESULT
+CalculateEndpoints(
+    _Inout_ PGRAPH Graph,
+    _In_ bool Complete
+    )
+{
+    const auto *Context = Graph->Context;
+    const auto Type = Context->BestCoverageType;
+    const bool Narrow = IsUsingAssigned16(Graph);
+    const bool Emit16 = Narrow || Context->Table->State.UsingAssigned16;
+    const uint32_t Shift = Emit16 ? ASSIGNED16_SHIFT : ASSIGNED_SHIFT;
+    const uint32_t Count = Context->KeysSubset ?
+                           Context->KeysSubset->NumberOfValues :
+                           Graph->NumberOfKeys;
+    const uint32_t Lines = (uint32_t)BYTES_TO_CACHE_LINES(
+        (uint64_t)Graph->NumberOfVertices << Shift
+    );
+    const uint32_t PageShift = Graph->Info->EndpointPageShift;
+    const uint32_t Size = min(Count, PH_ENDPOINT_WINDOW_MAX_KEYS);
+    const uint32_t Step = max(1u, Size >> 1);
+    const uint32_t Windows = 1 + (Count - Size + Step - 1) / Step;
+    const uint32_t Entries = Context->BestCoverageDtlbEntries ?
+        Context->BestCoverageDtlbEntries : DEFAULT_BEST_COVERAGE_DTLB_ENTRIES;
+    const bool Dtlb = Type == BestCoverageTypeLowestSimulatedDtlbMissesId ||
+                      Type == BestCoverageTypeHighestSimulatedDtlbMissesId;
+    const bool Window = (
+        Type == BestCoverageTypeLowestWindowedEndpointPagesId ||
+        Type == BestCoverageTypeHighestWindowedEndpointPagesId ||
+        Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId ||
+        Type == BestCoverageTypeHighestWindowedEndpointCacheLinesId
+    );
+    const bool Score = Complete ||
+                       Type == BestCoverageTypeLowestHardwareLocalityScoreId ||
+                       Type == BestCoverageTypeHighestHardwareLocalityScoreId;
+    const bool Histogram = Complete || (!Window && !Dtlb);
+    const uint32_t Active = min(Lines, PH_ENDPOINT_L2_NUM_SETS);
+    const size_t Header = sizeof(ENDPOINT_SUMMARY);
+    const size_t Transfer = Header + (Score ? Active * sizeof(uint32_t) : 0);
+    const size_t Bytes = Transfer +
+                         (Histogram ? (size_t)Lines * sizeof(uint32_t) : 0);
+    const size_t Capacity = CU_COVERAGE_SCRATCH_BYTES(Graph->Info);
+    const size_t Frontier = (size_t)Graph->NumberOfVertices * sizeof(uint32_t);
+    const size_t Offset = Bytes <= Frontier ? 0 : 2 * Frontier;
+    cudaStream_t Stream = (cudaStream_t)Graph->CuSolveContext->Stream;
+    ENDPOINT_STREAM Input;
+    ENDPOINT_SUMMARY *Device;
+    uint32_t *Sets;
+    uint32_t *Hits;
+    struct {
+        ENDPOINT_SUMMARY Summary;
+        uint32_t Sets[PH_ENDPOINT_L2_NUM_SETS];
+    } Host;
+
+    //
+    // Reverse assignment can still consume neighbors in frontier B.
+    // Use only frontier A or the padding after *both* frontiers on
+    // tiny graphs. The persistent subset map starts at Capacity.
+    //
+
+    if (!Graph->CuVertexLocks || !Graph->CuDeviceVertexPairs ||
+        !Count || !Lines || PageShift < CACHE_LINE_SHIFT ||
+        Offset > Capacity || Bytes > Capacity - Offset ||
+        (Context->KeysSubset && !Graph->EndpointSubsetEdges)) {
+        return E_UNEXPECTED;
+    }
+    Device = (ENDPOINT_SUMMARY *)((uint8_t *)Graph->CuVertexLocks + Offset);
+    Sets = Score ? (uint32_t *)(Device + 1) : nullptr;
+    Hits = (uint32_t *)((uint8_t *)Device + Transfer);
+    Input.Pairs = Graph->CuDeviceVertexPairs;
+    Input.Narrow = Narrow;
+    Input.Indices = Graph->EndpointSubsetEdges;
+    if (Graph->EndpointLocalityScratch) {
+        Input.Pairs = Graph->EndpointSubsetEdges;
+        Input.Narrow = false;
+        Input.Indices = nullptr;
+    }
+    Input.Count = Count;
+    Input.LineShift = CACHE_LINE_SHIFT - Shift;
+    Input.PageShift = PageShift - Shift;
+    if (cudaMemsetAsync(Device, 0, Bytes, Stream) != cudaSuccess) {
+        return PH_E_CUDA_ERROR;
+    }
+    if (Histogram) {
+        GraphCuEndpointHitsKernel<<<(Count + 255) / 256, 256, 0, Stream>>>(
+            Input, Hits, Device
+        );
+        if (cudaGetLastError() != cudaSuccess) {
+            return PH_E_CUDA_ERROR;
+        }
+        GraphCuEndpointFoldKernel<<<(Lines + 255) / 256, 256, 0, Stream>>>(
+            Hits, Lines, Sets, Device
+        );
+        if (cudaGetLastError() != cudaSuccess) {
+            return PH_E_CUDA_ERROR;
+        }
+    }
+    if (Window || Dtlb || Score) {
+        GraphCuEndpointWindowsKernel
+            <<<Windows, PH_ENDPOINT_WINDOW_MAX_KEYS, 0, Stream>>>(
+                Input, Size, Step, Device
+            );
+        if (cudaGetLastError() != cudaSuccess) {
+            return PH_E_CUDA_ERROR;
+        }
+    }
+    if ((Complete || Dtlb) &&
+        ((Graph->NumberOfVertices - 1) >> Input.PageShift) >= Entries) {
+        GraphCuEndpointDtlbKernel<<<1, 32, 0, Stream>>>(Input, Entries, Device);
+        if (cudaGetLastError() != cudaSuccess) {
+            return PH_E_CUDA_ERROR;
+        }
+    }
+    if (cudaMemcpyAsync(&Host, Device, Transfer,
+                        cudaMemcpyDeviceToHost, Stream) != cudaSuccess ||
+        cudaStreamSynchronize(Stream) != cudaSuccess) {
+        return PH_E_CUDA_ERROR;
+    }
+    if (Narrow) {
+        StoreEndpointCoverage(&Graph->Assigned16MemoryCoverage, Host.Summary,
+                              Count, Lines, Windows, Host.Sets,
+                              Score ? Active : 0);
+    } else {
+        StoreEndpointCoverage(&Graph->AssignedMemoryCoverage, Host.Summary,
+                              Count, Lines, Windows, Host.Sets,
+                              Score ? Active : 0);
+    }
+    return S_OK;
+}
+
+//
 // The peeling frontiers are dead after assignment. Reuse the allocation
 // for counts until reset. In FindBestGraph the spare owns the pair's
 // immutable edge map. Each graph still owns its own coverage results.
@@ -209,6 +399,12 @@ GraphCuAssignedCoverageV3(
     uint8_t *Pages;
     uint8_t *Lines;
     size_t MapOffset = Capacity;
+
+    if (Operation == CuCoverageScoreEndpoints ||
+        Operation == CuCoverageCompleteEndpoints) {
+        return CalculateEndpoints(Graph,
+                                  Operation == CuCoverageCompleteEndpoints);
+    }
 
     if (Subset) {
         const KEYS_SUBSET *Keys = Graph->Context->KeysSubset;

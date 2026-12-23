@@ -2569,10 +2569,8 @@ TestEndpointLocalityCoverageAndSkew(
     }
 
     //
-    // 7. Verify validation rejections (malformed subset, Chm02 returning
-    //    PH_E_NOT_IMPLEMENTED, GraphImpl=1 without
-    //    HashAllKeysFirst) and verify rejected double target state does not
-    //    contaminate a subsequent integer retry after Reset or direct retry.
+    // 7. Validate endpoint inputs on both algorithms. A rejected double
+    //    target must not contaminate an integer retry with or without Reset.
     //
 
     Result = PerfectHashDllGetClassObject(&CLSID_PERFECT_HASH,
@@ -2658,7 +2656,7 @@ TestEndpointLocalityCoverageAndSkew(
     }
 
     //
-    // SameCacheLine must also reject a NULL array, Chm02, and
+    // SameCacheLine must also reject a NULL array and
     // GraphImpl=1 without HashAllKeysFirst.
     //
 
@@ -2689,10 +2687,11 @@ TestEndpointLocalityCoverageAndSkew(
         return 101;
     }
 
-    ValCreate.NumberOfElements = 2u;
+    ValParams[2].Id = TableCreateParameterCuConcurrencyId;
+    ValParams[2].AsULong = 1;
     ValTable.AlgorithmId = PerfectHashChm02AlgorithmId;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
-    if (Result != PH_E_NOT_IMPLEMENTED ||
+    if (Result != S_OK ||
         RealContext->BestCoverageDtlbEntries != 64u) {
         RealContext->Table = NULL;
         RealContext->Vtbl->Release(RealContext);

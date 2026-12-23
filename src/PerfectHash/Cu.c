@@ -248,6 +248,60 @@ VerifyMemoryCoverage16Invariants(
     _In_ PASSIGNED16_MEMORY_COVERAGE Coverage
     );
 
+_Use_decl_annotations_
+HRESULT
+GraphCuScoreEndpoints(
+    PGRAPH Graph,
+    CU_COVERAGE_OPERATION Operation
+    )
+{
+    PCU Cu = Graph->Context->Cu;
+    PPERFECT_HASH_TABLE Table = Graph->Context->Table;
+    PKEYS_SUBSET Subset = Graph->Context->KeysSubset;
+    PVERTEX_PAIR Pairs = (PVERTEX_PAIR)Graph->EndpointLocalityScratch;
+    ULONG Index;
+    CU_RESULT Result;
+
+    //
+    // A subset containing foreign keys requires hashing the probe stream
+    // with the current seeds. No graph data leaves the device.
+    //
+
+    if (Pairs) {
+        for (Index = 0; Index < Subset->NumberOfValues; Index++) {
+            ULONG Key = Subset->Values[Index];
+
+            if (IsUsingAssigned16(Graph)) {
+                VERTEX16_PAIR Pair;
+
+                Pair.AsULong = PhChm01HashPair16(Table,
+                                                 Key,
+                                                 &Graph->FirstSeed,
+                                                 (USHORT)Table->HashMask);
+                Pairs[Index].Vertex1 = Pair.Vertex1;
+                Pairs[Index].Vertex2 = Pair.Vertex2;
+            } else {
+                Pairs[Index].AsULongLong = PhChm01HashPair32(
+                    Table,
+                    Key,
+                    &Graph->FirstSeed,
+                    Table->HashMask
+                );
+            }
+        }
+        Result = Cu->MemcpyHtoDAsync(
+            (CU_DEVICE_POINTER)Graph->EndpointSubsetEdges,
+            Pairs,
+            (SIZE_T)Subset->NumberOfValues * sizeof(*Pairs),
+            Graph->CuSolveContext->Stream
+        );
+        if (CU_FAILED(Result)) {
+            return PH_E_CUDA_DRIVER_API_CALL_FAILED;
+        }
+    }
+    return Cu->AssignedCoverage(Graph, Operation);
+}
+
 //
 // GraphSolve's coverage callbacks cannot report failure.  The CUDA work
 // runs in Assign, where failures can be returned.  Here the fixed-size

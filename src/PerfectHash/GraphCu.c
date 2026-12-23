@@ -286,6 +286,11 @@ ReleaseGraphCuHostArrays(
         }
     }
 
+    if (Allocator && Graph->EndpointLocalityScratch) {
+        Allocator->Vtbl->FreePointer(Allocator,
+                                     &Graph->EndpointLocalityScratch);
+    }
+    Graph->EndpointSubsetEdges = NULL;
     Graph->Vertices3 = NULL;
     Graph->VertexPairs = NULL;
     Graph->Flags.IsInfoLoaded = FALSE;
@@ -649,6 +654,89 @@ GraphCuVertexBytes(
     );
 }
 
+//
+// Keep the probe order, including duplicates. The immutable edge map lives
+// beyond both peeling frontiers. A probe absent from the table has no edge.
+// For that case stage the probe pairs with the current seeds on each draw.
+// The registration bounds need the same distinct counts in either case.
+//
+
+static
+HRESULT
+GraphCuPrepareEndpointSubset(
+    _Inout_ PGRAPH Graph
+    )
+{
+    PALLOCATOR Allocator = Graph->Allocator;
+    PKEYS_SUBSET Subset = Graph->Context->KeysSubset;
+    PCU Cu = Graph->Context->Cu;
+    ULONG Count = Subset->NumberOfValues;
+    PULONG Keys = (PULONG)Graph->HostKeys;
+    ULONG Index;
+    ULONG Low;
+    ULONG High;
+    ULONG Middle;
+    ULONG Key;
+    ULONG Bit;
+    PULONG Map;
+    PULONG Seen;
+    CU_RESULT Result;
+    BOOLEAN Missing = FALSE;
+    SIZE_T Words = ((SIZE_T)Graph->NumberOfKeys + 31) / 32;
+
+    Words = max(Words, (SIZE_T)Count) + Count;
+    Map = Allocator->Vtbl->Calloc(Allocator, Words, sizeof(ULONG));
+    if (!Map) {
+        return E_OUTOFMEMORY;
+    }
+    Seen = Map + Count;
+    for (Index = 0; Index < Count; Index++) {
+        Key = Subset->Values[Index];
+        Low = 0;
+        High = Graph->NumberOfKeys;
+        while (Low < High) {
+            Middle = Low + ((High - Low) >> 1);
+            if (Keys[Middle] < Key) {
+                Low = Middle + 1;
+            } else {
+                High = Middle;
+            }
+        }
+        if (Low < Graph->NumberOfKeys && Keys[Low] == Key) {
+            Map[Index] = Low;
+            Bit = 1u << (Low & 31u);
+            if (!(Seen[Low >> 5] & Bit)) {
+                Seen[Low >> 5] |= Bit;
+                Graph->DistinctSubsetEdges++;
+                Graph->MaximumDistinctProbes++;
+            }
+        } else {
+            Missing = TRUE;
+            if (!Index || Key != Subset->Values[Index - 1]) {
+                Graph->MaximumDistinctProbes++;
+            }
+        }
+    }
+
+    Graph->EndpointSubsetEdges = (PULONG)(
+        (PBYTE)Graph->CuVertexLocks + CU_COVERAGE_SCRATCH_BYTES(Graph->Info)
+    );
+    if (Missing) {
+        Graph->EndpointLocalityScratch = Map;
+        return S_OK;
+    }
+
+    Result = Cu->MemcpyHtoDAsync((CU_DEVICE_POINTER)Graph->EndpointSubsetEdges,
+                                 Map,
+                                 (SIZE_T)Count * sizeof(ULONG),
+                                 Graph->CuSolveContext->Stream);
+    if (CU_SUCCEEDED(Result)) {
+        Result = Cu->StreamSynchronize(Graph->CuSolveContext->Stream);
+    }
+    Allocator->Vtbl->FreePointer(Allocator, PPV(&Map));
+    return CU_FAILED(Result) ? PH_E_CUDA_DRIVER_API_CALL_FAILED : S_OK;
+}
+
 GRAPH_LOAD_INFO GraphCuLoadInfo;
 
 _Use_decl_annotations_
@@ -690,6 +778,7 @@ Return Value:
     HRESULT Result;
     PVOID Allocation;
     BOOLEAN WantAssigned16;
+    ULONGLONG ScratchBytes;
     CU_RESULT CuResult;
     PGRAPH SpareGraph = NULL;
     PGRAPH DeviceGraph;
@@ -941,7 +1030,29 @@ Return Value:
     ALLOC_DEVICE_BYTES(CuDeviceVertices3, GraphCuVertexBytes(Info));
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceVertexPairs, VertexPairs);
     ALLOC_PURE_DEVICE_ARRAY(PeeledVertices, PeeledVertices);
-    ALLOC_DEVICE_BYTES(CuVertexLocks, CU_COVERAGE_SCRATCH_BYTES(Info));
+    ScratchBytes = CU_COVERAGE_SCRATCH_BYTES(Info);
+    if (Graph->EndpointLocalityScratch) {
+        Allocator->Vtbl->FreePointer(Allocator,
+                                     &Graph->EndpointLocalityScratch);
+    }
+    Graph->EndpointSubsetEdges = NULL;
+    Graph->DistinctSubsetEdges = 0;
+    Graph->MaximumDistinctProbes = 0;
+    if (Info->EndpointLocalityScratchSizeInBytes && Context->KeysSubset) {
+        ScratchBytes += (ULONGLONG)Context->KeysSubset->NumberOfValues *
+                        sizeof(VERTEX_PAIR);
+    }
+    if (ScratchBytes > SIZE_MAX) {
+        Result = E_OUTOFMEMORY;
+        goto Error;
+    }
+    ALLOC_DEVICE_BYTES(CuVertexLocks, ScratchBytes);
+    if (Info->EndpointLocalityScratchSizeInBytes && Context->KeysSubset) {
+        Result = GraphCuPrepareEndpointSubset(Graph);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
     ALLOC_PURE_DEVICE_ARRAY(CuEdgeLocks, CuEdgeLocks);
 
 #undef ALLOC_DEVICE_BYTES
@@ -1552,14 +1663,14 @@ PrepareChm02Candidates(
     }
 
     //
-    // Widen only after sustained failures at this size. A full 64-row
-    // replacement uses at most 16 MiB of vertex scratch per device.
-    // Keep the original ramp, budgets and device order. Older CUDA
-    // libraries continue to receive only V1 packets.
+    // Widen long searches at this size. Ranked searches keep their
+    // paired Philox subsequences and consume solutions in attempt order.
+    // A full 64-row replacement uses at most 16 MiB per device.
     //
 
     if (First > PH_CU_WIDEN_AFTER_ATTEMPTS && Runtime->LaunchWideBatch &&
-        FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) &&
+        (FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) ||
+         FindBestMemoryCoverage(Context)) &&
         IsGraphFastRange(Graph) &&
         Graph->NumberOfVertices <= PH_CU_MAX_WIDE_VERTICES) {
         Width = PH_CU_MAX_WIDE_CANDIDATES;
@@ -2897,6 +3008,13 @@ GraphCuAssign(
                                  Start,
                                  End,
                                  &Graph->CuAssignElapsedMicroseconds);
+
+    if (Graph->Info->EndpointLocalityScratchSizeInBytes) {
+        Result = GraphCuScoreEndpoints(Graph, CuCoverageCompleteEndpoints);
+        if (FAILED(Result)) {
+            return Result;
+        }
+    }
 
     if (USES_CU_COVERAGE(Graph)) {
         Result = Cu->AssignedCoverage(Graph, CuCoverageCalculate);

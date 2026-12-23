@@ -323,8 +323,16 @@ MaterializeChm02Winner(
         if (Chm02NeedsHostAssigned(Graph) != (Graph->Assigned != NULL)) {
             return PH_E_INVARIANT_CHECK_FAILED;
         }
-    } else if (Retain && !Graph->Assigned) {
-        return PH_E_INVARIANT_CHECK_FAILED;
+    } else {
+        if (Retain && !Graph->Assigned) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+        //
+        // A CPU worker in a mixed pool defers the unranked page metrics
+        // until selection, just as in a standalone Chm01 search.
+        //
+
+        GraphCompleteEndpointPageCoverage(Graph);
     }
 
     if (Retain) {

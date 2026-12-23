@@ -65,21 +65,30 @@ experiment was the thirteenth improvement, at attempt 1,648,720. This
 fixture keeps the key count and line width while changing the keys,
 graph size and search stream. Compare scores within each experiment.
 
-## Endpoint-true CPU cache-locality objectives
+## Scoring lookup addresses on Chm01 and Chm02
 
-Because nonzero-assignment objectives (`HighestScore`, `HighestRank`,
-`HighestNumberOfEmptyCacheLines`) ignore zero-valued tree roots that
-`Assigned[v1] + Assigned[v2]` still reads at lookup time—and vary under
-BFS root selection or bipartite $+t/-t$ assignment shifts that leave every
-memory address unchanged—`Chm01` also provides endpoint-true
-`--BestCoverageType` predicates evaluated directly over host `VertexPairs`
-(modeling 64-byte cache lines at the runtime `Assigned` element width [16-bit
-or 32-bit] relative to a 64-byte-aligned table base—generated C and C++ source
-emissions may use narrower downsized integer types). Supply `--KeysSubset`
-to restrict scoring to the selected probes. Graph implementations 1 and 2
-require `--HashAllKeysFirst`. These objectives remain unavailable on `Chm02`.
-The [CPU locality guide](guide/cache-locality.qmd) covers page windows,
-simulated DTLB misses and endpoint read concentration.
+Every lookup reads two endpoints, even when a tree root stores zero.
+Changing the root can change an assignment score while the lookup addresses
+stay fixed. Both algorithms can rank graphs by these addresses with
+`--FindBestGraph`. Use the emitted table width when interpreting the
+metrics. A solver with 32-bit vertex pairs can emit a 16-bit table.
+The model assumes a cache-line-aligned table and 64-byte lines.
+
+For example, run the following with the keys from the example above and
+an existing output directory.
+
+```sh
+PerfectHashCreate Sequential31016.keys output Chm02 MultiplyShiftR And 1 \
+    --CuConcurrency=1 --UseFastRange --NoFileIo --FindBestGraph \
+    --BestCoverageType=LowestWindowedEndpointCacheLines \
+    --Rng=Philox43210 --RngSeed=11 --FixedAttempts=4096
+```
+
+Supply `--KeysSubset` to score a probe stream while still solving and
+verifying the full table. Chm02 maps probes to device edges once per graph
+load and keeps their order and multiplicity. If any probe is absent, the
+host hashes the probe stream with each candidate's seeds and uploads the
+pairs. Chm01 graph implementations 1 and 2 require `--HashAllKeysFirst`.
 
 - `LowestNumberOfEndpointUsedCacheLines` / `HighestNumberOfEndpointEmptyCacheLines`:
   minimizes distinct 64-byte cache lines touched across all `{v1(x), v2(x)}`
@@ -100,3 +109,36 @@ simulated DTLB misses and endpoint read concentration.
   sliding-window line reuse, and endpoint empty lines with an L2 set-access
   $\chi^2$ imbalance penalty to avoid half-cache set pile-ups on skewed
   workloads.
+- `LowestWindowedEndpointPages` counts distinct pages over the same
+  windows using the requested output page size.
+- `HighestEndpointReadConcentration` maximizes the sum of squared read
+  counts per cache line. A pair on one line contributes two reads.
+- `LowestSimulatedDtlbMisses` minimizes misses during the second traversal
+  of the probe stream through a fully associative LRU cache. Set
+  `--BestCoverageDtlbEntries` to a capacity from 16 to 256 (default 64).
+
+See the [locality guide](guide/cache-locality.qmd) for the opposite
+comparisons, line-window tie breaks and the limits of these models.
+
+## What runs on the GPU
+
+After peeling, Chm02 scores the selected predicate from device vertex
+pairs. One block sorts up to 512 line indices per window. The same sort
+gives distinct line and page counts. A single warp maintains the ordered
+DTLB model when the table exceeds its capacity. For the hardware score,
+the host evaluates the floating-point penalty in set order from at most
+2,048 counters. The solver transfers summaries during ranking and runs
+assignment and full coverage on promotions. Tracing can also require
+assignment for events.
+
+After 1,024 attempts at the same size, eligible FastRange searches with
+at most 32,768 vertices can screen up to 128 candidates per GPU per wave.
+The ordered solver can issue a full packet to each of up to eight GPUs.
+A smaller remaining budget shortens the wave. Screening keeps the paired
+Philox subsequences and the host consumes candidates in attempt order.
+A screened row counts as an attempt only when admitted by the solver.
+
+Use `--MaxAttempts` with `--TargetNumberOfSolutions` to bound a ranked
+search by attempts and solutions. A ranked `--FixedAttempts` budget takes
+precedence over the solution count. An explicit `--BestCoverageTargetValue`
+can still stop that search early.

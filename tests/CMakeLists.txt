@@ -734,6 +734,24 @@ if(PERFECTHASH_HAS_CUDA)
         set_tests_properties(perfecthash.cuda.online_solve_budget PROPERTIES
             ENVIRONMENT "PERFECT_HASH_ONLINE_MAX_CONCURRENCY=2")
 
+        add_executable(perfecthash_cuda_endpoint_coverage_test
+            CudaEndpointCoverageTest.c $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
+        target_link_libraries(perfecthash_cuda_endpoint_coverage_test PRIVATE
+            PerfectHashOnlineCoreStatic CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_endpoint_coverage_test PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_endpoint_coverage_test PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        add_dependencies(perfecthash_cuda_endpoint_coverage_test PerfectHashCuda)
+        if(UNIX)
+            set_property(TARGET perfecthash_cuda_endpoint_coverage_test APPEND
+                PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:PerfectHashCuda>")
+        endif()
+        add_test(NAME perfecthash.cuda.endpoint-coverage
+            COMMAND perfecthash_cuda_endpoint_coverage_test)
+        set_tests_properties(perfecthash.cuda.endpoint-coverage PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77 TIMEOUT 300)
+
         add_executable(perfecthash_cuda_coverage_test GraphCuCoverageTest.c)
         target_link_libraries(perfecthash_cuda_coverage_test PRIVATE
             PerfectHashOnlineCoreStatic PerfectHashCuda CUDA::cudart)

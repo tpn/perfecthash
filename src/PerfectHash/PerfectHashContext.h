@@ -1790,7 +1790,9 @@ GraphHasSolutionLimit(
 
     return (Context->TargetNumberOfSolutions &&
             (!Context->FixedAttempts || !FindBestMemoryCoverage(Context)) &&
-            GraphRetainsCpuWinner(Context));
+            (GraphRetainsCpuWinner(Context) ||
+             (Context->AlgorithmId == PerfectHashChm02AlgorithmId &&
+              FindBestMemoryCoverage(Context))));
 }
 
 #ifndef __CUDA_ARCH__

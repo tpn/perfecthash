@@ -1103,7 +1103,7 @@ Return Value:
 
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
-    } else if (!IsCuGraph(Graph) && FindBestMemoryCoverage(Context) &&
+    } else if (FindBestMemoryCoverage(Context) &&
                DoesBestCoverageTypeRequireHostVertexPairs(
                    Context->BestCoverageType
                ) && !EventEnabledGraphFoundEvent()) {
@@ -1113,8 +1113,17 @@ Return Value:
         // a subscribed event needs the assignment and full histograms.
         //
 
-        if (!GraphScoreEndpointCandidate(Graph, Context->BestCoverageType) ||
-            GraphIsStrictlyWorse(Graph)) {
+#ifdef PH_USE_CUDA
+        if (IsCuGraph(Graph)) {
+            Result = GraphCuScoreEndpoints(Graph, CuCoverageScoreEndpoints);
+            if (FAILED(Result)) {
+                return Result;
+            }
+        }
+#endif
+        if (!IsCuGraph(Graph) &&
+            (!GraphScoreEndpointCandidate(Graph, Context->BestCoverageType) ||
+             GraphIsStrictlyWorse(Graph))) {
             return PH_S_CONTINUE_GRAPH_SOLVING;
         }
         if (IsUsingAssigned16(Graph)) {

@@ -1707,7 +1707,9 @@ typedef enum _CU_COVERAGE_OPERATION {
     CuCoveragePrepare,
     CuCoverageUpload,
     CuCoverageCalculate,
-    CuCoverageCopy
+    CuCoverageCopy,
+    CuCoverageScoreEndpoints,
+    CuCoverageCompleteEndpoints
 } CU_COVERAGE_OPERATION;
 
 //
@@ -1766,6 +1768,12 @@ HRESULT
     _In_ CU_COVERAGE_OPERATION Operation
     );
 typedef PERFECT_HASH_CUDA_COVERAGE *PPERFECT_HASH_CUDA_COVERAGE;
+
+HRESULT
+GraphCuScoreEndpoints(
+    _Inout_ struct _GRAPH *Graph,
+    _In_ CU_COVERAGE_OPERATION Operation
+    );
 
 VOID
 STDAPICALLTYPE

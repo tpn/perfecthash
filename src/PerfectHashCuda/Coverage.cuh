@@ -430,3 +430,236 @@ GraphCuCoverageSubsetKernel(
         atomicMax(&Summary->MaxGpuLine, Local.MaxGpuLine);
     }
 }
+
+//
+// The solver packs narrow pairs into one word. Mixed-width tables keep
+// two words per pair but use the emitted 16-bit element width for reads.
+//
+
+typedef struct _ENDPOINT_STREAM {
+    const void *Pairs;
+    const uint32_t *Indices;
+    uint32_t Count;
+    uint32_t LineShift;
+    uint32_t PageShift;
+    bool Narrow;
+
+    __device__
+    uint2
+    Read(
+        _In_ uint32_t Index
+        ) const
+    {
+        const uint32_t Edge = Indices ? Indices[Index] : Index;
+
+        if (Narrow) {
+            const ushort2 Pair = ((const ushort2 *)Pairs)[Edge];
+
+            return make_uint2(Pair.x, Pair.y);
+        }
+        return ((const uint2 *)Pairs)[Edge];
+    }
+} ENDPOINT_STREAM;
+
+typedef struct _ENDPOINT_SUMMARY {
+    unsigned long long Concentration;
+    unsigned long long WindowLines;
+    unsigned long long WindowPages;
+    unsigned long long Misses;
+    uint32_t SameLine;
+    uint32_t SamePage;
+    uint32_t SameLargePage;
+    uint32_t UsedLines;
+} ENDPOINT_SUMMARY;
+
+__global__
+void
+GraphCuEndpointHitsKernel(
+    _In_ ENDPOINT_STREAM Input,
+    _Inout_ uint32_t *Hits,
+    _Inout_ ENDPOINT_SUMMARY *Summary
+    )
+{
+    const uint32_t Index = blockIdx.x * blockDim.x + threadIdx.x;
+    const bool Valid = Index < Input.Count;
+    uint32_t Difference = 0;
+    uint32_t Line;
+    uint32_t Page;
+    uint32_t Large;
+
+    if (Valid) {
+        const uint2 Pair = Input.Read(Index);
+        const uint32_t First = Pair.x >> Input.LineShift;
+        const uint32_t Second = Pair.y >> Input.LineShift;
+
+        atomicAdd(&Hits[First], 1u);
+        atomicAdd(&Hits[Second], 1u);
+        Difference = First ^ Second;
+    }
+
+    //
+    // Same-page metrics use the native page geometry. The window and
+    // DTLB metrics separately model the requested output mapping.
+    //
+
+    Line = __ballot_sync(~0u, Valid && !Difference);
+    Page = __ballot_sync(~0u, Valid &&
+                         !(Difference >> (PAGE_SHIFT - CACHE_LINE_SHIFT)));
+    Large = __ballot_sync(
+        ~0u, Valid && !(Difference >> (LARGE_PAGE_SHIFT - CACHE_LINE_SHIFT))
+    );
+    if ((threadIdx.x & 31u) == 0) {
+        atomicAdd(&Summary->SameLine, __popc(Line));
+        atomicAdd(&Summary->SamePage, __popc(Page));
+        atomicAdd(&Summary->SameLargePage, __popc(Large));
+    }
+}
+
+__global__
+void
+GraphCuEndpointFoldKernel(
+    _In_reads_(Lines) const uint32_t *Hits,
+    _In_ uint32_t Lines,
+    _Inout_opt_ uint32_t *Sets,
+    _Inout_ ENDPOINT_SUMMARY *Summary
+    )
+{
+    const uint32_t Line = blockIdx.x * blockDim.x + threadIdx.x;
+
+    const uint32_t Count = Line < Lines ? Hits[Line] : 0;
+    const uint32_t Used = __ballot_sync(~0u, Count != 0);
+    unsigned long long Sum = (unsigned long long)Count * Count;
+    uint32_t Delta;
+
+    if (Sets && Count) {
+        atomicAdd(&Sets[Line % PH_ENDPOINT_L2_NUM_SETS], Count);
+    }
+    for (Delta = 16; Delta; Delta >>= 1) {
+        Sum += __shfl_down_sync(~0u, Sum, Delta);
+    }
+    if (Used && !(threadIdx.x & 31u)) {
+        atomicAdd(&Summary->UsedLines, __popc(Used));
+        atomicAdd(&Summary->Concentration, Sum);
+    }
+}
+
+//
+// A sorted run of equal lines is also contained in one run of equal
+// pages. Count both kinds of boundary with one shared-memory sort.
+// Pad the short window with a sentinel beyond the largest line index.
+//
+
+__global__
+void
+GraphCuEndpointWindowsKernel(
+    _In_ ENDPOINT_STREAM Input,
+    _In_ uint32_t Size,
+    _In_ uint32_t Step,
+    _Inout_ ENDPOINT_SUMMARY *Summary
+    )
+{
+    using SORT = cub::BlockRadixSort<uint32_t, PH_ENDPOINT_WINDOW_MAX_KEYS, 2>;
+    __shared__ typename SORT::TempStorage Storage;
+    __shared__ uint32_t Last[PH_ENDPOINT_WINDOW_MAX_KEYS];
+    const uint32_t Thread = threadIdx.x;
+    const uint32_t Start = min(blockIdx.x * Step, Input.Count - Size);
+    const uint32_t Shift = Input.PageShift - Input.LineShift;
+    uint32_t Keys[2] = { UINT32_MAX, UINT32_MAX };
+    uint32_t Previous;
+    uint32_t Index;
+    uint32_t Lines = 0;
+    uint32_t Pages = 0;
+
+    if (Thread < Size) {
+        const uint2 Pair = Input.Read(Start + Thread);
+
+        Keys[0] = Pair.x >> Input.LineShift;
+        Keys[1] = Pair.y >> Input.LineShift;
+    }
+    SORT(Storage).Sort(Keys);
+    Last[Thread] = Keys[1];
+    __syncthreads();
+
+    Previous = Thread ? Last[Thread - 1] : UINT32_MAX;
+    for (Index = 0; Index < 2; Index++) {
+        const bool Valid = Keys[Index] != UINT32_MAX;
+
+        Lines += Valid && Keys[Index] != Previous;
+        Pages += Valid && (Keys[Index] >> Shift) != (Previous >> Shift);
+        Previous = Keys[Index];
+    }
+    for (Index = 16; Index; Index >>= 1) {
+        Lines += __shfl_down_sync(~0u, Lines, Index);
+        Pages += __shfl_down_sync(~0u, Pages, Index);
+    }
+    if (!(Thread & 31u)) {
+        atomicAdd(&Summary->WindowLines, (unsigned long long)Lines);
+        atomicAdd(&Summary->WindowPages, (unsigned long long)Pages);
+    }
+}
+
+//
+// One warp holds the MRU list in stripes of 32 registers. Insert at the
+// front and shift ranks through the hit (or evict the last entry on a
+// miss). The last stripe can be partial. Replay once to warm the cache.
+//
+
+__global__
+void
+GraphCuEndpointDtlbKernel(
+    _In_ ENDPOINT_STREAM Input,
+    _In_ uint32_t Capacity,
+    _Inout_ ENDPOINT_SUMMARY *Summary
+    )
+{
+    constexpr uint32_t Stripes = MAX_BEST_COVERAGE_DTLB_ENTRIES / 32;
+    const uint32_t Lane = threadIdx.x;
+    const uint32_t Earlier = (1u << Lane) - 1;
+    uint32_t Tags[Stripes];
+    uint32_t Pass;
+    uint32_t Index;
+    uint32_t Stripe;
+    uint32_t Side;
+    uint32_t Misses = 0;
+
+    for (Stripe = 0; Stripe < Stripes; Stripe++) {
+        Tags[Stripe] = UINT32_MAX;
+    }
+    for (Pass = 0; Pass < 2; Pass++) {
+        Misses = 0;
+        for (Index = 0; Index < Input.Count; Index++) {
+            const uint2 Pair = Input.Read(Index);
+
+            for (Side = 0; Side < 2; Side++) {
+                const uint32_t Page = (Side ? Pair.y : Pair.x) >>
+                                      Input.PageShift;
+                uint32_t Carry = Page;
+
+#pragma unroll
+                for (Stripe = 0; Stripe < Stripes; Stripe++) {
+                    const uint32_t Tag = Tags[Stripe];
+                    const bool Valid = Stripe * 32 + Lane < Capacity;
+                    const uint32_t Hit = __ballot_sync(
+                        ~0u, Valid && Tag == Page
+                    );
+                    const uint32_t Prior = __shfl_up_sync(~0u, Tag, 1);
+
+                    if (!(Earlier & Hit)) {
+                        Tags[Stripe] = Lane ? Prior : Carry;
+                    }
+                    if (Hit) {
+                        break;
+                    }
+                    if ((Stripe + 1) * 32 >= Capacity) {
+                        Misses++;
+                        break;
+                    }
+                    Carry = __shfl_sync(~0u, Tag, 31);
+                }
+            }
+        }
+    }
+    if (!Lane) {
+        Summary->Misses = Misses;
+    }
+}
