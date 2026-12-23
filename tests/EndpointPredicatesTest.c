@@ -59,6 +59,21 @@ typedef struct _REFERENCE_SCORE {
 // successful candidates even when the solver prunes them before Assign.
 //
 
+//
+// Classic MultiplyShiftRX maps 0x80000000 to a self-loop when both
+// multipliers are odd. The subset deltas make even draws subject to
+// filtering. A periodic bypass restricted to odd draws cannot make
+// progress toward a second solution.
+//
+
+static ENDPOINT_CASE EvenSeeds = {
+    2048, 5, 0, 0, 0, FALSE, TRUE, FALSE, TRUE
+};
+
+static ENDPOINT_CASE LargePages = {
+    777, 0, 8192, 262144, 16, FALSE, FALSE, TRUE, FALSE
+};
+
 static PENDPOINT_CASE Test;
 static PGRAPH_ADD_KEYS OriginalAddKeys;
 static ULONG PageSize;
@@ -167,16 +182,25 @@ Recount(
     ULARGE_INTEGER Pair;
 
     if (Lines > ARRAYSIZE(Hits) || 2 * Count > ARRAYSIZE(Offsets) ||
+        (Test->Subset == Test->Keys && Graph->NumberOfVertices != 64) ||
+        (Test == &LargePages &&
+         Graph->Info->EndpointPageShift != LARGE_PAGE_SHIFT) ||
         Graph->Context->BestCoverageDtlbEntries != Capacity) {
         return FALSE;
     }
     memset(Hits, 0, Lines * sizeof(ULONG));
     for (Index = 0; Index < Count; Index++) {
-        Edge = Test->Subset ? 2 * Index : Index;
+        Edge = (Test->Subset && Test->Subset != Test->Keys) ?
+               2 * Index : Index;
         if (Test->Subset == REPEATED_PROBES) {
             Edge = 0;
         }
         if (Test->ForeignKeys) {
+            //
+            // For FastRange the compact hash packs the same two
+            // vertices. Check it against the full-width hash.
+            //
+
             Pair.QuadPart = PhChm01HashPair32(Table,
                                               Subset[Index],
                                               Graph->Seeds,
@@ -325,7 +349,7 @@ ObserveSolve(
     //
 
     CheckFilter = (Test->Filter && Test->FirstBank && Solutions &&
-                   (Graph->Attempt & 3u) != 1);
+                   (Graph->Attempt & 15u) < 12u);
     if (CheckFilter) {
         BOOLEAN Odd = (Graph->Attempt & 1u) != 0;
         BOOLEAN Rotate = (Context->Table->HashFunctionId ==
@@ -347,10 +371,10 @@ ObserveSolve(
         Failed = TRUE;
     }
     if (HashCalls == PreviousCalls &&
-        (!Test->Filter || !Solutions || (Graph->Attempt & 3u) == 1)) {
+        (!Test->Filter || !Solutions || (Graph->Attempt & 15u) >= 12u)) {
         Failed = TRUE;
     }
-    if (Test->Filter &&
+    if (Test->Filter && Test != &EvenSeeds &&
         (Graph->Info->KeyDeltas[0] != 100003u ||
          Graph->Info->KeyDeltaCounts[0] != Test->Keys - 1 ||
          Graph->Info->KeyDeltaCounts[1])) {
@@ -386,7 +410,7 @@ CheckWinner(
         memcmp(BestSeeds,
                &Info->FirstSeed,
                Info->NumberOfSeeds * sizeof(ULONG)) ||
-        Info->NumberOfTableResizeEvents ||
+        Info->NumberOfTableResizeEvents != (Test == &EvenSeeds ? 5u : 0u) ||
         Info->NumberOfSolutionsFound != Solutions ||
         Table->State.UsingAssigned16 != Test->Emit16 ||
         Table->State.CoverageUsesAssigned16 != Solver16 ||
@@ -401,7 +425,17 @@ CheckWinner(
     }
 #undef FIELD
 
+    if (Test == &EvenSeeds) {
+        return (Solutions == 2 && Info->NumberOfAttempts < Budget &&
+                HashCalls < Info->NumberOfAttempts);
+    }
     if (Test->StopAtOptimum) {
+        if (Best.Misses ||
+            (Test == &LargePages && Best.Pages != 1.0) ||
+            (Test->Subset == Test->Keys &&
+             (Best.Lines != 2.0 || Best.Pages != 1.0))) {
+            return FALSE;
+        }
         if (Test->Subset == REPEATED_PROBES) {
             //
             // Each disjoint bank receives all N probes on a single line.
@@ -412,8 +446,6 @@ CheckWinner(
                 2ULL * REPEATED_PROBES * REPEATED_PROBES) {
                 return FALSE;
             }
-        } else if (Best.Misses != 0) {
-            return FALSE;
         }
         return (Solutions == 1 && Info->NumberOfAttempts < Budget);
     }
@@ -435,6 +467,7 @@ Search(
     )
 {
     static ULONG Keys[35000];
+    static ULONG Seeds[3] = { 1, 0, 0 };
     ULONG Index;
     ULONG Count = 0;
     ULONG Budget = Test->Filter && !Test->FirstBank ? 256u : 64u;
@@ -451,8 +484,19 @@ Search(
         Keys[Index] = (Index + 1) * 100003u;
     }
     for (Index = 0; Index < Test->Subset; Index++) {
+        ULONG Edge = Test->Subset == Test->Keys ? Index : 2 * Index;
+
         Subset[Index] = Test->Subset == REPEATED_PROBES ?
-                        Keys[0] : Keys[2 * Index] + Test->ForeignKeys;
+                        Keys[0] : Keys[Edge] + Test->ForeignKeys;
+    }
+    if (Test == &EvenSeeds) {
+        static const ULONG Probes[] = { 1, 2, 258, 65794, 16843010 };
+
+        for (Index = 0; Index < Test->Keys - 1; Index++) {
+            Keys[Index] = Index + 1;
+        }
+        Keys[Index] = 0x80000000u;
+        memcpy(Subset, Probes, sizeof(Probes));
     }
     Load.KeysAreSorted = TRUE;
     Flags.Quiet = TRUE;
@@ -460,6 +504,7 @@ Search(
     Flags.FindBestGraph = TRUE;
     Flags.DoNotTryUseHash16Impl = !Test->Emit16;
     Flags.UseKeyDeltaPreFilter = Test->Filter;
+    Flags.TryLargePagesForTableData = (Test == &LargePages);
 
     Params[Count].Id = TableCreateParameterGraphImplId;
     Params[Count++].AsULong = 3;
@@ -473,12 +518,22 @@ Search(
     Params[Count++].AsBestCoverageType = Type;
     Params[Count].Id = TableCreateParameterBestCoverageAttemptsId;
     Params[Count++].AsULongLong = Budget;
-    Params[Count].Id = Test->StopAtOptimum ?
+    Params[Count].Id = (Test->StopAtOptimum || Test == &EvenSeeds) ?
                        TableCreateParameterMaxAttemptsId :
                        TableCreateParameterFixedAttemptsId;
     Params[Count++].AsULong = Budget;
     Params[Count].Id = TableCreateParameterAttemptsBeforeTableResizeId;
     Params[Count++].AsULong = Budget;
+    if (Test == &EvenSeeds) {
+        Params[Count].Id = TableCreateParameterInitialNumberOfTableResizesId;
+        Params[Count++].AsULong = 5;
+        Params[Count].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[Count++].AsULong = 2;
+        Params[Count].Id = TableCreateParameterSeedsId;
+        Params[Count].AsValueArray.Values = Seeds;
+        Params[Count].AsValueArray.NumberOfValues = ARRAYSIZE(Seeds);
+        Params[Count++].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+    }
     if (Test->FirstBank) {
         Params[Count].Id = TableCreateParameterFastRangeBank1ElementsId;
         Params[Count++].AsULong = Test->FirstBank;
@@ -545,6 +600,7 @@ main(
         { 777, 31, 0, 0, 0, TRUE, FALSE, FALSE, FALSE },
         { 777, 0, 0, 0, 0, FALSE, FALSE, FALSE, FALSE },
         { 777, 317, 8192, 32768, 16, TRUE, FALSE, FALSE, FALSE },
+        { 777, 317, 8192, 32800, 16, TRUE, TRUE, FALSE, FALSE },
         { 35000, 317, 24576, 131072, 16, TRUE, TRUE, FALSE, FALSE },
         { 777, 0, 8192, 262144, 256, FALSE, FALSE, FALSE, FALSE },
         { 777, 0, 0, 0, 0, TRUE, FALSE, TRUE, FALSE },
@@ -555,6 +611,8 @@ main(
         //
 
         { 777, 2, 8192, 262144, 16, FALSE, FALSE, TRUE, FALSE },
+        { 777, REPEATED_PROBES, 8192, 262144, 16, FALSE, FALSE, TRUE, FALSE },
+        { 32, 32, 0, 0, 0, TRUE, FALSE, TRUE, FALSE },
         { 777, REPEATED_PROBES, 8192, 32768, 0, TRUE, FALSE, TRUE, FALSE },
         { 4095, 0, 0, 0, 0, FALSE, FALSE, FALSE, TRUE },
         { 777, 0, 196608, 245760, 16, FALSE, FALSE, FALSE, TRUE }
@@ -585,7 +643,20 @@ main(
     }
     for (Index = 0; Passed && Index < ARRAYSIZE(Cases); Index++) {
         Test = &Cases[Index];
-        if (Test->Subset == REPEATED_PROBES) {
+        if (Test->Subset == Test->Keys) {
+            //
+            // A forest of 32 distinct edges spans at least 33 vertices.
+            // Both lines are unavoidable even as a page tie-breaker.
+            //
+
+            Passed = Search(
+                Online,
+                BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                PerfectHashHashXorShiftMultiplyRXFunctionId
+            ) && Search(Online,
+                        BestCoverageTypeLowestWindowedEndpointPagesId,
+                        PerfectHashHashXorShiftMultiplyRXFunctionId);
+        } else if (Test->Subset == REPEATED_PROBES && Test->Emit16) {
             Passed = Search(
                 Online,
                 BestCoverageTypeHighestEndpointReadConcentrationId,
@@ -621,6 +692,19 @@ main(
                                 PerfectHashHashXorShiftMultiplyRXFunctionId);
             }
         }
+    }
+    if (Passed) {
+        Test = &EvenSeeds;
+        Passed = Search(Online,
+                        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                        PerfectHashHashMultiplyShiftRXFunctionId);
+    }
+    if (Passed) {
+        Test = &LargePages;
+        PageSize = 1u << LARGE_PAGE_SHIFT;
+        Passed = Search(Online,
+                        BestCoverageTypeLowestSimulatedDtlbMissesId,
+                        PerfectHashHashXorShiftMultiplyRXFunctionId);
     }
     Online->Vtbl->Release(Online);
     return Passed ? 0 : 1;

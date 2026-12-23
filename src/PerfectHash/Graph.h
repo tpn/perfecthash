@@ -2308,6 +2308,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     PVOID EndpointLocalityScratch;
     SIZE_T EndpointLocalityScratchSizeInBytes;
     PULONG EndpointSubsetEdges;
+    ULONG DistinctSubsetEdges;
+    ULONG MaximumDistinctProbes;
 
 #ifdef PH_HAS_ARM64_NEON
     //
@@ -2329,9 +2331,9 @@ C_ASSERT(FIELD_OFFSET(GRAPH, Bank1Vertices) ==
          FIELD_OFFSET(GRAPH, EdgeMask) + 3 * sizeof(ULONG));
 #if defined(PH_LINUX) && defined(__x86_64__) && defined(__GLIBC__)
 #ifdef PH_USE_CUDA
-C_ASSERT(sizeof(GRAPH) == 1608);
+C_ASSERT(sizeof(GRAPH) == 1616);
 #else
-C_ASSERT(sizeof(GRAPH) == 1328);
+C_ASSERT(sizeof(GRAPH) == 1336);
 #endif
 #endif
 

@@ -730,8 +730,9 @@ Table Create Parameters:
     --BestCoverageDtlbEntries=N
 
         Set the simulated data TLB capacity to 16 through 256 entries
-        (default 64). When the entire table fits, both SimulatedDtlbMisses
-        objectives reach their optimum of zero on the first solution.
+        (default 64). When the table or maximum probe footprint fits,
+        both miss objectives reach zero on the first solution. Use
+        --FixedAttempts to continue comparing ties.
 
     --MaxNumberOfEqualBestGraphs=N
 
@@ -809,10 +810,11 @@ Table Create Parameters:
         least in the venerable sys32 set) will eventually yield tables with
         a Rank of 0.5 or greater within a few seconds to a few minutes.
 
-    --KeysSubset=N,N+1[,N+2,N+3,...] (e.g. --KeysSubset=10,50,123,600,670)
+    --KeysSubset=N[,N+1,...] (e.g. --KeysSubset=10,50,123,600,670)
 
-        Supplies a comma-separated list of keys in ascending key-value order.
-        Must contain two or more elements.
+        Supply one or more distinct keys in ascending order. Endpoint
+        predicates score these probes in order, including keys absent
+        from the input. Construction still uses the entire key set.
 
         N.B. Only applies to PerfectHashCreate.exe.
 

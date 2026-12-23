@@ -2947,25 +2947,34 @@ GraphMinimumEndpointUnits(
     )
 {
     ULONG Minimum;
+    ULONG Excluded;
 
     //
-    // A nonempty forest with N edges spans at least N + 1 vertices.
-    // Subset probes may repeat or be absent from the construction set.
+    // N distinct forest edges span at least N + 1 vertices. Exclude
+    // repeated and foreign probes. At worst all exclusions fall in
+    // this window. Standalone callers may have no resolved edges.
     //
 
-    Minimum = (Graph->Context && Graph->Context->KeysSubset ?
-               1u : 1u + (Count >> UnitsShift));
+    if (Graph->Context && Graph->Context->KeysSubset) {
+        Excluded = GraphEndpointCount(Graph) - Graph->DistinctSubsetEdges;
+        Count -= min(Count, Excluded);
+    }
+    Minimum = 1u + (Count >> UnitsShift);
     return FirstBankUnits ? max(2u, Minimum) : Minimum;
 }
 
 static
 ULONGLONG
 GraphMaximumEndpointUnits(
+    _In_ PGRAPH Graph,
     _In_ ULONG Count,
     _In_ ULONG TotalUnits,
     _In_ ULONG FirstBankUnits
     )
 {
+    if (Graph->EndpointSubsetEdges) {
+        Count = min(Count, Graph->MaximumDistinctProbes);
+    }
     if (FirstBankUnits) {
         return (ULONGLONG)min(Count, FirstBankUnits) +
                min(Count, TotalUnits - FirstBankUnits);
@@ -3126,15 +3135,19 @@ Return Value:
         }
         if (CoverageType == BestCoverageTypeHighestWindowedEndpointPagesId) {
             return BestCoverageValueAsDouble >=
-                   (DOUBLE)GraphMaximumEndpointUnits(WindowSize,
-                                                      TotalPages,
-                                                      FirstBank);
+                   (DOUBLE)GraphMaximumEndpointUnits(BestGraph,
+                                                       WindowSize,
+                                                       TotalPages,
+                                                       FirstBank);
         }
         //
         // A small probe stream can fit even when the table does not.
         //
 
-        if (GraphMaximumEndpointUnits(NumberOfKeys, TotalPages, FirstBank) <=
+        if (GraphMaximumEndpointUnits(BestGraph,
+                                      NumberOfKeys,
+                                      TotalPages,
+                                      FirstBank) <=
             GraphDtlbEntries(BestGraph)) {
             return TRUE;
         }
@@ -3148,13 +3161,15 @@ Return Value:
                                                      NumberOfKeys,
                                                      LineShift,
                                                      FirstBank);
-    MaxEndpointUsedLines = GraphMaximumEndpointUnits(NumberOfKeys,
+    MaxEndpointUsedLines = GraphMaximumEndpointUnits(BestGraph,
+                                                     NumberOfKeys,
                                                      TotalEndpointLines,
                                                      FirstBank);
     MaxSameLineCount = FirstBank ? 0 : NumberOfKeys;
 
     if (DoesBestCoverageTypeUseDouble(CoverageType)) {
-        MaxWindowLines = GraphMaximumEndpointUnits(WindowSize,
+        MaxWindowLines = GraphMaximumEndpointUnits(BestGraph,
+                                                   WindowSize,
                                                    TotalEndpointLines,
                                                    FirstBank);
 
@@ -3270,10 +3285,14 @@ Routine Description:
     ULONG Middle;
     ULONG Index;
     ULONG Key;
+    ULONG Bit;
+    PULONG Seen;
     PULONG Keys;
     PKEYS_SUBSET Subset;
     SIZE_T Bytes;
 
+    Graph->DistinctSubsetEdges = 0;
+    Graph->MaximumDistinctProbes = 0;
     Subset = Graph->Context->KeysSubset;
     if (!Subset) {
         return;
@@ -3285,6 +3304,12 @@ Routine Description:
         (PBYTE)Graph->EndpointLocalityScratch + Bytes
     ) - Subset->NumberOfValues;
 
+    //
+    // Borrow the zeroed histogram as a bitmap before the first solve.
+    // Each line holds at most 32 vertices, so one ULONG suffices.
+    //
+
+    Seen = (PULONG)Graph->EndpointLocalityScratch;
     for (Index = 0; Index < Subset->NumberOfValues; Index++) {
         Key = Subset->Values[Index];
         Low = 0;
@@ -3297,9 +3322,20 @@ Routine Description:
                 High = Middle;
             }
         }
-        Graph->EndpointSubsetEdges[Index] =
-            Low < Graph->NumberOfKeys && Keys[Low] == Key ?
-                Low : Graph->NumberOfKeys;
+        if (Low < Graph->NumberOfKeys && Keys[Low] == Key) {
+            Graph->EndpointSubsetEdges[Index] = Low;
+            Bit = 1u << (Low & 31u);
+            if (!(Seen[Low >> 5] & Bit)) {
+                Seen[Low >> 5] |= Bit;
+                Graph->DistinctSubsetEdges++;
+                Graph->MaximumDistinctProbes++;
+            }
+        } else {
+            Graph->EndpointSubsetEdges[Index] = Graph->NumberOfKeys;
+            if (!Index || Key != Subset->Values[Index - 1]) {
+                Graph->MaximumDistinctProbes++;
+            }
+        }
     }
 }
 
@@ -3605,7 +3641,7 @@ GraphSimulateEndpointDtlb(
     ULONG PageShift;
     ULONG TotalPages;
     ULONG Capacity;
-    ULONGLONG MissCount;
+    ULONGLONG MissCount = 0;
     ENDPOINT_DTLB Dtlb;
     VERTEX_PAIR Pages;
 
@@ -3615,6 +3651,7 @@ GraphSimulateEndpointDtlb(
     Count = GraphEndpointCount(Graph);
     if (TotalPages <= Capacity ||
         GraphMaximumEndpointUnits(
+            Graph,
             Count,
             TotalPages,
             GraphDisjointBankUnits(Graph, PageShift - ElementShift)
@@ -4151,6 +4188,8 @@ Routine Description:
 
 --*/
 {
+    LONG Count;
+    PBEST_GRAPH_INFO Winner;
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
 
     if (!ShouldCalculateEndpointLocalityCoverage(Graph)) {
@@ -4171,6 +4210,22 @@ Routine Description:
             Graph,
             BestCoverageTypeHighestSimulatedDtlbMissesId
         );
+    }
+
+    //
+    // Preserve the same completed coverage in the final best-graph
+    // record. Only the first MAX_BEST_GRAPH_INFO promotions are saved.
+    //
+
+    Count = Graph->Context->NewBestGraphCount;
+    if (Count > 0 && Count <= MAX_BEST_GRAPH_INFO) {
+        Winner = &Graph->Context->BestGraphInfo[Count - 1];
+        if (IsUsingAssigned16(Graph)) {
+            CopyCoverage16(&Winner->Coverage16,
+                           &Graph->Assigned16MemoryCoverage);
+        } else {
+            CopyCoverage(&Winner->Coverage, &Graph->AssignedMemoryCoverage);
+        }
     }
 }
 

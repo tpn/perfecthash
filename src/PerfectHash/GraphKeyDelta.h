@@ -214,11 +214,12 @@ GraphShouldFilterSeeds(
 
     //
     // The caller has already observed a winner for this geometry.
-    // Admit one draw in four unconditionally. Offset these draws
-    // from the periodic raw seeds used by GraphLoadNewSeeds.
+    // Keep all four seed phases in each block of sixteen draws.
+    // Always admitting the same phase can starve searches that
+    // need an even multiplier or the periodic raw seeds.
     //
 
-    if ((Graph->Attempt & 3u) == 1) {
+    if ((Graph->Attempt & 15u) >= 12u) {
         return FALSE;
     }
 
