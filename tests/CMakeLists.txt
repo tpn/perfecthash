@@ -423,6 +423,13 @@ set_tests_properties(perfecthash_unit_tests.FindBestGraphPerfTest PROPERTIES
     PROCESSORS 8
     TIMEOUT 300)
 
+add_executable(EndpointPredicatesTest EndpointPredicatesTest.c)
+target_link_libraries(EndpointPredicatesTest PRIVATE PerfectHashOnlineCoreStatic)
+target_compile_definitions(EndpointPredicatesTest PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+target_include_directories(EndpointPredicatesTest PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+add_test(NAME perfecthash_unit_tests.EndpointPredicatesTest COMMAND EndpointPredicatesTest)
+set_tests_properties(perfecthash_unit_tests.EndpointPredicatesTest PROPERTIES TIMEOUT 120)
+
 add_executable(perfecthash_keys_stats_test KeysStatsTest.c)
 target_link_libraries(perfecthash_keys_stats_test PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(perfecthash_keys_stats_test PRIVATE _PERFECT_HASH_INTERNAL_BUILD)

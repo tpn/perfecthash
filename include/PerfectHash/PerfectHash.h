@@ -3225,6 +3225,13 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG BinaryOnly:1;
         ULONGLONG UseCacheSkew:1;
         ULONGLONG DisableCacheSkew:1;
+
+        //
+        // After the first winner, use frequent sorted key deltas to skip
+        // unlikely multiplier pairs for minimum windowed locality.
+        //
+
+        ULONGLONG UseKeyDeltaPreFilter:1;
         ULONGLONG Unused:15;
     };
 
@@ -4002,7 +4009,12 @@ IsValidPerfectHashCuRngId(
     ENTRY(FastRangeBank2Ratio)                                       \
     ENTRY(FastRangeBank1Elements)                                    \
     ENTRY(FastRangeBank2Elements)                                    \
-    LAST_ENTRY(FastRangeAsymmetryPreset)
+    ENTRY(FastRangeAsymmetryPreset)                                  \
+    LAST_ENTRY(BestCoverageDtlbEntries)
+
+#define MIN_BEST_COVERAGE_DTLB_ENTRIES 16u
+#define DEFAULT_BEST_COVERAGE_DTLB_ENTRIES 64u
+#define MAX_BEST_COVERAGE_DTLB_ENTRIES 256u
 
 typedef enum _PERFECT_HASH_FAST_RANGE_ASYMMETRY_PRESET {
     FastRangePresetNone,
@@ -4060,7 +4072,7 @@ IsValidPerfectHashTableCreateParameterId(
 //      role of the X-macro.
 //
 
-#define BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY)      \
+#define LEGACY_BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY)           \
     FIRST_ENTRY(NumberOfEmptyPages, Highest, >)                       \
     ENTRY(NumberOfEmptyLargePages, Highest, >)                        \
     ENTRY(NumberOfEmptyCacheLines, Highest, >)                        \
@@ -4132,7 +4144,19 @@ IsValidPerfectHashTableCreateParameterId(
     ENTRY(WindowedEndpointCacheLines, Lowest, <)                      \
     ENTRY(WindowedEndpointCacheLines, Highest, >)                     \
     ENTRY(HardwareLocalityScore, Highest, >)                          \
-    LAST_ENTRY(HardwareLocalityScore, Lowest, <)
+    ENTRY(HardwareLocalityScore, Lowest, <)
+
+#define EXTENDED_BEST_COVERAGE_TYPE_TABLE(ENTRY, LAST_ENTRY)          \
+    ENTRY(WindowedEndpointPages, Lowest, <)                           \
+    ENTRY(WindowedEndpointPages, Highest, >)                          \
+    ENTRY(EndpointReadConcentration, Highest, >)                      \
+    ENTRY(EndpointReadConcentration, Lowest, <)                       \
+    ENTRY(SimulatedDtlbMisses, Lowest, <)                             \
+    LAST_ENTRY(SimulatedDtlbMisses, Highest, >)
+
+#define BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
+    LEGACY_BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY)          \
+    EXTENDED_BEST_COVERAGE_TYPE_TABLE(ENTRY, LAST_ENTRY)
 
 #define BEST_COVERAGE_TYPE_TABLE_ENTRY(ENTRY) \
     BEST_COVERAGE_TYPE_TABLE(ENTRY, ENTRY, ENTRY)
@@ -4267,7 +4291,9 @@ DoesBestCoverageTypeUseDouble(
         Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId         ||
         Type == BestCoverageTypeHighestWindowedEndpointCacheLinesId        ||
         Type == BestCoverageTypeHighestHardwareLocalityScoreId             ||
-        Type == BestCoverageTypeLowestHardwareLocalityScoreId
+        Type == BestCoverageTypeLowestHardwareLocalityScoreId              ||
+        Type == BestCoverageTypeLowestWindowedEndpointPagesId              ||
+        Type == BestCoverageTypeHighestWindowedEndpointPagesId
     );
 }
 
@@ -4297,7 +4323,13 @@ DoesBestCoverageTypeRequireHostVertexPairs(
         Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId       ||
         Type == BestCoverageTypeHighestWindowedEndpointCacheLinesId      ||
         Type == BestCoverageTypeHighestHardwareLocalityScoreId           ||
-        Type == BestCoverageTypeLowestHardwareLocalityScoreId
+        Type == BestCoverageTypeLowestHardwareLocalityScoreId            ||
+        Type == BestCoverageTypeLowestWindowedEndpointPagesId            ||
+        Type == BestCoverageTypeHighestWindowedEndpointPagesId           ||
+        Type == BestCoverageTypeHighestEndpointReadConcentrationId       ||
+        Type == BestCoverageTypeLowestEndpointReadConcentrationId        ||
+        Type == BestCoverageTypeLowestSimulatedDtlbMissesId              ||
+        Type == BestCoverageTypeHighestSimulatedDtlbMissesId
     );
 }
 
@@ -4308,10 +4340,14 @@ DoesBestCoverageTypeUseULongLong(
     )
 {
     return (
-        Type == BestCoverageTypeLowestScoreId          ||
-        Type == BestCoverageTypeHighestScoreId         ||
-        Type == BestCoverageTypeLowestGpuSectorScoreId ||
-        Type == BestCoverageTypeHighestGpuSectorScoreId
+        Type == BestCoverageTypeLowestScoreId                      ||
+        Type == BestCoverageTypeHighestScoreId                     ||
+        Type == BestCoverageTypeLowestGpuSectorScoreId             ||
+        Type == BestCoverageTypeHighestGpuSectorScoreId            ||
+        Type == BestCoverageTypeHighestEndpointReadConcentrationId ||
+        Type == BestCoverageTypeLowestEndpointReadConcentrationId  ||
+        Type == BestCoverageTypeLowestSimulatedDtlbMissesId        ||
+        Type == BestCoverageTypeHighestSimulatedDtlbMissesId
     );
 }
 

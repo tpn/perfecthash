@@ -298,6 +298,7 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(UseFastRange);
     DECL_ARG(UseCacheSkew);
     DECL_ARG(DisableCacheSkew);
+    DECL_ARG(UseKeyDeltaPreFilter);
     DECL_ARG(FastRange);
     DECL_ARG(DisableOddSeeds);
     DECL_ARG(UseRawSeeds);
@@ -330,6 +331,7 @@ TryExtractArgTableCreateFlags(
     SET_FLAG_AND_RETURN_IF_EQUAL(BinaryOnly);
     SET_FLAG_AND_RETURN_IF_EQUAL(UseCacheSkew);
     SET_FLAG_AND_RETURN_IF_EQUAL(DisableCacheSkew);
+    SET_FLAG_AND_RETURN_IF_EQUAL(UseKeyDeltaPreFilter);
     SET_FLAG_AND_RETURN_IF_EQUAL(Silent);
     SET_FLAG_AND_RETURN_IF_EQUAL(Paranoid);
     SET_FLAG_AND_RETURN_IF_EQUAL(SkipMemoryCoverageInFirstGraphWinsMode);
@@ -1227,7 +1229,7 @@ Return Value:
 #define EXPAND_AS_TABLE_PARAM_DECL_ARG(Name) \
     DECL_ARG(Name);
 
-    TABLE_CREATE_PARAMETER_TABLE_ENTRY(EXPAND_AS_TABLE_PARAM_DECL_ARG);
+    TABLE_CREATE_PARAMETER_TABLE_ENTRY(EXPAND_AS_TABLE_PARAM_DECL_ARG)
 
 #define EXPAND_AS_BEST_COVERAGE_DECL_ARG(Name, Comparison, Comparator) \
     DECL_ARG(Comparison##Name);
@@ -1380,6 +1382,19 @@ Return Value:
 
     if (RTL_LAST_CHAR(ValueString) != L'\0') {
         return E_INVALIDARG;
+    }
+
+    if (IS_EQUAL(BestCoverageDtlbEntries)) {
+        ULONGLONG Entries;
+
+        if (!TryParseULongLongFromUnicodeString(ValueString, &Entries) ||
+            Entries < MIN_BEST_COVERAGE_DTLB_ENTRIES ||
+            Entries > MAX_BEST_COVERAGE_DTLB_ENTRIES) {
+            return E_INVALIDARG;
+        }
+        LocalParam.Id = TableCreateParameterBestCoverageDtlbEntriesId;
+        LocalParam.AsULong = (ULONG)Entries;
+        goto AddParam;
     }
 
     if (IS_EQUAL(FastRangeBank1Elements) || IS_EQUAL(FastRangeBank2Elements)) {

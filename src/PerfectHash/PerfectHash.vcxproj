@@ -112,6 +112,7 @@
     <ClInclude Include="GraphImpl1.h" />
     <ClInclude Include="GraphImpl2.h" />
     <ClInclude Include="GraphImpl3.h" />
+    <ClInclude Include="GraphKeyDelta.h" />
     <ClInclude Include="Math.h" />
     <ClInclude Include="PerfectHashCu.h" />
     <ClInclude Include="no_sal2_CHeader_RawCString.h" />

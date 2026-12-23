@@ -227,6 +227,17 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 #define BestMemoryCoverageForKeysSubset(Context) \
     ((Context)->State.BestMemoryCoverageForKeysSubset == TRUE)
 
+//
+// Endpoint probes select a subset without using the legacy subset
+// histograms or forcing the solver to use 32-bit vertex pairs.
+//
+
+#define ScoresKeysSubset(Context) (                                       \
+    BestMemoryCoverageForKeysSubset(Context) ||                           \
+    (FindBestMemoryCoverage(Context) && (Context)->KeysSubset &&           \
+     DoesBestCoverageTypeRequireHostVertexPairs((Context)->BestCoverageType)) \
+)
+
 #define IsLookingForBestCoverageTargetValue(Context) \
     ((Context)->State.HasBestCoverageTargetValue != FALSE)
 
@@ -578,6 +589,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID BestCoverageType;
     ULONGLONG BestCoverageAttempts;
+    ULONG BestCoverageDtlbEntries;
+    ULONG CoveragePadding;
 
     //
     // If a best coverage target value has been supplied, it will be captured

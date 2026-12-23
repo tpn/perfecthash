@@ -765,7 +765,20 @@ VERIFY_MASK_ARRAY_SIZE(MaskFunctionNames);
     const UNICODE_STRING                                                      \
         PerfectHash##Comparison##Name##BestCoverageTypeName = RCS(L"" #Name);
 
-BEST_COVERAGE_TYPE_TABLE_ENTRY(EXPAND_AS_BEST_COVERAGE_TYPE_NAME);
+//
+// Preserve existing Unicode names. Include the comparison in new names so
+// PerfectHashLookupIdForName can distinguish the two directions.
+//
+
+#define EXPAND_AS_FULL_COVERAGE_TYPE_NAME(Name, Comparison, Comparator) \
+    const UNICODE_STRING                                                 \
+        PerfectHash##Comparison##Name##BestCoverageTypeName =             \
+            RCS(L"" #Comparison #Name);
+
+LEGACY_BEST_COVERAGE_TYPE_TABLE(EXPAND_AS_BEST_COVERAGE_TYPE_NAME,
+                                EXPAND_AS_BEST_COVERAGE_TYPE_NAME)
+EXTENDED_BEST_COVERAGE_TYPE_TABLE(EXPAND_AS_FULL_COVERAGE_TYPE_NAME,
+                                  EXPAND_AS_FULL_COVERAGE_TYPE_NAME)
 
 #define EXPAND_AS_BEST_COVERAGE_TYPE_NAME_PTR(Name, Comparison, Comparator) \
     &PerfectHash##Comparison##Name##BestCoverageTypeName,

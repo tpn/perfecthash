@@ -1650,8 +1650,8 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     // 2. Legacy C callers passing HighestScore with Param->AsULong = 8 and a
     //    dirty upper DWORD (0x100000000ULL) must preserve AsULong == 8 when
     //    Flags.BestCoverageTargetValueIsULongLong is FALSE, while opting into
-    //    Flags.BestCoverageTargetValueIsULongLong == TRUE (or using GPU sector
-    //    score predicates) reads the full 64-bit AsULongLong.
+    //    Flags.BestCoverageTargetValueIsULongLong == TRUE (or using a newer
+    //    64-bit predicate) reads the full 64-bit AsULongLong.
     //
 
     memset(&ValTable, 0, sizeof(ValTable));
@@ -1693,13 +1693,22 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     }
 
     CreateParams.Flags.BestCoverageTargetValueIsULongLong = FALSE;
-    Params[0].AsBestCoverageType = BestCoverageTypeHighestGpuSectorScoreId;
-    Result = PerfectHashTableValidateCreateParameters(&ValTable);
-    if (FAILED(Result) ||
-        ValContext.BestCoverageTargetValue.AsULongLong !=
-            0x0000000100000008ULL) {
-        return 64;
+    for (Index = BestCoverageTypeHighestGpuSectorScoreId;
+         Index < BestCoverageTypeInvalidId;
+         Index++) {
+        Params[0].AsBestCoverageType =
+            (PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID)Index;
+        if (!DoesBestCoverageTypeUseULongLong(Params[0].AsBestCoverageType)) {
+            continue;
+        }
+        Result = PerfectHashTableValidateCreateParameters(&ValTable);
+        if (FAILED(Result) ||
+            ValContext.BestCoverageTargetValue.AsULongLong !=
+                0x0000000100000008ULL) {
+            return 64;
+        }
     }
+    Params[0].AsBestCoverageType = BestCoverageTypeHighestGpuSectorScoreId;
 
     //
     // A shard on this same context must ignore a prior coverage target
@@ -1943,6 +1952,8 @@ TestEndpointLocalityCoverageAndSkew(
 {
     ULONG Index;
     ULONG IdValue;
+    ULONG ParsedId = 0;
+    PCUNICODE_STRING Name;
     ULONG RepeatPass;
     ULONG SeenMask;
     ULONG LookupBefore;
@@ -2026,7 +2037,7 @@ TestEndpointLocalityCoverageAndSkew(
     ASSIGNED AssignedBefore[64];
 
     //
-    // 1. Verify predicate classification across IDs 1..72 and verify
+    // 1. Verify predicate classification across IDs 1..78 and verify
     //    PhChm01ComputeCacheSkewedFastRangeVertices honors its > 32 KiB
     //    threshold while placing Bank 2 at +33 cache lines (+2,112 bytes mod
     //    4,096) above 32 KiB.
@@ -2038,7 +2049,7 @@ TestEndpointLocalityCoverageAndSkew(
             return 80;
         }
     }
-    for (IdValue = 63u; IdValue <= 72u; IdValue++) {
+    for (IdValue = 63u; IdValue <= 78u; IdValue++) {
         if (!DoesBestCoverageTypeRequireHostVertexPairs(
                 (PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID)IdValue)) {
             return 80;
@@ -2081,6 +2092,7 @@ TestEndpointLocalityCoverageAndSkew(
     //    legacy NumberOfUsedCacheLines reports 2 and Score = 5, while
     //    endpoint-true NumberOfEndpointUsedCacheLines reports all 4 lines,
     //    WindowedEndpointCacheLines = 4.0, and HardwareLocalityScore = 80.0.
+    //    Line counts 3, 1, 2, 2 give read concentration 9 + 1 + 4 + 4 = 18.
     //
 
     memset(Assigned32, 0, sizeof(Assigned32));
@@ -2153,6 +2165,7 @@ TestEndpointLocalityCoverageAndSkew(
         Cov32->NumberOfEndpointEmptyCacheLines != 0u ||
         Cov32->NumberOfKeysWithVerticesMappingToSameCacheLine != 0u ||
         Cov32->WindowedEndpointCacheLines != 4.0 ||
+        Cov32->EndpointReadConcentration != 18ULL ||
         Cov32->HardwareLocalityScore != 80.0) {
         return 83;
     }
@@ -2186,6 +2199,7 @@ TestEndpointLocalityCoverageAndSkew(
             Cov32Avx->NumberOfEndpointEmptyCacheLines != 0u ||
             Cov32Avx->NumberOfKeysWithVerticesMappingToSameCacheLine != 0u ||
             Cov32Avx->WindowedEndpointCacheLines != 4.0 ||
+            Cov32Avx->EndpointReadConcentration != 18ULL ||
             Cov32Avx->HardwareLocalityScore != 80.0) {
             return 84;
         }
@@ -2247,6 +2261,7 @@ TestEndpointLocalityCoverageAndSkew(
         Cov32->NumberOfEndpointEmptyCacheLines != 0u ||
         Cov32->NumberOfKeysWithVerticesMappingToSameCacheLine != 0u ||
         Cov32->WindowedEndpointCacheLines != 4.0 ||
+        Cov32->EndpointReadConcentration != 18ULL ||
         Cov32->HardwareLocalityScore != 80.0) {
         return 85;
     }
@@ -2554,8 +2569,8 @@ TestEndpointLocalityCoverageAndSkew(
     }
 
     //
-    // 7. Verify validation rejections (--KeysSubset on IDs 63..72 including
-    //    67..68, Chm02 PH_E_NOT_IMPLEMENTED, GraphImpl=1 without
+    // 7. Verify validation rejections (malformed subset, Chm02 returning
+    //    PH_E_NOT_IMPLEMENTED, GraphImpl=1 without
     //    HashAllKeysFirst) and verify rejected double target state does not
     //    contaminate a subsequent integer retry after Reset or direct retry.
     //
@@ -2573,6 +2588,30 @@ TestEndpointLocalityCoverageAndSkew(
     Factory->Vtbl->Release(Factory);
     if (FAILED(Result)) {
         return 92;
+    }
+
+    //
+    // New names must round-trip in both directions, including the
+    // Highest/Lowest prefix.
+    //
+
+    for (IdValue = 73u; IdValue <= 78u; IdValue++) {
+        Result = PerfectHashLookupNameForId(RealContext->Rtl,
+                                            PerfectHashBestCoverageTypeEnumId,
+                                            IdValue,
+                                            &Name);
+        if (SUCCEEDED(Result)) {
+            Result = PerfectHashLookupIdForName(
+                RealContext->Rtl,
+                PerfectHashBestCoverageTypeEnumId,
+                Name,
+                &ParsedId
+            );
+        }
+        if (FAILED(Result) || ParsedId != IdValue) {
+            RealContext->Vtbl->Release(RealContext);
+            return 99;
+        }
     }
 
     memset(&ValTable, 0, sizeof(ValTable));
@@ -2597,7 +2636,7 @@ TestEndpointLocalityCoverageAndSkew(
 
     //
     // Request HighestHardwareLocalityScore + double target 1234.5 +
-    // incompatible KeysSubset -> rejected, and retry state must be clean!
+    // a subset with a NULL Values array. Verify a clean retry.
     //
 
     ValParams[0].Id = TableCreateParameterBestCoverageTypeId;
@@ -2619,7 +2658,7 @@ TestEndpointLocalityCoverageAndSkew(
     }
 
     //
-    // Also verify SameCacheLine IDs 67..68 reject KeysSubset, Chm02, and
+    // SameCacheLine must also reject a NULL array, Chm02, and
     // GraphImpl=1 without HashAllKeysFirst.
     //
 
@@ -2634,10 +2673,27 @@ TestEndpointLocalityCoverageAndSkew(
         return 94;
     }
 
+    ValParams[2].Id = TableCreateParameterBestCoverageDtlbEntriesId;
+    ValParams[2].AsULong = 257u;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (Result != E_INVALIDARG) {
+        RealContext->Table = NULL;
+        RealContext->Vtbl->Release(RealContext);
+        return 100;
+    }
+    ValParams[2].AsULong = 16u;
+    Result = PerfectHashTableValidateCreateParameters(&ValTable);
+    if (FAILED(Result) || RealContext->BestCoverageDtlbEntries != 16u) {
+        RealContext->Table = NULL;
+        RealContext->Vtbl->Release(RealContext);
+        return 101;
+    }
+
     ValCreate.NumberOfElements = 2u;
     ValTable.AlgorithmId = PerfectHashChm02AlgorithmId;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
-    if (Result != PH_E_NOT_IMPLEMENTED) {
+    if (Result != PH_E_NOT_IMPLEMENTED ||
+        RealContext->BestCoverageDtlbEntries != 64u) {
         RealContext->Table = NULL;
         RealContext->Vtbl->Release(RealContext);
         return 95;
