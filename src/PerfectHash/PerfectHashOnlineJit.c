@@ -345,7 +345,7 @@ PhOnlineJitCheckProjectedSize(
         Table.Context = &Solver;
         Table.GraphImpl = 3;
         Table.TableCreateFlags = CreateFlags;
-        Table.State.UsingCacheSkew = CreateFlags.UseCacheSkew;
+        Table.State.UsingCacheSkew = (CreateFlags.UseCacheSkew != FALSE);
         Result = PhChm01InitializeFastRangeBanks(&Table,
                                                  Banks ? Banks : &DefaultBanks);
         if (FAILED(Result)) {
