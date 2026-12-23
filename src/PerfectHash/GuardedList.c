@@ -236,12 +236,12 @@ _Use_decl_annotations_
 VOID
 GuardedListAppendTail(
     PGUARDED_LIST List,
-    PLIST_ENTRY ListHeadToAppend,
+    PLIST_ENTRY FirstEntryToAppend,
     ULONG_PTR NumberOfEntries
     )
 {
     AcquireGuardedListLockExclusive(List);
-    AppendTailList(&List->ListHead, ListHeadToAppend);
+    AppendTailList(&List->ListHead, FirstEntryToAppend);
     InterlockedAddULongPtr(&List->NumberOfEntries, NumberOfEntries);
     ReleaseGuardedListLockExclusive(List);
 }
@@ -449,7 +449,7 @@ _Use_decl_annotations_
 VOID
 GuardedListAppendTailTsx(
     PGUARDED_LIST List,
-    PLIST_ENTRY ListHeadToAppend,
+    PLIST_ENTRY FirstEntryToAppend,
     ULONG_PTR NumberOfEntries
     )
 {
@@ -457,12 +457,12 @@ GuardedListAppendTailTsx(
     BEGIN_TSX_VOID_RETURN(
         GuardedListAppendTail(
             List,
-            ListHeadToAppend,
+            FirstEntryToAppend,
             NumberOfEntries
         )
     );
 
-    AppendTailList(&List->ListHead, ListHeadToAppend);
+    AppendTailList(&List->ListHead, FirstEntryToAppend);
     List->NumberOfEntries += NumberOfEntries;
 
     END_TSX();

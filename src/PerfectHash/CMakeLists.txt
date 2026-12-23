@@ -134,7 +134,6 @@ set(Public_Header_Files
     "../../include/PerfectHash/PerfectHashCudaDeviceView.cuh"
     "../../include/PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh"
     "../../include/PerfectHash/PerfectHashOnlineRawdog.h"
-    "../../include/PerfectHash/PerfectHashEvents.h"
 )
 source_group("Public Header Files" FILES ${Public_Header_Files})
 
@@ -3222,12 +3221,21 @@ if(WIN32)
         "${CMAKE_CURRENT_SOURCE_DIR}/PerfectHashErrorsTEMP.BIN"
     )
 
+    # mc.exe emits a single resource table for the manifest and messages.
+    # Only the error codes belong in the public SDK.
+    set(PERFECTHASH_MC_DIR "${CMAKE_CURRENT_BINARY_DIR}/mc")
+    set(PERFECTHASH_EVENTS_HEADER "${PERFECTHASH_MC_DIR}/PerfectHashEvents.h")
+    include_directories(BEFORE "${PERFECTHASH_MC_DIR}")
     add_custom_command(
-        OUTPUT ${PERFECTHASH_ERRORS_HEADER}
-               "${PERFECTHASH_ROOT_DIR}/include/PerfectHash/PerfectHashEvents.h"
-        COMMAND mc.exe -v -o -c -b -h "${PERFECTHASH_ROOT_DIR}/include/PerfectHash" -x .
+        OUTPUT "${PERFECTHASH_EVENTS_HEADER}" "${PERFECTHASH_ERRORS_HEADER}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${PERFECTHASH_MC_DIR}"
+        COMMAND mc.exe -v -o -c -b -h "${PERFECTHASH_MC_DIR}" -x .
                 -km PerfectHashEvents.man PerfectHashErrors.mc
-        BYPRODUCTS ${PERFECTHASH_ERRORS_RC_INPUTS} ${PERFECTHASH_ERRORS_DBG}
+        COMMAND "${CMAKE_COMMAND}" -E copy
+                "${PERFECTHASH_MC_DIR}/PerfectHashErrors.h" "${PERFECTHASH_ERRORS_HEADER}"
+        BYPRODUCTS "${PERFECTHASH_MC_DIR}/PerfectHashErrors.h"
+                   ${PERFECTHASH_ERRORS_RC_INPUTS} ${PERFECTHASH_ERRORS_DBG}
+        VERBATIM
         DEPENDS PerfectHashErrors.mc PerfectHashEvents.man
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         COMMENT "Compiling PerfectHashErrors.mc and PerfectHashEvents.man..."
@@ -3241,7 +3249,9 @@ if(WIN32)
         OBJECT_DEPENDS "${PERFECTHASH_ERRORS_RC_INPUTS}"
     )
 
-    add_custom_target(PerfectHashResources ALL DEPENDS ${PERFECTHASH_ERRORS_HEADER})
+    add_custom_target(PerfectHashResources ALL
+        DEPENDS "${PERFECTHASH_EVENTS_HEADER}" "${PERFECTHASH_ERRORS_HEADER}"
+    )
     set_property(
         TARGET PerfectHashResources
         PROPERTY SOURCES

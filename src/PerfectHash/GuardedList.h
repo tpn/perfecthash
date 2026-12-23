@@ -57,11 +57,16 @@ VOID
     );
 typedef GUARDED_LIST_INSERT_TAIL *PGUARDED_LIST_INSERT_TAIL;
 
+//
+// AppendTailList takes the first element of a nonempty, headless ring.
+// NumberOfEntries counts every element, including FirstEntryToAppend.
+//
+
 typedef
 VOID
 (STDAPICALLTYPE GUARDED_LIST_APPEND_TAIL)(
-    _In_ PGUARDED_LIST List,
-    _In_ PLIST_ENTRY ListHeadToAppend,
+    _Inout_ PGUARDED_LIST List,
+    _Inout_ PLIST_ENTRY FirstEntryToAppend,
     _In_ ULONG_PTR NumberOfEntries
     );
 typedef GUARDED_LIST_APPEND_TAIL *PGUARDED_LIST_APPEND_TAIL;

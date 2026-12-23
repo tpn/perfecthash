@@ -53,6 +53,10 @@ jobs:
           $version = git describe --tags --abbrev=0 --match 'v[0-9]*'
           $prefix = Join-Path $env:RUNNER_TEMP "wheel-prefix"
           cmake --install build --config Release --prefix $prefix
+          if ((Test-Path include/PerfectHash/PerfectHashEvents.h) -or
+              (Test-Path "$prefix/include/PerfectHash/PerfectHashEvents.h")) {
+            throw 'The generated ETW provider must stay in the build directory'
+          }
           python -m pip install build 'delvewheel>=1.13'
           python scripts/build-python-release.py `
             --version $version --native-root $prefix --dist-dir "$env:RUNNER_TEMP/wheel" `
@@ -223,11 +227,35 @@ jobs:
           }
       - name: Test (Release)
         run: ctest --test-dir build -C Release --output-on-failure --timeout 300
-      - name: Assemble the Visual Studio project sources
+      - name: Compile the Visual Studio ETW consumer and assemble MASM sources
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $toolset = if ([version]$env:VisualStudioVersion -ge [version]'18.0') { 'v145' } else { 'v143' }
+          # Compile one ETW consumer through ClCompile with its normal include paths.
+          $probe = Join-Path $env:RUNNER_TEMP 'etw.targets'
+          $etw = Join-Path $env:RUNNER_TEMP 'etw'
+          @'
+          <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+            <ItemGroup>
+              <ClCompile Remove="@(ClCompile)" />
+              <ClCompile Include="dllmain.c">
+                <PrecompiledHeader>NotUsing</PrecompiledHeader>
+                <TreatWarningAsError>false</TreatWarningAsError>
+                <AdditionalOptions>/we4013 %(AdditionalOptions)</AdditionalOptions>
+              </ClCompile>
+            </ItemGroup>
+          </Project>
+          '@ | Set-Content $probe
+          msbuild src/PerfectHash/PerfectHash.vcxproj /nologo '/t:PrepareForBuild;ClCompile' `
+            /p:Configuration=Release /p:Platform=x64 "/p:PlatformToolset=$toolset" "/p:IntDir=$etw/" `
+            "/p:SolutionDir=$env:GITHUB_WORKSPACE/src/" "/p:ForceImportAfterCppTargets=$probe"
+          $provider = "$etw/mc/PerfectHashEvents.h"
+          if (!(Test-Path "$etw/dllmain.obj") -or !(Test-Path $provider) -or
+              !(Select-String -LiteralPath $provider -Pattern '\bEventRegisterPerfectHash\b' -Quiet)) {
+            throw 'MSBuild did not generate and compile the PerfectHash ETW provider'
+          }
+
           foreach ($project in 'PerfectHash', 'FunctionHook') {
             $objDir = Join-Path $env:RUNNER_TEMP "asm-$project"
             msbuild "src/$project/$project.vcxproj" /nologo '/t:PrepareForBuild;_MASM' `

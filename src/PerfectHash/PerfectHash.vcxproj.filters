@@ -444,9 +444,6 @@
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashOnlineRawdog.h">
       <Filter>Public Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="..\..\include\PerfectHash\PerfectHashEvents.h">
-      <Filter>Public Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h">
       <Filter>Public Header Files</Filter>
     </ClInclude>
