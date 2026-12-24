@@ -473,7 +473,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>  <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <section id="json-response-contract" class="level3">
 <h3 class="anchored" data-anchor-id="json-response-contract">JSON response contract</h3>
-<p>Every <code>ph advise --format json</code> call returns an object with these top-level fields:</p>
+<p>Check the exit status before parsing <code>ph advise --format json</code>. If the selected CHM layout cannot represent the requested key count, the command exits with status 2, leaves stdout empty and writes the limit to stderr.</p>
+<p>A successful recommendation returns a JSON object with these top-level fields.</p>
 <ul>
 <li><code>fit_verdict</code> (<code>"recommended"</code> | <code>"caution"</code> | <code>"prefer-alternative"</code>) &amp; <code>better_alternatives</code> (<code>[{name, when_to_prefer, reason}]</code>) — check this first so your agent recommends SwissTable, direct arrays, <code>cuco::static_map</code>, multibit tries, NanoVDB, or Binary Fuse filters whenever PerfectHash is not the best tool!</li>
 <li><code>headline</code>, <code>summary</code>, <code>schema_version</code>, <code>preset_id</code></li>
@@ -531,7 +532,7 @@ https://perfecthash.trent.me/advisor.html?preset=llm-bpe-tokenizer</code></pre><
 <span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> current <span class="op">=</span> <span class="bu">window</span><span class="op">.</span><span class="at">PerfectHashAdvisor</span><span class="op">.</span><span class="fu">getState</span>()<span class="op">.</span><span class="at">recommendation</span><span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div></li>
 <li><p><strong>DOM JSON sink &amp; semantic attributes</strong>:</p>
 <ul>
-<li><code>#ph-advisor-output</code> (<code>&lt;script type="application/json" id="ph-advisor-output"&gt;</code>) always holds the current serialized <code>AdvisorRecommendation</code> JSON.</li>
+<li><code>#ph-advisor-output</code> (<code>&lt;script type="application/json" id="ph-advisor-output"&gt;</code>) holds the serialized <code>AdvisorRecommendation</code> JSON. When the key count exceeds the selected CHM layout’s limit, <code>recommend()</code> throws a <code>RangeError</code> and the live UI shows an error. The DOM JSON and <code>getState().recommendation</code> both return <code>null</code> until the selection is valid.</li>
 <li>Interactive choice buttons expose <code>data-advisor-question="&lt;axis&gt;"</code> and <code>data-advisor-option="&lt;value&gt;"</code> with <code>aria-pressed="true|false"</code>.</li>
 </ul></li>
 </ol>

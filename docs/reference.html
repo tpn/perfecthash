@@ -469,14 +469,14 @@ window.Quarto = {
 <td>Compiles generated C output after creation (or combines with <code>--Jit</code> for LLVM JIT benchmarking)</td>
 </tr>
 <tr class="even">
-<td><code>--KeySizeInBytes=4|8</code></td>
+<td><code>--KeySizeInBytes=N</code></td>
 <td>Keys</td>
-<td>Input <code>.keys</code> element width (8-byte / 64-bit files auto-downsize to <span class="math inline">\(\le 32\)</span> bits unless <code>--DisableImplicitKeyDownsizing</code> is set)</td>
+<td>Sets the input width to 1, 2, 4 or 8 bytes. Binary files default to 4 bytes. Text files default to 4 or 8 bytes based on the largest key. Use <code>--DisableImplicitKeyDownsizing</code> to keep 8-byte keys at full width.</td>
 </tr>
 <tr class="odd">
 <td><code>--TryInferKeySizeFromKeysFilename</code></td>
 <td>Keys</td>
-<td>Treats <code>*64.keys</code> filenames as 64-bit (<code>KeySizeInBytes=8</code>)</td>
+<td>Overrides <code>--KeySizeInBytes</code> for binary files. Matches the entire numeric suffix before <code>.keys</code> against <code>8</code>, <code>16</code>, <code>32</code> or <code>64</code> bits. <code>Ids1-64.keys</code> selects 64 bits. Other suffixes, such as <code>164</code> in <code>Ids164.keys</code>, default to 32 bits.</td>
 </tr>
 <tr class="even">
 <td><code>--SkipTestAfterCreate</code></td>

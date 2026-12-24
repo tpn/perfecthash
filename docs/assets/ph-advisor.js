@@ -14,6 +14,12 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
+  // PerfectHashKeys.h limits the input before CHM graph sizing.
+  const MAXIMUM_CHM_KEYS = 2000000000;
+  // And doubles the next power of two into a uint32 vertex count.
+  const MAXIMUM_AND_KEYS = 1 << 30;
+  class ChmKeyLimitError extends RangeError {}
+
   const QUESTION_ORDER = [
     "workload_fit",
     "lifecycle",
@@ -72,7 +78,7 @@
   }
 
   function nextPowerOfTwo(value) {
-    const n = Math.max(4, value);
+    const n = Math.max(8, value);
     let p = 1;
     while (p < n) {
       p *= 2;
@@ -81,11 +87,9 @@
   }
 
   function fastrangeVertices(keyCount) {
-    let half = Math.max(4, Math.ceil(keyCount * 1.05));
-    if (half % 2 !== 0) {
-      half += 1;
-    }
-    return 2 * half;
+    // PhChm01ComputeInitialFastRangeVertices aligns each bank separately.
+    const half = keyCount + Math.ceil(keyCount / 20) + 8;
+    return 2 * 16 * Math.ceil(half / 16);
   }
 
   function classifyCacheTier(totalBytes, isCuda) {
@@ -149,15 +153,42 @@
     );
   }
 
-  function computeFootprints(keyCount, keyDomain, checked, selectedId, isCuda, pythonTable) {
+  function dictionarySizes(n) {
+    // Mirror PhPilotComputeNumParts and PhPilotComputeDimensions.
+    let packed;
+    if (n < 64) {
+      packed = n + 4 * 8;
+    } else if (n < 262144) {
+      packed = Math.ceil((10 * n) / 36) + 4 * Math.max(2, Math.ceil(n / 99));
+    } else {
+      let parts = Math.floor(n / 98304);
+      if (parts >= 64) parts = 64 * Math.ceil(n / (2 * 98304 * 64));
+      const pilots = parts * Math.ceil((100 * n) / (364 * parts));
+      const slots = 64 * parts * Math.ceil((1000 * n) / (986 * 64 * parts));
+      packed = pilots + 4 * (slots - n);
+    }
+
+    // persistent::Layout aligns both arrays after the header and MPHF.
+    const keys = 64 * Math.ceil((64 + packed) / 64);
+    const rows = 64 * Math.ceil((keys + 8 * n) / 64);
+    return [packed, 4096 * Math.ceil((rows + 4 * n) / 4096)];
+  }
+
+  function computeFootprints(
+    keyCount, keyDomain, checked, selectedId, isCuda, pythonTable,
+    generatedC, dictionaryExport, andOverflow
+  ) {
     const n = Math.max(1, keyCount);
     let verifyElem = checked ? keyVerifyWidth(keyDomain) : 0;
     if (pythonTable) verifyElem *= 2;
     const verifyBytes = n * verifyElem;
 
-    const andVertices = 2 * nextPowerOfTwo(n);
-    const andElem = andVertices <= 65534 ? 2 : 4;
-    const andIndexBytes = andVertices * andElem;
+    const edges = nextPowerOfTwo(n);
+    // Generated C uses GetContainingType on the initial edge count.
+    const andElem = generatedC
+      ? (edges <= 128 ? 1 : edges <= 65536 ? 2 : 4)
+      : (n <= 32767 ? 2 : 4);
+    const andIndexBytes = 2 * edges * andElem;
 
     const frVertices = fastrangeVertices(n);
     const frElem = n <= 65536 ? 2 : 4;
@@ -166,21 +197,30 @@
     const pilotIndexBytes = Math.max(64, Math.ceil((n * 2.68) / 8.0));
     const stringIndexBytes = Math.max(128, Math.ceil(n * 6.0));
 
-    const raw = [
-      ["chm-and", "CHM Power-of-Two (And)", andIndexBytes],
-      ["chm-fastrange", "CHM Bipartite FastRange (~2.10N)", frIndexBytes],
-      ["compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilotIndexBytes],
-    ];
+    const raw = [];
+    if (!andOverflow) {
+      const label = "CHM Power-of-Two (And)" + (generatedC ? " · generated C" : "");
+      raw.push(["chm-and", label, andIndexBytes]);
+    }
+    if (n <= MAXIMUM_CHM_KEYS) {
+      raw.push(["chm-fastrange", "CHM Bipartite FastRange (~2.10N)", frIndexBytes]);
+    }
+    raw.push(["compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilotIndexBytes]);
     if (selectedId === "string-layered") {
       raw.push(["string-layered", "PhString / PhPrefix Layered Index", stringIndexBytes]);
     }
 
     return raw.map(([id, label, idxBytes]) => {
-      const vBytes =
+      let vBytes =
         id === "string-layered" && (keyDomain === "byte-strings" || keyDomain === "string-prefixes")
           ? n * 24
           : verifyBytes;
-      const totBytes = idxBytes + vBytes;
+      let totBytes = idxBytes + vBytes;
+      if (dictionaryExport && id === "compact-pilot") {
+        label = "CompactPilot dictionary";
+        [idxBytes, totBytes] = dictionarySizes(n);
+        vBytes = 12 * n;
+      }
       const isSel = id === selectedId || (selectedId === "chm-bipartite" && id === "chm-and");
       return {
         id,
@@ -200,6 +240,12 @@
     return Array.from(new Set(items));
   }
 
+  function nativeCFiles(hashFunction) {
+    const table = `input64_Chm01_${hashFunction}_And`;
+    const directory = `out/${table}_Native64`;
+    return { table, directory, source: `${directory}/${table}_Unity.c` };
+  }
+
   function buildSnippets(opts) {
     const {
       algorithm,
@@ -208,6 +254,8 @@
       bipartite,
       fast_range,
       compact_pilot,
+      dictionaryExport,
+      offlineDense,
       checked,
       find_best_graph,
       best_coverage_type,
@@ -224,18 +272,71 @@
     const cAlgo = algorithm === "Chm02" ? "Chm02" : "Chm01";
     const is64 = key_domain === "u64-sparse" || key_domain === "u64-dense";
     const keysFile = is64 ? "keys/input64.keys" : "keys/input.keys";
+    const paths = `"$PWD/${keysFile}" "$PWD/out"`;
     const cFlags = cAlgo === "Chm02" ? ["--CuConcurrency=1", "--CuDevices=0"] : ["--GraphImpl=3"];
     if (fast_range) cFlags.push("--UseFastRange");
     else if (bipartite) cFlags.push("--UseBipartiteGraph");
     if (is64) cFlags.push("--KeySizeInBytes=8");
-    if (lifecycle === "persistent-mmap") cFlags.push("--BinaryOnly");
+    const nativeC = offlineDense && algorithm === "Chm01";
+    if (nativeC) cFlags.push("--DisableImplicitKeyDownsizing");
+    else if (lifecycle === "persistent-mmap") cFlags.push("--BinaryOnly");
     else if (!checked && lifecycle === "offline-codegen") cFlags.push("--IndexOnly");
     if (find_best_graph && best_coverage_type) {
       cFlags.push("--FindBestGraph", "--BestCoverageAttempts=8", `--BestCoverageType=${best_coverage_type}`);
+      // BestCoverageAttempts counts improvements. Scores can plateau.
+      if (nativeC) cFlags.push("--MaxAttempts=4096");
     }
+    if (nativeC) {
+      const { table, directory, source } = nativeCFiles(hash_function);
+      const mode = fast_range ? "fast-range" : "bipartite";
+      const option = fast_range ? "use_fast_range" : "use_bipartite_graph";
+      const probe = checked ? "Lookup" : "Index";
+      const pythonNote = find_best_graph
+        ? "# Python stops at the first solution. Use the C CLI for --FindBestGraph.\n"
+        : "";
+      const prefix = checked ? "// Lookup returns UINT32_MAX on a miss." : "#define CPH_OMIT_KEYS";
+      return {
+        c_cli: `PerfectHashCreate ${paths} Chm01 ${hash_function} And 1 ${cFlags.join(" ")}`,
+        python_cli: `${pythonNote}ph create ${paths} --hash-function ${hash_function} --maximum-concurrency 1 --graph-impl 3 --${mode} --key-size-bytes 8 --disable-implicit-key-downsizing`,
+        cmake:
+          `cmake -S ${directory} -B build -DCMAKE_BUILD_TYPE=Release\n` +
+          `cmake --build build --config Release --target Test_${table}`,
+        c_cpp:
+          `${prefix}\n#include "${source}"\n\n` +
+          "uint32_t\nProbe(\n    uint64_t Key\n    )\n{\n" +
+          `    return ${table}_${probe}(Key);\n}`,
+        python_api:
+          pythonNote +
+          "from pathlib import Path\n" +
+          "from perfecthash.c_cli import run_create_command\n" +
+          "from perfecthash.models import CreateRequest\n\n" +
+          "run_create_command(CreateRequest(\n" +
+          `    keys_path=Path("${keysFile}").resolve(),\n` +
+          '    output_dir=Path("out").resolve(),\n' +
+          `    hash_function="${hash_function}", key_size_bytes=8,\n` +
+          `    ${option}=True, graph_impl=3,\n` +
+          "    disable_implicit_key_downsizing=True, maximum_concurrency=1,\n" +
+          ")).check_returncode()",
+        cuda_cpp: "// Native 64-bit Chm01 generates C for the CPU only.",
+      };
+    }
+
     const concurrencyArg = cAlgo === "Chm02" ? "1" : "0";
-    let cCli = `PerfectHashCreate ${keysFile} out \\\n  ${cAlgo} ${hash_function} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
-    if (algorithm === "CompactPilot" || algorithm === "PhString" || algorithm === "PhPrefix") {
+    let cCli = `PerfectHashCreate ${paths} \\\n  ${cAlgo} ${hash_function} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
+    if (dictionaryExport) {
+      cCli =
+        "# Build examples/persistent-columnar-and-elf. Put dictionary on PATH.\n" +
+        "# Export a CompactPilot index from unique little-endian uint64 keys.\n" +
+        "# Choose an unused output path.\n" +
+        `dictionary build ${keysFile} index.ph`;
+    } else if (compact_pilot && (offlineDense || key_count > MAXIMUM_AND_KEYS)) {
+      cCli = "# Online CompactPilot does not emit offline C. Use the C/C++ runtime API.";
+    } else if (algorithm === "PhString" || algorithm === "PhPrefix") {
+      cCli =
+        "# The offline CLI accepts unsigned integer keys only.\n" +
+        "# For PhString.h and its library, follow the build instructions in\n" +
+        "# examples/string-prefix-perfecthash/README.md.";
+    } else if (algorithm === "CompactPilot") {
       cCli = `# Note: ${algorithm} uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\n${cCli}`;
     }
 
@@ -255,10 +356,55 @@
       const phFlags = [`--hash-function ${hash_function}`, "--graph-impl 3"];
       if (fast_range) phFlags.push("--fast-range");
       else if (bipartite) phFlags.push("--bipartite");
+      if (is64) phFlags.push("--key-size-bytes 8");
       if (lifecycle === "persistent-mmap") phFlags.push("--binary-only");
-      pythonCli = `ph create ${keysFile} out ${phFlags.join(" ")}`;
+      pythonCli = `ph create ${paths} ${phFlags.join(" ")}`;
     }
-    if (algorithm === "PhString" || algorithm === "PhPrefix") {
+    if (dictionaryExport) {
+      return {
+        c_cli: cCli,
+        python_cli:
+          "# In-memory verification only. Export with the C CLI command\n" +
+          `# dictionary build ${keysFile} index.ph\n` +
+          pythonCli,
+        cmake:
+          "# From the checkout root with the online SDK installed in ./sdk.\n" +
+          "# See examples/persistent-columnar-and-elf/README.md for setup.\n" +
+          "cmake -S examples/persistent-columnar-and-elf -B build-dictionary \\\n" +
+          "  -DCMAKE_PREFIX_PATH=\"$PWD/sdk\" -DBUILD_TESTING=OFF \\\n" +
+          "  -DCMAKE_BUILD_TYPE=Release\n" +
+          "cmake --build build-dictionary --config Release --target dictionary",
+        c_cpp:
+          "// C++17. Add the checkout root and sdk/include to the include path.\n" +
+          "#include \"examples/persistent-columnar-and-elf/files.hpp\"\n" +
+          "\n" +
+          "// Keep the verified index.ph immutable while mapped.\n" +
+          "persistent::Row FindRow(persistent::Key Key)\n" +
+          "{\n" +
+          "    static const persistent::Mapping File(\"index.ph\");\n" +
+          "    static const persistent::View Index(File.Data, File.Size);\n" +
+          "    return Index.Find(Key);  // Zero-based row or persistent::Miss.\n" +
+          "}",
+        python_api:
+          "import struct\n" +
+          "import subprocess\n" +
+          "from pathlib import Path\n" +
+          "from tempfile import TemporaryDirectory\n" +
+          "\n" +
+          "# Use the verified, immutable index.ph and put dictionary on PATH.\n" +
+          "with TemporaryDirectory() as tmp:\n" +
+          "    queries = Path(tmp) / \"queries.u64\"\n" +
+          "    rows = Path(tmp) / \"rows.u32\"\n" +
+          "    queries.write_bytes(struct.pack(\"<2Q\", 0, 42))\n" +
+          "    cmd = [\"dictionary\", \"probe\", \"index.ph\", queries, rows]\n" +
+          "    subprocess.run(cmd, check=True)\n" +
+          "    for row in struct.unpack(\"<2I\", rows.read_bytes()):\n" +
+          "        print(\"miss\" if row == 0xFFFFFFFF else row)  # Zero-based row.",
+        cuda_cpp:
+          "// For a verified, immutable index.ph, use the dictionary-gpu reader.\n" +
+          "// See examples/persistent-columnar-and-elf/README.md for CUDA setup.",
+      };
+    } else if (algorithm === "PhString" || algorithm === "PhPrefix") {
       pythonCli =
         `# Note: ${algorithm} is exposed via the C/C++17 PhString SDK (PhString.h / PhString.hpp).\n` +
         `# Query the advisor from Python CLI instead:\n` +
@@ -519,7 +665,11 @@
 
     const isCuda = platform === "cuda" || lifecycle === "gpu-device" || host_language === "cuda-cpp";
     const isString = key_domain === "byte-strings" || key_domain === "string-prefixes";
-    const checked = membership === "checked-exact" || isString;
+    const andOverflow = effectiveCount > MAXIMUM_AND_KEYS;
+    const dictionaryExport = lifecycle === "persistent-mmap" && key_domain === "u64-dense";
+    const offlineDense = lifecycle === "offline-codegen" && key_domain === "u64-dense";
+    const requestedCheck = membership === "checked-exact" || isString;
+    const checked = requestedCheck || dictionaryExport;
 
     const notes = [];
     const rationale = [];
@@ -636,12 +786,12 @@
             (effectiveCount >= 1000000 && priority === "batch-throughput")));
 
       if (choosePilot && lifecycle === "offline-codegen") {
-        if (key_domain === "u64-dense") {
+        if (key_domain === "u64-dense" && (isCuda || host_language === "rust")) {
           notes.push({
             severity: "warning",
-            code: "offline-u64-dense-requires-online-pilot",
+            code: "offline-u64-dense-c-only",
             message:
-              "Offline PerfectHashCreate C/Rust codegen targets 32-bit or <=32-bit downsizeable 64-bit keys. Full-entropy 64-bit keys require Online CompactPilot (PerfectHashOnlineJit.h or persistent CompactPilot export).",
+              "Native 64-bit offline generation supports CPU C with Chm01. For Rust or CUDA, the fallback shown here uses online CompactPilot.",
           });
         } else {
           choosePilot = false;
@@ -673,7 +823,9 @@
         } else if (lifecycle === "persistent-mmap") {
           solverId = "cpu-pilot";
           runtimeId = "mmap-view";
-          primaryHeader = "PerfectHash/PerfectHashCudaDeviceView.cuh";
+          primaryHeader = dictionaryExport
+            ? "examples/persistent-columnar-and-elf/files.hpp"
+            : "PerfectHash/PerfectHashCudaDeviceView.cuh";
           cmakeProfile = "online-rawdog-jit";
           docs.push("playbooks.html", "checked-lookups.html");
           examples.push("examples/persistent-columnar-and-elf");
@@ -711,7 +863,7 @@
           }
         }
         verificationId =
-          checked && (probe_pattern === "vector-batch" || effectiveCount >= 250000)
+          checked && !dictionaryExport && (probe_pattern === "vector-batch" || effectiveCount >= 250000)
             ? "checked-tag-rows"
             : checked
             ? "checked-keys"
@@ -725,9 +877,11 @@
 
         const needsZeroSafe =
           key_domain === "u32-with-zero" ||
+          key_domain === "u64-dense" ||
           key_domain === "u64-sparse" ||
           key_domain === "u128-wide";
         const wantsFastrange =
+          andOverflow ||
           priority === "memory-footprint" ||
           (effectiveCount > 16384 && host_language !== "rust") ||
           useGpuSolver;
@@ -737,7 +891,7 @@
           bipartite = true;
           layoutId = "chm-fastrange";
           rationale.push(
-            "--UseFastRange uses Lemire non-power-of-two bipartite sizing (~2.10N vertices), eliminating 4x power-of-two cliffs and extending 16-bit Assigned16 tables up to N = 65,536 keys."
+            "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys."
           );
         } else if (needsZeroSafe) {
           bipartite = true;
@@ -752,7 +906,12 @@
           );
         }
 
-        if (fastRange) {
+        if (key_domain === "u64-dense") {
+          hashFunction = fastRange ? "MultiplyShiftR" : "MultiplyShiftRX";
+          rationale.push(
+            "Chm01 generates native 64-bit C with MultiplyShiftR or MultiplyShiftRX. The standalone _Unity.c file provides Index for known keys and Lookup for exact membership."
+          );
+        } else if (fastRange) {
           if (
             key_domain === "u64-sparse" ||
             key_domain === "u128-wide" ||
@@ -824,7 +983,9 @@
         if (lifecycle === "offline-codegen") {
           runtimeId = "aot-compiled";
           cmakeProfile = "full";
-          primaryHeader = "PerfectHash/CompiledPerfectHash.h";
+          primaryHeader = offlineDense
+            ? nativeCFiles(hashFunction).source
+            : "PerfectHash/CompiledPerfectHash.h";
           docs.push("offline-codegen.html");
           examples.push(
             key_domain === "u128-wide"
@@ -873,11 +1034,22 @@
         }
 
         verificationId =
-          checked && probe_pattern === "vector-batch"
+          checked && probe_pattern === "vector-batch" && key_domain !== "u64-dense"
             ? "checked-tag-rows"
             : checked
             ? "checked-keys"
             : "unchecked-index";
+      }
+    }
+
+    if (algorithm === "Chm01" || algorithm === "Chm02") {
+      const limit = fastRange ? MAXIMUM_CHM_KEYS : MAXIMUM_AND_KEYS;
+      if (effectiveCount > limit) {
+        const layout = fastRange ? "FastRange" : "power-of-two";
+        throw new ChmKeyLimitError(
+          `CHM with ${layout} sizing accepts at most ${formatInt(limit)} keys per table. ` +
+            "Split the input into smaller tables."
+        );
       }
     }
 
@@ -950,10 +1122,13 @@
     const footprints = computeFootprints(
       effectiveCount,
       key_domain,
-      checked,
+      requestedCheck,
       layoutId,
       isCuda,
-      pythonTable
+      pythonTable,
+      lifecycle === "offline-codegen" && !isCuda && host_language !== "rust",
+      dictionaryExport,
+      andOverflow
     );
     const selectedFp = footprints.find((f) => f.selected) || footprints[0];
 
@@ -965,6 +1140,8 @@
       bipartite,
       fast_range: fastRange,
       compact_pilot: compactPilot,
+      dictionaryExport,
+      offlineDense,
       checked,
       find_best_graph: findBestGraph,
       best_coverage_type: bestCoverageType,
@@ -1004,6 +1181,16 @@
 
     let headline = baseHeadline;
     let summary = baseSummary;
+    if (dictionaryExport) {
+      summary =
+        `For ${formatInt(effectiveCount)} keys the MPHF uses ` +
+        `${selectedFp.index_bits_per_key.toFixed(2)} bits/key. The mapped dictionary ` +
+        `uses ${formatBytes(selectedFp.total_bytes)} including keys, row IDs, header and padding ` +
+        `(${selectedFp.cache_tier}).`;
+      rationale.push(
+        "The dictionary always checks membership. Each slot stores an 8-byte key and a 4-byte row ID, even for guaranteed members."
+      );
+    }
     if (fitVerdict === "prefer-alternative" && exitRamps[workload_fit]) {
       const ramp = exitRamps[workload_fit];
       headline = `${ramp.headline_prefix} (Fallback: ${baseHeadline})`;
@@ -1163,7 +1350,7 @@
       <div class="ph-advisor-cardinality" role="group" aria-label="Distinct key count">
         <strong>Distinct Keys:</strong>
         <input type="range" min="0" max="1000" step="1" data-key-slider aria-label="Distinct key count logarithmic slider" />
-        <input type="number" min="1" max="500000000" step="1" data-key-input aria-label="Exact distinct key count" />
+        <input type="number" min="1" max="4294967295" step="1" data-key-input aria-label="Exact distinct key count" />
         <div class="ph-advisor-quick-counts" data-quick-counts></div>
       </div>
       <div class="ph-advisor-fit-alert" data-fit-alert hidden role="region" aria-label="SOTA alternative and crossover assessment"></div>
@@ -1506,14 +1693,39 @@
     }
 
     function renderRecommendation() {
-      latestRec = recommend({
-        preset: state.preset,
-        answers: state.answers,
-        key_count: state.key_count,
-      });
-
       q("[data-key-slider]").value = String(countToLogSlider(state.key_count));
       q("[data-key-input]").value = String(state.key_count);
+
+      let limitMessage;
+      try {
+        latestRec = recommend({
+          preset: state.preset,
+          answers: state.answers,
+          key_count: state.key_count,
+        });
+      } catch (error) {
+        if (!(error instanceof ChmKeyLimitError)) throw error;
+        latestRec = null;
+        limitMessage = error.message;
+      }
+
+      const panels = ".ph-advisor-pipeline-wrap, .ph-advisor-details-grid, .ph-advisor-outputs";
+      for (const panel of host.querySelectorAll(panels)) {
+        panel.style.display = latestRec ? "" : "none";
+      }
+      q('[data-action="copy-advise-cmd"]').disabled = !latestRec;
+      q('[data-action="copy-code"]').disabled = !latestRec;
+      q("#ph-advisor-output").textContent = JSON.stringify(latestRec);
+      if (!latestRec) {
+        q("[data-fit-alert]").hidden = true;
+        q("[data-rec-badges]").replaceChildren();
+        q("[data-code-view]").textContent = "";
+        q("[data-result-banner]").dataset.verdict = "caution";
+        q("[data-rec-eyebrow]").textContent = "CHM table size";
+        q("[data-rec-headline]").textContent = "Too many keys for one table";
+        q("[data-rec-summary]").textContent = limitMessage;
+        return;
+      }
 
       const presetObj = state.preset
         ? catalog.presets.find((p) => p.id === state.preset)
@@ -1572,7 +1784,9 @@
         `Algorithm: ${latestRec.algorithm}`,
         `Hash: ${latestRec.hash_function}`,
         `Profile: ${latestRec.cmake_build_profile}${latestRec.use_cuda ? " + CUDA" : ""}`,
-        `Header: ${latestRec.primary_header}`,
+        latestRec.primary_header.endsWith(".c")
+          ? `Generated C: ${latestRec.primary_header}`
+          : `Header: ${latestRec.primary_header}`,
       ];
       if (latestRec.find_best_graph && latestRec.best_coverage_type) {
         badges.push(`Objective: ${latestRec.best_coverage_type}`);
@@ -1649,7 +1863,8 @@
           idxBar.style.width = `${Math.max(1.5, (fp.index_bytes / maxBytes) * 100)}%`;
           const verBar = document.createElement("div");
           verBar.className = "ph-advisor-fp-bar-verify";
-          verBar.style.width = `${(fp.verify_bytes / maxBytes) * 100}%`;
+          const overhead = fp.total_bytes - fp.index_bytes - fp.verify_bytes;
+          verBar.style.width = `${((fp.verify_bytes + overhead) / maxBytes) * 100}%`;
           track.append(idxBar, verBar);
 
           const sub = document.createElement("div");
@@ -1658,7 +1873,10 @@
           tier.textContent = fp.cache_tier;
           const split = document.createElement("span");
           split.textContent =
-            fp.verify_bytes > 0
+            overhead > 0
+              ? `MPHF ${formatBytes(fp.index_bytes)} + Keys and rows ${formatBytes(fp.verify_bytes)}` +
+                ` + Header and padding ${formatBytes(overhead)}`
+              : fp.verify_bytes > 0
               ? `Index ${formatBytes(fp.index_bytes)} + Verify ${formatBytes(fp.verify_bytes)}`
               : `Index ${formatBytes(fp.index_bytes)} (unchecked)`;
           sub.append(tier, split);
@@ -1687,7 +1905,6 @@
           ? JSON.stringify(latestRec, null, 2)
           : latestRec.snippets[state.tab] || latestRec.snippets.python_cli;
       q("[data-code-view]").textContent = codeText;
-      q("#ph-advisor-output").textContent = JSON.stringify(latestRec);
     }
 
     function refresh() {

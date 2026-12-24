@@ -77,35 +77,6 @@ ul.task-list li input[type="checkbox"] {
 <script src="assets/advisor-data.js" defer=""></script>
 <script src="assets/ph-advisor.js" defer=""></script>
 
-  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
-  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
-
-<script type="text/javascript">
-const typesetMath = (el) => {
-  if (window.MathJax) {
-    // MathJax Typeset
-    window.MathJax.typeset([el]);
-  } else if (window.katex) {
-    // KaTeX Render
-    var mathElements = el.getElementsByClassName("math");
-    var macros = [];
-    for (var i = 0; i < mathElements.length; i++) {
-      var texText = mathElements[i].firstChild;
-      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
-        window.katex.render(texText.data, mathElements[i], {
-          displayMode: mathElements[i].classList.contains('display'),
-          throwOnError: false,
-          macros: macros,
-          fleqn: false
-        });
-      }
-    }
-  }
-}
-window.Quarto = {
-  typesetMath
-};
-</script>
 
 </head>
 
@@ -362,7 +333,7 @@ window.Quarto = {
 <td><code>PerfectHashCreate keys.keys out Chm01 MultiplyShiftRX And 0 --IndexOnly</code></td>
 </tr>
 <tr class="even">
-<td>32-bit keys including <code>0</code> or &gt;16K keys avoiding 4x power-of-two cliffs</td>
+<td>32-bit keys including <code>0</code> or &gt;16K keys to avoid power-of-two rounding</td>
 <td><code>Chm01</code> + <code>--UseFastRange</code> (bipartite, ~2.10N, <code>Assigned16</code> up to 65,536 keys)</td>
 <td><code>--UseFastRange</code> / <code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code></td>
 </tr>
@@ -394,8 +365,11 @@ window.Quarto = {
 <h3 class="anchored" data-anchor-id="reading-the-advisor-outputs">Reading the advisor outputs</h3>
 <ul>
 <li><strong>6-Stage Execution Pipeline</strong>: Highlights the active choice across <em>Key Projection</em>, <em>Solver Engine</em>, <em>Table Layout</em>, <em>Hash / Mixer</em>, <em>Lookup Tier</em>, and <em>Membership Check</em>. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.</li>
-<li><strong>Memory Footprint &amp; Cache Residency</strong>: Compares your active layout against <code>CHM Power-of-Two (And)</code>, <code>CHM Bipartite FastRange (~2.10N)</code>, and <code>CompactPilot MPHF (~2.68 bits/key)</code> at your exact key count. Try clicking <strong><code>65,537 (2^16+1 cliff)</code></strong> in the quick-pick bar to observe how <code>--UseFastRange</code> and <code>CompactPilot</code> avoid the <span class="math inline">\(4\times\)</span> power-of-two jump from <code>uint16_t</code> to <code>uint32_t</code> vertices.</li>
-<li><strong>Shareable URLs &amp; Agent Automation</strong>: Every selection updates the page URL query parameters (<code>?preset=...&amp;lifecycle=...&amp;keys=...</code>) and serializes the full structured recommendation into <code>#ph-advisor-output</code> (and <code>window.PerfectHashAdvisor.getState()</code>). Terminal agents can query the identical engine via <code>ph advise --format json</code> (<a href="./agent-guide.html">Agent &amp; JSON Automation</a>).</li>
+<li><strong>Choose the array to measure.</strong> For offline CPU generation with C / C++, Python or the native CLI, the And estimate covers the generated C array in <code>_Unity.c</code> and <code>_TableData.c</code>. Both <code>ph create</code> and <code>PerfectHashCreate</code> write these files. The estimate excludes Python list storage and the separate C++ header-only table.</li>
+<li><strong>Compare generated C arrays</strong> by changing the key count from 65,536 to 65,537. Before any resize, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.</li>
+<li><strong>Probe a persistent uint64 dictionary</strong> with the C++ or Python example after exporting <code>index.ph</code> with the native CLI. Keep the verified file immutable. A match returns the original zero-based row. The native miss value is <code>UINT32_MAX</code>.</li>
+<li><strong>Share a recommendation</strong> by copying the page URL. Each valid selection updates the query parameters and the JSON in <code>#ph-advisor-output</code> and <code>window.PerfectHashAdvisor.getState()</code>. Use <code>ph advise --format json</code> for the same result in a terminal. See <a href="./agent-guide.html">Agent &amp; JSON Automation</a>.</li>
+<li><strong>CHM table sizes.</strong> FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, <code>ph advise</code> reports an input error and the browser sets the recommendation JSON to <code>null</code>.</li>
 </ul>
 </section>
 </div>

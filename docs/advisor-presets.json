@@ -61,7 +61,7 @@
       "footprints": [
         {
           "id": "chm-and",
-          "label": "CHM Power-of-Two (And)",
+          "label": "CHM Power-of-Two (And) \u00b7 generated C",
           "index_bytes": 2048,
           "verify_bytes": 0,
           "total_bytes": 2048,
@@ -73,11 +73,11 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 2152,
+          "index_bytes": 2240,
           "verify_bytes": 0,
-          "total_bytes": 2152,
-          "index_bits_per_key": 33.63,
-          "total_bits_per_key": 33.63,
+          "total_bytes": 2240,
+          "index_bits_per_key": 35.0,
+          "total_bits_per_key": 35.0,
           "cache_tier": "CPU L1 (<48 KiB)",
           "selected": false
         },
@@ -95,7 +95,7 @@
       ],
       "selected_footprint": {
         "id": "chm-and",
-        "label": "CHM Power-of-Two (And)",
+        "label": "CHM Power-of-Two (And) \u00b7 generated C",
         "index_bytes": 2048,
         "verify_bytes": 0,
         "total_bytes": 2048,
@@ -112,8 +112,8 @@
         "examples/cmake-fetchcontent-consumer"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate keys/input.keys out \\\n  Chm01 MultiplyShiftRX And 0 \\\n  --GraphImpl=3 --IndexOnly",
-        "python_cli": "ph create keys/input.keys out --hash-function MultiplyShiftRX --graph-impl 3",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftRX And 0 \\\n  --GraphImpl=3 --IndexOnly",
+        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftRX --graph-impl 3",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftRX, Keys, Count,\n    0u, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nuint32_t Slot = 0;\nPhOnlineJitIndex32(Table, ProbeKey, &Slot);",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftRX\", exact=False) as table:\n    slots = table.index_many(keys)",
@@ -126,7 +126,7 @@
       "fit_verdict": "recommended",
       "better_alternatives": [],
       "headline": "Chm01 + FastRange + MultiplyShiftR (Pure Unchecked Index)",
-      "summary": "Recommended for 31,016 keys (u32-with-zero): 33.60 index bits/key (127.2 KiB total incl. verification, CPU L2 (<=1 MiB)).",
+      "summary": "Recommended for 31,016 keys (u32-with-zero): 33.61 index bits/key (127.3 KiB total incl. verification, CPU L2 (<=1 MiB)).",
       "answers": {
         "workload_fit": "static-reused",
         "lifecycle": "online-jit",
@@ -173,7 +173,7 @@
         "verification": "unchecked-index"
       },
       "rationale": [
-        "--UseFastRange uses Lemire non-power-of-two bipartite sizing (~2.10N vertices), eliminating 4x power-of-two cliffs and extending 16-bit Assigned16 tables up to N = 65,536 keys.",
+        "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
         "MultiplyShiftR pairs directly with 64-bit FastRange high-multiply reduction on x64, ARM64 NEON, and CUDA."
       ],
       "notes": [],
@@ -181,22 +181,22 @@
         {
           "id": "chm-and",
           "label": "CHM Power-of-Two (And)",
-          "index_bytes": 262144,
+          "index_bytes": 131072,
           "verify_bytes": 0,
-          "total_bytes": 262144,
-          "index_bits_per_key": 67.62,
-          "total_bits_per_key": 67.62,
+          "total_bytes": 131072,
+          "index_bits_per_key": 33.81,
+          "total_bits_per_key": 33.81,
           "cache_tier": "CPU L2 (<=1 MiB)",
           "selected": false
         },
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 130272,
+          "index_bytes": 130304,
           "verify_bytes": 0,
-          "total_bytes": 130272,
-          "index_bits_per_key": 33.6,
-          "total_bits_per_key": 33.6,
+          "total_bytes": 130304,
+          "index_bits_per_key": 33.61,
+          "total_bits_per_key": 33.61,
           "cache_tier": "CPU L2 (<=1 MiB)",
           "selected": true
         },
@@ -215,11 +215,11 @@
       "selected_footprint": {
         "id": "chm-fastrange",
         "label": "CHM Bipartite FastRange (~2.10N)",
-        "index_bytes": 130272,
+        "index_bytes": 130304,
         "verify_bytes": 0,
-        "total_bytes": 130272,
-        "index_bits_per_key": 33.6,
-        "total_bits_per_key": 33.6,
+        "total_bytes": 130304,
+        "index_bits_per_key": 33.61,
+        "total_bits_per_key": 33.61,
         "cache_tier": "CPU L2 (<=1 MiB)",
         "selected": true
       },
@@ -231,7 +231,7 @@
         "examples/sqlite-online-jit"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate keys/input.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange",
         "python_cli": "ph build-online keys/input.keys --algorithm chm01 --hash-function MultiplyShiftR --fast-range --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, NULL, NULL);\nPhOnlineJitIndex32Batch(Table, ProbeKeys, ProbeCount, OutSlots);",
@@ -316,9 +316,9 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 16800000,
+          "index_bytes": 16800128,
           "verify_bytes": 16000000,
-          "total_bytes": 32800000,
+          "total_bytes": 32800128,
           "index_bits_per_key": 67.2,
           "total_bits_per_key": 131.2,
           "cache_tier": "GPU L2 (<=32 MiB)",
@@ -359,7 +359,7 @@
         "examples/llm-inference-kernels"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate keys/input64.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8 --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashCuda PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -439,11 +439,11 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 1680000,
+          "index_bytes": 1680128,
           "verify_bytes": 3200000,
-          "total_bytes": 4880000,
-          "index_bits_per_key": 67.2,
-          "total_bits_per_key": 195.2,
+          "total_bytes": 4880128,
+          "index_bits_per_key": 67.21,
+          "total_bits_per_key": 195.21,
           "cache_tier": "CPU L3 (<=32 MiB)",
           "selected": false
         },
@@ -491,7 +491,7 @@
         "examples/llm-tokenizer-perfecthash"
       ],
       "snippets": {
-        "c_cli": "# Note: PhPrefix uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate keys/input.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3",
+        "c_cli": "# The offline CLI accepts unsigned integer keys only.\n# For PhString.h and its library, follow the build instructions in\n# examples/string-prefix-perfecthash/README.md.",
         "python_cli": "# Note: PhPrefix is exposed via the C/C++17 PhString SDK (PhString.h / PhString.hpp).\n# Query the advisor from Python CLI instead:\nph advise --key-domain string-prefixes",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
         "c_cpp": "#include <PerfectHash/PhString.h>\n\nPH_STRING_VIEW Vocab[] = {{\"alpha\", 5}, {\"beta\", 4}};\nPPH_STRING_TABLE Table = PhStringCreate(Vocab, 2);\nuint32_t Id = PhPrefixLongest(Table, (PH_STRING_VIEW){\"alphabet\", 8});\n// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\nPhStringDestroy(Table);",
@@ -576,11 +576,11 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 137632,
+          "index_bytes": 137664,
           "verify_bytes": 262144,
-          "total_bytes": 399776,
-          "index_bits_per_key": 33.6,
-          "total_bits_per_key": 97.6,
+          "total_bytes": 399808,
+          "index_bits_per_key": 33.61,
+          "total_bits_per_key": 97.61,
           "cache_tier": "GPU L2 (<1 MiB)",
           "selected": false
         },
@@ -619,7 +619,7 @@
         "examples/llm-inference-kernels"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate keys/input64.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashCuda PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -680,14 +680,14 @@
         "verification": "checked-keys"
       },
       "rationale": [
-        "--UseFastRange uses Lemire non-power-of-two bipartite sizing (~2.10N vertices), eliminating 4x power-of-two cliffs and extending 16-bit Assigned16 tables up to N = 65,536 keys.",
+        "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
         "Mulshrolate2RX adds a pre-multiply rotation that boosts FastRange first-size solve probability on structured or downsized keys."
       ],
       "notes": [],
       "footprints": [
         {
           "id": "chm-and",
-          "label": "CHM Power-of-Two (And)",
+          "label": "CHM Power-of-Two (And) \u00b7 generated C",
           "index_bytes": 2097152,
           "verify_bytes": 4000000,
           "total_bytes": 6097152,
@@ -699,9 +699,9 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 2100000,
+          "index_bytes": 2100096,
           "verify_bytes": 4000000,
-          "total_bytes": 6100000,
+          "total_bytes": 6100096,
           "index_bits_per_key": 67.2,
           "total_bits_per_key": 195.2,
           "cache_tier": "CPU L3 (<=32 MiB)",
@@ -722,9 +722,9 @@
       "selected_footprint": {
         "id": "chm-fastrange",
         "label": "CHM Bipartite FastRange (~2.10N)",
-        "index_bytes": 2100000,
+        "index_bytes": 2100096,
         "verify_bytes": 4000000,
-        "total_bytes": 6100000,
+        "total_bytes": 6100096,
         "index_bits_per_key": 67.2,
         "total_bits_per_key": 195.2,
         "cache_tier": "CPU L3 (<=32 MiB)",
@@ -741,8 +741,8 @@
         "examples/networking-ipv6-xdp"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate keys/input.keys out \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange",
-        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create keys/input.keys out --hash-function Mulshrolate2RX --graph-impl 3 --fast-range",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange",
+        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function Mulshrolate2RX --graph-impl 3 --fast-range",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
         "python_api": "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n# For projected inputs use PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
@@ -821,11 +821,11 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 68816,
+          "index_bytes": 68864,
           "verify_bytes": 131072,
-          "total_bytes": 199888,
-          "index_bits_per_key": 33.6,
-          "total_bits_per_key": 97.6,
+          "total_bytes": 199936,
+          "index_bits_per_key": 33.63,
+          "total_bits_per_key": 97.63,
           "cache_tier": "CPU L2 (<=1 MiB)",
           "selected": false
         },
@@ -864,7 +864,7 @@
         "examples/cpp-console-online-rawdog-jit"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate keys/input64.keys out \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8",
         "python_cli": "ph build-online keys/input64.keys --algorithm chm01 --hash-function Mulshrolate2RX --bipartite --key-size-bytes 8",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -943,11 +943,11 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 17208,
+          "index_bytes": 17280,
           "verify_bytes": 16384,
-          "total_bytes": 33592,
-          "index_bits_per_key": 33.61,
-          "total_bits_per_key": 65.61,
+          "total_bytes": 33664,
+          "index_bits_per_key": 33.75,
+          "total_bits_per_key": 65.75,
           "cache_tier": "CPU L1 (<48 KiB)",
           "selected": false
         },
@@ -985,8 +985,8 @@
         "examples/hft-ticker-routing"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate keys/input.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph",
-        "python_cli": "ph create keys/input.keys out --hash-function MultiplyShiftR --graph-impl 3 --bipartite",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph",
+        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --bipartite",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys32, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact32(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", bipartite=True) as table:\n    # Packed verification uses 8 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
@@ -1071,9 +1071,9 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 84000000,
+          "index_bytes": 84000128,
           "verify_bytes": 80000000,
-          "total_bytes": 164000000,
+          "total_bytes": 164000128,
           "index_bits_per_key": 67.2,
           "total_bits_per_key": 131.2,
           "cache_tier": "Main DRAM (>32 MiB)",
@@ -1115,7 +1115,7 @@
         "examples/hpc-sparse-and-kmer"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate keys/input64.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8 --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -1176,14 +1176,14 @@
         "verification": "checked-keys"
       },
       "rationale": [
-        "--UseFastRange uses Lemire non-power-of-two bipartite sizing (~2.10N vertices), eliminating 4x power-of-two cliffs and extending 16-bit Assigned16 tables up to N = 65,536 keys.",
+        "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
         "Mulshrolate2RX adds a pre-multiply rotation that boosts FastRange first-size solve probability on structured or downsized keys."
       ],
       "notes": [],
       "footprints": [
         {
           "id": "chm-and",
-          "label": "CHM Power-of-Two (And)",
+          "label": "CHM Power-of-Two (And) \u00b7 generated C",
           "index_bytes": 4194304,
           "verify_bytes": 8000000,
           "total_bytes": 12194304,
@@ -1195,9 +1195,9 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 4200000,
+          "index_bytes": 4200064,
           "verify_bytes": 8000000,
-          "total_bytes": 12200000,
+          "total_bytes": 12200064,
           "index_bits_per_key": 67.2,
           "total_bits_per_key": 195.2,
           "cache_tier": "CPU L3 (<=32 MiB)",
@@ -1218,9 +1218,9 @@
       "selected_footprint": {
         "id": "chm-fastrange",
         "label": "CHM Bipartite FastRange (~2.10N)",
-        "index_bytes": 4200000,
+        "index_bytes": 4200064,
         "verify_bytes": 8000000,
-        "total_bytes": 12200000,
+        "total_bytes": 12200064,
         "index_bits_per_key": 67.2,
         "total_bits_per_key": 195.2,
         "cache_tier": "CPU L3 (<=32 MiB)",
@@ -1238,8 +1238,8 @@
         "examples/networking-ipv6-xdp"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate keys/input.keys out \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange",
-        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create keys/input.keys out --hash-function Mulshrolate2RX --graph-impl 3 --fast-range",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange",
+        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function Mulshrolate2RX --graph-impl 3 --fast-range",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
         "python_api": "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n# For projected inputs use PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
@@ -1252,7 +1252,7 @@
       "fit_verdict": "recommended",
       "better_alternatives": [],
       "headline": "CompactPilot (Exact Membership)",
-      "summary": "Recommended for 250,000 keys (u64-dense): 2.68 index bits/key (1.99 MiB total incl. verification, CPU L3 (<=32 MiB)).",
+      "summary": "For 250,000 keys the MPHF uses 2.55 bits/key. The mapped dictionary uses 2.94 MiB including keys, row IDs, header and padding (CPU L3 (<=32 MiB)).",
       "answers": {
         "workload_fit": "static-reused",
         "lifecycle": "persistent-mmap",
@@ -1289,17 +1289,18 @@
       "best_coverage_type": null,
       "cmake_build_profile": "online-rawdog-jit",
       "use_cuda": false,
-      "primary_header": "PerfectHash/PerfectHashCudaDeviceView.cuh",
+      "primary_header": "examples/persistent-columnar-and-elf/files.hpp",
       "active_pipeline": {
         "ingestion": "native-u64",
         "solver": "cpu-pilot",
         "layout": "compact-pilot",
         "hash": "pilot-mixer",
         "runtime": "mmap-view",
-        "verification": "checked-tag-rows"
+        "verification": "checked-keys"
       },
       "rationale": [
-        "Writing the immutable CompactPilot descriptor + Remap/Pilots + OrderedKeys image lets readers mmap and probe immediately with zero startup build or JIT."
+        "Writing the immutable CompactPilot descriptor + Remap/Pilots + OrderedKeys image lets readers mmap and probe immediately with zero startup build or JIT.",
+        "The dictionary always checks membership. Each slot stores an 8-byte key and a 4-byte row ID, even for guaranteed members."
       ],
       "notes": [],
       "footprints": [
@@ -1317,9 +1318,9 @@
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 2100000,
+          "index_bytes": 2100096,
           "verify_bytes": 2000000,
-          "total_bytes": 4100000,
+          "total_bytes": 4100096,
           "index_bits_per_key": 67.2,
           "total_bits_per_key": 131.2,
           "cache_tier": "CPU L3 (<=32 MiB)",
@@ -1327,24 +1328,24 @@
         },
         {
           "id": "compact-pilot",
-          "label": "CompactPilot MPHF (~2.68 bits/key)",
-          "index_bytes": 83750,
-          "verify_bytes": 2000000,
-          "total_bytes": 2083750,
-          "index_bits_per_key": 2.68,
-          "total_bits_per_key": 66.68,
+          "label": "CompactPilot dictionary",
+          "index_bytes": 79549,
+          "verify_bytes": 3000000,
+          "total_bytes": 3080192,
+          "index_bits_per_key": 2.55,
+          "total_bits_per_key": 98.57,
           "cache_tier": "CPU L3 (<=32 MiB)",
           "selected": true
         }
       ],
       "selected_footprint": {
         "id": "compact-pilot",
-        "label": "CompactPilot MPHF (~2.68 bits/key)",
-        "index_bytes": 83750,
-        "verify_bytes": 2000000,
-        "total_bytes": 2083750,
-        "index_bits_per_key": 2.68,
-        "total_bits_per_key": 66.68,
+        "label": "CompactPilot dictionary",
+        "index_bytes": 79549,
+        "verify_bytes": 3000000,
+        "total_bytes": 3080192,
+        "index_bits_per_key": 2.55,
+        "total_bits_per_key": 98.57,
         "cache_tier": "CPU L3 (<=32 MiB)",
         "selected": true
       },
@@ -1359,12 +1360,12 @@
         "examples/persistent-columnar-and-elf"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate keys/input64.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8 --BinaryOnly",
-        "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8 --prefetch",
-        "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
-        "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"pilot_mphf\", key_size_bytes=8, prefetch=True) as table:\n    # Packed verification uses 16 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\nPH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\nOpts.Flags = PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;\nPH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\nPhOnlineJitCreateTableFromDeviceKeys64Ex(d_keys, count, &Opts, &GpuTable);\nPH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\nPhOnlineJitGetCudaDeviceTable(GpuTable, &Snap);\nperfecthash::cuda::static_mphf_ref<uint64_t> View{};\nperfecthash::cuda::static_mphf_ref<uint64_t>::make(View, Snap);\n// Recommended kernel staging for 250,000 keys: perfecthash::cuda::staging::table"
+        "c_cli": "# Build examples/persistent-columnar-and-elf. Put dictionary on PATH.\n# Export a CompactPilot index from unique little-endian uint64 keys.\n# Choose an unused output path.\ndictionary build keys/input64.keys index.ph",
+        "python_cli": "# In-memory verification only. Export with the C CLI command\n# dictionary build keys/input64.keys index.ph\nph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8 --prefetch",
+        "cmake": "# From the checkout root with the online SDK installed in ./sdk.\n# See examples/persistent-columnar-and-elf/README.md for setup.\ncmake -S examples/persistent-columnar-and-elf -B build-dictionary \\\n  -DCMAKE_PREFIX_PATH=\"$PWD/sdk\" -DBUILD_TESTING=OFF \\\n  -DCMAKE_BUILD_TYPE=Release\ncmake --build build-dictionary --config Release --target dictionary",
+        "c_cpp": "// C++17. Add the checkout root and sdk/include to the include path.\n#include \"examples/persistent-columnar-and-elf/files.hpp\"\n\n// Keep the verified index.ph immutable while mapped.\npersistent::Row FindRow(persistent::Key Key)\n{\n    static const persistent::Mapping File(\"index.ph\");\n    static const persistent::View Index(File.Data, File.Size);\n    return Index.Find(Key);  // Zero-based row or persistent::Miss.\n}",
+        "python_api": "import struct\nimport subprocess\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\n\n# Use the verified, immutable index.ph and put dictionary on PATH.\nwith TemporaryDirectory() as tmp:\n    queries = Path(tmp) / \"queries.u64\"\n    rows = Path(tmp) / \"rows.u32\"\n    queries.write_bytes(struct.pack(\"<2Q\", 0, 42))\n    cmd = [\"dictionary\", \"probe\", \"index.ph\", queries, rows]\n    subprocess.run(cmd, check=True)\n    for row in struct.unpack(\"<2I\", rows.read_bytes()):\n        print(\"miss\" if row == 0xFFFFFFFF else row)  # Zero-based row.",
+        "cuda_cpp": "// For a verified, immutable index.ph, use the dictionary-gpu reader.\n// See examples/persistent-columnar-and-elf/README.md for CUDA setup."
       }
     },
     {
@@ -1373,7 +1374,7 @@
       "fit_verdict": "recommended",
       "better_alternatives": [],
       "headline": "Chm01 + FastRange + MultiplyShiftR (Pure Unchecked Index)",
-      "summary": "Recommended for 31,016 keys (u32-nonzero): 33.60 index bits/key (127.2 KiB total incl. verification, CPU L2 (<=1 MiB)).",
+      "summary": "Recommended for 31,016 keys (u32-nonzero): 33.61 index bits/key (127.3 KiB total incl. verification, CPU L2 (<=1 MiB)).",
       "answers": {
         "workload_fit": "static-reused",
         "lifecycle": "offline-codegen",
@@ -1420,7 +1421,7 @@
         "verification": "unchecked-index"
       },
       "rationale": [
-        "--UseFastRange uses Lemire non-power-of-two bipartite sizing (~2.10N vertices), eliminating 4x power-of-two cliffs and extending 16-bit Assigned16 tables up to N = 65,536 keys.",
+        "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
         "MultiplyShiftR pairs directly with 64-bit FastRange high-multiply reduction on x64, ARM64 NEON, and CUDA.",
         "HighestHardwareLocalityScore balances endpoint line reuse with an L2 set-access chi-squared penalty to prevent set pile-ups."
       ],
@@ -1428,23 +1429,23 @@
       "footprints": [
         {
           "id": "chm-and",
-          "label": "CHM Power-of-Two (And)",
-          "index_bytes": 262144,
+          "label": "CHM Power-of-Two (And) \u00b7 generated C",
+          "index_bytes": 131072,
           "verify_bytes": 0,
-          "total_bytes": 262144,
-          "index_bits_per_key": 67.62,
-          "total_bits_per_key": 67.62,
+          "total_bytes": 131072,
+          "index_bits_per_key": 33.81,
+          "total_bits_per_key": 33.81,
           "cache_tier": "CPU L2 (<=1 MiB)",
           "selected": false
         },
         {
           "id": "chm-fastrange",
           "label": "CHM Bipartite FastRange (~2.10N)",
-          "index_bytes": 130272,
+          "index_bytes": 130304,
           "verify_bytes": 0,
-          "total_bytes": 130272,
-          "index_bits_per_key": 33.6,
-          "total_bits_per_key": 33.6,
+          "total_bytes": 130304,
+          "index_bits_per_key": 33.61,
+          "total_bits_per_key": 33.61,
           "cache_tier": "CPU L2 (<=1 MiB)",
           "selected": true
         },
@@ -1463,11 +1464,11 @@
       "selected_footprint": {
         "id": "chm-fastrange",
         "label": "CHM Bipartite FastRange (~2.10N)",
-        "index_bytes": 130272,
+        "index_bytes": 130304,
         "verify_bytes": 0,
-        "total_bytes": 130272,
-        "index_bits_per_key": 33.6,
-        "total_bits_per_key": 33.6,
+        "total_bytes": 130304,
+        "index_bits_per_key": 33.61,
+        "total_bits_per_key": 33.61,
         "cache_tier": "CPU L2 (<=1 MiB)",
         "selected": true
       },
@@ -1480,8 +1481,8 @@
         "examples/cmake-fetchcontent-consumer"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate keys/input.keys out \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange --IndexOnly --FindBestGraph --BestCoverageAttempts=8 --BestCoverageType=HighestHardwareLocalityScore",
-        "python_cli": "ph create keys/input.keys out --hash-function MultiplyShiftR --graph-impl 3 --fast-range",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange --IndexOnly --FindBestGraph --BestCoverageAttempts=8 --BestCoverageType=HighestHardwareLocalityScore",
+        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --fast-range",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaNeon,\n    0u, NULL, NULL);\nuint32_t Slot = 0;\nPhOnlineJitIndex32(Table, ProbeKey, &Slot);",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", fast_range=True, exact=False) as table:\n    slots = table.index_many(keys)",

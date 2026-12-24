@@ -450,6 +450,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul>
   <li><a href="#sec-offline-codegen" id="toc-sec-offline-codegen" class="nav-link active" data-scroll-target="#sec-offline-codegen">Offline CLI and Generated Artifacts</a>
   <ul class="collapse">
+  <li><a href="#from-text-to-a-standalone-c-table" id="toc-from-text-to-a-standalone-c-table" class="nav-link" data-scroll-target="#from-text-to-a-standalone-c-table">From text to a standalone C table</a></li>
   <li><a href="#command-syntax" id="toc-command-syntax" class="nav-link" data-scroll-target="#command-syntax">Command syntax</a></li>
   <li><a href="#output-modes" id="toc-output-modes" class="nav-link" data-scroll-target="#output-modes">Output modes</a></li>
   <li><a href="#consuming-generated-language-targets" id="toc-consuming-generated-language-targets" class="nav-link" data-scroll-target="#consuming-generated-language-targets">Consuming generated language targets</a></li>
@@ -467,22 +468,37 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="sec-offline-codegen" class="level1">
 <h1>Offline CLI and Generated Artifacts</h1>
-<p>Use <strong><code>PerfectHashCreate</code></strong> (single <code>.keys</code> file) or <strong><code>PerfectHashBulkCreate</code></strong> (directory of <code>.keys</code> files) when your key set is known at build or asset-cook time and you want zero runtime solver or JIT dependencies.</p>
+<p>Use <strong><code>PerfectHashCreate</code></strong> with a binary <code>.keys</code> file or an integer <code>.txt</code> file when the key set is known at build time. <strong><code>PerfectHashBulkCreate</code></strong> scans a directory for <code>.keys</code> files by default. Pass <code>--TextKeys</code> to select only text files, including mixed-case extensions. The Python equivalents are <code>ph create</code> and <code>ph bulk-create --text-keys</code>.</p>
+<section id="from-text-to-a-standalone-c-table" class="level2">
+<h2 class="anchored" data-anchor-id="from-text-to-a-standalone-c-table">From text to a standalone C table</h2>
+<p>Write one unsigned decimal or <code>0x</code> hexadecimal integer per line. The loader sorts the keys, skips blank lines and comments beginning with <code>#</code> or <code>//</code>, and rejects duplicates. Text input selects 4 or 8 bytes according to the largest value. Use <code>--KeySizeInBytes</code> to require a specific width.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> tables</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">'0x100000007\n42 # decimal\n3\n'</span> <span class="op">&gt;</span> Sample.txt</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/Sample.txt"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/tables"</span> Chm01 MultiplyShiftRX And 1</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="va">table</span><span class="op">=</span>Sample_Chm01_MultiplyShiftRX_And</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="fu">cc</span> <span class="at">-std</span><span class="op">=</span>c11 <span class="at">-O3</span> <span class="at">-DCPH_STANDALONE_SELFTEST</span> <span class="st">"tables/</span><span class="va">$table</span><span class="st">/</span><span class="va">${table}</span><span class="st">_Unity.c"</span> <span class="at">-o</span> check</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="ex">./check</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Paste <code>&lt;Table&gt;_Unity.c</code> into Compiler Explorer in C mode. It uses standard C headers only. Use <code>&lt;Table&gt;_Index</code> or <code>&lt;Table&gt;_IndexBatch</code> for known members. For arbitrary probes, <code>&lt;Table&gt;_Lookup</code> compares the original key and returns <code>UINT32_MAX</code> on a miss. Defining <code>CPH_OMIT_KEYS</code> excludes the keys and lookup function from the build. Remove the guarded key array from the source before sharing private data.</p>
+<p>Compile each standalone file as its own translation unit. For the multi-file C library, generated headers share <code>CPHKEY</code> and <code>CPHVALUE</code>. Use separate translation units when either public width differs, for example when combining byte and 16-bit tables. Two tables with the same public types may use different internal widths, including projected and native 64-bit keys.</p>
+<p>A generated <code>--IndexOnly</code> header selects index-only declarations for that table. To request the same view of a full table, define <code>CPH_INDEX_ONLY</code> immediately before its header. To repeat the request for another header, undefine the switch and define it again before that include.</p>
+</section>
 <section id="command-syntax" class="level2">
 <h2 class="anchored" data-anchor-id="command-syntax">Command syntax</h2>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="op">&lt;</span>KeysPath<span class="op">&gt;</span> <span class="op">&lt;</span>OutputDirectory<span class="op">&gt;</span> <span class="dt">\</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="op">&lt;</span>Algorithm<span class="op">&gt;</span> <span class="op">&lt;</span>HashFunction<span class="op">&gt;</span> <span class="op">&lt;</span>MaskFunction<span class="op">&gt;</span> <span class="op">&lt;</span>MaximumConcurrency<span class="op">&gt;</span> <span class="dt">\</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="pp">[</span><span class="ss">CreateFlags</span><span class="pp">]</span> <span class="pp">[</span><span class="ss">KeysLoadFlags</span><span class="pp">]</span> <span class="pp">[</span><span class="ss">TableCreateFlags</span><span class="pp">]</span> <span class="pp">[</span><span class="ss">TableCreateParameters</span><span class="pp">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="op">&lt;</span>KeysPath<span class="op">&gt;</span> <span class="op">&lt;</span>OutputDirectory<span class="op">&gt;</span> <span class="dt">\</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  <span class="op">&lt;</span>Algorithm<span class="op">&gt;</span> <span class="op">&lt;</span>HashFunction<span class="op">&gt;</span> <span class="op">&lt;</span>MaskFunction<span class="op">&gt;</span> <span class="op">&lt;</span>MaximumConcurrency<span class="op">&gt;</span> <span class="dt">\</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="pp">[</span><span class="ss">CreateFlags</span><span class="pp">]</span> <span class="pp">[</span><span class="ss">KeysLoadFlags</span><span class="pp">]</span> <span class="pp">[</span><span class="ss">TableCreateFlags</span><span class="pp">]</span> <span class="pp">[</span><span class="ss">TableCreateParameters</span><span class="pp">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <ul>
 <li><strong><code>Algorithm</code></strong>: <code>Chm01</code> (CPU SIMD solver) or <code>Chm02</code> (CUDA GPU solver; requires <code>--CuConcurrency=&lt;N&gt;</code>).</li>
 <li><strong><code>HashFunction</code></strong>: One of <code>MultiplyShiftR</code>, <code>MultiplyShiftRX</code>, <code>Mulshrolate2RX</code>, <code>Mulshrolate4RX</code>, <code>XorShiftMultiplyRX</code>, or <code>MultiplyXorShiftMultiplyRX</code> (<a href="./hash-functions.html">Hash Functions &amp; Seeds</a>).</li>
 <li><strong><code>MaskFunction</code></strong>: <code>And</code> (combine with <code>--UseFastRange</code> for non-power-of-two Lemire sizing or <code>--UseBipartiteGraph</code> for zero-safe power-of-two halves; see <a href="./algorithms.html">Algorithms &amp; Table Layouts</a>).</li>
 <li><strong><code>MaximumConcurrency</code></strong>: Worker thread budget (<code>0</code> uses total logical cores).</li>
 </ul>
+<p>If a search with <code>--Seeds</code> exhausts its attempt budget, try <code>--UseBipartiteGraph</code> explicitly or relax the seed constraints. Use <code>--FixedAttempts</code> on its own or set bounds with <code>--MinAttempts</code> and <code>--MaxAttempts</code>.</p>
 </section>
 <section id="output-modes" class="level2">
 <h2 class="anchored" data-anchor-id="output-modes">Output modes</h2>
-<p>Choose one of three file-emission modes depending on what your build pipeline consumes:</p>
+<p>The default output includes <code>_Unity.c</code> for the six curated hashes. <a href="./key-widths.html#sec-native-offline">Native 64-bit Chm01</a> targets compiled C. In this mode the generator omits the language-specific C++ header, Rust, Python and CUDA outputs, and <code>--BinaryOnly</code> is unavailable.</p>
+<p>Choose an output mode according to the files you need. <code>--IndexOnly</code> affects the multi-file C library. The standalone <code>_Unity.c</code> still includes the key array and exact lookup unless you define <code>CPH_OMIT_KEYS</code> when compiling it.</p>
 <table class="caption-top table">
 <colgroup>
 <col style="width: 33%">
@@ -535,29 +551,39 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="consuming-generated-language-targets" class="level2">
 <h2 class="anchored" data-anchor-id="consuming-generated-language-targets">Consuming generated language targets</h2>
-<p>For a key file <code>Widgets.keys</code> solved with <code>Chm01 MultiplyShiftRX And</code>, the generated sub-directory <code>&lt;OutputDir&gt;/Widgets_&lt;N&gt;_Chm01_MultiplyShiftRX_And/</code> contains ready-to-use multi-language bindings:</p>
+<p>For a 32-bit key file <code>Widgets_31016.keys</code> solved with <code>Chm01 MultiplyShiftRX And</code>, the generated bindings are in <code>&lt;OutputDir&gt;/Widgets_31016_Chm01_MultiplyShiftRX_And/</code>.</p>
 <div class="tabset-margin-container"></div><div class="panel-tabset">
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Header-Only C++17 (<code>*_CppHeaderOnly.hpp</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">C Library (<code>*.h</code> + <code>*.c</code> / <code>*_TableData.c</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">Rust Crate (<code>Cargo.toml</code> + <code>*_RustLib.rs</code>)</a></li></ul>
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
 <p>Drop the generated <code>*_CppHeaderOnly.hpp</code> file straight into any C++17 target—no library link step required:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">"Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> lookup_slot<span class="op">(</span><span class="dt">uint32_t</span> key<span class="op">)</span> <span class="kw">noexcept</span> <span class="op">{</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Widgets_31016_Chm01_MultiplyShiftRX_And<span class="op">::</span>Index<span class="op">(</span>key<span class="op">);</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">"Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> lookup_slot<span class="op">(</span><span class="dt">uint32_t</span> key<span class="op">)</span> <span class="kw">noexcept</span> <span class="op">{</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Widgets_31016_Chm01_MultiplyShiftRX_And<span class="op">::</span>Index<span class="op">(</span>key<span class="op">);</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
-<p>Compile <code>&lt;Base&gt;.c</code> and <code>&lt;Base&gt;_TableData.c</code> (plus <code>&lt;Base&gt;_Support.c</code> if building standalone executables) or include the generated <code>CMakeLists.txt</code>:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#define CPH_INDEX_ONLY</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">"Widgets_31016_Chm01_MultiplyShiftRX_And.h"</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> Slot <span class="op">=</span> CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index<span class="op">(</span>Key<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The generated CMake project builds a shared library. For a static archive, run <code>make libWidgets_31016_Chm01_MultiplyShiftRX_And.a</code> in the table directory.</p>
+<p>For a manual build, add the table directory and its parent to the include path. Replace <code>&lt;Base&gt;</code> with the generated table name. Compile <code>&lt;Base&gt;.c</code> and <code>&lt;Base&gt;_TableData.c</code> with these sources.</p>
+<ul>
+<li>Include <code>&lt;Base&gt;_Keys.c</code> even if you call only <code>Index</code> or use <code>--IndexOnly</code>. The same object contains <code>IndexBsearch</code>. Omit this source when generating with <code>--DoNotIncludeKeysInCompiledDll</code>.</li>
+<li>Include <code>&lt;Base&gt;_TableValues.c</code> unless you generated the table with <code>--IndexOnly</code>.</li>
+</ul>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">"Widgets_31016_Chm01_MultiplyShiftRX_And.h"</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>SlotForKey<span class="op">(</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Key</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">)</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index<span class="op">(</span>Key<span class="op">);</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
 <p>Each output directory includes a self-contained Rust crate with <code>index()</code>, unit tests (<code>*_RustTest.rs</code>), and benchmark harness (<code>*_RustBench.rs</code>):</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> out/Widgets_31016_Chm01_MultiplyShiftRX_And</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> test <span class="at">--release</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> out/Widgets_31016_Chm01_MultiplyShiftRX_And</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">cargo</span> test <span class="at">--release</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
@@ -565,9 +591,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="bulk-creation-perfecthashbulkcreate-ph-bulk-create" class="level2">
 <h2 class="anchored" data-anchor-id="bulk-creation-perfecthashbulkcreate-ph-bulk-create">Bulk creation (<code>PerfectHashBulkCreate</code> / <code>ph bulk-create</code>)</h2>
 <p>To solve an entire directory of <code>.keys</code> files in one pass and collect consolidated CSV telemetry:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashBulkCreate</span> keys/ out/ <span class="dt">\</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftR And 0 <span class="dt">\</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--SkipTestAfterCreate</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashBulkCreate</span> keys/ out/ <span class="dt">\</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftR And 0 <span class="dt">\</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--SkipTestAfterCreate</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Add <code>--OmitCsvRowIfTableCreateFailed</code> or <code>--OmitCsvRowIfTableCreateSucceeded</code> when filtering large corpus sweeps.</p>
 
 

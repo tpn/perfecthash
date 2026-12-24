@@ -496,9 +496,9 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 <tr class="odd">
 <td><code>Chm01</code> / <code>Chm02</code> Classic (<code>And</code>)</td>
 <td>Order-preserved <code>[0, N)</code> (or <code>[0, 2^k)</code>)</td>
-<td><span class="math inline">\(2 \times \text{pow2}(N)\)</span> elements (<code>uint16_t</code> <span class="math inline">\(\le 16\text{K}\)</span> keys, else <code>uint32_t</code>)</td>
+<td><span class="math inline">\(2 \times \text{pow2}(N)\)</span> elements</td>
 <td>Only if <code>0</code> does not self-loop</td>
-<td>Via <span class="math inline">\(\le 32\)</span>-bit downsizing</td>
+<td>Chm01 offline C with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code></td>
 <td>Small static tables (<span class="math inline">\(\le 16,384\)</span> non-zero keys) needing ~6-cycle scalar latency</td>
 </tr>
 <tr class="even">
@@ -506,7 +506,7 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 <td>Order-preserved <code>[0, N)</code></td>
 <td><span class="math inline">\(2 \times \text{pow2}(N)\)</span> elements</td>
 <td><strong>Yes</strong></td>
-<td>Via <span class="math inline">\(\le 32\)</span>-bit downsizing</td>
+<td>Chm01 offline C with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code></td>
 <td>Power-of-two masking where literal <code>0</code> can appear or odd cycles/self-loops hurt solve rate</td>
 </tr>
 <tr class="odd">
@@ -514,7 +514,7 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 <td>Order-preserved <code>[0, N)</code></td>
 <td><span class="math inline">\(\approx 2.10 N\)</span> elements (<code>uint16_t</code> up to <strong><span class="math inline">\(65,536\)</span> keys</strong>, else <code>uint32_t</code>)</td>
 <td><strong>Yes</strong> (implies bipartite)</td>
-<td>Via <span class="math inline">\(\le 32\)</span>-bit downsizing</td>
+<td>Chm01 offline C with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code></td>
 <td>General CHM default above 16K keys; eliminates <span class="math inline">\(4\times\)</span> power-of-two memory cliffs</td>
 </tr>
 <tr class="even">
@@ -547,7 +547,7 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 <p>In classic CHM (<code>And</code> without bipartite partitioning), <span class="math inline">\(v_1\)</span> and <span class="math inline">\(v_2\)</span> both draw from <span class="math inline">\([0, V)\)</span>. Two subtleties follow:</p>
 <ol type="1">
 <li><strong>Literal key <code>0</code></strong>: Purely multiplicative/shift/rotate hashes map <code>0</code> to <code>(0, 0)</code>, creating an immediate self-loop (<span class="math inline">\(v_1 == v_2\)</span>).</li>
-<li><strong><code>Assigned16</code> boundary</strong>: Because internal <code>GraphImpl=3</code> reserves sentinel <code>USHORT</code> values above <code>65,534</code>, power-of-two <code>And</code> uses 2-byte <code>uint16_t</code> assignments up to <span class="math inline">\(V = 32,768\)</span> (<span class="math inline">\(N \le 16,384\)</span> keys), jumping to 4-byte <code>uint32_t</code> assignments at <span class="math inline">\(N = 16,385\)</span>.</li>
+<li><strong>Entry width</strong> depends on the output. With default settings and no resize, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.</li>
 </ol>
 <p>Adding <strong><code>--UseBipartiteGraph</code></strong> (<code>--Bipartite</code>, or <code>PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE</code>) splits the vertex array into two disjoint halves:</p>
 <p><span class="math display">\[
@@ -557,9 +557,9 @@ v_1(x) \in [0, V/2), \qquad v_2(x) \in [V/2, V)
 </section>
 <section id="eliminating-power-of-two-cliffs-with---usefastrange" class="level3">
 <h3 class="anchored" data-anchor-id="eliminating-power-of-two-cliffs-with---usefastrange">Eliminating power-of-two cliffs with <code>--UseFastRange</code></h3>
-<p>Power-of-two sizing suffers a sharp <strong><span class="math inline">\(4\times\)</span> memory cliff</strong> right past powers of two. At <span class="math inline">\(N = 65,537 = 2^{16} + 1\)</span> keys:</p>
+<p>Consider the generated C index arrays for <span class="math inline">\(N = 65,537 = 2^{16} + 1\)</span> keys, before any resize.</p>
 <ul>
-<li>Classic <code>And</code> rounds up to <span class="math inline">\(2^{17} = 131,072\)</span>, doubles to <span class="math inline">\(V = 262,144\)</span> vertices, and widens from <code>uint16_t</code> to <code>uint32_t</code>—jumping from <strong>64 KiB</strong> (at 16,384 keys) and <strong>512 KiB</strong> (at 65,536 keys) to <strong>1,024 KiB</strong> (<code>128 bits/key</code>).</li>
+<li>Classic <code>And</code> rounds up to <span class="math inline">\(2^{17} = 131,072\)</span> edges and doubles that to <span class="math inline">\(V = 262,144\)</span> vertices. The entry width also doubles. Adding one key increases the array from <strong>256 KiB</strong> to <strong>1,024 KiB</strong>.</li>
 <li><strong><code>--UseFastRange</code></strong> (<code>--FastRange</code>, or <code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code>) replaces power-of-two bitmasks with Lemire’s <code>FastRange32</code> high-multiply range reduction: <span class="math display">\[
 v_1(x) = \left\lfloor \frac{h_1(x) \cdot (V/2)}{2^{32}} \right\rfloor, \qquad v_2(x) = \frac{V}{2} + \left\lfloor \frac{h_2(x) \cdot (V/2)}{2^{32}} \right\rfloor
 \]</span> where <span class="math inline">\(V \approx 2.10 N\)</span>. It grows smoothly with <span class="math inline">\(N\)</span> and uses modular <code>uint16_t</code> / <code>uint32_t</code> direct-sum assignment—extending 2-byte <code>Assigned16</code> tables all the way to <strong><span class="math inline">\(N = 65,536\)</span> keys</strong> (~269 KiB) and holding <span class="math inline">\(N = 65,537\)</span> to ~538 KiB instead of 1,024 KiB.</li>
