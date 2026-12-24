@@ -58,20 +58,12 @@ Return Value:
     PH_I_CREATE_TABLE_ROUTINE_RECEIVED_SHUTDOWN_EVENT - The shutdown event
         explicitly set.
 
-    PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE - The requested number
-        of table elements exceeded limits.  If a table resize event occurrs,
-        the number of requested table elements is doubled.  If this number
-        exceeds MAX_ULONG, this error will be returned.
+    PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED - All first-winner attempts failed.
 
-    PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS - Every worker thread was
-        unable to allocate sufficient memory to attempt graph solving.  This
-        is usually triggered by extremely large key sets and poorly performing
-        hash functions that result in numerous table resize events (and thus,
-        significant memory consumption).  Overall system memory pressure will
-        influence this situation, too.
+    PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS - No worker could
+        allocate a graph.
 
-    PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION - No solution was found
-        that met a given criteria.  Not currently used.
+    PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION - No solution was found.
 
     N.B. Result should explicitly be tested against S_OK to verify that a table
          was created successfully.  i.e. `if (SUCCEEDED(Result)) {` won't work
@@ -104,25 +96,16 @@ Return Value:
     PGRAPH *Graphs;
     PGRAPH Graph;
     PGRAPH RetainedGraph = NULL;
-    BOOLEAN Silent;
     BOOLEAN Success;
-    BOOLEAN TryLargerTableSize;
     BYTE NumberOfEvents;
     HRESULT Result = S_OK;
     HRESULT CloseResult = S_OK;
-    ULONG Attempt = 0;
     CHM02_PREPARE_PASS PreparePass;
-    CHM02_OUTPUT_SIZE FinalSize = { 0 };
-    // Referenced implicitly by MAYBE_PLUS() macro on table resize.
-    ULONG BytesWritten = 0;
     ULONG WaitResult;
-    ULONGLONG Closest;
-    ULONGLONG LastClosest;
     ULONGLONG NumberOfKeys;
     ULONGLONG SolveDeadline = 0;
     GRAPH_INFO Info;
     PALLOCATOR Allocator;
-    HANDLE OutputHandle = NULL;
     PHANDLE Event;
     ULONG Concurrency;
     ULONG CuConcurrency;
@@ -134,7 +117,6 @@ Return Value:
     GRAPH_INFO_ON_DISK GraphInfo;
     PGRAPH_INFO_ON_DISK GraphInfoOnDisk;
     PTABLE_INFO_ON_DISK TableInfoOnDisk;
-    PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
     PPERFECT_HASH_CONTEXT Context;
     BOOL WaitForAllEvents = TRUE;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
@@ -163,8 +145,7 @@ Return Value:
 #define COMPLETED_EVENT             WAIT_OBJECT_0+1
 #define SHUTDOWN_EVENT              WAIT_OBJECT_0+2
 #define FAILED_EVENT                WAIT_OBJECT_0+3
-#define TRY_LARGER_TABLE_SIZE_EVENT WAIT_OBJECT_0+4
-#define LOW_MEMORY_EVENT            WAIT_OBJECT_0+5
+#define LOW_MEMORY_EVENT            WAIT_OBJECT_0+4
 #define LAST_EVENT                  LOW_MEMORY_EVENT
 #define NUMBER_OF_EVENTS            LAST_EVENT + 1
 
@@ -196,7 +177,6 @@ Return Value:
     }
 
     TableCreateFlags.AsULongLong = Table->TableCreateFlags.AsULongLong;
-    Silent = (TableCreateFlags.Silent != FALSE);
     DebugCuda = IsPerfectHashCudaDebugEnabled();
 
     //
@@ -212,24 +192,12 @@ Return Value:
 
     Rtl = Table->Rtl;
     Keys = (PULONG)Table->Keys->KeyArrayBaseAddress;
-    MaskFunctionId = Table->MaskFunctionId;
     GraphInfoOnDisk = Context->GraphInfoOnDisk = &GraphInfo;
     TableInfoOnDisk = Table->TableInfoOnDisk = &GraphInfo.TableInfoOnDisk;
 
     ASSERT(
         Context->FinishedWorkList->Vtbl->IsEmpty(Context->FinishedWorkList)
     );
-
-    //
-    // Initialize output handle if we're in context table/bulk create mode.
-    // We print a dash every time a table resize event occurs to the output
-    // handle.
-    //
-
-    if (IsContextBulkCreate(Context) || IsContextTableCreate(Context)) {
-        OutputHandle = Context->OutputHandle;
-        ASSERT(IsValidHandle(OutputHandle));
-    }
 
     //
     // Verify we have sufficient seeds available in our on-disk structure
@@ -247,62 +215,11 @@ Return Value:
         goto Cleanup;
     }
 
-    if (Context->InitialResizes > 0) {
-        ULONG InitialResizes;
-        ULARGE_INTEGER NumberOfEdges;
-        ULARGE_INTEGER NumberOfVertices;
-
-        if (Table->TableCreateFlags.UseFastRange != FALSE) {
-            Result = PhChm01ResizeFastRangeBanks(Table, Context->InitialResizes);
-            if (Result != S_OK) {
-                goto Error;
-            }
-        } else {
-            NumberOfEdges.QuadPart = Table->Keys->NumberOfKeys.QuadPart;
-            ASSERT(NumberOfEdges.HighPart == 0);
-
-            NumberOfEdges.QuadPart = (
-                Rtl->RoundUpPowerOfTwo32(NumberOfEdges.LowPart)
-            );
-
-            if (NumberOfEdges.QuadPart < 8) {
-                NumberOfEdges.QuadPart = 8;
-            }
-
-            if (NumberOfEdges.HighPart) {
-                Result = PH_E_TOO_MANY_EDGES;
-                goto Cleanup;
-            }
-
-            NumberOfVertices.QuadPart = (
-                Rtl->RoundUpNextPowerOfTwo32(NumberOfEdges.LowPart)
-            );
-
-            Table->RequestedNumberOfTableElements.QuadPart = (
-                NumberOfVertices.QuadPart
-            );
-
-            for (InitialResizes = Context->InitialResizes;
-                 InitialResizes > 0;
-                 InitialResizes--) {
-
-                Table->RequestedNumberOfTableElements.QuadPart <<= 1ULL;
-
-                if (Table->RequestedNumberOfTableElements.HighPart) {
-                    Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-                    goto Cleanup;
-                }
-            }
-        }
-
-        Context->NumberOfTableResizeEvents = Context->InitialResizes;
-    }
-
     //
     // Prepare the graph info structure.
     //
 
-    Result = PrepareGraphInfoChm02(Table, &Info, NULL);
+    Result = PrepareGraphInfoChm02(Table, &Info);
     if (FAILED(Result)) {
         PH_ERROR(CreatePerfectHashTableImplChm02_PrepareFirstGraphInfo, Result);
         goto Cleanup;
@@ -357,7 +274,6 @@ Return Value:
     Events[COMPLETED_EVENT] = Context->CompletedEvent;
     Events[SHUTDOWN_EVENT] = Context->ShutdownEvent;
     Events[FAILED_EVENT] = Context->FailedEvent;
-    Events[TRY_LARGER_TABLE_SIZE_EVENT] = Context->TryLargerTableSizeEvent;
     Events[LOW_MEMORY_EVENT] = Context->LowMemoryEvent;
 
 #define EXPAND_AS_ASSIGN_EVENT(                     \
@@ -375,8 +291,6 @@ Return Value:
             ((ULONGLONG)Table->MaxSolveTimeInSeconds * 1000ULL)
         );
     }
-
-RetryWithLargerTableSize:
 
     Event = (PHANDLE)&Context->FirstEvent;
     NumberOfEvents = GetNumberOfContextEvents(Context);
@@ -396,27 +310,6 @@ RetryWithLargerTableSize:
     //
 
     Context->LowMemoryObserved = 0;
-
-    if (++Attempt > 1) {
-        ASSERT(Context->ResizeLimit > 0);
-
-        //
-        // A worker that ran out of memory can miss a resize. The prior
-        // table size cannot establish its CPU coverage buffer capacity.
-        //
-
-        Result = PrepareGraphInfoChm02(Table, &Info, NULL);
-        if (FAILED(Result)) {
-            PH_ERROR(CreatePerfectHashTableImplChm02_PrepareGraphInfo, Result);
-            goto Error;
-        }
-
-        Result = CopyGraphInfoToDevices(Context, &Info);
-        if (FAILED(Result)) {
-            PH_ERROR(CopyGraphInfoToDevices, Result);
-            goto Error;
-        }
-    }
 
     //
     // Complete all uploads before a timeout can return the pool for reuse.
@@ -438,7 +331,7 @@ RetryWithLargerTableSize:
         goto Error;
     }
 
-    ResetChm02GraphRolesAndSolveState(Context, (BOOLEAN)(Attempt > 1));
+    ResetChm02GraphRolesAndSolveState(Context);
 
     //
     // One coordinator consumes ordered attempts across all CUDA devices.
@@ -642,15 +535,8 @@ RetryWithLargerTableSize:
         goto Error;
     }
 
-    TryLargerTableSize = (
-        WaitResult == TRY_LARGER_TABLE_SIZE_EVENT || (
-            WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
-            WAIT_OBJECT_0
-        )
-    );
-
     //
-    // Drain workers before considering a resize or publishing a winner.
+    // Drain workers before publishing a winner.
     // FinishedCount can be positive even if assignment failed.
     //
 
@@ -664,92 +550,6 @@ RetryWithLargerTableSize:
     if (FAILED(Result)) {
         goto Error;
     }
-
-    if (TryLargerTableSize) {
-
-        if (Context->State.UserRequestedResize != FALSE) {
-            Context->State.UserRequestedResize = FALSE;
-        } else if (Context->FinishedCount > 0) {
-            goto FinishedSolution;
-        }
-
-        if (WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) ==
-            WAIT_OBJECT_0 ||
-            (SolveDeadline != 0 && GetTickCount64() >= SolveDeadline)) {
-            Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
-            goto Error;
-        }
-
-        if (Context->NumberOfTableResizeEvents >= Context->ResizeLimit) {
-            Result = PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED;
-            goto Error;
-        }
-
-        Context->NumberOfTableResizeEvents++;
-
-        //
-        // Reservations count only admitted attempts. A manual resize
-        // after a winner can exceed the automatic resize threshold.
-        //
-
-        Context->TotalNumberOfAttemptsWithSmallerTableSizes +=
-            (ULONGLONG)Context->Attempts;
-
-        NumberOfKeys = Table->Keys->NumberOfKeys.QuadPart;
-        Closest = (
-            (NumberOfKeys > Context->HighestDeletedEdgesCount)
-                ? (NumberOfKeys - Context->HighestDeletedEdgesCount)
-                : 0
-        );
-        LastClosest = (
-            Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes
-        );
-
-        if (!LastClosest || Closest < LastClosest) {
-            Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes = (
-                Closest
-            );
-        }
-
-        if (!Context->InitialTableSize) {
-            Context->InitialTableSize = Info.Dimensions.NumberOfVertices;
-        }
-
-        Context->Attempts = 0;
-        Context->FailedAttempts = 0;
-        Context->HighestDeletedEdgesCount = 0;
-
-        if (Table->TableCreateFlags.UseFastRange != FALSE) {
-            Result = PhChm01ResizeFastRangeBanks(Table, 1);
-            if (Result != S_OK) {
-                goto Error;
-            }
-        } else {
-            Table->RequestedNumberOfTableElements.QuadPart = (
-                Info.Dimensions.NumberOfVertices
-            );
-
-            Table->RequestedNumberOfTableElements.QuadPart <<= 1ULL;
-        }
-
-        if (Table->RequestedNumberOfTableElements.HighPart) {
-            Result = PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-            goto Error;
-        }
-
-        ResetMainWorkList(Context);
-        ResetFinishedWorkList(Context);
-
-        MAYBE_PLUS();
-
-        goto RetryWithLargerTableSize;
-    }
-
-    //
-    // Ignore the remaining results for now; determine if the graph solving was
-    // successful by the finished count of the context.  We'll corroborate that
-    // with whatever events have been signaled shortly.
-    //
 
     if (DebugCuda) {
         fprintf(stderr,
@@ -807,6 +607,9 @@ RetryWithLargerTableSize:
                 Result = PH_I_SOLVE_TIMEOUT_EXPIRED;
             } else if (Context->State.AllGraphsFailedMemoryAllocation) {
                 Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
+            } else if (FirstSolvedGraphWins(Context) &&
+                       Context->FailedAttempts == Context->MaxSolveAttempts) {
+                Result = PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;
             }
@@ -845,8 +648,6 @@ RetryWithLargerTableSize:
 
         goto End;
     }
-
-FinishedSolution:
 
     WaitForThreadpoolWorkCallbacks(Context->MainWork, TRUE);
     WaitForThreadpoolWorkCallbacks(Context->ConsoleWork, TRUE);
@@ -1040,14 +841,6 @@ FinishedSolution:
             Context->FailedAttempts;
         NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfSolutionsFound =
             Context->FinishedCount;
-        NewGraphInfoOnDisk->TableInfoOnDisk.NumberOfTableResizeEvents =
-            Context->NumberOfTableResizeEvents;
-        NewGraphInfoOnDisk->TableInfoOnDisk.TotalNumberOfAttemptsWithSmallerTableSizes =
-            Context->TotalNumberOfAttemptsWithSmallerTableSizes;
-        NewGraphInfoOnDisk->TableInfoOnDisk.InitialTableSize =
-            Context->InitialTableSize;
-        NewGraphInfoOnDisk->TableInfoOnDisk.ClosestWeCameToSolvingGraphWithSmallerTableSizes =
-            Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes;
 
         if (DebugCuda) {
             fprintf(stderr, "[Chm02] Copied GraphInfoOnDisk.\n");
@@ -1155,35 +948,18 @@ FinishedSolution:
     // renames with the verified size before starting the save callbacks.
     //
 
-    SelectChm02InitialOutputSize(Table, Attempt, &FinalSize);
-    for (;;) {
-        Result = PrepareTableOutputDirectory(Table);
-        if (FAILED(Result)) {
-            PH_ERROR(PrepareTableOutputDirectory, Result);
-            goto Error;
-        }
+    Result = PrepareTableOutputDirectory(Table);
+    if (FAILED(Result)) {
+        PH_ERROR(PrepareTableOutputDirectory, Result);
+        goto Error;
+    }
 
-        for (PreparePass = Chm02PrepareProject;
-             PreparePass < Chm02PrepareComplete;
-             PreparePass++) {
-            SUBMIT_PREPARE_FILE_WORK();
-            WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
-            CHECK_ALL_PREPARE_ERRORS();
-        }
-
-        if (!FinalSize.Elements) {
-            break;
-        }
-
-        RestoreChm02OutputSize(Table, &FinalSize);
-        Event = &Context->FirstPreparedEvent;
-        for (Index = 0; Index < NUMBER_OF_PREPARE_FILE_EVENTS; Index++) {
-            if (!ResetEvent(Event[Index])) {
-                SYS_ERROR(ResetEvent);
-                Result = PH_E_SYSTEM_CALL_FAILED;
-                goto Error;
-            }
-        }
+    for (PreparePass = Chm02PrepareProject;
+         PreparePass < Chm02PrepareComplete;
+         PreparePass++) {
+        SUBMIT_PREPARE_FILE_WORK();
+        WaitForThreadpoolWorkCallbacks(Context->FileWork, FALSE);
+        CHECK_ALL_PREPARE_ERRORS();
     }
 
     SUBMIT_SAVE_FILE_WORK();
@@ -1223,7 +999,6 @@ FinishedSolution:
 
 Error:
 
-    RestoreChm02OutputSize(Table, &FinalSize);
     if (Result == S_OK) {
         Result = E_UNEXPECTED;
     }
@@ -1461,7 +1236,7 @@ Return Value:
 
     //
     // Keep the callback active until the graph is no longer in use,
-    // including when the coordinator is cancelling or resizing.
+    // including when the coordinator is cancelling.
     //
 
     if (IsCuGraph(Graph) &&

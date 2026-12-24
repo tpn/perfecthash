@@ -43,7 +43,6 @@ def main(create, yosys):
             create, keys, work, "Chm01", "MultiplyShiftRX", "And", "1",
             "--Quiet", "--SkipTestAfterCreate", "--RngSeed=12345",
             "--FastRangeBank1Ratio=0.44", "--FastRangeBank2Ratio=2.50",
-            "--MaxNumberOfTableResizes=0",
         ], check=True, timeout=60)
         module, = work.glob("*/*.sv")
         check_styles(yosys, module, work)

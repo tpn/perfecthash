@@ -842,9 +842,6 @@ const UNICODE_STRING ContextFailedEventPrefix =
 const UNICODE_STRING ContextCompletedEventPrefix =
     RCS(L"PerfectHashContext_CompletedEvent_");
 
-const UNICODE_STRING ContextTryLargerTableSizeEventPrefix =
-    RCS(L"PerfectHashContext_TryLargerTableSizeEvent_");
-
 const UNICODE_STRING ContextVerifiedTableEventPrefix =
     RCS(L"PerfectHashContext_VerifiedTableEvent_");
 
@@ -877,7 +874,6 @@ const PCUNICODE_STRING ContextObjectPrefixes[] = {
     &ContextSucceededEventPrefix,
     &ContextFailedEventPrefix,
     &ContextCompletedEventPrefix,
-    &ContextTryLargerTableSizeEventPrefix,
     &ContextVerifiedTableEventPrefix,
     &ContextNewBestGraphEventPrefix,
     &ContextSolveTimeoutExpiredEventPrefix,
@@ -909,7 +905,6 @@ const UNICODE_STRING DotCHeaderSuffix = RCS(L".h");
 const UNICODE_STRING DotCSourceSuffix = RCS(L".c");
 const UNICODE_STRING NullUnicodeString = RCS(L"");
 const UNICODE_STRING KeysWildcardSuffix = RCS(L"*.keys");
-const UNICODE_STRING KeysTableSizeSuffix = RCS(L".TableSize");
 const UNICODE_STRING TableValuesSuffix = RCS(L"_TableValues_");
 const UNICODE_STRING TableValuesExtension = RCS(L"bin");
 

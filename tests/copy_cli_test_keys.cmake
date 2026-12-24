@@ -1,8 +1,7 @@
-# The CLI writes a table-size cache beside its input. Give each test its own
-# copy so concurrent scalar, NEON and code generation runs can share a fixture.
+# Give concurrent scalar, NEON and code generation tests private inputs.
 set(test_input_dir "${TEST_OUTPUT}/input")
 file(MAKE_DIRECTORY "${test_input_dir}")
-file(GLOB old_inputs LIST_DIRECTORIES FALSE "${test_input_dir}/*.keys" "${test_input_dir}/*.TableSize")
+file(GLOB old_inputs LIST_DIRECTORIES FALSE "${test_input_dir}/*.keys")
 if(old_inputs)
   file(REMOVE ${old_inputs})
 endif()

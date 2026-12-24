@@ -21,12 +21,12 @@ struct PH_ONLINE_JIT_CONTEXT {
     uint32_t MaxConcurrency;
     uint32_t HasDeterministicRngSeed;
     uint64_t DeterministicRngSeed;
-    uint32_t InitialResizes;
+    uint32_t MaxSolveAttempts;
     uint32_t SeedCount;
     ULONG Seeds[8];
     ULONG CuDeviceOrdinal;
     ULONG CuConcurrency;
-    ULONG AttemptsBeforeTableResize;
+    ULONG CudaMaxSolveAttempts;
     ULONG Reserved;
 };
 

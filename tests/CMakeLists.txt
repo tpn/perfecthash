@@ -1262,7 +1262,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -DTEST_KEYS=${TEST_KEYS_FILE}
             -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/cg-tune
             -DTEST_ARGS=Chm01|MultiplyShiftR|And|1
-            -DTEST_FLAGS=--Quiet|--TuneBestGraph|--Rng=Philox43210|--RngSeed=0x2021050819811025|--FixedAttempts=128|--InitialNumberOfTableResizes=2
+            -DTEST_FLAGS=--Quiet|--TuneBestGraph|--Rng=Philox43210|--RngSeed=0x2021050819811025|--FixedAttempts=128|--TableElements=262144
             -DTEST_TUNED_OUTPUT=ON
             ${_ph_codegen_args}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
@@ -1323,8 +1323,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             -DTEST_KEYS=${TEST_KEYS_FILE}
             -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/codegen-multiplyshiftrx
             -DTEST_ARGS=Chm01|MultiplyShiftRX|And|1
-            -DTEST_EXPECT_RESIZE=ON
-            -DTEST_FLAGS=--Quiet|--AttemptsBeforeTableResize=1000
+            -DTEST_EXPECT_FIXED_ELEMENTS=ON
+            -DTEST_FLAGS=--Quiet|--MaxSolveAttempts=1000|--TableElements=131072
             ${_ph_codegen_args}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
     )
@@ -1925,7 +1925,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 "${CUDAToolkit_BIN_DIR}"
         )
         add_test(
-            NAME perfecthash.cuda.chm02.bipartite-fastrange-resize
+            NAME perfecthash.cuda.chm02.bipartite-fastrange-fixed
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_fastrange_peeling.py
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
                 $<TARGET_FILE:PerfectHashBulkCreateExe> ${chm02_file_fault}
@@ -1946,7 +1946,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
 
         set_tests_properties(
             perfecthash.cuda.cmake.arch-default
-            perfecthash.cuda.chm02.bipartite-fastrange-resize
+            perfecthash.cuda.chm02.bipartite-fastrange-fixed
             perfecthash.cuda.chm02.best-graph
             perfecthash.cuda.chm02.load-index-roundtrip
             perfecthash.cuda.chm02.hologram.nofileio

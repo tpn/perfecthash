@@ -16,11 +16,11 @@ Abstract:
 #include "stdafx.h"
 
 ULONG
-TestResizeTableThreshold(
+TestMaxSolveAttempts(
     _In_ PPERFECT_HASH_CONTEXT Context
     )
 {
-    return Context->ResizeTableThreshold;
+    return Context->MaxSolveAttempts;
 }
 
 BOOLEAN
@@ -42,7 +42,8 @@ TestReserveProjectedAttempt(
     _In_ ULONG Finished
     )
 {
-    Context->ResizeTableThreshold = Threshold;
+    Context->State.FirstSolvedGraphWins = (!Fixed && !Maximum);
+    Context->MaxSolveAttempts = Threshold;
     Context->FixedAttempts = Fixed;
     Context->MaxAttempts = Maximum;
     Context->FinishedCount = Finished;

@@ -116,24 +116,20 @@ if(NOT result EQUAL 0)
   message(FATAL_ERROR "Command failed with exit code ${result}")
 endif()
 
-# These fixed-RNG, single-worker HologramWorld cases must exercise reuse of
-# a 16-bit graph after crossing the 65536-vertex boundary.
-if(TEST_EXPECT_RESIZE)
+if(TEST_EXPECT_FIXED_ELEMENTS)
   execute_process(
     COMMAND "${TEST_PYTHON}" -c [=[
 import csv, glob, sys
 paths = glob.glob(sys.argv[1] + '/PerfectHashTableCreate*.csv')
 with open(paths[0], newline='') as stream:
     row = list(csv.DictReader(stream))[-1]
-assert int(row['InitialNumberOfTableResizes']) == 0, row
-assert int(row['NumberOfTableResizeEvents']) >= 1, row
-assert int(row['NumberOfVertices']) > 65536, row
+assert int(row['NumberOfVertices']) == 131072, row
 assert row['UsedAssigned16'] == 'N', row
 ]=] "${TEST_OUTPUT}"
-    RESULT_VARIABLE resize_result
+    RESULT_VARIABLE dimensions_result
   )
-  if(NOT resize_result EQUAL 0)
-    message(FATAL_ERROR "Expected a resize from 16-bit to 32-bit graph storage")
+  if(NOT dimensions_result EQUAL 0)
+    message(FATAL_ERROR "Expected fixed 32-bit graph storage")
   endif()
 endif()
 
@@ -541,7 +537,7 @@ if(TEST_DIRECT_MAKE AND NOT CMAKE_HOST_WIN32)
   foreach(mode IN ITEMS "" "--IndexOnly")
     execute_process(
       COMMAND ${emu_cmd} "${test_exe_native}" "${test_keys_native}" "${regen_output}"
-              ${args_list} --Quiet --InitialNumberOfTableResizes=2 ${mode}
+              ${args_list} --Quiet --TableElements=262144 ${mode}
       COMMAND_ERROR_IS_FATAL ANY
     )
     run_make("${regen_dir}" ${make_dirs})

@@ -39,10 +39,6 @@ void RecordPinnedLookupCountersIfActive(benchmark::State &state) {
 }
 
 constexpr uint64_t kDeterministicRngSeed = 0x2021050819811025ULL;
-constexpr uint32_t kKnown10MSeeds[5] = {
-    0xd1b54a35u, 0x94d049bbu, 0x00130d04u, 0xbf58476du, 0x133111ebu};
-constexpr uint32_t kKnown10MFastRangeSeeds[5] = {
-    0x274cc8b1u, 0x149216a1u, 0x00160700u, 0x0fe27785u, 0xf5c5eb27u};
 
 enum class KeyDistribution : int {
   Uniform32 = 0,
@@ -198,13 +194,9 @@ const CachedKeySet64 &GetCachedKeySet64(size_t count) {
 void RecordTableCounters(benchmark::State &state,
                          const PH_ONLINE_JIT_TABLE_METRICS &metrics) {
   const double n = static_cast<double>(metrics.NumberOfKeys);
-  const double total_attempts = static_cast<double>(
-      metrics.NumberOfAttempts +
-      metrics.TotalNumberOfAttemptsWithSmallerTableSizes);
+  const double total_attempts = static_cast<double>(metrics.NumberOfAttempts);
   state.counters["keys"] = n;
   state.counters["attempts"] = total_attempts;
-  state.counters["resizes"] =
-      static_cast<double>(metrics.NumberOfTableResizeEvents);
   state.counters["table_bytes"] =
       static_cast<double>(metrics.TableDataSizeInBytes);
   state.counters["bits_per_key"] =
@@ -234,9 +226,6 @@ void BM_Solve32(benchmark::State &state,
   }
   PhOnlineJitSetMaxConcurrency(ctx, max_concurrency);
   PhOnlineJitSetDeterministicRngSeed(ctx, kDeterministicRngSeed, 1u);
-  if (count >= 10000000 && hash_fn == PhOnlineJitHashMulshrolate4RX) {
-    PhOnlineJitSetCreateSeeds(ctx, 3u, kKnown10MSeeds, 5u);
-  }
 
   PH_ONLINE_JIT_TABLE_METRICS last_metrics = {};
   last_metrics.SizeOfStruct = sizeof(last_metrics);
@@ -300,9 +289,6 @@ void BM_Solve64_Downsized(benchmark::State &state,
   }
   PhOnlineJitSetMaxConcurrency(ctx, max_concurrency);
   PhOnlineJitSetDeterministicRngSeed(ctx, kDeterministicRngSeed, 1u);
-  if (count >= 10000000 && hash_fn == PhOnlineJitHashMulshrolate4RX) {
-    PhOnlineJitSetCreateSeeds(ctx, 3u, kKnown10MSeeds, 5u);
-  }
 
   PH_ONLINE_JIT_TABLE_METRICS last_metrics = {};
   last_metrics.SizeOfStruct = sizeof(last_metrics);
@@ -524,17 +510,10 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
     if (extra_create_flags == 0u) {
       solve_concurrency = 1u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 1u);
-      if (hash_fn == PhOnlineJitHashMulshrolate4RX) {
-        PhOnlineJitSetCreateSeeds(entry->ctx, 3u, kKnown10MSeeds, 5u);
-      }
     } else if ((extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) !=
                0u) {
       solve_concurrency = 1u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 1u);
-      if (hash_fn == PhOnlineJitHashMulshrolate4RX) {
-        PhOnlineJitSetCreateSeeds(
-            entry->ctx, 11u, kKnown10MFastRangeSeeds, 5u);
-      }
     } else {
       solve_concurrency = 0u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 0u);

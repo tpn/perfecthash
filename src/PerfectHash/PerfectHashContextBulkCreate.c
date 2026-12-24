@@ -1280,7 +1280,7 @@ Return Value:
             PCHAR Limit = RowBuffer + RowBufferSize - 1;
 
             //
-            // Informational outcomes such as a resize limit can produce
+            // Informational outcomes such as an attempt limit can produce
             // a nonzero batch exit without a hard failure. Distinguish
             // them from errors. Fixed-attempt completion is already S_OK.
             //

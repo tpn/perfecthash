@@ -410,7 +410,7 @@ CheckWinner(
         memcmp(BestSeeds,
                &Info->FirstSeed,
                Info->NumberOfSeeds * sizeof(ULONG)) ||
-        Info->NumberOfTableResizeEvents != (Test == &EvenSeeds ? 5u : 0u) ||
+        (Test == &EvenSeeds && Info->NumberOfTableElements.QuadPart != 131072) ||
         Info->NumberOfSolutionsFound != Solutions ||
         Table->State.UsingAssigned16 != Test->Emit16 ||
         Table->State.CoverageUsesAssigned16 != Solver16 ||
@@ -522,11 +522,9 @@ Search(
                        TableCreateParameterMaxAttemptsId :
                        TableCreateParameterFixedAttemptsId;
     Params[Count++].AsULong = Budget;
-    Params[Count].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-    Params[Count++].AsULong = Budget;
     if (Test == &EvenSeeds) {
-        Params[Count].Id = TableCreateParameterInitialNumberOfTableResizesId;
-        Params[Count++].AsULong = 5;
+        Params[Count].Id = TableCreateParameterTableElementsId;
+        Params[Count++].AsULongLong = 131072;
         Params[Count].Id = TableCreateParameterTargetNumberOfSolutionsId;
         Params[Count++].AsULong = 2;
         Params[Count].Id = TableCreateParameterSeedsId;

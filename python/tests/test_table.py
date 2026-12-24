@@ -269,7 +269,7 @@ def test_exact_lookup_verifier_and_rows(bits: int) -> None:
             hasattr(table._library, f"PhOnlineJitLookupExact{width}")
             for width in (32, 64)
         ):
-            pytest.skip("The selected ABI-v2 library predates exact lookup")
+            pytest.skip("The selected ABI-v3 library predates exact lookup")
         lookup = getattr(table._library, f"PhOnlineJitLookupExact{bits}")
         ordered = (key_type * len(keys))()
         rows = (ct.c_uint32 * len(keys))()
@@ -370,6 +370,18 @@ def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
         assert chm_pref.index(0) == 0
 
 
+def test_jit_max_solve_attempts() -> None:
+    from perfecthash.online.jit import build_jit_table
+
+    for limit in (0, -1, 2**32, True):
+        with pytest.raises(ValueError, match="max_solve_attempts"):
+            build_jit_table([3, 7], max_solve_attempts=limit)
+    with pytest.raises(ValueError, match="chm01"):
+        build_jit_table([3, 7], max_solve_attempts=1, compact_pilot=True)
+    with build_jit_table([3, 7], max_solve_attempts=128, compile_jit=False) as table:
+        assert table.index_many([3, 7]) == [0, 1]
+
+
 def test_stale_pre_cull_shared_library_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -395,11 +407,16 @@ def test_stale_pre_cull_shared_library_is_rejected(
             self.PhOnlineJitGetHashAbiVersion = FakeVersionFn(1)
             self.PhOnlineRawdogGetHashAbiVersion = FakeVersionFn(1)
 
-    with pytest.raises(OnlineLibraryNotFoundError, match="predates hash ABI v2"):
+    with pytest.raises(OnlineLibraryNotFoundError, match="predates hash ABI v3"):
         jit_mod._bind_jit_library(FakeUnversionedLib())  # type: ignore[arg-type]
 
     with pytest.raises(OnlineLibraryNotFoundError, match="reports hash ABI v1"):
         jit_mod._bind_jit_library(FakeV1Lib())  # type: ignore[arg-type]
+
+    stale = FakeV1Lib()
+    stale.PhOnlineJitGetHashAbiVersion = FakeVersionFn(2)
+    with pytest.raises(OnlineLibraryNotFoundError, match="reports hash ABI v2"):
+        jit_mod._bind_jit_library(stale)  # type: ignore[arg-type]
 
     dummy_so = tmp_path / "libStalePerfectHash.so"
     dummy_so.write_bytes(b"placeholder")

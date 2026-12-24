@@ -33,7 +33,7 @@ impl Error {
                 0x8007000e | 0xe0040086 => "out of memory",
                 0x80004005 => "operation failed",
                 0xe0040081 => "no solution found",
-                0xe0040082 => "table resize limit reached",
+                0xe0040082 => "maximum solve attempts reached",
                 0xe0040202 => "too many keys",
                 0xe0040211 => "duplicate keys",
                 0xe0040223 => "table locked",

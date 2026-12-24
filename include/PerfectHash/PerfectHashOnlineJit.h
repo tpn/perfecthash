@@ -113,17 +113,6 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE         (1u << 8)
 
 //
-// Keep the original graph size for this creation. InitialResizes must
-// be zero. CPU searches stop at a threshold of 4096 attempts (concurrent
-// workers may finish additional attempts). For equal attempt budgets, use
-// one CPU worker and set the CUDA budget below to 4096. Exhaustion returns
-// PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED (0xE0040082)
-// and a null table. This flag is incompatible with COMPACT_PILOT.
-//
-
-#define PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE    (1u << 9)
-
-//
 // Both skew flags imply FastRange and are mutually exclusive. Custom
 // sizing enables skew by default. Plain FastRange keeps its old layout.
 //
@@ -160,7 +149,7 @@ typedef enum _PH_ONLINE_JIT_FAST_RANGE_PRESET {
 #define PH_ONLINE_JIT_CUDA_SOURCE_FLAG_OMIT_TABLE_DATA (1u << 1)
 
 #define PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF     100u
-#define PH_ONLINE_JIT_HASH_ABI_VERSION                 2u
+#define PH_ONLINE_JIT_HASH_ABI_VERSION                 3u
 
 PH_ONLINE_JIT_API
 uint32_t
@@ -188,18 +177,30 @@ PhOnlineJitSetMaxConcurrency(
     );
 
 //
+// Configure a positive CPU CHM attempt limit (default 4096).
+// On exhaustion CPU and CUDA searches return a null table and
+// PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED (0xE0040082).
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetMaxSolveAttempts(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t MaxSolveAttempts
+    );
+
+//
 // Configure subsequent CUDA_SOLVE creations. Defaults are device 0, one
-// solver, Philox43210 and 128 attempts per graph size. The default allows
+// solver, Philox43210 and 128 attempts. The default allows
 // periodic raw seed draws after 64 attempts. A budget of at least 68
-// attempts is needed to reach the first such draw at a given graph size.
+// attempts is needed to reach the first such draw.
 // DeviceOrdinal must be nonnegative. Creation checks device visibility.
 // CuConcurrency (1..65535) must fit the host and online concurrency limits.
 // Solvers retain the selected device's primary context. No CPU solvers
-// participate. AttemptsBeforeTableResize must be positive. With
-// NO_TABLE_RESIZE it limits the search at the original graph size.
+// participate. MaxSolveAttempts must be positive.
 //
 
-#define PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE 128u
+#define PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS 128u
 
 PH_ONLINE_JIT_API
 int32_t
@@ -207,7 +208,7 @@ PhOnlineJitSetCudaSolveOptions(
     PH_ONLINE_JIT_CONTEXT *Context,
     int32_t DeviceOrdinal,
     uint32_t CuConcurrency,
-    uint32_t AttemptsBeforeTableResize
+    uint32_t MaxSolveAttempts
     );
 
 //
@@ -243,7 +244,6 @@ PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitSetCreateSeeds(
     PH_ONLINE_JIT_CONTEXT *Context,
-    uint32_t InitialResizes,
     const uint32_t *Seeds,
     uint32_t SeedCount
     );
@@ -889,8 +889,6 @@ typedef struct PH_ONLINE_JIT_TABLE_METRICS {
     uint64_t NumberOfAttempts;
     uint64_t NumberOfFailedAttempts;
     uint64_t NumberOfSolutionsFound;
-    uint64_t NumberOfTableResizeEvents;
-    uint64_t TotalNumberOfAttemptsWithSmallerTableSizes;
 } PH_ONLINE_JIT_TABLE_METRICS;
 
 //

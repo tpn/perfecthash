@@ -1443,7 +1443,7 @@ int main() {
   } else if (can_solve && ordinal != 0) {
     if (PhOnlineJitSetCudaSolveOptions(
             ph_ctx.get(), ordinal, 1,
-            PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE) < 0) {
+            PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS) < 0) {
       std::fprintf(stderr, "Failed to select solver device %d\n", ordinal);
       CheckCu(cu, cu.cuDevicePrimaryCtxRelease(device), "cuDevicePrimaryCtxRelease");
       return 1;
@@ -1611,7 +1611,7 @@ int main() {
     };
     for (const auto &cfg : cases) {
       if (cfg.replay &&
-          PhOnlineJitSetCreateSeeds(ph_ctx.get(), 0u, seeds, 3u) < 0) {
+          PhOnlineJitSetCreateSeeds(ph_ctx.get(), seeds, 3u) < 0) {
         std::fprintf(stderr, "Failed to set FastRange regression seeds\n");
         return 1;
       }
@@ -1630,7 +1630,7 @@ int main() {
           tbl(raw_tbl, &PhOnlineJitReleaseTable);
 
       if (cfg.replay &&
-          PhOnlineJitSetCreateSeeds(ph_ctx.get(), 0u, nullptr, 0u) < 0) {
+          PhOnlineJitSetCreateSeeds(ph_ctx.get(), nullptr, 0u) < 0) {
         std::fprintf(stderr, "Failed to clear FastRange regression seeds\n");
         return 1;
       }

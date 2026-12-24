@@ -390,7 +390,6 @@ HRESULT
 PerfectHashTableInitializeTableSuffix(
     PPERFECT_HASH_TABLE Table,
     PUNICODE_STRING Suffix,
-    PULONG NumberOfResizeEvents,
     PULARGE_INTEGER NumberOfTableElements,
     PERFECT_HASH_ALGORITHM_ID AlgorithmId,
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
@@ -416,9 +415,6 @@ Arguments:
         0, MaximumLength must reflect the total size in bytes of the Buffer, and
         Buffer must not be NULL.  If the routine is successful, Length will be
         updated and Buffer will be written to.
-
-    NumberOfResizeEvents - Optionally supplies the number of table resize
-        events that have occurred for this table.
 
     NumberOfTableElements - Optionally supplies the number of table elements.
         This value will be converted into a base-10 string representation if
@@ -458,31 +454,14 @@ Return Value:
     BOOLEAN Success;
     HRESULT Result = S_OK;
     ULONG_PTR ExpectedDest;
-    BYTE NumberOfResizeDigits = 0;
     BYTE NumberOfElementsDigits = 0;
     LONG_INTEGER TableSuffixLength = { 0 };
-    BOOLEAN IncludeNumberOfResizes;
     BOOLEAN IncludeNumberOfElements;
     PUNICODE_STRING AlgorithmName = NULL;
     PUNICODE_STRING HashFunctionName = NULL;
     PUNICODE_STRING MaskFunctionName = NULL;
 
     Rtl = Table->Rtl;
-
-    IncludeNumberOfResizes = (
-        IncludeNumberOfTableResizeEventsInOutputPath(Table) &&
-        ARGUMENT_PRESENT(NumberOfResizeEvents)
-    );
-
-    if (IncludeNumberOfResizes) {
-        NumberOfResizeDigits = (
-            CountNumberOfDigitsInline(*NumberOfResizeEvents)
-        );
-        TableSuffixLength.LongPart += (
-            sizeof(L'_') +
-            (NumberOfResizeDigits * sizeof(WCHAR))
-        );
-    }
 
     IncludeNumberOfElements = (
         IncludeNumberOfTableElementsInOutputPath(Table) &&
@@ -549,28 +528,6 @@ Return Value:
     }
 
     Dest = Suffix->Buffer;
-
-    if (NumberOfResizeDigits) {
-        *Dest++ = L'_';
-        Suffix->Length = sizeof(L'_');
-
-        Success = (
-            AppendIntegerToUnicodeString(
-                Suffix,
-                *NumberOfResizeEvents,
-                NumberOfResizeDigits,
-                L'\0'
-            )
-        );
-
-        if (!Success) {
-            Result = PH_E_STRING_BUFFER_OVERFLOW;
-            PH_ERROR(InitializeTableSuffix_AppendIntegerResize, Result);
-            goto Error;
-        }
-
-        Dest += NumberOfResizeDigits;
-    }
 
     if (NumberOfElementsDigits) {
         *Dest++ = L'_';
@@ -670,7 +627,6 @@ HRESULT
 PerfectHashTableCreatePath(
     PPERFECT_HASH_TABLE Table,
     PPERFECT_HASH_PATH ExistingPath,
-    PULONG NumberOfResizeEvents,
     PULARGE_INTEGER NumberOfTableElements,
     PERFECT_HASH_ALGORITHM_ID AlgorithmId,
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
@@ -695,9 +651,6 @@ Arguments:
 
     ExistingPath - Supplies a pointer to an existing path to use as a template
         for path creation.
-
-    NumberOfResizeEvents - Optionally supplies the number of table resize
-        events that have occurred for this table.
 
     NumberOfTableElements - Optionally supplies the number of table elements.
         This value will be converted into a base-10 string representation if
@@ -787,7 +740,6 @@ Return Value:
         PerfectHashTableInitializeTableSuffix(
             Table,
             &TableSuffix,
-            NumberOfResizeEvents,
             NumberOfTableElements,
             AlgorithmId,
             HashFunctionId,

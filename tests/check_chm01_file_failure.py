@@ -15,7 +15,7 @@ from pathlib import Path
 def check(exe, stage, embedded_strings):
     with tempfile.TemporaryDirectory() as tmp:
         keys = Path(tmp) / "Test.keys"
-        count = 220_000 if stage == "coverage" else 64
+        count = 64
         keys.write_bytes(struct.pack(f"<{count}I", *range(1, 2 * count, 2)))
         out = Path(tmp) / "out"
         out.mkdir()
@@ -32,7 +32,7 @@ def check(exe, stage, embedded_strings):
             "--RngSeed=0",
         ]
         timeout = stage in ("timeout", "deadline", "allocation_timeout")
-        solver_failure = timeout or stage in ("allocation", "coverage")
+        solver_failure = timeout or stage == "allocation"
         if stage == "unsolved":
             # A single colliding attempt must not mask a failed prepare callback.
             args += [
@@ -41,17 +41,11 @@ def check(exe, stage, embedded_strings):
                 "--Seeds=1,1,0x1010",
             ]
             marker = "PH_TEST_PREPARE_FAILED"
-        elif stage == "coverage":
-            args += ["--UseFastRange", "--NoFileIo", "--MaxNumberOfTableResizes=2"]
-            marker = "PH_TEST_COUNTERS_RESIZED"
+        elif solver_failure:
+            args += ["--MaxSolveAttempts=1", "--Seeds=1,1,0x1010"]
         else:
-            # The fixed seed forces a resize request on the first attempt.
-            limit = 0 if solver_failure else 6
-            args += [
-                "--AttemptsBeforeTableResize=1",
-                f"--MaxNumberOfTableResizes={limit}",
-            ]
-            marker = "PH_TEST_REMAP" if stage == "remap" else "PH_TEST_REJECTED"
+            args += ["--TableElements=1024", "--MaxSolveAttempts=128"]
+            marker = "PH_TEST_REJECTED"
         result = subprocess.run(
             args,
             timeout=10,
@@ -59,9 +53,7 @@ def check(exe, stage, embedded_strings):
             text=True,
             env=dict(os.environ, PH_TEST_FILE_FAILURE=stage),
         )
-        if stage == "coverage":
-            expected = 0x60040082  # PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED
-        elif solver_failure:
+        if solver_failure:
             # Timeout takes precedence over an all-graphs allocation failure.
             expected = 0x60040088 if timeout else 0x60040084
             marker = f"PH_TEST_SOLVE {expected:#x}"
@@ -97,13 +89,11 @@ for fault in (
     "prepare",
     "save",
     "close",
-    "remap",
     "unsolved",
     "close_error",
     "timeout",
     "deadline",
     "allocation",
     "allocation_timeout",
-    "coverage",
 ):
     check(sys.argv[1], fault, sys.argv[2] == "1")

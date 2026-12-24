@@ -43,7 +43,6 @@ def solve_with_jit(exe, keys, output, hash_name, concurrency, width):
 create, source = sys.argv[1:]
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
-    # The CLI writes a table-size cache beside its input.
     keys = Path(shutil.copy(source, root))
     for width in WIDTHS:
         for hash_name, concurrency in (("MultiplyShiftR", 8),

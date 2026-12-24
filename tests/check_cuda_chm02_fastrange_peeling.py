@@ -1,4 +1,4 @@
-"""Verify Chm02 CUDA Bipartite, FastRange, table resize, reload/Index, and peeling."""
+"""Verify Chm02 CUDA fixed sizing, reload/Index and peeling."""
 
 from __future__ import annotations
 
@@ -443,7 +443,7 @@ def check_implicit_zero_split(exe: str, root: Path) -> None:
 
 def check_unbounded_pinned_search(exe: str, root: Path) -> None:
     # With two reachable vertices and three edges the classic graph
-    # cannot peel. Zero disables the only remaining stopping condition.
+    # Reject a zero attempt limit even when the seeds force failure.
     path = root / "Pinned.txt"
     path.write_text("1\n2\n3\n")
     out = root / "unbounded"
@@ -451,34 +451,36 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
     cmd = [
         exe, str(path), str(out), "Chm02", "MultiplyShiftRX", "And", "1",
         "--GraphImpl=1", "--Seeds=1,0,31", "--CuConcurrency=1",
-        "--AttemptsBeforeTableResize=0", "--NoFileIo", "--Quiet",
+        "--MaxSolveAttempts=0", "--NoFileIo", "--Quiet",
     ]
     result = subprocess.run(cmd, capture_output=True, timeout=30)
-    expected = 0xE0040360 if sys.platform == "win32" else 0x60
+    expected = 0x80070057 if sys.platform == "win32" else 0x57
     if result.returncode != expected:
         raise AssertionError(f"{cmd} returned {result.returncode:#x}")
 
-    # A fixed limit still permits one draw without a resize threshold.
+    # Statistical searches have an independent budget.
+    cmd.remove("--MaxSolveAttempts=0")
     bounded = root / "bounded"
     bounded.mkdir()
     cmd[2] = str(bounded)
     subprocess.run([*cmd, "--FixedAttempts=1"], capture_output=True,
                    timeout=30, check=True)
     row = read_single_csv_row(bounded)
-    if (int(row["Attempts"]) != 1 or int(row["NumberOfTableResizeEvents"]) or
+    if (int(row["Attempts"]) != 1 or
             row["TableCreateResult"] !=
             "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"):
         raise AssertionError(f"Unexpected fixed search result: {row}")
 
-    # Preserve resize exhaustion before the first solution. Explicit
-    # solve-wide limits take priority. After a win, identical graphs
-    # cannot improve the coverage a second time.
-    for name, shift, resizes, flags, expected, status in (
-        ("resize", 0, 0, [], 0x60040082,
-         "PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED"),
-        ("attempts", 0, 0, ["--MaxAttempts=4096"], 0x60040081,
+    # Compare first-winner exhaustion with a statistical search.
+    # Identical graphs cannot improve coverage after a win.
+    best = ["--FindBestGraph", "--BestCoverageAttempts=2",
+            "--BestCoverageType=HighestNumberOfEmptyCacheLines"]
+    for name, shift, flags, expected, status in (
+        ("limit", 0, ["--MaxSolveAttempts=4096"], 0x60040082,
+         "PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED"),
+        ("attempts", 0, [*best, "--MaxAttempts=4096"], 0x60040081,
          "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"),
-        ("tied", 22, 2, ["--UseBipartiteGraph", "--AttemptsBeforeTableResize=4"],
+        ("tied", 22, [*best, "--UseBipartiteGraph", "--TableElements=2048"],
          0, "S_OK"),
     ):
         path.write_text("".join(f"{key << shift}\n" for key in range(1, 513)))
@@ -487,30 +489,25 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
         cmd = [
             exe, str(path), str(out), "Chm02", "MultiplyShiftRX", "And", "1",
             "--CuConcurrency=1", "--NoFileIo", "--Quiet", "--Seeds=1,1",
-            "--FindBestGraph", "--BestCoverageAttempts=2",
-            "--BestCoverageType=HighestNumberOfEmptyCacheLines",
-            f"--MaxNumberOfTableResizes={resizes}", *flags,
+            *flags,
         ]
         result = subprocess.run(cmd, capture_output=True, timeout=30)
         code = expected if sys.platform == "win32" else expected & 0xff
         row = read_single_csv_row(out)
         if (result.returncode != code or row["TableCreateResult"] != status or
-                int(row["NumberOfTableResizeEvents"]) != int(status == "S_OK") or
                 int(row["Attempts"]) != 4096):
             raise AssertionError(f"{cmd} returned {result.returncode:#x}: {row}")
 
 
 def check_projected_attempt_cap(exe: str, root: Path) -> None:
-    # The first key loops at 16 vertices, but not at 32. Chm02 checks
-    # the solve-wide attempt cap before resizing, so it must split now.
+    # Choose the split using the actual vertex count.
     pair = root / "Capped.8.keys"
     pair.write_bytes(struct.pack("<QQ", 0xffffffff00000001, 0xffffffff00000002))
-    # The second multiplier pair first peels at 64 vertices. Each
-    # growth consumes 16 attempts, leaving one for that graph at 33.
-    for cap, multiplier, expected in (
-        (16, 0x48000007, (0, 16)),
-        (32, 0x44000007, (0, 16)),
-        (33, 0x44000007, (2, 64)),
+    # The second multiplier pair peels without splitting at 64 vertices.
+    for cap, multiplier, vertices in (
+        (16, 0x48000007, 16),
+        (32, 0x44000007, 16),
+        (33, 0x44000007, 64),
     ):
         row, _ = run_chm02(
             exe,
@@ -519,13 +516,13 @@ def check_projected_attempt_cap(exe: str, root: Path) -> None:
             "MultiplyShiftRX",
             [
                 "--NoFileIo", "--KeySizeInBytes=8", f"--FixedAttempts={cap}",
-                "--AttemptsBeforeTableResize=16", "--MaxNumberOfTableResizes=2",
+                f"--TableElements={vertices}",
                 f"--Seeds=1073741826,{multiplier}",
             ],
             require_debug_tokens=False,
         )
-        observed = (int(row["NumberOfTableResizeEvents"]),
-                    int(row["NumberOfVertices"]))
+        expected = (cap, vertices)
+        observed = (int(row["Attempts"]), int(row["NumberOfVertices"]))
         if observed != expected:
             raise AssertionError(f"Cap {cap} expected {expected}, got {observed}")
 
@@ -551,7 +548,7 @@ def check_philox_offset(exe: str, root: Path) -> None:
             exe, path, out, "Mulshrolate2RX",
             ["--BinaryOnly", "--UseFastRange", "--Rng=Philox43210",
              "--RngSeed=12391", "--RngSubsequence=10", "--RngOffset=3",
-             "--AttemptsBeforeTableResize=128",
+             "--MaxSolveAttempts=128",
              "--SkipMemoryCoverageInFirstGraphWinsMode"],
             require_debug_tokens=debug,
             extra_env=env,
@@ -565,16 +562,13 @@ def check_philox_offset(exe: str, root: Path) -> None:
 
 
 def check_shard_output(exe: str, root: Path) -> None:
-    # Use the raw winner from CheckAttemptShard. A concurrent creator may
-    # have opened the shared size file without extending it yet.
+    # Use the raw winner from CheckAttemptShard.
     keys = [
         1 + i * 4 + ((((i ^ (i >> 7)) * 0x9E3779B9) & 0xFFFFFFFF) >> 30)
         for i in range(3008)
     ]
     path = root / "Shard.keys"
     write_keys(path, keys)
-    sidecar = Path(f"{path}:Chm02_Mulshrolate2RX_And.TableSize")
-    sidecar.write_bytes(b"")
     # Force scalar comparisons with two configured GPU solvers. Only
     # one may reserve attempts, including the winning ninth draw.
     out = root / "shard"
@@ -582,7 +576,7 @@ def check_shard_output(exe: str, root: Path) -> None:
         exe, path, out, "Mulshrolate2RX",
         ["--BinaryOnly", "--UseFastRange", "--Rng=Philox43210",
          "--RngSeed=0x3039", "--RngSubsequence=0x728", "--CuAttemptShard=3,8",
-         "--AttemptsBeforeTableResize=9", "--MaxNumberOfTableResizes=0",
+         "--MaxSolveAttempts=9",
          "--SkipMemoryCoverageInFirstGraphWinsMode", "--CuDevices=0,0",
          "--CompareGpuAndCpuGraphs"],
         require_debug_tokens=False,
@@ -591,8 +585,8 @@ def check_shard_output(exe: str, root: Path) -> None:
     if int(row["GpuAndCpuAddKeysSuccess"]) != 9:
         raise AssertionError("Expected nine scalar shard comparisons")
     winner = int(row["RngWinningSubsequence"], 0)
-    if sidecar.read_bytes() or int(row["Attempts"]) != 9 or winner != 1900:
-        raise AssertionError("Shard changed the size file or the winning draw")
+    if int(row["Attempts"]) != 9 or winner != 1900:
+        raise AssertionError("Shard changed the winning draw")
     table, = out.glob("*/*.pht1")
     verify_loaded_pht1_via_table_index(exe, table, keys)
 
@@ -605,16 +599,15 @@ def check_high_degree_scalar(exe: str, root: Path) -> None:
     row, _ = run_chm02(
         exe, path, root / "high-degree", "MultiplyXorShiftMultiplyRX",
         ["--UseFastRange", "--NoFileIo", "--FixedAttempts=68",
-         "--AttemptsBeforeTableResize=68", "--MaxNumberOfTableResizes=0",
          "--Rng=Philox43210", "--RngSeed=2315137215790911525",
          "--RngSubsequence=2552"],
         require_debug_tokens=False,
         extra_env={"PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK": "1"},
     )
     fields = ("Attempts", "NumberOfSolutionsFound", "CyclicGraphFailures",
-              "WarpVertexCollisionFailures", "NumberOfTableResizeEvents")
+              "WarpVertexCollisionFailures")
     counts = tuple(int(row[field]) for field in fields)
-    if counts != (68, 27, 40, 1, 0):
+    if counts != (68, 27, 40, 1):
         raise AssertionError(f"Unexpected high-degree results {counts=}")
 
 
@@ -690,40 +683,40 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
             raise AssertionError("Rebuild replaced or opened up a private project")
         verify_loaded_pht1_via_table_index(exe, table, keys)
 
-    # A resize that changes the project name publishes by directory
-    # rename. Rebuilding must archive the previous project intact.
+    # Publish a named project, then replace it with a binary-only build.
     named = root / "named"
     flags = [
-        "--UseFastRange", "--AttemptsBeforeTableResize=1",
-        "--MaxNumberOfTableResizes=9", "--Rng=Philox43210",
+        "--UseFastRange", "--TableElements=16384",
+        "--MaxSolveAttempts=256", "--Rng=Philox43210",
         "--RngSeed=12391", "--RngSubsequence=22",
-        "--IncludeNumberOfTableResizeEventsInOutputPath",
         "--IncludeNumberOfTableElementsInOutputPath",
     ]
     for index in range(2):
         row, _ = run_chm02(
-            exe, path, named, "Mulshrolate2RX", flags,
+            exe, path, named, "Mulshrolate2RX",
+            flags if index == 0 else [*flags, "--BinaryOnly"],
             require_debug_tokens=False,
         )
-        if not int(row["NumberOfTableResizeEvents"]):
-            raise AssertionError("Expected a name-changing resize")
-        binary, = named.glob("*/*.pht1")
-        cmake = (binary.parent / "CMakeLists.txt").read_bytes()
-        if binary.stem.encode() not in cmake or b"PhStage_" in cmake:
-            raise AssertionError("Missing final project name")
+        if int(row["NumberOfVertices"]) != 16384:
+            raise AssertionError("Incorrect project geometry")
+        binary, = named.glob("Rebuild_*/*.pht1")
         verify_loaded_pht1_via_table_index(exe, binary, keys)
         if index == 0:
+            cmake = (binary.parent / "CMakeLists.txt").read_bytes()
+            if binary.stem.encode() not in cmake or b"PhStage_" in cmake:
+                raise AssertionError("Missing final project name")
             previous = binary.read_bytes(), Path(f"{binary}:Info").read_bytes()
             next(named.glob("*.csv")).unlink()
 
-            # Publication must fail without consuming the destination or
-            # leaving another full project on disk with every retry.
+            # A failed binary publication retains its recoverable pair.
+            # The active project must remain intact through both failures.
             blocker = named / "old"
             blocker.write_bytes(b"blocked")
+            staged = set()
             for _ in range(2):
                 failed = subprocess.run(
                     [exe, path, named, "Chm02", "Mulshrolate2RX", "And", "1",
-                     "--CuConcurrency=1", "--DisableCsvOutputFile", *flags],
+                     "--CuConcurrency=1", "--DisableCsvOutputFile", "--BinaryOnly", *flags],
                     capture_output=True, timeout=30,
                 )
                 status = 0xe0040224 if os.name == "nt" else 0x24
@@ -732,8 +725,14 @@ def check_failed_rebuild(exe: str, root: Path, fault_exe: str | None = None) -> 
                     raise AssertionError("Expected archive failure")
                 info = Path(f"{binary}:Info")
                 current = binary.read_bytes(), info.read_bytes()
-                if current != previous or len(list(named.glob("*/*.pht1"))) > 2:
-                    raise AssertionError("Archive lost or leaked tables")
+                if current != previous:
+                    raise AssertionError("Archive failure changed the active project")
+                pairs = set(named.glob("PhStage_*/*.pht1"))
+                pending, = pairs - staged
+                verify_loaded_pht1_via_table_index(exe, pending, keys)
+                staged.add(pending)
+                if pairs != staged:
+                    raise AssertionError("Retry changed a previous staging directory")
             blocker.unlink()
     prior, = (named / "old").glob("*/*.pht1")
     if (prior.read_bytes(), Path(f"{prior}:Info").read_bytes()) != previous:
@@ -849,7 +848,7 @@ def check_asymmetric_banks(exe: str, root: Path) -> None:
     )):
         out = root / f"asym-{index}"
         flags = ["--BinaryOnly", "--FastRangeBank2Ratio=2.50",
-                 "--AttemptsBeforeTableResize=32", "--Rng=Philox43210"]
+                 "--MaxSolveAttempts=32", "--Rng=Philox43210"]
         if index % 2:
             flags.append("--DoNotTryUseHash16Impl")
         flags.append("--RngSeed=12391")
@@ -919,7 +918,7 @@ def main() -> int:
             verify_loaded_pht1_via_table_index(exe, pht1_bip16[0], keys_12k_z)
 
         # 2. FastRange hybrid Assigned16 + key 0 at 33,000 keys (V > 65,536, u16 .pht1),
-        #    plus Table->Load/Index round-trip AND --UsePreviousTableSize persistence!
+        #    plus Table->Load/Index round-trip and explicit vertex counts.
         keys_33k_z = make_sorted_keys(33000, include_zero=True)
         for hyb_hash in ("Mulshrolate4RX", "XorShiftMultiplyRX"):
             path_33k_z = root / f"ZeroFastRangeHybrid-{hyb_hash}-33000.keys"
@@ -943,7 +942,7 @@ def main() -> int:
                 path_33k_z,
                 out_hyb_disk,
                 hyb_hash,
-                ["--UseFastRange", "--UsePreviousTableSize"],
+                ["--UseFastRange", "--TableElements=70016"],
             )
             pht1_files = list(out_hyb_disk.rglob("*.pht1"))
             if len(pht1_files) != 1:
@@ -953,28 +952,26 @@ def main() -> int:
             )
             verify_loaded_pht1_via_table_index(exe, pht1_files[0], keys_33k_z)
 
-            # Second create on the SAME .keys file with cached non-power-of-two
-            # FastRange .TableSize must succeed both with --UseFastRange
-            # --UsePreviousTableSize and when switching back to --UseBipartiteGraph!
-            row_fr_prev, _ = run_chm02(
+            # The same keys can also use a different geometry on the next run.
+            row_fr_fixed, _ = run_chm02(
                 exe,
                 path_33k_z,
-                root / f"out-fr33k-prevsize-{hyb_hash}",
+                root / f"out-fr33k-fixed-{hyb_hash}",
                 hyb_hash,
-                ["--UseFastRange", "--UsePreviousTableSize", "--NoFileIo"],
+                ["--UseFastRange", "--TableElements=70016", "--NoFileIo"],
             )
-            if row_fr_prev["NumberOfVertices"] != row_fr_hyb_disk["NumberOfVertices"]:
+            if row_fr_fixed["NumberOfVertices"] != row_fr_hyb_disk["NumberOfVertices"]:
                 raise AssertionError(
-                    "Expected --UsePreviousTableSize to reuse FastRange vertex count "
+                    "Expected fixed FastRange vertex count "
                     f"{row_fr_hyb_disk['NumberOfVertices']}, got "
-                    f"{row_fr_prev['NumberOfVertices']}"
+                    f"{row_fr_fixed['NumberOfVertices']}"
                 )
             run_chm02(
                 exe,
                 path_33k_z,
                 root / f"out-fr33k-switch-bipartite-{hyb_hash}",
                 hyb_hash,
-                ["--UseBipartiteGraph", "--UsePreviousTableSize", "--NoFileIo"],
+                ["--UseBipartiteGraph", "--NoFileIo"],
             )
 
         # 3. FastRange Assigned32 + key 0 across curated hashes
@@ -1043,7 +1040,7 @@ def main() -> int:
         # Exercise a partial warp and the fallback that builds all edges.
         sparse_args = [
             "--UseFastRange",
-            "--InitialNumberOfTableResizes=16",
+            "--TableElements=5229856",
             "--Rng=Philox43210",
         ]
         for fallback in ("0", "1"):
@@ -1068,7 +1065,6 @@ def main() -> int:
         # (key indices 25231 and 31851). Subsequence 3 must solve on that
         # same graph and stay the winner while the spare solves twice more.
         expected_sparse = {
-            "NumberOfTableResizeEvents": 16,
             "Attempts": 4,
             "GpuAndCpuAddKeysSuccess": 0,
             "CyclicGraphFailures": 1,
@@ -1113,8 +1109,8 @@ def main() -> int:
             verify_fastrange_pht1(table, keys_70k_z, row, assigned16=False)
             verify_loaded_pht1_via_table_index(exe, table, keys_70k_z)
 
-        # GRAPH32 bitmaps with a full reset, outside batching. Five resizes
-        # put V above 2^22 and V/8 < N <= V/2. Serial peeling leaves 29,740
+        # GRAPH32 bitmaps with a full reset, outside batching. Choose
+        # V above 2^22 and V/8 < N <= V/2. Serial peeling leaves 29,740
         # edges on subsequence 17. Subsequence 18 must solve on the retry.
         bitmap_path = root / "Bitmap-700001.keys"
         write_keys(bitmap_path, list(range(700001)))
@@ -1137,9 +1133,8 @@ def main() -> int:
                 "Mulshrolate2RX",
                 [
                     "--UseFastRange", "--NoFileIo",
-                    "--InitialNumberOfTableResizes=5",
-                    "--MaxNumberOfTableResizes=5",
-                    "--AttemptsBeforeTableResize=2",
+                    "--TableElements=4486592",
+                    "--MaxSolveAttempts=2",
                     "--SkipMemoryCoverageInFirstGraphWinsMode",
                     "--Rng=Philox43210", "--RngSeed=2026", "--RngSubsequence=16",
                 ],
@@ -1198,16 +1193,12 @@ def main() -> int:
             root / "out-coverage-budget",
             "Mulshrolate2RX",
             [
-                "--AttemptsBeforeTableResize=1",
-                "--MaxNumberOfTableResizes=1",
+                "--MaxSolveAttempts=1",
                 "--Seeds=0x36B166E3,0x059700B5,0x1C080110",
                 "--NoFileIo",
             ],
         )
-        if (
-            int(row_budget["Attempts"]) != 1
-            or int(row_budget["NumberOfTableResizeEvents"]) != 0
-        ):
+        if int(row_budget["Attempts"]) != 1:
             raise AssertionError("Known seeds should solve in one GPU attempt")
         row_fixed, _ = run_chm02(
             exe,
@@ -1278,86 +1269,37 @@ def main() -> int:
                 },
             )
 
-        # 6. Chm02 automatic GPU table resize (16-bit GRAPH16 -> 32-bit GRAPH32
-        #    promotion on both standard And and Bipartite modes), plus global
-        #    FixedAttempts cap precedence when FixedAttempts == resize threshold.
-        row_resize_and, _ = run_chm02(
-            exe,
-            hologram_copy,
-            root / "out-resize-16to32",
-            "MultiplyShiftR",
-            [
-                "--Rng=Philox43210",
-                "--RngSeed=12345",
-                "--AttemptsBeforeTableResize=8",
-                "--MaxNumberOfTableResizes=4",
-                "--NoFileIo",
-            ],
-        )
-        resizes_and = int(row_resize_and["NumberOfTableResizeEvents"])
-        if resizes_and < 1:
-            raise AssertionError(
-                "Expected >= 1 GPU table resize event on HologramWorld with "
-                f"AttemptsBeforeTableResize=8, got {resizes_and}"
+        # 6. Use GRAPH32 with a fixed pow2 table for both geometries.
+        for mode, hash_name, extra in (
+            ("classic", "MultiplyShiftR", []),
+            ("split", "XorShiftMultiplyRX", ["--UseBipartiteGraph"]),
+        ):
+            row, _ = run_chm02(
+                exe, hologram_copy, root / f"out-wide-{mode}", hash_name,
+                ["--Rng=Philox43210", "--RngSeed=12345", "--TableElements=131072",
+                 "--MaxSolveAttempts=512", "--NoFileIo", *extra],
             )
-        if row_resize_and["UsedAssigned16"] != "N":
-            raise AssertionError(
-                "Expected 16->32 resize on HologramWorld (65536 -> 131072 vertices) "
-                f"to produce UsedAssigned16=N, got {row_resize_and['UsedAssigned16']}"
-            )
-        closest_and = int(
-            row_resize_and["ClosestWeCameToSolvingGraphWithSmallerTableSizes"]
-        )
-        if not (0 <= closest_and <= 31016):
-            raise AssertionError(
-                "Expected ClosestWeCameToSolvingGraphWithSmallerTableSizes in "
-                f"[0, 31016] (measured against NumberOfKeys), got {closest_and}"
-            )
+            if int(row["NumberOfVertices"]) != 131072:
+                raise AssertionError("Incorrect fixed vertex count")
 
         check_unbounded_pinned_search(exe, root)
         check_projected_attempt_cap(exe, root)
         row_fixed_cap, _ = run_chm02(
             exe,
             hologram_copy,
-            root / "out-fixed-cap-no-resize",
+            root / "out-fixed-cap",
             "MultiplyShiftR",
             [
                 "--Rng=Philox43210",
                 "--RngSeed=12345",
                 "--FixedAttempts=8",
-                "--AttemptsBeforeTableResize=8",
-                "--MaxNumberOfTableResizes=4",
                 "--NoFileIo",
             ],
             require_debug_tokens=False,
             expected_result="PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION",
         )
-        if int(row_fixed_cap["NumberOfTableResizeEvents"]) != 0:
-            raise AssertionError(
-                "Expected FixedAttempts=8 to stop before resizing when "
-                "AttemptsBeforeTableResize=8, got resizes="
-                f"{row_fixed_cap['NumberOfTableResizeEvents']}"
-            )
-
-        row_resize_bip, _ = run_chm02(
-            exe,
-            hologram_copy,
-            root / "out-resize-bipartite",
-            "MultiplyShiftRX",
-            [
-                "--UseBipartiteGraph",
-                "--Rng=Philox43210",
-                "--RngSeed=12345",
-                "--AttemptsBeforeTableResize=8",
-                "--MaxNumberOfTableResizes=4",
-                "--NoFileIo",
-            ],
-        )
-        if int(row_resize_bip["NumberOfTableResizeEvents"]) < 1:
-            raise AssertionError(
-                "Expected >= 1 GPU table resize event on Bipartite HologramWorld, "
-                f"got {row_resize_bip['NumberOfTableResizeEvents']}"
-            )
+        if int(row_fixed_cap["Attempts"]) != 8:
+            raise AssertionError("Expected exactly eight attempts")
 
         # 7. Pure-device solver buffers + FindBestGraph spare-graph swaps +
         #    host coverage calculation AND KeysSubset coverage under FastRange + key 0!
@@ -1422,7 +1364,6 @@ def main() -> int:
             "MultiplyShiftR",
             [
                 "--Seeds=1,1,0x1010",
-                "--MaxNumberOfTableResizes=0",
                 "--MaxSolveTimeInSeconds=1",
                 "--NoFileIo",
             ],
@@ -1431,7 +1372,7 @@ def main() -> int:
         )
 
         # 9. Production non-debug path (PH_DEBUG_CUDA_CHM02 unset) across FindBestGraph
-        #    FastRange, V > 262,144 Assigned32 .pht1 + Table->Load/Index, and resize.
+        #    FastRange, V > 262,144 Assigned32 .pht1 and Table->Load/Index.
         for prod_best_hash in ("Mulshrolate4RX", "XorShiftMultiplyRX"):
             out_prod_best = root / f"out-prod-bestgraph-fastrange-{prod_best_hash}"
             row_prod_best, _ = run_chm02(
@@ -1522,25 +1463,22 @@ def main() -> int:
             )
             verify_loaded_pht1_via_table_index(exe, pht1_prod_tail[0], keys_140k_z)
 
-        row_prod_resize, _ = run_chm02(
+        row_prod_fixed, _ = run_chm02(
             exe,
             hologram_copy,
-            root / "out-prod-resize",
+            root / "out-prod-fixed",
             "MultiplyShiftR",
             [
                 "--Rng=Philox43210",
                 "--RngSeed=12345",
-                "--AttemptsBeforeTableResize=8",
-                "--MaxNumberOfTableResizes=4",
+                "--MaxSolveAttempts=512",
+                "--TableElements=131072",
                 "--NoFileIo",
             ],
             require_debug_tokens=False,
         )
-        if int(row_prod_resize["NumberOfTableResizeEvents"]) < 1:
-            raise AssertionError(
-                "Expected >= 1 GPU resize event in production non-debug mode, "
-                f"got {row_prod_resize['NumberOfTableResizeEvents']}"
-            )
+        if int(row_prod_fixed["NumberOfVertices"]) != 131072:
+            raise AssertionError("Incorrect production vertex count")
 
     return 0
 

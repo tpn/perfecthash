@@ -39,8 +39,7 @@ public:
         const auto hash = options && !pilot ?
             PhOnlineJitHashMultiplyXorShiftMultiplyRX : PhOnlineJitHashMultiplyShiftR;
         const auto flags = pilot ? PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT :
-            PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-            PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
+            PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
         PH_ONLINE_JIT_TABLE* t = nullptr;
         check(PhOnlineJitCreateTable64Ex(ctx, hash,
               projected.empty() ? keys.data() : projected.data(),

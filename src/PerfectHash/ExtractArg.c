@@ -252,8 +252,6 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(CreateOnly);
     DECL_ARG(TryLargePagesForTableData);
     DECL_ARG(TryLargePagesForValuesArray);
-    DECL_ARG(UsePreviousTableSize);
-    DECL_ARG(IncludeNumberOfTableResizeEventsInOutputPath);
     DECL_ARG(IncludeNumberOfTableElementsInOutputPath);
     DECL_ARG(NoFileIo);
     DECL_ARG(BinaryOnly);
@@ -320,8 +318,6 @@ TryExtractArgTableCreateFlags(
     SET_FLAG_AND_RETURN_IF_EQUAL(CreateOnly);
     SET_FLAG_AND_RETURN_IF_EQUAL(TryLargePagesForTableData);
     SET_FLAG_AND_RETURN_IF_EQUAL(TryLargePagesForValuesArray);
-    SET_FLAG_AND_RETURN_IF_EQUAL(UsePreviousTableSize);
-    SET_FLAG_AND_RETURN_IF_EQUAL(IncludeNumberOfTableResizeEventsInOutputPath);
     SET_FLAG_AND_RETURN_IF_EQUAL(IncludeNumberOfTableElementsInOutputPath);
     SET_FLAG_AND_RETURN_IF_EQUAL(NoFileIo);
     SET_FLAG_AND_RETURN_IF_EQUAL(BinaryOnly);
@@ -1517,27 +1513,21 @@ Return Value:
         goto AddParam;                                                       \
     }
 
-    //
-    // A wrapped local budget would leave gaps in a sharded prefix.
-    //
-
-    if (IS_EQUAL(AttemptsBeforeTableResize)) {
+    if (IS_EQUAL(MaxSolveAttempts) || IS_EQUAL(TableElements)) {
         ULONGLONG Limit;
 
         if (!TryParseULongLongFromUnicodeString(ValueString, &Limit) ||
-            Limit > 0xFFFFFFFFu) {
+            !Limit || Limit > 0xffffffffULL) {
             return E_INVALIDARG;
         }
-        SET_PARAM_ID(AttemptsBeforeTableResize);
-        LocalParam.AsULong = (ULONG)Limit;
+        LocalParam.Id = IS_EQUAL(MaxSolveAttempts) ?
+            TableCreateParameterMaxSolveAttemptsId :
+            TableCreateParameterTableElementsId;
+        LocalParam.AsULongLong = Limit;
         goto AddParam;
     }
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(MaxNumberOfTableResizes);
-
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(MaxNumberOfEqualBestGraphs);
-
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(InitialNumberOfTableResizes);
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(MinAttempts);
 
@@ -1843,11 +1833,6 @@ Return Value:
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_DOUBLE(SolutionsFoundRatio,
                                            SOLUTIONS_FOUND_RATIO);
-
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_DOUBLE(
-        AutoResizeWhenKeysToEdgesRatioExceeds,
-        AUTO_RESIZE_WHEN_KEYS_TO_EDGES_RATIO_EXCEEDS
-    );
 
     //
     // Best coverage target value will have a variable type (either an integer

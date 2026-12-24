@@ -62,7 +62,6 @@ function(run_create_case key_file output_dir)
       --DoNotHashAllKeysFirst
       --NoFileIo
       --Silent
-      --MaxNumberOfTableResizes=0
       --MaxSolveTimeInSeconds=20
     RESULT_VARIABLE result
     OUTPUT_VARIABLE stdout

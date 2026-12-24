@@ -274,7 +274,7 @@ GraphVerifyNative64(
 // COM scaffolding routines for initialization and rundown.
 //
 
-// Select routines consistently for new graphs and graphs resized to 32 bits.
+// Select routines consistently across storage widths.
 static
 VOID
 GraphInitializeRoutines(
@@ -2344,8 +2344,6 @@ GraphSetInfo(
 Routine Description:
 
     Registers information about a graph with an individual graph instance.
-    This routine is called once per unique graph info (that is, if a table
-    resize event occurs it will be called again with the new graph info).
     The LoadInfo() routine will use the provided info for allocating or
     reallocating the necessary buffers required for graph solving.
 
@@ -2482,7 +2480,6 @@ Return Value:
     // A queued CPU worker may arrive after the last draw was
     // reserved. Skip its allocation but retire it normally. On
     // Windows, LoadInfo would have attached the context here.
-    // A temporary resize threshold alone cannot close admission.
     //
 
     if (!IsCuGraph(Graph) && IsGraphInfoSet(Graph) &&
@@ -2703,26 +2700,19 @@ End:
         Context = Graph->Context;
         EnterCriticalSection(&Context->BestGraphCriticalSection);
         UpdateRunningSolutionsFoundRatio(Context);
-
-        //
-        // Exhaustion closes admission only.  Finish the budget after
-        // the last draw, before the outer Chm01 callback can signal
-        // success or failure. For bounded file keys the callback
-        // already performs this step. If a late callback skips the
-        // loop, the last callback finalizes any completed timed budget.
-        //
-
-        if (--Context->RemainingBestGraphWorkers == 0 &&
-            !PhUsesBoundedChm01Attempts(Context->Table->Keys) &&
-            PhFinishProjectedAttempts(Context)) {
-            if (SetEvent(Context->TryLargerTableSizeEvent)) {
-                SetStopSolving(Context);
-            } else {
-                SYS_ERROR(SetEvent);
-            }
-        }
-
         LeaveCriticalSection(&Context->BestGraphCriticalSection);
+
+        //
+        // Publish a completed budget before the last worker returns.
+        // The callback also handles simultaneous exits and workers
+        // that skipped this loop.
+        //
+
+        if (InterlockedCompareExchange(&Context->RemainingSolverLoops,
+                                       0,
+                                       0) == 1) {
+            PhFinishChm01Attempts(Context);
+        }
     }
 
     return Result;
@@ -2870,15 +2860,15 @@ Return Value:
         (Graph->NumberOfKeys <= 0x00007fff)
     );
 
-    // A resize or graph reuse can change the 16-bit vertex width.  Reset every
+    // Graph reuse can change the 16-bit vertex width. Reset every
     // routine that interprets graph storage before selecting the implementation.
     if ((IsUsingAssigned16(Graph) != FALSE) != WantAssigned16) {
-        PERFECT_HASH_TABLE_CREATE_FLAGS ResizeFlags = TableCreateFlags;
+        PERFECT_HASH_TABLE_CREATE_FLAGS NativeFlags = TableCreateFlags;
 
         // Workers must not replace the shared LLVM execution engine here.
-        // Select a native hash routine for the new vertex width after resize;
+        // Select a native hash routine for the new vertex width.
         // the old hash JIT stays alive until normal table cleanup.
-        ResizeFlags.TryUseJitHashFunction = FALSE;
+        NativeFlags.TryUseJitHashFunction = FALSE;
         Graph->Flags.UsingAssigned16 = FALSE;
         Graph->Flags.UsedAvx2HashFunction = FALSE;
         Graph->Flags.UsedAvx512HashFunction = FALSE;
@@ -2894,7 +2884,7 @@ Return Value:
         Graph->Vtbl->RegisterSolved = GraphRegisterSolved;
         Graph->Vtbl->CalculateAssignedMemoryCoverage =
             GraphCalculateAssignedMemoryCoverage;
-        GraphInitializeRoutines(Graph, Table, ResizeFlags);
+        GraphInitializeRoutines(Graph, Table, NativeFlags);
         Graph->Impl = 0;
     }
 
@@ -3236,8 +3226,7 @@ SkipGraphVtblHackery:
     } while (0)
 
     //
-    // A cancelled worker can skip one or more resizes. Reuse the large
-    // page counts only if this graph loaded the required dimensions.
+    // Reuse large page counts only for matching dimensions.
     //
 
 #define ALLOC_ASSIGNED_LARGE_PAGE_ARRAY(Counts)            \
@@ -3342,7 +3331,7 @@ SkipGraphVtblHackery:
         // Reserve a private, aligned epoch slot beyond the advertised
         // arrays.  The page-rounded heap estimate covers the arrays,
         // and the growable heap supplies this extra YMMWORD per graph.
-        // A resize can move every array boundary.
+        // Graph reuse can move every array boundary.
         //
 
         AllocationSize = (SIZE_T)Info->EndpointLocalityScratchSizeInBytes +
@@ -3425,67 +3414,6 @@ GraphReserveAttempt(
     return Attempt;
 }
 
-static
-ULONGLONG
-GraphRetryAfterResizeThreshold(
-    _Inout_ PGRAPH Graph
-    )
-/*++
-
-Routine Description:
-
-    A resize threshold closes admission only until the first solution.
-    Keep workers available while the last draws could still succeed.
-    A fixed or maximum budget cannot reopen.
-
---*/
-{
-    PPERFECT_HASH_CONTEXT Context;
-
-    Context = Graph->Context;
-    if (GraphBudgetExhausted(Context)) {
-        return 0;
-    }
-
-    //
-    // Wait only at the unsolved threshold.  If a draw aborted without
-    // contributing a failure, the worker count still lets us drain.
-    // Queued workers cannot own a draw. Waiting for all scheduled
-    // callbacks could deadlock a pool with fewer threads than callbacks.
-    // Never hold the winner lock while waiting for another worker.
-    //
-
-    EnterCriticalSection(&Context->BestGraphCriticalSection);
-    Context->WaitingBestGraphWorkers++;
-    while (Context->WaitingBestGraphWorkers <
-               Context->RemainingBestGraphWorkers &&
-           Context->WaitingBestGraphWorkers <
-               InterlockedCompareExchange(&Context->ActiveSolvingLoops, 0, 0) &&
-           !PhLoadSolverCounter(&Context->FinishedCount) &&
-           PhLoadSolverCounter(&Context->FailedAttempts) <
-               Context->ResizeTableThreshold &&
-           !StopSolving(Context)) {
-        LeaveCriticalSection(&Context->BestGraphCriticalSection);
-#ifdef PH_WINDOWS
-        Sleep(1);
-#else
-        usleep(1000);
-#endif
-        if (!GraphShouldWeContinueTryingToSolve(Graph)) {
-            EnterCriticalSection(&Context->BestGraphCriticalSection);
-            break;
-        }
-        EnterCriticalSection(&Context->BestGraphCriticalSection);
-    }
-    Context->WaitingBestGraphWorkers--;
-    LeaveCriticalSection(&Context->BestGraphCriticalSection);
-
-    if (!GraphShouldWeContinueTryingToSolve(Graph)) {
-        return 0;
-    }
-    return GraphReserveAttempt(Context);
-}
-
 #ifndef PH_USE_CUDA
 static
 #endif
@@ -3518,10 +3446,6 @@ Return Value:
 
     PH_S_GRAPH_SOLVING_STOPPED - Graph solving has been stopped.  The graph is
         not reset and solving should not continue.
-
-    PH_S_TABLE_RESIZE_IMMINENT - The reset was not performed as a table resize
-        is imminent (and thus, attempts at solving this current graph can be
-        stopped).
 
     PH_E_SYSTEM_CALL_FAILED - A system call failed.
 
@@ -3574,7 +3498,7 @@ Return Value:
 
     //
     // A CPU oracle resets its buffers for the GPU's attempt.  Only an
-    // independent solver reserves an attempt or requests a resize.
+    // independent solver reserves a new attempt.
     //
 
     ++Graph->ThreadAttempt;
@@ -3594,54 +3518,9 @@ Return Value:
     }
 #endif
 
-    if (PhUsesBoundedChm01Attempts(Context->Table->Keys) ||
-        GraphRetainsCpuWinner(Context)) {
-        Graph->Attempt = GraphReserveAttempt(Context);
-        if (!Graph->Attempt && GraphRetainsCpuWinner(Context)) {
-            Graph->Attempt = GraphRetryAfterResizeThreshold(Graph);
-        }
-        if (!Graph->Attempt) {
-            return PH_S_GRAPH_SOLVING_STOPPED;
-        }
-        goto ResetBuffers;
-    }
-
-    Graph->Attempt = InterlockedIncrement64(&Context->Attempts);
-
-    if ((Context->FinishedCount == 0) &&
-        Graph->Attempt - 1 == Context->ResizeTableThreshold) {
-
-        if (!SetEvent(Context->TryLargerTableSizeEvent)) {
-            SYS_ERROR(SetEvent);
-            Result = PH_E_SYSTEM_CALL_FAILED;
-            goto Error;
-        }
-        SetStopSolving(Context);
-        return PH_S_TABLE_RESIZE_IMMINENT;
-    }
-
-    //
-    // Check if we're capping fixed or maximum attempts; if so, and we've made
-    // sufficient attempts, indicate stop solving.
-    //
-
-    if (Context->FixedAttempts > 0) {
-        if (Graph->Attempt - 1 == Context->FixedAttempts) {
-            Context->State.FixedAttemptsReached = TRUE;
-            Result = PH_S_FIXED_ATTEMPTS_REACHED;
-        }
-    } else if (Context->MaxAttempts > 0) {
-        if (Graph->Attempt - 1 == Context->MaxAttempts) {
-            Context->State.MaxAttemptsReached = TRUE;
-            Result = PH_S_MAX_ATTEMPTS_REACHED;
-        }
-    }
-
-    if (Result != S_OK) {
-        PerfectHashContextEndSolveTimers(Context);
-        SetStopSolving(Context);
-        SubmitThreadpoolWork(Context->FinishedWork);
-        return Result;
+    Graph->Attempt = GraphReserveAttempt(Context);
+    if (!Graph->Attempt) {
+        return PH_S_GRAPH_SOLVING_STOPPED;
     }
 
 ResetBuffers:
@@ -3696,7 +3575,7 @@ ResetBuffers:
     }
 
     if (Graph->Impl == 3 && !IsCuGraph(Graph)) {
-        // Order[] is zeroed once per allocation/resize and rewritten across all
+        // Order[] is zeroed once per allocation and rewritten across all
         // [0, NumberOfKeys) slots on every acyclic solve (cyclic attempts never
         // read Order[]).
         if (Graph->Flags.OrderDirty != FALSE) {
@@ -3959,20 +3838,18 @@ End:
 
 
 //
-// Called by the last bounded or retained Chm01 worker. All admitted
-// attempts have finished. As in GraphResetForAttempt, a resize
-// takes precedence over an equal attempt cap when no graph won.
+// Finish a Chm01 budget after all admitted draws retire.
 //
 
-BOOLEAN
-PhFinishProjectedAttempts(
+VOID
+PhFinishChm01Attempts(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     )
 {
     BOOLEAN BudgetReached;
 
     if (StopSolving(Context)) {
-        return FALSE;
+        return;
     }
 
     //
@@ -3982,23 +3859,6 @@ PhFinishProjectedAttempts(
     //
 
     if (Context->Attempts - Context->FailedAttempts == Context->FinishedCount) {
-        if (!Context->FinishedCount &&
-            Context->Attempts == Context->ResizeTableThreshold) {
-
-            //
-            // The last draw can retire without another loop check.
-            // An unsolved resize keeps the deadline live even when
-            // that draw also used the last attempt.
-            //
-
-            if (GraphRetainsCpuWinner(Context) &&
-                Context->SolveDeadlineMilliseconds &&
-                GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-                PerfectHashContextExpireSolve(Context);
-                return FALSE;
-            }
-            return TRUE;
-        }
         if (Context->FixedAttempts &&
             Context->Attempts >= Context->FixedAttempts) {
             Context->State.FixedAttemptsReached = TRUE;
@@ -4020,7 +3880,6 @@ PhFinishProjectedAttempts(
     } else if (BudgetReached || Context->FinishedCount) {
         PerfectHashContextEndSolveTimers(Context);
     }
-    return FALSE;
 }
 
 GRAPH_RESET GraphReset;
@@ -4349,7 +4208,7 @@ Return Value:
     //      falls back to raw unfiltered RNG seed draws so corner-case keysets
     //      that require a zero rotation count or non-odd multiplier (such as
     //      eight high-nibble multiples of 2^28 on Classic Mulshrolate2RX at
-    //      V = 16) remain solvable without stalling until table resize.
+    //      V = 16) remain solvable without stalling.
     //
     // Running pre-normalization prior to GraphApplyWeightedSeedMasks,
     // GraphApplyUserSeeds, and GraphApplySeedMasks guarantees explicit

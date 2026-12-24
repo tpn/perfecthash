@@ -107,8 +107,6 @@ class _PhOnlineJitTableMetrics(ctypes.Structure):
         ("NumberOfAttempts", ctypes.c_uint64),
         ("NumberOfFailedAttempts", ctypes.c_uint64),
         ("NumberOfSolutionsFound", ctypes.c_uint64),
-        ("NumberOfTableResizeEvents", ctypes.c_uint64),
-        ("TotalNumberOfAttemptsWithSmallerTableSizes", ctypes.c_uint64),
     ]
 
 
@@ -181,7 +179,7 @@ def _register_windows_dll_directories(extra_dir: Path | None = None) -> None:
         _WINDOWS_DLL_DIR_HANDLES.append(handle)
 
 
-PH_ONLINE_JIT_HASH_ABI_VERSION = 2
+PH_ONLINE_JIT_HASH_ABI_VERSION = 3
 
 
 def find_default_jit_library_path(*, prefer_full: bool = False) -> Path | None:
@@ -219,7 +217,7 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
     version_fn = getattr(library, "PhOnlineJitGetHashAbiVersion", None)
     if version_fn is None:
         raise OnlineLibraryNotFoundError(
-            "Loaded PerfectHash shared library predates hash ABI v2 "
+            "Loaded PerfectHash shared library predates hash ABI v3 "
             "(missing PhOnlineJitGetHashAbiVersion); rebuild the native library."
         )
     version_fn.argtypes = []
@@ -236,6 +234,22 @@ def _bind_jit_library(library: ctypes.CDLL) -> ctypes.CDLL:
 
     library.PhOnlineJitClose.argtypes = [_ContextPointer]
     library.PhOnlineJitClose.restype = None
+
+    library.PhOnlineJitSetMaxSolveAttempts.argtypes = [_ContextPointer, ctypes.c_uint32]
+    library.PhOnlineJitSetMaxSolveAttempts.restype = ctypes.c_int32
+    library.PhOnlineJitSetCreateSeeds.argtypes = [
+        _ContextPointer,
+        ctypes.POINTER(ctypes.c_uint32),
+        ctypes.c_uint32,
+    ]
+    library.PhOnlineJitSetCreateSeeds.restype = ctypes.c_int32
+    library.PhOnlineJitSetCudaSolveOptions.argtypes = [
+        _ContextPointer,
+        ctypes.c_int32,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+    ]
+    library.PhOnlineJitSetCudaSolveOptions.restype = ctypes.c_int32
 
     if hasattr(library, "PhOnlineJitSetFastRangeOptions"):
         library.PhOnlineJitSetFastRangeOptions.argtypes = [
@@ -572,7 +586,7 @@ class OnlineJitTable(IndexBatch):
             result = prepare(self._table, keys, count, width, entries.buffer_info()[0])
             _check_hresult("PhOnlineJitPrepareExactEntries", result)
         else:
-            # ABI-v2 libraries predating the packing helper. Only construction
+            # For builds without the packing helper, only construction
             # needs the scatter. Lookups still make one native call.
             slots = (ctypes.c_uint32 * count)()
             self._dispatch_batch(keys, count, slots, False)
@@ -660,6 +674,7 @@ def build_jit_table(
     bank2_ratio: float | None = None,
     asymmetry_preset: str | None = None,
     cache_skew: bool | None = None,
+    max_solve_attempts: int | None = None,
     disable_odd_seeds: bool = False,
     compact_pilot: bool = False,
     prefetch: bool = False,
@@ -674,7 +689,18 @@ def build_jit_table(
     Either bank ratio (elements per key) or a preset selects FastRange.
     The solver derives a missing ratio. Set cache_skew to override the
     default, enabled for custom bank sizing and disabled otherwise.
+    max_solve_attempts caps the first-winner CHM search (default 4096).
     """
+    if max_solve_attempts is not None:
+        if (
+            not isinstance(max_solve_attempts, int)
+            or isinstance(max_solve_attempts, bool)
+            or not 1 <= max_solve_attempts <= 0xFFFFFFFF
+        ):
+            raise ValueError("max_solve_attempts must be an integer from 1 to 4294967295")
+        if compact_pilot:
+            raise ValueError("max_solve_attempts only applies to chm01")
+
     preset = 0
     if asymmetry_preset is not None:
         if bank1_ratio is not None or bank2_ratio is not None:
@@ -769,6 +795,10 @@ def build_jit_table(
         result = library.PhOnlineJitOpen(ctypes.byref(context))
         _check_hresult("PhOnlineJitOpen", result)
 
+        if max_solve_attempts is not None:
+            result = library.PhOnlineJitSetMaxSolveAttempts(context, max_solve_attempts)
+            _check_hresult("PhOnlineJitSetMaxSolveAttempts", result)
+
         if custom_banks:
             result = library.PhOnlineJitSetFastRangeOptions(
                 context, bank1_ratio or 0.0, bank2_ratio or 0.0, preset
@@ -855,8 +885,7 @@ def build_jit_table(
                 )
 
             compile_result = compile_with(compile_flags)
-            # Earlier ABI-v2 libraries reject the new flag. CPUs without
-            # D32 may still have a usable ordinary RawDog implementation.
+            # CPUs without D32 may still support ordinary RawDog.
             deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH
             if (
                 compile_flags & deep

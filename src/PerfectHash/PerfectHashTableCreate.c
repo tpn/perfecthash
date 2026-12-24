@@ -17,22 +17,8 @@ Abstract:
 
 #include "stdafx.h"
 
-//
-// Define the threshold for how many attempts need to be made at finding a
-// perfect hash solution before we double our number of vertices and try again.
-//
-
-#define GRAPH_SOLVING_ATTEMPTS_THRESHOLD ((ULONG)(~0))
+#define UNBOUNDED_GRAPH_SOLVING_ATTEMPTS (~0U)
 #define BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD 4096
-
-//
-// Define a limit for how many times the table resizing will be attempted before
-// giving up.  For large table sizes and large concurrency values, note that we
-// may hit memory limits before we hit this resize limit.
-//
-
-#define GRAPH_SOLVING_RESIZE_TABLE_LIMIT 5
-#define FASTRANGE_SOLVING_RESIZE_TABLE_LIMIT 16
 
 //
 // Define a default for the minimum number of keys that need to be present in
@@ -198,7 +184,7 @@ PhProjectionForcesCycle(
     ULARGE_INTEGER Pair;
     ULONG Cap = Context->FixedAttempts ?
                 Context->FixedAttempts : Context->MaxAttempts;
-    ULONG Threshold = Context->ResizeTableThreshold;
+    ULONG Threshold = Context->MaxSolveAttempts;
     BOOLEAN NormalizedOnly;
     BOOLEAN BothOdd;
     BOOLEAN TwoMultiplies;
@@ -415,46 +401,15 @@ PhProjectionForcesCycle(
     }
 
     //
-    // Test at the largest reachable And graph. Equal vertices there
-    // coincide at every smaller power of two as well.
-    // Both CHM solvers start with at least eight
-    // edges and twice as many vertices.
-    // Use the resolved sidecar size unless initial resizes override
-    // it. Those resizes already count towards the limit.
+    // Test pinned projections at the actual fixed graph width.
     //
 
     {
         ULONG Bits = 4;
         ULONG Shift;
-        ULONG Initial = Context->InitialResizes;
-        ULONG Limit = Context->ResizeLimit;
         ULONGLONG Size = Table->RequestedNumberOfTableElements.QuadPart;
 
-        //
-        // Chm02 reserves from a solve-wide budget before checking
-        // for growth. Each resize must leave at least one attempt.
-        // Zero disables the Chm02 resize threshold.
-        //
-
-        if (Table->AlgorithmId == PerfectHashChm02AlgorithmId) {
-            if (!Threshold) {
-                Limit = Initial;
-            } else if (Cap && Limit > Initial) {
-                ULONG Available = (Cap - 1) / Threshold;
-
-                if (Available < Limit - Initial) {
-                    Limit = Initial + Available;
-                }
-            }
-        } else if (Cap && Cap < Threshold) {
-            //
-            // Chm01 checks growth first and resets the attempt count
-            // after a resize. A smaller hard cap prevents growth.
-            //
-
-            Limit = Initial;
-        }
-        if (Size && !Initial) {
+        if (Size) {
             Bits = 1;
             while (Bits < 31 && (1ULL << Bits) < Size) {
                 Bits++;
@@ -464,28 +419,21 @@ PhProjectionForcesCycle(
                    (1u << (Bits - 1)) < Keys->NumberOfKeys.LowPart) {
                 Bits++;
             }
-            if (Initial > Limit) {
-                Limit = Initial;
-            }
         }
 
         //
         // On normalized draws independent RX counts are nonzero.
-        // MultiplyShiftR can draw at most the shift of the smallest
-        // graph. Weighted and explicit bytes override normalization.
+        // MultiplyShiftR draws depend on the selected graph width.
         //
 
         if (NormalizedOnly) {
             if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-                ULONG Minimum = Initial < 31 - Bits ? Bits + Initial : 31;
-
-                Draws >>= Minimum - 1;
+                Draws >>= Bits - 1;
             } else {
                 Draws &= ~1u;
             }
         }
 
-        Bits += (Limit < 31 - Bits ? Limit : 31 - Bits);
         Shift = 32 - Bits;
         if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
             Mask = (1u << Bits) - 1u;
@@ -691,10 +639,8 @@ Return Value:
     ULONG ParameterIndex;
     PH_FAST_RANGE_OPTIONS Banks = { 0 };
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
-    PPERFECT_HASH_FILE TableSizeFile = NULL;
-    PULARGE_INTEGER RequestedNumberOfTableElements;
-    LARGE_INTEGER EmptyEndOfFile = { 0 };
-    PLARGE_INTEGER EndOfFile;
+    ULONGLONG TableElements = 0;
+    BOOLEAN SawPreset = FALSE;
 #ifdef PH_WINDOWS
     BOOLEAN OwnLowMemoryEvent = FALSE;
 #endif
@@ -751,6 +697,13 @@ Return Value:
                 &TableCreateParameters->Params[ParameterIndex];
 
             switch ((ULONG)Param->Id) {
+                case TableCreateParameterTableElementsId:
+                    TableElements = Param->AsULongLong;
+                    if (!TableElements || TableElements > 0xffffffffULL) {
+                        return E_INVALIDARG;
+                    }
+                    break;
+
                 case TableCreateParameterFastRangeBank1RatioId:
                 case TableCreateParameterFastRangeBank2RatioId:
                     if (!(Param->AsDouble > 0.0 &&
@@ -781,6 +734,7 @@ Return Value:
                     if (Param->AsULong > FastRangePresetL3) {
                         return E_INVALIDARG;
                     }
+                    SawPreset = TRUE;
                     Banks.Preset = Param->AsULong;
                     break;
 
@@ -799,6 +753,10 @@ Return Value:
 
     CustomBanks = (Banks.Preset || Banks.Ratio1 || Banks.Ratio2 ||
                    Banks.Elements1 || Banks.Elements2);
+    if (TableElements && (SawPreset || CustomBanks ||
+                          TableCreateFlags.UseCacheSkew)) {
+        return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+    }
     if (CustomBanks) {
         TableCreateFlags.UseFastRange = TRUE;
         TableCreateFlags.UseCacheSkew = !TableCreateFlags.DisableCacheSkew;
@@ -861,8 +819,8 @@ Return Value:
     }
 
     //
-    // Check the destination before opening a writable size cache or
-    // submitting a solve. In-memory creation needs no output directory.
+    // Check the destination before submitting a solve. In-memory
+    // creation needs no output directory.
     //
 
     if (!TableCreateFlags.NoFileIo && Keys->File) {
@@ -1102,68 +1060,15 @@ Return Value:
     }
 #endif
 
-    //
-    // A single cached vertex count cannot describe two custom banks
-    // or the skew policy. Leave the legacy cache alone in these modes.
-    // Fixed-size shard workers may share a keys file. They never need
-    // to read or write its table size, even with file output enabled.
-    // NoFileIo only needs the sidecar if a previous size was requested.
-    // In that case, pass NULL for the writable file to keep it read-only.
-    //
-
-    RequestedNumberOfTableElements = &Table->RequestedNumberOfTableElements;
-    if (!CustomBanks && !TableCreateFlags.UseCacheSkew &&
-        !Table->CuAttemptStride && Keys->File && Keys->File->Path &&
-        (!TableCreateFlags.NoFileIo || TableCreateFlags.UsePreviousTableSize)) {
-
-        ULONGLONG CachedVertices;
-
-        Result = PerfectHashKeysLoadTableSize(
-            Keys,
-            AlgorithmId,
-            HashFunctionId,
-            MaskFunctionId,
-            TableCreateFlags.NoFileIo ? NULL : &TableSizeFile,
-            RequestedNumberOfTableElements
-        );
-
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashKeysLoadTableSize, Result);
-            goto Error;
-        }
-
-        //
-        // A keys file can grow without invalidating its size stream.
-        // Power-of-two graphs start at 16 vertices and have at most
-        // half as many edges as vertices.  FastRange derives its edge
-        // count directly from the current key count.
-        //
-
-        CachedVertices = RequestedNumberOfTableElements->QuadPart;
-        if (!TableCreateFlags.UsePreviousTableSize ||
-            CachedVertices < Keys->NumberOfKeys.QuadPart ||
-            (!TableCreateFlags.UseFastRange &&
-             (CachedVertices < 16 ||
-              !IsPowerOfTwo(CachedVertices) ||
-              (CachedVertices >> 1) < Keys->NumberOfKeys.QuadPart))) {
-            RequestedNumberOfTableElements->QuadPart = 0;
-        }
-    } else {
-        Table->RequestedNumberOfTableElements.QuadPart = 0;
+    Table->RequestedNumberOfTableElements.QuadPart = TableElements;
+    if (TableElements && !TableCreateFlags.UseFastRange &&
+        (!IsPowerOfTwo(TableElements) ||
+         TableElements / 2 < max(Keys->NumberOfKeys.QuadPart, 8ULL))) {
+        Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        goto Error;
     }
 
     //
-    // Initial growth overrides a cached size for both CHM solvers.
-    // Resolve it before projection checks and FastRange sizing.
-    //
-
-    if (WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table) &&
-        Keys->KeysToEdgesRatio > Table->AutoResizeWhenKeysToEdgesRatioExceeds) {
-        Context->InitialResizes = 1;
-    }
-
-    //
-    // Only now are the user seeds, resize policy and cached size known.
     // Rebind index routines if the pinned legs require disjoint ranges.
     //
 
@@ -1175,14 +1080,14 @@ Return Value:
         if (Table->GraphImpl != 3 ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             Result = PH_E_NOT_IMPLEMENTED;
-            goto CloseTableSizeFile;
+            goto Error;
         }
         Table->TableCreateFlags.UseBipartiteGraph = TRUE;
         Table->State.UsingBipartite = TRUE;
         CompletePerfectHashTableInitialization(Table);
         if (!Table->IndexImplString) {
             Result = PH_E_NO_INDEX_IMPL_C_STRING_FOUND;
-            goto CloseTableSizeFile;
+            goto Error;
         }
     }
 
@@ -1195,7 +1100,7 @@ Return Value:
     if (TableCreateFlags.UseFastRange) {
         Result = PhChm01InitializeFastRangeBanks(Table, &Banks);
         if (FAILED(Result)) {
-            goto CloseTableSizeFile;
+            goto Error;
         }
     }
 
@@ -1206,9 +1111,7 @@ Return Value:
 
         //
         // All file work has finished. Publish a binary pair only after
-        // success, using the final path even if several resizes occurred.
-        // A failed full build must also cancel any pending directory move.
-        // Exhausting the resize budget is an informational result.
+        // success. Cancel any pending directory move on failure.
         //
 
         if (Result == S_OK && TableCreateFlags.BinaryOnly) {
@@ -1224,13 +1127,6 @@ Return Value:
 
         CloseResult = Directory->Vtbl->Close(Directory);
         if (FAILED(CloseResult)) {
-
-            //
-            // N.B. We don't 'goto Error' here at the end of this block like
-            //      we normally do as we want the table size file close logic
-            //      below to also run.
-            //
-
             PH_ERROR(PerfectHashDirectoryClose, CloseResult);
             Result = CloseResult;
         }
@@ -1238,69 +1134,7 @@ Return Value:
 
     RELEASE(Table->OutputPath);
 
-CloseTableSizeFile:
-
-    //
-    // Use an empty (0) end of file if we're ignoring previous table size, or
-    // the table creation was not successful.  This will result in the
-    // underlying file being deleted by the Close() call below.  Otherwise,
-    // write the size back to the file.
-    //
-
-    if (TableSizeFile) {
-        if ((!TableCreateFlags.UsePreviousTableSize) || Result != S_OK) {
-
-            EndOfFile = &EmptyEndOfFile;
-
-        } else {
-
-            EndOfFile = NULL;
-
-            RequestedNumberOfTableElements =
-                (PULARGE_INTEGER)TableSizeFile->BaseAddress;
-
-            //
-            // We can't use Table->TableInfoOnDisk->NumberOfTableElements.QuadPart
-            // here, as that won't be valid if the table was created with the flag
-            // 'CreateOnly'.  Use Table->HashSize instead, as that is always filled
-            // out.  (As a side note, this highlights some of the less-than-ideal
-            // quirks regarding our internal structure design and field naming.)
-            //
-
-            RequestedNumberOfTableElements->QuadPart = Table->HashSize;
-
-            //
-            // Only FastRange permits non-power-of-two vertex counts.
-            // Every saved table must have at least one vertex.
-            //
-
-            if (RequestedNumberOfTableElements->QuadPart == 0) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                PH_ERROR(PerfectHashTableCreate_NumTableElemsIsZero, Result);
-                goto Error;
-            }
-
-            if (Table->State.UsingFastRange == FALSE &&
-                !IsPowerOfTwo(RequestedNumberOfTableElements->QuadPart)) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                PH_ERROR(PerfectHashTableCreate_NumTableElemsNotPow2, Result);
-                goto Error;
-            }
-
-            TableSizeFile->NumberOfBytesWritten.QuadPart = sizeof(ULARGE_INTEGER);
-        }
-
-        CloseResult = TableSizeFile->Vtbl->Close(TableSizeFile, EndOfFile);
-        if (FAILED(CloseResult)) {
-            PH_ERROR(PerfectHashTableCreate_TableSizeFileClose, CloseResult);
-            Result = CloseResult;
-            goto Error;
-        }
-
-        if (Result != S_OK) {
-            goto Error;
-        }
-    } else if (Result != S_OK) {
+    if (Result != S_OK) {
         goto Error;
     }
 
@@ -1361,7 +1195,6 @@ End:
     }
 #endif
 
-    RELEASE(TableSizeFile);
     RELEASE(Table->Context);
     RELEASE(Table->Keys);
 
@@ -1414,14 +1247,11 @@ Return Value:
     HRESULT Result = S_OK;
     BOOLEAN Invalid;
     BOOLEAN Constrained;
-    BOOLEAN SawAutoResize = FALSE;
     BOOLEAN SawMinAttempts = FALSE;
     BOOLEAN SawMaxAttempts = FALSE;
     BOOLEAN SawFixedAttempts = FALSE;
     BOOLEAN SawTargetNumberOfSolutions = FALSE;
-    BOOLEAN SawResizeLimit = FALSE;
-    BOOLEAN SawInitialResizes = FALSE;
-    BOOLEAN SawResizeThreshold = FALSE;
+    BOOLEAN SawMaxSolveAttempts = FALSE;
     BOOLEAN IncompatibleShard = FALSE;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER CuConcurrency = NULL;
     BOOLEAN IncompatibleCuRng = FALSE;
@@ -1453,7 +1283,10 @@ Return Value:
     Table->CuAttemptStride = 0;
     Context->BestGraphAttemptLimit = 0;
     Context->FixedAttempts = 0;
-    Context->InitialResizes = 0;
+    Context->MinAttempts = 0;
+    Context->MaxAttempts = 0;
+    Context->TargetNumberOfSolutions = 0;
+    Context->MaxSolveAttempts = UNBOUNDED_GRAPH_SOLVING_ATTEMPTS;
     Context->SolveDeadlineMilliseconds = 0;
     Context->TuneBestGraphOrder = TuneBestGraphOrderAuto;
     Context->BestGraphShortlistCount = Table->TableCreateFlags.TuneBestGraph ?
@@ -1487,7 +1320,7 @@ Return Value:
     }
 
     //
-    // Reject incompatible coverage, resize and weighted seed options
+    // Reject incompatible coverage and weighted seed options
     // before updating the context, even when the shard is last.
     // An ordinary retry on this context must not inherit them.
     //
@@ -1505,11 +1338,7 @@ Return Value:
             continue;
         }
         if (IsSeedMaskCountParameter(Id) ||
-            Id == TableCreateParameterBestCoverageTargetValueId ||
-            Id == TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId ||
-            ((Id == TableCreateParameterInitialNumberOfTableResizesId ||
-              Id == TableCreateParameterMaxNumberOfTableResizesId) &&
-             Item->AsULong)) {
+            Id == TableCreateParameterBestCoverageTargetValueId) {
             IncompatibleShard = TRUE;
         }
     }
@@ -1536,19 +1365,16 @@ Return Value:
 
         switch (Param->Id) {
 
-            case TableCreateParameterAttemptsBeforeTableResizeId:
-                Context->ResizeTableThreshold = Param->AsULong;
-                SawResizeThreshold = TRUE;
+            case TableCreateParameterMaxSolveAttemptsId:
+                if (!Param->AsULong) {
+                    Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+                    goto Error;
+                }
+                Context->MaxSolveAttempts = Param->AsULong;
+                SawMaxSolveAttempts = TRUE;
                 break;
 
-            case TableCreateParameterMaxNumberOfTableResizesId:
-                Context->ResizeLimit = Param->AsULong;
-                SawResizeLimit = TRUE;
-                break;
-
-            case TableCreateParameterInitialNumberOfTableResizesId:
-                Context->InitialResizes = Param->AsULong;
-                SawInitialResizes = TRUE;
+            case TableCreateParameterTableElementsId:
                 break;
 
             case TableCreateParameterMinAttemptsId:
@@ -1755,16 +1581,6 @@ Return Value:
                 }
                 break;
 
-            case TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId:
-                if (Param->AsDouble <= 0.0 || Param->AsDouble >= 1.0) {
-                    Result =
-                       PH_E_INVALID_AUTO_RESIZE_WHEN_KEYS_TO_EDGES_RATIO_EXCEEDS;
-                    goto Error;
-                }
-                SawAutoResize = TRUE;
-                Table->AutoResizeWhenKeysToEdgesRatioExceeds = Param->AsDouble;
-                break;
-
             case TableCreateParameterRemarkId:
                 Table->Remark = &Param->AsUnicodeString;
                 break;
@@ -1947,56 +1763,11 @@ Return Value:
 
     }
 
-    //
-    // If no resize threshold or resize limit has been set, use the defaults.
-    //
-
     Constrained = (
         PhUsesBoundedSeedSearch(Table->Keys) &&
         IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
         PhHasSeedOverride(Table)
     );
-    if (!SawResizeThreshold) {
-
-        //
-        // A pinned search can repeat a cycle or duplicate edge until
-        // the graph grows. Bound retries even in best-graph mode, where
-        // coverage attempts start only after the first solution.
-        //
-
-        if ((Constrained ||
-             (!Table->TableCreateFlags.FindBestGraph &&
-              (Table->TableCreateFlags.UseBipartiteGraph ||
-               Table->TableCreateFlags.UseFastRange))) &&
-            !SawFixedAttempts &&
-            !SawMinAttempts &&
-            !SawMaxAttempts) {
-            Context->ResizeTableThreshold =
-                BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
-        } else {
-            Context->ResizeTableThreshold = GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
-        }
-    }
-
-    if (!SawResizeLimit) {
-        if (Table->TableCreateFlags.UseFastRange != FALSE) {
-            Context->ResizeLimit = FASTRANGE_SOLVING_RESIZE_TABLE_LIMIT;
-        } else {
-            Context->ResizeLimit = GRAPH_SOLVING_RESIZE_TABLE_LIMIT;
-        }
-    } else if (SawInitialResizes) {
-
-        //
-        // If we get here we saw the arguments --MaxNumberOfTableResizes=X and
-        // --InitialNumberOfTableResizes=Y.  Make sure Y <= X.
-        //
-
-        if (Context->InitialResizes > Context->ResizeLimit) {
-            Result = PH_E_INITIAL_RESIZES_EXCEEDS_MAX_RESIZES;
-            goto Error;
-        }
-    }
-
     //
     // Validate min/max/fixed attempts.
     //
@@ -2092,17 +1863,16 @@ Return Value:
         Context->State.FirstSolvedGraphWins = FALSE;
     }
 
-    //
-    // A zero Chm02 threshold disables growth. A pinned search might
-    // never find a first solution, so it needs another stopping rule.
-    //
-
-    if (Table->AlgorithmId == PerfectHashChm02AlgorithmId &&
-        Constrained && !Context->ResizeTableThreshold &&
-        !Context->FixedAttempts && !Context->MaxAttempts &&
-        !Table->MaxSolveTimeInSeconds) {
-        Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
-        goto Error;
+    if (SawMaxSolveAttempts) {
+        if (!FirstSolvedGraphWins(Context) ||
+            SawMinAttempts || SawMaxAttempts || SawFixedAttempts) {
+            Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+            goto Error;
+        }
+    } else if (FirstSolvedGraphWins(Context) &&
+               (Constrained || Table->TableCreateFlags.UseBipartiteGraph ||
+                Table->TableCreateFlags.UseFastRange)) {
+        Context->MaxSolveAttempts = BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
     }
 
     //
@@ -2121,12 +1891,9 @@ Return Value:
             Context->RngId != PerfectHashRngPhilox43210Id ||
             Context->RngFlags.UseRandomStartSeed ||
             Context->RngOffset || IncompatibleCuRng || Context->UserSeeds ||
-            Table->TableCreateFlags.UsePreviousTableSize ||
-            SawAutoResize || Context->InitialResizes ||
-            !SawResizeLimit || Context->ResizeLimit ||
-            !SawResizeThreshold || !Context->ResizeTableThreshold ||
+            !SawMaxSolveAttempts || !Context->MaxSolveAttempts ||
             Context->RngSubsequence >
-                ~0ULL - GetSeedAttempt(Table, Context->ResizeTableThreshold)) {
+                ~0ULL - GetSeedAttempt(Table, Context->MaxSolveAttempts)) {
             Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
             goto Error;
         }
@@ -2166,30 +1933,15 @@ Return Value:
     Table->CTypeNames = (PCSTRING)&NtTypeNames;
 
     //
-    // Publish only the current request's resize policy. A failed create
-    // can be retried on the same table.
-    //
-
-    Table->State.AutoResize = SawAutoResize;
-    if (!SawAutoResize) {
-        Table->AutoResizeWhenKeysToEdgesRatioExceeds = 0.0;
-    }
-
-    //
-    // After the first solution the resize threshold no longer stops
-    // new attempts. A pinned graph can repeat forever without a second
-    // improvement or a match for a coverage target. Bound the winning
-    // size separately, preserving resize and failure handling until
-    // the first win, including Chm02's solve-wide attempt accounting.
+    // A pinned search may repeat indefinitely without improving.
+    // Keep this safeguard independent of the first-winner limit.
     //
 
     if (Constrained && FindBestMemoryCoverage(Context) &&
         !Context->FixedAttempts && !Context->MaxAttempts &&
         !Context->MaxNumberOfEqualBestGraphs &&
         !Table->MaxSolveTimeInSeconds) {
-        Context->BestGraphAttemptLimit =
-            max(Context->ResizeTableThreshold,
-                BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD);
+        Context->BestGraphAttemptLimit = BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
     }
 
     //

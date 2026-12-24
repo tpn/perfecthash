@@ -39,9 +39,6 @@ def result(case):
         "NumberOfKeys": "12288",
         "NumberOfEdges": "12288",
         "NumberOfVertices": "25824",
-        "NumberOfTableResizeEvents": "0",
-        "InitialNumberOfTableResizes": "0",
-        "UsePreviousTableSize": "N",
         "MaximumConcurrency": "2",
         "FixedAttempts": "0",
         "MinAttempts": "0",
@@ -107,7 +104,6 @@ class RunnerTests(unittest.TestCase):
             ("RngWinningSubsequence", "301249"),
             ("AttemptThatFoundBestGraph", "2409991"),
             ("WarpVertexCollisionFailures", "122"),
-            ("NumberOfTableResizeEvents", "1"),
         ]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 bench.validate({**row, field: value}, case, [0], 0, (6, 8))
@@ -138,12 +134,11 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(args[-1], f"--CuAttemptShard={rank},{width}")
             self.assertEqual(args[6:9], ["1", "--CuConcurrency=1", "--CuDevices=0"])
             self.assertEqual(env["CUDA_VISIBLE_DEVICES"], uuids[devices[rank]])
-            self.assertIn("--MaxNumberOfTableResizes=0", args)
             limit = int(
                 next(
                     a.split("=")[1]
                     for a in args
-                    if a.startswith("--AttemptsBeforeTableResize=")
+                    if a.startswith("--MaxSolveAttempts=")
                 )
             )
             winner = 1 + rank + (limit - 1) * width == bench.FIRST_WIN
@@ -315,9 +310,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(cmd[6], str(len(ordinals)))
             self.assertIn(f"--CuConcurrency={len(ordinals)}", cmd)
             self.assertIn("--CuDevices=" + ",".join(map(str, ordinals)), cmd)
-            self.assertIn("--MaxNumberOfTableResizes=0", cmd)
-            self.assertIn("--InitialNumberOfTableResizes=0", cmd)
-            self.assertIn(f"--AttemptsBeforeTableResize={case.limit}", cmd)
+            self.assertIn(f"--MaxSolveAttempts={case.limit}", cmd)
             self.assertFalse(any(x.startswith("--FixedAttempts") for x in cmd))
         self.assertIn("--UseBipartiteGraph", cmd)
         self.assertIn("--RngSeed=2315137215790911525", cmd)
@@ -350,8 +343,6 @@ class RunnerTests(unittest.TestCase):
             "VerifyMicroseconds",
             "GpuAndCpuAddKeysSuccess",
             "GpuAndCpuIsAcyclicSuccess",
-            "NumberOfTableResizeEvents",
-            "InitialNumberOfTableResizes",
             "NumberOfVertices",
             "MaximumConcurrency",
             "RngStartSeed",
@@ -510,7 +501,7 @@ class RunnerTests(unittest.TestCase):
         def simulate(args, *, cwd, env, **kwargs):
             lib = Path(args[0]).parent.parent / "lib"
             self.assertEqual(env["LD_LIBRARY_PATH"], str(lib))
-            winner = "--AttemptsBeforeTableResize=2409991" in args
+            winner = "--MaxSolveAttempts=2409991" in args
             row = result(WINNER if winner else PREFIX)
             separator = " " if lib.parent.name == "new" else ""
             row.update(

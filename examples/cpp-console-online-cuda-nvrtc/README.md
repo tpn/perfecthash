@@ -222,11 +222,10 @@ directory and repeat the same command with that directory. Keep the
 emitted PTX identical across runs. `--warmup` only warms up kernel launches
 after module loading.
 
-For a fixed-size Chm02 search, use a CUDA SDK with the online
-no-resize flag and an AOT-enabled driver. For example, run
+For a fixed-size Chm02 search with an AOT-enabled driver, run
 
 ```bash
-"$bench" --cuda-solve --fastrange --no-table-resize --cuda-attempts-before-resize 4096 \
+"$bench" --cuda-solve --fastrange --cuda-max-solve-attempts 4096 \
          --hash multiplyxorshiftmultiplyrx --synthetic-keys 4096 --compile-mode aot --csv-header
 ```
 
@@ -235,7 +234,7 @@ built with AOT enabled. The first also requires a CUDA-enabled PerfectHash
 library and a loadable `PerfectHashCuda` solver.
 
 ```bash
-"$bench" --cuda-solve --cuda-attempts-before-resize 128 --compile-mode aot \
+"$bench" --cuda-solve --cuda-max-solve-attempts 128 --compile-mode aot \
          --synthetic-keys 4096 --csv-header
 "$bench" --compact-pilot --compile-mode aot --keys-file build.keys \
          --probe-keys-file mixed.keys --lookup-mode smem --csv-header
@@ -339,11 +338,10 @@ number of threads per block can vary at launch.
 - `--hash <name>` (`multiplyshiftr`, `multiplyshiftrx`, `mulshrolate2rx`, `mulshrolate4rx`, `xorshiftmultiplyrx`, `multiplyxorshiftmultiplyrx`)
 - `--compact-pilot` (`PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, 8-bit `PilotMphf` supporting full-width 64-bit keys). Sharded tables use about 2.65–2.68 bits/key, including rounding each shard up to a whole number of 64-slot occupancy words.
 - `--cuda-solve` (`PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE`, GPU `Chm02` with Philox43210 and
-  128 attempts before resize, incompatible with `--compact-pilot`). This budget
+  128 attempts, incompatible with `--compact-pilot`). This budget
   lets the solver try raw seeds every fourth attempt after 64 attempts.
-  `--cuda-attempts-before-resize <N>` sets a positive per-size budget via
-  `PhOnlineJitSetCudaSolveOptions`. With automatic growth, a 32-attempt
-  budget resizes before the first raw draw. The budget is independent of the number of GPU workers.
+  `--cuda-max-solve-attempts <N>` sets a positive attempt budget via
+  `PhOnlineJitSetCudaSolveOptions`. The limit applies across all workers.
   The driver retains the selected primary context before solving and uses
   it for lookup. In exclusive-process mode it defers its own retention
   until lookup so older solvers can use their private context. Recent
@@ -353,7 +351,7 @@ number of threads per block can vary at launch.
   A successful solve alone does not establish that batching ran.
 - `--cuda-pilot` implies `--compact-pilot`, accepts `direct` or `smem` with
   `readonly` loads, and requires `--cpu-backend none`. Omit `--cuda-solve`,
-  `--hash`, `--build-threads`, `--rng-seed`, `--initial-resizes` and `--embed-table-data`.
+  `--hash`, `--build-threads`, `--rng-seed` and `--embed-table-data`.
   GPU construction and lookup use the same nonblocking stream on the
   requested device. Creation synchronizes for solver decisions.
 - `--fastrange` (`PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`)
@@ -361,13 +359,8 @@ number of threads per block can vary at launch.
 - `--build-threads <N>` (solver concurrency, defaults to one GPU solver with `--cuda-solve` or `min(16, hardware_concurrency)` on CPU)
 - `--rng-seed <N>` accepts an unsigned decimal 64-bit value. With
   `--compact-pilot`, zero selects the default base seed.
-- `--initial-resizes <N>` (pre-scale initial CHM vertex capacity via `PhOnlineJitSetCreateSeeds`)
-- `--no-table-resize` keeps Chm01 or Chm02 at its original graph size.
-  It requires an SDK with `PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE`.
-  Omit initial resizes and Pilot options. Exhaustion returns an error.
-  Use `--cuda-attempts-before-resize` to set the GPU attempt budget.
-  CPU workers start shutting down at 4,096 attempts. Use one worker
-  for a reproducible CPU threshold.
+- Chm01 and Chm02 use fixed graph dimensions. CPU creation allows 4,096
+  attempts by default. Exhaustion returns an error.
 - `--items-per-thread <N>` / `--threads <N>`
 - `--iterations <N>` / `--warmup <N>`
 - `--device <ordinal>` (default 0, used by both explicit GPU solvers and GPU probing)
@@ -463,7 +456,7 @@ All modes use the same columns in the same order.
 | Field | Measurement |
 | --- | --- |
 | `build_input_ms` | With `--cuda-pilot`, allocate and upload the example's host build keys, then synchronize. An application with resident keys skips this step. |
-| `cuda_attempts_before_resize` | Configured Chm02 budget. Zero for other solvers. |
+| `cuda_max_solve_attempts` | Configured Chm02 budget. Zero for other solvers. |
 | `build_ms` | Open the online context, configure the solver, create the table and read its metadata. For `--cuda-pilot`, time `PhOnlineJitCreateTableFromDeviceKeys64Ex` through stream synchronization, including optional output columns. Excludes driver initialization and the caller's primary context retention. |
 | `table_export_ms` | Copy the detached payload and export its descriptor for AOT, reusable PTX and precompiled cubins. With `--cuda-pilot`, borrow and validate the device snapshot without copying the payload. |
 | `emit_ms`, `compose_ms` | Generate the CUDA fragment and compose the benchmark translation unit. All RawDog GPU modes charge PTX emission to `emit_ms`. Only `rawdog-cubin` also charges package reading and validation to `compose_ms`. |

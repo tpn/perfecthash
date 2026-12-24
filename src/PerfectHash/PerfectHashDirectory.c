@@ -15,7 +15,7 @@ Abstract:
 --*/
 
 //
-// Expose O_PATH for search-only access to POSIX resize archives.
+// Expose O_PATH for search-only access to POSIX output archives.
 //
 
 #if defined(PH_LINUX) && !defined(_GNU_SOURCE)

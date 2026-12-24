@@ -110,7 +110,7 @@ def solver_environment(exe, library_dir=None, runtime_dir=None):
 # switches to consecutive attempts, so use rank zero at stride two
 # to preserve the search order in both the probe and measured solve.
 FIRST_SOLVE = ("--FirstGraphWins", "--SkipMemoryCoverageInFirstGraphWinsMode",
-               "--AttemptsBeforeTableResize=32")
+               "--MaxSolveAttempts=32")
 SECTOR = "HighestGpuSectorScore"
 ENDPOINT = "LowestWindowedEndpointCacheLines"
 # The endpoint predicate requires host vertex pairs and rejects Chm02.
@@ -130,19 +130,18 @@ def skewed_vertices(count):
     return 2 * half
 
 
-def solver_command(exe, path, out, mode="first"):
+def solver_command(exe, path, out, mode="first", vertices=None):
     algorithm, objective = MODES[mode]
     args = [
         str(exe), str(path), str(out), algorithm, "MultiplyXorShiftMultiplyRX",
         "And", "1", "--BinaryOnly",
         "--SkipTestAfterCreate", "--UseFastRange", "--DoNotTryUseHash16Impl",
-        "--MinNumberOfKeysForFindBestGraph=1", "--InitialNumberOfTableResizes=0",
-        "--MaxNumberOfTableResizes=0", "--Rng=Philox43210", "--RngSeed=11",
+        "--MinNumberOfKeysForFindBestGraph=1", "--Rng=Philox43210", "--RngSeed=11",
     ]
     if algorithm == "Chm02":
         args.extend(["--CuConcurrency=1", "--CuDevices=0", "--CuRngSeed=11"])
-    if mode.endswith("-sized33"):
-        args.append("--UsePreviousTableSize")
+    if vertices is not None:
+        args.append(f"--TableElements={vertices}")
     if objective:
         args.extend(["--FindBestGraph", f"--BestCoverageType={objective}",
                      "--FixedAttempts=32"])
@@ -233,16 +232,16 @@ def verify_solver(exe, env, library, root, cudart=None):
 
 def solve(exe, path, out, mode, env, vertices):
     algorithm, objective = MODES[mode]
-    args = solver_command(exe, path, out, mode)
+    args = solver_command(exe, path, out, mode, vertices)
     subprocess.run(args, check=True, timeout=180, env=env)
     report, = out.glob("PerfectHash*.csv")
     row = read_metrics(report)
     expected = dict(TableCreateResult="S_OK", UsedAssigned16="N",
                     Algorithm=algorithm, HashFunction="MultiplyXorShiftMultiplyRX",
-                    NumberOfTableResizeEvents="0", BenchmarkAttempts="0",
+                    BenchmarkAttempts="0",
                     BenchmarkWarmups="0")
     if vertices:
-        expected.update(UsePreviousTableSize="Y", NumberOfVertices=str(vertices))
+        expected.update(NumberOfVertices=str(vertices))
     if objective:
         expected.update(BestCoverageType=objective, FixedAttempts="32",
                         FindBestMemoryCoverage="Y")
@@ -412,16 +411,11 @@ def write_scene(root, exe, dim, keys, env, create):
                 begin = time.perf_counter_ns()
                 out = root / f"{mode}{shard}"
                 out.mkdir()
-                # Seed a private size cache for each new range. The CLI
-                # updates this stream when it saves a successful graph.
                 path = (out if sized else root) / f"Shell{shard}.keys"
                 keys[lo:hi].astype("<u4").tofile(path)
                 vertices = None
                 if sized:
                     vertices = skewed_vertices(int(hi - lo))
-                    cache = Path(f"{path}:Chm01_MultiplyXorShiftMultiplyRX_And.TableSize")
-                    with cache.open("xb") as stream:
-                        stream.write(struct.pack("<Q", vertices))
                 row, table = solve(exe, path, out, mode, env, vertices)
                 elapsed += time.perf_counter_ns() - begin
                 if len(table) % 32 or len(table) != int(row["NumberOfVertices"]) or (

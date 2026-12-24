@@ -23,6 +23,7 @@ fn link_all_host_symbols() {
         PhOnlineJitOpen as *const (),
         PhOnlineJitClose as *const (),
         PhOnlineJitSetMaxConcurrency as *const (),
+        PhOnlineJitSetMaxSolveAttempts as *const (),
         PhOnlineJitSetCudaSolveOptions as *const (),
         PhOnlineJitSetDeterministicRngSeed as *const (),
         PhOnlineJitSetCreateSeeds as *const (),
@@ -93,6 +94,8 @@ fn compact_pilot_import_round_trip() {
     unsafe {
         assert_eq!(PhOnlineJitOpen(&mut context), 0);
         assert_eq!(PhOnlineJitSetMaxConcurrency(context, 1), 0);
+        assert_eq!(PhOnlineJitSetMaxSolveAttempts(context, 4096), 0);
+        assert_eq!(PhOnlineJitSetCreateSeeds(context, std::ptr::null(), 0), 0);
         assert_eq!(
             PhOnlineJitCreateTable32Ex(
                 context,

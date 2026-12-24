@@ -28,7 +28,7 @@ def require_exact(bits: int = 32) -> None:
     if os.getenv("GITHUB_ACTIONS") != "true":
         library, _ = jit._load_jit_library()
         if not hasattr(library, f"PhOnlineJitLookupExact{bits}"):
-            pytest.skip(f"The selected ABI-v2 library predates {bits}-bit exact lookup")
+            pytest.skip(f"The selected ABI-v3 library predates {bits}-bit exact lookup")
 
 
 @pytest.mark.parametrize("algorithm", ["chm01", "pilot_mphf"])

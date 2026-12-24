@@ -614,7 +614,6 @@ static PCSZ Exclamation = "!";
 
 #define MAYBE_DOT() MAYBE_OUTPUT(Dot, 1)
 #define MAYBE_DASH() MAYBE_OUTPUT(Dash, 1)
-#define MAYBE_PLUS() MAYBE_OUTPUT(Plus, 1)
 #define MAYBE_CARET() MAYBE_OUTPUT(Caret, 1)
 #define MAYBE_CROSS() MAYBE_OUTPUT(Cross, 1)
 #define MAYBE_PERCENT() MAYBE_OUTPUT(Percent, 1)

@@ -132,8 +132,7 @@ flock "$lock" flock "$out/gpu.lock" "$build/bin/PerfectHashCreate" \
     "$out/keys/ZeroUniform32-1000000.keys" "$out/solve" \
     Chm02 MultiplyXorShiftMultiplyRX And 1 --CuConcurrency=1 --CuDevices=0 \
     --NoFileIo --SkipTestAfterCreate --UseFastRange \
-    --InitialNumberOfTableResizes=0 --MaxNumberOfTableResizes=0 \
-    --AttemptsBeforeTableResize=128 --Rng=Philox43210 \
+    --MaxSolveAttempts=128 --Rng=Philox43210 \
     --RngSeed=2315137215790911526 --CuRngSeed=2315137215790911526 \
     --SkipMemoryCoverageInFirstGraphWinsMode \
     --FastRangeBank1Ratio=0.20 --FastRangeBank2Ratio=5.50

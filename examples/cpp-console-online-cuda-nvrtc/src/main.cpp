@@ -264,7 +264,6 @@ struct options {
   int emit_only_sm = 0;
   int device_ordinal = 0;
   int build_threads = 0;
-  int initial_resizes = 0;
   int items_per_thread = 4;
   int threads = 128;
   int cpu_vector_width = 16;
@@ -279,9 +278,8 @@ struct options {
   bool has_synthetic_keys = false;
   bool has_probe_count = false;
   bool cuda_solve = false;
-  bool no_table_resize = false;
   bool cuda_pilot = false;
-  int attempts_before_resize = 0;
+  int max_solve_attempts = 0;
   bool compact_pilot = false;
   bool fastrange = false;
   bool bipartite = false;
@@ -382,7 +380,7 @@ struct benchmark_result {
   std::size_t vram_total_bytes = 0;
   double build_ms = 0.0;
   double build_input_ms = 0.0;
-  std::uint32_t attempts_before_resize = 0;
+  std::uint32_t max_solve_attempts = 0;
   double table_export_ms = 0.0;
   double emit_ms = 0.0;
   double compose_ms = 0.0;
@@ -430,9 +428,8 @@ void print_usage(char const* argv0)
     (defined(PH_ONLINE_CUDA_ENABLE_NVRTC) || defined(PH_ONLINE_CUDA_ENABLE_AOT))
        "       [--cuda-pilot]\n"
 #endif
-       "       [--compact-pilot|--cuda-solve] [--cuda-attempts-before-resize <N>]\n"
+       "       [--compact-pilot|--cuda-solve] [--cuda-max-solve-attempts <N>]\n"
        "       [--fastrange] [--bipartite] [--build-threads <N>] [--rng-seed <N>]\n"
-       "       [--no-table-resize | --initial-resizes <N>]\n"
        "       [--items-per-thread <N>] [--threads <N>] [--iterations <N>]\n"
        "       [--warmup <N>] [--device <ordinal>] [--compile-mode <"
 #ifdef PH_ONLINE_CUDA_ENABLE_NVRTC
@@ -3009,7 +3006,7 @@ void print_csv_header()
        "slot_compute_avg_ms,slot_gather_avg_ms,kernel_avg_ms,kernel_min_ms,kernel_max_ms,d2h_ms,verify_ms,index_min,"
        "index_max,index_span,slot_compute_ns_per_key,slot_gather_ns_per_key,gpu_lookup_ns_per_key,gpu_lookup_gkeys_per_sec,"
        "warp_unique_requests_avg,warp_duplicate_ratio,block_unique_requests_avg,block_duplicate_ratio,"
-       "kernel_setup_ms,membership_setup_ms,aot_cached_setup_ms,build_input_ms,cuda_attempts_before_resize\n";
+       "kernel_setup_ms,membership_setup_ms,aot_cached_setup_ms,build_input_ms,cuda_max_solve_attempts\n";
 }
 
 void print_csv_row(benchmark_result const& result)
@@ -3097,7 +3094,7 @@ void print_csv_row(benchmark_result const& result)
             << result.membership_setup_ms << ','
             << result.aot_cached_setup_ms << ','
             << result.build_input_ms << ','
-            << result.attempts_before_resize << '\n';
+            << result.max_solve_attempts << '\n';
 }
 
 void print_human_summary(benchmark_result const& result)
@@ -3144,8 +3141,8 @@ void print_human_summary(benchmark_result const& result)
               << ", strict=" << (result.cpu_strict_vector_width ? 1 : 0)
               << ", key-mode=" << result.cpu_key_mode << "\n";
   }
-  if (result.attempts_before_resize) {
-    std::cout << "Chm02 attempts before resize: " << result.attempts_before_resize << "\n";
+  if (result.max_solve_attempts) {
+    std::cout << "Chm02 maximum solve attempts: " << result.max_solve_attempts << "\n";
   }
   std::cout << "Sizes: fragment=" << result.fragment_bytes
             << " bytes, combined=" << result.combined_bytes
@@ -3280,11 +3277,11 @@ options parse_args(int argc, char** argv)
       opts.compact_pilot = true;
       continue;
     }
-    if (arg == "--cuda-attempts-before-resize") {
-      opts.attempts_before_resize = parse_i32_arg(
+    if (arg == "--cuda-max-solve-attempts") {
+      opts.max_solve_attempts = parse_i32_arg(
         require_arg_value(argc, argv, &index, arg.c_str()), arg.c_str());
-      if (opts.attempts_before_resize <= 0) {
-        throw std::runtime_error("--cuda-attempts-before-resize must be > 0");
+      if (opts.max_solve_attempts <= 0) {
+        throw std::runtime_error("--cuda-max-solve-attempts must be > 0");
       }
       continue;
     }
@@ -3310,16 +3307,6 @@ options parse_args(int argc, char** argv)
       chm_options_specified = true;
       opts.build_threads = parse_i32_arg(
         require_arg_value(argc, argv, &index, "--build-threads"), "--build-threads");
-      continue;
-    }
-    if (arg == "--no-table-resize") {
-      opts.no_table_resize = true;
-      continue;
-    }
-    if (arg == "--initial-resizes") {
-      chm_options_specified = true;
-      opts.initial_resizes = parse_i32_arg(
-        require_arg_value(argc, argv, &index, "--initial-resizes"), "--initial-resizes");
       continue;
     }
     if (arg == "--synthetic-keys") {
@@ -3480,16 +3467,8 @@ options parse_args(int argc, char** argv)
   if (!is_supported_hash_name(opts.hash_name)) {
     throw std::runtime_error("Unsupported hash: " + opts.hash_name);
   }
-  if (opts.no_table_resize) {
-    if (opts.compact_pilot || opts.initial_resizes != 0) {
-      throw std::runtime_error("--no-table-resize requires CHM and zero initial resizes");
-    }
-#ifndef PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE
-    throw std::runtime_error("This PerfectHash SDK does not support --no-table-resize");
-#endif
-  }
-  if (!opts.cuda_solve && opts.attempts_before_resize) {
-    throw std::runtime_error("--cuda-attempts-before-resize requires --cuda-solve");
+  if (!opts.cuda_solve && opts.max_solve_attempts) {
+    throw std::runtime_error("--cuda-max-solve-attempts requires --cuda-solve");
   }
   if (!compile_mode_specified) {
 #ifdef PH_ONLINE_CUDA_ENABLE_NVRTC
@@ -3506,7 +3485,7 @@ options parse_args(int argc, char** argv)
 #endif
     if (opts.cuda_solve || chm_options_specified) {
       throw std::runtime_error("--cuda-pilot has its own solver and does not accept "
-                               "--cuda-solve, --hash, --build-threads, --rng-seed or --initial-resizes");
+                               "--cuda-solve, --hash, --build-threads or --rng-seed");
     }
     if (opts.embed_table_data || opts.cpu_backend_name != "none") {
       throw std::runtime_error("--cuda-pilot keeps the table on device and requires detached "
@@ -3664,9 +3643,6 @@ options parse_args(int argc, char** argv)
   }
   if (opts.build_threads < 0) {
     throw std::runtime_error("build-threads must be >= 0");
-  }
-  if (opts.initial_resizes < 0) {
-    throw std::runtime_error("initial-resizes must be >= 0");
   }
 
   return opts;
@@ -4230,17 +4206,17 @@ benchmark_result run_benchmark(options const& opts)
 #ifdef PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE
       create_flags |= PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
       auto const workers = static_cast<std::uint32_t>(std::max(1, opts.build_threads));
-#ifdef PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE
-      constexpr auto default_attempts = PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE;
+#ifdef PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS
+      constexpr auto default_attempts = PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS;
 #else
       constexpr auto default_attempts = 128u; // Early Chm02 SDKs lack the public constant.
 #endif
-      result.attempts_before_resize = opts.attempts_before_resize
-        ? static_cast<std::uint32_t>(opts.attempts_before_resize)
+      result.max_solve_attempts = opts.max_solve_attempts
+        ? static_cast<std::uint32_t>(opts.max_solve_attempts)
         : default_attempts;
       throw_if_bad(
           PhOnlineJitSetCudaSolveOptions(
-              context.value, opts.device_ordinal, workers, result.attempts_before_resize),
+              context.value, opts.device_ordinal, workers, result.max_solve_attempts),
           "PhOnlineJitSetCudaSolveOptions");
 #else
       throw std::runtime_error("This PerfectHash SDK does not support --cuda-solve");
@@ -4254,19 +4230,6 @@ benchmark_result run_benchmark(options const& opts)
               std::max<std::uint32_t>(1u, std::thread::hardware_concurrency()));
       throw_if_bad(PhOnlineJitSetMaxConcurrency(context.value, effective_build_threads),
                    "PhOnlineJitSetMaxConcurrency");
-    }
-#ifdef PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE
-    if (opts.no_table_resize) {
-      create_flags |= PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
-    }
-#endif
-    if (opts.initial_resizes > 0) {
-      throw_if_bad(PhOnlineJitSetCreateSeeds(
-                     context.value,
-                     static_cast<std::uint32_t>(opts.initial_resizes),
-                     nullptr,
-                     0u),
-                   "PhOnlineJitSetCreateSeeds");
     }
     throw_if_bad(PhOnlineJitCreateTable64Ex(context.value,
                                             selected_hash,

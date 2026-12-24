@@ -2781,7 +2781,7 @@ GraphCuIsAcyclicV3(
     //
     // After synchronization, GraphCuReset can skip its bulk clear on the
     // next attempt at this size. Unused entries may still contain stale
-    // values. LoadInfo restores the bulk clear on resize and fallback
+    // values. LoadInfo restores the bulk clear on graph reuse and fallback
     // clears the entire array before rebuilding all incidences.
     //
 

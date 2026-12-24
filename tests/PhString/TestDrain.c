@@ -59,11 +59,11 @@ FailLoadNewSeeds(
     )
 {
     //
-    // Simulate a competing worker requesting a resize while the seed
+    // Simulate a competing worker reporting success while the seed
     // request is outstanding. A missing drain must fail the test too.
     //
 
-    if (!SetEvent(Graph->Context->TryLargerTableSizeEvent) ||
+    if (!SetEvent(Graph->Context->SucceededEvent) ||
         WaitForSingleObject(Draining, 10000) != WAIT_OBJECT_0) {
         return PH_E_NO_MORE_SEEDS;
     }
@@ -125,12 +125,10 @@ TestSubmit(
 
             //
             // The sole graph is queued but has not been submitted yet.
-            // Its vtable is private to this graph. Force the resize limit
-            // so a retry cannot hide a premature read of the worker error.
+            // Its vtable is private to this graph.
             //
 
             Pending = Work;
-            Context->NumberOfTableResizeEvents = Context->ResizeLimit;
             Graph->Vtbl->LoadNewSeeds = FailLoadNewSeeds;
         }
     }

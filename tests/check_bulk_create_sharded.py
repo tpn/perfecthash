@@ -40,8 +40,7 @@ def fake_worker():
         os.environ["CUDA_VISIBLE_DEVICES"] != f"7,{UUID}"
         or f"--CuDevices={1 - rank}" not in sys.argv
         or f"--CuAttemptShard={rank},2" not in sys.argv
-        or f"--AttemptsBeforeTableResize={limit}" not in sys.argv
-        or "--MaxNumberOfTableResizes=0" not in sys.argv
+        or f"--MaxSolveAttempts={limit}" not in sys.argv
     ):
         sys.exit(31)
     Path("pid.tmp").write_text(str(os.getpid()))
@@ -321,7 +320,6 @@ class BulkTests(unittest.TestCase):
             "CuVerifyMicroseconds",
             "NumberOfVertices",
             "RngWinningSubsequence",
-            "NumberOfTableResizeEvents",
         ):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 bulk.check_row(

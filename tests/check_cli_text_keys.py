@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 E_INVALIDARG = 0x80070057
-PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED = 0x60040082
+PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED = 0x60040082
 PH_E_INVALID_ALGORITHM_ID = 0xE0040207
 PH_E_NUM_KEYS_IS_ZERO = 0xE004020B
 PH_E_KEYS_FILE_SIZE_NOT_MULTIPLE_OF_KEY_SIZE = 0xE004020F
@@ -132,8 +132,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
             binary.write_bytes(struct.pack(f"<5{fmt}", *values))
             check_keys(binary, root / f"zero{width}{order}", width,
                        binary.read_bytes(), f"--KeySizeInBytes={width}",
-                       "--SkipKeysVerification", "--MaxAttempts=128",
-                       "--MaxNumberOfTableResizes=0")
+                       "--SkipKeysVerification", "--MaxAttempts=128")
 
     for stem, width, fmt in (("K8", 1, "B"), ("K16", 2, "H"),
                              ("K32", 4, "I"), ("K64", 8, "Q"),
@@ -184,10 +183,10 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
     solve(bulk, keys, root / "no-text", "--TextKeys", "--NoFileIo",
           error=PH_E_NO_KEYS_FOUND_IN_DIRECTORY)
     (keys / "A.txt").write_bytes(b"3\n5\n1")
-    budget = ("--TextKeys", "--NoFileIo", "--AttemptsBeforeTableResize=0",
-              "--MaxNumberOfTableResizes=0", "--DisableCsvOutputFile")
+    budget = ("--TextKeys", "--NoFileIo", "--MaxSolveAttempts=1",
+              "--Seeds=1,1,0x1010", "--DisableCsvOutputFile")
     solve(bulk, keys, root / "budget", *budget, error_file="A.txt",
-          error=PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED)
+          error=PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED)
     if sys.platform != "win32":
         def check_closed_pipe(command, status):
             reader, writer = os.pipe()
@@ -205,7 +204,7 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         check_closed_pipe([create, source, *common, "--NoFileIo",
                            "--DisableCsvOutputFile"], PH_E_INVALID_TEXT_KEY & 0xff)
         args = [bulk, keys, *common, *budget]
-        expected = PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED & 0xff
+        expected = PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED & 0xff
         check_closed_pipe(args, expected)
         if sys.platform == "linux" and Path("/dev/full").is_char_device():
             with open("/dev/full", "r+b", buffering=0) as full:
@@ -292,12 +291,10 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         solve(create, quoted, output, *flags, *padding,
               csv_fields={"Remark": remark, "CommandLineW": command})
 
-        # Even the smallest cached graphs embed the full C++ support code.
+        # Even the smallest graphs embed the full C++ support code.
         source.write_text("1\n2\n")
-        cache = Path(f"{source}:Chm01_MultiplyShiftRX_And.TableSize")
-        cache.write_bytes(struct.pack("<Q", 4))
         output = root / "tiny"
-        solve(create, source, output, "--UsePreviousTableSize", "--Remark=tail\\",
+        solve(create, source, output, "--TableElements=16", "--Remark=tail\\",
               hash_function="MultiplyShiftRX", csv_fields={"Remark": "tail\\"})
         for extension in ("h", "cpp"):
             generated, = output.glob(f"*/*_And.{extension}")

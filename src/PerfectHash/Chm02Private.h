@@ -75,7 +75,7 @@ GetChm02PreparePass(
 //
 // The caller has made this device current and drained its stream. A
 // completed wave lives entirely on the host. Reclaim its optional scratch
-// before growing key storage or loading a spare or resized graph.
+// before growing key storage or loading a spare graph.
 //
 
 FORCEINLINE
@@ -100,7 +100,7 @@ ReleaseChm02BatchScratch(
 }
 
 //
-// A failed load can release an oracle before the next resize. Its
+// A failed load can release an oracle before context reuse. Its
 // absence must not make a comparison eligible for batching.
 //
 
@@ -194,31 +194,12 @@ ReserveChm02Attempt(
 
 VOID
 ResetChm02GraphRolesAndSolveState(
-    _Inout_ PPERFECT_HASH_CONTEXT Context,
-    _In_ BOOLEAN IsResize
+    _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 
 VOID
 ReleaseChm02GraphDeviceArrays(
     _Inout_ PGRAPH Graph
-    );
-
-typedef struct _CHM02_OUTPUT_SIZE {
-    ULONGLONG Elements;
-    ULONGLONG Resizes;
-} CHM02_OUTPUT_SIZE, *PCHM02_OUTPUT_SIZE;
-
-VOID
-SelectChm02InitialOutputSize(
-    _Inout_ PPERFECT_HASH_TABLE Table,
-    _In_ ULONG Attempt,
-    _Out_ PCHM02_OUTPUT_SIZE FinalSize
-    );
-
-VOID
-RestoreChm02OutputSize(
-    _Inout_ PPERFECT_HASH_TABLE Table,
-    _Inout_ PCHM02_OUTPUT_SIZE FinalSize
     );
 
 _Must_inspect_result_
@@ -243,7 +224,7 @@ ReleaseChm02Graphs(
 
 //
 // Called only by the last solver callback, after the interlocked decrement
-// of RemainingSolverLoops. Resize only when every reserved attempt failed.
+// of RemainingSolverLoops. All admitted attempts have retired.
 // A worker error, timeout or explicit stop takes precedence.
 //
 
@@ -260,21 +241,16 @@ GetChm02CompletionEvent(
     }
 
     if (!StopSolving(Context)) {
-        Total = Context->TotalNumberOfAttemptsWithSmallerTableSizes +
-                (ULONGLONG)Context->Attempts;
+        Total = (ULONGLONG)Context->Attempts;
         if (Context->FixedAttempts && Total >= Context->FixedAttempts) {
             Context->State.FixedAttemptsReached = TRUE;
             CONTEXT_END_TIMERS(Solve);
         } else if (Context->MaxAttempts && Total >= Context->MaxAttempts) {
             Context->State.MaxAttemptsReached = TRUE;
             CONTEXT_END_TIMERS(Solve);
-        } else if (Context->FinishedCount && Context->BestGraphAttemptLimit &&
+        } else if (Context->BestGraphAttemptLimit &&
                    Context->Attempts >= Context->BestGraphAttemptLimit) {
             CONTEXT_END_TIMERS(Solve);
-        } else if (Context->FinishedCount == 0 &&
-                   Context->ResizeTableThreshold > 0 &&
-                   Context->FailedAttempts == Context->ResizeTableThreshold) {
-            return &Context->TryLargerTableSizeEvent;
         }
     }
 

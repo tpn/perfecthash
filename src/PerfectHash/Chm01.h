@@ -73,10 +73,7 @@ _Success_(return >= 0)
 HRESULT
 (NTAPI PREPARE_GRAPH_INFO)(
     _In_ PPERFECT_HASH_TABLE Table,
-    _When_(PrevInfo == NULL, _Out_)
-    _When_(PrevInfo != NULL, _Inout_)
-        PGRAPH_INFO Info,
-    _Out_opt_ PGRAPH_INFO PrevInfo
+    _Out_ PGRAPH_INFO Info
     );
 typedef PREPARE_GRAPH_INFO *PPREPARE_GRAPH_INFO;
 
@@ -109,10 +106,7 @@ _Success_(return >= 0)
 HRESULT
 (NTAPI PREPARE_GRAPH_INFO)(
     _In_ PPERFECT_HASH_TABLE Table,
-    _When_(PrevInfo == NULL, _Out_)
-    _When_(PrevInfo != NULL, _Inout_)
-        PGRAPH_INFO Info,
-    _Out_opt_ PGRAPH_INFO PrevInfo
+    _Out_ PGRAPH_INFO Info
     );
 typedef PREPARE_GRAPH_INFO *PPREPARE_GRAPH_INFO;
 
@@ -229,40 +223,6 @@ PhChm01ComputeCacheSkewedFastRangeVertices(
 }
 
 //
-// Compute in 64 bits and publish the pair together only on success.
-//
-
-FORCEINLINE
-BOOLEAN
-PhChm01GrowFastRangeBanks(
-    _Inout_ PULONG Bank1,
-    _Inout_ PULONG Bank2,
-    _In_ BOOLEAN Assigned16,
-    _In_ BOOLEAN Skew
-    )
-{
-    ULONGLONG Alignment = Assigned16 ? 32 : 16;
-    ULONGLONG First = *Bank1;
-    ULONGLONG Second = *Bank2;
-
-    First = ALIGN_UP(First + (First >> 2) + Alignment, Alignment);
-    Second = ALIGN_UP(Second + (Second >> 2) + Alignment, Alignment);
-    if (Skew) {
-        First = PhChm01SkewBank(First, Assigned16);
-        if (*Bank1 == *Bank2) {
-            Second = First;
-        }
-    }
-    if (First + Second > 0xffffffffULL) {
-        return FALSE;
-    }
-
-    *Bank1 = (ULONG)First;
-    *Bank2 = (ULONG)Second;
-    return TRUE;
-}
-
-//
 // Keep the cache targets in elements.  Converting the target to a ratio
 // and back can round a full cache line up, or move the skew to the next
 // page.  Derive the other bank again after applying the DTLB cap.
@@ -333,28 +293,6 @@ PhChm01InitializeFastRangeBanks(
     _Inout_ PPERFECT_HASH_TABLE Table,
     _In_ PPH_FAST_RANGE_OPTIONS Options
     );
-
-HRESULT
-PhChm01ResizeFastRangeBanks(
-    _Inout_ PPERFECT_HASH_TABLE Table,
-    _In_ ULONG Count
-    );
-
-FORCEINLINE
-ULONGLONG
-PhChm01GrowFastRangeVertices(
-    _In_ ULONGLONG CurrentVertices
-    )
-{
-    ULONG First = (ULONG)((CurrentVertices + 1) >> 1);
-    ULONG Second = First;
-
-    if (CurrentVertices > 0xffffffffULL ||
-        !PhChm01GrowFastRangeBanks(&First, &Second, FALSE, FALSE)) {
-        return 0x100000000ULL;
-    }
-    return (ULONGLONG)First + Second;
-}
 
 FORCEINLINE
 ULONG

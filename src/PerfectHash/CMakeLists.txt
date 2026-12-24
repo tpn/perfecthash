@@ -230,7 +230,6 @@ set(Source_Files
     "PerfectHashContextTableCreate.c"
     "PerfectHashKeys.c"
     "PerfectHashKeysLoad.c"
-    "PerfectHashKeysLoadTableSize.c"
     "PerfectHashOnline.c"
     "PerfectHashOnlineCompile.c"
     "PerfectHashOnlineCreate.c"

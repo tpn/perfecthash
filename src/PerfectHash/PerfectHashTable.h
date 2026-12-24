@@ -53,13 +53,6 @@ typedef union _PERFECT_HASH_TABLE_STATE {
         ULONG TableDataWasHeapAllocated:1;
 
         //
-        // When set, indicates an auto-resize has been requested if keys to
-        // edges ratio exceeds a given amount.
-        //
-
-        ULONG AutoResize:1;
-
-        //
         // When set, indicates the 16-bit hash/assigned infrastructure is
         // active.
         //
@@ -95,7 +88,7 @@ typedef union _PERFECT_HASH_TABLE_STATE {
 
         ULONG UsingCacheSkew:1;
         ULONG UsingAsymmetricBipartite:1;
-        ULONG Unused:21;
+        ULONG Unused:22;
     };
     LONG AsLong;
     ULONG AsULong;
@@ -600,22 +593,9 @@ typedef PERFECT_HASH_TABLE_HASH_JIT *PPERFECT_HASH_TABLE_HASH_JIT;
 #define WasTableDataHeapAllocated(Table) \
     ((Table)->State.TableDataWasHeapAllocated == TRUE)
 
-#define WantsAutoResizeIfKeysToEdgesRatioExceedsLimit(Table) \
-    ((Table)->State.AutoResize != FALSE)
-
-#define IncludeNumberOfTableResizeEventsInOutputPath(Table) (                  \
-    ((Table)->TableCreateFlags.IncludeNumberOfTableResizeEventsInOutputPath == \
-     TRUE)                                                                     \
-)
-
 #define IncludeNumberOfTableElementsInOutputPath(Table) (                  \
     ((Table)->TableCreateFlags.IncludeNumberOfTableElementsInOutputPath == \
      TRUE)                                                                 \
-)
-
-#define TableResizeRequiresRename(Table) (                 \
-    IncludeNumberOfTableResizeEventsInOutputPath(Table) || \
-    IncludeNumberOfTableElementsInOutputPath(Table)        \
 )
 
 FORCEINLINE
@@ -810,9 +790,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
     ULONG NumberOfEdges;
 
     //
-    // If a resize event is triggered, this field will capture the new number
-    // of vertices to use in search of a perfect hash table solution.  (This
-    // will always be at least equal to or greater than the number of keys.)
+    // Fixed vertex count requested by the caller, or zero for the default.
     //
 
     ULARGE_INTEGER RequestedNumberOfTableElements;
@@ -832,13 +810,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
     //
 
     DOUBLE SolutionsFoundRatio;
-
-    //
-    // If a keys to edges ratio exceeds this value, an initial table resize will
-    // be done prior to starting solving.
-    //
-
-    DOUBLE AutoResizeWhenKeysToEdgesRatioExceeds;
+    // Preserve the offsets used by existing JIT plugins.
+    ULONGLONG ReservedForJitLayout;
 
     //
     // If PriorSolutionsFoundRatio has been supplied, PredictedAttempts will
@@ -1190,7 +1163,7 @@ GetSeedAttempt(
             BIGV();                                              \
             break;                                               \
                                                                  \
-        case PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED: \
+        case PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED               : \
             CROSS();                                             \
             break;                                               \
                                                                  \
@@ -1234,7 +1207,6 @@ HRESULT
 (NTAPI PERFECT_HASH_TABLE_INITIALIZE_TABLE_SUFFIX)(
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ PUNICODE_STRING Suffix,
-    _In_opt_ PULONG NumberOfResizeEvents,
     _In_opt_ PULARGE_INTEGER NumberOfTableElements,
     _In_ PERFECT_HASH_ALGORITHM_ID AlgorithmId,
     _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
@@ -1252,7 +1224,6 @@ HRESULT
 (NTAPI PERFECT_HASH_TABLE_CREATE_PATH)(
     _In_ PPERFECT_HASH_TABLE Table,
     _In_ PPERFECT_HASH_PATH ExistingPath,
-    _In_opt_ PULONG NumberOfResizeEvents,
     _In_opt_ PULARGE_INTEGER NumberOfTableElements,
     _In_ PERFECT_HASH_ALGORITHM_ID AlgorithmId,
     _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,

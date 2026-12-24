@@ -118,7 +118,6 @@ Compare(
     const auto Seed = 0x2021050819811025ULL + Pair;
     const auto Flags = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |
                        PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                       PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE |
                        PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     PH_ONLINE_JIT_TABLE_METRICS Metrics{};
@@ -149,7 +148,6 @@ Compare(
     const size_t Bank2 = size_t(D.Info.HashMask) * 4;
     const size_t Target = Large ? 17600000 : 800000;
     Require(Metrics.AlgorithmId == 2 && Metrics.NumberOfAttempts &&
-            Metrics.NumberOfTableResizeEvents == 0 &&
             D.Info.NumberOfKeys == Count &&
             D.Info.AssignedElementSizeInBytes == 4 &&
             (D.Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) &&

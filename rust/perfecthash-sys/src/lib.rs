@@ -83,7 +83,6 @@ pub const PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE: u32 = 1 << 5;
 pub const PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT: u32 = 1 << 6;
 pub const PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS: u32 = 1 << 7;
 pub const PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE: u32 = 1 << 8;
-pub const PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE: u32 = 1 << 9;
 pub const PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH: u32 = 1 << 0;
 pub const PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH: u32 = 1 << 1;
 pub const PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH: u32 = 1 << 2;
@@ -96,8 +95,8 @@ pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_CHECK_MEMBERSHIP: u32 = 1 << 3;
 pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_PARAMETERIZED: u32 = 1 << 4;
 pub const PH_ONLINE_JIT_CUDA_PTX_FLAG_DIRECT_ONLY: u32 = 1 << 5;
 pub const PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF: u32 = 100;
-pub const PH_ONLINE_JIT_HASH_ABI_VERSION: u32 = 2;
-pub const PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE: u32 = 128;
+pub const PH_ONLINE_JIT_HASH_ABI_VERSION: u32 = 3;
+pub const PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS: u32 = 128;
 pub const PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED: i32 = 0xE004041Fu32 as i32;
 pub const PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE: u32 = 0;
 pub const PH_ONLINE_JIT_CUDA_DOWNSIZE_RUNS: u32 = 1;
@@ -208,8 +207,6 @@ pub struct PH_ONLINE_JIT_TABLE_METRICS {
     pub NumberOfAttempts: u64,
     pub NumberOfFailedAttempts: u64,
     pub NumberOfSolutionsFound: u64,
-    pub NumberOfTableResizeEvents: u64,
-    pub TotalNumberOfAttemptsWithSmallerTableSizes: u64,
 }
 
 #[repr(C)]
@@ -280,11 +277,15 @@ unsafe extern "C" {
         Context: *mut PH_ONLINE_JIT_CONTEXT,
         MaxConcurrency: u32,
     ) -> i32;
+    pub fn PhOnlineJitSetMaxSolveAttempts(
+        Context: *mut PH_ONLINE_JIT_CONTEXT,
+        MaxSolveAttempts: u32,
+    ) -> i32;
     pub fn PhOnlineJitSetCudaSolveOptions(
         Context: *mut PH_ONLINE_JIT_CONTEXT,
         DeviceOrdinal: i32,
         CuConcurrency: u32,
-        AttemptsBeforeTableResize: u32,
+        MaxSolveAttempts: u32,
     ) -> i32;
     pub fn PhOnlineJitSetDeterministicRngSeed(
         Context: *mut PH_ONLINE_JIT_CONTEXT,
@@ -293,7 +294,6 @@ unsafe extern "C" {
     ) -> i32;
     pub fn PhOnlineJitSetCreateSeeds(
         Context: *mut PH_ONLINE_JIT_CONTEXT,
-        InitialResizes: u32,
         Seeds: *const u32,
         SeedCount: u32,
     ) -> i32;

@@ -6442,11 +6442,10 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
         "--UseFastRange",
     };
     if (key_count == 31016) {
-      // Start below the acyclicity threshold and cross the 16-bit vertex
-      // boundary during resizing. The emitted array stays 16-bit.
-      args.insert(args.end(), {"--BinaryOnly", "--FastRangeBank1Ratio=0.20",
-                               "--FastRangeBank2Ratio=1.10",
-                               "--AttemptsBeforeTableResize=16",
+      // Exercise 32-bit vertex pairs with a 16-bit emitted array.
+      args.insert(args.end(), {"--BinaryOnly", "--FastRangeBank1Ratio=1.00",
+                               "--FastRangeBank2Ratio=1.50",
+                               "--MaxSolveAttempts=4096",
                                "--DisableCacheSkew"});
     }
 
@@ -6525,7 +6524,6 @@ TEST_F(PerfectHashOnlineTests, FastRangePht1SaveAndLoadRoundTrip32769And65536) {
         << "Expected 16-bit Assigned16 table at key_count=" << key_count;
     EXPECT_EQ(loaded_metrics.NumberOfKeys, key_count);
     if (key_count == 31016) {
-      EXPECT_GT(loaded_metrics.NumberOfTableResizeEvents, 0u);
       EXPECT_GT(loaded_metrics.NumberOfTableElements, 65536u);
       EXPECT_EQ(loaded_metrics.Flags & 0x30u, 0x20u);
     }
@@ -6785,7 +6783,7 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
     const char *hash_name;
     std::vector<std::string> extra_flags;
     uint32_t expected_elem_bytes;
-    bool expect_resizes;
+    bool explicit_size;
   };
 
   const std::vector<Chm02Case> cases = {
@@ -6821,11 +6819,11 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
         "--FixedAttempts=16", "--Rng=Philox43210", "--RngSeed=2026"},
        2u,
        false},
-      {"resized32",
+      {"fixed32",
        32500,
        "MultiplyShiftR",
        {"--UseBipartiteGraph", "--Rng=Philox43210", "--RngSeed=12345",
-        "--AttemptsBeforeTableResize=8", "--MaxNumberOfTableResizes=4"},
+        "--MaxSolveAttempts=128", "--TableElements=131072"},
        4u,
        true},
   };
@@ -6963,10 +6961,9 @@ TEST_F(PerfectHashOnlineTests, Chm02FileSaveLoadAndIndexAssigned16And32) {
     EXPECT_EQ(loaded_metrics.AssignedElementSizeInBytes, tc.expected_elem_bytes)
         << "case=" << tc.name;
     EXPECT_EQ(loaded_metrics.NumberOfKeys, tc.key_count) << "case=" << tc.name;
-    if (tc.expect_resizes) {
-      EXPECT_GE(loaded_metrics.NumberOfTableResizeEvents, 1u);
-      EXPECT_EQ(loaded_metrics.TotalNumberOfAttemptsWithSmallerTableSizes,
-                8ULL * loaded_metrics.NumberOfTableResizeEvents);
+    if (tc.explicit_size) {
+      EXPECT_EQ(loaded_metrics.NumberOfTableElements, 131072u);
+      EXPECT_LE(loaded_metrics.NumberOfAttempts, 128u);
     }
 
     std::vector<uint8_t> seen(tc.key_count, 0);

@@ -61,8 +61,8 @@
     </Type>
 
     <Type Name="_PERFECT_HASH_TABLE_CREATE_PARAMETER">
-        <DisplayString Condition="Id == TableCreateParameterAttemptsBeforeTableResizeId">{Id}={AsULong}</DisplayString>
-        <DisplayString Condition="Id == TableCreateParameterMaxNumberOfTableResizesId">{Id}={AsULong}</DisplayString>
+        <DisplayString Condition="Id == TableCreateParameterMaxSolveAttemptsId">{Id}={AsULong}</DisplayString>
+        <DisplayString Condition="Id == TableCreateParameterTableElementsId">{Id}={AsULong}</DisplayString>
         <DisplayString Condition="Id == TableCreateParameterBestCoverageAttemptsId">{Id}={AsULong}</DisplayString>
         <DisplayString Condition="Id == TableCreateParameterBestCoverageTypeId">{Id}={AsBestCoverageType}</DisplayString>
         <DisplayString Condition="Id == TableCreateParameterKeysSubsetId">{Id}={AsKeysSubset}</DisplayString>

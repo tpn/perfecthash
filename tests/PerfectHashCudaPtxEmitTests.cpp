@@ -1058,7 +1058,7 @@ main(int Argc, char **Argv)
 #ifdef PH_TEST_CUDA_PTX
     if (Gpu) {
         REQUIRE(PhOnlineJitSetCudaSolveOptions(Context, Ordinal, 1,
-                    PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE) == 0);
+                    PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS) == 0);
         if (Mode == "--gpu") {
             TestFusion(Context);
         }

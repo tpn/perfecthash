@@ -161,7 +161,6 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
 
         USHORT MaxAttemptsReached:1;
 
-        USHORT ReservedResize:1;
 
         //
         // When set, indicates function hook infrastructure is active.
@@ -185,16 +184,8 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
 
         USHORT BestCoverageTargetValueIsDouble:1;
 
-        USHORT Unused:1;
-
-        //
-        // The console can request a resize while a worker records a
-        // ranking stop under the winner lock. Keep the console byte
-        // separate from the two flags written under that lock and
-        // read by the coordinator after callback drain.
-        //
-
-        volatile BOOLEAN UserRequestedResize;
+        USHORT Unused:2;
+        BOOLEAN Reserved;
         BOOLEAN BestCoverageTargetValueFound:1;
         BOOLEAN RankingStopped:1;
         BOOLEAN ReservedRanking:6;
@@ -567,25 +558,10 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     volatile ULONG HighestDeletedEdgesCount;
 
     //
-    // The number of attempts we'll make at trying to solve the graph before
-    // giving up and resizing with a larger underlying table.
+    // Admission limit for first-winner searches.
     //
 
-    ULONG ResizeTableThreshold;
-
-    //
-    // Limit on how many times a resize will be kicked off.
-    //
-
-    ULONG ResizeLimit;
-
-    //
-    // Initial number of table resizes to simulate before graph solving.  This
-    // is used to reduce the keys-to-vertices ratio (which improves the graph
-    // solving probability).
-    //
-
-    ULONG InitialResizes;
+    ULONG MaxSolveAttempts;
 
     //
     // The following members control the minimum and maximum graph solving
@@ -744,17 +720,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     struct _GRAPH *SpareGraph;
 
     //
-    // Count workers before their callbacks decrement RemainingSolverLoops
-    // and signal the coordinator.  Waiting workers hold no reservation.
-    //
-
-    _Guarded_by_(BestGraphCriticalSection)
-    LONG RemainingBestGraphWorkers;
-
-    _Guarded_by_(BestGraphCriticalSection)
-    LONG WaitingBestGraphWorkers;
-
-    //
     // Captures the attempt number of the first solved graph.
     //
 
@@ -813,7 +778,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
 
     //
     // Keep the read-mostly shadow away from the per-solution counters.
-    // Zero geometry means no winner.  Reset both slots on each resize.
+    // Zero geometry means no winner.
     // During a solve the key and vertex counts are immutable,
     // and only the winning value changes, monotonically, under the lock.
     //
@@ -897,15 +862,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     //
 
     HANDLE CompletedEvent;
-
-    //
-    // The following event is set when a worker thread detects that the number
-    // of attempts has exceeded a specified threshold, and that the main thread
-    // should cancel the current attempts and try again with a larger vertex
-    // table size.
-    //
-
-    HANDLE TryLargerTableSizeEvent;
 
     //
     // The following event is set by the main thread when it has completed
@@ -1299,16 +1255,6 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     SYSTEMTIME SystemTime;
     CHAR TimestampBuffer[RTL_TIMESTAMP_FORMAT_LENGTH];
     STRING TimestampString;
-
-    //
-    // N.B. These fields are commented in the definition of the structure
-    //      TABLE_INFO_ON_DISK.
-    //
-
-    ULONGLONG InitialTableSize;
-    ULONGLONG NumberOfTableResizeEvents;
-    ULONGLONG TotalNumberOfAttemptsWithSmallerTableSizes;
-    ULONGLONG ClosestWeCameToSolvingGraphWithSmallerTableSizes;
 
     //
     // Pointers to the context file instances.
@@ -1792,49 +1738,28 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
-// Use the same admission policy for graph allocation, reservation and
-// last-worker completion. Preserve the legacy policy for verified mapped keys
-// and online inputs unless they require a new projection.
-//
-
-FORCEINLINE
-BOOLEAN
-PhUsesBoundedChm01Attempts(
-    _In_opt_ PPERFECT_HASH_KEYS Keys
-    )
-{
-    return (Keys && (Keys->State.HasNewProjection ||
-                     PhDecodedOrNativeFileKeys(Keys) ||
-                     (Keys->File && SkipKeysVerification(Keys))));
-}
-
-//
-// Limit graph allocations to the number of draws that can run at
-// once. Before a win the resize threshold applies. Exceeding that
-// threshold requires at least one completed draw.
+// Cap graph allocations for first-winner and projected searches.
+// Preserve independent workers in ordinary ranked searches.
 //
 
 FORCEINLINE
 ULONG
-PhProjectedChm01Concurrency(
+PhChm01Concurrency(
     _In_ PPERFECT_HASH_CONTEXT Context,
     _In_ PPERFECT_HASH_KEYS Keys
     )
 {
     ULONG Limit;
 
-    if (!PhUsesBoundedChm01Attempts(Keys)) {
-        return Context->MaximumConcurrency;
-    }
-
     if (FirstSolvedGraphWins(Context)) {
-        Limit = Context->ResizeTableThreshold;
-    } else {
+        Limit = Context->MaxSolveAttempts;
+    } else if (Keys->State.HasNewProjection ||
+               PhDecodedOrNativeFileKeys(Keys) ||
+               (Keys->File && SkipKeysVerification(Keys))) {
         Limit = (Context->FixedAttempts ?
                  Context->FixedAttempts : Context->MaxAttempts);
-        if (Limit > 1 && Limit > Context->ResizeTableThreshold) {
-            Limit--;
-        }
+    } else {
+        return Context->MaximumConcurrency;
     }
 
     return (Limit && Limit < Context->MaximumConcurrency ?
@@ -1930,8 +1855,7 @@ PhPublishAttempt(
 
 //
 // A pinned best-graph search may otherwise repeat a winner forever.
-// Its per-size limit is at least the resize threshold, so it cannot
-// shorten an unsolved search. Explicit budgets take precedence.
+// Explicit budgets take precedence.
 //
 
 FORCEINLINE
@@ -1940,6 +1864,9 @@ PhChm01AttemptLimit(
     _In_ PPERFECT_HASH_CONTEXT Context
     )
 {
+    if (FirstSolvedGraphWins(Context)) {
+        return Context->MaxSolveAttempts;
+    }
     if (Context->FixedAttempts) {
         return Context->FixedAttempts;
     }
@@ -1962,7 +1889,6 @@ PhTryReserveProjectedAttempt(
 {
     ULONG Limit;
     LONGLONG Previous;
-    LONGLONG Finished;
     ULONGLONG Attempt;
 
     *Expired = FALSE;
@@ -1999,10 +1925,6 @@ PhTryReserveProjectedAttempt(
                 *Expired = TRUE;
                 break;
             }
-            if (Previous >= Context->ResizeTableThreshold &&
-                !PhLoadSolverCounter(&Context->FinishedCount)) {
-                break;
-            }
             Observed = PhCompareExchangeAttempt(&Context->AttemptCursor,
                                                 Previous + 1,
                                                 Previous);
@@ -2022,15 +1944,12 @@ PhTryReserveProjectedAttempt(
 
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
     Previous = PhLoadSolverCounter(&Context->Attempts);
-    Finished = PhLoadSolverCounter(&Context->FinishedCount);
     if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
         (Limit && Previous >= Limit)) {
         Attempt = 0;
     } else if (Context->SolveDeadlineMilliseconds &&
                GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
         *Expired = TRUE;
-        Attempt = 0;
-    } else if (!Finished && Previous >= Context->ResizeTableThreshold) {
         Attempt = 0;
     } else {
         Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
@@ -2062,8 +1981,8 @@ GraphReserveAttempt(
 
 #endif // !__CUDA_ARCH__
 
-BOOLEAN
-PhFinishProjectedAttempts(
+VOID
+PhFinishChm01Attempts(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
 

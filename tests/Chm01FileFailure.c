@@ -76,20 +76,19 @@ CreatePerfectHashTableImplChm01(
 }
 
 //
-// The sole solver requests a resize. Simulate expiry as its callback
-// drains, before the coordinator can act on the exhausted resize limit.
+// Simulate expiry as the last callback drains at the attempt limit.
 //
 
 static
 VOID
-ExpireOnResize(
+ExpireAtLimit(
     _Inout_ PVOID Argument
     )
 {
     PPERFECT_HASH_CONTEXT Context = ((PGRAPH)Argument)->Context;
 
     GraphCallbackChm01Compat(Argument);
-    if (WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
+    if (WaitForSingleObject(Context->FailedEvent, 0) ==
         WAIT_OBJECT_0) {
         if (FailAt("deadline")) {
             Context->SolveDeadlineMilliseconds = GetTickCount64();
@@ -112,63 +111,6 @@ FailGraphAllocation(
     }
     return E_OUTOFMEMORY;
 }
-
-//
-// FastRange needs one, two, then two large-page counters. Skip the middle
-// load and observe the allocation directly, before Reset clears the array.
-//
-
-static _Thread_local PASSIGNED_LARGE_PAGE_COUNT Counters;
-
-PVOID
-STDAPICALLTYPE
-AllocatorAlignedReAlloc(
-    _In_ PALLOCATOR Allocator,
-    _Frees_ptr_opt_ PVOID Address,
-    _In_ SIZE_T Size,
-    _In_ SIZE_T Alignment
-    )
-{
-    PALLOCATOR_ALIGNED_REALLOC Resize =
-        dlsym(RTLD_NEXT, "AllocatorAlignedReAlloc");
-
-    if (Counters && Address == Counters) {
-        Counters = NULL;
-        if (Size == 2 * sizeof(*Counters)) {
-            fputs("PH_TEST_COUNTERS_RESIZED\n", stderr);
-        }
-    }
-    return Resize ? Resize(Allocator, Address, Size, Alignment) : NULL;
-}
-
-static
-VOID
-SkipResize(
-    _Inout_ PVOID Argument
-    )
-{
-    HRESULT Result = S_OK;
-    PGRAPH Graph = Argument;
-    PPERFECT_HASH_CONTEXT Context = Graph->Context;
-    PASSIGNED_MEMORY_COVERAGE Coverage = &Graph->AssignedMemoryCoverage;
-
-    if (Context->NumberOfTableResizeEvents != 1) {
-        if (Coverage->TotalNumberOfLargePages == 1 && Graph->Info->PrevInfo &&
-            Graph->Info->PrevInfo->AssignedArrayNumberOfLargePages == 2) {
-            Counters = Coverage->NumberOfAssignedPerLargePage;
-        }
-        AcquireGraphLockExclusive(Graph);
-        Result = Graph->Vtbl->LoadInfo(Graph);
-        ReleaseGraphLockExclusive(Graph);
-        Counters = NULL;
-    }
-    if (SUCCEEDED(Result)) {
-        SetEvent(Context->TryLargerTableSizeEvent);
-    }
-    SetStopSolving(Context);
-    GraphCallbackChm01Compat(Argument);
-}
-
 int
 ThreadpoolTryAddWork(
     _In_ PTHREADPOOL Pool,
@@ -182,9 +124,7 @@ ThreadpoolTryAddWork(
 
     if (Function == GraphCallbackChm01Compat) {
         if (FailAt("timeout") || FailAt("deadline")) {
-            Function = ExpireOnResize;
-        } else if (FailAt("coverage")) {
-            Function = SkipResize;
+            Function = ExpireAtLimit;
         } else if (FailAt("allocation") || FailAt("allocation_timeout")) {
             ((PGRAPH)Argument)->Vtbl->LoadInfo = FailGraphAllocation;
         }
@@ -233,22 +173,6 @@ PrepareCHeaderFileChm01(
         return PH_E_SYSTEM_CALL_FAILED;
     }
     return Prepare ? Prepare(Context, Item) : E_UNEXPECTED;
-}
-
-HRESULT
-STDAPICALLTYPE
-PerfectHashFileMap(
-    _In_ PPERFECT_HASH_FILE File
-    )
-{
-    PPERFECT_HASH_FILE_MAP Map = dlsym(RTLD_NEXT, "PerfectHashFileMap");
-
-    if (File->FileId == FileTableFileId && IsFileBeingExtended(File) &&
-        FailAt("remap")) {
-        fputs("PH_TEST_REMAP\n", stderr);
-        return PH_E_SYSTEM_CALL_FAILED;
-    }
-    return Map ? Map(File) : E_UNEXPECTED;
 }
 
 HRESULT
