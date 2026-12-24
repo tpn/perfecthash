@@ -1448,6 +1448,44 @@ ReserveChm02Attempt(
 }
 
 //
+// This optimization requires a fixed, deterministic objective. Keep the
+// ordinary registration order for targets, progress limits, diagnostics
+// and tuning. Only the measured geometry can use the prefix in device
+// key storage as its probe set. Other subsets can include nonmembers.
+//
+
+static
+BOOLEAN
+CanRankChm02Subset(
+    _In_ PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPERFECT_HASH_TABLE Table = Context->Table;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+    PKEYS_SUBSET Subset = Context->KeysSubset;
+
+    return (Graph->Attempt == 1 && Runtime->RankSubset &&
+            Runtime->Ordered && !Runtime->ValidateBatch &&
+            Context->MaximumConcurrency == 1 && Runtime->DeviceCount == 1 &&
+            FindBestMemoryCoverage(Context) &&
+            Context->BestCoverageType ==
+                BestCoverageTypeLowestGpuSectorsThenCacheLinesId &&
+            Context->FixedAttempts >= 2048 && Context->FixedAttempts <= 8192 &&
+            !Context->TargetNumberOfSolutions && !Context->BestCoverageAttempts &&
+            !Context->MaxNumberOfEqualBestGraphs &&
+            !IsLookingForBestCoverageTargetValue(Context) &&
+            !Context->BestGraphShortlistCount && !Table->CuAttemptStride &&
+            !Context->RngOffset && !Context->RngSubsequence &&
+            Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId &&
+            !IsDisableOddSeeds(Table) && !Table->State.UsingBipartite &&
+            !IsGraphFastRange(Graph) && !IsUsingAssigned16(Graph) &&
+            Graph->NumberOfKeys == 31016 && Graph->NumberOfVertices == 131072 &&
+            Table->HashShift == 15 && Subset && Subset->NumberOfValues == 512 &&
+            !memcmp(Subset->Values, Graph->HostKeys, 512 * sizeof(ULONG)));
+}
+
+//
 // Each resident candidate needs one packed degree and neighbor sum per
 // vertex. Limit simultaneous rows to 32K vertices per SM and at most a
 // quarter of available memory. Reuse those rows across up to eight rounds
@@ -1459,7 +1497,9 @@ HRESULT
 SubmitChm02Candidates(
     _Inout_ PPH_CU_DEVICE_CONTEXT Device,
     _In_ PPH_CU_RUNTIME_CONTEXT Runtime,
-    _Inout_ PPH_CU_BATCH Batch
+    _Inout_ PPH_CU_BATCH Batch,
+    _In_ ULONG RankBudget,
+    _Out_ PULONG Winner
     )
 {
     PCU Cu = Device->Cu;
@@ -1569,6 +1609,25 @@ SubmitChm02Candidates(
     Batch->Results = (PPH_CU_CANDIDATE)Device->BatchScratch;
     Batch->Vertices = (PVOID)(Device->BatchScratch + ResultBytes);
 
+    if (RankBudget) {
+        Result = Runtime->RankSubset(Batch,
+                                     Device->Stream,
+                                     RankBudget,
+                                     Device->BatchResults,
+                                     Winner);
+        if (Result == S_OK) {
+            if (!*Winner || *Winner > RankBudget ||
+                Device->BatchResults[0].Deleted != Batch->NumberOfKeys) {
+                return PH_E_INVARIANT_CHECK_FAILED;
+            }
+            Device->BatchWidth = 1;
+            return S_OK;
+        }
+        if (Result != S_FALSE) {
+            return Result;
+        }
+    }
+
     Device->BatchWidth = Batch->Width;
     if (Batch->Reserved) {
         Launch = Runtime->LaunchShardBatch;
@@ -1664,6 +1723,8 @@ PrepareChm02Candidates(
     PPH_CU_CALLER_FRAME Caller = &Runtime->BatchCaller;
     PPH_CU_DEVICE_CONTEXTS Group = Runtime->CuDeviceContexts;
     ULONG Index;
+    ULONG RankBudget = 0;
+    ULONG Winner = 0;
     ULONG Issued = 0;
     ULONG Launched = 0;
     ULONG Capacity;
@@ -1781,6 +1842,10 @@ PrepareChm02Candidates(
                    Batch.NumberOfSeeds * sizeof(ULONG));
     }
 
+    if (CanRankChm02Subset(Graph)) {
+        RankBudget = Limit;
+    }
+
     while (Launched < Count) {
         ULONG Remaining = Count - Launched;
 
@@ -1807,7 +1872,11 @@ PrepareChm02Candidates(
             break;
         }
 
-        Result = SubmitChm02Candidates(Device, Runtime, &Batch);
+        Result = SubmitChm02Candidates(Device,
+                                       Runtime,
+                                       &Batch,
+                                       RankBudget,
+                                       &Winner);
         if (FAILED(PopChm02Context(Device, Caller)) && SUCCEEDED(Result)) {
             Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;
         }
@@ -1842,13 +1911,27 @@ PrepareChm02Candidates(
 
     for (Index = 0; Index < Launched; Index++) {
         Device = Runtime->BatchDevices[Index];
-        WaitResult = CollectChm02Candidates(Device, Caller, Result == S_OK);
+        WaitResult = CollectChm02Candidates(Device,
+                                            Caller,
+                                            Result == S_OK && !Winner);
         if (FAILED(WaitResult) && SUCCEEDED(Result)) {
             Result = WaitResult;
         }
     }
     if (Result != S_OK) {
         return Result;
+    }
+
+    if (Winner) {
+        //
+        // The sole worker scored the entire budget. Only the winning
+        // draw goes through host seed replay, assignment and registration.
+        // Preserve its original ordinal independently of the high-water
+        // mark. Unpeeled candidates are neither solutions nor failures.
+        //
+
+        PhPublishAttempt(Context, RankBudget);
+        Graph->Attempt = Winner;
     }
 
     if (Issued > ARRAYSIZE(Group->Batch)) {

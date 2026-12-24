@@ -4171,7 +4171,8 @@ IsValidPerfectHashTableCreateParameterId(
     ENTRY(EndpointReadConcentration, Highest, >)                      \
     ENTRY(EndpointReadConcentration, Lowest, <)                       \
     ENTRY(SimulatedDtlbMisses, Lowest, <)                             \
-    LAST_ENTRY(SimulatedDtlbMisses, Highest, >)
+    ENTRY(SimulatedDtlbMisses, Highest, >)                            \
+    LAST_ENTRY(GpuSectorsThenCacheLines, Lowest, <)
 
 #define BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
     LEGACY_BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY)          \
@@ -4238,6 +4239,7 @@ DoesBestCoverageTypeRequireKeysSubset(
         Type == BestCoverageTypeLowestNumberOfLargePagesUsedByKeysSubsetId   ||
         Type == BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId   ||
         Type == BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId   ||
+        Type == BestCoverageTypeLowestGpuSectorsThenCacheLinesId             ||
         Type == BestCoverageTypeLowestNumberOfGpuCacheLinesUsedByKeysSubsetId ||
         Type == BestCoverageTypeHighestNumberOfPagesUsedByKeysSubsetId       ||
         Type == BestCoverageTypeHighestNumberOfLargePagesUsedByKeysSubsetId  ||

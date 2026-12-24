@@ -4065,6 +4065,21 @@ Return Value:
                 );
                 FoundEqualBestGraph = FALSE;
             }
+        } else if (FoundEqualBestGraph &&
+                   CoverageType ==
+                       BestCoverageTypeLowestGpuSectorsThenCacheLinesId) {
+            ULONG Lines;
+            ULONG PreviousLines;
+
+            //
+            // Break sector ties on 64-byte lines. Keep the incumbent on
+            // an exact tie, just as for a single integer predicate.
+            //
+
+            Lines = Coverage->NumberOfUsedCacheLines;
+            PreviousLines = PreviousBestCoverage->NumberOfUsedCacheLines;
+            FoundBestGraph = (Lines < PreviousLines);
+            FoundEqualBestGraph = (Lines == PreviousLines);
         } else if (FoundEqualBestGraph && GraphBreaksWindowTies(CoverageType)) {
             FoundBestGraph = (Coverage->WindowedEndpointCacheLines <
                               PreviousBestCoverage->WindowedEndpointCacheLines);

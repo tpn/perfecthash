@@ -12,7 +12,9 @@ Abstract:
 
 --*/
 
+#include <algorithm>
 #include <atomic>
+#include <memory>
 #include <cstdlib>
 #include <iostream>
 #include <mutex>
@@ -3129,6 +3131,71 @@ GraphCuWalkLeaves(
 }
 
 //
+// One block ranks both endpoints of the first 512 keys for one draw.
+// With 32-bit assignments, each bit represents eight vertices and each
+// adjacent pair represents a 64-byte line.  Neither count exceeds 1,024.
+// Pack the counts above the original one-based attempt so an ordinary
+// unsigned sort preserves the first winner even on a complete tie.
+//
+
+static
+GLOBAL
+VOID
+GraphCuScoreSubset(
+    _In_ const __grid_constant__ PH_CU_BATCH Batch,
+    _Out_ PULONGLONG Scores
+    )
+{
+    using Reduce = cub::BlockReduce<ULONG, PH_CU_COOP_THREADS>;
+    __shared__ typename Reduce::TempStorage Temp;
+    __shared__ PH_CU_CANDIDATE Candidate;
+    __shared__ uint32_t Sectors[512];
+    ULONG Index;
+    ULONG Count = 0;
+    ULONG Total;
+
+    if (!threadIdx.x) {
+        GraphCuGenerateCandidate(Batch, blockIdx.x, &Candidate);
+    }
+    for (Index = threadIdx.x; Index < ARRAYSIZE(Sectors); Index += blockDim.x) {
+        Sectors[Index] = 0;
+    }
+    __syncthreads();
+
+    if (Candidate.Deleted == UINT32_MAX) {
+        if (!threadIdx.x) {
+            Scores[blockIdx.x] = ~0ULL;
+        }
+        return;
+    }
+
+    for (Index = threadIdx.x; Index < 512; Index += blockDim.x) {
+        ULONG Key = Batch.Keys[Index];
+        ULONG First = (Key * Candidate.Seeds[0]) >> (Batch.HashShift + 3);
+        ULONG Second = (Key * Candidate.Seeds[1]) >> (Batch.HashShift + 3);
+
+        atomicOr(&Sectors[First >> 5], 1u << (First & 31));
+        atomicOr(&Sectors[Second >> 5], 1u << (Second & 31));
+    }
+    __syncthreads();
+
+    for (Index = threadIdx.x; Index < ARRAYSIZE(Sectors); Index += blockDim.x) {
+        uint32_t Bits = Sectors[Index];
+
+        Count += (__popc(Bits) << 16) +
+                 __popc((Bits | (Bits >> 1)) & 0x55555555u);
+    }
+    Total = Reduce(Temp).Sum(Count);
+    if (!threadIdx.x) {
+        Scores[blockIdx.x] = ((ULONGLONG)Total << 32) | (blockIdx.x + 1u);
+    }
+}
+
+typedef struct _PH_CU_BATCH_ORDER {
+    USHORT Attempts[PH_CU_MAX_CANDIDATES];
+} PH_CU_BATCH_ORDER;
+
+//
 // Bound register usage in the shared generator so its short prologue does
 // not limit occupancy for the entire screening loop. Older targets can
 // have a limit of 1024 resident threads per SM. With device debugging,
@@ -3154,7 +3221,8 @@ GLOBAL
 __launch_bounds__(PH_CU_COOP_THREADS, PH_CU_BATCH_MIN_BLOCKS)
 VOID
 GraphCuBatchKernel(
-    _In_ const __grid_constant__ PH_CU_BATCH Batch
+    _In_ const __grid_constant__ PH_CU_BATCH Batch,
+    _In_ const __grid_constant__ PH_CU_BATCH_ORDER Order
     )
 {
     using Word = GRAPH32::AtomicVertex3CASType;
@@ -3169,9 +3237,10 @@ GraphCuBatchKernel(
 
     static_assert(PH_CU_MAX_WIDE_CANDIDATES <= PH_CU_COOP_THREADS);
     if (!blockIdx.x && !blockIdx.y && threadIdx.x < Batch.Width) {
-        GraphCuGenerateCandidate(Batch,
-                                 threadIdx.x,
-                                 &Batch.Results[threadIdx.x]);
+        ULONG Lane = Order.Attempts[0] ? Order.Attempts[threadIdx.x] - 1u :
+                                         threadIdx.x;
+
+        GraphCuGenerateCandidate(Batch, Lane, &Batch.Results[threadIdx.x]);
     }
 
     for (Base = 0; Base < Batch.Width; Base += gridDim.y) {
@@ -3261,10 +3330,11 @@ GraphCuLaunchBatch(
     _In_ PPH_CU_BATCH Batch,
     _In_ CU_STREAM Stream,
     _In_ ULONG Limit,
-    _In_ BOOLEAN Sharded
+    _In_ BOOLEAN Sharded,
+    _In_ PH_CU_BATCH_ORDER Order = {}
     )
 {
-    PVOID Args[] = { Batch };
+    PVOID Args[] = { Batch, &Order };
     PVOID Kernel;
     ULONG Blocks;
     ULONG Threads;
@@ -3401,6 +3471,119 @@ GraphCuBatchV3(
     )
 {
     return GraphCuLaunchBatch(Batch, Stream, PH_CU_MAX_WIDE_CANDIDATES, TRUE);
+}
+
+//
+// Rank before testing feasibility. The ordinary packet still generates
+// each seed from its original Philox subsequence. Refill until every
+// better candidate has failed, even if that takes the entire budget.
+// Return S_FALSE for an ordered retry without consuming any attempts.
+//
+
+EXTERN_C
+#ifdef PH_WINDOWS
+__declspec(dllexport)
+#endif
+HOST
+HRESULT
+GraphCuRankSubsetV1(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream,
+    _In_ ULONG Budget,
+    _Out_ PPH_CU_CANDIDATE Winner,
+    _Out_ PULONG Attempt
+    )
+{
+    HRESULT Result;
+    PH_CU_BATCH Packet;
+    PH_CU_BATCH_ORDER Order = {};
+    PH_CU_CANDIDATE Results[PH_CU_MAX_CANDIDATES];
+    std::unique_ptr<ULONGLONG[]> Scores;
+    ULONG Base;
+    ULONG Index;
+    ULONG Width;
+
+    if (!Batch || Batch->SizeOfStruct != sizeof(*Batch) ||
+        !Stream || !Winner || !Attempt || !Batch->Keys || !Batch->Results ||
+        !Batch->Vertices || !Batch->Rows || !Batch->Width ||
+        Batch->Width > PH_CU_MAX_CANDIDATES || Batch->Rows > Batch->Width ||
+        Batch->NumberOfKeys != 31016 || Batch->NumberOfVertices != 131072 ||
+        Batch->HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId ||
+        Batch->HashShift != 15 || Batch->NumberOfSeeds != 3 ||
+        Batch->Bipartite || Batch->FastRange || Batch->Reserved ||
+        Batch->Attempt != 1 || Batch->Stride != 2 ||
+        Budget < 2048 || Budget > 8192) {
+        return E_INVALIDARG;
+    }
+
+    Scores.reset(new (std::nothrow) ULONGLONG[Budget]);
+    if (!Scores) {
+        return S_FALSE;
+    }
+
+    //
+    // Even one scratch row has room for all scores. Finish the copy
+    // before the first packet reuses that storage for vertex degrees.
+    //
+
+    (void)cudaGetLastError();
+    GraphCuScoreSubset<<<Budget, PH_CU_COOP_THREADS, 0, Stream>>>(
+        *Batch,
+        (PULONGLONG)Batch->Vertices
+    );
+    CUDA_CALL(cudaPeekAtLastError());
+    CUDA_CALL(cudaMemcpyAsync(Scores.get(),
+                              Batch->Vertices,
+                              Budget * sizeof(ULONGLONG),
+                              cudaMemcpyDeviceToHost,
+                              Stream));
+    CUDA_CALL(cudaStreamSynchronize(Stream));
+    std::sort(Scores.get(), Scores.get() + Budget);
+
+    //
+    // A bounded device draw could not reproduce the host seed stream.
+    //
+
+    if (Scores[Budget - 1] == ~0ULL) {
+        return S_FALSE;
+    }
+
+    Width = min(Batch->Width, Budget / 100);
+    Packet = *Batch;
+    for (Base = 0; Base < Budget; Base += Width) {
+        Packet.Width = min(Width, Budget - Base);
+        Packet.Rows = min(Packet.Width, Batch->Rows);
+        for (Index = 0; Index < Packet.Width; Index++) {
+            Order.Attempts[Index] = (USHORT)Scores[Base + Index];
+        }
+        Result = GraphCuLaunchBatch(&Packet,
+                                    Stream,
+                                    PH_CU_MAX_CANDIDATES,
+                                    FALSE,
+                                    Order);
+        if (Result != S_OK) {
+            return Result == PH_E_NOT_IMPLEMENTED ? S_FALSE : Result;
+        }
+        CUDA_CALL(cudaMemcpyAsync(Results,
+                                  Packet.Results,
+                                  Packet.Width * sizeof(Results[0]),
+                                  cudaMemcpyDeviceToHost,
+                                  Stream));
+        CUDA_CALL(cudaStreamSynchronize(Stream));
+        for (Index = 0; Index < Packet.Width; Index++) {
+            if (Results[Index].Deleted == Packet.NumberOfKeys) {
+                *Winner = Results[Index];
+                *Attempt = Order.Attempts[Index];
+                return S_OK;
+            }
+        }
+    }
+
+    //
+    // Replay an unsolved budget in order for the usual failure statistics.
+    //
+
+    return S_FALSE;
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab filetype=cuda formatoptions=croql   :

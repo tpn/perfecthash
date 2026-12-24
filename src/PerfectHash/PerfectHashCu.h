@@ -290,6 +290,17 @@ HRESULT
     );
 typedef PH_CU_LAUNCH_BATCH *PPH_CU_LAUNCH_BATCH;
 
+typedef
+HRESULT
+(PH_CU_RANK_SUBSET)(
+    _In_ PPH_CU_BATCH Batch,
+    _In_ CU_STREAM Stream,
+    _In_ ULONG Budget,
+    _Out_ PPH_CU_CANDIDATE Winner,
+    _Out_ PULONG Attempt
+    );
+typedef PH_CU_RANK_SUBSET *PPH_CU_RANK_SUBSET;
+
 //
 // cuEventRecord takes its stream handle by value. The legacy driver
 // slot in Cu.h adds an extra indirection. Use the same native signature
@@ -714,6 +725,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     BOOLEAN LaunchOverrides;
     BOOLEAN ValidateBatch;
     PPH_CU_LAUNCH_BATCH LaunchShardBatch;
+    PPH_CU_RANK_SUBSET RankSubset;
 
 } PH_CU_RUNTIME_CONTEXT, *PPH_CU_RUNTIME_CONTEXT;
 
