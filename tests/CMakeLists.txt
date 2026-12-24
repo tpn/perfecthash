@@ -645,7 +645,10 @@ if(PERFECTHASH_HAS_CUDA)
             CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
         add_test(NAME perfecthash.cuda.gf2_retrieval
                  COMMAND perfecthash_cuda_gf2_retrieval)
-        set_tests_properties(perfecthash.cuda.gf2_retrieval PROPERTIES
+        add_test(NAME perfecthash.cuda.gf2_retrieval_recovery
+                 COMMAND perfecthash_cuda_gf2_retrieval --error-recovery)
+        set_tests_properties(perfecthash.cuda.gf2_retrieval
+                             perfecthash.cuda.gf2_retrieval_recovery PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
 
         add_executable(perfecthash_cuda_device_view_test

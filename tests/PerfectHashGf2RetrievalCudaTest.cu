@@ -18,6 +18,7 @@ Abstract:
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -314,7 +315,18 @@ TestSize(
                 Candidate++;
             }
         }
-        Keys[Index] = Candidate++;
+        //
+        // Construct 129 aligned runs of 128 keys, each containing a key
+        // in band zero. XOR salts below 128 preserve every run, hence
+        // every band count. A full-width retry must break this symmetry.
+        //
+
+        if (Count == 16512 && Index % 128 == 0) {
+            while (Detail::Mix(Candidate) % 197 != 0) {
+                Candidate += 128;
+            }
+        }
+        Keys[Index] = Count == 8193 ? 2 * Index + 1 : Candidate++;
         Payloads[Index] = uint16_t((Index * 131u + 7) & ((1u << Bits) - 1));
         Probes[Count - 1 - Index] = Keys[Index];
     }
@@ -323,7 +335,10 @@ TestSize(
         Payloads[Count / 2] = Payloads[0];
     }
     for (Index = Count; Index < Queries; Index++) {
-        Probes[Index] = UINT32_MAX - (Index - Count);
+        uint32_t Offset = Index - Count;
+
+        // Include misses below the minimum and between consecutive keys.
+        Probes[Index] = Count == 8193 ? 2 * Offset : UINT32_MAX - Offset;
     }
 
     CUDA_CHECK(Input.Resize(Queries));
@@ -339,8 +354,12 @@ TestSize(
                            Count ? Values.Data : nullptr, Count));
     View = Table.View();
     CHECK(View.Count == Count && View.Bands == (Count + 83) / 84);
-    CHECK(View.Salt == (Count == 129 ? 2u : 1u) || Count > 159);
-    CHECK(View.Salt >= 1 && View.Salt <= 64);
+    CHECK(View.Salt != 0);
+    if (Count == 129 || Count == 16512) {
+        CHECK(View.Salt == Detail::Mix(2));
+    } else if (Count <= 159) {
+        CHECK(View.Salt == 1);
+    }
     if (Count) {
         Offsets.resize(((View.Bands + 1 + 3) / 4) * 4);
         Stripes.resize(((Count + 31) / 32 + 4) * Bits);
@@ -418,7 +437,7 @@ bool
 TestRetrieval()
 {
     const uint32_t Sizes[] = {0, 1, 31, 32, 33, 100, 129, 159,
-                              8193, 262144, 0};
+                              8193, 16512, 262144, 0};
     WORKSPACE Work;
     TABLE<Bits> Table;
     Detail::BUFFER<uint32_t> Keys;
@@ -455,10 +474,45 @@ TestRetrieval()
     return TestSize(Table, Work, 33);
 }
 
+//
+// Keep intentional runtime errors separate from the sanitizer test.
+//
+
+static
+bool
+TestErrorRecovery()
+{
+    WORKSPACE Work;
+    TABLE<8> Table;
+    Detail::BUFFER<uint32_t> Keys;
+    Detail::BUFFER<uint16_t> Values;
+    uint16_t Payload = 42;
+
+    CUDA_CHECK(Keys.Resize(1));
+    CUDA_CHECK(Values.Resize(1));
+    CUDA_CHECK(cudaMemset(Keys.Data, 0, sizeof(uint32_t)));
+    CUDA_CHECK(cudaMemcpy(Values.Data, &Payload, sizeof(Payload),
+                          cudaMemcpyHostToDevice));
+    CHECK(cudaSetDevice(-1) == cudaErrorInvalidDevice);
+    CHECK(cudaPeekAtLastError() == cudaErrorInvalidDevice);
+    CUDA_CHECK(Table.Build(Work, Keys.Data, Values.Data, 1));
+    CUDA_CHECK(cudaMemset(Values.Data, 0, sizeof(Payload)));
+    CHECK(cudaSetDevice(-1) == cudaErrorInvalidDevice);
+    CHECK(cudaPeekAtLastError() == cudaErrorInvalidDevice);
+    CUDA_CHECK(Table.Lookup(Keys.Data, Values.Data, 1));
+    CUDA_CHECK(cudaMemcpy(&Payload, Values.Data, sizeof(Payload),
+                          cudaMemcpyDeviceToHost));
+    CHECK(Payload == 42);
+    return true;
+}
+
 } // namespace
 
 int
-main()
+main(
+    _In_ int Argc,
+    _In_reads_(Argc) char **Argv
+    )
 {
     int Devices = 0;
     cudaError_t Status = cudaGetDeviceCount(&Devices);
@@ -470,6 +524,9 @@ main()
     if (Status != cudaSuccess) {
         fprintf(stderr, "%s\n", cudaGetErrorString(Status));
         return 1;
+    }
+    if (Argc == 2 && std::strcmp(Argv[1], "--error-recovery") == 0) {
+        return TestErrorRecovery() ? 0 : 1;
     }
     return TestPairs() && TestRetrieval<8>() && TestRetrieval<16>() ? 0 : 1;
 }

@@ -21,6 +21,8 @@ Abstract:
     Lookups enqueue on the default stream. Keep inputs, outputs and table
     alive and disjoint until completion. Use the same device throughout,
     finish lookups before rebuilding and check CUDA completion errors.
+    Build and nonempty queries clear stale thread-local CUDA errors before
+    launching work. Check earlier operations before calling this interface.
     Failed builds invalidate the table, including previously returned views.
 
 --*/
@@ -497,6 +499,9 @@ struct WORKSPACE {
     do {                                         \
         cudaError_t Status = (Expression);       \
         if (Status != cudaSuccess) {             \
+            if (Submitted) {                     \
+                (void)cudaStreamSynchronize(0);  \
+            }                                    \
             return Status;                       \
         }                                        \
     } while (0)
@@ -524,6 +529,7 @@ class TABLE {
         if (!Count) {
             return cudaSuccess;
         }
+        (void)cudaGetLastError();
         if (!Current.Count) {
             return cudaMemsetAsync(Results, sizeof(Result) == 4 ? 255 : 0,
                                    size_t(Count) * sizeof(Result));
@@ -568,7 +574,8 @@ public:
         _In_ uint32_t Count
         )
     {
-        uint32_t Bands, Rows, ScanCount, Failure;
+        uint32_t Bands, Rows, ScanCount, Attempt, Failure;
+        bool Submitted = false;
         uint32_t *Failed;
         size_t Bytes = 0;
         VIEW Next = {};
@@ -577,8 +584,10 @@ public:
         if (Count > MaxKeys || (Count && (!Keys || !Payloads))) {
             return cudaErrorInvalidValue;
         }
+        (void)cudaGetLastError();
         Bands = (Count + 83) / 84;
         Rows = Count ? (Count + 31) / 32 + 4 : 0;
+
         //
         // Include the terminal offset and round to complete 16-byte stores.
         // This avoids a masked tail in the CUB bulk copy, whose writes
@@ -603,7 +612,16 @@ public:
 
         Next = {Stripes.Data, Offsets.Data, Bands, 1,
                 UINT32_MAX / Bands, Count};
-        for (; Next.Salt <= 64; Next.Salt++) {
+        //
+        // Small consecutive XOR salts merely permute aligned key ranges.
+        // Keep the first partition and mix retries across all key bits.
+        // After submission, drain the stream on any CUDA error before
+        // returning the original failure to the caller.
+        //
+
+        Submitted = true;
+        for (Attempt = 1; Attempt <= 64; Attempt++) {
+            Next.Salt = Attempt == 1 ? 1 : Detail::Mix(Attempt);
             PH_GF2_TRY(cudaMemset(Work.Counts.Data, 0,
                                   (ScanCount + 1) * sizeof(uint32_t)));
             Detail::Group<Bits><<<(Count + 255) / 256, 256>>>(
