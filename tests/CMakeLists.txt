@@ -1959,6 +1959,13 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
         )
 
         add_test(
+            NAME perfecthash.cuda.chm02.subset-refill
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_subset.py
+                $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
+                $<BOOL:${PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS}>
+        )
+
+        add_test(
             NAME perfecthash.cuda.chm02.load-index-roundtrip
             COMMAND perfecthash_unit_tests
                 --gtest_filter=PerfectHashOnlineTests.Chm02FileSaveLoadAndIndexAssigned16And32
@@ -1968,6 +1975,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             perfecthash.cuda.cmake.arch-default
             perfecthash.cuda.chm02.bipartite-fastrange-fixed
             perfecthash.cuda.chm02.best-graph
+            perfecthash.cuda.chm02.subset-refill
             perfecthash.cuda.chm02.load-index-roundtrip
             perfecthash.cuda.chm02.hologram.nofileio
             perfecthash.cuda.chm02.hologram.fileio

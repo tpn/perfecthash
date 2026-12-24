@@ -91,6 +91,10 @@ load and keeps their order and multiplicity. If any probe is absent, the
 host hashes the probe stream with each candidate's seeds and uploads the
 pairs. Chm01 graph implementations 1 and 2 require `--HashAllKeysFirst`.
 
+- `LowestGpuSectorsThenCacheLines` requires `--KeysSubset`. It minimizes
+  distinct 32-byte sectors, then distinct 64-byte lines. See the
+  [fixed-budget subset search](guide/cache-locality.qmd#breaking-sector-ties-with-64-byte-lines)
+  for the accelerated case and its solution counters.
 - `LowestNumberOfEndpointUsedCacheLines` / `HighestNumberOfEndpointEmptyCacheLines`:
   minimizes distinct 64-byte cache lines touched across all `{v1(x), v2(x)}`
   endpoints (counting zero-valued root reads).

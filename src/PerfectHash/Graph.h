@@ -417,6 +417,7 @@ typedef struct _ASSIGNED_MEMORY_COVERAGE {
     union {
         ULONG NumberOfUsedGpuSectors;
         ULONG NumberOfGpuSectorsUsedByKeysSubset;
+        ULONG GpuSectorsThenCacheLines;
     };
 
     union {
@@ -797,6 +798,7 @@ typedef struct _ASSIGNED16_MEMORY_COVERAGE {
     union {
         ULONG NumberOfUsedGpuSectors;
         ULONG NumberOfGpuSectorsUsedByKeysSubset;
+        ULONG GpuSectorsThenCacheLines;
     };
 
     union {

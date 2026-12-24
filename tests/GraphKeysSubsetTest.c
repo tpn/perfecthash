@@ -343,6 +343,8 @@ TestGpuSectorSubsetLocality(
     }
 
     if (!DoesBestCoverageTypeRequireKeysSubset(
+            BestCoverageTypeLowestGpuSectorsThenCacheLinesId) ||
+        !DoesBestCoverageTypeRequireKeysSubset(
             BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId) ||
         !DoesBestCoverageTypeRequireKeysSubset(
             BestCoverageTypeLowestNumberOfGpuCacheLinesUsedByKeysSubsetId) ||
@@ -364,7 +366,8 @@ TestGpuSectorSubsetLocality(
         (ULONG)BestCoverageTypeLowestNumberOfEmptyPagesId != 4u ||
         (ULONG)BestCoverageTypeHighestRankId != 38u ||
         (ULONG)BestCoverageTypeHighestNumberOfEmptyGpuSectorsId != 39u ||
-        (ULONG)BestCoverageTypeHighestGpuSectorRankId != 62u) {
+        (ULONG)BestCoverageTypeHighestGpuSectorRankId != 62u ||
+        (ULONG)BestCoverageTypeLowestGpuSectorsThenCacheLinesId != 79u) {
         return 30;
     }
 
@@ -1131,6 +1134,114 @@ NoopFinishedWorkCallback(
     UNREFERENCED_PARAMETER(Work);
 }
 #endif
+
+static
+INT
+TestSubsetSectorTies(
+    VOID
+    )
+{
+    static PERFECT_HASH_CONTEXT Context;
+    static PERFECT_HASH_TABLE Table;
+    static GRAPH Incumbent;
+    static GRAPH Candidate;
+    static const PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Types[] = {
+        BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId,
+        BestCoverageTypeLowestGpuSectorsThenCacheLinesId
+    };
+    PGRAPH Next;
+    ULONG Index;
+    HRESULT Result;
+    INT Status = 0;
+
+    Context.Table = &Table;
+    Context.FixedAttempts = 4;
+    Context.NewBestGraphFoundEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (!Context.NewBestGraphFoundEvent) {
+        return 107;
+    }
+    if (!InitializeCriticalSectionAndSpinCount(
+            &Context.BestGraphCriticalSection,
+            4000)) {
+        CloseEvent(Context.NewBestGraphFoundEvent);
+        return 111;
+    }
+    Incumbent.Context = &Context;
+    Candidate.Context = &Context;
+    Incumbent.AssignedMemoryCoverage.NumberOfUsedGpuSectors = 4;
+    Incumbent.AssignedMemoryCoverage.NumberOfUsedCacheLines = 3;
+    Candidate.AssignedMemoryCoverage.NumberOfUsedGpuSectors = 4;
+
+    for (Index = 0; Index < ARRAYSIZE(Types); Index++) {
+        Context.BestCoverageType = Types[Index];
+        Context.BestGraph = &Incumbent;
+        Context.NewBestGraphCount = 1;
+        Context.EqualBestGraphCount = 0;
+        Context.CurrentBestGraphEqualCount = 0;
+
+        //
+        // Both predicates retain the incumbent on an exact tie.
+        //
+
+        Next = NULL;
+        Candidate.AssignedMemoryCoverage.NumberOfUsedCacheLines = 3;
+        Result = GraphRegisterSolved(&Candidate, &Next);
+        if (Result != PH_S_CONTINUE_GRAPH_SOLVING ||
+            Context.BestGraph != &Incumbent ||
+            Context.EqualBestGraphCount != 1) {
+            Status = 108;
+            break;
+        }
+
+        //
+        // Only the composite rule rewards fewer 64-byte lines.
+        //
+
+        Candidate.AssignedMemoryCoverage.NumberOfUsedCacheLines = 2;
+        Result = GraphRegisterSolved(&Candidate, &Next);
+        if (Types[Index] == BestCoverageTypeLowestGpuSectorsThenCacheLinesId) {
+            if (Result != PH_S_USE_NEW_GRAPH_FOR_SOLVING ||
+                Context.BestGraph != &Candidate || Next != &Incumbent ||
+                Context.EqualBestGraphCount != 1 ||
+                Context.BestGraphInfo[1].Value != 4) {
+                Status = 109;
+            }
+        } else if (Result != PH_S_CONTINUE_GRAPH_SOLVING ||
+                   Context.BestGraph != &Incumbent ||
+                   Context.EqualBestGraphCount != 2) {
+            Status = 110;
+            break;
+        }
+    }
+
+    //
+    // The 16-bit fallback also compares the secondary score. A worse
+    // line count with equal sectors is neither a win nor an exact tie.
+    //
+
+    if (!Status) {
+        Context.BestCoverageType =
+            BestCoverageTypeLowestGpuSectorsThenCacheLinesId;
+        Context.BestGraph = &Incumbent;
+        Context.EqualBestGraphCount = 0;
+        Incumbent.Flags.UsingAssigned16 = TRUE;
+        Candidate.Flags.UsingAssigned16 = TRUE;
+        Incumbent.Assigned16MemoryCoverage.NumberOfUsedGpuSectors = 4;
+        Incumbent.Assigned16MemoryCoverage.NumberOfUsedCacheLines = 3;
+        Candidate.Assigned16MemoryCoverage.NumberOfUsedGpuSectors = 4;
+        Candidate.Assigned16MemoryCoverage.NumberOfUsedCacheLines = 4;
+        Next = NULL;
+        Result = GraphRegisterSolved16(&Candidate, &Next);
+        if (Result != PH_S_CONTINUE_GRAPH_SOLVING ||
+            Context.BestGraph != &Incumbent || Context.EqualBestGraphCount) {
+            Status = 112;
+        }
+    }
+
+    DeleteCriticalSection(&Context.BestGraphCriticalSection);
+    CloseEvent(Context.NewBestGraphFoundEvent);
+    return Status;
+}
 
 static
 INT
@@ -2794,6 +2905,11 @@ main(
     }
 
     Status = TestFullTableGpuCoverageScalarAvx2And16();
+    if (Status != 0) {
+        return Status;
+    }
+
+    Status = TestSubsetSectorTies();
     if (Status != 0) {
         return Status;
     }

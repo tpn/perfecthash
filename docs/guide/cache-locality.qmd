@@ -48,6 +48,14 @@ With `--TuneBestGraphOrder=Auto`, timing follows `--KeysSubset` when supplied. W
 - **Known hot key subset (`--KeysSubset`)**: When a small profiled subset of keys dominates traffic, supply `--KeysSubset=k1,k2,...` (ascending integers) with `LowestNumberOfCacheLinesUsedByKeysSubset` or `LowestNumberOfGpuSectorsUsedByKeysSubset` (`PerfectHashCreate` only).
 - **Bulk creation across varying table sizes (`PerfectHashBulkCreate`)**: Raw line counts and sum-of-squares scores depend on $N$. Use normalized rank (`--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5`) together with `--MaxNumberOfEqualBestGraphs=10` so every table across a heterogeneous directory stops once tightly packed.
 
+### Breaking sector ties with 64-byte lines
+
+Use `--FindBestGraph --BestCoverageType=LowestGpuSectorsThenCacheLines` with `--KeysSubset` to minimize distinct 32-byte sectors across both endpoint reads. Ties favor fewer distinct 64-byte lines. An exact tie keeps the incumbent. The reported predicate value is the sector count. The existing sector-only predicate still ignores the line count.
+
+An ordered single-worker Chm02 search can rank the entire budget before peeling graphs. This path uses Philox, classic `MultiplyShiftRX`, 32-bit assignments (`--DoNotTryUseHash16Impl`), 31,016 keys, `--TableElements=131072`, the first 512 keys as the subset and `--FixedAttempts` from 2,048 through 8,192. It tests successive groups in score order, breaking exact ties by original attempt, until it finds a feasible graph or exhausts the budget.
+
+On this path `Attempts` counts scored draws. Only the winner goes through assignment and registration, so solution counts and progress records omit other feasible draws. The CSV fields `SolutionsFoundRatio` and `PredictedAttempts` are zero because the fraction of feasible draws is unknown. Other configurations use the conventional search and compare solved graphs under the same rule.
+
 ## Example commands
 
 These commands write CSV results only. Omit `--NoFileIo` to generate

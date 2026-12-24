@@ -539,7 +539,8 @@ CreateCuRuntimeContext(
 
     //
     // Older libraries are supported. The POSIX GetProcAddress wrapper
-    // reports missing symbols as system errors, so probe V2/V3 directly.
+    // reports missing symbols as system errors. Probe optional exports
+    // directly instead.
     //
 
 #ifdef PH_WINDOWS
@@ -549,6 +550,9 @@ CreateCuRuntimeContext(
     CuRuntimeContext->LaunchShardBatch = (PPH_CU_LAUNCH_BATCH)(
         GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuBatchV3")
     );
+    CuRuntimeContext->RankSubset = (PPH_CU_RANK_SUBSET)(
+        GetProcAddress(Cu->PerfectHashCudaModule, "GraphCuRankSubsetV1")
+    );
 #else
     CuRuntimeContext->LaunchWideBatch = (PPH_CU_LAUNCH_BATCH)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuBatchV2")
@@ -556,8 +560,11 @@ CreateCuRuntimeContext(
     CuRuntimeContext->LaunchShardBatch = (PPH_CU_LAUNCH_BATCH)(
         dlsym(Cu->PerfectHashCudaModule, "GraphCuBatchV3")
     );
+    CuRuntimeContext->RankSubset = (PPH_CU_RANK_SUBSET)(
+        dlsym(Cu->PerfectHashCudaModule, "GraphCuRankSubsetV1")
+    );
     if (!CuRuntimeContext->LaunchWideBatch ||
-        !CuRuntimeContext->LaunchShardBatch) {
+        !CuRuntimeContext->LaunchShardBatch || !CuRuntimeContext->RankSubset) {
         (VOID)dlerror();
     }
 #endif
