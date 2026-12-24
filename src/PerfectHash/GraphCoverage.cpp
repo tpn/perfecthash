@@ -125,6 +125,7 @@ GraphVerifyImpl(
     ULONG Index;
     ULONG IndexMask;
     ULONG Collisions = 0;
+    bool WrongOrdinal = false;
     const ULONG NumberOfKeys = Graph->NumberOfKeys;
     GRAPH_SEEDS Seeds = Graph->GraphSeeds;
     PPERFECT_HASH_TABLE Table;
@@ -142,14 +143,28 @@ GraphVerifyImpl(
         ASSERT(Pair.Vertex1 != Pair.Vertex2);
         Index = (Assigned[Pair.Vertex1] + Assigned[Pair.Vertex2]) & IndexMask;
 
+        //
+        // A permutation of the ordinals is still unique. Reject it, but
+        // preserve the collision diagnostic for duplicate indices. An
+        // invalid FastRange sum need not fit the verification bitmap.
+        //
+
+        if (Index != Edge) {
+            if (Index >= Graph->AssignedBitmap.SizeOfBitMap) {
+                return PH_E_TABLE_VERIFICATION_FAILED;
+            }
+            WrongOrdinal = true;
+        }
         if (TestGraphBit(AssignedBitmap, Index)) {
             Collisions++;
         }
         SetGraphBit(AssignedBitmap, Index);
     }
 
-    return Collisions ? PH_E_COLLISIONS_ENCOUNTERED_DURING_GRAPH_VERIFICATION :
-                        S_OK;
+    if (Collisions) {
+        return PH_E_COLLISIONS_ENCOUNTERED_DURING_GRAPH_VERIFICATION;
+    }
+    return WrongOrdinal ? PH_E_TABLE_VERIFICATION_FAILED : S_OK;
 }
 
 template<typename Traits>
@@ -3337,21 +3352,24 @@ Return Value:
             );
             Vertex1 = Pair.Vertex1;
             Vertex2 = Pair.Vertex2;
-        } else if (Table->State.UsingBipartite != FALSE ||
-                   Table->State.UsingFastRange != FALSE) {
+        } else if (IsValidPerfectHashHashFunctionId(Table->HashFunctionId)) {
+
+            //
+            // Subset probes need not be construction keys. The ordinary
+            // seeded hash rejects coincident endpoints, but both reads
+            // count even when the endpoints coincide.
+            //
+
             Hash.QuadPart = PhChm01HashPair32(Table,
                                               Key,
                                               &Graph->FirstSeed,
                                               Table->HashMask);
-            if (Hash.LowPart == Hash.HighPart) {
-                goto Error;
-            }
             Vertex1 = Hash.LowPart;
             Vertex2 = Hash.HighPart;
         } else {
 
             //
-            // Generate both hashes for the key.
+            // Retain custom hash and mask callbacks without an ID.
             //
 
             SEEDED_HASH(Key, &Hash.QuadPart);
@@ -3363,8 +3381,6 @@ Return Value:
             MASK_HASH(Hash.LowPart, &Vertex1);
             MASK_HASH(Hash.HighPart, &Vertex2);
         }
-
-        ASSERT(Context->BestGraphShortlistCount || Vertex1 != Vertex2);
 
         //
         // Process the first vertex.
@@ -3509,10 +3525,7 @@ Return Value:
     return;
 
     //
-    // We need the following Error: label in order to use the SEEDED_HASH()
-    // and MASK_HASH() macros above.  As we've already solved the graph at
-    // this point (and thus, all generated vertices were usable), we shouldn't
-    // hit this point, so, PH_RAISE() if we do.
+    // Custom hash and mask callbacks must accept every subset probe.
     //
 
 Error:

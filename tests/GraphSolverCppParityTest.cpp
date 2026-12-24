@@ -200,6 +200,89 @@ CheckHashPairs(
 
 static
 bool
+CheckCoincidentProbe(
+    VOID
+    )
+{
+    static PERFECT_HASH_TABLE_VTBL Vtbl;
+    KEYS_SUBSET Subset = {};
+    ULONG Probe = 0;
+    ULONG LineHits = 0;
+    ULONG PageHits = 0;
+    ULONG LargePageHits = 0;
+    PASSIGNED_MEMORY_COVERAGE Coverage;
+
+    //
+    // Zero is a valid nonmember. Both reads touch vertex zero.
+    //
+
+    PrepareGraph(false);
+    Table.HashFunctionId = PerfectHashHashMultiplyShiftRFunctionId;
+    Table.HashMask = Vertices - 1;
+    Table.Vtbl = &Vtbl;
+    Vtbl.SeededHash = PerfectHashTableSeededHashMultiplyShiftR;
+    Vtbl.MaskHash = PerfectHashTableMaskHashAnd;
+    Graph.Seed1 = 1;
+    Graph.Seed2 = 3;
+    Graph.Seed3 = 31u << 8;
+    Graph.NumberOfSeeds = 3;
+    Subset.Values = &Probe;
+    Subset.NumberOfValues = 1;
+    Context.KeysSubset = &Subset;
+    Coverage = &Graph.AssignedMemoryCoverage;
+    Coverage->TotalNumberOfPages = 1;
+    Coverage->TotalNumberOfLargePages = 1;
+    Coverage->TotalNumberOfCacheLines = 1;
+    Coverage->SubsetHitsPerCacheLine = &LineHits;
+    Coverage->SubsetHitsPerPage = &PageHits;
+    Coverage->NumberOfAssignedPerLargePage = &LargePageHits;
+
+    GraphCalculateAssignedMemoryCoverageForKeysSubset(&Graph);
+    Context.KeysSubset = nullptr;
+    return LineHits == 2 && PageHits == 2 && LargePageHits == 2 &&
+           Coverage->NumberOfUsedCacheLines == 1 &&
+           Coverage->NumberOfKeysWithVerticesMappingToSameCacheLine == 1;
+}
+
+template<typename Element>
+static
+bool
+CheckBadAssignments(
+    _Inout_ Element *Assigned,
+    _In_ PGRAPH_VERIFY Verify
+    )
+{
+    Element First = Assigned[1];
+
+    //
+    // Swapping two leaves preserves uniqueness but changes both ordinals.
+    //
+
+    Assigned[1] = Assigned[2];
+    Assigned[2] = First;
+    if (Verify(&Graph) != PH_E_TABLE_VERIFICATION_FAILED) {
+        return false;
+    }
+
+    //
+    // Map a single key to (0, 512). The bad sum is outside the bitmap.
+    //
+
+    Graph.NumberOfKeys = 1;
+    Table.State.UsingBipartite = TRUE;
+    Table.State.UsingFastRange = TRUE;
+    Table.Bank1Elements = Vertices / 2;
+    Table.Bank2Elements = Vertices / 2;
+    Table.IndexMask = ~0u;
+    Graph.Seed1 = 0;
+    Graph.Seed2 = 0;
+    Assigned[0] = (Element)Vertices;
+    Assigned[Vertices / 2] = 0;
+    return Verify(&Graph) == PH_E_TABLE_VERIFICATION_FAILED;
+}
+
+static
+bool
 CheckStar(
     _In_ bool Use16,
     _In_ bool HashFirst,
@@ -347,7 +430,8 @@ CheckStar(
             }
         }
     }
-    return true;
+    return Use16 ? CheckBadAssignments(Graph.Assigned16, Verify) :
+                   CheckBadAssignments(Graph.Assigned, Verify);
 }
 
 }
@@ -367,6 +451,10 @@ main(
     ULONG Count;
     ULONG Index;
 
+    if (!CheckCoincidentProbe()) {
+        fprintf(stderr, "Coincident nonmember probe failed\n");
+        return 1;
+    }
     if (!CheckPackedLimit()) {
         fprintf(stderr, "Invalid packed vertex cutoff\n");
         return 1;

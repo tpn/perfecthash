@@ -2488,6 +2488,14 @@ GraphUsePackedVertices3(
             Graph->NumberOfKeys < (1u << 24));
 }
 
+//
+// These helpers are shared only between Graph.c and GraphCoverage.cpp.
+//
+
+#if defined(__ELF__) || defined(__MACH__)
+#pragma GCC visibility push(hidden)
+#endif
+
 HRESULT
 GraphRegisterSolvedCore(
     _In_ PGRAPH Graph,
@@ -2540,6 +2548,10 @@ GraphCheckShortlist(
     _In_ PGRAPH Graph,
     _In_ BOOLEAN Publish
     );
+
+#if defined(__ELF__) || defined(__MACH__)
+#pragma GCC visibility pop
+#endif
 
 extern GRAPH_INITIALIZE GraphInitialize;
 extern GRAPH_RUNDOWN GraphRundown;

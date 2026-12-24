@@ -329,7 +329,13 @@ GraphAddKeysScalarLoop(
                                      Pair.Vertex2);
         }
 
-        Pairs[Edge] = Pair;
+        //
+        // Store the fields separately so the compiler can vectorize the
+        // FastRange hash-only loop without repacking a union.
+        //
+
+        Pairs[Edge].Vertex1 = Pair.Vertex1;
+        Pairs[Edge].Vertex2 = Pair.Vertex2;
     }
 
     NextEdge = Edge;
