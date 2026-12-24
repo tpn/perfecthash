@@ -45,9 +45,8 @@ typedef char PH_DICT_CHECK_V2[
     offsetof(PH_DICT_HEADER, Checksum) == 120 &&
     sizeof(PH_DICT_HEADER) == 128 ? 1 : -1
 ];
-typedef char PH_DICT_CHECK_ABI[
-    PH_DICT_HASH_ABI == PH_ONLINE_JIT_HASH_ABI_VERSION ? 1 : -1
-];
+// ABI 3 changes creation options and metrics, not the stored Pilot layout.
+typedef char PH_DICT_CHECK_ABI[PH_ONLINE_JIT_HASH_ABI_VERSION == 3 ? 1 : -1];
 
 static
 int
@@ -151,7 +150,7 @@ PhDictSetLayout(
 
     Descriptor->SizeOfStruct = sizeof(*Descriptor);
     Descriptor->Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
-    Descriptor->HashAbiVersion = PH_DICT_HASH_ABI;
+    Descriptor->HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
     Descriptor->TableDataSizeInBytes = RemapBytes + Buckets;
     Descriptor->NumParts = Header->Parts;
     Descriptor->SlotsPerPart = Header->Slots;
@@ -386,7 +385,7 @@ PhDictBuild(
     Snapshot.SizeOfStruct = sizeof(Snapshot);
     Status = PhOnlineJitGetCudaTableDescriptor(Table, &Snapshot);
     if (Status || Snapshot.SizeOfStruct != sizeof(Snapshot) ||
-        Snapshot.HashAbiVersion != PH_DICT_HASH_ABI ||
+        Snapshot.HashAbiVersion != PH_ONLINE_JIT_HASH_ABI_VERSION ||
         Snapshot.Flags != PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT ||
         Snapshot.DownsizeMode != PH_ONLINE_JIT_CUDA_DOWNSIZE_NONE ||
         Snapshot.Info.KeySizeInBytes != Width ||

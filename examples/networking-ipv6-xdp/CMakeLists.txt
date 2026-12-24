@@ -183,8 +183,8 @@ if(NETWORKING_TEST_PHPREFIX)
             auto volatile Get = &PhOnlineJitGetCudaTableDescriptor;
             auto volatile Data = &PhOnlineJitGetCudaTableData;
             auto volatile Free = &PhOnlineJitFreeCudaTableData;
-            D.Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
-            return !(Create && Get && Data && Free && D.Flags);
+            auto volatile Limit = &PhOnlineJitSetMaxSolveAttempts;
+            return !(Create && Get && Data && Free && Limit && !D.Flags);
         }
     ]=])
     networking_check_build(prefix_compatible prefix_log "${probe}"

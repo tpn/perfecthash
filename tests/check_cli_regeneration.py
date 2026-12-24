@@ -71,26 +71,14 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as tmp:
         if declaration in (directory / f"{name}.h").read_text():
             raise AssertionError(f"Undefined downsized keys in {directory}")
 
-    # A cached 32-vertex graph has room for only 16 edges. Grow the same
-    # file without allowing a solver resize to hide an undersized cache.
+    # Recompute dimensions when the input grows past a power of two.
     source = Path(tmp) / "Grow.txt"
-    cache = Path(f"{source}:Chm01_MultiplyShiftRX_And.TableSize")
-    flags = ("--UsePreviousTableSize", "--MaxNumberOfTableResizes=0",
-             "--AttemptsBeforeTableResize=1024")
-    # Two vertices would leave just one edge slot. Even a singleton
-    # needs two slots for a valid mask.
-    cache.write_bytes((2).to_bytes(8, "little"))
-    generate([1], *flags)
-    if int.from_bytes(cache.read_bytes(), "little") < 4:
-        raise AssertionError("Reused a graph with one edge slot")
-
-    for count, vertices in ((16, 32), (17, 64)):
-        generate(range(1, count + 1), *flags)
-        saved = int.from_bytes(cache.read_bytes(), "little")
-        if saved != vertices:
-            raise AssertionError(
-                f"{count} keys cached {saved} vertices, expected {vertices}"
-            )
+    for count, vertices in ((1, 16), (16, 32), (17, 64)):
+        generate(range(1, count + 1), "--MaxSolveAttempts=1024",
+                 "--IncludeNumberOfTableElementsInOutputPath")
+        name = f"Grow_{vertices}_Chm01_MultiplyShiftRX_And"
+        if not (output / name / f"{name}.pht1").is_file():
+            raise AssertionError(f"Missing fixed output for {count} keys")
 
     # The low word of each packed seed has only one hex digit. Direct
     # concatenation would yield 0x31 and 0x97, losing the word boundary.

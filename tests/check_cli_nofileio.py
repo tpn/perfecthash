@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Trent Nelson <trent@trent.me>
 # SPDX-License-Identifier: Apache-2.0
 
-"""Exercise --NoFileIo with missing and existing table-size caches."""
+"""Check fixed sizing, attempt budgets and read-only input under --NoFileIo."""
 
 import csv
 import random
@@ -40,14 +40,6 @@ def solve(exe, source, output, *flags, expected_error=0, mask="And",
     return int(row["NumberOfVertices"])
 
 
-def cache_bytes(sidecar):
-    # Windows alternate data streams do not appear in directory listings.
-    try:
-        return sidecar.read_bytes()
-    except FileNotFoundError:
-        return None
-
-
 @contextmanager
 def read_only(directory):
     # On Windows the read-only attribute of the .keys file covers its streams.
@@ -76,60 +68,53 @@ with tempfile.TemporaryDirectory() as tmp:
     keys.mkdir()
     path = keys / "Test.keys"
     path.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
-    sidecar = Path(f"{path}:Chm01_MultiplyShiftR_And.TableSize")
     commands = ((create, path, "single"), (bulk, keys, "bulk"))
-    previous = "--UsePreviousTableSize"
 
-    # Both spellings must fail before opening a table-size stream or report.
-    retired = Path(f"{path}:Chm01_MultiplyShiftR_Modulus.TableSize")
+    # Both spellings must fail before opening a report.
     for exe, source, name in commands:
         for mask in ("Modulus", "1"):
             output = root / f"{name}-{mask}"
-            solve(exe, source, output, previous, mask=mask,
+            solve(exe, source, output, mask=mask,
                   expected_error=PH_E_INVALID_MASK_FUNCTION_ID)
-            if any(output.iterdir()) or cache_bytes(retired) is not None:
+            if any(output.iterdir()):
                 raise AssertionError(f"{name} wrote output for mask {mask}")
 
-    defaults = {}
     with read_only(keys):
         for exe, source, name in commands:
-            defaults[name] = solve(exe, source, root / name, "--NoFileIo")
-            missing = solve(exe, source, root / f"{name}-missing",
-                            "--NoFileIo", previous)
-            if missing != defaults[name] or cache_bytes(sidecar) is not None:
-                raise AssertionError(f"{name} did not leave the missing cache alone")
+            for vertices in (128, 512):
+                actual = solve(exe, source, root / f"{name}-{vertices}",
+                               "--NoFileIo", f"--TableElements={vertices}",
+                               "--MaxSolveAttempts=256")
+                if actual != vertices:
+                    raise AssertionError(f"{name} produced {actual} vertices")
 
-    # Force a non-default size so ignoring the cache cannot pass the reuse test.
-    saved = solve(create, path, root / "save", previous,
-                  "--InitialNumberOfTableResizes=2")
-    expected_bytes = struct.pack("<Q", saved)
-    if saved <= max(defaults.values()) or cache_bytes(sidecar) != expected_bytes:
-        raise AssertionError(f"Expected a larger persisted table, got {saved} vertices")
-    with read_only(keys):
-        for exe, source, name in commands:
-            ignored = solve(exe, source, root / f"{name}-ignore", "--NoFileIo")
-            reused = solve(exe, source, root / f"{name}-reuse", "--NoFileIo", previous)
-            if (ignored, reused) != (defaults[name], saved):
-                raise AssertionError(f"{name} used {ignored} and {reused} vertices")
-            if cache_bytes(sidecar) != expected_bytes:
-                raise AssertionError(f"{name} changed the cached size")
+    for index, flags in enumerate((
+        ["--TableElements=0"], ["--TableElements=4294967296"],
+        ["--MaxSolveAttempts=0"], ["--MaxSolveAttempts=4294967296"],
+    )):
+        solve(create, path, root / f"invalid-{index}", "--NoFileIo", *flags,
+              expected_error=0x80070057)
 
-    # Custom banks cannot be recovered from a single cached size. Neither
-    # binary output nor source generation may clobber that cache.
-    solve(create, path, root / "unequal", "--BinaryOnly",
-          "--FastRangeBank1Ratio=0.5")
-    solve(create, path, root / "codegen", "--FastRangeBank2Ratio=2.5")
-    if cache_bytes(sidecar) != expected_bytes:
-        raise AssertionError("Custom banks overwrote the symmetric size cache")
+    for index, flags in enumerate((
+        ["--TableElements=64"], ["--TableElements=192", "--Bipartite"],
+        ["--TableElements=64", "--UseFastRange"],
+        ["--TableElements=129", "--UseFastRange"],
+        ["--TableElements=160", "--UseFastRange"],
+        ["--TableElements=128", "--FastRangeBank1Elements=64"],
+        ["--TableElements=128", "--FastRangeBank2Ratio=1.0"],
+        ["--TableElements=128", "--FastRangeAsymmetryPreset=Auto"],
+        *[["--MaxSolveAttempts=2", f"--{budget}Attempts=1"]
+          for budget in ("Fixed", "Min", "Max")],
+    )):
+        solve(create, path, root / f"conflict-{index}", "--NoFileIo", *flags,
+              expected_error=0xE0040360)
 
-    with read_only(keys):
-        options = ("--NoFileIo", previous, "--UseFastRange")
-        initial = solve(create, path, root / "initial", *options,
-                        "--InitialNumberOfTableResizes=1")
-        automatic = solve(create, path, root / "automatic", *options,
-                          "--AutoResizeWhenKeysToEdgesRatioExceeds=0.1")
-        if automatic != initial:
-            raise AssertionError(f"Expected {initial} vertices, got {automatic}")
+    for vertices, extra in ((512, []), (544, ["--DoNotTryUseHash16Impl"])):
+        actual = solve(create, path, root / f"symmetric-{vertices}",
+                       "--NoFileIo", "--UseFastRange", *extra,
+                       f"--TableElements={vertices}", "--MaxSolveAttempts=128")
+        if actual != vertices:
+            raise AssertionError(actual)
 
     # Decimal equivalents of aligned counts must not add a page of skew.
     ratio_keys = root / "Ratio.keys"
@@ -139,7 +124,7 @@ with tempfile.TemporaryDirectory() as tmp:
                          ("count", "--FastRangeBank1Elements=23584")):
         vertices = solve(create, ratio_keys, root / name, "--NoFileIo",
                          "--Rng=Philox43210", "--RngSeed=12391",
-                         "--AttemptsBeforeTableResize=256",
+                         "--MaxSolveAttempts=256",
                          "--FastRangeBank2Elements=23584", option,
                          hash_name="Mulshrolate4RX")
         if vertices != 2 * 23584:
@@ -148,50 +133,12 @@ with tempfile.TemporaryDirectory() as tmp:
           "--FastRangeBank1Ratio=0.25", "--FastRangeBank2Ratio=0.25",
           expected_error=0xE0040318)
 
-    # An empty cache can be visible before a writer has extended it.
-    sidecar.write_bytes(b"")
-    with read_only(keys):
-        vertices = solve(create, path, root / "empty", "--NoFileIo", previous)
-        if vertices != defaults["single"] or cache_bytes(sidecar) != b"":
-            raise AssertionError("Expected an untouched empty cache and default size")
-
-    for label, data, error in (
-        ("truncated", b"short", 0xE0040264),  # PH_E_INVALID_END_OF_FILE
-        ("oversized", expected_bytes * 2, 0xE0040264),
-        ("odd", struct.pack("<Q", 129), 0xE0040236),  # PH_E_INVARIANT_CHECK_FAILED
-    ):
-        sidecar.write_bytes(data)
-        with read_only(keys):
-            solve(create, path, root / f"ignore-{label}", "--NoFileIo")
-            solve(create, path, root / label, "--NoFileIo", previous,
-                  expected_error=error)
-            if cache_bytes(sidecar) != data:
-                raise AssertionError(f"The {label} cache was modified")
-
-    # A cached 64-vertex graph has only 32 order entries. Grow the
-    # input in place and require a safe first graph without a resize.
-    grown = keys / "Grown.keys"
-    grown.write_bytes(struct.pack("<24I", *range(1, 48, 2)))
-    stale = Path(f"{grown}:Chm01_MultiplyShiftR_And.TableSize")
-    flags = (previous, "--MaxNumberOfTableResizes=0",
-             "--Rng=Philox43210", "--RngSeed=0x20261212")
-    saved = solve(create, grown, root / "before-growth", *flags)
-    if saved != 64 or cache_bytes(stale) != struct.pack("<Q", 64):
-        raise AssertionError("Expected a cached 64-vertex graph")
-    with grown.open("ab") as stream:
-        stream.write(struct.pack("<16I", *range(49, 80, 2)))
-    with read_only(keys):
-        vertices = solve(create, grown, root / "after-growth",
-                         "--NoFileIo", *flags)
-        if vertices != 128 or cache_bytes(stale) != struct.pack("<Q", 64):
-            raise AssertionError("Expected a fresh graph and an untouched cache")
-
-    # A missing cache must use the actual first graph. At 16 vertices
+    # At 16 vertices
     # both pinned products loop, so these keys require split ranges.
     pair = root / "Pair.8.keys"
     pair.write_bytes(struct.pack("<QQ", 0xffffffff00000001, 0xffffffff00000002))
-    pinned = ["--NoFileIo", previous, "--KeySizeInBytes=8",
-              "--MaxNumberOfTableResizes=0", "--AttemptsBeforeTableResize=16",
+    pinned = ["--NoFileIo", "--KeySizeInBytes=8",
+              "--MaxSolveAttempts=16",
               "--Seeds=1073741826,1073741831"]
     count = solve(create, pair, root / "missing-pair", *pinned,
                   hash_name="MultiplyShiftRX")
@@ -246,8 +193,8 @@ with tempfile.TemporaryDirectory() as tmp:
     growth.write_bytes(b"".join(struct.pack("<Q", (1 << 32) | word)
                                 for word in words))
     count = solve(create, growth, root / "growth-shift", "--NoFileIo",
-                  "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=1",
-                  "--AttemptsBeforeTableResize=16", "--Seeds=1,0x01000001,32")
+                  "--KeySizeInBytes=8",
+                  "--MaxSolveAttempts=16", "--Seeds=1,0x01000001,32")
     if count != 128:
         raise AssertionError(count)
 
@@ -274,7 +221,7 @@ with tempfile.TemporaryDirectory() as tmp:
                                 ("raw", 67, ["--DisableOddSeeds"])):
         solve(create, one, root / label, *pinned[:-2], "--GraphImpl=1",
               "--Rng=Philox43210", "--RngSeed=0x20261212", *extra,
-              f"--AttemptsBeforeTableResize={limit}",
+              f"--MaxSolveAttempts={limit}",
               "--Seeds=1073741825,1073741825,30",
               hash_name="XorShiftMultiplyRX")
 
@@ -304,21 +251,21 @@ with tempfile.TemporaryDirectory() as tmp:
         solve(create, one, root / name, *flags, "--FixedAttempts=1",
               hash_name="Mulshrolate4RX", expected_draws=(1, 1))
         solve(create, one, root / f"raw-{name}", *flags, "--DisableOddSeeds",
-              "--GraphImpl=1", "--AttemptsBeforeTableResize=64",
+              "--GraphImpl=1", "--MaxSolveAttempts=64",
               hash_name="Mulshrolate4RX")
 
     # Rotating the high bit right by one gives 0x40000000. An odd
     # final multiplier can change that value, so allow ordinary graphs.
     solve(create, one, root / "rotated-variable", *pinned[:-2],
           "--Seeds=0x80000000,0x40000000,0x200100,0,1", "--GraphImpl=1",
-          "--AttemptsBeforeTableResize=64", "--Rng=Philox43210",
+          "--MaxSolveAttempts=64", "--Rng=Philox43210",
           "--RngSeed=0x20261212", hash_name="Mulshrolate4RX")
 
     # The first raw draw gives the free factor even parity for this
     # Philox seed. Keep the ordinary graph when the budget admits it.
     solve(create, one, root / "periodic-factor", *pinned[:-2],
           "--Seeds=0,0x80000000,0x202000,0x80000000,1", "--GraphImpl=1",
-          "--AttemptsBeforeTableResize=68", "--Rng=Philox43210",
+          "--MaxSolveAttempts=68", "--Rng=Philox43210",
           "--RngSeed=2", hash_name="Mulshrolate4RX", expected_draws=(68, 1))
 
     # The high bit is fixed by both odd multipliers on attempt one.
@@ -338,10 +285,10 @@ with tempfile.TemporaryDirectory() as tmp:
           "--GraphImpl=1", "--DisableOddSeeds", hash_name="Mulshrolate4RX")
 
     for budget, workers in ((1, 1), (1, 2), (2, 3)):
-        for limit in ("FixedAttempts", "MaxAttempts", "AttemptsBeforeTableResize"):
+        for limit in ("FixedAttempts", "MaxAttempts", "MaxSolveAttempts"):
             solve(create, high_bit, root / f"first-draw-{limit}-{workers}",
                   "--NoFileIo", "--KeySizeInBytes=8", f"--{limit}={budget}",
-                  "--MaxNumberOfTableResizes=0", "--Seeds=0x077cb531",
+                  "--Seeds=0x077cb531",
                   *(["--Bipartite"] if budget == 2 else []),
                   hash_name="MultiplyShiftRX", workers=workers)
 
@@ -350,11 +297,11 @@ with tempfile.TemporaryDirectory() as tmp:
     last = ",".join(["0"] * 31 + ["1"])
     for name, seeds in (("random", []), ("zero", ["--Seeds=0"])):
         solve(create, pair, root / f"last-{name}", "--NoFileIo",
-              "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=0", *seeds,
+              "--KeySizeInBytes=8", *seeds,
               f"--Seed3Byte1MaskCounts={last}", hash_name="MultiplyShiftRX")
 
     # Even multipliers collapse 0x40000000 and 0xc0000000 to the same
-    # edge. A split cannot help. Both graphs must report the resize limit
+    # edge. A split cannot help. Both graphs must report the attempt limit
     # instead of rejecting an ordinary-only implementation.
     even = root / "Even.8.keys"
     words = [1, 2, 3] + [1 << bit for bit in range(2, 31)] + [0xc0000000]
@@ -365,81 +312,56 @@ with tempfile.TemporaryDirectory() as tmp:
               f"--GraphImpl={impl}", "--Seeds=3721854806,2906162016",
               hash_name="MultiplyShiftRX", expected_error=0x60040082)
 
-    # Both keys give edge (0, 15) on the first graph. The pinned
-    # products separate after growth, without a self-loop at either size.
+    # Both keys give edge (0, 15) at 16 vertices. The same pinned
+    # products separate at 32 vertices, without a self-loop at either size.
     for workers in (1, 3):
-        for resizes in (0, 1):
-            count = solve(create, pair, root / f"duplicate-{workers}-{resizes}",
+        for vertices in (16, 32):
+            count = solve(create, pair, root / f"duplicate-{workers}-{vertices}",
                           "--NoFileIo", "--KeySizeInBytes=8",
-                          f"--MaxNumberOfTableResizes={resizes}",
-                          "--AttemptsBeforeTableResize=2",
+                          f"--TableElements={vertices}",
+                          "--MaxSolveAttempts=2",
                           "--Seeds=67108864,4160749568,27",
                           hash_name="MultiplyShiftRX", workers=workers,
-                          expected_error=0 if resizes else 0x60040082)
-            if resizes and count != 32:
+                          expected_error=0 if vertices == 32 else 0x60040082)
+            if vertices == 32 and count != 32:
                 raise AssertionError(count)
 
-    # At 16 vertices key 1 loops. Ordinary growth to 32 fixes it,
-    # whereas a split still maps keys 2 and 5 to the same edge at 32.
-    # The default threshold must not keep retrying the smaller graph.
+    # A split maps keys 2 and 5 to the same edge at 32. Use the
+    # requested count when deciding whether to split.
     growing = root / "Growing.8.keys"
     growing.write_bytes(struct.pack("<QQQ", 0xffffffff00000001,
                                     0xffffffff00000002, 0xffffffff00000005))
     for impl in (1, 3):
         count = solve(create, growing, root / f"growing-{impl}", "--NoFileIo",
                       "--KeySizeInBytes=8", f"--GraphImpl={impl}",
-                      "--MaxNumberOfTableResizes=1",
+                      "--TableElements=32",
                       "--Seeds=1409286145,1476395009", hash_name="MultiplyShiftRX")
         if count != 32:
             raise AssertionError(count)
 
     # These products differ at 64 vertices. GraphImpl 1 only accepts
     # the ordinary graph, so a spurious split would reject this build.
-    cached_pair = Path(f"{pair}:Chm01_MultiplyShiftRX_And.TableSize")
-    cached_pair.write_bytes(struct.pack("<Q", 64))
     pinned[-1] = "--Seeds=1073741826,1140850695"
-    count = solve(create, pair, root / "cached-pair", *pinned,
+    count = solve(create, pair, root / "fixed-pair", *pinned, "--TableElements=64",
                   "--GraphImpl=1", hash_name="MultiplyShiftRX")
     if count != 64:
         raise AssertionError(count)
 
-    # Both explicit and automatic initial growth override a stale cache.
-    cached_pair.write_bytes(struct.pack("<Q", 16))
-    count = solve(create, pair, root / "initial-pair", "--NoFileIo", previous,
-                  "--KeySizeInBytes=8", "--GraphImpl=1", pinned[-1],
-                  "--InitialNumberOfTableResizes=2",
-                  "--MaxNumberOfTableResizes=2",
-                  "--AttemptsBeforeTableResize=16", hash_name="MultiplyShiftRX")
-    if count != 64:
-        raise AssertionError(count)
-
-    count = solve(create, pair, root / "automatic-pair", "--NoFileIo",
-                  previous, "--KeySizeInBytes=8", "--GraphImpl=1",
-                  "--Seeds=1073741826,1207959559",
-                  "--AutoResizeWhenKeysToEdgesRatioExceeds=0.1",
-                  "--MaxNumberOfTableResizes=1",
-                  "--AttemptsBeforeTableResize=16", hash_name="MultiplyShiftRX")
-    if count != 32 or cache_bytes(cached_pair) != struct.pack("<Q", 16):
-        raise AssertionError(count)
-
-    # No grow attempt can run before this solve budget expires.
+    # A fixed draw budget must leave the default geometry intact.
     for workers in (1, 2):
         count = solve(create, pair, root / f"limited-pair-{workers}",
                       "--NoFileIo", "--KeySizeInBytes=8", pinned[-1],
-                      "--FixedAttempts=16", "--AttemptsBeforeTableResize=32",
+                      "--FixedAttempts=16",
                       hash_name="MultiplyShiftRX", workers=workers)
         if count != 16:
             raise AssertionError(count)
 
-    # A rejected split must also close the writable size stream on failure.
     rejected = root / "Rejected.8.keys"
     rejected.write_bytes(pair.read_bytes())
     solve(create, rejected, root / "rejected-pair", "--GraphImpl=1",
-          "--KeySizeInBytes=8", "--MaxNumberOfTableResizes=0",
-          "--AttemptsBeforeTableResize=16", "--Seeds=1073741826,1073741831",
+          "--KeySizeInBytes=8",
+          "--MaxSolveAttempts=16", "--Seeds=1073741826,1073741831",
           hash_name="MultiplyShiftRX", expected_error=0xE0040230)
-    if cache_bytes(Path(f"{rejected}:Chm01_MultiplyShiftRX_And.TableSize")):
-        raise AssertionError("The rejected projection left a stale size")
 
     solve(create, pair, root / "ordinary-modulus", "--NoFileIo",
           "--KeySizeInBytes=8", mask="Modulus", hash_name="MultiplyShiftRX",
@@ -459,7 +381,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for workers in (1, 2, 3):
         for budget in (1, 2):
             solve(create, literal, root / f"literal-{workers}-{budget}", *args,
-                  "--Bipartite", "--AttemptsBeforeTableResize=1",
+                  "--Bipartite",
                   f"--FixedAttempts={budget}", hash_name="MultiplyShiftRX",
                   workers=workers, expected_draws=(budget, budget))
 
@@ -509,18 +431,59 @@ with tempfile.TemporaryDirectory() as tmp:
     # on one graph and honor a smaller explicit retry limit.
     blocked = root / "Blocked.txt"
     blocked.write_text("0x100000000\n0x200000000\n")
-    for attempts, extra in ((4096, []), (2, ["--AttemptsBeforeTableResize=2"])):
+    for attempts, extra in ((4096, []), (2, ["--MaxSolveAttempts=2"])):
         output = root / f"blocked-{attempts}"
         solve(create, blocked, output, "--NoFileIo", "--KeySizeInBytes=8",
               "--DisableImplicitKeyDownsizing", "--Seeds=1,1", *extra,
-              "--MaxNumberOfTableResizes=0", hash_name="MultiplyShiftRX",
+              hash_name="MultiplyShiftRX",
               expected_error=0x60040082)
         report, = output.glob("*.csv")
         with report.open(newline="") as stream:
             row, = csv.DictReader(stream)
         if (int(row["Attempts"]) != attempts or row["TableCreateResult"] !=
-                "PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED"):
+                "PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED"):
             raise AssertionError(f"Unexpected retry count or result for {attempts}")
+
+    # Both targets require a first solution. All 512 keys map to
+    # the same edge with these pinned multipliers.
+    pinned = root / "NoFirstSolution.txt"
+    pinned.write_text("".join(f"{key}\n" for key in range(1, 513)))
+    for name, flags in (
+        ("solutions", ["--TargetNumberOfSolutions=2"]),
+        ("equal", ["--FindBestGraph", "--BestCoverageAttempts=2",
+                   "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+                   "--MaxNumberOfEqualBestGraphs=1"]),
+    ):
+        output = root / f"no-first-{name}"
+        solve(create, pinned, output, "--NoFileIo", "--Seeds=1,1", *flags,
+              workers=4, hash_name="MultiplyShiftRX", expected_error=0x60040081)
+        report, = output.glob("*.csv")
+        with report.open(newline="") as stream:
+            row, = csv.DictReader(stream)
+        if (int(row["Attempts"]), int(row["FailedAttempts"])) != (4096, 4096):
+            raise AssertionError(f"Unexpected {name} budget: {row}")
+
+    # With verified 32-bit binary keys the layout provides the guard.
+    # Ranking must not leave the solution target waiting indefinitely.
+    verified = root / "Target.keys"
+    verified.write_bytes(struct.pack("<512I", *range(1, 513)))
+    output = root / "ranked-target"
+    solve(create, verified, output, "--NoFileIo", "--UseFastRange",
+          "--FindBestGraph", "--BestCoverageAttempts=2",
+          "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+          "--TargetNumberOfSolutions=2", "--Seeds=1,1",
+          hash_name="MultiplyShiftRX", expected_error=0x60040081)
+    report, = output.glob("*.csv")
+    with report.open(newline="") as stream:
+        row, = csv.DictReader(stream)
+    if (int(row["Attempts"]), int(row["FailedAttempts"])) != (4096, 4096):
+        raise AssertionError(f"Unexpected ranked target budget: {row}")
+
+    # Once the first draw succeeds, allow the full solution target.
+    solve(create, verified, root / "past-guard", "--NoFileIo",
+          "--UseBipartiteGraph", "--Seeds=8388609,8388609",
+          "--TargetNumberOfSolutions=4097", hash_name="MultiplyShiftRX",
+          expected_draws=(4097, 4097))
 
     # A 33rd mandatory position leaves a full-width key buffer.
     # Never feed halves of those records to a 32-bit CHM solver.

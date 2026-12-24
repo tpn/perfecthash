@@ -43,7 +43,7 @@ struct Header {
     uint64_t Seed, Bytes, Checksum = 0;
 };
 static_assert(sizeof(Header) == 64 && sizeof(size_t) == 8);
-static_assert(PH_ONLINE_JIT_HASH_ABI_VERSION == 2);
+static_assert(PH_ONLINE_JIT_HASH_ABI_VERSION == 3);
 
 // Detect accidental header damage without faulting in the arrays. The
 // columnar binding separately covers the entire file with SHA-256.

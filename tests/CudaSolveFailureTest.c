@@ -58,7 +58,6 @@ static volatile LONG CpuAddFailures;
 static volatile LONG RetiredPass;
 static volatile LONG CancelledPeers;
 static volatile LONG SpareResets;
-static BOOLEAN ResizeAfterWinner;
 static PGRAPH_LOAD_INFO OriginalLoadInfo;
 static BOOLEAN FailSpareLoad;
 static BOOLEAN InjectComparison;
@@ -249,7 +248,6 @@ ContendedReset(
     _In_ PGRAPH Graph
     )
 {
-    LONG Pass;
     HRESULT Result;
     HRESULT Wait;
     BOOLEAN Mixed = (Graph->Context->NumberOfCpuThreads != 0);
@@ -266,12 +264,11 @@ ContendedReset(
         }
     }
 
-    Pass = (LONG)Graph->Context->NumberOfTableResizeEvents + 1;
     Result = (IsCuGraph(Graph) ? OriginalReset : OriginalCpuReset)(Graph);
-    if (Result == PH_S_TABLE_RESIZE_IMMINENT ||
+    if (Result == PH_S_GRAPH_SOLVING_STOPPED ||
         Result == PH_S_FIXED_ATTEMPTS_REACHED ||
         Result == PH_S_MAX_ATTEMPTS_REACHED) {
-        InterlockedCompareExchange(&RetiredPass, Pass, Pass - 1);
+        InterlockedCompareExchange(&RetiredPass, 1, 0);
         if (Graph->Vtbl->Assign == FailGraphOperation) {
             Wait = WaitForPeer(Graph, NULL, 0);
             if (FAILED(Wait)) {
@@ -301,7 +298,7 @@ ContendedReset(
         // worker observes the exhausted budget at this graph size.
         //
 
-        Wait = WaitForPeer(Graph, &RetiredPass, Pass);
+        Wait = WaitForPeer(Graph, &RetiredPass, 1);
         if (FAILED(Wait)) {
             return Wait;
         }
@@ -315,7 +312,7 @@ CheckBudget(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
     _In_ uint32_t FirstSeed,
     _In_ uint32_t SecondSeed,
-    _In_ ULONG ExpectedResizes,
+    _In_ BOOLEAN ExpectExhaustion,
     _In_ BOOLEAN InjectFailure
     )
 {
@@ -330,7 +327,7 @@ CheckBudget(
 
     Result = PhOnlineJitSetCudaSolveOptions(Online, Online->CuDeviceOrdinal, 2, 1);
     if (Result == S_OK) {
-        Result = PhOnlineJitSetCreateSeeds(Online, 0, Seeds, ARRAYSIZE(Seeds));
+        Result = PhOnlineJitSetCreateSeeds(Online, Seeds, ARRAYSIZE(Seeds));
     }
     if (Result != S_OK) {
         fprintf(stderr, "Budget setup failed: 0x%08x\n", (unsigned)Result);
@@ -377,24 +374,17 @@ CheckBudget(
         PhOnlineJitReleaseTable(Table);
     }
 
-    if (Result != S_OK ||
-        RetiredPass != (LONG)ExpectedResizes + 1 ||
+    if (ExpectExhaustion) {
+        return (Result != PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED ||
+                Table || RetiredPass != 1);
+    }
+    if (Result != S_OK || RetiredPass != 1 ||
         Metrics.NumberOfAttempts != 1 ||
-        Metrics.NumberOfFailedAttempts != 0 ||
-        Metrics.NumberOfTableResizeEvents != ExpectedResizes ||
-        Metrics.TotalNumberOfAttemptsWithSmallerTableSizes != ExpectedResizes) {
+        Metrics.NumberOfFailedAttempts != 0) {
         fprintf(stderr,
-                "One-attempt budget failed: result=0x%08x passes=%ld "
-                "attempts=%llu failed=%llu resizes=%llu expected=%lu "
-                "prior attempts=%llu\n",
+                "One-attempt budget failed: result=0x%08x retired=%ld\n",
                 (unsigned)Result,
-                (long)RetiredPass,
-                (unsigned long long)Metrics.NumberOfAttempts,
-                (unsigned long long)Metrics.NumberOfFailedAttempts,
-                (unsigned long long)Metrics.NumberOfTableResizeEvents,
-                (unsigned long)ExpectedResizes,
-                (unsigned long long)
-                    Metrics.TotalNumberOfAttemptsWithSmallerTableSizes);
+                (long)RetiredPass);
         return 1;
     }
     return 0;
@@ -613,7 +603,7 @@ SelectSecondWorker(
         First = *Saved;
         First.Attributes.CooperativeLaunch = FALSE;
         Devices[0].Device = &First;
-        ResetChm02GraphRolesAndSolveState(Context, FALSE);
+        ResetChm02GraphRolesAndSolveState(Context);
         Devices[0].Device = Saved;
         if (!Runtime->UseBatch || Runtime->DeviceCount != 1 ||
             Runtime->BatchDevices[0] != &Devices[1]) {
@@ -939,10 +929,6 @@ LoadWithAssignedFailure(
     HRESULT Result;
     PCU Cu = Graph->Context->Cu;
     PPH_CU_DEVICE_CONTEXT Device = Graph->CuSolveContext->DeviceContext;
-
-    if (Graph->Context->NumberOfTableResizeEvents) {
-        return OriginalLoadInfo(Graph);
-    }
 
     Probe.Target = (Probe.Fault == FailEagerSpareLoad ?
                     Graph->CuSolveContext->HostSpareGraph : Graph);
@@ -1899,7 +1885,7 @@ CheckBatchFaults(
         Create.NumberOfElements = (Flags.FindBestGraph ? 7 : 5);
         Params[4].Id = (Flags.FindBestGraph ?
                         TableCreateParameterBestCoverageAttemptsId :
-                        TableCreateParameterAttemptsBeforeTableResizeId);
+                        TableCreateParameterMaxSolveAttemptsId);
         Params[4].AsULongLong = (Flags.FindBestGraph ? 1 : 128);
         SecondWinner = (Probe.Fault == SecondDeviceWinner);
         OffsetRetry = (Probe.Fault == RetryWithoutFault);
@@ -2124,8 +2110,6 @@ CheckBatchFaults(
         if (!Info || Info->NumberOfAttempts != ExpectedAttempts ||
             Info->NumberOfFailedAttempts != ExpectedAttempts - 1 ||
             Info->NumberOfSolutionsFound != 1 ||
-            Info->NumberOfTableResizeEvents ||
-            Info->TotalNumberOfAttemptsWithSmallerTableSizes ||
             Info->Seed1 != (OffsetRetry ? 2942792667u : 2443198333u) ||
             Info->Seed2 != (OffsetRetry ? 2690639637u : 1294488891u) ||
             Info->Seed3 != (OffsetRetry ? 521346048u : 421337344u)) {
@@ -2285,8 +2269,8 @@ CheckSparsePow2(
     Flags.UseFastRange = FALSE;
     Params[2].Id = TableCreateParameterRngSeedId;
     Params[2].AsULongLong = 70;
-    Params[4].Id = TableCreateParameterInitialNumberOfTableResizesId;
-    Params[4].AsULong = 3;
+    Params[4].Id = TableCreateParameterTableElementsId;
+    Params[4].AsULongLong = 1u << 22;
     Params[5].Id = TableCreateParameterFixedAttemptsId;
     Params[5].AsULong = 4;
     Create.NumberOfElements = 6;
@@ -2365,8 +2349,8 @@ CheckSeedOrder(
         { TableCreateParameterMinAttemptsId, 31, 1, FALSE },
         { TableCreateParameterFixedAttemptsId, 33, 1, FALSE },
         { TableCreateParameterFixedAttemptsId, 49, 4, FALSE },
-        { TableCreateParameterAttemptsBeforeTableResizeId, 28, 0, TRUE },
-        { TableCreateParameterAttemptsBeforeTableResizeId, 29, 1, TRUE }
+        { TableCreateParameterMaxSolveAttemptsId, 28, 0, TRUE },
+        { TableCreateParameterMaxSolveAttemptsId, 29, 1, TRUE }
     };
     ULONG Keys[4096];
     ULONG Ordinal = Online->CuDeviceOrdinal;
@@ -2379,7 +2363,7 @@ CheckSeedOrder(
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[6] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
     for (Offset = 0; Offset < ARRAYSIZE(Keys); Offset++) {
@@ -2399,14 +2383,12 @@ CheckSeedOrder(
     Params[2].AsULongLong = 12391;
     Params[4].Id = TableCreateParameterRngSubsequenceId;
     Params[4].AsULongLong = 22;
-    Params[5].Id = TableCreateParameterMaxNumberOfTableResizesId;
-    Params[5].AsULong = 0;
 
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
         Flags.SkipMemoryCoverageInFirstGraphWinsMode =
             Cases[Index].SkipCoverage;
-        Params[6].Id = Cases[Index].Limit;
-        Params[6].AsULong = Cases[Index].Attempts;
+        Params[5].Id = Cases[Index].Limit;
+        Params[5].AsULong = Cases[Index].Attempts;
         OriginalLoadInfo = GraphCuInterface.LoadInfo;
         SawBatchScratch = FALSE;
         AllocatedSpare = FALSE;
@@ -2437,7 +2419,7 @@ CheckSeedOrder(
         }
         if (!Cases[Index].Solutions) {
             HRESULT Expected = (Cases[Index].SkipCoverage ?
-                PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED :
+                PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED :
                 PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION);
 
             if (Table || Result != Expected) {
@@ -2450,7 +2432,7 @@ CheckSeedOrder(
         }
         Info = Table->TableInfoOnDisk;
         if (Info->Seed1 != 462591749 || Info->Seed2 != 59960107 ||
-            Info->Seed3 != 370279168 || Info->NumberOfTableResizeEvents ||
+            Info->Seed3 != 370279168 ||
             Info->NumberOfAttempts != Cases[Index].Attempts ||
             Info->NumberOfSolutionsFound != Cases[Index].Solutions ||
             Info->NumberOfFailedAttempts !=
@@ -2486,8 +2468,8 @@ CheckSeedOrder(
     Flags.SkipMemoryCoverageInFirstGraphWinsMode = FALSE;
     Params[2].AsULongLong = 2315137215790911525ULL;
     Params[4].AsULongLong = 2552;
-    Params[6].Id = TableCreateParameterFixedAttemptsId;
-    Params[6].AsULong = 68;
+    Params[5].Id = TableCreateParameterFixedAttemptsId;
+    Params[5].AsULong = 68;
     memset(&Probe, 0, sizeof(Probe));
     Probe.Fault = ObserveHash;
     Probe.Hash = PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
@@ -2516,8 +2498,7 @@ CheckSeedOrder(
     if (Result != S_OK || !Table || !Table->TableInfoOnDisk ||
         (!Probe.Fallback && (!Probe.LaunchMask || !Probe.Published)) ||
         Table->TableInfoOnDisk->NumberOfAttempts != 68 ||
-        Table->TableInfoOnDisk->NumberOfSolutionsFound != 27 ||
-        Table->TableInfoOnDisk->NumberOfTableResizeEvents) {
+            Table->TableInfoOnDisk->NumberOfSolutionsFound != 27) {
         goto Error;
     }
     RELEASE(Table);
@@ -2527,8 +2508,8 @@ CheckSeedOrder(
     // for each hash and compare every key against the scalar CPU index.
     //
 
-    Params[6].Id = TableCreateParameterFastRangeBank1RatioId;
-    Params[6].AsDouble = 0.5;
+    Params[5].Id = TableCreateParameterFastRangeBank1RatioId;
+    Params[5].AsDouble = 0.5;
     for (Index = 0; Index < ARRAYSIZE(BatchHashes); Index++) {
         for (Wide = 0; Wide < 2; Wide++) {
             Flags.DoNotTryUseHash16Impl = (Wide != 0);
@@ -2812,7 +2793,7 @@ ResetWithBatchCheck(
         }
     }
     if (Device->WideBatch) {
-        ULONG Remaining = Graph->Context->ResizeTableThreshold -
+        ULONG Remaining = Graph->Context->MaxSolveAttempts -
                           (ULONG)Graph->Attempt + 1;
 
         if (Probe.Fault != ObserveWideBatch ||
@@ -2853,7 +2834,7 @@ CheckAttemptShard(
         BOOLEAN Hide;
     } Cases[] = {
         { 3, 8, 8, 1832,
-          PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED, FALSE },
+          PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED, FALSE },
         { 3, 8, 9, 1832, S_OK, FALSE },
         { 3, 8, 9, 1832, S_OK, TRUE },
         { 3, 8, 238, 0, S_OK, FALSE },
@@ -2870,18 +2851,16 @@ CheckAttemptShard(
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[8] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[7] = { 0 };
 
     InitializeTableOptions(1, &Ordinal, &Flags, &Create, Params);
     Flags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
     Create.NumberOfElements = ARRAYSIZE(Params);
     Params[2].Id = TableCreateParameterRngSeedId;
     Params[2].AsULongLong = 12345;
-    Params[4].Id = TableCreateParameterMaxNumberOfTableResizesId;
-    Params[4].AsULong = 0;
-    Params[5].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-    Params[6].Id = TableCreateParameterRngSubsequenceId;
-    Params[7].Id = TableCreateParameterCuAttemptShardId;
+    Params[4].Id = TableCreateParameterMaxSolveAttemptsId;
+    Params[5].Id = TableCreateParameterRngSubsequenceId;
+    Params[6].Id = TableCreateParameterCuAttemptShardId;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
         BOOLEAN Observe = (CanBatch && Cases[Index].Expected == S_OK);
 
@@ -2893,10 +2872,10 @@ CheckAttemptShard(
             OriginalReset = GraphCuInterface.Reset;
             GraphCuInterface.Reset = ResetWithBatchCheck;
         }
-        Params[5].AsULong = Cases[Index].Limit;
-        Params[6].AsULongLong = Cases[Index].Base;
-        Params[7].AsCuAttemptShard[0] = Cases[Index].Rank;
-        Params[7].AsCuAttemptShard[1] = Cases[Index].Count;
+        Params[4].AsULong = Cases[Index].Limit;
+        Params[5].AsULongLong = Cases[Index].Base;
+        Params[6].AsCuAttemptShard[0] = Cases[Index].Rank;
+        Params[6].AsCuAttemptShard[1] = Cases[Index].Count;
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
             Online->Online,
             PerfectHashChm02AlgorithmId,
@@ -2930,7 +2909,6 @@ CheckAttemptShard(
         Info = Table->TableInfoOnDisk;
         if (Table->RngSubsequence != 1900 ||
             Info->NumberOfAttempts != Cases[Index].Limit ||
-            Info->NumberOfTableResizeEvents ||
             Info->Seed1 != 1828714831u || Info->Seed2 != 3552235572u ||
             Info->Seed3 != 153033472u) {
             goto Error;
@@ -3042,7 +3020,7 @@ ResetWithWideWorkers(
     if (Runtime->Cursor != 1) {
         return Result;
     }
-    Remaining = Context->ResizeTableThreshold - (ULONG)Graph->Attempt + 1;
+    Remaining = Context->MaxSolveAttempts - (ULONG)Graph->Attempt + 1;
     if (Runtime->Available > Remaining) {
         return E_UNEXPECTED;
     }
@@ -3134,12 +3112,10 @@ CheckWideBatch(
     }
     InitializeTableOptions(1, Ordinals, &Flags, &Create, Params);
     Flags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
-    Create.NumberOfElements = 6;
+    Create.NumberOfElements = 5;
     Params[2].Id = TableCreateParameterRngSeedId;
     Params[2].AsULongLong = 12345;
-    Params[4].Id = TableCreateParameterMaxNumberOfTableResizesId;
-    Params[4].AsULong = 0;
-    Params[5].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[4].Id = TableCreateParameterMaxSolveAttemptsId;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
         ULONG Workers = Cases[Index].Workers;
 
@@ -3148,7 +3124,7 @@ CheckWideBatch(
         }
         Params[0].AsULong = Workers;
         Params[3].AsValueArray.NumberOfValues = Workers;
-        Params[5].AsULong = Cases[Index].Limit;
+        Params[4].AsULong = Cases[Index].Limit;
         memset(&Probe, 0, sizeof(Probe));
         Probe.Workers = Workers;
         Probe.Fault = Cases[Index].Fault;
@@ -3207,7 +3183,7 @@ CheckWideBatch(
         }
         if (Cases[Index].Limit < 1900) {
             if (Table || Result !=
-                PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED) {
+                PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED) {
                 goto Error;
             }
             continue;
@@ -3216,7 +3192,7 @@ CheckWideBatch(
             goto Error;
         }
         Info = Table->TableInfoOnDisk;
-        if (Info->NumberOfAttempts != 1900 || Info->NumberOfTableResizeEvents ||
+        if (Info->NumberOfAttempts != 1900 ||
             Info->NumberOfSolutionsFound != 1 || Info->Seed1 != 1828714831u ||
             Info->Seed2 != 3552235572u || Info->Seed3 != 153033472u) {
             goto Error;
@@ -3235,8 +3211,7 @@ Error:
 }
 
 //
-// The simple online wrapper exposes the resize threshold. Use the underlying
-// online API to exercise solve-wide caps with CPU reference graphs enabled.
+// Exercise solve-wide caps with CPU reference graphs enabled.
 //
 
 static
@@ -3250,7 +3225,6 @@ CreateCappedTable(
     )
 {
     ULONG Keys[] = { 0, 1 };
-    ULONG ResizeSeeds[] = { 0x08000001u, 0x08000003u, 0 };
     ULONG Workers = (RetainBest && !Mixed ? 1 : 2);
     ULONG Ordinal = Online->CuDeviceOrdinal;
     ULONG Index;
@@ -3268,9 +3242,8 @@ CreateCappedTable(
                            Params);
     Params[4].Id = LimitId;
     Params[4].AsULong = (Mixed ? 2 : 1);
-    if (LimitId == TableCreateParameterAttemptsBeforeTableResizeId) {
+    if (LimitId == TableCreateParameterMaxSolveAttemptsId) {
         Flags.CompareGpuAndCpuGraphs = TRUE;
-        Params[2].AsValueArray.Values = ResizeSeeds;
         Params[4].AsULong = 1;
     }
 
@@ -3281,12 +3254,6 @@ CreateCappedTable(
         Params[4].AsULong = (Mixed ? 1 : 2);
         Params[5].AsULong = ARRAYSIZE(Keys);
         Create.NumberOfElements = 7;
-        if (ResizeAfterWinner) {
-            Params[4].AsULong = 3;
-            Params[7].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-            Params[7].AsULong = 1;
-            Create.NumberOfElements++;
-        }
     }
 
     Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
@@ -3334,8 +3301,7 @@ CheckAttemptCap(
     Result = CreateCappedTable(Online, LimitId, FALSE, FALSE, &Metrics);
     GraphCuInterface.Reset = OriginalReset;
     if (Result != S_OK || RetiredPass != 1 ||
-        Metrics.NumberOfAttempts != 1 || Metrics.NumberOfFailedAttempts != 0 ||
-        Metrics.NumberOfTableResizeEvents != 0) {
+        Metrics.NumberOfAttempts != 1 || Metrics.NumberOfFailedAttempts != 0) {
         fprintf(stderr,
                 "Attempt cap %u: result=0x%08x retired=%ld attempts=%llu\n",
                 (unsigned)LimitId,
@@ -3398,19 +3364,6 @@ CheckMixedCpuLoadFailure(
 //
 
 static
-HRESULT
-STDAPICALLTYPE
-EnterCpuBeforeResize(
-    _In_ PGRAPH Graph
-    )
-{
-    if (Graph->Context->NumberOfTableResizeEvents) {
-        return PH_S_GRAPH_SOLVING_STOPPED;
-    }
-    return GraphEnterSolvingLoop(Graph);
-}
-
-static
 int
 CheckMixedGpuOutOfMemory(
     _In_ PH_ONLINE_JIT_CONTEXT *Online,
@@ -3418,12 +3371,10 @@ CheckMixedGpuOutOfMemory(
     )
 {
     HRESULT Result;
-    PGRAPH_ENTER_SOLVING_LOOP Enter = GraphInterface.EnterSolvingLoop;
     BOOLEAN EagerSpare =
         (LimitId == TableCreateParameterBestCoverageAttemptsId);
-    BOOLEAN Resize =
-        (LimitId == TableCreateParameterAttemptsBeforeTableResizeId);
-    ULONG Expected = (EagerSpare || Resize ? 1 : 2);
+    BOOLEAN FirstWinner = (LimitId == TableCreateParameterMaxSolveAttemptsId);
+    ULONG Expected = (EagerSpare || FirstWinner ? 1 : 2);
     PH_ONLINE_JIT_TABLE_METRICS Metrics = { 0 };
 
     //
@@ -3436,19 +3387,11 @@ CheckMixedGpuOutOfMemory(
     Probe.Fault = (EagerSpare ? FailEagerSpareLoad : FailFirstGraphLoad);
     OriginalLoadInfo = GraphCuInterface.LoadInfo;
     GraphCuInterface.LoadInfo = LoadWithAssignedFailure;
-    if (Resize) {
-        GraphInterface.EnterSolvingLoop = EnterCpuBeforeResize;
-    }
     Result = CreateCappedTable(Online, LimitId, EagerSpare, TRUE, &Metrics);
-    GraphInterface.EnterSolvingLoop = Enter;
     GraphCuInterface.LoadInfo = OriginalLoadInfo;
     if (Result != S_OK || !Probe.Injected || !ReleasedFailedPool() ||
         Metrics.NumberOfAttempts != Expected ||
-        Metrics.NumberOfSolutionsFound != Expected ||
-        (Resize && (Metrics.NumberOfTableResizeEvents != 1 ||
-                    Metrics.TotalNumberOfAttemptsWithSmallerTableSizes != 1 ||
-                    Probe.Retained->GpuAndCpuAddKeysSuccess != 1 ||
-                    Probe.Retained->GpuAndCpuIsAcyclicSuccess != 1))) {
+        Metrics.NumberOfSolutionsFound != Expected) {
         fprintf(stderr, "Mixed GPU OOM result=0x%08x injected=%u rollback=%u\n",
                 (unsigned)Result, (unsigned)Probe.Injected,
                 (unsigned)Probe.RolledBack);
@@ -3518,8 +3461,7 @@ StopAfterSpareReset(
     PGRAPH Winner;
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
 
-    if (Context->NumberOfTableResizeEvents ||
-        Graph != Graph->CuSolveContext->HostSpareGraph) {
+    if (Graph != Graph->CuSolveContext->HostSpareGraph) {
         return OriginalReset(Graph);
     }
 
@@ -3542,27 +3484,13 @@ StopAfterSpareReset(
         return Result;
     }
     InterlockedIncrement(&SpareResets);
-    if (ResizeAfterWinner) {
-
-        //
-        // Simulate a manual resize after two reservations. The first
-        // attempt won, so the second ran past the automatic threshold.
-        //
-
-        Context->State.UserRequestedResize = TRUE;
-        SetStopSolving(Context);
-        if (!SetEvent(Context->TryLargerTableSizeEvent)) {
-            return PH_E_SYSTEM_CALL_FAILED;
-        }
-    }
     return PH_S_GRAPH_SOLVING_STOPPED;
 }
 
 static
 int
 CheckRetainedWinner(
-    _In_ PH_ONLINE_JIT_CONTEXT *Online,
-    _In_ BOOLEAN Resize
+    _In_ PH_ONLINE_JIT_CONTEXT *Online
     )
 {
     HRESULT Result;
@@ -3570,7 +3498,6 @@ CheckRetainedWinner(
 
     SpareResets = 0;
     OriginalReset = GraphCuInterface.Reset;
-    ResizeAfterWinner = Resize;
     GraphCuInterface.Reset = StopAfterSpareReset;
     Result = CreateCappedTable(Online,
                                TableCreateParameterFixedAttemptsId,
@@ -3578,12 +3505,8 @@ CheckRetainedWinner(
                                FALSE,
                                &Metrics);
     GraphCuInterface.Reset = OriginalReset;
-    ResizeAfterWinner = FALSE;
     if (Result != S_OK || SpareResets != 1 ||
-        Metrics.NumberOfTableResizeEvents != (Resize ? 1u : 0u) ||
-        Metrics.TotalNumberOfAttemptsWithSmallerTableSizes !=
-            (Resize ? 2u : 0u) ||
-        Metrics.NumberOfAttempts != (Resize ? 1u : 2u) ||
+        Metrics.NumberOfAttempts != 2 ||
         Metrics.NumberOfSolutionsFound != 1) {
         fprintf(stderr,
                 "Retained winner: result=0x%08x spare resets=%ld "
@@ -5616,15 +5539,15 @@ main(
     }
 
     if (Budget) {
-        ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, 0, TRUE);
+        ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, FALSE, TRUE);
         if (ExitCode == 0) {
-            ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, 0, FALSE);
+            ExitCode = CheckBudget(Online, 0x80000001u, 0xc0000001u, FALSE, FALSE);
         }
         if (ExitCode == 0) {
-            ExitCode = CheckBudget(Online, 0x08000001u, 0x08000003u, 1, FALSE);
+            ExitCode = CheckBudget(Online, 0x08000001u, 0x08000003u, TRUE, FALSE);
         }
         if (ExitCode == 0) {
-            ExitCode = CheckBudget(Online, 0x02000001u, 0x02000003u, 3, FALSE);
+            ExitCode = CheckBudget(Online, 0x02000001u, 0x02000003u, TRUE, FALSE);
         }
         if (ExitCode == 0) {
             ExitCode = CheckAttemptCap(Online,
@@ -5649,7 +5572,7 @@ main(
         }
         if (ExitCode == 0) {
             ExitCode = CheckMixedGpuOutOfMemory(
-                Online, TableCreateParameterAttemptsBeforeTableResizeId
+                Online, TableCreateParameterMaxSolveAttemptsId
             );
         }
         if (ExitCode == 0) {
@@ -5682,10 +5605,7 @@ main(
             ExitCode = CheckWideBatch(Online);
         }
         if (ExitCode == 0) {
-            ExitCode = CheckRetainedWinner(Online, FALSE);
-        }
-        if (ExitCode == 0) {
-            ExitCode = CheckRetainedWinner(Online, TRUE);
+            ExitCode = CheckRetainedWinner(Online);
         }
     }
     if (ExitCode == 0) {

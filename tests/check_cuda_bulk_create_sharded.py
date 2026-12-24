@@ -138,7 +138,7 @@ def main():
         (keys / "Early.keys").write_bytes(data[: 6752 * 4])
         (keys / "Long.keys").write_bytes(data[: 12288 * 4])
 
-        # The launcher checks zero resizes, coverage and all rank CSVs.
+        # The launcher checks coverage and all rank CSVs.
         # The number of peers still in flight at publication can vary.
         cmd = [
             sys.executable,

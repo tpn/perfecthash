@@ -990,7 +990,7 @@ def run_cli_training(
                     "And",
                     "4",
                     "--NoFileIo",
-                    "--AttemptsBeforeTableResize=128",
+                    "--MaxSolveAttempts=128",
                     "--Quiet",
                 ]
                 if extra_flag:

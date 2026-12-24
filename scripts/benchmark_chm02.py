@@ -29,7 +29,7 @@ MOST_DELETED = (12284, 12276, 12280, 12276, 12278, 12276, 12280, 12278)
 INTENDED_SEED = 2315137215790911525
 MAX_ORDERED_KEYS = 1 << 20
 MODES = {"fastrange": "--UseFastRange", "bipartite": "--UseBipartiteGraph"}
-PREFIX_LIMIT = "PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED"
+PREFIX_LIMIT = "PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED"
 NO_SOLUTION = "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"
 
 # Pin bytes as well as sizes. Staged inputs need neither a source tree nor NumPy.
@@ -163,9 +163,7 @@ def command(exe, case, devices, keys, output):
         "--NoFileIo",
         "--SkipTestAfterCreate",
         MODES[case.mode],
-        "--InitialNumberOfTableResizes=0",
-        "--MaxNumberOfTableResizes=0",
-        f"--AttemptsBeforeTableResize={case.limit}",
+        *([] if case.kind == "cyclic" else [f"--MaxSolveAttempts={case.limit}"]),
         "--Rng=Philox43210",
         f"--RngSeed={case.seed}",
         f"--CuRngSeed={case.seed}",
@@ -293,9 +291,6 @@ def validate(row, case, devices, code, shard=None):
         "NumberOfKeys": case.size,
         "NumberOfEdges": edges,
         "NumberOfVertices": vertices,
-        "NumberOfTableResizeEvents": 0,
-        "InitialNumberOfTableResizes": 0,
-        "UsePreviousTableSize": "N",
         "MaximumConcurrency": len(devices),
         "FixedAttempts": case.limit if fixed else 0,
         "MinAttempts": 0,

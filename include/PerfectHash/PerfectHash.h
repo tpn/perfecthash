@@ -2378,7 +2378,7 @@ IsValidSeedMasks(
 //    [0, HashShift] for power-of-two MultiplyShiftR.  After 64 attempts at a
 //    given table size, every 4th attempt falls back to raw unfiltered RNG seed
 //    draws so keysets requiring zero rotation or even multipliers remain
-//    solvable without resizing (unless --DisableOddSeeds / DisableOddSeeds is
+//    solvable (unless --DisableOddSeeds / DisableOddSeeds is
 //    explicitly requested; the memory-safety Seed3.Byte1 >= HashShift clamp on
 //    non-FastRange RX hashes always applies).
 //
@@ -2871,21 +2871,7 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
 
         ULONGLONG TryLargePagesForValuesArray:1;
 
-        //
-        // When set, uses any previous table size information associated with
-        // the keys file for the given combination of algorithm, hash function
-        // and masking type.
-        //
-
-        ULONGLONG UsePreviousTableSize:1;
-
-        //
-        // When set, incorporates the number of table resize events encountered
-        // whilst searching for a perfect hash solution into the final output
-        // name.
-        //
-
-        ULONGLONG IncludeNumberOfTableResizeEventsInOutputPath:1;
+        ULONGLONG Reserved:2;
 
         //
         // When set, incorporates the number of table elements (i.e. the size)
@@ -2896,9 +2882,7 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
 
         //
         // When set, skip generation of the .pht1 and supporting source
-        // files.  Leave the keys file and its .TableSize cache untouched.
-        // UsePreviousTableSize can still read an existing cache.  CSV
-        // output is controlled separately by DisableCsvOutputFile.
+        // files. CSV output is controlled separately by DisableCsvOutputFile.
         //
 
         ULONGLONG NoFileIo:1;
@@ -2995,10 +2979,9 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         ULONGLONG DisableCsvOutputFile:1;
 
         //
-        // When resizing a power-of-two table, keep the edge count at the
-        // number of keys rounded up to a power of two.  By default, the edge
-        // count grows to half the new vertex count.  FastRange ignores this
-        // flag and uses one edge per key.
+        // When TableElements specifies a power-of-two table, use the
+        // default edge count instead of half the requested vertex count.
+        // FastRange ignores this flag and uses one edge per key.
         //
 
         ULONGLONG ClampNumberOfEdges:1;
@@ -3283,7 +3266,7 @@ IsValidTableCreateFlags(
     )
 {
 
-    if (!ARGUMENT_PRESENT(TableCreateFlags)) {
+    if (!ARGUMENT_PRESENT(TableCreateFlags) || TableCreateFlags->Reserved) {
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 
@@ -3979,10 +3962,15 @@ IsValidPerfectHashCuRngId(
 // Define the X-macro for table create parameters.
 //
 
+//
+// Retain retired ordinals for callers built against older headers.
+// Their names occupy slots in the lookup array, but the IDs are invalid.
+//
+
 #define TABLE_CREATE_PARAMETER_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
-    FIRST_ENTRY(AttemptsBeforeTableResize)                           \
-    ENTRY(MaxNumberOfTableResizes)                                   \
-    ENTRY(InitialNumberOfTableResizes)                               \
+    FIRST_ENTRY(Reserved1)                                           \
+    ENTRY(Reserved2)                                                 \
+    ENTRY(Reserved3)                                                 \
     ENTRY(MinAttempts)                                               \
     ENTRY(MaxAttempts)                                               \
     ENTRY(FixedAttempts)                                             \
@@ -4006,7 +3994,7 @@ IsValidPerfectHashCuRngId(
     ENTRY(Seed3Byte1MaskCounts)                                      \
     ENTRY(Seed3Byte2MaskCounts)                                      \
     ENTRY(MaxSolveTimeInSeconds)                                     \
-    ENTRY(AutoResizeWhenKeysToEdgesRatioExceeds)                     \
+    ENTRY(Reserved27)                                                \
     ENTRY(FunctionHookCallbackDllPath)                               \
     ENTRY(FunctionHookCallbackFunctionName)                          \
     ENTRY(FunctionHookCallbackIgnoreRip)                             \
@@ -4032,7 +4020,9 @@ IsValidPerfectHashCuRngId(
     ENTRY(FastRangeAsymmetryPreset)                                  \
     ENTRY(BestCoverageDtlbEntries)                                   \
     ENTRY(TuneBestGraphOrder)                                        \
-    LAST_ENTRY(BestGraphShortlistCount)
+    ENTRY(BestGraphShortlistCount)                                   \
+    ENTRY(MaxSolveAttempts)                                          \
+    LAST_ENTRY(TableElements)
 
 #define MIN_BEST_COVERAGE_DTLB_ENTRIES 16u
 #define DEFAULT_BEST_COVERAGE_DTLB_ENTRIES 64u
@@ -4083,7 +4073,8 @@ IsValidPerfectHashTableCreateParameterId(
     )
 {
     return (
-        TableCreateParameter > TableCreateParameterNullId &&
+        TableCreateParameter > TableCreateParameterReserved3Id &&
+        TableCreateParameter != TableCreateParameterReserved27Id &&
         TableCreateParameter < TableCreateParameterInvalidId
     );
 }

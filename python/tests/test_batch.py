@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ctypes
-import os
 from array import array
 from unittest.mock import Mock
 
@@ -24,13 +23,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def require_exact(bits: int = 32) -> None:
-    if os.getenv("GITHUB_ACTIONS") != "true":
-        library, _ = jit._load_jit_library()
-        if not hasattr(library, f"PhOnlineJitLookupExact{bits}"):
-            pytest.skip(f"The selected ABI-v2 library predates {bits}-bit exact lookup")
-
-
 @pytest.mark.parametrize("algorithm", ["chm01", "pilot_mphf"])
 @pytest.mark.parametrize("bits", [32, 64])
 def test_batch_slots_and_misses(algorithm: str, bits: int) -> None:
@@ -46,7 +38,6 @@ def test_batch_slots_and_misses(algorithm: str, bits: int) -> None:
         assert table.index_many(memoryview(source)) == slots
         assert table.index_many(iter(keys)) == slots
 
-        require_exact(bits)
         # This miss aliases a member after CHM downsizing. Verify the full key
         # and preserve the original members even if the source buffer changes.
         miss = keys[0] ^ (high >> 1)
@@ -64,7 +55,6 @@ def test_batch_slots_and_misses(algorithm: str, bits: int) -> None:
 def test_single_native_call_without_copies(
     bits: int, compact_pilot: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    require_exact(bits)
     np = pytest.importorskip("numpy")
     keys = np.arange(1, 8196, 2, dtype=np.uint32 if bits == 32 else np.uint64)
     out = np.empty(keys.size, dtype=np.uint32)
@@ -118,14 +108,11 @@ def test_pilot_deep_prefetch_flag(
             assert attempts[0][0] and attempts[1:] == [(False, 0)]
         else:
             assert attempts == [(enabled, 0)]
-        require_exact()
         assert table.lookup_exact_many([1, 258]) == [table.index(1), 0xFFFFFFFF]
 
 
 @pytest.mark.parametrize("exact", [False, True])
 def test_batch_buffers_and_lifetime(exact: bool) -> None:
-    if exact:
-        require_exact()
     np = pytest.importorskip("numpy")
     keys = np.arange(1, 9, dtype=np.uint32)
     with build_table(keys) as table:
@@ -184,15 +171,12 @@ def test_invalid_byte_view(bad: memoryview) -> None:
     with build_table(range(1, 34)) as table:
         with pytest.raises(ValueError, match="1D contiguous"):
             table.index_many(bad)
-        require_exact()
         with pytest.raises(ValueError, match="1D contiguous"):
             table.lookup_exact_many(bad)
 
 
 @pytest.mark.parametrize("exact", [False, True])
 def test_short_output_bounds_iterator_consumption(exact: bool) -> None:
-    if exact:
-        require_exact()
     with build_table(range(1, 34)) as table:
         query = table.lookup_exact_many if exact else table.index_many
         keys = iter(range(1, 34))
@@ -205,8 +189,6 @@ def test_short_output_bounds_iterator_consumption(exact: bool) -> None:
 
 @pytest.mark.parametrize("exact", [False, True])
 def test_invalid_output_does_not_consume_keys(exact: bool) -> None:
-    if exact:
-        require_exact()
     with build_table(range(1, 34)) as table:
         query = table.lookup_exact_many if exact else table.index_many
         for out in (
@@ -238,7 +220,6 @@ def test_byte_iterables(keys: bytes | bytearray | array[int] | memoryview) -> No
         assert rawdog.index_many(keys) == [rawdog.index(k) for k in range(1, 34)]
     with build_table(keys, preserve_order=True) as table:
         assert table.index_many(keys) == list(range(len(keys)))
-        require_exact()
         assert table.lookup_exact_many(keys) == list(range(len(keys)))
 
 
@@ -286,7 +267,6 @@ def test_pilot_legacy_prefetch(error: int, monkeypatch: pytest.MonkeyPatch) -> N
             assert table.effective_vector_width == 1
         else:
             assert table.effective_vector_width == 16
-        require_exact()
         assert table.lookup_exact_many([1, 258]) == [table.index(1), 0xFFFFFFFF]
 
 
@@ -295,7 +275,6 @@ def test_pilot_legacy_prefetch(error: int, monkeypatch: pytest.MonkeyPatch) -> N
 def test_legacy_exact_invalid_slots(
     bits: int, bad_slot: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    require_exact(bits)
     library, path = jit._load_jit_library()
     monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
     monkeypatch.setattr(library, "PhOnlineJitPrepareExactEntries", None, raising=False)
@@ -314,7 +293,6 @@ def test_legacy_exact_invalid_slots(
 
 
 def test_legacy_exact_wide_entries(monkeypatch: pytest.MonkeyPatch) -> None:
-    require_exact(64)
     library, path = jit._load_jit_library()
     monkeypatch.setattr(jit, "_load_jit_library", Mock(return_value=(library, path)))
     monkeypatch.setattr(library, "PhOnlineJitPrepareExactEntries", None, raising=False)
@@ -325,7 +303,6 @@ def test_legacy_exact_wide_entries(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_arrow_buffers() -> None:
-    require_exact(64)
     arrow = pytest.importorskip("pyarrow")
     keys = array("Q", [2**48 + i for i in range(1, 34)])
     probes = arrow.py_buffer(keys.tobytes())

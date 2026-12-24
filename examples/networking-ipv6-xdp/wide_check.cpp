@@ -91,9 +91,10 @@ struct NoChmSolution : std::runtime_error {
     NoChmSolution() : std::runtime_error("CHM search exhausted") {}
 };
 
-// The public header documents distinct CHM search and resize limits.
+// The public header documents CHM search failures and attempt limits.
 constexpr uint32_t NoSolution = 0xe0040081u;
-constexpr uint32_t ResizeLimit = 0xe0040082u;
+constexpr uint32_t AttemptLimit =
+    uint32_t(PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED);
 
 void CheckCreation(int32_t Status, bool Pilot)
 {
@@ -101,7 +102,7 @@ void CheckCreation(int32_t Status, bool Pilot)
         throw NoProjection{};
     }
     if (!Pilot && (uint32_t(Status) == NoSolution ||
-                   uint32_t(Status) == ResizeLimit)) {
+                   uint32_t(Status) == AttemptLimit)) {
         throw NoChmSolution{};
     }
     Check(Status);
@@ -386,7 +387,7 @@ struct Run {
 
 void SelfTest()
 {
-    for (auto Status : {NoSolution, ResizeLimit}) {
+    for (auto Status : {NoSolution, AttemptLimit}) {
         std::ostringstream Log;
         std::vector<bool> Trials;
         RunPerfectTrials([&](bool Pilot) {

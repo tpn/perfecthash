@@ -39,10 +39,6 @@ void RecordPinnedLookupCountersIfActive(benchmark::State &state) {
 }
 
 constexpr uint64_t kDeterministicRngSeed = 0x2021050819811025ULL;
-constexpr uint32_t kKnown10MSeeds[5] = {
-    0xd1b54a35u, 0x94d049bbu, 0x00130d04u, 0xbf58476du, 0x133111ebu};
-constexpr uint32_t kKnown10MFastRangeSeeds[5] = {
-    0x274cc8b1u, 0x149216a1u, 0x00160700u, 0x0fe27785u, 0xf5c5eb27u};
 
 enum class KeyDistribution : int {
   Uniform32 = 0,
@@ -198,13 +194,9 @@ const CachedKeySet64 &GetCachedKeySet64(size_t count) {
 void RecordTableCounters(benchmark::State &state,
                          const PH_ONLINE_JIT_TABLE_METRICS &metrics) {
   const double n = static_cast<double>(metrics.NumberOfKeys);
-  const double total_attempts = static_cast<double>(
-      metrics.NumberOfAttempts +
-      metrics.TotalNumberOfAttemptsWithSmallerTableSizes);
+  const double total_attempts = static_cast<double>(metrics.NumberOfAttempts);
   state.counters["keys"] = n;
   state.counters["attempts"] = total_attempts;
-  state.counters["resizes"] =
-      static_cast<double>(metrics.NumberOfTableResizeEvents);
   state.counters["table_bytes"] =
       static_cast<double>(metrics.TableDataSizeInBytes);
   state.counters["bits_per_key"] =
@@ -234,9 +226,6 @@ void BM_Solve32(benchmark::State &state,
   }
   PhOnlineJitSetMaxConcurrency(ctx, max_concurrency);
   PhOnlineJitSetDeterministicRngSeed(ctx, kDeterministicRngSeed, 1u);
-  if (count >= 10000000 && hash_fn == PhOnlineJitHashMulshrolate4RX) {
-    PhOnlineJitSetCreateSeeds(ctx, 3u, kKnown10MSeeds, 5u);
-  }
 
   PH_ONLINE_JIT_TABLE_METRICS last_metrics = {};
   last_metrics.SizeOfStruct = sizeof(last_metrics);
@@ -300,9 +289,6 @@ void BM_Solve64_Downsized(benchmark::State &state,
   }
   PhOnlineJitSetMaxConcurrency(ctx, max_concurrency);
   PhOnlineJitSetDeterministicRngSeed(ctx, kDeterministicRngSeed, 1u);
-  if (count >= 10000000 && hash_fn == PhOnlineJitHashMulshrolate4RX) {
-    PhOnlineJitSetCreateSeeds(ctx, 3u, kKnown10MSeeds, 5u);
-  }
 
   PH_ONLINE_JIT_TABLE_METRICS last_metrics = {};
   last_metrics.SizeOfStruct = sizeof(last_metrics);
@@ -524,17 +510,10 @@ const CompiledTableEntry *GetOrBuildCompiledTable32Ex(
     if (extra_create_flags == 0u) {
       solve_concurrency = 1u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 1u);
-      if (hash_fn == PhOnlineJitHashMulshrolate4RX) {
-        PhOnlineJitSetCreateSeeds(entry->ctx, 3u, kKnown10MSeeds, 5u);
-      }
     } else if ((extra_create_flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) !=
                0u) {
       solve_concurrency = 1u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 1u);
-      if (hash_fn == PhOnlineJitHashMulshrolate4RX) {
-        PhOnlineJitSetCreateSeeds(
-            entry->ctx, 11u, kKnown10MFastRangeSeeds, 5u);
-      }
     } else {
       solve_concurrency = 0u;
       PhOnlineJitSetMaxConcurrency(entry->ctx, 0u);
@@ -1005,9 +984,9 @@ void RegisterAllPerfectHashBenchmarks() {
   }
 
   // Large-scale single-thread & multi-thread construction (1M & 10M keys)
-  benchmark::RegisterBenchmark("BM_Solve_ST/MS4RX/Uniform32/1000000",
+  benchmark::RegisterBenchmark("BM_Solve_ST/XSMRX/Uniform32/1000000",
                                &BM_Solve32,
-                               PhOnlineJitHashMulshrolate4RX,
+                               PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
                                1u)
       ->Arg(1000000)
@@ -1015,9 +994,9 @@ void RegisterAllPerfectHashBenchmarks() {
       ->UseRealTime()
       ->Iterations(2);
 
-  benchmark::RegisterBenchmark("BM_Solve_ST/MS4RX_KnownSeed/Uniform32/10000000",
+  benchmark::RegisterBenchmark("BM_Solve_ST/XSMRX/Uniform32/10000000",
                                &BM_Solve32,
-                               PhOnlineJitHashMulshrolate4RX,
+                               PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
                                1u)
       ->Arg(10000000)
@@ -1028,10 +1007,12 @@ void RegisterAllPerfectHashBenchmarks() {
   for (int64_t n :
        {int64_t{1000}, int64_t{31016}, int64_t{32769}, int64_t{100000},
         int64_t{1000000}}) {
+    const std::string tag = n >= 1000000 ? "XSMRX" : "MS4RX";
     auto *mt_bench = benchmark::RegisterBenchmark(
-        ("BM_Solve_MT/MS4RX/Uniform32/" + std::to_string(n)).c_str(),
+        ("BM_Solve_MT/" + tag + "/Uniform32/" + std::to_string(n)).c_str(),
         &BM_Solve32,
-        PhOnlineJitHashMulshrolate4RX,
+        n >= 1000000 ? PhOnlineJitHashXorShiftMultiplyRX
+                     : PhOnlineJitHashMulshrolate4RX,
         KeyDistribution::Uniform32,
         0u)
         ->Arg(n)
@@ -1168,7 +1149,7 @@ void RegisterAllPerfectHashBenchmarks() {
 
   // 2. Lookup benchmarks across all roadmap sizes (1K -> 10M) including DRAM-resident 1M/10M
   // Use MultiplyShiftR up to 100K (where RawDog currently has both AVX2 and AVX-512)
-  // and MultiplyShiftRX across 1K -> 10M (where exact HashShift scales cleanly to 10M+ keys!).
+  // and XorShiftMultiplyRX for the larger fixed-size tables.
   const std::vector<int64_t> lookup_sizes = {
       1000, 31016, 32769, 65535, 65537, 100000, 1000000, 10000000};
 
@@ -1178,8 +1159,8 @@ void RegisterAllPerfectHashBenchmarks() {
                      : KeyDistribution::Uniform32;
     const PH_ONLINE_JIT_HASH_FUNCTION hfn =
         (n <= 100000) ? PhOnlineJitHashMultiplyShiftR
-                      : PhOnlineJitHashMulshrolate4RX;
-    const std::string htag = (n <= 100000) ? "/MSR/" : "/MS4RX/";
+                      : PhOnlineJitHashXorShiftMultiplyRX;
+    const std::string htag = (n <= 100000) ? "/MSR/" : "/XSMRX/";
     const std::string suffix = htag + std::to_string(n);
 
     benchmark::RegisterBenchmark(
@@ -1288,9 +1269,9 @@ void RegisterAllPerfectHashBenchmarks() {
         ->UseRealTime();
   }
 
-  benchmark::RegisterBenchmark("BM_Solve_Bipartite_MT/MS4RX/Uniform32/1000000",
+  benchmark::RegisterBenchmark("BM_Solve_Bipartite_MT/XSMRX/Uniform32/1000000",
                                &BM_Solve32_Mode,
-                               PhOnlineJitHashMulshrolate4RX,
+                               PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
                                static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
                                16u)
@@ -1299,9 +1280,9 @@ void RegisterAllPerfectHashBenchmarks() {
       ->UseRealTime()
       ->Iterations(2);
 
-  benchmark::RegisterBenchmark("BM_Solve_FastRange_MT/MS4RX/Uniform32/1000000",
+  benchmark::RegisterBenchmark("BM_Solve_FastRange_MT/XSMRX/Uniform32/1000000",
                                &BM_Solve32_Mode,
-                               PhOnlineJitHashMulshrolate4RX,
+                               PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
                                static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
                                16u)
@@ -1346,16 +1327,16 @@ void RegisterAllPerfectHashBenchmarks() {
                      : KeyDistribution::Uniform32;
     const PH_ONLINE_JIT_HASH_FUNCTION hfn =
         (n <= 100000) ? PhOnlineJitHashMultiplyShiftR
-                      : PhOnlineJitHashMulshrolate4RX;
-    const std::string htag = (n <= 100000) ? "/MSR/" : "/MS4RX/";
+                      : PhOnlineJitHashXorShiftMultiplyRX;
+    const std::string htag = (n <= 100000) ? "/MSR/" : "/XSMRX/";
     const std::string suffix = htag + std::to_string(n);
 
     const PH_ONLINE_JIT_HASH_FUNCTION fr_hfn =
         (n <= 100000 && dist != KeyDistribution::HologramWorld)
             ? PhOnlineJitHashMultiplyShiftR
-            : PhOnlineJitHashMulshrolate4RX;
+            : PhOnlineJitHashXorShiftMultiplyRX;
     const std::string fr_htag =
-        (fr_hfn == PhOnlineJitHashMultiplyShiftR) ? "/MSR/" : "/MS4RX/";
+        (fr_hfn == PhOnlineJitHashMultiplyShiftR) ? "/MSR/" : "/XSMRX/";
     const std::string fr_suffix = fr_htag + std::to_string(n);
 
     benchmark::RegisterBenchmark(
@@ -1372,10 +1353,10 @@ void RegisterAllPerfectHashBenchmarks() {
 
     if (fr_hfn != PhOnlineJitHashMultiplyShiftR) {
       benchmark::RegisterBenchmark(
-          ("BM_Lookup_FastRange_RawDog_Avx512_Batch/XSMRX/" + std::to_string(n))
+          ("BM_Lookup_FastRange_RawDog_Avx512_Batch/MXSMRX/" + std::to_string(n))
               .c_str(),
           &BM_Lookup32_Mode_Batch,
-          PhOnlineJitHashXorShiftMultiplyRX,
+          PhOnlineJitHashMultiplyXorShiftMultiplyRX,
           dist,
           static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
           false,

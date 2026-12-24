@@ -286,16 +286,13 @@ PerfectHashContextResetBestGraph(
 
 Routine Description:
 
-    Discard results belonging to the previous geometry.  A user can
-    request a resize after a promotion.  The coordinator drains workers
-    before reusing the winner as an ordinary graph in the new search.
+    Discard results belonging to the previous solve.
 
 --*/
 {
     _Benign_race_begin_
     Context->State.FixedAttemptsReached = FALSE;
     Context->State.MaxAttemptsReached = FALSE;
-    Context->State.UserRequestedResize = FALSE;
     Context->State.BestCoverageTargetValueFound = FALSE;
     Context->State.RankingStopped = FALSE;
     Context->MostRecentSolvedAttempt = 0;
@@ -344,18 +341,15 @@ PerfectHashContextBudgetComplete(
     //
     // The caller excludes the last timed completion. Reservations
     // alone are insufficient. Count only draws accepted by GraphSolve.
-    // An unsolved resize still has priority over an equal attempt limit.
     //
 
-    Limit = (Context->FixedAttempts ?
-             Context->FixedAttempts : Context->MaxAttempts);
+    Limit = PhGraphAttemptLimit(Context);
     Attempts = PhLoadSolverCounter(&Context->Attempts);
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
     Failed = PhLoadSolverCounter(&Context->FailedAttempts);
     return (Limit && Attempts == Limit &&
             (Attempts - Failed == Finished ||
-             PhLoadSolverCounter(&Context->TimedCompletions) == Limit) &&
-            (Finished || Attempts != Context->ResizeTableThreshold));
+             PhLoadSolverCounter(&Context->TimedCompletions) == Limit));
 }
 
 VOID
@@ -417,20 +411,12 @@ Routine Description:
 
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
 
-    //
-    // A resize ends only this generation. The timer remains live
-    // through the drain, including at the last allowed resize.
-    //
-
     LastCallback = (RequestStop && !Expired &&
                     !InterlockedCompareExchange(&Context->RemainingSolverLoops,
                                                 0,
                                                 0));
     if ((Expired || (RequestStop && Context->SolveDeadlineMilliseconds)) &&
-        GraphRetainsCpuWinner(Context) &&
-        !Context->State.UserRequestedResize &&
-        WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) ==
-            WAIT_TIMEOUT) {
+        GraphRetainsCpuWinner(Context)) {
         BOOLEAN Complete;
         BOOLEAN LateTimeout;
         BOOLEAN SolutionLimitReached;
@@ -475,7 +461,7 @@ Routine Description:
         //
         // On failure Chm01 checks the clock again after the workers
         // drain. Retire the deadline only for a completed, unsolved
-        // budget. A pending resize still needs the original deadline.
+        // budget.
         //
 
         if (LastCallback && Complete && !Context->FinishedCount) {
@@ -499,7 +485,7 @@ Routine Description:
             if (!Context->State.RankingStopped && !SolutionLimitReached) {
                 if (Context->FixedAttempts) {
                     Context->State.FixedAttemptsReached = TRUE;
-                } else {
+                } else if (Context->MaxAttempts) {
                     Context->State.MaxAttemptsReached = TRUE;
                 }
             }
@@ -530,20 +516,6 @@ Routine Description:
     }
     LeaveCriticalSection(&Context->SolveLimitCriticalSection);
 
-    //
-    // Both Windows coordinators call here after waking and before
-    // checking for a resize.  Success may have woken them between
-    // the console publishing its request and signaling the event.
-    // Repeat the signal even on a repeated stop.  The manual-reset
-    // event stays set until the coordinator drains the callbacks.
-    //
-
-    if (RequestStop && Context->State.UserRequestedResize &&
-        Context->TryLargerTableSizeEvent &&
-        !SetEvent(Context->TryLargerTableSizeEvent)) {
-        SYS_ERROR(SetEvent);
-        PH_RAISE(PH_E_SYSTEM_CALL_FAILED);
-    }
     return TRUE;
 }
 
@@ -605,28 +577,9 @@ Routine Description:
     Context->SolveElapsedCycles.QuadPart = 0;
 
     if (Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
-        PPERFECT_HASH_TABLE Table;
-
-        Table = Context->Table;
-        if (Context->NumberOfTableResizeEvents) {
-
-            //
-            // A completion callback may have copied coverage during a
-            // manual resize.  The table allocates the larger 16-bit
-            // structure for either width.
-            //
-
-            if (Context->FinishedCount && Table && Table->Coverage16) {
-                Table->State.CoverageUsesAssigned16 = FALSE;
-                ZeroStructPointerInline(Table->Coverage16);
-            }
-            PerfectHashContextResetBestGraph(Context);
-        }
         _Benign_race_begin_
         Context->AttemptCursor = Context->Attempts;
         Context->TimedCompletions = 0;
-        Context->RemainingBestGraphWorkers = Context->RemainingSolverLoops;
-        Context->WaitingBestGraphWorkers = 0;
         _Benign_race_end_
     }
 
@@ -1687,15 +1640,10 @@ Return Value:
     Context->MinAttempts = 0;
     Context->MaxAttempts = 0;
     Context->BestGraphAttemptLimit = 0;
-    Context->ResizeLimit = 0;
-    Context->InitialTableSize = 0;
     Context->StartMilliseconds = 0;
-    Context->ResizeTableThreshold = 0;
+    Context->MaxSolveAttempts = 0;
     Context->TargetNumberOfSolutions = 0;
     Context->HighestDeletedEdgesCount = 0;
-    Context->NumberOfTableResizeEvents = 0;
-    Context->TotalNumberOfAttemptsWithSmallerTableSizes = 0;
-    Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes = 0;
 
     Context->SolveStartCycles.QuadPart = 0;
     Context->SolveStartCounter.QuadPart = 0;

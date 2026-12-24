@@ -12,7 +12,7 @@
 #include <fstream>
 #include <random>
 
-extern "C" ULONG TestResizeTableThreshold(PPERFECT_HASH_CONTEXT Context);
+extern "C" ULONG TestMaxSolveAttempts(PPERFECT_HASH_CONTEXT Context);
 extern "C" BOOLEAN TestTableUsesDefaultValues(PPERFECT_HASH_TABLE Table);
 extern "C" ULONGLONG TestReserveProjectedAttempt(
     PPERFECT_HASH_CONTEXT Context, ULONG Threshold, ULONG Fixed,
@@ -245,7 +245,7 @@ protected:
       args.push_back(SeedByteWeights(weightedByte));
     }
     ASSERT_EQ(S_OK, RunTableCreate(args));
-    EXPECT_EQ(expected, TestResizeTableThreshold(context_));
+    EXPECT_EQ(expected, TestMaxSolveAttempts(context_));
   }
 
   void CheckFastRangeThreshold(const char *Hash, const std::string &Option,
@@ -271,7 +271,7 @@ protected:
         "--DisableCsvOutputFile", "--UseFastRange", "--FindBestGraph",
         "--BestCoverageAttempts=1",
         "--BestCoverageType=HighestNumberOfEmptyCacheLines", Option}));
-    EXPECT_EQ(Expected, TestResizeTableThreshold(context_));
+    EXPECT_EQ(Expected, TestMaxSolveAttempts(context_));
   }
 
   // A run writes its .csv report to the output directory, --NoFileIo or not.
@@ -332,22 +332,18 @@ TEST_F(PerfectHashArgvTests, InvalidNumArgs) {
   EXPECT_EQ(PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS, RunTableCreate(args));
 }
 
-TEST_F(PerfectHashArgvTests, WideProjectedResizeReservation) {
-  // Leave both admitted workers in flight. The next peer must retire
-  // without consuming an ID or stopping the solve. If one graph wins,
-  // the last attempt is still available for the fixed-budget search.
+TEST_F(PerfectHashArgvTests, WideProjectedFixedReservation) {
+  // A fixed budget is independent of first-winner admission.
   auto reserve = [&](ULONG finished) {
     return TestReserveProjectedAttempt(context_, 2, 3, 0, finished);
   };
   ASSERT_EQ(reserve(0), 1u);
   ASSERT_EQ(reserve(0), 2u);
-  EXPECT_EQ(reserve(0), 0u);
-  EXPECT_EQ(reserve(1), 3u);
+  EXPECT_EQ(reserve(0), 3u);
   EXPECT_EQ(reserve(1), 0u);
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedMaximumReservation) {
-  // The maximum comes first. No later worker may signal a resize.
   auto reserve = [&] {
     return TestReserveProjectedAttempt(context_, 2, 0, 1, 0);
   };
@@ -594,12 +590,6 @@ TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
   retryDirectory_ = Root;
   const auto RetryFile = Root / "Retry.txt";
   std::ofstream(RetryFile) << "1\n3\n5\n7\n";
-#ifndef PH_WINDOWS
-  // A writable sidecar cannot be opened here. The missing destination
-  // must be reported before attempting to access the size cache.
-  ASSERT_TRUE(std::filesystem::create_directory(
-      RetryFile.string() + ":Chm01_MultiplyShiftR_And.TableSize"));
-#endif
   ASSERT_NO_FATAL_FAILURE(OpenRetryTable(RetryFile));
   ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
   auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
@@ -864,6 +854,28 @@ TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWeightWithRotations) {
   CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(1), ~0u);
 }
 
+TEST_F(PerfectHashArgvTests, RejectRetiredFlags) {
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.Reserved = 1;
+  EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
+  Flags.Reserved = 2;
+  EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
+}
+
+TEST_F(PerfectHashArgvTests, StableParameterIds) {
+  EXPECT_EQ(TableCreateParameterFixedAttemptsId, 6);
+  EXPECT_EQ(TableCreateParameterFunctionHookCallbackDllPathId, 28);
+  EXPECT_EQ(TableCreateParameterBestGraphShortlistCountId, 53);
+  for (int Id : {1, 2, 3, 27}) {
+    EXPECT_FALSE(IsValidPerfectHashTableCreateParameterId(
+        static_cast<PERFECT_HASH_TABLE_CREATE_PARAMETER_ID>(Id)));
+  }
+  EXPECT_TRUE(IsValidPerfectHashTableCreateParameterId(
+      TableCreateParameterMaxSolveAttemptsId));
+  EXPECT_TRUE(IsValidPerfectHashTableCreateParameterId(
+      TableCreateParameterTableElementsId));
+}
+
 TEST_F(PerfectHashArgvTests, FastRangeWeightedRotation) {
   CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(2), 4096u);
 }
@@ -894,27 +906,26 @@ TEST_F(PerfectHashArgvTests, RejectedValueSizeRetryUsesDefault) {
   EXPECT_TRUE(TestTableUsesDefaultValues(retryTable_));
 }
 
-TEST_F(PerfectHashArgvTests, WideProjectedResizeRetry) {
+TEST_F(PerfectHashArgvTests, WideProjectedFixedSizeRetry) {
   ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
   auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
   PERFECT_HASH_TABLE_CREATE_FLAGS flags = {};
   flags.NoFileIo = TRUE;
   flags.Quiet = TRUE;
-  PERFECT_HASH_TABLE_CREATE_PARAMETER resize = {};
-  resize.Id = TableCreateParameterInitialNumberOfTableResizesId;
-  resize.AsULong = 28;  // 16 vertices doubled 28 times overflows ULONG.
+  PERFECT_HASH_TABLE_CREATE_PARAMETER size = {};
+  size.Id = TableCreateParameterTableElementsId;
+  size.AsULongLong = 1ULL << 32;
   PERFECT_HASH_TABLE_CREATE_PARAMETERS parameters = {};
   parameters.SizeOfStruct = sizeof(parameters);
   parameters.NumberOfElements = 1;
-  parameters.Params = &resize;
+  parameters.Params = &size;
   auto create = [&](PPERFECT_HASH_TABLE_CREATE_PARAMETERS params) {
     return table->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
                          PerfectHashHashMultiplyShiftRXFunctionId,
                          PerfectHashAndMaskFunctionId, retryKeys_, &flags,
                          params);
   };
-  ASSERT_EQ(PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE,
-            create(&parameters));
+  ASSERT_EQ(E_INVALIDARG, create(&parameters));
   EXPECT_EQ(S_OK, create(nullptr));
 }
 
@@ -1048,7 +1059,7 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
       L"--CuRngSubsequence=18446744073709551612",
       L"--RngOffset=0xFFFFFFFFFFFFFFFF",
       L"--CuRngOffset=18446744073709551615", L"--CuAttemptShard=3,8",
-      L"--AttemptsBeforeTableResize=4294967295"};
+      L"--MaxSolveAttempts=4294967295"};
   std::vector<PWSTR> argv;
   for (auto &arg : args) {
     argv.push_back(arg.data());
@@ -1084,7 +1095,7 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
       EXPECT_EQ(TableCreateParameterCuAttemptShardId, params.Params[6].Id);
       EXPECT_EQ(3u, params.Params[6].AsCuAttemptShard[0]);
       EXPECT_EQ(8u, params.Params[6].AsCuAttemptShard[1]);
-      EXPECT_EQ(TableCreateParameterAttemptsBeforeTableResizeId,
+      EXPECT_EQ(TableCreateParameterMaxSolveAttemptsId,
                 params.Params[7].Id);
       EXPECT_EQ(0xFFFFFFFFu, params.Params[7].AsULong);
     }
@@ -1349,7 +1360,7 @@ void PerfectHashArgvTests::CheckLoadMasks(TableShape Shape) {
     Args.emplace_back("--DoNotTryUseHash16Impl");
     if (Shape == TableShape::Clamped) {
       Args.emplace_back("--ClampNumberOfEdges");
-      Args.emplace_back("--InitialNumberOfTableResizes=1");
+      Args.emplace_back("--TableElements=32");
     }
   } else if (Shape == TableShape::Bipartite) {
     // A pinned shift of 30 is safe for an eight-vertex bank (minimum 29).
@@ -1360,7 +1371,6 @@ void PerfectHashArgvTests::CheckLoadMasks(TableShape Shape) {
   } else {
     Args.emplace_back("--FastRangeBank1Elements=16385");
     Args.emplace_back("--FastRangeBank2Elements=49001");
-    Args.emplace_back("--InitialNumberOfTableResizes=1");
   }
   ASSERT_EQ(S_OK, RunTableCreate(Args));
   std::filesystem::path TablePath;
@@ -1442,12 +1452,11 @@ void PerfectHashArgvTests::CheckLoadMasks(TableShape Shape) {
       EXPECT_TRUE(Info.good());
       return Word;
     };
-    // Initial banks round to 17440 and 49024 elements. Growth and skew
-    // must preserve the split even when the solver needs 32-bit vertices.
+    // Bank alignment and skew require 32-bit vertices for this small set.
     const ULONG First = Read(Bank1Offset);
     const ULONG Second = Read(HashMaskOffset);
-    ASSERT_EQ(First, 23584u);
-    ASSERT_EQ(Second, 61312u);
+    ASSERT_EQ(First, 17440u);
+    ASSERT_EQ(Second, 49024u);
     ASSERT_EQ(Read(HashSizeOffset), First + Second);
     ASSERT_EQ(std::filesystem::file_size(TablePath), 2ULL * (First + Second));
     ASSERT_EQ(Read(FlagsOffset) & 63u, 63u);
@@ -1515,7 +1524,7 @@ TEST_F(PerfectHashArgvTests, LoadRejectsRetiredMaskAndAcceptsRestoredAnd) {
   CheckLoadMasks(TableShape::Classic);
 }
 
-TEST_F(PerfectHashArgvTests, LoadAcceptsClampedEdgesAfterResize) {
+TEST_F(PerfectHashArgvTests, LoadAcceptsClampedEdgesAtFixedSize) {
   CheckLoadMasks(TableShape::Clamped);
 }
 
@@ -1527,7 +1536,7 @@ TEST_F(PerfectHashArgvTests, LoadRejectsInvalidFastRangeMasks) {
   CheckLoadMasks(TableShape::FastRange);
 }
 
-TEST_F(PerfectHashArgvTests, LoadAsymmetricFastRangeAfterResize) {
+TEST_F(PerfectHashArgvTests, LoadAsymmetricFastRangeAtFixedSize) {
   CheckLoadMasks(TableShape::Asymmetric);
 }
 
@@ -1699,7 +1708,7 @@ TEST_F(PerfectHashArgvTests, RejectsInvalidShardBudgets) {
     EXPECT_EQ(E_INVALIDARG, RunTableCreate({
         "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
         "1", "--CuAttemptShard=0,8",
-        std::string("--AttemptsBeforeTableResize=") + value})) << value;
+        std::string("--MaxSolveAttempts=") + value})) << value;
   }
 }
 
@@ -1719,6 +1728,17 @@ TEST_F(PerfectHashArgvTests, InvalidCuAttemptShard) {
     EXPECT_EQ(E_INVALIDARG, RunTableCreate({
         "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
         "1", std::string("--CuAttemptShard=") + value})) << value;
+  }
+}
+
+TEST_F(PerfectHashArgvTests, RejectReservedParameterNames) {
+  for (const char *Name : {"Reserved1", "Reserved2", "Reserved3", "Reserved27"}) {
+    const std::string Flag = std::string("--") + Name;
+    for (const auto &Argument : {Flag, Flag + "=1"}) {
+      EXPECT_EQ(PH_E_INVALID_COMMANDLINE_ARG, RunTableCreate({
+          "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR",
+          "And", "1", Argument})) << Argument;
+    }
   }
 }
 
@@ -2717,7 +2737,7 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       S_OK,
       runCreate({"PerfectHashCreate", msbKeysPath.string(), msbOut.string(),
                  "Chm01", "MultiplyShiftRX", "And", "1", "--Silent",
-                 "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
                  "--Rng=Philox43210", "--RngSeed=0x20261212"}));
   {
@@ -2748,7 +2768,7 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       S_OK,
       runCreate({"PerfectHashCreate", msbKeysPath.string(),
                  msbPartial1.string(), "Chm01", "MultiplyShiftRX", "And", "1",
-                 "--Silent", "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--Silent", "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
                  "--Seeds=0,1", "--Rng=Philox43210",
                  "--RngSeed=0x20261212"}));
@@ -2773,7 +2793,7 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       S_OK,
       runCreate({"PerfectHashCreate", msbKeysPath.string(),
                  msbPartial2.string(), "Chm01", "MultiplyShiftR", "And", "1",
-                 "--Silent", "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--Silent", "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
                  "--Seeds=0,0,0x1c1c", "--Rng=Philox43210",
                  "--RngSeed=0x20261212"}));
@@ -2781,7 +2801,7 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       S_OK,
       runCreate({"PerfectHashCreate", msbKeysPath.string(),
                  msbPartial3.string(), "Chm01", "Mulshrolate2RX", "And", "1",
-                 "--Silent", "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--Silent", "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
                  "--Seeds=0,0,0x010100",
                  "--Rng=Philox43210", "--RngSeed=0x20261212"}));
@@ -2793,7 +2813,7 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       S_OK,
       runCreate({"PerfectHashCreate", msbKeysPath.string(), maskOut.string(),
                  "Chm01", "MultiplyShiftR", "And", "1", "--Silent",
-                 "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=64",
                  "--Rng=Philox43210", "--RngSeed=0x20261212",
                  "--Seed3Byte1MaskCounts=0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,"
@@ -2850,7 +2870,7 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
 
   // Eight high-nibble multiples of 2^28 have no Classic Mulshrolate2RX
   // solution at V = 16 when both rotation counts are forced nonzero; verify
-  // the post-64-attempt 1-in-4 raw RNG fallback solves without resizing.
+  // the post-64-attempt 1-in-4 raw RNG fallback solves.
   const auto highNibKeysPath = keysDir / "HighNibble8.keys";
   {
     const std::vector<ULONG> highNibKeys = {
@@ -2867,7 +2887,7 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
       S_OK,
       runCreate({"PerfectHashCreate", highNibKeysPath.string(),
                  highNibOut.string(), "Chm01", "Mulshrolate2RX", "And", "1",
-                 "--Silent", "--NoFileIo", "--MaxNumberOfTableResizes=0",
+                 "--Silent", "--NoFileIo",
                  "--TargetNumberOfSolutions=1", "--MaxAttempts=2048",
                  "--Rng=Philox43210", "--RngSeed=0x2019090319811025"}));
   {

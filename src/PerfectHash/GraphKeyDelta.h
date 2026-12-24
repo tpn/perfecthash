@@ -42,7 +42,7 @@ GraphInitializeKeyDeltas(
 
     //
     // The coordinator clears Info before each sizing pass. Share the same
-    // four most frequent nonzero deltas across all workers and resizes.
+    // four most frequent nonzero deltas across all workers.
     //
 
     Context = Table->Context;
@@ -56,14 +56,6 @@ GraphInitializeKeyDeltas(
              BestCoverageTypeLowestWindowedEndpointCacheLinesId &&
          Context->BestCoverageType !=
              BestCoverageTypeLowestWindowedEndpointPagesId)) {
-        return S_OK;
-    }
-
-    if (Info->PrevInfo) {
-        for (Index = 0; Index < 4; Index++) {
-            Info->KeyDeltas[Index] = Info->PrevInfo->KeyDeltas[Index];
-            Info->KeyDeltaCounts[Index] = Info->PrevInfo->KeyDeltaCounts[Index];
-        }
         return S_OK;
     }
 

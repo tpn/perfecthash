@@ -122,23 +122,7 @@ typedef union _VERTEX3 {
 // vertices.  Thus, the assigned array will feature 8192 elements of the given
 // underlying type (currently an unsigned 32-bit integer; ULONG).
 //
-// If, after a certain number of attempts, no graph solution has been found,
-// the edges and vertices (and thus, assigned array) get doubled, and more
-// attempts are made.  This is referred to as a table resize event.
-//
-// Poorly performing hash functions will often require numerous table resize
-// events before finding a solution.  On the opposite side of the spectrum,
-// good hash functions will often require no table resize events.  (Legacy
-// multi-round byte-mixing hashes rarely needed resizes*, however their lookup
-// latency was far greater than that of our symmetric "multiply-shift"-derived
-// routines.)
-//
-// [*]: This was written well before we found a swath of much faster routines
-//      (i.e., MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX,
-//      XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX) that solve tightly
-//      packed tables with ultra-low lookup latency.  Table resizes remain a
-//      useful tool to immediately improve the solving rate for a given hash
-//      function by orders of magnitude when needed.
+// All attempts in a solve use the same graph dimensions.
 //
 // Typically, the more complex the hash function, the better it performs, and
 // vice versa.  Complexity in this case usually correlates directly to the
@@ -867,7 +851,7 @@ typedef const ASSIGNED16_MEMORY_COVERAGE *PCASSIGNED16_MEMORY_COVERAGE;
 //
 // Additionally, both structs share an enclosing union on GRAPH; verify that all
 // total-count and dynamic-buffer pointer fields share identical byte offsets so
-// resize, device reset, and rundown paths operate safely across either variant.
+// graph reuse, device reset, and rundown paths operate safely across either variant.
 //
 
 C_ASSERT(sizeof(ASSIGNED16_MEMORY_COVERAGE) >=
@@ -1207,7 +1191,7 @@ typedef struct _GRAPH_DIMENSIONS {
 
     //
     // Number of vertices in the graph.  This will vary based on the masking
-    // type.  It is doubled every time a graph resize event is encountered.
+    // type and remains fixed for the entire solve.
     //
 
     ULONG NumberOfVertices;
@@ -1328,14 +1312,10 @@ typedef struct _GRAPH_INFO {
     struct _PERFECT_HASH_CONTEXT *Context;
 
     //
-    // Pointer to the previous Info, if applicable.
+    // Keep the array size offsets used by the V3 CUDA entry points.
     //
 
-    struct _GRAPH_INFO *PrevInfo;
-
-    //
-    // Array sizes.
-    //
+    PVOID ReservedForCudaLayout;
 
     ULONGLONG EdgesSizeInBytes;
     ULONGLONG NextSizeInBytes;

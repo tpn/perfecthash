@@ -1711,17 +1711,13 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     Params[0].AsBestCoverageType = BestCoverageTypeHighestGpuSectorScoreId;
 
     //
-    // A shard on this same context must ignore a prior coverage target
-    // and initial resize, but still reject an explicit initial resize.
+    // A shard on this same context must ignore a prior coverage target.
     //
 
     ValKeys.NumberOfKeys.QuadPart = 1024;
-    Params[2].Id = TableCreateParameterInitialNumberOfTableResizesId;
-    Params[2].AsULong = 1;
-    CreateParams.NumberOfElements = 3;
+    CreateParams.NumberOfElements = 2;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
-    if (FAILED(Result) || !ValContext.State.HasBestCoverageTargetValue ||
-        !ValContext.InitialResizes) {
+    if (FAILED(Result) || !ValContext.State.HasBestCoverageTargetValue) {
         return 66;
     }
 
@@ -1737,12 +1733,13 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
     Params[0].AsCuAttemptShard[1] = 8;
     Params[1].Id = TableCreateParameterCuConcurrencyId;
     Params[1].AsULong = 1;
-    Params[2].Id = TableCreateParameterMaxNumberOfTableResizesId;
-    Params[3].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[2].Id = TableCreateParameterTableElementsId;
+    Params[2].AsULongLong = 4096;
+    Params[3].Id = TableCreateParameterMaxSolveAttemptsId;
     Params[3].AsULong = 9;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
     if (FAILED(Result) || ValContext.State.HasBestCoverageTargetValue ||
-        ValContext.InitialResizes) {
+        ValContext.MaxSolveAttempts != 9) {
         return 67;
     }
 
@@ -1790,45 +1787,29 @@ TestScoreTargetBackwardsCompatAndDoubleFormat(
 
     CreateParams.Params = Params;
     CreateParams.NumberOfElements = 5;
-    Params[4].Id = TableCreateParameterAutoResizeWhenKeysToEdgesRatioExceedsId;
-    Params[4].AsDouble = 0.5;
+    Params[4].Id = TableCreateParameterFixedAttemptsId;
+    Params[4].AsULong = 1;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
     if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS) {
         return 71;
     }
 
-    CreateParams.NumberOfElements = 4;
-    Result = PerfectHashTableValidateCreateParameters(&ValTable);
-    if (FAILED(Result) || ValTable.State.AutoResize ||
-        ValTable.AutoResizeWhenKeysToEdgesRatioExceeds != 0.0) {
-        return 72;
-    }
-
-    CreateParams.NumberOfElements = 5;
-    Params[4].Id = TableCreateParameterInitialNumberOfTableResizesId;
-    Params[4].AsULong = 1;
+    Params[4].Id = TableCreateParameterMaxAttemptsId;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
     if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS) {
         return 68;
     }
 
-    //
-    // Put the shard last and allow one resize. The rejected request
-    // must not resize an ordinary retry that omits the initial resize.
-    //
-
-    Params[5] = Params[0];
-    Params[2].AsULong = 1;
-    CreateParams.Params = &Params[1];
+    Params[4].Id = TableCreateParameterMinAttemptsId;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
     if (Result != PH_E_INVALID_TABLE_CREATE_PARAMETERS) {
         return 74;
     }
 
-    Params[2].AsULong = 0;
-    CreateParams.NumberOfElements = 3;
+    CreateParams.NumberOfElements = 4;
     Result = PerfectHashTableValidateCreateParameters(&ValTable);
-    if (FAILED(Result) || ValContext.InitialResizes) {
+    if (FAILED(Result) || !ValContext.State.FirstSolvedGraphWins ||
+        ValContext.MaxSolveAttempts != 9) {
         return 75;
     }
 
@@ -1886,8 +1867,9 @@ TestSeedMaskContextReuse(
     Create.Flags.HasSeedMaskCounts = TRUE;
     Params[1].Id = TableCreateParameterCuConcurrencyId;
     Params[1].AsULong = Context->MaximumConcurrency;
-    Params[2].Id = TableCreateParameterMaxNumberOfTableResizesId;
-    Params[3].Id = TableCreateParameterAttemptsBeforeTableResizeId;
+    Params[2].Id = TableCreateParameterTableElementsId;
+    Params[2].AsULongLong = 4096;
+    Params[3].Id = TableCreateParameterMaxSolveAttemptsId;
     Params[3].AsULong = 9;
     Params[4].Id = TableCreateParameterCuAttemptShardId;
     Params[4].AsCuAttemptShard[1] = 8;
@@ -2770,8 +2752,6 @@ main(
     {
         DOUBLE First;
         DOUBLE Second;
-        ULONG Bank1 = 0xffffff00u;
-        ULONG Bank2 = 128;
         ULONG Preset;
 
         for (Preset = FastRangePresetAuto;
@@ -2803,9 +2783,7 @@ main(
             return 106;
         }
         if (PhChm01SkewBank(8192, FALSE) != 8192 ||
-            PhChm01SkewBank(16384, TRUE) != 16384 ||
-            PhChm01GrowFastRangeBanks(&Bank1, &Bank2, FALSE, TRUE) ||
-            Bank1 != 0xffffff00u || Bank2 != 128) {
+            PhChm01SkewBank(16384, TRUE) != 16384) {
             return 104;
         }
     }

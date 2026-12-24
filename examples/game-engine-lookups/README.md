@@ -284,9 +284,8 @@ put bank two at a displacement of 33 × 64 bytes modulo 4096 relative
 to bank one. All layouts use the same GPU code with explicit offsets.
 
 - `-sized33` repeats the Chm01 pair with #192's skewed FastRange
-  dimensions. The cooker grows each bank by less than a page, writes
-  that vertex count into a private table-size stream and runs with
-  `--UsePreviousTableSize`. It verifies the resulting dimensions.
+  dimensions. The cooker passes the fixed vertex count via
+  `--TableElements` and verifies the resulting dimensions.
   The new range can change the winning seeds as well as the layout.
 - `-skew33` instead pads between banks after solving each default-size
   Chm01 and Chm02 graph. This keeps the hash range, seeds and assignments
@@ -329,9 +328,7 @@ The setup clock starts with sorted keys available on both host and
 device. It covers building and uploading method-specific data, plus
 the occupancy mask when used. Both CHM solvers charge for per-shard key
 files and solver processes, including startup, search, output and
-reading the generated tables. The attempt-sharded first Chm02 solve
-skips the size sidecar. The two `-sized33` controls keep their private
-size streams. Other solves create and remove one size file per shard.
+reading the generated tables.
 The solver runs with `--SkipTestAfterCreate` to exclude its separate CPU
 tests and microbenchmarks. The GPU client checks every build key outside
 the setup timer for each exact method.

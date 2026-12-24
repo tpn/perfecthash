@@ -9,7 +9,7 @@ The separate `sdk-d32` benchmark starts from raw keys and charges for both.
 ## Standalone build
 
 Use a little-endian 64-bit system with C++17. Install the PerfectHash
-online SDK from this checkout. It must provide hash ABI 2, CompactPilot
+online SDK from this checkout. It must provide hash ABI 3, CompactPilot
 descriptor export and `PerfectHashCudaDeviceView.cuh`. The Linux commands
 below start at the repository root. On Windows use x64 or ARM64, paths
 representable in the system code page and a matching SDK. Native tools

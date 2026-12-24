@@ -22,7 +22,6 @@ emit(std::ostream& out, const Keys& keys, const Keys& queries,
     check(PhOnlineJitSetFastRangeOptions(ctx, first, second, 0), "banks");
     const bool fast = first != 0;
     const auto flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
-        PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE |
         (wide ? PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 : 0u);
     PH_ONLINE_JIT_TABLE* t = nullptr;
     check(PhOnlineJitCreateTable64Ex(ctx, hash, keys.data(), keys.size(),

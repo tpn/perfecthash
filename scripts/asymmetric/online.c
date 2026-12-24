@@ -146,7 +146,6 @@ BenchLoad(
     }
     memcpy(Seeds, &Saved->Seed1, Saved->NumberOfSeeds * sizeof(ULONG));
     Result = PhOnlineJitSetCreateSeeds(Handle->Context,
-                                        (ULONG)Saved->NumberOfTableResizeEvents,
                                         Seeds,
                                         Saved->NumberOfSeeds);
     if (FAILED(Result)) {

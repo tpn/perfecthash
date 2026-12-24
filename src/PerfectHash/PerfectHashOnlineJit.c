@@ -62,7 +62,6 @@ typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |     \
     PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS | \
     PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |        \
-    PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE |   \
     PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |        \
     PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW  \
 )
@@ -176,23 +175,20 @@ PhResolveOnlineJitCreateFlags(
 }
 
 //
-// RNG, seed, literal seeds, one resize parameter, attempt budget, two
+// RNG, seed, literal seeds, attempt budget, two
 // CUDA options and either a preset or up to two FastRange ratios.
 //
 
-#define PH_ONLINE_JIT_MAX_CREATE_PARAMS 9
-#define PH_ONLINE_JIT_FIXED_SIZE_CPU_ATTEMPTS 4096u
+#define PH_ONLINE_JIT_MAX_CREATE_PARAMS 8
 
 static
 VOID
 PhPopulateOnlineJitCreateParameters(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ BOOLEAN CudaSolve,
-    _In_ BOOLEAN NoTableResize,
     _Out_writes_(PH_ONLINE_JIT_MAX_CREATE_PARAMS)
         PPERFECT_HASH_TABLE_CREATE_PARAMETER Params,
-    _Out_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams,
-    _Out_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS *CreateParamsPointer
+    _Out_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams
     )
 {
     ULONG ParamCount = 0;
@@ -219,29 +215,17 @@ PhPopulateOnlineJitCreateParameters(
         ParamCount++;
     }
 
-    if (CudaSolve || NoTableResize) {
-        Params[ParamCount].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-        Params[ParamCount].AsULong = CudaSolve ?
-            Context->AttemptsBeforeTableResize :
-            PH_ONLINE_JIT_FIXED_SIZE_CPU_ATTEMPTS;
-        ParamCount++;
-    }
+    Params[ParamCount].Id = TableCreateParameterMaxSolveAttemptsId;
+    Params[ParamCount].AsULong = (CudaSolve ?
+        Context->CudaMaxSolveAttempts :
+        (Context->MaxSolveAttempts ? Context->MaxSolveAttempts :
+         PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS));
+    ParamCount++;
 
     if (Context->HasDeterministicRngSeed != 0) {
         Params[ParamCount].Id = TableCreateParameterRngSeedId;
         Params[ParamCount].AsULongLong =
             (ULONGLONG)Context->DeterministicRngSeed;
-        ParamCount++;
-    }
-
-    if (NoTableResize) {
-        Params[ParamCount].Id = TableCreateParameterMaxNumberOfTableResizesId;
-        Params[ParamCount].AsULong = 0;
-        ParamCount++;
-    } else if (Context->InitialResizes > 0) {
-        Params[ParamCount].Id =
-            TableCreateParameterInitialNumberOfTableResizesId;
-        Params[ParamCount].AsULong = (ULONG)Context->InitialResizes;
         ParamCount++;
     }
 
@@ -270,19 +254,14 @@ PhPopulateOnlineJitCreateParameters(
         }
     }
 
-    if (ParamCount > 0) {
-        CreateParams->SizeOfStruct = sizeof(*CreateParams);
-        CreateParams->NumberOfElements = ParamCount;
-        CreateParams->Params = Params;
-        *CreateParamsPointer = CreateParams;
-    } else {
-        *CreateParamsPointer = NULL;
-    }
+    CreateParams->SizeOfStruct = sizeof(*CreateParams);
+    CreateParams->NumberOfElements = ParamCount;
+    CreateParams->Params = Params;
 }
 
 //
 // Reject impossible CHM sizes before reading or copying 128-bit keys.
-// Use the same parameter list, element width and growth policy that the
+// Use the same element width and bank alignment that the
 // solver will receive for the projected 32-bit keys.
 //
 
@@ -313,7 +292,6 @@ PhOnlineJitCheckProjectedSize(
 
     if (!CreateFlags.UseFastRange) {
         ULONG Edges = max(NumberOfKeys, 8u);
-        ULONG Remaining = Context->InitialResizes;
         ULONGLONG Vertices;
 
         Edges = (ULONG)Rtl->RoundUpPowerOfTwo32(Edges);
@@ -321,24 +299,14 @@ PhOnlineJitCheckProjectedSize(
         if (Vertices > UINT32_MAX) {
             return PH_E_TOO_MANY_VERTICES;
         }
-        while (Remaining--) {
-            Vertices <<= 1;
-            if (Vertices > UINT32_MAX) {
-                return PH_E_ONLINE_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-            }
-        }
         return S_OK;
     }
 
     {
         PERFECT_HASH_TABLE Table = { 0 };
-        PERFECT_HASH_KEYS Keys = { 0 };
         PERFECT_HASH_CONTEXT Solver = { 0 };
+        PERFECT_HASH_KEYS Keys = { 0 };
         PH_FAST_RANGE_OPTIONS DefaultBanks = { 0 };
-        PERFECT_HASH_TABLE_CREATE_PARAMETER
-            Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
-        PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
-        PPERFECT_HASH_TABLE_CREATE_PARAMETERS Pointer;
 
         Keys.NumberOfKeys.QuadPart = NumberOfKeys;
         Table.Keys = &Keys;
@@ -351,26 +319,6 @@ PhOnlineJitCheckProjectedSize(
         if (FAILED(Result)) {
             return Result;
         }
-
-        if (Context->InitialResizes) {
-            PhPopulateOnlineJitCreateParameters(Context,
-                                                FALSE,
-                                                FALSE,
-                                                Params,
-                                                &CreateParams,
-                                                &Pointer);
-            Table.TableCreateParameters = Pointer;
-            Result = PhChm01ResizeFastRangeBanks(&Table,
-                                                  Context->InitialResizes);
-            if (Result != S_OK) {
-                return PhNormalizeOnlineJitResult(Result);
-            }
-        }
-
-        //
-        // PrepareGraphInfoChm01 uses one edge per FastRange key. Initial
-        // resizes can bring an undersized pair above that edge count.
-        //
 
         if (Table.RequestedNumberOfTableElements.QuadPart <= NumberOfKeys) {
             return PH_E_NUM_VERTICES_LESS_THAN_OR_EQUAL_NUM_EDGES;
@@ -518,11 +466,6 @@ PhValidateOnlineJitCreate(
          (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
                     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
                     PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)))) {
-        return E_INVALIDARG;
-    }
-
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE) &&
-        Context->InitialResizes) {
         return E_INVALIDARG;
     }
 
@@ -2397,8 +2340,8 @@ PhOnlineJitOpen(
     Context->ClassFactory = ClassFactory;
     Context->Online = Online;
     Context->CuConcurrency = 1;
-    Context->AttemptsBeforeTableResize =
-        PH_ONLINE_JIT_CUDA_DEFAULT_ATTEMPTS_BEFORE_RESIZE;
+    Context->MaxSolveAttempts = PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS;
+    Context->CudaMaxSolveAttempts = PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS;
 
     *ContextPointer = Context;
     return S_OK;
@@ -2460,29 +2403,39 @@ PhOnlineJitSetMaxConcurrency(
 
 PH_ONLINE_JIT_API
 int32_t
+PhOnlineJitSetMaxSolveAttempts(
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ uint32_t MaxSolveAttempts
+    )
+{
+    if (!ARGUMENT_PRESENT(Context) || !MaxSolveAttempts) {
+        return E_INVALIDARG;
+    }
+
+    Context->MaxSolveAttempts = MaxSolveAttempts;
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
 PhOnlineJitSetCudaSolveOptions(
     _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ int32_t DeviceOrdinal,
     _In_ uint32_t CuConcurrency,
-    _In_ uint32_t AttemptsBeforeTableResize
+    _In_ uint32_t MaxSolveAttempts
     )
 {
-    //
-    // The online API caps GPU workers at 65535. A zero threshold would
-    // disable auto-resize and could leave an unsolvable graph retrying.
-    //
-
     if (!ARGUMENT_PRESENT(Context) ||
         DeviceOrdinal < 0 ||
         CuConcurrency == 0 ||
         CuConcurrency > UINT16_MAX ||
-        AttemptsBeforeTableResize == 0) {
+        MaxSolveAttempts == 0) {
         return E_INVALIDARG;
     }
 
     Context->CuDeviceOrdinal = (ULONG)DeviceOrdinal;
     Context->CuConcurrency = CuConcurrency;
-    Context->AttemptsBeforeTableResize = AttemptsBeforeTableResize;
+    Context->CudaMaxSolveAttempts = MaxSolveAttempts;
     return S_OK;
 }
 
@@ -2533,7 +2486,6 @@ PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitSetCreateSeeds(
     PH_ONLINE_JIT_CONTEXT *Context,
-    uint32_t InitialResizes,
     const uint32_t *Seeds,
     uint32_t SeedCount
     )
@@ -2548,7 +2500,6 @@ PhOnlineJitSetCreateSeeds(
         return E_INVALIDARG;
     }
 
-    Context->InitialResizes = InitialResizes;
     Context->SeedCount = SeedCount;
     memset(Context->Seeds, 0, sizeof(Context->Seeds));
     for (Index = 0; Index < SeedCount; ++Index) {
@@ -2633,12 +2584,10 @@ PhCreateOnlineJitTable(
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags = {0};
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags = {0};
     BOOLEAN CudaSolve;
-    BOOLEAN NoTableResize;
     ULONG MaximumConcurrency;
     PERFECT_HASH_ALGORITHM_ID AlgorithmId;
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
     PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
-    PPERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParamsPointer = NULL;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     PPERFECT_HASH_TABLE Table = NULL;
     PH_ONLINE_JIT_TABLE *Wrapper = NULL;
@@ -2705,7 +2654,6 @@ PhCreateOnlineJitTable(
         return Result;
     }
 
-    NoTableResize = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE) != 0);
     MaximumConcurrency = Context->MaxConcurrency;
     AlgorithmId = PerfectHashChm01AlgorithmId;
     CudaSolve = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) != 0);
@@ -2725,41 +2673,23 @@ PhCreateOnlineJitTable(
 
     PhPopulateOnlineJitCreateParameters(Context,
                                         CudaSolve,
-                                        NoTableResize,
                                         Params,
-                                        &CreateParams,
-                                        &CreateParamsPointer);
+                                        &CreateParams);
 
-    if (MaximumConcurrency == 0 && CreateParamsPointer == NULL) {
-        Result = Context->Online->Vtbl->CreateTableFromKeys(
-            Context->Online,
-            AlgorithmId,
-            HashFunctionId,
-            PerfectHashAndMaskFunctionId,
-            KeySizeInBytes,
-            (ULONGLONG)NumberOfKeys,
-            (PVOID)Keys,
-            &KeysLoadFlags,
-            &TableCreateFlags,
-            NULL,
-            &Table
-        );
-    } else {
-        Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
-            Context->Online,
-            AlgorithmId,
-            HashFunctionId,
-            PerfectHashAndMaskFunctionId,
-            KeySizeInBytes,
-            (ULONGLONG)NumberOfKeys,
-            (PVOID)Keys,
-            &KeysLoadFlags,
-            &TableCreateFlags,
-            CreateParamsPointer,
-            MaximumConcurrency,
-            &Table
-        );
-    }
+    Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
+        Context->Online,
+        AlgorithmId,
+        HashFunctionId,
+        PerfectHashAndMaskFunctionId,
+        KeySizeInBytes,
+        (ULONGLONG)NumberOfKeys,
+        (PVOID)Keys,
+        &KeysLoadFlags,
+        &TableCreateFlags,
+        &CreateParams,
+        MaximumConcurrency,
+        &Table
+    );
 
     if (Result != S_OK) {
         if (Table) {
@@ -3774,9 +3704,6 @@ PhOnlineGetRawTableMetrics(
     Metrics->NumberOfAttempts = Info->NumberOfAttempts;
     Metrics->NumberOfFailedAttempts = Info->NumberOfFailedAttempts;
     Metrics->NumberOfSolutionsFound = Info->NumberOfSolutionsFound;
-    Metrics->NumberOfTableResizeEvents = Info->NumberOfTableResizeEvents;
-    Metrics->TotalNumberOfAttemptsWithSmallerTableSizes =
-        Info->TotalNumberOfAttemptsWithSmallerTableSizes;
 
     return S_OK;
 }
@@ -3815,8 +3742,6 @@ PhOnlineJitGetTableMetrics(
         Metrics->NumberOfFailedAttempts =
             (Pilot->Attempts > 0ULL) ? (Pilot->Attempts - 1ULL) : 0ULL;
         Metrics->NumberOfSolutionsFound = 1ULL;
-        Metrics->NumberOfTableResizeEvents = 0ULL;
-        Metrics->TotalNumberOfAttemptsWithSmallerTableSizes = 0ULL;
         return S_OK;
     }
 

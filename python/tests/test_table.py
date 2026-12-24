@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 from array import array
 from pathlib import Path
 
@@ -16,7 +17,29 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_build_table_auto_selects_rawdog_jit() -> None:
+@pytest.fixture(scope="module")
+def expected_backend() -> TableBackend:
+    profile = os.environ.get("PERFECTHASH_BUILD_PROFILE")
+    if profile == "online-llvm-jit":
+        return TableBackend.LlvmJit
+    if not profile:
+        # A standalone pytest invocation may point at an installed SDK.
+        # Probe explicit RawDog support independently of auto-selection.
+        try:
+            with build_table(
+                [1, 3, 5, 7, 11, 13, 17, 19],
+                hash_function="MultiplyShiftR",
+                backend=TableBackend.RawdogJit,
+            ) as table:
+                assert table.backend == TableBackend.RawdogJit
+        except RuntimeError as exc:
+            if str(exc) != "PhOnlineJitCompileTableEx failed with HRESULT 0xE0040230":
+                raise
+            return TableBackend.LlvmJit
+    return TableBackend.RawdogJit
+
+
+def test_build_table_auto_selects_backend(expected_backend: TableBackend) -> None:
     keys = [1, 3, 5, 7, 11, 13, 17, 19]
 
     with build_table(
@@ -25,18 +48,20 @@ def test_build_table_auto_selects_rawdog_jit() -> None:
     ) as table:
         indexes = table.index_many(keys)
 
-    assert table.backend == TableBackend.RawdogJit
+    assert table.backend == expected_backend
     assert table.hash_function == GoodHashFunction.MultiplyShiftR
     assert table.key_count == len(keys)
     assert table.vector_width >= 1
     assert len(indexes) == len(set(indexes))
 
 
-def test_build_table_accepts_explicit_options_model() -> None:
+def test_build_table_accepts_explicit_options_model(
+    expected_backend: TableBackend,
+) -> None:
     keys = [37, 13, 1, 53, 7, 19, 41, 3]
     options = BuildTableOptions(
         hash_function=GoodHashFunction.MultiplyShiftR,
-        backend=TableBackend.RawdogJit,
+        backend=expected_backend,
     )
 
     with build_table(
@@ -45,7 +70,14 @@ def test_build_table_accepts_explicit_options_model() -> None:
         backend=options.backend,
         library_path=options.library_path,
     ) as table:
-        assert len(table.index_many(keys)) == len(keys)
+        assert table.backend == expected_backend
+        assert len(set(table.index_many(keys))) == len(keys)
+
+    if expected_backend == TableBackend.LlvmJit:
+        with pytest.raises(
+            RuntimeError, match=r"PhOnlineJitCompileTableEx.*0xE0040230"
+        ):
+            build_table(keys, backend=TableBackend.RawdogJit)
 
 
 def test_build_table_preserve_order_runtime_option() -> None:
@@ -251,7 +283,6 @@ def test_build_table_fast_range_boundary_32769_and_64bit_zero_key() -> None:
 @pytest.mark.parametrize("bits", [32, 64])
 def test_exact_lookup_verifier_and_rows(bits: int) -> None:
     import ctypes as ct
-    import os
 
     from perfecthash.online import jit
 
@@ -265,11 +296,6 @@ def test_exact_lookup_verifier_and_rows(bits: int) -> None:
         key_size_bytes=4 if bits == 32 else 8,
         compile_jit=False,
     ) as table:
-        if os.getenv("GITHUB_ACTIONS") != "true" and not any(
-            hasattr(table._library, f"PhOnlineJitLookupExact{width}")
-            for width in (32, 64)
-        ):
-            pytest.skip("The selected ABI-v2 library predates exact lookup")
         lookup = getattr(table._library, f"PhOnlineJitLookupExact{bits}")
         ordered = (key_type * len(keys))()
         rows = (ct.c_uint32 * len(keys))()
@@ -370,6 +396,34 @@ def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
         assert chm_pref.index(0) == 0
 
 
+def test_jit_solve_setters() -> None:
+    from perfecthash.online import jit
+
+    library, _ = jit._load_jit_library()
+    context = jit._ContextPointer()
+    assert library.PhOnlineJitOpen(ctypes.byref(context)) == 0
+    try:
+        seeds = (ctypes.c_uint32 * 2)(1, 1)
+        assert library.PhOnlineJitSetCreateSeeds(context, seeds, 2) == 0
+        assert library.PhOnlineJitSetCreateSeeds(context, None, 0) == 0
+        assert library.PhOnlineJitSetCudaSolveOptions(context, 0, 1, 0) < 0
+        assert library.PhOnlineJitSetCudaSolveOptions(context, 0, 1, 128) == 0
+    finally:
+        library.PhOnlineJitClose(context)
+
+
+def test_jit_max_solve_attempts() -> None:
+    from perfecthash.online.jit import build_jit_table
+
+    for limit in (0, -1, 2**32, True):
+        with pytest.raises(ValueError, match="max_solve_attempts"):
+            build_jit_table([3, 7], max_solve_attempts=limit)
+    with pytest.raises(ValueError, match="chm01"):
+        build_jit_table([3, 7], max_solve_attempts=1, compact_pilot=True)
+    with build_jit_table([3, 7], max_solve_attempts=128, compile_jit=False) as table:
+        assert table.index_many([3, 7]) == [0, 1]
+
+
 def test_stale_pre_cull_shared_library_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -395,11 +449,16 @@ def test_stale_pre_cull_shared_library_is_rejected(
             self.PhOnlineJitGetHashAbiVersion = FakeVersionFn(1)
             self.PhOnlineRawdogGetHashAbiVersion = FakeVersionFn(1)
 
-    with pytest.raises(OnlineLibraryNotFoundError, match="predates hash ABI v2"):
+    with pytest.raises(OnlineLibraryNotFoundError, match="predates hash ABI v3"):
         jit_mod._bind_jit_library(FakeUnversionedLib())  # type: ignore[arg-type]
 
     with pytest.raises(OnlineLibraryNotFoundError, match="reports hash ABI v1"):
         jit_mod._bind_jit_library(FakeV1Lib())  # type: ignore[arg-type]
+
+    stale = FakeV1Lib()
+    stale.PhOnlineJitGetHashAbiVersion = FakeVersionFn(2)
+    with pytest.raises(OnlineLibraryNotFoundError, match="reports hash ABI v2"):
+        jit_mod._bind_jit_library(stale)  # type: ignore[arg-type]
 
     dummy_so = tmp_path / "libStalePerfectHash.so"
     dummy_so.write_bytes(b"placeholder")

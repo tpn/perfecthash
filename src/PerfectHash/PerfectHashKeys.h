@@ -295,20 +295,6 @@ HRESULT
     );
 typedef TRY_EXTRACT_KEY_SIZE_FROM_FILENAME *PTRY_EXTRACT_KEY_SIZE_FROM_FILENAME;
 
-typedef
-_Must_inspect_result_
-_Success_(return >= 0)
-HRESULT
-(NTAPI PERFECT_HASH_KEYS_LOAD_TABLE_SIZE)(
-    _In_ PPERFECT_HASH_KEYS Keys,
-    _In_ PERFECT_HASH_ALGORITHM_ID AlgorithmId,
-    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId,
-    _In_ PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId,
-    _Out_opt_ PPERFECT_HASH_FILE *File,
-    _Out_ PULARGE_INTEGER RequestedNumberOfTableElements
-    );
-typedef PERFECT_HASH_KEYS_LOAD_TABLE_SIZE *PPERFECT_HASH_KEYS_LOAD_TABLE_SIZE;
-
 //
 // Forward decl for CUDA.
 //
@@ -334,7 +320,6 @@ extern PERFECT_HASH_KEYS_INITIALIZE PerfectHashKeysInitialize;
 extern PERFECT_HASH_KEYS_RUNDOWN PerfectHashKeysRundown;
 extern PERFECT_HASH_KEYS_LOAD_STATS PerfectHashKeysLoadStats32;
 extern PERFECT_HASH_KEYS_LOAD_STATS PerfectHashKeysLoadStats64;
-extern PERFECT_HASH_KEYS_LOAD_TABLE_SIZE PerfectHashKeysLoadTableSize;
 extern PERFECT_HASH_KEYS_LOAD PerfectHashKeysLoad;
 extern PERFECT_HASH_KEYS_LOAD_FROM_ARRAY PerfectHashKeysLoadFromArray;
 extern PERFECT_HASH_KEYS_GET_FLAGS PerfectHashKeysGetFlags;

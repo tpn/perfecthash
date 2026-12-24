@@ -325,48 +325,11 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _TABLE_INFO_ON_DISK {
     ULONGLONG NumberOfSolutionsFound;
 
     //
-    // If a solution can't be found within a configurable threshold, a "table
-    // resize" event will be generated.  This results in doubling the number
-    // of vertices being used for the backing table and trying the solution
-    // again.  The following field captures how many times this occurred.
+    // Preserve the four legacy slots in persisted .pht1 files.
+    // Writers leave these zero. Readers ignore their contents.
     //
 
-    ULONGLONG NumberOfTableResizeEvents;
-
-    //
-    // This counter captures the sum of all prior attempts at solving the
-    // solution before giving up and resizing the table.  It excludes the
-    // attempts made by the winning table size (captured by NumberOfAttempts).
-    // It will be zero if no resize events occurred.  We don't keep a separate
-    // failed counter here, as the resize event implies all attempts failed.
-    //
-
-    ULONGLONG TotalNumberOfAttemptsWithSmallerTableSizes;
-
-    //
-    // The following counter captures the initial table size that was attempted
-    // in order to solve the solution.  It will differ from the final table size
-    // if there were resize events.  As we simply double the size of the table
-    // on each resize event, we can extrapolate the different table sizes that
-    // were tried prior to finding a winning one by looking at the initial size
-    // attempted and the number of resize events.
-    //
-
-    ULONGLONG InitialTableSize;
-
-    //
-    // The following counter captures the closest we came to solving the graph
-    // in previous attempts before a resize event occurred.  This is calculated
-    // by taking the number of edges and subtracting the value of the context's
-    // HighestDeletedEdgesCount counter.  The value represents the additional
-    // number of 1 degree edges we needed to delete in order to obtain an
-    // acyclic graph.  A very low number indicates that we came very close to
-    // solving it as there were very few hash collisions with the seed values
-    // we picked.  A very high number indicates we had no chance and there were
-    // collisions galore.
-    //
-
-    ULONGLONG ClosestWeCameToSolvingGraphWithSmallerTableSizes;
+    ULONGLONG ReservedLegacyResizeTelemetry[4];
 
     //
     // Number of cycles it took to solve the solution for the winning thread.
@@ -397,6 +360,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _TABLE_INFO_ON_DISK {
 typedef TABLE_INFO_ON_DISK *PTABLE_INFO_ON_DISK;
 
 C_ASSERT(sizeof(TABLE_INFO_ON_DISK) == 232);
+C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, ReservedLegacyResizeTelemetry) == 168);
+C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, SolveCycles) == 200);
 C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, MaskFunctionId) == 24);
 C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, Bank2Elements) == 80);
 C_ASSERT(FIELD_OFFSET(TABLE_INFO_ON_DISK, Bank1Elements) == 96);

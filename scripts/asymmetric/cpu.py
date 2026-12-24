@@ -166,8 +166,7 @@ def create(build, folder, source, layout, bits, search, aot):
     else:
         cmd += [
             "--FirstGraphWins",
-            "--AttemptsBeforeTableResize=128",
-            "--MaxNumberOfTableResizes=0",
+            "--MaxSolveAttempts=128",
         ]
     print(json.dumps(cmd), flush=True)
     start = time.perf_counter_ns()

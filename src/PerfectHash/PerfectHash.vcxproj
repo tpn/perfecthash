@@ -275,7 +275,6 @@
     <ClCompile Include="PerfectHashFile.c" />
     <ClCompile Include="PerfectHashKeys.c" />
     <ClCompile Include="PerfectHashKeysLoad.c" />
-    <ClCompile Include="PerfectHashKeysLoadTableSize.c" />
     <ClCompile Include="PerfectHashOnline.c" />
     <ClCompile Include="PerfectHashOnlineCompile.c" />
     <ClCompile Include="PerfectHashOnlineCreate.c" />

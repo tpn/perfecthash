@@ -33,6 +33,9 @@ def check_files(out, count, report=True):
         info = Path(f"{table}:Info")
         if not table.stat().st_size or not info.read_bytes():
             raise AssertionError(f"Empty table or metadata for {table}")
+        header = info.read_bytes()
+        if len(header) < 232 or header[168:200] != bytes(32):
+            raise AssertionError("Incorrect reserved slots in table metadata")
         if sys.platform != "win32":
             expected.add(info)
     if report:
@@ -56,12 +59,10 @@ with tempfile.TemporaryDirectory() as tmp:
     first.write_bytes(struct.pack("<64I", *range(1, 128, 2)))
     (keys / "Second.keys").write_bytes(struct.pack("<64I", *range(2, 129, 2)))
 
-    run(create, first, root / "single", "--UsePreviousTableSize",
-        "--InitialNumberOfTableResizes=2")
+    run(create, first, root / "single", "--TableElements=512")
     check_files(root / "single", 1)
-    cache = Path(f"{first}:Chm01_MultiplyShiftR_And.TableSize")
-    if not cache.read_bytes():
-        raise AssertionError("Empty table size cache")
+    if len(list(keys.iterdir())) != 2:
+        raise AssertionError("Table creation wrote to the input directory")
 
     run(bulk, keys, root / "bulk")
     check_files(root / "bulk", 2)
@@ -72,26 +73,23 @@ with tempfile.TemporaryDirectory() as tmp:
         run(create, first, root / "jit", "--Compile", "--Jit", "--SkipTestAfterCreate")
         check_files(root / "jit", 1)
 
-    # Force a real resize. The table and its metadata must move together.
-    resized = root / "resized"
-    resize_flags = (
-        "--Rng=Philox43210", "--RngSeed=0", "--AttemptsBeforeTableResize=1",
-        "--IncludeNumberOfTableResizeEventsInOutputPath",
+    # Both files must use the requested element count from the outset.
+    sized = root / "sized"
+    size_flags = (
+        "--Rng=Philox43210", "--RngSeed=0", "--TableElements=512",
         "--IncludeNumberOfTableElementsInOutputPath",
     )
-    solve_flags = (*resize_flags, "--MaxNumberOfTableResizes=6")
-    run(create, first, resized, *solve_flags)
-    check_files(resized, 1)
-    with next(resized.glob("*.csv")).open(newline="") as stream:
+    solve_flags = (*size_flags, "--MaxSolveAttempts=128")
+    run(create, first, sized, *solve_flags)
+    check_files(sized, 1)
+    with next(sized.glob("*.csv")).open(newline="") as stream:
         row = next(csv.DictReader(stream))
-    resizes = int(row["NumberOfTableResizeEvents"])
     vertices = int(row["NumberOfVertices"])
-    name = f"First_{resizes}_{vertices}_Chm01_MultiplyShiftR_And"
-    if resizes < 1 or not (resized / name / f"{name}.pht1").is_file():
-        raise AssertionError(f"Expected a resized table named {name}")
+    name = f"First_{vertices}_Chm01_MultiplyShiftR_And"
+    if vertices != 512 or not (sized / name / f"{name}.pht1").is_file():
+        raise AssertionError(f"Expected a table named {name}")
 
-    # Full output also uses the new directory name. Fixed-name project
-    # files must reference the resized artifacts after the move.
+    # Full output must reference the same artifacts.
     full = root / "full"
     run(create, first, full, *solve_flags, binary=False)
     project = full / name
@@ -104,34 +102,26 @@ with tempfile.TemporaryDirectory() as tmp:
         f"{name}_SvTest.cpp",
     ):
         if name.encode() not in (project / file).read_bytes():
-            raise AssertionError(f"{file} did not pick up the resized table name")
+            raise AssertionError(f"{file} did not pick up the sized table name")
 
-    # A second resize to the same destination archives the entire old pair.
-    table = resized / name / f"{name}.pht1"
+    # A second solve archives the entire old pair.
+    table = sized / name / f"{name}.pht1"
     prior = table.read_bytes(), Path(f"{table}:Info").read_bytes()
-    run(create, first, resized, *solve_flags)
-    check_files(resized, 2)
-    archive, = (resized / "old").glob(f"{name}_*")
+    run(create, first, sized, *solve_flags)
+    check_files(sized, 2)
+    archive, = (sized / "old").glob(f"{name}_*")
     saved = archive / table.name
     if not table.is_file() or (saved.read_bytes(), Path(f"{saved}:Info").read_bytes()) != prior:
         raise AssertionError("Expected the prior table and metadata in the archive")
 
-    # Exhaust the resize budget with an existing initial directory. Closing
-    # that directory must not publish it over the good table.
-    initial = resized / f"First_0_{vertices >> resizes}_Chm01_MultiplyShiftR_And"
-    initial.mkdir()
-    marker = initial / "sentinel"
-    marker.write_bytes(b"keep")
+    # Exhaustion must preserve a published binary and its metadata.
     current = table.read_bytes(), Path(f"{table}:Info").read_bytes()
-    # Full generation schedules the rename during resize. Binary-only
-    # generation delays it until the solve succeeds.
-    for binary in (True, False):
-        run(create, first, resized, *resize_flags, "--Seeds=1,1,0x1010",
-            f"--MaxNumberOfTableResizes={resizes}", error=0x60040082, binary=binary)
-        if marker.read_bytes() != b"keep" or list((resized / "old").iterdir()) != [archive]:
-            raise AssertionError("Failed resize moved a pre-existing directory")
-        if (table.read_bytes(), Path(f"{table}:Info").read_bytes()) != current:
-            raise AssertionError("Failed resize changed the previous table")
+    run(create, first, sized, *size_flags, "--Seeds=1,1,0x1010",
+        "--MaxSolveAttempts=1", error=0x60040082)
+    if list((sized / "old").iterdir()) != [archive]:
+        raise AssertionError("Failed solve archived a published table")
+    if (table.read_bytes(), Path(f"{table}:Info").read_bytes()) != current:
+        raise AssertionError("Failed solve changed the previous table")
 
     if sys.platform != "win32":
         # A pre-existing link must not redirect the archive outside the output.
@@ -199,25 +189,24 @@ with tempfile.TemporaryDirectory() as tmp:
             if (archived / filename).read_bytes() != original:
                 raise AssertionError("Lost the archived project")
 
-    # Reusing a cached size starts in the previous destination. A failed
-    # solve must leave the published pair byte-for-byte intact.
-    cached = root / "cached"
-    size_flags = ("--UsePreviousTableSize", "--IncludeNumberOfTableElementsInOutputPath",
+    # A fixed draw budget must also preserve the published pair.
+    fixed = root / "fixed"
+    size_flags = ("--TableElements=512", "--IncludeNumberOfTableElementsInOutputPath",
                   "--DoNotTryUseHash16Impl")
-    run(create, first, cached, *size_flags, "--Rng=Philox43210", "--RngSeed=0")
-    check_files(cached, 1)
-    published, = cached.rglob("*.pht1")
+    run(create, first, fixed, *size_flags, "--Rng=Philox43210", "--RngSeed=0")
+    check_files(fixed, 1)
+    published, = fixed.rglob("*.pht1")
     metadata = Path(f"{published}:Info")
     previous = published.read_bytes(), metadata.read_bytes()
-    run(create, first, cached, *size_flags, "--FixedAttempts=1", "--Seeds=1,1,0x1010")
-    with next(cached.glob("*.csv")).open(newline="") as stream:
+    run(create, first, fixed, *size_flags, "--FixedAttempts=1", "--Seeds=1,1,0x1010")
+    with next(fixed.glob("*.csv")).open(newline="") as stream:
         success, failure = csv.DictReader(stream)
     if (success["NumberOfVertices"] != failure["NumberOfVertices"] or
             failure["TableCreateResult"] != "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"):
-        raise AssertionError("Expected an unsuccessful solve at the cached size")
+        raise AssertionError("Expected an unsuccessful solve at the fixed size")
     if (published.read_bytes(), metadata.read_bytes()) != previous:
-        raise AssertionError("Failed solve replaced cached output")
-    if list(cached.glob("PhStage_*")):
+        raise AssertionError("Failed solve replaced fixed output")
+    if list(fixed.glob("PhStage_*")):
         raise AssertionError("Failed solve left a staging directory")
 
     # Fixed colliding seeds exercise cleanup of prepared files on solve failure.

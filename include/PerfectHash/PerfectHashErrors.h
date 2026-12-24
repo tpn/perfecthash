@@ -118,15 +118,6 @@ Abstract:
 #define PH_S_GRAPH_SOLVING_STOPPED       ((HRESULT)0x20040006L)
 
 //
-// MessageId: PH_S_TABLE_RESIZE_IMMINENT
-//
-// MessageText:
-//
-// Table resize imminent.
-//
-#define PH_S_TABLE_RESIZE_IMMINENT       ((HRESULT)0x20040007L)
-
-//
 // MessageId: PH_S_USE_NEW_GRAPH_FOR_SOLVING
 //
 // MessageText:
@@ -213,13 +204,15 @@ Abstract:
 #define PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ((HRESULT)0x60040081L)
 
 //
-// MessageId: PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED
+// MessageId: PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED
 //
 // MessageText:
 //
-// The maximum number of table resize events was reached before a perfect hash table solution could be found.
+// The maximum number of solve attempts was reached. Try XorShiftMultiplyRX
+// or MultiplyXorShiftMultiplyRX, or raise --MaxSolveAttempts. For Chm02,
+// increase GPU concurrency to process a larger budget faster.
 //
-#define PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED ((HRESULT)0x60040082L)
+#define PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED ((HRESULT)0x60040082L)
 
 //
 // MessageId: PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE
@@ -434,11 +427,11 @@ Abstract:
 //
 //         Writes the .pht1 table and its :Info metadata stream without
 //         generating source or build files. Keep both files together on
-//         systems that store :Info as a separate file. CSV output, the
-//         table-size cache and the post-create test are unchanged.
+//         systems that store :Info as a separate file. CSV output and the
+//         post-create test are unchanged.
 //         The pair is written in a temporary directory. After a successful
 //         solve, any existing destination directory moves to old, including
-//         unrelated files. This applies even without a resize. Use a fresh
+//         unrelated files. Use a fresh
 //         output directory to avoid accumulating old results. Use one writer
 //         per destination. If publication fails, check old and PhStage_*
 //         for the previous and new output.
@@ -447,10 +440,8 @@ Abstract:
 //
 //     --NoFileIo
 // 
-//         Skips table and source file generation. Leaves the keys file and
-//         its .TableSize cache unchanged. With --UsePreviousTableSize, reads
-//         the cache if present. To also suppress CSV output in the output
-//         directory, specify --DisableCsvOutputFile.
+//         Skips table and source file generation. To suppress CSV output
+//         as well, specify --DisableCsvOutputFile.
 // 
 //     --Paranoid
 // 
@@ -565,10 +556,9 @@ Abstract:
 // 
 //     --ClampNumberOfEdges
 // 
-//         When resizing a power-of-two table, keep the edge count at the
-//         number of keys rounded up to a power of two.  By default, the edge
-//         count grows to half the new vertex count.  FastRange ignores this
-//         flag and uses one edge per key.
+//         With --TableElements, keep the edge count at the next power
+//         of two covering at least eight edges and all keys. The default
+//         uses half the vertex count. FastRange uses one edge per key.
 // 
 //     --UseBipartiteGraph | --Bipartite
 // 
@@ -591,9 +581,7 @@ Abstract:
 //
 //         Size each bank by a positive multiple of the key count or a positive
 //         element count. Omit one bank to derive it for a ratio product of at
-//         least 1.10. The total after alignment and initial growth must exceed
-//         the key count. Both banks grow by about 25 percent on resize and
-//         round up to whole cache lines.
+//         least 1.10. The total after alignment must exceed the key count.
 //
 //     --FastRangeAsymmetryPreset=None|Auto|L1|L2|L3
 //
@@ -611,8 +599,7 @@ Abstract:
 //         one skew flag. C, C++, Rust, CUDA, Python, SystemVerilog and
 //         RawDog JIT support unequal banks.
 //
-//         Explicit sizes, active presets and skew bypass the single-count
-//         size cache. CUDA attempt shards use the 4 KiB preset limits so
+//         CUDA attempt shards use the 4 KiB preset limits so
 //         each worker searches the same graph dimensions.
 //
 //     --DisableOddSeeds | --UseRawSeeds
@@ -685,26 +672,6 @@ Abstract:
 //         When set, tries to allocate the table data used by graphs during
 //         solving using large pages.
 // 
-//     --UsePreviousTableSize
-// 
-//         When set, uses any previously-recorded table sizes associated with
-//         the keys file for the given algorithm, hash function and masking type.
-// 
-//         N.B. To forcibly delete all previously-recorded table sizes from all
-//              keys in a directory, the following PowerShell snippet can be used:
-// 
-//              PS C:\Temp\keys> Get-Item -Path *.keys -Stream *.TableSize | Remove-Item
-// 
-//     --IncludeNumberOfTableResizeEventsInOutputPath
-// 
-//         When set, incorporates the number of table resize events encountered
-//         whilst searching for a perfect hash solution into the final output
-//         names, e.g.:
-// 
-//             C:\Temp\output\KernelBase_2485_1_Chm01_MultiplyShiftR_And\...
-//                                            ^
-//                                            Number of resize events.
-// 
 //     --IncludeNumberOfTableElementsInOutputPath
 // 
 //         When set, incorporates the number of table elements (i.e. the final
@@ -713,49 +680,6 @@ Abstract:
 //             C:\Temp\output\KernelBase_2485_16384_Chm01_MultiplyShiftR_And\...
 //                                            ^
 //                                            Number of table elements.
-// 
-//         N.B. These two flags can be combined, yielding a path as follows:
-// 
-//             C:\Temp\output\KernelBase_2485_1_16384_Chm01_MultiplyShiftR_And\...
-// 
-//         N.B. It is important to understand how table resize events impact the
-//              behavior of this program if one or both of these flags are present.
-//              Using the example above, the initial path that will be used for
-//              the solution will be:
-// 
-//                 C:\Temp\output\KernelBase_2485_0_8192_Chm01_MultiplyShiftR_And\...
-// 
-//              After the maximum number of attempts are reached, a table resize
-//              event occurs; the new path component will be:
-// 
-//                 C:\Temp\output\KernelBase_2485_1_16384_Chm01_MultiplyShiftR_And\...
-// 
-//              However, the actual renaming of the directory is not done until
-//              a solution has been found and all files have been written.  If
-//              this program is being run repeatedly, then the target directory
-//              will already exist.  This complicates things, as, unlike files,
-//              we can't just replace an existing directory with a new one.
-// 
-//              There are two ways this could be handled: a) delete all the
-//              existing files under the target path, then delete the directory,
-//              then perform the rename, or b) move the target directory somewhere
-//              else first, preserving the existing contents, then proceed with
-//              the rename.
-// 
-//              This program takes the latter approach.  The existing directory
-//              will be moved to:
-// 
-//                 C:\Temp\output\old\KernelBase_1_16384_Chm01_MultiplyShiftR_And_2018-11-19-011023-512\...
-// 
-//              Windows appends the existing directory's creation time.
-//              POSIX appends the current UTC time. Both shorten long archive
-//              names and try a numeric suffix if a name is already in use.
-// 
-//              The point of mentioning all of this is the following: when one or
-//              both of these flags are routinely specified, the number of output
-//              files rooted in the output directory's 'old' subdirectory will grow
-//              rapidly, consuming a lot of disk space.  Thus, if the old files are
-//              not required, it is recommended to regularly delete them manually.
 // 
 //     --RngUseRandomStartSeed
 // 
@@ -920,57 +844,44 @@ Abstract:
 //         Sets the main work (i.e. the CPU-intensive graph solving) threadpool
 //         priority, or the file work threadpool priority, to the given value.
 // 
-//     --AttemptsBeforeTableResize=N
+//     --MaxSolveAttempts=N
 // 
-//         Sets the number of solve attempts before a permitted resize.
-//         The default is 4,294,967,295. If you omit --MinAttempts,
-//         --MaxAttempts and --FixedAttempts, either condition below
-//         lowers the default to 4,096.
+//         Stop after the first solution or N attempts (1 to 4,294,967,295).
+//         Use this for first-winner searches only. Do not combine with
+//         --MinAttempts, --MaxAttempts or --FixedAttempts.
+//         The default is 4,294,967,295, or 4,096 for the following cases.
 //
-//             - The graph uses bipartite or FastRange mapping and
-//               best-graph search is inactive.
+//             - The graph uses bipartite or FastRange mapping.
 //
 //             - A curated hash uses a nonzero --Seeds override or
 //               weighted --Seed3Byte*MaskCounts for a byte it reads.
-//               With or without best-graph search, this applies to
-//               all text files and to binary files with --SkipKeysVerification.
+//               This applies to all text files and to binary files
+//               with --SkipKeysVerification.
 //               For verified binary files, it covers 1- or 2-byte keys
 //               and native 64-bit keys. It also covers 64-bit keys
 //               projected to 32 bits if no original key is zero and the
 //               bitwise OR of the original keys has more than 32 bits set.
 //
-//         For those seed overrides, --FindBestGraph limits attempts at
-//         the size that produced a solution. The default budget, including
-//         attempts before the first win at that size, is the larger of
-//         4,096 and the resize threshold. A positive --FixedAttempts,
-//         --MaxAttempts, --MaxNumberOfEqualBestGraphs or
-//         --MaxSolveTimeInSeconds replaces this default.
+//         Without a fixed or maximum attempt count, the 4,096-attempt
+//         limit also guards the first solution for --TargetNumberOfSolutions
+//         in those cases, and for --FindBestGraph with those seed overrides.
+//         With those seed overrides, --FindBestGraph stops after 4,096
+//         attempts in total unless --FixedAttempts, --MaxAttempts,
+//         --MaxNumberOfEqualBestGraphs or --MaxSolveTimeInSeconds is set.
 //
-//         For Chm02, zero disables resizing. In the seed override cases
-//         above, zero requires an attempt limit or --MaxSolveTimeInSeconds
-//         greater than zero so the search can stop before its first win.
+//         A failed full-source build can replace existing output. Use a
+//         fresh directory or --BinaryOnly to preserve a prior table.
+//
+//     --TableElements=V
 // 
-//     --MaxNumberOfTableResizes=N [default = 5]
-// 
-//         Maximum number of table resizes that will be permitted before giving up.
-// 
-//     --InitialNumberOfTableResizes=N [default = 0]
-// 
-//         Initial number of table resizes to simulate before attempting graph
-//         solving.  Each table resize doubles the number of vertices used to
-//         solve the graph, which lowers the keys-to-vertices ratio, which will
-//         improve graph solving probability.
-// 
-//     --AutoResizeWhenKeysToEdgesRatioExceeds=D
-// 
-//         Supplies a keys to edges ratio that, if exceeded, results in an auto
-//         resize, i.e. the equivalent of --InitialNumberOfTableResizes=1.  Valid
-//         values are above 0.0 and less than 1.0.  Typical values would be 0.8 to
-//         0.9 depending on the hash function being used.
-// 
-//         This will result in much faster solving rates for "nearly full" key sets
-//         (i.e., when the number of keys is very close to a power of two, e.g.
-//          HydrogenWorld-31016.keys).
+//         Set a fixed vertex count (1 to 4,294,967,295). By default the
+//         solver chooses the dimensions once before searching. Power-of-two
+//         layouts require a power of two at least twice the larger of the
+//         key count and eight. Symmetric FastRange requires an even count
+//         greater than the key count and at least 16 elements per bank.
+//         Each bank must be a multiple of 32 elements for 16-bit output
+//         or 16 elements for 32-bit output. Incompatible with --UseCacheSkew,
+//         --FastRangeBank1*, --FastRangeBank2* and --FastRangeAsymmetryPreset.
 // 
 //     --BestCoverageAttempts=N
 // 
@@ -1264,12 +1175,6 @@ Abstract:
 //         then the first byte will be locked to 0x10 and the second byte will
 //         be random.)
 // 
-//         This has proven useful for the hash function MultiplyShiftR when using
-//         --InitialNumberOfTableResizes=1 --Seeds=0,0,0x1010 as it forces all
-//         vertices to be constrained to the first half of the assigned array
-//         (thus negating the overhead of a table resize).  It may be useful in
-//         other contexts, too.
-// 
 //         N.B. Either hex or decimal can be used for the seed values.
 // 
 //     --Seed3Byte1MaskCounts=<n1,...n31>
@@ -1367,11 +1272,7 @@ Abstract:
 // 
 //     .   Table created successfully.
 // 
-//     +   Table resize event occured.
-// 
-//     x   Failed to create a table.  The maximum number of attempts at trying to
-//         solve the table at a given size was reached, and no more resize attempts
-//         were possible (due to the maximum resize limit also being hit).
+//     x   No solution was found within the first-winner attempt limit.
 // 
 //     F   Failed to create a table due to a target not being reached by a specific
 //         number of attempts.
@@ -1435,7 +1336,7 @@ Abstract:
 //
 // MessageText:
 //
-// [r] Refresh [f] Finish [e] Resize [c] Toggle Callback [?] More Help
+// [r] Refresh [f] Finish [c] Toggle Callback [?] More Help
 //
 #define PH_MSG_PERFECT_HASH_CONSOLE_KEYS_HELP ((HRESULT)0x60040104L)
 
@@ -1462,14 +1363,6 @@ Abstract:
 //     If no solution has been found at all when finish is pressed, this is just
 //     treated as a failure to solve the table.  If in bulk create mode, the next
 //     table will be handled normally.
-// 
-// [e] Resize
-// 
-//     Force a table resize event.  This immediately stops graph solving and
-//     requests the next size up table (i.e. the next power of two up for the
-//     number of edges), then resumes solving with a new table size.  You can
-//     view the impact of resizes via the "Number of Table Resize Events:" in
-//     the console output.
 // 
 // [c] Toggle Callback
 // 
@@ -1861,15 +1754,6 @@ Abstract:
 //
 #define PH_E_TABLE_COMPILATION_NOT_AVAILABLE ((HRESULT)0xE0040228L)
 
-//
-// Disabled 8th Nov 2018: changed to PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED
-// MessageId=0x229
-// Severity=Fail
-// Facility=ITF
-// SymbolicName=PH_E_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED
-// Language=English
-// The maximum number of table resize events was reached before a perfect hash table solution could be found.
-// .
 //
 // Disabled 8th Nov 2018: changed to PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE
 // MessageId=0x22a
@@ -3176,15 +3060,6 @@ Abstract:
 #define PH_E_GRAPH_NO_INFO_SET           ((HRESULT)0xE004031BL)
 
 //
-// Disabled 30th Oct 2018: changed to PH_S_TABLE_RESIZE_IMMINENT.
-// MessageId=0x31c
-// Severity=Fail
-// Facility=ITF
-// SymbolicName=PH_E_TABLE_RESIZE_IMMINENT
-// Language=English
-// Table resize imminent.
-// .
-//
 // Disabled 31st Dec 2018: obsolete after refactoring of table create params.  ;// MessageId=0x31d
 // Severity=Fail
 // Facility=ITF
@@ -4138,24 +4013,6 @@ Abstract:
 #define PH_E_ERROR_DURING_CLOSE_C_HEADER_NO_SAL2_FILE ((HRESULT)0xE0040386L)
 
 //
-// MessageId: PH_E_INITIAL_RESIZES_EXCEEDS_MAX_RESIZES
-//
-// MessageText:
-//
-// Initial number of table resizes exceeds maximum table resizes limit.
-//
-#define PH_E_INITIAL_RESIZES_EXCEEDS_MAX_RESIZES ((HRESULT)0xE0040387L)
-
-//
-// MessageId: PH_E_INITIAL_RESIZES_NOT_SUPPORTED_FOR_MODULUS_MASKING
-//
-// MessageText:
-//
-// Initial number of table resizes not supported for modulus masking.
-//
-#define PH_E_INITIAL_RESIZES_NOT_SUPPORTED_FOR_MODULUS_MASKING ((HRESULT)0xE0040388L)
-
-//
 // MessageId: PH_E_INVALID_NUMBER_OF_SEED_MASK_COUNT_ELEMENTS
 //
 // MessageText:
@@ -4774,15 +4631,6 @@ Abstract:
 // Creation of the hash table was successful, but a failure was encountered during the post-create self-test routine.
 //
 #define PH_E_SELF_TEST_OF_HASH_TABLE_FAILED ((HRESULT)0xE00403D5L)
-
-//
-// MessageId: PH_E_INVALID_AUTO_RESIZE_WHEN_KEYS_TO_EDGES_RATIO_EXCEEDS
-//
-// MessageText:
-//
-// Invalid value for --AutoResizeWhenKeysToEdgesRatioExceeds
-//
-#define PH_E_INVALID_AUTO_RESIZE_WHEN_KEYS_TO_EDGES_RATIO_EXCEEDS ((HRESULT)0xE00403D6L)
 
 //
 // MessageId: PH_E_SILENT_INCOMPATIBLE_WITH_QUIET
@@ -5551,13 +5399,16 @@ Abstract:
 #define PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ((HRESULT)0xE0040081L)
 
 //
-// MessageId: PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED
+// MessageId: PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED
 //
 // MessageText:
 //
-// The maximum number of table resize events was reached before a perfect hash table solution could be found.
+// The maximum number of solve attempts was reached. Try XorShiftMultiplyRX
+// or MultiplyXorShiftMultiplyRX. Raise the limit with PhOnlineJitSetMaxSolveAttempts
+// or PhOnlineJitSetCudaSolveOptions. For Chm02, increase GPU concurrency to
+// process a larger budget faster.
 //
-#define PH_E_ONLINE_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED ((HRESULT)0xE0040082L)
+#define PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED ((HRESULT)0xE0040082L)
 
 //
 // MessageId: PH_E_ONLINE_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE

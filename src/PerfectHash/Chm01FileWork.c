@@ -287,7 +287,6 @@ Return Value:
         PCEOF_INIT Eof;
         PTABLE_INFO_ON_DISK TableInfo;
         LARGE_INTEGER EndOfFile;
-        ULONG NumberOfResizeEvents;
         ULARGE_INTEGER NumberOfTableElements;
         PPERFECT_HASH_PATH ExistingPath = NULL;
         PCUNICODE_STRING NewExtension = NULL;
@@ -374,18 +373,7 @@ Return Value:
 
             if (IsValidUnicodeString(NewStreamName)) {
 
-                //
-                // Windows renames a stream with its owning file. On POSIX,
-                // each stream is a separate file and must schedule its own
-                // rename when a resize changes the table name.
-                //
-
-#ifdef PH_WINDOWS
                 Item->Flags.PrepareOnce = TRUE;
-#else
-                Item->Flags.PrepareOnce = !TableResizeRequiresRename(Table);
-#endif
-
                 ASSERT(Eof->Type == EofInitTypeFixed);
 
                 if (Item->Flags.PrepareOnce && *File) {
@@ -418,7 +406,6 @@ Return Value:
         }
 
         TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
-        NumberOfResizeEvents = (ULONG)Context->NumberOfTableResizeEvents;
         NumberOfTableElements.QuadPart = (
             TableInfo->NumberOfTableElements.QuadPart
         );
@@ -484,7 +471,7 @@ Return Value:
 
         //
         // Unity embeds the compiled-table headers and support sources
-        // even when a cached size has just four vertices. Both writers
+        // even for the smallest supported table. Both writers
         // also need one byte per character of the original command.
         //
 
@@ -615,7 +602,6 @@ Return Value:
 
             Result = PerfectHashTableCreatePath(Table,
                                                 ExistingPath,
-                                                &NumberOfResizeEvents,
                                                 &NumberOfTableElements,
                                                 Table->AlgorithmId,
                                                 Table->HashFunctionId,
@@ -826,15 +812,7 @@ PrepareFileChm01(
 
 Routine Description:
 
-    Performs common file preparation work for a given file instance associated
-    with a table.  If this is the first call to the function, indicated by a
-    NULL value pointed to by the FilePointer argument, then a new file instance
-    is created, and a Create() call is issued with the path and mapping size
-    parameters.  Otherwise, if it is not NULL, a rename is scheduled for the
-    new path name and the mapping size is extended (this involves unmapping the
-    existing map, closing the mapping handle, extending the file by setting the
-    file pointer and then end-of-file, and then creating a new mapping handle
-    and re-mapping the address).
+    Create the file and map it at the size required for this table.
 
 Arguments:
 
@@ -843,9 +821,7 @@ Arguments:
     Item - Supplies a pointer to the active file work item associated with
         the preparation.
 
-    Path - Supplies a pointer to the path to use for the file.  If the file
-        has already been prepared at least once, this path is scheduled for
-        rename.
+    Path - Supplies a pointer to the path to use for the file.
 
     EndOfFile - Supplies a pointer to a LARGE_INTEGER that contains the
         desired file size.
@@ -881,170 +857,87 @@ Return Value:
         }
     }
 
+    if (*Item->FilePointer) {
+        return IsContextFileWorkItem(Item) ?
+               PH_E_CONTEXT_FILE_ALREADY_PREPARED :
+               PH_E_INVARIANT_CHECK_FAILED;
+    }
+
     //
-    // Dereference the file pointer provided by the caller.  If NULL, this
-    // is the first preparation request for the given file instance.  Otherwise,
-    // a table resize event has occurred, which means a file rename needs to be
-    // scheduled (as we include the number of table elements in the file name),
-    // and the mapping size needs to be extended (as a larger table size means
-    // larger files are required to capture table data).
+    // File does not exist, so create a new instance, then issue a Create()
+    // call with the desired path and mapping size parameters provided by
+    // the caller.
     //
 
-    File = *Item->FilePointer;
+    Result = Table->Vtbl->CreateInstance(Table,
+                                         NULL,
+                                         &IID_PERFECT_HASH_FILE,
+                                         (PVOID *)&File);
 
-    if (!File) {
+    if (FAILED(Result)) {
+        PH_ERROR(PerfectHashFileCreateInstance, Result);
+        goto Error;
+    }
 
-        //
-        // File does not exist, so create a new instance, then issue a Create()
-        // call with the desired path and mapping size parameters provided by
-        // the caller.
-        //
-
-        Result = Table->Vtbl->CreateInstance(Table,
-                                             NULL,
-                                             &IID_PERFECT_HASH_FILE,
-                                             (PVOID *)&File);
-
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashFileCreateInstance, Result);
-            goto Error;
-        }
-
-        if (!IsContextFileWorkItem(Item)) {
-
-            //
-            // Table files always get associated with the table's output
-            // directory (i.e. the Create() call coming up will call the
-            // directory's AddFile() method if Directory is not NULL).
-            //
-
-            Directory = Table->OutputDirectory;
-        }
-
-        Result = File->Vtbl->Create(File,
-                                    Path,
-                                    EndOfFile,
-                                    Directory,
-                                    NULL);
-
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashFileCreate, Result);
-            RELEASE(File);
-            goto Error;
-        }
+    if (!IsContextFileWorkItem(Item)) {
 
         //
-        // Set the file ID and then update the file pointer.
+        // Table files always get associated with the table's output
+        // directory (i.e. the Create() call coming up will call the
+        // directory's AddFile() method if Directory is not NULL).
         //
 
-        File->FileId = Item->FileId;
-        *Item->FilePointer = File;
+        Directory = Table->OutputDirectory;
+    }
 
-        if (!FileRequiresUuid(File->FileId)) {
+    Result = File->Vtbl->Create(File,
+                                Path,
+                                EndOfFile,
+                                Directory,
+                                NULL);
 
-            //
-            // No UUID string buffer should be set if the file hasn't been
-            // marked as requiring a UUID.
-            //
+    if (FAILED(Result)) {
+        PH_ERROR(PerfectHashFileCreate, Result);
+        RELEASE(File);
+        goto Error;
+    }
 
-            ASSERT(Item->Uuid.Buffer == NULL);
+    //
+    // Set the file ID and then update the file pointer.
+    //
 
-        } else {
+    File->FileId = Item->FileId;
+    *Item->FilePointer = File;
 
-            //
-            // Verify the Item->Uuid string has been filled out.
-            //
+    if (!FileRequiresUuid(File->FileId)) {
 
-            if (!IsValidUuidString(&Item->Uuid)) {
-                Result = PH_E_INVARIANT_CHECK_FAILED;
-                PH_ERROR(PrepareFileChm01_VCProjectItemMissingUuid, Result);
-                goto Error;
-            }
+        //
+        // No UUID string buffer should be set if the file hasn't been
+        // marked as requiring a UUID.
+        //
 
-            //
-            // Copy the details over to the file instance, which will now "own"
-            // the underlying UUID string buffer (this is freed in the file's
-            // rundown routine), and zero the Item->Uuid representation.
-            //
-
-            CopyInline(&File->Uuid, &Item->Uuid, sizeof(File->Uuid));
-            ZeroStructInline(Item->Uuid);
-        }
+        ASSERT(Item->Uuid.Buffer == NULL);
 
     } else {
 
         //
-        // The file already exists.
+        // Verify the Item->Uuid string has been filled out.
         //
 
-        //
-        // Invariant check: context files should only be prepared once.
-        //
-
-        if (IsContextFileWorkItem(Item)) {
-            Result = PH_E_CONTEXT_FILE_ALREADY_PREPARED;
-            PH_ERROR(PrepareFileChm01, Result);
-            goto Error;
-        }
-
-        //
-        // Invariant check: no UUID should be set.
-        //
-
-        if (Item->Uuid.Buffer) {
+        if (!IsValidUuidString(&Item->Uuid)) {
             Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PrepareFileChm01_ItemUuidBufferNotNull, Result);
+            PH_ERROR(PrepareFileChm01_VCProjectItemMissingUuid, Result);
             goto Error;
         }
 
         //
-        // Invariant check: File->FileId should already be set, and it should
-        // match the file ID specified in Item.
+        // Copy the details over to the file instance, which will now "own"
+        // the underlying UUID string buffer (this is freed in the file's
+        // rundown routine), and zero the Item->Uuid representation.
         //
 
-        if (!IsValidFileId(File->FileId)) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PrepareFileChm01_SaveFile_InvalidFileId, Result);
-            goto Error;
-        }
-
-        if (File->FileId != Item->FileId) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PrepareFileChm01_SaveFile_FileIdMismatch, Result);
-            goto Error;
-        }
-
-        //
-        // Fixed names such as CMakeLists.txt move with their directory.
-        // Re-run their prepare callbacks to pick up the new table name.
-        //
-
-        if (TableResizeRequiresRename(Table) &&
-            !Table->Rtl->RtlEqualUnicodeString(&File->Path->FullPath,
-                                               &Path->FullPath,
-                                               PH_PATH_CASE_INSENSITIVE)) {
-            Result = File->Vtbl->ScheduleRename(File, Path);
-            if (FAILED(Result)) {
-                PH_ERROR(PerfectHashFileScheduleRename, Result);
-                goto Error;
-            }
-        }
-
-        //
-        // If the existing mapping size differs from the desired size, extend
-        // the file accordingly.
-        //
-
-        if (File->FileInfo.EndOfFile.QuadPart < EndOfFile->QuadPart) {
-            AcquirePerfectHashFileLockExclusive(File);
-            Result = File->Vtbl->Extend(File, EndOfFile);
-            ReleasePerfectHashFileLockExclusive(File);
-            if (FAILED(Result)) {
-                PH_ERROR(PerfectHashFileExtend, Result);
-                goto Error;
-            }
-        }
-
+        CopyInline(&File->Uuid, &Item->Uuid, sizeof(File->Uuid));
+        ZeroStructInline(Item->Uuid);
     }
 
     //

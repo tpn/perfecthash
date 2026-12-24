@@ -134,18 +134,11 @@ PhChm01InitializeFastRangeBanks(
         !Ratio1 && !Ratio2) {
         ULONGLONG Requested = Table->RequestedNumberOfTableElements.QuadPart;
 
-        //
-        // Preserve the original symmetric dimensions, including explicit
-        // initial resizes and the legacy single-count size cache.
-        //
-
-        if (Requested && !Table->Context->InitialResizes) {
-            if (Requested > 0xffffffffULL) {
-                return PH_E_TOO_MANY_VERTICES;
-            }
-            First = ALIGN_UP((Requested + 1) >> 1, 16ULL);
-            if (First <= Keys) {
-                First = ALIGN_UP(Keys + 8ULL, 16ULL);
+        if (Requested) {
+            First = Requested / 2;
+            if ((Requested & 1) || Requested <= Keys ||
+                First < 16 || First % Alignment) {
+                return PH_E_INVALID_TABLE_CREATE_PARAMETERS;
             }
         } else {
             First = PhChm01ComputeInitialFastRangeVertices(Keys) / 2;
@@ -207,60 +200,13 @@ PhChm01InitializeFastRangeBanks(
     return S_OK;
 }
 
-HRESULT
-PhChm01ResizeFastRangeBanks(
-    _Inout_ PPERFECT_HASH_TABLE Table,
-    _In_ ULONG Count
-    )
-{
-    BOOLEAN Skew = (Table->State.UsingCacheSkew != FALSE);
-    BOOLEAN Assigned16 = PhChm01FastRangeAssigned16(Table);
-    ULONG Index;
-
-    //
-    // Legacy symmetric tables always grew in 16-element steps, regardless
-    // of the output width. Keep that sequence for pinned seeds.
-    //
-
-    if (Assigned16 && !Skew && Table->Bank1Elements == Table->Bank2Elements) {
-        PPERFECT_HASH_TABLE_CREATE_PARAMETERS Params =
-            Table->TableCreateParameters;
-
-        Assigned16 = FALSE;
-        for (Index = 0; Index < Params->NumberOfElements; Index++) {
-            PPERFECT_HASH_TABLE_CREATE_PARAMETER Param = &Params->Params[Index];
-
-            if ((Param->Id >= TableCreateParameterFastRangeBank1RatioId &&
-                 Param->Id <= TableCreateParameterFastRangeBank2ElementsId) ||
-                (Param->Id == TableCreateParameterFastRangeAsymmetryPresetId &&
-                 Param->AsULong != FastRangePresetNone)) {
-                Assigned16 = TRUE;
-                break;
-            }
-        }
-    }
-
-    while (Count--) {
-        if (!PhChm01GrowFastRangeBanks(&Table->Bank1Elements,
-                                        &Table->Bank2Elements,
-                                        Assigned16,
-                                        Skew)) {
-            return PH_I_REQUESTED_NUMBER_OF_TABLE_ELEMENTS_TOO_LARGE;
-        }
-    }
-    Table->RequestedNumberOfTableElements.QuadPart =
-        (ULONGLONG)Table->Bank1Elements + Table->Bank2Elements;
-    return S_OK;
-}
-
 PREPARE_GRAPH_INFO PrepareGraphInfoChm01;
 
 _Use_decl_annotations_
 HRESULT
 PrepareGraphInfoChm01(
     PPERFECT_HASH_TABLE Table,
-    PGRAPH_INFO Info,
-    PGRAPH_INFO PrevInfo
+    PGRAPH_INFO Info
     )
 /*++
 
@@ -278,9 +224,6 @@ Arguments:
     Table - Supplies a pointer to the table.
 
     Info - Supplies a pointer to the graph info structure to prepare.
-
-    PrevInfo - Optionally supplies a pointer to the previous info structure
-        if this is not the first time the routine is being called.
 
 Return Value:
 
@@ -377,22 +320,7 @@ Return Value:
     RoundUpNextPowerOfTwo32 = Rtl->RoundUpNextPowerOfTwo32;
     TableCreateFlags.AsULongLong = Table->TableCreateFlags.AsULongLong;
 
-    //
-    // If a previous Info struct pointer has been passed, copy the current
-    // Info contents into it.
-    //
-
-    if (ARGUMENT_PRESENT(PrevInfo)) {
-        CopyInline(PrevInfo, Info, sizeof(*PrevInfo));
-    }
-
-    //
-    // Clear our Info struct and wire up the PrevInfo pointer (which may be
-    // NULL).
-    //
-
     ZeroStructPointerInline(Info);
-    Info->PrevInfo = PrevInfo;
 
     //
     // Ensure the number of keys are under MAX_ULONG, then take a local copy.
@@ -417,8 +345,7 @@ Return Value:
     //
     // Purely multiplicative/rotational hash families always map key 0 to
     // (Vertex1 = 0, Vertex2 = 0), which is an unsolvable self-loop in a
-    // non-bipartite 2-graph regardless of seeds or table resizes.  Fail fast
-    // instead of spinning through every resize threshold.  In bipartite mode
+    // non-bipartite 2-graph regardless of seeds. In bipartite mode
     // (v1 in [0, H), v2 in [H, 2H)), key 0 maps to (0, H) with 0 != H and is
     // natively solvable across all multiplicative/rotational hash families.
     //
@@ -464,9 +391,7 @@ Return Value:
     }
 
     //
-    // Determine the number of vertices.  If we've reached here due to a resize
-    // event, Table->RequestedNumberOfTableElements will be non-zero, and takes
-    // precedence.  Otherwise, determine the vertices heuristically.
+    // Use the fixed vertex count when supplied, else choose a default.
     //
 
     if (UsingFastRange) {
@@ -478,21 +403,13 @@ Return Value:
         NumberOfVertices = Table->RequestedNumberOfTableElements;
 
         //
-        // Round the vertex count up to a power of two.
-        //
-
-        NumberOfVertices.QuadPart = (
-            RoundUpPowerOfTwo32(NumberOfVertices.LowPart)
-        );
-
-        //
         // If we're clamping number of edges, use number of keys rounded up
         // to a power of two.  Otherwise, use the number of vertices shifted
         // right by one (divided by two).
         //
 
         if (Table->TableCreateFlags.ClampNumberOfEdges) {
-            NumberOfEdges.QuadPart = RoundUpPowerOfTwo32(NumberOfKeys);
+            NumberOfEdges.QuadPart = RoundUpPowerOfTwo32(NumberOfEdges.LowPart);
         } else {
             NumberOfEdges.QuadPart = NumberOfVertices.QuadPart >> 1ULL;
         }
@@ -1246,8 +1163,8 @@ End:
 
 
 //
-// Prepare writes into a private sibling of the destination. In particular,
-// a cached table size can make the first attempt target the last good pair.
+// Prepare writes into a private sibling of the destination. Another
+// table with the same element count may already exist there.
 // Never open those files for writing before a new solve has succeeded.
 //
 
@@ -1348,7 +1265,7 @@ PrepareTableOutputDirectory(
     )
 {
     HRESULT Result = S_OK;
-    ULONG NumberOfResizeEvents;
+    PERFECT_HASH_DIRECTORY_CREATE_FLAGS DirectoryCreateFlags = { 0 };
     ULARGE_INTEGER NumberOfTableElements;
     PPERFECT_HASH_CONTEXT Context;
     PPERFECT_HASH_PATH OutputPath = NULL;
@@ -1376,17 +1293,10 @@ PrepareTableOutputDirectory(
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 
-    //
-    // Invariant check: if Table->OutputDirectory is set, ensure the table
-    // requires renames after table resize events.
-    //
-
     if (Table->OutputDirectory) {
-        if (!TableResizeRequiresRename(Table)) {
-            Result = PH_E_INVARIANT_CHECK_FAILED;
-            PH_ERROR(PrepareTableOutputDirectory_NoRenameRequired, Result);
-            goto Error;
-        }
+        Result = PH_E_INVARIANT_CHECK_FAILED;
+        PH_ERROR(PrepareTableOutputDirectory, Result);
+        return Result;
     }
 
     //
@@ -1396,7 +1306,6 @@ PrepareTableOutputDirectory(
     Context = Table->Context;
     BaseOutputDirectory = Context->BaseOutputDirectory;
     BaseOutputDirectoryPath = &BaseOutputDirectory->Path->FullPath;
-    NumberOfResizeEvents = (ULONG)Context->NumberOfTableResizeEvents;
     NumberOfTableElements.QuadPart = (
         Table->TableInfoOnDisk->NumberOfTableElements.QuadPart
     );
@@ -1414,7 +1323,6 @@ PrepareTableOutputDirectory(
 
     Result = PerfectHashTableCreatePath(Table,
                                         Table->Keys->File->Path,
-                                        &NumberOfResizeEvents,
                                         &NumberOfTableElements,
                                         Table->AlgorithmId,
                                         Table->HashFunctionId,
@@ -1433,12 +1341,6 @@ PrepareTableOutputDirectory(
     }
 
     ASSERT(IsValidUnicodeString(&OutputPath->FullPath));
-
-    //
-    // Release the existing output path, if applicable.  (This will already
-    // have a value if we're being called for the second or more time due to
-    // a resize event.)
-    //
 
     RELEASE(Table->OutputPath);
 
@@ -1464,67 +1366,30 @@ PrepareTableOutputDirectory(
     }
 #endif
 
-    //
-    // Either create a new directory instance if this is our first pass, or
-    // schedule a rename if not.
-    //
-
-    if (!Table->OutputDirectory) {
-
-        PERFECT_HASH_DIRECTORY_CREATE_FLAGS DirectoryCreateFlags = { 0 };
-
-        //
-        // No output directory has been set; this is the first attempt at
-        // trying to solve the graph.  Create a new directory instance, then
-        // issue a Create() call against the output path we constructed above.
-        //
-
-        Result = Table->Vtbl->CreateInstance(Table,
-                                             NULL,
-                                             &IID_PERFECT_HASH_DIRECTORY,
-                                             (PVOID *)&OutputDir);
-
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashDirectoryCreateInstance, Result);
-            goto Error;
-        }
-
-        if (Table->TableCreateFlags.BinaryOnly) {
-            Result = CreateBinaryStagingDirectory(Table, OutputDir);
-        } else {
-            Result = OutputDir->Vtbl->Create(OutputDir,
-                                             OutputPath,
-                                             &DirectoryCreateFlags);
-        }
-
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashDirectoryCreate, Result);
-            RELEASE(OutputDir);
-            goto Error;
-        }
-
-        //
-        // Directory creation was successful.
-        //
-
-        Table->OutputDirectory = OutputDir;
-
-    } else if (!Table->TableCreateFlags.BinaryOnly) {
-
-        //
-        // Directory already exists; a resize event must have occurred.
-        // Schedule a rename of the directory to the output path constructed
-        // above.
-        //
-
-        OutputDir = Table->OutputDirectory;
-        Result = OutputDir->Vtbl->ScheduleRename(OutputDir, OutputPath);
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashDirectoryScheduleRename, Result);
-            goto Error;
-        }
-
+    Result = Table->Vtbl->CreateInstance(Table,
+                                         NULL,
+                                         &IID_PERFECT_HASH_DIRECTORY,
+                                         (PVOID *)&OutputDir);
+    if (FAILED(Result)) {
+        PH_ERROR(PerfectHashDirectoryCreateInstance, Result);
+        goto Error;
     }
+    if (Table->TableCreateFlags.BinaryOnly) {
+        Result = CreateBinaryStagingDirectory(Table, OutputDir);
+    } else {
+        Result = OutputDir->Vtbl->Create(OutputDir,
+                                         OutputPath,
+                                         &DirectoryCreateFlags);
+    }
+    if (FAILED(Result)) {
+        PH_ERROR(PerfectHashDirectoryCreate, Result);
+        RELEASE(OutputDir);
+        goto Error;
+    }
+    //
+    // Directory creation was successful.
+    //
+    Table->OutputDirectory = OutputDir;
 
     //
     // We're done, finish up.

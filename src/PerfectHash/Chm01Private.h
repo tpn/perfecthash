@@ -19,7 +19,6 @@ Abstract:
 //
 
 //
-// A worker can request a resize just before a peer observes the deadline.
 // After draining, check the clock too in case the timer was cancelled.
 //
 
@@ -41,10 +40,7 @@ _Success_(return >= 0)
 HRESULT
 (NTAPI PREPARE_GRAPH_INFO)(
     _In_ PPERFECT_HASH_TABLE Table,
-    _When_(PrevInfo == NULL, _Out_)
-    _When_(PrevInfo != NULL, _Inout_)
-        PGRAPH_INFO Info,
-    _Out_opt_ PGRAPH_INFO PrevInfo
+    _Out_ PGRAPH_INFO Info
     );
 typedef PREPARE_GRAPH_INFO *PPREPARE_GRAPH_INFO;
 

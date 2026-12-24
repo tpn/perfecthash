@@ -10,7 +10,7 @@ Module Name:
 Abstract:
 
     Compare FindBestGraph against an eager, single-worker reference on
-    identical Philox streams. Exercise graph recycling, ties and resizes.
+    identical Philox streams. Exercise graph recycling and ties.
 
 --*/
 
@@ -58,10 +58,9 @@ typedef enum _SEARCH_MODE {
     SolutionLimit,
     DeadlineAfterWinner,
     DeadlineAfterFailure,
+    DeadlineAfterImplicitFailure,
     DeadlineBeforeHash,
-    DeadlineAtPublication,
-    DeadlineAtResize,
-    ResizeAfterWinner
+    DeadlineAtPublication
 } SEARCH_MODE;
 
 #define FIXED_ATTEMPTS 512u
@@ -291,8 +290,6 @@ SolveEager(
 static PGRAPH_ASSIGN OriginalAssign;
 static PGRAPH_REGISTER_SOLVED OriginalRegister;
 static PGRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE OriginalCoverage;
-static BOOLEAN FirstWinnerUses16;
-static BOOLEAN ResizeFlagsCleared;
 static BOOLEAN UnexpectedAdmission;
 static SEARCH_MODE DeadlineMode;
 static ULONG Attempts;
@@ -489,6 +486,14 @@ FailAtDeadline(
         return Result;
     }
 
+    if (DeadlineMode == DeadlineAfterImplicitFailure) {
+        //
+        // The single worker already owns its first draw. Shorten
+        // the implicit guard so the deadline follows that failure.
+        //
+
+        Graph->Context->MaxSolveAttempts = 1;
+    }
     Graph->Context->SolveDeadlineMilliseconds = GetTickCount64() + 60000ULL;
     OriginalDeadlinePeel = Graph->Vtbl->IsAcyclic;
     Graph->Vtbl->IsAcyclic = DeadlinePeel;
@@ -498,9 +503,6 @@ FailAtDeadline(
         return Result;
     }
     Graph->Context->SolveDeadlineMilliseconds = GetTickCount64();
-    if (DeadlineMode == DeadlineAtResize) {
-        return Result;
-    }
     if (PerfectHashContextExpireSolve(Graph->Context) ||
         WaitForSingleObject(Graph->Context->SolveTimeoutExpiredEvent, 0) !=
             WAIT_TIMEOUT) {
@@ -581,110 +583,6 @@ ExpireAfterWinner(
     return Result;
 }
 
-static
-HRESULT
-STDAPICALLTYPE
-RequestResizeAfterWinner(
-    _In_ PGRAPH Graph,
-    _Inout_ PGRAPH *NewGraph
-    )
-{
-    LARGE_INTEGER EndCounter;
-    LONGLONG Previous;
-    HRESULT Result;
-    PPERFECT_HASH_CONTEXT Context;
-
-    Context = Graph->Context;
-    if (Context->NumberOfTableResizeEvents != 0) {
-        if (Graph->Attempt == 1) {
-            ResizeFlagsCleared = (
-                !Context->State.UserRequestedResize &&
-                !Context->State.FixedAttemptsReached &&
-                !Context->State.MaxAttemptsReached &&
-                !Context->State.BestCoverageTargetValueFound &&
-                !Context->BaselineAttempts &&
-                !Context->BaselineFileTime.AsULongLong &&
-                !Context->SolveEndCounter.QuadPart &&
-                !Context->SolveEndCycles.QuadPart &&
-                !Context->SolveElapsedCycles.QuadPart &&
-                !Context->SolveElapsedMicroseconds.QuadPart &&
-                !Context->MostRecentSolvedAttempt
-            );
-        }
-        return ObserveSolve(Graph, NewGraph);
-    }
-
-    //
-    // Request the same retry as the console immediately after the first
-    // promotion. The previous winner becomes an active worker again.
-    //
-
-    Result = GraphSolve(Graph, NewGraph);
-    if (Result != PH_S_USE_NEW_GRAPH_FOR_SOLVING) {
-        return Result;
-    }
-    FirstWinnerUses16 = IsUsingAssigned16(Graph);
-
-    //
-    // Set a console baseline and simulate a manual resize overlapping
-    // publication of a stop reason. Both belong to this generation.
-    //
-
-    Context->BaselineAttempts = Context->Attempts;
-    Context->BaselineFileTime = Graph->SolvedTime;
-    Context->State.FixedAttemptsReached = TRUE;
-    Context->State.MaxAttemptsReached = TRUE;
-    Context->State.BestCoverageTargetValueFound = TRUE;
-    Context->State.UserRequestedResize = TRUE;
-
-    //
-    // Pause two peers after reservation but before publication. The
-    // console must include both draws even if the first resumes late.
-    //
-
-    Previous = Context->Attempts;
-    if (PhCompareExchangeAttempt(&Context->AttemptCursor,
-                                 Previous + 1,
-                                 Previous) != Previous ||
-        PhCompareExchangeAttempt(&Context->AttemptCursor,
-                                 Previous + 2,
-                                 Previous + 1) != Previous + 1) {
-        return E_UNEXPECTED;
-    }
-    PerfectHashContextEndSolveTimers(Context);
-    EndCounter = Context->SolveEndCounter;
-    PhPublishAttempt(Context, Previous + 1);
-    if (StopSolving(Context) || PhReserveProjectedAttempt(Context) ||
-        Context->Attempts != Previous + 2 ||
-        Context->SolveEndCounter.QuadPart != EndCounter.QuadPart) {
-        return E_UNEXPECTED;
-    }
-
-    //
-    // Simulate a preempted console.  A winner signals success while
-    // the manual resize event is still clear.  The shared stop path
-    // must signal the pending resize before inspecting that event.
-    //
-
-    if (WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) !=
-            WAIT_TIMEOUT ||
-        !SetEvent(Context->SucceededEvent)) {
-        return E_UNEXPECTED;
-    }
-    SetStopSolving(Context);
-    if (WaitForSingleObject(Context->TryLargerTableSizeEvent, 0) !=
-            WAIT_OBJECT_0 ||
-        PhReserveProjectedAttempt(Context) ||
-        Context->Attempts != Previous + 2 ||
-        Context->SolveEndCounter.QuadPart != EndCounter.QuadPart ||
-        !Context->SolveEndCounter.QuadPart ||
-        !Context->SolveElapsedMicroseconds.QuadPart) {
-        return E_UNEXPECTED;
-    }
-    *NewGraph = NULL;
-    return PH_S_GRAPH_SOLVING_STOPPED;
-}
-
 //
 // Hold two successful peels until both workers arrive. Delay the
 // second until the first claims the last solution, promotion or tie.
@@ -698,7 +596,6 @@ typedef enum _PEER_WAIT {
     PeerHoldingAdmission,
     PeerAtPeel,
     PeerWinnerSeeds,
-    PeerAtResize,
     PeerExited,
     PeerAtThreshold,
     PeerSolved
@@ -706,8 +603,6 @@ typedef enum _PEER_WAIT {
 
 static volatile LONG Entries;
 static volatile LONG Peels;
-static volatile LONG ResizeWriters;
-static volatile LONG ResizeFailures;
 static volatile LONG Timeouts;
 static PGRAPH_IS_ACYCLIC OriginalPeel[3];
 
@@ -729,12 +624,8 @@ WaitForPeer(
             Ready = (InterlockedCompareExchange(&Peels, 0, 0) == 1);
         } else if (Condition == PeerHoldingAdmission) {
             Ready = (InterlockedCompareExchange(&Peels, 0, 0) == 2);
-        } else if (Condition == PeerAtResize) {
-            Ready = (InterlockedCompareExchange(&ResizeWriters, 0, 0) >= 2);
         } else if (Condition == PeerAtThreshold) {
-            EnterCriticalSection(&Context->BestGraphCriticalSection);
-            Ready = (Context->WaitingBestGraphWorkers == 1);
-            LeaveCriticalSection(&Context->BestGraphCriticalSection);
+            Ready = (PhLoadSolverCounter(&Context->Attempts) >= 2);
         } else if (Condition == PeerSolved) {
             Ready = (PhLoadSolverCounter(&Graph->Context->FinishedCount) >= 2);
         } else if (Condition == PeerExited) {
@@ -915,54 +806,6 @@ DelaySecondWorker(
 static
 HRESULT
 STDAPICALLTYPE
-SolveAfterResize(
-    _In_ PGRAPH Graph,
-    _Inout_ PGRAPH *NewGraph
-    )
-{
-    PPERFECT_HASH_CONTEXT Context = Graph->Context;
-
-    //
-    // Force the first generation to exhaust its resize threshold, then
-    // let all eight workers race on the newly allocated graph buffers.
-    //
-
-    if (!Context->NumberOfTableResizeEvents) {
-        //
-        // Simulate the console and the target winner publishing
-        // their flags concurrently.  The last writer checks both
-        // before the coordinator drains the old generation.  For
-        // every other predicate, leave both flags clear so that
-        // only automatic exhaustion can request a resize.
-        //
-
-        if (Context->BestCoverageType == BestCoverageTypeHighestRankId &&
-            Graph->Attempt <= 2) {
-            InterlockedIncrement(&ResizeWriters);
-            WaitForPeer(Graph, PeerAtResize);
-            if (Graph->Attempt == 1) {
-                Context->State.UserRequestedResize = TRUE;
-            } else {
-                EnterCriticalSection(&Context->BestGraphCriticalSection);
-                Context->State.BestCoverageTargetValueFound = TRUE;
-                LeaveCriticalSection(&Context->BestGraphCriticalSection);
-            }
-            if (InterlockedIncrement(&ResizeWriters) == 4 &&
-                (!Context->State.UserRequestedResize ||
-                 !Context->State.BestCoverageTargetValueFound)) {
-                return E_UNEXPECTED;
-            }
-        }
-        InterlockedIncrement64(&Context->FailedAttempts);
-        InterlockedIncrement(&ResizeFailures);
-        return PH_S_CONTINUE_GRAPH_SOLVING;
-    }
-    return GraphSolve(Graph, NewGraph);
-}
-
-static
-HRESULT
-STDAPICALLTYPE
 SolveAfterPeerExit(
     _In_ PGRAPH Graph,
     _Inout_ PGRAPH *NewGraph
@@ -988,7 +831,7 @@ SolveAtThreshold(
     HRESULT Result;
 
     //
-    // Hold attempt one until the other worker reaches the resize limit.
+    // Hold attempt one until the other worker reserves attempt two.
     // Keep this worker here until the peer solves the second attempt.
     // A single worker cannot satisfy both waits.
     //
@@ -1078,7 +921,6 @@ Search(
     )
 {
     HRESULT Result;
-    BOOLEAN Resize;
     BOOLEAN StopOnTies;
     BOOLEAN ReplayTimeout;
     BOOLEAN StopOnSolutions;
@@ -1099,7 +941,6 @@ Search(
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[10] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
-    Resize = (Solve == SolveAfterResize || Mode == ResizeAfterWinner);
     StopOnTies = (Mode == EqualLimit);
     StopOnRanking = (Mode == RankLimit || Mode == TieLimit ||
                      Mode == Optimum);
@@ -1111,7 +952,7 @@ Search(
     // for the mixed-width case. Replay exactly this prefix eagerly.
     //
 
-    Budget = Resize ? 128 : FIXED_ATTEMPTS;
+    Budget = FIXED_ATTEMPTS;
     if (Solve == SolveAfterPeerExit || Solve == FailAtDeadline ||
         Mode == Optimum) {
         Budget = 1;
@@ -1121,7 +962,7 @@ Search(
         Budget = (Mode == RankLimit ? 2 : 3);
     } else if (Solve == SolveAtThreshold) {
         //
-        // Projected searches cap concurrency at budget minus one.
+        // Exercise one additional reservation on projected keys.
         //
 
         Budget = Keys->State.HasNewProjection ? 3 : 2;
@@ -1161,23 +1002,23 @@ Search(
                    TableCreateParameterFixedAttemptsId;
     Params[5].AsULong = (StopOnSolutions && !AttemptLimitFirst) ?
                          FIXED_ATTEMPTS : Budget;
-    Params[6].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-    Params[6].AsULong = (Solve == SolveAtThreshold) ? 1 :
-                        (Resize ? 64 : FIXED_ATTEMPTS);
-    Params[7].Id = TableCreateParameterBestCoverageAttemptsId;
-    Params[7].AsULongLong = (Mode == RankLimit ? 1 : FIXED_ATTEMPTS);
-    Params[8].Id = TableCreateParameterMaxNumberOfEqualBestGraphsId;
-    Params[8].AsULong = StopOnTies ? 2 : (Mode == TieLimit ? 1 : 0);
-    if (StopOnSolutions) {
+    Params[6].Id = TableCreateParameterBestCoverageAttemptsId;
+    Params[6].AsULongLong = (Mode == RankLimit ? 1 : FIXED_ATTEMPTS);
+    Params[7].Id = TableCreateParameterMaxNumberOfEqualBestGraphsId;
+    Params[7].AsULong = StopOnTies ? 2 : (Mode == TieLimit ? 1 : 0);
+    if (Mode == DeadlineAfterImplicitFailure) {
+        Params[5].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[5].AsULong = 2;
+    } else if (StopOnSolutions) {
         //
         // Neither target is attainable. MaxAttempts bounds regressions.
         //
 
-        Params[7].Id = TableCreateParameterBestCoverageTargetValueId;
-        Params[7].AsDouble = (Type == BestCoverageTypeHighestRankId) ?
+        Params[6].Id = TableCreateParameterBestCoverageTargetValueId;
+        Params[6].AsDouble = (Type == BestCoverageTypeHighestRankId) ?
                              2.0 : 0.0;
-        Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
-        Params[8].AsULong = (Solve == SolveAtBarrier) ? 1 : 2;
+        Params[7].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[7].AsULong = (Solve == SolveAtBarrier) ? 1 : 2;
         if (Geometry->Fallback && Solve == SolveAtBarrier) {
             //
             // Below the ranking threshold, the solution cap still
@@ -1191,8 +1032,8 @@ Search(
         // Ranked fixed budgets ignore a solution cap.
         //
 
-        Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
-        Params[8].AsULong = 1;
+        Params[7].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[7].AsULong = 1;
     } else if (Mode == FixedBudget && Solve == ObserveSolve &&
                (Type == BestCoverageTypeHighestRankId ||
                 Type == BestCoverageTypeLowestWindowedEndpointCacheLinesId)) {
@@ -1200,18 +1041,11 @@ Search(
         // A ranked fixed budget takes precedence over a solution limit.
         //
 
-        Params[8].Id = TableCreateParameterTargetNumberOfSolutionsId;
-        Params[8].AsULong = 2;
-    } else if (Mode == DeadlineAtResize) {
-        Params[6].AsULong = 1;
-        Params[8].Id = TableCreateParameterMaxNumberOfTableResizesId;
-        Params[8].AsULong = 0;
-    } else if (Mode == ResizeAfterWinner && Solve == SolveEager) {
-        Params[8].Id = TableCreateParameterInitialNumberOfTableResizesId;
-        Params[8].AsULong = 1;
+        Params[7].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[7].AsULong = 2;
     }
     Create.SizeOfStruct = sizeof(Create);
-    Create.NumberOfElements = ARRAYSIZE(Params) - 1;
+    Create.NumberOfElements = ARRAYSIZE(Params) - 2;
     Create.Params = Params;
     ReplayTimeout = (Mode == Optimum ||
                      (StopOnSolutions && Solve == ObserveSolve &&
@@ -1223,12 +1057,16 @@ Search(
         //
 
         if (Mode == Optimum) {
-            Params[7].AsULongLong = 2;
+            Params[6].AsULongLong = 2;
         }
         Params[5].AsULong = Budget;
-        Params[9].Id = TableCreateParameterMaxSolveTimeInSecondsId;
-        Params[9].AsULong = 120;
+        Params[8].Id = TableCreateParameterMaxSolveTimeInSecondsId;
+        Params[8].AsULong = 120;
         Create.NumberOfElements++;
+    }
+    if (Geometry->CrossWidth) {
+        Params[Create.NumberOfElements].Id = TableCreateParameterTableElementsId;
+        Params[Create.NumberOfElements++].AsULongLong = 131072;
     }
 
     Result = PerfectHashContextInitializeRng(Context, &Flags, &Create);
@@ -1243,13 +1081,9 @@ Search(
         return Result;
     }
 
-    FirstWinnerUses16 = FALSE;
-    ResizeFlagsCleared = FALSE;
     UnexpectedAdmission = FALSE;
     Attempts = 0;
     Peels = 0;
-    ResizeWriters = 0;
-    ResizeFailures = 0;
     Timeouts = 0;
     Assignments = 0;
     Registrations = 0;
@@ -1262,14 +1096,13 @@ Search(
     if (Solve == FailAtDeadline && Context->MaximumConcurrency == 2) {
         GraphInterface.EnterSolvingLoop = DelaySecondWorker;
     } else if (Mode == DeadlineAfterWinner ||
-               (Mode == DeadlineAfterFailure &&
+               ((Mode == DeadlineAfterFailure ||
+                 Mode == DeadlineAfterImplicitFailure) &&
                 !Keys->State.HasNewProjection)) {
         GraphInterface.EnterSolvingLoop = CheckDeadlineExit;
     }
     OriginalSolve = GraphInterface.Solve;
-    GraphInterface.Solve = (Mode == ResizeAfterWinner &&
-                            Solve == ObserveSolve) ?
-                           RequestResizeAfterWinner : Solve;
+    GraphInterface.Solve = Solve;
     Result = Table->Vtbl->Create(Table,
                                  Context,
                                  PerfectHashChm01AlgorithmId,
@@ -1280,16 +1113,12 @@ Search(
                                  &Create);
     GraphInterface.Solve = OriginalSolve;
     GraphInterface.EnterSolvingLoop = OriginalEnter;
-    if (Mode == DeadlineAtPublication || Mode == DeadlineBeforeHash ||
-        Mode == DeadlineAtResize) {
-        LONGLONG Failures = (Mode == DeadlineAtResize ? 1 : 0);
-
+    if (Mode == DeadlineAtPublication || Mode == DeadlineBeforeHash) {
         if (UnexpectedAdmission || Timeouts ||
             Result != PH_I_SOLVE_TIMEOUT_EXPIRED ||
             (Context->MaximumConcurrency == 2 && Peels != 2) ||
             Context->State.FixedAttemptsReached || Context->Attempts != 1 ||
-            Context->FailedAttempts != Failures ||
-            Context->CyclicGraphFailures != Failures ||
+            Context->FailedAttempts || Context->CyclicGraphFailures ||
             Context->VertexCollisionFailures || Context->FinishedCount) {
             fprintf(stderr, "Expired draw affected the result counts\n");
             Result = E_UNEXPECTED;
@@ -1298,12 +1127,13 @@ Search(
         }
         goto End;
     }
-    if (Mode == DeadlineAfterFailure) {
+    if (Mode == DeadlineAfterFailure || Mode == DeadlineAfterImplicitFailure) {
         if (UnexpectedAdmission || Timeouts ||
             (Context->MaximumConcurrency == 2 && Entries != 2) ||
             !Context->SolveEndCounter.QuadPart ||
             Result != PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ||
-            !Context->State.FixedAttemptsReached ||
+            Context->State.FixedAttemptsReached != (Mode == DeadlineAfterFailure) ||
+            Context->State.MaxAttemptsReached ||
             Context->Attempts != 1 || Context->FailedAttempts != 1 ||
             Context->FinishedCount != 0) {
             fprintf(stderr, "Final failure returned %#x, fixed %d\n",
@@ -1327,7 +1157,6 @@ Search(
         Table->State.UsingFastRange != Geometry->FastRange ||
         !Context->FinishedCount || !Context->NewBestGraphCount ||
         !Info->NumberOfSeeds || Info->NumberOfSeeds > MAX_NUMBER_OF_SEEDS ||
-        (Context->NumberOfTableResizeEvents != 0) != Resize ||
         (Mode == DeadlineAfterWinner &&
          (Timeouts || Context->Attempts != 1 ||
           Context->State.FixedAttemptsReached ||
@@ -1461,16 +1290,6 @@ Search(
                      Snapshot->Coverage.SolutionNumber) != 1)) {
         goto End;
     }
-    if (Mode == ResizeAfterWinner &&
-        (Context->NumberOfTableResizeEvents != 1 ||
-         (Solve == ObserveSolve &&
-          (!ResizeFlagsCleared ||
-           !Context->TotalNumberOfAttemptsWithSmallerTableSizes ||
-           (Geometry->CrossWidth && !FirstWinnerUses16) ||
-           Info->NumberOfTableElements.QuadPart <=
-               Context->InitialTableSize)))) {
-        goto End;
-    }
     if (StopOnTies &&
         (!FirstAssignmentElapsed ||
          Context->BestGraphInfo[0].ElapsedMilliseconds <
@@ -1522,15 +1341,7 @@ Search(
     }
 
     if (Solve != SolveEager) {
-        if ((Solve == ObserveSolve && Context->Attempts != Attempts) ||
-            (Solve == SolveAfterResize &&
-             (Timeouts || ResizeFailures != 64 ||
-              ResizeWriters != (Type == BestCoverageTypeHighestRankId ? 4 : 0) ||
-              Context->State.UserRequestedResize ||
-              Context->State.BestCoverageTargetValueFound ||
-              Context->NumberOfTableResizeEvents != 1 ||
-              Context->TotalNumberOfAttemptsWithSmallerTableSizes != 64 ||
-              Context->Attempts != Budget))) {
+        if (Solve == ObserveSolve && Context->Attempts != Attempts) {
             goto End;
         }
         Ratio = (DOUBLE)Snapshot->Solutions / (DOUBLE)Context->Attempts;
@@ -1565,7 +1376,7 @@ Search(
         }
     }
 
-    if (Resize) {
+    if (Geometry->CrossWidth) {
         for (Index = 0; Index < Geometry->NumberOfKeys; Index++) {
             ULONG Key;
 
@@ -1638,12 +1449,6 @@ CheckLimits(
     }
     Result = Search(Context, Keys, Geometry,
                     BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                    FailAtDeadline, DeadlineAtResize, &Actual);
-    if (Result != S_OK) {
-        return Result;
-    }
-    Result = Search(Context, Keys, Geometry,
-                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                     FailAtDeadline, DeadlineAtPublication, &Actual);
     if (Result != S_OK) {
         return Result;
@@ -1654,22 +1459,12 @@ CheckLimits(
     if (Result != S_OK) {
         return Result;
     }
-
-    //
-    // A stop for resize ends one generation. Its timestamp must not
-    // mask a timer that fires while draining at the resize limit.
-    //
-
-    if (!SetEvent(Context->TryLargerTableSizeEvent) ||
-        !PerfectHashContextExpireSolve(Context) ||
-        WaitForSingleObject(Context->SolveTimeoutExpiredEvent, 0) !=
-            WAIT_OBJECT_0 ||
-        !ResetEvent(Context->SolveTimeoutExpiredEvent) ||
-        !ResetEvent(Context->TryLargerTableSizeEvent)) {
-        fprintf(stderr, "Timeout lost during resize\n");
-        return E_UNEXPECTED;
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    FailAtDeadline, DeadlineAfterImplicitFailure, &Actual);
+    if (Result != S_OK) {
+        return Result;
     }
-
     Result = Search(Context, Keys, Geometry,
                     BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                     ExpireAfterWinner, DeadlineAfterWinner, &Actual);
@@ -1809,10 +1604,10 @@ TestGeometry(
                         ObserveSolve, Optimum, &Actual);
         goto End;
     }
-    Result = CheckReplay(Context, Keys, Geometry,
-                         BestCoverageTypeLowestWindowedEndpointCacheLinesId,
-                         ResizeAfterWinner);
-    if (Result != S_OK || Geometry->CrossWidth) {
+    if (Geometry->CrossWidth) {
+        Result = CheckReplay(Context, Keys, Geometry,
+                             BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                             FixedBudget);
         goto End;
     }
     for (Index = 0; Index < ARRAYSIZE(Types); Index++) {
@@ -1866,7 +1661,7 @@ TestGeometry(
     for (Index = 0; Index < ARRAYSIZE(Types); Index++) {
         Predicate = Types[Index];
         Result = Search(Context, Keys, Geometry, Types[Index],
-                        SolveAfterResize, FixedBudget, &Actual);
+                        GraphSolve, FixedBudget, &Actual);
         if (Result != S_OK) {
             goto End;
         }
@@ -1902,8 +1697,7 @@ main(
         { 35000, TRUE, TRUE, FALSE, 0 },
 
         //
-        // Resize only. The second generation uses 32-bit vertex pairs
-        // with the same 16-bit emitted table element size as the first.
+        // Force 32-bit vertex pairs with 16-bit emitted table elements.
         //
 
         { 27000, TRUE, TRUE, TRUE, 0 },

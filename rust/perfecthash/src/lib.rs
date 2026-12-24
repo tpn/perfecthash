@@ -89,6 +89,30 @@ fn construction_limits_follow_solver_and_sdk() {
 }
 
 #[test]
+fn chm_solve_budget_is_per_builder() -> Result<(), Error> {
+    let mut ctx = Context::new()?;
+    let input: Vec<u32> = (0..64u32).map(|i| i.wrapping_mul(2654435761)).collect();
+    {
+        let _lock = lifecycle();
+        // SAFETY: the context is live and no builder holds it. With this
+        // Philox seed, the first draw fails and a later one succeeds.
+        check(unsafe { sys::PhOnlineJitSetDeterministicRngSeed(ctx.0.as_ref().0.as_ptr(), 1, 1) })?;
+    }
+    assert_eq!(
+        ctx.builder().max_solve_attempts(0).compile(&input).err(),
+        Some(Error::HResult(0x80070057u32 as i32))
+    );
+    assert_eq!(
+        ctx.builder().max_solve_attempts(1).compile(&input).err(),
+        Some(Error::HResult(
+            sys::PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED
+        ))
+    );
+    ctx.builder().compile(&input)?;
+    Ok(())
+}
+
+#[test]
 fn key_count_limits() {
     for (mode, limit) in [
         (TableMode::Chm01, 1 << 30),
@@ -218,6 +242,7 @@ impl Context {
             width: VectorWidth::X16,
             flags: CompileFlags::default(),
             max_concurrency: 0,
+            max_solve_attempts: sys::PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS,
         }
     }
 }
@@ -232,6 +257,7 @@ pub struct TableBuilder<'a> {
     width: VectorWidth,
     flags: CompileFlags,
     max_concurrency: u32,
+    max_solve_attempts: u32,
 }
 
 impl TableBuilder<'_> {
@@ -271,6 +297,13 @@ impl TableBuilder<'_> {
     /// can override thread join behavior. This cap never limits queries.
     pub fn max_concurrency(mut self, limit: u32) -> Self {
         self.max_concurrency = limit;
+        self
+    }
+
+    /// Set the positive Chm01 search budget (default 4096).
+    /// CompactPilot has its own solver and ignores this setting.
+    pub fn max_solve_attempts(mut self, limit: u32) -> Self {
+        self.max_solve_attempts = limit;
         self
     }
 
@@ -333,6 +366,12 @@ impl TableBuilder<'_> {
         // the entire call. Neither solver retains the input slice.
         unsafe {
             check(sys::PhOnlineJitSetMaxConcurrency(context, concurrency))?;
+            if self.mode == TableMode::Chm01 {
+                check(sys::PhOnlineJitSetMaxSolveAttempts(
+                    context,
+                    self.max_solve_attempts,
+                ))?;
+            }
             check(K::CREATE(
                 context,
                 self.hash as u32,

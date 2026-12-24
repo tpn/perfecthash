@@ -125,10 +125,7 @@ ObserveReset(
     Runtime->LaunchWideBatch = Launch;
     if (Result == PH_S_CONTINUE_GRAPH_SOLVING && Runtime->Current) {
         if (Runtime->Cursor == 1 &&
-            (Graph->Attempt + Runtime->Available - 1 > Limit ||
-             (!Graph->Context->FinishedCount &&
-              Graph->Attempt + Runtime->Available - 1 >
-                  Graph->Context->ResizeTableThreshold))) {
+            Graph->Attempt + Runtime->Available - 1 > Limit) {
             return E_UNEXPECTED;
         }
         Widest = max(Widest, Runtime->Available);
@@ -283,8 +280,6 @@ Search(
     Params[Count].Id = Fixed ? TableCreateParameterFixedAttemptsId :
                                TableCreateParameterMaxAttemptsId;
     Params[Count++].AsULong = Limit;
-    Params[Count].Id = TableCreateParameterAttemptsBeforeTableResizeId;
-    Params[Count++].AsULong = Limit == WIDE_BUDGET ? FIRST_PACKET : 512;
     Params[Count].Id = TableCreateParameterBestCoverageAttemptsId;
     Params[Count++].AsULongLong = max(Limit, 512u);
     if (Type == BestCoverageTypeHighestRankId) {
@@ -356,7 +351,7 @@ Search(
                (unsigned)Assignments, (unsigned)Widest);
     }
     if (!Draws || Info->NumberOfAttempts != Draws ||
-        Info->NumberOfTableResizeEvents || !Info->NumberOfSolutionsFound ||
+        !Info->NumberOfSolutionsFound ||
         (*Table)->State.UsingAssigned16 != Test->Emit16 ||
         (*Table)->State.CoverageUsesAssigned16 != Narrow ||
         (*Table)->State.UsingFastRange != Test->FastRange ||

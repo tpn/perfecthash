@@ -11,6 +11,7 @@ EXPORTS
     PhOnlineJitOpen
     PhOnlineJitClose
     PhOnlineJitSetMaxConcurrency
+    PhOnlineJitSetMaxSolveAttempts
     PhOnlineJitSetDeterministicRngSeed
     PhOnlineJitSetCreateSeeds
     PhOnlineCreateRawTableWithConcurrency

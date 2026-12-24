@@ -462,8 +462,7 @@ GraphCuSetInfo(
 Routine Description:
 
     Registers information about a graph with an individual graph instance.
-    Called prior to initial solving and again whenever a table resize event
-    updates the graph dimensions.
+    Called once before solving.
 
 Arguments:
 
@@ -1348,8 +1347,7 @@ End:
 
 //
 // Reserve one attempt per independent Chm02 solver. An exhausted worker
-// retires without stopping its peers. The last worker checks whether the
-// pass reached a solve-wide cap or needs a resize.
+// retires without stopping its peers. The last worker signals completion.
 //
 
 static
@@ -1358,9 +1356,8 @@ TryReserveChm02Attempt(
     _Inout_ PGRAPH Graph
     )
 {
+    ULONG Limit;
     LONGLONG Attempts;
-    LONGLONG Finished;
-    ULONGLONG Total;
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
 
     for (;;) {
@@ -1369,13 +1366,10 @@ TryReserveChm02Attempt(
 #else
         Attempts = __atomic_load_n(&Context->Attempts, __ATOMIC_RELAXED);
 #endif
-        Total = Context->TotalNumberOfAttemptsWithSmallerTableSizes +
-                (ULONGLONG)Attempts;
-
-        if (Context->FixedAttempts && Total >= Context->FixedAttempts) {
+        if (Context->FixedAttempts && Attempts >= Context->FixedAttempts) {
             return PH_S_FIXED_ATTEMPTS_REACHED;
         }
-        if (Context->MaxAttempts && Total >= Context->MaxAttempts) {
+        if (Context->MaxAttempts && Attempts >= Context->MaxAttempts) {
             return PH_S_MAX_ATTEMPTS_REACHED;
         }
 
@@ -1387,7 +1381,7 @@ TryReserveChm02Attempt(
         //
 
         if (Context->Table->BulkBound &&
-            Attempts < Context->ResizeTableThreshold &&
+            Attempts < Context->MaxSolveAttempts &&
             Context->CuRuntimeContext->Cursor ==
                 Context->CuRuntimeContext->Available) {
             PPH_BULK_BOUND Bound = Context->Table->BulkBound;
@@ -1401,23 +1395,9 @@ TryReserveChm02Attempt(
         }
 #endif
 
-        if (Context->ResizeTableThreshold > 0 &&
-            Attempts >= Context->ResizeTableThreshold) {
-#ifdef PH_WINDOWS
-            Finished = InterlockedCompareExchange64(&Context->FinishedCount,
-                                                      0,
-                                                      0);
-#else
-            Finished = __atomic_load_n(&Context->FinishedCount,
-                                       __ATOMIC_RELAXED);
-#endif
-            if (FirstSolvedGraphWins(Context) || Finished == 0) {
-                return PH_S_TABLE_RESIZE_IMMINENT;
-            }
-            if (Context->BestGraphAttemptLimit &&
-                Attempts >= Context->BestGraphAttemptLimit) {
-                return PH_S_GRAPH_SOLVING_STOPPED;
-            }
+        Limit = PhGraphAttemptLimit(Context);
+        if (Limit && Attempts >= Limit) {
+            return PH_S_GRAPH_SOLVING_STOPPED;
         }
 
 #ifdef PH_WINDOWS
@@ -1662,7 +1642,7 @@ CollectChm02Candidates(
 
 //
 // The first attempt has already been reserved. Bound speculation by the
-// remaining global budget and by this size's resize point. Only subsequent
+// remaining attempt budget. Only subsequent
 // successful calls to ReserveChm02Attempt can consume the tail. Thus an
 // early winner, target, timeout or cancellation discards unused work.
 //
@@ -1687,11 +1667,11 @@ PrepareChm02Candidates(
     ULONG Issued = 0;
     ULONG Launched = 0;
     ULONG Capacity;
+    ULONG Limit;
     ULONG Width = PH_CU_MAX_CANDIDATES;
     ULONG Count = Runtime->DeviceCount;
     ULONGLONG First = Graph->Attempt;
-    ULONGLONG Total = Context->TotalNumberOfAttemptsWithSmallerTableSizes +
-                      First - 1;
+    ULONGLONG Total = First - 1;
     PH_CU_BATCH Batch = { 0 };
 
     Runtime->Available = 0;
@@ -1736,16 +1716,9 @@ PrepareChm02Candidates(
         }
     }
 
-    if (Context->FixedAttempts && Width > Context->FixedAttempts - Total) {
-        Width = (ULONG)(Context->FixedAttempts - Total);
-    }
-    if (Context->MaxAttempts && Width > Context->MaxAttempts - Total) {
-        Width = (ULONG)(Context->MaxAttempts - Total);
-    }
-    if (Context->ResizeTableThreshold &&
-        (FirstSolvedGraphWins(Context) || !Context->FinishedCount) &&
-        Width > Context->ResizeTableThreshold - First + 1) {
-        Width = (ULONG)(Context->ResizeTableThreshold - First + 1);
+    Limit = PhGraphAttemptLimit(Context);
+    if (Limit && Width > Limit - Total) {
+        Width = (ULONG)(Limit - Total);
     }
 
 #ifdef PH_LINUX
@@ -1916,10 +1889,6 @@ Return Value:
 
     PH_S_GRAPH_SOLVING_STOPPED - Graph solving has been stopped.  The graph is
         not reset and solving should not continue.
-
-    PH_S_TABLE_RESIZE_IMMINENT - The reset was not performed as a table resize
-        is imminent (and thus, attempts at solving this current graph can be
-        stopped).
 
     PH_E_SYSTEM_CALL_FAILED - A system call failed.
 

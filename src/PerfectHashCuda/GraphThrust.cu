@@ -877,10 +877,6 @@ Return Value:
     PH_S_GRAPH_SOLVING_STOPPED - Graph solving has been stopped.  The graph is
         not reset and solving should not continue.
 
-    PH_S_TABLE_RESIZE_IMMINENT - The reset was not performed as a table resize
-        is imminent (and thus, attempts at solving this current graph can be
-        stopped).
-
     PH_E_SYSTEM_CALL_FAILED - A system call failed.
 
 --*/

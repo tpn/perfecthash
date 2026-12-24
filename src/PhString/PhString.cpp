@@ -346,19 +346,16 @@ struct Graph {
         PH_ONLINE_JIT_TABLE *Table = nullptr;
         constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
                                PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
-                               PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |
-                               PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE;
-        // PerfectHashOnlineJit.h documents the fixed-size failure code.
-        constexpr uint32_t ResizeLimitReached = 0xe0040082u;
+                               PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
 #ifdef PH_STRING_TEST_EXHAUSTION
-        const auto Result = int32_t(ResizeLimitReached);
+        const auto Result = PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED;
         (void)Flags;
 #else
         const auto Result = PhOnlineJitCreateTable32Ex(
             Raw, PhOnlineJitHashXorShiftMultiplyRX, Codes.data(), Codes.size(),
             Flags, &Table);
 #endif
-        if (uint32_t(Result) == ResizeLimitReached) {
+        if (Result == PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED) {
             // Fixed-size search exhausted. Retain sorted code lookup.
             return;
         }

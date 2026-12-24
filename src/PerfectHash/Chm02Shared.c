@@ -1547,8 +1547,7 @@ _Use_decl_annotations_
 HRESULT
 PrepareGraphInfoChm02(
     PPERFECT_HASH_TABLE Table,
-    PGRAPH_INFO Info,
-    PGRAPH_INFO PrevInfo
+    PGRAPH_INFO Info
     )
 /*++
 
@@ -1561,9 +1560,6 @@ Arguments:
     Table - Supplies a pointer to the table.
 
     Info - Supplies a pointer to the graph info structure to prepare.
-
-    PrevInfo - Optionally supplies a pointer to the previous info structure
-        if this is not the first time the routine is being called.
 
 Return Value:
 
@@ -1596,7 +1592,7 @@ Return Value:
     // Call out to the Chm01 preparation version first.
     //
 
-    Result = PrepareGraphInfoChm01(Table, Info, PrevInfo);
+    Result = PrepareGraphInfoChm01(Table, Info);
     if (FAILED(Result)) {
         return Result;
     }
@@ -1911,7 +1907,7 @@ Return Value:
 
         //
         // The coordinator's stack can go away before a failed upload
-        // drains. Each resize follows the previous size's stream wait.
+        // drains.
         //
 
         ASSERT(!DeviceContext->PendingGraphInfo);
@@ -1972,7 +1968,7 @@ SolveChm02Graph(
         }
 
         //
-        // Keep this indication across resizes. GraphMemoryFailures is
+        // GraphMemoryFailures is
         // reset on each pass, and a timeout or a peer's win can mask
         // an initial allocation failure in the final result.
         //
@@ -2151,21 +2147,16 @@ ResetChm02Batch(
 _Use_decl_annotations_
 VOID
 ResetChm02GraphRolesAndSolveState(
-    PPERFECT_HASH_CONTEXT Context,
-    BOOLEAN IsResize
+    PPERFECT_HASH_CONTEXT Context
     )
 /*++
 
 Routine Description:
 
-    Restores canonical primary vs. spare graph roles across GPU solve contexts
-    and CPU graphs prior to launching a solve pass (covering both table-resize
-    retries and multi-table context reuse), and clears any retained winner state
-    from a smaller table size when resizing.
+    Restore primary and spare graph roles before reusing a solve context.
 
 --*/
 {
-    PRTL Rtl;
     ULONG Index;
     ULONG NumberOfSolveContexts;
     PGRAPH PrimaryGraph;
@@ -2173,27 +2164,8 @@ Routine Description:
     PPH_CU_SOLVE_CONTEXT SolveContext;
     PPH_CU_SOLVE_CONTEXTS SolveContexts;
 
-    Rtl = Context->Rtl;
-    UNREFERENCED_PARAMETER(Rtl);
-
     ResetChm02Batch(Context);
     Context->Chm02WorkerError = S_OK;
-    if (IsResize != FALSE) {
-        _Benign_race_begin_
-        Context->BestGraph = NULL;
-        Context->SpareGraph = NULL;
-        Context->SolvedContext = NULL;
-        Context->FinishedCount = 0;
-        Context->NewBestGraphCount = 0;
-        Context->EqualBestGraphCount = 0;
-        Context->CurrentBestGraphEqualCount = 0;
-        Context->FirstAttemptSolved = 0;
-        Context->MostRecentSolvedAttempt = 0;
-        Context->RunningSolutionsFoundRatio = 0.0;
-        ZeroArray(Context->BestGraphInfo);
-        _Benign_race_end_
-        ResetFinishedWorkList(Context);
-    }
 
     SolveContexts = Context->CuSolveContexts;
     if (SolveContexts != NULL && Context->GpuGraphs != NULL) {
@@ -2253,50 +2225,6 @@ ShouldReleaseChm02Pool(
              !IsContextBulkCreate(Context)) ||
             (Context->CuRuntimeContext &&
              Context->CuRuntimeContext->DiscardPool));
-}
-
-//
-// File preparation uses the element and resize counts for both file
-// and directory names. After verification, prepare the original names
-// first when a resize requires a rename. The normal second preparation
-// schedules the moves and grows mappings to their final sizes. This
-// preserves the same retry path on publication failure as Chm01.
-//
-
-_Use_decl_annotations_
-VOID
-SelectChm02InitialOutputSize(
-    PPERFECT_HASH_TABLE Table,
-    ULONG Attempt,
-    PCHM02_OUTPUT_SIZE FinalSize
-    )
-{
-    PPERFECT_HASH_CONTEXT Context = Table->Context;
-    PTABLE_INFO_ON_DISK Info = Table->TableInfoOnDisk;
-
-    FinalSize->Elements = 0;
-    if (Attempt > 1 && TableResizeRequiresRename(Table) &&
-        !Table->TableCreateFlags.BinaryOnly) {
-        FinalSize->Elements = Info->NumberOfTableElements.QuadPart;
-        FinalSize->Resizes = Context->NumberOfTableResizeEvents;
-        Info->NumberOfTableElements.QuadPart = Context->InitialTableSize;
-        Context->NumberOfTableResizeEvents = Context->InitialResizes;
-    }
-}
-
-_Use_decl_annotations_
-VOID
-RestoreChm02OutputSize(
-    PPERFECT_HASH_TABLE Table,
-    PCHM02_OUTPUT_SIZE FinalSize
-    )
-{
-    if (FinalSize->Elements) {
-        Table->TableInfoOnDisk->NumberOfTableElements.QuadPart =
-            FinalSize->Elements;
-        Table->Context->NumberOfTableResizeEvents = FinalSize->Resizes;
-        FinalSize->Elements = 0;
-    }
 }
 
 //

@@ -364,11 +364,6 @@ Abstract:
           (Table->Flags.UsedAvx2MemoryCoverageFunction != FALSE ? 'Y' : 'N'),                \
           OUTPUT_CHR)                                                                        \
                                                                                              \
-    ENTRY(UsePreviousTableSize,                                                              \
-          (TableCreateFlags.UsePreviousTableSize == TRUE ?                                   \
-           'Y' : 'N'),                                                                       \
-          OUTPUT_CHR)                                                                        \
-                                                                                             \
     ENTRY(ClampNumberOfEdges,                                                                \
           (TableCreateFlags.ClampNumberOfEdges == TRUE ?                                     \
            'Y' : 'N'),                                                                       \
@@ -380,14 +375,6 @@ Abstract:
              != FALSE)) ?                                                                    \
            'Y' : 'N'),                                                                       \
           OUTPUT_CHR)                                                                        \
-                                                                                             \
-    ENTRY(InitialNumberOfTableResizes,                                                       \
-          Context->InitialResizes,                                                           \
-          OUTPUT_INT)                                                                        \
-                                                                                             \
-    ENTRY(NumberOfTableResizeEvents,                                                         \
-          Context->NumberOfTableResizeEvents,                                                \
-          OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(MaximumGraphTraversalDepth,                                                        \
           Table->MaximumGraphTraversalDepth,                                                 \
@@ -403,10 +390,6 @@ Abstract:
                                                                                              \
     ENTRY(HighestDeletedEdgesCount,                                                          \
           Context->HighestDeletedEdgesCount,                                                 \
-          OUTPUT_INT)                                                                        \
-                                                                                             \
-    ENTRY(ClosestWeCameToSolvingGraphWithSmallerTableSizes,                                  \
-          Context->ClosestWeCameToSolvingGraphWithSmallerTableSizes,                         \
           OUTPUT_INT)                                                                        \
                                                                                              \
     ENTRY(AddKeysElapsedCycles,                                                              \

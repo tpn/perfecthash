@@ -1125,23 +1125,23 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS AND _ph_device_library)
                 FAIL_REGULAR_EXPRESSION ", mode=${_mode},")
         endforeach()
     endif()
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_fixed_solve
+        REGEX "^#define +PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS ")
+    if(NOT _ph_fixed_solve)
+        message(FATAL_ERROR "Chm02 solver tests require a PerfectHash SDK with hash ABI 3.")
+    endif()
     add_test(NAME perfecthash.cuda.chm02_solve
         COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --synthetic-keys 4096
-            --cuda-attempts-before-resize 32 --iterations 1)
-    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_no_resize
-        REGEX "^#define PH_ONLINE_JIT_CREATE_FLAG_NO_TABLE_RESIZE ")
-    if(_ph_no_resize)
-        # Attempt one fails. Ignoring the flag would allow a larger
-        # graph to succeed instead of reporting the fixed-size limit.
-        add_test(NAME perfecthash.cuda.chm02_fixed_limit
-            COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --fastrange
-                --no-table-resize --cuda-attempts-before-resize 1
-                --hash multiplyxorshiftmultiplyrx --synthetic-keys 4096
-                --build-threads 1 --iterations 1)
-        set_tests_properties(perfecthash.cuda.chm02_fixed_limit PROPERTIES
-            LABELS cuda RESOURCE_LOCK cuda_gpu
-            PASS_REGULAR_EXPRESSION "PhOnlineJitCreateTable64Ex failed: 0xE0040082")
-    endif()
+            --cuda-max-solve-attempts 32 --iterations 1)
+    # The first attempt fails for this fixed graph.
+    add_test(NAME perfecthash.cuda.chm02_fixed_limit
+        COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --fastrange
+            --cuda-max-solve-attempts 1
+            --hash multiplyxorshiftmultiplyrx --synthetic-keys 4096
+            --build-threads 1 --iterations 1)
+    set_tests_properties(perfecthash.cuda.chm02_fixed_limit PROPERTIES
+        LABELS cuda RESOURCE_LOCK cuda_gpu
+        PASS_REGULAR_EXPRESSION "PhOnlineJitCreateTable64Ex failed: 0xE0040082")
     set_tests_properties(perfecthash.cuda.chm02_solve
         PROPERTIES LABELS cuda RESOURCE_LOCK cuda_gpu)
 endif()

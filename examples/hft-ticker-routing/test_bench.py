@@ -15,7 +15,7 @@ def main(binary):
     output = subprocess.check_output(
         [binary, "auto", "1000", "7", "10", str(config)], text=True
     )
-    # The fixed, no-resize bipartite fixtures use two equally sized banks.
+    # The fixed-size bipartite fixtures use two equally sized banks.
     expected = {}
     for name, keys, bank, width in (
         ("equity", 10_000, 16_384, 2),
