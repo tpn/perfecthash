@@ -109,7 +109,6 @@ ExportImage(
     vector<uint32_t> Ordered(Count);
     vector<uint8_t> Seen(Count);
     vector<uint16_t> Remap(R11_SLOTS - Count);
-    std::ofstream Output;
     uint32_t Index;
 
     if (Table.NumParts != 1 || Table.SlotsPerPart != R11_SLOTS) {
@@ -135,6 +134,8 @@ ExportImage(
         throw std::runtime_error("output directory already exists");
     }
     try {
+        std::ofstream Output;
+
         WriteRom(Directory / "R11Pilots.hex", Table.Pilots, Table.BucketsPerPart);
         WriteRom(Directory / "R11Remap.hex", Remap.data(), R11_SLOTS - Count);
         WriteRom(Directory / "R11Keys.hex", Ordered.data(), Count, R11_SLOTS);

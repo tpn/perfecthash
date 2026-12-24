@@ -1195,6 +1195,10 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 "${PERFECTHASH_SRC_DIR}/PerfectHashCuda")
             set_target_properties(perfecthash_r11_cuda PROPERTIES
                 CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+            if(NOT TARGET CUDA::cudart_static)
+                set_property(TARGET perfecthash_r11_cuda PROPERTY
+                    CUDA_RUNTIME_LIBRARY Shared)
+            endif()
             add_test(NAME perfecthash.cuda.r11
                 COMMAND ${_r11_test} --cuda $<TARGET_FILE:perfecthash_r11_cuda>)
             set_tests_properties(perfecthash.cuda.r11 PROPERTIES

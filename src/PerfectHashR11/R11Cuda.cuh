@@ -18,11 +18,6 @@ Abstract:
 
 #include <assert.h>
 #include <cuda_runtime.h>
-#ifdef _WIN32
-#include <sal.h>
-#else
-#include <PerfectHash/no_sal2.h>
-#endif
 #include "R11.h"
 #include "PilotMphfCuda.cuh"
 

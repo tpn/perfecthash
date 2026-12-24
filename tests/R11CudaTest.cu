@@ -159,10 +159,14 @@ CheckRaw()
     REQUIRE(cudaMalloc(&DeviceKeys, KeyBytes) == cudaSuccess);
     REQUIRE(cudaMalloc(&DeviceSlots, IndexBytes) == cudaSuccess);
     REQUIRE(cudaMalloc(&Build.SlotToInput, IndexBytes) == cudaSuccess);
-    REQUIRE(cudaMalloc(&Build.Packed, Build.PackedSize) == cudaSuccess);
+    REQUIRE(cudaMalloc(&Build.Packed, Build.PackedSize + 1) == cudaSuccess);
     REQUIRE(cudaMemcpy(DeviceKeys, Keys.data(), KeyBytes,
                        cudaMemcpyHostToDevice) == cudaSuccess);
     Build.Keys = DeviceKeys;
+    Build.Packed++;
+    REQUIRE(View.Build(Build) == PhPilotCudaInvalidArgument);
+    REQUIRE(!View.IsValid());
+    Build.Packed--;
     REQUIRE(View.Build(Build) == PhPilotCudaSuccess);
     REQUIRE(View.IsValid());
     Lookup<<<Count / (4 * 256), 256>>>(View, DeviceKeys, DeviceSlots);

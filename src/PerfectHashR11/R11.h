@@ -17,6 +17,11 @@ Abstract:
 #pragma once
 
 #include <stdint.h>
+#ifdef _WIN32
+#include <sal.h>
+#else
+#include <PerfectHash/no_sal2.h>
+#endif
 
 #define R11_SLOTS 32768u
 #define R11_MAX_KEYS 32440u
