@@ -1,30 +1,28 @@
 /*++
 
 Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
 
 Module Name:
 
-    GraphNeon.c
+    GraphNeon.cpp
 
 Abstract:
 
     This module implements ARM64 NEON vectorized GraphHashKeys and
-    GraphHashKeys16 routines across all six curated symmetric PerfectHash hash
-    functions: MultiplyShiftR, MultiplyShiftRX, Mulshrolate2RX, Mulshrolate4RX,
-    XorShiftMultiplyRX, and MultiplyXorShiftMultiplyRX.  Standard power-of-two
-    CHM, bipartite power-of-two CHM, and Lemire FastRange32 bipartite CHM graph
-    layouts are supported across both 16-bit and 32-bit vertex pairs.
+    GraphHashKeys16 routines across all six curated PerfectHash hash
+    functions.  Classic and bipartite power-of-two CHM and Lemire FastRange32
+    support both 16-bit and 32-bit vertex pairs.
 
-    Two cooperating execution engines are provided.  First, a hoisted
-    4x-unrolled (16-key) static AOT NEON engine specializes MultiplyShiftRX
+    The static AOT NEON engine specializes MultiplyShiftRX
     across all 32 compile-time immediate shift counts, fuses ClassicPow2 16-bit
     final shifts (Shift == 16..31) with pair interleaving via odd-halfword
     transpose (TRN2.8H), packs general 16-bit pairs via TRN1.8H without 0xFFFF
-    mask vectors, and batches self-loop collision checks once per 16 keys prior
-    to storing output pairs.  For 32-bit FastRange pairs, a four-key
-    MultiplyShiftRX loop uses signed doubling multiply-high when the range
-    is even and both seeds are odd.  Second, a graph-local RawDog NEON loop
-    emitter specializes 16-key kernels for arbitrary
+    mask vectors, and checks each 16-key block before storing output pairs.
+    The shift-16 specialization checks two blocks together when available.
+    For 32-bit FastRange pairs, a four-key MultiplyShiftRX loop uses signed
+    doubling multiply-high when the range is even and both seeds are odd.
+    A graph-local RawDog NEON emitter specializes 16-key kernels for arbitrary
     (Shift1, Shift2, Rot1, Rot2) immediates inside a fresh-VA 64-slot virtual
     arena, falling back seamlessly to static AOT when dynamic code pages are
     unavailable.
@@ -35,13 +33,52 @@ Abstract:
 #define _GNU_SOURCE
 #endif
 
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4365 4505 4514 4996 5029 5220)
+#if _MSC_VER >= 1950
+#pragma warning(disable: 4865)
+#endif
+#endif
+
+#if defined(_M_ARM64) || defined(__aarch64__)
+//
+// The shift tables use only index sequences.  MSVC diagnoses noexcept
+// in the standard headers when compiling without exception handling.
+//
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4577)
+#endif
+#include <utility>
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+#endif
+
+#ifndef EXTERN_C_BEGIN
+#define EXTERN_C_BEGIN extern "C" {
+#define EXTERN_C_END }
+#endif
+
+EXTERN_C_BEGIN
 #include "stdafx.h"
+#ifdef PH_HAS_ARM64_NEON
+#include "PerfectHashEventsPrivate.h"
+#endif
+EXTERN_C_END
+
+#ifdef _MSC_VER
+#pragma warning(pop)
+#pragma warning(disable: 4365 4710 4711 5045)
+#endif
 
 #ifdef PH_HAS_ARM64_NEON
 
 #include <arm_neon.h>
 #include <string.h>
-#include "PerfectHashEventsPrivate.h"
+
+EXTERN_C_BEGIN
 
 #if !defined(PH_WINDOWS)
 #include <errno.h>
@@ -458,7 +495,7 @@ PhNeonBuildSpecAndParams(
     Params->Seed2 = Graph->Seed2;
     Params->Seed4 = (Graph->NumberOfSeeds >= 4) ? Graph->Seed4 : 0u;
     Params->Seed5 = (Graph->NumberOfSeeds >= 5) ? Graph->Seed5 : 0u;
-    Params->Mask = Table->HashMask;
+    Params->Mask = UsingFastRange ? Table->Bank2Elements : Table->HashMask;
     Params->BipartiteOffset = Table->Bank1Elements;
 
     Seed3.AsULong = Graph->Seed3;
@@ -2180,466 +2217,184 @@ PhNeonLookupOrEmitRawDogKernel(
 
 #endif // PH_HAS_RAWDOG_JIT
 
+EXTERN_C_END
+
+namespace {
+
 //
-// Static AOT 4x-unrolled immediate-shift specialization for MultiplyShiftRX
-// across all 32 compile-time shift counts (0..31).
+// Complete a block only after the collision reduction succeeds.
+// A contains packed pairs for Assigned16, except at shift 16 where we
+// compare the high halves directly and defer TRN2 until the stores.
 //
 
-#define PH_NEON_SHR_ZERO(Vec, Shift) (Vec)
-#define PH_NEON_SHR_IMM(Vec, Shift) vshrq_n_u32((Vec), (Shift))
-
-#define PH_NEON_MSRX_CLASSIC16_LOW_CASE(Shift, ShrMacro)                      \
-    case (Shift):                                                             \
-        for (; Edge < VectorEnd16; Edge += 16) {                              \
-            uint32x4_t K0;                                                    \
-            uint32x4_t K1;                                                    \
-            uint32x4_t K2;                                                    \
-            uint32x4_t K3;                                                    \
-            uint32x4_t P0;                                                    \
-            uint32x4_t P1;                                                    \
-            uint32x4_t P2;                                                    \
-            uint32x4_t P3;                                                    \
-            uint32x4_t Eq;                                                    \
-                                                                              \
-            K0 = vld1q_u32((const uint32_t *)&Keys[Edge]);                    \
-            K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);                \
-            K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);                \
-            K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);               \
-            P0 = PhNeonPackLow16Pairs(                                        \
-                ShrMacro(vmulq_u32(K0, Seed1Vec), (Shift)),                   \
-                ShrMacro(vmulq_u32(K0, Seed2Vec), (Shift)));                  \
-            P1 = PhNeonPackLow16Pairs(                                        \
-                ShrMacro(vmulq_u32(K1, Seed1Vec), (Shift)),                   \
-                ShrMacro(vmulq_u32(K1, Seed2Vec), (Shift)));                  \
-            P2 = PhNeonPackLow16Pairs(                                        \
-                ShrMacro(vmulq_u32(K2, Seed1Vec), (Shift)),                   \
-                ShrMacro(vmulq_u32(K2, Seed2Vec), (Shift)));                  \
-            P3 = PhNeonPackLow16Pairs(                                        \
-                ShrMacro(vmulq_u32(K3, Seed1Vec), (Shift)),                   \
-                ShrMacro(vmulq_u32(K3, Seed2Vec), (Shift)));                  \
-            Eq = vorrq_u32(                                                   \
-                vorrq_u32(PhNeonComparePacked16SelfLoop(P0),                  \
-                          PhNeonComparePacked16SelfLoop(P1)),                 \
-                vorrq_u32(PhNeonComparePacked16SelfLoop(P2),                  \
-                          PhNeonComparePacked16SelfLoop(P3)));                \
-            if (PhNeonAnyLaneNonZero32(Eq) != FALSE) {                        \
-                *Collided = TRUE;                                             \
-                return Edge;                                                  \
-            }                                                                 \
-            vst1q_u32((uint32_t *)&Out16[Edge], P0);                          \
-            vst1q_u32((uint32_t *)&Out16[Edge + 4], P1);                      \
-            vst1q_u32((uint32_t *)&Out16[Edge + 8], P2);                      \
-            vst1q_u32((uint32_t *)&Out16[Edge + 12], P3);                     \
-        }                                                                     \
-        break
-
-#define PH_NEON_MSRX_CLASSIC16_HIGH_CASE(Shift)                               \
-    case (Shift):                                                             \
-        for (; Edge < VectorEnd16; Edge += 16) {                              \
-            uint32x4_t K0;                                                    \
-            uint32x4_t K1;                                                    \
-            uint32x4_t K2;                                                    \
-            uint32x4_t K3;                                                    \
-            uint32x4_t P0;                                                    \
-            uint32x4_t P1;                                                    \
-            uint32x4_t P2;                                                    \
-            uint32x4_t P3;                                                    \
-            uint32x4_t Eq;                                                    \
-                                                                              \
-            K0 = vld1q_u32((const uint32_t *)&Keys[Edge]);                    \
-            K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);                \
-            K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);                \
-            K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);               \
-            P0 = vreinterpretq_u32_u16(vshrq_n_u16(                           \
-                vreinterpretq_u16_u32(PhNeonPackHigh16Pairs(                  \
-                    vmulq_u32(K0, Seed1Vec), vmulq_u32(K0, Seed2Vec))),       \
-                (Shift) - 16));                                               \
-            P1 = vreinterpretq_u32_u16(vshrq_n_u16(                           \
-                vreinterpretq_u16_u32(PhNeonPackHigh16Pairs(                  \
-                    vmulq_u32(K1, Seed1Vec), vmulq_u32(K1, Seed2Vec))),       \
-                (Shift) - 16));                                               \
-            P2 = vreinterpretq_u32_u16(vshrq_n_u16(                           \
-                vreinterpretq_u16_u32(PhNeonPackHigh16Pairs(                  \
-                    vmulq_u32(K2, Seed1Vec), vmulq_u32(K2, Seed2Vec))),       \
-                (Shift) - 16));                                               \
-            P3 = vreinterpretq_u32_u16(vshrq_n_u16(                           \
-                vreinterpretq_u16_u32(PhNeonPackHigh16Pairs(                  \
-                    vmulq_u32(K3, Seed1Vec), vmulq_u32(K3, Seed2Vec))),       \
-                (Shift) - 16));                                               \
-            Eq = vorrq_u32(                                                   \
-                vorrq_u32(PhNeonComparePacked16SelfLoop(P0),                  \
-                          PhNeonComparePacked16SelfLoop(P1)),                 \
-                vorrq_u32(PhNeonComparePacked16SelfLoop(P2),                  \
-                          PhNeonComparePacked16SelfLoop(P3)));                \
-            if (PhNeonAnyLaneNonZero32(Eq) != FALSE) {                        \
-                *Collided = TRUE;                                             \
-                return Edge;                                                  \
-            }                                                                 \
-            vst1q_u32((uint32_t *)&Out16[Edge], P0);                          \
-            vst1q_u32((uint32_t *)&Out16[Edge + 4], P1);                      \
-            vst1q_u32((uint32_t *)&Out16[Edge + 8], P2);                      \
-            vst1q_u32((uint32_t *)&Out16[Edge + 12], P3);                     \
-        }                                                                     \
-        break
-
-static
-EDGE
-PhNeonAotMsrxClassic16(
-    _In_reads_(VectorEnd16) PKEY Keys,
-    _Out_writes_(VectorEnd16) PVERTEX16_PAIR Out16,
-    _In_ ULONG VectorEnd16,
-    _In_ ULONG Seed1,
-    _In_ ULONG Seed2,
-    _In_ ULONG Shift1,
-    _Out_ PBOOLEAN Collided
+template<bool Classic, bool Assigned16, bool CompareHigh, ULONG Groups = 4>
+FORCEINLINE
+BOOLEAN
+PhNeonStoreAotBlock(
+    _Out_writes_(Groups * (Assigned16 ? 4 : 8)) uint32_t *Dst,
+    _In_reads_(Groups) const uint32x4_t *A,
+    _In_reads_(Groups) const uint32x4_t *B,
+    _In_ BOOLEAN UseSt2
     )
 {
-    EDGE Edge;
-    uint32x4_t Seed1Vec;
-    uint32x4_t Seed2Vec;
+    ULONG Index;
 
-    Edge = 0;
-    *Collided = FALSE;
-    Seed1Vec = vdupq_n_u32(Seed1);
-    Seed2Vec = vdupq_n_u32(Seed2);
+    if constexpr (Classic) {
+        uint32x4_t Equal[Groups];
+        uint32x4_t Any;
 
-    switch (Shift1 & 31u) {
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(0, PH_NEON_SHR_ZERO);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(1, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(2, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(3, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(4, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(5, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(6, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(7, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(8, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(9, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(10, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(11, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(12, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(13, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(14, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC16_LOW_CASE(15, PH_NEON_SHR_IMM);
-        case 16:
-            for (; Edge < VectorEnd16; Edge += 16) {
-                uint32x4_t K0;
-                uint32x4_t K1;
-                uint32x4_t K2;
-                uint32x4_t K3;
-                uint32x4_t A0;
-                uint32x4_t B0;
-                uint32x4_t A1;
-                uint32x4_t B1;
-                uint32x4_t A2;
-                uint32x4_t B2;
-                uint32x4_t A3;
-                uint32x4_t B3;
-                uint32x4_t Eq;
-
-                K0 = vld1q_u32((const uint32_t *)&Keys[0]);
-                K1 = vld1q_u32((const uint32_t *)&Keys[4]);
-                K2 = vld1q_u32((const uint32_t *)&Keys[8]);
-                K3 = vld1q_u32((const uint32_t *)&Keys[12]);
-                A0 = vmulq_u32(K0, Seed1Vec);
-                B0 = vmulq_u32(K0, Seed2Vec);
-                A1 = vmulq_u32(K1, Seed1Vec);
-                B1 = vmulq_u32(K1, Seed2Vec);
-                A2 = vmulq_u32(K2, Seed1Vec);
-                B2 = vmulq_u32(K2, Seed2Vec);
-                A3 = vmulq_u32(K3, Seed1Vec);
-                B3 = vmulq_u32(K3, Seed2Vec);
-                Eq = vorrq_u32(
-                    vorrq_u32(PhNeonCompareHigh16SelfLoop(A0, B0),
-                              PhNeonCompareHigh16SelfLoop(A1, B1)),
-                    vorrq_u32(PhNeonCompareHigh16SelfLoop(A2, B2),
-                              PhNeonCompareHigh16SelfLoop(A3, B3)));
-                if (PhNeonAnyHigh16NonZero(Eq) != FALSE) {
-                    *Collided = TRUE;
-                    return Edge;
-                }
-                vst1q_u32((uint32_t *)&Out16[0],
-                          PhNeonPackHigh16Pairs(A0, B0));
-                vst1q_u32((uint32_t *)&Out16[4],
-                          PhNeonPackHigh16Pairs(A1, B1));
-                vst1q_u32((uint32_t *)&Out16[8],
-                          PhNeonPackHigh16Pairs(A2, B2));
-                vst1q_u32((uint32_t *)&Out16[12],
-                          PhNeonPackHigh16Pairs(A3, B3));
-                Keys += 16;
-                Out16 += 16;
+        for (Index = 0; Index < Groups; Index++) {
+            if constexpr (CompareHigh) {
+                Equal[Index] = PhNeonCompareHigh16SelfLoop(A[Index], B[Index]);
+            } else if constexpr (Assigned16) {
+                Equal[Index] = PhNeonComparePacked16SelfLoop(A[Index]);
+            } else {
+                Equal[Index] = vceqq_u32(A[Index], B[Index]);
             }
-            break;
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(17);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(18);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(19);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(20);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(21);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(22);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(23);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(24);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(25);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(26);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(27);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(28);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(29);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(30);
-        PH_NEON_MSRX_CLASSIC16_HIGH_CASE(31);
+        }
+        Any = vorrq_u32(vorrq_u32(Equal[0], Equal[1]),
+                        vorrq_u32(Equal[2], Equal[3]));
+        if constexpr (Groups == 8) {
+            Any = vorrq_u32(Any,
+                            vorrq_u32(vorrq_u32(Equal[4], Equal[5]),
+                                      vorrq_u32(Equal[6], Equal[7])));
+        }
+        if (CompareHigh ? PhNeonAnyHigh16NonZero(Any)
+                        : PhNeonAnyLaneNonZero32(Any)) {
+            return FALSE;
+        }
     }
 
-    return Edge;
-}
-
-#define PH_NEON_MSRX_CLASSIC32_CASE(Shift, ShrMacro)                          \
-    case (Shift):                                                             \
-        for (; Edge < VectorEnd16; Edge += 16) {                              \
-            uint32x4_t K0;                                                    \
-            uint32x4_t K1;                                                    \
-            uint32x4_t K2;                                                    \
-            uint32x4_t K3;                                                    \
-            uint32x4_t A0;                                                    \
-            uint32x4_t B0;                                                    \
-            uint32x4_t A1;                                                    \
-            uint32x4_t B1;                                                    \
-            uint32x4_t A2;                                                    \
-            uint32x4_t B2;                                                    \
-            uint32x4_t A3;                                                    \
-            uint32x4_t B3;                                                    \
-            uint32x4_t Eq;                                                    \
-            uint32_t *Dst;                                                    \
-                                                                              \
-            K0 = vld1q_u32((const uint32_t *)&Keys[Edge]);                    \
-            K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);                \
-            K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);                \
-            K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);               \
-            A0 = ShrMacro(vmulq_u32(K0, Seed1Vec), (Shift));                  \
-            B0 = ShrMacro(vmulq_u32(K0, Seed2Vec), (Shift));                  \
-            A1 = ShrMacro(vmulq_u32(K1, Seed1Vec), (Shift));                  \
-            B1 = ShrMacro(vmulq_u32(K1, Seed2Vec), (Shift));                  \
-            A2 = ShrMacro(vmulq_u32(K2, Seed1Vec), (Shift));                  \
-            B2 = ShrMacro(vmulq_u32(K2, Seed2Vec), (Shift));                  \
-            A3 = ShrMacro(vmulq_u32(K3, Seed1Vec), (Shift));                  \
-            B3 = ShrMacro(vmulq_u32(K3, Seed2Vec), (Shift));                  \
-            Eq = vorrq_u32(                                                   \
-                vorrq_u32(vceqq_u32(A0, B0), vceqq_u32(A1, B1)),              \
-                vorrq_u32(vceqq_u32(A2, B2), vceqq_u32(A3, B3)));             \
-            if (PhNeonAnyLaneNonZero32(Eq) != FALSE) {                        \
-                *Collided = TRUE;                                             \
-                return Edge;                                                  \
-            }                                                                 \
-            Dst = (uint32_t *)&Out32[Edge];                                   \
-            PhNeonStorePairs32(Dst, A0, B0, FALSE);                           \
-            PhNeonStorePairs32(Dst + 8, A1, B1, FALSE);                       \
-            PhNeonStorePairs32(Dst + 16, A2, B2, FALSE);                      \
-            PhNeonStorePairs32(Dst + 24, A3, B3, FALSE);                      \
-        }                                                                     \
-        break
-
-static
-EDGE
-PhNeonAotMsrxClassic32(
-    _In_reads_(VectorEnd16) PKEY Keys,
-    _Out_writes_(VectorEnd16) PVERTEX_PAIR Out32,
-    _In_ ULONG VectorEnd16,
-    _In_ ULONG Seed1,
-    _In_ ULONG Seed2,
-    _In_ ULONG Shift1,
-    _Out_ PBOOLEAN Collided
-    )
-{
-    EDGE Edge;
-    uint32x4_t Seed1Vec;
-    uint32x4_t Seed2Vec;
-
-    Edge = 0;
-    *Collided = FALSE;
-    Seed1Vec = vdupq_n_u32(Seed1);
-    Seed2Vec = vdupq_n_u32(Seed2);
-
-    switch (Shift1 & 31u) {
-        PH_NEON_MSRX_CLASSIC32_CASE(0, PH_NEON_SHR_ZERO);
-        PH_NEON_MSRX_CLASSIC32_CASE(1, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(2, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(3, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(4, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(5, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(6, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(7, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(8, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(9, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(10, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(11, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(12, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(13, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(14, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(15, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(16, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(17, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(18, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(19, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(20, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(21, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(22, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(23, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(24, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(25, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(26, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(27, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(28, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(29, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(30, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_CLASSIC32_CASE(31, PH_NEON_SHR_IMM);
+    for (Index = 0; Index < Groups; Index++) {
+        if constexpr (Assigned16) {
+            vst1q_u32(Dst + 4 * Index, CompareHigh
+                ? PhNeonPackHigh16Pairs(A[Index], B[Index])
+                : A[Index]);
+        } else {
+            PhNeonStorePairs32(Dst + 8 * Index, A[Index], B[Index], UseSt2);
+        }
     }
-
-    return Edge;
+    return TRUE;
 }
 
-#define PH_NEON_MSRX_BIPARTITE_CASE(Shift, ShrMacro)                          \
-    case (Shift):                                                             \
-        if (Assigned16 != FALSE) {                                            \
-            for (; Edge < VectorEnd16; Edge += 16) {                          \
-                uint32x4_t K0;                                                \
-                uint32x4_t K1;                                                \
-                uint32x4_t K2;                                                \
-                uint32x4_t K3;                                                \
-                uint32x4_t A0;                                                \
-                uint32x4_t B0;                                                \
-                uint32x4_t A1;                                                \
-                uint32x4_t B1;                                                \
-                uint32x4_t A2;                                                \
-                uint32x4_t B2;                                                \
-                uint32x4_t A3;                                                \
-                uint32x4_t B3;                                                \
-                                                                              \
-                K0 = vld1q_u32((const uint32_t *)&Keys[Edge]);                \
-                K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);            \
-                K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);            \
-                K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);           \
-                A0 = ShrMacro(vmulq_u32(K0, Seed1Vec), (Shift));              \
-                B0 = vaddq_u32(ShrMacro(vmulq_u32(K0, Seed2Vec), (Shift)),    \
-                               OffsetVec);                                    \
-                A1 = ShrMacro(vmulq_u32(K1, Seed1Vec), (Shift));              \
-                B1 = vaddq_u32(ShrMacro(vmulq_u32(K1, Seed2Vec), (Shift)),    \
-                               OffsetVec);                                    \
-                A2 = ShrMacro(vmulq_u32(K2, Seed1Vec), (Shift));              \
-                B2 = vaddq_u32(ShrMacro(vmulq_u32(K2, Seed2Vec), (Shift)),    \
-                               OffsetVec);                                    \
-                A3 = ShrMacro(vmulq_u32(K3, Seed1Vec), (Shift));              \
-                B3 = vaddq_u32(ShrMacro(vmulq_u32(K3, Seed2Vec), (Shift)),    \
-                               OffsetVec);                                    \
-                vst1q_u32((uint32_t *)&Out16[Edge],                           \
-                          PhNeonPackLow16Pairs(A0, B0));                      \
-                vst1q_u32((uint32_t *)&Out16[Edge + 4],                       \
-                          PhNeonPackLow16Pairs(A1, B1));                      \
-                vst1q_u32((uint32_t *)&Out16[Edge + 8],                       \
-                          PhNeonPackLow16Pairs(A2, B2));                      \
-                vst1q_u32((uint32_t *)&Out16[Edge + 12],                      \
-                          PhNeonPackLow16Pairs(A3, B3));                      \
-            }                                                                 \
-        } else {                                                              \
-            for (; Edge < VectorEnd16; Edge += 16) {                          \
-                uint32x4_t K0;                                                \
-                uint32x4_t K1;                                                \
-                uint32x4_t K2;                                                \
-                uint32x4_t K3;                                                \
-                uint32x4_t A0;                                                \
-                uint32x4_t B0;                                                \
-                uint32x4_t A1;                                                \
-                uint32x4_t B1;                                                \
-                uint32x4_t A2;                                                \
-                uint32x4_t B2;                                                \
-                uint32x4_t A3;                                                \
-                uint32x4_t B3;                                                \
-                uint32_t *Dst;                                                \
-                                                                              \
-                K0 = vld1q_u32((const uint32_t *)&Keys[Edge]);                \
-                K1 = vld1q_u32((const uint32_t *)&Keys[Edge + 4]);            \
-                K2 = vld1q_u32((const uint32_t *)&Keys[Edge + 8]);            \
-                K3 = vld1q_u32((const uint32_t *)&Keys[Edge + 12]);           \
-                A0 = ShrMacro(vmulq_u32(K0, Seed1Vec), (Shift));              \
-                B0 = vaddq_u32(ShrMacro(vmulq_u32(K0, Seed2Vec), (Shift)),    \
-                               OffsetVec);                                    \
-                A1 = ShrMacro(vmulq_u32(K1, Seed1Vec), (Shift));              \
-                B1 = vaddq_u32(ShrMacro(vmulq_u32(K1, Seed2Vec), (Shift)),    \
-                               OffsetVec);                                    \
-                A2 = ShrMacro(vmulq_u32(K2, Seed1Vec), (Shift));              \
-                B2 = vaddq_u32(ShrMacro(vmulq_u32(K2, Seed2Vec), (Shift)),    \
-                               OffsetVec);                                    \
-                A3 = ShrMacro(vmulq_u32(K3, Seed1Vec), (Shift));              \
-                B3 = vaddq_u32(ShrMacro(vmulq_u32(K3, Seed2Vec), (Shift)),    \
-                               OffsetVec);                                    \
-                Dst = (uint32_t *)&Out32[Edge];                               \
-                PhNeonStorePairs32(Dst, A0, B0, FALSE);                       \
-                PhNeonStorePairs32(Dst + 8, A1, B1, FALSE);                   \
-                PhNeonStorePairs32(Dst + 16, A2, B2, FALSE);                  \
-                PhNeonStorePairs32(Dst + 24, A3, B3, FALSE);                  \
-            }                                                                 \
-        }                                                                     \
-        break
+//
+// MultiplyShiftRX has only one shift.  Instantiate the 32 possible
+// immediates per layout and pair width.  Other hashes keep their dynamic
+// rotates and shifts in the general AOT and RawDog paths.
+//
 
-static
+template<PH_NEON_LAYOUT_KIND Layout, bool Assigned16, int Shift>
 EDGE
-PhNeonAotMsrxBipartite(
+PhNeonAotMsrx(
     _In_reads_(VectorEnd16) PKEY Keys,
     _Out_ PVOID Output,
     _In_ ULONG VectorEnd16,
-    _In_ ULONG Seed1,
-    _In_ ULONG Seed2,
-    _In_ ULONG Shift1,
-    _In_ ULONG BipartiteOffset,
-    _In_ BOOLEAN Assigned16
+    _In_ PCPH_NEON_KERNEL_PARAMS Params
     )
 {
-    EDGE Edge;
-    uint32x4_t Seed1Vec;
-    uint32x4_t Seed2Vec;
-    uint32x4_t OffsetVec;
-    PVERTEX16_PAIR Out16;
-    PVERTEX_PAIR Out32;
+    constexpr bool Classic = (Layout == PhNeonLayoutClassicPow2);
+    constexpr bool High = (Classic && Assigned16 && Shift >= 16);
+    const uint32x4_t Seed1 = vdupq_n_u32(Params->Seed1);
+    const uint32x4_t Seed2 = vdupq_n_u32(Params->Seed2);
+    const uint32x4_t Offset = vdupq_n_u32(Params->BipartiteOffset);
+    uint32_t *Dst = (uint32_t *)Output;
+    constexpr bool CompareHigh = (High && Shift == 16);
+    constexpr ULONG Groups = CompareHigh ? 8 : 4;
+    ULONG Remaining = VectorEnd16;
 
-    Edge = 0;
-    Seed1Vec = vdupq_n_u32(Seed1);
-    Seed2Vec = vdupq_n_u32(Seed2);
-    OffsetVec = vdupq_n_u32(BipartiteOffset);
-    Out16 = (PVERTEX16_PAIR)Output;
-    Out32 = (PVERTEX_PAIR)Output;
+    //
+    // At shift 16 the high halfwords need no shift or mask.  Combine
+    // two blocks per reduction, handling a single leading block first
+    // when the count is odd.  A collision replays the entire group.
+    //
 
-    switch (Shift1 & 31u) {
-        PH_NEON_MSRX_BIPARTITE_CASE(0, PH_NEON_SHR_ZERO);
-        PH_NEON_MSRX_BIPARTITE_CASE(1, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(2, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(3, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(4, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(5, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(6, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(7, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(8, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(9, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(10, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(11, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(12, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(13, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(14, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(15, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(16, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(17, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(18, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(19, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(20, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(21, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(22, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(23, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(24, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(25, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(26, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(27, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(28, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(29, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(30, PH_NEON_SHR_IMM);
-        PH_NEON_MSRX_BIPARTITE_CASE(31, PH_NEON_SHR_IMM);
+    if constexpr (CompareHigh) {
+        if (Remaining & 16u) {
+            uint32x4_t A[4];
+            uint32x4_t B[4];
+            ULONG Index;
+
+            for (Index = 0; Index < 4; Index++) {
+                const uint32x4_t Input =
+                    vld1q_u32((const uint32_t *)&Keys[4 * Index]);
+
+                A[Index] = vmulq_u32(Input, Seed1);
+                B[Index] = vmulq_u32(Input, Seed2);
+            }
+            if (!PhNeonStoreAotBlock<true, true, true>(Dst, A, B, FALSE)) {
+                return 0;
+            }
+            Keys += 16;
+            Dst += 16;
+            Remaining -= 16;
+            if (!Remaining) {
+                return VectorEnd16;
+            }
+        }
     }
 
-    return Edge;
+    // Dispatch enters only with one or more complete blocks.
+    do {
+        uint32x4_t A[Groups];
+        uint32x4_t B[Groups];
+        ULONG Index;
+
+        for (Index = 0; Index < Groups; Index++) {
+            uint32x4_t Input;
+
+            Input = vld1q_u32((const uint32_t *)&Keys[4 * Index]);
+            A[Index] = vmulq_u32(Input, Seed1);
+            B[Index] = vmulq_u32(Input, Seed2);
+
+            if constexpr (High) {
+                if constexpr (Shift > 16) {
+                    A[Index] = PhNeonPackHigh16Pairs(A[Index], B[Index]);
+                    A[Index] = vreinterpretq_u32_u16(vshrq_n_u16(
+                        vreinterpretq_u16_u32(A[Index]), Shift - 16));
+                }
+            } else {
+                if constexpr (Shift != 0) {
+                    A[Index] = vshrq_n_u32(A[Index], Shift);
+                    B[Index] = vshrq_n_u32(B[Index], Shift);
+                }
+                if constexpr (!Classic) {
+                    B[Index] = vaddq_u32(B[Index], Offset);
+                }
+                if constexpr (Assigned16) {
+                    A[Index] = PhNeonPackLow16Pairs(A[Index], B[Index]);
+                }
+            }
+        }
+
+        if (!PhNeonStoreAotBlock<Classic, Assigned16, CompareHigh, Groups>(
+                Dst, A, B, FALSE)) {
+            break;
+        }
+        Keys += 4 * Groups;
+        Dst += Groups * (Assigned16 ? 4 : 8);
+        Remaining -= 4 * Groups;
+    } while (Remaining);
+
+    return VectorEnd16 - Remaining;
 }
+
+typedef struct _PH_NEON_MSRX_TABLE {
+    decltype(&PhNeonAotMsrx<PhNeonLayoutClassicPow2, false, 0>) Kernels[32];
+} PH_NEON_MSRX_TABLE;
+
+template<PH_NEON_LAYOUT_KIND Layout, bool Assigned16, size_t... Shifts>
+constexpr
+PH_NEON_MSRX_TABLE
+PhNeonMakeMsrxTable(
+    std::index_sequence<Shifts...>
+    )
+{
+    return { { &PhNeonAotMsrx<Layout, Assigned16, Shifts>... } };
+}
+
+template<PH_NEON_LAYOUT_KIND Layout, bool Assigned16>
+constexpr PH_NEON_MSRX_TABLE PhNeonMsrxTable =
+    PhNeonMakeMsrxTable<Layout, Assigned16>(std::make_index_sequence<32>{});
 
 //
 // Let X be the low 32 bits of Key * Seed and R the leg's even bank
@@ -2874,6 +2629,92 @@ PhNeonHashRawVectorAot(
     *OutRaw2 = Raw2;
 }
 
+//
+// Dynamic shifts and rotates stay in vectors.  Only the output layout
+// and the high-half packing case specialize the general fallback loop.
+//
+
+template<PH_NEON_LAYOUT_KIND Layout, bool Assigned16, bool High = false>
+FORCEINLINE
+EDGE
+PhNeonRunAotPow2(
+    _In_reads_(VectorEnd16) PKEY Keys,
+    _Out_ PVOID Output,
+    _In_ ULONG VectorEnd16,
+    _In_ PCPH_NEON_EMIT_SPEC Spec,
+    _In_ PCPH_NEON_KERNEL_PARAMS Params,
+    _In_ PH_NEON_HASH_VARIANT Variant
+    )
+{
+    constexpr bool Classic = (Layout == PhNeonLayoutClassicPow2);
+    const uint32x4_t Seed1 = vdupq_n_u32(Params->Seed1);
+    const uint32x4_t Seed2 = vdupq_n_u32(Params->Seed2);
+    const uint32x4_t Seed4 = vdupq_n_u32(Params->Seed4);
+    const uint32x4_t Seed5 = vdupq_n_u32(Params->Seed5);
+    const uint32x4_t Mask = vdupq_n_u32(Params->Mask);
+    const uint32x4_t Offset = vdupq_n_u32(Params->BipartiteOffset);
+    const int32x4_t Shift1 = vdupq_n_s32(-(int32_t)Spec->Shift1);
+    const int32x4_t Shift2 = vdupq_n_s32(-(int32_t)Spec->Shift2);
+    const int32x4_t Right1 = vdupq_n_s32(-(int32_t)Spec->Rot1);
+    const int32x4_t Left1 = vdupq_n_s32(32 - (int32_t)Spec->Rot1);
+    const int32x4_t Right2 = vdupq_n_s32(-(int32_t)Spec->Rot2);
+    const int32x4_t Left2 = vdupq_n_s32(32 - (int32_t)Spec->Rot2);
+    uint32_t *Dst = (uint32_t *)Output;
+    ULONG Remaining = VectorEnd16;
+
+    do {
+        uint32x4_t A[4];
+        uint32x4_t B[4];
+        ULONG Index;
+
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC unroll 4
+#endif
+        for (Index = 0; Index < 4; Index++) {
+            const uint32x4_t Input =
+                vld1q_u32((const uint32_t *)&Keys[4 * Index]);
+
+            PhNeonHashRawVectorAot(Input,
+                                   Variant, Layout, Seed1, Seed2, Seed4, Seed5,
+                                   Right1, Left1, Right2, Left2,
+                                   &A[Index], &B[Index]);
+            if constexpr (!High) {
+                A[Index] = vshlq_u32(A[Index], Shift1);
+                B[Index] = vshlq_u32(B[Index], Shift2);
+                if constexpr (Classic && Assigned16) {
+                    A[Index] = PhNeonPackLow16Pairs(A[Index], B[Index]);
+                    if (Spec->MaskLeg2) {
+                        A[Index] = vandq_u32(A[Index], Mask);
+                    }
+                } else {
+                    if (Spec->MaskLeg1) {
+                        A[Index] = vandq_u32(A[Index], Mask);
+                    }
+                    if (Spec->MaskLeg2) {
+                        B[Index] = vandq_u32(B[Index], Mask);
+                    }
+                    if constexpr (!Classic) {
+                        B[Index] = vaddq_u32(B[Index], Offset);
+                    }
+                    if constexpr (Assigned16) {
+                        A[Index] = PhNeonPackLow16Pairs(A[Index], B[Index]);
+                    }
+                }
+            }
+        }
+
+        if (!PhNeonStoreAotBlock<Classic, Assigned16, High>(
+                Dst, A, B, Spec->UseSt2)) {
+            break;
+        }
+        Keys += 16;
+        Dst += Assigned16 ? 16 : 32;
+        Remaining -= 16;
+    } while (Remaining);
+
+    return VectorEnd16 - Remaining;
+}
+
 FORCEINLINE
 EDGE
 PhNeonRunAotGeneral16(
@@ -2882,8 +2723,7 @@ PhNeonRunAotGeneral16(
     _In_ ULONG VectorEnd16,
     _In_ PCPH_NEON_EMIT_SPEC Spec,
     _In_ PCPH_NEON_KERNEL_PARAMS Params,
-    _In_ PH_NEON_HASH_VARIANT Variant,
-    _Out_ PBOOLEAN Collided
+    _In_ PH_NEON_HASH_VARIANT Variant
     )
 {
     EDGE Edge;
@@ -2893,8 +2733,6 @@ PhNeonRunAotGeneral16(
     uint32x4_t Seed5Vec;
     uint32x4_t MaskVec;
     uint32x4_t OffsetVec;
-    int32x4_t ShiftVec1;
-    int32x4_t ShiftVec2;
     int32x4_t RotRight1;
     int32x4_t RotLeft1;
     int32x4_t RotRight2;
@@ -2902,15 +2740,12 @@ PhNeonRunAotGeneral16(
     PVERTEX16_PAIR Out16;
     PVERTEX_PAIR Out32;
 
-    *Collided = FALSE;
     Seed1Vec = vdupq_n_u32(Params->Seed1);
     Seed2Vec = vdupq_n_u32(Params->Seed2);
     Seed4Vec = vdupq_n_u32(Params->Seed4);
     Seed5Vec = vdupq_n_u32(Params->Seed5);
     MaskVec = vdupq_n_u32(Params->Mask);
     OffsetVec = vdupq_n_u32(Params->BipartiteOffset);
-    ShiftVec1 = vdupq_n_s32(-(int32_t)Spec->Shift1);
-    ShiftVec2 = vdupq_n_s32(-(int32_t)Spec->Shift2);
     RotRight1 = vdupq_n_s32(-(int32_t)Spec->Rot1);
     RotLeft1 = vdupq_n_s32(32 - (int32_t)Spec->Rot1);
     RotRight2 = vdupq_n_s32(-(int32_t)Spec->Rot2);
@@ -2983,293 +2818,32 @@ PhNeonRunAotGeneral16(
     }
 
     if (Spec->Layout == PhNeonLayoutBipartite) {
-        for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
-            uint32x4_t A0;
-            uint32x4_t B0;
-            uint32x4_t A1;
-            uint32x4_t B1;
-            uint32x4_t A2;
-            uint32x4_t B2;
-            uint32x4_t A3;
-            uint32x4_t B3;
-
-            PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge]),
-                                   Variant, PhNeonLayoutBipartite,
-                                   Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                                   RotRight1, RotLeft1, RotRight2, RotLeft2,
-                                   &A0, &B0);
-            PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge + 4]),
-                                   Variant, PhNeonLayoutBipartite,
-                                   Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                                   RotRight1, RotLeft1, RotRight2, RotLeft2,
-                                   &A1, &B1);
-            PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge + 8]),
-                                   Variant, PhNeonLayoutBipartite,
-                                   Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                                   RotRight1, RotLeft1, RotRight2, RotLeft2,
-                                   &A2, &B2);
-            PhNeonHashRawVectorAot(
-                vld1q_u32((const uint32_t *)&Keys[Edge + 12]),
-                Variant, PhNeonLayoutBipartite,
-                Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                RotRight1, RotLeft1, RotRight2, RotLeft2,
-                &A3, &B3);
-
-            A0 = vshlq_u32(A0, ShiftVec1);
-            B0 = vshlq_u32(B0, ShiftVec2);
-            A1 = vshlq_u32(A1, ShiftVec1);
-            B1 = vshlq_u32(B1, ShiftVec2);
-            A2 = vshlq_u32(A2, ShiftVec1);
-            B2 = vshlq_u32(B2, ShiftVec2);
-            A3 = vshlq_u32(A3, ShiftVec1);
-            B3 = vshlq_u32(B3, ShiftVec2);
-
-            if (Spec->MaskLeg1 != FALSE) {
-                A0 = vandq_u32(A0, MaskVec);
-                A1 = vandq_u32(A1, MaskVec);
-                A2 = vandq_u32(A2, MaskVec);
-                A3 = vandq_u32(A3, MaskVec);
-            }
-            if (Spec->MaskLeg2 != FALSE) {
-                B0 = vandq_u32(B0, MaskVec);
-                B1 = vandq_u32(B1, MaskVec);
-                B2 = vandq_u32(B2, MaskVec);
-                B3 = vandq_u32(B3, MaskVec);
-            }
-
-            B0 = vaddq_u32(B0, OffsetVec);
-            B1 = vaddq_u32(B1, OffsetVec);
-            B2 = vaddq_u32(B2, OffsetVec);
-            B3 = vaddq_u32(B3, OffsetVec);
-
-            if (Spec->Assigned16 != FALSE) {
-                vst1q_u32((uint32_t *)&Out16[Edge],
-                          PhNeonPackLow16Pairs(A0, B0));
-                vst1q_u32((uint32_t *)&Out16[Edge + 4],
-                          PhNeonPackLow16Pairs(A1, B1));
-                vst1q_u32((uint32_t *)&Out16[Edge + 8],
-                          PhNeonPackLow16Pairs(A2, B2));
-                vst1q_u32((uint32_t *)&Out16[Edge + 12],
-                          PhNeonPackLow16Pairs(A3, B3));
-            } else {
-                uint32_t *Dst;
-
-                Dst = (uint32_t *)&Out32[Edge];
-                PhNeonStorePairs32(Dst, A0, B0, Spec->UseSt2);
-                PhNeonStorePairs32(Dst + 8, A1, B1, Spec->UseSt2);
-                PhNeonStorePairs32(Dst + 16, A2, B2, Spec->UseSt2);
-                PhNeonStorePairs32(Dst + 24, A3, B3, Spec->UseSt2);
-            }
+        if (Spec->Assigned16) {
+            return PhNeonRunAotPow2<PhNeonLayoutBipartite, true>(
+                Keys, Output, VectorEnd16, Spec, Params, Variant);
         }
-        return Edge;
+        return PhNeonRunAotPow2<PhNeonLayoutBipartite, false>(
+            Keys, Output, VectorEnd16, Spec, Params, Variant);
     }
 
-    if (Spec->Assigned16 != FALSE) {
+    if (Spec->Assigned16) {
         if (Spec->PackMode == PhNeonPackTrn2Eq16) {
-            for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
-                uint32x4_t A0;
-                uint32x4_t B0;
-                uint32x4_t A1;
-                uint32x4_t B1;
-                uint32x4_t A2;
-                uint32x4_t B2;
-                uint32x4_t A3;
-                uint32x4_t B3;
-                uint32x4_t Eq;
-
-                PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge]),
-                                       Variant, PhNeonLayoutClassicPow2,
-                                       Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                                       RotRight1, RotLeft1, RotRight2, RotLeft2,
-                                       &A0, &B0);
-                PhNeonHashRawVectorAot(
-                    vld1q_u32((const uint32_t *)&Keys[Edge + 4]),
-                    Variant, PhNeonLayoutClassicPow2,
-                    Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                    RotRight1, RotLeft1, RotRight2, RotLeft2,
-                    &A1, &B1);
-                PhNeonHashRawVectorAot(
-                    vld1q_u32((const uint32_t *)&Keys[Edge + 8]),
-                    Variant, PhNeonLayoutClassicPow2,
-                    Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                    RotRight1, RotLeft1, RotRight2, RotLeft2,
-                    &A2, &B2);
-                PhNeonHashRawVectorAot(
-                    vld1q_u32((const uint32_t *)&Keys[Edge + 12]),
-                    Variant, PhNeonLayoutClassicPow2,
-                    Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                    RotRight1, RotLeft1, RotRight2, RotLeft2,
-                    &A3, &B3);
-
-                Eq = vorrq_u32(
-                    vorrq_u32(PhNeonCompareHigh16SelfLoop(A0, B0),
-                              PhNeonCompareHigh16SelfLoop(A1, B1)),
-                    vorrq_u32(PhNeonCompareHigh16SelfLoop(A2, B2),
-                              PhNeonCompareHigh16SelfLoop(A3, B3)));
-                if (PhNeonAnyHigh16NonZero(Eq) != FALSE) {
-                    *Collided = TRUE;
-                    return Edge;
-                }
-                vst1q_u32((uint32_t *)&Out16[Edge],
-                          PhNeonPackHigh16Pairs(A0, B0));
-                vst1q_u32((uint32_t *)&Out16[Edge + 4],
-                          PhNeonPackHigh16Pairs(A1, B1));
-                vst1q_u32((uint32_t *)&Out16[Edge + 8],
-                          PhNeonPackHigh16Pairs(A2, B2));
-                vst1q_u32((uint32_t *)&Out16[Edge + 12],
-                          PhNeonPackHigh16Pairs(A3, B3));
-            }
-            return Edge;
+            return PhNeonRunAotPow2<PhNeonLayoutClassicPow2, true, true>(
+                Keys, Output, VectorEnd16, Spec, Params, Variant);
         }
-
-        for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
-            uint32x4_t A0;
-            uint32x4_t B0;
-            uint32x4_t A1;
-            uint32x4_t B1;
-            uint32x4_t A2;
-            uint32x4_t B2;
-            uint32x4_t A3;
-            uint32x4_t B3;
-            uint32x4_t P0;
-            uint32x4_t P1;
-            uint32x4_t P2;
-            uint32x4_t P3;
-            uint32x4_t Eq;
-
-            PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge]),
-                                   Variant, PhNeonLayoutClassicPow2,
-                                   Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                                   RotRight1, RotLeft1, RotRight2, RotLeft2,
-                                   &A0, &B0);
-            PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge + 4]),
-                                   Variant, PhNeonLayoutClassicPow2,
-                                   Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                                   RotRight1, RotLeft1, RotRight2, RotLeft2,
-                                   &A1, &B1);
-            PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge + 8]),
-                                   Variant, PhNeonLayoutClassicPow2,
-                                   Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                                   RotRight1, RotLeft1, RotRight2, RotLeft2,
-                                   &A2, &B2);
-            PhNeonHashRawVectorAot(
-                vld1q_u32((const uint32_t *)&Keys[Edge + 12]),
-                Variant, PhNeonLayoutClassicPow2,
-                Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                RotRight1, RotLeft1, RotRight2, RotLeft2,
-                &A3, &B3);
-
-            P0 = PhNeonPackLow16Pairs(vshlq_u32(A0, ShiftVec1),
-                                      vshlq_u32(B0, ShiftVec2));
-            P1 = PhNeonPackLow16Pairs(vshlq_u32(A1, ShiftVec1),
-                                      vshlq_u32(B1, ShiftVec2));
-            P2 = PhNeonPackLow16Pairs(vshlq_u32(A2, ShiftVec1),
-                                      vshlq_u32(B2, ShiftVec2));
-            P3 = PhNeonPackLow16Pairs(vshlq_u32(A3, ShiftVec1),
-                                      vshlq_u32(B3, ShiftVec2));
-
-            if (Spec->MaskLeg2 != FALSE) {
-                P0 = vandq_u32(P0, MaskVec);
-                P1 = vandq_u32(P1, MaskVec);
-                P2 = vandq_u32(P2, MaskVec);
-                P3 = vandq_u32(P3, MaskVec);
-            }
-
-            Eq = vorrq_u32(
-                vorrq_u32(PhNeonComparePacked16SelfLoop(P0),
-                          PhNeonComparePacked16SelfLoop(P1)),
-                vorrq_u32(PhNeonComparePacked16SelfLoop(P2),
-                          PhNeonComparePacked16SelfLoop(P3)));
-            if (PhNeonAnyLaneNonZero32(Eq) != FALSE) {
-                *Collided = TRUE;
-                return Edge;
-            }
-            vst1q_u32((uint32_t *)&Out16[Edge], P0);
-            vst1q_u32((uint32_t *)&Out16[Edge + 4], P1);
-            vst1q_u32((uint32_t *)&Out16[Edge + 8], P2);
-            vst1q_u32((uint32_t *)&Out16[Edge + 12], P3);
-        }
-        return Edge;
+        return PhNeonRunAotPow2<PhNeonLayoutClassicPow2, true>(
+            Keys, Output, VectorEnd16, Spec, Params, Variant);
     }
-
-    for (Edge = 0; Edge < VectorEnd16; Edge += 16) {
-        uint32x4_t A0;
-        uint32x4_t B0;
-        uint32x4_t A1;
-        uint32x4_t B1;
-        uint32x4_t A2;
-        uint32x4_t B2;
-        uint32x4_t A3;
-        uint32x4_t B3;
-        uint32x4_t Eq;
-        uint32_t *Dst;
-
-        PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge]),
-                               Variant, PhNeonLayoutClassicPow2,
-                               Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                               RotRight1, RotLeft1, RotRight2, RotLeft2,
-                               &A0, &B0);
-        PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge + 4]),
-                               Variant, PhNeonLayoutClassicPow2,
-                               Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                               RotRight1, RotLeft1, RotRight2, RotLeft2,
-                               &A1, &B1);
-        PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge + 8]),
-                               Variant, PhNeonLayoutClassicPow2,
-                               Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                               RotRight1, RotLeft1, RotRight2, RotLeft2,
-                               &A2, &B2);
-        PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge + 12]),
-                               Variant, PhNeonLayoutClassicPow2,
-                               Seed1Vec, Seed2Vec, Seed4Vec, Seed5Vec,
-                               RotRight1, RotLeft1, RotRight2, RotLeft2,
-                               &A3, &B3);
-
-        A0 = vshlq_u32(A0, ShiftVec1);
-        B0 = vshlq_u32(B0, ShiftVec2);
-        A1 = vshlq_u32(A1, ShiftVec1);
-        B1 = vshlq_u32(B1, ShiftVec2);
-        A2 = vshlq_u32(A2, ShiftVec1);
-        B2 = vshlq_u32(B2, ShiftVec2);
-        A3 = vshlq_u32(A3, ShiftVec1);
-        B3 = vshlq_u32(B3, ShiftVec2);
-
-        if (Spec->MaskLeg1 != FALSE) {
-            A0 = vandq_u32(A0, MaskVec);
-            A1 = vandq_u32(A1, MaskVec);
-            A2 = vandq_u32(A2, MaskVec);
-            A3 = vandq_u32(A3, MaskVec);
-        }
-        if (Spec->MaskLeg2 != FALSE) {
-            B0 = vandq_u32(B0, MaskVec);
-            B1 = vandq_u32(B1, MaskVec);
-            B2 = vandq_u32(B2, MaskVec);
-            B3 = vandq_u32(B3, MaskVec);
-        }
-
-        Eq = vorrq_u32(
-            vorrq_u32(vceqq_u32(A0, B0), vceqq_u32(A1, B1)),
-            vorrq_u32(vceqq_u32(A2, B2), vceqq_u32(A3, B3)));
-        if (PhNeonAnyLaneNonZero32(Eq) != FALSE) {
-            *Collided = TRUE;
-            return Edge;
-        }
-
-        Dst = (uint32_t *)&Out32[Edge];
-        PhNeonStorePairs32(Dst, A0, B0, Spec->UseSt2);
-        PhNeonStorePairs32(Dst + 8, A1, B1, Spec->UseSt2);
-        PhNeonStorePairs32(Dst + 16, A2, B2, Spec->UseSt2);
-        PhNeonStorePairs32(Dst + 24, A3, B3, Spec->UseSt2);
-    }
-
-    return Edge;
+    return PhNeonRunAotPow2<PhNeonLayoutClassicPow2, false>(
+        Keys, Output, VectorEnd16, Spec, Params, Variant);
 }
 
-static
+FORCEINLINE
 EDGE
 PhNeonRunCleanup4(
     _In_reads_(VectorEnd4) PKEY Keys,
     _Out_ PVOID Output,
+    _In_ PH_NEON_HASH_VARIANT Variant,
     _In_ EDGE StartEdge,
     _In_ ULONG VectorEnd4,
     _In_ PCPH_NEON_EMIT_SPEC Spec,
@@ -3277,42 +2851,27 @@ PhNeonRunCleanup4(
     )
 {
     EDGE Edge;
-    uint32x4_t Seed1Vec;
-    uint32x4_t Seed2Vec;
-    uint32x4_t Seed4Vec;
-    uint32x4_t Seed5Vec;
-    uint32x4_t MaskVec;
-    uint32x4_t OffsetVec;
-    int32x4_t ShiftVec1;
-    int32x4_t ShiftVec2;
-    int32x4_t RotRight1;
-    int32x4_t RotLeft1;
-    int32x4_t RotRight2;
-    int32x4_t RotLeft2;
-    PVERTEX16_PAIR Out16;
-    PVERTEX_PAIR Out32;
-
-    Seed1Vec = vdupq_n_u32(Params->Seed1);
-    Seed2Vec = vdupq_n_u32(Params->Seed2);
-    Seed4Vec = vdupq_n_u32(Params->Seed4);
-    Seed5Vec = vdupq_n_u32(Params->Seed5);
-    MaskVec = vdupq_n_u32(Params->Mask);
-    OffsetVec = vdupq_n_u32(Params->BipartiteOffset);
-    ShiftVec1 = vdupq_n_s32(-(int32_t)Spec->Shift1);
-    ShiftVec2 = vdupq_n_s32(-(int32_t)Spec->Shift2);
-    RotRight1 = vdupq_n_s32(-(int32_t)Spec->Rot1);
-    RotLeft1 = vdupq_n_s32(32 - (int32_t)Spec->Rot1);
-    RotRight2 = vdupq_n_s32(-(int32_t)Spec->Rot2);
-    RotLeft2 = vdupq_n_s32(32 - (int32_t)Spec->Rot2);
-    Out16 = (PVERTEX16_PAIR)Output;
-    Out32 = (PVERTEX_PAIR)Output;
+    const uint32x4_t Seed1Vec = vdupq_n_u32(Params->Seed1);
+    const uint32x4_t Seed2Vec = vdupq_n_u32(Params->Seed2);
+    const uint32x4_t Seed4Vec = vdupq_n_u32(Params->Seed4);
+    const uint32x4_t Seed5Vec = vdupq_n_u32(Params->Seed5);
+    const uint32x4_t MaskVec = vdupq_n_u32(Params->Mask);
+    const uint32x4_t OffsetVec = vdupq_n_u32(Params->BipartiteOffset);
+    const int32x4_t ShiftVec1 = vdupq_n_s32(-(int32_t)Spec->Shift1);
+    const int32x4_t ShiftVec2 = vdupq_n_s32(-(int32_t)Spec->Shift2);
+    const int32x4_t RotRight1 = vdupq_n_s32(-(int32_t)Spec->Rot1);
+    const int32x4_t RotLeft1 = vdupq_n_s32(32 - (int32_t)Spec->Rot1);
+    const int32x4_t RotRight2 = vdupq_n_s32(-(int32_t)Spec->Rot2);
+    const int32x4_t RotLeft2 = vdupq_n_s32(32 - (int32_t)Spec->Rot2);
+    const auto Out16 = (PVERTEX16_PAIR)Output;
+    const auto Out32 = (PVERTEX_PAIR)Output;
 
     for (Edge = StartEdge; Edge < VectorEnd4; Edge += 4) {
         uint32x4_t Vertex1;
         uint32x4_t Vertex2;
 
         PhNeonHashRawVectorAot(vld1q_u32((const uint32_t *)&Keys[Edge]),
-                               Spec->Variant,
+                               Variant,
                                Spec->Layout,
                                Seed1Vec,
                                Seed2Vec,
@@ -3337,17 +2896,38 @@ PhNeonRunCleanup4(
                                    Vertex2,
                                    Spec->UseSt2);
             }
-        } else if (Spec->Layout == PhNeonLayoutBipartite) {
+        } else {
+            const bool Classic = Spec->Layout == PhNeonLayoutClassicPow2;
+
             Vertex1 = vshlq_u32(Vertex1, ShiftVec1);
             Vertex2 = vshlq_u32(Vertex2, ShiftVec2);
-            if (Spec->MaskLeg1 != FALSE) {
+            if (Classic && Spec->Assigned16) {
+                uint32x4_t Packed = PhNeonPackLow16Pairs(Vertex1, Vertex2);
+
+                if (Spec->MaskLeg2) {
+                    Packed = vandq_u32(Packed, MaskVec);
+                }
+                if (PhNeonAnyLaneNonZero32(
+                        PhNeonComparePacked16SelfLoop(Packed))) {
+                    break;
+                }
+                vst1q_u32((uint32_t *)&Out16[Edge], Packed);
+                continue;
+            }
+
+            if (Spec->MaskLeg1) {
                 Vertex1 = vandq_u32(Vertex1, MaskVec);
             }
-            if (Spec->MaskLeg2 != FALSE) {
+            if (Spec->MaskLeg2) {
                 Vertex2 = vandq_u32(Vertex2, MaskVec);
             }
-            Vertex2 = vaddq_u32(Vertex2, OffsetVec);
-            if (Spec->Assigned16 != FALSE) {
+            if (!Classic) {
+                Vertex2 = vaddq_u32(Vertex2, OffsetVec);
+            } else if (PhNeonAnyLaneNonZero32(vceqq_u32(Vertex1, Vertex2))) {
+                break;
+            }
+
+            if (Spec->Assigned16) {
                 vst1q_u32((uint32_t *)&Out16[Edge],
                           PhNeonPackLow16Pairs(Vertex1, Vertex2));
             } else {
@@ -3356,35 +2936,6 @@ PhNeonRunCleanup4(
                                    Vertex2,
                                    Spec->UseSt2);
             }
-        } else if (Spec->Assigned16 != FALSE) {
-            uint32x4_t Packed;
-
-            Packed = PhNeonPackLow16Pairs(vshlq_u32(Vertex1, ShiftVec1),
-                                          vshlq_u32(Vertex2, ShiftVec2));
-            if (Spec->MaskLeg2 != FALSE) {
-                Packed = vandq_u32(Packed, MaskVec);
-            }
-            if (PhNeonAnyLaneNonZero32(
-                    PhNeonComparePacked16SelfLoop(Packed)) != FALSE) {
-                break;
-            }
-            vst1q_u32((uint32_t *)&Out16[Edge], Packed);
-        } else {
-            Vertex1 = vshlq_u32(Vertex1, ShiftVec1);
-            Vertex2 = vshlq_u32(Vertex2, ShiftVec2);
-            if (Spec->MaskLeg1 != FALSE) {
-                Vertex1 = vandq_u32(Vertex1, MaskVec);
-            }
-            if (Spec->MaskLeg2 != FALSE) {
-                Vertex2 = vandq_u32(Vertex2, MaskVec);
-            }
-            if (PhNeonAnyLaneNonZero32(vceqq_u32(Vertex1, Vertex2)) != FALSE) {
-                break;
-            }
-            PhNeonStorePairs32((uint32_t *)&Out32[Edge],
-                               Vertex1,
-                               Vertex2,
-                               Spec->UseSt2);
         }
     }
 
@@ -3479,31 +3030,23 @@ HashKeysNeonDispatch(
                                               Params.BipartiteOffset,
                                               Params.Mask,
                                               Spec.Assigned16);
-            } else if (Spec.Layout == PhNeonLayoutBipartite) {
-                Edge = PhNeonAotMsrxBipartite(Keys,
-                                              Output,
-                                              VectorEnd16,
-                                              Params.Seed1,
-                                              Params.Seed2,
-                                              Spec.Shift1,
-                                              Params.BipartiteOffset,
-                                              Spec.Assigned16);
-            } else if (Spec.Assigned16 != FALSE) {
-                Edge = PhNeonAotMsrxClassic16(Keys,
-                                              Graph->Vertex16Pairs,
-                                              VectorEnd16,
-                                              Params.Seed1,
-                                              Params.Seed2,
-                                              Spec.Shift1,
-                                              &Collided);
             } else {
-                Edge = PhNeonAotMsrxClassic32(Keys,
-                                              Graph->VertexPairs,
-                                              VectorEnd16,
-                                              Params.Seed1,
-                                              Params.Seed2,
-                                              Spec.Shift1,
-                                              &Collided);
+                const PH_NEON_MSRX_TABLE *Dispatch;
+
+                if (Spec.Layout == PhNeonLayoutBipartite) {
+                    Dispatch = Spec.Assigned16
+                        ? &PhNeonMsrxTable<PhNeonLayoutBipartite, true>
+                        : &PhNeonMsrxTable<PhNeonLayoutBipartite, false>;
+                } else {
+                    Dispatch = Spec.Assigned16
+                        ? &PhNeonMsrxTable<PhNeonLayoutClassicPow2, true>
+                        : &PhNeonMsrxTable<PhNeonLayoutClassicPow2, false>;
+                }
+                Edge = Dispatch->Kernels[Spec.Shift1](Keys,
+                                                      Output,
+                                                      VectorEnd16,
+                                                      &Params);
+                Collided = (Edge < VectorEnd16);
             }
             RanVector16 = TRUE;
         }
@@ -3547,14 +3090,15 @@ HashKeysNeonDispatch(
                                          VectorEnd16,
                                          &Spec,
                                          &Params,
-                                         Variant,
-                                         &Collided);
+                                         Variant);
+            Collided = (Edge < VectorEnd16);
         }
     }
 
     if (Collided == FALSE && Edge < VectorEnd4) {
         Edge = PhNeonRunCleanup4(Keys,
                                  Output,
+                                 Variant,
                                  Edge,
                                  VectorEnd4,
                                  &Spec,
@@ -3566,39 +3110,23 @@ HashKeysNeonDispatch(
         if (Spec.Assigned16 != FALSE) {
             VERTEX16_PAIR Pair;
 
-            if (Spec.Layout != PhNeonLayoutClassicPow2) {
-                Pair.AsULong = PhChm01HashPair16(Table,
-                                                 Key,
-                                                 &Graph->FirstSeed,
-                                                 (USHORT)Table->HashMask);
-            } else {
-                Pair.AsULong = SeededHash16ExRoutines[Table->HashFunctionId](
-                    Key,
-                    &Graph->FirstSeed,
-                    (USHORT)Table->HashMask);
-                if (Pair.Vertex1 == Pair.Vertex2) {
-                    Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-                    break;
-                }
+            Pair.AsULong = PhChm01HashPair16(Table, Key, Graph->Seeds,
+                                             (USHORT)Params.Mask);
+            if (Spec.Layout == PhNeonLayoutClassicPow2 &&
+                Pair.Vertex1 == Pair.Vertex2) {
+                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+                break;
             }
             Graph->Vertex16Pairs[Edge] = Pair;
         } else {
             VERTEX_PAIR Pair;
 
-            if (Spec.Layout != PhNeonLayoutClassicPow2) {
-                Pair.AsULongLong = PhChm01HashPair32(Table,
-                                                     Key,
-                                                     &Graph->FirstSeed,
-                                                     Table->HashMask);
-            } else {
-                Pair.AsULongLong = SeededHashExRoutines[Table->HashFunctionId](
-                    Key,
-                    &Graph->FirstSeed,
-                    Table->HashMask);
-                if (Pair.Vertex1 == Pair.Vertex2) {
-                    Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
-                    break;
-                }
+            Pair.AsULongLong = PhChm01HashPair32(Table, Key, Graph->Seeds,
+                                                 Params.Mask);
+            if (Spec.Layout == PhNeonLayoutClassicPow2 &&
+                Pair.Vertex1 == Pair.Vertex2) {
+                Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+                break;
             }
             Graph->VertexPairs[Edge] = Pair;
         }
@@ -3609,6 +3137,10 @@ Finished:
     EVENT_WRITE_GRAPH(HashKeys);
     return GraphPostHashKeys(Result, Graph);
 }
+
+} // namespace
+
+EXTERN_C_BEGIN
 
 //
 // The public solver always selects the native store policy.  The private
@@ -3630,54 +3162,20 @@ GraphHashKeysNeonWithMode(
         StoreMode = PhNeonStoreSt2;
     }
 
+#define PH_NEON_DISPATCH(Name)                                           \
+    case PerfectHashHash##Name##FunctionId:                              \
+        return HashKeysNeonDispatch(Graph, NumberOfKeys, Keys,           \
+                                    PhNeon##Name, ExecMode, StoreMode);
+
     switch ((ULONG)Graph->Context->Table->HashFunctionId) {
-        case PerfectHashHashMultiplyShiftRFunctionId:
-            return HashKeysNeonDispatch(Graph,
-                                        NumberOfKeys,
-                                        Keys,
-                                        PhNeonMultiplyShiftR,
-                                        ExecMode,
-                                        StoreMode);
-        case PerfectHashHashMultiplyShiftRXFunctionId:
-            return HashKeysNeonDispatch(Graph,
-                                        NumberOfKeys,
-                                        Keys,
-                                        PhNeonMultiplyShiftRX,
-                                        ExecMode,
-                                        StoreMode);
-        case PerfectHashHashMulshrolate2RXFunctionId:
-            return HashKeysNeonDispatch(Graph,
-                                        NumberOfKeys,
-                                        Keys,
-                                        PhNeonMulshrolate2RX,
-                                        ExecMode,
-                                        StoreMode);
-        case PerfectHashHashMulshrolate4RXFunctionId:
-            return HashKeysNeonDispatch(Graph,
-                                        NumberOfKeys,
-                                        Keys,
-                                        PhNeonMulshrolate4RX,
-                                        ExecMode,
-                                        StoreMode);
-        case PerfectHashHashXorShiftMultiplyRXFunctionId:
-            return HashKeysNeonDispatch(Graph,
-                                        NumberOfKeys,
-                                        Keys,
-                                        PhNeonXorShiftMultiplyRX,
-                                        ExecMode,
-                                        StoreMode);
-        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
-            return HashKeysNeonDispatch(Graph,
-                                        NumberOfKeys,
-                                        Keys,
-                                        PhNeonMultiplyXorShiftMultiplyRX,
-                                        ExecMode,
-                                        StoreMode);
+        PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(PH_NEON_DISPATCH)
         default:
             return IsUsingAssigned16(Graph)
                 ? GraphHashKeys16(Graph, NumberOfKeys, Keys)
                 : GraphHashKeys(Graph, NumberOfKeys, Keys);
     }
+
+#undef PH_NEON_DISPATCH
 }
 
 _Use_decl_annotations_
@@ -3725,4 +3223,6 @@ GraphHashKeysNeonRawDog(
                                      PhNeonStoreAuto);
 }
 
-#endif
+EXTERN_C_END
+
+#endif // PH_HAS_ARM64_NEON

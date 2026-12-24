@@ -241,6 +241,20 @@ endif()
 
 include(GoogleTest)
 set(ph_cuda_solve_test PerfectHashOnlineJitTests.CudaSolveChm02AllGoodHashesAndCpuLookup)
+if((PERFECTHASH_IS_WINDOWS OR PERFECTHASH_IS_LINUX) AND PERFECTHASH_ARCH_X86_64)
+    add_executable(GraphAvxCollisionTest GraphAvxCollisionTest.cpp)
+    target_link_libraries(GraphAvxCollisionTest PRIVATE PerfectHashOnlineCoreStatic)
+    target_compile_features(GraphAvxCollisionTest PRIVATE cxx_std_17)
+    target_compile_definitions(GraphAvxCollisionTest PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+    target_include_directories(GraphAvxCollisionTest PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    foreach(isa AVX2 AVX512)
+        add_test(NAME perfecthash_unit_tests.${isa}CollisionPrefix
+            COMMAND GraphAvxCollisionTest ${isa})
+        set_tests_properties(perfecthash_unit_tests.${isa}CollisionPrefix PROPERTIES
+            LABELS fast SKIP_RETURN_CODE 77)
+    endforeach()
+endif()
+
 if(PERFECTHASH_ARCH_ARM64)
     add_executable(perfecthash_neon_collision_test GraphNeonCollisionTest.c)
     target_link_libraries(perfecthash_neon_collision_test PRIVATE PerfectHashOnlineCoreStatic)
