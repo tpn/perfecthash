@@ -284,7 +284,9 @@
     if (find_best_graph && best_coverage_type) {
       cFlags.push("--FindBestGraph", "--BestCoverageAttempts=8", `--BestCoverageType=${best_coverage_type}`);
       // BestCoverageAttempts counts improvements. Scores can plateau.
-      if (nativeC) cFlags.push("--MaxAttempts=4096");
+      cFlags.push("--MaxAttempts=4096");
+    } else {
+      cFlags.push("--MaxSolveAttempts=4096");
     }
     if (nativeC) {
       const { table, directory, source } = nativeCFiles(hash_function);
@@ -441,6 +443,12 @@
     if (algorithm === "Chm02") createFlags.push("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE");
     const flagExpr = createFlags.length ? createFlags.join(" | ") : "0u";
 
+    const solveOptions = algorithm === "Chm01"
+      ? "PhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\n"
+      : algorithm === "Chm02"
+      ? "PhOnlineJitSetCudaSolveOptions(Ctx, 0, 1, 4096);\n"
+      : "";
+
     let cCpp;
     if (algorithm === "PhString" || algorithm === "PhPrefix") {
       const queryFn = algorithm === "PhPrefix" ? "PhPrefixLongest" : "PhStringFind";
@@ -459,7 +467,7 @@
         `PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n` +
         `PH_ONLINE_JIT_TABLE *Table = NULL;\n` +
         `PH_DOWNSIZE_PLAN128 Plan = {0};\n` +
-        `PhOnlineJitOpen(&Ctx);\n` +
+        `PhOnlineJitOpen(&Ctx);\n${solveOptions}` +
         `PhDownsizeKeys128(Ctx, Keys128, Count, ${projBits}, &Plan, ProjectedKeys);\n` +
         `PhOnlineJitCreateTable${projBits}Ex(\n` +
         `    Ctx, PhOnlineJitHash${hash_function}, ProjectedKeys, Count,\n` +
@@ -486,7 +494,7 @@
         `#include <PerfectHash/PerfectHashOnlineJit.h>\n\n` +
         `PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n` +
         `PH_ONLINE_JIT_TABLE *Table = NULL;\n` +
-        `PhOnlineJitOpen(&Ctx);\n` +
+        `PhOnlineJitOpen(&Ctx);\n${solveOptions}` +
         `PhOnlineJitCreateTable${width}Ex(\n` +
         `    Ctx, PhOnlineJitHash${hash_function}, Keys, Count,\n` +
         `    ${flagExpr}, &Table);\n` +
@@ -565,7 +573,7 @@
         `PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\n` +
         `PhOnlineJitGetCudaTableDescriptor(Table, &Desc);\n` +
         `perfecthash::cuda::PLAN Plan{};\n` +
-        `perfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\n` +
+        `perfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\n` +
         `perfecthash::cuda::Launch(\n` +
         `    Plan, d_table_data, d_probe_keys, d_out_indexes,\n` +
         `    ${checked ? "d_ordered_build_keys" : "nullptr"}, stream);`;

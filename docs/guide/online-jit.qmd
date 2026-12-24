@@ -11,6 +11,17 @@ PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `in
 | `PerfectHash/PerfectHashOnlineRawdog.h` | Ultra-minimal 32-bit CHM01 + RawDog JIT API (`Open`, `CreateTable32Ex`, `CompileTable`, `Index32`, `Index32Batch`, `ReleaseTable`, `Close`) | `PerfectHash::PerfectHashOnlineCore` (`online-rawdog-jit` profile) |
 | `PerfectHash/PerfectHashOnlineJit.h` *(umbrella: `PerfectHashOnline.h`)* | Full online surface: 32/64/128-bit keys, `Chm01`, GPU `Chm02` (`CUDA_SOLVE`), `CompactPilot`, RawDog & LLVM backends, `PREFETCH_BATCH` / `DEEP_PREFETCH_BATCH`, `LookupExact32/64`, and CUDA descriptor/NVRTC export | `PerfectHash::PerfectHashOnlineCore` (or `PerfectHashOnline` + `PerfectHashLLVM` / `PerfectHashCuda`) |
 
+## Fixed-size CHM searches
+
+Use matching ABI v3 headers and libraries. After `PhOnlineJitOpen`, set a
+positive CPU attempt limit with `PhOnlineJitSetMaxSolveAttempts(Context,
+MaxSolveAttempts)` (default 4,096). To supply seed overrides, use
+`PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)`. For GPU searches
+set the limit via [the CUDA options](cuda-gpu.qmd). Check each return
+value before proceeding. Exhaustion returns
+`PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED` and a null table.
+Try another hash or raise the budget and create the table again.
+
 ## RawDog JIT vs. LLVM MCJIT
 
 | Backend | Dependencies | Supported tables | Architecture highlights |

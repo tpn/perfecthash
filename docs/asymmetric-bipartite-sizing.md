@@ -38,7 +38,7 @@ $1/(\alpha_1 \alpha_2)$. A product above one puts this model in the
 subcritical regime. Use $\alpha_1 \alpha_2 \ge 1.10$ for a margin.
 Individual seed pairs can still produce cycles.
 
-| CLI choice | Initial sizing before alignment and page limits |
+| CLI choice | Sizing before alignment and page limits |
 | --- | --- |
 | `--UseFastRange` | Two equal banks of about $1.05N$ entries each. |
 | `--FastRangeAsymmetryPreset=L1` | Target 24 KiB for Bank 1, with a minimum of $0.18N$ and a maximum of $N$ entries. |
@@ -63,10 +63,13 @@ For explicit sizes, replace the preset with one of these pairs.
 
 Use a positive ratio or element count per bank. If you omit Bank 2, its
 ratio is $\max(1.10/\alpha_1, 1.05)$. If you omit Bank 1, its ratio is
-$\max(1.10/\alpha_2, 0.10)$. Supplying both fixes the starting targets
-even if the product is below 1.10. The aligned total after initial growth
-must exceed the key count. Each resize grows both banks by roughly 25%
-and reapplies alignment.
+$\max(1.10/\alpha_2, 0.10)$. Supplying both fixes the targets even
+if the product is below 1.10. The aligned total must exceed the key count.
+Both banks stay fixed throughout the solve. For equal banks with an
+explicit total, use `--UseFastRange --TableElements=V` without a preset,
+bank options or `--UseCacheSkew`. See [the sizing rules](../USAGE.txt).
+If a first-winner search exhausts `--MaxSolveAttempts`, try another hash
+or a higher attempt limit at the same geometry.
 
 ## Cache lines and page translations
 
@@ -88,9 +91,9 @@ takes at least 5,372 pages of 4 KiB, 336 pages of 64 KiB or 11 pages of
 2 MiB. An unaligned start can add a page.
 
 On 4 KiB pages, if $1.05N$ entries fit in 8 MiB, all active presets cap
-the initial Bank 2 target at 8 MiB. When this cap applies, Bank 1 grows
+the Bank 2 target at 8 MiB. When this cap applies, Bank 1 grows
 to maintain the product and holds at least $0.44N$ entries. Explicit
-ratios and counts bypass this guard. A later resize can exceed the cap.
+ratios and counts bypass this guard.
 CUDA attempt shards use the 4 KiB rule for consistent dimensions.
 
 On a 4 KiB Windows or Linux host, `--TryLargePagesForTableData` lets the

@@ -1,6 +1,6 @@
 # JIT lookup and NEON solver performance on Windows ARM64
 
-On volt (NVIDIA Grace A02P, 72 cores), LLVM's eight-key lookup was the fastest
+On NVIDIA Grace A02P (72 cores), LLVM's eight-key lookup was the fastest
 configuration measured. RawDog compiled faster and also improved lookup
 throughput. The four-lane native NEON solver reduced the time spent hashing
 keys. The effect on the complete solve varied by hash and assigned-data width.

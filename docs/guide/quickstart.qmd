@@ -51,16 +51,16 @@ Path("sample.keys").write_bytes(array("I", sorted([3, 7, 15, 31, 63, 127, 255, 5
 ## Native C CLI
 
 ```bash
-PerfectHashCreate sample.keys out \
-  Chm01 MultiplyShiftRX And 0 \
-  --GraphImpl=3 --IndexOnly
+PerfectHashCreate "$PWD/sample.keys" "$PWD/out" \
+  Chm01 MultiplyShiftRX And 1 \
+  --GraphImpl=3 --IndexOnly --MaxSolveAttempts=4096
 ```
 
 ## Python Wrapper CLI (`ph`)
 
 ```bash
 # Preview the exact translated C command with --emit-c-argv or --dry-run
-ph create sample.keys out \
+ph create "$PWD/sample.keys" "$PWD/out" \
   --hash-function MultiplyShiftRX \
   --graph-impl 3 \
   --dry-run
@@ -91,6 +91,9 @@ int main(void) {
     PH_ONLINE_JIT_TABLE *Table = NULL;
 
     int32_t Hr = PhOnlineJitOpen(&Ctx);
+    assert(Hr >= 0);
+
+    Hr = PhOnlineJitSetMaxSolveAttempts(Ctx, 4096);
     assert(Hr >= 0);
 
     // FASTRANGE implies bipartite vertex splitting, safely supporting literal key 0.

@@ -34,10 +34,15 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 - **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](algorithms.qmd)).
 - **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
 
-If a search with `--Seeds` exhausts its attempt budget, try
-`--UseBipartiteGraph` explicitly or relax the seed constraints.
-Use `--FixedAttempts` on its own or set bounds with `--MinAttempts` and
-`--MaxAttempts`.
+The solver keeps the same vertex count for every attempt. Set
+`--TableElements=<V>` for an explicit count. See the
+[layout constraints](reference.qmd#fixed-sizing-and-solve-limits).
+Use `--MaxSolveAttempts=128` for a bounded first-solution search. For
+`--FindBestGraph`, replace that option with `--FixedAttempts=128` or
+bounds via `--MinAttempts` and `--MaxAttempts`. If a search with `--Seeds`
+exhausts its budget, try `--UseBipartiteGraph` or relax the seed constraints.
+Check each CSV row for `TableCreateResult` equal to `S_OK`, even when
+Bulk Create exits successfully.
 
 ## Output modes
 
@@ -54,7 +59,12 @@ Choose an output mode according to the files you need. `--IndexOnly` affects the
 
 ::: {.callout-warning}
 ## Output staging and `old/` directory rotation
-When publishing `--BinaryOnly` outputs or runs using `--IncludeNumberOfTableResizeEventsInOutputPath` / `--IncludeNumberOfTableElementsInOutputPath`, PerfectHash stages files in a temporary directory and rotates any pre-existing target directory into `<OutputDirectory>/old/...` on success. Use a dedicated output directory per writer and prune `old/` periodically during repeated sweeps.
+Only `--BinaryOnly` stages the table in a temporary directory and rotates
+an existing target directory into `<OutputDirectory>/old/...` on publication.
+`--IncludeNumberOfTableElementsInOutputPath` adds the vertex count to the
+path. A full-source run at the same size can replace earlier files even
+when the solve fails. Use a fresh destination for each run and a separate
+directory per writer.
 :::
 
 ## Consuming generated language targets
@@ -71,7 +81,8 @@ Drop the generated `*_CppHeaderOnly.hpp` file straight into any C++17 target—n
 #include "Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"
 
 uint32_t lookup_slot(uint32_t key) noexcept {
-    return Widgets_31016_Chm01_MultiplyShiftRX_And::Index(key);
+    namespace Table = perfecthash::generated::Widgets_31016_Chm01_MultiplyShiftRX_And;
+    return Table::index(key);
 }
 ```
 
@@ -112,9 +123,9 @@ cargo test --release
 To solve an entire directory of `.keys` files in one pass and collect consolidated CSV telemetry:
 
 ```bash
-PerfectHashBulkCreate keys/ out/ \
-  Chm01 MultiplyShiftR And 0 \
-  --GraphImpl=3 --UseFastRange --SkipTestAfterCreate
+PerfectHashBulkCreate "$PWD/keys" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 \
+  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=128 --SkipTestAfterCreate
 ```
 
 Add `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` when filtering large corpus sweeps.

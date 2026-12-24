@@ -1174,9 +1174,10 @@ def _build_snippets(
                 f"--BestCoverageType={best_coverage_type}",
             ]
         )
-        if native_c:
-            # BestCoverageAttempts counts improvements. Scores can plateau.
-            c_flags.append("--MaxAttempts=4096")
+        # BestCoverageAttempts counts improvements. Scores can plateau.
+        c_flags.append("--MaxAttempts=4096")
+    else:
+        c_flags.append("--MaxSolveAttempts=4096")
     if native_c:
         table, directory, source = _native_c_files(hash_function)
         mode = "fast-range" if fast_range else "bipartite"
@@ -1385,6 +1386,11 @@ def _build_snippets(
     if algorithm == "Chm02":
         create_flags.append("PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE")
     flag_expr = " | ".join(create_flags) if create_flags else "0u"
+    solve_options = ""
+    if algorithm == "Chm01":
+        solve_options = "PhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\n"
+    elif algorithm == "Chm02":
+        solve_options = "PhOnlineJitSetCudaSolveOptions(Ctx, 0, 1, 4096);\n"
 
     if algorithm in {"PhString", "PhPrefix"}:
         query_fn = "PhPrefixLongest" if algorithm == "PhPrefix" else "PhStringFind"
@@ -1404,7 +1410,7 @@ def _build_snippets(
             "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
             "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
             "PH_DOWNSIZE_PLAN128 Plan = {0};\n"
-            "PhOnlineJitOpen(&Ctx);\n"
+            f"PhOnlineJitOpen(&Ctx);\n{solve_options}"
             f"PhDownsizeKeys128(Ctx, Keys128, Count, {proj_bits}, "
             "&Plan, ProjectedKeys);\n"
             f"PhOnlineJitCreateTable{proj_bits}Ex(\n"
@@ -1451,7 +1457,7 @@ def _build_snippets(
             "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
             "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
             "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
-            "PhOnlineJitOpen(&Ctx);\n"
+            f"PhOnlineJitOpen(&Ctx);\n{solve_options}"
             f"PhOnlineJitCreateTable{width}Ex(\n"
             f"    Ctx, PhOnlineJitHash{hash_function}, Keys, Count,\n"
             f"    {flag_expr}, &Table);\n"
@@ -1547,7 +1553,7 @@ def _build_snippets(
             "PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\n"
             "PhOnlineJitGetCudaTableDescriptor(Table, &Desc);\n"
             "perfecthash::cuda::PLAN Plan{};\n"
-            "perfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\n"
+            "perfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\n"
             "perfecthash::cuda::Launch(\n"
             "    Plan, d_table_data, d_probe_keys, d_out_indexes,\n"
             f"    {ordered_arg}, stream);"

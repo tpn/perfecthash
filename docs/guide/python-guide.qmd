@@ -37,6 +37,11 @@ with build_table(
     assert out[0] == single_slot and out[1] == 0xFFFFFFFF
 ```
 
+For an explicit CPU CHM attempt limit, use
+`perfecthash.online.jit.build_jit_table(keys, fast_range=True, max_solve_attempts=4096)`.
+The higher-level `build_table` uses the default 4,096-attempt budget.
+The limit applies to CHM only. Close the returned table after use.
+
 Use `index_many` when all probes are members. For possible misses,
 `lookup_exact_many` checks the original key and writes `0xFFFFFFFF` on a miss.
 Use aligned, one-dimensional, contiguous buffers in native byte order. Match
@@ -71,6 +76,10 @@ Every `Table` context manager exposes:
 
 ## Python CLI (`ph`)
 
+If the tools are outside the installation or the usual build directories,
+set `PERFECTHASH_CREATE_BINARY` and `PERFECTHASH_BULK_CREATE_BINARY` to the
+executable paths. Even `--dry-run` resolves the executable.
+
 ::: {.panel-tabset}
 
 ## `ph advise`
@@ -90,7 +99,7 @@ ph advise --lifecycle online-jit --key-domain u64-dense --format json
 # Build, verify bijectivity, and print byte size & bits/key on a .keys file
 ph build-online keys/HologramWorld-31016.keys \
   --algorithm chm01 \
-  --hash-function MultiplyShiftR \
+  --hash-function XorShiftMultiplyRX \
   --fast-range
 
 ph build-online keys/random64.keys \
@@ -103,14 +112,14 @@ ph build-online keys/random64.keys \
 
 ```bash
 # Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly
-ph create keys/HologramWorld-31016.keys out \
-  --hash-function MultiplyShiftR \
+ph create "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX \
   --fast-range \
   --graph-impl 3 \
   --dry-run
 
-ph bulk-create keys/ out/ \
-  --hash-function MultiplyShiftR \
+ph bulk-create "$PWD/keys" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX \
   --fast-range \
   --skip-test-after-create
 ```
@@ -121,7 +130,7 @@ ph bulk-create keys/ out/ \
 
 When resolving `PerfectHashOnlineCore` or `PerfectHashCreate`, `perfecthash.discovery` searches in deterministic installation-first order:
 
-1. Explicit environment overrides (`PERFECTHASH_ONLINE_JIT_LIB`, `PERFECTHASH_CREATE_BINARY`, etc.).
+1. Explicit environment overrides (`PERFECTHASH_LIBRARY_PATH`, `PERFECTHASH_CREATE_BINARY`, `PERFECTHASH_BULK_CREATE_BINARY`).
 2. Wheel-bundled native directories under `perfecthash/_native/`.
 3. Explicit prefix variable `PERFECTHASH_PREFIX`.
 4. Active Python / Conda environment prefix (`sys.prefix`, `CONDA_PREFIX`).

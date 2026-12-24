@@ -2,8 +2,9 @@
 
 [The runner](../scripts/benchmark_chm02.py) normally times a fresh Linux
 `PerfectHashCreate` process per trial. It checks both the graph size and the
-result of every process. Initial and maximum table resizes are zero. GPU
-verification runs for every winning graph. The runner uses `--NoFileIo` and
+result of every process. Each trial holds the vertex count fixed. First-winner
+runs use `--MaxSolveAttempts` and the rejection control uses `--FixedAttempts`.
+GPU verification runs for every winning graph. The runner uses `--NoFileIo` and
 `--SkipTestAfterCreate` to exclude project generation and the CPU post-create
 test.
 
@@ -42,7 +43,7 @@ python3 scripts/benchmark_chm02.py --exe build-cuda/bin/Release/PerfectHashCreat
 * The default uniform workloads use 1,000,000 and 10,000,000 sorted 32-bit
   keys including zero, `MultiplyXorShiftMultiplyRX` and FastRange. FastRange
   always splits the vertices into two disjoint halves. The optional
-  `bipartite` control uses power-of-two sizing. At 10M the initial sizes
+  `bipartite` control uses power-of-two sizing. At 10M the fixed sizes
   are 21,000,032 and 33,554,432 vertices, respectively. The first eligible
   winner must occur within 4,096 attempts. Use `--sizes` to select other
   supported counts from `--help`. Use `--seeds` for a comma-separated list
@@ -59,8 +60,8 @@ python3 scripts/benchmark_chm02.py --exe build-cuda/bin/Release/PerfectHashCreat
   [Hologram keys](../keys/HologramWorld-31016.keys), with 25,824 vertices,
   FastRange, `Mulshrolate2RX` and seed 12345. A serial graph peel established
   that the first solution is attempt **2,409,991**. With a limit one lower,
-  the CLI must report `PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED`
-  (Linux exit 130) with zero resize events, 1,863 warp collisions and
+  the CLI must report `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`
+  (Linux exit 130) with 1,863 warp collisions and
   2,408,127 cycles. With the limit at the winning attempt, the same failures
   precede one verified solution with seeds 1826357255, 1890374585 and 286396928.
   The pair checks the first-winner boundary without supplying the winning

@@ -675,13 +675,20 @@ cd ~/src/perfecthash/src
 time ../x64/Release/PerfectHashCreateExe $HOME/src/perfecthash-keys/sys32/HologramWorld-31016.keys ~/tmp/ph.out Chm01 MultiplyShiftR And 0 --DisableCsvOutputFile
 ```
 
-This should result in some output that looks like this:
+The solver chooses the vertex count once. Use `--TableElements=<V>` to
+set it explicitly and `--MaxSolveAttempts=<N>` to bound a first-solution
+search. If the CSV reports `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`, try
+`XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX` at the same size.
+For a ranked search use `--FindBestGraph` with `--FixedAttempts=<N>`
+in place of the first-solution limit. See the [CLI reference](USAGE.txt)
+for layout constraints.
+
+Example console output follows.
 ```
 c:\src\perfecthash\src>x64\Release\PerfectHashCreate.exe c:\src\perfecthash\keys\HologramWorld-31016.keys c:\Temp\ph.out Chm01 MultiplyShiftR And 0 --Compile
 
 Keys File Name:                                    HologramWorld-31016.keys
 Number of Keys:                                    31016
-Number of Table Resize Events:                     0
 Keys to Edges Ratio:                               0.946533203125
 Duration:                                          0 hours, 0 mins, 0 secs
 Duration Since Last Best Graph:
@@ -703,7 +710,7 @@ Vertex Collision Failures:                         4294
 Cyclic Graph Failures:                             4331
 Vertex Collision to Cyclic Graph Failure Ratio:    0.99145693835142
 Highest Deleted Edges Count:                       31008
-[r] Refresh [f] Finish [e] Resize [c] Toggle Callback [?] More Help
+[r] Refresh [f] Finish [c] Toggle Callback [?] More Help
 .
 ```
 N.B. Console output isn't supported on Linux yet.

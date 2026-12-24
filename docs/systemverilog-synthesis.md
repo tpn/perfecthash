@@ -49,7 +49,7 @@ Path("Study.keys").write_bytes(struct.pack("<1280I", *keys))
 END
 PerfectHashCreate "$PWD/Study.keys" "$PWD" Chm01 MultiplyShiftRX And 1 \
     --Quiet --SkipTestAfterCreate --Rng=Philox43210 --RngSeed=12345 \
-    --MaxNumberOfTableResizes=0 \
+    --MaxSolveAttempts=4096 \
     --FastRangeBank1Ratio=0.44 --FastRangeBank2Ratio=2.50
 
 top=Study_Chm01_MultiplyShiftRX_And

@@ -31,7 +31,7 @@ Every lookup executes two independent array loads with zero pointer chasing and 
 In classic CHM (`And` without bipartite partitioning), $v_1$ and $v_2$ both draw from $[0, V)$. Two subtleties follow:
 
 1. **Literal key `0`**: Purely multiplicative/shift/rotate hashes map `0` to `(0, 0)`, creating an immediate self-loop ($v_1 == v_2$).
-2. **Entry width** depends on the output. With default settings and no resize, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.
+2. **Entry width** depends on the output. With default sizing, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.
 
 Adding **`--UseBipartiteGraph`** (`--Bipartite`, or `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`) splits the vertex array into two disjoint halves:
 
@@ -43,7 +43,7 @@ Self-loops ($v_1 == v_2$) and odd-length cycles become structurally impossible, 
 
 ### Eliminating power-of-two cliffs with `--UseFastRange`
 
-Consider the generated C index arrays for $N = 65,537 = 2^{16} + 1$ keys, before any resize.
+Consider the generated C index arrays for $N = 65,537 = 2^{16} + 1$ keys at the default vertex count.
 
 - Classic `And` rounds up to $2^{17} = 131,072$ edges and doubles that to $V = 262,144$ vertices. The entry width also doubles. Adding one key increases the array from **256 KiB** to **1,024 KiB**.
 - **`--UseFastRange`** (`--FastRange`, or `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE`) replaces power-of-two bitmasks with Lemire's `FastRange32` high-multiply range reduction:
