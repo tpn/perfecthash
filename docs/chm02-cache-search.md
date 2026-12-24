@@ -121,6 +121,23 @@ pairs. Chm01 graph implementations 1 and 2 require `--HashAllKeysFirst`.
 See the [locality guide](guide/cache-locality.qmd) for the opposite
 comparisons, line-window tie breaks and the limits of these models.
 
+## Comparing FastRange layouts
+
+The attempt-12 fixture depends on its equal bank sizes. For a separate
+experiment, run the endpoint search above in fresh output directories,
+first with `--UseFastRange` and then with
+`--FastRangeAsymmetryPreset=L1` in its place. Try
+`--BestCoverageType=HighestHardwareLocalityScore` and
+`--BestCoverageType=LowestNumberOfEndpointUsedCacheLines` with the same
+attempt budget for each layout. Add `--DoNotTryUseHash16Impl` to both
+commands for a 32-bit assignment comparison.
+
+[Bank sizing](asymmetric-bipartite-sizing.md) changes the addresses a
+seed pair produces. Rank candidates within each layout and compare
+the winners with identical lookup streams. Keep `SolveMicroseconds`
+separate from lookup throughput. Omit `--NoFileIo` and use
+`--BinaryOnly` to save the table and its metadata for replay.
+
 ## What runs on the GPU
 
 After peeling, Chm02 scores the selected predicate from device vertex
