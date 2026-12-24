@@ -1,6 +1,13 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
 // SPDX-License-Identifier: Apache-2.0
 
+// Select the bus-facing top at synthesis time. It does not need snapshot.svh.
+`ifdef PH_RELOADABLE
+module router
+`define PH_RELOAD_TOP
+`include "reload_router.sv"
+`undef PH_RELOAD_TOP
+`else
 module router (
     input logic clk, reset, valid_in,
     input logic [63:0] key_in,
@@ -19,17 +26,18 @@ module router (
 
     logic [4:0] valid;
     logic [63:0] keys [0:4];
-    logic [31:0] projected, product1, product2;
+    logic [31:0] projected;
+    logic [A-1:0] addr1, addr2;
     logic [W-1:0] lhs, rhs, candidate, slot;
     logic [63:0] tag;
 
     // Input at edge t, output after edge t+5. No backpressure.
     always_ff @(posedge clk) begin
         projected <= selected;
-        product1 <= projected * M1;
-        product2 <= projected * M2;
-        lhs <= left[product1[S1 +: A]];
-        rhs <= right[product2[S2 +: A]];
+        addr1 <= A'((projected * M1) >> S1);
+        addr2 <= A'((projected * M2) >> S2);
+        lhs <= left[addr1];
+        rhs <= right[addr2];
         candidate <= lhs + rhs;
         tag <= tags[candidate];
         slot <= candidate;
@@ -48,3 +56,4 @@ module router (
         end
     end
 endmodule
+`endif

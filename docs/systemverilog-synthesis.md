@@ -105,6 +105,10 @@ Seed changes also change the hash multipliers and ROM contents.
 
 ## Comparing the HFT example
 
+For a directory that changes after synthesis, see the
+[AXI4-Lite reload interface](../examples/hft-ticker-routing/README.md#runtime-chm01-reload).
+The following measurements describe the default static configuration.
+
 The [HFT router](../examples/hft-ticker-routing/README.md#systemverilog-snapshot)
 preserves one online SDK solve and a fixed five-cycle interface. Offline
 generation solves the supplied key file and embeds all ROMs in one module.

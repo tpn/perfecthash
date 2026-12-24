@@ -436,7 +436,7 @@ file(READ "${gen_dir}/${table_name}.sv" sv_text)
 set(sv_required "module ${table_name}" CHECK_KEY LATENCY_CYCLES
                 USING_ASSIGNED16 BANK1_ELEMENTS BANK2_ELEMENTS)
 if(TEST_EXPECT_ASYMMETRIC OR TEST_FLAGS MATCHES "--Use(BipartiteGraph|FastRange)")
-  list(APPEND sv_required tag_rom bank1_data bank2_data)
+  list(APPEND sv_required tag_rom bank1_data bank2_data PH_RELOADABLE)
 else()
   list(APPEND sv_required tag_rom table_data)
 endif()
@@ -468,6 +468,61 @@ if(TEST_VERILATOR)
     COMMAND ${build_command} --target ${sv_targets}
     COMMAND_ERROR_IS_FATAL ANY
   )
+
+  # Replay offline And and asymmetric solves through the AXI loader in
+  # the online HFT example. The generated project already checked the
+  # compiler, make and path prerequisites for the static model.
+  if(TEST_HASH STREQUAL "MultiplyShiftRX" AND NOT TEST_CROSSCOMPILING AND
+     NOT TEST_CXX_COMPILER_ARG1 AND
+     ((TEST_EXPECT_ASYMMETRIC AND TEST_EXPECT_ASSIGNED16) OR
+      TEST_FLAGS MATCHES "--UseBipartiteGraph") AND
+     EXISTS "${build_dir}/sv_obj/VPerfectHashSv")
+    set(hft "${CMAKE_CURRENT_LIST_DIR}/../examples/hft-ticker-routing")
+    set(model "${build_dir}/sv_reload")
+    load_cache("${build_dir}" READ_WITH_PREFIX replay_
+               CMAKE_CXX_COMPILER SV_CXX_STANDARD_FLAG SV_MAKE)
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" -E env "MAKE=${replay_SV_MAKE}"
+              "${TEST_VERILATOR}" --cc --exe --build --build-jobs 4 -Wall
+              --language 1800-2012 --top-module "${table_name}"
+              --prefix Vreload_router --Mdir "${model}" -DPH_RELOADABLE
+              "-I${hft}" "${gen_dir}/${table_name}.sv"
+              "${hft}/reload_lane.sv" "${hft}/reload_mul.sv"
+              "${hft}/reload_memory.sv" "${hft}/reload_test.cpp"
+              -MAKEFLAGS "CXX=${replay_CMAKE_CXX_COMPILER}"
+              -MAKEFLAGS "LINK=${replay_CMAKE_CXX_COMPILER}"
+              -CFLAGS "${replay_SV_CXX_STANDARD_FLAG}"
+      COMMAND_ERROR_IS_FATAL ANY)
+
+    function(replay_image source name)
+      execute_process(
+        COMMAND "${replay_CMAKE_CXX_COMPILER}" "${replay_SV_CXX_STANDARD_FLAG}"
+                -DPH_RELOAD_IMAGE "${source}" -o "${build_dir}/sv_export"
+        COMMAND_ERROR_IS_FATAL ANY)
+      execute_process(
+        COMMAND "${build_dir}/sv_export" OUTPUT_FILE "${build_dir}/${name}.txt"
+        COMMAND_ERROR_IS_FATAL ANY)
+      execute_process(
+        COMMAND "${model}/Vreload_router" --image "${build_dir}/${name}.txt"
+        COMMAND_ERROR_IS_FATAL ANY)
+    endfunction()
+    replay_image("${gen_dir}/${table_name}_SvTest.cpp" reload)
+    if(TEST_FLAGS MATCHES "--UseBipartiteGraph")
+      # The 64-bit singleton zero key has an empty downsize bitmap.
+      set(zero "${build_dir}/singleton")
+      file(MAKE_DIRECTORY "${zero}")
+      execute_process(
+        COMMAND "${TEST_PYTHON}" -c "import sys; sys.stdout.buffer.write(bytes(8))"
+        OUTPUT_FILE "${zero}/Zero.keys" COMMAND_ERROR_IS_FATAL ANY)
+      execute_process(
+        COMMAND "${TEST_EXE}" "${zero}/Zero.keys" "${zero}"
+                Chm01 MultiplyShiftRX And 1 --UseBipartiteGraph
+                --KeySizeInBytes=8 --Quiet
+        COMMAND_ERROR_IS_FATAL ANY)
+      file(GLOB singleton "${zero}/*/*_SvTest.cpp")
+      replay_image("${singleton}" zero)
+    endif()
+  endif()
 
   # Exercise native 64-bit inputs with pre-solved graphs. Keep the CLI
   # project's files intact for the remaining software tests.

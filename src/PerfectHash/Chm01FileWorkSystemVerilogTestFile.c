@@ -27,6 +27,8 @@ SaveSystemVerilogTestFileChm01(
     PCHAR Output;
     PCSTRING Name;
     ULONG Latency;
+    ULONG Mode;
+    PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_TABLE Table;
 
@@ -58,6 +60,91 @@ SaveSystemVerilogTestFileChm01(
                "#include \"");
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_CppHeaderOnly.hpp\"\n"
+               "#ifdef PH_RELOAD_IMAGE\n");
+
+    //
+    // Use the online hash ordinals on the wire.  They differ from the
+    // offline PERFECT_HASH_HASH_FUNCTION_ID values.
+    //
+
+    Info = &Context->GraphInfoOnDisk->TableInfoOnDisk;
+    switch (Table->HashFunctionId) {
+        case PerfectHashHashMultiplyShiftRFunctionId:
+            Mode = 0;
+            break;
+        case PerfectHashHashMultiplyShiftRXFunctionId:
+            Mode = 1;
+            break;
+        case PerfectHashHashMulshrolate2RXFunctionId:
+            Mode = 2;
+            break;
+        case PerfectHashHashMulshrolate4RXFunctionId:
+            Mode = 3;
+            break;
+        case PerfectHashHashXorShiftMultiplyRXFunctionId:
+            Mode = 4;
+            break;
+        case PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId:
+            Mode = 5;
+            break;
+        case PerfectHashNullHashFunctionId:
+        case PerfectHashInvalidHashFunctionId:
+        default:
+            Mode = 0xffffffffu;
+            break;
+    }
+    if (Mode == 0xffffffffu || !Info->Flags.UsingBipartite ||
+        Table->Keys->KeySizeInBytes != 4 ||
+        Table->MaskFunctionId != PerfectHashAndMaskFunctionId) {
+        OUTPUT_RAW("#error Reload requires bipartite 32-bit hash inputs\n");
+    } else {
+        if (Info->Flags.UsingFastRange) {
+            Mode |= 8;
+        }
+        if (Info->Flags.UsingAssigned16) {
+            Mode |= 16;
+        }
+
+        //
+        // The singleton zero key can downsize with an empty bitmap.
+        // Match the static lookup's low-word path in that case.
+        //
+
+        if (!KeysWereDownsized(Table->Keys) || !Table->Keys->DownsizeBitmap) {
+            Mode |= 32;
+        }
+        OUTPUT_RAW("#include <iostream>\n"
+                   "int main() {\n"
+                   "    using namespace perfecthash::generated::");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW(";\n"
+                   "    std::cout << std::hex << ");
+        OUTPUT_INT(Mode);
+        OUTPUT_RAW(" << ' ' << number_of_keys << ' ' << index_mask\n"
+                   "              << ' ' << seed1 << ' ' << seed2\n"
+                   "              << ' ' << seed3 << ' ' << seed4\n"
+                   "              << ' ' << seed5 << ' ' << ");
+        if (Info->Flags.UsingFastRange) {
+            OUTPUT_RAW("bank1_elements << ' ' << bank2_elements");
+        } else {
+            OUTPUT_RAW("hash_mask + 1 << ' ' << hash_mask + 1");
+        }
+        OUTPUT_RAW("\n              << ' ' << downsize_bitmap << ' '\n"
+                   "              << number_of_keys << '\\n';\n"
+                   "    for (auto Word : table_data) {\n"
+                   "        std::cout << (Word & index_mask) << '\\n';\n"
+                   "    }\n"
+                   "    for (auto Key : keys) {\n"
+                   "        std::cout << Key << '\\n';\n"
+                   "    }\n"
+                   "    for (auto Key : keys) {\n"
+                   "        std::cout << Key << ' ' << index(Key)"
+                   " << \" 1\\n\";\n"
+                   "    }\n"
+                   "    return !std::cout.flush();\n"
+                   "}\n");
+    }
+    OUTPUT_RAW("#else\n"
                "#include \"VPerfectHashSv.h\"\n"
                "#include <verilated.h>\n"
                "#include <algorithm>\n"
@@ -232,7 +319,8 @@ SaveSystemVerilogTestFileChm01(
                "} catch (const std::exception &Error) {\n"
                "    std::cerr << Error.what() << '\\n';\n"
                "    return 1;\n"
-               "}\n");
+               "}\n"
+               "#endif\n");
 
     File->NumberOfBytesWritten.QuadPart = RtlPointerToOffset(Base, Output);
     return S_OK;

@@ -32,13 +32,17 @@ endif()
 router_target(hft-emit emit.cpp)
 option(HFT_RTL "Run a Verilator scoreboard in CTest" OFF)
 if(BUILD_TESTING AND HFT_RTL)
-    find_program(VERILATOR verilator REQUIRED)
+    if(VERILATOR_EXECUTABLE)
+        set(VERILATOR "${VERILATOR_EXECUTABLE}")
+    else()
+        find_program(VERILATOR verilator REQUIRED)
+    endif()
     set(snapshot "${CMAKE_CURRENT_BINARY_DIR}/snapshot")
     file(MAKE_DIRECTORY "${snapshot}")
     add_test(NAME hft-emit COMMAND hft-emit)
     set_tests_properties(hft-emit PROPERTIES WORKING_DIRECTORY "${snapshot}"
         FIXTURES_SETUP emitted)
-    add_test(NAME hft-compile COMMAND "${VERILATOR}" --cc --exe --build
+    add_test(NAME hft-compile COMMAND "${VERILATOR}" --cc --exe --build -Wall
         --top-module router "${CMAKE_CURRENT_SOURCE_DIR}/router.sv"
         "${CMAKE_CURRENT_SOURCE_DIR}/testbench.cpp")
     set_tests_properties(hft-compile PROPERTIES WORKING_DIRECTORY "${snapshot}"
@@ -57,6 +61,48 @@ if(BUILD_TESTING AND HFT_RTL)
     add_test(NAME hft-padding COMMAND "${snapshot}/obj_dir/Vrouter" --padding)
     set_tests_properties(hft-padding PROPERTIES WORKING_DIRECTORY "${padding}"
         FIXTURES_REQUIRED simulated)
+
+    # Both tag widths consume the same pilot solve. Keep Verilator's
+    # model directories separate so CTest can run the builds concurrently.
+    foreach(kind IN ITEMS reload pilot)
+        router_target(hft-${kind}-emit ${kind}_emit.cpp)
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${kind}")
+        add_test(NAME hft-${kind}-emit COMMAND hft-${kind}-emit)
+        set_tests_properties(hft-${kind}-emit PROPERTIES
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${kind}"
+            FIXTURES_SETUP ${kind}_image)
+    endforeach()
+
+    function(router_sim kind name)
+        set(dir "${CMAKE_CURRENT_BINARY_DIR}/${kind}")
+        set(top "${kind}_router")
+        set(sources ${kind}_memory.sv ${kind}_mul.sv ${top}.sv ${kind}_test.cpp)
+        set(sim_args)
+        if(kind STREQUAL "pilot")
+            # Check the expected model width independently of the RTL port.
+            string(REGEX REPLACE "^pilot" "" sim_args "${name}")
+            list(APPEND sources pilot_delay.sv pilot_mul64.sv)
+        else()
+            list(APPEND sources reload_lane.sv)
+        endif()
+        list(TRANSFORM sources PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+        add_test(NAME hft-${name}-build COMMAND "${VERILATOR}"
+            --cc --exe --build --build-jobs 4 --language 1800-2012 -Wall
+            --Mdir "obj_${name}" --top-module "${top}" -CFLAGS -std=c++17
+            ${ARGN} ${sources})
+        set_tests_properties(hft-${name}-build PROPERTIES
+            WORKING_DIRECTORY "${dir}" FIXTURES_SETUP ${name}_model)
+        add_test(NAME hft-${name}-sim
+            COMMAND "${dir}/obj_${name}/V${top}${CMAKE_EXECUTABLE_SUFFIX}" ${sim_args})
+        set_tests_properties(hft-${name}-sim PROPERTIES
+            WORKING_DIRECTORY "${dir}"
+            FIXTURES_REQUIRED "${kind}_image;${name}_model" TIMEOUT 600)
+    endfunction()
+
+    router_sim(reload reload)
+    router_sim(reload reload-distributed "-GBANK1_RAM_STYLE=\"distributed\"")
+    router_sim(pilot pilot8 -GTAG_BITS=8)
+    router_sim(pilot pilot16 -GTAG_BITS=16)
 endif()
 
 option(HFT_BENCH "Build the Linux latency benchmark" OFF)

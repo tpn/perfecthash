@@ -400,6 +400,7 @@ SaveSystemVerilogFileChm01(
     PERFECT_HASH_HASH_FUNCTION_ID Hash;
     BOOLEAN Supported;
     BOOLEAN Bipartite;
+    BOOLEAN Reloadable;
     BOOLEAN FastRange;
     BOOLEAN Assigned16;
     BOOLEAN TwoMultiplies;
@@ -433,6 +434,7 @@ SaveSystemVerilogFileChm01(
     Supported = (Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
                  IsGoodPerfectHashHashFunctionId(Table->HashFunctionId));
     Bipartite = (Info->Flags.UsingBipartite != FALSE);
+    Reloadable = (Supported && Bipartite && Keys->KeySizeInBytes == 4);
     FastRange = (Info->Flags.UsingFastRange != FALSE);
     Assigned16 = (Info->Flags.UsingAssigned16 != FALSE);
     TwoMultiplies = (
@@ -456,8 +458,23 @@ SaveSystemVerilogFileChm01(
         DataBits = max(DataBits, 1UL);
     }
 
-    OUTPUT_RAW(SYSTEM_VERILOG_BANNER "lookup. One request per clock.\n"
-               "// LATENCY_CYCLES counts clocks after the sampling edge.\n"
+    OUTPUT_RAW(SYSTEM_VERILOG_BANNER "lookup. One request per clock.\n");
+
+    //
+    // Select the loader at elaboration.  Directory updates after that use
+    // just the host image, with the same RTL for every supported table.
+    //
+
+    if (Reloadable) {
+        OUTPUT_RAW("`ifdef PH_RELOADABLE\n"
+                   "module ");
+        OUTPUT_STRING(&GetActivePath(File)->TableNameA);
+        OUTPUT_RAW("\n`define PH_RELOAD_TOP\n"
+                   "`include \"reload_router.sv\"\n"
+                   "`undef PH_RELOAD_TOP\n"
+                   "`else\n");
+    }
+    OUTPUT_RAW("// LATENCY_CYCLES counts clocks after the sampling edge.\n"
                "module ");
     OUTPUT_STRING(&GetActivePath(File)->TableNameA);
     OUTPUT_RAW(" #(\n"
@@ -647,6 +664,10 @@ SaveSystemVerilogFileChm01(
                "        end\n"
                "    end\n"
                "endmodule\n");
+
+    if (Reloadable) {
+        OUTPUT_RAW("`endif\n");
+    }
 
 End:
     File->NumberOfBytesWritten.QuadPart = RtlPointerToOffset(Base, Output);

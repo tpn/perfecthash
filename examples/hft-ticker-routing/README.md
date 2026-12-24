@@ -64,7 +64,7 @@ range. A separate bound test rejects padding even if the tag compares equal.
 | Rising edge | Registered data |
 | --- | --- |
 | t | Extract selected bits from the packed 64-bit input |
-| t+1 | Low 32 bits of each multiply |
+| t+1 | Bank addresses from the shifted low 32-bit products |
 | t+2 | Synchronous reads from two independent banks |
 | t+3 | Masked candidate sum |
 | t+4 | Full tag and delayed slot |
@@ -80,6 +80,292 @@ then injects bubbles. A separate sparse ROM fixture routes zero to a
 padded zero tag to test the bound check. This is a fixed ROM image. Changing the directory
 requires regenerating the snapshot and resynthesizing. Resource estimates
 depend on the ROM contents and toolchain. No frequency guarantee follows.
+
+## Runtime Chm01 reload
+
+The same `-DHFT_RTL=ON` build also tests `reload_router.sv` and
+`pilot_router.sv`. Use Verilator 5.020 or newer and GNU Make. To repeat
+the two equity models and the option models from the repository root, run
+
+```sh
+ctest --test-dir build/hft -R 'hft-(reload|pilot)' -V
+```
+
+The equity bitstream has space for 16,384 left assignments, 32,768 right
+assignments and 16,384 full tags by default. Set `CAP_BANK1`, `CAP_BANK2`
+and `CAP_TAGS` at synthesis (1 to 65,536 each). Counts within these limits,
+the hash and the directory can change without rebuilding the bitstream.
+Bipartite And and FastRange support all six curated hashes on 32-bit inputs
+or a 64-bit key projected to at most 32 bits. Use the original 64 bits
+for membership. Zero-extend native 32-bit keys. Both assignment widths
+use the same 32-bit physical words. Set `BANK1_RAM_STYLE="distributed"`
+for a small left bank. The default is `"block"`.
+
+Use `reload_router` directly, or compile `router.sv` with
+`-DPH_RELOADABLE` and this directory on the include path to expose the
+same bus interface as `router`. In the latter case compile the three
+helper files separately and let the top include `reload_router.sv`.
+Without the define, `router.sv` retains the five-cycle snapshot interface.
+
+### Offline table and host image
+
+Given a generated bipartite project with a 32-bit hash input, run these
+commands in its directory. Set `HFT` to the absolute path of this example
+and `TABLE` to the generated module name. Keep the four `reload_*.sv`
+files together when packaging the RTL. The image exporter only needs
+the generated C++ header and scoreboard.
+
+```sh
+c++ -std=c++23 -DPH_RELOAD_IMAGE "${TABLE}_SvTest.cpp" -o export-image
+./export-image >reload.txt
+verilator -Wall --cc --exe --build --build-jobs 4 --language 1800-2012 \
+  --top-module "$TABLE" --prefix Vreload_router -DPH_RELOADABLE -I"$HFT" \
+  "$TABLE.sv" "$HFT/reload_mul.sv" "$HFT/reload_lane.sv" \
+  "$HFT/reload_memory.sv" "$HFT/reload_test.cpp" -CFLAGS -std=c++17
+obj_dir/Vreload_router --image reload.txt
+```
+
+The first twelve hexadecimal words in an image are mode, key count, index
+mask, five seeds, both bank counts, bitmap and probe count. Then come
+the two assignment arrays, the original keys in slot order, and one
+`key slot hit` triple per probe. Use only the metadata and arrays for
+loading. The triples exercise the simulator. `hft-reload-emit` writes
+multiple images in this format from online solves. The generated exporter
+writes one with all member probes. Always pair arrays with their own
+solve and check the physical capacities before beginning a reload.
+
+### AXI4-Lite register map
+
+Use one clock, synchronous active-high reset and byte addresses. Tie
+the bus and stream to the lookup clock or supply a separate clock
+converter. One read and one write may be outstanding. AW and W can
+arrive in either order. Read and write responses persist until accepted.
+Write a full little-endian word (WSTRB 15). Zero strobes do nothing on
+writable registers. Partial, unaligned, unknown or disallowed accesses
+return SLVERR. A command response acknowledges the write. Poll STATUS
+for completion. Offsets below are hexadecimal.
+
+| Offset | Access | Field |
+|---|---|---|
+| 00 | R | ID and ABI, 0x50480001 |
+| 04 | W | Command, one of 1 freeze, 2 begin, 4 seal, 8 activate, 16 resume, 32 read word |
+| 08 | R | State [3:0], frozen [4], drained [5], active image [6], loader busy [7], complete [8], read valid [9], any error [10] |
+| 0C | W1C/R | Errors [0:8] in order of bus, state, config, depth, address, data, incomplete, conflict, epoch |
+| 10, 14, 18 | R | Epoch, queries in flight, lookup latency in cycles |
+| 1C | R | Hash bits [5:0], And [6], FastRange [7], Assigned16 [8], Assigned32 [9], distributed [10], maintenance writes [11] |
+| 20, 24, 28, 2C | R | Bank 1, bank 2 and tag capacities in words, then next epoch |
+| 30, 34, 38, 3C | RW | Image epoch, mode, number of keys, index mask |
+| 40…50 | RW | Seeds 1 through 5, including unused words |
+| 54 | R | Alias of seed 3. Its low three bytes provide the hash-specific shift and rotate selectors |
+| 58, 5C | RW | Bank 1 and bank 2 counts |
+| 60, 64 | RW | And masks (count minus one) or both zero for FastRange |
+| 68, 6C | RW | Downsize bitmap low and high. Selected input bits pack in ascending order |
+| 70 | RW | Loader, 0 indirect A, 1 stream A, 2 indirect B for frozen BRAM maintenance |
+| 74, 78 | RW | Cursor bank (0 left, 1 right, 2 tags) and local word address |
+| 7C, 80 | W | Assignment or low tag half, then high tag half for tags only |
+| 84, 88, 8C | R | Completed words per bank and tags |
+| 90, 94 | R | Last read word low and high |
+| 98 | R | Written configuration bitmap, 0xffff when complete |
+
+Mode bits [2:0] are the online hash ordinals 0–5 in order
+`MultiplyShiftR`, `MultiplyShiftRX`, `Mulshrolate2RX`, `Mulshrolate4RX`,
+`XorShiftMultiplyRX`, `MultiplyXorShiftMultiplyRX`. Bit 3 selects FastRange,
+bit 4 selects Assigned16 and bit 5 selects identity on the low 32 bits
+with bitmap zero. For FastRange use the actual aligned element counts,
+including solver rounding, and the unsigned high half of each product
+with its own count. Split the image at the first count. Each hardware
+bank starts at zero. Index addition wraps at 16 or 32 bits in FastRange
+and uses the supplied contiguous index mask for And.
+
+1. Reset leaves EMPTY (0). To change a running table (RUN, 1), issue
+   freeze. The last handshake on the execution edge belongs to the old
+   epoch. Hold a pending key while `ready_in` is low. DRAIN (2) continues
+   retiring results until busy reaches zero. Wait for QUIET (3). Resume
+   can return to the old image only before begin.
+2. Begin from EMPTY or QUIET. This is an in-place replacement with no
+   rollback. Write all 16 configuration words in CONFIG (4), including
+   the next epoch from 2C. Seal starts VALIDATE (5), which scans 64 bits
+   and checks the fields. A rejected image returns to CONFIG with errors.
+3. In LOAD (6) write every word of banks 0, 1 and 2 in that order with
+   contiguous addresses from zero. Indirect writes advance the cursor
+   after each completed word. Reset the cursor at each bank. Write low
+   then high to commit a 64-bit tag atomically. In stream mode hold
+   `wr_en, wr_bank_sel, wr_addr, wr_data` through `wr_ready`. Zero-extend
+   assignments. A bad stream word stops loading until a new begin.
+4. Wait for COMPLETE (7), check counters and errors. Set cursor and issue
+   read word, poll read valid and fetch both halves to verify contents.
+   Activate requires clear errors through the execution edge, including
+   concurrent AXI reads. It enters ARM (8) then RUN and publishes the new
+   epoch. Reset drops all pending work and requires a fresh load. The
+   loader checks coverage and dimensions. The host owns image integrity.
+
+### Query timing and reload evidence
+
+`valid_in && ready_in` accepts the key at t. Sample every `valid_out`
+without backpressure. The raw `index_out` is meaningful as a candidate
+even on a miss. Route only on `hit_out`. Use `epoch_out` to select the
+corresponding book mapping.
+
+| Edge after t | Registered work |
+|---|---|
+| 1–3 | Three 4:1 bit-selector levels |
+| 4–12 | Optional XOR/shift, operand registers, first pair of pipelined products |
+| 13–21 | Split rotate or XOR/shift, second products with seed 4/5 or unity |
+| 22–31 | Final shift and mask or unsigned high multiply, bank addresses |
+| 32–36 | Two synchronous reads, leaf registers, three levels of bank selection |
+| 37–40 | Wrapped sum, index mask, full bound check and safe tag address |
+| 41–45 | Tag read, leaf register and pipelined tile selection |
+| 46–47 | Four 16-bit equalities followed by hit, valid, index and epoch |
+
+In Verilator, the first 10,000-symbol image used 6,016 + 20,000 16-bit
+assignments. The next used 4,400 + 25,008 32-bit assignments and changed
+all five seeds, selectors, projection and half the members. Each stream
+sustained 25,000 consecutive queries, 10,000 hits and 15,000 misses.
+The same running model drained, reloaded and resumed without resetting.
+The scoreboard compared every raw slot with the scalar C API, including
+zero, all ones, aliases and out-of-range candidates. Twelve smaller
+images exercise all six hashes and both reductions for a total of 87,404
+checks per memory style. Separate cases cover torn writes, strobe errors,
+stalled responses, readback, bad epochs, padding and mid-flight reset.
+
+## CompactPilot options
+
+`pilot_router.sv` accepts the complete packed 64-bit option key. The
+fixed geometry for the 1,500,000-series synthetic directory is 15 parts,
+27,473 buckets and 101,440 slots per part. The image stores 412,095
+one-byte pilots and 21,600 overflow remaps. Each 21-bit remap replaces
+an out-of-range raw slot. An 8- or 16-bit fingerprint costs 12 or 24
+million bits. Keeping all original keys on chip would take 96 million
+bits before book IDs.
+
+`hft-pilot-emit` writes `pilot.bin`. After ASCII `PHO1` come four
+little-endian 32-bit words (count, parts, buckets/part, slots/part), the
+64-bit seed, SDK 32-bit remaps, pilot bytes, then slot records with a
+16-bit fingerprint, 64-bit original key and 32-bit book, without padding.
+The remaining 64-bit query and 32-bit slot pairs are test vectors.
+
+* Stop input and wait for `idle` before replacing an active image.
+  Reset the router and verifier together. Install the external records
+  for the new epoch. On `load_valid && load_ready` send one zero-extended
+  word per beat, in order of seed (with `load_epoch`), pilots, remaps and
+  tags. For Tag8 use the high byte of Tag16. Set `load_last` only on the
+  last tag. Reset and retry on `load_error`. Wait for `active`.
+* Take keys on `in_valid && in_ready`. The SplitMix64 finalizer completes
+  at +26, part selection at +32, integer quadratic skew at +40 and bucket
+  at +47. Read the pilot by +53, fold both halves of the 128-bit product
+  at +67, project the raw slot by +75 and select direct/remapped slot by
+  +83. The tag arrives at +89 and `candidate_valid` at +90. The high
+  bits of `(key ^ (key >> 31)) * 0xa0761d6478bd642f` modulo 2^64 form the
+  fingerprint. A positive filter result requires a full-key check.
+* An ordered external adapter accepts `req_epoch, req_id, req_slot` on
+  `req_valid && req_ready` and returns `rsp_epoch, rsp_id, rsp_key,
+  rsp_book, rsp_error` on `rsp_valid && rsp_ready`. An AXI/HBM bridge can
+  read a padded 16-byte record at `base[epoch] + 16*slot`, with full key
+  in the low 64 bits and book in the next 32. Preserve request order
+  and identity. Hold payloads until transfer. On a bus error the result
+  reports `out_error`. An ID or epoch mismatch sets `protocol_error` and
+  stops new requests. A request already offered stays valid until
+  accepted or reset. Reset the router and adapter together after this
+  fault. Only accept a book on a transferred hit.
+* A 256-query window bounds the queues. Exact throughput depends on the
+  verifier and sink. With the simulated adapter accepting a read per
+  clock, requests transferred at +92 and responses eight clocks later.
+  Exact hits transferred at +102 with `out_ready` held high. A full-rate
+  16-byte read stream would require 5.15625 GB/s at the target clock.
+
+Both Verilator models sustained 1,500,000 consecutive member hits at II=1,
+including 21,196 remapped slots. Both rejected every absent strike after
+verification. The empirical rejection rates below use one absent strike
+tick per member. Directed collisions, stalls, resets, bubbles, bus faults
+and mismatched response identities were tested separately. A second
+image replaces one member at the same slot and checks that only the
+new strike hits after reloading.
+
+| Filter | Unknown queries | Verifier reads | Rejected on chip | False final hits |
+|---|---:|---:|---:|---:|
+| Tag8 | 1,500,000 | 5,823 | 99.6118% | 0 |
+| Tag16 | 1,500,000 | 23 | 99.99847% | 0 |
+
+## Synthesis and timing
+
+Use one empty working directory per run. Set `HFT` to the absolute path
+of this example. For the default reload geometry run
+
+```sh
+yosys -Q -p "read_verilog -sv $HFT/reload*.sv
+    hierarchy -check -top reload_router
+    synth_xilinx -family xc7 -flatten -top reload_router
+    check -assert
+    stat -tech xilinx
+    write_json mapped.json
+    ltp -noff" >synth.log 2>&1
+yosys -Q -p 'read_json mapped.json
+    ltp -noff w:* t:LUT* t:CARRY4 t:MUXF* t:INV t:IBUF t:OBUF t:RAM64M' >logic.log
+python3 "$HFT/xc7_depth.py" mapped.json depth.csv
+```
+
+For the hybrid estimate, insert
+`chparam -set BANK1_RAM_STYLE \"distributed\" -set CAP_BANK1 1024 reload_router`
+before `hierarchy` inside the double quotes. This smaller left bank is
+an area example. The distributed simulation keeps the full capacity.
+For options change `reload*.sv` to `pilot*.sv`, both tops to
+`pilot_router` and insert `chparam -set TAG_BITS 8 pilot_router` or use 16.
+
+The following counts use Yosys 0.33 and ABC 1.01. ABC counts LUTs
+before final technology mapping. FF counts exclude shift registers.
+The option profiles include the verifier queues and exclude external
+storage and the bus bridge.
+
+| Profile | ABC LUT | Mapped LUT | FF | DSP48E1 | RAMB18E1 | RAMB36E1 | RAM64M |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Reload | 7056 | 6964 | 9873 | 20 | 0 | 80 | 0 |
+| Hybrid | 6721 | 6524 | 8847 | 20 | 0 | 64 | 176 |
+| Pilot8 | 2961 | 2949 | 4996 | 58 | 1 | 492 | 0 |
+| Pilot16 | 3808 | 3796 | 7949 | 58 | 1 | 860 | 0 |
+
+| Profile | Raw ltp | Logic ltp | LUT | MUXF | CARRY4 | LUTRAM |
+|---|---:|---:|---:|---:|---:|---:|
+| Reload | 331 | 16 | 7 | 6 | 9 | 0 |
+| Hybrid | 223 | 15 | 7 | 6 | 9 | 1 |
+| Pilot8 | 522 | 11 | 6 | 5 | 9 | 0 |
+| Pilot16 | 523 | 11 | 5 | 5 | 9 | 0 |
+
+Raw `ltp -noff` traverses sequential Xilinx primitives and reports
+feedback loops. The second pass selects combinational cells. The last
+four columns are independent maxima over capture pins and outputs from
+`depth.csv`. The audit conservatively includes all carry inputs per
+CARRY4 and stops at synchronous memories, DSP registers, fixed-tap
+shift registers and flip-flops. `check -assert` passed for all profiles.
+
+All DSPs used MREG=PREG=1. The Chm01 block memories mapped to true
+dual-port RAMs with both write enables wired. The RTL registers the read
+data before tile selection. Yosys left those registers outside the
+primitives (DOA_REG=DOB_REG=0). Inspect packing in the target tool.
+The mapper also reports port resizing and conversion of small pipeline
+arrays to registers. The pilot count alone understates the memory
+budget substantially, especially with 16-bit tags.
+
+### Vivado out-of-context flow
+
+```sh
+set -e
+for profile in reload pilot8 pilot16; do
+    mkdir -p "$profile"
+    (cd "$profile" && vivado -mode batch -source "$HFT/synth_ooc_timing.tcl" \
+        -tclargs "$profile")
+done
+```
+
+The requested part is `xcku5p-ffvb676-2-e`. The script checks for that
+part, synthesizes out of context, optimizes, places, physically optimizes
+and routes. `constraints_322mhz.xdc` sets 3.103 ns for the 322.265625 MHz
+target and assumes 0–0.5 ns input and output delays. Replace these
+budgets for the actual system. Check `route_status.rpt`, `drc.rpt`,
+`check_timing.rpt`, `timing.rpt` (including unconstrained paths),
+`utilization.rpt` and `primitives.txt`. Negative setup or hold slack
+fails the run. Vivado was unavailable for these measurements. Fit,
+routed slack and maximum clock frequency remain unverified. A large
+option image may require a larger device or a different memory tier.
 
 ## CPU experiment
 
