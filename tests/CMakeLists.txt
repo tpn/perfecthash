@@ -433,6 +433,13 @@ target_include_directories(GraphSolverCppParityTest PRIVATE "${PERFECTHASH_SRC_D
 add_test(NAME perfecthash_unit_tests.GraphSolverCppParityTest COMMAND GraphSolverCppParityTest)
 set_tests_properties(perfecthash_unit_tests.GraphSolverCppParityTest PROPERTIES LABELS fast)
 
+add_executable(GraphCycleSolveTest GraphCycleSolveTest.c)
+target_link_libraries(GraphCycleSolveTest PRIVATE PerfectHashOnlineCoreStatic)
+target_compile_definitions(GraphCycleSolveTest PRIVATE _PERFECT_HASH_INTERNAL_BUILD)
+target_include_directories(GraphCycleSolveTest PRIVATE "${PERFECTHASH_SRC_DIR}/PerfectHash")
+add_test(NAME perfecthash_unit_tests.GraphCycleSolveTest COMMAND GraphCycleSolveTest)
+set_tests_properties(perfecthash_unit_tests.GraphCycleSolveTest PROPERTIES LABELS fast)
+
 add_executable(FindBestGraphPerfTest FindBestGraphPerfTest.c)
 target_link_libraries(FindBestGraphPerfTest PRIVATE PerfectHashOnlineCoreStatic)
 target_compile_definitions(FindBestGraphPerfTest PRIVATE _PERFECT_HASH_INTERNAL_BUILD)

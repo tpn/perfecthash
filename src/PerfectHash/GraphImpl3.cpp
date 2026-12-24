@@ -452,10 +452,11 @@ GraphHashKeysThenAddImpl(
 // neighbor's state.  The reverse order and the peeled vertex share a slot.
 //
 
-template<typename Traits, bool UsePacked>
+template<typename Traits, bool UsePacked, bool TrackParity>
 ULONG
 GraphPeel(
-    _Inout_ PGRAPH Graph
+    _Inout_ PGRAPH Graph,
+    _Inout_ ULONG &Parity
     )
 {
     using Vertex = typename Traits::Vertex;
@@ -489,6 +490,9 @@ GraphPeel(
             }
 
             Vertices[Current] = {};
+            if constexpr (TrackParity) {
+                Parity ^= Edge;
+            }
             --OrderIndex;
             Order[OrderIndex] = (typename Traits::OrderType)Edge;
             if (UsePacked || Peeled != nullptr) {
@@ -512,13 +516,145 @@ GraphPeel(
     return OrderIndex;
 }
 
-template<typename Traits>
+//
+// Each residual vertex must belong to a simple degree-two cycle. Follow
+// the other incident edge by XOR, saving vertices and affine offsets in
+// the unused prefix of the two peel arrays. Temporarily clear only the
+// degree so a failed walk can restore the entire residual.
+//
+
+template<bool UsePacked>
+NOINLINE
+bool
+GraphSolveCycles(
+    _Inout_ PGRAPH Graph,
+    _In_ ULONG Remaining
+    )
+{
+    auto *Vertices = GraphVertexArray<GRAPH_TRAITS_32, UsePacked>(Graph);
+    const auto *Pairs = Graph->VertexPairs;
+    const ULONG Mask = Graph->Context->Table->IndexMask;
+    PVERTEX Cycle = Graph->PeeledVertices;
+    PLONG Values = Graph->Order;
+    ULONG Count = 0;
+    ULONG Index;
+    EDGE Start;
+
+    auto Degree = [Vertices](_In_ VERTEX Vertex) {
+        if constexpr (UsePacked) {
+            return Vertices[Vertex] >> 24;
+        } else {
+            return Vertices[Vertex].Degree;
+        }
+    };
+
+    for (Start = 0; Start < Graph->NumberOfKeys; ++Start) {
+        VERTEX Root = Pairs[Start].Vertex1;
+        VERTEX Current = Root;
+        EDGE Edge = Start;
+        ULONG Base = Count;
+        ULONG Offset = 0;
+
+        //
+        // A peeled edge has at least one endpoint of degree zero.
+        // Completed cycles also have zero degrees until cleanup.
+        //
+
+        if (!Degree(Root) || !Degree(Pairs[Start].Vertex2)) {
+            continue;
+        }
+
+        do {
+            EDGE Incident;
+            VERTEX_PAIR Pair;
+
+            if (Count == Remaining || Degree(Current) != 2) {
+                goto Reject;
+            }
+
+            if constexpr (UsePacked) {
+                Incident = Vertices[Current] & PH_PACKED_EDGE_MASK;
+                Vertices[Current] = Incident;
+            } else {
+                Incident = Vertices[Current].Edges;
+                Vertices[Current].Degree = 0;
+            }
+
+            Cycle[Count] = Current;
+            Values[Count++] = (LONG)Offset;
+
+            //
+            // Start is the incoming edge at the root. The final step
+            // must return along that same edge, including label zero.
+            //
+
+            Edge ^= Incident;
+            if (!Incident || Edge >= Graph->NumberOfKeys) {
+                goto Reject;
+            }
+            Pair = Pairs[Edge];
+            if (Pair.Vertex1 == Pair.Vertex2 ||
+                (Pair.Vertex1 != Current && Pair.Vertex2 != Current)) {
+                goto Reject;
+            }
+            Offset = (Edge - Offset) & Mask;
+            Current ^= Pair.Vertex1 ^ Pair.Vertex2;
+        } while (Current != Root);
+
+        if (Edge != Start) {
+            goto Reject;
+        }
+
+        //
+        // Each step sends X to Edge - X modulo Mask + 1. An even
+        // cycle needs zero offset. An odd cycle needs 2X = Offset.
+        // Use the smaller root and alternate its sign along the walk.
+        //
+
+        if ((Count - Base) & 1u) {
+            ULONG X = Offset >> 1;
+
+            if (Offset & 1u) {
+                goto Reject;
+            }
+            for (Index = Base; Index < Count; ++Index) {
+                Values[Index] = (LONG)(((ULONG)Values[Index] + X) & Mask);
+                X = 0u - X;
+            }
+        } else if (Offset) {
+            goto Reject;
+        }
+
+        if (Count == Remaining) {
+            for (Index = 0; Index < Count; ++Index) {
+                Vertices[Cycle[Index]] = {};
+            }
+            Graph->Flags.Vertices3Dirty = FALSE;
+            return true;
+        }
+    }
+
+Reject:
+
+    for (Index = 0; Index < Count; ++Index) {
+        if constexpr (UsePacked) {
+            Vertices[Cycle[Index]] |= 2u << 24;
+        } else {
+            Vertices[Cycle[Index]].Degree = 2;
+        }
+    }
+    return false;
+}
+
+template<typename Traits, bool Rescue = false>
 HRESULT
 GraphIsAcyclicImpl(
     _Inout_ PGRAPH Graph
     )
 {
     ULONG OrderIndex;
+    ULONG Parity = Graph->NumberOfKeys >> 1;
+    bool Solved;
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
@@ -530,25 +666,43 @@ GraphIsAcyclicImpl(
 
     if constexpr (Traits::SupportsPacked) {
         OrderIndex = GraphUsesPackedVertices<Traits>(Graph) ?
-            GraphPeel<Traits, true>(Graph) : GraphPeel<Traits, false>(Graph);
+            GraphPeel<Traits, true, Rescue>(Graph, Parity) :
+            GraphPeel<Traits, false, Rescue>(Graph, Parity);
     } else {
-        OrderIndex = GraphPeel<Traits, false>(Graph);
+        OrderIndex = GraphPeel<Traits, false, false>(Graph, Parity);
     }
 
     Graph->*Traits::OrderIndex = (typename Traits::OrderType)OrderIndex;
     Graph->DeletedEdgeCount = Graph->NumberOfKeys - OrderIndex;
 
-    if (OrderIndex == 0) {
+    Solved = (OrderIndex == 0);
+    if (Solved) {
         Graph->Flags.IsAcyclic = TRUE;
         Graph->Flags.Vertices3Dirty = FALSE;
-    } else {
+    } else if constexpr (Rescue) {
+
+        //
+        // Labels 0..N-1 contain N/2 odd numbers. Removing the peeled
+        // labels leaves an even sum on a solvable degree-two core,
+        // since every assigned value occurs twice. Two distinct
+        // parallel edges cannot have the same sum modulo IndexMask+1.
+        //
+
+        if (OrderIndex >= 3 && !(Parity & 1u)) {
+            Solved = GraphUsesPackedVertices<Traits>(Graph) ?
+                GraphSolveCycles<true>(Graph, OrderIndex) :
+                GraphSolveCycles<false>(Graph, OrderIndex);
+        }
+    }
+
+    if (!Solved) {
         GraphRecordHighestDeletedEdges(Graph, Graph->DeletedEdgeCount);
     }
 
     STOP_GRAPH_COUNTER(IsAcyclic);
     EVENT_WRITE_GRAPH_IS_ACYCLIC();
 
-    return OrderIndex == 0 ? S_OK : PH_E_GRAPH_CYCLIC_FAILURE;
+    return Solved ? S_OK : PH_E_GRAPH_CYCLIC_FAILURE;
 }
 
 //
@@ -556,7 +710,7 @@ GraphIsAcyclicImpl(
 // reverse peeling order.  Older graphs without that record use the bitmap.
 //
 
-template<typename Traits, bool HasPeeledVertices>
+template<typename Traits, bool HasPeeledVertices, bool Rescue = false>
 VOID
 GraphAssignLoop(
     _Inout_ PGRAPH Graph
@@ -572,7 +726,16 @@ GraphAssignLoop(
     ULONG NumberOfKeys = Graph->NumberOfKeys;
     ULONG Index;
 
-    for (Index = 0; Index < NumberOfKeys; ++Index) {
+    Index = 0;
+    if constexpr (Rescue) {
+        ULONG Remaining = (ULONG)Graph->OrderIndex;
+
+        for (; Index < Remaining; ++Index) {
+            Assigned[Peeled[Index]] = (ULONG)Order[Index];
+        }
+    }
+
+    for (; Index < NumberOfKeys; ++Index) {
         EdgeType Edge = (EdgeType)Order[Index];
         const auto Pair = Pairs[Edge];
         Vertex Leaf;
@@ -599,7 +762,7 @@ GraphAssignLoop(
     }
 }
 
-template<typename Traits>
+template<typename Traits, bool Rescue = false>
 HRESULT
 GraphAssignImpl(
     _Inout_ PGRAPH Graph
@@ -611,13 +774,15 @@ GraphAssignImpl(
 
     DECL_GRAPH_COUNTER_LOCAL_VARS();
 
-    ASSERT(Graph->Flags.IsAcyclic);
+    ASSERT(Graph->Flags.IsAcyclic || (Rescue && Graph->OrderIndex > 0));
     ZeroMemory(Graph->*Traits::Assigned, Graph->Info->AssignedSizeInBytes);
 
     EVENT_WRITE_GRAPH_ASSIGN_START();
     START_GRAPH_COUNTER();
 
-    if (Graph->*Traits::Peeled != nullptr) {
+    if constexpr (Rescue) {
+        GraphAssignLoop<Traits, true, true>(Graph);
+    } else if (Graph->*Traits::Peeled != nullptr) {
         GraphAssignLoop<Traits, true>(Graph);
     } else {
         GraphAssignLoop<Traits, false>(Graph);
@@ -761,6 +926,18 @@ GraphIsAcyclic3(
     return GraphIsAcyclicImpl<GRAPH_TRAITS_32>(Graph);
 }
 
+GRAPH_IS_ACYCLIC GraphPeelWithCycles3;
+
+_Use_decl_annotations_
+HRESULT
+STDAPICALLTYPE
+GraphPeelWithCycles3(
+    PGRAPH Graph
+    )
+{
+    return GraphIsAcyclicImpl<GRAPH_TRAITS_32, true>(Graph);
+}
+
 GRAPH_IS_ACYCLIC GraphIsAcyclic16;
 
 _Use_decl_annotations_
@@ -783,6 +960,18 @@ GraphAssign3(
     )
 {
     return GraphAssignImpl<GRAPH_TRAITS_32>(Graph);
+}
+
+GRAPH_ASSIGN GraphAssignWithCycles3;
+
+_Use_decl_annotations_
+HRESULT
+STDAPICALLTYPE
+GraphAssignWithCycles3(
+    PGRAPH Graph
+    )
+{
+    return GraphAssignImpl<GRAPH_TRAITS_32, true>(Graph);
 }
 
 GRAPH_ASSIGN GraphAssign16;

@@ -28,6 +28,9 @@ extern GRAPH_ADD_KEYS GraphAddKeys3;
 extern GRAPH_ADD_KEYS GraphAddKeys16;
 extern GRAPH_ADD_KEYS GraphHashKeysThenAdd3;
 extern GRAPH_ADD_KEYS GraphHashKeysThenAdd16;
+extern GRAPH_ADD_EDGE GraphAddEdge3;
+extern GRAPH_IS_ACYCLIC GraphPeelWithCycles3;
+extern GRAPH_ASSIGN GraphAssignWithCycles3;
 extern GRAPH_IS_ACYCLIC GraphIsAcyclic3;
 extern GRAPH_ASSIGN GraphAssign3;
 extern GRAPH_ASSIGN GraphAssign16;
@@ -410,6 +413,98 @@ CheckBadAssignments(
     return Verify(&Graph) == PH_E_TABLE_VERIFICATION_FAILED;
 }
 
+//
+// Peel edge 6 from a triangle (0, 1, 3) beside a square (2, 4, 7, 5).
+// Corrupt the second component to check rollback after the first closes.
+// The scratch buffers have exactly one live entry outside the core.
+//
+
+static
+bool
+CheckCycleScratch(
+    _In_ bool Packed,
+    _In_ bool Promoted
+    )
+{
+    constexpr VERTEX First[] =  { 0, 1, 3, 2, 4, 6, 7, 5 };
+    constexpr VERTEX Second[] = { 1, 2, 4, 0, 5, 3, 0, 6 };
+    constexpr ULONG Count = ARRAYSIZE(First);
+    VERTEX_PAIR Pairs[Count];
+    VERTEX3 State[Count] = {};
+    VERTEX3 Saved[Count];
+    VERTEX Leaves[Count];
+    LONG Order[Count];
+    ASSIGNED Values[Count];
+    ULONG Edge;
+    ULONG Trial;
+
+    PrepareGraph(false);
+    Graph.NumberOfKeys = Count;
+    Graph.NumberOfVertices = Count;
+    Graph.VertexPairs = Pairs;
+    Graph.Vertices3 = State;
+    Graph.PeeledVertices = Leaves;
+    Graph.Order = Order;
+    Graph.Assigned = Values;
+    Graph.Flags.UsingPackedVertices3 = Packed;
+    Graph.Flags.AttemptPromotedVertices3 = Promoted;
+    Graph.Attempt = 8;
+    Info.AssignedSizeInBytes = sizeof(Values);
+    Table.IndexMask = Count - 1;
+    for (Edge = 0; Edge < Count; ++Edge) {
+        Pairs[Edge].Vertex1 = First[Edge];
+        Pairs[Edge].Vertex2 = Second[Edge];
+        if (Edge != 6) {
+            GraphAddEdge3(&Graph, Edge, First[Edge], Second[Edge]);
+        }
+    }
+
+    //
+    // Exercise zero, out-of-range and nonincident XORs, then a loop.
+    // Each rejection must preserve the post-peel graph and tree suffix.
+    //
+
+    for (Trial = 0; Trial < 5; ++Trial) {
+        constexpr ULONG Incident[] = { 0, 16, 2, 7, 7 };
+        HRESULT Result;
+
+        Graph.Flags.Vertices3Dirty = TRUE;
+        Graph.Flags.Shrinking = FALSE;
+        Graph.DeletedEdgeCount = 0;
+        if (Packed && !Promoted) {
+            Graph.PackedVertices3[3] = (2u << 24) | Incident[Trial];
+        } else {
+            State[3].Edges = Incident[Trial];
+        }
+        Pairs[5].Vertex1 = (Trial == 3 ? 3 : First[5]);
+        memcpy(Saved, State, sizeof(State));
+        GraphAddEdge3(&Graph, 6, 7, 0);
+        Result = GraphPeelWithCycles3(&Graph);
+        if (Graph.OrderIndex != 7 || Graph.DeletedEdgeCount != 1 ||
+            Leaves[7] != 7 || Order[7] != 6 || Graph.Flags.IsAcyclic) {
+            return false;
+        }
+        if (Trial < 4) {
+            if (Result != PH_E_GRAPH_CYCLIC_FAILURE ||
+                !Graph.Flags.Vertices3Dirty ||
+                memcmp(Saved, State, sizeof(State))) {
+                return false;
+            }
+        } else if (Result != S_OK || Graph.Flags.Vertices3Dirty ||
+                   GraphAssignWithCycles3(&Graph) != S_OK) {
+            return false;
+        }
+    }
+
+    for (Edge = 0; Edge < Count; ++Edge) {
+        if (((Values[First[Edge]] + Values[Second[Edge]]) & 7u) != Edge ||
+            State[Edge].Combined.AsULongLong != 0) {
+            return false;
+        }
+    }
+    return Values[0] == 1 && Values[3] == 0;
+}
+
 static
 bool
 CheckStar(
@@ -590,6 +685,12 @@ main(
     }
     if (!CheckCoincidentProbe()) {
         fprintf(stderr, "Coincident nonmember probe failed\n");
+        return 1;
+    }
+    if (!CheckCycleScratch(true, false) ||
+        !CheckCycleScratch(true, true) ||
+        !CheckCycleScratch(false, false)) {
+        fprintf(stderr, "Cycle scratch handling failed\n");
         return 1;
     }
     if (!CheckPackedLimit()) {
