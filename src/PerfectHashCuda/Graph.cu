@@ -77,7 +77,8 @@ namespace cg = cooperative_groups;
 
 //
 // Resolve the hash and layout on the host for both occupancy and launch.
-// GRAPH and PH_CU_BATCH store the same modulus/mask or bank-size pair.
+// GRAPH and PH_CU_BATCH both store the first bank size and either
+// a power-of-two mask or the second bank size.
 // Test the sum first, since equal FastRange banks also halve the total.
 //
 
@@ -103,7 +104,7 @@ GraphCuSelectHashLayoutKernel(
         if (IsGraphFastRange(Graph)) {
             return Select(Id, GRAPH_CU_LAYOUT<Layout::FastRange>{});
         }
-        if (Graph->VertexModulus == (Graph->NumberOfVertices >> 1u)) {
+        if (Graph->Bank1Vertices == (Graph->NumberOfVertices >> 1u)) {
             return Select(Id, GRAPH_CU_LAYOUT<Layout::BipartitePow2>{});
         }
         return Select(Id, GRAPH_CU_LAYOUT<Layout::ClassicPow2>{});
@@ -288,14 +289,11 @@ GraphCuCountCollisions(
 //
 // Pass the key count, array addresses and reduction parameters directly
 // to hash and verify. This avoids serialized reads of the device graph.
-// The two words alias the mask and modulus just as in GRAPH.
+// The second word holds the vertex mask or the FastRange bank 2 size.
 //
 
 typedef struct _PH_CU_HASH_SHAPE {
-    union {
-        ULONG VertexModulus;
-        ULONG Bank1Vertices;
-    };
+    ULONG Bank1Vertices;
     union {
         ULONG VertexMask;
         ULONG Bank2Vertices;
@@ -702,7 +700,7 @@ GraphCuLaunchAddKeys(
     auto *Seen = Sparse ? (uint32_t *)Graph->CuVertexLocks : nullptr;
     auto *Many = Sparse ? Seen + GraphCuBitmapWords(Graph) : nullptr;
     PH_CU_HASH_SHAPE Shape = {
-        { Graph->VertexModulus },
+        Graph->Bank1Vertices,
         { Graph->VertexMask }
     };
     PVOID Args[] = {
@@ -2874,7 +2872,7 @@ GraphCuVerifyV3(
     PGRAPH Staging = Graph->CuDeviceGraphStaging;
     uint32_t *DeviceFailures = nullptr;
     PH_CU_HASH_SHAPE Shape = {
-        { Graph->VertexModulus },
+        Graph->Bank1Vertices,
         { Graph->VertexMask }
     };
     PVOID Kernel;
@@ -3272,7 +3270,7 @@ GraphCuLaunchBatch(
     ULONG Threads;
     ULONG Rows;
     ULONG Columns;
-    ULONG Modulus;
+    ULONG Bank1Vertices;
     ULONG NumberOfSeeds;
     cudaError_t LaunchErr;
     HRESULT Result;
@@ -3302,25 +3300,25 @@ GraphCuLaunchBatch(
     // Check the range and seed count before consuming this private packet.
     //
 
-    Modulus = Batch->VertexModulus;
+    Bank1Vertices = Batch->Bank1Vertices;
     NumberOfSeeds = (
         Batch->HashFunctionId == PerfectHashHashMulshrolate4RXFunctionId ||
         Batch->HashFunctionId ==
             PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId
     ) ? 5u : 3u;
-    if (!Modulus || Batch->NumberOfSeeds != NumberOfSeeds) {
+    if (!Bank1Vertices || Batch->NumberOfSeeds != NumberOfSeeds) {
         return E_INVALIDARG;
     }
     if (Batch->FastRange) {
-        if (!IsGraphFastRange(Batch) || Batch->Bank1Vertices < 16u ||
+        if (!IsGraphFastRange(Batch) || Bank1Vertices < 16u ||
             Batch->Bank2Vertices < 16u) {
             return E_INVALIDARG;
         }
     } else if (Batch->HashShift == 0 || Batch->HashShift >= 32 ||
-               Modulus != (1u << (32u - Batch->HashShift)) ||
-               Modulus != (Batch->NumberOfVertices >>
-                           (Batch->Bipartite ? 1u : 0u)) ||
-               Batch->VertexMask != Modulus - 1u) {
+               Bank1Vertices != (1u << (32u - Batch->HashShift)) ||
+               Bank1Vertices != (Batch->NumberOfVertices >>
+                                 (Batch->Bipartite ? 1u : 0u)) ||
+               Batch->VertexMask != Bank1Vertices - 1u) {
         return E_INVALIDARG;
     }
 

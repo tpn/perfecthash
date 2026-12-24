@@ -459,7 +459,7 @@ PhNeonBuildSpecAndParams(
     Params->Seed4 = (Graph->NumberOfSeeds >= 4) ? Graph->Seed4 : 0u;
     Params->Seed5 = (Graph->NumberOfSeeds >= 5) ? Graph->Seed5 : 0u;
     Params->Mask = Table->HashMask;
-    Params->BipartiteOffset = Table->HashModulus;
+    Params->BipartiteOffset = Table->Bank1Elements;
 
     Seed3.AsULong = Graph->Seed3;
     Shift1 = 0u;

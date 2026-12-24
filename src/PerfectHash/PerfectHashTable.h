@@ -798,18 +798,16 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_TABLE {
     ULONG IndexFold;
 
     //
-    // In bipartite tables the first bank size is the second bank offset.
+    // Bank1Elements is V for ClassicPow2, V / 2 for BipartitePow2,
+    // and M1 for FastRange.  Only bipartite layouts use it as the
+    // offset of the second bank.
     //
 
     union {
-        ULONG HashModulus;
         ULONG Bank1Elements;
         ULONG SecondOffset;
     };
-    union {
-        ULONG IndexModulus;
-        ULONG NumberOfEdges;
-    };
+    ULONG NumberOfEdges;
 
     //
     // If a resize event is triggered, this field will capture the new number
@@ -1101,7 +1099,7 @@ C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, Bank2Elements) ==
 C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, Bank1Elements) ==
          FIELD_OFFSET(PERFECT_HASH_TABLE, HashSize) + 8 * sizeof(ULONG));
 C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, SecondOffset) ==
-         FIELD_OFFSET(PERFECT_HASH_TABLE, HashModulus));
+         FIELD_OFFSET(PERFECT_HASH_TABLE, Bank1Elements));
 C_ASSERT(FIELD_OFFSET(PERFECT_HASH_TABLE, NumberOfEdges) ==
          FIELD_OFFSET(PERFECT_HASH_TABLE, HashSize) + 9 * sizeof(ULONG));
 C_ASSERT(NUMBER_OF_FILES * sizeof(PPERFECT_HASH_FILE) <=

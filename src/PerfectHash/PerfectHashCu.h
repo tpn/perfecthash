@@ -261,10 +261,7 @@ typedef struct _PH_CU_BATCH {
         ULONG VertexMask;
         ULONG Bank2Vertices;
     };
-    union {
-        ULONG VertexModulus;
-        ULONG Bank1Vertices;
-    };
+    ULONG Bank1Vertices;
     ULONG NumberOfVertices;
     ULONG NumberOfKeys;
     ULONG Normalize;

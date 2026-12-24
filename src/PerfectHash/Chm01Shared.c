@@ -1120,7 +1120,7 @@ Return Value:
     //      in LoadPerfectHashTableImplChm01() too.
     //
 
-    Table->IndexModulus = NumberOfEdges.LowPart;
+    Table->NumberOfEdges = NumberOfEdges.LowPart;
     Table->HashSize = NumberOfVertices.LowPart;
     Table->IndexSize = NumberOfEdges.LowPart;
 
@@ -1131,15 +1131,15 @@ Return Value:
         Table->HashFold = 0;
         Table->IndexFold = 0;
     } else if (UsingBipartite) {
-        Table->HashModulus = NumberOfVertices.LowPart >> 1;
-        Table->HashShift = 32 - Rtl->TrailingZeros32(Table->HashModulus);
+        Table->Bank1Elements = NumberOfVertices.LowPart >> 1;
+        Table->HashShift = 32 - Rtl->TrailingZeros32(Table->Bank1Elements);
         Table->IndexShift = 32 - Rtl->TrailingZeros32(Table->IndexSize);
-        Table->HashMask = (Table->HashModulus - 1);
+        Table->HashMask = (Table->Bank1Elements - 1);
         Table->IndexMask = (Table->IndexSize - 1);
         Table->HashFold = Table->HashShift >> 3;
         Table->IndexFold = Table->IndexShift >> 3;
     } else {
-        Table->HashModulus = NumberOfVertices.LowPart;
+        Table->Bank1Elements = NumberOfVertices.LowPart;
         Table->HashShift = 32 - Rtl->TrailingZeros32(Table->HashSize);
         Table->IndexShift = 32 - Rtl->TrailingZeros32(Table->IndexSize);
         Table->HashMask = (Table->HashSize - 1);
@@ -1183,8 +1183,8 @@ Return Value:
     TableInfoOnDisk->IndexMask = Table->IndexMask;
     TableInfoOnDisk->HashFold = Table->HashFold;
     TableInfoOnDisk->IndexFold = Table->IndexFold;
-    TableInfoOnDisk->HashModulus = Table->HashModulus;
-    TableInfoOnDisk->IndexModulus = Table->IndexModulus;
+    TableInfoOnDisk->Bank1Elements = Table->Bank1Elements;
+    TableInfoOnDisk->NumberOfEdges = Table->NumberOfEdges;
     TableInfoOnDisk->TableDataArrayType = Table->TableDataArrayType;
     TableInfoOnDisk->NumberOfKeys.QuadPart = (
         Table->Keys->NumberOfKeys.QuadPart
@@ -1581,8 +1581,8 @@ Return Value:
     Table->IndexMask = OnDisk->IndexMask;
     Table->HashFold = OnDisk->HashFold;
     Table->IndexFold = OnDisk->IndexFold;
-    Table->HashModulus = OnDisk->HashModulus;
-    Table->IndexModulus = OnDisk->IndexModulus;
+    Table->Bank1Elements = OnDisk->Bank1Elements;
+    Table->NumberOfEdges = OnDisk->NumberOfEdges;
 
     return S_OK;
 }

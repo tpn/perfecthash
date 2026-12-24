@@ -251,14 +251,10 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _TABLE_INFO_ON_DISK {
     ULONG IndexFold;
 
     union {
-        ULONG HashModulus;
         ULONG Bank1Elements;
         ULONG SecondOffset;
     };
-    union {
-        ULONG IndexModulus;
-        ULONG NumberOfEdges;
-    };
+    ULONG NumberOfEdges;
 
     //
     // Seed data.

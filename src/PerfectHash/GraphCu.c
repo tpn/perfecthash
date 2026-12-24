@@ -862,8 +862,8 @@ Return Value:
 
     Graph->EdgeMask = Table->IndexMask;
     Graph->VertexMask = Table->HashMask;
-    Graph->EdgeModulus = Table->IndexModulus;
-    Graph->VertexModulus = Table->HashModulus;
+    Graph->EdgeCount = Table->NumberOfEdges;
+    Graph->Bank1Vertices = Table->Bank1Elements;
     Graph->MaskFunctionId = Info->Context->MaskFunctionId;
 
     Graph->Flags.Paranoid = IsParanoid(Table);
@@ -1798,7 +1798,7 @@ PrepareChm02Candidates(
     Batch.NumberOfSeeds = Graph->NumberOfSeeds;
     Batch.NumberOfKeys = Graph->NumberOfKeys;
     Batch.NumberOfVertices = Graph->NumberOfVertices;
-    Batch.VertexModulus = Graph->VertexModulus;
+    Batch.Bank1Vertices = Graph->Bank1Vertices;
     Batch.VertexMask = Graph->VertexMask;
     Batch.Normalize = !IsDisableOddSeeds(Table);
     Batch.Bipartite = Table->State.UsingBipartite;

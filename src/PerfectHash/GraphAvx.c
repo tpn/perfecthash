@@ -172,7 +172,7 @@ GraphHashKeys##Name##_AVX2(                                                    \
     Seed4Ymm = _mm256_set1_epi32((int)Seed4);                                  \
     Seed5Ymm = _mm256_set1_epi32((int)Seed5);                                  \
     HashMaskYmm = _mm256_set1_epi32((int)Mask);                                \
-    BipartiteOffsetYmm = _mm256_set1_epi32((int)Table->HashModulus);           \
+    BipartiteOffsetYmm = _mm256_set1_epi32((int)Table->Bank1Elements);         \
     Shift1Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte1 & 31u));                   \
     Shift2Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte2 & 31u));                   \
     Rot1RightXmm = _mm_cvtsi32_si128((int)Rot1);                               \
@@ -394,7 +394,7 @@ GraphHashKeys16##Name##_AVX2(                                                  \
     Seed4Ymm = _mm256_set1_epi32((int)Seed4);                                  \
     Seed5Ymm = _mm256_set1_epi32((int)Seed5);                                  \
     HashMaskYmm = _mm256_set1_epi32((int)Mask);                                \
-    BipartiteOffsetYmm = _mm256_set1_epi32((int)Table->HashModulus);           \
+    BipartiteOffsetYmm = _mm256_set1_epi32((int)Table->Bank1Elements);         \
     Mask16Ymm = _mm256_set1_epi32(0x0000FFFF);                                 \
     Shift1Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte1 & 31u));                   \
     Shift2Xmm = _mm_cvtsi32_si128((int)(Seed3.Byte2 & 31u));                   \
@@ -593,7 +593,7 @@ GraphHashKeys##Name##_AVX512(                                                  \
     Seed4Zmm = _mm512_set1_epi32((int)Seed4);                                  \
     Seed5Zmm = _mm512_set1_epi32((int)Seed5);                                  \
     HashMaskZmm = _mm512_set1_epi32((int)Mask);                                \
-    BipartiteOffsetZmm = _mm512_set1_epi32((int)Table->HashModulus);           \
+    BipartiteOffsetZmm = _mm512_set1_epi32((int)Table->Bank1Elements);         \
     Rot1Zmm = _mm512_set1_epi32((int)(Seed3.Byte2 & 31u));                     \
     Rot2Zmm = _mm512_set1_epi32((int)(Seed3.Byte3 & 31u));                     \
     MsrRot1Zmm = _mm512_set1_epi32((int)(Seed3.Byte1 & 31u));                  \
@@ -784,7 +784,7 @@ GraphHashKeys16##Name##_AVX512(                                                \
     Seed4Zmm = _mm512_set1_epi32((int)Seed4);                                  \
     Seed5Zmm = _mm512_set1_epi32((int)Seed5);                                  \
     HashMaskZmm = _mm512_set1_epi32((int)Mask);                                \
-    BipartiteOffsetZmm = _mm512_set1_epi32((int)Table->HashModulus);           \
+    BipartiteOffsetZmm = _mm512_set1_epi32((int)Table->Bank1Elements);         \
     Mask16Zmm = _mm512_set1_epi32(0x0000FFFF);                                 \
     Rot1Zmm = _mm512_set1_epi32((int)(Seed3.Byte2 & 31u));                     \
     Rot2Zmm = _mm512_set1_epi32((int)(Seed3.Byte3 & 31u));                     \

@@ -552,7 +552,7 @@ PhChm01HashPair32(
     );
 
     if (Table->State.UsingBipartite != FALSE) {
-        Result.HighPart += Table->HashModulus;
+        Result.HighPart += Table->Bank1Elements;
     }
 
     return Result.QuadPart;

@@ -42,10 +42,23 @@ template<PERFECT_HASH_HASH_FUNCTION_ID HashId, PhCuGraphLayout Layout>
 struct _GRAPH_SCALAR_HASH {
     static constexpr bool DisjointBanks = Layout == PhCuGraphLayout::FastRange;
 
-    ULONG VertexMask;
-    ULONG VertexModulus;
     ULONG Bank1Vertices;
-    ULONG Bank2Vertices;
+    union {
+        ULONG VertexMask;
+        ULONG Bank2Vertices;
+    };
+
+    explicit _GRAPH_SCALAR_HASH(
+        _In_ PPERFECT_HASH_TABLE Table
+        )
+        : Bank1Vertices(Table->Bank1Elements)
+    {
+        if constexpr (DisjointBanks) {
+            Bank2Vertices = Table->Bank2Elements;
+        } else {
+            VertexMask = Table->HashMask;
+        }
+    }
 
     template<typename PairType>
     PairType
@@ -99,10 +112,7 @@ GraphDispatchHashId(
 #define PH_DISPATCH_HASH(Name)                                       \
     case PerfectHashHash##Name##FunctionId:                          \
         return Run(_GRAPH_SCALAR_HASH<                               \
-                   PerfectHashHash##Name##FunctionId, Layout>{       \
-                       Table->HashMask, Table->HashModulus,          \
-                       Table->Bank1Elements, Table->Bank2Elements    \
-                   });
+                   PerfectHashHash##Name##FunctionId, Layout>{Table});
 
     switch ((ULONG)Table->HashFunctionId) {
         PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(PH_DISPATCH_HASH)
