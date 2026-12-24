@@ -70,6 +70,12 @@ endif()
 if(PERFECTHASH_BUILD_EXES)
     add_subdirectory(PerfectHashCreateExe)
     add_subdirectory(PerfectHashBulkCreateExe)
+    add_executable(PerfectHashLut6
+        PerfectHashLut6/Main.cpp
+        PerfectHashLut6/Index.cpp
+        PerfectHashLut6/Split.cpp
+    )
+    target_include_directories(PerfectHashLut6 PRIVATE "${PERFECTHASH_ROOT_DIR}/include")
 endif()
 
 if(PERFECTHASH_HAS_CUDA)

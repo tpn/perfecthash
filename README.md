@@ -429,6 +429,12 @@ generated projects expose `SvLint_<TableName>` and `SvTest_<TableName>`.
 See [SystemVerilog synthesis](docs/systemverilog-synthesis.md) for bank
 padding, the `LUTRAM_MAX_ELEMENTS` threshold and measured XC7 cell counts.
 
+For a static stream guaranteed to contain only members, the separate
+[`PerfectHashLut6` generator](docs/systemverilog-synthesis.md#one-cycle-known-member-index)
+produces a one-cycle Xilinx 7-series index and a payload permutation.
+A nonmember can alias any slot. Keep the checked Chm01 module when the
+lookup itself must determine membership.
+
 ```
 cmake -S . -B build-tests -G Ninja -DPERFECTHASH_ENABLE_TESTS=ON -DBUILD_TESTING=ON
 cmake --build build-tests
