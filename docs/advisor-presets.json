@@ -112,12 +112,12 @@
         "examples/cmake-fetchcontent-consumer"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftRX And 0 \\\n  --GraphImpl=3 --IndexOnly",
-        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftRX --graph-impl 3",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftRX And 0 \\\n  --GraphImpl=3 --IndexOnly --MaxSolveAttempts=4096",
+        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftRX --graph-impl 3\n# Uses the layout's first-winner default. Use the native C CLI for an explicit limit or ranked search.",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftRX, Keys, Count,\n    0u, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nuint32_t Slot = 0;\nPhOnlineJitIndex32(Table, ProbeKey, &Slot);",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftRX, Keys, Count,\n    0u, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nuint32_t Slot = 0;\nPhOnlineJitIndex32(Table, ProbeKey, &Slot);",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftRX\", exact=False) as table:\n    slots = table.index_many(keys)",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    nullptr, stream);"
+        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    nullptr, stream);"
       }
     },
     {
@@ -231,12 +231,12 @@
         "examples/sqlite-online-jit"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
         "python_cli": "ph build-online keys/input.keys --algorithm chm01 --hash-function MultiplyShiftR --fast-range --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, NULL, NULL);\nPhOnlineJitIndex32Batch(Table, ProbeKeys, ProbeCount, OutSlots);",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, NULL, NULL);\nPhOnlineJitIndex32Batch(Table, ProbeKeys, ProbeCount, OutSlots);",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", fast_range=True, prefetch=True, exact=False) as table:\n    slots = table.index_many(keys)",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    nullptr, stream);"
+        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    nullptr, stream);"
       }
     },
     {
@@ -359,7 +359,7 @@
         "examples/llm-inference-kernels"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8 --MaxSolveAttempts=4096",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8 --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashCuda PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -496,7 +496,7 @@
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
         "c_cpp": "#include <PerfectHash/PhString.h>\n\nPH_STRING_VIEW Vocab[] = {{\"alpha\", 5}, {\"beta\", 4}};\nPPH_STRING_TABLE Table = PhStringCreate(Vocab, 2);\nuint32_t Id = PhPrefixLongest(Table, (PH_STRING_VIEW){\"alphabet\", 8});\n// Id == 0 on match, or PH_STRING_MISS (UINT32_MAX) on miss.\nPhStringDestroy(Table);",
         "python_api": "# Note: PhPrefix byte-span/prefix dictionaries use PhString.h (C/C++17).\n# Python build_table() currently targets 32-bit and 64-bit integer sequences.",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
+        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
     {
@@ -619,7 +619,7 @@
         "examples/llm-inference-kernels"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8 --MaxSolveAttempts=4096",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashCuda PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -741,12 +741,12 @@
         "examples/networking-ipv6-xdp"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange",
-        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function Mulshrolate2RX --graph-impl 3 --fast-range",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
+        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function Mulshrolate2RX --graph-impl 3 --fast-range\n# Uses the layout's first-winner default. Use the native C CLI for an explicit limit or ranked search.",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
         "python_api": "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n# For projected inputs use PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
+        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
     {
@@ -864,12 +864,12 @@
         "examples/cpp-console-online-rawdog-jit"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8 --MaxSolveAttempts=4096",
         "python_cli": "ph build-online keys/input64.keys --algorithm chm01 --hash-function Mulshrolate2RX --bipartite --key-size-bytes 8",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"Mulshrolate2RX\", bipartite=True, key_size_bytes=8) as table:\n    # Packed verification uses 16 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
+        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
     {
@@ -985,12 +985,12 @@
         "examples/hft-ticker-routing"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph",
-        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --bipartite",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --MaxSolveAttempts=4096",
+        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --bipartite\n# Uses the layout's first-winner default. Use the native C CLI for an explicit limit or ranked search.",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys32, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact32(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys32, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact32(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", bipartite=True) as table:\n    # Packed verification uses 8 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
+        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
     {
@@ -1115,7 +1115,7 @@
         "examples/hpc-sparse-and-kmer"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8 --MaxSolveAttempts=4096",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8 --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -1238,12 +1238,12 @@
         "examples/networking-ipv6-xdp"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange",
-        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function Mulshrolate2RX --graph-impl 3 --fast-range",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
+        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function Mulshrolate2RX --graph-impl 3 --fast-range\n# Uses the layout's first-winner default. Use the native C CLI for an explicit limit or ranked search.",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
         "python_api": "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n# For projected inputs use PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
+        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
     {
@@ -1481,12 +1481,12 @@
         "examples/cmake-fetchcontent-consumer"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange --IndexOnly --FindBestGraph --BestCoverageAttempts=8 --BestCoverageType=HighestHardwareLocalityScore",
-        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --fast-range",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange --IndexOnly --FindBestGraph --BestCoverageAttempts=8 --BestCoverageType=HighestHardwareLocalityScore --MaxAttempts=4096",
+        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --fast-range\n# Uses the layout's first-winner default. Use the native C CLI for an explicit limit or ranked search.",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaNeon,\n    0u, NULL, NULL);\nuint32_t Slot = 0;\nPhOnlineJitIndex32(Table, ProbeKey, &Slot);",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaNeon,\n    0u, NULL, NULL);\nuint32_t Slot = 0;\nPhOnlineJitIndex32(Table, ProbeKey, &Slot);",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", fast_range=True, exact=False) as table:\n    slots = table.index_many(keys)",
-        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    nullptr, stream);"
+        "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    nullptr, stream);"
       }
     }
   ]

@@ -542,7 +542,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>Mulshrolate4RX</code></td>
 <td style="text-align: right;">5</td>
 <td>Additional rotate-multiply mixing stage (5 seeds)</td>
-<td>Stubborn key sets where avoiding a <span class="math inline">\(2\times\)</span> table resize saves cache misses</td>
+<td>Structured keys that need more mixing at a fixed vertex count</td>
 </tr>
 <tr class="odd">
 <td><code>XorShiftMultiplyRX</code></td>
@@ -554,7 +554,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>MultiplyXorShiftMultiplyRX</code></td>
 <td style="text-align: right;">5</td>
 <td>Two-multiply xorshift finalizer (5 seeds)</td>
-<td>Maximum 32-bit avalanche on adversarial bit patterns before permitting a table resize</td>
+<td>Dense FastRange graphs with patterns that survive a single multiply</td>
 </tr>
 </tbody>
 </table>
@@ -567,11 +567,13 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <i class="callout-icon"></i>
 </div>
 <div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Tip</span>ALU cycles vs.&nbsp;table resizes
+<span class="screen-reader-only">Tip</span>ALU cycles and fixed-size solve probability
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>For L1-resident tables (<span class="math inline">\(\le 4\text{K}\)</span> keys), <code>MultiplyShiftRX</code> and <code>MultiplyShiftR</code> win by shaving 1–2 ALU instructions. Once a table crosses L1/L2 boundaries, avoiding a <span class="math inline">\(2\times\)</span> table resize is worth far more than 1–2 ALU cycles—if <code>MultiplyShiftR</code> needs a resize on a structured key set, try <code>Mulshrolate2RX</code> or <code>Mulshrolate4RX</code> (or switch to <code>--UseFastRange</code>).</p>
+<p>For <span class="math inline">\(N\)</span> keys, symmetric FastRange targets <span class="math inline">\(V = 2.10N\)</span> vertices before alignment. At that fixed size, the useful comparison is the cost of another 1–2 ALU cycles per lookup against the chance that one seed draw produces an acyclic graph, <span class="math inline">\(P(\text{acyclic})\)</span>. Both depend on the keys and hash function. Measure lookup latency on your target processor.</p>
+<p>PerfectHash chooses the dimensions once and never grows the table during a solve. Extra vertices would occupy space for the life of the table. Even with two-byte <code>Assigned16</code> entries, a larger array can push more lookups past L1, L2 or L3 and touch more pages than the data TLB covers.</p>
+<p>If <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code> exhausts the budget on structured 32-bit keys, try <code>XorShiftMultiplyRX</code> or <code>MultiplyXorShiftMultiplyRX</code> at the same geometry. A different mix can change the per-attempt probability. More <code>Chm02</code> GPU workers can test more candidates per second at that geometry without changing the probability for a given seed distribution.</p>
 </div>
 </div>
 </section>
@@ -599,11 +601,12 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> Index<span class="op">(</span><span class="dt">uint32_t</span> Key<span class="op">)</span> <span class="op">{</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Mixed <span class="op">=</span> Key <span class="op">^</span> <span class="op">(</span>Key <span class="op">&gt;&gt;</span> SEED3_BYTE2<span class="op">);</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex1 <span class="op">=</span> <span class="op">(</span>Mixed <span class="op">*</span> SEED1<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex2 <span class="op">=</span> <span class="op">(</span>Mixed <span class="op">*</span> SEED2<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(</span>Assigned<span class="op">[</span>Vertex1<span class="op">]</span> <span class="op">+</span> Assigned<span class="op">[</span>Vertex2<span class="op">])</span> <span class="op">&amp;</span> INDEX_MASK<span class="op">;</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Mixed1 <span class="op">=</span> Key <span class="op">^</span> <span class="op">(</span>Key <span class="op">&gt;&gt;</span> SEED3_BYTE2<span class="op">);</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Mixed2 <span class="op">=</span> Key <span class="op">^</span> <span class="op">(</span>Key <span class="op">&gt;&gt;</span> SEED3_BYTE3<span class="op">);</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex1 <span class="op">=</span> <span class="op">(</span>Mixed1 <span class="op">*</span> SEED1<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">uint32_t</span> Vertex2 <span class="op">=</span> <span class="op">(</span>Mixed2 <span class="op">*</span> SEED2<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="op">(</span><span class="dt">uint32_t</span><span class="op">)(</span>Assigned<span class="op">[</span>Vertex1<span class="op">]</span> <span class="op">+</span> Assigned<span class="op">[</span>Vertex2<span class="op">])</span> <span class="op">&amp;</span> INDEX_MASK<span class="op">;</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
@@ -614,7 +617,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <ol type="1">
 <li><strong>Odd multipliers</strong>: Multiplicative seeds are forced odd (<code>Seed |= 1</code>), with automatic even-attempt singly-even alternation on classic non-bipartite <code>MultiplyShiftRX</code> / equal-shift <code>MultiplyShiftR</code> &amp; <code>Mulshrolate2RX</code> so key <code>0x80000000</code> cannot lock into a fixed-point self-loop.</li>
 <li><strong>Valid shift/rotate ranges</strong>: Shift and rotate bytes in <code>Seed3</code> (and <code>Seed4</code>/<code>Seed5</code> for 5-seed hashes) are normalized into valid non-trivial ranges (<code>1..31</code> for rotational/xorshift hashes and <code>FastRange</code> <code>MultiplyShiftR</code>; <code>0..HashShift</code> for power-of-two <code>MultiplyShiftR</code>).</li>
-<li><strong>Periodic raw fallback</strong>: After 64 attempts at a given size, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.</li>
+<li><strong>Periodic raw fallback</strong>: After 64 attempts, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.</li>
 </ol>
 <p>You only need <code>--DisableOddSeeds</code> (<code>--UseRawSeeds</code> / <code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS</code>) when reproducing historical pre-2026 seed streams or running A/B solver experiments.</p>
 

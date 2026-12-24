@@ -451,6 +451,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#sec-online-jit" id="toc-sec-online-jit" class="nav-link active" data-scroll-target="#sec-online-jit">Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</a>
   <ul class="collapse">
   <li><a href="#choosing-a-public-header" id="toc-choosing-a-public-header" class="nav-link" data-scroll-target="#choosing-a-public-header">Choosing a public header</a></li>
+  <li><a href="#fixed-size-chm-searches" id="toc-fixed-size-chm-searches" class="nav-link" data-scroll-target="#fixed-size-chm-searches">Fixed-size CHM searches</a></li>
   <li><a href="#rawdog-jit-vs.-llvm-mcjit" id="toc-rawdog-jit-vs.-llvm-mcjit" class="nav-link" data-scroll-target="#rawdog-jit-vs.-llvm-mcjit">RawDog JIT vs.&nbsp;LLVM MCJIT</a></li>
   <li><a href="#vector-widths-isa-caps-and-software-prefetching" id="toc-vector-widths-isa-caps-and-software-prefetching" class="nav-link" data-scroll-target="#vector-widths-isa-caps-and-software-prefetching">Vector widths, ISA caps, and software prefetching</a>
   <ul class="collapse">
@@ -501,6 +502,10 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </tr>
 </tbody>
 </table>
+</section>
+<section id="fixed-size-chm-searches" class="level2">
+<h2 class="anchored" data-anchor-id="fixed-size-chm-searches">Fixed-size CHM searches</h2>
+<p>Use matching ABI v3 headers and libraries. After <code>PhOnlineJitOpen</code>, set a positive CPU attempt limit with <code>PhOnlineJitSetMaxSolveAttempts(Context, MaxSolveAttempts)</code> (default 4,096). To supply seed overrides, use <code>PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)</code>. For GPU searches set the limit via <a href="./cuda-gpu.html">the CUDA options</a>. Check each return value before proceeding. Exhaustion returns <code>PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code> and a null table. Try another hash or raise the budget and create the table again.</p>
 </section>
 <section id="rawdog-jit-vs.-llvm-mcjit" class="level2">
 <h2 class="anchored" data-anchor-id="rawdog-jit-vs.-llvm-mcjit">RawDog JIT vs.&nbsp;LLVM MCJIT</h2>

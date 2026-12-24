@@ -535,6 +535,7 @@ window.Quarto = {
 <span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    table.index_many(keys, out<span class="op">=</span>out)</span>
 <span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a>    table.lookup_exact_many(array(<span class="st">"I"</span>, [<span class="dv">35</span>, <span class="dv">36</span>]), out<span class="op">=</span>out)</span>
 <span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>    <span class="cf">assert</span> out[<span class="dv">0</span>] <span class="op">==</span> single_slot <span class="kw">and</span> out[<span class="dv">1</span>] <span class="op">==</span> <span class="bn">0xFFFFFFFF</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For an explicit CPU CHM attempt limit, use <code>perfecthash.online.jit.build_jit_table(keys, fast_range=True, max_solve_attempts=4096)</code>. The higher-level <code>build_table</code> uses the default 4,096-attempt budget. The limit applies to CHM only. Close the returned table after use.</p>
 <p>Use <code>index_many</code> when all probes are members. For possible misses, <code>lookup_exact_many</code> checks the original key and writes <code>0xFFFFFFFF</code> on a miss. Use aligned, one-dimensional, contiguous buffers in native byte order. Match the input type to the table’s key width (uint32 or uint64). Pass a separate writable uint32 buffer as <code>out=</code> to avoid allocating a result list. It needs at least one element per probe.</p>
 <section id="choosing-chm01-vs.-pilot_mphf-in-python" class="level3">
 <h3 class="anchored" data-anchor-id="choosing-chm01-vs.-pilot_mphf-in-python">Choosing <code>chm01</code> vs.&nbsp;<code>pilot_mphf</code> in Python</h3>
@@ -591,6 +592,7 @@ window.Quarto = {
 </section>
 <section id="python-cli-ph" class="level2">
 <h2 class="anchored" data-anchor-id="python-cli-ph">Python CLI (<code>ph</code>)</h2>
+<p>If the tools are outside the installation or the usual build directories, set <code>PERFECTHASH_CREATE_BINARY</code> and <code>PERFECTHASH_BULK_CREATE_BINARY</code> to the executable paths. Even <code>--dry-run</code> resolves the executable.</p>
 <div class="tabset-margin-container"></div><div class="panel-tabset">
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href=""><code>ph advise</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href=""><code>ph build-online</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href=""><code>ph create</code> &amp; <code>ph bulk-create</code></a></li></ul>
 <div class="tab-content">
@@ -606,7 +608,7 @@ window.Quarto = {
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Build, verify bijectivity, and print byte size &amp; bits/key on a .keys file</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/HologramWorld-31016.keys <span class="dt">\</span></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--algorithm</span> chm01 <span class="dt">\</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> MultiplyShiftR <span class="dt">\</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span></span>
 <span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/random64.keys <span class="dt">\</span></span>
@@ -616,14 +618,14 @@ window.Quarto = {
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create keys/HologramWorld-31016.keys out <span class="dt">\</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> MultiplyShiftR <span class="dt">\</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span> <span class="dt">\</span></span>
 <span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--graph-impl</span> 3 <span class="dt">\</span></span>
 <span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--dry-run</span></span>
 <span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bulk-create keys/ out/ <span class="dt">\</span></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> MultiplyShiftR <span class="dt">\</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> bulk-create <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">--hash-function</span> XorShiftMultiplyRX <span class="dt">\</span></span>
 <span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">--fast-range</span> <span class="dt">\</span></span>
 <span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>  <span class="at">--skip-test-after-create</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
@@ -634,7 +636,7 @@ window.Quarto = {
 <h2 class="anchored" data-anchor-id="native-binary-and-library-discovery-order">Native binary and library discovery order</h2>
 <p>When resolving <code>PerfectHashOnlineCore</code> or <code>PerfectHashCreate</code>, <code>perfecthash.discovery</code> searches in deterministic installation-first order:</p>
 <ol type="1">
-<li>Explicit environment overrides (<code>PERFECTHASH_ONLINE_JIT_LIB</code>, <code>PERFECTHASH_CREATE_BINARY</code>, etc.).</li>
+<li>Explicit environment overrides (<code>PERFECTHASH_LIBRARY_PATH</code>, <code>PERFECTHASH_CREATE_BINARY</code>, <code>PERFECTHASH_BULK_CREATE_BINARY</code>).</li>
 <li>Wheel-bundled native directories under <code>perfecthash/_native/</code>.</li>
 <li>Explicit prefix variable <code>PERFECTHASH_PREFIX</code>.</li>
 <li>Active Python / Conda environment prefix (<code>sys.prefix</code>, <code>CONDA_PREFIX</code>).</li>

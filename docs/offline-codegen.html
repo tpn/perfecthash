@@ -493,7 +493,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <li><strong><code>MaskFunction</code></strong>: <code>And</code> (combine with <code>--UseFastRange</code> for non-power-of-two Lemire sizing or <code>--UseBipartiteGraph</code> for zero-safe power-of-two halves; see <a href="./algorithms.html">Algorithms &amp; Table Layouts</a>).</li>
 <li><strong><code>MaximumConcurrency</code></strong>: Worker thread budget (<code>0</code> uses total logical cores).</li>
 </ul>
-<p>If a search with <code>--Seeds</code> exhausts its attempt budget, try <code>--UseBipartiteGraph</code> explicitly or relax the seed constraints. Use <code>--FixedAttempts</code> on its own or set bounds with <code>--MinAttempts</code> and <code>--MaxAttempts</code>.</p>
+<p>The solver keeps the same vertex count for every attempt. Set <code>--TableElements=&lt;V&gt;</code> for an explicit count. See the <a href="./reference.html#fixed-sizing-and-solve-limits">layout constraints</a>. Use <code>--MaxSolveAttempts=128</code> for a bounded first-solution search. To rank Chm01 solutions by locality instead, replace that option with <code>--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128</code>. If a search with <code>--Seeds</code> exhausts its budget, try <code>--UseBipartiteGraph</code> or relax the seed constraints. Check each CSV row for <code>TableCreateResult</code> equal to <code>S_OK</code>, even when Bulk Create exits successfully.</p>
 </section>
 <section id="output-modes" class="level2">
 <h2 class="anchored" data-anchor-id="output-modes">Output modes</h2>
@@ -545,7 +545,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>When publishing <code>--BinaryOnly</code> outputs or runs using <code>--IncludeNumberOfTableResizeEventsInOutputPath</code> / <code>--IncludeNumberOfTableElementsInOutputPath</code>, PerfectHash stages files in a temporary directory and rotates any pre-existing target directory into <code>&lt;OutputDirectory&gt;/old/...</code> on success. Use a dedicated output directory per writer and prune <code>old/</code> periodically during repeated sweeps.</p>
+<p>Only <code>--BinaryOnly</code> stages the table in a temporary directory and rotates an existing target directory into <code>&lt;OutputDirectory&gt;/old/...</code> on publication. <code>--IncludeNumberOfTableElementsInOutputPath</code> adds the vertex count to the path. A full-source run at the same size can replace earlier files even when the solve fails. Use a fresh destination for each run and a separate directory per writer.</p>
 </div>
 </div>
 </section>
@@ -560,8 +560,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">"Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> lookup_slot<span class="op">(</span><span class="dt">uint32_t</span> key<span class="op">)</span> <span class="kw">noexcept</span> <span class="op">{</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Widgets_31016_Chm01_MultiplyShiftRX_And<span class="op">::</span>Index<span class="op">(</span>key<span class="op">);</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    <span class="kw">namespace</span> Table <span class="op">=</span> perfecthash<span class="op">::</span>generated<span class="op">::</span>Widgets_31016_Chm01_MultiplyShiftRX_And<span class="op">;</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Table<span class="op">::</span>index<span class="op">(</span>key<span class="op">);</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
 <p>The generated CMake project builds a shared library. For a static archive, run <code>make libWidgets_31016_Chm01_MultiplyShiftRX_And.a</code> in the table directory.</p>
@@ -591,9 +592,9 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="bulk-creation-perfecthashbulkcreate-ph-bulk-create" class="level2">
 <h2 class="anchored" data-anchor-id="bulk-creation-perfecthashbulkcreate-ph-bulk-create">Bulk creation (<code>PerfectHashBulkCreate</code> / <code>ph bulk-create</code>)</h2>
 <p>To solve an entire directory of <code>.keys</code> files in one pass and collect consolidated CSV telemetry:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashBulkCreate</span> keys/ out/ <span class="dt">\</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftR And 0 <span class="dt">\</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--SkipTestAfterCreate</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashBulkCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--MaxSolveAttempts</span><span class="op">=</span>128 <span class="at">--SkipTestAfterCreate</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Add <code>--OmitCsvRowIfTableCreateFailed</code> or <code>--OmitCsvRowIfTableCreateSucceeded</code> when filtering large corpus sweeps.</p>
 
 

@@ -547,7 +547,7 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 <p>In classic CHM (<code>And</code> without bipartite partitioning), <span class="math inline">\(v_1\)</span> and <span class="math inline">\(v_2\)</span> both draw from <span class="math inline">\([0, V)\)</span>. Two subtleties follow:</p>
 <ol type="1">
 <li><strong>Literal key <code>0</code></strong>: Purely multiplicative/shift/rotate hashes map <code>0</code> to <code>(0, 0)</code>, creating an immediate self-loop (<span class="math inline">\(v_1 == v_2\)</span>).</li>
-<li><strong>Entry width</strong> depends on the output. With default settings and no resize, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.</li>
+<li><strong>Entry width</strong> depends on the output. With default sizing, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.</li>
 </ol>
 <p>Adding <strong><code>--UseBipartiteGraph</code></strong> (<code>--Bipartite</code>, or <code>PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE</code>) splits the vertex array into two disjoint halves:</p>
 <p><span class="math display">\[
@@ -557,7 +557,7 @@ v_1(x) \in [0, V/2), \qquad v_2(x) \in [V/2, V)
 </section>
 <section id="eliminating-power-of-two-cliffs-with---usefastrange" class="level3">
 <h3 class="anchored" data-anchor-id="eliminating-power-of-two-cliffs-with---usefastrange">Eliminating power-of-two cliffs with <code>--UseFastRange</code></h3>
-<p>Consider the generated C index arrays for <span class="math inline">\(N = 65,537 = 2^{16} + 1\)</span> keys, before any resize.</p>
+<p>Consider the generated C index arrays for <span class="math inline">\(N = 65,537 = 2^{16} + 1\)</span> keys at the default vertex count.</p>
 <ul>
 <li>Classic <code>And</code> rounds up to <span class="math inline">\(2^{17} = 131,072\)</span> edges and doubles that to <span class="math inline">\(V = 262,144\)</span> vertices. The entry width also doubles. Adding one key increases the array from <strong>256 KiB</strong> to <strong>1,024 KiB</strong>.</li>
 <li><strong><code>--UseFastRange</code></strong> (<code>--FastRange</code>, or <code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code>) replaces power-of-two bitmasks with Lemire’s <code>FastRange32</code> high-multiply range reduction: <span class="math display">\[

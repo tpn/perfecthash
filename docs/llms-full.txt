@@ -233,16 +233,16 @@ Path("sample.keys").write_bytes(array("I", sorted([3, 7, 15, 31, 63, 127, 255, 5
 ## Native C CLI
 
 ```bash
-PerfectHashCreate sample.keys out \
-  Chm01 MultiplyShiftRX And 0 \
-  --GraphImpl=3 --IndexOnly
+PerfectHashCreate "$PWD/sample.keys" "$PWD/out" \
+  Chm01 MultiplyShiftRX And 1 \
+  --GraphImpl=3 --IndexOnly --MaxSolveAttempts=4096
 ```
 
 ## Python Wrapper CLI (`ph`)
 
 ```bash
 # Preview the exact translated C command with --emit-c-argv or --dry-run
-ph create sample.keys out \
+ph create "$PWD/sample.keys" "$PWD/out" \
   --hash-function MultiplyShiftRX \
   --graph-impl 3 \
   --dry-run
@@ -271,6 +271,9 @@ int main(void) {
     PH_ONLINE_JIT_TABLE *Table = NULL;
 
     int32_t Hr = PhOnlineJitOpen(&Ctx);
+    assert(Hr >= 0);
+
+    Hr = PhOnlineJitSetMaxSolveAttempts(Ctx, 4096);
     assert(Hr >= 0);
 
     // FASTRANGE implies bipartite vertex splitting, safely supporting literal key 0.
@@ -316,13 +319,25 @@ ph advise --key-domain u128-wide --membership checked-exact --format json
 
 # Interactive Configuration Advisor (https://perfecthash.trent.me/advisor.html)
 
+CHM recommendations keep the vertex count fixed for the entire search.
+The **Native C CLI** tab uses `--MaxSolveAttempts=4096` for first-winner
+searches or `--MaxAttempts=4096` to bound ranked searches even when the
+score stops improving. The **Python CLI** command `ph create` uses the
+[layout default](https://perfecthash.trent.me/reference.html#fixed-sizing-and-solve-limits), which can
+reach 4,294,967,295 attempts on classic graphs. Use the native command
+for an explicit limit or ranked search.
+
+Use a fresh directory for each full-source run. Check `TableCreateResult`
+for `S_OK` before using the output. The code fragments omit error handling.
+Check API return values before using a table or compiling it.
+
 Walk through the 9 multiple-choice questions below—starting with an upfront **Workload Fit & Mutability Check** that flags when another SOTA data structure beats PerfectHash—or pick one of the **12 Workload Presets** to select the right algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust **Distinct Keys** to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
 
 ### Reading the advisor outputs
 
 - **6-Stage Execution Pipeline**: Highlights the active choice across *Key Projection*, *Solver Engine*, *Table Layout*, *Hash / Mixer*, *Lookup Tier*, and *Membership Check*. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.
 - **Choose the array to measure.** For offline CPU generation with C / C++, Python or the native CLI, the And estimate covers the generated C array in `_Unity.c` and `_TableData.c`. Both `ph create` and `PerfectHashCreate` write these files. The estimate excludes Python list storage and the separate C++ header-only table.
-- **Compare generated C arrays** by changing the key count from 65,536 to 65,537. Before any resize, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.
+- **Compare generated C arrays** by changing the key count from 65,536 to 65,537. At the default sizing, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.
 - **Probe a persistent uint64 dictionary** with the C++ or Python example after exporting `index.ph` with the native CLI. Keep the verified file immutable. A match returns the original zero-based row. The native miss value is `UINT32_MAX`.
 - **Share a recommendation** by copying the page URL. Each valid selection updates the query parameters and the JSON in `#ph-advisor-output` and `window.PerfectHashAdvisor.getState()`. Use `ph advise --format json` for the same result in a terminal. See [Agent & JSON Automation](https://perfecthash.trent.me/agent-guide.html).
 - **CHM table sizes.** FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, `ph advise` reports an input error and the browser sets the recommendation JSON to `null`.
@@ -471,7 +486,7 @@ Every lookup executes two independent array loads with zero pointer chasing and 
 In classic CHM (`And` without bipartite partitioning), $v_1$ and $v_2$ both draw from $[0, V)$. Two subtleties follow:
 
 1. **Literal key `0`**: Purely multiplicative/shift/rotate hashes map `0` to `(0, 0)`, creating an immediate self-loop ($v_1 == v_2$).
-2. **Entry width** depends on the output. With default settings and no resize, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.
+2. **Entry width** depends on the output. With default sizing, the runtime And array uses 16-bit entries through 32,767 keys and 32-bit entries above that count. Generated C uses 8-bit entries through 128 keys, 16-bit entries through 65,536 keys and 32-bit entries above 65,536. The same widths apply to bipartite And.
 
 Adding **`--UseBipartiteGraph`** (`--Bipartite`, or `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE`) splits the vertex array into two disjoint halves:
 
@@ -483,7 +498,7 @@ Self-loops ($v_1 == v_2$) and odd-length cycles become structurally impossible, 
 
 ### Eliminating power-of-two cliffs with `--UseFastRange`
 
-Consider the generated C index arrays for $N = 65,537 = 2^{16} + 1$ keys, before any resize.
+Consider the generated C index arrays for $N = 65,537 = 2^{16} + 1$ keys at the default vertex count.
 
 - Classic `And` rounds up to $2^{17} = 131,072$ edges and doubles that to $V = 262,144$ vertices. The entry width also doubles. Adding one key increases the array from **256 KiB** to **1,024 KiB**.
 - **`--UseFastRange`** (`--FastRange`, or `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE`) replaces power-of-two bitmasks with Lemire's `FastRange32` high-multiply range reduction:
@@ -522,14 +537,29 @@ PerfectHash standardizes on a curated family of **six** multiplicative, shift, r
 | `MultiplyShiftR` | 3 | `((Key * Seed) >> Shift) & HashMask` (or `FastRange32`) | **Default general-purpose choice** for both `FastRange` and `And` across CPU and CUDA |
 | `MultiplyShiftRX` | 3 | `(Key * Seed) >> Shift` (shift absorbs mask width) | **Fastest scalar `And` lookup** (~6 cycles, 8 uops on x86-64) for small/medium power-of-two tables |
 | `Mulshrolate2RX` | 3 | `( Ror32(Key * Seed1, R1) * ... ) >> Shift` (rotate + multiply) | **Best first step-up** for structured, low-entropy, or downsized 64/128-bit keys and `FastRange` |
-| `Mulshrolate4RX` | 5 | Additional rotate-multiply mixing stage (5 seeds) | Stubborn key sets where avoiding a $2\times$ table resize saves cache misses |
+| `Mulshrolate4RX` | 5 | Additional rotate-multiply mixing stage (5 seeds) | Structured keys that need more mixing at a fixed vertex count |
 | `XorShiftMultiplyRX` | 3 | `(((Key ^ (Key >> S)) * Seed) >> Shift)` | Clustered sequential/stride integer IDs where high-to-low avalanche before multiply helps |
-| `MultiplyXorShiftMultiplyRX` | 5 | Two-multiply xorshift finalizer (5 seeds) | Maximum 32-bit avalanche on adversarial bit patterns before permitting a table resize |
+| `MultiplyXorShiftMultiplyRX` | 5 | Two-multiply xorshift finalizer (5 seeds) | Dense FastRange graphs with patterns that survive a single multiply |
 
 : Curated PerfectHash functions (`GOOD_HASH_FUNCTIONS`). {#tbl-hash-functions}
 
-## ALU cycles vs. table resizes
-For L1-resident tables ($\le 4\text{K}$ keys), `MultiplyShiftRX` and `MultiplyShiftR` win by shaving 1–2 ALU instructions. Once a table crosses L1/L2 boundaries, avoiding a $2\times$ table resize is worth far more than 1–2 ALU cycles—if `MultiplyShiftR` needs a resize on a structured key set, try `Mulshrolate2RX` or `Mulshrolate4RX` (or switch to `--UseFastRange`).
+## ALU cycles and fixed-size solve probability
+For $N$ keys, symmetric FastRange targets $V = 2.10N$ vertices before
+alignment. At that fixed size, the useful comparison is the cost of
+another 1–2 ALU cycles per lookup against the chance that one seed draw
+produces an acyclic graph, $P(\text{acyclic})$. Both depend on the keys
+and hash function. Measure lookup latency on your target processor.
+
+PerfectHash chooses the dimensions once and never grows the table during
+a solve. Extra vertices would occupy space for the life of the table.
+Even with two-byte `Assigned16` entries, a larger array can push more
+lookups past L1, L2 or L3 and touch more pages than the data TLB covers.
+
+If `MultiplyShiftR` or `MultiplyShiftRX` exhausts the budget on structured
+32-bit keys, try `XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX` at the
+same geometry. A different mix can change the per-attempt probability.
+More `Chm02` GPU workers can test more candidates per second at that
+geometry without changing the probability for a given seed distribution.
 
 ## Scalar lookup anatomy
 
@@ -561,9 +591,10 @@ uint32_t Index(uint32_t Key) {
 
 ```c
 uint32_t Index(uint32_t Key) {
-    uint32_t Mixed = Key ^ (Key >> SEED3_BYTE2);
-    uint32_t Vertex1 = (Mixed * SEED1) >> SEED3_BYTE1;
-    uint32_t Vertex2 = (Mixed * SEED2) >> SEED3_BYTE1;
+    uint32_t Mixed1 = Key ^ (Key >> SEED3_BYTE2);
+    uint32_t Mixed2 = Key ^ (Key >> SEED3_BYTE3);
+    uint32_t Vertex1 = (Mixed1 * SEED1) >> SEED3_BYTE1;
+    uint32_t Vertex2 = (Mixed2 * SEED2) >> SEED3_BYTE1;
     return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;
 }
 ```
@@ -574,7 +605,7 @@ Even 32-bit multipliers lose low-bit bijectivity modulo $2^{32}$, and degenerate
 
 1. **Odd multipliers**: Multiplicative seeds are forced odd (`Seed |= 1`), with automatic even-attempt singly-even alternation on classic non-bipartite `MultiplyShiftRX` / equal-shift `MultiplyShiftR` & `Mulshrolate2RX` so key `0x80000000` cannot lock into a fixed-point self-loop.
 2. **Valid shift/rotate ranges**: Shift and rotate bytes in `Seed3` (and `Seed4`/`Seed5` for 5-seed hashes) are normalized into valid non-trivial ranges (`1..31` for rotational/xorshift hashes and `FastRange` `MultiplyShiftR`; `0..HashShift` for power-of-two `MultiplyShiftR`).
-3. **Periodic raw fallback**: After 64 attempts at a given size, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.
+3. **Periodic raw fallback**: After 64 attempts, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.
 
 You only need `--DisableOddSeeds` (`--UseRawSeeds` / `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`) when reproducing historical pre-2026 seed streams or running A/B solver experiments.
 
@@ -793,36 +824,37 @@ With `--TuneBestGraphOrder=Auto`, timing follows `--KeysSubset` when supplied. W
 
 ## Example commands
 
+These commands write CSV results only. Omit `--NoFileIo` to generate
+tables and use a fresh output directory for each layout.
+
 ## Skewed / General CPU Hot Table
 
 ```bash
-PerfectHashCreate keys/HologramWorld-31016.keys out \
-  Chm01 MultiplyShiftR And 0 \
-  --GraphImpl=3 --UseFastRange \
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 \
+  --GraphImpl=3 --UseFastRange --NoFileIo \
   --FindBestGraph \
   --BestCoverageType=HighestHardwareLocalityScore \
-  --BestCoverageAttempts=8 \
-  --MaxNumberOfEqualBestGraphs=16 \
-  --MaxSolveTimeInSeconds=30
+  --FixedAttempts=128
 ```
 
 ## Non-Bipartite Same-Line Coalescing
 
 ```bash
-PerfectHashCreate keys/HologramWorld-31016.keys out \
-  Chm01 MultiplyShiftRX And 0 \
-  --GraphImpl=3 \
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 \
+  --GraphImpl=3 --NoFileIo \
   --FindBestGraph \
   --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine \
-  --BestCoverageAttempts=10
+  --FixedAttempts=128
 ```
 
 ## Deterministic GPU `Chm02` Sector Search
 
 ```bash
-PerfectHashCreate keys/HologramWorld-31016.keys out \
-  Chm02 MultiplyShiftR And 1 \
-  --CuConcurrency=1 --CuDevices=0 --UseFastRange \
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  Chm02 XorShiftMultiplyRX And 1 \
+  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
   --Rng=Philox43210 --RngSeed=11 \
   --FindBestGraph \
   --BestCoverageType=HighestGpuSectorScore \
@@ -869,10 +901,16 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 - **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](https://perfecthash.trent.me/algorithms.html)).
 - **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
 
-If a search with `--Seeds` exhausts its attempt budget, try
-`--UseBipartiteGraph` explicitly or relax the seed constraints.
-Use `--FixedAttempts` on its own or set bounds with `--MinAttempts` and
-`--MaxAttempts`.
+The solver keeps the same vertex count for every attempt. Set
+`--TableElements=<V>` for an explicit count. See the
+[layout constraints](https://perfecthash.trent.me/reference.html#fixed-sizing-and-solve-limits).
+Use `--MaxSolveAttempts=128` for a bounded first-solution search. To
+rank Chm01 solutions by locality instead, replace that option with
+`--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
+If a search with `--Seeds` exhausts its budget, try
+`--UseBipartiteGraph` or relax the seed constraints.
+Check each CSV row for `TableCreateResult` equal to `S_OK`, even when
+Bulk Create exits successfully.
 
 ## Output modes
 
@@ -888,7 +926,12 @@ Choose an output mode according to the files you need. `--IndexOnly` affects the
 | `--NoFileIo` | Solves and verifies in memory without writing table or source files (add `--DisableCsvOutputFile` for zero output writes) | Pure solver throughput benchmarking and `--CuAttemptShard` parameter sweeps |
 
 ## Output staging and `old/` directory rotation
-When publishing `--BinaryOnly` outputs or runs using `--IncludeNumberOfTableResizeEventsInOutputPath` / `--IncludeNumberOfTableElementsInOutputPath`, PerfectHash stages files in a temporary directory and rotates any pre-existing target directory into `<OutputDirectory>/old/...` on success. Use a dedicated output directory per writer and prune `old/` periodically during repeated sweeps.
+Only `--BinaryOnly` stages the table in a temporary directory and rotates
+an existing target directory into `<OutputDirectory>/old/...` on publication.
+`--IncludeNumberOfTableElementsInOutputPath` adds the vertex count to the
+path. A full-source run at the same size can replace earlier files even
+when the solve fails. Use a fresh destination for each run and a separate
+directory per writer.
 
 ## Consuming generated language targets
 
@@ -902,7 +945,8 @@ Drop the generated `*_CppHeaderOnly.hpp` file straight into any C++17 target—n
 #include "Widgets_31016_Chm01_MultiplyShiftRX_And_CppHeaderOnly.hpp"
 
 uint32_t lookup_slot(uint32_t key) noexcept {
-    return Widgets_31016_Chm01_MultiplyShiftRX_And::Index(key);
+    namespace Table = perfecthash::generated::Widgets_31016_Chm01_MultiplyShiftRX_And;
+    return Table::index(key);
 }
 ```
 
@@ -941,9 +985,9 @@ cargo test --release
 To solve an entire directory of `.keys` files in one pass and collect consolidated CSV telemetry:
 
 ```bash
-PerfectHashBulkCreate keys/ out/ \
-  Chm01 MultiplyShiftR And 0 \
-  --GraphImpl=3 --UseFastRange --SkipTestAfterCreate
+PerfectHashBulkCreate "$PWD/keys" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 \
+  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=128 --SkipTestAfterCreate
 ```
 
 Add `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` when filtering large corpus sweeps.
@@ -964,6 +1008,17 @@ PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `in
 |---|---|---|
 | `PerfectHash/PerfectHashOnlineRawdog.h` | Ultra-minimal 32-bit CHM01 + RawDog JIT API (`Open`, `CreateTable32Ex`, `CompileTable`, `Index32`, `Index32Batch`, `ReleaseTable`, `Close`) | `PerfectHash::PerfectHashOnlineCore` (`online-rawdog-jit` profile) |
 | `PerfectHash/PerfectHashOnlineJit.h` *(umbrella: `PerfectHashOnline.h`)* | Full online surface: 32/64/128-bit keys, `Chm01`, GPU `Chm02` (`CUDA_SOLVE`), `CompactPilot`, RawDog & LLVM backends, `PREFETCH_BATCH` / `DEEP_PREFETCH_BATCH`, `LookupExact32/64`, and CUDA descriptor/NVRTC export | `PerfectHash::PerfectHashOnlineCore` (or `PerfectHashOnline` + `PerfectHashLLVM` / `PerfectHashCuda`) |
+
+## Fixed-size CHM searches
+
+Use matching ABI v3 headers and libraries. After `PhOnlineJitOpen`, set a
+positive CPU attempt limit with `PhOnlineJitSetMaxSolveAttempts(Context,
+MaxSolveAttempts)` (default 4,096). To supply seed overrides, use
+`PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)`. For GPU searches
+set the limit via [the CUDA options](https://perfecthash.trent.me/cuda-gpu.html). Check each return
+value before proceeding. Exhaustion returns
+`PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED` and a null table.
+Try another hash or raise the budget and create the table again.
 
 ## RawDog JIT vs. LLVM MCJIT
 
@@ -1107,6 +1162,11 @@ with build_table(
     assert out[0] == single_slot and out[1] == 0xFFFFFFFF
 ```
 
+For an explicit CPU CHM attempt limit, use
+`perfecthash.online.jit.build_jit_table(keys, fast_range=True, max_solve_attempts=4096)`.
+The higher-level `build_table` uses the default 4,096-attempt budget.
+The limit applies to CHM only. Close the returned table after use.
+
 Use `index_many` when all probes are members. For possible misses,
 `lookup_exact_many` checks the original key and writes `0xFFFFFFFF` on a miss.
 Use aligned, one-dimensional, contiguous buffers in native byte order. Match
@@ -1141,6 +1201,10 @@ Every `Table` context manager exposes:
 
 ## Python CLI (`ph`)
 
+If the tools are outside the installation or the usual build directories,
+set `PERFECTHASH_CREATE_BINARY` and `PERFECTHASH_BULK_CREATE_BINARY` to the
+executable paths. Even `--dry-run` resolves the executable.
+
 ## `ph advise`
 
 ```bash
@@ -1158,7 +1222,7 @@ ph advise --lifecycle online-jit --key-domain u64-dense --format json
 # Build, verify bijectivity, and print byte size & bits/key on a .keys file
 ph build-online keys/HologramWorld-31016.keys \
   --algorithm chm01 \
-  --hash-function MultiplyShiftR \
+  --hash-function XorShiftMultiplyRX \
   --fast-range
 
 ph build-online keys/random64.keys \
@@ -1171,14 +1235,14 @@ ph build-online keys/random64.keys \
 
 ```bash
 # Translate flags into C PerfectHashCreate argv (--emit-c-argv) or execute directly
-ph create keys/HologramWorld-31016.keys out \
-  --hash-function MultiplyShiftR \
+ph create "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX \
   --fast-range \
   --graph-impl 3 \
   --dry-run
 
-ph bulk-create keys/ out/ \
-  --hash-function MultiplyShiftR \
+ph bulk-create "$PWD/keys" "$PWD/out" \
+  --hash-function XorShiftMultiplyRX \
   --fast-range \
   --skip-test-after-create
 ```
@@ -1187,7 +1251,7 @@ ph bulk-create keys/ out/ \
 
 When resolving `PerfectHashOnlineCore` or `PerfectHashCreate`, `perfecthash.discovery` searches in deterministic installation-first order:
 
-1. Explicit environment overrides (`PERFECTHASH_ONLINE_JIT_LIB`, `PERFECTHASH_CREATE_BINARY`, etc.).
+1. Explicit environment overrides (`PERFECTHASH_LIBRARY_PATH`, `PERFECTHASH_CREATE_BINARY`, `PERFECTHASH_BULK_CREATE_BINARY`).
 2. Wheel-bundled native directories under `perfecthash/_native/`.
 3. Explicit prefix variable `PERFECTHASH_PREFIX`.
 4. Active Python / Conda environment prefix (`sys.prefix`, `CONDA_PREFIX`).
@@ -1253,7 +1317,7 @@ PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};
 PhOnlineJitGetCudaTableDescriptor(Table, &Desc);
 
 perfecthash::cuda::PLAN Plan{};
-cudaError_t Err = perfecthash::cuda::Prepare(Plan, Desc, ProbeCount);
+cudaError_t Err = perfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);
 
 // Unchecked lookup (pass nullptr for OrderedBuildKeys) or exact membership
 // (pass d_ordered_build_keys; misses receive UINT32_MAX):
@@ -1273,15 +1337,16 @@ Err = perfecthash::cuda::Launch(
 
 To accelerate CHM graph construction on GPU:
 
-- **In-process Online API**: Set `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` on `PhOnlineJitCreateTable*Ex` (optionally tuning device ordinal, concurrency, and resize attempt threshold via `PhOnlineJitSetCudaSolveOptions`).
+- **In-process Online API**: Set `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` on `PhOnlineJitCreateTable*Ex`. Before creation, call `PhOnlineJitSetCudaSolveOptions(Context, DeviceOrdinal, CuConcurrency, MaxSolveAttempts)` to select the device, worker count and positive maximum solve-attempt budget. Defaults are device 0, one GPU worker and 128 attempts. The vertex count stays fixed.
 - **Offline CLI (`Chm02`)**: Pass `Chm02` as the algorithm and specify `--CuConcurrency=<N>` (must be $\ge 1$ and $\le \text{MaximumConcurrency}$; when equal, solving is 100% GPU-only using device Philox43210 waves of up to 128 candidates per GPU).
 - **Multi-process GPU fleet sharding**: Split a large deterministic search across $W$ independent processes or nodes with `--CuAttemptShard=R,W` ($0 \le R < W$) using identical `--Rng=Philox43210 --RngSeed=<S>`:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 PerfectHashCreate keys.keys out0 \
+CUDA_VISIBLE_DEVICES=0 PerfectHashCreate "$PWD/keys.keys" "$PWD/out0" \
   Chm02 Mulshrolate2RX And 1 \
   --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
-  --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=0,4
+  --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=0,4 \
+  --SkipMemoryCoverageInFirstGraphWinsMode --MaxSolveAttempts=125000
 ```
 
 Rank $R$ deterministically evaluates global attempts $1 + R + (L - 1)W$, preserving exact single-process seed reproducibility across distributed GPU fleets.
@@ -1975,7 +2040,7 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 |---|---|---|
 | `--UseFastRange` (`--FastRange`) | Layout | Lemire non-power-of-two bipartite sizing (~$2.10N$ vertices; `Assigned16` up to 65,536 keys; implies `--UseBipartiteGraph`) |
 | `--FastRangeBank1Ratio=A`, `--FastRangeBank2Ratio=B` | Layout | Size each bank as a positive multiple of the key count. Omit one bank to derive it for a ratio product of at least 1.10. |
-| `--FastRangeBank1Elements=M`, `--FastRangeBank2Elements=N` | Layout | Set positive element counts. After alignment and initial growth, the total must exceed the key count. |
+| `--FastRangeBank1Elements=M`, `--FastRangeBank2Elements=N` | Layout | Set positive element counts. After alignment, the total must exceed the key count. |
 | `--FastRangeAsymmetryPreset=Auto` | Layout | Select a cache target based on size and page reach. Use `L1`, `L2` or `L3` for a specific target, or `None` for the default. |
 | `--UseCacheSkew`, `--DisableCacheSkew` | Layout | Enable or disable skew. Above 32 KiB, the first bank ends 33 cache lines past a 4 KiB boundary when skew is enabled. |
 | `--UseBipartiteGraph` (`--Bipartite`) | Layout | Disjoint $[0, V/2)$ and $[V/2, V)$ vertex halves; eliminates self-loops and supports literal key `0` |
@@ -1987,6 +2052,9 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--KeySizeInBytes=N` | Keys | Sets the input width to 1, 2, 4 or 8 bytes. Binary files default to 4 bytes. Text files default to 4 or 8 bytes based on the largest key. Use `--DisableImplicitKeyDownsizing` to keep 8-byte keys at full width. |
 | `--TryInferKeySizeFromKeysFilename` | Keys | Overrides `--KeySizeInBytes` for binary files. Matches the entire numeric suffix before `.keys` against `8`, `16`, `32` or `64` bits. `Ids1-64.keys` selects 64 bits. Other suffixes, such as `164` in `Ids164.keys`, default to 32 bits. |
 | `--SkipTestAfterCreate` | Create | Skips post-create verification and benchmark pass |
+| `--TableElements=<V>` | Layout | Choose a fixed vertex count before solving. See the layout constraints below. |
+| `--IncludeNumberOfTableElementsInOutputPath` | Output | Include the vertex count in the output directory name. Only `--BinaryOnly` stages the table for publication. |
+| `--MaxSolveAttempts=<N>` | Search | Stop at the first solution or after N attempts. Omit for the layout-dependent default. |
 | `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
 | `--TuneBestGraph` | Search | Enable `--FindBestGraph` on Chm01 and time distinct finalists on the current CPU. The default search uses at most 256 attempts when no budget is supplied. |
 | `--TuneBestGraphOrder=Auto` | Search | Choose the tuning probe order. `Auto` follows the supplied subset or the primary rule. Override it with `Sorted` or `Random`. |
@@ -2002,6 +2070,31 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--CuAttemptShard=R,W` | CUDA | Deterministic multi-process search sharding: rank `R` of `W` evaluates attempts $1 + R + (L-1)W$ |
 | `--Rng=Philox43210|System` | RNG | Deterministic counter-based `Philox43210` (default; pair with `--RngSeed`) vs. OS entropy `System` |
 | `--DisableOddSeeds` | RNG | Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons |
+
+### Fixed sizing and solve limits
+
+The attempt limit `--MaxSolveAttempts=<N>` and vertex count
+`--TableElements=<V>` each accept integers from 1 through 4,294,967,295.
+The CLI chooses the dimensions once. For K keys, the layout constrains V.
+
+- Power-of-two layouts need a power of two at least twice the larger of K and 8.
+- For symmetric FastRange, V must be even and greater than K. Each bank
+  needs at least 16 elements and a multiple of 32 elements for 16-bit
+  output or 16 elements for 32-bit output. Omit `--UseCacheSkew`, both
+  banks' ratio and element options, and `--FastRangeAsymmetryPreset`.
+
+Use `--MaxSolveAttempts` for first-winner searches only. The default is
+4,294,967,295 for classic graphs and 4,096 for bipartite or FastRange
+graphs. Certain seed overrides also select 4,096 on classic graphs.
+See [USAGE.txt](https://github.com/tpn/perfecthash/blob/main/USAGE.txt)
+for the exact key-width and verification conditions. A first-winner
+search that exhausts its budget reports `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`.
+Keep `--MaxSolveAttempts` separate from `--MinAttempts`, `--MaxAttempts`
+and `--FixedAttempts`. For a ranked Chm01 search, replace the first-winner
+limit with `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
+To limit improvements as well as attempts, replace `--FixedAttempts=128`
+with `--BestCoverageAttempts=8 --MaxAttempts=4096`. Ranked searches
+reject `--MinAttempts`.
 
 Explicit bank sizes and active presets enable FastRange and skew by default.
 Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA,
@@ -2023,8 +2116,7 @@ When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate`
 | Char | Meaning |
 |---|---|
 | `.` | Table solved and created successfully |
-| `+` | Table resize event occurred (attempt threshold reached at current vertex count) |
-| `x` | Failed to solve within attempt and resize limits |
+| `x` | Failed to solve within the first-winner attempt budget (see `t` for a timeout) |
 | `F` | Target predicate/solution count was not reached within `--FixedAttempts` |
 | `t` | `--MaxSolveTimeInSeconds` timeout reached before solving |
 | `*` / `!` / `L` | Worker scratch allocation failure (`*`), out of memory (`!`), or low-memory ~90% RAM abort (`L`) |

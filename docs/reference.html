@@ -379,7 +379,10 @@ window.Quarto = {
   <ul>
   <li><a href="#sec-reference" id="toc-sec-reference" class="nav-link active" data-scroll-target="#sec-reference">CLI Flag, Header, and Error Reference</a>
   <ul class="collapse">
-  <li><a href="#high-leverage-perfecthashcreate-bulkcreate-flags" id="toc-high-leverage-perfecthashcreate-bulkcreate-flags" class="nav-link" data-scroll-target="#high-leverage-perfecthashcreate-bulkcreate-flags">High-leverage <code>PerfectHashCreate</code> / <code>BulkCreate</code> flags</a></li>
+  <li><a href="#high-leverage-perfecthashcreate-bulkcreate-flags" id="toc-high-leverage-perfecthashcreate-bulkcreate-flags" class="nav-link" data-scroll-target="#high-leverage-perfecthashcreate-bulkcreate-flags">High-leverage <code>PerfectHashCreate</code> / <code>BulkCreate</code> flags</a>
+  <ul class="collapse">
+  <li><a href="#fixed-sizing-and-solve-limits" id="toc-fixed-sizing-and-solve-limits" class="nav-link" data-scroll-target="#fixed-sizing-and-solve-limits">Fixed sizing and solve limits</a></li>
+  </ul></li>
   <li><a href="#console-output-progress-legend" id="toc-console-output-progress-legend" class="nav-link" data-scroll-target="#console-output-progress-legend">Console output progress legend</a></li>
   <li><a href="#public-header-map-includeperfecthash" id="toc-public-header-map-includeperfecthash" class="nav-link" data-scroll-target="#public-header-map-includeperfecthash">Public header map (<code>include/PerfectHash/</code>)</a></li>
   <li><a href="#deep-dive-engineering-notes-in-docs" id="toc-deep-dive-engineering-notes-in-docs" class="nav-link" data-scroll-target="#deep-dive-engineering-notes-in-docs">Deep-dive engineering notes in <code>docs/</code></a></li>
@@ -426,7 +429,7 @@ window.Quarto = {
 <tr class="odd">
 <td><code>--FastRangeBank1Elements=M</code>, <code>--FastRangeBank2Elements=N</code></td>
 <td>Layout</td>
-<td>Set positive element counts. After alignment and initial growth, the total must exceed the key count.</td>
+<td>Set positive element counts. After alignment, the total must exceed the key count.</td>
 </tr>
 <tr class="even">
 <td><code>--FastRangeAsymmetryPreset=Auto</code></td>
@@ -484,85 +487,109 @@ window.Quarto = {
 <td>Skips post-create verification and benchmark pass</td>
 </tr>
 <tr class="odd">
+<td><code>--TableElements=&lt;V&gt;</code></td>
+<td>Layout</td>
+<td>Choose a fixed vertex count before solving. See the layout constraints below.</td>
+</tr>
+<tr class="even">
+<td><code>--IncludeNumberOfTableElementsInOutputPath</code></td>
+<td>Output</td>
+<td>Include the vertex count in the output directory name. Only <code>--BinaryOnly</code> stages the table for publication.</td>
+</tr>
+<tr class="odd">
+<td><code>--MaxSolveAttempts=&lt;N&gt;</code></td>
+<td>Search</td>
+<td>Stop at the first solution or after N attempts. Omit for the layout-dependent default.</td>
+</tr>
+<tr class="even">
 <td><code>--FindBestGraph</code></td>
 <td>Search</td>
 <td>Searches across <code>--BestCoverageAttempts=N</code> (or <code>--FixedAttempts=N</code>) for the best <code>--BestCoverageType=&lt;Predicate&gt;</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--TuneBestGraph</code></td>
 <td>Search</td>
 <td>Enable <code>--FindBestGraph</code> on Chm01 and time distinct finalists on the current CPU. The default search uses at most 256 attempts when no budget is supplied.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--TuneBestGraphOrder=Auto</code></td>
 <td>Search</td>
 <td>Choose the tuning probe order. <code>Auto</code> follows the supplied subset or the primary rule. Override it with <code>Sorted</code> or <code>Random</code>.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--BestGraphShortlistCount=3</code></td>
 <td>Search</td>
 <td>Tune with three locality rules (default) or choose <code>5</code> to include endpoint line footprint and simulated data TLB misses.</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--KeysSubset=k1,k2,...</code></td>
 <td>Search</td>
 <td>Supply one or more distinct keys in ascending order to score Chm01 lookup probes in <code>PerfectHashCreate</code>. A probe may be absent from the input.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--BestCoverageDtlbEntries=N</code></td>
 <td>Search</td>
 <td>Set the capacity of the simulated data TLB to 16 through 256 entries (default 64).</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--UseKeyDeltaPreFilter</code></td>
 <td>Search</td>
 <td>After the first winner, screen multipliers for minimum windowed line or page searches on sorted 32-bit keys. This can skip good candidates.</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--BestCoverageTargetValue=D</code></td>
 <td>Search</td>
 <td>Early-stops <code>--FindBestGraph</code> once the target predicate threshold (e.g.&nbsp;<code>HighestRank</code> <code>0.5</code>) is met</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--MaxNumberOfEqualBestGraphs=N</code></td>
 <td>Search</td>
 <td>Stops <code>--FindBestGraph</code> after encountering <code>N</code> ties at the current record value</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--MaxSolveTimeInSeconds=S</code></td>
 <td>Solver</td>
 <td>Bounds per-table wall-clock solve time</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--CuConcurrency=N</code></td>
 <td>CUDA</td>
 <td>Mandatory GPU solver worker count for <code>Chm02</code> (<span class="math inline">\(1 \le N \le \text{MaximumConcurrency}\)</span>)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--CuDevices=d0[,d1,...]</code></td>
 <td>CUDA</td>
 <td>Explicit CUDA device ordinals for <code>Chm02</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--CuAttemptShard=R,W</code></td>
 <td>CUDA</td>
 <td>Deterministic multi-process search sharding: rank <code>R</code> of <code>W</code> evaluates attempts <span class="math inline">\(1 + R + (L-1)W\)</span></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>--Rng=Philox43210|System</code></td>
 <td>RNG</td>
 <td>Deterministic counter-based <code>Philox43210</code> (default; pair with <code>--RngSeed</code>) vs.&nbsp;OS entropy <code>System</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>--DisableOddSeeds</code></td>
 <td>RNG</td>
 <td>Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons</td>
 </tr>
 </tbody>
 </table>
+<section id="fixed-sizing-and-solve-limits" class="level3">
+<h3 class="anchored" data-anchor-id="fixed-sizing-and-solve-limits">Fixed sizing and solve limits</h3>
+<p>The attempt limit <code>--MaxSolveAttempts=&lt;N&gt;</code> and vertex count <code>--TableElements=&lt;V&gt;</code> each accept integers from 1 through 4,294,967,295. The CLI chooses the dimensions once. For K keys, the layout constrains V.</p>
+<ul>
+<li>Power-of-two layouts need a power of two at least twice the larger of K and 8.</li>
+<li>For symmetric FastRange, V must be even and greater than K. Each bank needs at least 16 elements and a multiple of 32 elements for 16-bit output or 16 elements for 32-bit output. Omit <code>--UseCacheSkew</code>, both banks’ ratio and element options, and <code>--FastRangeAsymmetryPreset</code>.</li>
+</ul>
+<p>Use <code>--MaxSolveAttempts</code> for first-winner searches only. The default is 4,294,967,295 for classic graphs and 4,096 for bipartite or FastRange graphs. Certain seed overrides also select 4,096 on classic graphs. See <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt">USAGE.txt</a> for the exact key-width and verification conditions. A first-winner search that exhausts its budget reports <code>PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code>. Keep <code>--MaxSolveAttempts</code> separate from <code>--MinAttempts</code>, <code>--MaxAttempts</code> and <code>--FixedAttempts</code>. For a ranked Chm01 search, replace the first-winner limit with <code>--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128</code>. To limit improvements as well as attempts, replace <code>--FixedAttempts=128</code> with <code>--BestCoverageAttempts=8 --MaxAttempts=4096</code>. Ranked searches reject <code>--MinAttempts</code>.</p>
 <p>Explicit bank sizes and active presets enable FastRange and skew by default. Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA, Python and SystemVerilog output support unequal banks. For online RawDog and CUDA lookups, configure the split with <code>PhOnlineJitSetFastRangeOptions</code>.</p>
 <p>The generated SystemVerilog module pads each ROM independently. If the first bank is smaller than the second and fits in <code>LUTRAM_MAX_ELEMENTS</code> (default 1,024), the module requests LUT storage for the first bank. Set this parameter to zero to request block RAM for both banks. The optional key tag ROM always requests block RAM.</p>
 <p>For the exhaustive 1,000-line CLI flag listing, see <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt"><code>USAGE.txt</code></a> or use the interactive <a href="https://perfecthash.trent.me/create/">CLI Flag Builder</a>.</p>
+</section>
 </section>
 <section id="console-output-progress-legend" class="level2">
 <h2 class="anchored" data-anchor-id="console-output-progress-legend">Console output progress legend</h2>
@@ -584,34 +611,30 @@ window.Quarto = {
 <td>Table solved and created successfully</td>
 </tr>
 <tr class="even">
-<td><code>+</code></td>
-<td>Table resize event occurred (attempt threshold reached at current vertex count)</td>
+<td><code>x</code></td>
+<td>Failed to solve within the first-winner attempt budget (see <code>t</code> for a timeout)</td>
 </tr>
 <tr class="odd">
-<td><code>x</code></td>
-<td>Failed to solve within attempt and resize limits</td>
-</tr>
-<tr class="even">
 <td><code>F</code></td>
 <td>Target predicate/solution count was not reached within <code>--FixedAttempts</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>t</code></td>
 <td><code>--MaxSolveTimeInSeconds</code> timeout reached before solving</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>*</code> / <code>!</code> / <code>L</code></td>
 <td>Worker scratch allocation failure (<code>*</code>), out of memory (<code>!</code>), or low-memory ~90% RAM abort (<code>L</code>)</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>V</code></td>
 <td>Graph solved, but post-create <code>Values[]</code> test array allocation failed (bypass with <code>--SkipTestAfterCreate</code>)</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>T</code></td>
 <td>Requested number of table elements exceeded representation limits</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>S</code></td>
 <td>External shutdown event received</td>
 </tr>
