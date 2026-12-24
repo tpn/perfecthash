@@ -1,0 +1,456 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    GraphTune.h
+
+Abstract:
+
+    Compare distinct Chm01 finalists on the target CPU. All lookup kernels
+    read from the same address, with the emitted table's element width.
+
+--*/
+
+#pragma once
+
+#include <stdlib.h>
+#include <string.h>
+
+static
+INLINE
+ULONG
+GraphTuneSelectWinner(
+    _In_ ULONG Count,
+    _In_reads_(Count) LONGLONG Ticks[][4],
+    _Out_ DOUBLE *Speedup
+    )
+{
+    ULONG Index;
+    ULONG Winner;
+    DOUBLE Baseline;
+    DOUBLE Fastest;
+    DOUBLE Forward;
+    DOUBLE Reverse;
+    DOUBLE Median;
+    DOUBLE Minimum;
+    DOUBLE Maximum;
+    DOUBLE First;
+    DOUBLE Second;
+    DOUBLE Third;
+    DOUBLE Fourth;
+
+    //
+    // Pair rounds with identical order (1,3 and 2,4). Require a win in
+    // both directions and at least 1.5% lower median time vs. the primary.
+    // The middle two samples are the sum minus the two extremes.
+    //
+
+    Winner = 0;
+    Baseline = Fastest = Forward = Reverse = 0;
+    for (Index = 0; Index < Count; Index++) {
+        First = (DOUBLE)Ticks[Index][0];
+        Second = (DOUBLE)Ticks[Index][1];
+        Third = (DOUBLE)Ticks[Index][2];
+        Fourth = (DOUBLE)Ticks[Index][3];
+        Minimum = min(min(First, Second), min(Third, Fourth));
+        Maximum = max(max(First, Second), max(Third, Fourth));
+        if (Minimum <= 0) {
+            if (!Index) {
+                break;
+            }
+            continue;
+        }
+
+        Median = (First + Second + Third + Fourth - Minimum - Maximum) * 0.5;
+        if (!Index) {
+            Baseline = Fastest = Median;
+            Forward = First + Third;
+            Reverse = Second + Fourth;
+        } else if (First + Third < Forward && Second + Fourth < Reverse &&
+                   Median <= 0.985 * Baseline && Median < Fastest) {
+            Fastest = Median;
+            Winner = Index;
+        }
+    }
+    *Speedup = Winner ? Baseline / Fastest : 1.0;
+    return Winner;
+}
+
+static
+int
+__cdecl
+GraphTuneCompareKeys(
+    _In_ const void *Left,
+    _In_ const void *Right
+    )
+{
+    ULONG A;
+    ULONG B;
+
+    A = *(const ULONG *)Left;
+    B = *(const ULONG *)Right;
+    return (A > B) - (A < B);
+}
+
+static
+HRESULT
+GraphTunePrepareProbes(
+    _In_ PGRAPH Primary,
+    _In_ ULONG Count,
+    _Out_writes_(Count) PULONG Probes
+    )
+{
+    ULONG Index;
+    ULONG Length;
+    ULONG Ordered;
+    ULONG Random;
+    ULONG Sample;
+    ULONG Offset;
+    PULONG Keys;
+    HRESULT Result;
+    RNG Rng = { 0 };
+    PPERFECT_HASH_CONTEXT Context;
+    PERFECT_HASH_TUNE_BEST_GRAPH_ORDER Order;
+
+    Context = Primary->Context;
+    Order = Context->TuneBestGraphOrder;
+    if (Context->KeysSubset) {
+        Keys = Context->KeysSubset->Values;
+        Length = Context->KeysSubset->NumberOfValues;
+    } else {
+        Keys = (PULONG)Primary->Keys->KeyArrayBaseAddress;
+        Length = Primary->NumberOfKeys;
+    }
+
+    //
+    // Auto replays a supplied trace in order, including repeated keys.
+    // For an unspecified primary or a composite objective, split the
+    // budget evenly between ordered and uniform random lookups.
+    //
+
+    Ordered = Count;
+    if (Order == TuneBestGraphOrderAuto && !Context->KeysSubset) {
+        switch (Context->TuneBestGraphDefaultCoverage ?
+                0 : Context->BestCoverageType) {
+            case BestCoverageTypeLowestWindowedEndpointCacheLinesId:
+            case BestCoverageTypeHighestWindowedEndpointCacheLinesId:
+            case BestCoverageTypeLowestWindowedEndpointPagesId:
+            case BestCoverageTypeHighestWindowedEndpointPagesId:
+            case BestCoverageTypeLowestSimulatedDtlbMissesId:
+            case BestCoverageTypeHighestSimulatedDtlbMissesId:
+                break;
+
+            case BestCoverageTypeHighestScoreId:
+            case BestCoverageTypeHighestRankId:
+            case BestCoverageTypeHighestEndpointReadConcentrationId:
+            case BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId:
+                Ordered = 0;
+                break;
+
+            default:
+                Ordered = Count / 2;
+                break;
+        }
+    } else if (Order == TuneBestGraphOrderRandom) {
+        Ordered = 0;
+    }
+
+    //
+    // Sample contiguous windows throughout long inputs to preserve local
+    // reuse. For small inputs replay whole sweeps up to the probe budget.
+    //
+
+    Sample = min(Length, Ordered);
+    for (Index = 0; Index < Sample; Index += 256) {
+        ULONG Block;
+
+        Block = min(256u, Sample - Index);
+        Offset = (ULONG)(((ULONGLONG)Index * Length) / Sample);
+        memcpy(Probes + Index, Keys + Offset, Block * sizeof(ULONG));
+    }
+    if (!Context->KeysSubset || Order == TuneBestGraphOrderSorted) {
+        for (Index = 1; Index < Sample; Index++) {
+            if (Probes[Index] < Probes[Index - 1]) {
+                qsort(Probes, Sample, sizeof(*Probes), GraphTuneCompareKeys);
+                break;
+            }
+        }
+    }
+    for (Index = Sample; Index < Ordered; Index++) {
+        Probes[Index] = Probes[Index - Sample];
+    }
+
+    Random = Count - Ordered;
+    if (Random) {
+        Rng.Seed = Context->RngSeed;
+        RngPhilox43210Init(&Rng.Philox43210);
+        Result = RngPhilox43210GenerateRandomBytes(
+            &Rng.Philox43210,
+            Random * sizeof(ULONG),
+            (PBYTE)(Probes + Ordered)
+        );
+        if (FAILED(Result)) {
+            return Result;
+        }
+        for (Index = Ordered; Index < Count; Index++) {
+            Probes[Index] = Keys[PhFastRange32(Probes[Index], Length)];
+        }
+    }
+
+    return S_OK;
+}
+
+#ifndef PH_GRAPH_TUNE_SELECTION_ONLY
+
+#include "ChmOnline01RawDogEmit.h"
+
+typedef struct _GRAPH_TUNE_FINALIST {
+    PULONG Seeds;
+    PVOID Assigned;
+} GRAPH_TUNE_FINALIST, *PGRAPH_TUNE_FINALIST;
+
+static
+HRESULT
+GraphTuneProbe(
+    _In_ PPERFECT_HASH_TABLE Lookup,
+    _In_opt_ PBYTE Code,
+    _In_ ULONG Count,
+    _In_reads_(Count) PULONG Probes,
+    _Out_ PULONGLONG Checksum
+    )
+{
+    ULONG Index;
+    ULONG Value;
+    ULONGLONG Sum;
+    HRESULT Result;
+    PPERFECT_HASH_TABLE_INDEX LookupIndex;
+
+    Sum = 0;
+#ifdef PH_HAS_RAWDOG_JIT
+    if (Code) {
+        PPH_JIT_INDEX32_SCALAR_FUNCTION Scalar;
+
+        Scalar = (PPH_JIT_INDEX32_SCALAR_FUNCTION)Code;
+        for (Index = 0; Index < Count; Index++) {
+            Sum += Scalar(Probes[Index]);
+        }
+        *Checksum = Sum;
+        return S_OK;
+    }
+#else
+    UNREFERENCED_PARAMETER(Code);
+#endif
+
+    LookupIndex = Lookup->Vtbl->Index;
+    for (Index = 0; Index < Count; Index++) {
+        Result = LookupIndex(Lookup, Probes[Index], &Value);
+        if (FAILED(Result)) {
+            //
+            // A trace may contain nonmembers with a coincident hash pair.
+            //
+
+            if (!Lookup->Context->KeysSubset || Result != E_FAIL) {
+                return Result;
+            }
+            Value = 0;
+        }
+        Sum += Value;
+    }
+    *Checksum = Sum;
+    return S_OK;
+}
+
+static
+HRESULT
+GraphTuneFinalists(
+    _In_ PGRAPH Primary,
+    _In_ ULONG Count,
+    _In_reads_(Count) PGRAPH_TUNE_FINALIST Finalists,
+    _Out_ PULONG WinnerIndex,
+    _Out_ DOUBLE *Speedup
+    )
+{
+    ULONG Round;
+    ULONG Slot;
+    ULONG Index;
+    PGRAPH_TUNE_SELECT_WINNER SelectWinner;
+    ULONG ProbeCount;
+    ULONG Element;
+    SIZE_T Bytes;
+    HRESULT Result;
+    BOOLEAN LargePages;
+    PALLOCATOR Allocator;
+    PRTL Rtl;
+    PULONG Probes;
+    LARGE_INTEGER Start;
+    LARGE_INTEGER End;
+    ULONGLONG Checksum;
+    ULONGLONG Previous[MAX_BEST_GRAPH_SHORTLIST + 1];
+    LONGLONG Ticks[MAX_BEST_GRAPH_SHORTLIST + 1][4];
+    PBYTE Code[MAX_BEST_GRAPH_SHORTLIST + 1] = { 0 };
+    PPERFECT_HASH_TABLE Table;
+    TABLE_INFO_ON_DISK Info;
+    PERFECT_HASH_TABLE Lookup = { 0 };
+#ifdef PH_HAS_RAWDOG_JIT
+    RAWDOG_EMIT_SPEC Spec;
+    BOOLEAN UseRawDog;
+#endif
+
+    if (Count < 2 || Count > ARRAYSIZE(Ticks)) {
+        return E_INVALIDARG;
+    }
+
+    //
+    // The live table is still under construction. Give the existing
+    // dispatch a private view of the seeds and a page-aligned buffer.
+    // Match the RawDog Assigned16 padding contract for the final load.
+    //
+
+    Table = Primary->Context->Table;
+    Rtl = Table->Rtl;
+    Allocator = Table->Allocator;
+    Info = *Table->TableInfoOnDisk;
+    Lookup.Vtbl = Table->Vtbl;
+    Lookup.Context = Primary->Context;
+    Lookup.State = Table->State;
+    Lookup.HashFunctionId = Table->HashFunctionId;
+    Lookup.MaskFunctionId = Table->MaskFunctionId;
+    Lookup.HashMask = Table->HashMask;  // Also Bank2Elements in FastRange.
+    Lookup.IndexMask = Table->IndexMask;
+    Lookup.Bank1Elements = Table->Bank1Elements;
+    Lookup.TableInfoOnDisk = &Info;
+    Bytes = (SIZE_T)Info.NumberOfTableElements.QuadPart *
+            Info.AssignedElementSizeInBytes;
+    LargePages = Table->TableCreateFlags.TryLargePagesForTableData != FALSE;
+    Lookup.TableDataBaseAddress = Rtl->Vtbl->TryLargePageVirtualAlloc(
+        Rtl,
+        NULL,
+        LargePages ? ROUND_TO_LARGE_PAGES(Bytes + sizeof(ULONG)) :
+                     Bytes + sizeof(ULONG),
+        MEM_RESERVE | MEM_COMMIT,
+        PAGE_READWRITE,
+        &LargePages
+    );
+    if (!Lookup.TableDataBaseAddress) {
+        return E_OUTOFMEMORY;
+    }
+    ProbeCount = max(65536u, min(Primary->NumberOfKeys, 262144u));
+    Probes = Allocator->Vtbl->Calloc(Allocator, ProbeCount, sizeof(ULONG));
+    if (!Probes) {
+        Result = E_OUTOFMEMORY;
+        goto Cleanup;
+    }
+
+    Result = GraphTunePrepareProbes(Primary, ProbeCount, Probes);
+    if (FAILED(Result)) {
+        goto Cleanup;
+    }
+
+    //
+    // Emit once per finalist using the online scalar ABI. Fall back to
+    // the installed table dispatch for the whole field if JIT is absent
+    // or unavailable. Never compare two different lookup backends.
+    //
+
+#ifdef PH_HAS_RAWDOG_JIT
+    UseRawDog = Info.KeySizeInBytes == sizeof(ULONG);
+    for (Index = 0; UseRawDog && Index < Count; Index++) {
+        CopyMemory(&Info.FirstSeed,
+                   Finalists[Index].Seeds,
+                   Info.NumberOfSeeds * sizeof(ULONG));
+        Result = RawDogBuildEmitSpecFromTable(
+            &Lookup,
+            (ULONGLONG)(ULONG_PTR)Lookup.TableDataBaseAddress,
+            &Spec
+        );
+        if (FAILED(Result) ||
+            FAILED(RawDogEmitScalarIndex32(&Spec, &Code[Index]))) {
+            UseRawDog = FALSE;
+        }
+    }
+#endif
+
+    for (Round = 0; Round < 4; Round++) {
+        for (Slot = 0; Slot < Count; Slot++) {
+            PBYTE Kernel;
+            PULONG Assigned;
+
+            Index = (Round & 1) ? Count - 1 - Slot : Slot;
+            Kernel = NULL;
+#ifdef PH_HAS_RAWDOG_JIT
+            if (UseRawDog) {
+                Kernel = Code[Index];
+            }
+#endif
+            CopyMemory(&Info.FirstSeed,
+                       Finalists[Index].Seeds,
+                       Info.NumberOfSeeds * sizeof(ULONG));
+            Assigned = (PULONG)Finalists[Index].Assigned;
+            if (Lookup.State.UsingAssigned16 && !IsUsingAssigned16(Primary)) {
+                for (Element = 0; Element < Info.NumberOfTableElements.LowPart;
+                     Element++) {
+                    Lookup.Assigned16[Element] = (USHORT)Assigned[Element];
+                }
+            } else {
+                CopyMemory(Lookup.TableDataBaseAddress, Assigned, Bytes);
+            }
+
+            Result = GraphTuneProbe(&Lookup, Kernel, 16384, Probes, &Checksum);
+            if (FAILED(Result)) {
+                goto Cleanup;
+            }
+            QueryPerformanceCounter(&Start);
+            Result = GraphTuneProbe(&Lookup, Kernel, ProbeCount, Probes,
+                                    &Checksum);
+            QueryPerformanceCounter(&End);
+            if (FAILED(Result)) {
+                goto Cleanup;
+            }
+            Ticks[Index][Round] = End.QuadPart - Start.QuadPart;
+
+            //
+            // Nonmember indices in subset traces can differ by finalist.
+            // Member-only streams must also match the primary checksum.
+            //
+
+            if ((Round && Previous[Index] != Checksum) ||
+                (Index && !Primary->Context->KeysSubset &&
+                 Previous[0] != Checksum)) {
+                Result = PH_E_INVARIANT_CHECK_FAILED;
+                goto Cleanup;
+            }
+            Previous[Index] = Checksum;
+        }
+    }
+
+    //
+    // Tests can select a specific challenger on a private context. Keep
+    // replay, lookup, checksums and final materialization on the real path.
+    //
+
+    SelectWinner = Primary->Context->SelectTuneWinner;
+    if (!SelectWinner) {
+        SelectWinner = GraphTuneSelectWinner;
+    }
+    *WinnerIndex = SelectWinner(Count, Ticks, Speedup);
+    Result = S_OK;
+
+Cleanup:
+    for (Index = 0; Index < Count; Index++) {
+        if (Code[Index]) {
+            VirtualFree(Code[Index], 0, MEM_RELEASE);
+        }
+    }
+    if (Probes) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&Probes));
+    }
+    VirtualFree(Lookup.TableDataBaseAddress, 0, MEM_RELEASE);
+    return Result;
+}
+
+#endif // PH_GRAPH_TUNE_SELECTION_ONLY
+
+// vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

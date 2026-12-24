@@ -2553,6 +2553,12 @@ extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE_FOR_KEYS_SUBSET
     GraphCalculateAssignedMemoryCoverageForKeysSubset;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved16;
+HRESULT
+GraphTuneBestGraph(
+    _Inout_ PGRAPH *WinnerPointer,
+    _In_ ULONG NumberOfGraphs,
+    _In_reads_(NumberOfGraphs) PGRAPH *Graphs
+    );
 VOID
 GraphCompleteEndpointPageCoverage(
     _Inout_ PGRAPH Graph

@@ -53,6 +53,7 @@ set(Private_Header_Files
     "GraphImpl2.h"
     "GraphImpl3.h"
     "GraphKeyDelta.h"
+    "GraphTune.h"
     "GuardedList.h"
     "Math.h"
     "PerfectHashAllocator.h"

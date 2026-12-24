@@ -242,6 +242,20 @@ Routine Description:
     Context->BaselineFileTime.AsULongLong = 0;
     Context->BestGraphShadowGeometry = 0;
     Context->BestGraphShadowValueBits = 0;
+    ZeroArrayInline(Context->Shortlist);
+
+    //
+    // All slots minimize unsigned values except read concentration.
+    //
+
+    AllOnesInline((PVOID)Context->ShortlistThresholds,
+                  sizeof(Context->ShortlistThresholds));
+    Context->ShortlistThresholds[1] = 0;
+    Context->TuneFinalistCount = 0;
+    Context->TuneWinningSlot = 0;
+    Context->TuneWinningAttempt = 0;
+    Context->TuneElapsedMicroseconds = 0;
+    Context->TuneSpeedup = 1.0;
     Context->BestGraph = NULL;
     Context->SpareGraph = NULL;
     Context->SolvedContext = NULL;
@@ -1652,6 +1666,9 @@ Return Value:
     Context->State.SolveTimeoutExpired = FALSE;
     Context->State.HasBestCoverageTargetValue = FALSE;
     Context->State.BestCoverageTargetValueIsDouble = FALSE;
+    Context->BestGraphShortlistCount = 0;
+    Context->TuneBestGraphOrder = TuneBestGraphOrderAuto;
+    Context->TuneBestGraphDefaultCoverage = FALSE;
     Context->BestCoverageType = BestCoverageTypeNullId;
     Context->BestCoverageDtlbEntries = DEFAULT_BEST_COVERAGE_DTLB_ENTRIES;
     Context->BestCoverageAttempts = 0;

@@ -133,6 +133,19 @@ Table Create Flags:
 
         N.B. See also: --TargetNumberOfSolutions, --FixedAttempts.
 
+    --TuneBestGraph
+
+        Enable --FindBestGraph on Chm01 and time distinct finalists on
+        this CPU before saving the table. Incompatible with an explicit
+        --FirstGraphWins. The default primary rule is
+        LowestWindowedEndpointCacheLines. Without a search budget,
+        --TuneBestGraph uses --MaxAttempts=256. Its default minimum
+        key count is 1.
+
+        A challenger must win both pairs of trials and reduce median
+        lookup time by at least 1.5 percent. Timing can change the winner
+        between runs. A single finalist skips timing.
+
     --UseKeyDeltaPreFilter
 
         With --FindBestGraph on sorted 32-bit keys, use the most frequent
@@ -726,6 +739,23 @@ Table Create Parameters:
 
             HighestNumberOfPagesUsedByKeysSubset
             LowestNumberOfPagesUsedByKeysSubset
+
+    --TuneBestGraphOrder=Auto|Sorted|Random
+
+        Requires --TuneBestGraph. Probe the supplied --KeysSubset or
+        the input keys. Auto (default) uses the supplied subset order.
+        Otherwise Auto uses sorted probes for explicit windowed or
+        simulated TLB rules and random probes for HighestScore,
+        HighestRank, HighestEndpointReadConcentration or
+        LowestNumberOfEndpointUsedCacheLines. Other rules and an
+        unspecified primary use equal parts sorted and random probes.
+
+    --BestGraphShortlistCount=3|5
+
+        Requires --TuneBestGraph. The default three rules minimize
+        windowed cache lines, maximize endpoint read concentration and
+        minimize windowed pages. Five adds the fewest used endpoint
+        cache lines and the fewest simulated data TLB misses.
 
     --BestCoverageDtlbEntries=N
 

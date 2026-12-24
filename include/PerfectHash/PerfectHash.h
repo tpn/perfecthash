@@ -3232,7 +3232,17 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
         //
 
         ULONGLONG UseKeyDeltaPreFilter:1;
-        ULONGLONG Unused:15;
+
+        //
+        // Time the distinct finalists on this CPU before saving a Chm01
+        // table. TuneBestGraph implies FindBestGraph. Record an explicit
+        // FirstGraphWins request so the two options conflict in either
+        // order. A zero-initialized flags word still selects first-wins.
+        //
+
+        ULONGLONG TuneBestGraph:1;
+        ULONGLONG FirstGraphWins:1;
+        ULONGLONG Unused:13;
     };
 
     LONGLONG AsLongLong;
@@ -3270,6 +3280,12 @@ IsValidTableCreateFlags(
 {
 
     if (!ARGUMENT_PRESENT(TableCreateFlags)) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
+    }
+
+    if (TableCreateFlags->TuneBestGraph &&
+        (TableCreateFlags->FirstGraphWins ||
+         TableCreateFlags->UseOriginalSeededHashRoutines)) {
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 
@@ -4010,11 +4026,19 @@ IsValidPerfectHashCuRngId(
     ENTRY(FastRangeBank1Elements)                                    \
     ENTRY(FastRangeBank2Elements)                                    \
     ENTRY(FastRangeAsymmetryPreset)                                  \
-    LAST_ENTRY(BestCoverageDtlbEntries)
+    ENTRY(BestCoverageDtlbEntries)                                   \
+    ENTRY(TuneBestGraphOrder)                                        \
+    LAST_ENTRY(BestGraphShortlistCount)
 
 #define MIN_BEST_COVERAGE_DTLB_ENTRIES 16u
 #define DEFAULT_BEST_COVERAGE_DTLB_ENTRIES 64u
 #define MAX_BEST_COVERAGE_DTLB_ENTRIES 256u
+
+typedef enum _PERFECT_HASH_TUNE_BEST_GRAPH_ORDER {
+    TuneBestGraphOrderAuto = 0,
+    TuneBestGraphOrderSorted,
+    TuneBestGraphOrderRandom
+} PERFECT_HASH_TUNE_BEST_GRAPH_ORDER;
 
 typedef enum _PERFECT_HASH_FAST_RANGE_ASYMMETRY_PRESET {
     FastRangePresetNone,
@@ -4369,6 +4393,7 @@ typedef struct _PERFECT_HASH_TABLE_CREATE_PARAMETER {
         PERFECT_HASH_RNG_ID AsRngId;
         PERFECT_HASH_CU_RNG_ID AsCuRngId;
         PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID AsBestCoverageType;
+        PERFECT_HASH_TUNE_BEST_GRAPH_ORDER AsTuneBestGraphOrder;
         VALUE_ARRAY AsValueArray;
         KEYS_SUBSET AsKeysSubset;
         ULONG AsCuAttemptShard[2];  // Zero-based rank and shard count.
