@@ -350,6 +350,39 @@ GraphInitializeRoutines(
 
 }
 
+static
+HRESULT
+GraphValidateInputs(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Table->Context;
+
+    if (Table->TableCreateFlags.UseOriginalSeededHashRoutines &&
+        Table->GraphImpl != 1) {
+        return PH_E_INVALID_GRAPH_IMPL;
+    }
+
+    //
+    // Assigned-memory predicates can score a probe stream without
+    // endpoint coverage or tuning. Validate it before any worker uses
+    // it. Each probe can contribute two hits to the same ULONG counter.
+    //
+
+    if (Context && BestMemoryCoverageForKeysSubset(Context)) {
+        PKEYS_SUBSET Subset = Context->KeysSubset;
+
+        if (!Subset || !Subset->Values || !Subset->NumberOfValues ||
+            Subset->NumberOfValues > 0x7fffffffu ||
+            (Subset->ValueSizeInBytes &&
+             Subset->ValueSizeInBytes != sizeof(ULONG))) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
+        }
+    }
+
+    return S_OK;
+}
+
 GRAPH_INITIALIZE GraphInitialize;
 
 _Use_decl_annotations_
@@ -380,7 +413,6 @@ Return Value:
 --*/
 {
     HRESULT Result = S_OK;
-    PPERFECT_HASH_CONTEXT Context;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_TLS_CONTEXT TlsContext;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
@@ -401,36 +433,22 @@ Return Value:
 
     TlsContext = PerfectHashTlsEnsureContext();
     Table = TlsContext->Table;
-    TableCreateFlags.AsULongLong = TlsContext->TableCreateFlags.AsULongLong;
-    HashFunctionId = TlsContext->Table->HashFunctionId;
+    if (!Table) {
+        return E_UNEXPECTED;
+    }
 
     //
     // Reject incompatible input before Chm01 starts preparing files or
     // submits console work. SetInfo runs after those callbacks can start.
     //
 
-    Context = Table->Context;
-    if (TableCreateFlags.UseOriginalSeededHashRoutines &&
-        Table->GraphImpl != 1) {
-        return PH_E_INVALID_GRAPH_IMPL;
+    Result = GraphValidateInputs(Table);
+    if (FAILED(Result)) {
+        return Result;
     }
 
-    //
-    // Assigned-memory predicates can score a probe stream without
-    // endpoint coverage or tuning. Validate it before any worker uses
-    // it. Each probe can contribute two hits to the same ULONG counter.
-    //
-
-    if (Context && BestMemoryCoverageForKeysSubset(Context)) {
-        PKEYS_SUBSET Subset = Context->KeysSubset;
-
-        if (!Subset || !Subset->Values || !Subset->NumberOfValues ||
-            Subset->NumberOfValues > 0x7fffffffu ||
-            (Subset->ValueSizeInBytes &&
-             Subset->ValueSizeInBytes != sizeof(ULONG))) {
-            return PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
-        }
-    }
+    TableCreateFlags.AsULongLong = TlsContext->TableCreateFlags.AsULongLong;
+    HashFunctionId = Table->HashFunctionId;
 
     //
     // Create Rtl and Allocator components.
@@ -2261,6 +2279,19 @@ Return Value:
 
     if (!ARGUMENT_PRESENT(Info)) {
         return E_POINTER;
+    }
+
+    //
+    // Chm02 may reuse an existing pool or create only GPU graphs.
+    // Both paths bypass GraphInitialize for the new table.
+    //
+
+    if (Info->Context && Info->Context->Table) {
+        HRESULT Result = GraphValidateInputs(Info->Context->Table);
+
+        if (FAILED(Result)) {
+            return Result;
+        }
     }
 
     Graph->Info = Info;

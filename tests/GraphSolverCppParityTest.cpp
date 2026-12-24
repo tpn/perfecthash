@@ -221,7 +221,7 @@ InterfaceId(
 static
 HRESULT
 TryCreateGraph(
-    VOID
+    _In_opt_ PPERFECT_HASH_TABLE ActiveTable = &Table
     )
 {
     HRESULT Result;
@@ -242,7 +242,7 @@ TryCreateGraph(
 
     Tls = PerfectHashTlsGetOrSetContext(&Local);
     Saved = *Tls;
-    Tls->Table = &Table;
+    Tls->Table = ActiveTable;
     Tls->TableCreateFlags = Table.TableCreateFlags;
     Result = Factory->Vtbl->CreateInstance(
         Factory,
@@ -266,13 +266,17 @@ CheckOriginalHashMode(
     )
 {
     PrepareGraph(false);
+    if (TryCreateGraph(nullptr) != E_UNEXPECTED) {
+        return false;
+    }
     Table.TableCreateFlags.UseOriginalSeededHashRoutines = TRUE;
     Table.GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
     if (TryCreateGraph() != PH_E_INVALID_GRAPH_IMPL) {
         return false;
     }
     Table.GraphImpl = 2;
-    if (TryCreateGraph() != PH_E_INVALID_GRAPH_IMPL) {
+    if (TryCreateGraph() != PH_E_INVALID_GRAPH_IMPL ||
+        GraphSetInfo(&Graph, &Info) != PH_E_INVALID_GRAPH_IMPL) {
         return false;
     }
     Table.GraphImpl = 1;
@@ -308,6 +312,15 @@ CheckSubsetInput(
     Success = Success && TryCreateGraph() == Invalid;
     Subset.ValueSizeInBytes = sizeof(Probe);
     Success = Success && TryCreateGraph() == S_OK;
+
+    //
+    // A pooled graph accepts a valid request, then gets a new subset
+    // through SetInfo without repeating the factory call.
+    //
+
+    Success = Success && GraphSetInfo(&Graph, &Info) == S_OK;
+    Subset.Values = nullptr;
+    Success = Success && GraphSetInfo(&Graph, &Info) == Invalid;
     Context.State.BestMemoryCoverageForKeysSubset = FALSE;
     Context.KeysSubset = nullptr;
     return Success;
