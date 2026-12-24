@@ -52,9 +52,9 @@ With `--TuneBestGraphOrder=Auto`, timing follows `--KeysSubset` when supplied. W
 
 Use `--FindBestGraph --BestCoverageType=LowestGpuSectorsThenCacheLines` with `--KeysSubset` to minimize distinct 32-byte sectors across both endpoint reads. Ties favor fewer distinct 64-byte lines. An exact tie keeps the incumbent. The reported predicate value is the sector count. The existing sector-only predicate still ignores the line count.
 
-An ordered single-worker Chm02 search can rank the entire budget before peeling graphs. This path uses Philox, classic `MultiplyShiftRX`, 32-bit assignments, 31,016 keys, `--TableElements=131072`, the first 512 keys as the subset and `--FixedAttempts` from 2,048 through 8,192. It tests successive groups in score order, breaking exact ties by original attempt, until it finds a feasible graph or exhausts the budget.
+An ordered single-worker Chm02 search can rank the entire budget before peeling graphs. This path uses Philox, classic `MultiplyShiftRX`, 32-bit assignments (`--DoNotTryUseHash16Impl`), 31,016 keys, `--TableElements=131072`, the first 512 keys as the subset and `--FixedAttempts` from 2,048 through 8,192. It tests successive groups in score order, breaking exact ties by original attempt, until it finds a feasible graph or exhausts the budget.
 
-On this path `Attempts` counts scored draws. Only the winner goes through assignment and registration, so solution counts and progress records omit other feasible draws. Other configurations use the conventional search and compare solved graphs under the same rule.
+On this path `Attempts` counts scored draws. Only the winner goes through assignment and registration, so solution counts and progress records omit other feasible draws. The CSV fields `SolutionsFoundRatio` and `PredictedAttempts` are zero because the fraction of feasible draws is unknown. Other configurations use the conventional search and compare solved graphs under the same rule.
 
 ## Example commands
 

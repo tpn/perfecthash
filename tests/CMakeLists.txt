@@ -1942,6 +1942,7 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             NAME perfecthash.cuda.chm02.subset-refill
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_subset.py
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
+                $<BOOL:${PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS}>
         )
 
         add_test(

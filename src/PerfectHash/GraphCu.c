@@ -1496,6 +1496,7 @@ CanRankChm02Subset(
 static
 HRESULT
 SubmitChm02Candidates(
+    _In_ PGRAPH Graph,
     _Inout_ PPH_CU_DEVICE_CONTEXT Device,
     _In_ PPH_CU_RUNTIME_CONTEXT Runtime,
     _Inout_ PPH_CU_BATCH Batch,
@@ -1611,7 +1612,8 @@ SubmitChm02Candidates(
     Batch->Vertices = (PVOID)(Device->BatchScratch + ResultBytes);
 
     if (RankBudget) {
-        Result = Runtime->RankSubset(Batch,
+        Result = Runtime->RankSubset(Graph,
+                                     Batch,
                                      Device->Stream,
                                      RankBudget,
                                      Device->BatchResults,
@@ -1627,6 +1629,7 @@ SubmitChm02Candidates(
         if (Result != S_FALSE) {
             return Result;
         }
+        MAYBE_STOP_GRAPH_SOLVING(Graph);
     }
 
     Device->BatchWidth = Batch->Width;
@@ -1873,7 +1876,8 @@ PrepareChm02Candidates(
             break;
         }
 
-        Result = SubmitChm02Candidates(Device,
+        Result = SubmitChm02Candidates(Graph,
+                                       Device,
                                        Runtime,
                                        &Batch,
                                        RankBudget,
@@ -1931,6 +1935,7 @@ PrepareChm02Candidates(
         // mark. Unpeeled candidates are neither solutions nor failures.
         //
 
+        Runtime->RankedSubset = TRUE;
         PhPublishAttempt(Context, RankBudget);
         Graph->Attempt = Winner;
     }
@@ -2047,7 +2052,7 @@ Return Value:
         Runtime->Current = NULL;
         if (Runtime->Cursor == Runtime->Available) {
             Result = PrepareChm02Candidates(Graph);
-            if (FAILED(Result)) {
+            if (FAILED(Result) || Result == PH_S_GRAPH_SOLVING_STOPPED) {
                 return Result;
             }
             if (Result == S_FALSE) {

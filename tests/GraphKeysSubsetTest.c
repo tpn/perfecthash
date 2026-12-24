@@ -1214,6 +1214,30 @@ TestSubsetSectorTies(
         }
     }
 
+    //
+    // The 16-bit fallback also compares the secondary score. A worse
+    // line count with equal sectors is neither a win nor an exact tie.
+    //
+
+    if (!Status) {
+        Context.BestCoverageType =
+            BestCoverageTypeLowestGpuSectorsThenCacheLinesId;
+        Context.BestGraph = &Incumbent;
+        Context.EqualBestGraphCount = 0;
+        Incumbent.Flags.UsingAssigned16 = TRUE;
+        Candidate.Flags.UsingAssigned16 = TRUE;
+        Incumbent.Assigned16MemoryCoverage.NumberOfUsedGpuSectors = 4;
+        Incumbent.Assigned16MemoryCoverage.NumberOfUsedCacheLines = 3;
+        Candidate.Assigned16MemoryCoverage.NumberOfUsedGpuSectors = 4;
+        Candidate.Assigned16MemoryCoverage.NumberOfUsedCacheLines = 4;
+        Next = NULL;
+        Result = GraphRegisterSolved16(&Candidate, &Next);
+        if (Result != PH_S_CONTINUE_GRAPH_SOLVING ||
+            Context.BestGraph != &Incumbent || Context.EqualBestGraphCount) {
+            Status = 112;
+        }
+    }
+
     DeleteCriticalSection(&Context.BestGraphCriticalSection);
     CloseEvent(Context.NewBestGraphFoundEvent);
     return Status;

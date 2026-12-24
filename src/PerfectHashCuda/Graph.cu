@@ -3488,6 +3488,7 @@ HOST
 _Success_(return == S_OK)
 HRESULT
 GraphCuRankSubsetV1(
+    _In_ struct _GRAPH *Graph,
     _In_ PPH_CU_BATCH Batch,
     _In_ CU_STREAM Stream,
     _In_ ULONG Budget,
@@ -3505,7 +3506,8 @@ GraphCuRankSubsetV1(
     ULONG Width;
 
     if (!Batch || Batch->SizeOfStruct != sizeof(*Batch) ||
-        !Stream || !Winner || !Attempt || !Batch->Keys || !Batch->Results ||
+        !Graph || !Stream || !Winner || !Attempt ||
+        !Batch->Keys || !Batch->Results ||
         !Batch->Vertices || !Batch->Rows || !Batch->Width ||
         Batch->Width > PH_CU_MAX_CANDIDATES || Batch->Rows > Batch->Width ||
         Batch->NumberOfKeys != 31016 || Batch->NumberOfVertices != 131072 ||
@@ -3552,6 +3554,9 @@ GraphCuRankSubsetV1(
     Width = min(Batch->Width, Budget / 100);
     Packet = *Batch;
     for (Base = 0; Base < Budget; Base += Width) {
+        if (!Graph->Vtbl->ShouldWeContinueTryingToSolve(Graph)) {
+            return PH_S_GRAPH_SOLVING_STOPPED;
+        }
         Packet.Width = min(Width, Budget - Base);
         Packet.Rows = min(Packet.Width, Batch->Rows);
         for (Index = 0; Index < Packet.Width; Index++) {

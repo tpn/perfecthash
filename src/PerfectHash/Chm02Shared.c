@@ -2073,6 +2073,7 @@ ResetChm02Batch(
     Runtime->Available = 0;
     Runtime->Current = NULL;
     Runtime->DeviceCount = 0;
+    Runtime->RankedSubset = FALSE;
     Runtime->Ordered = (BOOLEAN)(
         Context->CuConcurrency == Context->MaximumConcurrency &&
         Context->RngId == PerfectHashRngPhilox43210Id &&

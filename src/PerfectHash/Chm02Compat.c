@@ -761,17 +761,27 @@ Return Value:
         ((DOUBLE)1e6)
     );
 
-    Table->SolutionsFoundRatio = (DOUBLE)(
-        ((DOUBLE)Context->FinishedCount) /
-        ((DOUBLE)Context->Attempts)
-    );
+    if (Context->CuRuntimeContext->RankedSubset) {
+        //
+        // Registration of just the winner cannot estimate the probability
+        // that a random draw is solvable. Leave both estimates unavailable.
+        //
 
-    Result = CalculatePredictedAttempts(Table->SolutionsFoundRatio,
-                                        &Table->PredictedAttempts);
-    if (FAILED(Result)) {
-        PH_ERROR(CreatePerfectHashTableImplChm02_CalculatePredictedAttempts,
-                 Result);
-        goto Error;
+        Table->SolutionsFoundRatio = 0.0;
+        Table->PredictedAttempts = 0;
+    } else {
+        Table->SolutionsFoundRatio = (DOUBLE)(
+            ((DOUBLE)Context->FinishedCount) /
+            ((DOUBLE)Context->Attempts)
+        );
+
+        Result = CalculatePredictedAttempts(Table->SolutionsFoundRatio,
+                                            &Table->PredictedAttempts);
+        if (FAILED(Result)) {
+            PH_ERROR(CreatePerfectHashTableImplChm02_CalculatePredictedAttempts,
+                     Result);
+            goto Error;
+        }
     }
 
     //

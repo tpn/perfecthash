@@ -4,6 +4,7 @@
 """Check the exact Chm02 sector and line objective against ordered replay."""
 
 import csv
+import ctypes
 import os
 import struct
 import subprocess
@@ -12,19 +13,33 @@ import tempfile
 from pathlib import Path
 
 
-def solve(root, name, budget, *flags, start=0, unsolved=False):
+def cooperative_launch():
+    driver = (ctypes.WinDLL("nvcuda.dll") if os.name == "nt" else
+              ctypes.CDLL("libcuda.so.1"))
+    device = ctypes.c_int()
+    supported = ctypes.c_int()
+    # CU_DEVICE_ATTRIBUTE_COOPERATIVE_LAUNCH for the first visible device.
+    if (driver.cuInit(0) or driver.cuDeviceGet(ctypes.byref(device), 0) or
+            driver.cuDeviceGetAttribute(ctypes.byref(supported), 95, device)):
+        raise RuntimeError("Unable to check cooperative launch support")
+    return bool(supported.value)
+
+
+def solve(root, name, budget, *flags, start=0, unsolved=False, save=False):
     output = root / name
     output.mkdir()
     keys = root / "World.keys"
     subset = struct.unpack_from("<512I", keys.read_bytes(), start * 4)
     command = [
         sys.argv[1], keys, output, "Chm02", "MultiplyShiftRX", "And", "1",
-        "--CuConcurrency=1", "--TableElements=131072", "--NoFileIo",
+        "--CuConcurrency=1", "--TableElements=131072",
         "--DoNotTryUseHash16Impl", "--FindBestGraph", "--Rng=Philox43210",
         "--RngSeed=50903", "--CuRngSeed=50903", f"--FixedAttempts={budget}",
         "--BestCoverageType=LowestGpuSectorsThenCacheLines",
         "--KeysSubset=" + ",".join(map(str, subset)), *flags,
     ]
+    if not save:
+        command.append("--NoFileIo")
     env = os.environ.copy()
     for key in list(env):
         if key in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH") or key.startswith(
@@ -38,6 +53,8 @@ def solve(root, name, budget, *flags, start=0, unsolved=False):
     with report.open(newline="") as stream:
         row, = csv.DictReader(stream)
     expected = "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION" if unsolved else "S_OK"
+    if unsolved and sys.argv[3] == "0":
+        expected = "Unknown"
     if row["TableCreateResult"] != expected:
         raise AssertionError((name, row["TableCreateResult"]))
     return row
@@ -63,12 +80,20 @@ with tempfile.TemporaryDirectory() as directory:
     expected = (2048, 1479, 923, 890, 1295368949, 1360251397, 4623)
     if winner(ranked) != expected or winner(ordered) != expected:
         raise AssertionError((winner(ranked), winner(ordered)))
-    if int(ranked["NumberOfSolutionsFound"]) != 1:
-        raise AssertionError("Expected just the selected graph to be registered")
+    if cooperative_launch():
+        if int(ranked["NumberOfSolutionsFound"]) != 1:
+            raise AssertionError("Expected just the selected graph to be registered")
+        if float(ranked["SolutionsFoundRatio"]) or int(ranked["PredictedAttempts"]):
+            raise AssertionError("Cannot estimate feasibility from one winner")
+    elif int(ranked["NumberOfSolutionsFound"]) != 183:
+        raise AssertionError("Expected ordered fallback without cooperative launch")
     if int(ordered["NumberOfSolutionsFound"]) != 183:
         raise AssertionError("Expected all solutions in the ordered search")
 
-    upper = solve(root, "upper", 8192)
+    upper = solve(root, "upper", 8192, save=True)
+    table, = (root / "upper").rglob("*.pht1")
+    if table.stat().st_size != 131072 * 4:
+        raise AssertionError("Unexpected assignment size")
     if winner(upper)[:4] != (8192, 4870, 770, 690):
         raise AssertionError(winner(upper))
 
