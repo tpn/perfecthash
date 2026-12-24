@@ -37,6 +37,8 @@ GRAPH_ASSIGN GraphAssign2;
 GRAPH_ASSIGN GraphAssign3;
 GRAPH_IS_ACYCLIC GraphIsAcyclic;
 GRAPH_IS_ACYCLIC GraphIsAcyclic3;
+GRAPH_IS_ACYCLIC GraphPeelWithCycles3;
+GRAPH_ASSIGN GraphAssignWithCycles3;
 
 #if defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)
 #if !defined(PH_MAC)
@@ -752,9 +754,9 @@ GraphSolve(
 
 Routine Description:
 
-    Add all keys to the hypergraph using the unique seeds to hash each key into
-    two vertex values, connected by a "hyper-edge".  Determine if the graph is
-    acyclic, if it is, we've "solved" the graph.  If not, we haven't.
+    Hash each key to a pair of vertices and peel degree-one edges. A
+    complete peel solves the graph. On late Classic Chm01 attempts the
+    32-bit solver can also assign a residual of compatible cycles.
 
 Arguments:
 
@@ -900,7 +902,7 @@ Return Value:
     }
 
     //
-    // We created an acyclic graph.
+    // The graph has an assignment, possibly with a solved cycle core.
     //
 
     //
@@ -3574,9 +3576,8 @@ ResetBuffers:
     }
 
     if (Graph->Impl == 3 && !IsCuGraph(Graph)) {
-        // Order[] is zeroed once per allocation and rewritten across all
-        // [0, NumberOfKeys) slots on every acyclic solve (cyclic attempts never
-        // read Order[]).
+        // Both tree and cycle solutions overwrite the full order. Failed
+        // attempts can leave scratch in the unused prefix.
         if (Graph->Flags.OrderDirty != FALSE) {
             ZERO_ARRAY(Order);
             Graph->Flags.OrderDirty = FALSE;
@@ -3605,6 +3606,31 @@ ResetBuffers:
     }
 
     if (!IsUsingAssigned16(Graph)) {
+        //
+        // Dispatch at reset so the first seven draws keep the original
+        // insertion, peel, rejection and assignment paths. Ranked searches
+        // must agree with the Chm02 tree oracle on every draw. Only rescue
+        // first-winner tables that will go through full verification.
+        //
+
+        if (Graph->Impl == 3 &&
+            Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
+            BOOLEAN Rescue = (
+                Graph->Attempt >= 8 &&
+                FirstSolvedGraphWins(Context) &&
+                Graph->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+                !TableCreateFlags.UseBipartiteGraph &&
+                !TableCreateFlags.UseFastRange &&
+                !SkipGraphVerification(Graph) &&
+                Graph->PeeledVertices != NULL
+            );
+
+            Graph->Vtbl->IsAcyclic = Rescue ? GraphPeelWithCycles3 :
+                                              GraphIsAcyclic3;
+            Graph->Vtbl->Assign = Rescue ? GraphAssignWithCycles3 :
+                                           GraphAssign3;
+        }
+
         Graph->OrderIndex = (LONG)Graph->NumberOfKeys;
         ASSERT(Graph->OrderIndex > 0);
     } else {
