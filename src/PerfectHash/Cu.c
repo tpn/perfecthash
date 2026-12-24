@@ -249,8 +249,8 @@ VerifyMemoryCoverage16Invariants(
     );
 
 //
-// Evaluate the floating-point terms in the same C build and in the same
-// set order as Graph.c. A parallel reduction can change exact ties.
+// Evaluate the floating-point terms in the same set order as the CPU path
+// in GraphCoverage.cpp. A parallel reduction can change exact ties.
 //
 
 static

@@ -112,6 +112,7 @@
     <ClInclude Include="GraphImpl1.h" />
     <ClInclude Include="GraphImpl2.h" />
     <ClInclude Include="GraphImpl3.h" />
+    <ClInclude Include="GraphSolver.hpp" />
     <ClInclude Include="GraphKeyDelta.h" />
     <ClInclude Include="GraphTune.h" />
     <ClInclude Include="Math.h" />
@@ -229,7 +230,14 @@
     <ClCompile Include="Component.c" />
     <ClCompile Include="Cu.c" />
     <ClCompile Include="GraphImpl2.c" />
-    <ClCompile Include="GraphImpl3.c" />
+    <ClCompile Include="GraphImpl3.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsCpp</CompileAs>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ExceptionHandling>false</ExceptionHandling>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <AdditionalOptions>/Zc:threadSafeInit- %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
     <ClCompile Include="Math.c" />
     <ClCompile Include="PerfectHashCu.c" />
     <ClCompile Include="dllmain.c" />
@@ -238,6 +246,14 @@
     <ClCompile Include="Downsize64Sve2.c" />
     <ClCompile Include="ExtractArg.c" />
     <ClCompile Include="Graph.c" />
+    <ClCompile Include="GraphCoverage.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsCpp</CompileAs>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ExceptionHandling>false</ExceptionHandling>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <AdditionalOptions>/Zc:threadSafeInit- %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
     <ClCompile Include="GraphNeon.c" />
     <ClCompile Include="GraphImpl1.c" />
     <ClCompile Include="GuardedList.c" />

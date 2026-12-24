@@ -18,7 +18,8 @@ Responsibilities:
 - Provide API surface for contexts, tables, and error handling.
 
 Key submodules (representative files):
-- Graph solving and CHM variants: `Graph.c`, `GraphImpl*.c`, `Chm01.c`,
+- Graph solving and CHM variants: `Graph.c`, `GraphCoverage.cpp`,
+  `GraphImpl1.c`, `GraphImpl2.c`, `GraphImpl3.cpp`, `Chm01.c`,
   `Chm02Shared.c`.
 - Table lifecycle: `PerfectHashTable*.c` (create, load, hash, lookup, compile).
 - Key handling: `PerfectHashKeys*.c`.

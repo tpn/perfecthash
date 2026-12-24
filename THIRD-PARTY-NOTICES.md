@@ -68,7 +68,7 @@ git grep -l 'SPDX-License-Identifier:[ ]*Apache-2.0'
   Copyright (c) 2022 Barak Shoshany. [MIT](#mit-license).
 - [NetBSD nbperf](https://github.com/NetBSD/src/tree/trunk/usr.bin/nbperf)
   inspired `src/PerfectHash/GraphImpl2.c` and contributed to
-  `src/PerfectHash/GraphImpl3.c`. Both preserve the
+  `src/PerfectHash/GraphImpl3.cpp`. Both preserve the
   [two-clause BSD notice](#netbsd) crediting Joerg Sonnenberger.
 - `src/PerfectHash/Graph.c` adapts the 53-bit fraction calculation from
   Isaku Wada's `genrand_res53` in [mt19937ar.c](https://www.math.sci.hiroshima-u.ac.jp/m-mat/MT/MT2002/CODES/mt19937ar.c).

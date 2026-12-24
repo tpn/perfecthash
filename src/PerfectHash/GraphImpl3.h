@@ -1,6 +1,6 @@
 /*++
 
-Copyright (c) 2018-2023 Trent Nelson <trent@trent.me>
+Copyright (c) 2018-2026 Trent Nelson <trent@trent.me>
 
 Module Name:
 
@@ -8,51 +8,46 @@ Module Name:
 
 Abstract:
 
-    This is the private header file for the 3rd implementation of graph
-    functionality for the perfect hash library.
+    Private types and width-specific GRAPH members used by implementation 3.
 
 --*/
 
-#include "stdafx.h"
+#pragma once
 
-FORCEINLINE
-BOOLEAN
-IsVisitedVertex3(
-    _In_ PGRAPH Graph,
-    _In_ VERTEX Vertex
-    )
-{
-    return TestGraphBit(VisitedVerticesBitmap, Vertex);
-}
+namespace {
 
-FORCEINLINE
-VOID
-RegisterVertexVisit3(
-    _In_ PGRAPH Graph,
-    _In_ VERTEX Vertex
-    )
-{
-    SetGraphBit(VisitedVerticesBitmap, Vertex);
-}
+typedef struct _GRAPH_TRAITS_32 {
+    using Vertex = VERTEX;
+    using Edge = EDGE;
+    using State = VERTEX3;
+    using Pair = VERTEX_PAIR;
+    using OrderType = LONG;
 
-FORCEINLINE
-BOOLEAN
-IsVisitedVertex16(
-    _In_ PGRAPH Graph,
-    _In_ VERTEX16 Vertex
-    )
-{
-    return TestGraphBit(VisitedVerticesBitmap, Vertex);
-}
+    static constexpr bool SupportsPacked = true;
+    static constexpr auto Pairs = &GRAPH::VertexPairs;
+    static constexpr auto Vertices = &GRAPH::Vertices3;
+    static constexpr auto Order = &GRAPH::Order;
+    static constexpr auto OrderIndex = &GRAPH::OrderIndex;
+    static constexpr auto Peeled = &GRAPH::PeeledVertices;
+    static constexpr auto Assigned = &GRAPH::Assigned;
+} GRAPH_TRAITS_32;
 
-FORCEINLINE
-VOID
-RegisterVertex16Visit(
-    _In_ PGRAPH Graph,
-    _In_ VERTEX16 Vertex
-    )
-{
-    SetGraphBit(VisitedVerticesBitmap, Vertex);
+typedef struct _GRAPH_TRAITS_16 {
+    using Vertex = VERTEX16;
+    using Edge = EDGE16;
+    using State = VERTEX163;
+    using Pair = VERTEX16_PAIR;
+    using OrderType = SHORT;
+
+    static constexpr bool SupportsPacked = false;
+    static constexpr auto Pairs = &GRAPH::Vertex16Pairs;
+    static constexpr auto Vertices = &GRAPH::Vertices163;
+    static constexpr auto Order = &GRAPH::Order16;
+    static constexpr auto OrderIndex = &GRAPH::Order16Index;
+    static constexpr auto Peeled = &GRAPH::PeeledVertices16;
+    static constexpr auto Assigned = &GRAPH::Assigned16;
+} GRAPH_TRAITS_16;
+
 }
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

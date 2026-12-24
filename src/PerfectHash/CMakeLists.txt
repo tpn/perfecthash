@@ -52,6 +52,7 @@ set(Private_Header_Files
     "GraphImpl.h"
     "GraphImpl2.h"
     "GraphImpl3.h"
+    "GraphSolver.hpp"
     "GraphKeyDelta.h"
     "GraphTune.h"
     "GuardedList.h"
@@ -215,10 +216,11 @@ set(Source_Files
     "Downsize128.c"
     "Downsize64Sve2.c"
     "Graph.c"
+    "GraphCoverage.cpp"
     "GraphNeon.c"
     "GraphImpl1.c"
     "GraphImpl2.c"
-    "GraphImpl3.c"
+    "GraphImpl3.cpp"
     "GuardedList.c"
     "Math.c"
     "PerfectHashAllocator.c"
@@ -2887,15 +2889,20 @@ if(WIN32)
     list(APPEND LLVM_SOURCE_FILES "PerfectHashLLVM.def")
 endif()
 
-set_source_files_properties(
+set(PH_FREESTANDING_CPP_SOURCES
+    "GraphCoverage.cpp"
+    "GraphImpl3.cpp"
     "PilotMphf.cpp"
+)
+set_source_files_properties(
+    ${PH_FREESTANDING_CPP_SOURCES}
     PROPERTIES
     COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-fno-exceptions;-fno-rtti>$<$<CXX_COMPILER_ID:MSVC>:/EHs-c-;/GR-;/Zc:threadSafeInit->"
 )
 if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     # clang-cl rejects bare GNU flags under /WX.  Its /GR- still leaves
     # __cpp_rtti enabled, so pass -fno-rtti through the driver.
-    set_property(SOURCE "PilotMphf.cpp" PROPERTY COMPILE_OPTIONS
+    set_property(SOURCE ${PH_FREESTANDING_CPP_SOURCES} PROPERTY COMPILE_OPTIONS
         /EHs-c- /clang:-fno-rtti /Zc:threadSafeInit-)
 endif()
 
@@ -3524,16 +3531,15 @@ perfecthash_apply_common_settings(${online_core_target})
 perfecthash_apply_common_settings(${online_core_static_target})
 
 if(MSVC)
-    # Only PilotMphf.cpp uses C++ in these Windows targets.  Keep the
-    # common /TC option on C sources to avoid conflicting with /TP.
-    foreach(ph_pilot_target IN ITEMS
+    # Restrict the common /TC option to C sources to avoid conflicts with /TP.
+    foreach(ph_solver_target IN ITEMS
             ${target} ${online_target} ${online_static_target}
             ${online_core_target} ${online_core_static_target})
-        get_target_property(ph_pilot_options ${ph_pilot_target} COMPILE_OPTIONS)
-        list(TRANSFORM ph_pilot_options REPLACE
+        get_target_property(ph_solver_options ${ph_solver_target} COMPILE_OPTIONS)
+        list(TRANSFORM ph_solver_options REPLACE
             "^/TC$" "$<$<COMPILE_LANGUAGE:C>:/TC>")
-        set_property(TARGET ${ph_pilot_target} PROPERTY COMPILE_OPTIONS
-            "${ph_pilot_options}")
+        set_property(TARGET ${ph_solver_target} PROPERTY COMPILE_OPTIONS
+            "${ph_solver_options}")
     endforeach()
 endif()
 
