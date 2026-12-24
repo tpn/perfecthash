@@ -360,7 +360,8 @@
       else if (bipartite) phFlags.push("--bipartite");
       if (is64) phFlags.push("--key-size-bytes 8");
       if (lifecycle === "persistent-mmap") phFlags.push("--binary-only");
-      pythonCli = `ph create ${paths} ${phFlags.join(" ")}`;
+      pythonCli = `ph create ${paths} ${phFlags.join(" ")}\n` +
+        "# Uses the layout's first-winner default. Use the native C CLI for an explicit limit or ranked search.";
     }
     if (dictionaryExport) {
       return {

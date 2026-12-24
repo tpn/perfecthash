@@ -1282,7 +1282,11 @@ def _build_snippets(
             ph_flags.append("--key-size-bytes 8")
         if lifecycle == "persistent-mmap":
             ph_flags.append("--binary-only")
-        python_cli = f"ph create {paths} {' '.join(ph_flags)}"
+        python_cli = (
+            f"ph create {paths} {' '.join(ph_flags)}\n"
+            "# Uses the layout's first-winner default. Use the native C CLI "
+            "for an explicit limit or ranked search."
+        )
 
     if dictionary_export:
         return AdvisorSnippets(

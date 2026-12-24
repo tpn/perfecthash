@@ -66,9 +66,10 @@ export function createCommand(form) {
   );
   const text = bulk ? extra?.includes("--TextKeys") : /\.txt$/i.test(form.keys);
   const width = text && form.width === "infer" ? "auto" : form.width;
-  const mayUseNative64 = width === "64" || width === "infer" || (text && width === "auto");
+  const mayUseNative64 = width === "64" || width === "infer" || (text && width === "auto") ||
+    extra?.some((arg) => /^--(?:KeySizeInBytes=8|TryInferKeySizeFromKeysFilename)$/i.test(arg));
   const defaultHash = mayUseNative64 ? "MultiplyShiftRX" : "XorShiftMultiplyRX";
-  const canSkipVerification = !text && (width === "auto" || width === "32");
+  const canSkipVerification = !text && !mayUseNative64 && (width === "auto" || width === "32");
   // The POSIX parser searches for a separator after the first character.
   const pathArg = (value, placeholder, directory) => {
     if (!value) return placeholder;
@@ -117,8 +118,9 @@ export function createCommand(form) {
   // A valid FastRange count must exceed the number of keys. At most
   // 65536 vertices therefore implies 16-bit assignments by default.
   const elements = Number(form.tableElements);
-  const force32 = extra?.some((arg) => /^--(?:DoNotTryUseHash16Impl|GraphImpl=[12])$/i.test(arg));
-  const alignment = elements <= 65536 && !force32 ? 64 : 32;
+  // Let the CLI decide the assignment width for expert subset searches.
+  const mayUse32 = extra?.some((arg) => /^--(?:DoNotTryUseHash16Impl$|KeysSubset=)/i.test(arg));
+  const alignment = elements <= 65536 && !mayUse32 ? 64 : 32;
   let error = "";
   if (!form.keys.trim() || !form.output.trim()) {
     error = "Enter a keys path and an output directory.";

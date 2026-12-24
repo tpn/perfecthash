@@ -100,6 +100,8 @@ describe("PerfectHash UI", () => {
     const form = { ...defaults, keys: "sample.keys" };
     expect(createCommand(form).args[3]).toBe("XorShiftMultiplyRX");
     for (const input of [{ width: "64" }, { width: "infer" }, { keys: "keys.txt" },
+                         { extra: "--KeySizeInBytes=8 --DisableImplicitKeyDownsizing" },
+                         { keys: "sample64.keys", extra: "--TryInferKeySizeFromKeysFilename" },
                          { mode: "bulk", extra: "--TextKeys" }]) {
       expect(createCommand({ ...form, ...input }).args[3]).toBe("MultiplyShiftRX");
       expect(createCommand({ ...form, ...input, hash: "MultiplyShiftR" }).args[3]).toBe("MultiplyShiftR");
@@ -124,6 +126,10 @@ describe("PerfectHash UI", () => {
     expect(createCommand(partialLine).error).toMatch(/multiple of 64/);
     expect(createCommand({ ...partialLine, extra: "--DoNotTryUseHash16Impl" }).error).toBe("");
     expect(createCommand({ ...fast, tableElements: "131104" }).error).toBe("");
+    const subset = "--FindBestGraph --BestCoverageType=LowestNumberOfCacheLinesUsedByKeysSubset " +
+      "--KeysSubset=1,2 --FixedAttempts=32";
+    expect(createCommand({ ...partialLine, maxSolveAttempts: "", extra: subset }).error).toBe("");
+    expect(createCommand({ ...partialLine, extra: "--GraphImpl=1" }).error).toMatch(/multiple of 64/);
   });
 
   it("routes to the create page by default", () => {

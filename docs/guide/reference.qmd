@@ -41,8 +41,9 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 
 ### Fixed sizing and solve limits
 
-Both N and V accept integers from 1 through 4,294,967,295. With K keys,
-the CLI chooses the dimensions once. Use `--TableElements` to specify V.
+The attempt limit `--MaxSolveAttempts=<N>` and vertex count
+`--TableElements=<V>` each accept integers from 1 through 4,294,967,295.
+The CLI chooses the dimensions once. For K keys, the layout constrains V.
 
 - Power-of-two layouts need a power of two at least twice the larger of K and 8.
 - For symmetric FastRange, V must be even and greater than K. Each bank
@@ -56,8 +57,12 @@ graphs. Certain seed overrides also select 4,096 on classic graphs.
 See [USAGE.txt](https://github.com/tpn/perfecthash/blob/main/USAGE.txt)
 for the exact key-width and verification conditions. A first-winner
 search that exhausts its budget reports `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`.
-For ranked searches omit `--MaxSolveAttempts` and use `--FixedAttempts`
-or bounds with `--MinAttempts` and `--MaxAttempts`.
+Keep `--MaxSolveAttempts` separate from `--MinAttempts`, `--MaxAttempts`
+and `--FixedAttempts`. For a ranked Chm01 search, replace the first-winner
+limit with `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
+To limit improvements as well as attempts, replace `--FixedAttempts=128`
+with `--BestCoverageAttempts=8 --MaxAttempts=4096`. Ranked searches
+reject `--MinAttempts`.
 
 Explicit bank sizes and active presets enable FastRange and skew by default.
 Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA,

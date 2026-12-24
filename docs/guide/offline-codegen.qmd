@@ -37,10 +37,11 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 The solver keeps the same vertex count for every attempt. Set
 `--TableElements=<V>` for an explicit count. See the
 [layout constraints](reference.qmd#fixed-sizing-and-solve-limits).
-Use `--MaxSolveAttempts=128` for a bounded first-solution search. For
-`--FindBestGraph`, replace that option with `--FixedAttempts=128` or
-bounds via `--MinAttempts` and `--MaxAttempts`. If a search with `--Seeds`
-exhausts its budget, try `--UseBipartiteGraph` or relax the seed constraints.
+Use `--MaxSolveAttempts=128` for a bounded first-solution search. To
+rank Chm01 solutions by locality instead, replace that option with
+`--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
+If a search with `--Seeds` exhausts its budget, try
+`--UseBipartiteGraph` or relax the seed constraints.
 Check each CSV row for `TableCreateResult` equal to `S_OK`, even when
 Bulk Create exits successfully.
 

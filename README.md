@@ -679,9 +679,9 @@ The solver chooses the vertex count once. Use `--TableElements=<V>` to
 set it explicitly and `--MaxSolveAttempts=<N>` to bound a first-solution
 search. If the CSV reports `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`, try
 `XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX` at the same size.
-For a ranked search use `--FindBestGraph` with `--FixedAttempts=<N>`
-in place of the first-solution limit. See the [CLI reference](USAGE.txt)
-for layout constraints.
+For a ranked Chm01 search, replace the first-solution limit with
+`--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
+See the [CLI reference](USAGE.txt) for layout constraints.
 
 Example console output follows.
 ```

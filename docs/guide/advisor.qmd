@@ -16,11 +16,16 @@ format:
 ::: {.ph-landing}
 
 CHM recommendations keep the vertex count fixed for the entire search.
-First-winner commands stop at the first solution or `--MaxSolveAttempts=4096`.
-Ranked examples use `--MaxAttempts=4096` to cap the search even if the
-score stops improving. Check `TableCreateResult` for `S_OK` before using the
-output. Use a fresh directory for each full-source run. Check API return values before using
-a table or compiling it. The code fragments omit error handling.
+The **Native C CLI** tab uses `--MaxSolveAttempts=4096` for first-winner
+searches or `--MaxAttempts=4096` to bound ranked searches even when the
+score stops improving. The **Python CLI** command `ph create` uses the
+[layout default](reference.qmd#fixed-sizing-and-solve-limits), which can
+reach 4,294,967,295 attempts on classic graphs. Use the native command
+for an explicit limit or ranked search.
+
+Use a fresh directory for each full-source run. Check `TableCreateResult`
+for `S_OK` before using the output. The code fragments omit error handling.
+Check API return values before using a table or compiling it.
 
 Walk through the 9 multiple-choice questions below—starting with an upfront **Workload Fit & Mutability Check** that flags when another SOTA data structure beats PerfectHash—or pick one of the **12 Workload Presets** to select the right algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust **Distinct Keys** to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
 
