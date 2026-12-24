@@ -2275,18 +2275,15 @@ Return Value:
         Events[NumberOfEvents++] = InputHandle;
     }
 
+    //
+    // Keep the best graph event last so the 'v' key can toggle it without
+    // removing any of the solver or console handles from the wait.
+    //
+
+    BestGraphEvent = NumberOfEvents;
+    Events[BestGraphEvent] = Context->NewBestGraphFoundEvent;
     if (!TableCreateFlags.Quiet) {
-        BestGraphEvent = NumberOfEvents;
-        Events[NumberOfEvents++] = Context->NewBestGraphFoundEvent;
-    } else {
-
-        //
-        // A user can toggle verbose on and off via the 'v' key, so we always
-        // wire up the NewBestGraphFoundEvent to the third event handle.
-        //
-
-        BestGraphEvent = NumberOfEvents;
-        Events[NumberOfEvents] = Context->NewBestGraphFoundEvent;
+        NumberOfEvents++;
     }
 
     //
@@ -2489,16 +2486,15 @@ Return Value:
             // Toggle quiet mode on or off.
             //
 
-            if (NumberOfEvents == 3) {
-                NumberOfEvents = 2;
+            if (NumberOfEvents == BestGraphEvent + 1) {
+                NumberOfEvents = BestGraphEvent;
                 Context->Table->TableCreateFlags.Quiet = TRUE;
             } else {
-                ASSERT(NumberOfEvents == 2);
-                NumberOfEvents = 3;
+                ASSERT(NumberOfEvents == BestGraphEvent);
+                NumberOfEvents = BestGraphEvent + 1;
                 Context->Table->TableCreateFlags.Quiet = FALSE;
                 ASSERT(
-                    Events[NumberOfEvents-1] ==
-                    Context->NewBestGraphFoundEvent
+                    Events[BestGraphEvent] == Context->NewBestGraphFoundEvent
                 );
             }
 
