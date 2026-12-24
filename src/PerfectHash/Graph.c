@@ -2682,6 +2682,7 @@ Return Value:
     PPERFECT_HASH_KEYS Keys;
     PPERFECT_HASH_TABLE Table;
     SIZE_T VertexPairsSizeInBytes;
+    const SIZE_T Limit = SIZE_MAX - YMMWORD_ALIGNMENT - sizeof(ULONG_PTR);
     PPERFECT_HASH_CONTEXT Context;
     BOOLEAN LargePagesForVertexPairs;
     PASSIGNED_MEMORY_COVERAGE Coverage;
@@ -2890,12 +2891,12 @@ SkipGraphVtblHackery:
     // Allocate (or reallocate) arrays.
     //
 
-#define ALLOC_ARRAY(Name, Type)                     \
+#define ALLOC_ARRAY_BYTES(Name, Type, Bytes)        \
     if (!Graph->Name) {                             \
         Graph->Name = (Type)(                       \
             Allocator->Vtbl->AlignedMalloc(         \
                 Allocator,                          \
-                (ULONG_PTR)Info->Name##SizeInBytes, \
+                (ULONG_PTR)(Bytes),                 \
                 YMMWORD_ALIGNMENT                   \
             )                                       \
         );                                          \
@@ -2904,7 +2905,7 @@ SkipGraphVtblHackery:
             Allocator->Vtbl->AlignedReAlloc(        \
                 Allocator,                          \
                 Graph->Name,                        \
-                (ULONG_PTR)Info->Name##SizeInBytes, \
+                (ULONG_PTR)(Bytes),                 \
                 YMMWORD_ALIGNMENT                   \
             )                                       \
         );                                          \
@@ -2914,7 +2915,30 @@ SkipGraphVtblHackery:
         goto Error;                                 \
     }
 
-    ALLOC_ARRAY(Order, PLONG);
+#define ALLOC_ARRAY(Name, Type) \
+    ALLOC_ARRAY_BYTES(Name, Type, Info->Name##SizeInBytes)
+
+    //
+    // Order and Vertices3 are always resized together. Keeping them in
+    // one block lets the heap reuse the peel storage on repeated solves
+    // without the verifier's old temporary key array. Both sizes are
+    // YMM-aligned. Allow for the aligned allocator's header and padding.
+    //
+
+    if (Info->OrderSizeInBytes > Limit ||
+        Info->Vertices3SizeInBytes > Limit - Info->OrderSizeInBytes) {
+        Result = E_OUTOFMEMORY;
+        goto Error;
+    }
+    ALLOC_ARRAY_BYTES(Order,
+                      PLONG,
+                      Info->OrderSizeInBytes + Info->Vertices3SizeInBytes);
+
+    Graph->Vertices3 = (Info->Vertices3SizeInBytes ?
+                        (PVERTEX3)((PBYTE)Graph->Order +
+                                   (SIZE_T)Info->OrderSizeInBytes) :
+                        NULL);
+
     ALLOC_ARRAY(Assigned, PASSIGNED);
 
     if (Info->PeeledVerticesSizeInBytes > 0) {
@@ -2930,13 +2954,15 @@ SkipGraphVtblHackery:
         ASSERT(Graph->Impl == 3);
         Graph->Flags.UsingPackedVertices3 =
             GraphUsePackedVertices3(Graph, Table);
-        ALLOC_ARRAY(Vertices3, PVERTEX3);
 
         //
         // N.B. We don't do `ALLOC_ARRAY(Edges3, PEDGE3);` as it's handled by
         //      the code block below (via VertexPairs allocation).
         //
     }
+
+#undef ALLOC_ARRAY
+#undef ALLOC_ARRAY_BYTES
 
     Graph->Flags.Vertices3Dirty = TRUE;
     Graph->Flags.OrderDirty = TRUE;
