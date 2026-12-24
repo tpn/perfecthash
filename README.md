@@ -137,19 +137,18 @@ Port Binding In Cycles Per Iteration:
 Total Num of Uops: 8
 ```
 
-The "cost" behind the perfect hash table is the `Assigned` array.  The size of
-this array will be the number of keys, rounded up to a power of two, and then
-doubled.  E.g. `HologramWorld-31016.keys` has 31,016 keys.  Rounded up to a
-power of two is 32,768, then doubled: 65,336.
+The main storage cost is the `Assigned` array. The classic layout typically
+rounds the key count up to a power of two and doubles that for the initial
+array size. For example, the 31,016 keys in `HologramWorld-31016.keys`
+round up to 32,768, giving 65,536 elements. [FastRange](#fastrange-bank-sizing)
+also supports two independently sized banks.
 
-The data type used by the `Assigned` array is the smallest C data type that
-can hold the number of keys rounded up to a power of two.  Thus, a 16-bit
-`unsigned short int` can be used for the `HologramWorld-31016.keys` array:
+The example fits in an array of 16-bit assignments.
 
 ```c
-unsigned short int Assigned[65336] = { ... };
+unsigned short int Assigned[65536] = { ... };
 ```
-Thus, `sizeof(Assigned)` will be 131,072, or 128KB.
+With 16-bit elements, `sizeof(Assigned)` is 131,072 bytes, or 128 KiB.
 
 The `Index()` routine will perform two memory lookups into this array per call.
 No pointer chasing or indirection is required.  The most frequent keys will have
@@ -612,6 +611,29 @@ ph create "$PWD/Sample.txt" "$PWD/tables" --hash-function MultiplyShiftRX
 ph bulk-create "$PWD/inputs" "$PWD/tables" \
     --hash-function MultiplyShiftRX --text-keys
 ```
+
+### FastRange bank sizing
+
+Use `--UseFastRange` for two equal banks or let `Auto` choose a split based
+on key count, assignment width and page size. From the repository root
+with `PerfectHashCreate` on `PATH`, try
+
+```sh
+mkdir -p tables
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/tables" \
+    Chm01 MultiplyXorShiftMultiplyRX And 1 --FastRangeAsymmetryPreset=Auto
+```
+
+- `--FastRangeAsymmetryPreset=Auto|L1|L2|L3` selects a cache target.
+- `--FastRangeBank1Ratio=0.44 --FastRangeBank2Ratio=2.50` sets each
+  bank's elements per key explicitly. This bypasses the preset page limit.
+- `--UseCacheSkew` enables skew on symmetric FastRange tables. Presets
+  and explicit sizes enable it by default. Use `--DisableCacheSkew` to
+  compare the layout without skew.
+
+See [Asymmetric bipartite sizing](docs/asymmetric-bipartite-sizing.md)
+for the sizing rules, page limits and prefetch behavior, and
+[Chm02 cache search](docs/chm02-cache-search.md) for graph selection.
 
 ### Usage
 

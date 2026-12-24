@@ -57,6 +57,10 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND
    CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
    Python3_VERSION VERSION_GREATER_EQUAL "3.10")
     add_test(
+        NAME perfecthash.benchmark.asymmetric
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_asymmetric_benchmark.py
+    )
+    add_test(
         NAME perfecthash.benchmark.chm02.runner
         COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/check_chm02_benchmark.py
     )
