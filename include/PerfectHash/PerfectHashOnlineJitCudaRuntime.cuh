@@ -736,9 +736,9 @@ Select(const DESCRIPTOR &D, bool Smem)
 }
 
 //
-// Both kernels must fit the same persistent grid. Prefer a wider block
-// on ties to stage fewer copies, but only when the batch can fill at
-// least one such block per SM. An explicit width is never changed.
+// Both kernels must fit the same persistent grid. Consider widening when
+// the narrower width needs a second tile on at least one SM. Prefer the
+// wider block on occupancy ties to avoid staging extra copies.
 //
 inline cudaError_t
 ChooseGrid(
@@ -760,7 +760,8 @@ ChooseGrid(
         int Active = INT_MAX;
         int64_t Resident;
 
-        if (Width > FirstWidth && Count / (Items * Width) < size_t(Sms)) {
+        if (Width > FirstWidth &&
+            Count / Items <= uint64_t(Sms) * (Width / 2)) {
             break;
         }
         for (const void *Kernel : Functions) {
@@ -775,6 +776,9 @@ ChooseGrid(
             }
         }
         if (Active < 1) {
+            if (Width > FirstWidth) {
+                continue;
+            }
             Active = 1;
         }
         Resident = int64_t(Width) * Active;
@@ -886,6 +890,15 @@ PreparePlan(
     //
     Groups = Count / Items;
     if (Smem) {
+        //
+        // Beyond one block per SM, every block must process at least
+        // two complete tiles to amortize staging. A partial tile or
+        // scalar tail cannot justify another copy of the table.
+        //
+        const size_t Reusable = Count / Tile / 2;
+        if (Reusable < size_t(BlockLimit)) {
+            BlockLimit = Reusable > size_t(Sms) ? int(Reusable) : Sms;
+        }
         Tiles = Groups ? 1 + (Groups - 1) / Threads : 1;
     } else {
         Tiles = 1 + (Count - 1) / Tile;

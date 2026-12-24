@@ -180,27 +180,51 @@ VerifyBatches(
             std::fprintf(stderr, "[%s] extra block for scalar tail\n", Label);
             std::exit(1);
         }
-        if (Smem && Count == Large) {
-            auto Active = [&](int Width) {
-                int A, B;
-                Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-                          &A, Plan.Kernel, Width, Plan.SharedBytes),
-                      "index occupancy");
-                Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-                          &B, Plan.MembershipKernel, Width, Plan.SharedBytes),
-                      "membership occupancy");
-                return (std::max)(1, (std::min)(A, B));
-            };
-            const int Resident = Active(Plan.Threads);
-            const int Groups = int(Count / 4);
-            const int Tiles = (Groups + Plan.Threads - 1) / Plan.Threads;
-            if (Plan.Blocks != (std::min)(Tiles, Sms * Resident) ||
-                (!Threads && Plan.Threads * Resident <
-                    (std::max)({256 * Active(256), 512 * Active(512),
-                                1024 * Active(1024)}))) {
-                std::fprintf(stderr, "[%s] wrong staged grid %d x %d\n",
-                             Label, Plan.Blocks, Plan.Threads);
+        if (Smem) {
+            const size_t Tile = size_t(Plan.Threads) * 4;
+            const size_t Groups = Count / 4;
+            const size_t Tiles = Groups ? 1 + (Groups - 1) / Plan.Threads : 1;
+            const size_t Blocks = size_t(Plan.Blocks);
+
+            if (Blocks > size_t(Sms) && Count / Tile < 2 * Blocks) {
+                std::fprintf(stderr, "[%s] staged without reuse\n", Label);
                 std::exit(1);
+            }
+            if (Count >= 339968) {
+                auto Active = [&](int Width) {
+                    int A, B;
+                    Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+                              &A, Plan.Kernel, Width, Plan.SharedBytes),
+                          "index occupancy");
+                    Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+                              &B, Plan.MembershipKernel, Width, Plan.SharedBytes),
+                          "membership occupancy");
+                    return (std::min)(A, B);
+                };
+                const int Resident = Active(Plan.Threads);
+                const size_t Limit = size_t(Sms) * (std::max)(1, Resident);
+                const size_t Reuse = (std::max)(size_t(Sms), Count / Tile / 2);
+                int BestWidth = Threads;
+
+                if (!Threads) {
+                    int Best = 256 * (std::max)(1, Active(256));
+                    BestWidth = 256;
+                    for (int Width : {512, 1024}) {
+                        const size_t Narrow = size_t(Width / 2);
+                        const int Score = Width * Active(Width);
+                        if ((Groups - 1) / Narrow >= size_t(Sms) &&
+                            Score >= Best) {
+                            BestWidth = Width;
+                            Best = Score;
+                        }
+                    }
+                }
+                if (Blocks != (std::min)({Tiles, Limit, Reuse}) ||
+                    Plan.Threads != BestWidth) {
+                    std::fprintf(stderr, "[%s] wrong staged grid %d x %d\n",
+                                 Label, Plan.Blocks, Plan.Threads);
+                    std::exit(1);
+                }
             }
         }
         Check(cudaMemset(Indexes, 0xA5, Size), "clear batch");
@@ -256,6 +280,12 @@ VerifyBatches(
                 0, 0, Table);
         }
         Run(Large, FitsShared, false, 0, 0, 0, Table);
+        if (FitsShared && sizeof(Key) == 8) {
+            for (size_t Count : {339968u, 344064u}) {
+                Run(Count, true, false, 0, 0, 0, Table);
+                Run(Count, true, true, 512, 0, 0, Table);
+            }
+        }
         for (bool Streaming : {false, true}) {
             for (Index = 1; Index <= 67; ++Index) {
                 Run(Index, FitsShared, Streaming, 0, 0, 0, Table);
