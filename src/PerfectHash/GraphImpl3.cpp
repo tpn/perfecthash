@@ -106,23 +106,23 @@ GraphRecordHighestDeletedEdges(
     _In_ ULONG NumberOfEdgesDeleted
     )
 {
-    ULONG HighestDeletedEdges;
-    PPERFECT_HASH_CONTEXT Context;
+    ULONG Highest;
+    ULONG Observed;
+    volatile ULONG *Slot = &Graph->Info->Context->HighestDeletedEdgesCount;
 
-    Context = Graph->Info->Context;
-
-    if (NumberOfEdgesDeleted > Context->HighestDeletedEdgesCount) {
-        while (TRUE) {
-            HighestDeletedEdges = Context->HighestDeletedEdgesCount;
-            if (NumberOfEdgesDeleted <= HighestDeletedEdges) {
-                break;
-            }
-            InterlockedCompareExchange(
-                (PLONG)&Context->HighestDeletedEdgesCount,
-                (LONG)NumberOfEdgesDeleted,
-                (LONG)HighestDeletedEdges
-            );
+#ifdef PH_WINDOWS
+    Highest = (ULONG)InterlockedCompareExchange((volatile LONG *)Slot, 0, 0);
+#else
+    Highest = __atomic_load_n(Slot, __ATOMIC_RELAXED);
+#endif
+    while (NumberOfEdgesDeleted > Highest) {
+        Observed = (ULONG)InterlockedCompareExchange((volatile LONG *)Slot,
+                                                     (LONG)NumberOfEdgesDeleted,
+                                                     (LONG)Highest);
+        if (Observed == Highest) {
+            break;
         }
+        Highest = Observed;
     }
 }
 

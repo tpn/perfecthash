@@ -23,6 +23,7 @@ Abstract:
 EXTERN_C_BEGIN
 #include "stdafx.h"
 
+extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 extern GRAPH_ADD_KEYS GraphAddKeys3;
 extern GRAPH_ADD_KEYS GraphAddKeys16;
 extern GRAPH_ADD_KEYS GraphHashKeysThenAdd3;
@@ -95,6 +96,7 @@ PrepareGraph(
     memset(&Graph, 0, sizeof(Graph));
     memset(&Table, 0, sizeof(Table));
     Context.Table = &Table;
+    Table.Context = &Context;
     Context.Frequency.QuadPart = 1000000;
     Info.Context = &Context;
     Graph.Context = &Context;
@@ -199,6 +201,65 @@ CheckHashPairs(
 }
 
 static
+REFIID
+InterfaceId(
+    _In_ const GUID &Id
+    )
+{
+#ifdef PH_WINDOWS
+    return Id;
+#else
+    return &Id;
+#endif
+}
+
+//
+// Graph creation precedes file preparation. The invalid inputs must
+// fail here, before Chm01 calls SetInfo on the first worker graph.
+//
+
+static
+HRESULT
+TryCreateGraph(
+    VOID
+    )
+{
+    HRESULT Result;
+    PERFECT_HASH_TLS_CONTEXT Local;
+    PERFECT_HASH_TLS_CONTEXT Saved;
+    PPERFECT_HASH_TLS_CONTEXT Tls;
+    PICLASSFACTORY Factory = nullptr;
+    PGRAPH Instance = nullptr;
+
+    Result = PerfectHashDllGetClassObject(
+        InterfaceId(CLSID_PERFECT_HASH),
+        InterfaceId(IID_PERFECT_HASH_ICLASSFACTORY),
+        PPV(&Factory)
+    );
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    Tls = PerfectHashTlsGetOrSetContext(&Local);
+    Saved = *Tls;
+    Tls->Table = &Table;
+    Tls->TableCreateFlags = Table.TableCreateFlags;
+    Result = Factory->Vtbl->CreateInstance(
+        Factory,
+        nullptr,
+        InterfaceId(IID_PERFECT_HASH_GRAPH),
+        PPV(&Instance)
+    );
+    *Tls = Saved;
+    PerfectHashTlsClearContextIfActive(&Local);
+    if (Instance) {
+        Instance->Vtbl->Release(Instance);
+    }
+    Factory->Vtbl->Release(Factory);
+    return Result;
+}
+
+static
 bool
 CheckOriginalHashMode(
     VOID
@@ -207,15 +268,15 @@ CheckOriginalHashMode(
     PrepareGraph(false);
     Table.TableCreateFlags.UseOriginalSeededHashRoutines = TRUE;
     Table.GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
-    if (GraphSetInfo(&Graph, &Info) != PH_E_INVALID_GRAPH_IMPL) {
+    if (TryCreateGraph() != PH_E_INVALID_GRAPH_IMPL) {
         return false;
     }
     Table.GraphImpl = 2;
-    if (GraphSetInfo(&Graph, &Info) != PH_E_INVALID_GRAPH_IMPL) {
+    if (TryCreateGraph() != PH_E_INVALID_GRAPH_IMPL) {
         return false;
     }
     Table.GraphImpl = 1;
-    return GraphSetInfo(&Graph, &Info) == S_OK;
+    return TryCreateGraph() == S_OK;
 }
 
 static
@@ -231,21 +292,22 @@ CheckSubsetInput(
     bool Success;
 
     PrepareGraph(false);
+    Table.GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
     Context.State.BestMemoryCoverageForKeysSubset = TRUE;
     Context.KeysSubset = &Subset;
     Subset.NumberOfValues = 1;
-    Success = GraphSetInfo(&Graph, &Info) == Invalid;
+    Success = TryCreateGraph() == Invalid;
 
     Subset.Values = &Probe;
     Subset.NumberOfValues = 0x80000000u;
-    Success = Success && GraphSetInfo(&Graph, &Info) == Invalid;
+    Success = Success && TryCreateGraph() == Invalid;
     Subset.NumberOfValues = 0;
-    Success = Success && GraphSetInfo(&Graph, &Info) == Invalid;
+    Success = Success && TryCreateGraph() == Invalid;
     Subset.NumberOfValues = 1;
     Subset.ValueSizeInBytes = 1;
-    Success = Success && GraphSetInfo(&Graph, &Info) == Invalid;
+    Success = Success && TryCreateGraph() == Invalid;
     Subset.ValueSizeInBytes = sizeof(Probe);
-    Success = Success && GraphSetInfo(&Graph, &Info) == S_OK;
+    Success = Success && TryCreateGraph() == S_OK;
     Context.State.BestMemoryCoverageForKeysSubset = FALSE;
     Context.KeysSubset = nullptr;
     return Success;

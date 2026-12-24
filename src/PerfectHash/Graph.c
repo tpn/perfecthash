@@ -380,6 +380,7 @@ Return Value:
 --*/
 {
     HRESULT Result = S_OK;
+    PPERFECT_HASH_CONTEXT Context;
     PPERFECT_HASH_TABLE Table;
     PPERFECT_HASH_TLS_CONTEXT TlsContext;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
@@ -393,6 +394,43 @@ Return Value:
 #ifdef PH_HAS_ARM64_NEON
     Graph->NeonCache = NULL;
 #endif
+
+    //
+    // Load the items we need from the TLS context.
+    //
+
+    TlsContext = PerfectHashTlsEnsureContext();
+    Table = TlsContext->Table;
+    TableCreateFlags.AsULongLong = TlsContext->TableCreateFlags.AsULongLong;
+    HashFunctionId = TlsContext->Table->HashFunctionId;
+
+    //
+    // Reject incompatible input before Chm01 starts preparing files or
+    // submits console work. SetInfo runs after those callbacks can start.
+    //
+
+    Context = Table->Context;
+    if (TableCreateFlags.UseOriginalSeededHashRoutines &&
+        Table->GraphImpl != 1) {
+        return PH_E_INVALID_GRAPH_IMPL;
+    }
+
+    //
+    // Assigned-memory predicates can score a probe stream without
+    // endpoint coverage or tuning. Validate it before any worker uses
+    // it. Each probe can contribute two hits to the same ULONG counter.
+    //
+
+    if (Context && BestMemoryCoverageForKeysSubset(Context)) {
+        PKEYS_SUBSET Subset = Context->KeysSubset;
+
+        if (!Subset || !Subset->Values || !Subset->NumberOfValues ||
+            Subset->NumberOfValues > 0x7fffffffu ||
+            (Subset->ValueSizeInBytes &&
+             Subset->ValueSizeInBytes != sizeof(ULONG))) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
+        }
+    }
 
     //
     // Create Rtl and Allocator components.
@@ -424,15 +462,6 @@ Return Value:
     if (FAILED(Result)) {
         goto Error;
     }
-
-    //
-    // Load the items we need from the TLS context.
-    //
-
-    TlsContext = PerfectHashTlsEnsureContext();
-    Table = TlsContext->Table;
-    TableCreateFlags.AsULongLong = TlsContext->TableCreateFlags.AsULongLong;
-    HashFunctionId = TlsContext->Table->HashFunctionId;
 
 #ifdef PH_USE_CUDA
     Graph->HashFunctionId = HashFunctionId;
@@ -2224,45 +2253,14 @@ Return Value:
 
     E_POINTER - Graph or Info were NULL.
 
-    PH_E_INVALID_GRAPH_IMPL - Original seeded hashes require graph 1.
-
-    PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH - Invalid
-        assigned-memory probe stream.
-
 --*/
 {
-    PPERFECT_HASH_CONTEXT Context;
-
     if (!ARGUMENT_PRESENT(Graph)) {
         return E_POINTER;
     }
 
     if (!ARGUMENT_PRESENT(Info)) {
         return E_POINTER;
-    }
-
-    Context = Info->Context;
-    if (Context && Context->Table &&
-        Context->Table->TableCreateFlags.UseOriginalSeededHashRoutines &&
-        Context->Table->GraphImpl != 1) {
-        return PH_E_INVALID_GRAPH_IMPL;
-    }
-
-    //
-    // Assigned-memory predicates can score a probe stream without
-    // endpoint coverage or tuning. Validate it before any worker uses
-    // it. Each probe can contribute two hits to the same ULONG counter.
-    //
-
-    if (Context && BestMemoryCoverageForKeysSubset(Context)) {
-        PKEYS_SUBSET Subset = Context->KeysSubset;
-
-        if (!Subset || !Subset->Values || !Subset->NumberOfValues ||
-            Subset->NumberOfValues > 0x7fffffffu ||
-            (Subset->ValueSizeInBytes &&
-             Subset->ValueSizeInBytes != sizeof(ULONG))) {
-            return PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
-        }
     }
 
     Graph->Info = Info;
