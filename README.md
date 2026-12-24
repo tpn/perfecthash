@@ -435,6 +435,11 @@ produces a one-cycle Xilinx 7-series index and a payload permutation.
 A nonmember can alias any slot. Keep the checked Chm01 module when the
 lookup itself must determine membership.
 
+For a two-lane FPGA pipeline with prehashed 32-bit keys, the separate
+[`PerfectHashR11` exporter](docs/systemverilog-synthesis.md#two-lane-r11-index)
+generates a checked, immutable SystemVerilog image. It accepts up to
+32,440 keys and reports both hits and misses after 12 clocks.
+
 ```
 cmake -S . -B build-tests -G Ninja -DPERFECTHASH_ENABLE_TESTS=ON -DBUILD_TESTING=ON
 cmake --build build-tests

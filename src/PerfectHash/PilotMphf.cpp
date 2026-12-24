@@ -160,6 +160,7 @@ PhPilotMakeCoeffTable(
 alignas(64) static constexpr PH_PILOT_COEFF_TABLE PhPilotCoeffs =
     PhPilotMakeCoeffTable();
 
+#ifndef PH_R11_EXPORT
 static constexpr
 bool
 PhPilotCoeffsAreOdd(
@@ -179,6 +180,7 @@ PhPilotCoeffsAreOdd(
 static_assert(PhPilotCoeffs.Values[0] == 0x6F68261B57E7A771ULL);
 static_assert(PhPilotCoeffs.Values[255] == 0x43E4EEE575DE77D5ULL);
 static_assert(PhPilotCoeffsAreOdd());
+#endif
 
 template<bool SingleShard>
 FORCEINLINE
@@ -2073,6 +2075,13 @@ PhPilotMphfCreateInternal(
                              &NumParts,
                              &BucketsPerPart,
                              &SlotsPerPart);
+
+#ifdef PH_R11_EXPORT
+    if (sizeof(KeyType) != sizeof(uint32_t) || NumberOfKeys > R11_MAX_KEYS) {
+        return E_INVALIDARG;
+    }
+    SlotsPerPart = R11_SLOTS;
+#endif
 
     TotalBuckets = (uint64_t)NumParts * (uint64_t)BucketsPerPart;
     TotalSlots = (uint64_t)NumParts * (uint64_t)SlotsPerPart;

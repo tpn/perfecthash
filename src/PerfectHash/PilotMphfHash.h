@@ -42,6 +42,35 @@ PhPilotMix64(
     return Value;
 }
 
+#ifdef PH_R11_EXPORT
+#include "../PerfectHashR11/R11.h"
+
+//
+// The standalone exporter builds a private copy of the solver. Its
+// coefficient is the matrix row number, also used as the additive bias.
+// Keep the family fixed through placement, eviction and lookup.
+//
+
+static constexpr
+uint64_t
+PhPilotCoeff64(
+    _In_ uint8_t Pilot
+    )
+{
+    return Pilot;
+}
+
+PH_PILOT_INLINE
+uint32_t
+PhPilotHashSlotWithCoeff(
+    _In_ uint64_t Hx,
+    _In_ uint64_t Row,
+    _In_ uint32_t SlotsPerPart
+    )
+{
+    return R11Slot(Hx, (uint32_t)Row, SlotsPerPart);
+}
+#else
 #ifdef __cplusplus
 static constexpr
 #else
@@ -101,6 +130,8 @@ PhPilotHashSlotWithCoeff(
     Mix32 = (uint32_t)(Fold >> 32) ^ (uint32_t)Fold;
     return (uint32_t)(((uint64_t)Mix32 * (uint64_t)SlotsPerPart) >> 32);
 }
+
+#endif // PH_R11_EXPORT
 
 //
 // The high half selects the shard. Apply the quadratic skew to the low

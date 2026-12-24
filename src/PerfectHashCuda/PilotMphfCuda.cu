@@ -24,9 +24,14 @@ Abstract:
 #include <cub/version.cuh>
 #include "PilotMphfCuda.cuh"
 
+#ifdef PH_R11_EXPORT
+#include "R11Cuda.cuh"
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#else
 #define PERFECT_HASH_CUDA_PILOT_BUILD
 #include <PerfectHash/PerfectHashCudaDeviceView.cuh>
 #undef PERFECT_HASH_CUDA_PILOT_BUILD
+#endif
 
 #ifdef _WIN32
 #include <sal.h>
@@ -132,12 +137,16 @@ SlotForHash(
     _In_ uint32_t Slots
     )
 {
+#ifdef PH_R11_EXPORT
+    return R11CudaSlot(Hash, Pilot, Slots);
+#else
     uint64_t Coeff = (Pilot + 1ULL) * Golden;
     uint64_t Fold;
 
     Coeff = ((Coeff ^ (Coeff >> 30)) * 0xBF58476D1CE4E5B9ULL) | 1ULL;
     Fold = ((Hash ^ Coeff) * Coeff) ^ __umul64hi(Hash ^ Coeff, Coeff);
     return __umulhi((uint32_t)Fold ^ (uint32_t)(Fold >> 32), Slots);
+#endif
 }
 
 __device__ __forceinline__
@@ -164,6 +173,7 @@ struct PROJECT_KEY {
     }
 };
 
+#ifndef PH_R11_EXPORT
 template <>
 struct PROJECT_KEY<PH_KEY128> {
     perfecthash::cuda::projection128 Projection;
@@ -177,6 +187,7 @@ struct PROJECT_KEY<PH_KEY128> {
         return Projection.project(Key);
     }
 };
+#endif
 
 template <typename KeyType>
 __global__
@@ -902,6 +913,7 @@ AllocateDeviceBuffer(
     return PhPilotCudaSuccess;
 }
 
+#ifndef PH_R11_EXPORT
 int32_t
 FreeDeviceBuffer(
     _In_ const PH_ONLINE_JIT_CUDA_TABLE &Owner,
@@ -926,6 +938,7 @@ FreeDeviceBuffer(
     }
     return PhPilotCudaSuccess;
 }
+#endif
 
 //
 // Keep hot status and pending counters on device. One GPU thread publishes
@@ -1236,7 +1249,11 @@ Construct(
 
 extern "C"
 int32_t
+#ifdef PH_R11_EXPORT
+PhCudaBuildR11PilotMphf(
+#else
 PhCudaBuildPilotMphf(
+#endif
     _Inout_ PPH_PILOT_CUDA_BUILD Build
     )
 {
@@ -1260,6 +1277,14 @@ PhCudaBuildPilotMphf(
 #endif
     Count = (size_t)Build->NumberOfKeys;
 
+#ifdef PH_R11_EXPORT
+    if ((Build->KeySizeInBytes == 4 && Count > R11_MAX_KEYS) ||
+        (Build->KeySizeInBytes == 8 &&
+         (Count != R11_CUDA_RAW_KEYS || !Build->DevicePointers))) {
+        return PhPilotCudaInvalidArgument;
+    }
+#endif
+
     //
     // Target 3.41 keys per pilot and 99% load (about 2.67 bits/key).
     // The part size also bounds each relative bucket ID to 18 bits.
@@ -1280,6 +1305,18 @@ PhCudaBuildPilotMphf(
         Build->BucketsPerPart = (uint32_t)Count;
         Build->SlotsPerPart = (uint32_t)Count + 8;
     }
+#ifdef PH_R11_EXPORT
+    //
+    // The immutable 32-bit FPGA image has a fixed 15-bit slot address.
+    // The 64-bit raw path retains the ordinary single-part geometry.
+    //
+
+    if (Build->KeySizeInBytes == 4) {
+        Build->SlotsPerPart = R11_SLOTS;
+        Build->BucketsPerPart = (uint32_t)(Count < 64 ? Count :
+                                            (Count * 10 + 35) / 36);
+    }
+#endif
     if (Build->BucketsPerPart > BucketMask) {
         return PhPilotCudaInvariantFailed;
     }
@@ -1345,6 +1382,8 @@ PhCudaBuildPilotMphf(
     }
     return Status;
 }
+
+#ifndef PH_R11_EXPORT
 
 namespace {
 
@@ -1750,3 +1789,5 @@ PhOnlineJitReleaseCudaTable(
     delete Table;
     return Status == PhPilotCudaSuccess ? 0 : PH_ONLINE_JIT_CUDA_E_RELEASE;
 }
+
+#endif // !PH_R11_EXPORT

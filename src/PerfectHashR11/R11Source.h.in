@@ -1,0 +1,8 @@
+/*++
+Copyright (c) 2026 Trent Nelson
+SPDX-License-Identifier: Apache-2.0
+
+    Embed the top module so an installed exporter needs no source tree.
+--*/
+
+static constexpr char R11Source[] = R"R11(@R11_SOURCE@)R11";
