@@ -877,6 +877,7 @@ PhPilotPlaceBuckets(
             uint32_t Sz;
             const uint64_t *BHx;
             PH_PILOT_BUCKET Probe;
+            uint32_t MinimumCost;
             uint32_t BestCost;
             uint8_t BestPilot;
             uint32_t BestSlots[PH_PILOT_MAX_BUCKET_KEYS];
@@ -916,6 +917,15 @@ PhPilotPlaceBuckets(
                 return S_FALSE;
             }
 
+            //
+            // The free pass failed, so every valid pilot displaces at
+            // least one owner.  Roots run largest first.  No owner can
+            // be smaller than this chain's root, even when reinserting
+            // a larger bucket.  Ignore the nonnegative recency penalty
+            // for this lower bound.  The first minimum wins ties.
+            //
+
+            MinimumCost = Weights[SortedBuckets[OrderIdx]] & (Recent - 1u);
             BestCost = UINT32_MAX;
             BestPilot = 0u;
 
@@ -973,7 +983,7 @@ PhPilotPlaceBuckets(
                     BestCost = Cost;
                     BestPilot = Pilot;
                     memcpy(BestSlots, CandSlots, Sz * sizeof(uint32_t));
-                    if (BestCost == 1u) {
+                    if (BestCost == MinimumCost) {
                         break;
                     }
                 }
