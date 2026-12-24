@@ -31,10 +31,9 @@ def solve(root, name, budget, *flags, start=0, unsolved=False):
             "PH_FORCE_CUDA_"
         ):
             del env[key]
-    result = subprocess.run(command, env=env, timeout=120)
-    code = 0x60040081 if unsolved else 0
-    if result.returncode != (code if sys.platform == "win32" else code & 255):
-        raise AssertionError((name, result.returncode))
+    # A completed fixed budget returns success even without a solution.
+    # The CSV retains the table creation status in both cases.
+    subprocess.run(command, env=env, check=True, timeout=120)
     report, = output.glob("*.csv")
     with report.open(newline="") as stream:
         row, = csv.DictReader(stream)
@@ -83,10 +82,11 @@ with tempfile.TemporaryDirectory() as directory:
     if winner(target)[:4] != (45, 45, 1012, 971):
         raise AssertionError(winner(target))
 
-    # Zero is a self-loop for every classic multiplicative draw. Even the
-    # final partial packet must retire without publishing a false winner.
+    # A repeated key produces parallel edges that can never peel. Bypass
+    # input validation to exercise every packet, including the short tail.
     keys = root / "World.keys"
-    keys.write_bytes(bytes(4) + keys.read_bytes()[4:])
-    row = solve(root, "unsolved", 2049, unsolved=True)
+    data = keys.read_bytes()
+    keys.write_bytes(data[:-4] + data[-8:-4])
+    row = solve(root, "unsolved", 2049, "--SkipKeysVerification", unsolved=True)
     if int(row["Attempts"]) != 2049 or int(row["NumberOfSolutionsFound"]):
         raise AssertionError("Expected complete exhaustion")

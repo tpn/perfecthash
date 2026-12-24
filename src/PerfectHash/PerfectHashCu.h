@@ -291,6 +291,7 @@ HRESULT
 typedef PH_CU_LAUNCH_BATCH *PPH_CU_LAUNCH_BATCH;
 
 typedef
+_Success_(return == S_OK)
 HRESULT
 (PH_CU_RANK_SUBSET)(
     _In_ PPH_CU_BATCH Batch,

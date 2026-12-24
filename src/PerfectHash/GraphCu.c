@@ -1472,7 +1472,8 @@ CanRankChm02Subset(
             Context->BestCoverageType ==
                 BestCoverageTypeLowestGpuSectorsThenCacheLinesId &&
             Context->FixedAttempts >= 2048 && Context->FixedAttempts <= 8192 &&
-            !Context->TargetNumberOfSolutions && !Context->BestCoverageAttempts &&
+            !Context->TargetNumberOfSolutions &&
+            !Context->BestCoverageAttempts &&
             !Context->MaxNumberOfEqualBestGraphs &&
             !IsLookingForBestCoverageTargetValue(Context) &&
             !Context->BestGraphShortlistCount && !Table->CuAttemptStride &&
@@ -1499,7 +1500,7 @@ SubmitChm02Candidates(
     _In_ PPH_CU_RUNTIME_CONTEXT Runtime,
     _Inout_ PPH_CU_BATCH Batch,
     _In_ ULONG RankBudget,
-    _Out_ PULONG Winner
+    _Inout_ PULONG Winner
     )
 {
     PCU Cu = Device->Cu;

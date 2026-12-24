@@ -539,7 +539,8 @@ CreateCuRuntimeContext(
 
     //
     // Older libraries are supported. The POSIX GetProcAddress wrapper
-    // reports missing symbols as system errors, so probe optional entry points directly.
+    // reports missing symbols as system errors. Probe optional exports
+    // directly instead.
     //
 
 #ifdef PH_WINDOWS

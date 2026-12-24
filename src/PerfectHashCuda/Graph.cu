@@ -3485,6 +3485,7 @@ EXTERN_C
 __declspec(dllexport)
 #endif
 HOST
+_Success_(return == S_OK)
 HRESULT
 GraphCuRankSubsetV1(
     _In_ PPH_CU_BATCH Batch,
