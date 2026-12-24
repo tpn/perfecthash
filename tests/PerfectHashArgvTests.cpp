@@ -1731,6 +1731,17 @@ TEST_F(PerfectHashArgvTests, InvalidCuAttemptShard) {
   }
 }
 
+TEST_F(PerfectHashArgvTests, RejectReservedParameterNames) {
+  for (const char *Name : {"Reserved1", "Reserved2", "Reserved3", "Reserved27"}) {
+    const std::string Flag = std::string("--") + Name;
+    for (const auto &Argument : {Flag, Flag + "=1"}) {
+      EXPECT_EQ(PH_E_INVALID_COMMANDLINE_ARG, RunTableCreate({
+          "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR",
+          "And", "1", Argument})) << Argument;
+    }
+  }
+}
+
 TEST_F(PerfectHashArgvTests, InvalidCommandLineArg) {
   const std::vector<std::string> args = {
       "PerfectHashCreate",

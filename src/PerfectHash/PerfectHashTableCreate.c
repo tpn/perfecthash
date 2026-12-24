@@ -1626,6 +1626,10 @@ Return Value:
                 break;
 
             case TableCreateParameterNullId:
+            case TableCreateParameterReserved1Id:
+            case TableCreateParameterReserved2Id:
+            case TableCreateParameterReserved3Id:
+            case TableCreateParameterReserved27Id:
             case TableCreateParameterInvalidId:
             default:
                 Result = PH_E_INVALID_TABLE_CREATE_PARAMETER_ID;

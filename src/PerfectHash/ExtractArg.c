@@ -1316,10 +1316,12 @@ Return Value:
     // Determine if the incoming argument matches any of our known parameters.
     //
 
-#define EXPAND_AS_IS_TABLE_CREATE_PARAM(Name) \
-    if (IS_EQUAL(Name)) {                     \
-        TableParamFound = TRUE;               \
-        break;                                \
+#define EXPAND_AS_IS_TABLE_CREATE_PARAM(Name)                        \
+    if (IS_EQUAL(Name)) {                                            \
+        TableParamFound = IsValidPerfectHashTableCreateParameterId(  \
+            TableCreateParameter##Name##Id                           \
+        );                                                           \
+        break;                                                       \
     }
 
     do {
