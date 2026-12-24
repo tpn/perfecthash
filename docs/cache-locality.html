@@ -480,6 +480,7 @@ window.Quarto = {
   <li><a href="#sec-cache-locality" id="toc-sec-cache-locality" class="nav-link active" data-scroll-target="#sec-cache-locality">Cache-Locality Search (<code>--FindBestGraph</code>)</a>
   <ul class="collapse">
   <li><a href="#endpoint-true-cpu-locality-objectives-chm01" id="toc-endpoint-true-cpu-locality-objectives-chm01" class="nav-link" data-scroll-target="#endpoint-true-cpu-locality-objectives-chm01">Endpoint-true CPU locality objectives (<code>Chm01</code>)</a></li>
+  <li><a href="#timing-finalists-on-the-target-cpu" id="toc-timing-finalists-on-the-target-cpu" class="nav-link" data-scroll-target="#timing-finalists-on-the-target-cpu">Timing finalists on the target CPU</a></li>
   <li><a href="#gpu-sector-and-bulk-create-objectives" id="toc-gpu-sector-and-bulk-create-objectives" class="nav-link" data-scroll-target="#gpu-sector-and-bulk-create-objectives">GPU sector and bulk-create objectives</a></li>
   <li><a href="#example-commands" id="toc-example-commands" class="nav-link" data-scroll-target="#example-commands">Example commands</a></li>
   </ul></li>
@@ -589,6 +590,11 @@ Table&nbsp;1: Endpoint-true CPU cache-locality objectives.
 <p>On <code>--UseBipartiteGraph</code> and <code>--UseFastRange</code> tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 (<span class="math inline">\(v_1\)</span>) and Bank 2 (<span class="math inline">\(v_2\)</span>) occupy disjoint cache lines by construction, so <code>HighestNumberOfKeysWithVerticesMappingToSameCacheLine</code> is provably <code>0</code> (and stops immediately after the first solved graph unless <code>--FixedAttempts</code> is set). Use <code>HighestHardwareLocalityScore</code> or <code>LowestNumberOfEndpointUsedCacheLines</code> for bipartite and FastRange tables.</p>
 </div>
 </div>
+</section>
+<section id="timing-finalists-on-the-target-cpu" class="level2">
+<h2 class="anchored" data-anchor-id="timing-finalists-on-the-target-cpu">Timing finalists on the target CPU</h2>
+<p>Use <code>--TuneBestGraph</code> when you build a Chm01 table on the CPU that will run the lookups. It enables <code>--FindBestGraph</code>, lowers the default key threshold to one, and uses at most 256 attempts unless you supply a search budget. The default primary rule is <code>LowestWindowedEndpointCacheLines</code>. The shortlist also tracks the highest endpoint read concentration and the fewest windowed pages. Set <code>--BestGraphShortlistCount=5</code> to add the fewest used endpoint lines and the fewest simulated data TLB misses.</p>
+<p>With <code>--TuneBestGraphOrder=Auto</code>, timing follows <code>--KeysSubset</code> when supplied. Without a subset, explicit windowed and simulated TLB rules use sorted probes. <code>HighestScore</code>, <code>HighestRank</code>, <code>HighestEndpointReadConcentration</code> and <code>LowestNumberOfEndpointUsedCacheLines</code> use random probes. Other rules and an unspecified primary mix sorted and random probes equally. Override the order with <code>Sorted</code> or <code>Random</code> to match your workload. A single finalist skips timing. A challenger must win both trial orders and reduce median lookup time by at least 1.5%. Timing can change the winner between runs.</p>
 </section>
 <section id="gpu-sector-and-bulk-create-objectives" class="level2">
 <h2 class="anchored" data-anchor-id="gpu-sector-and-bulk-create-objectives">GPU sector and bulk-create objectives</h2>
