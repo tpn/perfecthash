@@ -463,6 +463,28 @@ with tempfile.TemporaryDirectory() as tmp:
         if (int(row["Attempts"]), int(row["FailedAttempts"])) != (4096, 4096):
             raise AssertionError(f"Unexpected {name} budget: {row}")
 
+    # With verified 32-bit binary keys the layout provides the guard.
+    # Ranking must not leave the solution target waiting indefinitely.
+    verified = root / "Target.keys"
+    verified.write_bytes(struct.pack("<512I", *range(1, 513)))
+    output = root / "ranked-target"
+    solve(create, verified, output, "--NoFileIo", "--UseFastRange",
+          "--FindBestGraph", "--BestCoverageAttempts=2",
+          "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+          "--TargetNumberOfSolutions=2", "--Seeds=1,1",
+          hash_name="MultiplyShiftRX", expected_error=0x60040081)
+    report, = output.glob("*.csv")
+    with report.open(newline="") as stream:
+        row, = csv.DictReader(stream)
+    if (int(row["Attempts"]), int(row["FailedAttempts"])) != (4096, 4096):
+        raise AssertionError(f"Unexpected ranked target budget: {row}")
+
+    # Once the first draw succeeds, allow the full solution target.
+    solve(create, verified, root / "past-guard", "--NoFileIo",
+          "--UseBipartiteGraph", "--Seeds=8388609,8388609",
+          "--TargetNumberOfSolutions=4097", hash_name="MultiplyShiftRX",
+          expected_draws=(4097, 4097))
+
     # A 33rd mandatory position leaves a full-width key buffer.
     # Never feed halves of those records to a 32-bit CHM solver.
     prefix = 0xfffffffe00000000

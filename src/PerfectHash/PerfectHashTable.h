@@ -53,6 +53,12 @@ typedef union _PERFECT_HASH_TABLE_STATE {
         ULONG TableDataWasHeapAllocated:1;
 
         //
+        // LLVM and CUDA plugins read UsingAssigned16 at bit 4.
+        //
+
+        ULONG ReservedForJitLayout:1;
+
+        //
         // When set, indicates the 16-bit hash/assigned infrastructure is
         // active.
         //
@@ -88,7 +94,7 @@ typedef union _PERFECT_HASH_TABLE_STATE {
 
         ULONG UsingCacheSkew:1;
         ULONG UsingAsymmetricBipartite:1;
-        ULONG Unused:22;
+        ULONG Unused:21;
     };
     LONG AsLong;
     ULONG AsULong;

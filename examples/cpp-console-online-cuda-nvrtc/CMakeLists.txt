@@ -1125,6 +1125,11 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS AND _ph_device_library)
                 FAIL_REGULAR_EXPRESSION ", mode=${_mode},")
         endforeach()
     endif()
+    file(STRINGS "${_ph_headers}/PerfectHashOnlineJit.h" _ph_fixed_solve
+        REGEX "^#define +PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS ")
+    if(NOT _ph_fixed_solve)
+        message(FATAL_ERROR "Chm02 solver tests require a PerfectHash SDK with hash ABI 3.")
+    endif()
     add_test(NAME perfecthash.cuda.chm02_solve
         COMMAND cpp-console-online-cuda-nvrtc --cuda-solve --synthetic-keys 4096
             --cuda-max-solve-attempts 32 --iterations 1)

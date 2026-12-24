@@ -343,8 +343,7 @@ PerfectHashContextBudgetComplete(
     // alone are insufficient. Count only draws accepted by GraphSolve.
     //
 
-    Limit = (Context->FixedAttempts ?
-             Context->FixedAttempts : Context->MaxAttempts);
+    Limit = PhGraphAttemptLimit(Context);
     Attempts = PhLoadSolverCounter(&Context->Attempts);
     Finished = PhLoadSolverCounter(&Context->FinishedCount);
     Failed = PhLoadSolverCounter(&Context->FailedAttempts);
@@ -486,7 +485,7 @@ Routine Description:
             if (!Context->State.RankingStopped && !SolutionLimitReached) {
                 if (Context->FixedAttempts) {
                     Context->State.FixedAttemptsReached = TRUE;
-                } else {
+                } else if (Context->MaxAttempts) {
                     Context->State.MaxAttemptsReached = TRUE;
                 }
             }

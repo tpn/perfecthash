@@ -563,6 +563,16 @@ def check_philox_offset(exe: str, root: Path) -> None:
         table, = out.glob("*/*.pht1")
         verify_loaded_pht1_via_table_index(exe, table, keys)
 
+        # Older metadata contains four counters before SolveCycles.
+        # Loading a table must ignore those words, even when nonzero.
+        info = Path(f"{table}:Info")
+        header = bytearray(info.read_bytes())
+        if header[168:200] != bytes(32):
+            raise AssertionError("New table contains nonzero reserved words")
+        struct.pack_into("<4Q", header, 168, 1, 11, 64, 3)
+        info.write_bytes(header)
+        verify_loaded_pht1_via_table_index(exe, table, keys)
+
 
 def check_shard_output(exe: str, root: Path) -> None:
     # Use the raw winner from CheckAttemptShard.

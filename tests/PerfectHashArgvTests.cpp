@@ -854,6 +854,28 @@ TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWeightWithRotations) {
   CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(1), ~0u);
 }
 
+TEST_F(PerfectHashArgvTests, RejectRetiredFlags) {
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.Reserved = 1;
+  EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
+  Flags.Reserved = 2;
+  EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
+}
+
+TEST_F(PerfectHashArgvTests, StableParameterIds) {
+  EXPECT_EQ(TableCreateParameterFixedAttemptsId, 6);
+  EXPECT_EQ(TableCreateParameterFunctionHookCallbackDllPathId, 28);
+  EXPECT_EQ(TableCreateParameterBestGraphShortlistCountId, 53);
+  for (int Id : {1, 2, 3, 27}) {
+    EXPECT_FALSE(IsValidPerfectHashTableCreateParameterId(
+        static_cast<PERFECT_HASH_TABLE_CREATE_PARAMETER_ID>(Id)));
+  }
+  EXPECT_TRUE(IsValidPerfectHashTableCreateParameterId(
+      TableCreateParameterMaxSolveAttemptsId));
+  EXPECT_TRUE(IsValidPerfectHashTableCreateParameterId(
+      TableCreateParameterTableElementsId));
+}
+
 TEST_F(PerfectHashArgvTests, FastRangeWeightedRotation) {
   CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(2), 4096u);
 }

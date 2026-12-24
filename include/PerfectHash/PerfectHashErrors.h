@@ -865,9 +865,12 @@ Abstract:
 //         Without a fixed or maximum attempt count, the 4,096-attempt
 //         limit also guards the first solution for --TargetNumberOfSolutions
 //         in those cases, and for --FindBestGraph with those seed overrides.
-//         After a solution, --FindBestGraph with those overrides uses a
-//         4,096-attempt safeguard unless --FixedAttempts, --MaxAttempts,
+//         With those seed overrides, --FindBestGraph stops after 4,096
+//         attempts in total unless --FixedAttempts, --MaxAttempts,
 //         --MaxNumberOfEqualBestGraphs or --MaxSolveTimeInSeconds is set.
+//
+//         A failed full-source build can replace existing output. Use a
+//         fresh directory or --BinaryOnly to preserve a prior table.
 //
 //     --TableElements=V
 // 

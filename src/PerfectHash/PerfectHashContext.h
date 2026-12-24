@@ -160,7 +160,7 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
         //
 
         USHORT MaxAttemptsReached:1;
-
+        USHORT ReservedBit:1;
 
         //
         // When set, indicates function hook infrastructure is active.
@@ -184,7 +184,7 @@ typedef union _PERFECT_HASH_CONTEXT_STATE {
 
         USHORT BestCoverageTargetValueIsDouble:1;
 
-        USHORT Unused:2;
+        USHORT Unused:1;
         BOOLEAN Reserved;
         BOOLEAN BestCoverageTargetValueFound:1;
         BOOLEAN RankingStopped:1;
@@ -558,10 +558,12 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     volatile ULONG HighestDeletedEdgesCount;
 
     //
-    // Admission limit for first-winner searches.
+    // First-solution limit. Preserve the coverage and KeysSubset
+    // offsets used by the V3 CUDA entry points.
     //
 
     ULONG MaxSolveAttempts;
+    ULONG ReservedForCudaLayout[2];
 
     //
     // The following members control the minimum and maximum graph solving
@@ -1857,7 +1859,8 @@ PhPublishAttempt(
 // Explicit statistical budgets cover the whole search. A constrained
 // best-graph search may also need a bound after a win, as it could
 // keep repeating the same solution. Otherwise the default attempt
-// limit only protects the search for the first solution.
+// limit only protects the search for the first solution. If a late
+// draw succeeds at the guard, only workers still active continue.
 //
 
 FORCEINLINE

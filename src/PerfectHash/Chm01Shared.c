@@ -1294,7 +1294,9 @@ PrepareTableOutputDirectory(
     }
 
     if (Table->OutputDirectory) {
-        return PH_E_INVARIANT_CHECK_FAILED;
+        Result = PH_E_INVARIANT_CHECK_FAILED;
+        PH_ERROR(PrepareTableOutputDirectory, Result);
+        return Result;
     }
 
     //
@@ -1388,7 +1390,6 @@ PrepareTableOutputDirectory(
     // Directory creation was successful.
     //
     Table->OutputDirectory = OutputDir;
-
 
     //
     // We're done, finish up.

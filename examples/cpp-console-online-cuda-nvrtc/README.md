@@ -4,7 +4,8 @@ This standalone C++17 driver times table construction and repeated GPU
 lookups independently. Choose the solver and lookup implementation separately.
 
 - The default CPU solver builds a `Chm01` table. `--cuda-solve` builds the same
-  representation with GPU `Chm02` on the selected device. Both support
+  representation with GPU `Chm02` on the selected device. The CUDA solver
+  and its tests require an SDK with hash ABI 3. Both solvers support
   `--bipartite` and `--fastrange`. Use one of these modes for literal key zero.
   `--compact-pilot` selects the separate `PilotMphf` bucket and pilot solver,
   which runs on the CPU by default.

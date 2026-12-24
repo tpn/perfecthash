@@ -951,7 +951,7 @@ Return Value:
             }
         }
         FinishedCount = GraphCountSolution(Graph);
-        if (TimedSearch && (Context->FixedAttempts || Context->MaxAttempts)) {
+        if (TimedSearch && PhGraphAttemptLimit(Context)) {
             InterlockedIncrement64(&Context->TimedCompletions);
         }
         LeaveCriticalSection(&Context->SolveLimitCriticalSection);
@@ -1130,8 +1130,7 @@ Failed:
         LONGLONG Previous;
         LONGLONG Observed;
 
-        Limit = (Context->FixedAttempts ?
-                 Context->FixedAttempts : Context->MaxAttempts);
+        Limit = PhGraphAttemptLimit(Context);
         Previous = (Limit ? PhLoadSolverCounter(&Context->TimedCompletions) : 0);
         for (;;) {
             if (Limit && Previous + 1 == Limit) {
@@ -3874,7 +3873,10 @@ PhFinishChm01Attempts(
     //
 
     BudgetReached = (Context->State.FixedAttemptsReached ||
-                     Context->State.MaxAttemptsReached);
+                     Context->State.MaxAttemptsReached ||
+                     (!Context->FinishedCount &&
+                      Context->FailedAttempts &&
+                      Context->FailedAttempts == PhGraphAttemptLimit(Context)));
     if (BudgetReached && GraphRetainsCpuWinner(Context)) {
         SetStopSolving(Context);
     } else if (BudgetReached || Context->FinishedCount) {

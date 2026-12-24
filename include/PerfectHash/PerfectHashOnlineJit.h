@@ -114,6 +114,7 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 
 //
 // Bit 9 is reserved.
+//
 // Both skew flags imply FastRange and are mutually exclusive. Custom
 // sizing enables skew by default. Plain FastRange keeps its old layout.
 //

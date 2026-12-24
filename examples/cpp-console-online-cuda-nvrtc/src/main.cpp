@@ -4203,14 +4203,10 @@ benchmark_result run_benchmark(options const& opts)
                    "PhOnlineJitSetDeterministicRngSeed");
     }
     if (opts.cuda_solve) {
-#ifdef PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE
+#if defined(PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS) && PH_ONLINE_JIT_HASH_ABI_VERSION >= 3
       create_flags |= PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
       auto const workers = static_cast<std::uint32_t>(std::max(1, opts.build_threads));
-#ifdef PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS
       constexpr auto default_attempts = PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS;
-#else
-      constexpr auto default_attempts = 128u; // Early Chm02 SDKs lack the public constant.
-#endif
       result.max_solve_attempts = opts.max_solve_attempts
         ? static_cast<std::uint32_t>(opts.max_solve_attempts)
         : default_attempts;
@@ -4219,7 +4215,7 @@ benchmark_result run_benchmark(options const& opts)
               context.value, opts.device_ordinal, workers, result.max_solve_attempts),
           "PhOnlineJitSetCudaSolveOptions");
 #else
-      throw std::runtime_error("This PerfectHash SDK does not support --cuda-solve");
+      throw std::runtime_error("--cuda-solve requires a PerfectHash SDK with hash ABI 3");
 #endif
     } else {
       std::uint32_t const effective_build_threads =

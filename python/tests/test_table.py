@@ -17,10 +17,25 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def expected_backend() -> TableBackend:
-    if os.environ.get("PERFECTHASH_BUILD_PROFILE") == "online-llvm-jit":
+    profile = os.environ.get("PERFECTHASH_BUILD_PROFILE")
+    if profile == "online-llvm-jit":
         return TableBackend.LlvmJit
+    if not profile:
+        # A standalone pytest invocation may point at an installed SDK.
+        # Probe explicit RawDog support independently of auto-selection.
+        try:
+            with build_table(
+                [1, 3, 5, 7, 11, 13, 17, 19],
+                hash_function="MultiplyShiftR",
+                backend=TableBackend.RawdogJit,
+            ) as table:
+                assert table.backend == TableBackend.RawdogJit
+        except RuntimeError as exc:
+            if str(exc) != "PhOnlineJitCompileTableEx failed with HRESULT 0xE0040230":
+                raise
+            return TableBackend.LlvmJit
     return TableBackend.RawdogJit
 
 

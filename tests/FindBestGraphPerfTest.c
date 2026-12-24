@@ -58,6 +58,7 @@ typedef enum _SEARCH_MODE {
     SolutionLimit,
     DeadlineAfterWinner,
     DeadlineAfterFailure,
+    DeadlineAfterImplicitFailure,
     DeadlineBeforeHash,
     DeadlineAtPublication
 } SEARCH_MODE;
@@ -485,6 +486,14 @@ FailAtDeadline(
         return Result;
     }
 
+    if (DeadlineMode == DeadlineAfterImplicitFailure) {
+        //
+        // The single worker already owns its first draw. Shorten
+        // the implicit guard so the deadline follows that failure.
+        //
+
+        Graph->Context->MaxSolveAttempts = 1;
+    }
     Graph->Context->SolveDeadlineMilliseconds = GetTickCount64() + 60000ULL;
     OriginalDeadlinePeel = Graph->Vtbl->IsAcyclic;
     Graph->Vtbl->IsAcyclic = DeadlinePeel;
@@ -997,7 +1006,10 @@ Search(
     Params[6].AsULongLong = (Mode == RankLimit ? 1 : FIXED_ATTEMPTS);
     Params[7].Id = TableCreateParameterMaxNumberOfEqualBestGraphsId;
     Params[7].AsULong = StopOnTies ? 2 : (Mode == TieLimit ? 1 : 0);
-    if (StopOnSolutions) {
+    if (Mode == DeadlineAfterImplicitFailure) {
+        Params[5].Id = TableCreateParameterTargetNumberOfSolutionsId;
+        Params[5].AsULong = 2;
+    } else if (StopOnSolutions) {
         //
         // Neither target is attainable. MaxAttempts bounds regressions.
         //
@@ -1084,7 +1096,8 @@ Search(
     if (Solve == FailAtDeadline && Context->MaximumConcurrency == 2) {
         GraphInterface.EnterSolvingLoop = DelaySecondWorker;
     } else if (Mode == DeadlineAfterWinner ||
-               (Mode == DeadlineAfterFailure &&
+               ((Mode == DeadlineAfterFailure ||
+                 Mode == DeadlineAfterImplicitFailure) &&
                 !Keys->State.HasNewProjection)) {
         GraphInterface.EnterSolvingLoop = CheckDeadlineExit;
     }
@@ -1114,12 +1127,13 @@ Search(
         }
         goto End;
     }
-    if (Mode == DeadlineAfterFailure) {
+    if (Mode == DeadlineAfterFailure || Mode == DeadlineAfterImplicitFailure) {
         if (UnexpectedAdmission || Timeouts ||
             (Context->MaximumConcurrency == 2 && Entries != 2) ||
             !Context->SolveEndCounter.QuadPart ||
             Result != PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION ||
-            !Context->State.FixedAttemptsReached ||
+            Context->State.FixedAttemptsReached != (Mode == DeadlineAfterFailure) ||
+            Context->State.MaxAttemptsReached ||
             Context->Attempts != 1 || Context->FailedAttempts != 1 ||
             Context->FinishedCount != 0) {
             fprintf(stderr, "Final failure returned %#x, fixed %d\n",
@@ -1442,6 +1456,12 @@ CheckLimits(
     Result = Search(Context, Keys, Geometry,
                     BestCoverageTypeLowestWindowedEndpointCacheLinesId,
                     FailAtDeadline, DeadlineAfterFailure, &Actual);
+    if (Result != S_OK) {
+        return Result;
+    }
+    Result = Search(Context, Keys, Geometry,
+                    BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+                    FailAtDeadline, DeadlineAfterImplicitFailure, &Actual);
     if (Result != S_OK) {
         return Result;
     }

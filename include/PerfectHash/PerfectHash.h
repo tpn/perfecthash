@@ -3962,9 +3962,15 @@ IsValidPerfectHashCuRngId(
 // Define the X-macro for table create parameters.
 //
 
+//
+// Retain retired ordinals for callers built against older headers.
+// Their names occupy slots in the lookup array, but the IDs are invalid.
+//
+
 #define TABLE_CREATE_PARAMETER_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
-    FIRST_ENTRY(MaxSolveAttempts)                                   \
-    ENTRY(TableElements)                                             \
+    FIRST_ENTRY(Reserved1)                                           \
+    ENTRY(Reserved2)                                                 \
+    ENTRY(Reserved3)                                                 \
     ENTRY(MinAttempts)                                               \
     ENTRY(MaxAttempts)                                               \
     ENTRY(FixedAttempts)                                             \
@@ -3988,6 +3994,7 @@ IsValidPerfectHashCuRngId(
     ENTRY(Seed3Byte1MaskCounts)                                      \
     ENTRY(Seed3Byte2MaskCounts)                                      \
     ENTRY(MaxSolveTimeInSeconds)                                     \
+    ENTRY(Reserved27)                                                \
     ENTRY(FunctionHookCallbackDllPath)                               \
     ENTRY(FunctionHookCallbackFunctionName)                          \
     ENTRY(FunctionHookCallbackIgnoreRip)                             \
@@ -4013,7 +4020,9 @@ IsValidPerfectHashCuRngId(
     ENTRY(FastRangeAsymmetryPreset)                                  \
     ENTRY(BestCoverageDtlbEntries)                                   \
     ENTRY(TuneBestGraphOrder)                                        \
-    LAST_ENTRY(BestGraphShortlistCount)
+    ENTRY(BestGraphShortlistCount)                                   \
+    ENTRY(MaxSolveAttempts)                                          \
+    LAST_ENTRY(TableElements)
 
 #define MIN_BEST_COVERAGE_DTLB_ENTRIES 16u
 #define DEFAULT_BEST_COVERAGE_DTLB_ENTRIES 64u
@@ -4064,7 +4073,8 @@ IsValidPerfectHashTableCreateParameterId(
     )
 {
     return (
-        TableCreateParameter > TableCreateParameterNullId &&
+        TableCreateParameter > TableCreateParameterReserved3Id &&
+        TableCreateParameter != TableCreateParameterReserved27Id &&
         TableCreateParameter < TableCreateParameterInvalidId
     );
 }

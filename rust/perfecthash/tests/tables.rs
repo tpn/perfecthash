@@ -160,19 +160,6 @@ fn vector_dispatch_and_scalar_tails() -> Result<(), Error> {
 }
 
 #[test]
-fn chm_solve_budget_is_per_builder() -> Result<(), Error> {
-    let mut ctx = Context::new()?;
-    let input = keys();
-    assert_eq!(
-        ctx.builder().max_solve_attempts(0).compile(&input).err(),
-        Some(Error::HResult(0x80070057u32 as i32))
-    );
-    ctx.builder().max_solve_attempts(8192).compile(&input)?;
-    ctx.builder().compile(&input)?;
-    Ok(())
-}
-
-#[test]
 fn rejects_bad_inputs_and_recovers() -> Result<(), Error> {
     let mut ctx = Context::new()?;
     for mode in [Chm01, CompactPilot] {

@@ -1312,8 +1312,10 @@ typedef struct _GRAPH_INFO {
     struct _PERFECT_HASH_CONTEXT *Context;
 
     //
-    // Array sizes.
+    // Keep the array size offsets used by the V3 CUDA entry points.
     //
+
+    PVOID ReservedForCudaLayout;
 
     ULONGLONG EdgesSizeInBytes;
     ULONGLONG NextSizeInBytes;

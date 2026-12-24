@@ -244,7 +244,7 @@ PhProjectionForcesCycle(
     //
     // A forest needs more vertices than edges. A common RX shift
     // can restrict the graph to too few vertices regardless of the
-    // multipliers. Growth cannot recover the discarded bits.
+    // multipliers.
     //
 
     if (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
@@ -1870,7 +1870,8 @@ Return Value:
             goto Error;
         }
     } else if (Constrained ||
-               (!FindBestMemoryCoverage(Context) &&
+               ((!FindBestMemoryCoverage(Context) ||
+                 Context->TargetNumberOfSolutions) &&
                 (Table->TableCreateFlags.UseBipartiteGraph ||
                  Table->TableCreateFlags.UseFastRange))) {
         //

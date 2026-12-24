@@ -88,8 +88,9 @@ requires no C++ runtime.
 
 Linux CI targets glibc. The bundled Unix random byte provider uses
 `getentropy`, available in glibc 2.25+. Other Linux C libraries are untested.
-Use matching headers and binaries with hash ABI 2, exact lookup and D32
-support. The packed exact lookup path relies on the native CompactPilot
+Use matching headers and binaries with hash ABI 3, the
+`PhOnlineJitSetMaxSolveAttempts` export, exact lookup and D32 support.
+The packed exact lookup path relies on the native CompactPilot
 guarantee that every slot is in range, including queries for nonmembers.
 For shared libraries, configure the platform loader to find
 PerfectHashOnlineCore at runtime. An external SDK retains its own signal
