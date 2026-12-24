@@ -4,6 +4,7 @@
 """Check the R11 image, its dense index and both lanes of the RTL."""
 
 import argparse
+import os
 import random
 import re
 import struct
@@ -164,18 +165,20 @@ def pack(keys):
 
 
 def check_rejections(args):
-    def reject(data, *options, existing=False):
+    def reject(data, *options, existing=False, dest="image", preexec_fn=None):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            output = root / "image"
+            output = root / dest
             if data is not None:
                 (root / "input.keys").write_bytes(data)
             if existing:
                 output.mkdir()
                 (output / "R11.sv").write_bytes(b"keep")
-            command = [args.binary, "input.keys", "image", *options]
+            command = [args.binary, "input.keys", dest, *options]
             result = subprocess.run(command, cwd=root, capture_output=True,
-                                    timeout=30)
+                                    preexec_fn=preexec_fn, timeout=30)
+            if data is None and b"input.keys" not in result.stderr:
+                raise AssertionError("missing input filename")
             if result.returncode != 1 or not result.stderr:
                 raise AssertionError(result)
             if "--cuda" in options and b"cuda" not in result.stderr.lower():
@@ -193,7 +196,18 @@ def check_rejections(args):
         reject(data)
     valid = pack([0xffffffff, 0])
     reject(valid, "--unknown")
+    reject(valid, dest="--cuda")
     reject(valid, existing=True)
+    if os.name == "posix":
+        import resource
+        import signal
+
+        def limit_file_size():
+            # The pilot ROM fits. Writing the remap ROM must fail.
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+
+        reject(valid, preexec_fn=limit_file_size)
     if args.no_cuda:
         reject(valid, "--cuda")
 

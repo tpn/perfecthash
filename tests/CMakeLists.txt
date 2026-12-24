@@ -1198,6 +1198,12 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             if(NOT TARGET CUDA::cudart_static)
                 set_property(TARGET perfecthash_r11_cuda PROPERTY
                     CUDA_RUNTIME_LIBRARY Shared)
+                if(PERFECTHASH_IS_LINUX)
+                    set_property(TARGET perfecthash_r11_cuda APPEND PROPERTY
+                        BUILD_RPATH "$<TARGET_FILE_DIR:CUDA::cudart>")
+                elseif(TARGET PerfectHashCudaRuntime)
+                    add_dependencies(perfecthash_r11_cuda PerfectHashCudaRuntime)
+                endif()
             endif()
             add_test(NAME perfecthash.cuda.r11
                 COMMAND ${_r11_test} --cuda $<TARGET_FILE:perfecthash_r11_cuda>)

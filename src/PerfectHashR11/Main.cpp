@@ -21,6 +21,7 @@ Abstract:
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "PilotMphf.h"
@@ -49,7 +50,10 @@ ReadKeys(
     vector<uint32_t> Sorted;
     uint32_t Index;
 
-    if (!Input || Size <= 0 || Size % 4 || Size > R11_MAX_KEYS * 4) {
+    if (!Input || Size < 0) {
+        throw std::runtime_error(std::string("could not open or size ") + Name);
+    }
+    if (Size == 0 || Size % 4 || Size > R11_MAX_KEYS * 4) {
         throw std::runtime_error("expected 1..32440 little-endian uint32 keys");
     }
     Input.seekg(0);
@@ -58,7 +62,7 @@ ReadKeys(
         unsigned char Bytes[4];
 
         if (!Input.read((char *)Bytes, sizeof(Bytes))) {
-            throw std::runtime_error("could not read keys");
+            throw std::runtime_error(std::string("could not read ") + Name);
         }
         Keys[Index] = Bytes[0] | ((uint32_t)Bytes[1] << 8) |
                       ((uint32_t)Bytes[2] << 16) | ((uint32_t)Bytes[3] << 24);
@@ -209,7 +213,9 @@ main(
         vector<uint32_t> Keys;
         PPH_PILOT_MPHF_TABLE Table = nullptr;
 
-        if (Argc != 3 && !(Argc == 4 && !std::strcmp(Argv[3], "--cuda"))) {
+        if ((Argc != 3 && Argc != 4) ||
+            Argv[1][0] == '-' || Argv[2][0] == '-' ||
+            (Argc == 4 && std::strcmp(Argv[3], "--cuda"))) {
             throw std::runtime_error(
                 "usage: PerfectHashR11 INPUT.keys OUTPUT_DIR [--cuda]"
             );
