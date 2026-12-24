@@ -20,7 +20,7 @@ neighbor. This keeps concurrent removals at a high-degree vertex from
 retrying the same compare-and-swap loop.
 
 For FastRange first-winner solves that skip memory coverage, the solver
-widens batches after 1,024 failed attempts at the current size on graphs
+widens batches after 1,024 failed attempts on graphs
 with at most 32,768 vertices. A single process with up to eight eligible
 devices can screen up to 128 candidates per device in one wave. Larger
 device pools and searches using `--CuAttemptShard` keep the limit of 128
@@ -31,8 +31,8 @@ Each device can use up to 64 resident rows, or 16 MiB of vertex scratch.
 When growing scratch, the solver retains the original allocation (up to
 8 MiB of vertex scratch) until the new one succeeds. If memory is tight,
 it continues with the smaller allocation. Older CUDA libraries keep
-the original 32-candidate limit. Attempt order, stop conditions and
-resize limits stay the same.
+the original 32-candidate limit. Attempt order, the fixed vertex count
+and the attempt limit stay the same.
 
 Only debug, paranoid and explicit comparison modes require CPU replay.
 The solver still verifies winning graphs on the GPU unless the caller
@@ -61,18 +61,17 @@ among its eligible devices. For separate processes, use
 Choose a common shard count `W` and assign each process a distinct rank
 `R` from zero through `W - 1`. Use identical keys, graph settings, Philox
 seed and base subsequence. Give each process its own output directory.
-Workers can share the input keys file. Shards leave its `.TableSize`
-sidecar untouched even when saving tables.
+Workers can share the input keys file. Each shard uses the same fixed
+vertex count.
 
 For example, rank 3 of 8 on GPU 3 can search its share of the first
 one million global attempts with this command.
 
 ```sh
-CUDA_VISIBLE_DEVICES=3 PerfectHashCreate keys.keys out3 Chm02 Mulshrolate2RX And 1 \
+CUDA_VISIBLE_DEVICES=3 PerfectHashCreate "$PWD/keys.keys" "$PWD/out3" Chm02 Mulshrolate2RX And 1 \
     --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
     --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=3,8 \
-    --SkipMemoryCoverageInFirstGraphWinsMode --AttemptsBeforeTableResize=125000 \
-    --InitialNumberOfTableResizes=0 --MaxNumberOfTableResizes=0
+    --SkipMemoryCoverageInFirstGraphWinsMode --MaxSolveAttempts=125000
 ```
 
 Local attempt `L` starts at 1. Its global attempt is
@@ -94,10 +93,9 @@ in the global sequence only once every earlier position has been checked.
 Sharding requires a deterministic GPU-only Chm02 search, first winner
 with memory coverage skipped. Use the same positive value for the
 positional maximum concurrency and `--CuConcurrency`. Give each rank a local
-`--AttemptsBeforeTableResize` from 1 through 4,294,967,295 and set
-`--MaxNumberOfTableResizes=0`. Use zero initial resizes, zero RNG offsets
-and zero `--CuRngSubsequence`. Avoid previous table sizes, random or
-pinned seeds, deadlines and alternate stopping rules. If specifying
+`--MaxSolveAttempts` from 1 through 4,294,967,295. Use zero RNG offsets
+and zero `--CuRngSubsequence`. Avoid random or pinned seeds, deadlines
+and alternate stopping rules. If specifying
 `--CuRngSeed`, match `--RngSeed`. A range that would wrap the 64-bit
 subsequence is rejected.
 
@@ -105,7 +103,7 @@ When a shard cannot batch, one solver checks the same positions in order
 using scalar CUDA regardless of `--CuConcurrency`. This includes older
 CUDA libraries and runs with `--CompareGpuAndCpuGraphs`. If the local
 budget runs out without a winner, the CSV reports
-`PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED`.
+`PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`.
 
 ### Searching directories with shared winning attempts
 
@@ -149,7 +147,7 @@ python3 scripts/bulk_create_sharded.py --exe build/bin/PerfectHashBulkCreate \
   include digits, dots, hyphens and underscores. Keep the inputs unchanged.
 * The decimal Philox seed defaults to 12345. The global cap per file defaults
   to 1,000,000 and ranges from the rank count through 4,294,967,295. The
-  search uses `Chm02 Mulshrolate2RX And`, FastRange and zero resizes.
+  search uses `Chm02 Mulshrolate2RX And` with fixed FastRange sizing.
   `--NoFileIo` disables table and project generation. GPU verification
   stays enabled. With `--timeout N`, the launcher must observe all workers
   exit within N seconds of starting the group. It checks completed ranks

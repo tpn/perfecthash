@@ -50,38 +50,39 @@ With `--TuneBestGraphOrder=Auto`, timing follows `--KeysSubset` when supplied. W
 
 ## Example commands
 
+These commands write CSV results only. Omit `--NoFileIo` to generate
+tables and use a fresh output directory for each layout.
+
 ::: {.panel-tabset}
 
 ## Skewed / General CPU Hot Table
 
 ```bash
-PerfectHashCreate keys/HologramWorld-31016.keys out \
-  Chm01 MultiplyShiftR And 0 \
-  --GraphImpl=3 --UseFastRange \
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 \
+  --GraphImpl=3 --UseFastRange --NoFileIo \
   --FindBestGraph \
   --BestCoverageType=HighestHardwareLocalityScore \
-  --BestCoverageAttempts=8 \
-  --MaxNumberOfEqualBestGraphs=16 \
-  --MaxSolveTimeInSeconds=30
+  --FixedAttempts=128
 ```
 
 ## Non-Bipartite Same-Line Coalescing
 
 ```bash
-PerfectHashCreate keys/HologramWorld-31016.keys out \
-  Chm01 MultiplyShiftRX And 0 \
-  --GraphImpl=3 \
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 \
+  --GraphImpl=3 --NoFileIo \
   --FindBestGraph \
   --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine \
-  --BestCoverageAttempts=10
+  --FixedAttempts=128
 ```
 
 ## Deterministic GPU `Chm02` Sector Search
 
 ```bash
-PerfectHashCreate keys/HologramWorld-31016.keys out \
-  Chm02 MultiplyShiftR And 1 \
-  --CuConcurrency=1 --CuDevices=0 --UseFastRange \
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  Chm02 XorShiftMultiplyRX And 1 \
+  --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
   --Rng=Philox43210 --RngSeed=11 \
   --FindBestGraph \
   --BestCoverageType=HighestGpuSectorScore \

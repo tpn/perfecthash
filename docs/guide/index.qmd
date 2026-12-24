@@ -83,11 +83,11 @@ PhOnlineJitCreateTableFromDeviceKeys64Ex(d_keys, n, &Opts, &GpuTable);
 
 ```bash
 # Smooth ~2.10N Lemire FastRange sizing + cache-locality search
-PerfectHashCreate keys/HologramWorld-31016.keys out \
-  Chm01 MultiplyShiftR And 0 \
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  Chm01 XorShiftMultiplyRX And 1 \
   --GraphImpl=3 --UseFastRange \
   --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore \
-  --BestCoverageAttempts=8
+  --FixedAttempts=128
 ```
 
 :::

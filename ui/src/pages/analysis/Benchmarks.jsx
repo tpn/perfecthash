@@ -7,13 +7,13 @@ const benchmarkCards = [
       "Use the same build, keys, seed and worker count for each pair.",
     steps: [
       "Alternate the order of the runs to check for drift.",
-      "Record failed solves. Measure wall time across resizes, since SolveMicroseconds covers only the final size."
+      "Record failed solves separately. Compare SolveMicroseconds only for rows with TableCreateResult = S_OK."
     ]
   },
   {
     title: "Hash family sweep",
     description:
-      "Replace MultiplyShiftRX in both commands with each hash in turn.",
+      "Replace XorShiftMultiplyRX in both commands with each hash in turn.",
     steps: hashOptions
   },
   {
@@ -35,16 +35,17 @@ export default function AnalysisBenchmarks() {
         <h2>Benchmark the good hash set</h2>
         <p>
           Compare classic power-of-two sizing with FastRange’s bipartite
-          layout. Run this from the repository root in a POSIX shell after
+          layout. Try XorShiftMultiplyRX or MultiplyXorShiftMultiplyRX for dense
+          fixed-size FastRange graphs. Run this from the repository root in a POSIX shell after
           building the CLI in <code>build/bin</code>.
         </p>
         <pre className="command-preview">{String.raw`mkdir -p out/classic out/fast
 ./build/bin/PerfectHashCreate keys/HologramWorld-31016.keys out/classic \
-  Chm01 MultiplyShiftRX And 1 --NoFileIo --Rng=Philox43210 --RngSeed=12345 \
-  --AttemptsBeforeTableResize=128
+  Chm01 XorShiftMultiplyRX And 1 --NoFileIo --Rng=Philox43210 --RngSeed=12345 \
+  --MaxSolveAttempts=128
 ./build/bin/PerfectHashCreate keys/HologramWorld-31016.keys out/fast \
-  Chm01 MultiplyShiftRX And 1 --NoFileIo --Rng=Philox43210 --RngSeed=12345 \
-  --AttemptsBeforeTableResize=128 --UseFastRange`}</pre>
+  Chm01 XorShiftMultiplyRX And 1 --NoFileIo --Rng=Philox43210 --RngSeed=12345 \
+  --MaxSolveAttempts=128 --UseFastRange`}</pre>
       </section>
 
       <div className="card-grid">
@@ -68,13 +69,13 @@ export default function AnalysisBenchmarks() {
       <section className="panel" style={{ "--stagger": 6 }}>
         <h3>Compare graph quality</h3>
         <p>
-          Append these flags to both Create commands to rank solutions by
+          Replace <code>--MaxSolveAttempts=128</code> in both commands with the flags below to rank solutions by
           estimated cache locality. Check AttemptThatFoundBestGraph for the
           winning attempt. To measure lookup speed, rerun without{" "}
           <code>--NoFileIo</code> and benchmark the saved table.
         </p>
         <pre className="command-preview">
-          --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128 --InitialNumberOfTableResizes=1
+          --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128
         </pre>
       </section>
     </div>

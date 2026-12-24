@@ -8,7 +8,7 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 |---|---|---|
 | `--UseFastRange` (`--FastRange`) | Layout | Lemire non-power-of-two bipartite sizing (~$2.10N$ vertices; `Assigned16` up to 65,536 keys; implies `--UseBipartiteGraph`) |
 | `--FastRangeBank1Ratio=A`, `--FastRangeBank2Ratio=B` | Layout | Size each bank as a positive multiple of the key count. Omit one bank to derive it for a ratio product of at least 1.10. |
-| `--FastRangeBank1Elements=M`, `--FastRangeBank2Elements=N` | Layout | Set positive element counts. After alignment and initial growth, the total must exceed the key count. |
+| `--FastRangeBank1Elements=M`, `--FastRangeBank2Elements=N` | Layout | Set positive element counts. After alignment, the total must exceed the key count. |
 | `--FastRangeAsymmetryPreset=Auto` | Layout | Select a cache target based on size and page reach. Use `L1`, `L2` or `L3` for a specific target, or `None` for the default. |
 | `--UseCacheSkew`, `--DisableCacheSkew` | Layout | Enable or disable skew. Above 32 KiB, the first bank ends 33 cache lines past a 4 KiB boundary when skew is enabled. |
 | `--UseBipartiteGraph` (`--Bipartite`) | Layout | Disjoint $[0, V/2)$ and $[V/2, V)$ vertex halves; eliminates self-loops and supports literal key `0` |
@@ -20,6 +20,9 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--KeySizeInBytes=N` | Keys | Sets the input width to 1, 2, 4 or 8 bytes. Binary files default to 4 bytes. Text files default to 4 or 8 bytes based on the largest key. Use `--DisableImplicitKeyDownsizing` to keep 8-byte keys at full width. |
 | `--TryInferKeySizeFromKeysFilename` | Keys | Overrides `--KeySizeInBytes` for binary files. Matches the entire numeric suffix before `.keys` against `8`, `16`, `32` or `64` bits. `Ids1-64.keys` selects 64 bits. Other suffixes, such as `164` in `Ids164.keys`, default to 32 bits. |
 | `--SkipTestAfterCreate` | Create | Skips post-create verification and benchmark pass |
+| `--TableElements=<V>` | Layout | Choose a fixed vertex count before solving. See the layout constraints below. |
+| `--IncludeNumberOfTableElementsInOutputPath` | Output | Include the vertex count in the output directory name. Only `--BinaryOnly` stages the table for publication. |
+| `--MaxSolveAttempts=<N>` | Search | Stop at the first solution or after N attempts. Omit for the layout-dependent default. |
 | `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
 | `--TuneBestGraph` | Search | Enable `--FindBestGraph` on Chm01 and time distinct finalists on the current CPU. The default search uses at most 256 attempts when no budget is supplied. |
 | `--TuneBestGraphOrder=Auto` | Search | Choose the tuning probe order. `Auto` follows the supplied subset or the primary rule. Override it with `Sorted` or `Random`. |
@@ -35,6 +38,31 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--CuAttemptShard=R,W` | CUDA | Deterministic multi-process search sharding: rank `R` of `W` evaluates attempts $1 + R + (L-1)W$ |
 | `--Rng=Philox43210|System` | RNG | Deterministic counter-based `Philox43210` (default; pair with `--RngSeed`) vs. OS entropy `System` |
 | `--DisableOddSeeds` | RNG | Disables odd multiplicative seed biasing and shift/rotate normalization for historical A/B comparisons |
+
+### Fixed sizing and solve limits
+
+The attempt limit `--MaxSolveAttempts=<N>` and vertex count
+`--TableElements=<V>` each accept integers from 1 through 4,294,967,295.
+The CLI chooses the dimensions once. For K keys, the layout constrains V.
+
+- Power-of-two layouts need a power of two at least twice the larger of K and 8.
+- For symmetric FastRange, V must be even and greater than K. Each bank
+  needs at least 16 elements and a multiple of 32 elements for 16-bit
+  output or 16 elements for 32-bit output. Omit `--UseCacheSkew`, both
+  banks' ratio and element options, and `--FastRangeAsymmetryPreset`.
+
+Use `--MaxSolveAttempts` for first-winner searches only. The default is
+4,294,967,295 for classic graphs and 4,096 for bipartite or FastRange
+graphs. Certain seed overrides also select 4,096 on classic graphs.
+See [USAGE.txt](https://github.com/tpn/perfecthash/blob/main/USAGE.txt)
+for the exact key-width and verification conditions. A first-winner
+search that exhausts its budget reports `PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED`.
+Keep `--MaxSolveAttempts` separate from `--MinAttempts`, `--MaxAttempts`
+and `--FixedAttempts`. For a ranked Chm01 search, replace the first-winner
+limit with `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128`.
+To limit improvements as well as attempts, replace `--FixedAttempts=128`
+with `--BestCoverageAttempts=8 --MaxAttempts=4096`. Ranked searches
+reject `--MinAttempts`.
 
 Explicit bank sizes and active presets enable FastRange and skew by default.
 Choose either a preset or explicit sizes. C, C++ header-only, Rust, CUDA,
@@ -56,8 +84,7 @@ When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate`
 | Char | Meaning |
 |---|---|
 | `.` | Table solved and created successfully |
-| `+` | Table resize event occurred (attempt threshold reached at current vertex count) |
-| `x` | Failed to solve within attempt and resize limits |
+| `x` | Failed to solve within the first-winner attempt budget (see `t` for a timeout) |
 | `F` | Target predicate/solution count was not reached within `--FixedAttempts` |
 | `t` | `--MaxSolveTimeInSeconds` timeout reached before solving |
 | `*` / `!` / `L` | Worker scratch allocation failure (`*`), out of memory (`!`), or low-memory ~90% RAM abort (`L`) |

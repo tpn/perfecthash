@@ -90,15 +90,46 @@ describe("PerfectHash UI", () => {
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new Error("Storage blocked");
     });
-    const form = { ...defaults, shell: "powershell", previous: true };
+    const form = { ...defaults, shell: "powershell" };
     expect(createCommand(form).executable).toBe("build/bin/Release/PerfectHashCreate.exe");
-    expect(createCommand(form).args).toContain("--UsePreviousTableSize");
     expect(createCommand({ ...form, extra: "--Example=1.2" }).preview)
       .toContain("'--Example=1.2'");
-    const resized = { ...form, resizes: "1" };
-    expect(createCommand(resized).args).toContain("--UsePreviousTableSize");
-    expect(createCommand({ ...resized, artifacts: "--NoFileIo" }).args)
-      .not.toContain("--UsePreviousTableSize");
+  });
+
+  it("defaults to a native 64-bit hash when inputs may need it and honors explicit choices", () => {
+    const form = { ...defaults, keys: "sample.keys" };
+    expect(createCommand(form).args[3]).toBe("XorShiftMultiplyRX");
+    for (const input of [{ width: "64" }, { width: "infer" }, { keys: "keys.txt" },
+                         { extra: "--KeySizeInBytes=8 --DisableImplicitKeyDownsizing" },
+                         { keys: "sample64.keys", extra: "--TryInferKeySizeFromKeysFilename" },
+                         { mode: "bulk", extra: "--TextKeys" }]) {
+      expect(createCommand({ ...form, ...input }).args[3]).toBe("MultiplyShiftRX");
+      expect(createCommand({ ...form, ...input, hash: "MultiplyShiftR" }).args[3]).toBe("MultiplyShiftR");
+    }
+  });
+
+  it("keeps the first-solution limit separate from ranked attempts at fixed geometry", () => {
+    const form = { ...defaults, keys: "sample.keys", tableElements: "65536" };
+    expect(createCommand(form).args.slice(6)).toEqual(["--MaxSolveAttempts=128", "--TableElements=65536"]);
+    expect(createCommand({ ...form, maxSolveAttempts: "" }).args.slice(6)).toEqual(["--TableElements=65536"]);
+    expect(createCommand({ ...form, objective: "HighestScore", attempts: "24" }).args.slice(6))
+      .toEqual(["--FindBestGraph", "--BestCoverageType=HighestScore", "--FixedAttempts=24", "--TableElements=65536"]);
+    for (const value of ["0", "-1", "1.5", "4294967296"]) {
+      expect(createCommand({ ...form, maxSolveAttempts: value }).error).toMatch(/Max solve attempts/);
+      expect(createCommand({ ...form, tableElements: value }).error).toMatch(/Table elements/);
+    }
+    expect(createCommand({ ...form, tableElements: "65152" }).error).toMatch(/power of two/);
+    const fast = { ...form, graph: "--UseFastRange", tableElements: "65152" };
+    expect(createCommand(fast).error).toBe("");
+    expect(createCommand({ ...fast, tableElements: "65151" }).error).toMatch(/multiple/);
+    const partialLine = { ...fast, tableElements: "65120" };
+    expect(createCommand(partialLine).error).toMatch(/multiple of 64/);
+    expect(createCommand({ ...partialLine, extra: "--DoNotTryUseHash16Impl" }).error).toBe("");
+    expect(createCommand({ ...fast, tableElements: "131104" }).error).toBe("");
+    const subset = "--FindBestGraph --BestCoverageType=LowestNumberOfCacheLinesUsedByKeysSubset " +
+      "--KeysSubset=1,2 --FixedAttempts=32";
+    expect(createCommand({ ...partialLine, maxSolveAttempts: "", extra: subset }).error).toBe("");
+    expect(createCommand({ ...partialLine, extra: "--GraphImpl=1" }).error).toMatch(/multiple of 64/);
   });
 
   it("routes to the create page by default", () => {
@@ -271,7 +302,7 @@ describe("Create command controls", () => {
     expect(preview).toHaveTextContent("--NoFileIo --DisableCsvOutputFile");
     await user.click(screen.getByRole("button", { name: "Reset defaults" }));
     expect(run).toBeDisabled();
-    expect(preview).toHaveTextContent("And 8 --AttemptsBeforeTableResize=128");
+    expect(preview).toHaveTextContent("And 8 --MaxSolveAttempts=128");
   });
 
   it("builds a bounded CUDA search and sends raw argv", async () => {
@@ -296,7 +327,7 @@ describe("Create command controls", () => {
     await user.click(screen.getByText("Advanced options"));
     await user.type(screen.getByLabelText("Extra arguments"), '--CuDevices="0"');
     expect(screen.getByTestId("command-preview")).toHaveTextContent(
-      "'my keys/example.keys' ./out Chm02 MultiplyShiftRX And 8 --UseFastRange --CuConcurrency=1"
+      "'my keys/example.keys' ./out Chm02 XorShiftMultiplyRX And 8 --UseFastRange --CuConcurrency=1"
     );
     const fetch = vi.fn().mockResolvedValue({
       ok: true, json: async () => ({ exitCode: 0, durationMs: 42 })
@@ -304,7 +335,7 @@ describe("Create command controls", () => {
     vi.stubGlobal("fetch", fetch);
     await user.click(run);
     expect(JSON.parse(fetch.mock.calls[0][1].body).args).toEqual([
-      "my keys/example.keys", "./out", "Chm02", "MultiplyShiftRX", "And", "8",
+      "my keys/example.keys", "./out", "Chm02", "XorShiftMultiplyRX", "And", "8",
       "--UseFastRange", "--CuConcurrency=1", "--FindBestGraph",
       "--BestCoverageType=HighestGpuSectorScore", "--FixedAttempts=128", "--CuDevices=0"
     ]);

@@ -15,6 +15,18 @@ format:
 
 ::: {.ph-landing}
 
+CHM recommendations keep the vertex count fixed for the entire search.
+The **Native C CLI** tab uses `--MaxSolveAttempts=4096` for first-winner
+searches or `--MaxAttempts=4096` to bound ranked searches even when the
+score stops improving. The **Python CLI** command `ph create` uses the
+[layout default](reference.qmd#fixed-sizing-and-solve-limits), which can
+reach 4,294,967,295 attempts on classic graphs. Use the native command
+for an explicit limit or ranked search.
+
+Use a fresh directory for each full-source run. Check `TableCreateResult`
+for `S_OK` before using the output. The code fragments omit error handling.
+Check API return values before using a table or compiling it.
+
 Walk through the 9 multiple-choice questions below—starting with an upfront **Workload Fit & Mutability Check** that flags when another SOTA data structure beats PerfectHash—or pick one of the **12 Workload Presets** to select the right algorithm, key-projection strategy, hash function, CMake build profile, and verification mode. Adjust **Distinct Keys** to inspect live memory footprints and CPU/GPU cache residency across power-of-two cliffs.
 
 ```{=html}
@@ -69,7 +81,7 @@ Walk through the 9 multiple-choice questions below—starting with an upfront **
 
 - **6-Stage Execution Pipeline**: Highlights the active choice across *Key Projection*, *Solver Engine*, *Table Layout*, *Hash / Mixer*, *Lookup Tier*, and *Membership Check*. Click any inactive node in the SVG diagram to inspect what it does and pivot your configuration to use it.
 - **Choose the array to measure.** For offline CPU generation with C / C++, Python or the native CLI, the And estimate covers the generated C array in `_Unity.c` and `_TableData.c`. Both `ph create` and `PerfectHashCreate` write these files. The estimate excludes Python list storage and the separate C++ header-only table.
-- **Compare generated C arrays** by changing the key count from 65,536 to 65,537. Before any resize, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.
+- **Compare generated C arrays** by changing the key count from 65,536 to 65,537. At the default sizing, And grows from 256 KiB to 1,024 KiB as both the vertex count and entry width double. FastRange keeps 137,664 vertices and doubles its entry width. Header-only C++, Rust, CUDA and runtime And arrays already use 32-bit entries at 32,768 keys.
 - **Probe a persistent uint64 dictionary** with the C++ or Python example after exporting `index.ph` with the native CLI. Keep the verified file immutable. A match returns the original zero-based row. The native miss value is `UINT32_MAX`.
 - **Share a recommendation** by copying the page URL. Each valid selection updates the query parameters and the JSON in `#ph-advisor-output` and `window.PerfectHashAdvisor.getState()`. Use `ph advise --format json` for the same result in a terminal. See [Agent & JSON Automation](agent-guide.qmd).
 - **CHM table sizes.** FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, `ph advise` reports an input error and the browser sets the recommendation JSON to `null`.

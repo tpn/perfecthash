@@ -184,6 +184,7 @@ export default function UserCreate() {
             <label>
               Hash function
               <select {...field("hash")}>
+                <option value="">Automatic · {command.defaultHash}</option>
                 {hashOptions.map((hash) => <option key={hash}>{hash}</option>)}
               </select>
             </label>
@@ -200,13 +201,8 @@ export default function UserCreate() {
               <input type="number" min="0" {...field("concurrency")} />
             </label>
             <label>
-              Initial table resizes
-              <select {...field("resizes")}>
-                <option value="0">None</option>
-                <option value="1">1</option>
-                <option value="2">2</option>
-                <option value="3">3</option>
-              </select>
+              Table elements
+              <input type="number" min="1" placeholder="Automatic" {...field("tableElements")} />
             </label>
             {gpu && (
               <label>
@@ -230,26 +226,39 @@ export default function UserCreate() {
               </label>
             ) : (
               <label>
-                Attempts before resize
-                <input type="number" min="1" placeholder="CLI default" {...field("threshold")} />
+                Max solve attempts
+                <input type="number" min="1" placeholder="CLI default" {...field("maxSolveAttempts")} />
               </label>
             )}
           </div>
           <p className="flag-hint">
             All layouts use the And mask. Bipartite layouts handle key zero.
-            FastRange sizes the graph without rounding up to a power of two.
+            Leave Table elements blank for automatic fixed sizing.{" "}
+            {form.graph === "--UseFastRange"
+              ? "FastRange needs more elements than keys, in multiples of 64 for 16-bit assignments or 32 for 32-bit assignments. Try XorShiftMultiplyRX or MultiplyXorShiftMultiplyRX for dense graphs."
+              : "Choose a power of two at least twice the key count and at least 16."}
           </p>
+          {bulk && form.tableElements && (
+            <p className="flag-hint">
+              One count applies to every file. Check the largest key set and the alignment for each file.
+            </p>
+          )}
           {gpu && (
             <p className="flag-hint">
               Requires a CUDA build and device. Any remaining workers solve on
               the CPU. Set both worker counts to 1 for a single GPU worker.
             </p>
           )}
-          {form.objective && (
+          {form.objective ? (
             <p className="flag-hint">
               FindBestGraph ranks solutions within the attempt budget. It skips
               ranking below 512 keys by default. A search can exhaust the budget
-              without a solution. Try one initial resize for HologramWorld.
+              without a solution.
+            </p>
+          ) : (
+            <p className="flag-hint">
+              Stop at the first solution or the attempt limit. Clear Max solve
+              attempts to use the CLI default. The vertex count stays fixed.
             </p>
           )}
 
@@ -272,6 +281,11 @@ export default function UserCreate() {
               </select>
             </label>
           </div>
+          {!form.artifacts && (
+            <p className="flag-hint">
+              Use a fresh output directory. Even a failed solve can replace existing source files.
+            </p>
+          )}
           {form.artifacts === "--BinaryOnly" && (
             <p className="flag-hint">
               Use a fresh destination. An existing table directory moves to old,
@@ -289,10 +303,6 @@ export default function UserCreate() {
             <summary>Advanced options</summary>
             <div className="options">
               {!gpu && !form.graph && flag("jit", "Try LLVM JIT hashing")}
-              {(form.resizes === "0" || form.artifacts !== "--NoFileIo") &&
-                flag("previous", form.resizes === "0"
-                  ? "Use previous table size if cached"
-                  : "Save resized table size for later runs")}
               {flag("largePages", "Try large pages for keys")}
               {command.canSkipVerification && flag("skipVerify", "Skip verification of presorted keys")}
             </div>

@@ -52,7 +52,7 @@ env -u PYTHONPATH uv run python -m perfecthash create \
   out \
   --hash-function MultiplyShiftR \
   --graph-impl 3 \
-  --create-binary /home/trentn/src/perfecthash/build/bin/PerfectHashCreate \
+  --create-binary "$PWD/build/bin/PerfectHashCreate" \
   --dry-run
 ```
 

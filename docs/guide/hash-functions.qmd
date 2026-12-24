@@ -9,15 +9,30 @@ PerfectHash standardizes on a curated family of **six** multiplicative, shift, r
 | `MultiplyShiftR` | 3 | `((Key * Seed) >> Shift) & HashMask` (or `FastRange32`) | **Default general-purpose choice** for both `FastRange` and `And` across CPU and CUDA |
 | `MultiplyShiftRX` | 3 | `(Key * Seed) >> Shift` (shift absorbs mask width) | **Fastest scalar `And` lookup** (~6 cycles, 8 uops on x86-64) for small/medium power-of-two tables |
 | `Mulshrolate2RX` | 3 | `( Ror32(Key * Seed1, R1) * ... ) >> Shift` (rotate + multiply) | **Best first step-up** for structured, low-entropy, or downsized 64/128-bit keys and `FastRange` |
-| `Mulshrolate4RX` | 5 | Additional rotate-multiply mixing stage (5 seeds) | Stubborn key sets where avoiding a $2\times$ table resize saves cache misses |
+| `Mulshrolate4RX` | 5 | Additional rotate-multiply mixing stage (5 seeds) | Structured keys that need more mixing at a fixed vertex count |
 | `XorShiftMultiplyRX` | 3 | `(((Key ^ (Key >> S)) * Seed) >> Shift)` | Clustered sequential/stride integer IDs where high-to-low avalanche before multiply helps |
-| `MultiplyXorShiftMultiplyRX` | 5 | Two-multiply xorshift finalizer (5 seeds) | Maximum 32-bit avalanche on adversarial bit patterns before permitting a table resize |
+| `MultiplyXorShiftMultiplyRX` | 5 | Two-multiply xorshift finalizer (5 seeds) | Dense FastRange graphs with patterns that survive a single multiply |
 
 : Curated PerfectHash functions (`GOOD_HASH_FUNCTIONS`). {#tbl-hash-functions}
 
 ::: {.callout-tip}
-## ALU cycles vs. table resizes
-For L1-resident tables ($\le 4\text{K}$ keys), `MultiplyShiftRX` and `MultiplyShiftR` win by shaving 1–2 ALU instructions. Once a table crosses L1/L2 boundaries, avoiding a $2\times$ table resize is worth far more than 1–2 ALU cycles—if `MultiplyShiftR` needs a resize on a structured key set, try `Mulshrolate2RX` or `Mulshrolate4RX` (or switch to `--UseFastRange`).
+## ALU cycles and fixed-size solve probability
+For $N$ keys, symmetric FastRange targets $V = 2.10N$ vertices before
+alignment. At that fixed size, the useful comparison is the cost of
+another 1–2 ALU cycles per lookup against the chance that one seed draw
+produces an acyclic graph, $P(\text{acyclic})$. Both depend on the keys
+and hash function. Measure lookup latency on your target processor.
+
+PerfectHash chooses the dimensions once and never grows the table during
+a solve. Extra vertices would occupy space for the life of the table.
+Even with two-byte `Assigned16` entries, a larger array can push more
+lookups past L1, L2 or L3 and touch more pages than the data TLB covers.
+
+If `MultiplyShiftR` or `MultiplyShiftRX` exhausts the budget on structured
+32-bit keys, try `XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX` at the
+same geometry. A different mix can change the per-attempt probability.
+More `Chm02` GPU workers can test more candidates per second at that
+geometry without changing the probability for a given seed distribution.
 :::
 
 ## Scalar lookup anatomy
@@ -52,9 +67,10 @@ uint32_t Index(uint32_t Key) {
 
 ```c
 uint32_t Index(uint32_t Key) {
-    uint32_t Mixed = Key ^ (Key >> SEED3_BYTE2);
-    uint32_t Vertex1 = (Mixed * SEED1) >> SEED3_BYTE1;
-    uint32_t Vertex2 = (Mixed * SEED2) >> SEED3_BYTE1;
+    uint32_t Mixed1 = Key ^ (Key >> SEED3_BYTE2);
+    uint32_t Mixed2 = Key ^ (Key >> SEED3_BYTE3);
+    uint32_t Vertex1 = (Mixed1 * SEED1) >> SEED3_BYTE1;
+    uint32_t Vertex2 = (Mixed2 * SEED2) >> SEED3_BYTE1;
     return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;
 }
 ```
@@ -67,6 +83,6 @@ Even 32-bit multipliers lose low-bit bijectivity modulo $2^{32}$, and degenerate
 
 1. **Odd multipliers**: Multiplicative seeds are forced odd (`Seed |= 1`), with automatic even-attempt singly-even alternation on classic non-bipartite `MultiplyShiftRX` / equal-shift `MultiplyShiftR` & `Mulshrolate2RX` so key `0x80000000` cannot lock into a fixed-point self-loop.
 2. **Valid shift/rotate ranges**: Shift and rotate bytes in `Seed3` (and `Seed4`/`Seed5` for 5-seed hashes) are normalized into valid non-trivial ranges (`1..31` for rotational/xorshift hashes and `FastRange` `MultiplyShiftR`; `0..HashShift` for power-of-two `MultiplyShiftR`).
-3. **Periodic raw fallback**: After 64 attempts at a given size, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.
+3. **Periodic raw fallback**: After 64 attempts, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.
 
 You only need `--DisableOddSeeds` (`--UseRawSeeds` / `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`) when reproducing historical pre-2026 seed streams or running A/B solver experiments.

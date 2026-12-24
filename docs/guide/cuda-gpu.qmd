@@ -54,7 +54,7 @@ PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};
 PhOnlineJitGetCudaTableDescriptor(Table, &Desc);
 
 perfecthash::cuda::PLAN Plan{};
-cudaError_t Err = perfecthash::cuda::Prepare(Plan, Desc, ProbeCount);
+cudaError_t Err = perfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);
 
 // Unchecked lookup (pass nullptr for OrderedBuildKeys) or exact membership
 // (pass d_ordered_build_keys; misses receive UINT32_MAX):
@@ -74,15 +74,16 @@ Err = perfecthash::cuda::Launch(
 
 To accelerate CHM graph construction on GPU:
 
-- **In-process Online API**: Set `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` on `PhOnlineJitCreateTable*Ex` (optionally tuning device ordinal, concurrency, and resize attempt threshold via `PhOnlineJitSetCudaSolveOptions`).
+- **In-process Online API**: Set `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` on `PhOnlineJitCreateTable*Ex`. Before creation, call `PhOnlineJitSetCudaSolveOptions(Context, DeviceOrdinal, CuConcurrency, MaxSolveAttempts)` to select the device, worker count and positive maximum solve-attempt budget. Defaults are device 0, one GPU worker and 128 attempts. The vertex count stays fixed.
 - **Offline CLI (`Chm02`)**: Pass `Chm02` as the algorithm and specify `--CuConcurrency=<N>` (must be $\ge 1$ and $\le \text{MaximumConcurrency}$; when equal, solving is 100% GPU-only using device Philox43210 waves of up to 128 candidates per GPU).
 - **Multi-process GPU fleet sharding**: Split a large deterministic search across $W$ independent processes or nodes with `--CuAttemptShard=R,W` ($0 \le R < W$) using identical `--Rng=Philox43210 --RngSeed=<S>`:
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 PerfectHashCreate keys.keys out0 \
+CUDA_VISIBLE_DEVICES=0 PerfectHashCreate "$PWD/keys.keys" "$PWD/out0" \
   Chm02 Mulshrolate2RX And 1 \
   --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
-  --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=0,4
+  --Rng=Philox43210 --RngSeed=12345 --CuAttemptShard=0,4 \
+  --SkipMemoryCoverageInFirstGraphWinsMode --MaxSolveAttempts=125000
 ```
 
 Rank $R$ deterministically evaluates global attempts $1 + R + (L - 1)W$, preserving exact single-process seed reproducibility across distributed GPU fleets.

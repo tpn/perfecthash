@@ -20,8 +20,8 @@ CTest passes the configured library directory automatically.
 The script generates keys 1 through 31,016
 as little-endian 32-bit integers. It runs Chm02 with one GPU worker,
 MultiplyShiftR, Philox43210 seed **11**, FastRange (bipartite), 65,152
-vertices and 32-bit assignments. Both the initial and maximum resize counts
-are zero. Seed 11 was selected by screening seeds from zero for a clear
+vertices and 32-bit assignments throughout the search. Seed 11 was
+selected by screening seeds from zero for a clear
 early improvement. This is a deterministic demonstration, not an estimate of
 the usual time to a good graph.
 
