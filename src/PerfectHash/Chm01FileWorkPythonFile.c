@@ -274,7 +274,7 @@ SavePythonFileChm01(
 
     OUTPUT_RAW("KEYS = [\n");
 
-    if (Keys->OriginalKeySizeType == LongType) {
+    if (Keys->OriginalKeySizeType <= LongType) {
 
         PULONG SourceKeys;
 
@@ -302,7 +302,7 @@ SavePythonFileChm01(
 
         PULONGLONG SourceKeys;
 
-        SourceKeys = (PULONGLONG)Keys->File->BaseAddress;
+        SourceKeys = (PULONGLONG)Keys->OriginalKeyArrayBaseAddress;
 
         for (Index = 0, Count = 0; Index < NumberOfKeys; Index++) {
 

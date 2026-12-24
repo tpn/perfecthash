@@ -51,12 +51,41 @@ Return Value:
 {
     CPHINDEX Index;
     CPHKEY Key;
+#ifndef CPH_INDEX_ONLY
     CPHKEY Rotated;
     CPHVALUE Value;
     CPHVALUE Previous;
+#endif
     ULONG NumberOfErrors = 0;
     const CPHKEY *Source;
+#ifdef CPH_HAS_KEYS
+    CPHINDEX ZeroIndex = (CPHINDEX)-1;
+#endif
 
+    //
+    // Check the complete key before using an index for a value access.
+    // Distinct 64-bit keys can produce identical 32-bit test values.
+    //
+
+    FOR_EACH_KEY {
+        Key = *Source++;
+        ASSERT(INDEX_ROUTINE(Key) == Index);
+#ifdef CPH_HAS_KEYS
+        ASSERT(INDEX_BSEARCH_ROUTINE(Key) == Index);
+        if (Key == 0) {
+            ZeroIndex = Index;
+        }
+#endif
+        if (NumberOfErrors) {
+            return NumberOfErrors;
+        }
+    }
+
+#ifdef CPH_HAS_KEYS
+    ASSERT(INDEX_BSEARCH_ROUTINE(0) == ZeroIndex);
+#endif
+
+#ifndef CPH_INDEX_ONLY
     Key = *KEYS;
 
     //
@@ -157,6 +186,8 @@ Return Value:
         ASSERT(Value == 0);
 
     }
+
+#endif // CPH_INDEX_ONLY
 
     //
     // We're finished!  Return the number of errors.

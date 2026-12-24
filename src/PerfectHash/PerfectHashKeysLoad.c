@@ -81,6 +81,221 @@ PerfectHashKeysLoad(
 
 #else
 
+//
+// The input is a bounded mapping without a terminating NUL. Count and
+// choose the width before allocating, then parse into the exact buffer.
+// Recheck both bounds on the second pass in case the mapping changed.
+//
+
+static
+HRESULT
+ParseTextKeys(
+    _In_reads_bytes_(Length) const BYTE *Input,
+    _In_ SIZE_T Length,
+    _Inout_ PULONG KeySize,
+    _Inout_ PULONG NumberOfKeys,
+    _Out_opt_ PVOID Buffer,
+    _Out_ PULONGLONG LineNumber
+    )
+{
+    BYTE Char;
+    ULONG Base;
+    ULONG Digit;
+    ULONG Count = 0;
+    SIZE_T Start;
+    SIZE_T Offset = 0;
+    ULONGLONG Value;
+    ULONGLONG Limit;
+    ULONG Width = *KeySize;
+
+    *LineNumber = 1;
+    Limit = (!Width || Width == 8) ? UINT64_MAX :
+            (1ULL << (Width * 8)) - 1;
+    if (Length >= 3 && Input[0] == 0xef &&
+        Input[1] == 0xbb && Input[2] == 0xbf) {
+        Offset = 3;
+    }
+
+    while (Offset < Length) {
+        while (Offset < Length &&
+               (Input[Offset] == ' ' || Input[Offset] == '\t')) {
+            Offset++;
+        }
+
+        if (Offset < Length && Input[Offset] >= '0' && Input[Offset] <= '9') {
+            Base = 10;
+            if (Length - Offset >= 2 && Input[Offset] == '0' &&
+                (Input[Offset + 1] == 'x' || Input[Offset + 1] == 'X')) {
+                Base = 16;
+                Offset += 2;
+            }
+            Start = Offset;
+            Value = 0;
+            while (Offset < Length) {
+                Char = Input[Offset];
+                if (Char >= '0' && Char <= '9') {
+                    Digit = Char - '0';
+                } else if (Base == 16 && Char >= 'a' && Char <= 'f') {
+                    Digit = Char - 'a' + 10;
+                } else if (Base == 16 && Char >= 'A' && Char <= 'F') {
+                    Digit = Char - 'A' + 10;
+                } else {
+                    break;
+                }
+                if (Value > (Limit - Digit) / Base) {
+                    return PH_E_TEXT_KEY_OVERFLOW;
+                }
+                Value = Value * Base + Digit;
+                Offset++;
+            }
+            if (Offset == Start) {
+                return PH_E_INVALID_TEXT_KEY;
+            }
+            if (Count >= PH_MAXIMUM_CHM_KEYS ||
+                (Buffer && Count >= *NumberOfKeys)) {
+                return PH_E_TOO_MANY_KEYS;
+            }
+            if (Value > UINT32_MAX) {
+                Width = sizeof(ULONGLONG);
+            }
+            if (Buffer) {
+                if (Width == sizeof(ULONGLONG)) {
+                    ((PULONGLONG)Buffer)[Count] = Value;
+                } else {
+                    ((PULONG)Buffer)[Count] = (ULONG)Value;
+                }
+            }
+            Count++;
+
+            while (Offset < Length &&
+                   (Input[Offset] == ' ' || Input[Offset] == '\t')) {
+                Offset++;
+            }
+        }
+
+        if ((Offset < Length && Input[Offset] == '#') ||
+            (Length - Offset >= 2 && Input[Offset] == '/' &&
+             Input[Offset + 1] == '/')) {
+            while (Offset < Length &&
+                   Input[Offset] != '\r' && Input[Offset] != '\n') {
+                Offset++;
+            }
+        }
+        if (Offset < Length) {
+            if (Input[Offset] == '\r') {
+                Offset++;
+            }
+            if (Offset == Length || Input[Offset++] != '\n') {
+                return PH_E_INVALID_TEXT_KEY;
+            }
+            (*LineNumber)++;
+        }
+    }
+
+    *NumberOfKeys = Count;
+    *KeySize = Width ? Width : (ULONG)sizeof(ULONG);
+    return Count ? S_OK : PH_E_NUM_KEYS_IS_ZERO;
+}
+
+static
+HRESULT
+DecodeKeysFile(
+    _Inout_ PPERFECT_HASH_KEYS Keys,
+    _In_ BOOLEAN Text,
+    _In_ ULONG KeySize
+    )
+{
+    HRESULT Result;
+    ULONG Index;
+    ULONG Width;
+    ULONG Count = 0;
+    ULONGLONG LineNumber;
+    ULONGLONG Size;
+    PVOID Buffer;
+    PBYTE Input;
+    PALLOCATOR Allocator;
+
+    Input = Keys->File->BaseAddress;
+    Size = (ULONGLONG)Keys->File->FileInfo.EndOfFile.QuadPart;
+#if SIZE_MAX < UINT64_MAX
+    if (Size > SIZE_MAX) {
+        return PH_E_TOO_MANY_KEYS;
+    }
+#endif
+
+    if (Text) {
+        Result = ParseTextKeys(Input, (SIZE_T)Size, &KeySize, &Count,
+                               NULL, &LineNumber);
+        if (FAILED(Result)) {
+            goto ParseError;
+        }
+    } else {
+        if (Size / KeySize > PH_MAXIMUM_CHM_KEYS) {
+            return PH_E_TOO_MANY_KEYS;
+        }
+        if (Size % KeySize != 0) {
+            return PH_E_KEYS_FILE_SIZE_NOT_MULTIPLE_OF_KEY_SIZE;
+        }
+        Count = (ULONG)(Size / KeySize);
+        if (!Count) {
+            return PH_E_NUM_KEYS_IS_ZERO;
+        }
+    }
+
+    //
+    // CHM operates on at least a full word. Keep the requested unsigned
+    // type for the compiled interface and zero-extend smaller inputs.
+    //
+
+    Width = KeySize < sizeof(ULONG) ? (ULONG)sizeof(ULONG) : KeySize;
+    if (Text || Width != KeySize) {
+#if SIZE_MAX < UINT64_MAX
+        if (Count > SIZE_MAX / Width) {
+            return PH_E_TOO_MANY_KEYS;
+        }
+#endif
+        Allocator = Keys->Allocator;
+        Buffer = Allocator->Vtbl->Malloc(Allocator, (SIZE_T)Count * Width);
+        if (!Buffer) {
+            return E_OUTOFMEMORY;
+        }
+        if (Text) {
+            Result = ParseTextKeys(Input, (SIZE_T)Size, &KeySize, &Count,
+                                   Buffer, &LineNumber);
+            if (FAILED(Result)) {
+                Allocator->Vtbl->FreePointer(Allocator, &Buffer);
+                goto ParseError;
+            }
+            qsort(Buffer, Count, Width, Width == sizeof(ULONG) ?
+                  CompareUlongKeys : CompareUlongLongKeys);
+        } else {
+            for (Index = 0; Index < Count; Index++) {
+                ((PULONG)Buffer)[Index] = (KeySize == sizeof(BYTE) ?
+                    Input[Index] : ((PUSHORT)Input)[Index]);
+            }
+        }
+        Keys->Flags.KeyArrayIsHeapAllocated = TRUE;
+    } else {
+        Buffer = Input;
+        Keys->Flags.KeysDataUsesLargePages = Keys->File->Flags.UsesLargePages;
+    }
+
+    Keys->OriginalKeyArrayBaseAddress = Keys->KeyArrayBaseAddress = Buffer;
+    Keys->NumberOfKeys.QuadPart = Count;
+    Keys->KeySizeInBytes = Width;
+    Keys->KeySizeType = Width == sizeof(ULONG) ? LongType : LongLongType;
+    Keys->OriginalKeySizeInBytes = KeySize;
+    Keys->OriginalKeySizeType = KeySize == 1 ? ByteType :
+                                KeySize == 2 ? ShortType : Keys->KeySizeType;
+    return S_OK;
+
+ParseError:
+
+    PerfectHashPrintError("ParseTextKeys", "Text keys", (ULONG)LineNumber,
+                          (ULONG)Result);
+    return Result;
+}
+
 _Use_decl_annotations_
 HRESULT
 PerfectHashKeysLoad(
@@ -110,9 +325,9 @@ Arguments:
              UNICODE_STRING structures.  Howver, the underlying buffer is passed
              to CreateFileW(), which requires a NULL-terminated wstr.
 
-    KeySizeInBytes - Supplies the size of each key element, in bytes.  If the
-        TryInferKeySizeFromKeysFilename flag is set in the KeysLoadFlags param,
-        this argument is ignored.
+    KeySizeInBytes - Supplies the unsigned input width in bytes (1, 2, 4
+        or 8). Zero selects the width from .txt values. Filename inference
+        overrides this argument for binary files only.
 
 Return Value:
 
@@ -142,7 +357,7 @@ Return Value:
 --*/
 {
     PRTL Rtl = NULL;
-    BOOLEAN Is32Bit;
+    BOOLEAN Text;
     HRESULT Result = S_OK;
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_PATH Path = NULL;
@@ -169,7 +384,9 @@ Return Value:
 
     VALIDATE_FLAGS(KeysLoad, KEYS_LOAD, ULong);
 
-    if (KeysLoadFlags.SortKeys) {
+    Text = IsTextKeysPath(KeysPath);
+    if ((!Text && KeysLoadFlags.SortKeys) ||
+        (Text && KeysLoadFlags.PreserveKeyOrder)) {
         return PH_E_INVALID_KEYS_LOAD_FLAGS;
     }
 
@@ -218,7 +435,7 @@ Return Value:
     // attempt that now.
     //
 
-    if (!KeysLoadFlags.TryInferKeySizeFromKeysFilename) {
+    if (Text || !KeysLoadFlags.TryInferKeySizeFromKeysFilename) {
 
         //
         // Don't try and infer key size; just use the size provided by the
@@ -261,14 +478,12 @@ Return Value:
     }
 
     //
-    // Validate the key size; we only support ULONG and ULONGLONG at the moment.
+    // A zero width requests automatic promotion for text files.
     //
 
-    if (KeySizeInBytes == sizeof(ULONG)) {
-        Is32Bit = TRUE;
-    } else if (KeySizeInBytes == sizeof(ULONGLONG)) {
-        Is32Bit = FALSE;
-    } else {
+    if (!(Text && KeySizeInBytes == 0) &&
+        KeySizeInBytes != sizeof(BYTE) && KeySizeInBytes != sizeof(USHORT) &&
+        KeySizeInBytes != sizeof(ULONG) && KeySizeInBytes != sizeof(ULONGLONG)) {
         Result = PH_E_INVALID_KEY_SIZE;
         goto Error;
     }
@@ -296,6 +511,7 @@ Return Value:
     FileLoadFlags.AsULong = 0;
 
     FileLoadFlags.TryLargePagesForFileData = (
+        !Text && KeySizeInBytes >= sizeof(ULONG) &&
         KeysLoadFlags.TryLargePagesForKeysData
     );
 
@@ -307,31 +523,18 @@ Return Value:
     }
 
     //
-    // Capture the large page status from the file flags.
+    // Keep the decoded original keys available to all offline emitters
+    // even when the graph subsequently projects them to a smaller width.
     //
 
-    Keys->Flags.KeysDataUsesLargePages = File->Flags.UsesLargePages;
-
-    //
-    // Update the key size and initialize the key array base address to point
-    // at the memory-mapped base address of the file.  Initialize the number
-    // of elements (key count).
-    //
-
-    Keys->OriginalKeySizeInBytes = Keys->KeySizeInBytes = KeySizeInBytes;
-    Keys->OriginalKeySizeType = Keys->KeySizeType = (
-        Is32Bit ? LongType : LongLongType
-    );
-    Keys->KeyArrayBaseAddress = Keys->File->BaseAddress;
-
-    Keys->NumberOfKeys.QuadPart = (
-        File->FileInfo.EndOfFile.QuadPart /
-        KeySizeInBytes
-    );
-
-    if (Keys->NumberOfKeys.QuadPart == 0) {
-        Result = PH_E_NUM_KEYS_IS_ZERO;
+    Result = DecodeKeysFile(Keys, Text, KeySizeInBytes);
+    if (FAILED(Result)) {
         goto Error;
+    }
+    if (Text) {
+        KeysLoadFlags.SortKeys = FALSE;
+        KeysLoadFlags.KeysAreSorted = TRUE;
+        KeysLoadFlags.SkipKeysVerification = FALSE;
     }
 
     Keys->LoadFlags.AsULong = KeysLoadFlags.AsULong;
@@ -357,7 +560,7 @@ Return Value:
     //
 
     if (!SkipKeysVerification(Keys)) {
-        if (Is32Bit) {
+        if (Keys->KeySizeInBytes == sizeof(ULONG)) {
             Result = PerfectHashKeysLoadStats32(Keys);
         } else {
             Result = PerfectHashKeysLoadStats64(Keys);
@@ -365,6 +568,24 @@ Return Value:
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashKeysLoadStats, Result);
             goto Error;
+        }
+    } else {
+        ULONG Index;
+        PVOID Source = Keys->KeyArrayBaseAddress;
+
+        //
+        // Even when skipping validation, zero needs separate banks to
+        // avoid a self-loop for every seed. Unchecked files need not be
+        // sorted, so the first key alone cannot tell us this.
+        //
+
+        for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
+            if (Keys->KeySizeInBytes == sizeof(ULONGLONG) ?
+                ((PULONGLONG)Source)[Index] == 0 :
+                ((PULONG)Source)[Index] == 0) {
+                Keys->Stats.KeysBitmap.Flags.HasZero = TRUE;
+                break;
+            }
         }
     }
 
@@ -383,9 +604,10 @@ Error:
     }
 
     //
-    // N.B. We don't clean up any resources here; the rundown routine will
-    //      take care of that.
+    // Allow a failed load to be retried on the same keys object.
     //
+
+    ReleaseKeysData(Keys);
 
     //
     // Intentional follow-on to End.
@@ -579,6 +801,8 @@ Error:
     if (Result == S_OK) {
         Result = E_UNEXPECTED;
     }
+
+    ReleaseKeysData(Keys);
 
     //
     // Intentional follow-on to End.
@@ -837,8 +1061,6 @@ Return Value:
         KeysBitmap->Flags.Contiguous = FALSE;
     } else if (PopCount == 32) {
         KeysBitmap->Flags.Contiguous = TRUE;
-    } else if (Leading == 0) {
-        KeysBitmap->Flags.Contiguous = FALSE;
     } else {
         Shifted = Bitmap;
         Shifted >>= Trailing;
@@ -1068,8 +1290,6 @@ Return Value:
             KeysBitmap->Flags.Contiguous = FALSE;
         } else if (PopCount == 64) {
             KeysBitmap->Flags.Contiguous = TRUE;
-        } else if (Leading == 0) {
-            KeysBitmap->Flags.Contiguous = FALSE;
         } else {
             Shifted64 = Bitmap >> Trailing;
             KeysBitmap->Flags.Contiguous = (Mask64 == Shifted64);
@@ -1234,12 +1454,11 @@ Return Value:
         Keys->Flags.DownsizingOccurred = TRUE;
 
         //
-        // Invariant check: our key array base address should always match the
-        // file's base address at this point.
+        // Retain the decoded source array for file-backed tables.
         //
 
         if (Keys->File) {
-            ASSERT(Keys->KeyArrayBaseAddress == Keys->File->BaseAddress);
+            ASSERT(Keys->KeyArrayBaseAddress == Keys->OriginalKeyArrayBaseAddress);
         }
 
         //

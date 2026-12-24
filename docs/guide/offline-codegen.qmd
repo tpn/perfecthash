@@ -1,6 +1,25 @@
 # Offline CLI and Generated Artifacts {#sec-offline-codegen}
 
-Use **`PerfectHashCreate`** (single `.keys` file) or **`PerfectHashBulkCreate`** (directory of `.keys` files) when your key set is known at build or asset-cook time and you want zero runtime solver or JIT dependencies.
+Use **`PerfectHashCreate`** with a binary `.keys` file or an integer `.txt` file when the key set is known at build time. **`PerfectHashBulkCreate`** scans a directory for `.keys` files by default. Pass `--TextKeys` to select only text files, including mixed-case extensions. The Python equivalents are `ph create` and `ph bulk-create --text-keys`.
+
+## From text to a standalone C table
+
+Write one unsigned decimal or `0x` hexadecimal integer per line. The loader sorts the keys, skips blank lines and comments beginning with `#` or `//`, and rejects duplicates. Text input selects 4 or 8 bytes according to the largest value. Use `--KeySizeInBytes` to require a specific width.
+
+```bash
+mkdir -p tables
+printf '0x100000007\n42 # decimal\n3\n' > Sample.txt
+PerfectHashCreate "$PWD/Sample.txt" "$PWD/tables" Chm01 MultiplyShiftRX And 1
+table=Sample_Chm01_MultiplyShiftRX_And
+cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "tables/$table/${table}_Unity.c" -o check
+./check
+```
+
+Paste `<Table>_Unity.c` into Compiler Explorer in C mode. It uses standard C headers only. Use `<Table>_Index` or `<Table>_IndexBatch` for known members. For arbitrary probes, `<Table>_Lookup` compares the original key and returns `UINT32_MAX` on a miss. Defining `CPH_OMIT_KEYS` excludes the keys and lookup function from the build. Remove the guarded key array from the source before sharing private data.
+
+Compile each standalone file as its own translation unit. For the multi-file C library, generated headers share `CPHKEY` and `CPHVALUE`. Use separate translation units when either public width differs, for example when combining byte and 16-bit tables. Two tables with the same public types may use different internal widths, including projected and native 64-bit keys.
+
+A generated `--IndexOnly` header selects index-only declarations for that table. To request the same view of a full table, define `CPH_INDEX_ONLY` immediately before its header. To repeat the request for another header, undefine the switch and define it again before that include.
 
 ## Command syntax
 
@@ -15,9 +34,16 @@ PerfectHashCreate <KeysPath> <OutputDirectory> \
 - **`MaskFunction`**: `And` (combine with `--UseFastRange` for non-power-of-two Lemire sizing or `--UseBipartiteGraph` for zero-safe power-of-two halves; see [Algorithms & Table Layouts](algorithms.qmd)).
 - **`MaximumConcurrency`**: Worker thread budget (`0` uses total logical cores).
 
+If a search with `--Seeds` exhausts its attempt budget, try
+`--UseBipartiteGraph` explicitly or relax the seed constraints.
+Use `--FixedAttempts` on its own or set bounds with `--MinAttempts` and
+`--MaxAttempts`.
+
 ## Output modes
 
-Choose one of three file-emission modes depending on what your build pipeline consumes:
+The default output includes `_Unity.c` for the six curated hashes. [Native 64-bit Chm01](key-widths.qmd#sec-native-offline) targets compiled C. In this mode the generator omits the language-specific C++ header, Rust, Python and CUDA outputs, and `--BinaryOnly` is unavailable.
+
+Choose an output mode according to the files you need. `--IndexOnly` affects the multi-file C library. The standalone `_Unity.c` still includes the key array and exact lookup unless you define `CPH_OMIT_KEYS` when compiling it.
 
 | Mode flag | Files written | Use case |
 |---|---|---|
@@ -33,7 +59,7 @@ When publishing `--BinaryOnly` outputs or runs using `--IncludeNumberOfTableResi
 
 ## Consuming generated language targets
 
-For a key file `Widgets.keys` solved with `Chm01 MultiplyShiftRX And`, the generated sub-directory `<OutputDir>/Widgets_<N>_Chm01_MultiplyShiftRX_And/` contains ready-to-use multi-language bindings:
+For a 32-bit key file `Widgets_31016.keys` solved with `Chm01 MultiplyShiftRX And`, the generated bindings are in `<OutputDir>/Widgets_31016_Chm01_MultiplyShiftRX_And/`.
 
 ::: {.panel-tabset}
 
@@ -51,13 +77,23 @@ uint32_t lookup_slot(uint32_t key) noexcept {
 
 ## C Library (`*.h` + `*.c` / `*_TableData.c`)
 
-Compile `<Base>.c` and `<Base>_TableData.c` (plus `<Base>_Support.c` if building standalone executables) or include the generated `CMakeLists.txt`:
+The generated CMake project builds a shared library. For a static archive, run `make libWidgets_31016_Chm01_MultiplyShiftRX_And.a` in the table directory.
+
+For a manual build, add the table directory and its parent to the include path. Replace `<Base>` with the generated table name. Compile `<Base>.c` and `<Base>_TableData.c` with these sources.
+
+- Include `<Base>_Keys.c` even if you call only `Index` or use `--IndexOnly`. The same object contains `IndexBsearch`. Omit this source when generating with `--DoNotIncludeKeysInCompiledDll`.
+- Include `<Base>_TableValues.c` unless you generated the table with `--IndexOnly`.
 
 ```c
-#define CPH_INDEX_ONLY
 #include "Widgets_31016_Chm01_MultiplyShiftRX_And.h"
 
-uint32_t Slot = CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index(Key);
+uint32_t
+SlotForKey(
+    uint32_t Key
+    )
+{
+    return CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index(Key);
+}
 ```
 
 ## Rust Crate (`Cargo.toml` + `*_RustLib.rs`)

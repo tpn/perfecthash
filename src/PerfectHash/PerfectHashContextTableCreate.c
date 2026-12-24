@@ -41,7 +41,7 @@ _Success_(return >= 0)
 HRESULT
 (STDAPICALLTYPE PREPARE_TABLE_CREATE_CSV_FILE)(
     _In_ PPERFECT_HASH_CONTEXT Context,
-    _In_ ULONG NumberOfRows,
+    _In_ LONGLONG RowSize,
     _In_ BOOLEAN FindBestGraph
     );
 typedef PREPARE_TABLE_CREATE_CSV_FILE *PPREPARE_TABLE_CREATE_CSV_FILE;
@@ -142,7 +142,7 @@ Return Value:
     BOOLEAN MonitorLowMemory;
     USHORT NumberOfPages;
     BOOLEAN FindBestGraph;
-    ULONG NumberOfRows = 0;
+    LONGLONG CsvRowSize = 0;
     HRESULT Result = S_OK;
     HRESULT CleanupResult;
     HRESULT TableCreateResult;
@@ -333,9 +333,14 @@ Return Value:
     //
 
     if (TableCreateFlags.DisableCsvOutputFile == FALSE) {
-        NumberOfRows = 1;
+        CsvRowSize = PerfectHashContextGetCsvRowSize(
+            Context,
+            (ULONG)(KeysPath->Length / sizeof(WCHAR)),
+            TableCreateParameters,
+            FindBestGraph
+        );
         Result = PrepareTableCreateCsvFile(Context,
-                                           NumberOfRows,
+                                           CsvRowSize,
                                            FindBestGraph);
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashContextTableCreate_PrepareCsvFile, Result);
@@ -358,6 +363,7 @@ Return Value:
 
     Result = PerfectHashContextInitializeKeySize(&KeysLoadFlags,
                                                  TableCreateParameters,
+                                                 IsTextKeysPath(KeysPath),
                                                  &KeySizeInBytes);
     if (FAILED(Result)) {
         PH_ERROR(PerfectHashContextInitializeKeySize, Result);
@@ -443,6 +449,17 @@ Return Value:
     if (FAILED(Result)) {
         PH_ERROR(PerfectHashTableCreateInstance, Result);
         goto Error;
+    }
+
+    //
+    // Match Table->Create's default for omitted flags after the loader
+    // has resolved this file's key width.
+    //
+
+    if (!ARGUMENT_PRESENT(TableCreateFlagsPointer)) {
+        TableCreateFlags.HashAllKeysFirst = (
+            Keys->KeySizeInBytes == sizeof(ULONGLONG)
+        );
     }
 
     Result = Table->Vtbl->Create(Table,
@@ -537,6 +554,12 @@ Return Value:
 #ifndef PH_WINDOWS
 #pragma clang diagnostic pop
 #endif
+
+    if (CsvFile->FileInfo.EndOfFile.QuadPart -
+        CsvFile->NumberOfBytesWritten.QuadPart < CsvRowSize) {
+        Result = PH_E_STRING_BUFFER_OVERFLOW;
+        goto Error;
+    }
 
     //
     // N.B. The SAL annotations are required to suppress the concurrency
@@ -633,7 +656,7 @@ _Use_decl_annotations_
 HRESULT
 PrepareTableCreateCsvFile(
     PPERFECT_HASH_CONTEXT Context,
-    ULONG NumberOfRows,
+    LONGLONG RowSize,
     BOOLEAN FindBestGraph
     )
 /*++
@@ -648,9 +671,7 @@ Arguments:
 
     Context - Supplies the context for which the .csv file is to be prepared.
 
-    NumberOfRows - Supplies the number of rows anticipated to be written during
-        processing.  This is used to derive an appropriate file and memory map
-        size to use for the .csv file.
+    RowSize - Supplies the reserved bytes for the row including strings.
 
     FindBestGraph - Supplies a boolean indicating whether or not the "find
         best graph" solving mode is active.  This is used to select the base
@@ -817,20 +838,16 @@ Return Value:
     }
 
     //
-    // Heuristically derive an appropriate file size (EndOfFile) to use based
-    // on the length of the header, plus 32 bytes, aligned up to a 32-byte
-    // boundary, then multiplied by the number of rows.  We then add the system
-    // allocation size, then align the final amount up to this boundary.
-    //
-    // N.B. The resulting file size is very generous; we shouldn't ever come
-    //      close to hitting it in normal operating conditions.
+    // Reserve the header and a complete row, also when extending a file.
     //
 
-    EndOfFile.QuadPart = (
-        ALIGN_UP((ULONG_PTR)Header.Length + 32, 32) *
-        (ULONG_PTR)NumberOfRows
-    );
-    EndOfFile.QuadPart += Context->SystemAllocationGranularity;
+    if (RowSize <= 0 ||
+        RowSize > (LONGLONG)(((ULONG_PTR)-1) >> 1) -
+                  Context->SystemAllocationGranularity - Header.Length) {
+        Result = PH_E_STRING_BUFFER_OVERFLOW;
+        goto Error;
+    }
+    EndOfFile.QuadPart = Header.Length + RowSize;
     EndOfFile.QuadPart = ALIGN_UP(EndOfFile.QuadPart,
                                   Context->SystemAllocationGranularity);
 
@@ -1060,6 +1077,8 @@ Return Value:
 
     E_POINTER - One or more mandatory parameters were NULL pointers.
 
+    E_INVALIDARG - An argument was missing or too long.
+
     PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS - Invalid number of arguments.
 
     PH_E_INVALID_ALGORITHM_ID - Invalid algorithm ID.
@@ -1153,6 +1172,10 @@ Return Value:
 
     if (!ValidNumberOfArguments) {
         return PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS;
+    }
+
+    if (!PhCreateArgumentsFit(NumberOfArguments, ArgvW)) {
+        return E_INVALIDARG;
     }
 
     //

@@ -17,8 +17,8 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--BinaryOnly` | Output | Writes only `.pht1` + `:Info` metadata stream and CSV row (skips source/build file templates) |
 | `--NoFileIo` | Output | Solves in memory without writing `.pht1` or source files (pair with `--DisableCsvOutputFile` for zero writes) |
 | `--Compile` | Build | Compiles generated C output after creation (or combines with `--Jit` for LLVM JIT benchmarking) |
-| `--KeySizeInBytes=4|8` | Keys | Input `.keys` element width (8-byte / 64-bit files auto-downsize to $\le 32$ bits unless `--DisableImplicitKeyDownsizing` is set) |
-| `--TryInferKeySizeFromKeysFilename` | Keys | Treats `*64.keys` filenames as 64-bit (`KeySizeInBytes=8`) |
+| `--KeySizeInBytes=N` | Keys | Sets the input width to 1, 2, 4 or 8 bytes. Binary files default to 4 bytes. Text files default to 4 or 8 bytes based on the largest key. Use `--DisableImplicitKeyDownsizing` to keep 8-byte keys at full width. |
+| `--TryInferKeySizeFromKeysFilename` | Keys | Overrides `--KeySizeInBytes` for binary files. Matches the entire numeric suffix before `.keys` against `8`, `16`, `32` or `64` bits. `Ids1-64.keys` selects 64 bits. Other suffixes, such as `164` in `Ids164.keys`, default to 32 bits. |
 | `--SkipTestAfterCreate` | Create | Skips post-create verification and benchmark pass |
 | `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
 | `--TuneBestGraph` | Search | Enable `--FindBestGraph` on Chm01 and time distinct finalists on the current CPU. The default search uses at most 256 attempts when no budget is supplied. |

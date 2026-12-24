@@ -152,7 +152,7 @@ Return Value:
     // Close the directory if necessary.
     //
 
-    if (!IsDirectoryClosed(Directory)) {
+    if (IsDirectorySet(Directory) && !IsDirectoryClosed(Directory)) {
         Result = Directory->Vtbl->Close(Directory);
         if (FAILED(Result)) {
             PH_ERROR(PerfectHashDirectoryClose, Result);
@@ -170,6 +170,79 @@ Return Value:
     RELEASE(Directory->Allocator);
 
     return;
+}
+
+//
+// Keep Open and Create consistent. Windows accepts an ordinary file
+// with FILE_FLAG_BACKUP_SEMANTICS. Check the handle before publishing
+// it. POSIX CloseDirectory requires a DIR stream from opendir.
+//
+
+static
+HRESULT
+OpenPerfectHashDirectoryHandle(
+    _Inout_ PPERFECT_HASH_DIRECTORY Directory
+    )
+{
+#ifdef PH_WINDOWS
+    HANDLE Handle;
+    ULONG Error;
+    ULONG ShareMode;
+    ULONG DesiredAccess;
+    BY_HANDLE_FILE_INFORMATION Information;
+
+    DesiredAccess = GENERIC_READ;
+    if (!IsDirectoryReadOnly(Directory)) {
+        DesiredAccess |= GENERIC_WRITE;
+    }
+    ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    Handle = CreateFileW(Directory->Path->FullPath.Buffer,
+                         DesiredAccess,
+                         ShareMode,
+                         NULL,
+                         OPEN_EXISTING,
+                         FILE_FLAG_BACKUP_SEMANTICS,
+                         NULL);
+
+    if (!IsValidHandle(Handle)) {
+        SYS_ERROR(CreateFileW);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    if (!GetFileInformationByHandle(Handle, &Information)) {
+        Error = GetLastError();
+    } else if (!(Information.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+        Error = ERROR_DIRECTORY;
+    } else {
+        Directory->DirectoryHandle = Handle;
+        return S_OK;
+    }
+
+    if (!CloseHandle(Handle)) {
+        SYS_ERROR(CloseHandle);
+    }
+    SetLastError(Error);
+    return PH_E_SYSTEM_CALL_FAILED;
+#else
+    PSTR AnsiPath;
+    INT Error;
+
+    AnsiPath = CreateStringFromWide(Directory->Path->FullPath.Buffer);
+    if (!AnsiPath) {
+        return GetLastError() == EILSEQ ? PH_E_INVALID_PATH : E_OUTOFMEMORY;
+    }
+
+    Directory->DirectoryHandle = (HANDLE)opendir(AnsiPath);
+    Error = errno;
+    FREE_PTR(&AnsiPath);
+    if (!Directory->DirectoryHandle) {
+        SetLastError(Error);
+        SYS_ERROR(opendir);
+        return PH_E_SYSTEM_CALL_FAILED;
+    }
+
+    return S_OK;
+#endif
 }
 
 PERFECT_HASH_DIRECTORY_OPEN PerfectHashDirectoryOpen;
@@ -220,9 +293,6 @@ Return Value:
 
 --*/
 {
-    ULONG ShareMode;
-    ULONG DesiredAccess;
-    ULONG FlagsAndAttributes;
     HRESULT Result = S_OK;
     BOOLEAN Opened = FALSE;
     PERFECT_HASH_DIRECTORY_OPEN_FLAGS DirectoryOpenFlags = { 0 };
@@ -257,12 +327,12 @@ Return Value:
 
     if (IsDirectorySet(Directory)) {
         Result = PH_E_DIRECTORY_ALREADY_SET;
-        goto Error;
+        goto End;
     }
 
     if (IsDirectoryClosed(Directory)) {
         Result = PH_E_DIRECTORY_ALREADY_CLOSED;
-        goto Error;
+        goto End;
     }
 
     //
@@ -273,13 +343,13 @@ Return Value:
     if (Directory->Path) {
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(PerfectHashDirectoryOpen, Result);
-        goto Error;
+        goto End;
     }
 
     if (Directory->RenamePath) {
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(PerfectHashDirectoryOpen, Result);
-        goto Error;
+        goto End;
     }
 
     //
@@ -287,6 +357,7 @@ Return Value:
     //
 
     Directory->State.IsReadOnly = TRUE;
+    Directory->State.WasCreatedByUs = FALSE;
 
     //
     // Add a reference to the source path.
@@ -299,22 +370,8 @@ Return Value:
     // Open a handle.
     //
 
-    DesiredAccess = GENERIC_READ;
-    ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-    FlagsAndAttributes = FILE_FLAG_BACKUP_SEMANTICS;
-
-    Directory->DirectoryHandle = CreateFileW(Directory->Path->FullPath.Buffer,
-                                             DesiredAccess,
-                                             ShareMode,
-                                             NULL,
-                                             OPEN_EXISTING,
-                                             FlagsAndAttributes,
-                                             NULL);
-
-    if (!IsValidHandle(Directory->DirectoryHandle)) {
-        Directory->DirectoryHandle = NULL;
-        SYS_ERROR(CreateFileW);
-        Result = PH_E_SYSTEM_CALL_FAILED;
+    Result = OpenPerfectHashDirectoryHandle(Directory);
+    if (FAILED(Result)) {
         goto Error;
     }
 
@@ -533,18 +590,10 @@ Return Value:
 --*/
 {
     ULONG LastError;
-    ULONG ShareMode;
-    ULONG DesiredAccess;
-    ULONG FlagsAndAttributes;
-    PSTR AnsiPath = NULL;
     BOOLEAN CreateIntermediates = TRUE;
     HRESULT Result = S_OK;
     BOOLEAN Opened = FALSE;
     PERFECT_HASH_DIRECTORY_CREATE_FLAGS DirectoryCreateFlags = { 0 };
-
-#ifdef PH_WINDOWS
-    UNREFERENCED_PARAMETER(AnsiPath);
-#endif
 
     //
     // Validate arguments.
@@ -576,23 +625,23 @@ Return Value:
     }
 
     if (!IsPathSet(SourcePath)) {
-        ReleasePerfectHashPathLockShared(SourcePath);
+        ReleasePerfectHashPathLockExclusive(SourcePath);
         return PH_E_SOURCE_PATH_NO_PATH_SET;
     }
 
     if (!TryAcquirePerfectHashDirectoryLockExclusive(Directory)) {
-        ReleasePerfectHashPathLockShared(SourcePath);
+        ReleasePerfectHashPathLockExclusive(SourcePath);
         return PH_E_DIRECTORY_LOCKED;
     }
 
     if (IsDirectorySet(Directory)) {
         Result = PH_E_DIRECTORY_ALREADY_SET;
-        goto Error;
+        goto End;
     }
 
     if (IsDirectoryClosed(Directory)) {
         Result = PH_E_DIRECTORY_ALREADY_CLOSED;
-        goto Error;
+        goto End;
     }
 
     //
@@ -603,13 +652,13 @@ Return Value:
     if (Directory->Path) {
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(PerfectHashDirectoryCreate, Result);
-        goto Error;
+        goto End;
     }
 
     if (Directory->RenamePath) {
         Result = PH_E_INVARIANT_CHECK_FAILED;
         PH_ERROR(PerfectHashDirectoryCreate, Result);
-        goto Error;
+        goto End;
     }
 
     //
@@ -617,6 +666,7 @@ Return Value:
     //
 
     Directory->State.IsReadOnly = FALSE;
+    Directory->State.WasCreatedByUs = FALSE;
 
     //
     // Add a reference to the source path.
@@ -637,8 +687,7 @@ Return Value:
         if (LastError == ERROR_ALREADY_EXISTS) {
             goto OpenDirectory;
         } else if (LastError != ERROR_PATH_NOT_FOUND) {
-            SYS_ERROR(CreateDirectoryW);
-            goto Error;
+            goto CreateDirectoryError;
         }
     } else {
         Directory->State.WasCreatedByUs = TRUE;
@@ -675,8 +724,7 @@ Return Value:
     if (!CreateDirectoryW(Directory->Path->FullPath.Buffer, NULL)) {
         LastError = GetLastError();
         if (LastError != ERROR_ALREADY_EXISTS) {
-            SYS_ERROR(CreateDirectoryW);
-            goto Error;
+            goto CreateDirectoryError;
         }
     } else {
         Directory->State.WasCreatedByUs = TRUE;
@@ -688,44 +736,10 @@ OpenDirectory:
     // Open the directory using the newly created path.
     //
 
-#ifdef PH_WINDOWS
-
-    DesiredAccess = GENERIC_READ | GENERIC_WRITE;
-    ShareMode = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-    FlagsAndAttributes = FILE_FLAG_BACKUP_SEMANTICS;
-
-    Directory->DirectoryHandle = CreateFileW(Directory->Path->FullPath.Buffer,
-                                             DesiredAccess,
-                                             ShareMode,
-                                             NULL,
-                                             OPEN_EXISTING,
-                                             FlagsAndAttributes,
-                                             NULL);
-
-    if (!IsValidHandle(Directory->DirectoryHandle)) {
-        Directory->DirectoryHandle = NULL;
-        SYS_ERROR(CreateFileW);
-        Result = PH_E_SYSTEM_CALL_FAILED;
+    Result = OpenPerfectHashDirectoryHandle(Directory);
+    if (FAILED(Result)) {
         goto Error;
     }
-
-#else
-
-    AnsiPath = CreateStringFromWide(Directory->Path->FullPath.Buffer);
-    if (!AnsiPath) {
-        Result = E_OUTOFMEMORY;
-        goto Error;
-    }
-    Directory->DirectoryHandle = (HANDLE)opendir(AnsiPath);
-    if (!IsValidHandle(Directory->DirectoryHandle)) {
-        SetLastError(errno);
-        SYS_ERROR(opendir);
-        Result = PH_E_SYSTEM_CALL_FAILED;
-        goto Error;
-    }
-    FREE_PTR(&AnsiPath);
-
-#endif
 
     Opened = TRUE;
     SetDirectoryCreated(Directory);
@@ -736,10 +750,39 @@ OpenDirectory:
 
     goto End;
 
+CreateDirectoryError:
+
+#ifndef PH_WINDOWS
+    if (LastError == EILSEQ) {
+        Result = PH_E_INVALID_PATH;
+        goto Error;
+    }
+    if (LastError == ENOMEM) {
+        Result = E_OUTOFMEMORY;
+        goto Error;
+    }
+#endif
+
+    SYS_ERROR(CreateDirectoryW);
+    Result = PH_E_SYSTEM_CALL_FAILED;
+
 Error:
 
     if (Result == S_OK) {
         Result = E_UNEXPECTED;
+    }
+
+    //
+    // If mkdir succeeded but the handle could not be opened, undo
+    // this attempt's creation while we still own the path reference.
+    // RemoveDirectoryW only succeeds for an empty directory.
+    //
+
+    if (DirectoryWasCreatedByUs(Directory) && !Opened) {
+        LastError = GetLastError();
+        RemoveDirectoryW(Directory->Path->FullPath.Buffer);
+        Directory->State.WasCreatedByUs = FALSE;
+        SetLastError(LastError);
     }
 
     RELEASE(Directory->Path);
@@ -1475,7 +1518,7 @@ Return Value:
         }
 
 #if !defined(PH_WINDOWS) && defined(PATH_MAX)
-        if (Paths[Index]->FullPath.Length / sizeof(WCHAR) >= PATH_MAX) {
+        if (GetPosixStringLengthInBytes(&Paths[Index]->FullPath) >= PATH_MAX) {
             Result = PH_E_STRING_BUFFER_OVERFLOW;
             goto Error;
         }

@@ -85,13 +85,13 @@ PrepareMakefileMainMkFileChm01(
                          "\n\n");
 
     //
-    // Include every fragment for clean, even when regenerating a full
-    // project in place without the operations used by these programs.
+    // Test exercises Index in both modes.  Keep the full benchmark's
+    // fragment for cleanup when regenerating without table values.
     //
 
     OUTPUT_RAW("CLEAN_ONLY :=");
     if (IsIndexOnly(Table)) {
-        OUTPUT_RAW(" Test_% BenchmarkFull_%");
+        OUTPUT_RAW(" BenchmarkFull_%");
     }
     OUTPUT_RAW("\n\n");
 

@@ -64,6 +64,8 @@ PrepareMakefileLibMkFileChm01(
 
     MAYBE_OUTPUT_INCLUDE_TABLE_VALUES_DOT_C();
 
+    MAYBE_OUTPUT_INCLUDE_KEYS_DOT_C();
+
     //
     // TableData.c
     //

@@ -24,6 +24,15 @@
 - All SDK profiles install `PerfectHash::PhString` for exact and prefix
   queries and `PerfectHash::PhDict` for memory-mapped integer dictionaries.
   PhDict supports four verification layouts and reads PHDICT64 v1 files.
+- Create tables from unsigned decimal or hexadecimal integers in `.txt`
+  files. Bulk create accepts `--TextKeys` to scan just those files.
+  The Python CLI accepts `--text-keys`.
+- Paste the generated `_Unity.c` into Compiler Explorer for scalar and
+  batch indexing and exact lookup. Define `CPH_STANDALONE_SELFTEST` to
+  check the table using only the C standard library.
+- Generated C preserves 8-, 16-, 32- and 64-bit key types. Chm01 can
+  hash full-width 64-bit keys with `MultiplyShiftR` or `MultiplyShiftRX`
+  when a 32-bit projection is unavailable or disabled.
 - Added `--CuAttemptShard=R,W` to split a fixed-size Chm02 Philox search
   across independent GPU processes. [Each rank searches every Wth attempt](docs/chm02-cuda-mainline.md#splitting-a-search-across-independent-processes).
 - Added `--BinaryOnly` to create and bulk create. It saves the table and
@@ -90,6 +99,19 @@
 - Loading an And table with inconsistent mask dimensions now returns
   `PH_E_INVARIANT_CHECK_FAILED`. A seed count that disagrees with the
   hash function returns `PH_E_INVALID_NUMBER_OF_SEEDS`.
+- `--TryInferKeySizeFromKeysFilename` now matches the entire trailing
+  number. `Ids164.keys` defaults to 32 bits. Use `Ids1-64.keys` or pass
+  `--KeySizeInBytes=8` without inference for 64-bit binary data. The
+  loader rejects partial keys at the end of a binary file.
+- With `--SkipKeysVerification`, a binary file containing zero now
+  selects a bipartite graph for the curated Chm01 and Chm02 hashes.
+  This requires `And` and `--GraphImpl=3` and excludes
+  `--UseOriginalSeededHashRoutines`.
+- With `--SkipKeysVerification` and pinned or weighted seeds for a
+  curated hash, binary inputs now default to 4,096 attempts before a
+  permitted resize, including during best-graph search. Set
+  `--AttemptsBeforeTableResize` or an explicit attempt limit to
+  control the search.
 - CUDA `Chm02` can screen wider batches during long FastRange searches
   on small graphs when the first solution wins and coverage is skipped.
   A single search using two to eight GPUs can now screen up to 128
@@ -147,6 +169,23 @@
   made on a 4 KiB system can write CSV rows on a larger-page kernel.
 - Creation ignores cached And table sizes that would leave fewer edges
   than keys after the key set grows.
+- Generated C tables now retain all 64 bits of values written with
+  `--ValueSizeInBytes=8`, including carries on interlocked increments.
+  The default value width remains four bytes. Creation now rejects
+  value widths other than 4 and 8, including values previously rounded
+  up to a supported width.
+- Combining `--FixedAttempts` with `--MinAttempts` or `--MaxAttempts`
+  now returns the documented argument error before starting the search.
+- Generated C `IndexBsearch` compares the original full-width key and
+  returns `(CPHINDEX)-1` for a miss. Check for this value before indexing
+  a payload array. Index-only builds also provide this function when
+  the library includes keys.
+- With the seed overrides described above, best-graph searches now
+  have a default attempt limit. Repeating a solved graph can no longer
+  block creation while waiting for another improvement. See
+  `--AttemptsBeforeTableResize` for the budgets and overrides.
+- CSV bitmap statistics recognize contiguous runs that reach bit 31
+  of a 32-bit key or bit 63 of a 64-bit key.
 - CMake now honors explicit `-mcpu` and `-march` flags in C and C++ builds.
   This prevents the default `-march=native` from enabling instructions
   unavailable on the target CPU when building on a different machine.

@@ -139,10 +139,13 @@ export default function UserCreate() {
             </label>
             <label>
               Key width
-              <select {...field("width")}>
+              <select {...field("width")} value={command.width}>
+                <option value="auto">{command.text ? "Automatic · 32 or 64 bits" : "Default · 32 bits"}</option>
+                <option value="8">8 bits</option>
+                <option value="16">16 bits</option>
                 <option value="32">32 bits</option>
-                <option value="64">64 bits · downsize to 32</option>
-                <option value="infer">Infer from filename</option>
+                <option value="64">64 bits</option>
+                {!command.text && <option value="infer">Infer from filename</option>}
               </select>
             </label>
             <label>
@@ -150,11 +153,22 @@ export default function UserCreate() {
               <input placeholder="./out" {...field("output")} />
             </label>
           </div>
-          {form.width !== "32" && (
+          {command.text && (
             <p className="flag-hint">
-              CHM needs keys that fit in 32 bits after downsizing. Inference reads
-              trailing digits, including 8 and 16, as widths. Use explicit widths
-              for names ending in key counts.
+              Use one unsigned decimal or 0x value per line. Automatic selects
+              64 bits if any value exceeds 4294967295. Explicit widths reject overflow.
+            </p>
+          )}
+          {command.width === "infer" && (
+            <p className="flag-hint">
+              The final number before the extension must be 8, 16, 32 or 64.
+              Other names, including HologramWorld-31016.keys, default to 32 bits.
+            </p>
+          )}
+          {(command.width === "64" || (command.text && command.width === "auto")) && (
+            <p className="flag-hint">
+              Native 64-bit C output requires Chm01 with MultiplyShiftR or
+              MultiplyShiftRX. Keys downsize to 32 bits when possible.
             </p>
           )}
 
@@ -280,7 +294,7 @@ export default function UserCreate() {
                   ? "Use previous table size if cached"
                   : "Save resized table size for later runs")}
               {flag("largePages", "Try large pages for keys")}
-              {form.width === "32" && flag("skipVerify", "Skip verification of presorted keys")}
+              {command.canSkipVerification && flag("skipVerify", "Skip verification of presorted keys")}
             </div>
             <div className="form-grid">
               <label className="full">

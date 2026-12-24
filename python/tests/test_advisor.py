@@ -14,7 +14,8 @@ from perfecthash import (
     advise_configuration,
     load_advisor_catalog,
 )
-from perfecthash.cli import app
+from perfecthash.advisor import format_recommendation_markdown
+from perfecthash.cli import app, main
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 HAS_REPO_TREE = (REPO_ROOT / "docs" / "guide").is_dir() and (
@@ -92,20 +93,31 @@ def test_python_batch_advice(domain: str, width: int) -> None:
     assert offline.selected_footprint.verify_bytes == 2500 * width
 
 
-def test_python_portable_pilot_fallback() -> None:
+@pytest.mark.parametrize(
+    "lifecycle,algorithm,entry_bytes,api",
+    [
+        ("online-jit", "CompactPilot", 16, "table.lookup_exact_many(keys)"),
+        ("offline-codegen", "Chm01", 8, "run_create_command"),
+    ],
+)
+def test_python_portable_dense_u64(
+    lifecycle: str, algorithm: str, entry_bytes: int, api: str
+) -> None:
     rec = advise_configuration(
         answers={
             "host_language": "python",
             "platform": "portable",
-            "lifecycle": "offline-codegen",
+            "lifecycle": lifecycle,
             "membership": "checked-exact",
             "probe_pattern": "vector-batch",
             "key_domain": "u64-dense",
         },
         key_count=75000,
     )
-    assert rec.compact_pilot
-    assert rec.selected_footprint.verify_bytes == 75000 * 16
+    assert rec.algorithm == algorithm
+    assert rec.compact_pilot == (algorithm == "CompactPilot")
+    assert rec.selected_footprint.verify_bytes == 75000 * entry_bytes
+    assert api in rec.snippets.python_api
     assert rec.active_pipeline["verification"] == "checked-keys"
 
 
@@ -117,6 +129,295 @@ def test_python_host_keeps_mapped_footprint() -> None:
     )
     assert mapped.active_pipeline["runtime"] == "mmap-view"
     assert mapped.selected_footprint == native.selected_footprint
+
+
+@pytest.mark.parametrize(
+    ("count", "membership", "hash_name", "probe"),
+    [
+        (4096, "guaranteed-member", "MultiplyShiftRX", "Index"),
+        (500_000, "checked-exact", "MultiplyShiftR", "Lookup"),
+    ],
+)
+def test_offline_native_u64(
+    count: int, membership: str, hash_name: str, probe: str
+) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "key_domain": "u64-dense",
+            "membership": membership,
+            "probe_pattern": "vector-batch",
+        },
+        key_count=count,
+    )
+    assert rec.algorithm == "Chm01" and not rec.compact_pilot
+    assert rec.hash_function == hash_name
+    assert rec.active_pipeline["runtime"] == "aot-compiled"
+    assert rec.bipartite and rec.fast_range == (count == 500_000)
+    assert "--KeySizeInBytes=8" in rec.snippets.c_cli
+    assert "--DisableImplicitKeyDownsizing" in rec.snippets.c_cli
+    assert rec.snippets.python_cli.startswith("ph create ")
+    assert "--key-size-bytes 8" in rec.snippets.python_cli
+    assert "--disable-implicit-key-downsizing" in rec.snippets.python_cli
+    table = f"input64_Chm01_{hash_name}_And"
+    assert rec.primary_header == f"out/{table}_Native64/{table}_Unity.c"
+    assert f'#include "{rec.primary_header}"' in rec.snippets.c_cpp
+    assert f"**Generated C**: `{rec.primary_header}`" in format_recommendation_markdown(
+        rec
+    )
+    assert f"_{probe}(Key)" in rec.snippets.c_cpp
+    assert "run_create_command" in rec.snippets.python_api
+
+
+@pytest.mark.parametrize("membership", ["guaranteed-member", "checked-exact"])
+@pytest.mark.parametrize(
+    ("count", "packed", "image", "tier"),
+    [
+        # Measured dictionary images for tiny, single-shard and sharded inputs.
+        (34, 66, 4096, "CPU L1"),
+        (4096, 1306, 53_248, "CPU L2"),
+        (294_900, 97_962, 3_637_248, "CPU L3"),
+        (500_000, 166_165, 6_168_576, "CPU L3"),
+        # Layout at the uint32 count limit, without allocating the image.
+        (4_294_967_295, 1_426_419_204, 52_966_027_264, "Main DRAM"),
+    ],
+)
+def test_persistent_dense_u64_export(
+    membership: str, count: int, packed: int, image: int, tier: str
+) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "persistent-mmap",
+            "key_domain": "u64-dense",
+            "membership": membership,
+            "platform": "x86_64",
+        },
+        key_count=count,
+    )
+    assert rec.algorithm == "CompactPilot"
+    assert rec.checked_membership
+    assert rec.active_pipeline["verification"] == "checked-keys"
+    fp = rec.selected_footprint
+    assert "MPHF" in rec.summary and "row IDs" in rec.summary
+    assert fp.index_bytes == packed
+    assert fp.verify_bytes == count * (8 + 4)
+    assert fp.total_bytes == image
+    assert fp.cache_tier.startswith(tier)
+    assert fp.index_bits_per_key == pytest.approx(8 * packed / count, abs=0.005)
+    assert fp.total_bits_per_key == pytest.approx(8 * image / count, abs=0.005)
+    for other in rec.footprints:
+        if not other.selected:
+            expected = count * 8 if membership == "checked-exact" else 0
+            assert other.verify_bytes == expected
+    assert "examples/persistent-columnar-and-elf" in rec.snippets.c_cli
+    assert "dictionary build keys/input64.keys index.ph" in rec.snippets.c_cli
+    assert "PerfectHashCreate" not in rec.snippets.c_cli
+    assert "--BinaryOnly" not in rec.snippets.c_cli
+    assert "In-memory verification only" in rec.snippets.python_cli
+    assert "dictionary build" in rec.snippets.python_cli
+    assert "--algorithm pilot_mphf" in rec.snippets.python_cli
+    assert "examples/persistent-columnar-and-elf" in rec.snippets.cmake
+    assert "--target dictionary" in rec.snippets.cmake
+    assert rec.primary_header == "examples/persistent-columnar-and-elf/files.hpp"
+    assert rec.primary_header in rec.snippets.c_cpp
+    assert 'persistent::Mapping File("index.ph")' in rec.snippets.c_cpp
+    assert "persistent::View" in rec.snippets.c_cpp
+    assert "Index.Find(Key)" in rec.snippets.c_cpp
+    assert "persistent::Miss" in rec.snippets.c_cpp
+    assert '"dictionary", "probe", "index.ph"' in rec.snippets.python_api
+    assert "0xFFFFFFFF" in rec.snippets.python_api
+    compile(rec.snippets.python_api, "<dictionary probe>", "exec")
+    # At 294,900 keys only the CPU MPHF fits in 96 KiB. The dictionary
+    # reader consumes the exported image without building a device MPHF.
+    assert "dictionary-gpu" in rec.snippets.cuda_cpp
+    assert "index.ph" in rec.snippets.cuda_cpp
+    assert "PhOnlineJitCreateTableFromDeviceKeys" not in rec.snippets.cuda_cpp
+    assert "staging::" not in rec.snippets.cuda_cpp
+
+
+@pytest.mark.parametrize(
+    ("count", "and_bytes", "range_bytes"),
+    [
+        # Initial byte sizes of generated C arrays before any resize.
+        (4, 16, 64),
+        (7, 16, 64),
+        (8, 16, 128),
+        (9, 32, 128),
+        (22, 64, 128),
+        (23, 64, 192),
+        (128, 256, 576),
+        (129, 1024, 576),
+        (32_767, 131_072, 137_664),
+        (32_768, 131_072, 137_664),
+        (65_536, 262_144, 275_328),
+        (65_537, 1_048_576, 550_656),
+    ],
+)
+def test_offline_native_u64_dimensions(
+    count: int, and_bytes: int, range_bytes: int
+) -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "offline-codegen", "key_domain": "u64-dense"},
+        key_count=count,
+    )
+    sizes = {fp.id: fp.index_bytes for fp in rec.footprints}
+    assert sizes["chm-and"] == and_bytes
+    assert sizes["chm-fastrange"] == range_bytes
+    assert rec.selected_footprint.index_bytes == (
+        range_bytes if rec.fast_range else and_bytes
+    )
+
+
+@pytest.mark.parametrize(
+    "count,size",
+    [(128, 512), (32_767, 131_072), (32_768, 262_144), (65_536, 524_288)],
+)
+def test_runtime_and_storage(count: int, size: int) -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "online-jit", "key_domain": "u32-nonzero"},
+        key_count=count,
+    )
+    assert next(fp.index_bytes for fp in rec.footprints if fp.id == "chm-and") == size
+
+
+@pytest.mark.parametrize(
+    "host,platform,generated_c",
+    [
+        ("c-cpp", "portable", True),
+        ("python", "portable", True),
+        ("cli-only", "portable", True),
+        ("rust", "portable", False),
+        ("cuda-cpp", "portable", False),
+        ("c-cpp", "cuda", False),
+    ],
+)
+def test_offline_and_storage(host: str, platform: str, generated_c: bool) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "key_domain": "u32-nonzero",
+            "priority": "scalar-latency",
+            "host_language": host,
+            "platform": platform,
+        },
+        key_count=32_768,
+    )
+    table = next(fp for fp in rec.footprints if fp.id == "chm-and")
+    assert table.index_bytes == 65_536 * (2 if generated_c else 4)
+    assert ("generated C" in table.label) == generated_c
+
+
+@pytest.mark.parametrize(
+    "domain", ["u32-nonzero", "u32-with-zero", "u64-sparse", "u64-dense", "u128-wide"]
+)
+@pytest.mark.parametrize("membership", ["guaranteed-member", "checked-exact"])
+def test_offline_numeric_limits(domain: str, membership: str) -> None:
+    answers = {
+        "lifecycle": "offline-codegen",
+        "key_domain": domain,
+        "membership": membership,
+        "platform": "portable",
+    }
+    for count in (1 << 30, (1 << 30) + 1, 2_000_000_000):
+        rec = advise_configuration(answers=answers, key_count=count)
+        assert rec.algorithm == "Chm01" and rec.fast_range
+        assert "--UseFastRange" in rec.snippets.c_cli
+        assert "--fast-range" in rec.snippets.python_cli
+        assert any(fp.id == "chm-and" for fp in rec.footprints) == (count == 1 << 30)
+    assert rec.selected_footprint.index_bytes == 4_200_000_032 * 4
+
+    with pytest.raises(ValueError, match="2,000,000,000"):
+        advise_configuration(answers=answers, key_count=2_000_000_001)
+
+
+@pytest.mark.parametrize(
+    ("lifecycle", "domain"),
+    [
+        ("offline-codegen", "u64-dense"),
+        ("online-jit", "u32-nonzero"),
+        ("persistent-mmap", "u32-nonzero"),
+        ("gpu-device", "u32-nonzero"),
+    ],
+)
+def test_chm_limit_cli(
+    lifecycle: str, domain: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = main(
+        [
+            "advise",
+            "--lifecycle",
+            lifecycle,
+            "--key-domain",
+            domain,
+            "--key-count",
+            "2000000001",
+            "--format",
+            "json",
+        ],
+    )
+    captured = capsys.readouterr()
+    assert result == 2
+    assert captured.out == ""
+    assert "2,000,000,000" in captured.err
+
+
+def test_chm_limits_follow_layout() -> None:
+    # The And-only RTL profile cannot switch to FastRange.
+    rtl = {"lifecycle": "hardware-rtl", "key_domain": "u32-nonzero"}
+    rec = advise_configuration(answers=rtl, key_count=1 << 30)
+    assert rec.layout == "chm-and"
+    with pytest.raises(ValueError, match="1,073,741,824"):
+        advise_configuration(answers=rtl, key_count=(1 << 30) + 1)
+
+    for lifecycle in ("online-jit", "persistent-mmap"):
+        answers = {"lifecycle": lifecycle, "host_language": "rust"}
+        rec = advise_configuration(answers=answers, key_count=2_000_000_000)
+        assert rec.fast_range and "--UseFastRange" in rec.snippets.c_cli
+        assert all(fp.id != "chm-and" for fp in rec.footprints)
+
+    # The online CompactPilot builder bypasses the CHM vertex arrays.
+    rec = advise_configuration(
+        answers={"lifecycle": "online-jit", "priority": "memory-footprint"},
+        key_count=2_000_000_001,
+    )
+    assert rec.compact_pilot and "--algorithm pilot_mphf" in rec.snippets.python_cli
+    assert "PerfectHashCreate" not in rec.snippets.c_cli
+    assert all(fp.id == "compact-pilot" for fp in rec.footprints)
+
+
+def test_offline_sparse_u64_width() -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "offline-codegen", "key_domain": "u64-sparse"},
+        key_count=4096,
+    )
+    assert rec.algorithm == "Chm01"
+    assert "--KeySizeInBytes=8" in rec.snippets.c_cli
+    assert "--DisableImplicitKeyDownsizing" not in rec.snippets.c_cli
+    assert rec.snippets.python_cli.startswith("ph create ")
+    assert "--key-size-bytes 8" in rec.snippets.python_cli
+    assert "--disable-implicit-key-downsizing" not in rec.snippets.python_cli
+
+
+@pytest.mark.parametrize("count", [511, 512])
+def test_native_u64_cache_locality_snippets(count: int) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "key_domain": "u64-dense",
+            "priority": "cache-locality",
+        },
+        key_count=count,
+    )
+    best = count >= 512
+    assert rec.find_best_graph == best
+    assert ("--FindBestGraph" in rec.snippets.c_cli) == best
+    assert ("--MaxAttempts=4096" in rec.snippets.c_cli) == best
+    if best:
+        assert "--BestCoverageAttempts=8" in rec.snippets.c_cli
+        assert f"--BestCoverageType={rec.best_coverage_type}" in rec.snippets.c_cli
+    for snippet in (rec.snippets.python_cli, rec.snippets.python_api):
+        assert ("first solution" in snippet) == best
+        assert ("--FindBestGraph" in snippet) == best
 
 
 def test_zero_key_and_fastrange_sizing_rules() -> None:
@@ -169,6 +470,18 @@ def test_cache_locality_objectives_select_valid_predicates() -> None:
     )
     assert rec_tiny.find_best_graph is False
     assert any(n.code == "findbest-min-keys" for n in rec_tiny.notes)
+
+
+@pytest.mark.parametrize("domain", ["byte-strings", "string-prefixes"])
+def test_string_chm_comparisons(domain: str) -> None:
+    rec = advise_configuration(answers={"key_domain": domain}, key_count=(1 << 30) + 1)
+    assert "PerfectHashCreate" not in rec.snippets.c_cli
+    assert "PhString.h" in rec.snippets.c_cli
+    assert "examples/string-prefix-perfecthash/README.md" in rec.snippets.c_cli
+    layouts = {fp.id for fp in rec.footprints}
+    assert "string-layered" in layouts
+    assert "chm-and" not in layouts
+    assert "chm-fastrange" in layouts
 
 
 def test_string_and_gpu_join_paths() -> None:
@@ -376,6 +689,100 @@ def test_javascript_engine_matches_python_engine() -> None:
     catalog = load_advisor_catalog()
     preset_cases: list[dict[str, object]] = [{"preset": p.id} for p in catalog.presets]
     extra_cases: list[dict[str, object]] = [
+        *[
+            {"answers": {"key_domain": domain}, "key_count": (1 << 30) + 1}
+            for domain in ("byte-strings", "string-prefixes")
+        ],
+        {
+            "answers": {"lifecycle": "online-jit", "priority": "memory-footprint"},
+            "key_count": 2_000_000_001,
+        },
+        {
+            "answers": {"lifecycle": "persistent-mmap", "host_language": "rust"},
+            "key_count": 2_000_000_000,
+        },
+        *[
+            {
+                "answers": {
+                    "lifecycle": "persistent-mmap",
+                    "key_domain": "u64-dense",
+                    "membership": membership,
+                },
+                "key_count": count,
+            }
+            for membership in ("guaranteed-member", "checked-exact")
+            for count in (34, 4096, 294_900, 500_000, 4_294_967_295)
+        ],
+        *[
+            {
+                "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-dense"},
+                "key_count": count,
+            }
+            for count in (
+                4,
+                8,
+                23,
+                128,
+                129,
+                32_767,
+                32_768,
+                65_536,
+                65_537,
+                2_000_000_000,
+            )
+        ],
+        *[
+            {
+                "answers": {
+                    "lifecycle": "offline-codegen",
+                    "key_domain": "u32-nonzero",
+                    "priority": "scalar-latency",
+                    "host_language": host,
+                    "platform": platform,
+                },
+                "key_count": 32_768,
+            }
+            for host, platform in (
+                ("rust", "portable"),
+                ("cuda-cpp", "portable"),
+                ("c-cpp", "cuda"),
+            )
+        ],
+        {
+            "answers": {
+                "lifecycle": "offline-codegen",
+                "key_domain": "u64-sparse",
+                "host_language": "rust",
+            },
+            "key_count": (1 << 30) + 1,
+        },
+        {
+            "answers": {"lifecycle": "offline-codegen", "key_domain": "u64-sparse"},
+            "key_count": 4096,
+        },
+        {
+            "answers": {
+                "lifecycle": "offline-codegen",
+                "key_domain": "u64-dense",
+                "priority": "cache-locality",
+            },
+            "key_count": 512,
+        },
+        *[
+            {
+                "answers": {
+                    "lifecycle": "offline-codegen",
+                    "key_domain": "u64-dense",
+                    "membership": membership,
+                    "probe_pattern": "vector-batch",
+                },
+                "key_count": count,
+            }
+            for count, membership in (
+                (4096, "guaranteed-member"),
+                (500_000, "checked-exact"),
+            )
+        ],
         {
             "answers": {
                 "host_language": "python",
@@ -491,6 +898,19 @@ def test_javascript_engine_matches_python_engine() -> None:
         f"const adv = require({eng_str});\n"
         "adv.setCatalog(cat);\n"
         "const cases = JSON.parse(fs.readFileSync(0, 'utf8'));\n"
+        "const assert = require('assert');\n"
+        "for (const key_domain of ['u64-dense', 'u64-sparse', 'u32-nonzero']) {\n"
+        "  const answers = {lifecycle: 'offline-codegen', platform: 'portable', "
+        "key_domain};\n"
+        "  assert.throws(() => adv.recommend({answers, key_count:2000000001}),\n"
+        "                /2,000,000,000/);\n"
+        "}\n"
+        "for (const lifecycle of ['online-jit', 'persistent-mmap', 'gpu-device']) {\n"
+        "  assert.throws(() => adv.recommend({answers: {lifecycle}, "
+        "key_count: 2000000001}), /2,000,000,000/);\n"
+        "}\n"
+        "assert.throws(() => adv.recommend({answers: {lifecycle: 'hardware-rtl'}, "
+        "key_count: 1073741825}), /1,073,741,824/);\n"
         "const out = cases.map((c) => adv.recommend(c));\n"
         "process.stdout.write(JSON.stringify(out));\n"
     )

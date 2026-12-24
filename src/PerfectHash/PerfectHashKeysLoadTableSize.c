@@ -127,7 +127,7 @@ PerfectHashKeysReadTableSize(
 #else
     AnsiPath = CreateStringFromWide(Path);
     if (!AnsiPath) {
-        return E_OUTOFMEMORY;
+        return GetLastError() == EILSEQ ? PH_E_INVALID_PATH : E_OUTOFMEMORY;
     }
 
     do {

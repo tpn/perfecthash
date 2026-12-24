@@ -14,6 +14,101 @@ Abstract:
 
 #include "stdafx.h"
 
+//
+// The table methods take a ULONG. Zero-extend that key and return the
+// same pair of vertex indices used by the native solver, including the
+// second bank offset. SeededHashEx and SeededHash16Ex have no table
+// argument and remain the standalone 32-bit hash primitives.
+//
+
+_Use_decl_annotations_
+HRESULT
+PerfectHashTableSeededHashNative64Chm01(
+    PPERFECT_HASH_TABLE Table,
+    ULONG Key,
+    ULONG NumberOfSeeds,
+    PULONG Seeds,
+    PULONGLONG Hash
+    )
+{
+    ULARGE_INTEGER Pair;
+    CHM01_NATIVE_HASH NativeHash;
+
+    if (!ARGUMENT_PRESENT(Seeds) || !ARGUMENT_PRESENT(Hash)) {
+        return E_POINTER;
+    }
+
+    if (NumberOfSeeds < 3) {
+        return PH_E_INVALID_NUMBER_OF_SEEDS;
+    }
+
+    PhChm01PrepareHash64(Table, Seeds, &NativeHash);
+    Pair.QuadPart = PhChm01HashPair64(Table, Key, &NativeHash);
+    if (Pair.LowPart == Pair.HighPart) {
+        return E_FAIL;
+    }
+
+    *Hash = Pair.QuadPart;
+    return S_OK;
+}
+
+_Use_decl_annotations_
+HRESULT
+PerfectHashTableHashNative64ImplChm01(
+    PPERFECT_HASH_TABLE Table,
+    ULONG Key,
+    PULONGLONG Hash
+    )
+{
+    PTABLE_INFO_ON_DISK TableInfo = Table->TableInfoOnDisk;
+
+    return PerfectHashTableSeededHashNative64Chm01(Table,
+                                                  Key,
+                                                  TableInfo->NumberOfSeeds,
+                                                  &TableInfo->FirstSeed,
+                                                  Hash);
+}
+
+_Use_decl_annotations_
+ULONGLONG
+PerfectHashTableHashExNative64ImplChm01(
+    PPERFECT_HASH_TABLE Table,
+    ULONG Key
+    )
+{
+    CHM01_NATIVE_HASH NativeHash;
+    PTABLE_INFO_ON_DISK TableInfo = Table->TableInfoOnDisk;
+
+    PhChm01PrepareHash64(Table, &TableInfo->FirstSeed, &NativeHash);
+    return PhChm01HashPair64(Table, Key, &NativeHash);
+}
+
+PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexNative64ImplChm01;
+
+_Use_decl_annotations_
+HRESULT
+PerfectHashTableIndexNative64ImplChm01(
+    PPERFECT_HASH_TABLE Table,
+    ULONG Key,
+    PULONG Index
+    )
+{
+    CHM01_NATIVE_HASH NativeHash;
+    PTABLE_INFO_ON_DISK TableInfo = Table->TableInfoOnDisk;
+
+    PhChm01PrepareHash64(Table, &TableInfo->FirstSeed, &NativeHash);
+    *Index = PhChm01Index64(Table,
+                            Key,
+                            &NativeHash,
+                            Table->TableDataBaseAddress,
+                            (Table->State.UsingAssigned16 != FALSE));
+    if (*Index >= TableInfo->NumberOfKeys.QuadPart) {
+        *Index = 0;
+        return E_FAIL;
+    }
+    return S_OK;
+}
+
 PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexImplChm01;
 
 _Use_decl_annotations_

@@ -34,6 +34,11 @@ QUESTION_ORDER: tuple[AdvisorQuestionId, ...] = (
 
 FitVerdict = Literal["recommended", "caution", "prefer-alternative"]
 
+# PerfectHashKeys.h limits the input before CHM graph sizing.
+_MAXIMUM_CHM_KEYS = 2_000_000_000
+# And doubles the next power of two into a uint32 vertex count.
+_MAXIMUM_AND_KEYS = 1 << 30
+
 
 class PipelineNode(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -204,15 +209,14 @@ def _round2(value: float) -> float:
 
 
 def _next_power_of_two(value: int) -> int:
-    n = max(4, value)
+    n = max(8, value)
     return 1 << (n - 1).bit_length()
 
 
 def _fastrange_vertices(key_count: int) -> int:
-    half = max(4, math.ceil(key_count * 1.05))
-    if half % 2 != 0:
-        half += 1
-    return 2 * half
+    # PhChm01ComputeInitialFastRangeVertices aligns each bank separately.
+    half = key_count + math.ceil(key_count / 20) + 8
+    return 2 * 16 * math.ceil(half / 16)
 
 
 def _classify_cache_tier(total_bytes: int, *, is_cuda: bool) -> str:
@@ -235,6 +239,27 @@ def _key_verify_width(key_domain: str) -> int:
     return 16
 
 
+def _dictionary_sizes(n: int) -> tuple[int, int]:
+    """Return packed MPHF and complete mapped image sizes in bytes."""
+    # Mirror PhPilotComputeNumParts and PhPilotComputeDimensions.
+    if n < 64:
+        packed = n + 4 * 8
+    elif n < 262_144:
+        packed = math.ceil(10 * n / 36) + 4 * max(2, math.ceil(n / 99))
+    else:
+        parts = n // 98_304
+        if parts >= 64:
+            parts = 64 * math.ceil(n / (2 * 98_304 * 64))
+        pilots = parts * math.ceil(100 * n / (364 * parts))
+        slots = 64 * parts * math.ceil(1000 * n / (986 * 64 * parts))
+        packed = pilots + 4 * (slots - n)
+
+    # persistent::Layout aligns both arrays after the header and MPHF.
+    keys = 64 * math.ceil((64 + packed) / 64)
+    rows = 64 * math.ceil((keys + 8 * n) / 64)
+    return packed, 4096 * math.ceil((rows + 4 * n) / 4096)
+
+
 def _compute_footprints(
     *,
     key_count: int,
@@ -243,6 +268,9 @@ def _compute_footprints(
     selected_id: str,
     is_cuda: bool,
     python_table: bool,
+    generated_c: bool,
+    dictionary_export: bool,
+    and_overflow: bool,
 ) -> list[FootprintVariant]:
     n = max(1, key_count)
     verify_elem = _key_verify_width(key_domain) if checked else 0
@@ -251,9 +279,13 @@ def _compute_footprints(
         verify_elem *= 2
     verify_bytes = n * verify_elem
 
-    and_vertices = 2 * _next_power_of_two(n)
-    and_elem = 2 if and_vertices <= 65534 else 4
-    and_index_bytes = and_vertices * and_elem
+    edges = _next_power_of_two(n)
+    if generated_c:
+        # Generated C uses GetContainingType on the initial edge count.
+        and_elem = 1 if edges <= 128 else 2 if edges <= 65_536 else 4
+    else:
+        and_elem = 2 if n <= 32_767 else 4
+    and_index_bytes = 2 * edges * and_elem
 
     fr_vertices = _fastrange_vertices(n)
     fr_elem = 2 if n <= 65536 else 4
@@ -262,11 +294,19 @@ def _compute_footprints(
     pilot_index_bytes = max(64, math.ceil(n * 2.68 / 8.0))
     string_index_bytes = max(128, math.ceil(n * 6.0))
 
-    raw_variants = [
-        ("chm-and", "CHM Power-of-Two (And)", and_index_bytes),
-        ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes),
-        ("compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilot_index_bytes),
-    ]
+    raw_variants = []
+    if not and_overflow:
+        label = "CHM Power-of-Two (And)"
+        if generated_c:
+            label += " · generated C"
+        raw_variants.append(("chm-and", label, and_index_bytes))
+    if n <= _MAXIMUM_CHM_KEYS:
+        raw_variants.append(
+            ("chm-fastrange", "CHM Bipartite FastRange (~2.10N)", fr_index_bytes)
+        )
+    raw_variants.append(
+        ("compact-pilot", "CompactPilot MPHF (~2.68 bits/key)", pilot_index_bytes)
+    )
     if selected_id == "string-layered":
         raw_variants.append(
             (
@@ -284,7 +324,12 @@ def _compute_footprints(
             if (variant_id == "string-layered" and is_str_domain)
             else verify_bytes
         )
-        tot_bytes = idx_bytes + v_bytes
+        if dictionary_export and variant_id == "compact-pilot":
+            label = "CompactPilot dictionary"
+            idx_bytes, tot_bytes = _dictionary_sizes(n)
+            v_bytes = 12 * n
+        else:
+            tot_bytes = idx_bytes + v_bytes
         is_sel = variant_id == selected_id or (
             selected_id == "chm-bipartite" and variant_id == "chm-and"
         )
@@ -312,6 +357,12 @@ def _band_for_count(key_count: int) -> str:
     if key_count <= 2_000_000:
         return "medium"
     return "large"
+
+
+def _native_c_files(hash_function: str) -> tuple[str, str, str]:
+    table = f"input64_Chm01_{hash_function}_And"
+    directory = f"out/{table}_Native64"
+    return table, directory, f"{directory}/{table}_Unity.c"
 
 
 def advise_configuration(
@@ -390,7 +441,11 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
-    checked = membership == "checked-exact" or is_string
+    and_overflow = effective_count > _MAXIMUM_AND_KEYS
+    dictionary_export = lifecycle == "persistent-mmap" and key_domain == "u64-dense"
+    offline_dense = lifecycle == "offline-codegen" and key_domain == "u64-dense"
+    requested_check = membership == "checked-exact" or is_string
+    checked = requested_check or dictionary_export
 
     notes: list[AdvisorNote] = []
     rationale: list[str] = []
@@ -530,17 +585,15 @@ def advise_configuration(
         )
 
         if choose_pilot and lifecycle == "offline-codegen":
-            if key_domain == "u64-dense":
+            if key_domain == "u64-dense" and (is_cuda or host_language == "rust"):
                 notes.append(
                     AdvisorNote(
                         severity="warning",
-                        code="offline-u64-dense-requires-online-pilot",
+                        code="offline-u64-dense-c-only",
                         message=(
-                            "Offline PerfectHashCreate C/Rust codegen targets "
-                            "32-bit or <=32-bit downsizeable 64-bit keys. "
-                            "Full-entropy 64-bit keys require Online "
-                            "CompactPilot (PerfectHashOnlineJit.h or "
-                            "persistent CompactPilot export)."
+                            "Native 64-bit offline generation supports CPU C "
+                            "with Chm01. For Rust or CUDA, the fallback shown "
+                            "here uses online CompactPilot."
                         ),
                     )
                 )
@@ -576,7 +629,11 @@ def advise_configuration(
             elif lifecycle == "persistent-mmap":
                 solver_id = "cpu-pilot"
                 runtime_id = "mmap-view"
-                primary_header = "PerfectHash/PerfectHashCudaDeviceView.cuh"
+                primary_header = (
+                    "examples/persistent-columnar-and-elf/files.hpp"
+                    if dictionary_export
+                    else "PerfectHash/PerfectHashCudaDeviceView.cuh"
+                )
                 cmake_profile = "online-rawdog-jit"
                 docs.extend(["playbooks.html", "checked-lookups.html"])
                 examples.append("examples/persistent-columnar-and-elf")
@@ -626,7 +683,7 @@ def advise_configuration(
             is_big_batch = probe_pattern == "vector-batch" or effective_count >= 250_000
             verification_id = (
                 "checked-tag-rows"
-                if (checked and is_big_batch)
+                if checked and is_big_batch and not dictionary_export
                 else ("checked-keys" if checked else "unchecked-index")
             )
         else:
@@ -639,11 +696,13 @@ def advise_configuration(
 
             needs_zero_safe = key_domain in {
                 "u32-with-zero",
+                "u64-dense",
                 "u64-sparse",
                 "u128-wide",
             }
             wants_fastrange = (
-                priority == "memory-footprint"
+                and_overflow
+                or priority == "memory-footprint"
                 or (effective_count > 16384 and host_language != "rust")
                 or use_gpu_solver
             )
@@ -653,10 +712,9 @@ def advise_configuration(
                 bipartite = True
                 layout_id = "chm-fastrange"
                 rationale.append(
-                    "--UseFastRange uses Lemire non-power-of-two bipartite "
-                    "sizing (~2.10N vertices), eliminating 4x power-of-two "
-                    "cliffs and extending 16-bit Assigned16 tables up to "
-                    "N = 65,536 keys."
+                    "--UseFastRange uses about 2.10N vertices without rounding "
+                    "to a power of two. FastRange uses 16-bit entries through "
+                    "65,536 keys."
                 )
             elif needs_zero_safe:
                 bipartite = True
@@ -673,7 +731,14 @@ def advise_configuration(
                     "single shift/mask for minimum ALU latency."
                 )
 
-            if fast_range:
+            if key_domain == "u64-dense":
+                hash_function = "MultiplyShiftR" if fast_range else "MultiplyShiftRX"
+                rationale.append(
+                    "Chm01 generates native 64-bit C with MultiplyShiftR or "
+                    "MultiplyShiftRX. The standalone _Unity.c file provides "
+                    "Index for known keys and Lookup for exact membership."
+                )
+            elif fast_range:
                 if (
                     key_domain in {"u64-sparse", "u128-wide"}
                     or effective_count >= 250_000
@@ -764,7 +829,10 @@ def advise_configuration(
             if lifecycle == "offline-codegen":
                 runtime_id = "aot-compiled"
                 cmake_profile = "full"
-                primary_header = "PerfectHash/CompiledPerfectHash.h"
+                if offline_dense:
+                    _, _, primary_header = _native_c_files(hash_function)
+                else:
+                    primary_header = "PerfectHash/CompiledPerfectHash.h"
                 docs.append("offline-codegen.html")
                 examples.append(
                     "examples/networking-ipv6-xdp"
@@ -821,8 +889,19 @@ def advise_configuration(
 
             verification_id = (
                 "checked-tag-rows"
-                if (checked and probe_pattern == "vector-batch")
+                if checked
+                and probe_pattern == "vector-batch"
+                and key_domain != "u64-dense"
                 else ("checked-keys" if checked else "unchecked-index")
+            )
+
+    if algorithm in {"Chm01", "Chm02"}:
+        limit = _MAXIMUM_CHM_KEYS if fast_range else _MAXIMUM_AND_KEYS
+        if effective_count > limit:
+            layout = "FastRange" if fast_range else "power-of-two"
+            raise ValueError(
+                f"CHM with {layout} sizing accepts at most {limit:,} keys per table. "
+                "Split the input into smaller tables."
             )
 
     if host_language == "python":
@@ -905,10 +984,15 @@ def advise_configuration(
     footprints = _compute_footprints(
         key_count=effective_count,
         key_domain=key_domain,
-        checked=checked,
+        checked=requested_check,
+        dictionary_export=dictionary_export,
+        and_overflow=and_overflow,
         selected_id=layout_id,
         is_cuda=is_cuda,
         python_table=python_table,
+        generated_c=(
+            lifecycle == "offline-codegen" and not is_cuda and host_language != "rust"
+        ),
     )
     selected_fp = next((fp for fp in footprints if fp.selected), footprints[0])
 
@@ -920,6 +1004,8 @@ def advise_configuration(
         bipartite=bipartite,
         fast_range=fast_range,
         compact_pilot=compact_pilot,
+        dictionary_export=dictionary_export,
+        offline_dense=offline_dense,
         checked=checked,
         find_best_graph=find_best_graph,
         best_coverage_type=best_coverage_type,
@@ -963,6 +1049,17 @@ def advise_configuration(
         f"{selected_fp.index_bits_per_key:.2f} index bits/key "
         f"({total_str} total incl. verification, {selected_fp.cache_tier})."
     )
+    if dictionary_export:
+        base_summary = (
+            f"For {effective_count:,} keys the MPHF uses "
+            f"{selected_fp.index_bits_per_key:.2f} bits/key. The mapped dictionary "
+            f"uses {total_str} including keys, row IDs, header and padding "
+            f"({selected_fp.cache_tier})."
+        )
+        rationale.append(
+            "The dictionary always checks membership. Each slot stores an "
+            "8-byte key and a 4-byte row ID, even for guaranteed members."
+        )
     if fit_verdict == "prefer-alternative" and workload_fit in catalog.exit_ramps:
         ramp = catalog.exit_ramps[workload_fit]
         headline = f"{ramp.headline_prefix} (Fallback: {base_headline})"
@@ -1034,6 +1131,8 @@ def _build_snippets(
     bipartite: bool,
     fast_range: bool,
     compact_pilot: bool,
+    dictionary_export: bool,
+    offline_dense: bool,
     checked: bool,
     find_best_graph: bool,
     best_coverage_type: str | None,
@@ -1050,6 +1149,7 @@ def _build_snippets(
     c_algo = "Chm02" if algorithm == "Chm02" else "Chm01"
     is_64 = key_domain in {"u64-sparse", "u64-dense"}
     keys_file = "keys/input64.keys" if is_64 else "keys/input.keys"
+    paths = f'"$PWD/{keys_file}" "$PWD/out"'
     c_flags: list[str] = ["--GraphImpl=3"]
     if c_algo == "Chm02":
         c_flags = ["--CuConcurrency=1", "--CuDevices=0"]
@@ -1059,7 +1159,10 @@ def _build_snippets(
         c_flags.append("--UseBipartiteGraph")
     if is_64:
         c_flags.append("--KeySizeInBytes=8")
-    if lifecycle == "persistent-mmap":
+    native_c = offline_dense and algorithm == "Chm01"
+    if native_c:
+        c_flags.append("--DisableImplicitKeyDownsizing")
+    elif lifecycle == "persistent-mmap":
         c_flags.append("--BinaryOnly")
     elif not checked and lifecycle == "offline-codegen":
         c_flags.append("--IndexOnly")
@@ -1071,13 +1174,83 @@ def _build_snippets(
                 f"--BestCoverageType={best_coverage_type}",
             ]
         )
+        if native_c:
+            # BestCoverageAttempts counts improvements. Scores can plateau.
+            c_flags.append("--MaxAttempts=4096")
+    if native_c:
+        table, directory, source = _native_c_files(hash_function)
+        mode = "fast-range" if fast_range else "bipartite"
+        option = "use_fast_range" if fast_range else "use_bipartite_graph"
+        probe = "Lookup" if checked else "Index"
+        python_note = (
+            "# Python stops at the first solution. Use the C CLI for --FindBestGraph.\n"
+            if find_best_graph
+            else ""
+        )
+        prefix = (
+            "// Lookup returns UINT32_MAX on a miss."
+            if checked
+            else "#define CPH_OMIT_KEYS"
+        )
+        return AdvisorSnippets(
+            c_cli=(
+                f"PerfectHashCreate {paths} Chm01 {hash_function} And 1 "
+                f"{' '.join(c_flags)}"
+            ),
+            python_cli=(
+                f"{python_note}ph create {paths} --hash-function {hash_function} "
+                f"--maximum-concurrency 1 --graph-impl 3 --{mode} "
+                "--key-size-bytes 8 --disable-implicit-key-downsizing"
+            ),
+            cmake=(
+                f"cmake -S {directory} -B build -DCMAKE_BUILD_TYPE=Release\n"
+                f"cmake --build build --config Release --target Test_{table}"
+            ),
+            c_cpp=(
+                f'{prefix}\n#include "{source}"\n\n'
+                "uint32_t\nProbe(\n    uint64_t Key\n    )\n{\n"
+                f"    return {table}_{probe}(Key);\n}}"
+            ),
+            python_api=(
+                f"{python_note}from pathlib import Path\n"
+                "from perfecthash.c_cli import run_create_command\n"
+                "from perfecthash.models import CreateRequest\n\n"
+                "run_create_command(CreateRequest(\n"
+                f'    keys_path=Path("{keys_file}").resolve(),\n'
+                '    output_dir=Path("out").resolve(),\n'
+                f'    hash_function="{hash_function}", key_size_bytes=8,\n'
+                f"    {option}=True, graph_impl=3,\n"
+                "    disable_implicit_key_downsizing=True, maximum_concurrency=1,\n"
+                ")).check_returncode()"
+            ),
+            cuda_cpp="// Native 64-bit Chm01 generates C for the CPU only.",
+        )
+
     concurrency_arg = "1" if c_algo == "Chm02" else "0"
     c_cli = (
-        f"PerfectHashCreate {keys_file} out \\\n"
+        f"PerfectHashCreate {paths} \\\n"
         f"  {c_algo} {hash_function} {mask_function} {concurrency_arg} \\\n"
         f"  {' '.join(c_flags)}"
     )
-    if algorithm in {"CompactPilot", "PhString", "PhPrefix"}:
+    if dictionary_export:
+        c_cli = (
+            "# Build examples/persistent-columnar-and-elf. Put dictionary on PATH.\n"
+            "# Export a CompactPilot index from unique little-endian uint64 keys.\n"
+            "# Choose an unused output path.\n"
+            f"dictionary build {keys_file} index.ph"
+        )
+    elif compact_pilot and (offline_dense or key_count > _MAXIMUM_AND_KEYS):
+        c_cli = (
+            "# Online CompactPilot does not emit offline C. "
+            "Use the C/C++ runtime API."
+        )
+    elif algorithm in {"PhString", "PhPrefix"}:
+        c_cli = (
+            "# The offline CLI accepts unsigned integer keys only.\n"
+            "# For PhString.h and its library, follow the build instructions in\n"
+            "# examples/string-prefix-perfecthash/README.md."
+        )
+    elif algorithm == "CompactPilot":
         c_cli = (
             f"# Note: {algorithm} uses the Online SDK / C++17 or Python "
             "runtime API.\n"
@@ -1104,11 +1277,63 @@ def _build_snippets(
             ph_flags.append("--fast-range")
         elif bipartite:
             ph_flags.append("--bipartite")
+        if is_64:
+            ph_flags.append("--key-size-bytes 8")
         if lifecycle == "persistent-mmap":
             ph_flags.append("--binary-only")
-        python_cli = f"ph create {keys_file} out {' '.join(ph_flags)}"
+        python_cli = f"ph create {paths} {' '.join(ph_flags)}"
 
-    if algorithm in {"PhString", "PhPrefix"}:
+    if dictionary_export:
+        return AdvisorSnippets(
+            c_cli=c_cli,
+            python_cli=(
+                "# In-memory verification only. Export with the C CLI command\n"
+                f"# dictionary build {keys_file} index.ph\n"
+                f"{python_cli}"
+            ),
+            cmake=(
+                "# From the checkout root with the online SDK installed in ./sdk.\n"
+                "# See examples/persistent-columnar-and-elf/README.md for setup.\n"
+                "cmake -S examples/persistent-columnar-and-elf -B build-dictionary \\\n"
+                '  -DCMAKE_PREFIX_PATH="$PWD/sdk" -DBUILD_TESTING=OFF \\\n'
+                "  -DCMAKE_BUILD_TYPE=Release\n"
+                "cmake --build build-dictionary --config Release --target dictionary"
+            ),
+            c_cpp=(
+                "// C++17. Add the checkout root and sdk/include to the include path.\n"
+                '#include "examples/persistent-columnar-and-elf/files.hpp"\n'
+                "\n"
+                "// Keep the verified index.ph immutable while mapped.\n"
+                "persistent::Row FindRow(persistent::Key Key)\n"
+                "{\n"
+                '    static const persistent::Mapping File("index.ph");\n'
+                "    static const persistent::View Index(File.Data, File.Size);\n"
+                "    return Index.Find(Key);  // Zero-based row or persistent::Miss.\n"
+                "}"
+            ),
+            python_api=(
+                "import struct\n"
+                "import subprocess\n"
+                "from pathlib import Path\n"
+                "from tempfile import TemporaryDirectory\n"
+                "\n"
+                "# Use the verified, immutable index.ph and put dictionary on PATH.\n"
+                "with TemporaryDirectory() as tmp:\n"
+                '    queries = Path(tmp) / "queries.u64"\n'
+                '    rows = Path(tmp) / "rows.u32"\n'
+                '    queries.write_bytes(struct.pack("<2Q", 0, 42))\n'
+                '    cmd = ["dictionary", "probe", "index.ph", queries, rows]\n'
+                "    subprocess.run(cmd, check=True)\n"
+                '    for row in struct.unpack("<2I", rows.read_bytes()):\n'
+                '        print("miss" if row == 0xFFFFFFFF else row)  # Zero-based row.'
+            ),
+            cuda_cpp=(
+                "// For a verified, immutable index.ph, use the "
+                "dictionary-gpu reader.\n"
+                "// See examples/persistent-columnar-and-elf/README.md for CUDA setup."
+            ),
+        )
+    elif algorithm in {"PhString", "PhPrefix"}:
         python_cli = (
             f"# Note: {algorithm} is exposed via the C/C++17 PhString SDK "
             "(PhString.h / PhString.hpp).\n"
@@ -1339,6 +1564,9 @@ def _build_snippets(
 
 
 def format_recommendation_markdown(rec: AdvisorRecommendation) -> str:
+    file_label = (
+        "Generated C" if rec.primary_header.endswith(".c") else "Primary Header"
+    )
     mode_flag = (
         " (`--UseFastRange`)"
         if rec.fast_range
@@ -1382,7 +1610,7 @@ def format_recommendation_markdown(rec: AdvisorRecommendation) -> str:
                 f"`-DPERFECTHASH_BUILD_PROFILE={rec.cmake_build_profile}`"
                 f"{cuda_flag}"
             ),
-            f"- **Primary Header**: `{rec.primary_header}`",
+            f"- **{file_label}**: `{rec.primary_header}`",
             "",
             "## Why This Configuration",
         ]

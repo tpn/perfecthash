@@ -61,6 +61,176 @@ extern const STRING CompiledPerfectHashTableRoutinesPreCSourceRawCString;
 extern const STRING CompiledPerfectHashTableRoutinesCSourceRawCString;
 extern const STRING CompiledPerfectHashTableRoutinesPostCSourceRawCString;
 
+//
+// Keep the C header and C++ unity copy of the C implementation in sync.
+// Rotation in the test and benchmark harnesses acts on the external key,
+// while all arithmetic after DOWNSIZE_KEY uses the solver's width.
+//
+
+PCHAR
+OutputCompiledKeyMacros(
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ PCSTRING Upper,
+    _Inout_ PCHAR Output
+    )
+{
+    if (SkipKeysVerification(Keys) || Keys->LoadFlags.PreserveKeyOrder) {
+        OUTPUT_RAW("#define CPH_KEY_ORDER_UNVERIFIED 1\n");
+    }
+
+    if (KeysWereDownsized(Keys)) {
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_KEY_DOWNSIZE_BITMAP 0x");
+        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
+        OUTPUT_RAW("ULL\n");
+    }
+
+    //
+    // The cast must retain this table's width even if a subsequent include
+    // rebinds CPHDKEY before the caller expands the macro.
+    //
+
+    OUTPUT_RAW("#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((");
+    OUTPUT_STRING(&NtTypeNames[Keys->KeySizeType]);
+    if (KeysWereDownsized(Keys)) {
+        OUTPUT_RAW(")ExtractBits64(Key, 0x");
+        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
+        OUTPUT_RAW("ULL))\n");
+    } else {
+        OUTPUT_RAW(")(Key))\n");
+    }
+
+    OUTPUT_RAW("#define ");
+    OUTPUT_STRING(Upper);
+    if (Keys->OriginalKeySizeType == LongLongType) {
+        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft64\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight64\n\n");
+    } else if (Keys->OriginalKeySizeType == LongType) {
+        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft32\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight32\n\n");
+    } else {
+        OUTPUT_RAW("_ROTATE_KEY_LEFT(Key, Count) "
+                   "((CPHKEY)(((ULONG)(Key) << ((Count) & CPH_KEY_MASK)) | "
+                   "((ULONG)(Key) >> ((0u - (Count)) & CPH_KEY_MASK))))\n");
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_ROTATE_KEY_RIGHT(Key, Count) "
+                   "((CPHKEY)(((ULONG)(Key) >> ((Count) & CPH_KEY_MASK)) | "
+                   "((ULONG)(Key) << ((0u - (Count)) & CPH_KEY_MASK))))\n");
+        OUTPUT_RAW("#define CPH_KEY_MASK (sizeof(CPHKEY) * 8u - 1u)\n\n");
+    }
+    return Output;
+}
+
+PCHAR
+OutputCompiledIndexMacros(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ PGRAPH Graph,
+    _In_ PCSTRING Upper,
+    _Inout_ PCHAR Output
+    )
+{
+    ULONG Bank1;
+    ULONG Bank2;
+
+    //
+    // Packed seeds are header constants. Form each pair numerically so
+    // leading zeroes in the low word still occupy their full 32 bits.
+    //
+
+    if (Graph->NumberOfSeeds >= 2) {
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SEED12 0x");
+        OUTPUT_HEX64_RAW(((ULONGLONG)Graph->Seeds[1] << 32) | Graph->Seeds[0]);
+        OUTPUT_RAW("ULL\n");
+    }
+
+    if (Graph->NumberOfSeeds >= 5) {
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SEED45 0x");
+        OUTPUT_HEX64_RAW(((ULONGLONG)Graph->Seeds[4] << 32) | Graph->Seeds[3]);
+        OUTPUT_RAW("ULL\n");
+    }
+
+    Bank1 = Table->Bank1Elements;
+    Bank2 = Table->State.UsingFastRange ? Table->Bank2Elements : Bank1;
+    OUTPUT_RAW("\n#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_HASH_MASK 0x");
+    OUTPUT_HEX_RAW(Table->HashMask);
+    OUTPUT_RAW("\n#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_INDEX_MASK 0x");
+    OUTPUT_HEX_RAW(Table->IndexMask);
+    OUTPUT_RAW("\n#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_BANK1_ELEMENTS 0x");
+    OUTPUT_HEX_RAW(Bank1);
+    OUTPUT_RAW("u\n#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_BANK2_ELEMENTS 0x");
+    OUTPUT_HEX_RAW(Bank2);
+    OUTPUT_RAW("u\n\n");
+
+    //
+    // Select the Windows interlocked intrinsic at preprocessing time in
+    // both the C header and the C++ unity file.
+    //
+
+    OUTPUT_RAW("#define ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_VALUE_SIZE_IN_BYTES ");
+    OUTPUT_INT(Table->ValueSizeInBytes);
+    OUTPUT_RAW("\n#undef CPH_VALUE_SIZE_IN_BYTES\n"
+               "#define CPH_VALUE_SIZE_IN_BYTES ");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("_VALUE_SIZE_IN_BYTES\n\n");
+
+    if (Table->Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        BOOLEAN SharedShift;
+        ULONG Shift1;
+        ULONG Shift2;
+
+        SharedShift = (Table->HashFunctionId ==
+                       PerfectHashHashMultiplyShiftRXFunctionId);
+        Shift1 = Graph->Seed3Bytes.Byte1 & 31u;
+        Shift2 = SharedShift ? Shift1 : (Graph->Seed3Bytes.Byte2 & 31u);
+        if (Table->State.UsingFastRange && SharedShift) {
+            Shift1 = Shift2 = 0;
+        }
+
+        OUTPUT_RAW("#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_MULTIPLIER1 0x");
+        OUTPUT_HEX64_RAW(PhChm01NativeMultiplier(Graph->Seeds[0]));
+        OUTPUT_RAW("ULL\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_MULTIPLIER2 0x");
+        OUTPUT_HEX64_RAW(PhChm01NativeMultiplier(Graph->Seeds[1]));
+        OUTPUT_RAW("ULL\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SHIFT1 ");
+        OUTPUT_INT(Shift1);
+        OUTPUT_RAW("\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SHIFT2 ");
+        OUTPUT_INT(Shift2);
+        OUTPUT_RAW("\n#define ");
+        OUTPUT_STRING(Upper);
+        OUTPUT_RAW("_SECOND_OFFSET ");
+        OUTPUT_INT(Table->State.UsingBipartite ? Bank1 : 0);
+        OUTPUT_RAW("u\n\n");
+    }
+    return Output;
+}
+
 _Use_decl_annotations_
 HRESULT
 PrepareCHeaderFileChm01(
@@ -93,7 +263,7 @@ PrepareCHeaderFileChm01(
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfoOnDisk = Table->TableInfoOnDisk;
+    TableInfoOnDisk = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     NumberOfSeeds = TableInfoOnDisk->NumberOfSeeds;
 
     Base = (PCHAR)File->BaseAddress;
@@ -106,18 +276,84 @@ PrepareCHeaderFileChm01(
     OUTPUT_RAW("//\n// Compiled Perfect Hash Table C Header File.  "
                "Auto-generated.\n"
                "// https://github.com/tpn/perfecthash\n"
-               "//\n// Command line:\n"
-               "// ");
+               "//\n// Command line:\n");
 
-    OUTPUT_WSTR_FAST(Context->CommandLineW);
+    Output = OutputCommandLineComment(Context->CommandLineW, Output);
 
-    OUTPUT_RAW("\n//\n\n#pragma once\n\n");
+    OUTPUT_RAW("#pragma once\n\n");
 
     OUTPUT_OPEN_EXTERN_C_SCOPE();
 
     OUTPUT_INCLUDE_STDAFX_H();
 
-    OUTPUT_RAW("#ifndef CPH_TABLENAME\n"
+    //
+    // A second generated header can use the same key and value types.
+    // Release the previous table's short names before binding this one.
+    // Only an inherited CPH_INDEX_ONLY follows CPH_TABLE_INDEX_ONLY
+    // from 1 to 0. Preserve a fresh caller definition, even an empty one.
+    //
+
+    OUTPUT_RAW("#ifdef CPH_DEFINE_TABLE_ROUTINES\n"
+               "#undef CPH_DEFINE_TABLE_ROUTINES\n"
+               "#undef CPH_DEFINE_TEST_AND_BENCHMARKING_ROUTINES\n"
+               "#if defined(CPH_TABLE_INDEX_ONLY) && defined(CPH_INDEX_ONLY)\n"
+               "#if (CPH_INDEX_ONLY + 0) == 1\n"
+               "#undef CPH_TABLE_INDEX_ONLY\n"
+               "#define CPH_TABLE_INDEX_ONLY 0\n"
+               "#if (CPH_INDEX_ONLY + 0) == 0\n"
+               "#undef CPH_INDEX_ONLY\n"
+               "#endif\n"
+               "#endif\n"
+               "#endif\n"
+               "#undef CPH_TABLE_INDEX_ONLY\n"
+               "#undef CPH_TABLENAME\n"
+               "#undef CPH_TABLENAME_UPPER\n"
+               "#undef CPH_HAS_KEYS\n"
+               "#undef CPH_KEY_ORDER_UNVERIFIED\n"
+               "#undef CPH_DECLARE_INDEX_BSEARCH\n"
+               "#undef CPH_INDEX_BSEARCH_ROUTINE\n"
+               "#undef CPH_INDEX_BSEARCH_INLINE_ROUTINE\n"
+               "#undef INDEX_ROUTINE\n"
+               "#undef INDEX_BSEARCH_ROUTINE\n"
+               "#undef DECLARE_INDEX_ROUTINE\n"
+               "#undef DECLARE_INDEX_BSEARCH_ROUTINE\n"
+               "#undef LOOKUP_ROUTINE\n"
+               "#undef INSERT_ROUTINE\n"
+               "#undef DELETE_ROUTINE\n"
+               "#undef INTERLOCKED_INCREMENT_ROUTINE\n"
+               "#undef DECLARE_LOOKUP_ROUTINE\n"
+               "#undef DECLARE_INSERT_ROUTINE\n"
+               "#undef DECLARE_DELETE_ROUTINE\n"
+               "#undef DECLARE_INTERLOCKED_INCREMENT_ROUTINE\n"
+               "#endif\n\n");
+
+    //
+    // The caller may have included this table's _Types.h before another
+    // table.  Its pragma once will skip the typedef bindings on re-entry.
+    // Select the working width and index-only mode here for this table.
+    //
+
+    OUTPUT_RAW("#undef CPHDKEY\n"
+               "#undef PCPHDKEY\n"
+               "#define CPHDKEY CPHDKEY_");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("\n#define PCPHDKEY PCPHDKEY_");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("\n\n");
+
+    if (IsIndexOnly(Table)) {
+        OUTPUT_RAW("#define CPH_TABLE_INDEX_ONLY 1\n");
+    } else {
+        OUTPUT_RAW("#ifdef CPH_INDEX_ONLY\n"
+                   "#define CPH_TABLE_INDEX_ONLY 1\n"
+                   "#endif\n");
+    }
+
+    OUTPUT_RAW("#ifdef CPH_TABLE_INDEX_ONLY\n"
+               "#undef CPH_INDEX_ONLY\n"
+               "#define CPH_INDEX_ONLY CPH_TABLE_INDEX_ONLY\n"
+               "#endif\n\n"
+               "#ifndef CPH_TABLENAME\n"
                "#define CPH_TABLENAME ");
     OUTPUT_STRING(Name);
 
@@ -149,20 +385,6 @@ PrepareCHeaderFileChm01(
         OUTPUT_RAW(";\n");
     }
 
-    if (NumberOfSeeds >= 2) {
-        OUTPUT_RAW("extern const CPHSEED64 ");
-        OUTPUT_STRING(Name);
-        OUTPUT_RAW("_Seed12");
-        OUTPUT_RAW(";\n");
-    }
-
-    if (NumberOfSeeds >= 5) {
-        OUTPUT_RAW("extern const CPHSEED64 ");
-        OUTPUT_STRING(Name);
-        OUTPUT_RAW("_Seed34");
-        OUTPUT_RAW(";\n");
-    }
-
     OUTPUT_RAW("\nextern const CPHDKEY ");
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_HashMask;\n");
@@ -177,25 +399,32 @@ PrepareCHeaderFileChm01(
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_TableData[];\n");
 
-    OUTPUT_RAW("extern CPHVALUE ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("_TableValues[];\n");
+    if (!IsIndexOnly(Table)) {
+        OUTPUT_RAW("#ifndef CPH_INDEX_ONLY\n"
+                   "extern CPHVALUE ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("_TableValues[];\n");
 
-    OUTPUT_RAW("extern const ULONG ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("_TableValueSizeInBytes;\n");
+        OUTPUT_RAW("extern const ULONG ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("_TableValueSizeInBytes;\n");
 
-    OUTPUT_RAW("extern const ULONG ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("_NumberOfTableValues;\n\n");
+        OUTPUT_RAW("extern const ULONG ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("_NumberOfTableValues;\n"
+                   "#endif\n\n");
+    }
 
     OUTPUT_RAW("extern const CPHKEY ");
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_Keys[];\n");
 
-    OUTPUT_RAW("extern const CPHDKEY ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("_DownsizedKeys[];\n");
+    if (KeysWereDownsized(Keys)) {
+        OUTPUT_RAW("// Link the optional _DownsizedKeys.c for this array.\n");
+        OUTPUT_RAW("extern const CPHDKEY ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("_DownsizedKeys[];\n");
+    }
 
     OUTPUT_RAW("extern const ULONG ");
     OUTPUT_STRING(Name);
@@ -217,56 +446,7 @@ PrepareCHeaderFileChm01(
         OUTPUT_RAW("#define CPH_HAS_KEYS 1\n\n");
     }
 
-    //
-    // If key downsizing has occurred, output the bitmap that was used.
-    //
-
-    if (KeysWereDownsized(Keys)) {
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_KEY_DOWNSIZE_BITMAP 0x");
-        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((CPHDKEY)ExtractBits64(Key, 0x");
-        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("))\n");
-
-        //
-        // Write the left and right key rotation macros.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft64\n");
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight64\n\n");
-
-    } else {
-
-        //
-        // No downsizing occurred; output a dummy key downsize macro.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) (Key)\n");
-
-        //
-        // Write the left and right key rotation macros.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft32\n");
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight32\n\n");
-    }
+    Output = OutputCompiledKeyMacros(Keys, Upper, Output);
 
     OUTPUT_RAW("#include <CompiledPerfectHashMacroGlue.h>\n");
 
@@ -301,7 +481,6 @@ SaveCHeaderFileChm01(
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_PATH Path;
     PPERFECT_HASH_TABLE Table;
-    PTABLE_INFO_ON_DISK TableInfo;
 
     //
     // Initialize aliases.
@@ -313,7 +492,6 @@ SaveCHeaderFileChm01(
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     Graph = (PGRAPH)Context->SolvedContext;
     NumberOfSeeds = Graph->NumberOfSeeds;
     Source = Graph->Assigned;
@@ -408,51 +586,11 @@ SaveCHeaderFileChm01(
         WRITE_SEED_WORD(2);
     }
 
-    if (NumberOfSeeds >= 2) {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_SEED12 ");
-        *Output++ = '0';
-        *Output++ = 'x';
-        OUTPUT_HEX_RAW(Graph->Seeds[1]);
-        OUTPUT_HEX_RAW(Graph->Seeds[0]);
-        *Output++ = '\n';
-    }
-
-    if (NumberOfSeeds >= 5) {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_SEED45 ");
-        *Output++ = '0';
-        *Output++ = 'x';
-        OUTPUT_HEX_RAW(Graph->Seeds[4]);
-        OUTPUT_HEX_RAW(Graph->Seeds[3]);
-        *Output++ = '\n';
-    }
-
     //
-    // Write masks and FastRange bank sizes.
+    // Write packed seeds and masks.
     //
 
-    OUTPUT_RAW("\n#define ");
-    OUTPUT_STRING(Upper);
-    OUTPUT_RAW("_HASH_MASK 0x");
-    OUTPUT_HEX_RAW(TableInfo->HashMask);
-    if (TableInfo->Flags.UsingFastRange) {
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_BANK1_ELEMENTS 0x");
-        OUTPUT_HEX_RAW(TableInfo->Bank1Elements);
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_BANK2_ELEMENTS 0x");
-        OUTPUT_HEX_RAW(TableInfo->Bank2Elements);
-    }
-    OUTPUT_RAW("\n#define ");
-    OUTPUT_STRING(Upper);
-    OUTPUT_RAW("_INDEX_MASK 0x");
-    OUTPUT_HEX_RAW(TableInfo->IndexMask);
-    OUTPUT_RAW("\n\n");
+    Output = OutputCompiledIndexMacros(Table, Graph, Upper, Output);
 
     //
     // Write inline routines.

@@ -32,7 +32,7 @@ PrepareCHeaderTypesFileChm01(
 {
     PCHAR Base;
     PCHAR Output;
-    PCSTRING Name;
+    PCSTRING Upper;
     PPERFECT_HASH_PATH Path;
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_TABLE Table;
@@ -43,7 +43,7 @@ PrepareCHeaderTypesFileChm01(
 
     File = *Item->FilePointer;
     Path = GetActivePath(File);
-    Name = &Path->TableNameA;
+    Upper = &Path->TableNameUpperA;
     Table = Context->Table;
 
     Base = (PCHAR)File->BaseAddress;
@@ -57,15 +57,24 @@ PrepareCHeaderTypesFileChm01(
                "Auto-generated.\n//\n\n"
                "#pragma once\n\n");
 
-    if (IsIndexOnly(Table)) {
-        OUTPUT_RAW("#define CPH_INDEX_ONLY 1\n\n");
-    }
-
     //
     // Write the pre glue.
     //
 
     OUTPUT_STRING(&CompiledPerfectHashTableTypesPreCHeaderRawCString);
+
+    //
+    // Two tables with the same external key type can use different working
+    // widths.  Bind both short names before emitting the typedefs below.
+    //
+
+    OUTPUT_RAW("#undef CPHDKEY\n"
+               "#undef PCPHDKEY\n"
+               "#define CPHDKEY CPHDKEY_");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("\n#define PCPHDKEY PCPHDKEY_");
+    OUTPUT_STRING(Upper);
+    OUTPUT_RAW("\n\n");
 
     //
     // Write the CPHKEY, CPHDKEY, CPHVALUE, and CPHINDEX types.

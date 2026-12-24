@@ -1253,6 +1253,73 @@ Return Value:
     return;
 }
 
+VOID
+AppendCsvFieldToCharBuffer(
+    _Inout_ PCHAR *BufferPointer,
+    _In_reads_(Count) PCWSTR Source,
+    _In_ SIZE_T Count,
+    _In_ BOOLEAN Quote
+    )
+{
+    PCHAR First = *BufferPointer;
+    PCHAR End = First;
+    PCHAR Next;
+    PCHAR Dest;
+    SIZE_T Quotes = 0;
+#ifdef PH_WINDOWS
+    INT Bytes;
+#endif
+
+    //
+    // Convert native wide input to UTF-8 before CSV quoting. Preserve
+    // the original bytes supplied by the POSIX argv and path adapters
+    // (see WidenPosixByte).
+    //
+
+#ifdef PH_WINDOWS
+    if (Count) {
+        Bytes = WideCharToMultiByte(CP_UTF8,
+                                    0,
+                                    Source,
+                                    (INT)Count,
+                                    First,
+                                    (INT)Count * 3,
+                                    NULL,
+                                    NULL);
+        ASSERT(Bytes > 0);
+        End += Bytes;
+    }
+#else
+    End = AppendPosixString(First, 4 * Count, Source, Count);
+#endif
+
+    for (Next = First; Next < End; Next++) {
+        if (*Next == '"') {
+            Quotes++;
+        } else if (*Next == ',' || *Next == '\r' || *Next == '\n') {
+            Quote = TRUE;
+        }
+    }
+    if (!Quote && !Quotes) {
+        *BufferPointer = End;
+        return;
+    }
+
+    //
+    // Expand backwards in the reserved row, doubling each literal quote.
+    //
+
+    *BufferPointer = Dest = End + Quotes + 2;
+    *--Dest = '"';
+    while (End > First) {
+        *--Dest = *--End;
+        if (*Dest == '"') {
+            *--Dest = '"';
+        }
+    }
+    *First = '"';
+}
+
 _Use_decl_annotations_
 VOID
 AppendStringToCharBuffer(

@@ -15,6 +15,55 @@ Abstract:
 
 #include "stdafx.h"
 
+//
+// Keep the command on one comment line. The closing bracket prevents
+// a trailing backslash from splicing the following line. The POSIX
+// argv adapter widens each input byte, including UTF-8, separately.
+//
+
+FORCEINLINE
+PCHAR
+OutputCommandLineComment(
+    _In_ PCWSTR CommandLine,
+    _Inout_ PCHAR Output
+    )
+{
+    OUTPUT_RAW("// [");
+    while (*CommandLine) {
+        BYTE Byte = (BYTE)*CommandLine;
+
+#ifdef PH_WINDOWS
+        if (*CommandLine > 0x7e) {
+            Byte = '?';
+        }
+#else
+        if (*CommandLine > 0x7e && !IsEscapedPosixByte((ULONG)*CommandLine)) {
+            Byte = '?';
+        }
+#endif
+        *Output++ = (Byte < ' ' || Byte == 0x7f ? '?' : (CHAR)Byte);
+        CommandLine++;
+    }
+    OUTPUT_RAW("]\n//\n\n");
+
+    return Output;
+}
+
+PCHAR
+OutputCompiledKeyMacros(
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _In_ PCSTRING Upper,
+    _Inout_ PCHAR Output
+    );
+
+PCHAR
+OutputCompiledIndexMacros(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ PGRAPH Graph,
+    _In_ PCSTRING Upper,
+    _Inout_ PCHAR Output
+    );
+
 #define EXPAND_AS_CALLBACK_DECL(                      \
     Verb, VUpper, Name, Upper,                        \
     EofType, EofValue,                                \
@@ -42,6 +91,7 @@ SystemVerilogFileSize(
 #define PrepareTableFileChm01 NULL
 #define PrepareTableInfoStreamChm01 NULL
 #define PrepareCSourceTableDataFileChm01 NULL
+#define PrepareCSourceUnityFileChm01 NULL
 #define PreparePythonFileChm01 NULL
 #define PreparePythonTestFileChm01 NULL
 #define PrepareCppHeaderOnlyFileChm01 NULL

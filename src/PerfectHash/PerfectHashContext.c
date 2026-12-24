@@ -133,6 +133,54 @@ Return Value:
 }
 
 
+LONGLONG
+PerfectHashContextGetCsvRowSize(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG PathChars,
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters,
+    _In_ BOOLEAN FindBestGraph
+    )
+{
+    ULONG Index;
+    LONGLONG Size;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
+
+    //
+    // The four CSV writers append directly to the file mapping. The
+    // separate row buffer holds the header and temporary diagnostics.
+    // Budget fixed columns in bytes, independent of host page size.
+    // Allow 20 bytes per integer and 350 per fixed-point double. The
+    // standard rows have fewer than 140 integers and 12 doubles. Best
+    // rows have fewer than 1,600 integers and 43 doubles. Leave room
+    // for separators, hex, bitmaps, names and timestamps.
+    //
+
+    Size = FindBestGraph ? 52 * 1024 : 8 * 1024;
+
+    //
+    // Include the identifier and the full path separately. Reserve up
+    // to four UTF-8 bytes per WCHAR, which also covers doubled quotes,
+    // plus delimiters for path, command line and remark.
+    //
+
+    Size += 5 * (LONGLONG)PathChars + 6;
+    Size += 4 * (LONGLONG)wcslen(Context->CommandLineW);
+    if (Parameters && Parameters->Params) {
+        Param = Parameters->Params;
+        for (Index = 0;
+             Index < Parameters->NumberOfElements;
+             Index++, Param++) {
+            if (Param->Id == TableCreateParameterRemarkId) {
+                Size += 4 * (Param->AsUnicodeString.Length / sizeof(WCHAR));
+            } else if (IsSeedMaskCountParameter(Param->Id)) {
+                Size += Param->AsSeedMaskCounts.CountsString.Length /
+                        sizeof(WCHAR);
+            }
+        }
+    }
+    return Size;
+}
+
 //
 // Extractors may be used separately from creation. Keep an owned copy
 // for subsequent CSV and generated output, including after ArgvA frees
@@ -195,7 +243,20 @@ PerfectHashContextSaveCommandLine(
     PRTL Rtl = Context->Rtl;
 #endif
 
-    Count = wcslen(CommandLine) + 1;
+    //
+    // The command saved by either create API must fit the Windows
+    // UNICODE_STRING byte count including its terminator, even where
+    // WCHAR is wider. It occupies a single line in generated source.
+    //
+
+    for (Count = 0; CommandLine[Count]; Count++) {
+        if (Count >= UINT16_MAX / sizeof(USHORT) - 1 ||
+            CommandLine[Count] == L'\r' || CommandLine[Count] == L'\n') {
+            return E_INVALIDARG;
+        }
+    }
+    Count++;
+
     Copy = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(WCHAR));
     if (!Copy) {
         return E_OUTOFMEMORY;
@@ -1625,6 +1686,7 @@ Return Value:
     Context->TimedCompletions = 0;
     Context->MinAttempts = 0;
     Context->MaxAttempts = 0;
+    Context->BestGraphAttemptLimit = 0;
     Context->ResizeLimit = 0;
     Context->InitialTableSize = 0;
     Context->StartMilliseconds = 0;
@@ -2470,6 +2532,7 @@ Return Value:
                                      &DirectoryCreateFlags);
 
     if (FAILED(Result)) {
+        RELEASE(Context->BaseOutputDirectory);
         PH_ERROR(PerfectHashDirectoryCreate, Result);
         goto Error;
     }
@@ -2659,17 +2722,15 @@ HRESULT
 PerfectHashContextInitializeKeySize(
     PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags,
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters,
+    BOOLEAN TextKeys,
     PULONG KeySizeInBytes
     )
 /*++
 
 Routine Description:
 
-    Initializes a key size based on either keys load flags or table create
-    parameters.  If the flag TryInferKeySizeFromKeysFilename is passed, the
-    KeySizeInBytes parameter will be set to 0.  Otherwise, an attempt will
-    be made to search for the KeySizeInBytes table create parameter.  If that
-    is not present, the default key size (4) will be used.
+    Selects the input key width. Zero asks the loader to infer the width
+    from text values or, when requested, from a binary file name.
 
     This is an internal routine that is used by the table create and bulk
     create functions; it is assumed KeysLoadFlags and TableCreateParameters
@@ -2681,6 +2742,8 @@ Arguments:
 
     TableCreateParameters - Optionally supplies a pointer to the table create
         parameters, if applicable.
+
+    TextKeys - Indicates that the input contains text keys.
 
     KeySizeInBytes - Receives a key size suitable for passing to the keys
         Load() function.
@@ -2695,20 +2758,15 @@ Return Value:
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
     PERFECT_HASH_TABLE_CREATE_PARAMETER_ID ParamId;
 
-    if (KeysLoadFlags->TryInferKeySizeFromKeysFilename) {
+    if (!TextKeys && KeysLoadFlags->TryInferKeySizeFromKeysFilename) {
         *KeySizeInBytes = 0;
-        return Result;
+        return S_OK;
     }
 
-    if (TableCreateParameters == NULL) {
-        *KeySizeInBytes = DEFAULT_KEY_SIZE_IN_BYTES;
-        return Result;
+    *KeySizeInBytes = TextKeys ? 0 : DEFAULT_KEY_SIZE_IN_BYTES;
+    if (!TableCreateParameters) {
+        return S_OK;
     }
-
-    //
-    // Query the table create parameters for the key size in bytes parameter;
-    // if it's present, use it, otherwise, default to ULONG.
-    //
 
     Param = NULL;
     ParamId = TableCreateParameterKeySizeInBytesId;
@@ -2722,19 +2780,15 @@ Return Value:
     }
 
     if (Result == S_OK) {
+        if (!Param->AsULong) {
+            return PH_E_INVALID_KEY_SIZE;
+        }
         *KeySizeInBytes = Param->AsULong;
     } else {
-
-        //
-        // No such parameter found; use the default.
-        //
-
         ASSERT(Result == PH_S_TABLE_CREATE_PARAMETER_NOT_FOUND);
-        Result = S_OK;
-        *KeySizeInBytes = DEFAULT_KEY_SIZE_IN_BYTES;
     }
 
-    return Result;
+    return S_OK;
 }
 
 PERFECT_HASH_CONTEXT_INITIALIZE_RNG PerfectHashContextInitializeRng;

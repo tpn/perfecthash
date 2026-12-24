@@ -113,7 +113,7 @@ PrepareCppSourceUnityFileChm01(
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;
-    TableInfoOnDisk = Table->TableInfoOnDisk;
+    TableInfoOnDisk = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     NumberOfSeeds = TableInfoOnDisk->NumberOfSeeds;
     TotalNumberOfElements = TableInfoOnDisk->NumberOfTableElements.QuadPart;
     if (Table->State.UsingFastRange != FALSE) {
@@ -132,12 +132,9 @@ PrepareCppSourceUnityFileChm01(
     OUTPUT_RAW("//\n// Compiled Perfect Hash Table C++ Unity File.  "
                "Auto-generated.\n"
                "// https://github.com/tpn/perfecthash\n"
-               "//\n// Command line:\n"
-               "// ");
+               "//\n// Command line:\n");
 
-    OUTPUT_WSTR_FAST(Context->CommandLineW);
-
-    OUTPUT_RAW("\n//\n\n");
+    Output = OutputCommandLineComment(Context->CommandLineW, Output);
 
     OUTPUT_RAW("#define PH_UNITY\n");
     OUTPUT_RAW("#ifndef _WIN32\n");
@@ -163,7 +160,9 @@ PrepareCppSourceUnityFileChm01(
 
 
     if (IsIndexOnly(Table)) {
-        OUTPUT_RAW("#define CPH_INDEX_ONLY 1\n\n");
+        OUTPUT_RAW("#ifndef CPH_INDEX_ONLY\n"
+                   "#define CPH_INDEX_ONLY 1\n"
+                   "#endif\n\n");
     }
 
     OUTPUT_STRING(&CompiledPerfectHashTableTypesPreCHeaderRawCString);
@@ -240,56 +239,7 @@ PrepareCppSourceUnityFileChm01(
         OUTPUT_RAW("#define CPH_HAS_KEYS 1\n\n");
     }
 
-    //
-    // If key downsizing has occurred, output the bitmap that was used.
-    //
-
-    if (KeysWereDownsized(Keys)) {
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_KEY_DOWNSIZE_BITMAP 0x");
-        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) ((CPHDKEY)ExtractBits64(Key, 0x");
-        OUTPUT_HEX64_RAW(Keys->DownsizeBitmap);
-        OUTPUT_RAW("))\n");
-
-        //
-        // Write the left and right key rotation macros.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft64\n");
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight64\n\n");
-
-    } else {
-
-        //
-        // No downsizing occurred; output a dummy key downsize macro.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_DOWNSIZE_KEY(Key) (Key)\n");
-
-        //
-        // Write the left and right key rotation macros.
-        //
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_LEFT RotateLeft32\n");
-
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_ROTATE_KEY_RIGHT RotateRight32\n\n");
-    }
+    Output = OutputCompiledKeyMacros(Keys, Upper, Output);
 
     OUTPUT_STRING(&CompiledPerfectHashMacroGlueCHeaderRawCString);
 
@@ -301,10 +251,7 @@ PrepareCppSourceUnityFileChm01(
 
     OUTPUT_RAW("static constexpr uint32_t ");
     OUTPUT_STRING(Name);
-    OUTPUT_RAW("_TableValueSizeInBytes = ");
-    OUTPUT_INT(Table->ValueSizeInBytes == 0 ?
-               sizeof(ULONG) : Table->ValueSizeInBytes);
-    OUTPUT_RAW(";\n");
+    OUTPUT_RAW("_TableValueSizeInBytes = sizeof(CPHVALUE);\n");
 
     OUTPUT_RAW("static constexpr uint32_t ");
     OUTPUT_STRING(Name);
@@ -357,7 +304,7 @@ PrepareCppSourceUnityFileChm01(
     OUTPUT_RAW("const ULONG ");
     OUTPUT_STRING(Name);
     OUTPUT_RAW("_DownsizedKeySizeInBytes = ");
-    OUTPUT_INT(4);
+    OUTPUT_INT(Keys->KeySizeInBytes);
     OUTPUT_RAW(";\n");
 
     OUTPUT_RAW("const CPHKEY ");
@@ -366,7 +313,7 @@ PrepareCppSourceUnityFileChm01(
     OUTPUT_INT(NumberOfKeys);
     OUTPUT_RAW("] = {\n");
 
-    if (Keys->OriginalKeySizeType == LongType) {
+    if (Keys->OriginalKeySizeType <= LongType) {
 
         ULONG Key;
         PULONG SourceKeys;
@@ -398,7 +345,7 @@ PrepareCppSourceUnityFileChm01(
         ULONGLONG Key;
         PULONGLONG SourceKeys;
 
-        SourceKeys = (PULONGLONG)Keys->File->BaseAddress;
+        SourceKeys = (PULONGLONG)Keys->OriginalKeyArrayBaseAddress;
 
         for (Index = 0, Count = 0; Index < NumberOfKeys; Index++) {
 
@@ -590,51 +537,11 @@ SaveCppSourceUnityFileChm01(
         WRITE_SEED_WORD(2);
     }
 
-    if (NumberOfSeeds >= 2) {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_SEED12 ");
-        *Output++ = '0';
-        *Output++ = 'x';
-        OUTPUT_HEX_RAW(Graph->Seeds[1]);
-        OUTPUT_HEX_RAW(Graph->Seeds[0]);
-        *Output++ = '\n';
-    }
-
-    if (NumberOfSeeds >= 5) {
-        OUTPUT_RAW("#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_SEED45 ");
-        *Output++ = '0';
-        *Output++ = 'x';
-        OUTPUT_HEX_RAW(Graph->Seeds[4]);
-        OUTPUT_HEX_RAW(Graph->Seeds[3]);
-        *Output++ = '\n';
-    }
-
     //
-    // Write masks and FastRange bank sizes.
+    // Write packed seeds and masks.
     //
 
-    OUTPUT_RAW("\n#define ");
-    OUTPUT_STRING(Upper);
-    OUTPUT_RAW("_HASH_MASK 0x");
-    OUTPUT_HEX_RAW(TableInfo->HashMask);
-    if (TableInfo->Flags.UsingFastRange) {
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_BANK1_ELEMENTS 0x");
-        OUTPUT_HEX_RAW(TableInfo->Bank1Elements);
-        OUTPUT_RAW("\n#define ");
-        OUTPUT_STRING(Upper);
-        OUTPUT_RAW("_BANK2_ELEMENTS 0x");
-        OUTPUT_HEX_RAW(TableInfo->Bank2Elements);
-    }
-    OUTPUT_RAW("\n#define ");
-    OUTPUT_STRING(Upper);
-    OUTPUT_RAW("_INDEX_MASK 0x");
-    OUTPUT_HEX_RAW(TableInfo->IndexMask);
-    OUTPUT_RAW("\n\n");
+    Output = OutputCompiledIndexMacros(Table, Graph, Upper, Output);
 
     //
     // Write table data.

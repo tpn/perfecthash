@@ -137,7 +137,6 @@ Return Value:
     HANDLE Event;
     HANDLE DependentEvent = NULL;
     PPERFECT_HASH_PATH Path = NULL;
-    PTABLE_INFO_ON_DISK TableInfo;
     PPERFECT_HASH_FILE *File = NULL;
     PPERFECT_HASH_FILE ContextFile = NULL;
     PPERFECT_HASH_CONTEXT Context;
@@ -186,9 +185,35 @@ Return Value:
     // callback normally so waiters still receive each file event.
     //
 
+    if (FileId == FileCSourceUnityFileId &&
+        (Table->MaskFunctionId != PerfectHashAndMaskFunctionId ||
+         !IsGoodPerfectHashHashFunctionId(Table->HashFunctionId))) {
+        goto End;
+    }
+
     if (Table->TableCreateFlags.BinaryOnly &&
         FileId != FileTableFileId &&
         FileId != FileTableInfoStreamId) {
+        goto End;
+    }
+
+    //
+    // These generators only implement 32-bit products. Full-width keys
+    // use the C implementation (also embedded by the C++ unity file).
+    //
+
+    if (Keys->KeySizeInBytes == sizeof(ULONGLONG) &&
+        (FileId == FileCudaSourceFileId ||
+         FileId == FilePythonFileId ||
+         FileId == FilePythonTestFileId ||
+         FileId == FileCppHeaderOnlyFileId ||
+         FileId == FileCppHeaderOnlyTestFileId ||
+         FileId == FileRustCargoTomlFileId ||
+         FileId == FileRustLibFileId ||
+         FileId == FileRustTestFileId ||
+         FileId == FileRustBenchFileId ||
+         FileId == FileSystemVerilogFileId ||
+         FileId == FileSystemVerilogTestFileId)) {
         goto End;
     }
 
@@ -260,6 +285,7 @@ Return Value:
     if (IsPrepareFileWorkId(FileWorkId)) {
 
         PCEOF_INIT Eof;
+        PTABLE_INFO_ON_DISK TableInfo;
         LARGE_INTEGER EndOfFile;
         ULONG NumberOfResizeEvents;
         ULARGE_INTEGER NumberOfTableElements;
@@ -276,6 +302,13 @@ Return Value:
         USHORT TestBaseNameChars = 0;
         USHORT NameIndex = 0;
 
+        //
+        // SaveTableInfoStreamChm01 publishes a heap copy on Table while
+        // other saves are running. The context retains the original
+        // dimensions until all file workers have finished.
+        //
+
+        TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
         Eof = &EofInits[FileWorkId];
         NewBaseName = GetFileWorkItemBaseName(FileWorkId);
         NewExtension = GetFileWorkItemExtension(FileWorkId);
@@ -447,6 +480,19 @@ Return Value:
             default:
                 PH_RAISE(PH_E_INVARIANT_CHECK_FAILED);
                 return;
+        }
+
+        //
+        // Unity embeds the compiled-table headers and support sources
+        // even when a cached size has just four vertices. Both writers
+        // also need one byte per character of the original command.
+        //
+
+        if (FileId == FileCppSourceUnityFileId) {
+            EndOfFile.QuadPart = max(EndOfFile.QuadPart, 256 * 1024);
+        }
+        if (FileId == FileCHeaderFileId || FileId == FileCppSourceUnityFileId) {
+            EndOfFile.QuadPart += (LONGLONG)wcslen(Context->CommandLineW);
         }
 
         //

@@ -147,6 +147,34 @@ pthread_barrier_wait(
 #define MAP_HUGE_2MB 0
 #endif
 
+//
+// POSIX argv and directory names are byte strings. Reserve the low
+// surrogate range U+DC80..U+DCFF for non-ASCII bytes (surrogateescape).
+// These values cannot coincide with Unicode scalars or ASCII whitespace.
+//
+
+FORCEINLINE
+BOOLEAN
+IsEscapedPosixByte(
+    _In_ ULONG Code
+    )
+{
+    return (Code >= 0xdc80 && Code <= 0xdcff);
+}
+
+SIZE_T
+GetPosixStringLengthInBytes(
+    _In_ PCUNICODE_STRING String
+    );
+
+PCHAR
+AppendPosixString(
+    _Out_writes_bytes_(Capacity) PCHAR Output,
+    _In_ SIZE_T Capacity,
+    _In_reads_(Count) PCWSTR Source,
+    _In_ SIZE_T Count
+    );
+
 PSTR
 CreateStringFromWide(
     _In_ PCWSTR WideString

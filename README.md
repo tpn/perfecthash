@@ -413,9 +413,12 @@ cmake --build build
 
 Unit tests and CLI integration tests are available via CTest.  They require a
 build with tests enabled and use the `keys/HologramWorld-31016.keys` fixture.
-The codegen tests require `cargo` (from the Rust toolchain) to be available.
+The full codegen suite requires `cargo` from the Rust toolchain. A 64-bit
+projected text fixture checks member ranks in Python and C++, and in Rust when
+`cargo` is available. It also checks the generated CUDA key data and runs
+the generated CUDA test when CUDA is detected.
 
-Offline Chm01 code generation includes a self-contained SystemVerilog module
+Offline Chm01 tables with a 32-bit working key include a SystemVerilog module
 (`<TableName>.sv`) and a C++23 Verilator scoreboard (`<TableName>_SvTest.cpp`).
 The module accepts one original key per clock (`II = 1`), and a synchronous
 high `rst` flushes pending requests. Sample `index_out` and `hit_out` when
@@ -522,6 +525,93 @@ selected profile. In a parent project, set `PERFECTHASH_ENABLE_INSTALL=OFF`
 before adding PerfectHash to exclude unused core and companion libraries
 from the default build. Assembly and Windows resource targets can still
 build independently.
+
+### Text keys and standalone C
+
+Save one unsigned integer per line in a file with a `.txt` extension.
+Leading zeroes are decimal. Use `0x` or `0X` for hexadecimal. The loader
+ignores spaces and tabs around each value, blank lines, a leading UTF-8
+BOM and comments starting with `#` or `//`. It sorts the keys and rejects
+duplicates, malformed lines and values outside the chosen width.
+
+```sh
+mkdir -p tables
+printf '0x100000007\n42 # decimal\n3\n' > Sample.txt
+PerfectHashCreate "$PWD/Sample.txt" "$PWD/tables" Chm01 MultiplyShiftRX And 1
+table=Sample_Chm01_MultiplyShiftRX_And
+cc -std=c11 -O3 -DCPH_STANDALONE_SELFTEST "tables/$table/${table}_Unity.c" -o check
+./check
+```
+
+Paste the generated `<Table>_Unity.c` into Compiler Explorer in C mode.
+Compile each standalone file as a separate translation unit because
+the tables share internal names. Each file needs only standard integer
+and size definitions. The optional self-test also uses standard I/O.
+The standalone file contains the original keys.
+Remove the guarded key section before sharing a table with private inputs.
+
+* `<Table>_Index(Key)` returns the zero-based position of a known key.
+* `<Table>_IndexBatch(Keys, Count, Indices)` writes one index per key.
+* `<Table>_Lookup(Key)` compares the original key and returns `UINT32_MAX`
+  on a miss. Define `CPH_OMIT_KEYS` to compile only the index functions.
+
+Text keys receive indices in ascending numeric order. In the example,
+`3` maps to 0, `42` to 1 and `0x100000007` to 2. Arrange any parallel
+payload array in that order.
+
+The CLI keeps binary `.keys` inputs in file order and requires strictly
+increasing, unique keys by default. To use unsorted binary keys, first
+ensure they are unique, then pass `--SkipKeysVerification`. For 8-byte
+binary keys this also skips projection, so use one of the native hashes
+described below.
+
+Binary `.keys` files default to 4 bytes per key. Text input selects 4 or
+8 bytes based on the largest value. Use `--KeySizeInBytes=1`, `2`, `4` or
+`8` to select a width explicitly. The compiled C functions take keys of
+that width. The solver widens 8- and 16-bit keys to 32 bits. For 64-bit
+keys it first tries a collision-free extraction into 32 bits. All six
+curated hashes support this projection. Compile the standalone file with
+`-mbmi2` on supported x86-64 processors to use hardware extraction.
+
+Use `--DisableImplicitKeyDownsizing` with 8-byte keys to force native
+64-bit multiplication. Chm01 also uses this path when the projection
+cannot fit. It requires `MultiplyShiftR` or `MultiplyShiftRX`, `And`,
+GraphImpl 3 and the default hash-all-keys-first mode. A zero key in text
+input selects a bipartite graph for the curated hashes. Native 64-bit
+output targets the compiled C interfaces. Its table directory has a
+`_Native64` suffix to keep the artifacts separate from projected tables.
+The C filenames and API symbols stay the same. Use the generated C
+functions for full-width lookups. The runtime `Index` interface takes
+only 32-bit keys. The runtime cannot reload native 64-bit tables.
+Binary-only output, JIT hashing, original seeded routines and subset
+scoring are unavailable in this mode. Post-create verification checks
+each native key's rank. It skips the 32-bit runtime benchmark, so zero
+benchmark iterations indicate that no timing was measured.
+
+Generated library headers share the public key and value typedefs.
+Use separate C translation units when the tables have different input
+or value widths. A projected 64-bit table and a native 64-bit table
+can share a translation unit if the value types match.
+
+The filename stem supplies the table's C identifier. Start it with an
+ASCII letter or underscore. The remaining characters must be ASCII
+letters, digits or underscores after the loader replaces supported
+punctuation and spaces with underscores. For example, `My-IDs.txt`
+becomes `My_IDs`.
+
+`PerfectHashBulkCreate` scans `.keys` by default. Pass `--TextKeys` to
+scan only `.txt` files, including mixed-case extensions. The text scan
+rejects conflicting names before creating tables. For example,
+`My-IDs.txt` and `my_ids.txt` both produce the C prefix `MY_IDS`.
+
+The Python CLI takes absolute paths. Its width options are
+`--key-size-bytes` and `--disable-implicit-key-downsizing`.
+
+```sh
+ph create "$PWD/Sample.txt" "$PWD/tables" --hash-function MultiplyShiftRX
+ph bulk-create "$PWD/inputs" "$PWD/tables" \
+    --hash-function MultiplyShiftRX --text-keys
+```
 
 ### Usage
 

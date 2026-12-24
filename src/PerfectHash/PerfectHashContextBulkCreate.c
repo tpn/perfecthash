@@ -249,6 +249,130 @@ typedef PREPARE_BULK_CREATE_CSV_FILE *PPREPARE_BULK_CREATE_CSV_FILE;
 extern PREPARE_BULK_CREATE_CSV_FILE PrepareBulkCreateCsvFile;
 
 //
+// Both scans must use the same selection. Binary mode uses the existing
+// wildcard. Text mode checks the long name so a Windows short alias
+// cannot select a file with a different extension.
+//
+
+static
+BOOLEAN
+IsBulkKeysFile(
+    _In_ PWIN32_FIND_DATAW FindData,
+    _In_ BOOLEAN TextKeys
+    )
+{
+    UNICODE_STRING Name;
+
+    if (FindData->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+        return FALSE;
+    }
+
+    if (!TextKeys) {
+        return TRUE;
+    }
+
+    //
+    // Windows can enumerate case-sensitive directories. Check the long
+    // file name explicitly so all spellings of .txt are accepted.
+    //
+
+    Name.Buffer = FindData->cFileName;
+    Name.Length = (USHORT)(wcslen(Name.Buffer) * sizeof(WCHAR));
+    Name.MaximumLength = (USHORT)(Name.Length + sizeof(WCHAR));
+    return IsTextKeysPath(&Name);
+}
+
+//
+// Compare the generated C prefixes using ASCII case folding. On POSIX
+// the wide characters can be individual bytes of a UTF-8 filename.
+//
+
+static
+WCHAR
+TextTableNameCharacter(
+    _In_ WCHAR Character
+    )
+{
+    if (IsReplaceableBaseNameChar(Character)) {
+        return L'_';
+    }
+    if (Character >= L'a' && Character <= L'z') {
+        return (WCHAR)(Character - L'a' + L'A');
+    }
+
+    return Character;
+}
+
+static
+INT
+CompareTextKeysStems(
+    _In_ const VOID *Left,
+    _In_ const VOID *Right
+    )
+{
+    PCWSTR First = *(PWSTR const *)Left;
+    PCWSTR Second = *(PWSTR const *)Right;
+    SIZE_T FirstLength = wcslen(First);
+    SIZE_T SecondLength = wcslen(Second);
+    SIZE_T Index;
+
+    if (FirstLength != SecondLength) {
+        return FirstLength < SecondLength ? -1 : 1;
+    }
+
+    for (Index = 0; Index + 4 < FirstLength; Index++) {
+        WCHAR A = TextTableNameCharacter(First[Index]);
+        WCHAR B = TextTableNameCharacter(Second[Index]);
+
+        if (A != B) {
+            return A < B ? -1 : 1;
+        }
+    }
+
+    return 0;
+}
+
+//
+// Use the same path encoding as the CSV and the POSIX file APIs.
+//
+
+static
+PCHAR
+AppendBulkKeysPath(
+    _In_z_ PWSTR Path,
+    _Out_writes_bytes_(Limit - Output) PCHAR Output,
+    _In_ PCHAR Limit
+    )
+{
+#ifdef PH_WINDOWS
+    INT Bytes;
+#endif
+
+    if (Output >= Limit) {
+        return Limit;
+    }
+#ifdef PH_WINDOWS
+    Bytes = WideCharToMultiByte(CP_UTF8,
+                                0,
+                                Path,
+                                (INT)wcslen(Path),
+                                Output,
+                                (INT)(Limit - Output),
+                                NULL,
+                                NULL);
+    if (Bytes > 0 && Bytes <= Limit - Output) {
+        Output += Bytes;
+    }
+#else
+    Output = AppendPosixString(Output,
+                              (SIZE_T)(Limit - Output),
+                              Path,
+                              wcslen(Path));
+#endif
+    return Output;
+}
+
+//
 // Method implementations.
 //
 
@@ -340,17 +464,23 @@ Return Value:
 
     PH_E_NO_KEYS_FOUND_IN_DIRECTORY - No keys found in directory.
 
+    PH_E_DUPLICATE_DETECTED - Two text files map to the same table name.
+
 --*/
 {
     PRTL Rtl;
     PWSTR Dest;
     PWSTR Source;
     ULONG LastError;
-    USHORT Length;
-    USHORT BaseLength;
+    SIZE_T PathSize;
+    SIZE_T BaseLength;
     USHORT NumberOfPages;
     ULONG ReferenceCount;
     ULONG NumberOfKeysFiles = 0;
+    ULONG TextIndex = 0;
+    PWSTR *TextNames = NULL;
+    SIZE_T TextBytes = 0;
+    BOOLEAN TextKeys;
     BOOLEAN Silent;
     BOOLEAN Terminate;
     BOOLEAN FindBestGraph;
@@ -359,7 +489,6 @@ Return Value:
     HRESULT CleanupResult;
     HRESULT BatchResult = S_OK;
     HRESULT TableCreateResult;
-    PCHAR Buffer;
     PCHAR BaseBuffer = NULL;
     PCHAR RowBuffer = NULL;
     PALLOCATOR Allocator;
@@ -372,10 +501,8 @@ Return Value:
     ULONGLONG BufferSize = 0;
     ULONGLONG RowBufferSize = 0;
     LONGLONG CsvRowSize = 0;
-    LONG_INTEGER AllocSize;
     ULONG BytesWritten = 0;
     WIN32_FIND_DATAW FindData;
-    UNICODE_STRING WildcardPath;
     UNICODE_STRING KeysPathString;
     LARGE_INTEGER CompletedCsvEndOfFile = { 0 };
     PLARGE_INTEGER EndOfFile;
@@ -387,7 +514,12 @@ Return Value:
     PPERFECT_HASH_DIRECTORY BaseOutputDir = NULL;
     PERFECT_HASH_KEYS_FLAGS KeysFlags;
     PERFECT_HASH_KEYS_BITMAP KeysBitmap;
-    PCUNICODE_STRING Suffix = &KeysWildcardSuffix;
+#ifdef PH_WINDOWS
+    const UNICODE_STRING TextSuffix = RTL_CONSTANT_STRING(L"*");
+#else
+    const UNICODE_STRING TextSuffix = RTL_CONSTANT_STRING(L"*.txt");
+#endif
+    PCUNICODE_STRING Suffix;
     PERFECT_HASH_CONTEXT_BULK_CREATE_FLAGS ContextBulkCreateFlags;
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
@@ -448,7 +580,8 @@ Return Value:
 
     if (!ARGUMENT_PRESENT(KeysDirectory)) {
         return E_POINTER;
-    } else if (!IsValidMinimumDirectoryUnicodeString(KeysDirectory)) {
+    } else if (!IsValidMinimumDirectoryUnicodeString(KeysDirectory) ||
+               KeysDirectory->Length % sizeof(WCHAR) != 0) {
         return E_INVALIDARG;
     }
 
@@ -489,6 +622,8 @@ Return Value:
     // Arguments have been validated, proceed.
     //
 
+    TextKeys = (ContextBulkCreateFlags.TextKeys != FALSE);
+    Suffix = TextKeys ? &TextSuffix : &KeysWildcardSuffix;
     Silent = (TableCreateFlags.Silent != FALSE);
     FindBestGraph = (TableCreateFlags.FindBestGraph != FALSE);
     ZeroStruct(EmptyCoverage);
@@ -537,8 +672,6 @@ Return Value:
         goto Error;
     }
 
-    Buffer = BaseBuffer;
-
     //
     // Create a "row buffer" we can use for the CSV file.
     //
@@ -582,86 +715,37 @@ Return Value:
     OutputHandle = Context->OutputHandle;
 
     //
-    // Calculate the size required for a new concatenated wide string buffer
-    // that combines the test data directory with the "*.keys" suffix.  The
-    // `sizeof(WCHAR) * 2` accounts for the joining slash and trailing NULL.
+    // Keep the directory and separator in place for both searches and
+    // every file. Include the terminator in the guarded buffer and
+    // UNICODE_STRING limits before narrowing any length to USHORT.
     //
 
-    AllocSize.LongPart = KeysDirectory->Length;
-    AllocSize.LongPart += Suffix->Length + (sizeof(WCHAR) * 2);
-
-    //
-    // Sanity check we haven't overflowed.
-    //
-
-    if (AllocSize.HighPart) {
+    BaseLength = KeysDirectory->Length + sizeof(WCHAR);
+    PathSize = BaseLength + Suffix->Length + sizeof(WCHAR);
+    if (PathSize > BufferSize || PathSize > UINT16_MAX) {
         Result = PH_E_STRING_BUFFER_OVERFLOW;
-        PH_ERROR(PerfectHashContextBulkCreate_AllocSize, Result);
+        PH_ERROR(PerfectHashContextBulkCreate_Wildcard, Result);
         goto Error;
     }
 
-
-    WildcardPath.Buffer = (PWSTR)Buffer;
-
-    if (!WildcardPath.Buffer) {
-        goto Error;
-    }
-
-    //
-    // Copy incoming keys directory name.
-    //
-
-    Length = KeysDirectory->Length;
-    CopyInline(WildcardPath.Buffer,
-               KeysDirectory->Buffer,
-               Length);
-
-    //
-    // Advance our Dest pointer to the end of the directory name, write a
-    // slash, then copy the suffix over.
-    //
-
-    Dest = (PWSTR)RtlOffsetToPointer(WildcardPath.Buffer, Length);
+    KeysPathString.Buffer = (PWSTR)BaseBuffer;
+    CopyMemory(BaseBuffer, KeysDirectory->Buffer, KeysDirectory->Length);
+    Dest = (PWSTR)RtlOffsetToPointer(BaseBuffer, KeysDirectory->Length);
     *Dest++ = PATHSEP;
-    CopyInline(Dest, Suffix->Buffer, Suffix->Length);
+    CopyMemory(Dest, Suffix->Buffer, PathSize - BaseLength);
 
     //
-    // Wire up the search path length and maximum length variables.
-    // The max length will be our AllocSize, length will be this value
-    // minus sizeof(*Dest) to account for the trailing NULL.
+    // Count matching keys files before creating the CSV to reserve space
+    // for one row per file. Include space for each text name and pointer.
     //
 
-    WildcardPath.MaximumLength = AllocSize.LowPart;
-    WildcardPath.Length = AllocSize.LowPart - sizeof(*Dest);
-    ASSERT(RTL_LAST_CHAR(&WildcardPath) == L'\0');
-
-    //
-    // Advance the buffer past this string allocation, up to the next 16-byte
-    // boundary.
-    //
-
-    Buffer = (PSTR)(
-        RtlOffsetToPointer(
-            Buffer,
-            ALIGN_UP(WildcardPath.MaximumLength, 16)
-        )
-    );
-
-    //
-    // Create a find handle for the <keys dir>\*.keys search pattern we
-    // created.  Note that we actually do this twice; the first time, below,
-    // is used to count the number of *.keys file in the target directory,
-    // which allows us to size our .csv file relative to the number rows we'll
-    // be appending to it.
-    //
-
-    FindHandle = FindFirstFileW(WildcardPath.Buffer, &FindData);
+    FindHandle = FindFirstFileW(KeysPathString.Buffer, &FindData);
 
     if (!IsValidHandle(FindHandle)) {
 
         //
         // Check to see if we failed because there were no files matching the
-        // wildcard *.keys in the test directory.  In this case, GetLastError()
+        // wildcard in the keys directory.  In this case, GetLastError()
         // will report ERROR_FILE_NOT_FOUND.
         //
 
@@ -686,7 +770,19 @@ Return Value:
     NumberOfKeysFiles = 0;
 
     do {
-        NumberOfKeysFiles++;
+        if (IsBulkKeysFile(&FindData, TextKeys)) {
+            if (TextKeys) {
+                SIZE_T Bytes = (wcslen(FindData.cFileName) + 1) * sizeof(WCHAR);
+
+                if (NumberOfKeysFiles == UINT32_MAX ||
+                    TextBytes > SIZE_MAX - sizeof(PWSTR) - Bytes) {
+                    Result = E_OUTOFMEMORY;
+                    goto Error;
+                }
+                TextBytes += sizeof(PWSTR) + Bytes;
+            }
+            NumberOfKeysFiles++;
+        }
     } while (FindNextFileW(FindHandle, &FindData));
 
     if (GetLastError() != ERROR_NO_MORE_FILES) {
@@ -696,7 +792,7 @@ Return Value:
     }
 
     //
-    // Sanity check we saw at least one *.keys file.
+    // Sanity check we saw at least one matching input.
     //
 
     if (NumberOfKeysFiles == 0) {
@@ -719,7 +815,7 @@ Return Value:
 #ifdef PH_LINUX
     Descriptor = getenv("PH_BULK_BOUND_FD");
     if (Descriptor) {
-        if (AlgorithmId != PerfectHashChm02AlgorithmId ||
+        if (TextKeys || AlgorithmId != PerfectHashChm02AlgorithmId ||
             !TableCreateParameters || !TableCreateFlags.NoFileIo ||
             TableCreateFlags.SkipGraphVerification ||
             TableCreateFlags.DisableCsvOutputFile ||
@@ -743,69 +839,10 @@ Return Value:
 #endif
 
     //
-    // Now that we know how many *.keys files to expect in the target directory,
-    // ignoring the unlikely case where keys are being added/deleted from the
-    // directory whilst this routine is running, we can prepare our .csv file,
-    // if applicable.
+    // Scan again to collect the text names or stream the binary inputs.
     //
 
-    if (TableCreateFlags.DisableCsvOutputFile == FALSE) {
-
-        ULONG ParamIndex;
-        PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
-
-        //
-        // Budget the fixed columns in bytes, independent of host page
-        // size. Allow 20 per integer and 350 per fixed-point double.
-        // The standard row has at most 129 integers and 10 doubles.
-        // The best row has 1,539 integers plus up to 42 doubles. Leave
-        // room for separators, hex, bitmaps, names and timestamps.
-        //
-
-        CsvRowSize = FindBestGraph ? 52 * 1024 : 8 * 1024;
-
-        //
-        // Count variable strings separately even when they also appear
-        // in CommandLineW. The writers emit one byte per WCHAR. Allow
-        // for the keys filename in both the basename and full path.
-        //
-
-        CsvRowSize += 2 * MAX_PATH + 1;
-        CsvRowSize += KeysDirectory->Length / sizeof(WCHAR);
-        if (Context->CommandLineW) {
-            CsvRowSize += (LONGLONG)wcslen(Context->CommandLineW);
-        }
-        if (TableCreateParameters && TableCreateParameters->Params) {
-            Param = TableCreateParameters->Params;
-            for (ParamIndex = 0;
-                 ParamIndex < TableCreateParameters->NumberOfElements;
-                 ParamIndex++, Param++) {
-                if (Param->Id == TableCreateParameterRemarkId) {
-                    CsvRowSize += Param->AsUnicodeString.Length / sizeof(WCHAR);
-                } else if (IsSeedMaskCountParameter(Param->Id)) {
-                    CsvRowSize += Param->AsSeedMaskCounts.CountsString.Length /
-                                  sizeof(WCHAR);
-                }
-            }
-        }
-
-        Result = PrepareBulkCreateCsvFile(Context,
-                                          NumberOfKeysFiles,
-                                          CsvRowSize,
-                                          FindBestGraph);
-        if (FAILED(Result)) {
-            PH_ERROR(PerfectHashContextBulkCreate_PrepareCsvFile, Result);
-            goto Error;
-        }
-        CsvFile = Context->BulkCreateCsvFile;
-    }
-
-    //
-    // Create a new file handle.  This is the one we'll use to drive the
-    // table create operations.
-    //
-
-    FindHandle = FindFirstFileW(WildcardPath.Buffer, &FindData);
+    FindHandle = FindFirstFileW(KeysPathString.Buffer, &FindData);
 
     if (!IsValidHandle(FindHandle)) {
 
@@ -828,27 +865,116 @@ Return Value:
     }
 
     //
-    // Initialize the fully-qualified keys path.
+    // Keep the exact set of text names that we validate. Sort pointers to
+    // strings packed after the pointer array, then check adjacent stems
+    // before creating any CSV or table files.
     //
 
-    KeysPathString.Buffer = (PWSTR)Buffer;
-    CopyInline(KeysPathString.Buffer, KeysDirectory->Buffer, Length);
+    if (TextKeys) {
+        ULONG Count = 0;
+        ULONG Index;
+        SIZE_T Remaining;
+        PWSTR Name;
+
+        TextNames = Allocator->Vtbl->Malloc(Allocator, TextBytes);
+        if (!TextNames) {
+            Result = E_OUTOFMEMORY;
+            goto Error;
+        }
+        Name = (PWSTR)(TextNames + NumberOfKeysFiles);
+        Remaining = TextBytes - NumberOfKeysFiles * sizeof(PWSTR);
+        do {
+            SIZE_T Bytes;
+
+            if (!IsBulkKeysFile(&FindData, TRUE)) {
+                continue;
+            }
+            Bytes = (wcslen(FindData.cFileName) + 1) * sizeof(WCHAR);
+            if (Count == NumberOfKeysFiles || Bytes > Remaining) {
+                static const CHAR Message[] =
+                    "Text keys directory changed during scan. Retry.\n";
+
+                WriteFile(GetStdHandle(STD_ERROR_HANDLE),
+                          Message,
+                          sizeof(Message) - 1,
+                          &BytesWritten,
+                          NULL);
+                Result = PH_E_STRING_BUFFER_OVERFLOW;
+                goto Error;
+            }
+            TextNames[Count++] = Name;
+            CopyInline(Name, FindData.cFileName, Bytes);
+            Name += Bytes / sizeof(WCHAR);
+            Remaining -= Bytes;
+        } while (FindNextFileW(FindHandle, &FindData));
+
+        if (GetLastError() != ERROR_NO_MORE_FILES) {
+            SYS_ERROR(FindNextFileW);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+        if (!FindClose(FindHandle)) {
+            SYS_ERROR(FindClose);
+            Result = PH_E_SYSTEM_CALL_FAILED;
+            goto Error;
+        }
+        FindHandle = NULL;
+        if (!Count) {
+            Result = PH_E_NO_KEYS_FOUND_IN_DIRECTORY;
+            PH_MESSAGE(Result);
+            goto Error;
+        }
+
+        NumberOfKeysFiles = Count;
+        qsort(TextNames, Count, sizeof(PWSTR), CompareTextKeysStems);
+        for (Index = 1; Index < Count; Index++) {
+            if (CompareTextKeysStems(&TextNames[Index - 1],
+                                     &TextNames[Index]) == 0) {
+                PCHAR Output = RowBuffer;
+                PCHAR Limit = Output + RowBufferSize - 1;
+
+                OUTPUT_RAW("Conflicting text keys files: ");
+                Output = AppendBulkKeysPath(TextNames[Index - 1],
+                                            Output,
+                                            Limit - 5);
+                OUTPUT_RAW(" and ");
+                Output = AppendBulkKeysPath(TextNames[Index], Output, Limit);
+                OUTPUT_CHR('\n');
+                WriteFile(GetStdHandle(STD_ERROR_HANDLE),
+                          RowBuffer,
+                          (ULONG)(Output - RowBuffer),
+                          &BytesWritten,
+                          NULL);
+                Result = PH_E_DUPLICATE_DETECTED;
+                goto Error;
+            }
+        }
+    }
 
     //
-    // Advance our Dest pointer to the end of the directory name, then write
-    // a slash.
+    // Now that we know how many inputs to expect in the target directory,
+    // ignoring the unlikely case where keys are being added/deleted from the
+    // directory whilst this routine is running, we can prepare our .csv file,
+    // if applicable.
     //
 
-    Dest = (PWSTR)RtlOffsetToPointer(KeysPathString.Buffer, Length);
-    *Dest++ = PATHSEP;
-
-    //
-    // Update the length to account for the slash we just wrote, then make a
-    // copy of it in the variable BaseLength.
-    //
-
-    Length += sizeof(*Dest);
-    BaseLength = Length;
+    if (TableCreateFlags.DisableCsvOutputFile == FALSE) {
+        CsvRowSize = PerfectHashContextGetCsvRowSize(
+            Context,
+            (ULONG)(KeysDirectory->Length / sizeof(WCHAR)) + MAX_PATH + 1,
+            TableCreateParameters,
+            FindBestGraph
+        );
+        Result = PrepareBulkCreateCsvFile(Context,
+                                          NumberOfKeysFiles,
+                                          CsvRowSize,
+                                          FindBestGraph);
+        if (FAILED(Result)) {
+            PH_ERROR(PerfectHashContextBulkCreate_PrepareCsvFile, Result);
+            goto Error;
+        }
+        CsvFile = Context->BulkCreateCsvFile;
+    }
 
     //
     // Initialize the key size based on keys load flags or table create params.
@@ -857,6 +983,7 @@ Return Value:
 
     Result = PerfectHashContextInitializeKeySize(&KeysLoadFlags,
                                                  TableCreateParameters,
+                                                 TextKeys,
                                                  &KeySizeInBytes);
     if (FAILED(Result)) {
         PH_ERROR(PerfectHashContextInitializeKeySize, Result);
@@ -888,23 +1015,29 @@ Return Value:
         goto ReleaseTable;            \
     }
 
-        //
-        // Copy the filename over to the fully-qualified keys path.
-        //
-
-        Dest = (PWSTR)RtlOffsetToPointer(KeysPathString.Buffer, BaseLength);
-        Source = (PWSTR)FindData.cFileName;
-
-        while (*Source) {
-            *Dest++ = *Source++;
+        if (!TextKeys && !IsBulkKeysFile(&FindData, FALSE)) {
+            goto NextFile;
         }
-        *Dest = L'\0';
 
-        Length = (USHORT)RtlPointerToOffset(KeysPathString.Buffer, Dest);
-        KeysPathString.Length = Length;
-        KeysPathString.MaximumLength = Length + sizeof(*Dest);
+        //
+        // Neither search needs the wildcard any longer. Replace just
+        // the suffix with the current filename and its terminator.
+        // PerfectHashPathCopy also stores the pointer-aligned maximum
+        // length in a USHORT for the basename buffers.
+        //
+
+        Source = TextKeys ? TextNames[TextIndex] : FindData.cFileName;
+        PathSize = BaseLength + (wcslen(Source) + 1) * sizeof(WCHAR);
+        if (PathSize > BufferSize || ALIGN_UP_POINTER(PathSize) > UINT16_MAX) {
+            Result = PH_E_STRING_BUFFER_OVERFLOW;
+            PH_ERROR(PerfectHashContextBulkCreate_KeysPath, Result);
+            goto Error;
+        }
+
+        CopyMemory(Dest, Source, PathSize - BaseLength);
+        KeysPathString.Length = (USHORT)(PathSize - sizeof(WCHAR));
+        KeysPathString.MaximumLength = (USHORT)PathSize;
         ASSERT(RTL_LAST_CHAR(&KeysPathString) == L'\0');
-        ASSERT(&RTL_LAST_CHAR(&KeysPathString) == Dest);
 
         Result = Context->Vtbl->CreateInstance(Context,
                                                NULL,
@@ -924,7 +1057,6 @@ Return Value:
 
         if (FAILED(Result)) {
             PH_KEYS_ERROR(PerfectHashKeysLoad, Result);
-            PRINT_WSTR(KeysPathString.Buffer);
             Terminate = TRUE;
             goto ReleaseKeys;
         }
@@ -984,6 +1116,17 @@ Return Value:
             Table->BulkBound = &Bound;
         }
 #endif
+
+        //
+        // Match Table->Create's default for omitted flags after the loader
+        // has resolved this file's key width.
+        //
+
+        if (!ARGUMENT_PRESENT(TableCreateFlagsPointer)) {
+            TableCreateFlags.HashAllKeysFirst = (
+                Keys->KeySizeInBytes == sizeof(ULONGLONG)
+            );
+        }
 
         Result = Table->Vtbl->Create(Table,
                                      Context,
@@ -1131,18 +1274,64 @@ Return Value:
 
     ReleaseKeys:
 
+        if (Result != S_OK && Result != PH_E_CTRL_C_PRESSED) {
+            PCHAR Start;
+            PCHAR Output = RowBuffer;
+            PCHAR Limit = RowBuffer + RowBufferSize - 1;
+
+            //
+            // Informational outcomes such as a resize limit can produce
+            // a nonzero batch exit without a hard failure. Distinguish
+            // them from errors. Fixed-attempt completion is already S_OK.
+            //
+
+            if (SUCCEEDED(Result) &&
+                RowBufferSize > sizeof("Informational result 0x00000000 for "))
+            {
+                OUTPUT_RAW("Informational result 0x");
+                OUTPUT_HEX_RAW((ULONG)Result);
+                OUTPUT_RAW(" for ");
+            }
+
+            //
+            // Use the idle CSV buffer. If the full UTF-8 path won't fit,
+            // identify the file within this directory by name.
+            //
+
+            Start = Output;
+            Output = AppendBulkKeysPath(KeysPathString.Buffer, Start, Limit);
+            if (Output == Start) {
+                Output = AppendBulkKeysPath(Source, Start, Limit);
+            }
+            if (Output != Start) {
+                OUTPUT_CHR('\n');
+                WriteFile(GetStdHandle(STD_ERROR_HANDLE),
+                          RowBuffer,
+                          (ULONG)(Output - RowBuffer),
+                          &BytesWritten,
+                          NULL);
+            }
+        }
+
         RELEASE(Keys);
+
         // Keep the first hard failure, or the first informational outcome if
         // every input completed without a hard failure.
         if (BatchResult == S_OK || (SUCCEEDED(BatchResult) && FAILED(Result))) {
             BatchResult = Result;
         }
 
+    NextFile:
+
         if (Terminate || CtrlCPressed) {
             break;
         }
 
-        if (!FindNextFileW(FindHandle, &FindData)) {
+        if (TextKeys) {
+            if (++TextIndex == NumberOfKeysFiles) {
+                break;
+            }
+        } else if (!FindNextFileW(FindHandle, &FindData)) {
             if (GetLastError() != ERROR_NO_MORE_FILES) {
                 SYS_ERROR(FindNextFileW);
                 if (SUCCEEDED(BatchResult)) {
@@ -1189,6 +1378,10 @@ End:
     RELEASE(Table);
     RELEASE(TablePath);
     RELEASE(TableFile);
+
+    if (TextNames) {
+        Allocator->Vtbl->FreePointer(Allocator, PPV(&TextNames));
+    }
 
 #ifdef PH_LINUX
     if (Bounds && munmap(Bounds, BoundsSize) && SUCCEEDED(Result)) {
@@ -1695,6 +1888,8 @@ Return Value:
 
     E_POINTER - One or more mandatory parameters were NULL pointers.
 
+    E_INVALIDARG - An argument was missing or too long.
+
     PH_E_CONTEXT_BULK_CREATE_INVALID_NUM_ARGS - Invalid number of arguments.
 
     PH_E_INVALID_ALGORITHM_ID - Invalid algorithm ID.
@@ -1787,6 +1982,10 @@ Return Value:
 
     if (!ValidNumberOfArguments) {
         return PH_E_CONTEXT_BULK_CREATE_INVALID_NUM_ARGS;
+    }
+
+    if (!PhCreateArgumentsFit(NumberOfArguments, ArgvW)) {
+        return E_INVALIDARG;
     }
 
     //

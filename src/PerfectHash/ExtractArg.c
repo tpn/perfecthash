@@ -166,12 +166,14 @@ TryExtractArgContextBulkCreateFlags(
     DECL_ARG(SkipTestAfterCreate);
     DECL_ARG(Compile);
     DECL_ARG(MonitorLowMemory);
+    DECL_ARG(TextKeys);
 
     UNREFERENCED_PARAMETER(Allocator);
 
     SET_FLAG_AND_RETURN_IF_EQUAL(SkipTestAfterCreate);
     SET_FLAG_AND_RETURN_IF_EQUAL(Compile);
     SET_FLAG_AND_RETURN_IF_EQUAL(MonitorLowMemory);
+    SET_FLAG_AND_RETURN_IF_EQUAL(TextKeys);
 
     return S_FALSE;
 }
@@ -1547,9 +1549,34 @@ Return Value:
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(BestCoverageAttempts);
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(KeySizeInBytes);
+    //
+    // A wrapped width or a partially parsed option could reinterpret all
+    // binary input or relax the caller's explicit text key limit.
+    //
 
-    ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(ValueSizeInBytes);
+    if (IS_EQUAL(KeySizeInBytes)) {
+        ULONGLONG Width;
+
+        if (!TryParseULongLongFromUnicodeString(ValueString, &Width) ||
+            (Width != 1 && Width != 2 && Width != 4 && Width != 8)) {
+            return PH_E_INVALID_KEY_SIZE;
+        }
+        SET_PARAM_ID(KeySizeInBytes);
+        LocalParam.AsULong = (ULONG)Width;
+        goto AddParam;
+    }
+
+    if (IS_EQUAL(ValueSizeInBytes)) {
+        ULONGLONG Width;
+
+        if (!TryParseULongLongFromUnicodeString(ValueString, &Width) ||
+            (Width != 4 && Width != 8)) {
+            return PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER;
+        }
+        SET_PARAM_ID(ValueSizeInBytes);
+        LocalParam.AsULong = (ULONG)Width;
+        goto AddParam;
+    }
 
     ADD_PARAM_IF_EQUAL_AND_VALUE_IS_INTEGER(GraphImpl);
 
@@ -1891,13 +1918,19 @@ Return Value:
     if (IS_EQUAL(Remark)) {
 
         //
-        // Verify there are no commas in the remark, as this will break the
-        // CSV output.
+        // Wide callers may supply a saved command line independently
+        // of the argument vector. Reject line breaks here as well.
         //
 
         Count = ValueString->Length / sizeof(WCHAR);
         for (Index = 0; Index < Count; Index++) {
-            if (ValueString->Buffer[Index] == L',') {
+            WCHAR Character = ValueString->Buffer[Index];
+
+            if (Character == L'\r' || Character == L'\n') {
+                Result = E_INVALIDARG;
+                goto Error;
+            }
+            if (Character == L',') {
                 Result = PH_E_INVALID_REMARK;
                 goto Error;
             }

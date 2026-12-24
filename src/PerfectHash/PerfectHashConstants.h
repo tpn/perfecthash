@@ -153,9 +153,15 @@ extern const STRING NtTypeNames[];
 
 extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexImplChm01;
 extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndex16ImplChm01;
+extern PERFECT_HASH_TABLE_HASH PerfectHashTableHashNative64ImplChm01;
+extern PERFECT_HASH_TABLE_HASH_EX PerfectHashTableHashExNative64ImplChm01;
+extern PERFECT_HASH_TABLE_SEEDED_HASH PerfectHashTableSeededHashNative64Chm01;
+extern PERFECT_HASH_TABLE_INDEX PerfectHashTableIndexNative64ImplChm01;
 extern const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE BipartiteIndexImplStringTuples[];
 extern const BYTE NumberOfBipartiteIndexImplStrings;
 extern const PERFECT_HASH_TABLE_INDEX_IMPL_STRING_TUPLE FastRangeIndexImplStringTuples[];
+extern const PCSTRING Native64IndexImplString;
+extern const PCSTRING Native64FastRangeIndexImplString;
 extern const BYTE NumberOfFastRangeIndexImplStrings;
 
 //
@@ -241,6 +247,26 @@ CompletePerfectHashTableInitialization(
     //
 
     Table->IndexImplString = NULL;
+
+    if (Table->Keys && Table->Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        if (Table->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            MaskFunctionId == PerfectHashAndMaskFunctionId &&
+            (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId ||
+             HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId)) {
+            Vtbl->Hash = PerfectHashTableHashNative64ImplChm01;
+            Vtbl->HashEx = PerfectHashTableHashExNative64ImplChm01;
+            Vtbl->SeededHash = PerfectHashTableSeededHashNative64Chm01;
+            Vtbl->Index = PerfectHashTableIndexNative64ImplChm01;
+            if (Table->State.UsingAssigned16 == FALSE) {
+                Vtbl->SlowIndex = Vtbl->Index;
+            }
+            Vtbl->FastIndex = NULL;
+            Table->IndexImplString = (Table->State.UsingFastRange ?
+                                      Native64FastRangeIndexImplString :
+                                      Native64IndexImplString);
+        }
+        return;
+    }
 
     if (Table->State.UsingFastRange != FALSE) {
         for (Index = 0; Index < NumberOfFastRangeIndexImplStrings; Index++) {

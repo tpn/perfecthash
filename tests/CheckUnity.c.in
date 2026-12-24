@@ -1,0 +1,220 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    CheckUnity.c.in
+
+Abstract:
+
+    Exercise standalone and mixed table APIs from external callers.
+
+--*/
+
+#ifdef __cplusplus
+
+#include "@PROJECT_NAME@_CppHeaderOnly.hpp"
+
+int
+main(
+    void
+    )
+{
+    namespace Table = perfecthash::generated::@PROJECT_NAME@;
+    std::size_t Rank;
+    constexpr Table::original_key_type Expected[] = {
+#include "ExpectedKeys.inc"
+    };
+
+    static_assert(sizeof(Expected) / sizeof(Expected[0]) ==
+                  Table::number_of_keys);
+    for (Rank = 0; Rank < Table::number_of_keys; ++Rank) {
+        if (Table::keys[Rank] != Expected[Rank] ||
+            Table::index(Expected[Rank]) != Rank) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+#elif defined(CHECK_INDEX_ONLY)
+
+#if defined(EXPLICIT_INDEX_ONLY)
+#include "@TEST_FULL_TABLE@.h"
+#define CPH_INDEX_ONLY
+#include "@TEST_NATIVE_TABLE@.h"
+#if !defined(CPH_INDEX_ONLY) || defined(LOOKUP_ROUTINE)
+#error The native table ignored the explicit index-only request
+#endif
+#elif defined(FULL_FIRST)
+#include "@TEST_NATIVE_TABLE@.h"
+#include "@TEST_FULL_TABLE@.h"
+#elif defined(TYPES_FIRST)
+#include "@PROJECT_NAME@_Types.h"
+#include "@TEST_NATIVE_TABLE@.h"
+#ifdef CPH_INDEX_ONLY
+#error The native table inherited index-only mode
+#endif
+#else
+//
+// Existing callers can define this switch without a value.
+//
+#define CPH_INDEX_ONLY
+#endif
+
+#include "@PROJECT_NAME@.h"
+
+#if !defined(CPH_INDEX_ONLY) || !defined(CPH_HAS_KEYS)
+#error Expected an index-only table with keys
+#endif
+
+//
+// Capture both aliases before another header rebinds them. In the
+// TYPES_FIRST case the projected types header was already included.
+//
+
+typedef CPHDKEY PROJECTED_KEY;
+typedef PCPHDKEY PPROJECTED_KEY;
+
+#if !defined(FULL_FIRST) && !defined(EXPLICIT_INDEX_ONLY)
+#ifdef REPEATED_REQUEST
+//
+// Request a second index-only view, this time of a full table, then
+// let the last header return to its default mode.
+//
+#undef CPH_INDEX_ONLY
+#define CPH_INDEX_ONLY 1
+#include "@TEST_NATIVE_TABLE@.h"
+#if !defined(CPH_INDEX_ONLY) || defined(LOOKUP_ROUTINE)
+#error Expected the repeated index-only request to take effect
+#endif
+#endif
+#include "@TEST_FULL_TABLE@.h"
+#ifdef CPH_INDEX_ONLY
+#error The full table inherited index-only mode
+#endif
+#if !defined(TYPES_FIRST) && !defined(REPEATED_REQUEST)
+#include "@TEST_NATIVE_TABLE@.h"
+#ifdef CPH_INDEX_ONLY
+#error Expected the native table to use its default mode
+#endif
+#endif
+#endif
+
+int
+main(
+    void
+    )
+{
+    PCOMPILED_PERFECT_HASH_TABLE_INDEX IndexBsearch;
+    ULONGLONG Value = 0x1ffffffffULL;
+    CPHINDEX Index;
+    CPHKEY Key;
+
+    if (sizeof(CPHVALUE) != sizeof(Value) ||
+        sizeof(PROJECTED_KEY) != sizeof(ULONG) ||
+        sizeof(*(PPROJECTED_KEY)0) != sizeof(ULONG) ||
+        sizeof(@INDEX_UPPER@_DOWNSIZE_KEY(0)) != sizeof(ULONG) ||
+        sizeof(@NATIVE_UPPER@_DOWNSIZE_KEY(0)) != sizeof(ULONGLONG)) {
+        return 4;
+    }
+
+    if (@INDEX_UPPER@_SEED12 !=
+        (((CPHSEED64)@PROJECT_NAME@_Seeds[1] << 32) |
+         @PROJECT_NAME@_Seeds[0])) {
+        return 5;
+    }
+
+    IndexBsearch = CompiledPerfectHash_@PROJECT_NAME@_IndexBsearch;
+
+    for (Index = 0; Index < NUMBER_OF_KEYS; Index++) {
+        Key = @PROJECT_NAME@_Keys[Index];
+        if (IndexBsearch(Key) != Index ||
+            CompiledPerfectHash_@PROJECT_NAME@_Index(Key) != Index ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Index(Key) != Index ||
+            CompiledPerfectHash_@PROJECT_NAME@_IndexInline(Key) != Index ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_IndexInline(Key) != Index) {
+            return 1;
+        }
+
+        //
+        // Keep the high word and carry into it during the increment.
+        //
+
+        if (CompiledPerfectHash_@TEST_FULL_TABLE@_Insert(Key, Value) != 0 ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_Lookup(Key) != Value ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_InterlockedIncrement(Key) !=
+                Value + 1 ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_Delete(Key) != Value + 1 ||
+            CompiledPerfectHash_@TEST_FULL_TABLE@_Lookup(Key) != 0) {
+            return 3;
+        }
+
+#if !defined(EXPLICIT_INDEX_ONLY) && !defined(REPEATED_REQUEST)
+        if (CompiledPerfectHash_@TEST_NATIVE_TABLE@_Insert(Key, Value) != 0 ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Lookup(Key) != Value ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_InterlockedIncrement(Key) !=
+                Value + 1 ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Delete(Key) != Value + 1 ||
+            CompiledPerfectHash_@TEST_NATIVE_TABLE@_Lookup(Key) != 0) {
+            return 6;
+        }
+#endif
+
+        //
+        // The downsized fixture uses bits 0 through 61. Keep the low
+        // word intact to catch accidental truncation on a miss.
+        //
+
+        Key ^= 1ULL << 62;
+        if (IndexBsearch(Key) != (CPHINDEX)-1) {
+            return 2;
+        }
+    }
+
+    return 0;
+}
+
+#else
+
+#include "@PROJECT_NAME@_Unity.c"
+
+int
+main(
+    void
+    )
+{
+    size_t Index;
+    static uint32_t Indices[NUMBER_OF_KEYS];
+
+    @PROJECT_NAME@_IndexBatch(OriginalKeys, NUMBER_OF_KEYS, Indices);
+    for (Index = 0; Index < NUMBER_OF_KEYS; Index++) {
+        CPHKEY Key = OriginalKeys[Index];
+
+        if (Indices[Index] != Index ||
+            @PROJECT_NAME@_Index(Key) != Index ||
+            @PROJECT_NAME@_Lookup(Key) != Index) {
+            return 1;
+        }
+
+#ifdef DOWNSIZE_BITMAP
+        //
+        // Flip the lowest discarded bit. This nonmember extracts to the
+        // same word as the member, even if the mask keeps the high bit.
+        //
+
+        Key ^= ~DOWNSIZE_BITMAP & (DOWNSIZE_BITMAP + UINT64_C(1));
+        if (@PROJECT_NAME@_Index(Key) != Index ||
+            @PROJECT_NAME@_Lookup(Key) != UINT32_MAX) {
+            return 2;
+        }
+#endif
+    }
+
+    return 0;
+}
+
+#endif

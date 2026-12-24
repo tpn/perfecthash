@@ -378,8 +378,6 @@ Return Value:
 --*/
 typedef COMPILED_PERFECT_HASH_TABLE_INDEX *PCOMPILED_PERFECT_HASH_TABLE_INDEX;
 
-#ifndef CPH_INDEX_ONLY
-
 typedef
 CPHAPI
 CPHVALUE
@@ -501,7 +499,7 @@ Arguments:
 
 Return Value:
 
-    Previous value.
+    The value at the given key after the increment.
 
 --*/
 typedef COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT
@@ -558,8 +556,6 @@ Return Value:
 --*/
 typedef BENCHMARK_FULL_COMPILED_PERFECT_HASH_TABLE
       *PBENCHMARK_FULL_COMPILED_PERFECT_HASH_TABLE;
-
-#endif // #ifndef CPH_INDEX_ONLY
 
 typedef
 ULONG

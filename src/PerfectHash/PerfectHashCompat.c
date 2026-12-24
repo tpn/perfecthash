@@ -14,6 +14,7 @@ Abstract:
 
 #include "stdafx.h"
 #include "PerfectHashEventsPrivate.h"
+#include <strings.h>
 #include <sys/time.h>
 #include <sys/random.h>
 #ifdef PH_LINUX
@@ -29,29 +30,153 @@ Abstract:
 
 #define GetSystemAllocationGranularity() (max(getpagesize(), 65536))
 
+static
+WCHAR
+WidenPosixByte(
+    _In_ CHAR Character
+    )
+{
+    BYTE Value = (BYTE)Character;
+
+    return (WCHAR)(Value < 0x80 ? Value : 0xdc00 | Value);
+}
+
+static
+BOOLEAN
+IsInvalidPosixCharacter(
+    _In_ ULONG Code
+    )
+{
+    return (Code > 0x10ffff ||
+            (Code >= 0xd800 && Code <= 0xdfff && !IsEscapedPosixByte(Code)));
+}
+
+static
+SIZE_T
+GetPosixCharacterWidth(
+    _In_ ULONG Code
+    )
+{
+    if (Code < 0x80 || IsEscapedPosixByte(Code)) {
+        return 1;
+    }
+    if (Code < 0x800) {
+        return 2;
+    }
+    if (Code < 0x10000 || Code > 0x10ffff) {
+        return 3;
+    }
+    return 4;
+}
+
+//
+// Count bytes as encoded by AppendPosixString, excluding the terminator.
+// A counted string can also be a slice of a larger path.
+//
+
+SIZE_T
+GetPosixStringLengthInBytes(
+    _In_ PCUNICODE_STRING String
+    )
+{
+    SIZE_T Index;
+    SIZE_T Length = 0;
+    SIZE_T Count = String->Length / sizeof(WCHAR);
+
+    for (Index = 0; Index < Count; Index++) {
+        Length += GetPosixCharacterWidth((ULONG)String->Buffer[Index]);
+    }
+
+    return Length;
+}
+
+//
+// Decode escaped bytes and encode native wide input as UTF-8. The
+// caller reserves four bytes per character, except for diagnostics
+// which can retry with just the filename if the full path won't fit.
+// Return the starting pointer on insufficient space. Any bytes written
+// before that point are discarded by the caller.
+//
+
+PCHAR
+AppendPosixString(
+    _Out_writes_bytes_(Capacity) PCHAR Output,
+    _In_ SIZE_T Capacity,
+    _In_reads_(Count) PCWSTR Source,
+    _In_ SIZE_T Count
+    )
+{
+    SIZE_T Index;
+    SIZE_T Width;
+    PCHAR End = Output;
+
+    for (Index = 0; Index < Count; Index++) {
+        ULONG Code = (ULONG)Source[Index];
+
+        if (IsInvalidPosixCharacter(Code)) {
+            Code = 0xfffd;
+        }
+        Width = GetPosixCharacterWidth(Code);
+        if (Width > Capacity) {
+            return Output;
+        }
+        Capacity -= Width;
+
+        if (Width == 1) {
+            *End++ = (CHAR)Code;
+            continue;
+        }
+        if (Width == 2) {
+            *End++ = (CHAR)(0xc0 | (Code >> 6));
+        } else {
+            if (Width == 3) {
+                *End++ = (CHAR)(0xe0 | (Code >> 12));
+            } else {
+                *End++ = (CHAR)(0xf0 | (Code >> 18));
+                *End++ = (CHAR)(0x80 | ((Code >> 12) & 0x3f));
+            }
+            *End++ = (CHAR)(0x80 | ((Code >> 6) & 0x3f));
+        }
+        *End++ = (CHAR)(0x80 | (Code & 0x3f));
+    }
+
+    return End;
+}
+
 PSTR
 CreateStringFromWide(
     _In_ PCWSTR WideString
     )
 {
-    INT Index;
-    PCHAR Char;
     PSTR String;
-    PWCHAR Wide;
+    PCHAR End;
     SIZE_T Count;
 
-    Count = wcslen(WideString) + 1;
-    String = (PSTR)calloc(1, Count);
+    //
+    // A replacement character is suitable for display, but in a path
+    // it can select an unrelated file. Reject malformed input before
+    // calling the filesystem.
+    //
+
+    for (Count = 0; WideString[Count]; Count++) {
+        if (IsInvalidPosixCharacter((ULONG)WideString[Count])) {
+            SetLastError(EILSEQ);
+            return NULL;
+        }
+    }
+    if (Count > (SIZE_MAX - 1) / 4) {
+        SetLastError(ENOMEM);
+        return NULL;
+    }
+
+    String = (PSTR)malloc(4 * Count + 1);
     if (!String) {
         SetLastError(ENOMEM);
         return NULL;
     }
 
-    Char = String;
-    Wide = (PWCHAR)WideString;
-    for (Index = 0; Index < Count; Index++) {
-        *Char++ = *Wide++;
-    }
+    End = AppendPosixString(String, 4 * Count, WideString, Count);
+    *End = '\0';
 
     return String;
 }
@@ -1721,10 +1846,13 @@ WriteFile(
         }
     }
 
+    //
+    // Report write failures to the caller. A diagnostic write can
+    // itself fail, so never try to print another error here.
+    //
+
     if (BytesWritten < 0) {
-        __debugbreak();
         SetLastError(errno);
-        SYS_ERROR(write);
         return FALSE;
     }
 
@@ -1741,9 +1869,11 @@ typedef struct _PH_FIND_HANDLE {
 
 FORCEINLINE
 BOOLEAN
-StringEndsWith(PCSTR String, PCSTR Suffix)
+StringEndsWith(
+    _In_ PCSTR String,
+    _In_ PCSTR Suffix
+    )
 {
-    BOOLEAN EndsWith;
     SIZE_T StringLength;
     SIZE_T SuffixLength;
 
@@ -1754,13 +1884,16 @@ StringEndsWith(PCSTR String, PCSTR Suffix)
         return FALSE;
     }
 
-    EndsWith = (
-        strncmp(String + StringLength - SuffixLength,
-                Suffix,
-                SuffixLength) == 0
-    );
+    //
+    // Keep the case-sensitive .keys contract of the bulk launcher.
+    //
 
-    return EndsWith;
+    String += StringLength - SuffixLength;
+    if (strcmp(Suffix, ".txt") == 0) {
+        return strcasecmp(String, Suffix) == 0;
+    }
+
+    return strcmp(String, Suffix) == 0;
 }
 
 WINBASEAPI
@@ -1778,6 +1911,7 @@ FindNextFileW(
     PCSTR Source;
     PCSTR FileName;
     PPH_FIND_HANDLE Handle;
+    struct stat Status;
 
     Handle = (PPH_FIND_HANDLE)FindHandle;
 
@@ -1809,10 +1943,29 @@ FindNextFileW(
             continue;
         }
 
+        if (fstatat(dirfd(Handle->Directory), FileName, &Status, 0) != 0) {
+            //
+            // Ignore dangling links and entries removed since readdir.
+            // Keep permission and I/O errors visible to the caller.
+            //
+
+            if (errno == ENOENT || errno == ENOTDIR || errno == ELOOP) {
+                continue;
+            }
+
+            SYS_ERROR(fstatat);
+            SetLastError(PH_E_SYSTEM_CALL_FAILED);
+            return FALSE;
+        }
+        if (!S_ISREG(Status.st_mode)) {
+            continue;
+        }
+
+        FindFileData->dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
         Dest = &FindFileData->cFileName[0];
         Source = FileName;
         for (Index = 0; Index < Length; Index++) {
-            *Dest++ = (WCHAR)*Source++;
+            *Dest++ = WidenPosixByte(*Source++);
         }
         *Dest = '\0';
 
@@ -4593,7 +4746,7 @@ CommandLineArgvAToStringW(
 
         for (Inner = 0; Inner < Length; Inner++) {
             Char = Source[Inner];
-            *Wide++ = (WCHAR)Char;
+            *Wide++ = WidenPosixByte(Char);
         }
     }
 
@@ -4659,7 +4812,7 @@ CommandLineArgvAToArgvW(
 
         for (Inner = 0; Inner < Length; Inner++) {
             Char = Source[Inner];
-            *Wide++ = (WCHAR)Char;
+            *Wide++ = WidenPosixByte(Char);
         }
         *Wide++ = L'\0';
     }

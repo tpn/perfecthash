@@ -344,7 +344,7 @@ SaveCppHeaderOnlyFileChm01(
     OUTPUT_RAW("inline constexpr std::array<original_key_type, "
                "number_of_keys> keys = {\n");
 
-    if (Keys->OriginalKeySizeType == LongType) {
+    if (Keys->OriginalKeySizeType <= LongType) {
 
         PULONG SourceKeys;
 
@@ -372,7 +372,7 @@ SaveCppHeaderOnlyFileChm01(
 
         PULONGLONG SourceKeys;
 
-        SourceKeys = (PULONGLONG)Keys->File->BaseAddress;
+        SourceKeys = (PULONGLONG)Keys->OriginalKeyArrayBaseAddress;
 
         for (Index = 0, Count = 0; Index < NumberOfKeys; Index++) {
 

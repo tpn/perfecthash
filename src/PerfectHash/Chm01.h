@@ -366,6 +366,120 @@ PhFastRange32(
     return (ULONG)(((ULONGLONG)Hash * (ULONGLONG)Range) >> 32ULL);
 }
 
+//
+// Derive the high word using SplitMix64 and retain the seed as the low
+// word so the solver controls multiplier parity. Multiplying every seed
+// by one fixed constant would make its inverse collide with zero for
+// every seed when we take the high word of the product.
+//
+
+FORCEINLINE
+ULONGLONG
+PhChm01NativeMultiplier(
+    _In_ ULONG Seed
+    )
+{
+    ULONGLONG Value;
+
+    Value = Seed + 0x9E3779B97F4A7C15ULL;
+    Value ^= Value >> 30;
+    Value *= 0xBF58476D1CE4E5B9ULL;
+    Value ^= Value >> 27;
+    Value *= 0x94D049BB133111EBULL;
+    Value ^= Value >> 31;
+    return (Value & 0xFFFFFFFF00000000ULL) | Seed;
+}
+
+//
+// Expand the seeds once per pass over a set of native keys.
+//
+
+typedef struct _CHM01_NATIVE_HASH {
+    ULONGLONG Multiplier1;
+    ULONGLONG Multiplier2;
+    ULONG Shift1;
+    ULONG Shift2;
+    ULONG Mask;
+    BOOL SharedShift;
+} CHM01_NATIVE_HASH, *PCHM01_NATIVE_HASH;
+typedef const CHM01_NATIVE_HASH *PCCHM01_NATIVE_HASH;
+
+FORCEINLINE
+VOID
+PhChm01PrepareHash64(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_reads_(3) PULONG Seeds,
+    _Out_ PCHM01_NATIVE_HASH Hash
+    )
+{
+    Hash->Mask = Table->HashMask;
+    Hash->Multiplier1 = PhChm01NativeMultiplier(Seeds[0]);
+    Hash->Multiplier2 = PhChm01NativeMultiplier(Seeds[1]);
+    Hash->SharedShift = (Table->HashFunctionId ==
+                         PerfectHashHashMultiplyShiftRXFunctionId);
+    Hash->Shift1 = Seeds[2] & 31u;
+    Hash->Shift2 = Hash->SharedShift ? Hash->Shift1 : ((Seeds[2] >> 8) & 31u);
+}
+
+FORCEINLINE
+ULONGLONG
+PhChm01HashPair64(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONGLONG Key,
+    _In_ PCCHM01_NATIVE_HASH Hash
+    )
+{
+    ULONG U1;
+    ULONG U2;
+    ULARGE_INTEGER Pair;
+
+    U1 = (ULONG)((Key * Hash->Multiplier1) >> 32);
+    U2 = (ULONG)((Key * Hash->Multiplier2) >> 32);
+
+    if (Table->State.UsingFastRange) {
+        if (!Hash->SharedShift) {
+            U1 = RotateRight32(U1, Hash->Shift1);
+            U2 = RotateRight32(U2, Hash->Shift2);
+        }
+        Pair.LowPart = PhFastRange32(U1, Table->Bank1Elements);
+        Pair.HighPart = Table->Bank1Elements +
+                        PhFastRange32(U2, Table->Bank2Elements);
+    } else {
+        Pair.LowPart = (U1 >> Hash->Shift1) & Hash->Mask;
+        Pair.HighPart = (U2 >> Hash->Shift2) & Hash->Mask;
+        if (Table->State.UsingBipartite) {
+            Pair.HighPart += Table->Bank1Elements;
+        }
+    }
+
+    return Pair.QuadPart;
+}
+
+FORCEINLINE
+ULONG
+PhChm01Index64(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ ULONGLONG Key,
+    _In_ PCCHM01_NATIVE_HASH Hash,
+    _In_ PVOID Assigned,
+    _In_ BOOLEAN UsingAssigned16
+    )
+{
+    ULONG ValueHigh;
+    ULONG ValueLow;
+    ULARGE_INTEGER Pair;
+
+    Pair.QuadPart = PhChm01HashPair64(Table, Key, Hash);
+    if (UsingAssigned16) {
+        ValueHigh = ((PUSHORT)Assigned)[Pair.HighPart];
+        ValueLow = ((PUSHORT)Assigned)[Pair.LowPart];
+    } else {
+        ValueHigh = ((PULONG)Assigned)[Pair.HighPart];
+        ValueLow = ((PULONG)Assigned)[Pair.LowPart];
+    }
+    return (ValueLow + ValueHigh) & Table->IndexMask;
+}
+
 FORCEINLINE
 ULONGLONG
 PhChm01HashPair32(

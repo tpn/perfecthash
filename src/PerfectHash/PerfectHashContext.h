@@ -17,6 +17,7 @@ Abstract:
 #pragma once
 
 #include "stdafx.h"
+#include <stdint.h>
 #ifndef PH_WINDOWS
 #include "bsthreadpool.h"
 #endif
@@ -1282,7 +1283,12 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     PVOID SolvedContext;
 
     volatile LONG GraphRegisterSolvedTsxRetry;
-    ULONG Padding5;
+
+    //
+    // Per-size limit for constrained best-graph searches after a win.
+    //
+
+    ULONG BestGraphAttemptLimit;
 
     //
     // Timestamp of instance creation.  The STRING structure's Buffer is wired
@@ -1684,7 +1690,8 @@ _Must_inspect_result_
 HRESULT
 (NTAPI PERFECT_HASH_CONTEXT_INITIALIZE_KEY_SIZE)(
     _In_ PPERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags,
-    _In_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters,
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS TableCreateParameters,
+    _In_ BOOLEAN TextKeys,
     _Out_ PULONG KeySizeInBytes
     );
 typedef PERFECT_HASH_CONTEXT_INITIALIZE_KEY_SIZE
@@ -1752,6 +1759,14 @@ extern PERFECT_HASH_CONTEXT_BULK_CREATE_ARGVA
 extern PERFECT_HASH_CONTEXT_EXTRACT_TABLE_CREATE_ARGS_FROM_ARGVW
     PerfectHashContextExtractTableCreateArgsFromArgvW;
 
+LONGLONG
+PerfectHashContextGetCsvRowSize(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG PathChars,
+    _In_opt_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters,
+    _In_ BOOLEAN FindBestGraph
+    );
+
 VOID
 PerfectHashContextClearCommandLine(
     _Inout_ PPERFECT_HASH_CONTEXT Context
@@ -1777,6 +1792,23 @@ extern PERFECT_HASH_CONTEXT_TRY_RUNDOWN_CALLBACK_TABLE_VALUES_FILE
     PerfectHashContextTryRundownCallbackTableValuesFile;
 
 //
+// Use the same admission policy for graph allocation, reservation and
+// last-worker completion. Preserve the legacy policy for verified mapped keys
+// and online inputs unless they require a new projection.
+//
+
+FORCEINLINE
+BOOLEAN
+PhUsesBoundedChm01Attempts(
+    _In_opt_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    return (Keys && (Keys->State.HasNewProjection ||
+                     PhDecodedOrNativeFileKeys(Keys) ||
+                     (Keys->File && SkipKeysVerification(Keys))));
+}
+
+//
 // Limit graph allocations to the number of draws that can run at
 // once. Before a win the resize threshold applies. Exceeding that
 // threshold requires at least one completed draw.
@@ -1791,7 +1823,7 @@ PhProjectedChm01Concurrency(
 {
     ULONG Limit;
 
-    if (!Keys->State.HasNewProjection) {
+    if (!PhUsesBoundedChm01Attempts(Keys)) {
         return Context->MaximumConcurrency;
     }
 
@@ -1897,7 +1929,26 @@ PhPublishAttempt(
 }
 
 //
-// Reserve a projected or best-graph Chm01 attempt, or retire this
+// A pinned best-graph search may otherwise repeat a winner forever.
+// Its per-size limit is at least the resize threshold, so it cannot
+// shorten an unsolved search. Explicit budgets take precedence.
+//
+
+FORCEINLINE
+ULONG
+PhChm01AttemptLimit(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    if (Context->FixedAttempts) {
+        return Context->FixedAttempts;
+    }
+    return (Context->MaxAttempts ?
+            Context->MaxAttempts : Context->BestGraphAttemptLimit);
+}
+
+//
+// Reserve a bounded or best-graph Chm01 attempt, or retire this
 // worker. Reaching a budget stops admission only. A peer may still
 // publish a solution and continue a fixed or best-graph search.
 //
@@ -1916,8 +1967,7 @@ PhTryReserveProjectedAttempt(
 
     *Expired = FALSE;
 
-    Limit = (Context->FixedAttempts ?
-             Context->FixedAttempts : Context->MaxAttempts);
+    Limit = PhChm01AttemptLimit(Context);
 
     //
     // The cursor orders admission with the stop or timer end. Closing
@@ -2016,6 +2066,33 @@ BOOLEAN
 PhFinishProjectedAttempts(
     _Inout_ PPERFECT_HASH_CONTEXT Context
     );
+
+//
+// Both create commands store arguments as UNICODE_STRINGs. Check the
+// full character counts before narrowing the byte lengths, reserving
+// space for the terminator. PerfectHashPathCopy also stores the aligned
+// buffer size for the input and output paths in a USHORT.
+//
+
+FORCEINLINE
+BOOLEAN
+PhCreateArgumentsFit(
+    _In_ ULONG NumberOfArguments,
+    _In_reads_(NumberOfArguments) PWSTR *ArgvW
+    )
+{
+    ULONG Index;
+
+    for (Index = 1; Index < NumberOfArguments; Index++) {
+        SIZE_T Limit = Index <= 2 ? ALIGN_DOWN_POINTER(UINT16_MAX) : UINT16_MAX;
+
+        if (!ArgvW[Index] || wcslen(ArgvW[Index]) >= Limit / sizeof(WCHAR)) {
+            return FALSE;
+        }
+    }
+
+    return TRUE;
+}
 
 //
 // Both the post-create test and JIT compilation need an in-memory table.

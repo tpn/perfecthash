@@ -1719,7 +1719,7 @@ SolverFinished:
         //      harmless).
         //
 
-        if (Context->Table->Keys->State.HasNewProjection &&
+        if (PhUsesBoundedChm01Attempts(Context->Table->Keys) &&
             PhFinishProjectedAttempts(Context)) {
             if (!SetEvent(Context->TryLargerTableSizeEvent)) {
                 SYS_ERROR(SetEvent);

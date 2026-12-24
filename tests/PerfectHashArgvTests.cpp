@@ -4,6 +4,8 @@
 #include <PerfectHash/PerfectHashCliQos.h>
 #include <PerfectHash/PerfectHashPcoreSelect.h>
 
+#include <cerrno>
+#include <climits>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -11,6 +13,7 @@
 #include <random>
 
 extern "C" ULONG TestResizeTableThreshold(PPERFECT_HASH_CONTEXT Context);
+extern "C" BOOLEAN TestTableUsesDefaultValues(PPERFECT_HASH_TABLE Table);
 extern "C" ULONGLONG TestReserveProjectedAttempt(
     PPERFECT_HASH_CONTEXT Context, ULONG Threshold, ULONG Fixed,
     ULONG Maximum, ULONG Finished);
@@ -114,7 +117,8 @@ protected:
   }
 
   void OpenRetryTable(const std::filesystem::path &keysPath,
-                      ULONG keySize = sizeof(ULONG)) {
+                      ULONG keySize = sizeof(ULONG),
+                      PPERFECT_HASH_KEYS_LOAD_FLAGS LoadFlags = nullptr) {
     auto keysName = keysPath.wstring();
     UNICODE_STRING keysString = {};
     keysString.Length = static_cast<USHORT>(keysName.size() * sizeof(WCHAR));
@@ -128,7 +132,8 @@ protected:
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_KEYS),
         reinterpret_cast<void **>(&retryKeys_)));
-    ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, nullptr, &keysString, keySize));
+    ASSERT_EQ(S_OK, retryKeys_->Vtbl->Load(retryKeys_, LoadFlags,
+                                            &keysString, keySize));
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_TABLE),
         reinterpret_cast<void **>(&retryTable_)));
@@ -222,6 +227,12 @@ protected:
     EXPECT_TRUE(std::filesystem::is_directory(Output));
   }
 
+  static std::string SeedByteWeights(ULONG Byte) {
+    return "--Seed3Byte" + std::to_string(Byte) +
+        "MaskCounts=0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,"
+        "0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0";
+  }
+
   void CheckSeedThreshold(const char *seeds, ULONG expected,
                           unsigned weightedByte = 0) {
     ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
@@ -231,12 +242,36 @@ protected:
         "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
         "--KeySizeInBytes=8", seeds};
     if (weightedByte) {
-      args.push_back("--Seed3Byte" + std::to_string(weightedByte) +
-          "MaskCounts=0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,"
-          "0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0");
+      args.push_back(SeedByteWeights(weightedByte));
     }
     ASSERT_EQ(S_OK, RunTableCreate(args));
     EXPECT_EQ(expected, TestResizeTableThreshold(context_));
+  }
+
+  void CheckFastRangeThreshold(const char *Hash, const std::string &Option,
+                               ULONG Expected) {
+    std::random_device Entropy;
+    const auto Root = std::filesystem::temp_directory_path() /
+        ("ph-range-" + std::to_string(Entropy()) + "-" +
+         std::to_string(Entropy()));
+    ASSERT_TRUE(std::filesystem::create_directory(Root));
+    retryDirectory_ = Root;
+    const auto File = Root / "Range.txt";
+    {
+      // Use the minimum size for --FindBestGraph to take effect.
+      std::ofstream Stream(File);
+      for (ULONG Key = 1; Key <= 512; ++Key) {
+        Stream << Key << '\n';
+      }
+      ASSERT_TRUE(Stream.good());
+    }
+    ASSERT_EQ(S_OK, RunTableCreate({
+        "PerfectHashCreate", File.string(), (Root / "out").string(),
+        "Chm01", Hash, "And", "1", "--NoFileIo", "--Quiet",
+        "--DisableCsvOutputFile", "--UseFastRange", "--FindBestGraph",
+        "--BestCoverageAttempts=1",
+        "--BestCoverageType=HighestNumberOfEmptyCacheLines", Option}));
+    EXPECT_EQ(Expected, TestResizeTableThreshold(context_));
   }
 
   // A run writes its .csv report to the output directory, --NoFileIo or not.
@@ -343,6 +378,422 @@ TEST_F(PerfectHashArgvTests, WideProjectedModulusWithoutParameters) {
                           nullptr));
 }
 
+TEST_F(PerfectHashArgvTests, Native64IndexDispatch) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-index-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto File = Root / "Native.txt";
+  const ULONG Members[] = {1u, 17u, 0x80000000u, 0xffffffffu};
+  {
+    std::ofstream Stream(File);
+    for (ULONG Member : Members) {
+      Stream << Member << '\n';
+    }
+    // The two wide members share low words with the first two keys.
+    Stream << "0x100000001\n0x100000011\n";
+    ASSERT_TRUE(Stream.good());
+  }
+
+  PERFECT_HASH_KEYS_LOAD_FLAGS LoadFlags = {};
+  LoadFlags.DisableImplicitKeyDownsizing = TRUE;
+  ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+  // The multipliers expand to 0x910a2dec00000001 and 0x31b49c251c000001.
+  // Pin both seeds and check the actual vertices for key 1, including
+  // the second-bank offset for each disjoint layout.
+  const struct _NATIVE_HASH_CASE {
+    PERFECT_HASH_HASH_FUNCTION_ID Hash;
+    bool Force32;
+    bool Bipartite;
+    bool FastRange;
+    ULONG Shift;
+    ULONG First;
+    ULONG Second;
+  } Cases[] = {
+      {PerfectHashHashMultiplyShiftRXFunctionId, false, false, false, 28, 9, 3},
+      {PerfectHashHashMultiplyShiftRXFunctionId, true, false, false, 28, 9, 3},
+      {PerfectHashHashMultiplyShiftRXFunctionId, true, true, false, 29, 4, 9},
+      {PerfectHashHashMultiplyShiftRFunctionId, false, true, true, 0x1c1c, 1, 17},
+  };
+  for (const auto &Case : Cases) {
+    SCOPED_TRACE(::testing::Message() << "Force32=" << Case.Force32
+                                      << " Shift=" << Case.Shift);
+    ASSERT_NO_FATAL_FAILURE(OpenRetryTable(File, sizeof(ULONGLONG), &LoadFlags));
+    PERFECT_HASH_KEYS_FLAGS KeyFlags = {};
+    ASSERT_EQ(S_OK, retryKeys_->Vtbl->GetFlags(retryKeys_, sizeof(KeyFlags),
+                                               &KeyFlags));
+    ASSERT_FALSE(KeyFlags.DownsizingOccurred);
+
+    auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+    Flags.NoFileIo = TRUE;
+    Flags.Quiet = TRUE;
+    Flags.HashAllKeysFirst = TRUE;
+    Flags.DoNotTryUseHash16Impl = Case.Force32;
+    Flags.UseBipartiteGraph = Case.Bipartite;
+    Flags.UseFastRange = Case.FastRange;
+    ULONG Seeds[] = {1, 0x1c000001, Case.Shift};
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[2] = {};
+    Params[0].Id = TableCreateParameterSeedsId;
+    Params[0].AsValueArray.Values = Seeds;
+    Params[0].AsValueArray.NumberOfValues = 3;
+    Params[0].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+    Params[1].Id = TableCreateParameterFixedAttemptsId;
+    Params[1].AsULong = 1;
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters = {};
+    Parameters.SizeOfStruct = sizeof(Parameters);
+    Parameters.NumberOfElements = 2;
+    Parameters.Params = Params;
+    ASSERT_EQ(S_OK, Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                                 Case.Hash, PerfectHashAndMaskFunctionId,
+                                 retryKeys_, &Flags, &Parameters));
+
+    PERFECT_HASH_TABLE_FLAGS Actual = {};
+    ASSERT_EQ(S_OK, Vtbl->GetFlags(retryTable_, sizeof(Actual), &Actual));
+    EXPECT_EQ(Actual.AssignedElementSizeInBits << 3, Case.Force32 ? 32u : 16u);
+    ASSERT_NE(Vtbl->Index, nullptr);
+    EXPECT_EQ(Vtbl->FastIndex, nullptr);
+    EXPECT_EQ(Vtbl->SlowIndex, Case.Force32 ? Vtbl->Index : nullptr);
+
+    const ULONGLONG Expected = (ULONGLONG{Case.Second} << 32) | Case.First;
+    EXPECT_EQ(Expected, Vtbl->HashEx(retryTable_, 1));
+
+    if (!Case.Bipartite) {
+      ULONG Swapped[] = {Seeds[1], Seeds[0], Seeds[2]};
+      ULONGLONG Pair = 0;
+      ASSERT_EQ(S_OK, Vtbl->SeededHash(retryTable_, 1, 3, Swapped, &Pair));
+      EXPECT_EQ((9ULL << 32) | 3, Pair);
+      ASSERT_EQ(S_OK, Vtbl->Hash(retryTable_, 1, &Pair));
+      EXPECT_EQ(Expected, Pair);
+      EXPECT_EQ(PH_E_INVALID_NUMBER_OF_SEEDS,
+                Vtbl->SeededHash(retryTable_, 1, 2, Swapped, &Pair));
+    }
+
+    // The public runtime methods take only representable members.
+    ULONG Rank = 0;
+    for (ULONG Member : Members) {
+      ULONG Index = ~0u;
+      ULONGLONG Hash = 0;
+      ULONGLONG Seeded = 0;
+      ASSERT_EQ(S_OK, Vtbl->Hash(retryTable_, Member, &Hash));
+      EXPECT_EQ(Hash, Vtbl->HashEx(retryTable_, Member));
+      ASSERT_EQ(S_OK, Vtbl->SeededHash(retryTable_, Member, 3, Seeds, &Seeded));
+      EXPECT_EQ(Hash, Seeded);
+      ASSERT_EQ(S_OK, Vtbl->Index(retryTable_, Member, &Index));
+      EXPECT_EQ(Index, Rank);
+      ++Rank;
+    }
+    Vtbl->Release(retryTable_);
+    retryTable_ = nullptr;
+    retryKeys_->Vtbl->Release(retryKeys_);
+    retryKeys_ = nullptr;
+  }
+}
+
+TEST_F(PerfectHashArgvTests, Native64ContextFlags) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-native-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto File = Root / "Wide.txt";
+  {
+    std::ofstream Stream(File);
+    Stream << "4294967296\n";
+    ASSERT_TRUE(Stream.good());
+  }
+
+  auto AsUnicodeString = [](std::wstring &Name) {
+    UNICODE_STRING String = {};
+    String.Buffer = Name.data();
+    String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+    String.MaximumLength = String.Length + sizeof(WCHAR);
+    return String;
+  };
+  PERFECT_HASH_KEYS_LOAD_FLAGS LoadFlags = {};
+  LoadFlags.DisableImplicitKeyDownsizing = TRUE;
+  PERFECT_HASH_CONTEXT_BULK_CREATE_FLAGS BulkFlags = {};
+  BulkFlags.TextKeys = TRUE;
+  PERFECT_HASH_TABLE_CREATE_FLAGS Disabled = {};
+
+  for (bool Bulk : {false, true}) {
+    auto InputName = (Bulk ? Root : File).wstring();
+    auto OutputName = (Root / (Bulk ? "bulk" : "single")).wstring();
+    auto Input = AsUnicodeString(InputName);
+    auto Output = AsUnicodeString(OutputName);
+    for (bool Omitted : {true, false}) {
+      SCOPED_TRACE(::testing::Message() << "bulk=" << Bulk << " omitted=" << Omitted);
+      PPERFECT_HASH_CONTEXT Context = nullptr;
+      ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+          classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
+          reinterpret_cast<void **>(&Context)));
+      auto Flags = Omitted ? nullptr : &Disabled;
+      HRESULT Result = Context->Vtbl->SetMaximumConcurrency(Context, 1);
+      if (Result == S_OK) {
+        Result = Bulk ? Context->Vtbl->BulkCreate(
+            Context, &Input, &Output, PerfectHashChm01AlgorithmId,
+            PerfectHashHashMultiplyShiftRXFunctionId, PerfectHashAndMaskFunctionId,
+            &BulkFlags, &LoadFlags, Flags, nullptr, nullptr)
+          : Context->Vtbl->TableCreate(
+            Context, &Input, &Output, PerfectHashChm01AlgorithmId,
+            PerfectHashHashMultiplyShiftRXFunctionId, PerfectHashAndMaskFunctionId,
+            nullptr, &LoadFlags, Flags, nullptr, nullptr);
+      }
+      Context->Vtbl->Release(Context);
+      EXPECT_EQ(Omitted ? S_OK : PH_E_NOT_IMPLEMENTED, Result);
+    }
+  }
+}
+
+#ifdef PH_LINUX
+TEST_F(PerfectHashArgvTests, BinaryPublicationCountsUtf8Bytes) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-wide-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto File = Root / "WidePath.txt";
+  std::ofstream(File) << "1\n3\n5\n7\n";
+
+  // U+0141 takes two bytes but one WCHAR. Only the published metadata
+  // path exceeds the limit, by one byte including its terminator.
+  const std::string Table = "WidePath_Chm01_MultiplyShiftR_And";
+  const auto Tail = "/" + Table + "/" + Table + ".pht1:Info";
+  const auto Limit = PATH_MAX - Tail.size();
+  auto Parent = Root;
+  ASSERT_GT(Limit, Parent.native().size() + 3);
+  while (Limit - Parent.native().size() > 240) {
+    Parent /= std::string(199, 'd');
+  }
+  const auto Fill = Limit - Parent.native().size() - 3;
+  const auto Output = Parent / ("\xc5\x81" + std::string(Fill, 'z'));
+  ASSERT_TRUE(std::filesystem::create_directories(Output));
+
+  std::vector<std::wstring> Args = {
+      L"PerfectHashCreate", File.wstring(),
+      Parent.wstring() + L"/\u0141" + std::wstring(Fill, L'z'),
+      L"Chm01", L"MultiplyShiftR", L"And", L"1", L"--Quiet",
+      L"--BinaryOnly", L"--DisableCsvOutputFile"};
+  std::vector<PWSTR> Argv;
+  for (auto &Arg : Args) {
+    Argv.push_back(Arg.data());
+  }
+  WCHAR Command[] = L"probe";
+  EXPECT_EQ(PH_E_STRING_BUFFER_OVERFLOW, context_->Vtbl->TableCreateArgvW(
+      context_, static_cast<ULONG>(Argv.size()), Argv.data(), Command));
+  EXPECT_TRUE(std::filesystem::is_empty(Output));
+}
+#endif
+
+TEST_F(PerfectHashArgvTests, RetryTextOutputDirectory) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-retry-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  const auto RetryFile = Root / "Retry.txt";
+  std::ofstream(RetryFile) << "1\n3\n5\n7\n";
+#ifndef PH_WINDOWS
+  // A writable sidecar cannot be opened here. The missing destination
+  // must be reported before attempting to access the size cache.
+  ASSERT_TRUE(std::filesystem::create_directory(
+      RetryFile.string() + ":Chm01_MultiplyShiftR_And.TableSize"));
+#endif
+  ASSERT_NO_FATAL_FAILURE(OpenRetryTable(RetryFile));
+  ASSERT_EQ(S_OK, context_->Vtbl->SetMaximumConcurrency(context_, 1));
+  auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.Quiet = TRUE;
+  Flags.HashAllKeysFirst = TRUE;
+  EXPECT_EQ(PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET,
+            Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                         PerfectHashHashMultiplyShiftRFunctionId,
+                         PerfectHashAndMaskFunctionId, retryKeys_, &Flags, nullptr));
+
+  auto AsString = [](std::wstring &Name) {
+    UNICODE_STRING String = {};
+    String.Buffer = Name.data();
+    String.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+    String.MaximumLength = String.Length + sizeof(WCHAR);
+    return String;
+  };
+  const auto File = Root / "Existing.txt";
+  std::ofstream(File) << "keep";
+  ASSERT_TRUE(std::filesystem::is_regular_file(File));
+  auto FileName = File.wstring();
+  auto Invalid = AsString(FileName);
+  EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
+            context_->Vtbl->SetBaseOutputDirectory(context_, &Invalid));
+  EXPECT_TRUE(std::filesystem::is_regular_file(File));
+  auto Name = Root.wstring();
+  auto Output = AsString(Name);
+  ASSERT_EQ(S_OK, context_->Vtbl->SetBaseOutputDirectory(context_, &Output));
+
+  // Neither rejected operation may release the configured output path.
+  PPERFECT_HASH_DIRECTORY Directory = nullptr;
+  PPERFECT_HASH_PATH Path = nullptr;
+  PPERFECT_HASH_PATH Original = nullptr;
+  ASSERT_EQ(S_OK, context_->Vtbl->GetBaseOutputDirectory(context_, &Directory));
+  ASSERT_EQ(S_OK, Directory->Vtbl->GetPath(Directory, &Original));
+  EXPECT_EQ(PH_E_DIRECTORY_ALREADY_SET,
+            Directory->Vtbl->Create(Directory, Original, nullptr));
+  EXPECT_EQ(PH_E_DIRECTORY_ALREADY_SET,
+            Directory->Vtbl->Open(Directory, Original, nullptr));
+  EXPECT_EQ(S_OK, Directory->Vtbl->GetPath(Directory, &Path));
+  EXPECT_EQ(Original, Path);
+  if (Path) {
+    Path->Vtbl->Release(Path);
+  }
+  PCPERFECT_HASH_PATH_PARTS Parts = nullptr;
+  EXPECT_EQ(PH_E_PATH_ALREADY_SET,
+            Original->Vtbl->Copy(Original, &Invalid, nullptr, nullptr));
+  EXPECT_EQ(S_OK, Original->Vtbl->GetParts(Original, &Parts));
+  PPERFECT_HASH_DIRECTORY Reopened = nullptr;
+  ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+      classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_DIRECTORY),
+      reinterpret_cast<void **>(&Reopened)));
+  PPERFECT_HASH_PATH FilePath = nullptr;
+  ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+      classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_PATH),
+      reinterpret_cast<void **>(&FilePath)));
+  ASSERT_EQ(S_OK, FilePath->Vtbl->Copy(FilePath, &Invalid, nullptr, nullptr));
+  EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
+            Reopened->Vtbl->Open(Reopened, FilePath, nullptr));
+  FilePath->Vtbl->Release(FilePath);
+  EXPECT_EQ(S_OK, Reopened->Vtbl->Open(Reopened, Original, nullptr));
+  Reopened->Vtbl->Release(Reopened);
+  Original->Vtbl->Release(Original);
+  Directory->Vtbl->Release(Directory);
+}
+
+TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
+  std::random_device Entropy;
+  const auto Root = std::filesystem::temp_directory_path() /
+      ("ph-csv-" + std::to_string(Entropy()) + "-" + std::to_string(Entropy()));
+  ASSERT_TRUE(std::filesystem::create_directory(Root));
+  retryDirectory_ = Root;
+  auto Directory = Root;
+  auto DirectoryName = Root.wstring();
+#ifndef PH_WINDOWS
+  // An unpaired high surrogate must never resolve to the file named
+  // by the replacement character, even for a destructive operation.
+  const auto Replacement = Root / "\xef\xbf\xbd";
+  std::ofstream(Replacement) << "keep";
+  ASSERT_TRUE(std::filesystem::is_regular_file(Replacement));
+  auto Invalid = DirectoryName + L"/" + static_cast<WCHAR>(0xd800);
+  EXPECT_FALSE(DeleteFileW(Invalid.c_str()));
+  EXPECT_EQ(GetLastError(), static_cast<DWORD>(EILSEQ));
+  EXPECT_TRUE(std::filesystem::is_regular_file(Replacement));
+
+  // Test the first conversion, before mkdir, and retry on the same context.
+  auto SetOutput = [&](std::wstring Name) {
+    UNICODE_STRING Path = {};
+    Path.Buffer = Name.data();
+    Path.Length = static_cast<USHORT>(Name.size() * sizeof(WCHAR));
+    Path.MaximumLength = Path.Length + sizeof(WCHAR);
+    return context_->Vtbl->SetBaseOutputDirectory(context_, &Path);
+  };
+  EXPECT_EQ(PH_E_INVALID_PATH, SetOutput(Invalid));
+  EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED,
+            SetOutput(DirectoryName + L"/\ufffd/child"));
+  EXPECT_EQ(S_OK, SetOutput(DirectoryName));
+  EXPECT_TRUE(std::filesystem::is_regular_file(Replacement));
+
+  // Truncating U+0141 to one byte selects the duplicate-key decoy.
+  Directory /= "\xc5\x81";
+  DirectoryName += L"/\u0141";
+  ASSERT_TRUE(std::filesystem::create_directory(Directory));
+  ASSERT_TRUE(std::filesystem::create_directory(Root / "A"));
+  {
+    std::ofstream Decoy(Root / "A" / "A.txt");
+    Decoy << "1\n1\n";
+    ASSERT_TRUE(Decoy.good());
+  }
+#endif
+  const auto File = Directory / "A.txt";
+  auto FileName = DirectoryName;
+  FileName += std::filesystem::path::preferred_separator;
+  FileName += L"A.txt";
+  {
+    std::ofstream Stream(File);
+    Stream << "1\n3\n5\n7\n";
+    ASSERT_TRUE(Stream.good());
+  }
+
+  // These are Unicode scalars, independent of the host's narrow locale.
+  const std::wstring Value = L"\u00e9\u0100\U0001f680";
+  const auto Remark = L"--Remark=" + Value;
+  const auto Comment =
+      "// [probe --Remark=" + std::string(Value.size(), '?') + "]";
+  const std::string Utf8 = "\xc3\xa9\xc4\x80\xf0\x9f\x9a\x80";
+  const auto Suffix = "," + Utf8 + ",\"probe --Remark=" + Utf8 + "\"";
+  for (bool Bulk : {false, true}) {
+    SCOPED_TRACE(Bulk ? "BulkCreateArgvW" : "TableCreateArgvW");
+    const auto Output = Root / (Bulk ? "bulk" : "single");
+    std::vector<std::wstring> Args = {
+        Bulk ? L"PerfectHashBulkCreate" : L"PerfectHashCreate",
+        Bulk ? DirectoryName : FileName, Output.wstring(), L"Chm01",
+        L"MultiplyShiftRX", L"And", L"1", L"--Quiet", Remark};
+    const auto RemarkIndex = Args.size() - 1;
+    if (Bulk) {
+      Args.emplace_back(L"--TextKeys");
+    }
+    std::vector<PWSTR> Argv;
+    for (auto &Arg : Args) {
+      Argv.push_back(Arg.data());
+    }
+    auto Run = [&](std::wstring Command) {
+      PPERFECT_HASH_CONTEXT Context = nullptr;
+      HRESULT Result = classFactory_->Vtbl->CreateInstance(
+          classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
+          reinterpret_cast<void **>(&Context));
+      if (Result == S_OK) {
+        auto Create = Bulk ? Context->Vtbl->BulkCreateArgvW
+                           : Context->Vtbl->TableCreateArgvW;
+        Result = Create(Context, static_cast<ULONG>(Argv.size()),
+                        Argv.data(), Command.data());
+        Context->Vtbl->Release(Context);
+      }
+      return Result;
+    };
+
+    // The saved command can differ from the arguments supplied by the caller.
+    for (WCHAR Control : {L'\r', L'\n'}) {
+      std::wstring Bad = std::wstring(L"--Remark=one") + Control + L"two";
+      Argv[RemarkIndex] = Bad.data();
+      EXPECT_EQ(E_INVALIDARG, Run(L"probe"));
+      EXPECT_FALSE(std::filesystem::exists(Output));
+    }
+    Argv[RemarkIndex] = Args[RemarkIndex].data();
+    ASSERT_EQ(S_OK, Run(L"probe " + Remark));
+
+    const std::string Table = "A_Chm01_MultiplyShiftRX_And";
+    for (const char *Extension : {".h", ".cpp"}) {
+      std::ifstream Stream(Output / Table / (Table + Extension));
+      std::string Line;
+      while (std::getline(Stream, Line)) {
+        if (Line == Comment) {
+          break;
+        }
+      }
+      EXPECT_EQ(Line, Comment) << Extension;
+    }
+
+    ASSERT_TRUE(HasCsvReport(Output));
+    for (const auto &Entry : std::filesystem::directory_iterator(Output)) {
+      if (Entry.path().extension() == ".csv") {
+        std::ifstream Stream(Entry.path(), std::ios::binary);
+        std::string Header, Row;
+        ASSERT_TRUE(std::getline(Stream, Header) && std::getline(Stream, Row));
+        EXPECT_NE(Row.find(File.u8string()), std::string::npos);
+        ASSERT_GE(Row.size(), Suffix.size());
+        EXPECT_EQ(Row.substr(Row.size() - Suffix.size()), Suffix);
+      }
+    }
+  }
+}
+
 TEST_F(PerfectHashArgvTests, WideProjectedAndWithoutParameters) {
   ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
   auto table = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
@@ -393,6 +844,54 @@ TEST_F(PerfectHashArgvTests, WideProjectedUnusedWeightDefault) {
 
 TEST_F(PerfectHashArgvTests, WideProjectedPinnedSeedDefault) {
   CheckSeedThreshold("--Seeds=1073741826,1342177287", 4096u);
+}
+
+// FastRange replaces the shared reduction shift. Mulshrolate2RX still
+// consumes the next byte as a rotation count.
+TEST_F(PerfectHashArgvTests, FastRangeUnusedShift) {
+  CheckFastRangeThreshold("MultiplyShiftRX", "--Seeds=0,0,31", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWeight) {
+  CheckFastRangeThreshold("MultiplyShiftRX", SeedByteWeights(1), ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWithRotations) {
+  CheckFastRangeThreshold("Mulshrolate2RX", "--Seeds=0,0,31", ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWeightWithRotations) {
+  CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(1), ~0u);
+}
+
+TEST_F(PerfectHashArgvTests, FastRangeWeightedRotation) {
+  CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(2), 4096u);
+}
+
+TEST_F(PerfectHashArgvTests, RejectedValueSizeRetryUsesDefault) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  auto Vtbl = reinterpret_cast<TableShim *>(retryTable_)->Vtbl;
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  PERFECT_HASH_TABLE_CREATE_PARAMETER Width = {};
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters = {};
+  auto Create = [&](PPERFECT_HASH_TABLE_CREATE_PARAMETERS Params) {
+    return Vtbl->Create(retryTable_, context_, PerfectHashChm01AlgorithmId,
+                        PerfectHashHashMultiplyShiftRXFunctionId,
+                        PerfectHashAndMaskFunctionId, retryKeys_, &Flags, Params);
+  };
+
+  Flags.NoFileIo = TRUE;
+  Flags.Quiet = TRUE;
+  Width.Id = TableCreateParameterValueSizeInBytesId;
+  Parameters.SizeOfStruct = sizeof(Parameters);
+  Parameters.NumberOfElements = 1;
+  Parameters.Params = &Width;
+  for (ULONG Size : {3u, 5u, 7u, 16u}) {
+    Width.AsULong = Size;
+    ASSERT_EQ(PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER, Create(&Parameters));
+  }
+  ASSERT_EQ(S_OK, Create(nullptr));
+  EXPECT_TRUE(TestTableUsesDefaultValues(retryTable_));
 }
 
 TEST_F(PerfectHashArgvTests, WideProjectedResizeRetry) {
@@ -1181,6 +1680,16 @@ TEST_F(PerfectHashArgvTests, InvalidRngParameters) {
     EXPECT_EQ(E_INVALIDARG, RunTableCreate({
         "PerfectHashCreate", "keys", "out", "Chm02", "MultiplyShiftR", "And",
         "1", "--CuAttemptShard=3,8", arg})) << arg;
+  }
+}
+
+TEST_F(PerfectHashArgvTests, RejectsInvalidValueSizes) {
+  for (const char *Value : {"", "0", "1", "2", "3", "5", "7", "16", "-4",
+                            "8junk", "4294967300",
+                            "18446744073709551624"}) {
+    EXPECT_EQ(PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER, RunTableCreate({
+        "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+        "1", std::string("--ValueSizeInBytes=") + Value})) << Value;
   }
 }
 

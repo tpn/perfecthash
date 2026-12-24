@@ -177,6 +177,100 @@ GraphSelectSimdHashKeysRoutine(
 }
 
 //
+// Native 64-bit keys use the same edge storage, peeling and assignment
+// routines as 32-bit keys. Only the pass producing vertex pairs and the
+// verification pass consume the original keys.
+//
+
+static GRAPH_HASH_KEYS GraphHashKeysNative64;
+static GRAPH_VERIFY GraphVerifyNative64;
+
+_Use_decl_annotations_
+static
+HRESULT
+GraphHashKeysNative64(
+    PGRAPH Graph,
+    ULONG NumberOfKeys,
+    PKEY Keys
+    )
+{
+    ULONG Edge;
+    VERTEX_PAIR Pair;
+    PULONGLONG Source;
+    HRESULT Result = S_OK;
+    CHM01_NATIVE_HASH Hash;
+    PPERFECT_HASH_TABLE Table;
+
+    DECL_GRAPH_COUNTER_LOCAL_VARS();
+
+    //
+    // The shared HashKeys callback uses PKEY (32 bits). Obtain the
+    // full-width buffer from the keys instance instead.
+    //
+
+    UNREFERENCED_PARAMETER(Keys);
+    Table = Graph->Context->Table;
+    Source = (PULONGLONG)Table->Keys->KeyArrayBaseAddress;
+    START_GRAPH_COUNTER();
+
+    PhChm01PrepareHash64(Table, &Graph->FirstSeed, &Hash);
+    for (Edge = 0; Edge < NumberOfKeys; Edge++) {
+        Pair.AsULongLong = PhChm01HashPair64(Table, Source[Edge], &Hash);
+        if (Pair.Vertex1 == Pair.Vertex2) {
+            Result = PH_E_GRAPH_VERTEX_COLLISION_FAILURE;
+            break;
+        }
+        if (IsUsingAssigned16(Graph)) {
+            Graph->Vertex16Pairs[Edge].Vertex1 = (USHORT)Pair.Vertex1;
+            Graph->Vertex16Pairs[Edge].Vertex2 = (USHORT)Pair.Vertex2;
+        } else {
+            Graph->VertexPairs[Edge] = Pair;
+        }
+    }
+
+    STOP_GRAPH_COUNTER(HashKeys);
+
+    return GraphPostHashKeys(Result, Graph);
+}
+
+_Use_decl_annotations_
+static
+HRESULT
+GraphVerifyNative64(
+    PGRAPH Graph
+    )
+{
+    ULONG Edge;
+    ULONG Index;
+    PULONGLONG Keys;
+    CHM01_NATIVE_HASH Hash;
+    PPERFECT_HASH_TABLE Table;
+
+    if (!ARGUMENT_PRESENT(Graph)) {
+        return E_POINTER;
+    }
+    if (SkipGraphVerification(Graph)) {
+        return PH_S_GRAPH_VERIFICATION_SKIPPED;
+    }
+
+    Table = Graph->Context->Table;
+    Keys = (PULONGLONG)Table->Keys->KeyArrayBaseAddress;
+
+    PhChm01PrepareHash64(Table, &Graph->FirstSeed, &Hash);
+    for (Edge = 0; Edge < Graph->NumberOfKeys; Edge++) {
+        Index = PhChm01Index64(Table,
+                               Keys[Edge],
+                               &Hash,
+                               Graph->Assigned,
+                               IsUsingAssigned16(Graph));
+        if (Index != Edge) {
+            return PH_E_COLLISIONS_ENCOUNTERED_DURING_GRAPH_VERIFICATION;
+        }
+    }
+    return S_OK;
+}
+
+//
 // COM scaffolding routines for initialization and rundown.
 //
 
@@ -2314,8 +2408,7 @@ GraphBudgetExhausted(
         return TRUE;
     }
 
-    Limit = (Context->FixedAttempts ?
-             Context->FixedAttempts : Context->MaxAttempts);
+    Limit = PhChm01AttemptLimit(Context);
 
     //
     // A peer can be between reserving and publishing its ordinal.
@@ -2614,14 +2707,13 @@ End:
         //
         // Exhaustion closes admission only.  Finish the budget after
         // the last draw, before the outer Chm01 callback can signal
-        // success or failure.  For projected keys the callback itself
+        // success or failure. For bounded file keys the callback
         // already performs this step. If a late callback skips the
         // loop, the last callback finalizes any completed timed budget.
         //
 
         if (--Context->RemainingBestGraphWorkers == 0 &&
-            !(Context->Table->Keys &&
-              Context->Table->Keys->State.HasNewProjection) &&
+            !PhUsesBoundedChm01Attempts(Context->Table->Keys) &&
             PhFinishProjectedAttempts(Context)) {
             if (SetEvent(Context->TryLargerTableSizeEvent)) {
                 SetStopSolving(Context);
@@ -2886,6 +2978,13 @@ Return Value:
     //
 
 SkipGraphVtblHackery:
+
+    if (Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        Graph->Flags.UsedAvx2HashFunction = FALSE;
+        Graph->Flags.UsedAvx512HashFunction = FALSE;
+        Graph->Vtbl->HashKeys = GraphHashKeysNative64;
+        Graph->Vtbl->Verify = GraphVerifyNative64;
+    }
 
     //
     // Allocate (or reallocate) arrays.
@@ -3495,8 +3594,7 @@ Return Value:
     }
 #endif
 
-    if ((Context->Table->Keys &&
-         Context->Table->Keys->State.HasNewProjection) ||
+    if (PhUsesBoundedChm01Attempts(Context->Table->Keys) ||
         GraphRetainsCpuWinner(Context)) {
         Graph->Attempt = GraphReserveAttempt(Context);
         if (!Graph->Attempt && GraphRetainsCpuWinner(Context)) {
@@ -3861,7 +3959,7 @@ End:
 
 
 //
-// Called by the last projected or retained Chm01 worker. All admitted
+// Called by the last bounded or retained Chm01 worker. All admitted
 // attempts have finished. As in GraphResetForAttempt, a resize
 // takes precedence over an equal attempt cap when no graph won.
 //

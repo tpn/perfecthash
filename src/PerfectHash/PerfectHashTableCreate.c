@@ -64,13 +64,33 @@ PERFECT_HASH_TABLE_VALIDATE_CREATE_PARAMETERS
 //
 
 //
+// Bound pinned searches on decoded, native and unchecked file keys.
+// Preserve the existing policy for projections of verified inputs.
+//
+
+static
+BOOLEAN
+PhUsesBoundedSeedSearch(
+    _In_ PPERFECT_HASH_KEYS Keys
+    )
+{
+    if (Keys->State.HasNewProjection &&
+        !Keys->State.ProjectionHasLiteralZero) {
+        return TRUE;
+    }
+
+    return (PhDecodedOrNativeFileKeys(Keys) ||
+            (Keys->File && SkipKeysVerification(Keys)));
+}
+
+//
 // Zero seed words and unused bytes leave the corresponding draw
 // random. Only count overrides consumed by the selected hash.
 //
 
 static
 BOOLEAN
-PhHasProjectionSeedOverride(
+PhHasSeedOverride(
     _In_ PPERFECT_HASH_TABLE Table
     )
 {
@@ -81,23 +101,29 @@ PhHasProjectionSeedOverride(
     ULONG Index;
     ULONG Mask;
 
+    //
+    // FastRange replaces the common RX shift. MultiplyShiftR still
+    // consumes both counts as rotations.
+    //
+
+    if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
+        Mask = 0xffffu;
+    } else {
+        Mask = (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId ?
+                0xffu : 0xffffffu);
+        if (Table->State.UsingFastRange) {
+            Mask &= ~0xffu;
+        }
+    }
+
     if (Table->TableCreateParameters->Flags.HasSeedMaskCounts &&
-        (Context->Seed3Byte1MaskCounts ||
-         (HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId &&
-          Context->Seed3Byte2MaskCounts))) {
+        (((Mask & 0xffu) && Context->Seed3Byte1MaskCounts) ||
+         ((Mask & 0xff00u) && Context->Seed3Byte2MaskCounts))) {
         return TRUE;
     }
 
     if (!Seeds || !Seeds->Values || Seeds->ValueSizeInBytes != sizeof(ULONG)) {
         return FALSE;
-    }
-
-    if (HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId) {
-        Mask = 0xff;
-    } else if (HashFunctionId == PerfectHashHashMultiplyShiftRFunctionId) {
-        Mask = 0xffff;
-    } else {
-        Mask = 0xffffff;
     }
 
     Count = (ULONG)HashRoutineNumberOfSeeds[HashFunctionId];
@@ -660,7 +686,7 @@ Return Value:
     ULONG NumberOfSeeds;
     ULONG NumberOfMasks;
     PCSEED_MASKS SeedMasks;
-    BOOLEAN CheckProjection;
+    BOOLEAN CheckFileKeys;
     BOOLEAN CustomBanks;
     ULONG ParameterIndex;
     PH_FAST_RANGE_OPTIONS Banks = { 0 };
@@ -807,18 +833,47 @@ Return Value:
     }
 
     //
-    // Both CHM solvers consume 32-bit keys. Reject a full-width 64-bit
-    // array before it can be interpreted as a sequence of 32-bit words.
+    // Full-width keys require file-backed Chm01 and the native hash
+    // pass. Never dispatch a 32-bit solver, JIT or CUDA kernel on them.
     //
 
     if ((AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
         Keys->KeySizeInBytes != sizeof(ULONG)) {
-        return PH_E_NOT_IMPLEMENTED;
+        if (!Keys->File || Keys->KeySizeInBytes != sizeof(ULONGLONG) ||
+            AlgorithmId != PerfectHashChm01AlgorithmId ||
+            MaskFunctionId != PerfectHashAndMaskFunctionId ||
+            (HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+             HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) ||
+            (TableCreateFlagsPointer && !TableCreateFlags.HashAllKeysFirst) ||
+            TableCreateFlags.BinaryOnly ||
+            TableCreateFlags.TuneBestGraph ||
+            TableCreateFlags.TryUseJitHashFunction ||
+            TableCreateFlags.UseOriginalSeededHashRoutines) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+
+        TableCreateFlags.HashAllKeysFirst = TRUE;
     }
 
     if (!TryAcquirePerfectHashContextLockExclusive(Context)) {
         return PH_E_CONTEXT_LOCKED;
+    }
+
+    //
+    // Check the destination before opening a writable size cache or
+    // submitting a solve. In-memory creation needs no output directory.
+    //
+
+    if (!TableCreateFlags.NoFileIo && Keys->File) {
+        PPERFECT_HASH_DIRECTORY Directory = Context->BaseOutputDirectory;
+
+        if (!Directory || !Directory->Path || !IsPathSet(Directory->Path) ||
+            !IsValidMinimumDirectoryNullTerminatedUnicodeString(
+                &Directory->Path->FullPath)) {
+            ReleasePerfectHashContextLockExclusive(Context);
+            return PH_E_CONTEXT_BASE_OUTPUT_DIRECTORY_NOT_SET;
+        }
     }
 
     if (!TryAcquirePerfectHashTableLockExclusive(Table)) {
@@ -903,18 +958,16 @@ Return Value:
     }
 
     //
-    // Zero always hashes to the same vertex on both legs. Preserve
-    // the historical contract for literal zero and legacy masks.
+    // Zero always hashes to the same vertex on both legs.
     //
 
-    CheckProjection = (
-        Keys->State.HasNewProjection &&
-        !Keys->State.ProjectionHasLiteralZero &&
+    CheckFileKeys = (
         (AlgorithmId == PerfectHashChm01AlgorithmId ||
          AlgorithmId == PerfectHashChm02AlgorithmId) &&
-        IsGoodPerfectHashHashFunctionId(HashFunctionId)
+        IsGoodPerfectHashHashFunctionId(HashFunctionId) &&
+        PhUsesBoundedSeedSearch(Keys)
     );
-    if (CheckProjection && Keys->Stats.KeysBitmap.Flags.HasZero) {
+    if (CheckFileKeys && Keys->Stats.KeysBitmap.Flags.HasZero) {
         TableCreateFlags.UseBipartiteGraph = TRUE;
     }
 
@@ -1114,7 +1167,10 @@ Return Value:
     // Rebind index routines if the pinned legs require disjoint ranges.
     //
 
-    if (CheckProjection && !Table->State.UsingBipartite &&
+    if (CheckFileKeys &&
+        Keys->State.HasNewProjection &&
+        !Keys->State.ProjectionHasLiteralZero &&
+        !Table->State.UsingBipartite &&
         PhProjectionForcesCycle(Table)) {
         if (Table->GraphImpl != 3 ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
@@ -1350,13 +1406,14 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
     ULONG Index;
     ULONG Count;
     ULONG GraphImpl;
     ULONG FixedAttempts;
+    ULONG ValueSize;
     HRESULT Result = S_OK;
     BOOLEAN Invalid;
+    BOOLEAN Constrained;
     BOOLEAN SawAutoResize = FALSE;
     BOOLEAN SawMinAttempts = FALSE;
     BOOLEAN SawMaxAttempts = FALSE;
@@ -1382,7 +1439,6 @@ Return Value:
         return E_POINTER;
     }
 
-    Rtl = Table->Rtl;
     Context = Table->Context;
     TableCreateParams = Table->TableCreateParameters;
 
@@ -1391,8 +1447,11 @@ Return Value:
 
     GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
     FixedAttempts = 0;
+    Table->ValueSizeInBytes = sizeof(ULONG);
+    Table->ValueType = LongType;
     Table->CuAttemptRank = 0;
     Table->CuAttemptStride = 0;
+    Context->BestGraphAttemptLimit = 0;
     Context->FixedAttempts = 0;
     Context->InitialResizes = 0;
     Context->SolveDeadlineMilliseconds = 0;
@@ -1600,16 +1659,16 @@ Return Value:
                 break;
 
             case TableCreateParameterValueSizeInBytesId:
-                Table->ValueSizeInBytes =
-                    (ULONG)Rtl->RoundUpPowerOfTwo32(Param->AsULong);
-                if (Table->ValueSizeInBytes == 4) {
+                ValueSize = Param->AsULong;
+                if (ValueSize == sizeof(ULONG)) {
                     Table->ValueType = LongType;
-                } else if (Table->ValueSizeInBytes == 8) {
+                } else if (ValueSize == sizeof(ULONGLONG)) {
                     Table->ValueType = LongLongType;
                 } else {
                     Result = PH_E_INVALID_VALUE_SIZE_IN_BYTES_PARAMETER;
                     goto Error;
                 }
+                Table->ValueSizeInBytes = (SIZE_T)ValueSize;
                 break;
 
             case TableCreateParameterSeed3Byte1MaskCountsId:
@@ -1892,23 +1951,26 @@ Return Value:
     // If no resize threshold or resize limit has been set, use the defaults.
     //
 
+    Constrained = (
+        PhUsesBoundedSeedSearch(Table->Keys) &&
+        IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
+        PhHasSeedOverride(Table)
+    );
     if (!SawResizeThreshold) {
+
         //
-        // Pinned seeds can repeat the same cycle or duplicate edge
-        // until the graph grows. Bound retries on new projections
-        // even if the first graph has no self-loop.
+        // A pinned search can repeat a cycle or duplicate edge until
+        // the graph grows. Bound retries even in best-graph mode, where
+        // coverage attempts start only after the first solution.
         //
 
-        if ((Table->TableCreateFlags.UseBipartiteGraph ||
-             Table->TableCreateFlags.UseFastRange ||
-             (Table->Keys->State.HasNewProjection &&
-              !Table->Keys->State.ProjectionHasLiteralZero &&
-              IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) &&
-              PhHasProjectionSeedOverride(Table))) &&
+        if ((Constrained ||
+             (!Table->TableCreateFlags.FindBestGraph &&
+              (Table->TableCreateFlags.UseBipartiteGraph ||
+               Table->TableCreateFlags.UseFastRange))) &&
             !SawFixedAttempts &&
             !SawMinAttempts &&
-            !SawMaxAttempts &&
-            !Table->TableCreateFlags.FindBestGraph) {
+            !SawMaxAttempts) {
             Context->ResizeTableThreshold =
                 BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
         } else {
@@ -2031,6 +2093,19 @@ Return Value:
     }
 
     //
+    // A zero Chm02 threshold disables growth. A pinned search might
+    // never find a first solution, so it needs another stopping rule.
+    //
+
+    if (Table->AlgorithmId == PerfectHashChm02AlgorithmId &&
+        Constrained && !Context->ResizeTableThreshold &&
+        !Context->FixedAttempts && !Context->MaxAttempts &&
+        !Table->MaxSolveTimeInSeconds) {
+        Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
+        goto Error;
+    }
+
+    //
     // Only shard a fixed-size first-winner Philox search. The local
     // threshold and stride are both ULONG. Computing the last global
     // attempt is safe even for UINT32_MAX shards, but adding a base
@@ -2065,6 +2140,11 @@ Return Value:
         Result = PH_E_INVALID_GRAPH_IMPL;
         goto Error;
     }
+    if (Table->Keys->KeySizeInBytes == sizeof(ULONGLONG) &&
+        (GraphImpl != 3 || Context->KeysSubset)) {
+        Result = PH_E_NOT_IMPLEMENTED;
+        goto Error;
+    }
     if ((Table->State.UsingBipartite != FALSE ||
          Table->State.UsingFastRange != FALSE) &&
         GraphImpl != 3) {
@@ -2093,6 +2173,23 @@ Return Value:
     Table->State.AutoResize = SawAutoResize;
     if (!SawAutoResize) {
         Table->AutoResizeWhenKeysToEdgesRatioExceeds = 0.0;
+    }
+
+    //
+    // After the first solution the resize threshold no longer stops
+    // new attempts. A pinned graph can repeat forever without a second
+    // improvement or a match for a coverage target. Bound the winning
+    // size separately, preserving resize and failure handling until
+    // the first win, including Chm02's solve-wide attempt accounting.
+    //
+
+    if (Constrained && FindBestMemoryCoverage(Context) &&
+        !Context->FixedAttempts && !Context->MaxAttempts &&
+        !Context->MaxNumberOfEqualBestGraphs &&
+        !Table->MaxSolveTimeInSeconds) {
+        Context->BestGraphAttemptLimit =
+            max(Context->ResizeTableThreshold,
+                BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD);
     }
 
     //

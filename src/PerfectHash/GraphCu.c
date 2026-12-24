@@ -1414,6 +1414,10 @@ TryReserveChm02Attempt(
             if (FirstSolvedGraphWins(Context) || Finished == 0) {
                 return PH_S_TABLE_RESIZE_IMMINENT;
             }
+            if (Context->BestGraphAttemptLimit &&
+                Attempts >= Context->BestGraphAttemptLimit) {
+                return PH_S_GRAPH_SOLVING_STOPPED;
+            }
         }
 
 #ifdef PH_WINDOWS

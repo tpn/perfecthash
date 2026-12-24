@@ -408,6 +408,14 @@ extern APPEND_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW
 extern APPEND_LONGLONG_INTEGER_TO_CHAR_BUFFER_AS_HEX_RAW
     AppendLongLongIntegerToCharBufferAsHexRaw;
 extern APPEND_INTEGER_TO_CHAR_BUFFER_EX AppendIntegerToCharBufferEx;
+VOID
+AppendCsvFieldToCharBuffer(
+    _Inout_ PCHAR *BufferPointer,
+    _In_reads_(Count) PCWSTR Source,
+    _In_ SIZE_T Count,
+    _In_ BOOLEAN Quote
+    );
+
 extern APPEND_STRING_TO_CHAR_BUFFER AppendStringToCharBuffer;
 extern APPEND_UNICODE_STRING_TO_CHAR_BUFFER_FAST
     AppendUnicodeStringToCharBufferFast;
@@ -617,15 +625,24 @@ static PCSZ Exclamation = "!";
 #define OUTPUT_RAW(String)                                          \
     AppendCharBufferToCharBuffer(&Output, String, sizeof(String)-1)
 
-#define OUTPUT_BITMAP32_RAW(String)                      \
-    *Output++ = '0';                                     \
-    *Output++ = 'b';                                     \
-    AppendCharBufferToCharBuffer(&Output, String+32, 32)
+//
+// Unverified keys have no bitmap string. Leave the CSV fields empty
+// instead of appending the zero-filled buffer to the text stream.
+//
 
-#define OUTPUT_BITMAP64_RAW(String)                   \
-    *Output++ = '0';                                  \
-    *Output++ = 'b';                                  \
-    AppendCharBufferToCharBuffer(&Output, String, 64)
+#define OUTPUT_BITMAP32_RAW(String)                               \
+    if ((String)[0] != '\0') {                                    \
+        *Output++ = '0';                                          \
+        *Output++ = 'b';                                          \
+        AppendCharBufferToCharBuffer(&Output, (String) + 32, 32); \
+    }
+
+#define OUTPUT_BITMAP64_RAW(String)                               \
+    if ((String)[0] != '\0') {                                    \
+        *Output++ = '0';                                          \
+        *Output++ = 'b';                                          \
+        AppendCharBufferToCharBuffer(&Output, (String), 64);      \
+    }
 
 #define OUTPUT_HEX(Integer) AppendIntegerToCharBufferAsHex(&Output, Integer)
 #define OUTPUT_HEX64(Integer) \
@@ -647,6 +664,20 @@ static PCSZ Exclamation = "!";
 
 #define OUTPUT_UNICODE_STRING_FAST(String) \
     AppendUnicodeStringToCharBufferFast(&Output, String)
+
+#define OUTPUT_CSV_STRING(Value)                                      \
+    do {                                                              \
+        PCUNICODE_STRING Field = (Value);                             \
+        if (Field && Field->Buffer) {                                 \
+            AppendCsvFieldToCharBuffer(&Output,                       \
+                                       Field->Buffer,                 \
+                                       Field->Length / sizeof(WCHAR), \
+                                       FALSE);                        \
+        }                                                             \
+    } while (0)
+
+#define OUTPUT_CSV_COMMAND_LINE(Value) \
+    AppendCsvFieldToCharBuffer(&Output, Value, wcslen(Value), TRUE)
 
 #define OUTPUT_ERROR_CODE_STRING(Code) \
     AppendErrorCodeCStrToCharBuffer(Rtl, &Output, Code)

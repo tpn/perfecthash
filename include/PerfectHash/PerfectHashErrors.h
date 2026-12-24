@@ -337,6 +337,11 @@ Abstract:
 //     [CreateFlags] [KeysLoadFlags] [TableCreateFlags]
 //     [TableCompileFlags] [TableCreateParameters]
 // 
+// Keep the saved command on one line. The limit is 32,766 UTF-16 code units
+// on Windows or 32,766 bytes on POSIX, including the program name.
+// On POSIX, each option is limited to 16,382 bytes including its name and
+// leading dashes. Input and output paths are also subject to system limits.
+//
 // Create and Bulk Create Flags:
 // 
 //     --SkipTestAfterCreate
@@ -355,6 +360,26 @@ Abstract:
 //              to work.  (The current error message if this isn't the case is
 //              quite cryptic.)
 // 
+// Input keys:
+//
+//     PerfectHashCreate accepts .keys binary files or .txt text files. For
+//     .txt (case insensitive), write one unsigned decimal or 0x-prefixed
+//     hexadecimal value per line. Leading zeroes are decimal. A UTF-8 BOM,
+//     LF or CRLF, spaces, tabs, blank lines and # or // comments are allowed.
+//     Text keys are sorted on load. Duplicates and overflow are errors.
+//
+//     --TextKeys
+//
+//         PerfectHashBulkCreate scans only .keys files by default. Use
+//         --TextKeys to scan only .txt files, even in a mixed directory.
+//
+//     --KeySizeInBytes=<1|2|4|8>
+//
+//         Binary inputs default to 4 bytes per key. Text inputs default to 4
+//         bytes or 8 if any value exceeds 4294967295. An explicit width limits
+//         every input value to that unsigned range. Chm01 handles 1- and
+//         2-byte keys using a 32-bit graph key.
+//
 // Keys Load Flags:
 // 
 //     --TryLargePagesForKeysData
@@ -363,10 +388,11 @@ Abstract:
 // 
 //     --SkipKeysVerification
 // 
-//         Skips the logic that enumerates all keys after loading and a) ensures
-//         they are sorted, and b) constructs a keys bitmap.  If you can be certain
-//         the keys are sorted, specifying this flag can provide a speedup when
-//         loading large key sets.
+//         Skips checking key order and building the keys bitmap. For binary
+//         files, the loader still scans for zero and may read every key.
+//         For 8-byte binary keys, this flag also skips projection, so
+//         Chm01 requires MultiplyShiftR or MultiplyShiftRX.
+//         Text keys are always sorted and checked for duplicates.
 // 
 //     --DisableImplicitKeyDownsizing
 // 
@@ -377,14 +403,15 @@ Abstract:
 //         join adjacent runs or keep a nonzero key from becoming zero.
 //         The loader allocates a new array for the extracted 32-bit keys.
 //         A newly introduced zero can require a bipartite CHM graph.
-//         Specify this flag to keep the original 64-bit keys.
+//         Specify this flag to keep the original 64-bit keys. Native 64-bit
+//         Chm01 C output supports MultiplyShiftR and MultiplyShiftRX.
 // 
 //     --TryInferKeySizeFromKeysFilename
 // 
-//         The default key size is 32-bit (4 bytes).  When this flag is present,
-//         if the keys file name ends with "64.keys" (e.g. "foo64.keys"), the key
-//         size will be interpreted as 64-bit (8 bytes).  This flag takes
-//         precedence over the table create parameter --KeySizeInBytes.
+//         For binary files, use the final number in the base name as a bit
+//         width if it is 8, 16, 32 or 64 (e.g. foo64.keys). Other numbers
+//         such as the count in Keys-31016.keys select the 32-bit default.
+//         This flag overrides --KeySizeInBytes for binary inputs only.
 // 
 // Table Create Flags:
 // 
@@ -466,6 +493,9 @@ Abstract:
 //         --TuneBestGraph uses --MaxAttempts=256. Its default minimum
 //         key count is 1.
 //
+//         The tuner requires 32-bit solver keys, so it accepts 64-bit
+//         inputs only after downsizing.
+//
 //         A challenger must win both pairs of trials and reduce median
 //         lookup time by at least 1.5 percent. Timing can change the winner
 //         between runs. A single finalist skips timing.
@@ -510,16 +540,14 @@ Abstract:
 // 
 //     --IndexOnly
 // 
-//         When set, affects the generated C files by defining the C preprocessor
-//         macro CPH_INDEX_ONLY, which results in omitting the compiled perfect
-//         hash routines that deal with the underlying table values array (i.e.
-//         any routine other than Index(); e.g. Insert(), Lookup(), Delete() etc),
-//         as well as the array itself.  This results in a size reduction of the
-//         final compiled perfect hash binary.  Additionally, only the .dll and
-//         BenchmarkIndex projects will be built, as the BenchmarkFull and Test
-//         projects require access to a table values array.  This flag is intended
-//         to be used if you only need the Index() routine and will be managing the
-//         table values array independently.
+//         Use this flag when your application manages its own values.
+//         The generated C library defines CPH_INDEX_ONLY and omits the
+//         values array and routines such as Insert(), Lookup() and Delete().
+//         The build includes Test and BenchmarkIndex and omits BenchmarkFull.
+//
+//         Test checks Index() for every input key. When the library includes
+//         the keys, Test also checks IndexBsearch(), which returns the exact
+//         index of a matching key or (CPHINDEX)-1 on a miss.
 // 
 //     --UseRwsSectionForTableValues [default]
 //     --DoNotUseRwsSectionForTableValues
@@ -789,12 +817,14 @@ Abstract:
 //     --IncludeKeysInCompiledDll [default]
 //     --DoNotIncludeKeysInCompiledDll
 // 
-//         When set, includes the keys in the compiled DLL file.  If you want to
-//         benchmark a compiled perfect hash table DLL's index routine against a
-//         normal binary search routine (i.e. IndexBsearch()), you'll need to
-//         supply this flag to ensure the keys get built into the binary.  We
-//         don't do this by default as they're not needed for a normal perfect
-//         hash table binary.
+//         By default, the CLI includes the keys in the compiled library
+//         to support IndexBsearch(). Use --DoNotIncludeKeysInCompiledDll
+//         to omit both the keys and IndexBsearch() from the library.
+//         Test and BenchmarkIndex still use the generated _Keys.c file.
+//
+//         The standalone _Unity.c source contains the keys even with this
+//         flag or --IndexOnly. Define CPH_OMIT_KEYS to exclude them from the
+//         build. Remove the key array before sharing private input.
 // 
 //     --DisableSavingCallbackTableValues
 // 
@@ -893,13 +923,32 @@ Abstract:
 //     --AttemptsBeforeTableResize=N
 // 
 //         Sets the number of solve attempts before a permitted resize.
-//         The usual default is 4,294,967,295. A shorter default of 4,096
-//         applies to bipartite and FastRange graphs. It also applies when a
-//         64-bit key set needs the new projection (more than 32 bits set in
-//         the OR of the keys, with no zero key) and explicit seed values or
-//         weighted seed counts constrain the hash. The shorter default
-//         requires inactive best-graph search and no minimum, maximum or
-//         fixed attempt count.
+//         The default is 4,294,967,295. If you omit --MinAttempts,
+//         --MaxAttempts and --FixedAttempts, either condition below
+//         lowers the default to 4,096.
+//
+//             - The graph uses bipartite or FastRange mapping and
+//               best-graph search is inactive.
+//
+//             - A curated hash uses a nonzero --Seeds override or
+//               weighted --Seed3Byte*MaskCounts for a byte it reads.
+//               With or without best-graph search, this applies to
+//               all text files and to binary files with --SkipKeysVerification.
+//               For verified binary files, it covers 1- or 2-byte keys
+//               and native 64-bit keys. It also covers 64-bit keys
+//               projected to 32 bits if no original key is zero and the
+//               bitwise OR of the original keys has more than 32 bits set.
+//
+//         For those seed overrides, --FindBestGraph limits attempts at
+//         the size that produced a solution. The default budget, including
+//         attempts before the first win at that size, is the larger of
+//         4,096 and the resize threshold. A positive --FixedAttempts,
+//         --MaxAttempts, --MaxNumberOfEqualBestGraphs or
+//         --MaxSolveTimeInSeconds replaces this default.
+//
+//         For Chm02, zero disables resizing. In the seed override cases
+//         above, zero requires an attempt limit or --MaxSolveTimeInSeconds
+//         greater than zero so the search can stop before its first win.
 // 
 //     --MaxNumberOfTableResizes=N [default = 5]
 // 
@@ -1285,10 +1334,7 @@ Abstract:
 // 
 //     --Remark="Additional description about run"
 // 
-//         Supplies a remark to be associated with the run that will be included
-//         in the .csv output files under the 'Remark' column.  An error will
-//         be returned if the provided string contains commas (as this will
-//         break the .csv output).
+//         Adds a CSV remark. Commas and line breaks are rejected.
 // 
 //     --MaxSolveTimeInSeconds=<Seconds>
 // 
@@ -5439,6 +5485,51 @@ Abstract:
 // Error closing SystemVerilog test file.
 //
 #define PH_E_ERROR_DURING_CLOSE_SYSTEM_VERILOG_TEST_FILE ((HRESULT)0xE0040425L)
+
+//
+// MessageId: PH_E_INVALID_TEXT_KEY
+//
+// MessageText:
+//
+// Expected an unsigned decimal or 0x-prefixed hexadecimal key.
+//
+#define PH_E_INVALID_TEXT_KEY            ((HRESULT)0xE0040426L)
+
+//
+// MessageId: PH_E_TEXT_KEY_OVERFLOW
+//
+// MessageText:
+//
+// The text key exceeds the selected unsigned key width.
+//
+#define PH_E_TEXT_KEY_OVERFLOW           ((HRESULT)0xE0040427L)
+
+//
+// MessageId: PH_E_ERROR_DURING_PREPARE_C_SOURCE_UNITY_FILE
+//
+// MessageText:
+//
+// Prepare failed for the standalone C source file.
+//
+#define PH_E_ERROR_DURING_PREPARE_C_SOURCE_UNITY_FILE ((HRESULT)0xE0040428L)
+
+//
+// MessageId: PH_E_ERROR_DURING_SAVE_C_SOURCE_UNITY_FILE
+//
+// MessageText:
+//
+// Save failed for the standalone C source file.
+//
+#define PH_E_ERROR_DURING_SAVE_C_SOURCE_UNITY_FILE ((HRESULT)0xE0040429L)
+
+//
+// MessageId: PH_E_ERROR_DURING_CLOSE_C_SOURCE_UNITY_FILE
+//
+// MessageText:
+//
+// Close failed for the standalone C source file.
+//
+#define PH_E_ERROR_DURING_CLOSE_C_SOURCE_UNITY_FILE ((HRESULT)0xE004042AL)
 
 // Failure counterparts for informational online solve outcomes.
 //

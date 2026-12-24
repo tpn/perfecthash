@@ -47,7 +47,7 @@ PrepareCSourceTableValuesFileChm01(
     File = *Item->FilePointer;
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
-    TableInfo = Table->TableInfoOnDisk;
+    TableInfo = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     TotalNumberOfElements = TableInfo->NumberOfTableElements.QuadPart;
     if (Table->State.UsingFastRange != FALSE) {
         NumberOfElements = Table->Keys->NumberOfKeys.QuadPart;
@@ -73,10 +73,7 @@ PrepareCSourceTableValuesFileChm01(
 
     OUTPUT_RAW("const ULONG ");
     OUTPUT_STRING(Name);
-    OUTPUT_RAW("_TableValueSizeInBytes = ");
-    OUTPUT_INT(Table->ValueSizeInBytes == 0 ?
-               sizeof(ULONG) : Table->ValueSizeInBytes);
-    OUTPUT_RAW(";\n");
+    OUTPUT_RAW("_TableValueSizeInBytes = sizeof(CPHVALUE);\n");
 
     OUTPUT_RAW("const ULONG ");
     OUTPUT_STRING(Name);

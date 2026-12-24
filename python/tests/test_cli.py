@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -115,6 +116,61 @@ def test_binary_only_rejects_source_compilation(command: str) -> None:
 
     assert result.exit_code == 2
     assert "cannot be combined" in result.output
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+@pytest.mark.parametrize("width", [None, 1, 2, 4, 8])
+def test_offline_text_key_options(command: str, width: int | None) -> None:
+    source = ["input.TxT"] if command == "create" else ["keys", "--text-keys"]
+    result = runner.invoke(
+        app,
+        [
+            command,
+            *source,
+            "out",
+            "--hash-function",
+            "MultiplyShiftRX",
+            *(["--key-size-bytes", str(width)] if width else []),
+            "--disable-implicit-key-downsizing",
+            "--emit-c-argv",
+        ],
+    )
+    assert result.exit_code == 0
+    args = result.stdout.split()
+    assert args[1] == source[0]
+    assert ("--TextKeys" in args) == (command == "bulk-create")
+    assert [arg for arg in args if arg.startswith("--KeySizeInBytes")] == (
+        [f"--KeySizeInBytes={width}"] if width else []
+    )
+    assert "--DisableImplicitKeyDownsizing" in args
+
+
+@pytest.mark.parametrize("command", ["create", "bulk-create"])
+@pytest.mark.parametrize("width", ["3", "0", "-1", "4294967300", "no", None])
+def test_offline_width_rejects_invalid_values(
+    command: str, width: str | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = [
+        command,
+        "keys",
+        "out",
+        "--hash-function",
+        "MultiplyShiftR",
+        "--emit-c-argv",
+        "--key-size-bytes",
+    ]
+    if width is not None:
+        args.append(width)
+    assert main(args) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    # Typer may style each segment of the option name separately.
+    error = re.sub(r"\x1b\[[0-9;]*m", "", captured.err)
+    assert "--key-size-bytes" in error
+    if width == "no":
+        assert "integer" in error
+    elif width is not None:
+        assert "must be 1, 2, 4 or 8" in error
 
 
 def test_create_dry_run_renders_resolved_command(

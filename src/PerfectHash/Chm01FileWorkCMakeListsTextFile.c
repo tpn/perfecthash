@@ -50,7 +50,7 @@ PrepareCMakeListsTextFileChm01(
     Path = GetActiveDirPath(ParentDirectory);
     Name = &Path->TableNameA;
     Upper = &Path->TableNameUpperA;
-    TableInfoOnDisk = Table->TableInfoOnDisk;
+    TableInfoOnDisk = &Context->GraphInfoOnDisk->TableInfoOnDisk;
     NumberOfSeeds = TableInfoOnDisk->NumberOfSeeds;
     IncludeKeys = (Table->TableCreateFlags.IncludeKeysInCompiledDll != FALSE);
 
@@ -176,19 +176,21 @@ PrepareCMakeListsTextFileChm01(
     // BenchmarkFull executable.
     //
 
-    OUTPUT_RAW("add_executable(BenchmarkFull_");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("\n");
-    OUTPUT_FILE4("_Support.c");
-    OUTPUT_FILE4("_Keys.c");
-    OUTPUT_FILE4("_BenchmarkFull.c");
-    OUTPUT_FILE4("_BenchmarkFullExe.c");
-    OUTPUT_RAW(")\n\n");
-    OUTPUT_RAW("target_link_libraries(BenchmarkFull_");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("\n    ");
-    OUTPUT_STRING(Name);
-    OUTPUT_RAW("\n)\n\n");
+    if (!IsIndexOnly(Table)) {
+        OUTPUT_RAW("add_executable(BenchmarkFull_");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("\n");
+        OUTPUT_FILE4("_Support.c");
+        OUTPUT_FILE4("_Keys.c");
+        OUTPUT_FILE4("_BenchmarkFull.c");
+        OUTPUT_FILE4("_BenchmarkFullExe.c");
+        OUTPUT_RAW(")\n\n");
+        OUTPUT_RAW("target_link_libraries(BenchmarkFull_");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("\n    ");
+        OUTPUT_STRING(Name);
+        OUTPUT_RAW("\n)\n\n");
+    }
 
     //
     // C++ unity build.
@@ -199,6 +201,10 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_RAW("\n");
     OUTPUT_FILE4(".cpp");
     OUTPUT_RAW(")\n\n");
+
+    if (Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        goto End;
+    }
 
     //
     // C++23 header-only implementation and test.
@@ -384,6 +390,8 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_RAW("        )\n");
     OUTPUT_RAW("    endif()\n");
     OUTPUT_RAW("endif()\n\n");
+
+End:
 
     //
     // We're done, update number of bytes written and finish up.

@@ -477,10 +477,66 @@ with tempfile.TemporaryDirectory() as tmp:
           "--KeySizeInBytes=8", mask="Modulus",
           expected_error=PH_E_INVALID_MASK_FUNCTION_ID)
 
+    # In 4096 vertices per bank, multiplying i by 2**20 + 1 gives
+    # first vertex i. The native keys use the same product in the
+    # upper word. No idle worker may cancel an admitted attempt.
+    words = range(1, 4096)
+    text = root / "Budget.txt"
+    projected = root / "BudgetWide.txt"
+    narrow = root / "BudgetShort.keys"
+    unchecked = root / "BudgetWord.keys"
+    native = root / "BudgetNative.keys"
+    text.write_text("".join(f"{i}\n" for i in words))
+    projected.write_text("".join(f"{i << 32}\n" for i in words))
+    narrow.write_bytes(struct.pack("<4095H", *words))
+    unchecked.write_bytes(struct.pack("<4096I", 0, *words))
+    native.write_bytes(struct.pack("<4095Q", *(i << 32 for i in words)))
+    for source, flags in (
+        (text, []),
+        (projected, []),
+        (narrow, ["--KeySizeInBytes=2"]),
+        (unchecked, ["--SkipKeysVerification"]),
+        (native, ["--KeySizeInBytes=8", "--DisableImplicitKeyDownsizing"]),
+    ):
+        for limit, budget in (("MaxAttempts", 1), ("FixedAttempts", 2)):
+            layout = [] if source == unchecked else ["--UseBipartiteGraph"]
+            solve(create, source, root / f"{source.stem}-{limit}", *flags,
+                  "--NoFileIo", *layout, "--Seeds=1048577,1048577",
+                  f"--{limit}={budget}", hash_name="MultiplyShiftRX",
+                  workers=2, expected_draws=(budget, budget))
+
+    # Duplicate edges cannot peel. Exhaust the pinned-seed retry bound
+    # on one graph and honor a smaller explicit retry limit.
+    blocked = root / "Blocked.txt"
+    blocked.write_text("0x100000000\n0x200000000\n")
+    for attempts, extra in ((4096, []), (2, ["--AttemptsBeforeTableResize=2"])):
+        output = root / f"blocked-{attempts}"
+        solve(create, blocked, output, "--NoFileIo", "--KeySizeInBytes=8",
+              "--DisableImplicitKeyDownsizing", "--Seeds=1,1", *extra,
+              "--MaxNumberOfTableResizes=0", hash_name="MultiplyShiftRX",
+              expected_error=0x60040082)
+        report, = output.glob("*.csv")
+        with report.open(newline="") as stream:
+            row, = csv.DictReader(stream)
+        if (int(row["Attempts"]) != attempts or row["TableCreateResult"] !=
+                "PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED"):
+            raise AssertionError(f"Unexpected retry count or result for {attempts}")
+
     # A 33rd mandatory position leaves a full-width key buffer.
     # Never feed halves of those records to a 32-bit CHM solver.
     prefix = 0xfffffffe00000000
     wide.write_bytes(struct.pack("<34Q", prefix,
                                  *(prefix | (1 << i) for i in range(33))))
+    solve(create, wide, root / "native", "--NoFileIo", "--KeySizeInBytes=8")
     solve(create, wide, root / "too-wide", "--NoFileIo",
-          "--KeySizeInBytes=8", expected_error=0xE0040230)
+          "--KeySizeInBytes=8", hash_name="Mulshrolate2RX",
+          expected_error=0xE0040230)
+    for name, flags in (
+        ("graph1", ["--GraphImpl=1"]),
+        ("jit", ["--TryUseJitHashFunction"]),
+        ("tune", ["--TuneBestGraph"]),
+        ("binary", ["--BinaryOnly"]),
+        ("original", ["--DoNotHashAllKeysFirst", "--UseOriginalSeededHashRoutines"]),
+    ):
+        solve(create, wide, root / f"native-{name}", "--KeySizeInBytes=8",
+              *flags, expected_error=0xE0040230)

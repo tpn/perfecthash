@@ -490,6 +490,7 @@ html[data-bs-theme="dark"] .ph-advisor-btn-primary {
 }
 
 .ph-advisor-badge {
+  overflow-wrap: anywhere;
   font-family: var(--bs-font-monospace, monospace);
   font-size: 0.75rem;
   padding: 0.2rem 0.55rem;

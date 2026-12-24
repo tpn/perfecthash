@@ -420,6 +420,86 @@ def run_chm02(
     return row, res.stderr
 
 
+def check_implicit_zero_split(exe: str, root: Path) -> None:
+    # Zero needs disjoint vertex ranges. These inputs must select them
+    # without an explicit layout flag and keep sorted, zero-extended keys.
+    for width in (1, 2, 4):
+        if width == 4:
+            path = root / "Zero.txt"
+            keys = make_sorted_keys(257, include_zero=True)
+            path.write_text("".join(f"0x{key:X}\n" for key in reversed(keys)))
+            flags = []
+        else:
+            path = root / f"Zero{width}.keys"
+            keys = [*range(128), (1 << (8 * width)) - 1]
+            fmt = "B" if width == 1 else "H"
+            path.write_bytes(struct.pack(f"<{len(keys)}{fmt}", *keys))
+            flags = [f"--KeySizeInBytes={width}"]
+        out = root / f"out-zero-{width}"
+        run_chm02(exe, path, out, "MultiplyShiftRX", ["--BinaryOnly", *flags])
+        table, = out.glob("*/*.pht1")
+        verify_loaded_pht1_via_table_index(exe, table, keys)
+
+
+def check_unbounded_pinned_search(exe: str, root: Path) -> None:
+    # With two reachable vertices and three edges the classic graph
+    # cannot peel. Zero disables the only remaining stopping condition.
+    path = root / "Pinned.txt"
+    path.write_text("1\n2\n3\n")
+    out = root / "unbounded"
+    out.mkdir()
+    cmd = [
+        exe, str(path), str(out), "Chm02", "MultiplyShiftRX", "And", "1",
+        "--GraphImpl=1", "--Seeds=1,0,31", "--CuConcurrency=1",
+        "--AttemptsBeforeTableResize=0", "--NoFileIo", "--Quiet",
+    ]
+    result = subprocess.run(cmd, capture_output=True, timeout=30)
+    expected = 0xE0040360 if sys.platform == "win32" else 0x60
+    if result.returncode != expected:
+        raise AssertionError(f"{cmd} returned {result.returncode:#x}")
+
+    # A fixed limit still permits one draw without a resize threshold.
+    bounded = root / "bounded"
+    bounded.mkdir()
+    cmd[2] = str(bounded)
+    subprocess.run([*cmd, "--FixedAttempts=1"], capture_output=True,
+                   timeout=30, check=True)
+    row = read_single_csv_row(bounded)
+    if (int(row["Attempts"]) != 1 or int(row["NumberOfTableResizeEvents"]) or
+            row["TableCreateResult"] !=
+            "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"):
+        raise AssertionError(f"Unexpected fixed search result: {row}")
+
+    # Preserve resize exhaustion before the first solution. Explicit
+    # solve-wide limits take priority. After a win, identical graphs
+    # cannot improve the coverage a second time.
+    for name, shift, resizes, flags, expected, status in (
+        ("resize", 0, 0, [], 0x60040082,
+         "PH_I_MAXIMUM_NUMBER_OF_TABLE_RESIZE_EVENTS_REACHED"),
+        ("attempts", 0, 0, ["--MaxAttempts=4096"], 0x60040081,
+         "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"),
+        ("tied", 22, 2, ["--UseBipartiteGraph", "--AttemptsBeforeTableResize=4"],
+         0, "S_OK"),
+    ):
+        path.write_text("".join(f"{key << shift}\n" for key in range(1, 513)))
+        out = root / f"pinned-{name}"
+        out.mkdir()
+        cmd = [
+            exe, str(path), str(out), "Chm02", "MultiplyShiftRX", "And", "1",
+            "--CuConcurrency=1", "--NoFileIo", "--Quiet", "--Seeds=1,1",
+            "--FindBestGraph", "--BestCoverageAttempts=2",
+            "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+            f"--MaxNumberOfTableResizes={resizes}", *flags,
+        ]
+        result = subprocess.run(cmd, capture_output=True, timeout=30)
+        code = expected if sys.platform == "win32" else expected & 0xff
+        row = read_single_csv_row(out)
+        if (result.returncode != code or row["TableCreateResult"] != status or
+                int(row["NumberOfTableResizeEvents"]) != int(status == "S_OK") or
+                int(row["Attempts"]) != 4096):
+            raise AssertionError(f"{cmd} returned {result.returncode:#x}: {row}")
+
+
 def check_projected_attempt_cap(exe: str, root: Path) -> None:
     # The first key loops at 16 vertices, but not at 32. Chm02 checks
     # the solve-wide attempt cap before resizing, so it must split now.
@@ -804,6 +884,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="ph-chm02-pr5-") as tmp_root:
         root = Path(tmp_root)
         check_asymmetric_banks(exe, root)
+        check_implicit_zero_split(exe, root)
         check_philox_offset(exe, root)
         check_shard_output(exe, root)
         check_high_degree_scalar(exe, root)
@@ -1233,6 +1314,7 @@ def main() -> int:
                 f"[0, 31016] (measured against NumberOfKeys), got {closest_and}"
             )
 
+        check_unbounded_pinned_search(exe, root)
         check_projected_attempt_cap(exe, root)
         row_fixed_cap, _ = run_chm02(
             exe,

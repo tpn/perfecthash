@@ -153,6 +153,7 @@ CheckAsymmetric(
     Keys->KeySizeInBytes = Keys->OriginalKeySizeInBytes = 4;
     Keys->KeySizeType = Keys->OriginalKeySizeType = LongType;
     Keys->KeyArrayBaseAddress = Originals;
+    Keys->OriginalKeyArrayBaseAddress = Originals;
     Context->SolvedContext = &Graph;
     Graph.Seeds[0] = Graph.Seeds[1] = 1;
     Graph.NumberOfSeeds = 3;
@@ -270,6 +271,7 @@ CheckDirect64(
     Keys->KeySizeInBytes = Keys->OriginalKeySizeInBytes = 8;
     Keys->KeySizeType = Keys->OriginalKeySizeType = LongLongType;
     Keys->File = &KeyFile;
+    Keys->OriginalKeyArrayBaseAddress = Originals;
     KeyFile.BaseAddress = Keys->KeyArrayBaseAddress = Originals;
     ShiftR = (Hash == PerfectHashHashMultiplyShiftRFunctionId);
     Context->SolvedContext = &Graph;

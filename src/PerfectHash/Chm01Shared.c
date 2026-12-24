@@ -616,16 +616,8 @@ Return Value:
     Table->State.UsingBipartite = UsingBipartite;
     Table->State.UsingFastRange = UsingFastRange;
 
-    if (UseTableAssigned16) {
-        Table->State.UsingAssigned16 = TRUE;
-        CompletePerfectHashTableInitialization(Table);
-        Table->Vtbl->Index = PerfectHashTableIndex16ImplChm01;
-        Table->Vtbl->FastIndex = NULL;
-        Table->Vtbl->SlowIndex = NULL;
-    } else {
-        Table->State.UsingAssigned16 = FALSE;
-        CompletePerfectHashTableInitialization(Table);
-    }
+    Table->State.UsingAssigned16 = UseTableAssigned16;
+    CompletePerfectHashTableInitialization(Table);
 
     //
     // Calculate the size required for our bitmap buffers.
@@ -1111,8 +1103,7 @@ Return Value:
     }
 
     Table->TableDataArrayTypeName = &TypeNames[Table->TableDataArrayType];
-    Table->ValueType = LongType;
-    Table->TableValuesArrayTypeName = &TypeNames[LongType];
+
     Table->KeysArrayTypeName = &TypeNames[LongType];
     Table->SeedTypeName = &TypeNames[LongType];
     Table->IndexTypeName = &TypeNames[LongType];
@@ -1335,14 +1326,7 @@ CreateBinaryStagingDirectory(
                                 NULL);
     if (SUCCEEDED(Result)) {
         Result = Directory->Vtbl->Create(Directory, Path, NULL);
-        if (FAILED(Result)) {
-            if (DirectoryWasCreatedByUs(Directory)) {
-                ULONG Error = GetLastError();
-
-                RemoveDirectoryW(Path->FullPath.Buffer);
-                SetLastError(Error);
-            }
-        } else if (!DirectoryWasCreatedByUs(Directory)) {
+        if (SUCCEEDED(Result) && !DirectoryWasCreatedByUs(Directory)) {
             //
             // Never reuse a directory that predates this create.
             //
@@ -1371,6 +1355,8 @@ PrepareTableOutputDirectory(
     PPERFECT_HASH_DIRECTORY OutputDir = NULL;
     PPERFECT_HASH_DIRECTORY BaseOutputDirectory;
     PCUNICODE_STRING BaseOutputDirectoryPath;
+    PCUNICODE_STRING DirectorySuffix = NULL;
+    const UNICODE_STRING Native64 = RTL_CONSTANT_STRING(L"Native64");
     const UNICODE_STRING EmptyString = { 0 };
 
     //
@@ -1379,6 +1365,15 @@ PrepareTableOutputDirectory(
 
     if (!ARGUMENT_PRESENT(Table)) {
         return E_POINTER;
+    }
+
+    //
+    // Array loads have neither an input path nor retained file keys.
+    // They are supported by the in-memory path only.
+    //
+
+    if (!Table->Keys->File || !Table->Keys->OriginalKeyArrayBaseAddress) {
+        return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 
     //
@@ -1407,8 +1402,15 @@ PrepareTableOutputDirectory(
     );
 
     //
-    // Create an output directory path name.
+    // Native tables skip several generators. Keep them separate from
+    // projected tables so an earlier Python, Rust, CUDA or C++ header
+    // cannot appear to describe the new keys. The additional directory
+    // suffix is excluded from the table name used by the build files.
     //
+
+    if (Table->Keys->KeySizeInBytes == sizeof(ULONGLONG)) {
+        DirectorySuffix = &Native64;
+    }
 
     Result = PerfectHashTableCreatePath(Table,
                                         Table->Keys->File->Path,
@@ -1419,7 +1421,7 @@ PrepareTableOutputDirectory(
                                         Table->MaskFunctionId,
                                         BaseOutputDirectoryPath,
                                         NULL,           // NewBaseName
-                                        NULL,           // AdditionalSuffix
+                                        DirectorySuffix,
                                         &EmptyString,   // NewExtension
                                         NULL,           // NewStreamName
                                         &OutputPath,
@@ -1450,8 +1452,10 @@ PrepareTableOutputDirectory(
     //
 
     if (Table->TableCreateFlags.BinaryOnly) {
-        SIZE_T Length = (OutputPath->FullPath.Length +
-                         OutputPath->BaseName.Length) / sizeof(WCHAR);
+        SIZE_T Length;
+
+        Length = GetPosixStringLengthInBytes(&OutputPath->FullPath);
+        Length += GetPosixStringLengthInBytes(&OutputPath->BaseName);
 
         if (Length + sizeof("/.pht1:Info") > PATH_MAX) {
             Result = PH_E_STRING_BUFFER_OVERFLOW;

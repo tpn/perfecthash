@@ -44,13 +44,16 @@ PrepareCSourceDownsizedKeysFileChm01(
     const ULONG Indent = 0x20202020;
 
     //
-    // If the keys were not downsized, there's nothing to do.
+    // A reused file starts with its previous length. Clear it so a
+    // successful close removes obsolete output from an earlier projection.
     //
 
     Table = Context->Table;
     Keys = Table->Keys;
+    File = *Item->FilePointer;
 
     if (!KeysWereDownsized(Keys)) {
+        File->NumberOfBytesWritten.QuadPart = 0;
         return S_OK;
     }
 
@@ -59,7 +62,6 @@ PrepareCSourceDownsizedKeysFileChm01(
     //
 
     Rtl = Context->Rtl;
-    File = *Item->FilePointer;
     Path = GetActivePath(File);
     Name = &Path->TableNameA;
     NumberOfKeys = Keys->NumberOfKeys.QuadPart;

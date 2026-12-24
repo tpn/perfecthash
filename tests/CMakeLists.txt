@@ -1039,6 +1039,39 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
     )
 
+    # These Python drivers execute the target programs directly.
+    if(NOT CMAKE_CROSSCOMPILING)
+        add_test(
+            NAME perfecthash.cli.text-keys
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_text_keys.py
+                $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+                ${PERFECTHASH_ROOT_DIR}/data
+        )
+
+        if(UNIX AND CMAKE_AR)
+            find_program(PERFECTHASH_TEST_MAKE NAMES gmake make)
+            if(PERFECTHASH_TEST_MAKE)
+                execute_process(COMMAND "${PERFECTHASH_TEST_MAKE}" --version
+                                OUTPUT_VARIABLE make_version ERROR_QUIET)
+                if(make_version MATCHES "GNU Make")
+                    add_test(
+                        NAME perfecthash.cli.static-archive
+                        COMMAND ${Python3_EXECUTABLE}
+                            ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_static_archive.py
+                            $<TARGET_FILE:PerfectHashCreateExe> ${PERFECTHASH_TEST_MAKE}
+                            ${CMAKE_C_COMPILER} ${CMAKE_AR}
+                    )
+                endif()
+            endif()
+        endif()
+
+        add_test(
+            NAME perfecthash.cli.regeneration
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_regeneration.py
+                $<TARGET_FILE:PerfectHashCreateExe>
+        )
+    endif()
+
     add_test(
         NAME perfecthash.cli.nofileio
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_nofileio.py
@@ -1156,6 +1189,53 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             ${_ph_codegen_args}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
     )
+
+    # Keep output paths short enough for the generated MSBuild projects.
+    function(add_key_codegen_test tag mode hash)
+        string(JOIN "|" flags --Quiet ${ARGN})
+        if(mode STREQUAL "unsorted")
+            set(format binary)
+        else()
+            set(format text)
+        endif()
+        add_test(
+            NAME perfecthash.cli.codegen.${format}.${mode}.${hash}.${tag}
+            COMMAND ${CMAKE_COMMAND}
+                -DTEST_EXE=$<TARGET_FILE:PerfectHashCreateExe>
+                -DTEST_KEY_MODE=${mode}
+                -DTEST_OUTPUT=${TEST_OUTPUT_DIR}/t-${tag}
+                -DTEST_ARGS=Chm01|${hash}|And|1
+                -DTEST_FLAGS=${flags}
+                ${_ph_codegen_args}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/run_cli_codegen_test.cmake
+        )
+    endfunction()
+    add_key_codegen_test(u unsorted MultiplyShiftRX --SkipKeysVerification)
+    add_key_codegen_test(b byte MultiplyShiftR --KeySizeInBytes=1)
+    add_key_codegen_test(bf full_byte MultiplyShiftRX --KeySizeInBytes=1)
+    add_key_codegen_test(s short MultiplyShiftRX --KeySizeInBytes=2)
+    add_key_codegen_test(i downsized MultiplyShiftRX --IndexOnly
+                          --ValueSizeInBytes=8)
+    # Exercise both disjoint layouts with every 32-bit hash after
+    # projecting sparse 64-bit inputs. Keep output directories short.
+    set(hash_id 0)
+    foreach(hash MultiplyShiftR MultiplyShiftRX Mulshrolate2RX Mulshrolate4RX
+                 XorShiftMultiplyRX MultiplyXorShiftMultiplyRX)
+        math(EXPR hash_id "${hash_id} + 1")
+        add_key_codegen_test(dp${hash_id} downsized ${hash} --UseBipartiteGraph)
+        add_key_codegen_test(df${hash_id} downsized ${hash} --UseFastRange
+                              --DoNotTryUseHash16Impl)
+    endforeach()
+    add_key_codegen_test(d3 downsized Mulshrolate2RX --DoNotTryUseHash16Impl)
+    add_key_codegen_test(d5 downsized XorShiftMultiplyRX --KeySizeInBytes=8)
+    foreach(id R RX)
+        set(hash MultiplyShift${id})
+        add_key_codegen_test(n${id} native ${hash} --DisableImplicitKeyDownsizing)
+        add_key_codegen_test(p${id} native ${hash} --DisableImplicitKeyDownsizing
+                              --UseBipartiteGraph --DoNotTryUseHash16Impl)
+        add_key_codegen_test(f${id} native ${hash} --DisableImplicitKeyDownsizing
+                              --UseFastRange --ValueSizeInBytes=8)
+    endforeach()
 
     add_test(
         NAME perfecthash.cli.codegen.shortlist

@@ -602,6 +602,19 @@ Abstract:
     ENTRY(                                                                 \
         Verb,                                                              \
         VUpper,                                                            \
+        CSourceUnityFile,                                                  \
+        C_SOURCE_UNITY_FILE,                                               \
+        EofInitTypeNumberOfTableElementsMultiplier,                        \
+        48,                                                                \
+        SUFFIX(Unity),                                                     \
+        &CSourceFileExtension,                                             \
+        NO_STREAM_NAME,                                                    \
+        NO_BASE_NAME                                                       \
+    )                                                                      \
+                                                                           \
+    ENTRY(                                                                 \
+        Verb,                                                              \
+        VUpper,                                                            \
         CppSourceUnityFile,                                                \
         CPP_SOURCE_UNITY_FILE,                                             \
         EofInitTypeNumberOfTableElementsMultiplier,                        \

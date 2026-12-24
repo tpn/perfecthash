@@ -11,6 +11,8 @@ from .hash_functions import GoodHashFunction
 class _CreateOptions(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    key_size_bytes: Literal[1, 2, 4, 8] | None = None
+    disable_implicit_key_downsizing: bool = False
     compile: bool = False
     binary_only: bool = False
     skip_test_after_create: bool = False
@@ -40,6 +42,7 @@ class CreateRequest(_CreateOptions):
 
 class BulkCreateRequest(_CreateOptions):
     keys_dir: Path
+    text_keys: bool = False
     output_dir: Path
     hash_function: GoodHashFunction
     algorithm: Literal["Chm01"] = "Chm01"

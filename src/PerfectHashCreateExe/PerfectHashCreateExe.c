@@ -1,6 +1,6 @@
 /*++
 
-Copyright (c) 2018-2023 Trent Nelson <trent@trent.me>
+Copyright (c) 2018-2026 Trent Nelson <trent@trent.me>
 
 Module Name:
 
@@ -129,6 +129,8 @@ End:
 
 #else // PH_WINDOWS
 
+#include <signal.h>
+
 int
 main(
     int NumberOfArguments,
@@ -144,6 +146,14 @@ main(
     PPERFECT_HASH_PRINT_ERROR PerfectHashPrintError = NULL;
     PPERFECT_HASH_PRINT_MESSAGE PerfectHashPrintMessage;
     PICLASSFACTORY_CREATE_INSTANCE CreateInstance;
+
+    //
+    // Preserve input errors even if the diagnostic pipe has closed.
+    //
+
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        ExitProcess((ULONG)PH_E_SYSTEM_CALL_FAILED);
+    }
 
     Result = PerfectHashBootstrap(&ClassFactory,
                                   &PerfectHashPrintError,
