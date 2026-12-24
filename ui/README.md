@@ -38,10 +38,7 @@ Leaving the page can lose the controls while the command keeps running.
 The local runner
 accepts one Create or Bulk Create request at a time through `/api/run`.
 Other shells and build scripts can start their own processes. For
-parallel runs, use separate output directories and separate copies of
-the keys. File-producing runs can share a writable `.TableSize` cache.
-On POSIX it sits beside the keys. On Windows it uses an alternate
-data stream on the keys file.
+parallel runs, use separate output directories. Workers can share the input keys.
 
 The terminal is output-only. On Linux, Install and Bootstrap use
 noninteractive sudo. If sudo needs a password, run the displayed
@@ -68,13 +65,18 @@ It does not grant access to the local runner.
    The shell choice controls preview quoting and the default executable.
    Choose the runner’s platform to run locally. You can still copy commands
    for another platform.
-3. Choose classic, bipartite or FastRange sizing. First-solution searches
-   try 128 attempts before resizing by default in the UI. Clear the field to
-   use the CLI default. For a bounded FindBestGraph example, choose highest
-   hardware locality, 128 attempts and one initial resize. The CPU-only
-   objectives require Chm01. Chm02 requires a CUDA build and GPU.
+3. Choose classic, bipartite or FastRange sizing. Leave **Table elements**
+   blank to let the CLI choose a fixed vertex count or supply
+   `--TableElements=<V>` via that field. For dense FastRange graphs try
+   `XorShiftMultiplyRX` (the UI default) or `MultiplyXorShiftMultiplyRX`.
+   **Max solve attempts** defaults to `--MaxSolveAttempts=128` and stops
+   early on success. Clear it to use the CLI default. Choosing highest
+   hardware locality switches to `--FindBestGraph` with `--FixedAttempts=128`
+   in place of the first-solution limit. CPU-only objectives require Chm01.
+   Chm02 requires a CUDA build and GPU.
 4. Choose table and source files, binary only, or no table output. Use a
-   fresh destination for binary output. CSV output is independent. A zero
+   fresh destination. A failed full-source run can replace existing files.
+   CSV output is independent. A zero
    exit code can include an unsolved search. Check each row's
    `TableCreateResult` for `S_OK` before comparing results.
 

@@ -24,15 +24,15 @@ export const defaults = {
   shell: "",
   executable: "",
   algorithm: "Chm01",
-  hash: "MultiplyShiftRX",
+  hash: "XorShiftMultiplyRX",
   graph: "",
   width: "auto",
   concurrency: "8",
   cuda: "1",
   objective: "",
   attempts: "128",
-  threshold: "128",
-  resizes: "0",
+  maxSolveAttempts: "128",
+  tableElements: "",
   artifacts: "",
   verbosity: "",
   extra: ""
@@ -71,8 +71,7 @@ export function createCommand(form) {
   const pathArg = (value, placeholder, directory) => {
     if (!value) return placeholder;
     if (windows || /^(?:[a-z]:|\\\\)/i.test(value)) return value;
-    // A repeated separator before a filename leaves its parent ending
-    // in a slash, which breaks the native table-size path builder.
+    // Normalize repeated separators in native paths.
     value = value.replace(/([^/])\/{2,}/g, "$1/");
     // The native CSV path builder rejects trailing directory separators.
     if (directory) value = value.replace(/\/+$/, "") || "/./.";
@@ -98,18 +97,14 @@ export function createCommand(form) {
   if (form.objective) {
     args.push("--FindBestGraph", "--BestCoverageType=" + form.objective,
               "--FixedAttempts=" + form.attempts);
+  } else if (form.maxSolveAttempts) {
+    args.push("--MaxSolveAttempts=" + form.maxSolveAttempts);
   }
-  if (!form.objective && form.threshold) {
-    args.push("--AttemptsBeforeTableResize=" + form.threshold);
-  }
-  if (form.resizes !== "0") args.push("--InitialNumberOfTableResizes=" + form.resizes);
+  if (form.tableElements) args.push("--TableElements=" + form.tableElements);
   if (form.artifacts) args.push(form.artifacts);
   if (form.verbosity) args.push(form.verbosity);
   if (form.noCsv) args.push("--DisableCsvOutputFile");
   if (form.skipTest) args.push("--SkipTestAfterCreate");
-  if (form.previous && (form.resizes === "0" || form.artifacts !== "--NoFileIo")) {
-    args.push("--UsePreviousTableSize");
-  }
   if (form.largePages) args.push("--TryLargePagesForKeysData");
   if (canSkipVerification && form.skipVerify) args.push("--SkipKeysVerification");
   if (!gpu && !form.graph && form.jit) args.push("--TryUseJitHashFunction");
@@ -129,8 +124,15 @@ export function createCommand(form) {
     error = "CUDA workers must be positive and cannot exceed total workers.";
   } else if (form.objective && !uint(form.attempts, 1)) {
     error = "Enter a positive whole number of attempts.";
-  } else if (!form.objective && form.threshold && !uint(form.threshold, 1)) {
-    error = "Enter a positive resize threshold or leave it blank.";
+  } else if (!form.objective && form.maxSolveAttempts && !uint(form.maxSolveAttempts, 1)) {
+    error = "Enter a whole number from 1 to 4294967295 for Max solve attempts or leave it blank.";
+  } else if (form.tableElements && !uint(form.tableElements, 1)) {
+    error = "Enter a whole number from 1 to 4294967295 for Table elements or leave it blank.";
+  } else if (form.tableElements && form.graph === "--UseFastRange" && Number(form.tableElements) % 32) {
+    error = "FastRange requires a multiple of 32 elements (64 for 16-bit assignments).";
+  } else if (form.tableElements && form.graph !== "--UseFastRange" &&
+      (Number(form.tableElements) < 16 || !Number.isInteger(Math.log2(Number(form.tableElements))))) {
+    error = "Enter a power of two of at least 16 for Table elements.";
   } else if (!extra) {
     error = "Close the quote in extra arguments.";
   }

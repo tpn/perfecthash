@@ -37,11 +37,14 @@ for (const bulk of [false, true]) {
       if (bulk) {
         await page.getByLabel("Graph layout").selectOption("--UseFastRange");
         await page.getByLabel("Search objective").selectOption("HighestHardwareLocalityScore");
-        await page.getByLabel("Initial table resizes").selectOption("1");
         await page.getByText("Advanced options").click();
         await page.getByLabel("Extra arguments")
-          .fill("--Rng=Philox43210 --RngSeed=12345 --AttemptsBeforeTableResize=128");
+          .fill("--Rng=Philox43210 --RngSeed=12345");
       }
+      const preview = page.getByTestId("command-preview");
+      await expect(preview).toContainText("Chm01 XorShiftMultiplyRX And 1");
+      await expect(preview).toContainText(bulk ? "--FixedAttempts=128" : "--MaxSolveAttempts=128");
+      await expect(preview).not.toContainText(bulk ? "--MaxSolveAttempts" : "--FixedAttempts");
       await page.getByRole("button", { name: "Run locally" }).click();
       await expect(page.getByRole("status")).toContainText("Process exit code 0", { timeout: 15000 });
 
@@ -50,7 +53,10 @@ for (const bulk of [false, true]) {
       expect(files[0]).toMatch(bulk ? /BulkCreateBest_.*\.csv$/ : /TableCreate_.*\.csv$/);
       const csv = await readFile(join(output, files[0]), "utf8");
       expect(csv).toContain(",HologramWorld_31016,31016,");
-      expect(csv).toContain(",S_OK,");
+      const [header, ...rows] = csv.trim().split(/\r?\n/);
+      const result = header.split(",").indexOf("TableCreateResult");
+      expect(result).toBeGreaterThanOrEqual(0);
+      expect(rows.map((row) => row.split(",")[result])).toEqual(["S_OK"]);
       if (bulk) expect(csv).toContain(",HighestHardwareLocalityScore,");
     } finally {
       await rm(output, { recursive: true, force: true });
