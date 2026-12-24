@@ -754,9 +754,9 @@ GraphSolve(
 
 Routine Description:
 
-    Add all keys to the hypergraph using the unique seeds to hash each key into
-    two vertex values, connected by a "hyper-edge".  Determine if the graph is
-    acyclic, if it is, we've "solved" the graph.  If not, we haven't.
+    Hash each key to a pair of vertices and peel degree-one edges. A
+    complete peel solves the graph. On late Classic Chm01 attempts the
+    32-bit solver can also assign a residual of compatible cycles.
 
 Arguments:
 
@@ -3615,14 +3615,12 @@ ResetBuffers:
 
         if (Graph->Impl == 3 &&
             Context->AlgorithmId == PerfectHashChm01AlgorithmId) {
-            PPERFECT_HASH_TABLE Table = Context->Table;
             BOOLEAN Rescue = (
                 Graph->Attempt >= 8 &&
                 FirstSolvedGraphWins(Context) &&
-                Table->MaskFunctionId == PerfectHashAndMaskFunctionId &&
-                !Table->State.UsingBipartite &&
-                !Table->State.UsingFastRange &&
-                !Table->State.UsingAssigned16 &&
+                Graph->MaskFunctionId == PerfectHashAndMaskFunctionId &&
+                !TableCreateFlags.UseBipartiteGraph &&
+                !TableCreateFlags.UseFastRange &&
                 !SkipGraphVerification(Graph) &&
                 Graph->PeeledVertices != NULL
             );

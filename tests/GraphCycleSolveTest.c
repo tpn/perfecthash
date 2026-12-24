@@ -25,6 +25,7 @@ typedef struct _CYCLE_CASE {
     ULONG Budget;
     ULONG Winner;
     BOOLEAN Use16;
+    BOOLEAN SkipVerification;
 } CYCLE_CASE, *PCYCLE_CASE;
 
 //
@@ -34,40 +35,41 @@ typedef struct _CYCLE_CASE {
 //
 
 static const CYCLE_CASE Cases[] = {
-    { 4,  1, 1, FALSE },
-    { 8,  2, 2, FALSE },
-    { 2,  3, 3, FALSE },
-    { 6,  4, 4, FALSE },
-    { 42, 5, 5, FALSE },
-    { 19, 6, 6, FALSE },
-    { 33, 7, 7, FALSE },
-    { 33, 6, 0, FALSE },
+    { 4,  1, 1, FALSE, FALSE },
+    { 8,  2, 2, FALSE, FALSE },
+    { 2,  3, 3, FALSE, FALSE },
+    { 6,  4, 4, FALSE, FALSE },
+    { 42, 5, 5, FALSE, FALSE },
+    { 19, 6, 6, FALSE, FALSE },
+    { 33, 7, 7, FALSE, FALSE },
+    { 33, 6, 0, FALSE, FALSE },
 
     //
     // Reject draw eight and reuse the same graph for a winning tree.
     //
 
-    { 377,   9, 9, FALSE },  // Odd residual sum.
-    { 12867, 9, 9, FALSE },  // Even sum, inconsistent square.
-    { 6546,  9, 9, FALSE },  // Three parallel edges.
-    { 78527, 9, 9, FALSE },  // Valid triangle and inconsistent pair.
+    { 377,   9, 9, FALSE, FALSE },  // Odd residual sum.
+    { 12867, 9, 9, FALSE, FALSE },  // Even sum, inconsistent square.
+    { 6546,  9, 9, FALSE, FALSE },  // Three parallel edges.
+    { 78527, 9, 9, FALSE, FALSE },  // Valid triangle and inconsistent pair.
 
     //
     // Draw eight leaves a triangle (edges 3, 4, 5) or a square
     // (2, 3, 7, 6). Only the 32-bit solver can rescue them.
     //
 
-    { 732,  8, 0, TRUE },
-    { 2876, 8, 0, TRUE },
-    { 732,  8, 8, FALSE },
-    { 2876, 8, 8, FALSE },
-    { 4653, 8, 8, FALSE },  // Triangle containing edge zero.
+    { 732,  8, 0, TRUE, FALSE },
+    { 2876, 8, 0, TRUE, FALSE },
+    { 732,  8, 0, FALSE, TRUE  },
+    { 732,  8, 8, FALSE, FALSE },
+    { 2876, 8, 8, FALSE, FALSE },
+    { 4653, 8, 8, FALSE, FALSE },  // Triangle containing edge zero.
 
     //
     // Reject an inconsistent square on draw eight, rescue draw nine.
     //
 
-    { 187964, 9, 9, FALSE }
+    { 187964, 9, 9, FALSE, FALSE }
 };
 
 static const ULONG TreeImages[][16] = {
@@ -102,6 +104,7 @@ CheckSolve(
     Load.KeysAreSorted = TRUE;
     Flags.Quiet = TRUE;
     Flags.HashAllKeysFirst = TRUE;
+    Flags.SkipGraphVerification = Test->SkipVerification;
     Flags.DoNotTryUseHash16Impl = !Test->Use16;
 
     Params[0].Id = TableCreateParameterGraphImplId;

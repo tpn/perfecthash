@@ -1875,7 +1875,9 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     };
 
     //
-    // Deletion order.
+    // Reverse deletion order. On a rescued GraphImpl3 solution, entries
+    // before OrderIndex hold assignments for the corresponding cycle
+    // vertices in PeeledVertices. The suffix holds peeled edge labels.
     //
 
     _Writable_elements_(NumberOfKeys)
@@ -1885,8 +1887,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
     };
 
     //
-    // Degree-1 leaf vertex peeled alongside each Order[i] edge in GraphImpl3,
-    // enabling branchless VisitedVerticesBitmap-free GraphAssign3/16.
+    // In GraphImpl3 each peeled edge has a degree-one leaf here. The
+    // prefix before OrderIndex is available for cycle vertices.
     //
 
     _Writable_elements_(NumberOfKeys)
