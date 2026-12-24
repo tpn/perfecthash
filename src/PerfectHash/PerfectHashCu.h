@@ -731,6 +731,7 @@ typedef struct _PH_CU_RUNTIME_CONTEXT {
     PPH_CU_LAUNCH_BATCH LaunchShardBatch;
     PPH_CU_RANK_SUBSET RankSubset;
     BOOLEAN RankedSubset;
+    BYTE Padding[7];
 
 } PH_CU_RUNTIME_CONTEXT, *PPH_CU_RUNTIME_CONTEXT;
 
