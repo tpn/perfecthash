@@ -52,6 +52,7 @@ set(Private_Header_Files
     "GraphImpl.h"
     "GraphImpl2.h"
     "GraphImpl3.h"
+    "GraphAvxHash.hpp"
     "GraphSolver.hpp"
     "GraphKeyDelta.h"
     "GraphTune.h"
@@ -218,7 +219,7 @@ set(Source_Files
     "Downsize64Sve2.c"
     "Graph.c"
     "GraphCoverage.cpp"
-    "GraphNeon.c"
+    "GraphNeon.cpp"
     "GraphImpl1.c"
     "GraphImpl2.c"
     "GraphImpl3.cpp"
@@ -278,7 +279,7 @@ set(Source_Files
 if((PERFECTHASH_IS_WINDOWS OR PERFECTHASH_IS_LINUX) AND PERFECTHASH_ARCH_X86_64)
     list(
         APPEND Source_Files
-        "GraphAvx.c"
+        "GraphAvx.cpp"
     )
 endif()
 
@@ -2890,7 +2891,11 @@ if(WIN32)
     list(APPEND LLVM_SOURCE_FILES "PerfectHashLLVM.def")
 endif()
 
+# GraphAvx.cpp selects AVX2 and AVX-512 per function.  Keep portable
+# builds free of file-wide ISA flags and preserve the C++ options below.
 set(PH_FREESTANDING_CPP_SOURCES
+    "GraphAvx.cpp"
+    "GraphNeon.cpp"
     "GraphCoverage.cpp"
     "GraphImpl3.cpp"
     "PilotMphf.cpp"
@@ -2905,19 +2910,6 @@ if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     # __cpp_rtti enabled, so pass -fno-rtti through the driver.
     set_property(SOURCE ${PH_FREESTANDING_CPP_SOURCES} PROPERTY COMPILE_OPTIONS
         /EHs-c- /clang:-fno-rtti /Zc:threadSafeInit-)
-endif()
-
-if(PERFECTHASH_IS_LINUX AND PERFECTHASH_ARCH_X86_64)
-    #
-    # Only AVX2 is enabled for the whole file; the AVX-512 routines enable
-    # their extensions per function (see PH_TARGET_AVX512 in GraphAvx.c), so
-    # the AVX2 routines stay runnable on processors without AVX-512.
-    #
-    set_source_files_properties(
-        "GraphAvx.c"
-        PROPERTIES
-        COMPILE_OPTIONS "-mavx2"
-    )
 endif()
 
 set(PERFECTHASH_HAS_ARM64_SVE2_BITPERM FALSE CACHE INTERNAL "SVE2 BitPerm kernel compiled" FORCE)

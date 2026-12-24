@@ -133,7 +133,7 @@
     <ClCompile Include="GraphCoverage.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="GraphNeon.c">
+    <ClCompile Include="GraphNeon.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Downsize64.c">
@@ -373,7 +373,7 @@
     <ClCompile Include="GraphImpl3.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="GraphAvx.c">
+    <ClCompile Include="GraphAvx.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Chm01FileWorkModuleDefFile.c">
@@ -685,6 +685,9 @@
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GraphImpl3.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphAvxHash.hpp">
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GraphSolver.hpp">

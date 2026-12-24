@@ -1122,9 +1122,9 @@ RunFullMatrixAndCollisionLanes(
         }
 
         //
-        // Forced self-loop collision tests across all 16 lanes of block 0
-        // (0..15), all 16 lanes of block 1 (16..31), the 4-key NEON cleanup
-        // block (32..35), and the scalar tail (36..38).
+        // Force a self-loop in each lane of three blocks (0..47), the
+        // four-key cleanup (48..51), and the scalar tail (52..54).  The
+        // shift-16 narrow kernel checks a leading block and a pair of blocks.
         //
 
         TestTable.State.UsingBipartite = FALSE;
@@ -1144,7 +1144,7 @@ RunFullMatrixAndCollisionLanes(
                  ShiftIndex < ARRAYSIZE(CollisionShifts);
                  ShiftIndex++) {
                 ULONG_BYTES Seed3;
-                KEY WorkingKeys[39];
+                KEY WorkingKeys[55];
                 ULONG FillIndex;
                 ULONG Candidate;
                 ULONG TargetLane;
@@ -1160,7 +1160,7 @@ RunFullMatrixAndCollisionLanes(
                 TestGraph.Seed3 = Seed3.AsULong;
 
                 //
-                // Construct 39 guaranteed collision-free keys for this exact
+                // Construct 55 guaranteed collision-free keys for this exact
                 // (HashId, Bits, Seed3) configuration first.
                 //
 
@@ -1194,7 +1194,7 @@ RunFullMatrixAndCollisionLanes(
                                                   sizeof(Scalar));
                 if (ScalarResult != S_OK) {
                     fprintf(stderr,
-                            "Unexpected collision in baseline 39-key set\n");
+                            "Unexpected collision in baseline 55-key set\n");
                     return FALSE;
                 }
 
