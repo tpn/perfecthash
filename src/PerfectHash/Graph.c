@@ -2831,8 +2831,8 @@ Return Value:
 
     Graph->EdgeMask = Table->IndexMask;
     Graph->VertexMask = Table->HashMask;
-    Graph->EdgeModulus = Table->IndexModulus;
-    Graph->VertexModulus = Table->HashModulus;
+    Graph->EdgeCount = Table->NumberOfEdges;
+    Graph->Bank1Vertices = Table->Bank1Elements;
     Graph->MaskFunctionId = Info->Context->MaskFunctionId;
 
     Graph->Flags.Paranoid = IsParanoid(Table);

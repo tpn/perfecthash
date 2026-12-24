@@ -450,7 +450,6 @@ RunLegacyNineKeyRegression(
     Count = ARRAYSIZE(Keys);
     TestTable.State.UsingBipartite = FALSE;
     TestTable.State.UsingFastRange = FALSE;
-    TestTable.HashModulus = 0;
 
     TestGraph.Seed1 = 0xE7DD8DA3u;
     TestGraph.Seed2 = 0xA1BE901Bu;
@@ -465,6 +464,7 @@ RunLegacyNineKeyRegression(
         for (Bits = 16; Bits <= 32; Bits += 16) {
             TestGraph.Flags.UsingAssigned16 = (Bits == 16);
             TestTable.HashMask = (Bits == 16 ? 0xFFFFu : 0x1FFFFu);
+            TestTable.Bank1Elements = TestTable.HashMask + 1u;
             TestGraph.Seed3 = (Bits == 16 ? 0x000D1F10u : 0x000D1F0Fu);
             if (TestTable.HashFunctionId ==
                 PerfectHashHashMultiplyShiftRFunctionId) {
@@ -544,8 +544,8 @@ InitializeArenaGraph(
     Graph->Flags.UsingAssigned16 = Assigned16;
     TestTable.State.UsingBipartite = TRUE;
     TestTable.State.UsingFastRange = TRUE;
-    TestTable.HashMask = Assigned16 ? 32576u : 137648u;
-    TestTable.HashModulus = TestTable.HashMask;
+    TestTable.Bank2Elements = Assigned16 ? 32576u : 137648u;
+    TestTable.Bank1Elements = TestTable.Bank2Elements;
     TestTable.HashFunctionId = PerfectHashHashMulshrolate4RXFunctionId;
     Graph->NumberOfSeeds =
         HashRoutineNumberOfSeeds[TestTable.HashFunctionId];
@@ -834,7 +834,6 @@ RunMaskedCollisions(
     TestGraph.Flags.UsingAssigned16 = TRUE;
     TestTable.State.UsingBipartite = FALSE;
     TestTable.State.UsingFastRange = FALSE;
-    TestTable.HashModulus = 0;
     TestTable.HashFunctionId = PerfectHashHashMultiplyShiftRFunctionId;
     TestGraph.NumberOfSeeds =
         HashRoutineNumberOfSeeds[TestTable.HashFunctionId];
@@ -846,6 +845,7 @@ RunMaskedCollisions(
         TestGraph.Seed3Bytes.Byte1 = Shift;
         TestGraph.Seed3Bytes.Byte2 = Shift;
         TestTable.HashMask = (Shift == 16u) ? 0x7FFFu : 0x3FFFu;
+        TestTable.Bank1Elements = TestTable.HashMask + 1u;
         Result = RunScalarReference(&TestGraph, ARRAYSIZE(Keys), Keys,
                                     Scalar, sizeof(Scalar));
         if (Result != PH_E_GRAPH_VERTEX_COLLISION_FAILURE ||
@@ -901,8 +901,8 @@ RunMsrxFastRangeBoundaries(
     TestGraph.Seed3 = 0;
 
     for (Index = 0; Index < ARRAYSIZE(Ranges); Index++) {
-        TestTable.HashMask = Ranges[Index];
-        TestTable.HashModulus = Ranges[Index];
+        TestTable.Bank2Elements = Ranges[Index];
+        TestTable.Bank1Elements = Ranges[Index];
         for (Parity = 0; Parity < 4; Parity++) {
             TestGraph.Seed1 = 1u + (Parity & 1u);
             TestGraph.Seed2 = 0xFFFFFFFFu - (Parity >> 1);
@@ -988,15 +988,16 @@ RunFullMatrixAndCollisionLanes(
                 TestGraph.Flags.UsingAssigned16 = (Bits == 16);
 
                 if (LayoutIndex >= 2) {
-                    TestTable.HashMask = (Bits == 16 ? 32576u : 105008u);
+                    TestTable.Bank2Elements = (Bits == 16 ? 32576u : 105008u);
                     TestTable.Bank1Elements = LayoutIndex == 3 ?
-                        (Bits == 16 ? 12320u : 46096u) : TestTable.HashMask;
+                        (Bits == 16 ? 12320u : 46096u) :
+                        TestTable.Bank2Elements;
                 } else if (LayoutIndex == 1) {
                     TestTable.HashMask = (Bits == 16 ? 0x7FFFu : 0x1FFFFu);
-                    TestTable.HashModulus = (Bits == 16 ? 0x8000u : 0x20000u);
+                    TestTable.Bank1Elements = TestTable.HashMask + 1u;
                 } else {
                     TestTable.HashMask = (Bits == 16 ? 0xFFFFu : 0x3FFFFu);
-                    TestTable.HashModulus = 0;
+                    TestTable.Bank1Elements = TestTable.HashMask + 1u;
                 }
 
                 for (ShiftIndex = 0;
@@ -1035,6 +1036,7 @@ RunFullMatrixAndCollisionLanes(
                             TestTable.HashMask = ((RotIndex & 1u) != 0u)
                                 ? 0x7FFFu
                                 : 0xFFFFu;
+                            TestTable.Bank1Elements = TestTable.HashMask + 1u;
                         }
 
                         for (CountIndex = 0;
@@ -1127,13 +1129,13 @@ RunFullMatrixAndCollisionLanes(
 
         TestTable.State.UsingBipartite = FALSE;
         TestTable.State.UsingFastRange = FALSE;
-        TestTable.HashModulus = 0;
 
         for (Bits = FirstWidth; Bits <= 32; Bits += 16) {
             SIZE_T PairSize;
 
             TestGraph.Flags.UsingAssigned16 = (Bits == 16);
             TestTable.HashMask = (Bits == 16 ? 0xFFFFu : 0x3FFFFu);
+            TestTable.Bank1Elements = TestTable.HashMask + 1u;
             PairSize = (Bits == 16
                 ? sizeof(VERTEX16_PAIR)
                 : sizeof(VERTEX_PAIR));

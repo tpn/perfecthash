@@ -1712,8 +1712,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
 
     //
     // Cache the masks and dimensions used during solving.  FastRange
-    // stores the two bank sizes in the vertex slots.  AssignedModulus
-    // holds the edge count.  FastRange assignment wraps at the assigned
+    // stores the two bank sizes in the vertex slots.  EdgeCount caches
+    // Table->NumberOfEdges.  FastRange assignment wraps at the assigned
     // element width independently of the number of edges.
     //
 
@@ -1722,14 +1722,8 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _GRAPH {
         ULONG VertexMask;
         ULONG Bank2Vertices;
     };
-    union {
-        ULONG EdgeModulus;
-        ULONG AssignedModulus;
-    };
-    union {
-        ULONG VertexModulus;
-        ULONG Bank1Vertices;
-    };
+    ULONG EdgeCount;
+    ULONG Bank1Vertices;
 
     PERFECT_HASH_MASK_FUNCTION_ID MaskFunctionId;
 
@@ -2325,7 +2319,7 @@ typedef GRAPH *PGRAPH;
 
 C_ASSERT(FIELD_OFFSET(GRAPH, Bank2Vertices) ==
          FIELD_OFFSET(GRAPH, EdgeMask) + sizeof(ULONG));
-C_ASSERT(FIELD_OFFSET(GRAPH, AssignedModulus) ==
+C_ASSERT(FIELD_OFFSET(GRAPH, EdgeCount) ==
          FIELD_OFFSET(GRAPH, EdgeMask) + 2 * sizeof(ULONG));
 C_ASSERT(FIELD_OFFSET(GRAPH, Bank1Vertices) ==
          FIELD_OFFSET(GRAPH, EdgeMask) + 3 * sizeof(ULONG));

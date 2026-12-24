@@ -96,6 +96,9 @@
   The message ID for
   `PH_E_INITIAL_RESIZES_NOT_SUPPORTED_FOR_MODULUS_MASKING` remains
   reserved, but creation no longer returns this error.
+- The installed and generated copies of `CompiledPerfectHashMacroGlue.h`
+  no longer define the unused hash and index modulus macros. Generated
+  tables still expose both masks and the FastRange bank sizes.
 - Loading an And table with inconsistent mask dimensions now returns
   `PH_E_INVARIANT_CHECK_FAILED`. A seed count that disagrees with the
   hash function returns `PH_E_INVALID_NUMBER_OF_SEEDS`.

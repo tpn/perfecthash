@@ -149,11 +149,12 @@ CheckHashPairs(
     Table.HashFunctionId = HashId;
     Table.State.UsingBipartite = Bipartite;
     Table.State.UsingFastRange = FastRange;
-    Table.HashMask = Bipartite ? 511 : 1023;
-    Table.HashModulus = Bipartite ? 512 : 1024;
     if (FastRange) {
         Table.Bank1Elements = 320;
         Table.Bank2Elements = 704;
+    } else {
+        Table.Bank1Elements = Bipartite ? 512 : 1024;
+        Table.HashMask = Table.Bank1Elements - 1;
     }
     Graph.Seed1 = 0x9e3779b1u;
     Graph.Seed2 = 0x85ebca77u;

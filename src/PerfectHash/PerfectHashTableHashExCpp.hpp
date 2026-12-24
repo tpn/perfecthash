@@ -124,7 +124,7 @@ GraphCuHashKey(
             B >>= Shift1;
         }
         if constexpr (Layout == PhCuGraphLayout::BipartitePow2) {
-            B += Graph->VertexModulus;
+            B += Graph->Bank1Vertices;
         }
     }
 

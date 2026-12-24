@@ -89,7 +89,7 @@ IsValidAndTableLayout(
     if (Info->Flags.UsingAsymmetricBipartite || Info->Flags.UsingCacheSkew ||
         !IsPowerOfTwo(Vertices) ||
         (Info->Flags.UsingAssigned16 && Vertices > 65536u) ||
-        Info->HashModulus != HashRange ||
+        Info->Bank1Elements != HashRange ||
         Info->HashMask != HashRange - 1u ||
         !IsPowerOfTwo(Edges) ||
         Info->IndexMask != Edges - 1u) {
