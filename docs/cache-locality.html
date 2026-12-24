@@ -481,7 +481,10 @@ window.Quarto = {
   <ul class="collapse">
   <li><a href="#endpoint-true-cpu-locality-objectives-chm01" id="toc-endpoint-true-cpu-locality-objectives-chm01" class="nav-link" data-scroll-target="#endpoint-true-cpu-locality-objectives-chm01">Endpoint-true CPU locality objectives (<code>Chm01</code>)</a></li>
   <li><a href="#timing-finalists-on-the-target-cpu" id="toc-timing-finalists-on-the-target-cpu" class="nav-link" data-scroll-target="#timing-finalists-on-the-target-cpu">Timing finalists on the target CPU</a></li>
-  <li><a href="#gpu-sector-and-bulk-create-objectives" id="toc-gpu-sector-and-bulk-create-objectives" class="nav-link" data-scroll-target="#gpu-sector-and-bulk-create-objectives">GPU sector and bulk-create objectives</a></li>
+  <li><a href="#gpu-sector-and-bulk-create-objectives" id="toc-gpu-sector-and-bulk-create-objectives" class="nav-link" data-scroll-target="#gpu-sector-and-bulk-create-objectives">GPU sector and bulk-create objectives</a>
+  <ul class="collapse">
+  <li><a href="#breaking-sector-ties-with-64-byte-lines" id="toc-breaking-sector-ties-with-64-byte-lines" class="nav-link" data-scroll-target="#breaking-sector-ties-with-64-byte-lines">Breaking sector ties with 64-byte lines</a></li>
+  </ul></li>
   <li><a href="#example-commands" id="toc-example-commands" class="nav-link" data-scroll-target="#example-commands">Example commands</a></li>
   </ul></li>
   </ul>
@@ -603,6 +606,12 @@ Table&nbsp;1: Endpoint-true CPU cache-locality objectives.
 <li><strong>Known hot key subset (<code>--KeysSubset</code>)</strong>: When a small profiled subset of keys dominates traffic, supply <code>--KeysSubset=k1,k2,...</code> (ascending integers) with <code>LowestNumberOfCacheLinesUsedByKeysSubset</code> or <code>LowestNumberOfGpuSectorsUsedByKeysSubset</code> (<code>PerfectHashCreate</code> only).</li>
 <li><strong>Bulk creation across varying table sizes (<code>PerfectHashBulkCreate</code>)</strong>: Raw line counts and sum-of-squares scores depend on <span class="math inline">\(N\)</span>. Use normalized rank (<code>--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5</code>) together with <code>--MaxNumberOfEqualBestGraphs=10</code> so every table across a heterogeneous directory stops once tightly packed.</li>
 </ul>
+<section id="breaking-sector-ties-with-64-byte-lines" class="level3">
+<h3 class="anchored" data-anchor-id="breaking-sector-ties-with-64-byte-lines">Breaking sector ties with 64-byte lines</h3>
+<p>Use <code>--FindBestGraph --BestCoverageType=LowestGpuSectorsThenCacheLines</code> with <code>--KeysSubset</code> to minimize distinct 32-byte sectors across both endpoint reads. Ties favor fewer distinct 64-byte lines. An exact tie keeps the incumbent. The reported predicate value is the sector count. The existing sector-only predicate still ignores the line count.</p>
+<p>An ordered single-worker Chm02 search can rank the entire budget before peeling graphs. This path uses Philox, classic <code>MultiplyShiftRX</code>, 32-bit assignments (<code>--DoNotTryUseHash16Impl</code>), 31,016 keys, <code>--TableElements=131072</code>, the first 512 keys as the subset and <code>--FixedAttempts</code> from 2,048 through 8,192. It tests successive groups in score order, breaking exact ties by original attempt, until it finds a feasible graph or exhausts the budget.</p>
+<p>On this path <code>Attempts</code> counts scored draws. Only the winner goes through assignment and registration, so solution counts and progress records omit other feasible draws. The CSV fields <code>SolutionsFoundRatio</code> and <code>PredictedAttempts</code> are zero because the fraction of feasible draws is unknown. Other configurations use the conventional search and compare solved graphs under the same rule.</p>
+</section>
 </section>
 <section id="example-commands" class="level2">
 <h2 class="anchored" data-anchor-id="example-commands">Example commands</h2>
