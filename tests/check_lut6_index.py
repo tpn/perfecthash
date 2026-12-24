@@ -102,6 +102,12 @@ def check_rejections(binary):
                 elif path.exists():
                     raise AssertionError(f"left partial {output}")
 
+    with tempfile.TemporaryDirectory() as work:
+        missing = subprocess.run([binary, KNOWN, *FILES], cwd=work,
+                                 capture_output=True, timeout=30)
+        if missing.returncode != 1 or b"input.keys" not in missing.stderr:
+            raise AssertionError("expected a diagnostic naming the missing file")
+
     valid = pack([0x80000000, 0])
     reject(valid)
     for options in (["--unknown"], ["--seed"], ["--seed", "1x"],
@@ -147,8 +153,11 @@ def check_case(args, keys, *options):
         (root / FILES[0]).write_bytes(pack(keys))
         subprocess.run([args.binary, KNOWN, *options, *FILES],
                        cwd=root, check=True, timeout=60)
-        if TOP not in (root / FILES[1]).read_text(encoding="ascii"):
+        source = (root / FILES[1]).read_text(encoding="ascii")
+        if TOP not in source:
             raise AssertionError("missing LUT6 top module")
+        if len(keys) == 512 and "MUXF7 " not in source:
+            raise AssertionError("search fixture did not exercise hard muxes")
         lines = (root / FILES[2]).read_text(encoding="ascii").splitlines()
         if not all(line.isdecimal() for line in lines):
             raise AssertionError("expected one decimal slot per line")
@@ -181,7 +190,21 @@ def main():
     # The larger case exercises the prefix mux tree. Keep fallback small.
     keys = [0xffffffff, 0, 0x80000000]
     keys.extend(random.Random(220).sample(range(1, 0x80000000), 509))
-    check_case(args, keys)
+    normal = check_case(args, keys)
+    if not (args.verilator or args.yosys):
+        if check_case(args, keys, "--seed", "220") != normal:
+            raise AssertionError("default seed did not reproduce the slot map")
+        if check_case(args, keys, "--seed", "221") == normal:
+            raise AssertionError("search ignored the seed")
+
+        # After four wire splits, each six-bit projection puts more
+        # than half of each one-hot group in the same cell.
+        rows = [0] + [1 << bit for bit in range(15)]
+        skewed = [(row << 4) | group for group in range(16) for row in rows]
+        check_case(args, skewed)
+        # Exercise the wider search schedule above 1024 members.
+        check_case(args, random.Random(220).sample(range(1 << 30), 2048))
+
     fallback = keys[:64]
     mapping = check_case(args, fallback, "--fallback-only", "--seed", "221")
     if not (args.verilator or args.yosys):

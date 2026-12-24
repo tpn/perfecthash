@@ -186,7 +186,8 @@ synchronous active-high `reset` on a rising `clk` edge before the first
 request. A reset clears pending validity and discards the current input.
 With reset low, present a 32-bit `key_in` with `valid_in` high at edge
 *k*. Sample the 32-bit zero-extended `index_out` after edge *k+1* when
-`valid_out` is high. Consecutive requests are accepted every clock.
+`valid_out` is high. A downstream register captures that result at
+edge *k+2*. Consecutive requests are accepted every clock.
 A low `valid_in` inserts a bubble. Ignore the index while output validity
 is low. No tag, payload storage or backpressure interface is included.
 
@@ -203,5 +204,6 @@ Count LUT1 through LUT6 separately from dedicated muxes and registers.
 The circuit trades offline construction time and combinational depth for
 a single register interval without block RAM. Clock frequency and fit
 depend on placement and routing. The CLI test checks input errors and
-permutation order. With Verilator 5.020+ and Yosys available at configure
-time, `ctest -R lut6` also checks cycle behavior and mapped resources.
+permutation order. At configure time, Verilator 5.020+ enables cycle
+checks and Yosys enables mapped resource checks. Run the available
+checks with `ctest -R lut6`.

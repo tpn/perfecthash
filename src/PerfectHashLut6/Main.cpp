@@ -15,6 +15,12 @@
 #include <stdexcept>
 #include <string>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#endif
+
 #include "Index.h"
 
 static
@@ -28,6 +34,9 @@ ReadKeys(
     std::vector<uint32_t> Keys;
     std::vector<uint32_t> Sorted;
 
+    if (!Input || Bytes < 0) {
+        throw std::runtime_error(std::string("cannot open or size ") + Path);
+    }
     if (Bytes < 8 || Bytes > 8192 * 4 || (Bytes & (Bytes - 1))) {
         throw std::runtime_error("expected a power of two, 2..8192 uint32 keys");
     }
@@ -142,9 +151,27 @@ WriteNewFile(
     _In_ const std::string &Data
     )
 {
-    FILE *File = std::fopen(Path, "wbx");
+    FILE *File;
     size_t Written;
+#ifdef _WIN32
+    int Descriptor;
 
+    //
+    // Older Windows runtimes do not honor the exclusive fopen mode.
+    //
+    Descriptor = _open(Path, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY,
+                       _S_IREAD | _S_IWRITE);
+    if (Descriptor < 0) {
+        throw std::runtime_error(std::string("cannot create ") + Path);
+    }
+    File = _fdopen(Descriptor, "wb");
+    if (!File) {
+        _close(Descriptor);
+        std::remove(Path);
+    }
+#else
+    File = std::fopen(Path, "wbx");
+#endif
     if (!File) {
         throw std::runtime_error(std::string("cannot create ") + Path);
     }

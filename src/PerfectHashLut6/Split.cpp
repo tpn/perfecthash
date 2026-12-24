@@ -233,7 +233,14 @@ Anchor(
 
         std::shuffle(Candidates, Candidates + Available, Random);
         for (Index = 0; Index < N; ++Index) {
-            ++Count[Project(Keys[Index], 6, Candidates)][Index / Size];
+            uint32_t CellIndex = Project(Keys[Index], 6, Candidates);
+
+            if (++Count[CellIndex][Index / Size] > Size / 2) {
+                break;
+            }
+        }
+        if (Index != N) {
+            continue;
         }
 
         //
@@ -345,12 +352,21 @@ SplitSlice(
 
     for (Group = 0; Group < Groups; ++Group) {
         uint32_t Target = (Size / 2) & 1;
+        uint32_t Occupancy[64] = {};
         uint64_t Row;
 
         for (Index = 0; Index < Size; ++Index) {
-            const uint64_t Cell = uint64_t(1) << *Addresses++;
+            const uint32_t Address = *Addresses++;
+            const uint64_t Cell = uint64_t(1) << Address;
             uint32_t Bit = 0;
 
+            //
+            // All keys in one cell receive the same output. Neither half
+            // can accommodate a cell larger than the target group size.
+            //
+            if (++Occupancy[Address] > Size / 2) {
+                return false;
+            }
             while (Plane[Group][Bit] & Cell) {
                 Plane[Group][Bit++] ^= Cell;
             }
