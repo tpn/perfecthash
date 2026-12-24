@@ -24,7 +24,7 @@ Abstract:
 #include <string>
 #include <vector>
 
-#include "PilotMphf.h"
+#include "../PerfectHash/PilotMphf.h"
 #include "R11.h"
 #include "R11Source.h"
 

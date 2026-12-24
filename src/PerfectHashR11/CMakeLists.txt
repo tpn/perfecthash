@@ -9,7 +9,7 @@ configure_file(R11Source.h.in R11Source.h @ONLY)
 find_package(Threads REQUIRED)
 add_executable(PerfectHashR11 Main.cpp ../PerfectHash/PilotMphf.cpp)
 target_include_directories(PerfectHashR11 PRIVATE
-    "${PERFECTHASH_ROOT_DIR}/include" ../PerfectHash ../PerfectHashCuda
+    "${PERFECTHASH_ROOT_DIR}/include" ../PerfectHashCuda
     "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(PerfectHashR11 PRIVATE PERFECT_HASH_CMAKE PH_R11_EXPORT)
 target_link_libraries(PerfectHashR11 PRIVATE Threads::Threads)
