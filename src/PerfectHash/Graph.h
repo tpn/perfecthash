@@ -1176,8 +1176,8 @@ DEFINE_UNUSED_STATE(GRAPH);
 
 
 //
-// Default version of the graph implementation used (i.e. GraphImp11.c vs
-// GraphImpl2.c vs GraphImpl3.c).
+// Default version of the graph implementation used (i.e. GraphImpl1.c vs
+// GraphImpl2.c vs GraphImpl3.cpp).
 //
 
 #define DEFAULT_GRAPH_IMPL_VERSION 3
@@ -2476,6 +2476,71 @@ typedef GRAPH_CALCULATE_MEMORY_COVERAGE_CACHE_LINE_COUNTS
 // Private non-vtbl methods.
 //
 
+FORCEINLINE
+BOOLEAN
+GraphUsePackedVertices3(
+    _In_ PGRAPH Graph,
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    return (Table->AlgorithmId == PerfectHashChm01AlgorithmId &&
+            !IsUsingAssigned16(Graph) &&
+            Graph->NumberOfKeys < (1u << 24));
+}
+
+HRESULT
+GraphRegisterSolvedCore(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraphPointer,
+    _In_ BOOLEAN Deferred
+    );
+
+HRESULT
+GraphRegisterSolved16Core(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH *NewGraphPointer,
+    _In_ BOOLEAN Deferred
+    );
+
+BOOLEAN
+GraphScoreEndpointCandidate(
+    _Inout_ PGRAPH Graph,
+    _In_ PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type
+    );
+
+HRESULT
+GraphCaptureSolvedTime(
+    _Inout_ PGRAPH Graph
+    );
+
+VOID
+GraphCalculateSolvedCoverage(
+    _Inout_ PGRAPH Graph
+    );
+
+LONGLONG
+GraphCountSolution(
+    _In_ PGRAPH Graph
+    );
+
+_Success_(return != FALSE)
+BOOLEAN
+GraphReadBestValue(
+    _In_ PGRAPH Graph,
+    _Out_ PLONGLONG Bits
+    );
+
+BOOLEAN
+GraphIsStrictlyWorse(
+    _In_ PGRAPH Graph
+    );
+
+BOOLEAN
+GraphCheckShortlist(
+    _In_ PGRAPH Graph,
+    _In_ BOOLEAN Publish
+    );
+
 extern GRAPH_INITIALIZE GraphInitialize;
 extern GRAPH_RUNDOWN GraphRundown;
 extern GRAPH_APPLY_USER_SEEDS GraphApplyUserSeeds;
@@ -2536,6 +2601,7 @@ GraphDrainNeonCaches(
 extern GRAPH_SET_INFO GraphSetInfo;
 extern GRAPH_ENTER_SOLVING_LOOP GraphEnterSolvingLoop;
 extern GRAPH_VERIFY GraphVerify;
+extern GRAPH_VERIFY GraphVerify16;
 extern GRAPH_LOAD_INFO GraphLoadInfo;
 extern GRAPH_RESET GraphReset;
 extern GRAPH_LOAD_NEW_SEEDS GraphLoadNewSeeds;
@@ -2553,6 +2619,13 @@ extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE_FOR_KEYS_SUBSET
     GraphCalculateAssignedMemoryCoverageForKeysSubset;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved;
 extern GRAPH_REGISTER_SOLVED GraphRegisterSolved16;
+extern GRAPH_REGISTER_SOLVED GraphRegisterSolvedNoBestCoverage;
+extern GRAPH_REGISTER_SOLVED GraphRegisterSolved16NoBestCoverage;
+#ifdef PH_HAS_ARM64_NEON
+extern GRAPH_CALCULATE_ASSIGNED_MEMORY_COVERAGE
+    GraphCalculateAssignedMemoryCoverage_NEON;
+#endif
+
 HRESULT
 GraphTuneBestGraph(
     _Inout_ PGRAPH *WinnerPointer,

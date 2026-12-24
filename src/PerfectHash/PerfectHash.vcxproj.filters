@@ -130,6 +130,9 @@
     <ClCompile Include="Graph.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="GraphCoverage.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="GraphNeon.c">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -364,7 +367,7 @@
     <ClCompile Include="_dtoa.c">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="GraphImpl3.c">
+    <ClCompile Include="GraphImpl3.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="GraphAvx.c">
@@ -679,6 +682,9 @@
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GraphImpl3.h">
+      <Filter>Private Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphSolver.hpp">
       <Filter>Private Header Files</Filter>
     </ClInclude>
     <ClInclude Include="GraphKeyDelta.h">

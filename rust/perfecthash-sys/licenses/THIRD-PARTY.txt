@@ -8,7 +8,7 @@ The license text is in licenses/Apache-2.0.txt.
 NetBSD nbperf
 -------------
 vendor/src/PerfectHash/GraphImpl2.c
-vendor/src/PerfectHash/GraphImpl3.c
+vendor/src/PerfectHash/GraphImpl3.cpp
 
 Copyright (c) 2009 The NetBSD Foundation, Inc.
 All rights reserved.
