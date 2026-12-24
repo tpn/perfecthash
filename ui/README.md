@@ -68,7 +68,10 @@ It does not grant access to the local runner.
 3. Choose classic, bipartite or FastRange sizing. Leave **Table elements**
    blank to let the CLI choose a fixed vertex count or supply
    `--TableElements=<V>` via that field. For dense FastRange graphs try
-   `XorShiftMultiplyRX` (the UI default) or `MultiplyXorShiftMultiplyRX`.
+   `XorShiftMultiplyRX` or `MultiplyXorShiftMultiplyRX`. Automatic selects
+   `XorShiftMultiplyRX` for 32-bit keys and narrower inputs. It selects
+   `MultiplyShiftRX` for 64-bit, inferred or automatic text widths to
+   support native 64-bit Chm01 output.
    **Max solve attempts** defaults to `--MaxSolveAttempts=128` and stops
    early on success. Clear it to use the CLI default. Choosing highest
    hardware locality switches to `--FindBestGraph` with `--FixedAttempts=128`

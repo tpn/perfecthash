@@ -24,7 +24,7 @@ export const defaults = {
   shell: "",
   executable: "",
   algorithm: "Chm01",
-  hash: "XorShiftMultiplyRX",
+  hash: "",
   graph: "",
   width: "auto",
   concurrency: "8",
@@ -66,6 +66,8 @@ export function createCommand(form) {
   );
   const text = bulk ? extra?.includes("--TextKeys") : /\.txt$/i.test(form.keys);
   const width = text && form.width === "infer" ? "auto" : form.width;
+  const mayUseNative64 = width === "64" || width === "infer" || (text && width === "auto");
+  const defaultHash = mayUseNative64 ? "MultiplyShiftRX" : "XorShiftMultiplyRX";
   const canSkipVerification = !text && (width === "auto" || width === "32");
   // The POSIX parser searches for a separator after the first character.
   const pathArg = (value, placeholder, directory) => {
@@ -82,7 +84,7 @@ export function createCommand(form) {
     pathArg(form.keys, bulk ? "<keys-directory>" : "<keys-path>", bulk),
     pathArg(form.output, "<output-dir>", true),
     form.algorithm,
-    form.hash,
+    form.hash || defaultHash,
     "And",
     form.concurrency || "<max-concurrency>"
   ];
@@ -112,6 +114,11 @@ export function createCommand(form) {
   if (windows && !form.artifacts && form.compile) args.push("--Compile");
   if (extra) args.push(...extra);
 
+  // A valid FastRange count must exceed the number of keys. At most
+  // 65536 vertices therefore implies 16-bit assignments by default.
+  const elements = Number(form.tableElements);
+  const force32 = extra?.some((arg) => /^--(?:DoNotTryUseHash16Impl|GraphImpl=[12])$/i.test(arg));
+  const alignment = elements <= 65536 && !force32 ? 64 : 32;
   let error = "";
   if (!form.keys.trim() || !form.output.trim()) {
     error = "Enter a keys path and an output directory.";
@@ -128,17 +135,17 @@ export function createCommand(form) {
     error = "Enter a whole number from 1 to 4294967295 for Max solve attempts or leave it blank.";
   } else if (form.tableElements && !uint(form.tableElements, 1)) {
     error = "Enter a whole number from 1 to 4294967295 for Table elements or leave it blank.";
-  } else if (form.tableElements && form.graph === "--UseFastRange" && Number(form.tableElements) % 32) {
-    error = "FastRange requires a multiple of 32 elements (64 for 16-bit assignments).";
+  } else if (form.tableElements && form.graph === "--UseFastRange" && elements % alignment) {
+    error = `FastRange requires a multiple of ${alignment} elements for this configuration.`;
   } else if (form.tableElements && form.graph !== "--UseFastRange" &&
-      (Number(form.tableElements) < 16 || !Number.isInteger(Math.log2(Number(form.tableElements))))) {
+      (elements < 16 || !Number.isInteger(Math.log2(elements)))) {
     error = "Enter a power of two of at least 16 for Table elements.";
   } else if (!extra) {
     error = "Close the quote in extra arguments.";
   }
 
   return {
-    text, width, canSkipVerification,
+    text, width, canSkipVerification, defaultHash,
     executable, defaultExe, args, preview: formatCommand(executable, args, windows, 2),
     error, missingCli: online && !form.executable.trim()
   };

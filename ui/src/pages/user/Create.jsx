@@ -184,6 +184,7 @@ export default function UserCreate() {
             <label>
               Hash function
               <select {...field("hash")}>
+                <option value="">Automatic · {command.defaultHash}</option>
                 {hashOptions.map((hash) => <option key={hash}>{hash}</option>)}
               </select>
             </label>
@@ -237,6 +238,11 @@ export default function UserCreate() {
               ? "FastRange needs more elements than keys, in multiples of 64 for 16-bit assignments or 32 for 32-bit assignments. Try XorShiftMultiplyRX or MultiplyXorShiftMultiplyRX for dense graphs."
               : "Choose a power of two at least twice the key count and at least 16."}
           </p>
+          {bulk && form.tableElements && (
+            <p className="flag-hint">
+              One count applies to every file. Check the largest key set and the alignment for each file.
+            </p>
+          )}
           {gpu && (
             <p className="flag-hint">
               Requires a CUDA build and device. Any remaining workers solve on

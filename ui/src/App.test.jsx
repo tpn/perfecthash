@@ -96,6 +96,16 @@ describe("PerfectHash UI", () => {
       .toContain("'--Example=1.2'");
   });
 
+  it("defaults to a native 64-bit hash when inputs may need it and honors explicit choices", () => {
+    const form = { ...defaults, keys: "sample.keys" };
+    expect(createCommand(form).args[3]).toBe("XorShiftMultiplyRX");
+    for (const input of [{ width: "64" }, { width: "infer" }, { keys: "keys.txt" },
+                         { mode: "bulk", extra: "--TextKeys" }]) {
+      expect(createCommand({ ...form, ...input }).args[3]).toBe("MultiplyShiftRX");
+      expect(createCommand({ ...form, ...input, hash: "MultiplyShiftR" }).args[3]).toBe("MultiplyShiftR");
+    }
+  });
+
   it("keeps the first-solution limit separate from ranked attempts at fixed geometry", () => {
     const form = { ...defaults, keys: "sample.keys", tableElements: "65536" };
     expect(createCommand(form).args.slice(6)).toEqual(["--MaxSolveAttempts=128", "--TableElements=65536"]);
@@ -110,6 +120,10 @@ describe("PerfectHash UI", () => {
     const fast = { ...form, graph: "--UseFastRange", tableElements: "65152" };
     expect(createCommand(fast).error).toBe("");
     expect(createCommand({ ...fast, tableElements: "65151" }).error).toMatch(/multiple/);
+    const partialLine = { ...fast, tableElements: "65120" };
+    expect(createCommand(partialLine).error).toMatch(/multiple of 64/);
+    expect(createCommand({ ...partialLine, extra: "--DoNotTryUseHash16Impl" }).error).toBe("");
+    expect(createCommand({ ...fast, tableElements: "131104" }).error).toBe("");
   });
 
   it("routes to the create page by default", () => {
