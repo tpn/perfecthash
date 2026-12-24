@@ -92,7 +92,8 @@ else()
         PerfectHashOnlineCoreStatic
     )
     if(PERFECTHASH_BUILD_EXES)
-        list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashCreateExe PerfectHashBulkCreateExe)
+        list(APPEND PERFECTHASH_EXPORT_TARGETS
+            PerfectHashCreateExe PerfectHashBulkCreateExe PerfectHashLut6)
     endif()
     if(TARGET PerfectHashLLVM)
         list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashLLVM)

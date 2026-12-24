@@ -1182,6 +1182,26 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             set(VERILATOR_EXECUTABLE "")
         endif()
     endif()
+    if(TARGET PerfectHashLut6 AND NOT CMAKE_CROSSCOMPILING)
+        set(_lut6_test ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_lut6_index.py
+            $<TARGET_FILE:PerfectHashLut6>)
+        add_test(NAME perfecthash.cli.lut6 COMMAND ${_lut6_test})
+        if(YOSYS_EXECUTABLE)
+            list(APPEND _lut6_test --yosys "${YOSYS_EXECUTABLE}")
+        endif()
+        if(VERILATOR_EXECUTABLE)
+            list(APPEND _lut6_test --verilator "${VERILATOR_EXECUTABLE}")
+        endif()
+        if(VERILATOR_EXECUTABLE OR YOSYS_EXECUTABLE)
+            add_test(NAME perfecthash.cli.codegen.systemverilog.lut6
+                COMMAND ${_lut6_test})
+        endif()
+        if(VERILATOR_EXECUTABLE AND VERILATOR_ROOT)
+            set_tests_properties(perfecthash.cli.codegen.systemverilog.lut6
+                PROPERTIES ENVIRONMENT "VERILATOR_ROOT=${VERILATOR_ROOT}")
+        endif()
+    endif()
     string(REPLACE ";" "|" _ph_test_emu "${CMAKE_CROSSCOMPILING_EMULATOR}")
     set(_ph_codegen_args
         "-DTEST_PYTHON=${Python3_EXECUTABLE}"

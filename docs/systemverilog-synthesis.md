@@ -124,3 +124,86 @@ checking and two without. With the same keys and hash, the 0.44 / 2.50
 FastRange module used banks of 4,416 and 25,024 elements. It sustained
 one result per clock with four cycles of latency when checked and three
 when unchecked. Only the checked modules can reject the misses.
+
+## One-cycle known-member index
+
+Use `PerfectHashLut6` when the input stream contains **only known keys**
+and the application can reorder its payloads. This separate offline tool
+produces a permutation of the slots `0..N-1`. It does no membership test.
+**An unknown key can silently select another key's payload.** If misses
+are possible, check membership separately or use the Chm01 module above
+with `CHECK_KEY=1`.
+
+Build the `PerfectHashLut6` CMake target with the full profile and
+`PERFECTHASH_BUILD_EXES=ON`. The executable needs no FPGA tools at
+generation time. In an empty directory with the executable on PATH,
+this example creates a fixture and permutes its payloads.
+
+```sh
+python3 - <<'PY'
+import random, struct, subprocess
+from pathlib import Path
+
+keys = random.Random(220).sample(range(1 << 32), 512)
+Path("sample.keys").write_bytes(struct.pack("<512I", *keys))
+subprocess.run(["PerfectHashLut6", "--known-members-only", "sample.keys",
+                "index.sv", "slots.txt"], check=True)
+slots = [int(line) for line in Path("slots.txt").read_text().splitlines()]
+assert sorted(slots) == list(range(len(keys)))
+payload = [f"value for {key}" for key in keys]
+ordered = [None] * len(keys)
+for row, slot in enumerate(slots):
+    ordered[slot] = payload[row]
+assert all(ordered[slot] == payload[row] for row, slot in enumerate(slots))
+PY
+```
+
+The input is a headerless array of distinct little-endian unsigned
+32-bit keys in any order. The count must be a power of two from 2 to
+8,192 inclusive. Both output paths must be new. Each decimal line in
+the slot file corresponds to one input row. Keep the two files together
+and rebuild the payload layout whenever the circuit changes.
+
+The generator first tries a balanced key bit, then bounded searches for
+LUT truth tables that halve every group sharing an output prefix. Later
+decisions can use earlier outputs as selectors. If the search fails,
+the generator compares against each group's median using LUTs. This
+guarantees progress for distinct keys but can produce much larger and
+deeper circuits. The tool verifies every split and the complete member
+permutation before writing the files. A generation error returns nonzero.
+
+Insert `--seed N` before the input path to change the search seed (decimal
+uint32, default 220). Results are repeatable with the same executable.
+Different standard libraries may shuffle candidates differently.
+`--fallback-only` skips the searches and uses balanced wires and median
+comparisons. It is useful for checking the fallback on small fixtures.
+
+### Connecting the generated module
+
+`PerfectHashLut6Index` uses Xilinx 7-series LUT6, MUXF7 and MUXF8
+primitives. Use the vendor primitive library for simulation. Assert
+synchronous active-high `reset` on a rising `clk` edge before the first
+request. A reset clears pending validity and discards the current input.
+With reset low, present a 32-bit `key_in` with `valid_in` high at edge
+*k*. Sample the 32-bit zero-extended `index_out` after edge *k+1* when
+`valid_out` is high. A downstream register captures that result at
+edge *k+2*. Consecutive requests are accepted every clock.
+A low `valid_in` inserts a bubble. Ignore the index while output validity
+is low. No tag, payload storage or backpressure interface is included.
+
+Run this on the emitted example to inspect mapped cells with Yosys.
+
+```sh
+yosys -p 'read_verilog -sv index.sv
+          synth_xilinx -family xc7 -flatten -noiopad -noclkbuf -top PerfectHashLut6Index
+          check -assert
+          stat'
+```
+
+Count LUT1 through LUT6 separately from dedicated muxes and registers.
+The circuit trades offline construction time and combinational depth for
+a single register interval without block RAM. Clock frequency and fit
+depend on placement and routing. The CLI test checks input errors and
+permutation order. At configure time, Verilator 5.020+ enables cycle
+checks and Yosys enables mapped resource checks. Run the available
+checks with `ctest -R lut6`.
