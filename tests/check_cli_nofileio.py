@@ -444,6 +444,25 @@ with tempfile.TemporaryDirectory() as tmp:
                 "PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED"):
             raise AssertionError(f"Unexpected retry count or result for {attempts}")
 
+    # Both targets require a first solution. All 512 keys map to
+    # the same edge with these pinned multipliers.
+    pinned = root / "NoFirstSolution.txt"
+    pinned.write_text("".join(f"{key}\n" for key in range(1, 513)))
+    for name, flags in (
+        ("solutions", ["--TargetNumberOfSolutions=2"]),
+        ("equal", ["--FindBestGraph", "--BestCoverageAttempts=2",
+                   "--BestCoverageType=HighestNumberOfEmptyCacheLines",
+                   "--MaxNumberOfEqualBestGraphs=1"]),
+    ):
+        output = root / f"no-first-{name}"
+        solve(create, pinned, output, "--NoFileIo", "--Seeds=1,1", *flags,
+              workers=4, hash_name="MultiplyShiftRX", expected_error=0x60040081)
+        report, = output.glob("*.csv")
+        with report.open(newline="") as stream:
+            row, = csv.DictReader(stream)
+        if (int(row["Attempts"]), int(row["FailedAttempts"])) != (4096, 4096):
+            raise AssertionError(f"Unexpected {name} budget: {row}")
+
     # A 33rd mandatory position leaves a full-width key buffer.
     # Never feed halves of those records to a 32-bit CHM solver.
     prefix = 0xfffffffe00000000

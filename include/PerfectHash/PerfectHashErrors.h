@@ -209,8 +209,8 @@ Abstract:
 // MessageText:
 //
 // The maximum number of solve attempts was reached. Try XorShiftMultiplyRX
-// or MultiplyXorShiftMultiplyRX, raise --MaxSolveAttempts, or increase GPU
-// concurrency for Chm02.
+// or MultiplyXorShiftMultiplyRX, or raise --MaxSolveAttempts. For Chm02,
+// increase GPU concurrency to process a larger budget faster.
 //
 #define PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED ((HRESULT)0x60040082L)
 
@@ -862,7 +862,10 @@ Abstract:
 //               projected to 32 bits if no original key is zero and the
 //               bitwise OR of the original keys has more than 32 bits set.
 //
-//         For those seed overrides, --FindBestGraph uses a separate
+//         Without a fixed or maximum attempt count, the 4,096-attempt
+//         limit also guards the first solution for --TargetNumberOfSolutions
+//         in those cases, and for --FindBestGraph with those seed overrides.
+//         After a solution, --FindBestGraph with those overrides uses a
 //         4,096-attempt safeguard unless --FixedAttempts, --MaxAttempts,
 //         --MaxNumberOfEqualBestGraphs or --MaxSolveTimeInSeconds is set.
 //
@@ -5398,8 +5401,9 @@ Abstract:
 // MessageText:
 //
 // The maximum number of solve attempts was reached. Try XorShiftMultiplyRX
-// or MultiplyXorShiftMultiplyRX, raise --MaxSolveAttempts, or increase GPU
-// concurrency for Chm02.
+// or MultiplyXorShiftMultiplyRX. Raise the limit with PhOnlineJitSetMaxSolveAttempts
+// or PhOnlineJitSetCudaSolveOptions. For Chm02, increase GPU concurrency to
+// process a larger budget faster.
 //
 #define PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED ((HRESULT)0xE0040082L)
 

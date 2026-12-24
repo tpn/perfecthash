@@ -1854,13 +1854,15 @@ PhPublishAttempt(
 }
 
 //
-// A pinned best-graph search may otherwise repeat a winner forever.
-// Explicit budgets take precedence.
+// Explicit statistical budgets cover the whole search. A constrained
+// best-graph search may also need a bound after a win, as it could
+// keep repeating the same solution. Otherwise the default attempt
+// limit only protects the search for the first solution.
 //
 
 FORCEINLINE
 ULONG
-PhChm01AttemptLimit(
+PhGraphAttemptLimit(
     _In_ PPERFECT_HASH_CONTEXT Context
     )
 {
@@ -1870,8 +1872,14 @@ PhChm01AttemptLimit(
     if (Context->FixedAttempts) {
         return Context->FixedAttempts;
     }
-    return (Context->MaxAttempts ?
-            Context->MaxAttempts : Context->BestGraphAttemptLimit);
+    if (Context->MaxAttempts) {
+        return Context->MaxAttempts;
+    }
+    if (Context->BestGraphAttemptLimit) {
+        return Context->BestGraphAttemptLimit;
+    }
+    return (PhLoadSolverCounter(&Context->FinishedCount) ?
+            0 : Context->MaxSolveAttempts);
 }
 
 //
@@ -1893,7 +1901,7 @@ PhTryReserveProjectedAttempt(
 
     *Expired = FALSE;
 
-    Limit = PhChm01AttemptLimit(Context);
+    Limit = PhGraphAttemptLimit(Context);
 
     //
     // The cursor orders admission with the stop or timer end. Closing
@@ -1938,21 +1946,30 @@ PhTryReserveProjectedAttempt(
     }
 
     //
-    // Standalone callers without a Chm01 generation use Attempts
-    // directly. They do not initialize a separate cursor.
+    // A CPU worker in a mixed Chm02 pool shares Attempts with CUDA
+    // workers. Use the same compare-exchange even under the lock, as
+    // a GPU worker can reserve without acquiring it.
     //
 
     EnterCriticalSection(&Context->SolveLimitCriticalSection);
-    Previous = PhLoadSolverCounter(&Context->Attempts);
-    if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
-        (Limit && Previous >= Limit)) {
-        Attempt = 0;
-    } else if (Context->SolveDeadlineMilliseconds &&
-               GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
-        *Expired = TRUE;
-        Attempt = 0;
-    } else {
-        Attempt = (ULONGLONG)InterlockedIncrement64(&Context->Attempts);
+    Attempt = 0;
+    for (;;) {
+        Previous = PhLoadSolverCounter(&Context->Attempts);
+        if (StopSolving(Context) || Context->SolveEndCounter.QuadPart ||
+            (Limit && Previous >= Limit)) {
+            break;
+        }
+        if (Context->SolveDeadlineMilliseconds &&
+            GetTickCount64() >= Context->SolveDeadlineMilliseconds) {
+            *Expired = TRUE;
+            break;
+        }
+        if (PhCompareExchangeAttempt(&Context->Attempts,
+                                     Previous + 1,
+                                     Previous) == Previous) {
+            Attempt = (ULONGLONG)Previous + 1;
+            break;
+        }
     }
     LeaveCriticalSection(&Context->SolveLimitCriticalSection);
     return Attempt;

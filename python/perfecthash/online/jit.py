@@ -697,7 +697,7 @@ def build_jit_table(
             or isinstance(max_solve_attempts, bool)
             or not 1 <= max_solve_attempts <= 0xFFFFFFFF
         ):
-            raise ValueError("max_solve_attempts must be an integer from 1 to 4294967295")
+            raise ValueError("max_solve_attempts must be a positive 32-bit integer")
         if compact_pilot:
             raise ValueError("max_solve_attempts only applies to chm01")
 

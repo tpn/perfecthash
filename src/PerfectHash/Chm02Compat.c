@@ -134,7 +134,6 @@ Return Value:
     HRESULT CloseResult = S_OK;
     CHM02_PREPARE_PASS PreparePass;
     ULONG WaitResult;
-    ULONGLONG NumberOfKeys;
     GRAPH_INFO Info;
     PALLOCATOR Allocator;
     PHANDLE Event;
@@ -599,7 +598,7 @@ Return Value:
             } else if (Context->State.AllGraphsFailedMemoryAllocation) {
                 Result = PH_I_FAILED_TO_ALLOCATE_MEMORY_FOR_ALL_GRAPHS;
             } else if (FirstSolvedGraphWins(Context) &&
-                       Context->FailedAttempts == Context->MaxSolveAttempts) {
+                       Context->FailedAttempts >= Context->MaxSolveAttempts) {
                 Result = PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED;
             } else {
                 Result = PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION;

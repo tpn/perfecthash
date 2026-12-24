@@ -347,17 +347,15 @@ struct Graph {
         constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |
                                PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |
                                PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
-        // PerfectHashOnlineJit.h documents the fixed-size failure code.
-        constexpr uint32_t AttemptLimitReached = 0xe0040082u;
 #ifdef PH_STRING_TEST_EXHAUSTION
-        const auto Result = int32_t(AttemptLimitReached);
+        const auto Result = PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED;
         (void)Flags;
 #else
         const auto Result = PhOnlineJitCreateTable32Ex(
             Raw, PhOnlineJitHashXorShiftMultiplyRX, Codes.data(), Codes.size(),
             Flags, &Table);
 #endif
-        if (uint32_t(Result) == AttemptLimitReached) {
+        if (Result == PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED) {
             // Fixed-size search exhausted. Retain sorted code lookup.
             return;
         }

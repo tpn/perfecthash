@@ -984,9 +984,9 @@ void RegisterAllPerfectHashBenchmarks() {
   }
 
   // Large-scale single-thread & multi-thread construction (1M & 10M keys)
-  benchmark::RegisterBenchmark("BM_Solve_ST/MS4RX/Uniform32/1000000",
+  benchmark::RegisterBenchmark("BM_Solve_ST/XSMRX/Uniform32/1000000",
                                &BM_Solve32,
-                               PhOnlineJitHashMulshrolate4RX,
+                               PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
                                1u)
       ->Arg(1000000)
@@ -994,9 +994,9 @@ void RegisterAllPerfectHashBenchmarks() {
       ->UseRealTime()
       ->Iterations(2);
 
-  benchmark::RegisterBenchmark("BM_Solve_ST/MS4RX_KnownSeed/Uniform32/10000000",
+  benchmark::RegisterBenchmark("BM_Solve_ST/XSMRX/Uniform32/10000000",
                                &BM_Solve32,
-                               PhOnlineJitHashMulshrolate4RX,
+                               PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
                                1u)
       ->Arg(10000000)
@@ -1007,10 +1007,12 @@ void RegisterAllPerfectHashBenchmarks() {
   for (int64_t n :
        {int64_t{1000}, int64_t{31016}, int64_t{32769}, int64_t{100000},
         int64_t{1000000}}) {
+    const std::string tag = n >= 1000000 ? "XSMRX" : "MS4RX";
     auto *mt_bench = benchmark::RegisterBenchmark(
-        ("BM_Solve_MT/MS4RX/Uniform32/" + std::to_string(n)).c_str(),
+        ("BM_Solve_MT/" + tag + "/Uniform32/" + std::to_string(n)).c_str(),
         &BM_Solve32,
-        PhOnlineJitHashMulshrolate4RX,
+        n >= 1000000 ? PhOnlineJitHashXorShiftMultiplyRX
+                     : PhOnlineJitHashMulshrolate4RX,
         KeyDistribution::Uniform32,
         0u)
         ->Arg(n)
@@ -1147,7 +1149,7 @@ void RegisterAllPerfectHashBenchmarks() {
 
   // 2. Lookup benchmarks across all roadmap sizes (1K -> 10M) including DRAM-resident 1M/10M
   // Use MultiplyShiftR up to 100K (where RawDog currently has both AVX2 and AVX-512)
-  // and MultiplyShiftRX across 1K -> 10M (where exact HashShift scales cleanly to 10M+ keys!).
+  // and XorShiftMultiplyRX for the larger fixed-size tables.
   const std::vector<int64_t> lookup_sizes = {
       1000, 31016, 32769, 65535, 65537, 100000, 1000000, 10000000};
 
@@ -1157,8 +1159,8 @@ void RegisterAllPerfectHashBenchmarks() {
                      : KeyDistribution::Uniform32;
     const PH_ONLINE_JIT_HASH_FUNCTION hfn =
         (n <= 100000) ? PhOnlineJitHashMultiplyShiftR
-                      : PhOnlineJitHashMulshrolate4RX;
-    const std::string htag = (n <= 100000) ? "/MSR/" : "/MS4RX/";
+                      : PhOnlineJitHashXorShiftMultiplyRX;
+    const std::string htag = (n <= 100000) ? "/MSR/" : "/XSMRX/";
     const std::string suffix = htag + std::to_string(n);
 
     benchmark::RegisterBenchmark(
@@ -1267,9 +1269,9 @@ void RegisterAllPerfectHashBenchmarks() {
         ->UseRealTime();
   }
 
-  benchmark::RegisterBenchmark("BM_Solve_Bipartite_MT/MS4RX/Uniform32/1000000",
+  benchmark::RegisterBenchmark("BM_Solve_Bipartite_MT/XSMRX/Uniform32/1000000",
                                &BM_Solve32_Mode,
-                               PhOnlineJitHashMulshrolate4RX,
+                               PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
                                static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE),
                                16u)
@@ -1278,9 +1280,9 @@ void RegisterAllPerfectHashBenchmarks() {
       ->UseRealTime()
       ->Iterations(2);
 
-  benchmark::RegisterBenchmark("BM_Solve_FastRange_MT/MS4RX/Uniform32/1000000",
+  benchmark::RegisterBenchmark("BM_Solve_FastRange_MT/XSMRX/Uniform32/1000000",
                                &BM_Solve32_Mode,
-                               PhOnlineJitHashMulshrolate4RX,
+                               PhOnlineJitHashXorShiftMultiplyRX,
                                KeyDistribution::Uniform32,
                                static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
                                16u)
@@ -1325,16 +1327,16 @@ void RegisterAllPerfectHashBenchmarks() {
                      : KeyDistribution::Uniform32;
     const PH_ONLINE_JIT_HASH_FUNCTION hfn =
         (n <= 100000) ? PhOnlineJitHashMultiplyShiftR
-                      : PhOnlineJitHashMulshrolate4RX;
-    const std::string htag = (n <= 100000) ? "/MSR/" : "/MS4RX/";
+                      : PhOnlineJitHashXorShiftMultiplyRX;
+    const std::string htag = (n <= 100000) ? "/MSR/" : "/XSMRX/";
     const std::string suffix = htag + std::to_string(n);
 
     const PH_ONLINE_JIT_HASH_FUNCTION fr_hfn =
         (n <= 100000 && dist != KeyDistribution::HologramWorld)
             ? PhOnlineJitHashMultiplyShiftR
-            : PhOnlineJitHashMulshrolate4RX;
+            : PhOnlineJitHashXorShiftMultiplyRX;
     const std::string fr_htag =
-        (fr_hfn == PhOnlineJitHashMultiplyShiftR) ? "/MSR/" : "/MS4RX/";
+        (fr_hfn == PhOnlineJitHashMultiplyShiftR) ? "/MSR/" : "/XSMRX/";
     const std::string fr_suffix = fr_htag + std::to_string(n);
 
     benchmark::RegisterBenchmark(
@@ -1351,10 +1353,10 @@ void RegisterAllPerfectHashBenchmarks() {
 
     if (fr_hfn != PhOnlineJitHashMultiplyShiftR) {
       benchmark::RegisterBenchmark(
-          ("BM_Lookup_FastRange_RawDog_Avx512_Batch/XSMRX/" + std::to_string(n))
+          ("BM_Lookup_FastRange_RawDog_Avx512_Batch/MXSMRX/" + std::to_string(n))
               .c_str(),
           &BM_Lookup32_Mode_Batch,
-          PhOnlineJitHashXorShiftMultiplyRX,
+          PhOnlineJitHashMultiplyXorShiftMultiplyRX,
           dist,
           static_cast<uint32_t>(PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE),
           false,

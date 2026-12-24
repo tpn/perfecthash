@@ -2406,7 +2406,7 @@ GraphBudgetExhausted(
         return TRUE;
     }
 
-    Limit = PhChm01AttemptLimit(Context);
+    Limit = PhGraphAttemptLimit(Context);
 
     //
     // A peer can be between reserving and publishing its ordinal.

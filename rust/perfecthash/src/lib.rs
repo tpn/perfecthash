@@ -218,6 +218,7 @@ impl Context {
             width: VectorWidth::X16,
             flags: CompileFlags::default(),
             max_concurrency: 0,
+            max_solve_attempts: sys::PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS,
         }
     }
 }
@@ -232,6 +233,7 @@ pub struct TableBuilder<'a> {
     width: VectorWidth,
     flags: CompileFlags,
     max_concurrency: u32,
+    max_solve_attempts: u32,
 }
 
 impl TableBuilder<'_> {
@@ -271,6 +273,13 @@ impl TableBuilder<'_> {
     /// can override thread join behavior. This cap never limits queries.
     pub fn max_concurrency(mut self, limit: u32) -> Self {
         self.max_concurrency = limit;
+        self
+    }
+
+    /// Set the positive Chm01 search budget (default 4096).
+    /// CompactPilot has its own solver and ignores this setting.
+    pub fn max_solve_attempts(mut self, limit: u32) -> Self {
+        self.max_solve_attempts = limit;
         self
     }
 
@@ -333,6 +342,12 @@ impl TableBuilder<'_> {
         // the entire call. Neither solver retains the input slice.
         unsafe {
             check(sys::PhOnlineJitSetMaxConcurrency(context, concurrency))?;
+            if self.mode == TableMode::Chm01 {
+                check(sys::PhOnlineJitSetMaxSolveAttempts(
+                    context,
+                    self.max_solve_attempts,
+                ))?;
+            }
             check(K::CREATE(
                 context,
                 self.hash as u32,

@@ -93,7 +93,8 @@ struct NoChmSolution : std::runtime_error {
 
 // The public header documents CHM search failures and attempt limits.
 constexpr uint32_t NoSolution = 0xe0040081u;
-constexpr uint32_t AttemptLimit = 0xe0040082u;
+constexpr uint32_t AttemptLimit =
+    uint32_t(PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED);
 
 void CheckCreation(int32_t Status, bool Pilot)
 {

@@ -113,6 +113,7 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE         (1u << 8)
 
 //
+// Bit 9 is reserved.
 // Both skew flags imply FastRange and are mutually exclusive. Custom
 // sizing enables skew by default. Plain FastRange keeps its old layout.
 //
@@ -179,8 +180,11 @@ PhOnlineJitSetMaxConcurrency(
 //
 // Configure a positive CPU CHM attempt limit (default 4096).
 // On exhaustion CPU and CUDA searches return a null table and
-// PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED (0xE0040082).
+// PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED (0xE0040082).
 //
+
+#define PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS 4096u
+#define PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED ((int32_t)0xE0040082u)
 
 PH_ONLINE_JIT_API
 int32_t
@@ -362,8 +366,9 @@ PhFoldKey128(
 // Use CHM on 32-bit projections (bipartite to handle zero), or specify
 // COMPACT_PILOT for a 64-bit projection. CHM also accepts CUDA_SOLVE.
 // Both constructors return PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED if the
-// projection search fails before solving. A CHM solve that finds no
-// solution retains its own status (0xE0040081).
+// projection search fails before solving. CHM attempt exhaustion
+// returns PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED. Other
+// unsuccessful searches can return 0xE0040081.
 // CHM assigns ascending (High, Low) ordinals by default and with SORT_KEYS.
 // Only CHM accepts PRESERVE_KEY_ORDER to request input ordinals.
 // CompactPilot assigns its own slots. Both support uncompiled lookup

@@ -855,7 +855,7 @@ TEST_F(PerfectHashArgvTests, FastRangeUnusedShiftWeightWithRotations) {
 }
 
 TEST_F(PerfectHashArgvTests, FastRangeWeightedRotation) {
-  CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(2), ~0u);
+  CheckFastRangeThreshold("Mulshrolate2RX", SeedByteWeights(2), 4096u);
 }
 
 TEST_F(PerfectHashArgvTests, RejectedValueSizeRetryUsesDefault) {

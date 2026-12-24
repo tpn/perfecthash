@@ -1869,9 +1869,16 @@ Return Value:
             Result = PH_E_INVALID_TABLE_CREATE_PARAMETERS;
             goto Error;
         }
-    } else if (FirstSolvedGraphWins(Context) &&
-               (Constrained || Table->TableCreateFlags.UseBipartiteGraph ||
-                Table->TableCreateFlags.UseFastRange)) {
+    } else if (Constrained ||
+               (!FindBestMemoryCoverage(Context) &&
+                (Table->TableCreateFlags.UseBipartiteGraph ||
+                 Table->TableCreateFlags.UseFastRange))) {
+        //
+        // A solution target or equal-best limit cannot stop a search
+        // that never finds its first solution. Explicit statistical
+        // budgets take precedence in PhGraphAttemptLimit().
+        //
+
         Context->MaxSolveAttempts = BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD;
     }
 

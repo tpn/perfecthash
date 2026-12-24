@@ -533,7 +533,10 @@ Table Create Parameters:
               projected to 32 bits if no original key is zero and the
               bitwise OR of the original keys has more than 32 bits set.
 
-        For those seed overrides, --FindBestGraph uses a separate
+        Without a fixed or maximum attempt count, the 4,096-attempt
+        limit also guards the first solution for --TargetNumberOfSolutions
+        in those cases, and for --FindBestGraph with those seed overrides.
+        After a solution, --FindBestGraph with those overrides uses a
         4,096-attempt safeguard unless --FixedAttempts, --MaxAttempts,
         --MaxNumberOfEqualBestGraphs or --MaxSolveTimeInSeconds is set.
 

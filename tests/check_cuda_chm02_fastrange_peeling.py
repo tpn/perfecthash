@@ -442,7 +442,6 @@ def check_implicit_zero_split(exe: str, root: Path) -> None:
 
 
 def check_unbounded_pinned_search(exe: str, root: Path) -> None:
-    # With two reachable vertices and three edges the classic graph
     # Reject a zero attempt limit even when the seeds force failure.
     path = root / "Pinned.txt"
     path.write_text("1\n2\n3\n")
@@ -478,6 +477,10 @@ def check_unbounded_pinned_search(exe: str, root: Path) -> None:
     for name, shift, flags, expected, status in (
         ("limit", 0, ["--MaxSolveAttempts=4096"], 0x60040082,
          "PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED"),
+        ("solutions", 0, ["--TargetNumberOfSolutions=2"], 0x60040081,
+         "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"),
+        ("equal", 0, [*best, "--MaxNumberOfEqualBestGraphs=1"], 0x60040081,
+         "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"),
         ("attempts", 0, [*best, "--MaxAttempts=4096"], 0x60040081,
          "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"),
         ("tied", 22, [*best, "--UseBipartiteGraph", "--TableElements=2048"],

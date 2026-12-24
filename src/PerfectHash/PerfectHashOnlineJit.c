@@ -180,7 +180,6 @@ PhResolveOnlineJitCreateFlags(
 //
 
 #define PH_ONLINE_JIT_MAX_CREATE_PARAMS 8
-#define PH_ONLINE_JIT_FIXED_SIZE_CPU_ATTEMPTS 4096u
 
 static
 VOID
@@ -220,7 +219,7 @@ PhPopulateOnlineJitCreateParameters(
     Params[ParamCount].AsULong = (CudaSolve ?
         Context->CudaMaxSolveAttempts :
         (Context->MaxSolveAttempts ? Context->MaxSolveAttempts :
-         PH_ONLINE_JIT_FIXED_SIZE_CPU_ATTEMPTS));
+         PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS));
     ParamCount++;
 
     if (Context->HasDeterministicRngSeed != 0) {
@@ -2341,7 +2340,7 @@ PhOnlineJitOpen(
     Context->ClassFactory = ClassFactory;
     Context->Online = Online;
     Context->CuConcurrency = 1;
-    Context->MaxSolveAttempts = PH_ONLINE_JIT_FIXED_SIZE_CPU_ATTEMPTS;
+    Context->MaxSolveAttempts = PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS;
     Context->CudaMaxSolveAttempts = PH_ONLINE_JIT_CUDA_DEFAULT_MAX_SOLVE_ATTEMPTS;
 
     *ContextPointer = Context;

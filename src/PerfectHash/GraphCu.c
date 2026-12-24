@@ -1356,6 +1356,7 @@ TryReserveChm02Attempt(
     _Inout_ PGRAPH Graph
     )
 {
+    ULONG Limit;
     LONGLONG Attempts;
     PPERFECT_HASH_CONTEXT Context = Graph->Context;
 
@@ -1394,10 +1395,8 @@ TryReserveChm02Attempt(
         }
 #endif
 
-        if ((FirstSolvedGraphWins(Context) &&
-             Attempts >= Context->MaxSolveAttempts) ||
-            (Context->BestGraphAttemptLimit &&
-             Attempts >= Context->BestGraphAttemptLimit)) {
+        Limit = PhGraphAttemptLimit(Context);
+        if (Limit && Attempts >= Limit) {
             return PH_S_GRAPH_SOLVING_STOPPED;
         }
 
@@ -1668,6 +1667,7 @@ PrepareChm02Candidates(
     ULONG Issued = 0;
     ULONG Launched = 0;
     ULONG Capacity;
+    ULONG Limit;
     ULONG Width = PH_CU_MAX_CANDIDATES;
     ULONG Count = Runtime->DeviceCount;
     ULONGLONG First = Graph->Attempt;
@@ -1716,19 +1716,9 @@ PrepareChm02Candidates(
         }
     }
 
-    if (Context->FixedAttempts && Width > Context->FixedAttempts - Total) {
-        Width = (ULONG)(Context->FixedAttempts - Total);
-    }
-    if (Context->MaxAttempts && Width > Context->MaxAttempts - Total) {
-        Width = (ULONG)(Context->MaxAttempts - Total);
-    }
-    if (FirstSolvedGraphWins(Context) &&
-        Width > Context->MaxSolveAttempts - Total) {
-        Width = (ULONG)(Context->MaxSolveAttempts - Total);
-    }
-    if (Context->BestGraphAttemptLimit &&
-        Width > Context->BestGraphAttemptLimit - Total) {
-        Width = (ULONG)(Context->BestGraphAttemptLimit - Total);
+    Limit = PhGraphAttemptLimit(Context);
+    if (Limit && Width > Limit - Total) {
+        Width = (ULONG)(Limit - Total);
     }
 
 #ifdef PH_LINUX

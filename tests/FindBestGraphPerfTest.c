@@ -929,7 +929,7 @@ Search(
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
     PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[9] = { 0 };
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[10] = { 0 };
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Create = { 0 };
 
     StopOnTies = (Mode == EqualLimit);
@@ -1033,7 +1033,7 @@ Search(
         Params[7].AsULong = 2;
     }
     Create.SizeOfStruct = sizeof(Create);
-    Create.NumberOfElements = ARRAYSIZE(Params) - 1;
+    Create.NumberOfElements = ARRAYSIZE(Params) - 2;
     Create.Params = Params;
     ReplayTimeout = (Mode == Optimum ||
                      (StopOnSolutions && Solve == ObserveSolve &&
