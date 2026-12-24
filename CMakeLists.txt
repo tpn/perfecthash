@@ -93,7 +93,8 @@ else()
     )
     if(PERFECTHASH_BUILD_EXES)
         list(APPEND PERFECTHASH_EXPORT_TARGETS
-            PerfectHashCreateExe PerfectHashBulkCreateExe PerfectHashLut6)
+            PerfectHashCreateExe PerfectHashBulkCreateExe PerfectHashLut6
+            PerfectHashR11)
     endif()
     if(TARGET PerfectHashLLVM)
         list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashLLVM)

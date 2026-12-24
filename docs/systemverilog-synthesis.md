@@ -207,3 +207,96 @@ depend on placement and routing. The CLI test checks input errors and
 permutation order. At configure time, Verilator 5.020+ enables cycle
 checks and Yosys enables mapped resource checks. Run the available
 checks with `ctest -R lut6`.
+
+## Two-lane R11 index
+
+Use `PerfectHashR11` to trade a fixed ROM allocation for a smaller logic
+footprint on an FPGA that already receives a key and its seeded hash.
+Build this CMake target in the full profile with executables enabled.
+The exporter reads 1 to 32,440 distinct, little-endian unsigned 32-bit
+keys in any order. Zero is valid. Supply a new output directory.
+
+```sh
+python3 -c 'import struct; open("input.keys","wb").write(struct.pack("<4I",7,0,9,42))'
+PerfectHashR11 input.keys image
+cd image
+verilator --lint-only -Wall --top-module R11 R11.sv
+```
+
+CPU construction is the default. With CUDA enabled, append `--cuda` to
+request the DP4A builder. The exporter checks the permutation on the host
+before writing either image. If CUDA is unavailable or the bounded solver
+fails, the command returns an error. Retry without `--cuda` for the CPU
+solver. For larger sets or other key widths use the ordinary table builder.
+Different builders can assign different dense indexes.
+
+Keep `R11.sv`, `R11Config.svh` and the four `R11*.hex` ROMs together.
+Run simulation and synthesis from that directory. The configuration
+identifies R11 version 1 and specifies the key count, bucket count and
+64-bit seed. These files are specific to this module. Never interchange
+them with CompactPilot tables or mix files from different exports.
+Entry `i` in `R11Keys.hex` is the original key for payload index `i`
+for the first `PH_R11_COUNT` rows. All remaining rows are padding.
+
+### Supplying a request
+
+Assert synchronous `Reset` for one rising edge before use and to discard
+pending requests. Drive `ValidIn` independently for each lane. Lane zero
+occupies the low slice of every port. Each active lane takes one 32-bit
+`Keys` value and its 64-bit `Hash` on the same rising edge. Compute the
+stock single-shard hash upstream with unsigned 64-bit arithmetic.
+
+```c
+uint64_t Hash = (uint64_t)Key ^ Seed;
+Hash = (Hash ^ (Hash >> 30)) * 0xbf58476d1ce4e5b9ULL;
+Hash = (Hash ^ (Hash >> 27)) * 0x94d049bb133111ebULL;
+Hash ^= Hash >> 31;
+```
+
+Use the `PH_R11_SEED` literal from the configuration. At edge N+12,
+`ValidOut` qualifies the 16-bit `Indexes` slice for the request at edge N.
+A hit returns an index in `[0, PH_R11_COUNT)`. A full key mismatch returns
+`0xffff`. Ignore index bits on idle lanes. The module has no backpressure.
+
+### Slot computation and area
+
+The stock bucket selects a pilot byte. The pilot addresses a 64-bit
+weight word and supplies a bias. Interpret both the weights and
+`Hash ^ (Hash << 32)` as unsigned bytes, low byte first. Compute the
+four-byte dot products `Low` and `High` on the respective halves. The
+slot is the upper 15 bits of the low 32 bits of
+`(Pilot + Low + (High << 11)) * 0x9e3779b1`. A remap sends overflow
+slots into holes in the dense range before the ordered key comparison.
+
+For 32,440 keys in 32,768 slots, each lane used 16,384 pilot bytes
+(9,012 live), 512 remap words of 15 bits, 32,768 ordered keys and 256
+weight words. This is 1,203,712 logical ROM bits per lane including
+padding. Small sets still allocate the full key ROM and a larger remap.
+
+| Two lanes, 12 clocks | COMB | FF | DSP | EBR |
+|---|---:|---:|---:|---:|
+| CompactPilot Fold with Karatsuba | 10,103 | 3,628 | 28 | 132 |
+| R11 | 5,528 | 2,588 | 28 | 132 |
+
+These are Yosys 0.33 and nextpnr-ecp5 0.6 estimates on an ECP5-85F,
+CABGA756, speed grade 8, with unpinned I/O. Both designs used the same
+keys, bucket geometry, valid signals, reset and exact comparison.
+With alternating run order across matched seeds 1–4, the median paired
+frequency ratio was 1.005. Both passed 60 MHz on all four seeds and a
+fifth check. Both missed 90 MHz on all four attempts. The area comparison
+excludes upstream mixing, host construction and transfers. Board timing
+depends on the surrounding design and pin assignments.
+
+### Resident CUDA lookups
+
+The private source target `PerfectHashR11Cuda` also supports a narrow
+known-member path for exactly 32,768 distinct **64-bit** keys on device.
+It has separate geometry from the 32-bit FPGA image. See
+[`R11CudaTest.cu`](../tests/R11CudaTest.cu) for a working caller.
+Query the packed size with `PhCudaBuildR11PilotMphf`, allocate device
+storage and call `R11_CUDA_RAW_VIEW::Build`. Check success before passing
+the view to a kernel. Keep the packed allocation unchanged and alive
+until the last kernel completes. `Lookup` consumes four keys per thread.
+It does no membership check. Use the regular checked lookup when misses
+are possible. Use CompactPilot for other sizes, ordinary streamed queries
+or persisted tables. This path has no SDK format or runtime dispatch.

@@ -70,6 +70,7 @@ endif()
 if(PERFECTHASH_BUILD_EXES)
     add_subdirectory(PerfectHashCreateExe)
     add_subdirectory(PerfectHashBulkCreateExe)
+    add_subdirectory(PerfectHashR11)
     add_executable(PerfectHashLut6
         PerfectHashLut6/Main.cpp
         PerfectHashLut6/Index.cpp

@@ -1182,6 +1182,36 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             set(VERILATOR_EXECUTABLE "")
         endif()
     endif()
+    if(TARGET PerfectHashR11 AND NOT CMAKE_CROSSCOMPILING)
+        set(_r11_test ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_r11.py
+            $<TARGET_FILE:PerfectHashR11>)
+        if(TARGET PerfectHashR11Cuda)
+            add_executable(perfecthash_r11_cuda R11CudaTest.cu
+                $<TARGET_OBJECTS:PerfectHashR11Cuda>)
+            perfecthash_apply_cuda_settings(perfecthash_r11_cuda)
+            target_include_directories(perfecthash_r11_cuda PRIVATE
+                "${PERFECTHASH_SRC_DIR}/PerfectHashR11"
+                "${PERFECTHASH_SRC_DIR}/PerfectHashCuda")
+            set_target_properties(perfecthash_r11_cuda PROPERTIES
+                CUDA_STANDARD 17 CUDA_STANDARD_REQUIRED YES)
+            add_test(NAME perfecthash.cuda.r11
+                COMMAND ${_r11_test} --cuda $<TARGET_FILE:perfecthash_r11_cuda>)
+            set_tests_properties(perfecthash.cuda.r11 PROPERTIES
+                LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
+        endif()
+        add_test(NAME perfecthash.cli.r11 COMMAND ${_r11_test} --no-cuda)
+        set_tests_properties(perfecthash.cli.r11 PROPERTIES
+            ENVIRONMENT "CUDA_VISIBLE_DEVICES=-1")
+        if(VERILATOR_EXECUTABLE)
+            add_test(NAME perfecthash.cli.codegen.systemverilog.r11
+                COMMAND ${_r11_test} --verilator "${VERILATOR_EXECUTABLE}")
+            if(VERILATOR_ROOT)
+                set_tests_properties(perfecthash.cli.codegen.systemverilog.r11
+                    PROPERTIES ENVIRONMENT "VERILATOR_ROOT=${VERILATOR_ROOT}")
+            endif()
+        endif()
+    endif()
     if(TARGET PerfectHashLut6 AND NOT CMAKE_CROSSCOMPILING)
         set(_lut6_test ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/check_lut6_index.py
