@@ -847,6 +847,7 @@ Return Value:
              HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId) ||
             (TableCreateFlagsPointer && !TableCreateFlags.HashAllKeysFirst) ||
             TableCreateFlags.BinaryOnly ||
+            TableCreateFlags.TuneBestGraph ||
             TableCreateFlags.TryUseJitHashFunction ||
             TableCreateFlags.UseOriginalSeededHashRoutines) {
             return PH_E_NOT_IMPLEMENTED;

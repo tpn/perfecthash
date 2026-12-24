@@ -430,6 +430,9 @@ Table Create Flags:
         --TuneBestGraph uses --MaxAttempts=256. Its default minimum
         key count is 1.
 
+        The tuner requires 32-bit solver keys, so it accepts 64-bit
+        inputs only after downsizing.
+
         A challenger must win both pairs of trials and reduce median
         lookup time by at least 1.5 percent. Timing can change the winner
         between runs. A single finalist skips timing.

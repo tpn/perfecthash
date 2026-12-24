@@ -534,6 +534,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, flags in (
         ("graph1", ["--GraphImpl=1"]),
         ("jit", ["--TryUseJitHashFunction"]),
+        ("tune", ["--TuneBestGraph"]),
         ("binary", ["--BinaryOnly"]),
         ("original", ["--DoNotHashAllKeysFirst", "--UseOriginalSeededHashRoutines"]),
     ):
