@@ -2224,14 +2224,45 @@ Return Value:
 
     E_POINTER - Graph or Info were NULL.
 
+    PH_E_INVALID_GRAPH_IMPL - Original seeded hashes require graph 1.
+
+    PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH - Invalid
+        assigned-memory probe stream.
+
 --*/
 {
+    PPERFECT_HASH_CONTEXT Context;
+
     if (!ARGUMENT_PRESENT(Graph)) {
         return E_POINTER;
     }
 
     if (!ARGUMENT_PRESENT(Info)) {
         return E_POINTER;
+    }
+
+    Context = Info->Context;
+    if (Context && Context->Table &&
+        Context->Table->TableCreateFlags.UseOriginalSeededHashRoutines &&
+        Context->Table->GraphImpl != 1) {
+        return PH_E_INVALID_GRAPH_IMPL;
+    }
+
+    //
+    // Assigned-memory predicates can score a probe stream without
+    // endpoint coverage or tuning. Validate it before any worker uses
+    // it. Each probe can contribute two hits to the same ULONG counter.
+    //
+
+    if (Context && BestMemoryCoverageForKeysSubset(Context)) {
+        PKEYS_SUBSET Subset = Context->KeysSubset;
+
+        if (!Subset || !Subset->Values || !Subset->NumberOfValues ||
+            Subset->NumberOfValues > 0x7fffffffu ||
+            (Subset->ValueSizeInBytes &&
+             Subset->ValueSizeInBytes != sizeof(ULONG))) {
+            return PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
+        }
     }
 
     Graph->Info = Info;
@@ -2755,24 +2786,21 @@ Return Value:
 
     Graph->Impl = Table->GraphImpl;
 
-    if (TableCreateFlags.UseOriginalSeededHashRoutines != FALSE) {
-
-        //
-        // Invariant check: if original seeded hash routines are requested,
-        // GraphImpl must be 1.
-        //
-
-        ASSERT(Graph->Impl == 1);
-        Graph->Vtbl->AddKeys = GraphAddKeysOriginalSeededHashRoutines;
-        Graph->Vtbl->Verify = GraphVerifyOriginalSeededHashRoutines;
-    }
-
     switch (Graph->Impl) {
         case 1:
             ASSERT(!IsUsingAssigned16(Graph));
 
             Graph->Vtbl->IsAcyclic = GraphIsAcyclic;
             Graph->Vtbl->Assign = GraphAssign;
+
+            //
+            // Preserve the original AddKeys and Verify pair selected by
+            // GraphInitializeRoutines for the legacy seeded hash path.
+            //
+
+            if (TableCreateFlags.UseOriginalSeededHashRoutines) {
+                break;
+            }
             Graph->Vtbl->AddKeys = (
                 (TableCreateFlags.HashAllKeysFirst != FALSE) ?
                     GraphHashKeysThenAdd : GraphAddKeys

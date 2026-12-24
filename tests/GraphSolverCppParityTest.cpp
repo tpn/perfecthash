@@ -200,6 +200,59 @@ CheckHashPairs(
 
 static
 bool
+CheckOriginalHashMode(
+    VOID
+    )
+{
+    PrepareGraph(false);
+    Table.TableCreateFlags.UseOriginalSeededHashRoutines = TRUE;
+    Table.GraphImpl = DEFAULT_GRAPH_IMPL_VERSION;
+    if (GraphSetInfo(&Graph, &Info) != PH_E_INVALID_GRAPH_IMPL) {
+        return false;
+    }
+    Table.GraphImpl = 2;
+    if (GraphSetInfo(&Graph, &Info) != PH_E_INVALID_GRAPH_IMPL) {
+        return false;
+    }
+    Table.GraphImpl = 1;
+    return GraphSetInfo(&Graph, &Info) == S_OK;
+}
+
+static
+bool
+CheckSubsetInput(
+    VOID
+    )
+{
+    constexpr HRESULT Invalid =
+        PH_E_INVALID_TABLE_CREATE_PARAMETERS_FOR_FIND_BEST_GRAPH;
+    KEYS_SUBSET Subset = {};
+    ULONG Probe = 0;
+    bool Success;
+
+    PrepareGraph(false);
+    Context.State.BestMemoryCoverageForKeysSubset = TRUE;
+    Context.KeysSubset = &Subset;
+    Subset.NumberOfValues = 1;
+    Success = GraphSetInfo(&Graph, &Info) == Invalid;
+
+    Subset.Values = &Probe;
+    Subset.NumberOfValues = 0x80000000u;
+    Success = Success && GraphSetInfo(&Graph, &Info) == Invalid;
+    Subset.NumberOfValues = 0;
+    Success = Success && GraphSetInfo(&Graph, &Info) == Invalid;
+    Subset.NumberOfValues = 1;
+    Subset.ValueSizeInBytes = 1;
+    Success = Success && GraphSetInfo(&Graph, &Info) == Invalid;
+    Subset.ValueSizeInBytes = sizeof(Probe);
+    Success = Success && GraphSetInfo(&Graph, &Info) == S_OK;
+    Context.State.BestMemoryCoverageForKeysSubset = FALSE;
+    Context.KeysSubset = nullptr;
+    return Success;
+}
+
+static
+bool
 CheckCoincidentProbe(
     VOID
     )
@@ -451,6 +504,14 @@ main(
     ULONG Count;
     ULONG Index;
 
+    if (!CheckOriginalHashMode()) {
+        fprintf(stderr, "Invalid original hash mode handling failed\n");
+        return 1;
+    }
+    if (!CheckSubsetInput()) {
+        fprintf(stderr, "Invalid subset handling failed\n");
+        return 1;
+    }
     if (!CheckCoincidentProbe()) {
         fprintf(stderr, "Coincident nonmember probe failed\n");
         return 1;
