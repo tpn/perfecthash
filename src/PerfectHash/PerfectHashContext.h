@@ -2047,6 +2047,9 @@ PerfectHashContextPrepareTableCreateFlags(
     _In_ ULONG Jit
     )
 {
+    if (Flags->TuneBestGraphWithScore) {
+        Flags->TuneBestGraph = TRUE;
+    }
     if (Flags->TuneBestGraph) {
         Flags->FindBestGraph = TRUE;
     }

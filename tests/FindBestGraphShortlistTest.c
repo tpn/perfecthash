@@ -398,12 +398,15 @@ CheckCase(
     // Parallel workers may reach tied candidates in different orders.
     //
 
-    if (Test->Workers == 1) {
+    if (Test->Workers == 1 || Test->WithScore) {
         for (Slot = 0; Slot < Test->Slots; Slot++) {
             COVERAGE_TYPE Rule = Test->WithScore && Slot == 1 ?
                                  BestCoverageTypeHighestScoreId :
                                  Predicates[Slot];
 
+            if (Test->Workers > 1 && Slot != 1) {
+                continue;
+            }
             Result = Solve(Context, Keys, Test, Rule, FALSE, NULL, &Other);
             if (Result != S_OK || Context->TuneFinalistCount) {
                 goto End;
@@ -592,7 +595,10 @@ CheckCase(
     if (Test->WithScore && Test->Workers > 1) {
         ULONGLONG ReplayScore;
 
-        BestScore = (ULONGLONG)Context->ShortlistThresholds[1];
+        if ((ULONGLONG)Context->ShortlistThresholds[1] != BestScore) {
+            fprintf(stderr, "Parallel search missed the maximum score\n");
+            goto End;
+        }
         ScoreInfo.NumberOfSeeds = Info->NumberOfSeeds;
         memcpy(&ScoreInfo.FirstSeed, Context->Shortlist[1].Seeds, Bytes);
         Result = Solve(Context, Keys, Test, BestCoverageTypeHighestScoreId,
@@ -664,10 +670,22 @@ main(
     PPERFECT_HASH_KEYS Keys = NULL;
     PPERFECT_HASH_ONLINE Online = NULL;
     PERFECT_HASH_KEYS_LOAD_FLAGS Load = { 0 };
+    PERFECT_HASH_TABLE_CREATE_FLAGS Flags = { 0 };
     TUNING_CASE Test = {
         1, 3, 1, TuneBestGraphOrderAuto, 0, 0, 0, 0, 0,
         BestCoverageTypeNullId, FALSE
     };
+
+    //
+    // Both context entry points select the CSV schema before Table->Create.
+    // A raw caller need only supply the score flag.
+    //
+
+    Flags.TuneBestGraphWithScore = TRUE;
+    if (PerfectHashContextPrepareTableCreateFlags(&Flags, 0, 0, 0) != S_OK ||
+        !Flags.TuneBestGraph || !Flags.FindBestGraph) {
+        return 1;
+    }
 
     if (!CheckSelection()) {
         fprintf(stderr, "Incorrect timing noise guard\n");
@@ -754,9 +772,11 @@ main(
     Test.Assigned16 = TRUE;
     Test.Asymmetric = TRUE;
     Test.Subset = TRUE;
+    Challenge = 1;
     if (!CheckCase(Context, Keys, Online, &Test)) {
         goto End;
     }
+    Challenge = 0;
     Test.Asymmetric = FALSE;
     Test.Subset = FALSE;
     Test.WithScore = FALSE;
