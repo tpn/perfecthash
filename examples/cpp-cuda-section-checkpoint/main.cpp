@@ -25,15 +25,24 @@ void require(bool condition, const char *message)
 
 struct File {
     int fd;
-    explicit File(const std::string &path)
+    explicit File(const std::string &path, bool readOnly = false)
     {
         if (path.empty()) {
             const char *tmp = std::getenv("TMPDIR");
             auto name = std::string(tmp ? tmp : "/tmp") + "/ph-checkpoint.XXXXXX";
             fd = mkostemp(name.data(), O_CLOEXEC | O_DIRECT);
-            if (fd >= 0 && unlink(name.c_str()) != 0) {
-                close(fd);
-                throw std::runtime_error("Cannot unlink test file");
+            if (fd >= 0) {
+                if (readOnly) {
+                    // Exercise a real write failure on an empty regular file.
+                    close(fd);
+                    fd = open(name.c_str(), O_RDONLY | O_DIRECT | O_CLOEXEC);
+                }
+                if (unlink(name.c_str()) != 0) {
+                    if (fd >= 0) {
+                        close(fd);
+                    }
+                    throw std::runtime_error("Cannot unlink test file");
+                }
             }
         } else {
             fd = open(path.c_str(), O_CREAT | O_EXCL | O_RDWR | O_DIRECT | O_CLOEXEC, 0600);
@@ -43,15 +52,16 @@ struct File {
     ~File() { close(fd); }
 };
 
-void rejectChange(Checkpoint &session, int fd, const char *expected)
+template<typename Operation>
+void expectFailure(const char *expected, Operation operation)
 {
     try {
-        session.restore(fd);
+        operation();
     } catch (const std::runtime_error &e) {
         require(std::string(e.what()) == expected, "Wrong validation failure");
         return;
     }
-    throw std::runtime_error("Accepted a changed checkpoint");
+    throw std::runtime_error("Expected a checkpoint error");
 }
 
 // The small self-test index fits in one page. Inspect the serialized
@@ -134,6 +144,19 @@ void test(bool random, bool compress)
     }
     require(rows == compress && keys == (compress && !random), "Unexpected dispatch");
 
+    if (!compress) {
+        // Reject a nonempty file before starting a new save. The last
+        // image remains available until a save actually begins.
+        expectFailure("Expected an empty O_DIRECT file", [&] { session.save(file.fd); });
+        session.restore(file.fd);
+
+        File readOnly("", true);
+        expectFailure("Checkpoint write failed", [&] { session.save(readOnly.fd); });
+        File fresh("");
+        expectFailure("Discard the failed session", [&] { session.save(fresh.fd); });
+        expectFailure("No completed save", [&] { session.restore(file.fd); });
+    }
+
     if (compress && !random) {
         // Change the version, a raw section, and a compressed block.
         for (size_t offset : {size_t(0), session.extents().front().offset, payload}) {
@@ -143,12 +166,16 @@ void test(bool random, bool compress)
             require(pread(bad.fd, page, sizeof(page), offset) == sizeof(page), "Short read");
             page[offset == 0 ? 8 : 0] ^= 1;
             require(pwrite(bad.fd, page, sizeof(page), offset) == sizeof(page), "Short write");
-            rejectChange(session, bad.fd, "Incomplete or changed checkpoint");
+            expectFailure("Incomplete or changed checkpoint", [&] {
+                session.restore(bad.fd);
+            });
         }
         File truncated("");
         session.save(truncated.fd);
         require(ftruncate(truncated.fd, 4096) == 0, "Cannot truncate");
-        rejectChange(session, truncated.fd, "Unexpected checkpoint length");
+        expectFailure("Unexpected checkpoint length", [&] {
+            session.restore(truncated.fd);
+        });
     }
 }
 

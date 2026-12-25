@@ -222,7 +222,15 @@ struct Lane {
 
     ~Lane()
     {
-        cudaStreamSynchronize(stream);
+        // An exception can leave copies pending on other lanes. Follow
+        // the decoder's bounded drain policy before releasing any buffers.
+        if (cudaStreamSynchronize(stream) != cudaSuccess &&
+            cudaStreamQuery(stream) != cudaSuccess &&
+            cudaStreamSynchronize(stream) != cudaSuccess &&
+            cudaStreamQuery(stream) != cudaSuccess) {
+            std::fputs("Cannot drain checkpoint stream\n", stderr);
+            std::_Exit(EXIT_FAILURE);
+        }
         cudaStreamDestroy(stream);
     }
 
@@ -425,12 +433,12 @@ void Checkpoint::save(int fd)
 {
     auto &s = *impl;
     require(s.state != Impl::State::Failed, "Discard the failed session");
-    s.state = Impl::State::Failed;
     struct stat st{};
     int flags = fcntl(fd, F_GETFL);
     require(flags >= 0 && (flags & O_DIRECT) && !(flags & O_APPEND) &&
             fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && !st.st_size,
             "Expected an empty O_DIRECT file");
+    s.state = Impl::State::Failed;
     for (auto &lane : s.lanes) {
         if (lane->encoder) {
             lane->download(lane->input.data, block);

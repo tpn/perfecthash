@@ -64,8 +64,9 @@ directory sync.
    payload, including padding, with the retained image. Only then use the
    producer's known ranges for a fresh decode plan. Never submit unverified
    compressed bytes to the GPU. Poison the destinations before restore and
-   compare every logical byte on the device. A failed save or CUDA restore
-   prevents further use of the session.
+   compare every logical byte on the device. An invalid output file is
+   rejected before saving. Once a save starts, a failure during save or
+   device restore prevents further use of the session.
 4. The returned section ranges are borrowed from the session. Keep the
    original table and CUDA device alive. Finish reading the restored ranges
    before another restore or session destruction. Reusing the session saves
@@ -79,7 +80,7 @@ This example has its own versioned little-endian layout. The 64-byte
 algorithm and byte totals. A 64-byte record per section gives the name,
 absolute offset, logical and padded sizes, element width, codec, numeric
 type and chunk range. Each 16-byte chunk entry contains an absolute offset
-and two 32-bit lengths for stored and logical data. See `checkpoint.cpp`
+and two 32-bit lengths for stored and logical data. See `format.hpp`
 for field order. The index and every section start on a 4096-byte boundary.
 Compressed chunks start on 256-byte boundaries within each section. Raw
 chunks are contiguous. The descriptor follows the producing SDK's ABI.
