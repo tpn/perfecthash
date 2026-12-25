@@ -303,7 +303,7 @@ Routine Description:
     ZeroArrayInline(Context->Shortlist);
 
     //
-    // All slots minimize unsigned values except read concentration.
+    // Slot 1 maximizes concentration or score. The other slots minimize.
     //
 
     AllOnesInline((PVOID)Context->ShortlistThresholds,

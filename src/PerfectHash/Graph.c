@@ -963,7 +963,14 @@ Return Value:
 
     Graph->SolutionNumber = FinishedCount;
 
-    if (Context->BestGraphShortlistCount) {
+    //
+    // HighestScore depends on the assigned values. Let the ordinary
+    // assignment and coverage pass below compute all three metrics before
+    // screening any candidate, including graphs that lose on line count.
+    //
+
+    if (Context->BestGraphShortlistCount &&
+        !Table->TableCreateFlags.TuneBestGraphWithScore) {
         GraphScoreEndpointCandidate(Graph, BestCoverageTypeNullId);
     }
 
@@ -992,6 +999,7 @@ Return Value:
         return GraphRegisterSolvedCore(Graph, NewGraphPointer, TRUE);
 #endif
     } else if (!IsCuGraph(Graph) && FindBestMemoryCoverage(Context) &&
+               !Table->TableCreateFlags.TuneBestGraphWithScore &&
                DoesBestCoverageTypeRequireHostVertexPairs(
                    Context->BestCoverageType
                ) && !EventEnabledGraphFoundEvent()) {

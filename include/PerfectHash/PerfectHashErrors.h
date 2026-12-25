@@ -491,6 +491,16 @@ Abstract:
 //         lookup time by at least 1.5 percent. Timing can change the winner
 //         between runs. A single finalist skips timing.
 //
+//     --TuneBestGraphWithScore
+//
+//         Enable --TuneBestGraph with LowestWindowedEndpointCacheLines,
+//         HighestScore and LowestWindowedEndpointPages. The primary must
+//         be LowestWindowedEndpointCacheLines and the shortlist count
+//         must be 3. Scoring the assigned values requires assignment for
+//         every solution and can increase creation time. With Auto and
+//         no subset, omit the primary for mixed probes. Explicitly naming
+//         the windowed primary selects sorted probes.
+//
 //     --UseKeyDeltaPreFilter
 //
 //         With --FindBestGraph on sorted 32-bit keys, use the most frequent

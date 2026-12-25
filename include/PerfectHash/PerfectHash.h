@@ -3229,7 +3229,15 @@ typedef union _PERFECT_HASH_TABLE_CREATE_FLAGS {
 
         ULONGLONG TuneBestGraph:1;
         ULONGLONG FirstGraphWins:1;
-        ULONGLONG Unused:13;
+
+        //
+        // Use the assigned-array HighestScore winner as the second
+        // finalist. Implies TuneBestGraph with the three-rule shortlist
+        // and LowestWindowedEndpointCacheLines as the primary.
+        //
+
+        ULONGLONG TuneBestGraphWithScore:1;
+        ULONGLONG Unused:12;
     };
 
     LONGLONG AsLongLong;
@@ -3270,7 +3278,8 @@ IsValidTableCreateFlags(
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
     }
 
-    if (TableCreateFlags->TuneBestGraph &&
+    if ((TableCreateFlags->TuneBestGraph ||
+         TableCreateFlags->TuneBestGraphWithScore) &&
         (TableCreateFlags->FirstGraphWins ||
          TableCreateFlags->UseOriginalSeededHashRoutines)) {
         return PH_E_INVALID_TABLE_CREATE_FLAGS;
