@@ -250,6 +250,20 @@ Aligned16(
     return ((uintptr_t(First) | uintptr_t(Second)) & 15) == 0;
 }
 
+__device__ __forceinline__ void
+CopyPilotWord(
+    uint8_t *Output,
+    const uint8_t *Input
+    )
+{
+#ifdef PH_ONLINE_USE_PIPELINE
+    __pipeline_memcpy_async(Output, Input, 4);
+#else
+    *reinterpret_cast<uint32_t *>(Output) =
+        __ldg(reinterpret_cast<const uint32_t *>(Input));
+#endif
+}
+
 template<class T>
 __device__ __forceinline__ void
 LoadTableToSmem(
@@ -276,6 +290,34 @@ LoadTableToSmem(
         __pipeline_commit();
 #endif
         for (Index = End + threadIdx.x; Index < Bytes; Index += blockDim.x) {
+            Output[Index] = Input[Index];
+        }
+#ifdef PH_ONLINE_USE_PIPELINE
+        __pipeline_wait_prior(0);
+#endif
+    } else if constexpr (sizeof(T) == 1) {
+        //
+        // Packed pilot tables can start on any word boundary. Issue
+        // independent word copies before the remaining words and bytes.
+        //
+        constexpr unsigned Group = 8;
+        const unsigned Step = blockDim.x * 4;
+        const unsigned WordsEnd = Bytes & ~3u;
+        Index = threadIdx.x * 4;
+        for (; Index + (Group - 1) * Step < WordsEnd; Index += Group * Step) {
+#pragma unroll
+            for (unsigned Item = 0; Item < Group; ++Item) {
+                const unsigned Offset = Index + Item * Step;
+                CopyPilotWord(Output + Offset, Input + Offset);
+            }
+        }
+        for (; Index < WordsEnd; Index += Step) {
+            CopyPilotWord(Output + Index, Input + Index);
+        }
+#ifdef PH_ONLINE_USE_PIPELINE
+        __pipeline_commit();
+#endif
+        for (Index = WordsEnd + threadIdx.x; Index < Bytes; Index += blockDim.x) {
             Output[Index] = Input[Index];
         }
 #ifdef PH_ONLINE_USE_PIPELINE
