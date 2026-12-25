@@ -581,7 +581,7 @@
                   state.datasetId === "mshtml-37209") &&
                 state.layoutId !== "classic";
               const algebraWhy = isClusteredPeDataset
-                ? " — clustered Windows PE RVAs contain dense arithmetic progressions (k1 + k4 ≡ k2 + k3 mod 2^32) that induce >99% equal-sum 4-cycles at tight 2.10N FastRange/Bipartite geometry for multiply/rotate hashes without downward x ^ (x >> r) bit-folding (XorShiftMultiplyRX & MultiplyXorShiftMultiplyRX break equal sums in 1–4 attempts)."
+                ? " — these real Windows binary offsets contain tightly clustered, evenly spaced addresses (+2/+4 bytes) that form colliding graph loops at compact 2.10N FastRange sizing under simpler multiply/rotate hashes; XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX fold upper bits downward first (x ^ (x >> r)) to break that pattern in 1–4 attempts."
                 : " — try increasing Solve Budget (MaxSolveAttempts) or switching Chm01 Graph Layout.";
               parts.push(
                 `Exhausted fixed-size solve budget (${state.maxSolveAttempts.toLocaleString()} attempts) on ${budgetExhaustedHashes.join(
@@ -1464,28 +1464,29 @@
 
   const TERM_TOOLTIPS = {
     "oracle-parity": {
-      eyebrow: "Correctness & Codegen Gate",
+      eyebrow: "Plain-English Guide · Correctness Check",
       title: "100% Bijective Oracle Parity",
       html: `
-        <p><strong>What it checks before timing starts:</strong></p>
+        <p>Before the stopwatch starts, we verify that every key gets its own unique slot and that every fast lookup engine produces the exact same answers as a simple reference implementation:</p>
         <ul>
-          <li><strong>Full-Keyset Bijection (<code>PhWasmVerifyTable</code>):</strong> Probes every member key <em>k</em> against a zeroed occupancy bitmap in WASM linear memory, proving the solved table maps all <em>N</em> keys to distinct valid slots with zero collisions and zero out-of-range indices.</li>
-          <li><strong>Cross-Tier Checksum Parity:</strong> Runs identical batch-throughput and pointer-chasing probe streams across every active <code>Chm01</code> tier (<code>AOT C&rarr;WASM</code>, <code>RawDog SIMD128 v128</code>, <code>RawDog Scalar</code>, and <code>Generic C</code>) and requires bit-identical 32-bit accumulators.</li>
+          <li><strong>Bijective (strict one-to-one mapping):</strong> A perfect hash table gives every key in your set its own dedicated slot, with <strong>zero collisions</strong> (two keys never share a slot) and <strong>zero out-of-bounds slots</strong>. Before timing begins, the checker looks up every single key and marks off a checklist of slots to prove none are duplicated or invalid.</li>
+          <li><strong>Oracle (the trusted reference answer):</strong> In software testing, an <em>oracle</em> is a simple, easy-to-audit implementation used as the source of truth. Here, the straightforward C table lookup (<code>Generic Chm01</code>) serves as the oracle.</li>
+          <li><strong>Parity (every engine agrees 100%):</strong> Faster tiers like <code>RawDog-WASM</code> build custom WebAssembly machine code on the fly in your browser, including vector instructions (<code>SIMD</code>) that hash four keys at once. Before any speed numbers are recorded, every active <code>Chm01</code> engine runs the same test queries and must match the reference oracle's combined result bit for bit.</li>
         </ul>
-        <p><strong>Why it matters:</strong> <code>RawDog-WASM</code> synthesizes raw WebAssembly bytecode, 4-wide <code>i64x2.extmul</code> / <code>i8x16.shuffle</code> NEON/AVX lanes, immediate load offsets, and 64&rarr;32 bit-extract shifts on the fly in &lt;0.3 ms. Gating timing on oracle parity guarantees no lane-shuffle or mask bug can ever pass off corrupted lookups as a speedup.</p>
+        <p><strong>Why we check this:</strong> Generating custom binary code at runtime is fast, but a subtle bit-shift or lane-ordering bug could silently compute wrong slot numbers. Proving one-to-one uniqueness and exact cross-engine agreement first ensures every speedup shown on the chart is real.</p>
       `,
     },
     "abba-passes": {
-      eyebrow: "Mobile & Browser Methodology",
+      eyebrow: "Plain-English Guide · Fair Mobile Timing",
       title: "Thermally Calibrated Interleaved AB/BA Passes",
       html: `
-        <p><strong>How each run defeats mobile DVFS drift &amp; browser timer jitter:</strong></p>
+        <p>Phones and browsers change speed while a benchmark runs, so we warm up the chip, size each sample to outrun browser timer rounding, and alternate forward and reverse test passes so heat slowdown cannot favor whichever engine ran first:</p>
         <ul>
-          <li><strong>JIT Tier-Up &amp; Core Promotion (200–360 ms):</strong> Warms every tier continuously so browser engines finish background optimizing compilation (Safari WebKit <code>BBQ&rarr;OMG</code>, Chrome/Android V8 <code>Liftoff&rarr;TurboFan</code>, Firefox <code>Baseline&rarr;Ion</code>) and OS schedulers promote the Web Worker onto high-clock Apple Silicon P-cores or Android Prime cores.</li>
-          <li><strong>Window Auto-Calibration (&ge;35–80 ms/sample):</strong> Scales per-tier iteration budgets (<code>1..65,536</code> rounds) so each timed window spans tens of milliseconds, neutralizing the ~1 ms (or 100 &micro;s) <code>performance.now()</code> coarsening browsers apply for Spectre mitigation.</li>
-          <li><strong>Palindromic <code>A&rarr;B</code> / <code>B&rarr;A</code> Interleaving:</strong> Odd passes measure tiers forward (<code>1&hellip;K</code>); even passes reverse the order (<code>K&hellip;1</code>) across 5–9 passes, reporting median, IQR (<code>Q1–Q3</code>), and first-half vs. second-half drift (<code>&plusmn;%</code>).</li>
+          <li><strong>1. Warmup &amp; Fast-Core Ramp (200–360 ms):</strong> Browsers first run WebAssembly in a quick starter compiler while optimizing it into faster machine code in the background. Meanwhile, phones and tablets start light tasks on low-power battery-saver cores before moving sustained work onto their fastest CPU cores. Running all engines untimed first lets both finish ramping up before measurement starts.</li>
+          <li><strong>2. Calibrated Sample Windows (&ge;35–80 ms each):</strong> For security reasons, web browsers intentionally round high-resolution timers to roughly <code>0.1–1 ms</code> so websites cannot abuse microsecond timing attacks. We automatically scale how many lookups each engine performs per pass so every sample lasts tens of milliseconds, keeping timer-rounding noise below ~1–2%.</li>
+          <li><strong>3. Interleaved <code>AB/BA</code> Pass Order:</strong> Phones and tablets have no cooling fans. Under heavy load they warm up within seconds and automatically lower their processor clock speed to stay cool (<em>thermal throttling</em>). If Engine A ran all its trials first and Engine B ran all its trials second, Engine B would look artificially slower just because the device got warmer. Instead, Pass 1 tests engines forward (<code>A &rarr; B &rarr; C&hellip;</code>), Pass 2 tests them in reverse (<code>&hellip;C &rarr; B &rarr; A</code>), and so on across 5–9 passes.</li>
         </ul>
-        <p><strong>Why it matters:</strong> Fanless phones and tablets throttle CPU clocks within seconds under sustained SIMD load. Sequential runs systematically penalize later tiers on a hotter SoC; palindromic <code>AB/BA</code> pairing cancels monotonic thermal clock drift across tiers.</p>
+        <p><strong>Why we do this:</strong> Pairing forward (<code>AB</code>) and reverse (<code>BA</code>) passes gives every engine the same average chip temperature. The results table then reports the middle pass (<strong>median</strong>), the middle-half spread (<strong>IQR</strong>, showing run-to-run consistency), and <strong>drift</strong> (how much speed shifted between the first half and second half of the run if your device started throttling).</p>
       `,
     },
   };
