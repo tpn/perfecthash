@@ -606,7 +606,7 @@ window.Quarto = {
 <p>Both CUDA lookup surfaces support exact membership natively:</p>
 <ul>
 <li><strong>Device <code>CompactPilot</code> (<code>PerfectHashCudaDeviceView.cuh</code>)</strong>: Pass <code>PH_ONLINE_JIT_CUDA_BUILD_ORDERED_KEYS | PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID</code> in <code>PH_ONLINE_JIT_CUDA_BUILD_OPTIONS.Flags</code>. The device builder materializes <code>OrderedKeys</code> and <code>SlotToRowId</code> directly on GPU in one pass without host copies (<code>examples/cpp-cuda-device-view-join-remap</code>).</li>
-<li><strong>Detached CHM / Pilot Runtime (<code>PerfectHashOnlineJitCudaRuntime.cuh</code>)</strong>: Pass <code>d_ordered_build_keys</code> as the 5th argument to <code>perfecthash::cuda::Launch(Plan, d_table, d_probes, d_out, d_ordered_build_keys, stream)</code>. <code>Launch()</code> automatically dispatches <code>Plan.MembershipKernel</code> and writes <code>UINT32_MAX</code> for misses.</li>
+<li><strong>Detached CHM / Pilot Runtime (<code>PerfectHashOnlineJitCudaRuntime.cuh</code>)</strong>: Pass <code>d_ordered_build_keys</code> as the 5th argument to <code>perfecthash::cuda::Launch(Plan, d_table, d_probes, d_out, d_ordered_build_keys, stream)</code>. <code>Launch()</code> selects <code>Plan.VectorMembershipKernel</code> when the plan provides it and both the probe and output buffers are 16-byte aligned. Otherwise it uses <code>Plan.MembershipKernel</code>. Both write <code>UINT32_MAX</code> for misses.</li>
 </ul>
 
 
