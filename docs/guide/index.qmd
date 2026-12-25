@@ -25,6 +25,7 @@ page-layout: full
     <div class="ph-hero-actions">
       <a class="ph-btn ph-btn-primary" href="install.html">Get Started &rarr;</a>
       <a class="ph-btn" href="advisor.html">Interactive Configuration Advisor</a>
+      <a class="ph-btn" href="benchmark/">WASM &amp; Mobile Benchmark</a>
       <a class="ph-btn" href="algorithms.html">Read the Guide</a>
     </div>
   </div>

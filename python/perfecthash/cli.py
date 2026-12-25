@@ -24,12 +24,25 @@ from .c_cli import (
 from .hash_functions import GOOD_HASH_FUNCTION_NAMES, GoodHashFunction
 from .models import BulkCreateRequest, CreateRequest
 from .table import TableAlgorithm, build_table
+from .wasm import (
+    WasmAlgorithmMode,
+    WasmLayoutMode,
+    emit_esm_loader_snippet,
+    format_wasm_bundle_markdown,
+    inspect_wasm_bundle,
+    pack_wasm_bundle,
+)
 
 app = typer.Typer(
     add_completion=True,
     help="PerfectHash Python CLI.",
     no_args_is_help=True,
 )
+wasm_app = typer.Typer(
+    help="Pack and inspect portable WebAssembly (.phwasm) table bundles.",
+    no_args_is_help=True,
+)
+app.add_typer(wasm_app, name="wasm")
 
 
 def _version_callback(value: bool) -> None:
@@ -768,6 +781,158 @@ def advise(
         typer.echo(recommendation.model_dump_json(indent=2))
     else:
         typer.echo(format_recommendation_markdown(recommendation))
+    raise typer.Exit()
+
+
+@wasm_app.command("pack")
+def wasm_pack(
+    input_path: Annotated[
+        Path,
+        typer.Argument(
+            help=(
+                "Path to a .keys/.txt key file, *_CppHeaderOnly.hpp file, "
+                "or PerfectHashCreate output directory."
+            )
+        ),
+    ],
+    output_path: Annotated[
+        Path,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Output .phwasm bundle file path.",
+        ),
+    ],
+    algorithm: Annotated[
+        WasmAlgorithmMode,
+        typer.Option(
+            "--algorithm",
+            help="Solver algorithm for raw keys (chm01 or compact_pilot).",
+        ),
+    ] = "chm01",
+    hash_function: Annotated[
+        GoodHashFunction,
+        typer.Option(
+            "--hash-function",
+            case_sensitive=True,
+            help=(
+                "Curated Chm01 hash function name. "
+                f"Supported values: {', '.join(GOOD_HASH_FUNCTION_NAMES)}."
+            ),
+        ),
+    ] = GoodHashFunction.XorShiftMultiplyRX,
+    layout: Annotated[
+        WasmLayoutMode,
+        typer.Option(
+            "--layout",
+            help="Chm01 layout (fastrange, fastrange_skew, classic, bipartite).",
+        ),
+    ] = "fastrange",
+    key_size_bytes: Annotated[
+        int | None,
+        typer.Option(
+            "--key-size-bytes",
+            help="Explicit key width in bytes (4 or 8) when reading binary .keys.",
+        ),
+    ] = None,
+    include_keys: Annotated[
+        bool,
+        typer.Option(
+            "--include-keys/--no-include-keys",
+            help="Embed original keys for browser verification and benchmarking.",
+        ),
+    ] = True,
+    max_solve_attempts: Annotated[
+        int,
+        typer.Option(
+            "--max-solve-attempts",
+            min=1,
+            help="Maximum solve attempts when solving from raw keys.",
+        ),
+    ] = 512,
+    rng_seed: Annotated[
+        int,
+        typer.Option(
+            "--rng-seed",
+            help="Deterministic 64-bit RNG seed when solving from raw keys.",
+        ),
+    ] = 12345,
+    emit_mjs: Annotated[
+        bool,
+        typer.Option(
+            "--emit-mjs",
+            help="Also write a companion <output>.mjs ES module loader.",
+        ),
+    ] = False,
+    output_format: Annotated[
+        Literal["markdown", "json"],
+        typer.Option(
+            "--format",
+            help="Summary output format.",
+        ),
+    ] = "markdown",
+) -> None:
+    """Pack a PerfectHash table or key set into a portable .phwasm bundle."""
+    if key_size_bytes not in (None, 4, 8):
+        raise typer.BadParameter("--key-size-bytes must be 4 or 8")
+    width = cast(Literal[4, 8] | None, key_size_bytes)
+
+    try:
+        bundle = pack_wasm_bundle(
+            input_path,
+            algorithm=algorithm,
+            hash_function=hash_function,
+            layout=layout,
+            key_size_bytes=width,
+            include_keys=include_keys,
+            max_solve_attempts=max_solve_attempts,
+            rng_seed=rng_seed,
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(bundle)
+        if emit_mjs:
+            mjs_path = output_path.with_suffix(".mjs")
+            mjs_path.write_text(
+                emit_esm_loader_snippet(output_path.name),
+                encoding="utf-8",
+            )
+        meta = inspect_wasm_bundle(bundle)
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+
+    if output_format == "json":
+        typer.echo(meta.model_dump_json(indent=2))
+    else:
+        typer.echo(format_wasm_bundle_markdown(meta))
+    raise typer.Exit()
+
+
+@wasm_app.command("inspect")
+def wasm_inspect(
+    bundle_path: Annotated[
+        Path,
+        typer.Argument(help="Path to a .phwasm bundle file."),
+    ],
+    output_format: Annotated[
+        Literal["markdown", "json"],
+        typer.Option(
+            "--format",
+            help="Summary output format.",
+        ),
+    ] = "markdown",
+) -> None:
+    """Inspect a .phwasm binary bundle header and geometry."""
+    try:
+        meta = inspect_wasm_bundle(bundle_path)
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+
+    if output_format == "json":
+        typer.echo(meta.model_dump_json(indent=2))
+    else:
+        typer.echo(format_wasm_bundle_markdown(meta))
     raise typer.Exit()
 
 

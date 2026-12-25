@@ -1,6 +1,7 @@
 _book/
 _site/
 .quarto/
+assets/wasm/
 
 /.quarto/
 **/*.quarto_ipynb
