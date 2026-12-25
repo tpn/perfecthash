@@ -26,11 +26,20 @@ Abstract:
     __has_include(<cuda_runtime_api.h>)
 #if defined(__CUDACC__) || defined(__CUDA__)
 #include <cuda_runtime.h>
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800 && !defined(__clang__) && \
+    __has_include(<cuda_pipeline_primitives.h>)
+#include <cuda_pipeline_primitives.h>
+#define PH_ONLINE_USE_PIPELINE 1
+#endif
+#include <array>
 #include <type_traits>
 #else
 #include <cuda_runtime_api.h>
 #endif
 #include <limits.h>
+
+// Consecutive keys per thread for aligned, non-streaming batches.
+#define PH_ONLINE_JIT_CUDA_VECTOR_ITEMS 4
 
 namespace perfecthash::cuda {
 
@@ -57,6 +66,8 @@ struct PLAN {
     DESCRIPTOR Descriptor;
     const void *MembershipKernel;
     detail::SCHEDULE Schedule;
+    const void *VectorKernel;
+    const void *VectorMembershipKernel;
 };
 
 //
@@ -78,7 +89,12 @@ Launch(
     cudaStream_t Stream = nullptr
     )
 {
+    const void *Vector = OrderedBuildKeys ? Plan.VectorMembershipKernel :
+                                           Plan.VectorKernel;
     const void *Kernel = OrderedBuildKeys ? Plan.MembershipKernel : Plan.Kernel;
+    if (Vector && ((uintptr_t(Keys) | uintptr_t(Indexes)) & 15) == 0) {
+        Kernel = Vector;
+    }
     if (!Kernel || !TableData || !Keys || !Indexes ||
         (Plan.Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
          uintptr_t(TableData) % alignof(uint32_t))) {
@@ -107,7 +123,7 @@ Launch(
 
 namespace detail {
 
-inline constexpr unsigned Items = 4;
+inline constexpr unsigned Items = PH_ONLINE_JIT_CUDA_VECTOR_ITEMS;
 
 // Keep native 32-bit input, exact run counts and parallel prefix distinct
 // from the public PH_ONLINE_JIT_CUDA_DOWNSIZE_* mode constants.
@@ -225,27 +241,98 @@ StoreStreaming(uint32_t *Address, uint32_t Value)
 #endif
 }
 
+__device__ __forceinline__ bool
+Aligned16(
+    const void *First,
+    const void *Second
+    )
+{
+    return ((uintptr_t(First) | uintptr_t(Second)) & 15) == 0;
+}
+
+__device__ __forceinline__ void
+CopyPilotWord(
+    uint8_t *Output,
+    const uint8_t *Input
+    )
+{
+#ifdef PH_ONLINE_USE_PIPELINE
+    __pipeline_memcpy_async(Output, Input, 4);
+#else
+    *reinterpret_cast<uint32_t *>(Output) =
+        __ldg(reinterpret_cast<const uint32_t *>(Input));
+#endif
+}
+
 template<class T>
 __device__ __forceinline__ void
-LoadTableToSmem(T *Dest, const T *Source, unsigned Elements)
+LoadTableToSmem(
+    T *Dest,
+    const T *Source,
+    unsigned Bytes
+    )
 {
-    // Issue independent reads in groups. The shared-memory capacity
-    // check bounds Elements well below the 32-bit index limit.
-    constexpr unsigned Group = 8;
-    unsigned Index = threadIdx.x;
-    for (; Index + (Group - 1) * blockDim.x < Elements;
-         Index += Group * blockDim.x) {
-#pragma unroll
-        for (unsigned I = 0; I < Group; ++I) {
-            const unsigned Offset = Index + I * blockDim.x;
-            Dest[Offset] = __ldg(Source + Offset);
+    unsigned Index;
+    const unsigned End = Bytes & ~15u;
+    auto *Output = reinterpret_cast<uint8_t *>(Dest);
+    const auto *Input = reinterpret_cast<const uint8_t *>(Source);
+
+    if (Aligned16(Dest, Source)) {
+        for (Index = threadIdx.x * 16; Index < End; Index += blockDim.x * 16) {
+#ifdef PH_ONLINE_USE_PIPELINE
+            __pipeline_memcpy_async(Output + Index, Input + Index, 16);
+#else
+            *reinterpret_cast<uint4 *>(Output + Index) =
+                __ldg(reinterpret_cast<const uint4 *>(Input + Index));
+#endif
         }
-    }
-    for (; Index < Elements; Index += blockDim.x) {
-        Dest[Index] = __ldg(Source + Index);
+#ifdef PH_ONLINE_USE_PIPELINE
+        __pipeline_commit();
+#endif
+        for (Index = End + threadIdx.x; Index < Bytes; Index += blockDim.x) {
+            Output[Index] = Input[Index];
+        }
+#ifdef PH_ONLINE_USE_PIPELINE
+        __pipeline_wait_prior(0);
+#endif
+    } else if constexpr (sizeof(T) == 1) {
+        //
+        // Packed pilot tables can start on any word boundary. Issue
+        // independent word copies before the remaining words and bytes.
+        //
+        constexpr unsigned Group = 8;
+        const unsigned Step = blockDim.x * 4;
+        const unsigned WordsEnd = Bytes & ~3u;
+        Index = threadIdx.x * 4;
+        for (; Index + (Group - 1) * Step < WordsEnd; Index += Group * Step) {
+#pragma unroll
+            for (unsigned Item = 0; Item < Group; ++Item) {
+                const unsigned Offset = Index + Item * Step;
+                CopyPilotWord(Output + Offset, Input + Offset);
+            }
+        }
+        for (; Index < WordsEnd; Index += Step) {
+            CopyPilotWord(Output + Index, Input + Index);
+        }
+#ifdef PH_ONLINE_USE_PIPELINE
+        __pipeline_commit();
+#endif
+        for (Index = WordsEnd + threadIdx.x; Index < Bytes; Index += blockDim.x) {
+            Output[Index] = Input[Index];
+        }
+#ifdef PH_ONLINE_USE_PIPELINE
+        __pipeline_wait_prior(0);
+#endif
+    } else {
+        for (Index = threadIdx.x; Index < Bytes / sizeof(T);
+             Index += blockDim.x) {
+            Dest[Index] = __ldg(Source + Index);
+        }
     }
     __syncthreads();
 }
+
+#undef PH_ONLINE_USE_PIPELINE
 
 template<class K, bool SinglePart>
 struct Pilot {
@@ -290,7 +377,8 @@ struct Chm {
     }
 };
 
-template<class Shape, bool Smem, bool CheckMembership, unsigned Items>
+template<class Shape, bool Smem, bool CheckMembership, bool Vector,
+         unsigned Items>
 __device__ __forceinline__ void
 ProbeTile(
     const DESCRIPTOR &D,
@@ -304,18 +392,39 @@ ProbeTile(
     using Key = typename Shape::Key;
     Key Input[Items];
     uint32_t Slots[Items];
+    unsigned Index;
 
-    // Branch once per tile for each I/O direction. This keeps the
-    // streaming policy out of the Cartesian product of kernel shapes.
-    if (Schedule.Streaming) {
+    //
+    // Vector tiles assign four consecutive keys to each thread. Scalar
+    // tiles stripe the rows across threads to keep each row coalesced.
+    //
+    if constexpr (Vector && Items == 1) {
+        Input[0] = __ldg(Keys);
+    } else if constexpr (Vector) {
+        if constexpr (sizeof(Key) == 4) {
+            const uint4 Values = __ldg(reinterpret_cast<const uint4 *>(Keys));
+            Input[0] = Values.x;
+            Input[1] = Values.y;
+            Input[2] = Values.z;
+            Input[3] = Values.w;
+        } else {
+            const auto *Pairs = reinterpret_cast<const ulonglong2 *>(Keys);
+            const ulonglong2 First = __ldg(Pairs);
+            const ulonglong2 Second = __ldg(Pairs + 1);
+            Input[0] = First.x;
+            Input[1] = First.y;
+            Input[2] = Second.x;
+            Input[3] = Second.y;
+        }
+    } else if (Schedule.Streaming) {
 #pragma unroll
-        for (unsigned I = 0; I < Items; ++I) {
-            Input[I] = LoadStreaming(Keys + I * blockDim.x);
+        for (Index = 0; Index < Items; ++Index) {
+            Input[Index] = LoadStreaming(Keys + Index * blockDim.x);
         }
     } else {
 #pragma unroll
-        for (unsigned I = 0; I < Items; ++I) {
-            Input[I] = __ldg(Keys + I * blockDim.x);
+        for (Index = 0; Index < Items; ++Index) {
+            Input[Index] = __ldg(Keys + Index * blockDim.x);
         }
     }
 
@@ -326,29 +435,49 @@ ProbeTile(
         // candidates are misses even if the last key compares equal.
         const uint32_t Last = uint32_t(D.Info.NumberOfKeys) - 1;
 #pragma unroll
-        for (unsigned I = 0; I < Items; ++I) {
-            const uint32_t Slot = Slots[I];
+        for (Index = 0; Index < Items; ++Index) {
+            const uint32_t Slot = Slots[Index];
             const uint32_t Safe = Slot < Last ? Slot : Last;
             const Key Member = __ldg(OrderedBuildKeys + Safe);
-            Slots[I] = Slot <= Last && Member == Input[I] ? Slot : UINT32_MAX;
+            //
+            // Compare vector inputs unconditionally. Short-circuiting on
+            // the slot can split a paired load for a constant projection.
+            // Keep the original striped gather and comparison order.
+            //
+            const bool Match = Vector ?
+                (Member == Input[Index] && Slot <= Last) :
+                (Slot <= Last && Member == Input[Index]);
+            Slots[Index] = Match ? Slot : UINT32_MAX;
         }
     }
 
-    if (Schedule.Streaming) {
+    if constexpr (Vector && Items == 1) {
+        *Indexes = Slots[0];
+    } else if constexpr (Vector) {
+        *reinterpret_cast<uint4 *>(Indexes) =
+            make_uint4(Slots[0], Slots[1], Slots[2], Slots[3]);
+    } else if (Schedule.Streaming) {
 #pragma unroll
-        for (unsigned I = 0; I < Items; ++I) {
-            StoreStreaming(Indexes + I * blockDim.x, Slots[I]);
+        for (Index = 0; Index < Items; ++Index) {
+            StoreStreaming(Indexes + Index * blockDim.x, Slots[Index]);
         }
     } else {
 #pragma unroll
-        for (unsigned I = 0; I < Items; ++I) {
-            Indexes[I * blockDim.x] = Slots[I];
+        for (Index = 0; Index < Items; ++Index) {
+            Indexes[Index * blockDim.x] = Slots[Index];
         }
     }
 }
 
-template<class Shape, bool Smem, bool CheckMembership>
+//
+// Clang CUDA can allocate more than 64 registers per thread for staged
+// Prefix membership checks. Preserve explicit 1024-thread launches.
+//
+template<class Shape, bool Smem, bool CheckMembership, bool Vector>
 __global__ void
+#if defined(__clang__)
+__launch_bounds__(1024)
+#endif
 Probe(
     const PH_ONLINE_GRID_CONSTANT DESCRIPTOR D,
     const PH_ONLINE_GRID_CONSTANT SCHEDULE Schedule,
@@ -359,60 +488,69 @@ Probe(
     size_t Count
     )
 {
-    using Key = typename Shape::Key;
     using Element = typename Shape::Element;
     const size_t Tile = size_t(blockDim.x) * Items;
     const size_t Stride = Tile * gridDim.x;
-    const size_t Start = blockIdx.x * Tile + threadIdx.x;
+    const size_t First = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    const size_t Step = size_t(gridDim.x) * blockDim.x;
+    const size_t End = Vector ? Count - Count % Items : Schedule.FullCount;
+    size_t Base;
 
     if constexpr (Smem) {
-        extern __shared__ uint64_t Shared[];
-        unsigned Bytes;
-        asm("mov.u32 %0, %%dynamic_smem_size;" : "=r"(Bytes));
+        extern __shared__ __align__(16) uint8_t Shared[];
         auto *Local = reinterpret_cast<Element *>(Shared);
-        bool Fits;
-        if constexpr (sizeof(Element) == 1) {
-            // The packed pilot image supports word copies and a byte tail.
-            Fits = static_mphf_ref<Key>::decode(D, Data).load_to_smem(
-                Local, Bytes);
-        } else {
-            Fits = Bytes >= D.TableDataSizeInBytes;
-            if (Fits) {
-                LoadTableToSmem(Local, Data,
-                                unsigned(D.Info.NumberOfTableElements));
-            }
-        }
-        if (!Fits) {
-            const size_t First = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
-            for (size_t Index = First; Index < Count;
-                 Index += size_t(gridDim.x) * blockDim.x) {
-                Indexes[Index] = UINT32_MAX;
+        unsigned Bytes;
+
+        asm("mov.u32 %0, %%dynamic_smem_size;" : "=r"(Bytes));
+        if (Bytes < D.TableDataSizeInBytes) {
+            for (Base = First; Base < Count; Base += Step) {
+                Indexes[Base] = UINT32_MAX;
             }
             return;
         }
+        // A misaligned slice may not need the final vector block.
+        if constexpr (!Vector) {
+            const size_t Row = size_t(blockIdx.x) * blockDim.x;
+            if (Row >= End / Items && Row >= Count - End) {
+                return;
+            }
+        }
+        LoadTableToSmem(Local, Data, unsigned(D.TableDataSizeInBytes));
         Data = Local;
     }
 
-    // Only one block can reach the final partial tile. Process its keys
-    // one row at a time to keep bounds checks out of the full tiles.
-    size_t Base = Start;
-    for (; Base < Schedule.FullCount; Base += Stride) {
-        ProbeTile<Shape, Smem, CheckMembership, Items>(
+    //
+    // A vector needs just four keys. Striped loads need a complete block
+    // tile so that each row stays within the batch.
+    //
+    Base = Vector ? First * Items : blockIdx.x * Tile + threadIdx.x;
+    for (; Base < End; Base += Stride) {
+        ProbeTile<Shape, Smem, CheckMembership, Vector, Items>(
             D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys);
     }
-    for (; Base < Count; Base += blockDim.x) {
-        ProbeTile<Shape, Smem, CheckMembership, 1>(
+
+    //
+    // Direct striped grids retain the original partial block and row
+    // stride. A staged grid can end before that block, so share its
+    // tail across resident blocks just like the vector tail.
+    //
+    if constexpr (Vector || Smem) {
+        Base = End + First;
+    }
+    for (; Base < Count; Base += (Vector || Smem) ? Step : blockDim.x) {
+        ProbeTile<Shape, Smem, CheckMembership, Vector, 1>(
             D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys);
     }
 }
 
 #undef PH_ONLINE_GRID_CONSTANT
 
-// OrderedBuildKeys is a launch argument. Keep both functions in the plan
-// so a single prepared table can serve checked and unchecked requests.
+// The alignment and membership check are known only at launch.
 struct KERNELS {
     const void *Index;
     const void *Membership;
+    const void *VectorIndex;
+    const void *VectorMembership;
 };
 
 template<class Shape, bool Smem>
@@ -420,8 +558,10 @@ inline KERNELS
 SelectKernels()
 {
     return {
-        reinterpret_cast<const void *>(Probe<Shape, Smem, false>),
-        reinterpret_cast<const void *>(Probe<Shape, Smem, true>)
+        reinterpret_cast<const void *>(Probe<Shape, Smem, false, false>),
+        reinterpret_cast<const void *>(Probe<Shape, Smem, true, false>),
+        reinterpret_cast<const void *>(Probe<Shape, Smem, false, true>),
+        reinterpret_cast<const void *>(Probe<Shape, Smem, true, true>)
     };
 }
 
@@ -673,39 +813,128 @@ Select(const DESCRIPTOR &D, bool Smem)
     return {};
 }
 
-} // namespace detail
+//
+// All variants must fit the same persistent grid. Consider widening when
+// the narrower width needs a second tile on at least one SM. Prefer the
+// wider block on occupancy ties to avoid staging extra copies.
+//
+inline cudaError_t
+ChooseGrid(
+    const std::array<const void *, 4> &Functions,
+    size_t Count,
+    size_t SharedBytes,
+    int Sms,
+    int MaxThreads,
+    bool Automatic,
+    int &Threads,
+    int &BlockLimit
+    )
+{
+    int64_t Best = 0;
+    const int FirstWidth = Threads;
+    int Width;
+
+    for (Width = FirstWidth; Width <= MaxThreads; Width *= 2) {
+        int Active = INT_MAX;
+        int64_t Resident;
+
+        if (Width > FirstWidth &&
+            Count / Items <= uint64_t(Sms) * (Width / 2)) {
+            break;
+        }
+        for (const void *Kernel : Functions) {
+            int Blocks;
+            if (!Kernel) {
+                continue;
+            }
+            const auto Error = cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+                &Blocks, Kernel, Width, SharedBytes);
+            if (Error != cudaSuccess) {
+                return Error;
+            }
+            if (Blocks < Active) {
+                Active = Blocks;
+            }
+        }
+        if (Active < 1) {
+            if (Width > FirstWidth) {
+                continue;
+            }
+            return cudaErrorInvalidConfiguration;
+        }
+        Resident = int64_t(Width) * Active;
+        if (Resident >= Best) {
+            const int64_t Limit = int64_t(Sms) * Active;
+            Best = Resident;
+            Threads = Width;
+            BlockLimit = Limit > INT_MAX ? INT_MAX : int(Limit);
+        }
+        if (!Automatic) {
+            break;
+        }
+    }
+    return cudaSuccess;
+}
 
 //
-// Resolve both precompiled kernels in the current context before timing
-// launches. Smem caps the persistent grid at the SM count. Request the
+// Resolve all selectable kernels before timing launches. Request the
 // device maximum opt-in size so concurrent prepares never lower it.
 // Descriptor may be Plan.Descriptor. Replace Plan only on success.
 //
-
 inline cudaError_t
-Prepare(
+PreparePlan(
     PLAN &Plan,
     const DESCRIPTOR &Descriptor,
     size_t Count,
     bool Smem,
-    bool Streaming = false,
-    int Threads = 256
+    bool Streaming,
+    int Threads,
+    bool Automatic
     )
 {
-    const auto Kernels = detail::Select(Descriptor, Smem);
+    auto Kernels = Select(Descriptor, Smem);
+    const auto &Info = Descriptor.Info;
+    const uint32_t Seed = Info.Seed3;
+    size_t SharedBytes = 0;
+    size_t Tile, Tiles;
+    int Sms = 0;
+    int BlockLimit = INT_MAX;
+    int MaxThreads = 1024;
+    int OptIn = 0;
+    int Blocks;
+
     if (!Kernels.Index || !Count ||
-        Count > SIZE_MAX / Descriptor.Info.OriginalKeySizeInBytes ||
+        Count > SIZE_MAX / Info.OriginalKeySizeInBytes ||
         Threads <= 0 || Threads > 1024) {
         return cudaErrorInvalidValue;
     }
 
-    const size_t Tile = size_t(Threads) * detail::Items;
-    const size_t Tiles = 1 + (Count - 1) / Tile;
-    int Blocks = Tiles > INT_MAX ? INT_MAX : int(Tiles);
-    size_t SharedBytes = 0;
-    int OptIn = 0;
+    if (Streaming) {
+        Kernels.VectorIndex = Kernels.VectorMembership = nullptr;
+    } else if (!Smem &&
+               Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+               Descriptor.NumParts > 1 && Info.OriginalKeySizeInBytes == 8) {
+        //
+        // Prefer striped reads for the extra membership gather when
+        // the pilot image alone exceeds L2. Keep vector indexing.
+        //
+        int Device, CacheBytes;
+        auto Error = cudaGetDevice(&Device);
+        if (Error != cudaSuccess) {
+            return Error;
+        }
+        Error = cudaDeviceGetAttribute(&CacheBytes, cudaDevAttrL2CacheSize,
+                                       Device);
+        if (Error != cudaSuccess) {
+            return Error;
+        }
+        if (Descriptor.TableDataSizeInBytes > size_t(CacheBytes)) {
+            Kernels.VectorMembership = nullptr;
+        }
+    }
+
     if (Smem) {
-        int Device, Limit, Sms;
+        int Device, Limit;
         cudaError_t Error = cudaGetDevice(&Device);
         if (Error != cudaSuccess) {
             return Error;
@@ -714,9 +943,6 @@ Prepare(
                                        Device);
         if (Error != cudaSuccess) {
             return Error;
-        }
-        if (Blocks > Sms) {
-            Blocks = Sms;
         }
         Error = cudaDeviceGetAttribute(
             &Limit, cudaDevAttrMaxSharedMemoryPerBlock, Device);
@@ -741,28 +967,112 @@ Prepare(
         }
     }
 
-    // Either kernel can be the first launch. Resolve both even with CUDA
-    // lazy loading so setup never spills into a first membership lookup.
-    const void *Functions[] = {Kernels.Index, Kernels.Membership};
+    // Resolve even lazily loaded kernels before the first launch.
+    const std::array<const void *, 4> Functions = {
+        Kernels.Index, Kernels.Membership,
+        Kernels.VectorIndex, Kernels.VectorMembership
+    };
     for (const void *Kernel : Functions) {
         cudaFuncAttributes Attributes;
-        const auto Error = OptIn ?
-            cudaFuncSetAttribute(Kernel,
-                                 cudaFuncAttributeMaxDynamicSharedMemorySize,
-                                 OptIn) :
-            cudaFuncGetAttributes(&Attributes, Kernel);
+        if (!Kernel) {
+            continue;
+        }
+        if (OptIn) {
+            const auto Error = cudaFuncSetAttribute(
+                Kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, OptIn);
+            if (Error != cudaSuccess) {
+                return Error;
+            }
+        }
+        const auto Error = cudaFuncGetAttributes(&Attributes, Kernel);
+        if (Error != cudaSuccess) {
+            return Error;
+        }
+        if (Attributes.maxThreadsPerBlock < MaxThreads) {
+            MaxThreads = Attributes.maxThreadsPerBlock;
+        }
+    }
+    if (Threads > MaxThreads) {
+        return cudaErrorInvalidConfiguration;
+    }
+    if (Smem) {
+        const auto Error = ChooseGrid(Functions, Count, SharedBytes, Sms,
+                                      MaxThreads, Automatic && !Streaming,
+                                      Threads, BlockLimit);
         if (Error != cudaSuccess) {
             return Error;
         }
     }
-    const uint32_t Seed = Descriptor.Info.Seed3;
-    const detail::SCHEDULE Schedule = {
-        Seed & 31u, (Seed >> 8) & 31u, (Seed >> 16) & 31u,
-        Streaming, Count - Count % Tile
-    };
+
+    Tile = size_t(Threads) * Items;
+    Tiles = 1 + (Count - 1) / Tile;
+    if (Smem && Streaming) {
+        //
+        // Keep one scalar block per SM. Full tiles are striped, then
+        // the grid drains the remainder in rows starting at block zero.
+        // Skip a final copy if that block would receive no tail row.
+        //
+        const size_t FullTiles = Count / Tile;
+        BlockLimit = Sms;
+        if (FullTiles && Count % Tile <= FullTiles * Threads) {
+            Tiles = FullTiles;
+        }
+    } else if (Smem) {
+        //
+        // Extra blocks must each reuse their copy for two full tiles.
+        // For narrow blocks, also bound the bytes staged by the bytes
+        // of input keys. Otherwise short batches copy more than they read.
+        //
+        const size_t Groups = Count / Items;
+        const size_t Reusable = Count / Tile / 2;
+        const size_t Copies = Count * Info.OriginalKeySizeInBytes / SharedBytes;
+        const size_t Limit = Reusable < Copies ? Reusable : Copies;
+        if (Limit < size_t(BlockLimit)) {
+            BlockLimit = Limit > size_t(Sms) ? int(Limit) : Sms;
+        }
+        Tiles = Groups ? 1 + (Groups - 1) / Threads : 1;
+    }
+    Blocks = Tiles > size_t(BlockLimit) ? BlockLimit : int(Tiles);
     Plan = {Kernels.Index, Blocks, Threads, SharedBytes, Count, Descriptor,
-            Kernels.Membership, Schedule};
+            Kernels.Membership, {Seed & 31u, (Seed >> 8) & 31u,
+                                 (Seed >> 16) & 31u, Streaming,
+                                 Count - Count % Tile},
+            Kernels.VectorIndex, Kernels.VectorMembership};
     return cudaSuccess;
+}
+
+} // namespace detail
+
+//
+// With staging, select a block width for the batch and resident warps.
+// Direct and streaming lookups default to 256. Both overloads cap grids
+// for staged lookups at the number of concurrently resident blocks.
+//
+inline cudaError_t
+Prepare(
+    PLAN &Plan,
+    const DESCRIPTOR &Descriptor,
+    size_t Count,
+    bool Smem,
+    bool Streaming = false
+    )
+{
+    return detail::PreparePlan(Plan, Descriptor, Count, Smem, Streaming,
+                               256, true);
+}
+
+inline cudaError_t
+Prepare(
+    PLAN &Plan,
+    const DESCRIPTOR &Descriptor,
+    size_t Count,
+    bool Smem,
+    bool Streaming,
+    int Threads
+    )
+{
+    return detail::PreparePlan(Plan, Descriptor, Count, Smem, Streaming,
+                               Threads, false);
 }
 
 #endif // __CUDACC__ || __CUDA__

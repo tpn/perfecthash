@@ -798,7 +798,8 @@ std::uint32_t downsize_key64(std::uint64_t key, PH_ONLINE_JIT_TABLE_INFO const& 
   auto const original_key_mask = mask_from_bits(info.OriginalKeySizeInBytes * 8u);
   auto const key_mask = mask_from_bits(info.KeySizeInBytes * 8u);
   key &= original_key_mask;
-  if (info.DownsizeBitmap != 0) {
+  // A downsized singleton can have zero runs. Its projection is zero.
+  if (info.DownsizeBitmap != 0 || info.OriginalKeySizeInBytes > info.KeySizeInBytes) {
     return static_cast<std::uint32_t>(extract_bits64(key, info.DownsizeBitmap) & key_mask);
   }
   return static_cast<std::uint32_t>(key & key_mask);
@@ -953,14 +954,20 @@ tile_reuse_stats analyze_slot_reuse_for_tile(std::vector<std::uint64_t> const& k
                                              std::uint32_t second_offset,
                                              std::size_t block_threads,
                                              std::size_t group_threads,
-                                             std::size_t items_per_thread)
+                                             std::size_t items_per_thread,
+                                             bool aot_scalar_tail,
+                                             bool streaming)
 {
   tile_reuse_stats stats;
   if (keys.empty() || block_threads == 0 || group_threads == 0 || items_per_thread == 0) {
     return stats;
   }
 
-  auto const keys_per_block_tile = block_threads * items_per_thread;
+  // Streaming AOT needs a full striped block tile. Vector loads need only
+  // one lane's worth of keys. Both process the remainder one row at a time.
+  auto const vector_io = aot_scalar_tail && !streaming;
+  auto const tile = streaming ? block_threads * items_per_thread : items_per_thread;
+  auto const full_end = aot_scalar_tail ? keys.size() - keys.size() % tile : keys.size();
   std::vector<std::uint32_t> requests;
   requests.reserve(group_threads * items_per_thread * 2u);
 
@@ -968,16 +975,16 @@ tile_reuse_stats analyze_slot_reuse_for_tile(std::vector<std::uint64_t> const& k
   std::size_t total_requests = 0;
   std::size_t total_unique = 0;
 
-  for (std::size_t base = 0; base < keys.size(); base += keys_per_block_tile) {
-    auto const limit = std::min(base + keys_per_block_tile, keys.size());
-    // Match warp-striped coalesced block tile ordering (`base + item * block_threads + tid`),
-    // grouping threads into sub-tiles of `group_threads` (32 for warps, `block_threads` for CTA).
+  for (std::size_t base = 0; base < keys.size();) {
+    auto const items = base < full_end ? items_per_thread : 1u;
+    auto const end = base < full_end ? full_end : keys.size();
+    auto const limit = std::min(base + block_threads * items, end);
     for (std::size_t group_start = 0; group_start < block_threads; group_start += group_threads) {
       requests.clear();
       auto const group_end = std::min(group_start + group_threads, block_threads);
       for (std::size_t tid = group_start; tid < group_end; ++tid) {
-        for (std::size_t item = 0; item < items_per_thread; ++item) {
-          const std::size_t idx = base + item * block_threads + tid;
+        for (std::size_t item = 0; item < items; ++item) {
+          auto const idx = base + (vector_io ? tid * items + item : item * block_threads + tid);
           if (idx < limit) {
             auto const slots =
               slot_pair_from_key_host(keys[idx], hash_function, info, fastrange, second_offset);
@@ -996,6 +1003,7 @@ tile_reuse_stats analyze_slot_reuse_for_tile(std::vector<std::uint64_t> const& k
       total_requests += requests.size();
       total_unique += unique_count;
     }
+    base = limit;
   }
 
   if (total_groups != 0) {
@@ -4274,6 +4282,13 @@ benchmark_result run_benchmark(options const& opts)
 
   if (opts.analyze_slot_reuse) {
     auto const table_hash = static_cast<PH_ONLINE_JIT_HASH_FUNCTION>(cpu_table_info.HashFunctionId);
+    // The example uses aligned driver allocations. Older AOT headers
+    // keep the partial tile in the same striped block.
+#ifdef PH_ONLINE_JIT_CUDA_VECTOR_ITEMS
+    bool const aot_scalar_tail = result.mode == compile_mode::aot;
+#else
+    bool const aot_scalar_tail = false;
+#endif
     auto const warp_stats =
       analyze_slot_reuse_for_tile(probe_keys,
                                   table_hash,
@@ -4282,7 +4297,9 @@ benchmark_result run_benchmark(options const& opts)
                                   second_offset,
                                   static_cast<std::size_t>(opts.threads),
                                   32u,
-                                  static_cast<std::size_t>(opts.items_per_thread));
+                                  static_cast<std::size_t>(opts.items_per_thread),
+                                  aot_scalar_tail,
+                                  opts.stream_io);
     auto const block_stats =
       analyze_slot_reuse_for_tile(probe_keys,
                                   table_hash,
@@ -4291,7 +4308,9 @@ benchmark_result run_benchmark(options const& opts)
                                   second_offset,
                                   static_cast<std::size_t>(opts.threads),
                                   static_cast<std::size_t>(opts.threads),
-                                  static_cast<std::size_t>(opts.items_per_thread));
+                                  static_cast<std::size_t>(opts.items_per_thread),
+                                  aot_scalar_tail,
+                                  opts.stream_io);
     result.slot_reuse_analyzed = true;
     result.warp_unique_requests_avg = warp_stats.unique_requests_avg;
     result.warp_duplicate_ratio = warp_stats.duplicate_ratio;

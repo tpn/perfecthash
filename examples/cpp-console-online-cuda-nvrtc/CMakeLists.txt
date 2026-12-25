@@ -1046,6 +1046,17 @@ if(PH_ONLINE_CUDA_NVRTC_TESTS)
                         "${CMAKE_CURRENT_SOURCE_DIR}/check_projected_graph.py"
                         "$<TARGET_FILE:cpp-console-online-cuda-nvrtc>")
             set_tests_properties(perfecthash.cuda.projected_graph PROPERTIES TIMEOUT 60)
+            if(_ph_aot)
+                file(STRINGS "${_ph_headers}/PerfectHashOnlineJitCudaRuntime.cuh" _ph_vector
+                    REGEX "^#define PH_ONLINE_JIT_CUDA_VECTOR_ITEMS ")
+                if(_ph_vector)
+                    add_test(NAME perfecthash.cuda.aot_reuse
+                        COMMAND "${Python3_EXECUTABLE}"
+                                "${CMAKE_CURRENT_SOURCE_DIR}/check_aot_reuse.py"
+                                "$<TARGET_FILE:cpp-console-online-cuda-nvrtc>")
+                    set_tests_properties(perfecthash.cuda.aot_reuse PROPERTIES TIMEOUT 60)
+                endif()
+            endif()
         endif()
     endif()
     # Eight bytes per key. Equal low words, repeats and absent keys check
