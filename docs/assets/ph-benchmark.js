@@ -398,6 +398,7 @@
       BENCHMARK_PRESETS,
       PerfectHashWasmEngine,
       compileRawDogWasmJit,
+      defaultMaxSolveAttemptsForHash,
       layoutFromFlags,
       parseKeysOrBundle,
       formatLeaderboardCsv,
@@ -405,27 +406,42 @@
       supportsWasmSimd128,
     } = sdk;
 
+    function recommendedSolveAttempts(suiteMode, hashFunctionId) {
+      if (suiteMode === "hash_sweep") {
+        return 4096;
+      }
+      return defaultMaxSolveAttemptsForHash(hashFunctionId);
+    }
+
     const params = new URLSearchParams(window.location.search);
     const initialDataset =
       BUNDLED_DATASETS.find((d) => d.id === params.get("dataset"))?.id ||
       "hologram-31016";
+    const initialDsMeta = BUNDLED_DATASETS.find((d) => d.id === initialDataset);
     const initialHashObj =
       HASH_CATALOG.find(
         (h) =>
           h.name.toLowerCase() === (params.get("hash") || "").toLowerCase() ||
           String(h.id) === params.get("hash")
-      ) || HASH_CATALOG.find((h) => h.id === 5);
+      ) ||
+      HASH_CATALOG.find((h) => h.id === (initialDsMeta?.defaultHashId || 5)) ||
+      HASH_CATALOG.find((h) => h.id === 5);
     const initialLayout =
-      LAYOUT_CATALOG[params.get("layout")]?.id || "fastrange";
+      LAYOUT_CATALOG[params.get("layout")]?.id ||
+      initialDsMeta?.defaultLayout ||
+      "fastrange";
     const initialPreset =
       BENCHMARK_PRESETS[params.get("preset")]?.id ||
       (envInfo.isMobile ? "quick" : "standard");
     const initialSuite =
       params.get("suite") === "hash_sweep" ? "hash_sweep" : "tier_matrix";
     const parsedAttempts = Number(params.get("attempts"));
-    const initialMaxAttempts = [128, 256, 512, 2048, 4096].includes(parsedAttempts)
+    const hasExplicitUrlAttempts =
+      params.has("attempts") &&
+      [128, 256, 512, 2048, 4096].includes(parsedAttempts);
+    const initialMaxAttempts = hasExplicitUrlAttempts
       ? parsedAttempts
-      : 512;
+      : recommendedSolveAttempts(initialSuite, initialHashObj.id);
 
     const state = {
       suiteMode: initialSuite, // "tier_matrix" | "hash_sweep"
@@ -434,6 +450,7 @@
       layoutId: initialLayout,
       presetId: initialPreset,
       maxSolveAttempts: initialMaxAttempts,
+      solveCapEditedByUser: hasExplicitUrlAttempts,
       contractMode: "both", // "both" | "throughput" | "latency"
       deviceName: params.get("device") || envInfo.suggestedName,
       deviceEditedByUser: Boolean(params.get("device")),
@@ -608,7 +625,7 @@
       next.searchParams.set("layout", state.layoutId);
       next.searchParams.set("preset", state.presetId);
       next.searchParams.set("suite", state.suiteMode);
-      if (state.maxSolveAttempts !== 512) {
+      if (state.solveCapEditedByUser) {
         next.searchParams.set("attempts", String(state.maxSolveAttempts));
       } else {
         next.searchParams.delete("attempts");
@@ -942,6 +959,12 @@
         }
         if (state.suiteMode === "hash_sweep" && sweepUnavailableReason()) {
           state.suiteMode = "tier_matrix";
+        }
+        if (!state.solveCapEditedByUser) {
+          state.maxSolveAttempts = recommendedSolveAttempts(
+            state.suiteMode,
+            state.hashFunctionId
+          );
         }
         state.error = null;
         state.toast = `Loaded ${file.name} (${parsed.count.toLocaleString()} × ${parsed.keyBits}-bit keys)`;
@@ -3543,9 +3566,9 @@
                 ${[
                   [128, "128 attempts (Fast Probe)"],
                   [256, "256 attempts (Mobile Quick)"],
-                  [512, "512 attempts (Default)"],
+                  [512, "512 attempts (Xorshift Default)"],
                   [2048, "2,048 attempts (Extended)"],
-                  [4096, "4,096 attempts (Paper-1 Cap)"],
+                  [4096, "4,096 attempts (MSR / Rotate Default)"],
                 ]
                   .map(
                     ([val, label]) =>
@@ -3647,6 +3670,12 @@
         btn.addEventListener("click", () => {
           if (state.running) return;
           state.suiteMode = btn.getAttribute("data-phb-suite");
+          if (!state.solveCapEditedByUser) {
+            state.maxSolveAttempts = recommendedSolveAttempts(
+              state.suiteMode,
+              state.hashFunctionId
+            );
+          }
           syncUrlQuery();
           render();
         });
@@ -3673,6 +3702,12 @@
               state.codeTierId = "compact_pilot_wasm";
             }
           }
+          if (!state.solveCapEditedByUser) {
+            state.maxSolveAttempts = recommendedSolveAttempts(
+              state.suiteMode,
+              state.hashFunctionId
+            );
+          }
           syncUrlQuery();
           render();
         });
@@ -3693,6 +3728,14 @@
         hashSel.addEventListener("change", () => {
           state.hashFunctionId = Number(hashSel.value);
           state.codeHashId = state.hashFunctionId;
+          if (!state.solveCapEditedByUser) {
+            state.maxSolveAttempts = recommendedSolveAttempts(
+              state.suiteMode,
+              state.hashFunctionId
+            );
+            const capEl = host.querySelector("#phb-solve-cap");
+            if (capEl) capEl.value = String(state.maxSolveAttempts);
+          }
           syncUrlQuery();
           updateCodeExplorerDom();
         });
@@ -3717,6 +3760,7 @@
       if (capSel) {
         capSel.addEventListener("change", () => {
           state.maxSolveAttempts = Number(capSel.value) || 512;
+          state.solveCapEditedByUser = true;
           syncUrlQuery();
         });
       }
@@ -3728,7 +3772,14 @@
         switchClassicBtn.addEventListener("click", () => {
           if (state.running) return;
           state.layoutId = "classic";
+          state.codeLayoutId = "classic";
           state.suiteMode = "hash_sweep";
+          if (!state.solveCapEditedByUser) {
+            state.maxSolveAttempts = recommendedSolveAttempts(
+              state.suiteMode,
+              state.hashFunctionId
+            );
+          }
           syncUrlQuery();
           handleRun();
         });
