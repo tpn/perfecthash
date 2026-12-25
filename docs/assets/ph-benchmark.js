@@ -145,7 +145,7 @@
 
   const C_TYPES = new Set([
     "void", "int", "unsigned", "long", "char", "size_t", "uintptr_t",
-    "uint8_t", "uint16_t", "uint32_t", "uint64_t", "__uint128_t",
+    "uint8_t", "uint16_t", "uint32_t", "uint64_t", "__uint128_t", "v128_t",
     "ULONG", "ULONGLONG", "USHORT", "BYTE", "BOOLEAN", "HRESULT",
     "PH_WASM_TABLE_DESCRIPTOR", "PH_WASM_INLINE", "PH_WASM_NOINLINE",
     "PH_AOT_INLINE", "PH_AOT_NOINLINE", "PH_AOT_EXPORT",
@@ -255,6 +255,8 @@
           cls = "ph-tok-kw";
         } else if (C_TYPES.has(text)) {
           cls = "ph-tok-ty";
+        } else if (/^wasm_(?:v128|i8x16|i16x8|i32x4|u32x4|i64x2|u64x2)_/.test(text)) {
+          cls = "ph-tok-simd";
         } else if (
           /^[A-Z][A-Z0-9_]{2,}$/.test(text) ||
           text.startsWith("PhWasmHash") ||
@@ -317,6 +319,13 @@
     const mask = (align - 1) >>> 0;
     return ((value + mask) & ~mask) >>> 0;
   }
+
+  const RAWDOG_VIEW_SPECS = [
+    { id: "c_equiv", label: "C / SIMD Intrinsics" },
+    { id: "wat_flat", label: "WASM Stack Ops (Linear)" },
+    { id: "js_hex", label: "JS Emitter + .wasm Hex" },
+    { id: "wat_sexpr", label: "WAT (Lisp S-Expr)" },
+  ];
 
   const CODE_TIER_SPECS = [
     {
@@ -388,6 +397,7 @@
       LAYOUT_CATALOG,
       BENCHMARK_PRESETS,
       PerfectHashWasmEngine,
+      compileRawDogWasmJit,
       layoutFromFlags,
       parseKeysOrBundle,
       formatLeaderboardCsv,
@@ -439,6 +449,7 @@
         : "rawdog_wasm_scalar",
       codeHashId: initialHashObj.id,
       codeLayoutId: initialLayout,
+      rawdogView: "c_equiv", // "c_equiv" | "wat_flat" | "js_hex" | "wat_sexpr"
       chartMetric: "throughput", // "throughput" | "latency" | "footprint"
       toast: "",
       workerReady: false,
@@ -2300,6 +2311,754 @@
       ].join("\n");
     }
 
+    let previewWasmMem = null;
+    const rawdogByteCache = new Map();
+
+    function synthesizeLiveRawDogBytes(g, enableSimd) {
+      const keyBytes = enableSimd ? 4 : g.keyBits / 8;
+      const cacheKey = [
+        g.hashId,
+        g.flags,
+        g.assignedBytes,
+        keyBytes,
+        g.downsizeHex || "0",
+        g.seeds.join(","),
+        g.hashMask,
+        g.indexMask,
+        g.bank1,
+        g.bank2,
+        enableSimd ? 1 : 0,
+      ].join("|");
+      if (rawdogByteCache.has(cacheKey)) {
+        return rawdogByteCache.get(cacheKey);
+      }
+      try {
+        if (!previewWasmMem) {
+          previewWasmMem = new WebAssembly.Memory({ initial: 1 });
+        }
+        const desc = {
+          algorithmId: 1,
+          hashFunctionId: g.hashId,
+          flags:
+            (g.flags |
+              (g.assignedBytes === 2 ? 4 : 0) |
+              (keyBytes === 8 ? 32 : 0)) >>>
+            0,
+          originalKeySizeInBytes: keyBytes,
+          assignedElementSizeInBytes: g.assignedBytes,
+          downsizeBitmap: g.downsizeHex ? BigInt(g.downsizeHex) : 0n,
+          seed1: g.seeds[0] >>> 0,
+          seed2: g.seeds[1] >>> 0,
+          seed3: g.seeds[2] >>> 0,
+          seed4: g.seeds[3] >>> 0,
+          seed5: g.seeds[4] >>> 0,
+          hashMask: g.hashMask >>> 0,
+          indexMask: g.indexMask >>> 0,
+          bank1Elements: g.bank1 >>> 0,
+          bank2Elements: g.bank2 >>> 0,
+          tableDataByteOffset: g.bank1ByteOffset >>> 0,
+        };
+        const res = compileRawDogWasmJit(desc, previewWasmMem, {
+          enableSimd: Boolean(enableSimd),
+        });
+        const entry = {
+          bytes: res.bytes,
+          byteLength: res.byteLength,
+          simdCompiled: res.simdCompiled,
+        };
+        if (rawdogByteCache.size >= 128) {
+          rawdogByteCache.clear();
+        }
+        rawdogByteCache.set(cacheKey, entry);
+        return entry;
+      } catch {
+        return null;
+      }
+    }
+
+    function decomposeDownsizeRuns(downsizeHex) {
+      const maskBig = downsizeHex ? BigInt(downsizeHex) : 0n;
+      const runs = [];
+      let dstBit = 0;
+      let bitPos = 0;
+      while (bitPos < 64) {
+        if (((maskBig >> BigInt(bitPos)) & 1n) === 0n) {
+          bitPos++;
+          continue;
+        }
+        const start = bitPos;
+        while (bitPos < 64 && ((maskBig >> BigInt(bitPos)) & 1n) === 1n) {
+          bitPos++;
+        }
+        runs.push({ start, len: bitPos - start, dstBit });
+        dstBit += bitPos - start;
+      }
+      return { maskBig, runs };
+    }
+
+    function emitRawDogSimdCEquivSample(g) {
+      const s1 = hex32C(g.seeds[0]);
+      const s2 = hex32C(g.seeds[1]);
+      const s4 = hex32C(g.seeds[3]);
+      const s5 = hex32C(g.seeds[4]);
+      const hMask = hex32C(g.hashMask);
+      const iMask = hex32C(g.indexMask);
+      const b1Off = hex32C(g.bank1ByteOffset);
+      const b2Off = hex32C(g.bank2ByteOffset);
+      const synth = synthesizeLiveRawDogBytes(g, true);
+      const sizeTag = synth ? `${synth.byteLength} B` : "~920 B";
+
+      function simdLegC(isLeg2) {
+        const mulA = isLeg2 ? s2 : s1;
+        const mulB = isLeg2 ? s5 : s4;
+        const rot = isLeg2 ? g.b3 : g.b2;
+        const msrShift = isLeg2 ? g.b2 : g.b1;
+        const outVar = isLeg2 ? "V2Bytes" : "V1Bytes";
+        const bankVar = isLeg2 ? "Bank2Vec" : "Bank1Vec";
+        const out = [];
+
+        if (g.hashId === 1) {
+          out.push(
+            `        TmpVec = wasm_i32x4_mul(KeysVec, wasm_i32x4_splat(${mulA}));`
+          );
+          if (g.isFastRange) {
+            out.push(
+              `        TmpVec = wasm_v128_or(wasm_u32x4_shr(TmpVec, ${msrShift}u),`,
+              `                              wasm_i32x4_shl(TmpVec, ${(32 - msrShift) & 31}u));`
+            );
+          } else {
+            out.push(
+              `        TmpVec = wasm_v128_and(wasm_u32x4_shr(TmpVec, ${msrShift}u),`,
+              `                               wasm_i32x4_splat(${hMask}));`
+            );
+          }
+        } else if (g.hashId === 2) {
+          out.push(
+            `        TmpVec = wasm_i32x4_mul(KeysVec, wasm_i32x4_splat(${mulA}));`
+          );
+          if (!g.isFastRange && g.b1 !== 0) {
+            out.push(`        TmpVec = wasm_u32x4_shr(TmpVec, ${g.b1}u);`);
+          }
+        } else if (g.hashId === 3) {
+          out.push(
+            `        TmpVec = wasm_i32x4_mul(KeysVec, wasm_i32x4_splat(${mulA}));`,
+            `        TmpVec = wasm_v128_or(wasm_u32x4_shr(TmpVec, ${rot}u),`,
+            `                              wasm_i32x4_shl(TmpVec, ${(32 - rot) & 31}u));`
+          );
+          if (!g.isFastRange && g.b1 !== 0) {
+            out.push(`        TmpVec = wasm_u32x4_shr(TmpVec, ${g.b1}u);`);
+          }
+        } else if (g.hashId === 4) {
+          out.push(
+            `        TmpVec = wasm_i32x4_mul(KeysVec, wasm_i32x4_splat(${mulA}));`,
+            `        TmpVec = wasm_v128_or(wasm_u32x4_shr(TmpVec, ${rot}u),`,
+            `                              wasm_i32x4_shl(TmpVec, ${(32 - rot) & 31}u));`,
+            `        TmpVec = wasm_i32x4_mul(TmpVec, wasm_i32x4_splat(${mulB}));`
+          );
+          if (!g.isFastRange && g.b1 !== 0) {
+            out.push(`        TmpVec = wasm_u32x4_shr(TmpVec, ${g.b1}u);`);
+          }
+        } else if (g.hashId === 5) {
+          out.push(
+            `        TmpVec = wasm_v128_xor(KeysVec, wasm_u32x4_shr(KeysVec, ${rot}u));`,
+            `        TmpVec = wasm_i32x4_mul(TmpVec, wasm_i32x4_splat(${mulA}));`
+          );
+          if (!g.isFastRange && g.b1 !== 0) {
+            out.push(`        TmpVec = wasm_u32x4_shr(TmpVec, ${g.b1}u);`);
+          }
+        } else {
+          out.push(
+            `        TmpVec = wasm_i32x4_mul(KeysVec, wasm_i32x4_splat(${mulA}));`,
+            `        TmpVec = wasm_v128_xor(TmpVec, wasm_u32x4_shr(TmpVec, ${rot}u));`,
+            `        TmpVec = wasm_i32x4_mul(TmpVec, wasm_i32x4_splat(${mulB}));`
+          );
+          if (!g.isFastRange && g.b1 !== 0) {
+            out.push(`        TmpVec = wasm_u32x4_shr(TmpVec, ${g.b1}u);`);
+          }
+        }
+
+        if (g.isFastRange) {
+          out.push(
+            `        // Lowers to ARM64 NEON UMULL + UMULL2 + UZP2 (4x FastRange32 high-halves)`,
+            `        ${outVar} = wasm_i8x16_shuffle(`,
+            `            wasm_u64x2_extmul_low_u32x4(TmpVec, ${bankVar}),`,
+            `            wasm_u64x2_extmul_high_u32x4(TmpVec, ${bankVar}),`,
+            `            4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23, 28, 29, 30, 31);`,
+            `        ${outVar} = wasm_i32x4_shl(${outVar}, ${g.elemShift}u);`
+          );
+        } else {
+          out.push(`        ${outVar} = wasm_i32x4_shl(TmpVec, ${g.elemShift}u);`);
+        }
+        return out.join("\n");
+      }
+
+      const maskSuffix = g.indexMask !== 0xffffffff ? ` & ${iMask}` : "";
+      const laneLoads = [0, 1, 2, 3]
+        .map(
+          (lane) =>
+            `        Acc += ((uint32_t)*(const ${g.elemTypeC} *)(WasmMem + ${b1Off} + (uint32_t)wasm_i32x4_extract_lane(V1Bytes, ${lane})) +\n` +
+            `                (uint32_t)*(const ${g.elemTypeC} *)(WasmMem + ${b2Off} + (uint32_t)wasm_i32x4_extract_lane(V2Bytes, ${lane})))${maskSuffix};`
+        )
+        .join("\n");
+
+      return [
+        ...(g.keyBits === 64
+          ? [
+              "// Note: 64-bit workloads downsize to u32[] first or use RawDog Scalar inline bit-run gather.",
+            ]
+          : []),
+        `// Readable C11 + <wasm_simd128.h> equivalent of the ${sizeTag} .wasm binary`,
+        `// synthesized at runtime by rawdog-wasm-jit.mjs (${g.hashName} · ${g.graphName}).`,
+        "#include <stdint.h>",
+        "#include <wasm_simd128.h>",
+        "",
+        "uint32_t",
+        `RawDogSimd128Throughput_${g.hashName}_${g.graphName}(`,
+        "    _In_ const uint8_t *WasmMem,",
+        "    _In_reads_(Count) const uint32_t *Queries,",
+        "    _In_ uint32_t Count",
+        "    )",
+        "{",
+        "    uint32_t Acc;",
+        "    uint32_t Index;",
+        "    uint32_t VecCount;",
+        "    v128_t KeysVec;",
+        "    v128_t TmpVec;",
+        "    v128_t V1Bytes;",
+        "    v128_t V2Bytes;",
+        ...(g.isFastRange
+          ? ["    v128_t Bank1Vec;", "    v128_t Bank2Vec;"]
+          : []),
+        "",
+        "    Acc = 0u;",
+        "    VecCount = Count & ~3u;",
+        ...(g.isFastRange
+          ? [
+              `    Bank1Vec = wasm_i32x4_splat(${g.bank1}u);`,
+              `    Bank2Vec = wasm_i32x4_splat(${g.bank2}u);`,
+            ]
+          : []),
+        "    for (Index = 0u; Index < VecCount; Index += 4u) {",
+        "        KeysVec = wasm_v128_load(&Queries[Index]);",
+        "",
+        "        // Leg 1: 4 keys -> 4 byte-scaled Bank1 offsets",
+        simdLegC(false),
+        "",
+        `        // Leg 2: 4 keys -> 4 byte-scaled Bank2 offsets (base baked into ${b2Off})`,
+        simdLegC(true),
+        "",
+        "        // 4-lane immediate-offset gather from linear memory",
+        laneLoads,
+        "    }",
+        "    return Acc;",
+        "}",
+      ].join("\n");
+    }
+
+    function emitRawDogScalarCEquivSample(g) {
+      const s1 = hex32C(g.seeds[0]);
+      const s2 = hex32C(g.seeds[1]);
+      const s4 = hex32C(g.seeds[3]);
+      const s5 = hex32C(g.seeds[4]);
+      const hMask = hex32C(g.hashMask);
+      const iMask = hex32C(g.indexMask);
+      const b1Off = hex32C(g.bank1ByteOffset);
+      const b2Off = hex32C(g.bank2ByteOffset);
+      const synth = synthesizeLiveRawDogBytes(g, false);
+      const sizeTag = synth ? `${synth.byteLength} B` : "~560 B";
+
+      const lines = [
+        `// Readable C11 equivalent of the ${sizeTag} .wasm scalar module synthesized in memory`,
+        `// by rawdog-wasm-jit.mjs — zero struct loads; all seeds & base addresses are immediates.`,
+        "#include <stdint.h>",
+        "",
+      ];
+
+      const needRotr =
+        g.hashId === 1 ? g.isFastRange : g.hashId === 3 || g.hashId === 4;
+      if (needRotr) {
+        lines.push(
+          "static inline",
+          "uint32_t",
+          "Rotr32(",
+          "    _In_ uint32_t Value,",
+          "    _In_ uint32_t Shift",
+          "    )",
+          "{",
+          "    return (Value >> Shift) | (Value << (32u - Shift));",
+          "}",
+          ""
+        );
+      }
+
+      lines.push(
+        "uint32_t",
+        `RawDogScalarLookup_${g.hashName}_${g.graphName}(`,
+        "    _In_ const uint8_t *WasmMem,",
+        g.keyBits === 64 ? "    _In_ uint64_t RawKey64" : "    _In_ uint32_t Key",
+        "    )",
+        "{"
+      );
+
+      if (g.keyBits === 64) {
+        const { maskBig, runs } = decomposeDownsizeRuns(g.downsizeHex);
+        lines.push("    uint32_t Key;");
+        if (runs.length > 12) {
+          lines.push("    uint32_t Bit32;", "    uint64_t Rem64;", "    uint64_t Lsb64;");
+        }
+        if (g.hashId === 6) lines.push("    uint32_t P1;", "    uint32_t P2;");
+        if (g.isFastRange) lines.push("    uint32_t U1;", "    uint32_t U2;");
+        lines.push("    uint32_t ByteOff1;", "    uint32_t ByteOff2;", "    uint32_t Low;", "    uint32_t High;", "");
+
+        if (maskBig === 0n || maskBig === 0xffffffffn) {
+          lines.push("    Key = (uint32_t)RawKey64;");
+        } else if (runs.length <= 12) {
+          const runExprs = runs.map((r) => {
+            const rMask = hex32C(
+              Number(((1n << BigInt(r.len)) - 1n) << BigInt(r.dstBit)) >>> 0
+            );
+            const delta = r.start - r.dstBit;
+            const shifted =
+              delta > 0
+                ? `(uint32_t)(RawKey64 >> ${delta}u)`
+                : delta < 0
+                  ? `((uint32_t)RawKey64 << ${-delta}u)`
+                  : "(uint32_t)RawKey64";
+            return `(${shifted} & ${rMask})`;
+          });
+          lines.push(
+            `    // Straight-line branchless bit-run gather (${g.downsizeHex}ULL)`,
+            `    Key = ${runExprs.join("\n        | ")};`
+          );
+        } else {
+          lines.push(
+            `    Key = 0u;`,
+            `    Bit32 = 1u;`,
+            `    Rem64 = ${g.downsizeHex.toUpperCase()}ULL;`,
+            `    while (Rem64 != 0ULL) {`,
+            `        Lsb64 = Rem64 & (0ULL - Rem64);`,
+            `        if ((RawKey64 & Lsb64) != 0ULL) {`,
+            `            Key |= Bit32;`,
+            `        }`,
+            `        Rem64 &= (Rem64 - 1ULL);`,
+            `        Bit32 <<= 1u;`,
+            `    }`
+          );
+        }
+      } else {
+        if (g.hashId === 6) lines.push("    uint32_t P1;", "    uint32_t P2;");
+        if (g.isFastRange) lines.push("    uint32_t U1;", "    uint32_t U2;");
+        lines.push("    uint32_t ByteOff1;", "    uint32_t ByteOff2;", "    uint32_t Low;", "    uint32_t High;", "");
+      }
+
+      if (g.isFastRange) {
+        if (g.hashId === 1) {
+          lines.push(`    U1 = Rotr32(Key * ${s1}, ${g.b1}u);`, `    U2 = Rotr32(Key * ${s2}, ${g.b2}u);`);
+        } else if (g.hashId === 2) {
+          lines.push(`    U1 = Key * ${s1};`, `    U2 = Key * ${s2};`);
+        } else if (g.hashId === 3) {
+          lines.push(`    U1 = Rotr32(Key * ${s1}, ${g.b2}u);`, `    U2 = Rotr32(Key * ${s2}, ${g.b3}u);`);
+        } else if (g.hashId === 4) {
+          lines.push(`    U1 = Rotr32(Key * ${s1}, ${g.b2}u) * ${s4};`, `    U2 = Rotr32(Key * ${s2}, ${g.b3}u) * ${s5};`);
+        } else if (g.hashId === 5) {
+          lines.push(`    U1 = (Key ^ (Key >> ${g.b2}u)) * ${s1};`, `    U2 = (Key ^ (Key >> ${g.b3}u)) * ${s2};`);
+        } else {
+          lines.push(
+            `    P1 = Key * ${s1};`,
+            `    P2 = Key * ${s2};`,
+            `    U1 = (P1 ^ (P1 >> ${g.b2}u)) * ${s4};`,
+            `    U2 = (P2 ^ (P2 >> ${g.b3}u)) * ${s5};`
+          );
+        }
+        lines.push(
+          `    ByteOff1 = ((uint32_t)(((uint64_t)U1 * ${g.bank1}ULL) >> 32u)) << ${g.elemShift}u;`,
+          `    ByteOff2 = ((uint32_t)(((uint64_t)U2 * ${g.bank2}ULL) >> 32u)) << ${g.elemShift}u;`
+        );
+      } else {
+        if (g.hashId === 1) {
+          lines.push(
+            `    ByteOff1 = (((Key * ${s1}) >> ${g.b1}u) & ${hMask}) << ${g.elemShift}u;`,
+            `    ByteOff2 = (((Key * ${s2}) >> ${g.b2}u) & ${hMask}) << ${g.elemShift}u;`
+          );
+        } else if (g.hashId === 2) {
+          lines.push(
+            `    ByteOff1 = ((Key * ${s1}) >> ${g.b1}u) << ${g.elemShift}u;`,
+            `    ByteOff2 = ((Key * ${s2}) >> ${g.b1}u) << ${g.elemShift}u;`
+          );
+        } else if (g.hashId === 3) {
+          lines.push(
+            `    ByteOff1 = (Rotr32(Key * ${s1}, ${g.b2}u) >> ${g.b1}u) << ${g.elemShift}u;`,
+            `    ByteOff2 = (Rotr32(Key * ${s2}, ${g.b3}u) >> ${g.b1}u) << ${g.elemShift}u;`
+          );
+        } else if (g.hashId === 4) {
+          lines.push(
+            `    ByteOff1 = ((Rotr32(Key * ${s1}, ${g.b2}u) * ${s4}) >> ${g.b1}u) << ${g.elemShift}u;`,
+            `    ByteOff2 = ((Rotr32(Key * ${s2}, ${g.b3}u) * ${s5}) >> ${g.b1}u) << ${g.elemShift}u;`
+          );
+        } else if (g.hashId === 5) {
+          lines.push(
+            `    ByteOff1 = (((Key ^ (Key >> ${g.b2}u)) * ${s1}) >> ${g.b1}u) << ${g.elemShift}u;`,
+            `    ByteOff2 = (((Key ^ (Key >> ${g.b3}u)) * ${s2}) >> ${g.b1}u) << ${g.elemShift}u;`
+          );
+        } else {
+          lines.push(
+            `    P1 = Key * ${s1};`,
+            `    P2 = Key * ${s2};`,
+            `    ByteOff1 = (((P1 ^ (P1 >> ${g.b2}u)) * ${s4}) >> ${g.b1}u) << ${g.elemShift}u;`,
+            `    ByteOff2 = (((P2 ^ (P2 >> ${g.b3}u)) * ${s5}) >> ${g.b1}u) << ${g.elemShift}u;`
+          );
+        }
+      }
+
+      lines.push(
+        "",
+        `    // Bank1 & Bank2 base addresses are baked directly into WASM ${g.wasmLoadOp} immediates`,
+        `    Low  = *(const ${g.elemTypeC} *)(WasmMem + ${b1Off} + ByteOff1);`,
+        `    High = *(const ${g.elemTypeC} *)(WasmMem + ${b2Off} + ByteOff2);`,
+        g.indexMask === 0xffffffff
+          ? "    return Low + High;"
+          : `    return (Low + High) & ${iMask};`,
+        "}"
+      );
+      return lines.join("\n");
+    }
+
+    function emitRawDogScalarFlatWatSample(g) {
+      const b1Off = hex32Wat(g.bank1ByteOffset);
+      const b2Off = hex32Wat(g.bank2ByteOffset);
+
+      function flatLegOps(isLeg2) {
+        const mulA = hex32Wat(isLeg2 ? g.seeds[1] : g.seeds[0]);
+        const mulB = hex32Wat(isLeg2 ? g.seeds[4] : g.seeds[3]);
+        const rot = isLeg2 ? g.b3 : g.b2;
+        const msrShift = isLeg2 ? g.b2 : g.b1;
+        const bank = isLeg2 ? g.bank2 : g.bank1;
+        const off = isLeg2 ? b2Off : b1Off;
+        const ops = [];
+
+        if (g.hashId === 1) {
+          ops.push("    local.get $Key", `    i32.const ${mulA}`, "    i32.mul");
+          if (g.isFastRange) {
+            ops.push(`    i32.const ${msrShift}`, "    i32.rotr");
+          } else {
+            ops.push(`    i32.const ${msrShift}`, "    i32.shr_u", `    i32.const ${hex32Wat(g.hashMask)}`, "    i32.and");
+          }
+        } else if (g.hashId === 2) {
+          ops.push("    local.get $Key", `    i32.const ${mulA}`, "    i32.mul");
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32.shr_u");
+        } else if (g.hashId === 3) {
+          ops.push("    local.get $Key", `    i32.const ${mulA}`, "    i32.mul", `    i32.const ${rot}`, "    i32.rotr");
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32.shr_u");
+        } else if (g.hashId === 4) {
+          ops.push(
+            "    local.get $Key",
+            `    i32.const ${mulA}`,
+            "    i32.mul",
+            `    i32.const ${rot}`,
+            "    i32.rotr",
+            `    i32.const ${mulB}`,
+            "    i32.mul"
+          );
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32.shr_u");
+        } else if (g.hashId === 5) {
+          ops.push(
+            "    local.get $Key",
+            "    local.get $Key",
+            `    i32.const ${rot}`,
+            "    i32.shr_u",
+            "    i32.xor",
+            `    i32.const ${mulA}`,
+            "    i32.mul"
+          );
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32.shr_u");
+        } else {
+          ops.push(
+            "    local.get $Key",
+            `    i32.const ${mulA}`,
+            "    i32.mul",
+            "    local.tee $Scratch",
+            "    local.get $Scratch",
+            `    i32.const ${rot}`,
+            "    i32.shr_u",
+            "    i32.xor",
+            `    i32.const ${mulB}`,
+            "    i32.mul"
+          );
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32.shr_u");
+        }
+
+        if (g.isFastRange) {
+          ops.push(
+            "    i64.extend_i32_u",
+            `    i64.const ${bank}`,
+            "    i64.mul",
+            "    i64.const 32",
+            "    i64.shr_u",
+            "    i32.wrap_i64"
+          );
+        }
+        ops.push(
+          `    i32.const ${g.elemShift}`,
+          "    i32.shl",
+          `    ${g.wasmLoadOp} offset=${off} align=${g.wasmLoadAlign}`
+        );
+        return ops.join("\n");
+      }
+
+      const lines = [
+        `;; Linear WebAssembly stack instructions (no S-expression parentheses)`,
+        `;; Export: lookup(${g.keyBits === 64 ? "$RawKey64: i64" : "$Key: i32"}) -> i32`,
+      ];
+      if (g.keyBits === 64) {
+        const bmLabel = g.downsizeHex || "0x00000000ffffffff";
+        lines.push(
+          `    ;; Downsize 64-bit $RawKey64 -> 32-bit $Key (${bmLabel})`,
+          "    local.get $RawKey64",
+          "    ;; ... specialized bit-run shifts & masks ...",
+          "    local.set $Key",
+          ""
+        );
+      }
+      lines.push(
+        `    ;; Leg 1 -> pushes Assigned[V1] onto operand stack`,
+        flatLegOps(false),
+        "",
+        `    ;; Leg 2 -> pushes Assigned[V2] onto operand stack (Bank2 base baked into offset=${b2Off})`,
+        flatLegOps(true),
+        "",
+        "    ;; Combine Assigned[V1] + Assigned[V2]",
+        "    i32.add"
+      );
+      if (g.indexMask !== 0xffffffff) {
+        lines.push(`    i32.const ${hex32Wat(g.indexMask)}`, "    i32.and");
+      }
+      lines.push("    return");
+      return lines.join("\n");
+    }
+
+    function emitRawDogSimdFlatWatSample(g) {
+      const b1Off = hex32Wat(g.bank1ByteOffset);
+      const b2Off = hex32Wat(g.bank2ByteOffset);
+
+      function flatSimdLeg(isLeg2) {
+        const mulA = hex32Wat(isLeg2 ? g.seeds[1] : g.seeds[0]);
+        const mulB = hex32Wat(isLeg2 ? g.seeds[4] : g.seeds[3]);
+        const rot = isLeg2 ? g.b3 : g.b2;
+        const msrShift = isLeg2 ? g.b2 : g.b1;
+        const outVar = isLeg2 ? "$V2Bytes" : "$V1Bytes";
+        const bankVar = isLeg2 ? "$Bank2Vec" : "$Bank1Vec";
+        const ops = [];
+
+        if (g.hashId === 1) {
+          ops.push("    local.get $KeysVec", `    i32.const ${mulA}`, "    i32x4.splat", "    i32x4.mul");
+          if (g.isFastRange) {
+            ops.push(
+              "    local.set $TmpVec",
+              "    local.get $TmpVec",
+              `    i32.const ${msrShift}`,
+              "    i32x4.shr_u",
+              "    local.get $TmpVec",
+              `    i32.const ${(32 - msrShift) & 31}`,
+              "    i32x4.shl",
+              "    v128.or"
+            );
+          } else {
+            ops.push(`    i32.const ${msrShift}`, "    i32x4.shr_u", `    i32.const ${hex32Wat(g.hashMask)}`, "    i32x4.splat", "    v128.and");
+          }
+        } else if (g.hashId === 2) {
+          ops.push("    local.get $KeysVec", `    i32.const ${mulA}`, "    i32x4.splat", "    i32x4.mul");
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32x4.shr_u");
+        } else if (g.hashId === 3) {
+          ops.push(
+            "    local.get $KeysVec",
+            `    i32.const ${mulA}`,
+            "    i32x4.splat",
+            "    i32x4.mul",
+            "    local.set $TmpVec",
+            "    local.get $TmpVec",
+            `    i32.const ${rot}`,
+            "    i32x4.shr_u",
+            "    local.get $TmpVec",
+            `    i32.const ${(32 - rot) & 31}`,
+            "    i32x4.shl",
+            "    v128.or"
+          );
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32x4.shr_u");
+        } else if (g.hashId === 4) {
+          ops.push(
+            "    local.get $KeysVec",
+            `    i32.const ${mulA}`,
+            "    i32x4.splat",
+            "    i32x4.mul",
+            "    local.set $TmpVec",
+            "    local.get $TmpVec",
+            `    i32.const ${rot}`,
+            "    i32x4.shr_u",
+            "    local.get $TmpVec",
+            `    i32.const ${(32 - rot) & 31}`,
+            "    i32x4.shl",
+            "    v128.or",
+            `    i32.const ${mulB}`,
+            "    i32x4.splat",
+            "    i32x4.mul"
+          );
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32x4.shr_u");
+        } else if (g.hashId === 5) {
+          ops.push(
+            "    local.get $KeysVec",
+            "    local.get $KeysVec",
+            `    i32.const ${rot}`,
+            "    i32x4.shr_u",
+            "    v128.xor",
+            `    i32.const ${mulA}`,
+            "    i32x4.splat",
+            "    i32x4.mul"
+          );
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32x4.shr_u");
+        } else {
+          ops.push(
+            "    local.get $KeysVec",
+            `    i32.const ${mulA}`,
+            "    i32x4.splat",
+            "    i32x4.mul",
+            "    local.tee $TmpVec",
+            "    local.get $TmpVec",
+            `    i32.const ${rot}`,
+            "    i32x4.shr_u",
+            "    v128.xor",
+            `    i32.const ${mulB}`,
+            "    i32x4.splat",
+            "    i32x4.mul"
+          );
+          if (!g.isFastRange && g.b1 !== 0) ops.push(`    i32.const ${g.b1}`, "    i32x4.shr_u");
+        }
+
+        if (g.isFastRange) {
+          ops.push(
+            "    ;; 4-wide FastRange32 -> ARM64 NEON UMULL + UMULL2 + UZP2",
+            "    local.tee $TmpVec",
+            `    local.get ${bankVar}`,
+            "    i64x2.extmul_low_i32x4_u",
+            "    local.get $TmpVec",
+            `    local.get ${bankVar}`,
+            "    i64x2.extmul_high_i32x4_u",
+            "    i8x16.shuffle 4 5 6 7 12 13 14 15 20 21 22 23 28 29 30 31"
+          );
+        }
+        ops.push(`    i32.const ${g.elemShift}`, "    i32x4.shl", `    local.set ${outVar}`);
+        return ops.join("\n");
+      }
+
+      const lines = [
+        ...(g.keyBits === 64
+          ? [
+              ";; Note: 64-bit workloads downsize to u32[] first or use RawDog Scalar inline bit-run gather.",
+            ]
+          : []),
+        `;; Linear WebAssembly SIMD128 stack instructions (inner 4-key vector loop body)`,
+        `;; Hash: ${g.hashName} · Layout: ${g.graphName}`,
+        "    local.get $Cursor",
+        "    v128.load align=4",
+        "    local.set $KeysVec",
+        "",
+        "    ;; Leg 1: 4 keys -> $V1Bytes",
+        flatSimdLeg(false),
+        "",
+        "    ;; Leg 2: 4 keys -> $V2Bytes",
+        flatSimdLeg(true),
+        "",
+        "    ;; Lane 0..3 immediate-offset Assigned[] loads (showing Lane 0; repeated for Lanes 1..3)",
+        "    local.get $Acc",
+        "    local.get $V1Bytes",
+        "    i32x4.extract_lane 0",
+        `    ${g.wasmLoadOp} offset=${b1Off} align=${g.wasmLoadAlign}`,
+        "    local.get $V2Bytes",
+        "    i32x4.extract_lane 0",
+        `    ${g.wasmLoadOp} offset=${b2Off} align=${g.wasmLoadAlign}`,
+        "    i32.add",
+      ];
+      if (g.indexMask !== 0xffffffff) {
+        lines.push(`    i32.const ${hex32Wat(g.indexMask)}`, "    i32.and");
+      }
+      lines.push("    i32.add", "    local.set $Acc");
+      return lines.join("\n");
+    }
+
+    function emitRawDogJsHexSample(g, isSimd) {
+      const synth = synthesizeLiveRawDogBytes(g, isSimd);
+      const s1 = hex32Wat(g.seeds[0]);
+      const s2 = hex32Wat(g.seeds[1]);
+      const b1Off = hex32Wat(g.bank1ByteOffset);
+      const b2Off = hex32Wat(g.bank2ByteOffset);
+
+      const jsLines = [
+        ...(isSimd && g.keyBits === 64
+          ? [
+              "// Note: 64-bit workloads downsize to u32[] first or use RawDog Scalar inline bit-run gather.",
+            ]
+          : []),
+        `// JavaScript bytecode emitter in rawdog-wasm-jit.mjs (${g.hashName} · ${g.graphName})`,
+        `// Packs opcodes + signed/unsigned LEB128 immediates directly into a Uint8Array:`,
+        "const code = [];",
+      ];
+
+      if (isSimd) {
+        jsLines.push(
+          "code.push(OP_LOCAL_GET, cursorLocal);",
+          "emitSimdOp(code, SIMD_V128_LOAD); code.push(0x02, 0x00);",
+          "code.push(OP_LOCAL_SET, keysVecLocal);",
+          `// Leg 1 & Leg 2 SIMD128 (${s1}, ${s2}${g.isFastRange ? `, Bank1=${g.bank1}, Bank2=${g.bank2}` : ""}):`,
+          "emitSimd128VertexByteOffsets(code, desc, false, keysVecLocal, tmpVecLocal, v1VecLocal, bank1VecLocal);",
+          "emitSimd128VertexByteOffsets(code, desc, true,  keysVecLocal, tmpVecLocal, v2VecLocal, bank2VecLocal);",
+          "for (let lane = 0; lane < 4; lane++) {",
+          "  code.push(OP_LOCAL_GET, accLocal);",
+          `  code.push(OP_LOCAL_GET, v1VecLocal); emitSimdOp(code, SIMD_I32X4_EXTRACT_LANE); code.push(lane);`,
+          `  emitTableLoad(code, ${g.assignedBytes === 2}, ${b1Off});`,
+          `  code.push(OP_LOCAL_GET, v2VecLocal); emitSimdOp(code, SIMD_I32X4_EXTRACT_LANE); code.push(lane);`,
+          `  emitTableLoad(code, ${g.assignedBytes === 2}, ${b2Off});`,
+          "  code.push(OP_I32_ADD);",
+          ...(g.indexMask !== 0xffffffff
+            ? [`  emitI32Const(code, ${hex32Wat(g.indexMask)}); code.push(OP_I32_AND);`]
+            : []),
+          "  code.push(OP_I32_ADD, OP_LOCAL_SET, accLocal);",
+          "}",
+          "const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), { env: { memory } });"
+        );
+      } else {
+        jsLines.push(
+          `// Leg 1 (${s1}, offset=${b1Off}) + Leg 2 (${s2}, offset=${b2Off}):`,
+          "emitLoadedLeg(false); // pushes Assigned[V1] via immediate base offset",
+          "emitLoadedLeg(true);  // pushes Assigned[V2] via immediate base offset",
+          "code.push(OP_I32_ADD);",
+          ...(g.indexMask !== 0xffffffff
+            ? [`emitI32Const(code, ${hex32Wat(g.indexMask)}); code.push(OP_I32_AND);`]
+            : []),
+          "const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), { env: { memory } });"
+        );
+      }
+
+      if (synth && synth.bytes) {
+        const bytes = synth.bytes;
+        const maxShow = Math.min(bytes.length, 256);
+        jsLines.push(
+          "",
+          `/* Live Synthesized .wasm Binary (${synth.byteLength} bytes total; showing first ${maxShow} bytes):`,
+          ` *   0x0000..0x0007 = 00 61 73 6d 01 00 00 00 ("\\0asm" WebAssembly v1 magic + version)`
+        );
+        for (let off = 0; off < maxShow; off += 16) {
+          const slice = Array.from(bytes.subarray(off, Math.min(maxShow, off + 16)))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join(" ");
+          jsLines.push(` *   0x${off.toString(16).padStart(4, "0")}: ${slice}`);
+        }
+        if (bytes.length > maxShow) {
+          jsLines.push(` *   ... (${bytes.length - maxShow} remaining code-section bytes)`);
+        }
+        jsLines.push(" */");
+      }
+      return jsLines.join("\n");
+    }
+
     function buildVariantCodeSpec() {
       const tierSpec =
         CODE_TIER_SPECS.find((t) => t.id === state.codeTierId) ||
@@ -2307,23 +3066,67 @@
       const g = resolveChmCodeGeometry(state.codeHashId, state.codeLayoutId);
 
       if (tierSpec.id === "rawdog_wasm_simd128") {
+        const view = state.rawdogView;
+        const code =
+          view === "c_equiv"
+            ? emitRawDogSimdCEquivSample(g)
+            : view === "wat_flat"
+              ? emitRawDogSimdFlatWatSample(g)
+              : view === "js_hex"
+                ? emitRawDogJsHexSample(g, true)
+                : emitRawDogSimdWatSample(g);
+        const lang =
+          view === "c_equiv" ? "c" : view === "js_hex" ? "js" : "wat";
+        const langBadge =
+          view === "c_equiv"
+            ? "C11 Equivalent · <wasm_simd128.h>"
+            : view === "wat_flat"
+              ? "WebAssembly · Linear Stack Ops"
+              : view === "js_hex"
+                ? "JS Bytecode Emitter + .wasm Hex"
+                : "WAT · Folded S-Expressions";
         return {
           tierSpec,
           g,
+          lang,
+          langBadge,
+          isRawDog: true,
           isLive: g.isLive,
           description:
             `Bakes <code>${g.hashName}</code> seeds, <code>${g.graphName}</code> bank sizes, and linear-memory base offsets directly into a 4-wide <code>wasm-simd128</code> loop in memory (&lt;0.3 ms)—bypassing mobile OS <code>mmap(PROT_EXEC)</code> limits.`,
-          code: emitRawDogSimdWatSample(g),
+          code,
         };
       }
       if (tierSpec.id === "rawdog_wasm_scalar") {
+        const view = state.rawdogView;
+        const code =
+          view === "c_equiv"
+            ? emitRawDogScalarCEquivSample(g)
+            : view === "wat_flat"
+              ? emitRawDogScalarFlatWatSample(g)
+              : view === "js_hex"
+                ? emitRawDogJsHexSample(g, false)
+                : emitRawDogScalarWatSample(g);
+        const lang =
+          view === "c_equiv" ? "c" : view === "js_hex" ? "js" : "wat";
+        const langBadge =
+          view === "c_equiv"
+            ? "C11 Equivalent · Baked Immediates"
+            : view === "wat_flat"
+              ? "WebAssembly · Linear Stack Ops"
+              : view === "js_hex"
+                ? "JS Bytecode Emitter + .wasm Hex"
+                : "WAT · Folded S-Expressions";
         return {
           tierSpec,
           g,
+          lang,
+          langBadge,
+          isRawDog: true,
           isLive: g.isLive,
           description:
             `Single-key &amp; pointer-chase WebAssembly bytecode synthesized in memory for <code>${g.hashName}</code> (<code>${g.graphName}</code>), folding <code>Bank1</code> &amp; <code>Bank2</code> base pointers directly into <code>${g.wasmLoadOp} offset=...</code> immediates.`,
-          code: emitRawDogScalarWatSample(g),
+          code,
         };
       }
       if (tierSpec.id === "aot_c_wasm_simd128") {
@@ -2390,7 +3193,9 @@
     function renderCodeExplorerInner() {
       const spec = buildVariantCodeSpec();
       const { tierSpec, g } = spec;
-      const highlightedHtml = highlightCodeToHtml(spec.code, tierSpec.lang);
+      const activeLang = spec.lang || tierSpec.lang;
+      const activeLangBadge = spec.langBadge || tierSpec.langBadge;
+      const highlightedHtml = highlightCodeToHtml(spec.code, activeLang);
 
       const tierButtonsHtml = CODE_TIER_SPECS.map(
         (t) =>
@@ -2401,9 +3206,26 @@
           )}</button>`
       ).join("");
 
+      const rawdogViewRowHtml = spec.isRawDog
+        ? `
+            <div class="ph-bench-code-subrow" role="group" aria-label="Select RawDog-WASM code representation">
+              <span class="ph-bench-code-sublabel">Code View:</span>
+              ${RAWDOG_VIEW_SPECS.map(
+                (v) =>
+                  `<button type="button" class="ph-bench-code-subpill" data-phb-rawdog-view="${escapeHtml(
+                    v.id
+                  )}" aria-pressed="${state.rawdogView === v.id}">${escapeHtml(
+                    v.label
+                  )}</button>`
+              ).join("")}
+            </div>
+        `
+        : "";
+
       const chmSubControlsHtml = tierSpec.isChm
         ? `
           <div class="ph-bench-code-subcontrols">
+            ${rawdogViewRowHtml}
             <div class="ph-bench-code-subrow" role="group" aria-label="Inspect curated hash variant">
               <span class="ph-bench-code-sublabel">Hash Variant:</span>
               ${HASH_CATALOG.map(
@@ -2446,7 +3268,7 @@
             <h3 class="ph-bench-code-title">Variant Kernel Code Explorer</h3>
             <div class="ph-bench-code-status-row">
               ${statusChipHtml}
-              <span class="ph-bench-code-chip">${escapeHtml(tierSpec.langBadge)}</span>
+              <span class="ph-bench-code-chip">${escapeHtml(activeLangBadge)}</span>
             </div>
           </div>
           <div class="ph-bench-code-tier-tabs" role="tablist" aria-label="Execution tier code samples">
@@ -2461,7 +3283,7 @@
           </div>
         </div>
         <pre class="ph-bench-code-pre"><code class="language-${escapeHtml(
-          tierSpec.lang
+          activeLang
         )}">${highlightedHtml}</code></pre>
       `;
     }
@@ -2495,6 +3317,14 @@
         });
       });
 
+      box.querySelectorAll("[data-phb-rawdog-view]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.rawdogView =
+            btn.getAttribute("data-phb-rawdog-view") || "c_equiv";
+          updateCodeExplorerDom();
+        });
+      });
+
       box.querySelectorAll("[data-phb-code-layout]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.codeLayoutId =
@@ -2507,6 +3337,7 @@
       if (copyBtn) {
         copyBtn.addEventListener("click", async () => {
           const spec = buildVariantCodeSpec();
+          const activeLang = spec.lang || spec.tierSpec.lang;
           try {
             if (!navigator.clipboard || !navigator.clipboard.writeText) {
               throw new Error("Clipboard unavailable");
@@ -2515,9 +3346,9 @@
             copyBtn.textContent = "Copied!";
           } catch {
             const ext =
-              spec.tierSpec.lang === "wat"
+              activeLang === "wat"
                 ? "wat"
-                : spec.tierSpec.lang === "js"
+                : activeLang === "js"
                   ? "js"
                   : "c";
             downloadBlob(`perfecthash-${spec.tierSpec.id}.${ext}`, "text/plain", spec.code);
