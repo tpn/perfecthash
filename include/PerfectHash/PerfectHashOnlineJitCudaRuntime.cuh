@@ -495,6 +495,7 @@ Probe(
     const size_t Step = size_t(gridDim.x) * blockDim.x;
     const size_t End = Vector ? Count - Count % Items : Schedule.FullCount;
     size_t Base;
+    size_t TailStep;
 
     if constexpr (Smem) {
         extern __shared__ __align__(16) uint8_t Shared[];
@@ -537,7 +538,20 @@ Probe(
     if constexpr (Vector || Smem) {
         Base = End + First;
     }
-    for (; Base < Count; Base += (Vector || Smem) ? Step : blockDim.x) {
+
+    //
+    // Derive the striped pilot tail step from the tile stride here.
+    // Carrying a separate grid step through the tile loop can delay two
+    // of the four streaming loads until after the first shared lookup
+    // on sm_70 and sm_90. Other shapes have different register limits.
+    //
+    if constexpr (Smem && !Vector && !CheckMembership &&
+                  std::is_same_v<Shape, Pilot<uint64_t, true>>) {
+        TailStep = Stride / Items;
+    } else {
+        TailStep = (Vector || Smem) ? Step : blockDim.x;
+    }
+    for (; Base < Count; Base += TailStep) {
         ProbeTile<Shape, Smem, CheckMembership, Vector, 1>(
             D, Schedule, Data, Keys + Base, Indexes + Base, OrderedBuildKeys);
     }
@@ -915,21 +929,38 @@ PreparePlan(
                Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
                Descriptor.NumParts > 1 && Info.OriginalKeySizeInBytes == 8) {
         //
-        // Prefer striped reads for the extra membership gather when
-        // the pilot image alone exceeds L2. Keep vector indexing.
+        // Each of the two 128-bit probe loads uses only half of each
+        // 32-byte sector. Prefer coalesced stripes for the additional
+        // membership gather even when both arrays fit in L2.
         //
-        int Device, CacheBytes;
+        int Device, Major;
         auto Error = cudaGetDevice(&Device);
         if (Error != cudaSuccess) {
             return Error;
         }
-        Error = cudaDeviceGetAttribute(&CacheBytes, cudaDevAttrL2CacheSize,
-                                       Device);
+        Error = cudaDeviceGetAttribute(
+            &Major, cudaDevAttrComputeCapabilityMajor, Device);
         if (Error != cudaSuccess) {
             return Error;
         }
-        if (Descriptor.TableDataSizeInBytes > size_t(CacheBytes)) {
-            Kernels.VectorMembership = nullptr;
+        Kernels.VectorMembership = nullptr;
+
+        //
+        // Keep vector indexing on SM 12+ and for large images on SM 7,
+        // where the vector kernel can run more blocks per SM.
+        //
+        if (Major == 7) {
+            int CacheBytes;
+            Error = cudaDeviceGetAttribute(&CacheBytes, cudaDevAttrL2CacheSize,
+                                           Device);
+            if (Error != cudaSuccess) {
+                return Error;
+            }
+            if (Descriptor.TableDataSizeInBytes <= size_t(CacheBytes)) {
+                Kernels.VectorIndex = nullptr;
+            }
+        } else if (Major < 12) {
+            Kernels.VectorIndex = nullptr;
         }
     }
 
