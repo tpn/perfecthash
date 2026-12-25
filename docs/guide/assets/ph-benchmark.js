@@ -1398,8 +1398,18 @@
       };
     }
 
+    function getMatchingLiveReport(dsInfo) {
+      const rep = state.report;
+      if (!rep || !rep.dataset) return null;
+      if (dsInfo.id === "custom") {
+        return rep.dataset.label === dsInfo.label ? rep : null;
+      }
+      return rep.dataset.id === dsInfo.id ? rep : null;
+    }
+
     function resolveChmCodeGeometry(hashId, layoutId) {
       const dsInfo = resolveActiveDatasetInfo();
+      const liveRep = getMatchingLiveReport(dsInfo);
       const hashMeta =
         HASH_CATALOG.find((h) => h.id === hashId) || HASH_CATALOG[4];
       const layoutMeta =
@@ -1409,18 +1419,18 @@
       const isFastRange = (flags & 2) !== 0 || isCacheSkew;
       const isBipartite = (flags & 1) !== 0 || isFastRange;
 
-      // Check whether we have a live-solved Chm01 descriptor for (hashId, layoutId).
+      // Check whether we have a live-solved Chm01 descriptor for (dsInfo, hashId, layoutId).
       let liveChm = null;
-      if (state.report) {
-        const repLayoutId = state.report.configuration?.layoutId;
+      if (liveRep) {
+        const repLayoutId = liveRep.configuration?.layoutId;
         if (repLayoutId === layoutMeta.id) {
           if (state.sweepChmTables && state.sweepChmTables[hashId]) {
             liveChm = state.sweepChmTables[hashId];
           } else if (
-            state.report.chmTable &&
-            state.report.chmTable.hashName === hashMeta.name
+            liveRep.chmTable &&
+            liveRep.chmTable.hashName === hashMeta.name
           ) {
-            liveChm = state.report.chmTable;
+            liveChm = liveRep.chmTable;
           }
         }
       }
@@ -1526,9 +1536,13 @@
       const bank2ByteOffset = isBipartite
         ? bank1ByteOffset + bank1 * assignedBytes
         : bank1ByteOffset;
+      const keyBits = liveRep?.dataset?.keyBits || dsInfo.keyBits;
       const downsizeHex =
-        liveChm?.downsizeBitmapHex ||
-        (dsInfo.keyBits === 64 ? "0x07f800ff00ff07f8" : null);
+        keyBits !== 64
+          ? null
+          : liveChm
+            ? liveChm.downsizeBitmapHex || null
+            : "0x07f800ff00ff07f8";
 
       return {
         isLive: Boolean(liveChm),
@@ -1544,7 +1558,7 @@
         isBipartite,
         isCacheSkew,
         n,
-        keyBits: state.report?.dataset?.keyBits || dsInfo.keyBits,
+        keyBits,
         bank1,
         bank2,
         totalElements,
@@ -1616,8 +1630,11 @@
       }
 
       if (g.keyBits === 64) {
+        const bmDesc = g.downsizeHex
+          ? `DownsizeBitmap = ${g.downsizeHex}ULL`
+          : "Low 32 bits already injective (Key = (uint32_t)RawKey)";
         lines.push(
-          `// Injective 64-bit -> 32-bit bit-plane gather (DownsizeBitmap = ${g.downsizeHex}ULL)`,
+          `// Injective 64-bit -> 32-bit projection (${bmDesc})`,
           "PH_AOT_INLINE",
           "uint32_t",
           `PhAotIndex64_${fnSuffix}(`,
@@ -1637,13 +1654,17 @@
         );
       }
 
+      const downsizeStmtC = g.downsizeHex
+        ? `    Key = PhWasmExtractBits64(RawKey, ${g.downsizeHex.toUpperCase()}ULL);`
+        : "    Key = (uint32_t)RawKey;";
+
       if (g.isFastRange) {
         if (g.hashId === 6) {
           lines.push("    uint32_t P1;", "    uint32_t P2;");
         }
         lines.push("    uint32_t U1;", "    uint32_t U2;", "    uint32_t V1;", "    uint32_t V2;", "");
         if (g.keyBits === 64) {
-          lines.push(`    Key = PhWasmExtractBits64(RawKey, ${g.downsizeHex.toUpperCase()}ULL);`);
+          lines.push(downsizeStmtC);
         }
         if (g.hashId === 1) {
           lines.push(
@@ -1686,7 +1707,7 @@
         }
         lines.push("    uint32_t V1;", "    uint32_t V2;", "");
         if (g.keyBits === 64) {
-          lines.push(`    Key = PhWasmExtractBits64(RawKey, ${g.downsizeHex.toUpperCase()}ULL);`);
+          lines.push(downsizeStmtC);
         }
         if (g.hashId === 1) {
           lines.push(
@@ -1962,7 +1983,8 @@
         g.keyBits === 64 ? "(param $RawKey64 i64)" : "(param $Key i32)";
       let localsLine = "";
       if (g.keyBits === 64) {
-        const maskBig = BigInt(g.downsizeHex || "0x07f800ff00ff07f8");
+        const maskBig = g.downsizeHex ? BigInt(g.downsizeHex) : 0n;
+        const bmLabel = g.downsizeHex || "0x00000000ffffffff (low 32 bits)";
         const runs = [];
         let dstBit = 0;
         let bitPos = 0;
@@ -2018,7 +2040,7 @@
           runs.length > 12 ? " (local $Bit32 i32) (local $Rem64 i64)" : "";
         localsLine =
           `    (local $Key i32) (local $Scratch i32)${extraLocals}\n` +
-          `    ;; Specialized 64->32 DownsizeBitmap extraction (${g.downsizeHex})\n` +
+          `    ;; Specialized 64->32 DownsizeBitmap extraction (${bmLabel})\n` +
           downsizeWat;
       } else if (g.hashId === 6) {
         localsLine = "    (local $Scratch i32)\n";
@@ -2113,8 +2135,10 @@
 
     function emitCompactPilotC11Sample() {
       const dsInfo = resolveActiveDatasetInfo();
-      const liveP = state.report?.compactPilotTable;
+      const liveRep = getMatchingLiveReport(dsInfo);
+      const liveP = liveRep?.compactPilotTable;
       const n = liveP ? liveP.numberOfKeys : dsInfo.numberOfKeys;
+      const keyBits = liveRep?.dataset?.keyBits || dsInfo.keyBits;
       const numParts = liveP ? liveP.numParts : Math.max(1, Math.ceil(n / 98304));
       const bucketsPerPart = liveP
         ? liveP.bucketsPerPart
@@ -2129,7 +2153,7 @@
 
       return [
         `// CompactPilot (PilotMphf) ~${bpk} bits/key minimal perfect hash lookup`,
-        `// Geometry for N=${n.toLocaleString()} (${dsInfo.keyBits}-bit keys): Parts=${numParts}, Buckets/Part=${bucketsPerPart}, Slots/Part=${slotsPerPart}, Remap=${remapCount}`,
+        `// Geometry for N=${n.toLocaleString()} (${keyBits}-bit keys): Parts=${numParts}, Buckets/Part=${bucketsPerPart}, Slots/Part=${slotsPerPart}, Remap=${remapCount}`,
         "PH_WASM_INLINE",
         "uint32_t",
         "PhWasmCompactPilotLookupInline(",
@@ -2172,8 +2196,9 @@
 
     function emitFlatHashC11Sample() {
       const dsInfo = resolveActiveDatasetInfo();
-      const n = state.report?.dataset?.numberOfKeys || dsInfo.numberOfKeys;
-      const keyBits = state.report?.dataset?.keyBits || dsInfo.keyBits;
+      const liveRep = getMatchingLiveReport(dsInfo);
+      const n = liveRep?.dataset?.numberOfKeys || dsInfo.numberOfKeys;
+      const keyBits = liveRep?.dataset?.keyBits || dsInfo.keyBits;
       const cap = roundUpPow2U32(Math.max(16, n * 2));
       const keyType = keyBits === 64 ? "uint64_t" : "uint32_t";
       const fibFn = keyBits === 64 ? "PhWasmFibHash64" : "PhWasmFibHash32";
@@ -2209,8 +2234,9 @@
 
     function emitBinarySearchC11Sample() {
       const dsInfo = resolveActiveDatasetInfo();
-      const n = state.report?.dataset?.numberOfKeys || dsInfo.numberOfKeys;
-      const keyBits = state.report?.dataset?.keyBits || dsInfo.keyBits;
+      const liveRep = getMatchingLiveReport(dsInfo);
+      const n = liveRep?.dataset?.numberOfKeys || dsInfo.numberOfKeys;
+      const keyBits = liveRep?.dataset?.keyBits || dsInfo.keyBits;
       const keyType = keyBits === 64 ? "uint64_t" : "uint32_t";
       const fnName = keyBits === 64 ? "PhWasmLowerBound64" : "PhWasmLowerBound32";
       const steps = Math.ceil(Math.log2(Math.max(2, n)));
@@ -2244,7 +2270,8 @@
 
     function emitJsMapSample() {
       const dsInfo = resolveActiveDatasetInfo();
-      const keyBits = state.report?.dataset?.keyBits || dsInfo.keyBits;
+      const liveRep = getMatchingLiveReport(dsInfo);
+      const keyBits = liveRep?.dataset?.keyBits || dsInfo.keyBits;
       const arrType = keyBits === 64 ? "BigInt[]" : "Uint32Array";
 
       return [
@@ -2319,11 +2346,12 @@
           code: emitGenericChmC11Sample(g),
         };
       }
+      const liveRep = getMatchingLiveReport(g.dsInfo);
       if (tierSpec.id === "compact_pilot_wasm") {
         return {
           tierSpec,
           g,
-          isLive: Boolean(state.report?.compactPilotTable),
+          isLive: Boolean(liveRep?.compactPilotTable),
           description:
             `Two-level bucket-pilot minimal perfect hash (<code>PilotMphf</code>): packs <code>uint8_t Pilots[]</code> + tiny overflow <code>Remap[]</code> into ~2.55–2.68 bits/key while handling full-entropy 64-bit keys directly.`,
           code: emitCompactPilotC11Sample(),
@@ -2333,7 +2361,7 @@
         return {
           tierSpec,
           g,
-          isLive: Boolean(state.report),
+          isLive: Boolean(liveRep),
           description:
             `Fair <code>-O3</code> in-WASM open-addressed baseline at &le;50% load factor: requires storing full keys alongside values to resolve probe collisions (~112+ bits/key).`,
           code: emitFlatHashC11Sample(),
@@ -2343,7 +2371,7 @@
         return {
           tierSpec,
           g,
-          isLive: Boolean(state.report),
+          isLive: Boolean(liveRep),
           description:
             `Compact sorted-key array (<code>32</code> or <code>64</code> bits/key) with branchless lower-bound steps (<code>O(log N)</code> dependent memory loads per lookup).`,
           code: emitBinarySearchC11Sample(),
@@ -2352,7 +2380,7 @@
       return {
         tierSpec,
         g,
-        isLive: Boolean(state.report),
+        isLive: Boolean(liveRep),
         description:
           `Browser JavaScript engine's built-in hash map (<code>Map.prototype.get</code>)—convenient for general app state, but ~15–45x slower and ~10x larger than <code>PerfectHash</code> WASM.`,
         code: emitJsMapSample(),
