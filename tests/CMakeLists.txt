@@ -586,6 +586,18 @@ add_test(
     COMMAND perfecthash_pilot_concurrency_test
 )
 
+option(PERFECTHASH_BUILD_CUDA_CHECKPOINT_EXAMPLE
+    "Build the Linux nvCOMP checkpoint example and round-trip test" OFF)
+if(PERFECTHASH_BUILD_CUDA_CHECKPOINT_EXAMPLE)
+    if(NOT PERFECTHASH_USE_NVCOMP OR NOT TARGET PerfectHashCuda)
+        message(FATAL_ERROR
+            "The checkpoint example requires PERFECTHASH_USE_CUDA and PERFECTHASH_USE_NVCOMP")
+    endif()
+    add_subdirectory(
+        "${PERFECTHASH_ROOT_DIR}/examples/cpp-cuda-section-checkpoint"
+        cuda-section-checkpoint)
+endif()
+
 if(PERFECTHASH_HAS_CUDA)
     # These two tests require CPU worker groups and CPU shard dimensions.
     set_tests_properties(
