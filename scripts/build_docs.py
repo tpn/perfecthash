@@ -18,9 +18,14 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GUIDE_DIR = REPO_ROOT / "docs" / "guide"
 PYTHON_SRC = REPO_ROOT / "python"
+SCRIPTS_DIR = REPO_ROOT / "scripts"
 
 if str(PYTHON_SRC) not in sys.path:
     sys.path.insert(0, str(PYTHON_SRC))
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from build_wasm import build_wasm_assets  # noqa: E402
 
 from perfecthash.advisor import (  # noqa: E402
     advise_configuration,
@@ -82,6 +87,11 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             "advisor.html",
             "Interactive Configuration Advisor",
             GUIDE_DIR / "advisor.qmd",
+        ),
+        (
+            "benchmark/",
+            "Interactive Mobile & WebAssembly Benchmark Lab",
+            GUIDE_DIR / "benchmark" / "index.qmd",
         ),
         (
             "when-to-use.html",
@@ -348,6 +358,8 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     output_abs = output_dir.resolve()
     _validate_safe_output_dir(output_abs)
     sync_advisor_assets()
+    wasm_dir = GUIDE_DIR / "assets" / "wasm"
+    build_wasm_assets(wasm_dir, verify=True)
     quarto_bin = shutil.which("quarto")
     if not quarto_bin:
         raise RuntimeError("quarto CLI not found on PATH.")
@@ -411,6 +423,20 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         "when-to-use.html#sec-when-not-to-use",
         "When & When Not to Use PerfectHash",
     )
+    _write_redirect_stub(
+        output_abs / "benchmark.html",
+        "benchmark/",
+        "Mobile & WebAssembly Benchmark",
+    )
+
+    bench_index = output_abs / "benchmark" / "index.html"
+    if bench_index.is_file():
+        bench_html = bench_index.read_text(encoding="utf-8")
+        bench_html = bench_html.replace(
+            'src="assets/site-analytics.js"',
+            'src="../assets/site-analytics.js"',
+        )
+        bench_index.write_text(bench_html, encoding="utf-8")
 
 
 def check_site(output_dir: Path) -> None:
@@ -421,6 +447,8 @@ def check_site(output_dir: Path) -> None:
         "install.html",
         "quickstart.html",
         "advisor.html",
+        "benchmark/index.html",
+        "benchmark.html",
         "when-to-use.html",
         "when-not-to-use.html",
         "algorithms.html",
@@ -449,6 +477,16 @@ def check_site(output_dir: Path) -> None:
         "assets/advisor-data.js",
         "assets/ph-advisor.js",
         "assets/ph-advisor.css",
+        "assets/ph-benchmark.js",
+        "assets/ph-benchmark.css",
+        "assets/wasm/perfecthash-core.wasm",
+        "assets/wasm/perfecthash-aot-fixtures.wasm",
+        "assets/wasm/perfecthash-wasm.mjs",
+        "assets/wasm/rawdog-wasm-jit.mjs",
+        "assets/wasm/benchmark-worker.mjs",
+        "assets/wasm/fixtures/manifest.json",
+        "assets/wasm/fixtures/HologramWorld-31016.keys",
+        "assets/wasm/fixtures/mshtml-37209.keys",
         "assets/site-analytics.js",
     ]
     missing = [rel for rel in required_files if not (output_abs / rel).is_file()]
@@ -469,10 +507,17 @@ def check_site(output_dir: Path) -> None:
             "advisor-presets.json has fewer than 12 preset recommendations."
         )
 
-    # Validate advisor host mount marker in advisor.html
+    # Validate advisor and benchmark host mount markers
     advisor_html = (output_abs / "advisor.html").read_text(encoding="utf-8")
     if "data-ph-advisor" not in advisor_html:
         raise RuntimeError("advisor.html is missing data-ph-advisor mount container.")
+    bench_page_html = (output_abs / "benchmark" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    if "data-ph-benchmark" not in bench_page_html:
+        raise RuntimeError(
+            "benchmark/index.html is missing data-ph-benchmark mount container."
+        )
 
     # Verify GA4 loader is included once on every guide page and omitted on redirects
     analytics_pattern = re.compile(
@@ -480,6 +525,7 @@ def check_site(output_dir: Path) -> None:
     )
     redirect_files = {
         (output_abs / "when-not-to-use.html").resolve(),
+        (output_abs / "benchmark.html").resolve(),
         (output_abs / "documentation" / "index.html").resolve(),
         (output_abs / "functions" / "index.html").resolve(),
     }
@@ -496,17 +542,27 @@ def check_site(output_dir: Path) -> None:
     id_pattern = re.compile(r'\bid="([^"]+)"')
     html_ids: dict[Path, set[str]] = {}
     unresolved_xrefs: list[str] = []
-    for html_file in sorted(output_abs.glob("*.html")):
+    all_html_files = [
+        *sorted(output_abs.glob("*.html")),
+        output_abs / "benchmark" / "index.html",
+    ]
+    for html_file in all_html_files:
         text = html_file.read_text(encoding="utf-8")
+        rel_html = html_file.relative_to(output_abs)
+        expected_analytics = (
+            "../assets/site-analytics.js"
+            if len(rel_html.parts) > 1
+            else "assets/site-analytics.js"
+        )
         if html_file.resolve() not in redirect_files and analytics_pattern.findall(
             text
-        ) != ["assets/site-analytics.js"]:
+        ) != [expected_analytics]:
             raise RuntimeError(
-                f"{html_file.name} must load assets/site-analytics.js exactly once."
+                f"{rel_html} must load {expected_analytics} exactly once."
             )
         html_ids[html_file.resolve()] = set(id_pattern.findall(text))
         for xref in xref_pattern.findall(text):
-            unresolved_xrefs.append(f"{html_file.name}: {xref}")
+            unresolved_xrefs.append(f"{rel_html}: {xref}")
     if unresolved_xrefs:
         sample = ", ".join(unresolved_xrefs[:10])
         raise RuntimeError(f"Unresolved Quarto cross-references: {sample}")
@@ -514,8 +570,9 @@ def check_site(output_dir: Path) -> None:
     # Check internal relative hrefs and #fragment targets across rendered HTML files
     href_pattern = re.compile(r'href="([^"]+)"')
     broken: list[str] = []
-    for html_file in sorted(output_abs.glob("*.html")):
+    for html_file in all_html_files:
         text = html_file.read_text(encoding="utf-8")
+        rel_html = html_file.relative_to(output_abs)
         for match in href_pattern.finditer(text):
             raw_href = match.group(1)
             if raw_href.startswith(
@@ -525,15 +582,17 @@ def check_site(output_dir: Path) -> None:
             path_and_query, _, frag = raw_href.partition("#")
             href = path_and_query.partition("?")[0]
             # Allow external gh-pages /create/ companion route
-            if href.rstrip("/") in {"create", "./create", "/create"}:
+            if href.rstrip("/") in {"create", "./create", "/create", "../create"}:
                 continue
             resolved = (
                 html_file.resolve() if not href else (html_file.parent / href).resolve()
             )
+            if resolved.is_dir():
+                resolved = (resolved / "index.html").resolve()
             if not resolved.exists():
-                broken.append(f"{html_file.name} -> {raw_href}")
+                broken.append(f"{rel_html} -> {raw_href}")
             elif frag and resolved in html_ids and frag not in html_ids[resolved]:
-                broken.append(f"{html_file.name} -> {raw_href} (missing #{frag})")
+                broken.append(f"{rel_html} -> {raw_href} (missing #{frag})")
 
     # Verify advisor_data.json preset doc_path targets as well
     for preset in schema.get("presets", []):

@@ -19,6 +19,12 @@ from .table import (
     TableBackend,
     build_table,
 )
+from .wasm import (
+    WasmBundleMetadata,
+    inspect_wasm_bundle,
+    pack_wasm_bundle,
+    pack_wasm_bundle_from_cpp_header,
+)
 
 __all__ = [
     "GOOD_HASH_FUNCTIONS",
@@ -33,8 +39,12 @@ __all__ = [
     "Table",
     "TableAlgorithm",
     "TableBackend",
+    "WasmBundleMetadata",
     "__version__",
     "advise_configuration",
     "build_table",
+    "inspect_wasm_bundle",
     "load_advisor_catalog",
+    "pack_wasm_bundle",
+    "pack_wasm_bundle_from_cpp_header",
 ]

@@ -29,6 +29,8 @@ website:
         href: when-to-use.qmd
       - text: "Advisor"
         href: advisor.qmd
+      - text: "Benchmark"
+        href: benchmark/index.qmd
       - text: "Examples"
         href: playbooks.qmd
       - text: "Reference"
@@ -117,6 +119,8 @@ website:
     right:
       - text: "Configuration Advisor"
         href: advisor.qmd
+      - text: "WASM Benchmark"
+        href: benchmark/index.qmd
       - text: "advisor-schema.json"
         href: advisor-schema.json
       - text: "llms.txt"

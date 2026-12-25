@@ -145,6 +145,11 @@ main {
   border-top: 1px solid rgba(56, 189, 248, 0.25);
   background: #0b1120;
   color: #cbd5e1;
+
+  .footer-items {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
 }
 
 a:focus-visible,
