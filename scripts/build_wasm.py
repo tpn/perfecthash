@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,7 +23,10 @@ WASM_JS_DIR = REPO_ROOT / "wasm" / "js"
 WASM_TOOLS_DIR = REPO_ROOT / "wasm" / "tools"
 DEFAULT_OUT_DIR = REPO_ROOT / "docs" / "guide" / "assets" / "wasm"
 
-WASM_CFLAGS = [
+# Build perfecthash-core.wasm WITHOUT -msimd128 so the core solver, bundle
+# loader, verifier, CompactPilot, and generic scalar tiers validate and run on
+# 100% of scalar-only and SIMD128 WebAssembly engines alike.
+WASM_CORE_CFLAGS = [
     "--target=wasm32-unknown-unknown",
     "-std=c11",
     "-Wall",
@@ -30,10 +34,19 @@ WASM_CFLAGS = [
     "-Werror",
     "-Wdeclaration-after-statement",
     "-O3",
-    "-msimd128",
     "-mbulk-memory",
     "-nostdlib",
 ]
+
+WASM_AOT_CFLAGS = [
+    *WASM_CORE_CFLAGS,
+    "-msimd128",
+]
+
+
+def _version_sort_key(path: Path) -> tuple[int, ...]:
+    nums = [int(tok) for tok in re.findall(r"\d+", str(path))]
+    return tuple(nums) if nums else (0,)
 
 
 def _find_tool(name: str, env_var: str, fallback_globs: list[str]) -> str:
@@ -44,7 +57,12 @@ def _find_tool(name: str, env_var: str, fallback_globs: list[str]) -> str:
     if found:
         return found
     for pattern in fallback_globs:
-        for candidate in sorted(Path("/").glob(pattern.lstrip("/"))):
+        matches = sorted(
+            Path("/").glob(pattern.lstrip("/")),
+            key=_version_sort_key,
+            reverse=True,
+        )
+        for candidate in matches:
             if candidate.is_file() and os.access(candidate, os.X_OK):
                 return str(candidate)
     msg = (
@@ -58,7 +76,7 @@ def discover_toolchain() -> dict[str, str | list[str]]:
     clang = _find_tool(
         "clang",
         "PH_WASM_CLANG",
-        ["usr/bin/clang-*", "usr/lib/llvm-*/bin/clang"],
+        ["usr/bin/clang-[0-9]*", "usr/lib/llvm-*/bin/clang"],
     )
     wasm_ld_cmd: list[str]
     try:
@@ -130,7 +148,7 @@ def compile_core_wasm(
     subprocess.run(
         [
             clang_bin,
-            *WASM_CFLAGS,
+            *WASM_CORE_CFLAGS,
             f"-I{INCLUDE_DIR}",
             "-c",
             str(WASM_C_SRC),
@@ -192,7 +210,7 @@ def build_wasm_assets(out_dir: Path, *, verify: bool = True) -> Path:
         subprocess.run(
             [
                 clang_bin,
-                *WASM_CFLAGS,
+                *WASM_AOT_CFLAGS,
                 "-c",
                 str(aot_c),
                 "-o",
@@ -228,7 +246,8 @@ def build_wasm_assets(out_dir: Path, *, verify: bool = True) -> Path:
             "toolchain": {
                 "clang": _tool_version_line(clang_bin),
                 "wasmLd": _tool_version_line(wasm_ld_cmd),
-                "cflags": WASM_CFLAGS,
+                "coreCflags": WASM_CORE_CFLAGS,
+                "aotCflags": WASM_AOT_CFLAGS,
             },
             "artifacts": {
                 "coreWasm": {

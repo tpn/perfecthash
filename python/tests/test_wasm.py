@@ -17,6 +17,7 @@ from perfecthash.hash_functions import GoodHashFunction
 from perfecthash.wasm import (
     _solve_chm01_pure_python,
     inspect_wasm_bundle,
+    load_keys_file,
     pack_wasm_bundle,
     pack_wasm_bundle_from_cpp_header,
 )
@@ -212,3 +213,118 @@ def test_pack_hologram_compact_pilot_if_wasm_built(tmp_path: Path) -> None:
     assert meta.algorithm_name == "CompactPilot"
     assert meta.number_of_keys == 31016
     assert 2.3 < meta.bits_per_key < 3.0
+
+
+def test_repack_strips_embedded_keys_when_requested(tmp_path: Path) -> None:
+    keys = [((i + 1) * 2654435761) & 0xFFFFFFFF for i in range(128)]
+    with_keys = _solve_chm01_pure_python(
+        keys,
+        hash_id=5,
+        flags=3,
+        max_attempts=64,
+        rng_seed=9,
+        include_keys=True,
+    )
+    in_file = tmp_path / "with_keys.phwasm"
+    in_file.write_bytes(with_keys)
+    meta_in = inspect_wasm_bundle(in_file)
+    assert meta_in.has_embedded_keys is True
+    assert meta_in.keys_payload_bytes == 128 * 4
+
+    repacked = pack_wasm_bundle(in_file, include_keys=False)
+    meta_out = inspect_wasm_bundle(repacked)
+    assert meta_out.has_embedded_keys is False
+    assert meta_out.keys_payload_bytes == 0
+    assert len(repacked) == len(with_keys) - 128 * 4
+
+    out_file = tmp_path / "stripped.phwasm"
+    k_file = tmp_path / "keys128.bin"
+    out_file.write_bytes(repacked)
+    k_file.write_bytes(struct.pack("<128I", *keys))
+    _verify_bundle_in_wasm(out_file, k_file, 128)
+
+
+def test_mshtml_leading_zero_text_and_filename_key_width_inference(
+    tmp_path: Path,
+) -> None:
+    mshtml_txt = REPO_ROOT / "data" / "mshtml-37209.txt"
+    if mshtml_txt.is_file():
+        vals, width = load_keys_file(mshtml_txt)
+        assert width == 4
+        assert len(vals) == 37209
+        assert vals[0] == 46
+
+    ids_164 = tmp_path / "Ids164.keys"
+    ids_164.write_bytes(b"\x01\x00\x00\x00" * 4)
+    _, w32 = load_keys_file(ids_164)
+    assert w32 == 4
+
+    ids_64 = tmp_path / "Ids-64.keys"
+    ids_64.write_bytes(b"\x01\x00\x00\x00\x00\x00\x00\x00" * 2)
+    _, w64 = load_keys_file(ids_64)
+    assert w64 == 8
+
+
+def test_64bit_rng_seed_precision_and_cpp_header_comments(tmp_path: Path) -> None:
+    txt_keys = tmp_path / "k.txt"
+    txt_keys.write_text("\n".join(str(i + 10) for i in range(64)) + "\n")
+    b1 = pack_wasm_bundle(txt_keys, rng_seed=(1 << 53))
+    b2 = pack_wasm_bundle(txt_keys, rng_seed=(1 << 53) + 1)
+    m1 = inspect_wasm_bundle(b1)
+    m2 = inspect_wasm_bundle(b2)
+    assert m1.seeds != m2.seeds
+
+    # Verify comments and digit separators inside table_data do not corrupt parsing
+    keys = [101, 202, 303, 404, 505, 606, 707, 808]
+    ref = _solve_chm01_pure_python(
+        keys,
+        hash_id=2,
+        flags=0,
+        max_attempts=64,
+        rng_seed=7,
+        include_keys=False,
+    )
+    rm = inspect_wasm_bundle(ref)
+    vals = struct.unpack(f"<{rm.number_of_table_elements}H", ref[136 : 136 + 32])
+    hpp = tmp_path / "Commented_CppHeaderOnly.hpp"
+    body_lines = [f"    {vals[i]} /* idx {i} */, // row {i}" for i in range(len(vals))]
+    hpp.write_text(
+        f"""#pragma once
+namespace perfecthash::generated::Commented {{
+inline constexpr std::uint32_t algorithm_id = 1u;
+inline constexpr std::uint32_t hash_function_id = 2u;
+inline constexpr std::uint32_t mask_function_id = 2u;
+inline constexpr std::uint32_t key_size_bytes = 4u;
+inline constexpr std::uint32_t original_key_size_bytes = 4u;
+inline constexpr std::uint32_t number_of_keys = 8u;
+inline constexpr std::uint32_t number_of_table_elements = 16u;
+inline constexpr std::uint32_t hash_mask = 0xFu;
+inline constexpr std::uint32_t index_mask = 0x7u;
+inline constexpr std::uint64_t downsize_bitmap = 0ULL;
+inline constexpr std::uint32_t seed1 = 0x{rm.seeds[0]:08X}u;
+inline constexpr std::uint32_t seed2 = 0x{rm.seeds[1]:08X}u;
+inline constexpr std::uint32_t seed3 = 0x{rm.seeds[2]:08X}u;
+inline constexpr std::uint32_t seed4 = 0u;
+inline constexpr std::uint32_t seed5 = 0u;
+using table_data_type = std::uint16_t;
+inline constexpr std::array<table_data_type, number_of_table_elements> table_data = {{
+{chr(10).join(body_lines)}
+}};
+inline constexpr std::array<std::uint32_t, number_of_keys> keys = {{
+    101, 202, 303, 404, 505, 606, 707, 808
+}};
+}}
+""",
+        encoding="utf-8",
+    )
+    packed = pack_wasm_bundle_from_cpp_header(hpp)
+    assert inspect_wasm_bundle(packed).number_of_table_elements == 16
+
+    # Short table_data must raise ValueError rather than silently zero-padding
+    bad_hpp = tmp_path / "Short_CppHeaderOnly.hpp"
+    bad_hpp.write_text(
+        hpp.read_text().replace(body_lines[-1], ""),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="table_data length"):
+        pack_wasm_bundle_from_cpp_header(bad_hpp)

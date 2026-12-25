@@ -385,8 +385,12 @@ PhWasmAlloc(
     if (SizeInBytes == 0u) {
         SizeInBytes = 8u;
     }
+    if (PhWasmHostArenaOffset > PH_WASM_HOST_ARENA_CAPACITY - EffectiveAlign) {
+        return NULL;
+    }
     AlignedOffset = PhWasmAlignUp32(PhWasmHostArenaOffset, EffectiveAlign);
-    if (AlignedOffset + SizeInBytes > PH_WASM_HOST_ARENA_CAPACITY) {
+    if (AlignedOffset > PH_WASM_HOST_ARENA_CAPACITY ||
+        SizeInBytes > PH_WASM_HOST_ARENA_CAPACITY - AlignedOffset) {
         return NULL;
     }
     PhWasmHostArenaOffset = AlignedOffset + SizeInBytes;
@@ -1310,6 +1314,9 @@ PhWasmSolveChm01Internal(
     uint32_t EdgeIdx;
     uint32_t OtherV;
     uint32_t AssignedValue;
+    uint32_t PinnedShift1;
+    uint64_t BankCap64;
+    uint16_t *Out16;
 
     if (OutTable == NULL) {
         return PhWasmStatusInvalidArg;
@@ -1317,6 +1324,7 @@ PhWasmSolveChm01Internal(
     *OutTable = NULL;
 
     if (Keys == NULL || NumberOfKeys == 0u ||
+        NumberOfKeys > (1u << 26) ||
         (KeySizeInBytes != 4u && KeySizeInBytes != 8u)) {
         return PhWasmStatusInvalidArg;
     }
@@ -1374,6 +1382,15 @@ PhWasmSolveChm01Internal(
             HashMask = NumberOfVertices - 1u;
         }
         IndexMask = NumberOfEdges - 1u;
+        if (PinnedSeeds != NULL &&
+            HashFunctionId != PhWasmHashMultiplyShiftR) {
+            PinnedShift1 = PinnedSeeds[2] & 0x1Fu;
+            BankCap64 = (uint64_t)HashMask + 1ULL;
+            if (PinnedShift1 == 0u ||
+                (1ULL << (32u - PinnedShift1)) > BankCap64) {
+                return PhWasmStatusInvalidArg;
+            }
+        }
     }
 
     if (UsingAssigned16) {
@@ -1581,8 +1598,6 @@ PhWasmSolveChm01Internal(
         }
 
         if (UsingAssigned16) {
-            uint16_t *Out16;
-
             Out16 = (uint16_t *)TableData;
             for (Index = 0u; Index < NumberOfVertices; Index++) {
                 Out16[Index] = (uint16_t)AssignedTemp[Index];
@@ -2245,6 +2260,7 @@ PhWasmSolveCompactPilot(
     *OutTable = NULL;
 
     if (Keys == NULL || NumberOfKeys == 0u ||
+        NumberOfKeys > (1u << 26) ||
         (KeySizeInBytes != 4u && KeySizeInBytes != 8u)) {
         return PhWasmStatusInvalidArg;
     }
@@ -2530,7 +2546,7 @@ PhWasmExportBundle(
     Header.Version = PH_WASM_BUNDLE_VERSION;
     Header.AlgorithmId = Table->AlgorithmId;
     Header.HashFunctionId = Table->HashFunctionId;
-    Header.Flags = Table->Flags |
+    Header.Flags = (Table->Flags & ~PH_WASM_FLAG_EMBEDDED_KEYS) |
                    (IncludeKeys ? PH_WASM_FLAG_EMBEDDED_KEYS : 0u);
     Header.KeySizeInBytes = Table->KeySizeInBytes;
     Header.OriginalKeySizeInBytes = Table->OriginalKeySizeInBytes;
@@ -2611,6 +2627,15 @@ PhWasmLoadBundle(
     uint32_t RawTableBytes;
     uint32_t PilotsPadded;
     uint32_t RemapBytes;
+    uint32_t ShiftByte1;
+    uint64_t ExpectedKeysBytes64;
+    uint64_t RawTableBytes64;
+    uint64_t BankCapacity64;
+    uint64_t IndexCapacity64;
+    uint64_t TotalBuckets64;
+    uint64_t TotalSlots64;
+    uint64_t PilotsPadded64;
+    uint64_t RemapBytes64;
     PH_WASM_TABLE_DESCRIPTOR *Table;
     uint8_t *PayloadCopy;
     void *KeysCopy;
@@ -2637,6 +2662,16 @@ PhWasmLoadBundle(
 
     if (Header.TablePayloadBytes > BundleSizeInBytes - sizeof(Header) ||
         Header.KeysPayloadBytes > BundleSizeInBytes - sizeof(Header) - Header.TablePayloadBytes) {
+        return PhWasmStatusCorruptBundle;
+    }
+    ExpectedKeysBytes64 =
+        (uint64_t)Header.NumberOfKeys * Header.OriginalKeySizeInBytes;
+    if (Header.KeysPayloadBytes > 0u) {
+        if ((Header.Flags & PH_WASM_FLAG_EMBEDDED_KEYS) == 0u ||
+            (uint64_t)Header.KeysPayloadBytes != ExpectedKeysBytes64) {
+            return PhWasmStatusCorruptBundle;
+        }
+    } else if ((Header.Flags & PH_WASM_FLAG_EMBEDDED_KEYS) != 0u) {
         return PhWasmStatusCorruptBundle;
     }
     ExpectedTotal = (uint32_t)sizeof(Header) +
@@ -2686,15 +2721,26 @@ PhWasmLoadBundle(
     Table->TableDataByteOffset = PhWasmByteOffsetFromPointer(PayloadCopy);
 
     if (Header.AlgorithmId == PhWasmAlgorithmChm01) {
-        uint64_t RawTableBytes64;
-        uint32_t ShiftByte1;
-        uint64_t BankCapacity64;
-
         if (Header.HashFunctionId < PhWasmHashMultiplyShiftR ||
             Header.HashFunctionId > PhWasmHashMultiplyXorShiftMultiplyRX ||
+            Header.KeySizeInBytes != 4u ||
             Header.NumberOfTableElements == 0u ||
             (Header.AssignedElementSizeInBytes != 2u &&
-             Header.AssignedElementSizeInBytes != 4u)) {
+             Header.AssignedElementSizeInBytes != 4u) ||
+            (((Header.Flags & PH_WASM_FLAG_ASSIGNED16) != 0u) !=
+             (Header.AssignedElementSizeInBytes == 2u)) ||
+            (Header.AssignedElementSizeInBytes == 2u &&
+             Header.NumberOfKeys > 65536u)) {
+            PhWasmRewindHeap(BaseHeapMark);
+            return PhWasmStatusCorruptBundle;
+        }
+        if (Header.OriginalKeySizeInBytes == 4u) {
+            if (Header.DownsizeBitmap != 0ULL) {
+                PhWasmRewindHeap(BaseHeapMark);
+                return PhWasmStatusCorruptBundle;
+            }
+        } else if (Header.DownsizeBitmap != 0ULL &&
+                   PhWasmPopCount64(Header.DownsizeBitmap) > 32u) {
             PhWasmRewindHeap(BaseHeapMark);
             return PhWasmStatusCorruptBundle;
         }
@@ -2707,26 +2753,44 @@ PhWasmLoadBundle(
         }
 
         if ((Header.Flags & PH_WASM_FLAG_FASTRANGE) != 0u) {
-            if (Header.Bank1Elements == 0u ||
+            if ((Header.Flags & PH_WASM_FLAG_BIPARTITE) == 0u ||
+                Header.Bank1Elements == 0u ||
                 Header.Bank2Elements == 0u ||
-                (uint64_t)Header.Bank1Elements + Header.Bank2Elements >
-                    (uint64_t)Header.NumberOfTableElements) {
+                (uint64_t)Header.Bank1Elements + Header.Bank2Elements !=
+                    (uint64_t)Header.NumberOfTableElements ||
+                Header.IndexMask !=
+                    ((Header.AssignedElementSizeInBytes == 2u)
+                        ? 0x0000FFFFu
+                        : 0xFFFFFFFFu)) {
                 PhWasmRewindHeap(BaseHeapMark);
                 return PhWasmStatusCorruptBundle;
             }
         } else {
             BankCapacity64 = (uint64_t)Header.HashMask + 1ULL;
+            IndexCapacity64 = (uint64_t)Header.IndexMask + 1ULL;
             if (Header.HashMask == 0u ||
-                (BankCapacity64 & (BankCapacity64 - 1ULL)) != 0ULL) {
+                (BankCapacity64 & (BankCapacity64 - 1ULL)) != 0ULL ||
+                Header.IndexMask == 0u ||
+                (IndexCapacity64 & (IndexCapacity64 - 1ULL)) != 0ULL ||
+                IndexCapacity64 < (uint64_t)Header.NumberOfKeys ||
+                IndexCapacity64 > (uint64_t)Header.NumberOfTableElements ||
+                (Header.AssignedElementSizeInBytes == 2u &&
+                 IndexCapacity64 > 65536ULL)) {
                 PhWasmRewindHeap(BaseHeapMark);
                 return PhWasmStatusCorruptBundle;
             }
             if ((Header.Flags & PH_WASM_FLAG_BIPARTITE) != 0u) {
-                if (BankCapacity64 * 2ULL > (uint64_t)Header.NumberOfTableElements) {
+                if ((uint64_t)Header.Bank1Elements != BankCapacity64 ||
+                    (uint64_t)Header.Bank2Elements != BankCapacity64 ||
+                    BankCapacity64 * 2ULL !=
+                        (uint64_t)Header.NumberOfTableElements) {
                     PhWasmRewindHeap(BaseHeapMark);
                     return PhWasmStatusCorruptBundle;
                 }
-            } else if (BankCapacity64 > (uint64_t)Header.NumberOfTableElements) {
+            } else if ((uint64_t)Header.Bank1Elements != BankCapacity64 ||
+                       Header.Bank2Elements != 0u ||
+                       BankCapacity64 !=
+                           (uint64_t)Header.NumberOfTableElements) {
                 PhWasmRewindHeap(BaseHeapMark);
                 return PhWasmStatusCorruptBundle;
             }
@@ -2744,14 +2808,11 @@ PhWasmLoadBundle(
         RawTableBytes = (uint32_t)RawTableBytes64;
         Table->TableBytes = RawTableBytes;
     } else if (Header.AlgorithmId == PhWasmAlgorithmCompactPilot) {
-        uint64_t TotalBuckets64;
-        uint64_t TotalSlots64;
-        uint64_t PilotsPadded64;
-        uint64_t RemapBytes64;
-
         if (Header.NumParts == 0u ||
             Header.BucketsPerPart == 0u ||
-            Header.SlotsPerPart == 0u) {
+            Header.SlotsPerPart == 0u ||
+            Header.KeySizeInBytes != Header.OriginalKeySizeInBytes ||
+            Header.DownsizeBitmap != 0ULL) {
             PhWasmRewindHeap(BaseHeapMark);
             return PhWasmStatusCorruptBundle;
         }
@@ -2860,6 +2921,8 @@ PhWasmChm01LookupDownsizedInline(
     uint32_t V2;
     uint32_t Low;
     uint32_t High;
+    const uint16_t *Data16;
+    const uint32_t *Data32;
 
     PhWasmChm01VerticesForHash(
         Table->HashFunctionId,
@@ -2878,14 +2941,10 @@ PhWasmChm01LookupDownsizedInline(
     );
 
     if ((Table->Flags & PH_WASM_FLAG_ASSIGNED16) != 0u) {
-        const uint16_t *Data16;
-
         Data16 = (const uint16_t *)TableData;
         Low = Data16[V1];
         High = Data16[V2];
     } else {
-        const uint32_t *Data32;
-
         Data32 = (const uint32_t *)TableData;
         Low = Data32[V1];
         High = Data32[V2];
@@ -2955,7 +3014,8 @@ PhWasmVerifyTable(
     )
 {
     uint32_t ScratchMark;
-    uint32_t MaxIndexBound;
+    uint64_t MaxIndexBound64;
+    uint64_t BitmapWords64;
     uint32_t BitmapWords;
     uint64_t *SeenBitmap;
     const uint32_t *Keys32;
@@ -2969,16 +3029,21 @@ PhWasmVerifyTable(
     }
 
     if (Table->AlgorithmId == PhWasmAlgorithmCompactPilot) {
-        MaxIndexBound = NumberOfKeys;
+        MaxIndexBound64 = (uint64_t)NumberOfKeys;
     } else if ((Table->Flags & PH_WASM_FLAG_FASTRANGE) != 0u) {
-        MaxIndexBound = NumberOfKeys;
+        MaxIndexBound64 = (uint64_t)NumberOfKeys;
     } else {
-        MaxIndexBound = Table->IndexMask + 1u;
+        MaxIndexBound64 = (uint64_t)Table->IndexMask + 1ULL;
     }
 
+    BitmapWords64 = (MaxIndexBound64 + 63ULL) >> 6ULL;
+    if (BitmapWords64 == 0ULL ||
+        BitmapWords64 > (uint64_t)(UINT32_MAX / sizeof(uint64_t))) {
+        return PhWasmStatusCorruptBundle;
+    }
+    BitmapWords = (uint32_t)BitmapWords64;
     ScratchMark = PhWasmGetHeapMark();
-    BitmapWords = (MaxIndexBound + 63u) >> 6u;
-    SeenBitmap = (uint64_t *)PhWasmAlloc(BitmapWords * sizeof(uint64_t), 8u);
+    SeenBitmap = (uint64_t *)PhWasmAlloc(BitmapWords * (uint32_t)sizeof(uint64_t), 8u);
     if (SeenBitmap == NULL) {
         return PhWasmStatusOutOfMemory;
     }
@@ -2990,7 +3055,7 @@ PhWasmVerifyTable(
         Slot = (Table->OriginalKeySizeInBytes == 8u)
             ? PhWasmLookup64(Table, Keys64[Index])
             : PhWasmLookup32(Table, Keys32[Index]);
-        if (Slot >= MaxIndexBound) {
+        if ((uint64_t)Slot >= MaxIndexBound64) {
             PhWasmRewindHeap(ScratchMark);
             return PhWasmStatusVerifyFailed;
         }

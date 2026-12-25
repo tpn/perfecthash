@@ -34,7 +34,10 @@ async function ensureEngine(initPayload) {
         aotManifest,
       });
       return activeEngine;
-    })();
+    })().catch((err) => {
+      enginePromise = null;
+      throw err;
+    });
   }
   return enginePromise;
 }

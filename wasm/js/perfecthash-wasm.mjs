@@ -354,6 +354,30 @@ export function inspectBundleHeader(uint8Bytes) {
   const tablePayloadBytes = dv.getUint32(128, true);
   const keysPayloadBytes = dv.getUint32(132, true);
 
+  if (version !== 1) {
+    throw new Error(`Unsupported .phwasm1 version: ${version}`);
+  }
+  if (numberOfKeys === 0 || (originalKeySizeInBytes !== 4 && originalKeySizeInBytes !== 8)) {
+    throw new Error("Invalid .phwasm1 key count or key width.");
+  }
+  const expectedTotal = PH_BUNDLE_HEADER_BYTES + tablePayloadBytes + keysPayloadBytes;
+  if (uint8Bytes.byteLength < expectedTotal) {
+    throw new Error(
+      `Truncated .phwasm1 bundle (${uint8Bytes.byteLength} B < ${expectedTotal} B).`
+    );
+  }
+  const hasEmbeddedFlag = (flags & PH_WASM_FLAGS.EmbeddedKeys) !== 0;
+  if (keysPayloadBytes > 0) {
+    if (!hasEmbeddedFlag || keysPayloadBytes !== numberOfKeys * originalKeySizeInBytes) {
+      throw new Error("Inconsistent .phwasm1 embedded keys length.");
+    }
+  } else if (hasEmbeddedFlag) {
+    throw new Error("Bundle sets EmbeddedKeys flag with zero keysPayloadBytes.");
+  }
+  if (algorithmId !== 1 && algorithmId !== 2) {
+    throw new Error(`Unsupported .phwasm1 algorithmId: ${algorithmId}`);
+  }
+
   return {
     magic,
     version,
@@ -418,7 +442,28 @@ export function parseKeysOrBundle(inputBuffer, options = {}) {
     }
   }
 
-  // 2. Text keys (.txt, .csv, or printable ASCII payload)
+  // 2. Text keys (.txt, .csv, .json, or printable ASCII payload)
+  if (lower.endsWith(".json")) {
+    let parsedJson;
+    try {
+      parsedJson = JSON.parse(new TextDecoder("utf-8").decode(bytes));
+    } catch (err) {
+      throw new Error(`Invalid JSON key file: ${err.message}`);
+    }
+    const rawList = Array.isArray(parsedJson)
+      ? parsedJson
+      : Array.isArray(parsedJson?.keys)
+        ? parsedJson.keys
+        : null;
+    if (!rawList) {
+      throw new Error("JSON key file must be an array of integers or { keys: [...] }.");
+    }
+    return parseKeysOrBundle(
+      new TextEncoder().encode(rawList.join("\n")),
+      { ...options, fileName: `${fileName}.txt`, format: "text" }
+    );
+  }
+
   const looksText =
     lower.endsWith(".txt") ||
     lower.endsWith(".csv") ||
@@ -487,7 +532,14 @@ export function parseKeysOrBundle(inputBuffer, options = {}) {
   }
 
   // 3. Binary .keys file
-  const keyBits = options.keyBits === 64 || lower.endsWith("64.keys") ? 64 : 32;
+  const explicitBits =
+    options.keyBits === 64 ? 64 : options.keyBits === 32 ? 32 : null;
+  const keyBits =
+    explicitBits !== null
+      ? explicitBits
+      : /(?:^|\D)64\.keys$/i.test(fileName)
+        ? 64
+        : 32;
   const elemBytes = keyBits === 64 ? 8 : 4;
   if (bytes.byteLength === 0 || bytes.byteLength % elemBytes !== 0) {
     throw new Error(
@@ -610,10 +662,15 @@ export class PerfectHashWasmEngine {
   }) {
     const coreModule = await PerfectHashWasmEngine._compileModule(coreWasmSource);
     const coreInstance = await WebAssembly.instantiate(coreModule, {});
+    const simdOk = supportsWasmSimd128();
     let aotInstance = null;
-    if (aotWasmSource) {
-      const aotModule = await PerfectHashWasmEngine._compileModule(aotWasmSource);
-      aotInstance = await WebAssembly.instantiate(aotModule, {});
+    if (aotWasmSource && simdOk) {
+      try {
+        const aotModule = await PerfectHashWasmEngine._compileModule(aotWasmSource);
+        aotInstance = await WebAssembly.instantiate(aotModule, {});
+      } catch {
+        aotInstance = null;
+      }
     }
     return new PerfectHashWasmEngine({
       coreInstance,
@@ -713,6 +770,9 @@ export class PerfectHashWasmEngine {
 
     const outDescPtr = this.E.PhWasmAlloc(8, 8);
     const outKeysOffsetPtr = this.E.PhWasmAlloc(8, 8);
+    if (!outDescPtr || !outKeysOffsetPtr) {
+      throw new Error("Out of WASM memory initializing Scratch Pointers.");
+    }
 
     if (config.bundleBytes) {
       const bLen = config.bundleBytes.byteLength;
@@ -734,6 +794,7 @@ export class PerfectHashWasmEngine {
         }
       } else if (config.rawKeyBytes) {
         keysPtr = this.E.PhWasmAlloc(config.rawKeyBytes.byteLength, 16);
+        if (!keysPtr) throw new Error("Out of WASM memory allocating key buffer.");
         new Uint8Array(this.memory.buffer, keysPtr, config.rawKeyBytes.byteLength).set(
           config.rawKeyBytes
         );
@@ -747,11 +808,12 @@ export class PerfectHashWasmEngine {
         keylessBundleWarning =
           "Bundle omits embedded keys: timing synthetic probes without original member-key bijection verification (pack with --include-keys for full oracle verification).";
         keysPtr = this.E.PhWasmAlloc(numberOfKeys * keyBytes, 16);
-        if (keyBytes === 4) {
-          this.E.PhWasmGenerateKeys32(rngSeed, numberOfKeys, 1, keysPtr);
-        } else {
-          this.E.PhWasmGenerateKeys64(rngSeed, numberOfKeys, 0, keysPtr);
-        }
+        if (!keysPtr) throw new Error("Out of WASM memory allocating synthetic probes.");
+        const genSt =
+          keyBytes === 4
+            ? this.E.PhWasmGenerateKeys32(rngSeed, numberOfKeys, 1, keysPtr)
+            : this.E.PhWasmGenerateKeys64(rngSeed, numberOfKeys, 0, keysPtr);
+        if (genSt !== 0) throw new Error(describeWasmStatus(genSt));
       }
       if (desc.algorithmId === 1) {
         preloadedChmDesc = desc;
@@ -798,11 +860,11 @@ export class PerfectHashWasmEngine {
     const queryMask = queryCount - 1;
     const queriesPtr = this.E.PhWasmAlloc(queryCount * keyBytes, 16);
     if (!queriesPtr) throw new Error("Out of WASM memory allocating query ring.");
-    if (keyBytes === 4) {
-      this.E.PhWasmPrepareQueries32(keysPtr, numberOfKeys, queryCount, 0x5eed1234n, queriesPtr);
-    } else {
-      this.E.PhWasmPrepareQueries64(keysPtr, numberOfKeys, queryCount, 0x5eed1234n, queriesPtr);
-    }
+    const prepSt =
+      keyBytes === 4
+        ? this.E.PhWasmPrepareQueries32(keysPtr, numberOfKeys, queryCount, 0x5eed1234n, queriesPtr)
+        : this.E.PhWasmPrepareQueries64(keysPtr, numberOfKeys, queryCount, 0x5eed1234n, queriesPtr);
+    if (prepSt !== 0) throw new Error(describeWasmStatus(prepSt));
 
     // 3. Solve / verify Chm01 and CompactPilot tables + baselines.
     let chmDesc = preloadedChmDesc;
@@ -945,6 +1007,7 @@ export class PerfectHashWasmEngine {
             tierCode: "AOT_C_WASM_O3",
             isa: this.simdSupported ? "wasm-simd128" : "wasm32",
             width: 4,
+            tableBits: chmDesc.assignedElementSizeInBytes * 8,
             tableBytes: chmDesc.tableBytes,
             bitsPerKey: chmDesc.bitsPerKey,
             elements: chmDesc.numberOfTableElements,
@@ -965,7 +1028,14 @@ export class PerfectHashWasmEngine {
         enableSimd: this.simdSupported,
       });
 
-      if (rawdogJit.simdCompiled && rawdogJit.exports.benchThroughputSimd128) {
+      if (
+        rawdogJit.simdCompiled &&
+        rawdogJit.exports.benchThroughputSimd128 &&
+        config.mode !== "latency"
+      ) {
+        // Dependent pointer-chasing latency is strictly 1-wide serial; report
+        // 4-wide v128 SIMD128 under the batch throughput contract only so scalar
+        // latency is never misreported as a 4-wide SIMD128 measurement.
         tiers.push({
           id: "rawdog_wasm_simd128",
           label: "RawDog-WASM JIT (SIMD128 4-wide v128)",
@@ -974,6 +1044,7 @@ export class PerfectHashWasmEngine {
           tierCode: "RawDog_WASM_SIMD128",
           isa: "wasm-simd128",
           width: 4,
+          tableBits: chmDesc.assignedElementSizeInBytes * 8,
           tableBytes: chmDesc.tableBytes,
           bitsPerKey: chmDesc.bitsPerKey,
           elements: chmDesc.numberOfTableElements,
@@ -984,8 +1055,7 @@ export class PerfectHashWasmEngine {
           jitBytes: rawdogJit.byteLength,
           runThroughput: (rounds) =>
             rawdogJit.exports.benchThroughputSimd128(queriesPtr, queryCount, rounds) >>> 0,
-          runLatency: (steps) =>
-            rawdogJit.exports.benchLatency(queriesPtr, queryMask, steps) >>> 0,
+          runLatency: null,
         });
       }
 
@@ -997,6 +1067,7 @@ export class PerfectHashWasmEngine {
         tierCode: "RawDog_WASM_Scalar",
         isa: "wasm32",
         width: 1,
+        tableBits: chmDesc.assignedElementSizeInBytes * 8,
         tableBytes: chmDesc.tableBytes,
         bitsPerKey: chmDesc.bitsPerKey,
         elements: chmDesc.numberOfTableElements,
@@ -1022,6 +1093,7 @@ export class PerfectHashWasmEngine {
         tierCode: "Generic_WASM_Table",
         isa: "wasm32",
         width: 1,
+        tableBits: chmDesc.assignedElementSizeInBytes * 8,
         tableBytes: chmDesc.tableBytes,
         bitsPerKey: chmDesc.bitsPerKey,
         elements: chmDesc.numberOfTableElements,
@@ -1207,14 +1279,18 @@ export class PerfectHashWasmEngine {
       }
 
       // Refresh views AFTER all PhWasmAlloc calls (since memory.grow detaches prior ArrayBuffers!).
+      // For 64-bit keys, pre-unbox BigInt values into a plain JS Array outside the
+      // timed loop so JS Map.get() measures hash lookup rather than BigUint64Array boxing.
       const jsKeysView =
         keyBytes === 4
           ? new Uint32Array(this.memory.buffer, keysPtr, numberOfKeys)
           : new BigUint64Array(this.memory.buffer, keysPtr, numberOfKeys);
-      const jsQueriesView =
+      const rawJsQueries =
         keyBytes === 4
           ? new Uint32Array(this.memory.buffer, queriesPtr, queryCount)
           : new BigUint64Array(this.memory.buffer, queriesPtr, queryCount);
+      const jsQueriesSeq =
+        keyBytes === 4 ? rawJsQueries : Array.from(rawJsQueries);
       const jsMap =
         keyBytes === 4 ? buildJsMap32(jsKeysView) : buildJsMap64(jsKeysView);
       const approxJsMapBytes = numberOfKeys * 36;
@@ -1228,14 +1304,15 @@ export class PerfectHashWasmEngine {
         isa: "JS",
         width: 1,
         tableBytes: approxJsMapBytes,
+        estimatedFootprint: true,
         bitsPerKey: (approxJsMapBytes * 8) / numberOfKeys,
         elements: numberOfKeys,
         graph: "JSMap",
         hash: "EngineHash",
         solveMs: 0,
         jitWarmUs: 0,
-        runThroughput: (rounds) => benchJsMapThroughput(jsMap, jsQueriesView, rounds),
-        runLatency: (steps) => benchJsMapLatency(jsMap, jsQueriesView, queryMask, steps),
+        runThroughput: (rounds) => benchJsMapThroughput(jsMap, jsQueriesSeq, rounds),
+        runLatency: (steps) => benchJsMapLatency(jsMap, jsQueriesSeq, queryMask, steps),
       });
     }
 
@@ -1243,19 +1320,33 @@ export class PerfectHashWasmEngine {
     const chmTiers = tiers.filter((t) => t.family === "perfecthash_chm");
     if (chmTiers.length > 1) {
       const refTp = chmTiers[0].runThroughput(2);
-      const refLat = chmTiers[0].runLatency(512);
+      const latChmTiers = chmTiers.filter((t) => typeof t.runLatency === "function");
+      const refLat = latChmTiers.length > 0 ? latChmTiers[0].runLatency(512) : 0;
       for (let i = 1; i < chmTiers.length; i++) {
         const gotTp = chmTiers[i].runThroughput(2);
-        const gotLat = chmTiers[i].runLatency(512);
-        if (gotTp !== refTp || gotLat !== refLat) {
+        if (gotTp !== refTp) {
           throw new Error(
-            `Oracle checksum mismatch between ${chmTiers[0].id} and ${chmTiers[i].id} (${gotTp} vs ${refTp})`
+            `Oracle throughput checksum mismatch between ${chmTiers[0].id} and ${chmTiers[i].id} (${gotTp} vs ${refTp})`
+          );
+        }
+      }
+      for (let i = 1; i < latChmTiers.length; i++) {
+        const gotLat = latChmTiers[i].runLatency(512);
+        if (gotLat !== refLat) {
+          throw new Error(
+            `Oracle latency checksum mismatch between ${latChmTiers[0].id} and ${latChmTiers[i].id} (${gotLat} vs ${refLat})`
           );
         }
       }
     }
 
-    // 6. WebKit OMG / V8 TurboFan Tier-Up + Apple Silicon P-Core Ramp Warmup
+    for (const tier of tiers) {
+      tier.oracleChecksum = tier.runThroughput
+        ? tier.runThroughput(1) >>> 0
+        : tier.runLatency(256) >>> 0;
+    }
+
+    // 6. WebKit OMG / V8 TurboFan Tier-Up + Apple Silicon P-Core / Android Prime-Core Ramp Warmup
     onProgress({
       phase: "warmup",
       percent: 38,
@@ -1268,8 +1359,8 @@ export class PerfectHashWasmEngine {
     let warmupSink = 0;
     while (performance.now() < warmupDeadline) {
       for (const tier of tiers) {
-        warmupSink ^= tier.runThroughput(1);
-        warmupSink ^= tier.runLatency(4096);
+        if (tier.runThroughput) warmupSink ^= tier.runThroughput(1);
+        if (tier.runLatency) warmupSink ^= tier.runLatency(4096);
       }
     }
 
@@ -1282,22 +1373,32 @@ export class PerfectHashWasmEngine {
     });
     await yieldToEventLoop();
 
+    const maxTpRounds = Math.min(
+      65536,
+      Math.max(1024, Math.floor(0x7fffffff / Math.max(1, queryCount)))
+    );
     for (const tier of tiers) {
-      tier.tpRounds = calibrateBudget(
-        (r) => tier.runThroughput(r),
-        1,
-        preset.targetSampleMs,
-        1024
-      );
-      tier.latSteps = calibrateBudget(
-        (s) => tier.runLatency(s),
-        preset.latencyStepsBase,
-        Math.max(25, Math.round(preset.targetSampleMs * 0.75)),
-        16777216
-      );
+      tier.tpRounds = tier.runThroughput
+        ? calibrateBudget(
+            (r) => tier.runThroughput(r),
+            1,
+            preset.targetSampleMs,
+            maxTpRounds
+          )
+        : 0;
+      tier.latSteps = tier.runLatency
+        ? calibrateBudget(
+            (s) => tier.runLatency(s),
+            preset.latencyStepsBase,
+            Math.max(25, Math.round(preset.targetSampleMs * 0.75)),
+            16777216
+          )
+        : 0;
       tier.tpSamplesNs = [];
       tier.latSamplesNs = [];
-      tier.checksum = warmupSink >>> 0;
+      tier.tpWindowMs = [];
+      tier.latWindowMs = [];
+      tier.sink = warmupSink >>> 0;
     }
 
     // 8. Interleaved AB/BA paired passes across all tiers!
@@ -1322,20 +1423,22 @@ export class PerfectHashWasmEngine {
 
       const orderedTiers = pass % 2 === 0 ? tiers : [...tiers].reverse();
       for (const tier of orderedTiers) {
-        if (contractsToRun.includes("throughput")) {
+        if (contractsToRun.includes("throughput") && tier.runThroughput) {
           const ops = queryCount * tier.tpRounds;
           const t0 = performance.now();
           const chk = tier.runThroughput(tier.tpRounds);
           const elapsedMs = performance.now() - t0;
-          tier.checksum = (tier.checksum ^ chk) >>> 0;
+          tier.sink = (tier.sink ^ chk) >>> 0;
+          tier.tpWindowMs.push(elapsedMs);
           tier.tpSamplesNs.push((elapsedMs * 1e6) / ops);
         }
-        if (contractsToRun.includes("latency")) {
+        if (contractsToRun.includes("latency") && tier.runLatency) {
           const ops = tier.latSteps;
           const t0 = performance.now();
           const chk = tier.runLatency(tier.latSteps);
           const elapsedMs = performance.now() - t0;
-          tier.checksum = (tier.checksum ^ chk) >>> 0;
+          tier.sink = (tier.sink ^ chk) >>> 0;
+          tier.latWindowMs.push(elapsedMs);
           tier.latSamplesNs.push((elapsedMs * 1e6) / ops);
         }
       }
@@ -1347,14 +1450,20 @@ export class PerfectHashWasmEngine {
         tier.tpSamplesNs.length > 0 ? computeQuartiles(tier.tpSamplesNs) : null;
       const latStats =
         tier.latSamplesNs.length > 0 ? computeQuartiles(tier.latSamplesNs) : null;
+      const driftSource =
+        tier.tpSamplesNs.length >= 4
+          ? tier.tpSamplesNs
+          : tier.latSamplesNs.length >= 4
+            ? tier.latSamplesNs
+            : [];
 
       let driftPct = 0;
-      if (tier.tpSamplesNs.length >= 4) {
-        const half = Math.floor(tier.tpSamplesNs.length / 2);
+      if (driftSource.length >= 4) {
+        const half = Math.floor(driftSource.length / 2);
         const firstHalf =
-          tier.tpSamplesNs.slice(0, half).reduce((a, b) => a + b, 0) / half;
+          driftSource.slice(0, half).reduce((a, b) => a + b, 0) / half;
         const secondHalf =
-          tier.tpSamplesNs.slice(-half).reduce((a, b) => a + b, 0) / half;
+          driftSource.slice(-half).reduce((a, b) => a + b, 0) / half;
         driftPct = firstHalf > 0 ? ((secondHalf - firstHalf) / firstHalf) * 100 : 0;
       }
 
@@ -1366,10 +1475,12 @@ export class PerfectHashWasmEngine {
         tierCode: tier.tierCode,
         isa: tier.isa,
         width: tier.width,
+        tableBits: tier.tableBits || keyBytes * 8,
         graph: tier.graph,
         hash: tier.hash,
         elements: tier.elements,
         tableBytes: tier.tableBytes,
+        estimatedFootprint: Boolean(tier.estimatedFootprint),
         bitsPerKey: Number(tier.bitsPerKey.toFixed(2)),
         solveMs: Number(tier.solveMs.toFixed(2)),
         jitWarmUs: Number((tier.jitWarmUs || 0).toFixed(1)),
@@ -1377,7 +1488,13 @@ export class PerfectHashWasmEngine {
         samples: totalPasses,
         throughputQueriesPerSample: queryCount * tier.tpRounds,
         latencyQueriesPerSample: tier.latSteps,
-        checksum: tier.checksum,
+        medianSampleWindowMs:
+          tier.tpWindowMs.length > 0
+            ? Number(computeQuartiles(tier.tpWindowMs).median.toFixed(1))
+            : tier.latWindowMs.length > 0
+              ? Number(computeQuartiles(tier.latWindowMs).median.toFixed(1))
+              : 0,
+        checksum: tier.oracleChecksum,
         driftPct: Number(driftPct.toFixed(2)),
         throughput: tpStats
           ? {
@@ -1583,6 +1700,7 @@ export function formatLeaderboardCsv(report, deviceMeta = {}) {
 
   const lines = [cols.join(",")];
   for (const row of report.results) {
+    const rowBits = row.tableBits || bits;
     if (row.throughput) {
       lines.push(
         [
@@ -1591,7 +1709,7 @@ export function formatLeaderboardCsv(report, deviceMeta = {}) {
           fixture,
           n,
           csvEscape(row.graph),
-          bits,
+          rowBits,
           csvEscape(row.hash),
           row.elements,
           "throughput",
@@ -1617,7 +1735,7 @@ export function formatLeaderboardCsv(report, deviceMeta = {}) {
           fixture,
           n,
           csvEscape(row.graph),
-          bits,
+          rowBits,
           csvEscape(row.hash),
           row.elements,
           "latency",

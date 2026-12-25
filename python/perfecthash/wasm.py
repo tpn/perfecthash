@@ -153,6 +153,8 @@ def inspect_wasm_bundle(
         raise ValueError(f"Unsupported .phwasm1 version: {version}")
     if number_of_keys <= 0:
         raise ValueError("Bundle reports zero keys.")
+    if orig_key_size_bytes not in (4, 8):
+        raise ValueError(f"Unsupported original_key_size_bytes: {orig_key_size_bytes}")
 
     expected_total = (
         PH_WASM_HEADER_STRUCT.size + table_payload_bytes + keys_payload_bytes
@@ -164,11 +166,98 @@ def inspect_wasm_bundle(
         )
         raise ValueError(msg)
 
+    has_embedded_flag = bool(flags & PH_WASM_FLAG_EMBEDDED_KEYS)
+    if keys_payload_bytes > 0:
+        expected_keys_bytes = number_of_keys * orig_key_size_bytes
+        if not has_embedded_flag or keys_payload_bytes != expected_keys_bytes:
+            msg = (
+                f"Inconsistent embedded keys payload: flags=0x{flags:x}, "
+                f"keys_payload_bytes={keys_payload_bytes} "
+                f"(expected {expected_keys_bytes})."
+            )
+            raise ValueError(msg)
+    elif has_embedded_flag:
+        raise ValueError(
+            "Bundle sets PH_WASM_FLAG_EMBEDDED_KEYS with zero keys_payload_bytes."
+        )
+
     if algorithm_id == 1:
-        alg_name = "Chm01"
-        hash_name = _ID_TO_HASH_NAME.get(hash_id, f"Unknown({hash_id})")
+        if hash_id not in _ID_TO_HASH_NAME:
+            raise ValueError(f"Unsupported Chm01 hash_function_id: {hash_id}")
+        if key_size_bytes != 4:
+            raise ValueError(f"Invalid Chm01 key_size_bytes: {key_size_bytes}")
+        if assigned_elem_bytes not in (2, 4):
+            raise ValueError(
+                f"Invalid assigned_element_size_bytes: {assigned_elem_bytes}"
+            )
+        if bool(flags & PH_WASM_FLAG_ASSIGNED16) != (assigned_elem_bytes == 2):
+            raise ValueError(
+                "PH_WASM_FLAG_ASSIGNED16 disagrees with assigned_element_size_bytes."
+            )
+        if assigned_elem_bytes == 2 and number_of_keys > 65536:
+            raise ValueError("Assigned16 bundle exceeds 65536 keys.")
+        if orig_key_size_bytes == 4 and downsize_bitmap != 0:
+            raise ValueError("32-bit key bundle cannot set downsize_bitmap.")
+        if downsize_bitmap != 0 and downsize_bitmap.bit_count() > 32:
+            raise ValueError("downsize_bitmap selects more than 32 bit positions.")
         table_bytes = number_of_elements * assigned_elem_bytes
+        if number_of_elements <= 0 or table_bytes > table_payload_bytes:
+            raise ValueError("Invalid Chm01 table payload dimensions.")
+        if flags & PH_WASM_FLAG_FASTRANGE:
+            expected_imask = 0xFFFF if assigned_elem_bytes == 2 else 0xFFFFFFFF
+            if (
+                not (flags & PH_WASM_FLAG_BIPARTITE)
+                or bank1 <= 0
+                or bank2 <= 0
+                or bank1 + bank2 != number_of_elements
+                or index_mask != expected_imask
+            ):
+                raise ValueError("Invalid FastRange Chm01 bank/mask geometry.")
+        else:
+            bank_cap = hash_mask + 1
+            idx_cap = index_mask + 1
+            if (
+                hash_mask <= 0
+                or (bank_cap & (bank_cap - 1)) != 0
+                or index_mask <= 0
+                or (idx_cap & (idx_cap - 1)) != 0
+                or idx_cap < number_of_keys
+                or idx_cap > number_of_elements
+                or (assigned_elem_bytes == 2 and idx_cap > 65536)
+            ):
+                raise ValueError("Invalid power-of-two Chm01 mask geometry.")
+            if flags & PH_WASM_FLAG_BIPARTITE:
+                if (
+                    bank1 != bank_cap
+                    or bank2 != bank_cap
+                    or bank_cap * 2 != number_of_elements
+                ):
+                    raise ValueError(
+                        "Invalid bipartite power-of-two Chm01 bank geometry."
+                    )
+            elif bank1 != bank_cap or bank2 != 0 or bank_cap != number_of_elements:
+                raise ValueError("Invalid classic power-of-two Chm01 bank geometry.")
+            if hash_id != 1:
+                shift_b1 = seed3 & 0x1F
+                if shift_b1 == 0 or (1 << (32 - shift_b1)) > bank_cap:
+                    raise ValueError("Unsafe RX Seed3 shift for Chm01 bank capacity.")
+        alg_name = "Chm01"
+        hash_name = _ID_TO_HASH_NAME[hash_id]
     elif algorithm_id == 2:
+        if (
+            num_parts <= 0
+            or buckets_per_part <= 0
+            or slots_per_part <= 0
+            or key_size_bytes != orig_key_size_bytes
+            or downsize_bitmap != 0
+            or num_parts * buckets_per_part != number_of_elements
+            or num_parts * slots_per_part < number_of_keys
+            or num_parts * slots_per_part - number_of_keys != remap_count
+        ):
+            raise ValueError("Invalid CompactPilot bundle geometry.")
+        pilots_padded = _align_up(number_of_elements, 4)
+        if pilots_padded + remap_count * 4 > table_payload_bytes:
+            raise ValueError("Truncated CompactPilot table payload.")
         alg_name = "CompactPilot"
         hash_name = "CompactPilot"
         table_bytes = number_of_elements + remap_count * 4
@@ -373,16 +462,60 @@ def pack_wasm_bundle_from_cpp_header(
         msg = f"Header {header_path} is missing expected constants: {missing}"
         raise ValueError(msg)
 
+    if consts["algorithm_id"] != 1:
+        alg_val = consts["algorithm_id"]
+        msg = (
+            f"Header {header_path} uses unsupported algorithm_id={alg_val} "
+            "(expected 1 / Chm01)."
+        )
+        raise ValueError(msg)
+    if consts.get("mask_function_id", 2) != 2:
+        mask_val = consts.get("mask_function_id")
+        msg = (
+            f"Header {header_path} uses unsupported mask_function_id={mask_val} "
+            "(expected And)."
+        )
+        raise ValueError(msg)
+    if consts["hash_function_id"] not in _ID_TO_HASH_NAME:
+        hash_val = consts["hash_function_id"]
+        raise ValueError(
+            f"Header {header_path} uses unsupported hash_function_id={hash_val}."
+        )
+    if "inline constexpr bool kSupported = false;" in text:
+        raise ValueError(
+            f"Header {header_path} marks kSupported = false for standalone lookup."
+        )
+
     arrays: dict[str, list[int]] = {}
     for match in _ARRAY_RE.finditer(text):
         arr_name = match.group(2)
-        body = match.group(3)
-        arrays[arr_name] = [int(tok, 0) for tok in _INT_LITERAL_RE.findall(body)]
+        body_no_block = re.sub(r"/\*.*?\*/", " ", match.group(3), flags=re.DOTALL)
+        body_clean = re.sub(r"//[^\n]*", " ", body_no_block).replace("'", "")
+        arrays[arr_name] = [int(tok, 0) for tok in _INT_LITERAL_RE.findall(body_clean)]
 
     if "table_data" not in arrays:
         raise ValueError(f"Header {header_path} does not contain table_data array.")
+    if len(arrays["table_data"]) != consts["number_of_table_elements"]:
+        got_elems = len(arrays["table_data"])
+        exp_elems = consts["number_of_table_elements"]
+        msg = (
+            f"Header {header_path} table_data length ({got_elems}) "
+            f"does not match number_of_table_elements ({exp_elems})."
+        )
+        raise ValueError(msg)
+    if "keys" in arrays and len(arrays["keys"]) != consts["number_of_keys"]:
+        msg = (
+            f"Header {header_path} keys length ({len(arrays['keys'])}) "
+            f"does not match number_of_keys ({consts['number_of_keys']})."
+        )
+        raise ValueError(msg)
 
     assigned16 = "using table_data_type = std::uint16_t;" in text
+    elem_cap = 0xFFFF if assigned16 else 0xFFFFFFFF
+    if any(v < 0 or v > elem_cap for v in arrays["table_data"]):
+        raise ValueError(
+            f"Header {header_path} contains table_data element outside {elem_cap:#x}."
+        )
     using_fastrange = "bank1_elements" in consts and "bank2_elements" in consts
     using_bipartite = using_fastrange or ("constexpr std::size_t bank2_base" in text)
 
@@ -410,8 +543,9 @@ def pack_wasm_bundle_from_cpp_header(
     )
     bank2 = consts.get("bank2_elements", bank1 if using_bipartite else 0)
 
-    keys_list = arrays.get("keys") if include_keys else None
-    return _serialize_chm01_bundle(
+    all_keys = arrays.get("keys")
+    keys_list = all_keys if include_keys else None
+    bundle = _serialize_chm01_bundle(
         hash_function_id=consts["hash_function_id"],
         flags=flags,
         key_size_bytes=key_bytes,
@@ -435,6 +569,14 @@ def pack_wasm_bundle_from_cpp_header(
         table_values=arrays["table_data"],
         keys_values=keys_list,
     )
+    inspect_wasm_bundle(bundle)
+    if all_keys is not None:
+        _verify_serialized_bundle_if_runtime_available(
+            bundle,
+            all_keys,
+            orig_key_bytes,
+        )
+    return bundle
 
 
 def load_keys_file(
@@ -457,7 +599,11 @@ def load_keys_file(
             for tok in re.split(r"[\s,]+", cleaned):
                 if not tok:
                     continue
-                val = int(tok, 0)
+                if "_" in tok:
+                    raise ValueError(
+                        f"Invalid integer token {tok!r} on line {line_no}."
+                    )
+                val = int(tok, 0) if re.match(r"^[+-]?0[xXbBoO]", tok) else int(tok, 10)
                 if val < 0 or val > 0xFFFFFFFFFFFFFFFF:
                     msg = f"Key {tok!r} on line {line_no} outside uint64 range."
                     raise ValueError(msg)
@@ -478,7 +624,9 @@ def load_keys_file(
     width = (
         key_size_bytes
         if key_size_bytes is not None
-        else (8 if keys_path.name.lower().endswith("64.keys") else 4)
+        else (
+            8 if re.search(r"(?:^|\D)64\.keys$", keys_path.name, re.IGNORECASE) else 4
+        )
     )
     if len(raw) == 0 or len(raw) % width != 0:
         msg = f"Binary key file {keys_path} ({len(raw)} B) not divisible by {width}."
@@ -534,6 +682,87 @@ def _find_core_wasm_and_node() -> tuple[Path, str] | None:
     if not node:
         return None
     return core_wasm, node
+
+
+_NODE_VERIFY_BUNDLE_SCRIPT = r"""
+import fs from "node:fs";
+const [corePath, bundlePath, keysBinPath, nStr] = process.argv.slice(2);
+const count = Number(nStr);
+const inst = new WebAssembly.Instance(
+  new WebAssembly.Module(fs.readFileSync(corePath))
+);
+const E = inst.exports, mem = E.memory;
+const bundle = fs.readFileSync(bundlePath);
+const keys = fs.readFileSync(keysBinPath);
+const bPtr = E.PhWasmAlloc(bundle.length, 16);
+new Uint8Array(mem.buffer, bPtr, bundle.length).set(bundle);
+const kPtr = E.PhWasmAlloc(keys.length, 16);
+new Uint8Array(mem.buffer, kPtr, keys.length).set(keys);
+const outPtr = E.PhWasmAlloc(8, 8);
+const st = E.PhWasmLoadBundle(bPtr, bundle.length, outPtr, 0);
+if (st !== 0) {
+  console.error(`PhWasmLoadBundle returned status ${st}`);
+  process.exit(10 + st);
+}
+const descPtr = new DataView(mem.buffer).getUint32(outPtr, true);
+const ver = E.PhWasmVerifyTable(descPtr, kPtr, count);
+if (ver !== 0) {
+  console.error(`PhWasmVerifyTable returned status ${ver}`);
+  process.exit(30 + ver);
+}
+"""
+
+
+def _verify_serialized_bundle_if_runtime_available(
+    bundle: bytes,
+    keys: list[int],
+    key_width_bytes: int,
+) -> None:
+    runtime = _find_core_wasm_and_node()
+    if runtime is None:
+        return
+    core_wasm, node_bin = runtime
+    with tempfile.TemporaryDirectory(prefix="ph-wasm-verify-") as tmp:
+        work = Path(tmp)
+        b_path = work / "bundle.phwasm"
+        k_path = work / "keys.bin"
+        s_path = work / "verify.mjs"
+        b_path.write_bytes(bundle)
+        fmt = f"<{len(keys)}{'Q' if key_width_bytes == 8 else 'I'}"
+        k_path.write_bytes(struct.pack(fmt, *keys))
+        s_path.write_text(_NODE_VERIFY_BUNDLE_SCRIPT, encoding="utf-8")
+        res = subprocess.run(
+            [
+                node_bin,
+                str(s_path),
+                str(core_wasm),
+                str(b_path),
+                str(k_path),
+                str(len(keys)),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            detail = res.stderr.strip() or f"exit code {res.returncode}"
+            raise ValueError(f"Header-packed WASM bundle failed verification: {detail}")
+
+
+def _strip_embedded_keys_from_bundle(raw: bytes) -> bytes:
+    meta = inspect_wasm_bundle(raw)
+    if meta.keys_payload_bytes == 0 and not meta.has_embedded_keys:
+        return raw[: PH_WASM_HEADER_STRUCT.size + meta.table_payload_bytes]
+    fields = list(PH_WASM_HEADER_STRUCT.unpack_from(raw, 0))
+    fields[4] &= ~PH_WASM_FLAG_EMBEDDED_KEYS
+    fields[29] = 0
+    new_header = PH_WASM_HEADER_STRUCT.pack(*fields)
+    table_slice = raw[
+        PH_WASM_HEADER_STRUCT.size : PH_WASM_HEADER_STRUCT.size
+        + meta.table_payload_bytes
+    ]
+    stripped = new_header + table_slice
+    inspect_wasm_bundle(stripped)
+    return stripped
 
 
 _NODE_PACK_SCRIPT = r"""
@@ -826,6 +1055,8 @@ def pack_wasm_bundle(
     if input_path.suffix.lower() in {".phwasm", ".phwasm1"}:
         raw = input_path.read_bytes()
         inspect_wasm_bundle(raw)
+        if not include_keys:
+            return _strip_embedded_keys_from_bundle(raw)
         return raw
 
     keys, width = load_keys_file(input_path, key_size_bytes=key_size_bytes)
@@ -851,7 +1082,7 @@ def pack_wasm_bundle(
                     "hashId": hash_id,
                     "flags": flags,
                     "maxAttempts": max_solve_attempts,
-                    "seed": rng_seed,
+                    "seed": str(rng_seed & 0xFFFFFFFFFFFFFFFF),
                     "includeKeys": include_keys,
                 }
             )
@@ -891,16 +1122,17 @@ def pack_wasm_bundle(
 def emit_esm_loader_snippet(bundle_filename: str) -> str:
     """Generate a self-contained ESM loader module for a packed .phwasm bundle."""
     return f"""// Auto-generated by `ph wasm pack --emit-mjs`
-import {{
-  PerfectHashWasmEngine,
-  compileRawDogWasmJit,
-  readTableDescriptor,
-}} from "https://perfecthash.trent.me/assets/wasm/perfecthash-wasm.mjs";
+const DEFAULT_SDK_URL = "https://perfecthash.trent.me/assets/wasm/perfecthash-wasm.mjs";
+const DEFAULT_CORE_URL = "https://perfecthash.trent.me/assets/wasm/perfecthash-core.wasm";
 
 export async function loadPackedTable(options = {{}}) {{
-  const coreWasmUrl =
-    options.coreWasmUrl ||
-    "https://perfecthash.trent.me/assets/wasm/perfecthash-core.wasm";
+  const sdkUrl = options.sdkUrl || DEFAULT_SDK_URL;
+  const {{
+    PerfectHashWasmEngine,
+    compileRawDogWasmJit,
+    readTableDescriptor,
+  }} = await import(sdkUrl);
+  const coreWasmUrl = options.coreWasmUrl || DEFAULT_CORE_URL;
   const bundleUrl =
     options.bundleUrl || new URL({json.dumps("./" + bundle_filename)}, import.meta.url);
 
@@ -911,6 +1143,9 @@ export async function loadPackedTable(options = {{}}) {{
   }}
   const bundleBytes = new Uint8Array(await resp.arrayBuffer());
   const ptr = engine.E.PhWasmAlloc(bundleBytes.byteLength, 16);
+  if (!ptr) {{
+    throw new Error("Out of WASM memory allocating bundle buffer.");
+  }}
   new Uint8Array(engine.memory.buffer, ptr, bundleBytes.byteLength).set(bundleBytes);
   const outDescPtr = engine.E.PhWasmAlloc(8, 8);
   const status = engine.E.PhWasmLoadBundle(ptr, bundleBytes.byteLength, outDescPtr, 0);
@@ -924,15 +1159,36 @@ export async function loadPackedTable(options = {{}}) {{
       ? compileRawDogWasmJit(descriptor, engine.memory)
       : null;
 
+  const lookup = jit
+    ? descriptor.originalKeySizeInBytes === 8
+      ? (key) => jit.exports.lookup(BigInt(key)) >>> 0
+      : (key) => jit.exports.lookup(key >>> 0) >>> 0
+    : descriptor.originalKeySizeInBytes === 8
+      ? (key) => engine.E.PhWasmLookup64(descPtr, BigInt(key)) >>> 0
+      : (key) => engine.E.PhWasmLookup32(descPtr, key >>> 0) >>> 0;
+
+  function lookupBatch32(keysUint32, outUint32 = new Uint32Array(keysUint32.length)) {{
+    for (let i = 0; i < keysUint32.length; i++) {{
+      outUint32[i] = lookup(keysUint32[i]);
+    }}
+    return outUint32;
+  }}
+
+  function lookupBatch64(
+    keys64,
+    outUint32 = new Uint32Array(keys64.length)
+  ) {{
+    for (let i = 0; i < keys64.length; i++) {{
+      outUint32[i] = lookup(keys64[i]);
+    }}
+    return outUint32;
+  }}
+
   return {{
     descriptor,
-    lookup: jit
-      ? descriptor.originalKeySizeInBytes === 8
-        ? (key) => jit.exports.lookup(BigInt(key)) >>> 0
-        : (key) => jit.exports.lookup(key >>> 0) >>> 0
-      : descriptor.originalKeySizeInBytes === 8
-        ? (key) => engine.E.PhWasmLookup64(descPtr, BigInt(key)) >>> 0
-        : (key) => engine.E.PhWasmLookup32(descPtr, key >>> 0) >>> 0,
+    lookup,
+    lookupBatch32,
+    lookupBatch64,
     engine,
     jit,
   }};

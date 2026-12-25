@@ -897,7 +897,7 @@ def wasm_pack(
                 encoding="utf-8",
             )
         meta = inspect_wasm_bundle(bundle)
-    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+    except (FileNotFoundError, OSError, RuntimeError, ValueError) as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
 

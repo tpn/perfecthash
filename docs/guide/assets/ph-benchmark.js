@@ -142,6 +142,7 @@
       LAYOUT_CATALOG,
       BENCHMARK_PRESETS,
       PerfectHashWasmEngine,
+      layoutFromFlags,
       parseKeysOrBundle,
       formatLeaderboardCsv,
       formatMarkdownSummary,
@@ -220,7 +221,13 @@
           }
         });
         worker.addEventListener("error", () => {
+          const failedWorker = worker;
           worker = null;
+          try {
+            if (failedWorker) failedWorker.terminate();
+          } catch {
+            // ignore terminate errors
+          }
           const queued = [...pendingReqs.values()];
           pendingReqs.clear();
           for (const item of queued) {
@@ -336,14 +343,24 @@
       window.history.replaceState(null, "", next.toString());
     }
 
-    function customBundleLacksEmbeddedKeys() {
-      return (
-        state.datasetId === "custom" &&
-        state.customUpload &&
-        state.customUpload.kind === "bundle" &&
-        (!state.customUpload.header ||
-          state.customUpload.header.keysPayloadBytes === 0)
-      );
+    function sweepUnavailableReason() {
+      if (state.datasetId === "custom" && state.customUpload) {
+        const up = state.customUpload;
+        if (up.kind === "bundle") {
+          if (!up.header || up.header.keysPayloadBytes === 0) {
+            return "Bundle omits embedded keys; upload .keys/.txt or pack with --include-keys to sweep all 6 hashes.";
+          }
+          if (up.header.algorithmId === 2 && up.keyBits === 64) {
+            return "CompactPilot 64-bit bundle; select Tier Matrix or a 32-bit/downsized key set to sweep Chm01 hashes.";
+          }
+        }
+        return "";
+      }
+      const ds = BUNDLED_DATASETS.find((d) => d.id === state.datasetId);
+      if (ds && ds.pilotOnly) {
+        return "Full-entropy 100K 64-bit workload targets CompactPilot MPHF (no 32-bit Chm01 DownsizeBitmap); use Tier Matrix.";
+      }
+      return "";
     }
 
     function buildSingleRunConfig(overrideHashId = null) {
@@ -417,7 +434,7 @@
 
     async function handleRun() {
       if (state.running) return;
-      if (state.suiteMode === "hash_sweep" && customBundleLacksEmbeddedKeys()) {
+      if (state.suiteMode === "hash_sweep" && sweepUnavailableReason()) {
         state.suiteMode = "tier_matrix";
       }
       state.running = true;
@@ -553,7 +570,23 @@
 
     function handleCancel() {
       if (worker) {
-        worker.postMessage({ type: "abort" });
+        const activeWorker = worker;
+        worker = null;
+        try {
+          activeWorker.postMessage({ type: "abort" });
+          activeWorker.terminate();
+        } catch {
+          // ignore
+        }
+        const queued = [...pendingReqs.values()];
+        pendingReqs.clear();
+        for (const item of queued) {
+          item.reject(new Error("Benchmark cancelled."));
+        }
+        setupWorker();
+        if (worker) {
+          callWorker("init", initUrls).catch(() => {});
+        }
       } else if (fallbackEngine) {
         fallbackEngine.abort();
       }
@@ -566,11 +599,18 @@
         const parsed = parseKeysOrBundle(buf, { fileName: file.name });
         state.customUpload = parsed;
         state.datasetId = "custom";
-        if (
-          parsed.kind === "bundle" &&
-          (!parsed.header || parsed.header.keysPayloadBytes === 0) &&
-          state.suiteMode === "hash_sweep"
-        ) {
+        if (parsed.kind === "bundle" && parsed.header) {
+          if (parsed.header.algorithmId === 1) {
+            if (HASH_CATALOG.some((h) => h.id === parsed.header.hashFunctionId)) {
+              state.hashFunctionId = parsed.header.hashFunctionId;
+            }
+            const inferredLayout = layoutFromFlags(parsed.header.flags);
+            if (inferredLayout && inferredLayout.id) {
+              state.layoutId = inferredLayout.id;
+            }
+          }
+        }
+        if (state.suiteMode === "hash_sweep" && sweepUnavailableReason()) {
           state.suiteMode = "tier_matrix";
         }
         state.error = null;
@@ -581,13 +621,23 @@
       render();
     }
 
+    let toastTimer = null;
     function showToast(text) {
       state.toast = text;
-      render();
-      setTimeout(() => {
+      const toastEl = host.querySelector("[data-phb-toast]");
+      if (toastEl) {
+        toastEl.textContent = text;
+        toastEl.hidden = !text;
+      }
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
         if (state.toast === text) {
           state.toast = "";
-          render();
+          const el = host.querySelector("[data-phb-toast]");
+          if (el) {
+            el.textContent = "";
+            el.hidden = true;
+          }
         }
       }, 3200);
     }
@@ -600,31 +650,26 @@
         browserEngine: envInfo.browserEngine,
       };
       const md = formatMarkdownSummary(state.report, meta);
-      const jsonPayload = JSON.stringify(
-        { device: meta, ...state.report },
-        null,
-        2
-      );
+      const csvPayload = formatLeaderboardCsv(state.report, meta);
 
       if (navigator.share) {
         const shareTitle = `PerfectHash WASM Benchmark — ${state.deviceName}`;
         const mdWithUrl = `${md}\nBenchmark URL: ${window.location.href}\n`;
         if (typeof File === "function" && navigator.canShare) {
           try {
-            const jsonFile = new File(
-              [jsonPayload],
-              "perfecthash-wasm-benchmark.json",
-              { type: "application/json" }
+            // text/csv is on Chromium Android & iOS Safari's Web Share file allowlist
+            const csvFile = new File(
+              [csvPayload],
+              "perfecthash-wasm-results.csv",
+              { type: "text/csv" }
             );
-            // Omit top-level `url` when `files` is attached so Android Chrome
-            // Web Share intents accept the file attachment cleanly across apps.
-            if (navigator.canShare({ files: [jsonFile] })) {
+            if (navigator.canShare({ files: [csvFile] })) {
               await navigator.share({
                 title: shareTitle,
                 text: mdWithUrl,
-                files: [jsonFile],
+                files: [csvFile],
               });
-              showToast("Shared benchmark report & JSON!");
+              showToast("Shared benchmark summary & results.csv!");
               return;
             }
           } catch (err) {
@@ -653,8 +698,16 @@
         os: envInfo.os,
         browserEngine: envInfo.browserEngine,
       });
-      await navigator.clipboard.writeText(md);
-      showToast("Copied Markdown table to clipboard!");
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) {
+          throw new Error("Clipboard API unavailable");
+        }
+        await navigator.clipboard.writeText(md);
+        showToast("Copied Markdown table to clipboard!");
+      } catch {
+        downloadBlob("perfecthash-benchmark.md", "text/markdown", md);
+        showToast("Downloaded Markdown summary!");
+      }
     }
 
     function updateProgressDom() {
@@ -775,10 +828,13 @@
               : r.solveMs > 0
                 ? `Solve ${r.solveMs.toFixed(1)} ms`
                 : "Precompiled";
+          const footprintText = r.estimatedFootprint
+            ? `~${formatBytes(r.tableBytes)} est. (~${r.bitsPerKey.toFixed(0)} bpk)`
+            : `${formatBytes(r.tableBytes)} (${r.bitsPerKey.toFixed(2)} bpk)`;
           return `
             <tr>
               <td><strong>${escapeHtml(r.shortLabel)}</strong></td>
-              <td>${escapeHtml(formatBytes(r.tableBytes))} (${r.bitsPerKey.toFixed(2)} bpk)</td>
+              <td>${escapeHtml(footprintText)}</td>
               <td><strong>${tpMed}</strong></td>
               <td>${tpIqr}</td>
               <td>${mk}</td>
@@ -792,9 +848,9 @@
         .join("");
 
       const skippedBanner = rep.configuration.chmSkippedReason
-        ? `<div class="ph-bench-alert"><strong>Chm01 note:</strong> ${escapeHtml(
+        ? `<div class="ph-bench-alert"><strong>Benchmark note:</strong> ${escapeHtml(
             rep.configuration.chmSkippedReason
-          )} — evaluated <code>CompactPilot</code> and baselines.</div>`
+          )}</div>`
         : "";
 
       return `
@@ -926,11 +982,9 @@
             <button type="button" class="ph-bench-secondary-btn" data-phb-action="dl-csv">
               Download Leaderboard CSV
             </button>
-            ${
-              state.toast
-                ? `<span class="ph-bench-toast" role="status">${escapeHtml(state.toast)}</span>`
-                : ""
-            }
+            <span class="ph-bench-toast" data-phb-toast role="status" ${
+              state.toast ? "" : "hidden"
+            }>${escapeHtml(state.toast)}</span>
           </div>
         </div>
       `;
@@ -1010,7 +1064,11 @@
             </button>
             <button type="button" class="ph-bench-suite-tab" data-phb-suite="hash_sweep" aria-pressed="${
               state.suiteMode === "hash_sweep"
-            }" ${customBundleLacksEmbeddedKeys() ? 'disabled title="Bundle omits embedded keys; upload .keys/.txt or pack with --include-keys to sweep hashes"' : ""}>
+            }" ${
+              sweepUnavailableReason()
+                ? `disabled title="${escapeHtml(sweepUnavailableReason())}"`
+                : ""
+            }>
               6-Hash Family Sweep (Compare All 6 Curated Hashes on Device)
             </button>
           </div>
@@ -1168,7 +1226,7 @@
       if (dsSel) {
         dsSel.addEventListener("change", () => {
           state.datasetId = dsSel.value;
-          if (state.suiteMode === "hash_sweep" && customBundleLacksEmbeddedKeys()) {
+          if (state.suiteMode === "hash_sweep" && sweepUnavailableReason()) {
             state.suiteMode = "tier_matrix";
           }
           const ds = BUNDLED_DATASETS.find((d) => d.id === state.datasetId);

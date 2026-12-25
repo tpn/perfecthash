@@ -229,13 +229,22 @@ test("Full benchmark suite with AOT fixture, baselines, CSV & Markdown export", 
   }
 
   // Verify exact 19-column perfecthash-benchmarks CSV output
+  // Note: rawdog_wasm_simd128 is throughput-only (latency is 1-wide serial).
   const csv = formatLeaderboardCsv(report, {
     deviceName: "iPad Pro M4",
     os: "iPadOS",
   });
   const lines = csv.trim().split("\n");
   assert.equal(lines[0].split(",").length, 19);
-  assert.equal(lines.length, 1 + report.results.length * 2);
+  const expectedCsvRows = report.results.reduce(
+    (acc, r) => acc + (r.throughput ? 1 : 0) + (r.latency ? 1 : 0),
+    0
+  );
+  assert.equal(lines.length, 1 + expectedCsvRows);
+  // HologramWorld Assigned16 Chm01 rows must export bits=16 in column 5
+  const rawdogCsvLine = lines.find((l) => l.includes(",RawDog_WASM_SIMD128,"));
+  assert.ok(rawdogCsvLine);
+  assert.equal(rawdogCsvLine.split(",")[5], "16");
 
   const md = formatMarkdownSummary(report, {
     deviceName: "iPad Pro M4",
@@ -288,4 +297,168 @@ test("Full benchmark suite with AOT fixture, baselines, CSV & Markdown export", 
   assert.equal(bundleReport.configuration.hashFunctionName, "MultiplyShiftR");
   assert.equal(bundleReport.results[0].graph, "ClassicPow2");
   assert.equal(bundleReport.results[0].hash, "MultiplyShiftR");
+});
+
+test("Hardened PhWasmLoadBundle rejects forged headers & keyless re-export clears flag", async () => {
+  const { coreBytes } = loadEngineSyncParts();
+  const engine = await PerfectHashWasmEngine.create({ coreWasmSource: coreBytes });
+  const E = engine.E;
+  const mem = engine.memory;
+  const outPtr = E.PhWasmAlloc(8, 8);
+  const outKeysPtr = E.PhWasmAlloc(8, 8);
+
+  // Solve a small bipartite power-of-two table with embedded keys
+  const keys = new Uint32Array([11, 22, 33, 44, 55, 66, 77, 88]);
+  const kPtr = E.PhWasmAlloc(keys.byteLength, 16);
+  new Uint8Array(mem.buffer, kPtr, keys.byteLength).set(new Uint8Array(keys.buffer));
+  assert.equal(E.PhWasmSolveChm01(kPtr, keys.length, 4, 2, 1, 128, 9n, outPtr), 0);
+  const descPtr = new DataView(mem.buffer).getUint32(outPtr, true);
+
+  const bSize = E.PhWasmExportBundleSize(descPtr, 1);
+  const bPtr = E.PhWasmAlloc(bSize, 16);
+  const wPtr = E.PhWasmAlloc(4, 8);
+  assert.equal(E.PhWasmExportBundle(descPtr, kPtr, 1, bPtr, bSize, wPtr), 0);
+  const validWithKeys = new Uint8Array(mem.buffer, bPtr, bSize).slice();
+
+  function tryLoadForged(mutator) {
+    const copy = validWithKeys.slice();
+    mutator(new DataView(copy.buffer), copy);
+    const ptr = E.PhWasmAlloc(copy.byteLength, 16);
+    new Uint8Array(mem.buffer, ptr, copy.byteLength).set(copy);
+    return E.PhWasmLoadBundle(ptr, copy.byteLength, outPtr, outKeysPtr);
+  }
+
+  // 1. IndexMask overflow (0xfffffffd) -> status 7
+  assert.equal(
+    tryLoadForged((dv) => dv.setUint32(52, 0xfffffffd, true)),
+    7
+  );
+  // 2. Clear PH_WASM_FLAG_ASSIGNED16 (bit 0x4) while AssignedElementSizeInBytes == 2 -> status 7
+  assert.equal(
+    tryLoadForged((dv) => dv.setUint32(16, dv.getUint32(16, true) & ~4, true)),
+    7
+  );
+  // 3. Truncated KeysPayloadBytes (4 bytes for 8 keys) -> status 7
+  assert.equal(
+    tryLoadForged((dv) => dv.setUint32(132, 4, true)),
+    7
+  );
+  // 4. Forged bipartite pow2 Bank1Elements (99999999) -> status 7
+  assert.equal(
+    tryLoadForged((dv) => dv.setUint32(40, 99999999, true)),
+    7
+  );
+  // 5. Forged 64-bit DownsizeBitmap with popcount > 32 -> status 7
+  assert.equal(
+    tryLoadForged((dv) => {
+      dv.setUint32(24, 8, true); // OriginalKeySizeInBytes = 8
+      dv.setUint32(16, dv.getUint32(16, true) & ~0x10, true);
+      dv.setUint32(132, 0, true);
+      dv.setBigUint64(80, 0x1ffffffffn, true); // 33 bits set
+    }),
+    7
+  );
+
+  // 6. Re-exporting a loaded bundle with IncludeKeys=0 must clear PH_WASM_FLAG_EMBEDDED_KEYS
+  const validPtr = E.PhWasmAlloc(validWithKeys.byteLength, 16);
+  new Uint8Array(mem.buffer, validPtr, validWithKeys.byteLength).set(validWithKeys);
+  assert.equal(
+    E.PhWasmLoadBundle(validPtr, validWithKeys.byteLength, outPtr, outKeysPtr),
+    0
+  );
+  const loadedDescPtr = new DataView(mem.buffer).getUint32(outPtr, true);
+  const keylessSize = E.PhWasmExportBundleSize(loadedDescPtr, 0);
+  const keylessPtr = E.PhWasmAlloc(keylessSize, 16);
+  assert.equal(
+    E.PhWasmExportBundle(loadedDescPtr, 0, 0, keylessPtr, keylessSize, wPtr),
+    0
+  );
+  const keylessBytes = new Uint8Array(mem.buffer, keylessPtr, keylessSize).slice();
+  const keylessHdr = inspectBundleHeader(keylessBytes);
+  assert.equal(keylessHdr.keysPayloadBytes, 0);
+  assert.equal(keylessHdr.flags & 0x10, 0);
+});
+
+test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard CompactPilot, & parsers", async () => {
+  const { coreBytes } = loadEngineSyncParts();
+  const engine = await PerfectHashWasmEngine.create({ coreWasmSource: coreBytes });
+  const E = engine.E;
+  const mem = engine.memory;
+  const outPtr = E.PhWasmAlloc(8, 8);
+
+  // 1. 64-bit key set requiring > 12 alternating bit runs (exercises loop fallback in JIT!)
+  const nAlt = 256;
+  const altKeys = new BigUint64Array(nAlt);
+  for (let i = 0; i < nAlt; i++) {
+    // Spread 16 independent bits across even bit positions 0, 2, 4, ..., 30 (16 distinct 1-bit runs!)
+    let v = 0n;
+    for (let b = 0; b < 16; b++) {
+      if ((i >> b) & 1) {
+        v |= 1n << BigInt(b * 2);
+      }
+    }
+    altKeys[i] = v;
+  }
+  const altPtr = E.PhWasmAlloc(altKeys.byteLength, 16);
+  new Uint8Array(mem.buffer, altPtr, altKeys.byteLength).set(
+    new Uint8Array(altKeys.buffer)
+  );
+  assert.equal(E.PhWasmSolveChm01(altPtr, nAlt, 8, 5, 3, 256, 77n, outPtr), 0);
+  const altDescPtr = new DataView(mem.buffer).getUint32(outPtr, true);
+  const altDesc = readTableDescriptor(mem.buffer, altDescPtr);
+  const altJit = compileRawDogWasmJit(altDesc, mem);
+  for (let i = 0; i < nAlt; i++) {
+    assert.equal(
+      altJit.exports.lookup(altKeys[i]) >>> 0,
+      E.PhWasmLookup64(altDescPtr, altKeys[i]) >>> 0
+    );
+  }
+  const qAltPtr = E.PhWasmAlloc(512 * 8, 16);
+  assert.equal(E.PhWasmPrepareQueries64(altPtr, nAlt, 512, 5n, qAltPtr), 0);
+  assert.equal(
+    altJit.exports.benchLatency(qAltPtr, 511, 256) >>> 0,
+    E.PhWasmBenchLatency64(altDescPtr, qAltPtr, 511, 256) >>> 0
+  );
+
+  // 2. CacheSkew active at N = 20,000 (bank1 > 16384 triggers bank skew so bank1 != bank2)
+  const nSkew = 20000;
+  const kSkewPtr = E.PhWasmAlloc(nSkew * 4, 16);
+  assert.equal(E.PhWasmGenerateKeys32(1234n, nSkew, 1, kSkewPtr), 0);
+  assert.equal(E.PhWasmSolveChm01(kSkewPtr, nSkew, 4, 5, 0xb, 256, 55n, outPtr), 0);
+  const skewDescPtr = new DataView(mem.buffer).getUint32(outPtr, true);
+  const skewDesc = readTableDescriptor(mem.buffer, skewDescPtr);
+  assert.notEqual(skewDesc.bank1Elements, skewDesc.bank2Elements);
+  const skewJit = compileRawDogWasmJit(skewDesc, mem);
+  const skewView = new Uint32Array(mem.buffer, kSkewPtr, 64);
+  for (let i = 0; i < skewView.length; i++) {
+    assert.equal(
+      skewJit.exports.lookup(skewView[i]) >>> 0,
+      E.PhWasmLookup32(skewDescPtr, skewView[i]) >>> 0
+    );
+  }
+
+  // 3. Multi-shard CompactPilot (N = 270,000 -> NumParts >= 2)
+  const nMulti = 270000;
+  const kMultiPtr = E.PhWasmAlloc(nMulti * 4, 16);
+  assert.equal(E.PhWasmGenerateKeys32(4321n, nMulti, 1, kMultiPtr), 0);
+  assert.equal(E.PhWasmSolveCompactPilot(kMultiPtr, nMulti, 4, 64, 91n, outPtr), 0);
+  const multiDescPtr = new DataView(mem.buffer).getUint32(outPtr, true);
+  assert.equal(E.PhWasmVerifyTable(multiDescPtr, kMultiPtr, nMulti), 0);
+  const multiDesc = readTableDescriptor(mem.buffer, multiDescPtr);
+  assert.ok(multiDesc.numParts >= 2);
+
+  // 4. Key width filename inference & JSON key parsing
+  const raw16B = new Uint8Array(16);
+  assert.equal(parseKeysOrBundle(raw16B, { fileName: "Ids164.keys" }).keyBits, 32);
+  assert.equal(parseKeysOrBundle(raw16B, { fileName: "Ids-64.keys" }).keyBits, 64);
+  assert.equal(
+    parseKeysOrBundle(raw16B, { fileName: "Ids-64.keys", keyBits: 32 }).keyBits,
+    32
+  );
+  const jsonParsed = parseKeysOrBundle(
+    new TextEncoder().encode(JSON.stringify({ keys: [10, 20, 30, 40] })),
+    { fileName: "keys.json" }
+  );
+  assert.equal(jsonParsed.count, 4);
+  assert.equal(jsonParsed.keyBits, 32);
 });

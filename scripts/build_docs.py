@@ -359,14 +359,7 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     _validate_safe_output_dir(output_abs)
     sync_advisor_assets()
     wasm_dir = GUIDE_DIR / "assets" / "wasm"
-    if (
-        not (wasm_dir / "perfecthash-core.wasm").is_file()
-        or not (wasm_dir / "perfecthash-aot-fixtures.wasm").is_file()
-    ):
-        build_wasm_assets(wasm_dir, verify=True)
-    else:
-        for mjs in sorted((REPO_ROOT / "wasm" / "js").glob("*.mjs")):
-            shutil.copy2(mjs, wasm_dir / mjs.name)
+    build_wasm_assets(wasm_dir, verify=True)
     quarto_bin = shutil.which("quarto")
     if not quarto_bin:
         raise RuntimeError("quarto CLI not found on PATH.")
@@ -492,6 +485,8 @@ def check_site(output_dir: Path) -> None:
         "assets/wasm/rawdog-wasm-jit.mjs",
         "assets/wasm/benchmark-worker.mjs",
         "assets/wasm/fixtures/manifest.json",
+        "assets/wasm/fixtures/HologramWorld-31016.keys",
+        "assets/wasm/fixtures/mshtml-37209.keys",
         "assets/site-analytics.js",
     ]
     missing = [rel for rel in required_files if not (output_abs / rel).is_file()]
