@@ -397,8 +397,15 @@ ProbeTile(
             const uint32_t Slot = Slots[Index];
             const uint32_t Safe = Slot < Last ? Slot : Last;
             const Key Member = __ldg(OrderedBuildKeys + Safe);
-            Slots[Index] = (Slot <= Last && Member == Input[Index]) ?
-                           Slot : UINT32_MAX;
+            //
+            // Compare vector inputs unconditionally. Short-circuiting on
+            // the slot can split a paired load for a constant projection.
+            // Keep the original striped gather and comparison order.
+            //
+            const bool Match = Vector ?
+                (Member == Input[Index] && Slot <= Last) :
+                (Slot <= Last && Member == Input[Index]);
+            Slots[Index] = Match ? Slot : UINT32_MAX;
         }
     }
 
@@ -420,8 +427,15 @@ ProbeTile(
     }
 }
 
+//
+// Clang CUDA can allocate more than 64 registers per thread for staged
+// Prefix membership checks. Preserve explicit 1024-thread launches.
+//
 template<class Shape, bool Smem, bool CheckMembership, bool Vector>
 __global__ void
+#if defined(__clang__)
+__launch_bounds__(1024)
+#endif
 Probe(
     const PH_ONLINE_GRID_CONSTANT DESCRIPTOR D,
     const PH_ONLINE_GRID_CONSTANT SCHEDULE Schedule,
@@ -768,6 +782,7 @@ ChooseGrid(
     size_t Count,
     size_t SharedBytes,
     int Sms,
+    int MaxThreads,
     bool Automatic,
     int &Threads,
     int &BlockLimit
@@ -777,7 +792,7 @@ ChooseGrid(
     const int FirstWidth = Threads;
     int Width;
 
-    for (Width = FirstWidth; Width <= 1024; Width *= 2) {
+    for (Width = FirstWidth; Width <= MaxThreads; Width *= 2) {
         int Active = INT_MAX;
         int64_t Resident;
 
@@ -803,7 +818,7 @@ ChooseGrid(
             if (Width > FirstWidth) {
                 continue;
             }
-            Active = 1;
+            return cudaErrorInvalidConfiguration;
         }
         Resident = int64_t(Width) * Active;
         if (Resident >= Best) {
@@ -842,6 +857,7 @@ PreparePlan(
     size_t Tile, Tiles;
     int Sms = 0;
     int BlockLimit = INT_MAX;
+    int MaxThreads = 1024;
     int OptIn = 0;
     int Blocks;
 
@@ -919,19 +935,28 @@ PreparePlan(
         if (!Kernel) {
             continue;
         }
-        const auto Error = OptIn ?
-            cudaFuncSetAttribute(Kernel,
-                                 cudaFuncAttributeMaxDynamicSharedMemorySize,
-                                 OptIn) :
-            cudaFuncGetAttributes(&Attributes, Kernel);
+        if (OptIn) {
+            const auto Error = cudaFuncSetAttribute(
+                Kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, OptIn);
+            if (Error != cudaSuccess) {
+                return Error;
+            }
+        }
+        const auto Error = cudaFuncGetAttributes(&Attributes, Kernel);
         if (Error != cudaSuccess) {
             return Error;
         }
+        if (Attributes.maxThreadsPerBlock < MaxThreads) {
+            MaxThreads = Attributes.maxThreadsPerBlock;
+        }
+    }
+    if (Threads > MaxThreads) {
+        return cudaErrorInvalidConfiguration;
     }
     if (Smem) {
         const auto Error = ChooseGrid(Functions, Count, SharedBytes, Sms,
-                                      Automatic && !Streaming, Threads,
-                                      BlockLimit);
+                                      MaxThreads, Automatic && !Streaming,
+                                      Threads, BlockLimit);
         if (Error != cudaSuccess) {
             return Error;
         }

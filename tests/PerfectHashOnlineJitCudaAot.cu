@@ -210,9 +210,15 @@ VerifyBatches(
                     for (const void *Kernel : {
                              Plan.Kernel, Plan.MembershipKernel,
                              Plan.VectorKernel, Plan.VectorMembershipKernel}) {
+                        cudaFuncAttributes Attributes;
                         int Resident;
                         if (!Kernel) {
                             continue;
+                        }
+                        Check(cudaFuncGetAttributes(&Attributes, Kernel),
+                              "batch attributes");
+                        if (Width > Attributes.maxThreadsPerBlock) {
+                            return 0;
                         }
                         Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
                                   &Resident, Kernel, Width, Plan.SharedBytes),
@@ -222,7 +228,7 @@ VerifyBatches(
                     return Common;
                 };
                 const int Resident = Active(Plan.Threads);
-                const size_t Limit = size_t(Sms) * (std::max)(1, Resident);
+                const size_t Limit = size_t(Sms) * Resident;
                 const size_t Copies = Count * sizeof(Key) / Plan.SharedBytes;
                 const size_t Reuse = Streaming ? size_t(Sms) :
                     (std::max)(size_t(Sms), (std::min)(Count / Tile / 2, Copies));
@@ -231,7 +237,7 @@ VerifyBatches(
                 int BestWidth = Threads ? Threads : 256;
 
                 if (!Threads && !Streaming) {
-                    int Best = 256 * (std::max)(1, Active(256));
+                    int Best = 256 * Active(256);
                     for (int Width : {512, 1024}) {
                         const size_t Narrow = size_t(Width / 2);
                         const int Score = Width * Active(Width);
@@ -242,7 +248,7 @@ VerifyBatches(
                         }
                     }
                 }
-                if (Blocks != (std::min)({Tiles, Limit, Reuse}) ||
+                if (!Resident || Blocks != (std::min)({Tiles, Limit, Reuse}) ||
                     Plan.Threads != BestWidth) {
                     std::fprintf(stderr, "[%s] wrong staged grid %d x %d\n",
                                  Label, Plan.Blocks, Plan.Threads);
@@ -280,6 +286,29 @@ VerifyBatches(
           "get SM count");
     Check(cudaDeviceGetAttribute(&CacheBytes, cudaDevAttrL2CacheSize, Device),
           "get L2 size");
+    //
+    // Prepare two equal parts at and just beyond the L2 boundary.
+    // No table storage is needed until launch.
+    //
+    if (sizeof(Key) == 8 && Descriptor.NumParts > 1 && CacheBytes >= 2) {
+        auto Pilot = Descriptor;
+        Pilot.NumParts = 2;
+        Pilot.SlotsPerPart = 64;
+        Pilot.Info.NumberOfKeys = 128;
+        Pilot.RemapCount = 0;
+        for (uint32_t Extra : {0u, 1u}) {
+            Ph::PLAN Plan{};
+            Pilot.Info.HashMask = uint32_t(CacheBytes) / 2 + Extra;
+            Pilot.Info.NumberOfTableElements = 2ull * Pilot.Info.HashMask;
+            Pilot.TableDataSizeInBytes = Pilot.Info.NumberOfTableElements;
+            Check(Ph::Prepare(Plan, Pilot, Large, false), "prepare L2 pilot");
+            if (!Plan.VectorKernel || !Plan.MembershipKernel ||
+                bool(Plan.VectorMembershipKernel) != (Extra == 0)) {
+                std::fprintf(stderr, "[%s] wrong L2 dispatch\n", Label);
+                std::exit(1);
+            }
+        }
+    }
     Check(cudaMemcpy(Column.data(), Ordered, Members * sizeof(Key),
                      cudaMemcpyDeviceToHost), "read ordered keys");
     Miss = Column[0] ^ (Key{1} << (8 * sizeof(Key) - 1));
