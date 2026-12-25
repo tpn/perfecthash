@@ -12,11 +12,13 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  BENCHMARK_PRESETS,
   BUNDLED_DATASETS,
   HASH_CATALOG,
   LAYOUT_CATALOG,
   PerfectHashWasmEngine,
   compileRawDogWasmJit,
+  defaultMaxSolveAttemptsForHash,
   formatLeaderboardCsv,
   formatMarkdownSummary,
   inspectBundleHeader,
@@ -508,5 +510,16 @@ test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard Compact
         E.PhWasmRewindHeap(mark);
       }
     }
+  }
+
+  // 5. Verify per-hash default solve attempts (4096 for MSR/MSRX/Mulshrolate, 512 for XorShift) & no paper labels
+  for (const hId of [1, 2, 3, 4]) {
+    assert.equal(defaultMaxSolveAttemptsForHash(hId), 4096);
+  }
+  for (const hId of [5, 6]) {
+    assert.equal(defaultMaxSolveAttemptsForHash(hId), 512);
+  }
+  for (const p of Object.values(BENCHMARK_PRESETS)) {
+    assert.doesNotMatch(p.label, /paper/i);
   }
 });

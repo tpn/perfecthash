@@ -1024,6 +1024,21 @@ def _solve_chm01_pure_python(
     )
 
 
+_HIGH_ATTEMPT_WASM_HASHES = frozenset(
+    {
+        GoodHashFunction.MultiplyShiftR,
+        GoodHashFunction.MultiplyShiftRX,
+        GoodHashFunction.Mulshrolate2RX,
+        GoodHashFunction.Mulshrolate4RX,
+    }
+)
+
+
+def default_wasm_max_solve_attempts(hash_function: GoodHashFunction) -> int:
+    """Return default Chm01 solve budget (4096 for MSR/Rotate, 512 for XorShift)."""
+    return 4096 if hash_function in _HIGH_ATTEMPT_WASM_HASHES else 512
+
+
 def pack_wasm_bundle(
     input_path: Path,
     *,
@@ -1032,10 +1047,15 @@ def pack_wasm_bundle(
     layout: WasmLayoutMode = "fastrange",
     key_size_bytes: Literal[4, 8] | None = None,
     include_keys: bool = True,
-    max_solve_attempts: int = 512,
+    max_solve_attempts: int | None = None,
     rng_seed: int = 12345,
 ) -> bytes:
     """Pack an offline PerfectHash output dir/header or raw key file into .phwasm1."""
+    effective_attempts = (
+        max_solve_attempts
+        if max_solve_attempts is not None
+        else default_wasm_max_solve_attempts(hash_function)
+    )
     if not input_path.exists():
         raise FileNotFoundError(f"Input path does not exist: {input_path}")
 
@@ -1081,7 +1101,7 @@ def pack_wasm_bundle(
                     "width": width,
                     "hashId": hash_id,
                     "flags": flags,
-                    "maxAttempts": max_solve_attempts,
+                    "maxAttempts": effective_attempts,
                     "seed": str(rng_seed & 0xFFFFFFFFFFFFFFFF),
                     "includeKeys": include_keys,
                 }
@@ -1113,7 +1133,7 @@ def pack_wasm_bundle(
         keys,
         hash_id=hash_id,
         flags=flags,
-        max_attempts=max_solve_attempts,
+        max_attempts=effective_attempts,
         rng_seed=rng_seed,
         include_keys=include_keys,
     )

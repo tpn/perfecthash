@@ -16,6 +16,7 @@ from perfecthash.cli import main as cli_main
 from perfecthash.hash_functions import GoodHashFunction
 from perfecthash.wasm import (
     _solve_chm01_pure_python,
+    default_wasm_max_solve_attempts,
     inspect_wasm_bundle,
     load_keys_file,
     pack_wasm_bundle,
@@ -328,3 +329,18 @@ inline constexpr std::array<std::uint32_t, number_of_keys> keys = {{
     )
     with pytest.raises(ValueError, match="table_data length"):
         pack_wasm_bundle_from_cpp_header(bad_hpp)
+
+
+def test_default_wasm_max_solve_attempts_by_hash() -> None:
+    for hf in (
+        GoodHashFunction.MultiplyShiftR,
+        GoodHashFunction.MultiplyShiftRX,
+        GoodHashFunction.Mulshrolate2RX,
+        GoodHashFunction.Mulshrolate4RX,
+    ):
+        assert default_wasm_max_solve_attempts(hf) == 4096
+    for hf in (
+        GoodHashFunction.XorShiftMultiplyRX,
+        GoodHashFunction.MultiplyXorShiftMultiplyRX,
+    ):
+        assert default_wasm_max_solve_attempts(hf) == 512
