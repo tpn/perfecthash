@@ -113,8 +113,8 @@ bool use_compact(unsigned size, unsigned count, bool fits)
     return size == small_size && count >= (1u << 22) && fits;
 }
 
-// Permute both columns once. Checked probes retain the original key.
-template<bool Project>
+// A uniform pointer check keeps one scatter kernel to load on first use.
+// Checked probes retain the original key.
 __global__ void scatter(Dimension d, const unsigned* keys, const uint2* payload,
                         unsigned* ordered, uint2* values,
                         CompactPayload* compact, unsigned dim)
@@ -125,7 +125,7 @@ __global__ void scatter(Dimension d, const unsigned* keys, const uint2* payload,
         ordered[slot] = keys[row];
         const uint2 value = payload[row];
         values[slot] = value;
-        if constexpr (Project) {
+        if (compact) {
             if (dim == 0) {
                 compact->first[slot] = (value.x << 16) | value.y;
             } else {
@@ -171,13 +171,8 @@ struct Table {
                CompactPayload* compact, unsigned id)
     {
         const unsigned grid = (dim.view.Index.Count + threads - 1) / threads;
-        if (compact) {
-            scatter<true><<<grid, threads>>>(dim, keys, payload, ordered.data,
-                                             values.data, compact, id);
-        } else {
-            scatter<false><<<grid, threads>>>(dim, keys, payload, ordered.data,
-                                              values.data, nullptr, id);
-        }
+        scatter<<<grid, threads>>>(dim, keys, payload, ordered.data,
+                                   values.data, compact, id);
         check(cudaGetLastError());
     }
 
