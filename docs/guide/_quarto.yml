@@ -137,6 +137,8 @@ format:
     theme:
       dark: [darkly, perfecthash.scss, theme-dark.scss]
       light: [flatly, perfecthash.scss, theme-light.scss]
+    css:
+      - assets/comic-mono.css
     toc: true
     toc-depth: 3
     number-sections: false

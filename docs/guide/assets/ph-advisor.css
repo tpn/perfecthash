@@ -581,7 +581,7 @@ html[data-bs-theme="dark"] .ph-advisor-btn-primary {
 
 .ph-advisor-svg-node-tag {
   font-size: 9.5px;
-  font-family: monospace;
+  font-family: var(--bs-font-monospace, "Comic Mono NF", "Monaco", monospace);
   fill: var(--pha-muted);
 }
 
