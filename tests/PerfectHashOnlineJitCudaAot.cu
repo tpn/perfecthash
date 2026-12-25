@@ -156,7 +156,7 @@ VerifyBatches(
     uint32_t *Indexes = nullptr;
     uint8_t *Shifted = nullptr;
     Key Miss;
-    int Device, Sms, CacheBytes;
+    int Device, Sms, CacheBytes, Major;
     size_t Index, Offset;
     bool Membership = false;
 
@@ -165,8 +165,12 @@ VerifyBatches(
         Ph::PLAN Plan{};
         const size_t Start = 4 + OutOffset;
         const size_t Size = (Start + Count + 1) * sizeof(uint32_t);
-        const bool ScalarCheck = !Smem && sizeof(Key) == 8 &&
-            Descriptor.NumParts > 1 && Bytes > size_t(CacheBytes);
+        const bool DirectPilot64 = !Smem && sizeof(Key) == 8 &&
+            Descriptor.NumParts > 1;
+        const bool VectorIndex = !Streaming &&
+            (!DirectPilot64 || Major >= 12 ||
+             (Major == 7 && Bytes > size_t(CacheBytes)));
+        const bool VectorCheck = !Streaming && !DirectPilot64;
         size_t Position;
 
         auto Active = [&](int Width) {
@@ -215,8 +219,8 @@ VerifyBatches(
                         Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming),
               "prepare batch");
         if (!Plan.Kernel || !Plan.MembershipKernel ||
-            bool(Plan.VectorKernel) != !Streaming ||
-            bool(Plan.VectorMembershipKernel) != (!Streaming && !ScalarCheck)) {
+            bool(Plan.VectorKernel) != VectorIndex ||
+            bool(Plan.VectorMembershipKernel) != VectorCheck) {
             std::fprintf(stderr, "[%s] wrong batch kernels\n", Label);
             std::exit(1);
         }
@@ -325,6 +329,8 @@ VerifyBatches(
           "get SM count");
     Check(cudaDeviceGetAttribute(&CacheBytes, cudaDevAttrL2CacheSize, Device),
           "get L2 size");
+    Check(cudaDeviceGetAttribute(&Major, cudaDevAttrComputeCapabilityMajor,
+                                 Device), "get compute capability");
     //
     // Prepare two equal parts at and just beyond the L2 boundary.
     // No table storage is needed until launch.
@@ -337,15 +343,32 @@ VerifyBatches(
         Pilot.RemapCount = 0;
         for (uint32_t Extra : {0u, 1u}) {
             Ph::PLAN Plan{};
+            const bool VectorIndex = Major >= 12 || (Major == 7 && Extra);
+
             Pilot.Info.HashMask = uint32_t(CacheBytes) / 2 + Extra;
             Pilot.Info.NumberOfTableElements = 2ull * Pilot.Info.HashMask;
             Pilot.TableDataSizeInBytes = Pilot.Info.NumberOfTableElements;
             Check(Ph::Prepare(Plan, Pilot, Large, false), "prepare L2 pilot");
-            if (!Plan.VectorKernel || !Plan.MembershipKernel ||
-                bool(Plan.VectorMembershipKernel) != (Extra == 0)) {
+            if (!Plan.Kernel || !Plan.MembershipKernel ||
+                bool(Plan.VectorKernel) != VectorIndex ||
+                Plan.VectorMembershipKernel) {
                 std::fprintf(stderr, "[%s] wrong L2 dispatch\n", Label);
                 std::exit(1);
             }
+        }
+    }
+    if (FitsShared && sizeof(Key) == 8 && Descriptor.NumParts == 1 &&
+        Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
+        Ph::PLAN Normal{}, Stream{};
+
+        Check(Ph::Prepare(Normal, Descriptor, Large, true, false),
+              "prepare staged pilot");
+        Check(Ph::Prepare(Stream, Descriptor, Large, true, true),
+              "prepare streaming pilot");
+        if (Stream.Kernel == Normal.Kernel ||
+            Stream.MembershipKernel != Normal.MembershipKernel) {
+            std::fprintf(stderr, "[%s] wrong streaming pilot kernel\n", Label);
+            std::exit(1);
         }
     }
     Check(cudaMemcpy(Column.data(), Ordered, Members * sizeof(Key),
