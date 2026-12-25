@@ -708,8 +708,8 @@ html[data-bs-theme="dark"] .ph-term-tip[aria-expanded="true"] {
 .ph-tip-popover {
   position: fixed;
   z-index: 1400;
-  width: min(460px, calc(100vw - 24px));
-  max-height: min(78vh, 520px);
+  width: min(500px, calc(100vw - 24px));
+  max-height: min(80vh, 560px);
   overflow-y: auto;
   box-sizing: border-box;
   background: #ffffff;
