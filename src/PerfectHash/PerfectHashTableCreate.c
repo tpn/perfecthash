@@ -775,6 +775,10 @@ Return Value:
         return PH_E_INVALID_ALGORITHM_ID;
     }
 
+    if (TableCreateFlags.TuneBestGraphWithScore) {
+        TableCreateFlags.TuneBestGraph = TRUE;
+    }
+
     if (TableCreateFlags.TuneBestGraph) {
         if (AlgorithmId != PerfectHashChm01AlgorithmId) {
             return PH_E_NOT_IMPLEMENTED;
@@ -1638,6 +1642,19 @@ Return Value:
         }
     }
 
+    //
+    // Keep the primary in the three slots even when a caller supplies
+    // explicit coverage and shortlist options in either order.
+    //
+
+    if (Table->TableCreateFlags.TuneBestGraphWithScore &&
+        (Context->BestGraphShortlistCount != 3 ||
+         Context->BestCoverageType !=
+             BestCoverageTypeLowestWindowedEndpointCacheLinesId)) {
+        Result = E_INVALIDARG;
+        goto Error;
+    }
+
     if (Context->MinNumberOfKeysForFindBestGraph == 0) {
         Context->MinNumberOfKeysForFindBestGraph =
             Table->TableCreateFlags.TuneBestGraph ?
@@ -1662,6 +1679,7 @@ Return Value:
 
         Table->TableCreateFlags.FindBestGraph = FALSE;
         Table->TableCreateFlags.TuneBestGraph = FALSE;
+        Table->TableCreateFlags.TuneBestGraphWithScore = FALSE;
         Context->BestGraphShortlistCount = 0;
         Context->TuneBestGraphDefaultCoverage = FALSE;
         Context->State.HasBestCoverageTargetValue = FALSE;

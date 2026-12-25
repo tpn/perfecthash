@@ -512,6 +512,7 @@ Routine Description:
     DOUBLE Pages;
     ULONGLONG Value;
     ULONGLONG Previous;
+    ULONGLONG SecondMetric;
     ULONGLONG Concentration;
     ULONGLONG Misses;
     LONGLONG Bits;
@@ -527,6 +528,8 @@ Routine Description:
     Lines = READ_METRIC(WindowedEndpointCacheLines);
     Pages = READ_METRIC(WindowedEndpointPages);
     Concentration = READ_METRIC(EndpointReadConcentration);
+    SecondMetric = (Context->Table->TableCreateFlags.TuneBestGraphWithScore ?
+                    READ_METRIC(Score) : Concentration);
     Used = READ_METRIC(NumberOfEndpointUsedCacheLines);
     Misses = READ_METRIC(SimulatedDtlbMisses);
 #undef READ_METRIC
@@ -537,7 +540,7 @@ Routine Description:
                 GraphCopyShadowBits(&Value, &Lines);
                 break;
             case 1:
-                Value = Concentration;
+                Value = SecondMetric;
                 break;
             case 2:
                 GraphCopyShadowBits(&Value, &Pages);

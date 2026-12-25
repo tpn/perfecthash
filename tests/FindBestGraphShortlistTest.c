@@ -36,6 +36,7 @@ typedef struct _TUNING_CASE {
     BOOLEAN Subset;
     BOOLEAN Bipartite;
     COVERAGE_TYPE Primary;
+    BOOLEAN WithScore;
 } TUNING_CASE, *PTUNING_CASE;
 
 static const COVERAGE_TYPE Predicates[] = {
@@ -185,7 +186,8 @@ Solve(
     Flags.Quiet = TRUE;
     Flags.HashAllKeysFirst = TRUE;
     Flags.FindBestGraph = !Tune;
-    Flags.TuneBestGraph = Tune;
+    Flags.TuneBestGraph = Tune && !Test->WithScore;
+    Flags.TuneBestGraphWithScore = Tune && Test->WithScore;
     Flags.UseFastRange = Test->FastRange;
     Flags.UseBipartiteGraph = Test->Bipartite;
     Flags.DoNotTryUseHash16Impl = !Test->Assigned16;
@@ -196,7 +198,7 @@ Solve(
     Params[Count++].AsRngId = PerfectHashRngPhilox43210Id;
     //
     // The first stream solves on draw one. The second gives at least
-    // two distinct leaders in every layout over 64 draws.
+    // two distinct leaders with the default rules over 64 draws.
     //
 
     Params[Count].Id = TableCreateParameterRngSeedId;
@@ -306,7 +308,7 @@ CheckLegacySubset(
 {
     TUNING_CASE Test = {
         1, 3, 64, TuneBestGraphOrderAuto, 0, 0, 0, 1, 0,
-        BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId
+        BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId, FALSE
     };
     ULONG Index;
     ULONG SameLine = 0;
@@ -373,6 +375,7 @@ CheckCase(
     BEST_GRAPH_SHORTLIST_ENTRY Reference[MAX_BEST_GRAPH_SHORTLIST] = { 0 };
     ULONG PrimarySeeds[MAX_NUMBER_OF_SEEDS] = { 0 };
     ULONGLONG PrimaryAttempt = 0;
+    ULONGLONG BestScore = 0;
     SIZE_T Bytes;
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
@@ -392,8 +395,11 @@ CheckCase(
 
     if (Test->Workers == 1) {
         for (Slot = 0; Slot < Test->Slots; Slot++) {
-            Result = Solve(Context, Keys, Test, Predicates[Slot], FALSE,
-                           NULL, &Other);
+            COVERAGE_TYPE Rule = Test->WithScore && Slot == 1 ?
+                                 BestCoverageTypeHighestScoreId :
+                                 Predicates[Slot];
+
+            Result = Solve(Context, Keys, Test, Rule, FALSE, NULL, &Other);
             if (Result != S_OK || Context->TuneFinalistCount) {
                 goto End;
             }
@@ -402,6 +408,10 @@ CheckCase(
                 goto End;
             }
             memcpy(Reference[Slot].Seeds, &Info->FirstSeed, 3 * sizeof(ULONG));
+            if (Rule == BestCoverageTypeHighestScoreId) {
+                BestScore = Other->State.CoverageUsesAssigned16 ?
+                            Other->Coverage16->Score : Other->Coverage->Score;
+            }
 #define REFERENCE_FIELD(Name)                                         \
     Reference[Slot].Name = Other->State.CoverageUsesAssigned16 ?       \
         Other->Coverage16->Name : Other->Coverage->Name
@@ -468,10 +478,23 @@ CheckCase(
     for (Slot = 0; Slot < Test->Slots; Slot++) {
         PBEST_GRAPH_SHORTLIST_ENTRY Entry = &Context->Shortlist[Slot];
 
+        //
+        // An independent HighestScore solve has no endpoint summary.
+        // Compare its winning seeds and exact integer score instead.
+        //
+
+        if (Test->Workers == 1 && Test->WithScore && Slot == 1) {
+            if (!BestScore ||
+                (ULONGLONG)Context->ShortlistThresholds[1] != BestScore ||
+                memcmp(Reference[Slot].Seeds, Entry->Seeds, Bytes)) {
+                fprintf(stderr, "Incorrect HighestScore finalist\n");
+                goto End;
+            }
+        }
         if (!Entry->Attempt || !Entry->SolutionNumber ||
             Entry->Attempt > Test->Attempts ||
             Entry->SolutionNumber > Info->NumberOfSolutionsFound ||
-            (Test->Workers == 1 &&
+            (Test->Workers == 1 && !(Test->WithScore && Slot == 1) &&
              (memcmp(Reference[Slot].Seeds, Entry->Seeds, Bytes) ||
               Entry->WindowedEndpointCacheLines !=
                   Reference[Slot].WindowedEndpointCacheLines ||
@@ -517,7 +540,9 @@ CheckCase(
     if (Challenge) {
         PBEST_GRAPH_SHORTLIST_ENTRY Entry = &Context->Shortlist[Expected];
 
-        if (Unique < 3 || Winner != Expected || Context->TuneSpeedup != 2.0 ||
+        if (Unique < (Test->WithScore ? 2u : 3u) ||
+            (Test->WithScore && Winner != 1) ||
+            Winner != Expected || Context->TuneSpeedup != 2.0 ||
             Table->RngSeed != Entry->RngSeed ||
             Table->RngSubsequence != Entry->RngSubsequence ||
             Table->RngCurrentOffset != Entry->RngCurrentOffset) {
@@ -543,7 +568,8 @@ CheckCase(
         !FIELD(EndpointReadConcentration) ||
         Unique != Context->TuneFinalistCount ||
         (Test->Attempts == 1 && Unique != 1) ||
-        (Test->Workers == 1 && Test->Attempts > 1 && Unique < 2) ||
+        (!Test->WithScore && Test->Workers == 1 &&
+         Test->Attempts > 1 && Unique < 2) ||
         (Unique == 1) != (Context->TuneElapsedMicroseconds == 0) ||
         !(Context->TuneSpeedup >= 1.0) ||
         (Unique == 1 && Context->TuneSpeedup != 1.0) ||
@@ -610,7 +636,7 @@ main(
     PERFECT_HASH_KEYS_LOAD_FLAGS Load = { 0 };
     TUNING_CASE Test = {
         1, 3, 1, TuneBestGraphOrderAuto, 0, 0, 0, 0, 0,
-        BestCoverageTypeNullId
+        BestCoverageTypeNullId, FALSE
     };
 
     if (!CheckSelection()) {
@@ -664,11 +690,29 @@ main(
     }
 
     //
-    // Exercise both widths, both layouts and one and eight workers under
-    // all three probe orders, including Auto with a supplied subset.
+    // Force promotion of the score winner on a single worker, then check
+    // both widths and layouts with real timing and parallel workers.
     //
 
     Test.Attempts = 64;
+    Test.WithScore = TRUE;
+    Challenge = 1;
+    if (!CheckCase(Context, Keys, Online, &Test)) {
+        goto End;
+    }
+    Challenge = 0;
+    for (Index = 0; Index < 8; Index++) {
+        Test.Workers = (Index & 1) ? 8 : 1;
+        Test.Assigned16 = (Index & 2) != 0;
+        Test.FastRange = (Index & 4) != 0;
+        if (!CheckCase(Context, Keys, Online, &Test)) {
+            goto End;
+        }
+    }
+    Test.WithScore = FALSE;
+    Test.Workers = 1;
+    Test.Assigned16 = FALSE;
+    Test.FastRange = FALSE;
     Test.Primary = BestCoverageTypeHighestScoreId;
     if (!CheckCase(Context, Keys, Online, &Test)) {
         goto End;

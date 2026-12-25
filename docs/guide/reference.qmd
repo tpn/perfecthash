@@ -25,6 +25,7 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--MaxSolveAttempts=<N>` | Search | Stop at the first solution or after N attempts. Omit for the layout-dependent default. |
 | `--FindBestGraph` | Search | Searches across `--BestCoverageAttempts=N` (or `--FixedAttempts=N`) for the best `--BestCoverageType=<Predicate>` |
 | `--TuneBestGraph` | Search | Enable `--FindBestGraph` on Chm01 and time distinct finalists on the current CPU. The default search uses at most 256 attempts when no budget is supplied. |
+| `--TuneBestGraphWithScore` | Search | Enable Chm01 tuning with the windowed line minimum, `HighestScore` and the windowed page minimum. Requires the default primary and three slots. |
 | `--TuneBestGraphOrder=Auto` | Search | Choose the tuning probe order. `Auto` follows the supplied subset or the primary rule. Override it with `Sorted` or `Random`. |
 | `--BestGraphShortlistCount=3` | Search | Tune with three locality rules (default) or choose `5` to include endpoint line footprint and simulated data TLB misses. |
 | `--KeysSubset=k1,k2,...` | Search | Supply one or more distinct keys in ascending order to score Chm01 lookup probes in `PerfectHashCreate`. A probe may be absent from the input. |

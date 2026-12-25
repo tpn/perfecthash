@@ -248,6 +248,7 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(FirstGraphWins);
     DECL_ARG(FindBestGraph);
     DECL_ARG(TuneBestGraph);
+    DECL_ARG(TuneBestGraphWithScore);
     DECL_ARG(SkipGraphVerification);
     DECL_ARG(CreateOnly);
     DECL_ARG(TryLargePagesForTableData);
@@ -305,6 +306,13 @@ TryExtractArgTableCreateFlags(
     DECL_ARG(UseRawSeeds);
 
     UNREFERENCED_PARAMETER(Allocator);
+
+    if (IS_EQUAL(TuneBestGraphWithScore)) {
+        Flags->TuneBestGraphWithScore = TRUE;
+        Flags->TuneBestGraph = TRUE;
+        Flags->FindBestGraph = TRUE;
+        return S_OK;
+    }
 
     if (IS_EQUAL(TuneBestGraph)) {
         Flags->TuneBestGraph = TRUE;

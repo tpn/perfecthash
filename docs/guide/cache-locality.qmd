@@ -42,6 +42,26 @@ Use `--TuneBestGraph` when you build a Chm01 table on the CPU that will run the 
 
 With `--TuneBestGraphOrder=Auto`, timing follows `--KeysSubset` when supplied. Without a subset, explicit windowed and simulated TLB rules use sorted probes. `HighestScore`, `HighestRank`, `HighestEndpointReadConcentration` and `LowestNumberOfEndpointUsedCacheLines` use random probes. Other rules and an unspecified primary mix sorted and random probes equally. Override the order with `Sorted` or `Random` to match your workload. A single finalist skips timing. A challenger must win both trial orders and reduce median lookup time by at least 1.5%. Timing can change the winner between runs.
 
+### Include the assigned-array score
+
+Use `--TuneBestGraphWithScore` to time the distinct winners of
+`LowestWindowedEndpointCacheLines`, `HighestScore` and
+`LowestWindowedEndpointPages`. This enables `--TuneBestGraph` and
+`--FindBestGraph`. Keep the default primary and three slots.
+The ordinary tuner still uses endpoint read concentration.
+
+`HighestScore` rewards packing nonzero assigned values into fewer cache
+lines. The solver must assign every successful graph to score it, even
+when its endpoints lose on both window metrics. Allow for that extra
+creation cost when choosing a search budget. For example, to tune for
+random lookups with two workers, run
+
+```bash
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+  Chm01 MultiplyShiftR And 2 --GraphImpl=3 --TableElements=131072 \
+  --TuneBestGraphWithScore --TuneBestGraphOrder=Random --FixedAttempts=512
+```
+
 ## GPU sector and bulk-create objectives
 
 - **GPU 32-byte sector packing (`Chm02` or GPU lookup tables)**: Use `--BestCoverageType=HighestGpuSectorScore` (or `LowestNumberOfUsedGpuSectors`) to concentrate assignments into 32-byte GPU memory sectors (`docs/chm02-cache-search.md`).

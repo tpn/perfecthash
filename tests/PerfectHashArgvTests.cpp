@@ -1659,6 +1659,42 @@ TEST_F(PerfectHashArgvTests, TuneBestGraphWithDefaultBudgetAndPrimary) {
       "--TuneBestGraph", "--BestGraphShortlistCount=5"}));
 }
 
+TEST_F(PerfectHashArgvTests, TuneBestGraphWithScore) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  EXPECT_EQ(S_OK, RunTableCreate({
+      "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+      (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+      "2", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "--KeySizeInBytes=8", "--TuneBestGraphOrder=Sorted",
+      "--BestGraphShortlistCount=3", "--TuneBestGraphWithScore"}));
+}
+
+TEST_F(PerfectHashArgvTests, RejectTuneBestGraphWithScoreFiveSlots) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+      "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+      (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "--KeySizeInBytes=8", "--TuneBestGraphWithScore",
+      "--BestGraphShortlistCount=5"}));
+}
+
+TEST_F(PerfectHashArgvTests, RejectTuneBestGraphWithScoreOtherPrimary) {
+  ASSERT_NO_FATAL_FAILURE(OpenProjectedTable());
+  EXPECT_EQ(E_INVALIDARG, RunTableCreate({
+      "PerfectHashCreate", (retryDirectory_ / "Projected.8.keys").string(),
+      (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
+      "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
+      "--KeySizeInBytes=8", "--BestCoverageType=HighestScore",
+      "--TuneBestGraphWithScore"}));
+}
+
+TEST_F(PerfectHashArgvTests, RejectTuneBestGraphWithScoreFirstWins) {
+  EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, RunTableCreate({
+      "PerfectHashCreate", "keys", "out", "Chm01", "MultiplyShiftR", "And",
+      "1", "--FirstGraphWins", "--TuneBestGraphWithScore"}));
+}
+
 TEST_F(PerfectHashArgvTests, RejectInvalidBestCoverageDtlbEntries) {
   for (const auto Value : {"", "-1", "0", "15", "257", "64x", "4294967360"}) {
     EXPECT_EQ(E_INVALIDARG, RunTableCreate({
