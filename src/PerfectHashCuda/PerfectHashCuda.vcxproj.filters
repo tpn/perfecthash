@@ -26,6 +26,9 @@
     <CudaCompile Include="Graph.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
+    <CudaCompile Include="Decompression.cu">
+      <Filter>Source Files</Filter>
+    </CudaCompile>
     <CudaCompile Include="PilotMphfCuda.cu">
       <Filter>Source Files</Filter>
     </CudaCompile>
@@ -52,6 +55,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Coverage.cuh">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="DecompressionPrivate.cuh">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaDecompression.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PilotMphfCuda.cuh">

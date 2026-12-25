@@ -775,6 +775,41 @@ Return Value:
     return;
 }
 
+static
+ULONG
+CuOptionalAttribute(
+    _In_ PCU Cu,
+    _In_ CU_DEVICE_ATTRIBUTE Attribute,
+    _In_ CU_DEVICE Device
+    )
+/*++
+
+Routine Description:
+
+    Read one driver attribute. Return zero on failure even when the driver
+    wrote a value before rejecting the request.
+
+Arguments:
+
+    Cu - Supplies the loaded driver functions.
+
+    Attribute - Supplies the driver attribute ordinal.
+
+    Device - Supplies the CUDA device.
+
+Return Value:
+
+    Attribute value or zero when the driver rejects the query.
+
+--*/
+{
+    LONG Value;
+    CU_RESULT Result;
+
+    Result = Cu->DeviceGetAttribute(&Value, Attribute, Device);
+    return CU_SUCCEEDED(Result) ? (ULONG)Value : 0;
+}
+
 _Use_decl_annotations_
 CU_RESULT
 LoadCuDeviceAttributes(
@@ -803,25 +838,26 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
-    LONG Index;
-    LONG NumberOfAttributes;
-    PLONG Attribute;
-    CU_RESULT Result;
+    ULONG Index;
+    ULONG Values[sizeof(CU_DEVICE_ATTRIBUTES_OLD) / sizeof(ULONG)];
 
-    Rtl = Cu->Rtl;
-    ZeroStructPointer(AttributesPointer);
-
-    Attribute = (PLONG)AttributesPointer;
-    NumberOfAttributes = sizeof(*AttributesPointer) / sizeof(ULONG);
-
-    for (Index = 0; Index < NumberOfAttributes; Index++) {
-        Result = Cu->DeviceGetAttribute(Attribute, Index+1, Device);
-        if (CU_FAILED(Result)) {
-            continue;
-        }
-        Attribute++;
+    for (Index = 0; Index < ARRAYSIZE(Values); Index++) {
+        Values[Index] = CuOptionalAttribute(Cu,
+                                            (CU_DEVICE_ATTRIBUTE)(Index + 1),
+                                            Device);
     }
+
+    memcpy(AttributesPointer, Values, sizeof(Values));
+    AttributesPointer->MemDecompressAlgorithmMask = CuOptionalAttribute(
+        Cu,
+        PH_CU_MEM_DECOMPRESS_ALGORITHM_MASK,
+        Device
+    );
+    AttributesPointer->MemDecompressMaximumLength = CuOptionalAttribute(
+        Cu,
+        PH_CU_MEM_DECOMPRESS_MAXIMUM_LENGTH,
+        Device
+    );
 
     return CUDA_SUCCESS;
 }

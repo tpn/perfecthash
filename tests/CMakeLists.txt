@@ -102,6 +102,16 @@ if(PERFECTHASH_IS_LINUX OR PERFECTHASH_IS_MAC)
     set_target_properties(perfecthash_posix_rtl PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(perfecthash_posix_rtl PRIVATE PerfectHash)
     add_test(NAME perfecthash.posix.rtl COMMAND perfecthash_posix_rtl)
+
+    add_executable(perfecthash_cu_attributes CuDeviceAttributesTest.c)
+    perfecthash_apply_common_definitions(perfecthash_cu_attributes)
+    target_compile_definitions(perfecthash_cu_attributes PRIVATE
+        _PERFECT_HASH_INTERNAL_BUILD)
+    target_include_directories(perfecthash_cu_attributes PRIVATE
+        "${PERFECTHASH_SRC_DIR}/PerfectHash")
+    set_target_properties(perfecthash_cu_attributes PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(perfecthash_cu_attributes PRIVATE PerfectHash)
+    add_test(NAME perfecthash.cu.attributes COMMAND perfecthash_cu_attributes)
 endif()
 
 if(PERFECTHASH_IS_LINUX AND PERFECTHASH_PAGE_SHIFT LESS 16)
@@ -584,6 +594,53 @@ if(PERFECTHASH_HAS_CUDA)
         PROPERTIES ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0"
     )
     if(TARGET PerfectHashCuda AND TARGET CUDA::cudart)
+        add_executable(perfecthash_cuda_decompression CudaDecompressionTest.cpp)
+        target_compile_features(perfecthash_cuda_decompression PRIVATE cxx_std_17)
+        target_include_directories(perfecthash_cuda_decompression PRIVATE
+            "${PERFECTHASH_ROOT_DIR}/include")
+        target_link_libraries(perfecthash_cuda_decompression PRIVATE
+            PerfectHashCuda CUDA::cudart)
+        set(decompression_modes auto)
+        if(PERFECTHASH_USE_NVCOMP)
+            target_compile_definitions(perfecthash_cuda_decompression PRIVATE
+                PERFECTHASH_USE_NVCOMP)
+            target_include_directories(perfecthash_cuda_decompression PRIVATE
+                "${NVCOMP_INCLUDE_DIR}")
+            target_link_libraries(perfecthash_cuda_decompression PRIVATE
+                ${CMAKE_DL_LIBS})
+            list(APPEND decompression_modes sm)
+
+            # Load this fixture by absolute path in a separate process.
+            # Its SONAME exercises the same lookup as the production loader.
+            add_library(perfecthash_nvcomp_stub SHARED CudaNvcompStub.cpp)
+            target_include_directories(perfecthash_nvcomp_stub PRIVATE
+                "${NVCOMP_INCLUDE_DIR}")
+            target_link_libraries(perfecthash_nvcomp_stub PRIVATE CUDA::cudart)
+            set_target_properties(perfecthash_nvcomp_stub PROPERTIES
+                OUTPUT_NAME nvcomp SOVERSION 5
+                LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stub")
+            foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+                string(TOUPPER "${config}" config_upper)
+                set_target_properties(perfecthash_nvcomp_stub PROPERTIES
+                    LIBRARY_OUTPUT_DIRECTORY_${config_upper}
+                        "${CMAKE_CURRENT_BINARY_DIR}/stub/${config}")
+            endforeach()
+            add_dependencies(perfecthash_cuda_decompression perfecthash_nvcomp_stub)
+            add_test(NAME perfecthash.cuda.decompression.incompatible
+                COMMAND perfecthash_cuda_decompression incompatible
+                    $<TARGET_FILE:perfecthash_nvcomp_stub>)
+            set_tests_properties(perfecthash.cuda.decompression.incompatible
+                PROPERTIES SKIP_RETURN_CODE 77 LABELS cuda RESOURCE_LOCK cuda_gpu)
+        else()
+            list(APPEND decompression_modes absent)
+        endif()
+        foreach(mode IN LISTS decompression_modes)
+            add_test(NAME perfecthash.cuda.decompression.${mode}
+                COMMAND perfecthash_cuda_decompression ${mode})
+            set_tests_properties(perfecthash.cuda.decompression.${mode}
+                PROPERTIES SKIP_RETURN_CODE 77 LABELS cuda RESOURCE_LOCK cuda_gpu)
+        endforeach()
+
         # Exercise both generators even when the parent uses only one.
         if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND NOT CMAKE_CROSSCOMPILING)
             if(CMAKE_GENERATOR MATCHES "^Ninja")
