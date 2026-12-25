@@ -253,6 +253,8 @@ test("Full benchmark suite with AOT fixture, baselines, CSV & Markdown export", 
   });
   assert.match(md, /iPad Pro M4/);
   assert.match(md, /RawDog SIMD128/);
+  assert.match(md, /Best \(ns\/key\)/);
+  assert.ok(report.results[0].throughput.peakMkeysPerSec >= report.results[0].throughput.mkeysPerSec);
 
   // Verify parseKeysOrBundle on text & .phwasm bundle
   const txtParsed = parseKeysOrBundle(
