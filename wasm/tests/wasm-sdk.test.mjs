@@ -12,6 +12,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  BUNDLED_DATASETS,
   HASH_CATALOG,
   LAYOUT_CATALOG,
   PerfectHashWasmEngine,
@@ -387,17 +388,13 @@ test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard Compact
   const outPtr = E.PhWasmAlloc(8, 8);
 
   // 1. 64-bit key set requiring > 12 alternating bit runs (exercises loop fallback in JIT!)
-  const nAlt = 256;
+  // One-hot keys at bits 0, 4, 8, ..., 56 force every injective DownsizeBitmap to
+  // select all 15 isolated bit positions across both 32-bit halves (>= 15 runs > 12).
+  const nAlt = 16;
   const altKeys = new BigUint64Array(nAlt);
-  for (let i = 0; i < nAlt; i++) {
-    // Spread 16 independent bits across even bit positions 0, 2, 4, ..., 30 (16 distinct 1-bit runs!)
-    let v = 0n;
-    for (let b = 0; b < 16; b++) {
-      if ((i >> b) & 1) {
-        v |= 1n << BigInt(b * 2);
-      }
-    }
-    altKeys[i] = v;
+  altKeys[0] = 0n;
+  for (let b = 0; b < 15; b++) {
+    altKeys[b + 1] = 1n << BigInt(b * 4);
   }
   const altPtr = E.PhWasmAlloc(altKeys.byteLength, 16);
   new Uint8Array(mem.buffer, altPtr, altKeys.byteLength).set(
@@ -406,6 +403,14 @@ test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard Compact
   assert.equal(E.PhWasmSolveChm01(altPtr, nAlt, 8, 5, 3, 256, 77n, outPtr), 0);
   const altDescPtr = new DataView(mem.buffer).getUint32(outPtr, true);
   const altDesc = readTableDescriptor(mem.buffer, altDescPtr);
+  let bitRuns = 0;
+  let prevSet = false;
+  for (let bit = 0n; bit < 64n; bit++) {
+    const isSet = ((altDesc.downsizeBitmap >> bit) & 1n) !== 0n;
+    if (isSet && !prevSet) bitRuns++;
+    prevSet = isSet;
+  }
+  assert.ok(bitRuns > 12, `Expected > 12 DownsizeBitmap runs, got ${bitRuns}`);
   const altJit = compileRawDogWasmJit(altDesc, mem);
   for (let i = 0; i < nAlt; i++) {
     assert.equal(
@@ -461,4 +466,45 @@ test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard Compact
   );
   assert.equal(jsonParsed.count, 4);
   assert.equal(jsonParsed.keyBits, 32);
+
+  // 5. Verify all pinnedSeedsByLayout entries across bundled canonical datasets
+  for (const ds of BUNDLED_DATASETS) {
+    if (!ds.pinnedSeedsByLayout) continue;
+    const relPath =
+      ds.id === "hologram-31016"
+        ? path.join(REPO_ROOT, "keys", "HologramWorld-31016.keys")
+        : path.join(REPO_ROOT, "data", "mshtml-37209.keys");
+    const raw = fs.readFileSync(relPath);
+    const nKeys = raw.byteLength / 4;
+    for (const [flagsStr, byHash] of Object.entries(ds.pinnedSeedsByLayout)) {
+      const flags = Number(flagsStr);
+      for (const [hashStr, seeds] of Object.entries(byHash)) {
+        const hashId = Number(hashStr);
+        const mark = E.PhWasmGetHeapMark();
+        const kPtr = E.PhWasmAlloc(raw.byteLength, 16);
+        new Uint8Array(mem.buffer, kPtr, raw.byteLength).set(raw);
+        const st = E.PhWasmBuildChm01FromSeeds(
+          kPtr,
+          nKeys,
+          4,
+          hashId,
+          flags,
+          seeds[0] >>> 0,
+          seeds[1] >>> 0,
+          seeds[2] >>> 0,
+          (seeds[3] || 0) >>> 0,
+          (seeds[4] || 0) >>> 0,
+          outPtr
+        );
+        assert.equal(
+          st,
+          0,
+          `Pinned seed build failed for ${ds.id} flags=${flags} hash=${hashId}`
+        );
+        const descPtr = new DataView(mem.buffer).getUint32(outPtr, true);
+        assert.equal(E.PhWasmVerifyTable(descPtr, kPtr, nKeys), 0);
+        E.PhWasmRewindHeap(mark);
+      }
+    }
+  }
 });
