@@ -5,19 +5,27 @@
 import csv
 import io
 import math
+import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 
-def check(probes, count, warps, blocks, *options):
+def check(probes, count, warps, blocks, *options, singleton=False):
     # Each group sees the same two distinct slots in a bipartite graph.
-    probes.write_bytes(b"12345678" * count)
+    if singleton:
+        keys = probes.with_name("zero.keys")
+        keys.write_bytes(struct.pack("<Q", 0))
+        probes.write_bytes(struct.pack("<QQ", 0, 0x80000000) * (count // 2))
+        build = ["--keys-file", str(keys), "--hash", "multiplyshiftrx", "--rng-seed", "42"]
+    else:
+        probes.write_bytes(b"12345678" * count)
+        build = ["--synthetic-keys", "512"]
     output = subprocess.check_output(
         [
             sys.argv[1], "--analysis-only", "--csv-header", "--compile-mode", "aot",
-            "--threads", "128", "--items-per-thread", "4", "--synthetic-keys", "512",
+            "--threads", "128", "--items-per-thread", "4", *build,
             "--build-threads", "1", "--bipartite", "--probe-keys-file", str(probes),
             *options,
         ],
@@ -39,3 +47,5 @@ if __name__ == "__main__":
         check(path, 131, 2, 2)  # Three scalar probes after one vector warp.
         check(path, 768, 12, 3, "--stream-io")
         check(path, 1409, 21, 6, "--stream-io")
+        check(path, 512, 4, 1, singleton=True)
+        check(path, 512, 4, 1, "--stream-io", singleton=True)

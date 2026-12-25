@@ -798,7 +798,8 @@ std::uint32_t downsize_key64(std::uint64_t key, PH_ONLINE_JIT_TABLE_INFO const& 
   auto const original_key_mask = mask_from_bits(info.OriginalKeySizeInBytes * 8u);
   auto const key_mask = mask_from_bits(info.KeySizeInBytes * 8u);
   key &= original_key_mask;
-  if (info.DownsizeBitmap != 0) {
+  // A downsized singleton can have zero runs. Its projection is zero.
+  if (info.DownsizeBitmap != 0 || info.OriginalKeySizeInBytes > info.KeySizeInBytes) {
     return static_cast<std::uint32_t>(extract_bits64(key, info.DownsizeBitmap) & key_mask);
   }
   return static_cast<std::uint32_t>(key & key_mask);

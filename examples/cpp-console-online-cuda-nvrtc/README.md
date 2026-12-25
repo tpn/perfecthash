@@ -430,11 +430,18 @@ Both CHM solvers support additional NVRTC modes.
   to 16 bytes and streaming is off, each thread handles four consecutive
   queries using 128-bit transfers.
   Streaming I/O and less-aligned slices use striped scalar transfers.
+  Direct membership checks also use striped loads and stores for
+  multi-part 64-bit CompactPilot tables larger than the device's L2 cache.
+  Index-only lookups on these tables still use the aligned vector path.
   Slot reuse analysis counts the last one to three queries separately
   when they follow vector transfers. In `smem` mode the runtime can stage several
-  CTAs per SM, limited by the occupancy of both lookup kernels.
+  CTAs per SM, limited by the common occupancy of the kernels the plan can launch.
   This example passes its thread count explicitly. Callers that omit
-  it let `Prepare` choose a staged block size for the batch.
+  it let `Prepare` choose a staged block size for the batch. Direct and
+  streaming lookups default to 256 threads. Staged streaming uses at
+  most one CTA per SM. Other staged plans can exceed one CTA per SM
+  when each gets at least two full tiles and total staging fits within
+  the input key byte count.
   AOT rejects `--embed-table-data`, `--dump-fragment`, `--source-out` and
   incompatible tiling or load options.
   Use `direct` for tables larger than the opt-in shared-memory limit.

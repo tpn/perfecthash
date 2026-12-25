@@ -156,7 +156,7 @@ VerifyBatches(
     uint32_t *Indexes = nullptr;
     uint8_t *Shifted = nullptr;
     Key Miss;
-    int Device, Sms;
+    int Device, Sms, CacheBytes;
     size_t Index, Offset;
     bool Membership = false;
 
@@ -165,25 +165,39 @@ VerifyBatches(
         Ph::PLAN Plan{};
         const size_t Start = 4 + OutOffset;
         const size_t Size = (Start + Count + 1) * sizeof(uint32_t);
+        const bool ScalarCheck = !Smem && sizeof(Key) == 8 &&
+            Descriptor.NumParts > 1 && Bytes > size_t(CacheBytes);
         size_t Position;
 
         Check(Threads ? Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming,
                                     Threads) :
                         Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming),
               "prepare batch");
+        if (!Plan.Kernel || !Plan.MembershipKernel ||
+            bool(Plan.VectorKernel) != !Streaming ||
+            bool(Plan.VectorMembershipKernel) != (!Streaming && !ScalarCheck)) {
+            std::fprintf(stderr, "[%s] wrong batch kernels\n", Label);
+            std::exit(1);
+        }
         if ((Threads && Plan.Threads != Threads) ||
-            (!Threads && (!Smem || Count <= 67) && Plan.Threads != 256)) {
+            (!Threads && (!Smem || Streaming || Count <= 67) &&
+             Plan.Threads != 256)) {
             std::fprintf(stderr, "[%s] wrong block width\n", Label);
             std::exit(1);
         }
-        if (Smem && Count == 1027 && Plan.Blocks != 1) {
+        if (Smem && (Count == 1027 || (Streaming && Count == 1028)) &&
+            Plan.Blocks != 1) {
             std::fprintf(stderr, "[%s] extra block for scalar tail\n", Label);
+            std::exit(1);
+        }
+        if (Smem && Streaming && Count == 1281 && Sms > 1 &&
+            Plan.Blocks != 2) {
+            std::fprintf(stderr, "[%s] missing block for second row\n", Label);
             std::exit(1);
         }
         if (Smem) {
             const size_t Tile = size_t(Plan.Threads) * 4;
             const size_t Groups = Count / 4;
-            const size_t Tiles = Groups ? 1 + (Groups - 1) / Plan.Threads : 1;
             const size_t Blocks = size_t(Plan.Blocks);
 
             if (Blocks > size_t(Sms) && Count / Tile < 2 * Blocks) {
@@ -192,23 +206,32 @@ VerifyBatches(
             }
             if (Count >= 339968) {
                 auto Active = [&](int Width) {
-                    int A, B;
-                    Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-                              &A, Plan.Kernel, Width, Plan.SharedBytes),
-                          "index occupancy");
-                    Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-                              &B, Plan.MembershipKernel, Width, Plan.SharedBytes),
-                          "membership occupancy");
-                    return (std::min)(A, B);
+                    int Common = INT_MAX;
+                    for (const void *Kernel : {
+                             Plan.Kernel, Plan.MembershipKernel,
+                             Plan.VectorKernel, Plan.VectorMembershipKernel}) {
+                        int Resident;
+                        if (!Kernel) {
+                            continue;
+                        }
+                        Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+                                  &Resident, Kernel, Width, Plan.SharedBytes),
+                              "batch occupancy");
+                        Common = (std::min)(Common, Resident);
+                    }
+                    return Common;
                 };
                 const int Resident = Active(Plan.Threads);
                 const size_t Limit = size_t(Sms) * (std::max)(1, Resident);
-                const size_t Reuse = (std::max)(size_t(Sms), Count / Tile / 2);
-                int BestWidth = Threads;
+                const size_t Copies = Count * sizeof(Key) / Plan.SharedBytes;
+                const size_t Reuse = Streaming ? size_t(Sms) :
+                    (std::max)(size_t(Sms), (std::min)(Count / Tile / 2, Copies));
+                const size_t Tiles = Streaming ? Count / Tile :
+                                     1 + (Groups - 1) / Plan.Threads;
+                int BestWidth = Threads ? Threads : 256;
 
-                if (!Threads) {
+                if (!Threads && !Streaming) {
                     int Best = 256 * (std::max)(1, Active(256));
-                    BestWidth = 256;
                     for (int Width : {512, 1024}) {
                         const size_t Narrow = size_t(Width / 2);
                         const int Score = Width * Active(Width);
@@ -255,6 +278,8 @@ VerifyBatches(
     Check(cudaGetDevice(&Device), "get device");
     Check(cudaDeviceGetAttribute(&Sms, cudaDevAttrMultiProcessorCount, Device),
           "get SM count");
+    Check(cudaDeviceGetAttribute(&CacheBytes, cudaDevAttrL2CacheSize, Device),
+          "get L2 size");
     Check(cudaMemcpy(Column.data(), Ordered, Members * sizeof(Key),
                      cudaMemcpyDeviceToHost), "read ordered keys");
     Miss = Column[0] ^ (Key{1} << (8 * sizeof(Key) - 1));
@@ -275,14 +300,35 @@ VerifyBatches(
         }
         Check(cudaMemcpy(Keys, Input.data(), Large * sizeof(Key),
                          cudaMemcpyHostToDevice), "upload batch keys");
-        for (int Threads : {96, 128, 256, 512, 1024}) {
-            Run(Threads == 128 ? Large : 4097, FitsShared, false, Threads,
-                0, 0, Table);
+        //
+        // Independently shift each array by every naturally aligned
+        // offset within a vector. A full tile and a tail must fit even
+        // at the widest explicit launch.
+        //
+        for (bool Smem : {false, true}) {
+            if (Smem && !FitsShared) {
+                continue;
+            }
+            for (int Threads : {96, 128, 256, 512, 1024}) {
+                Run(Threads == 128 ? Large : 4099, Smem, false, Threads,
+                    0, 0, Table);
+                for (Offset = 1; Offset < 16 / sizeof(Key); ++Offset) {
+                    Run(4099, Smem, false, Threads, Offset, 0, Table);
+                }
+                for (Offset = 1; Offset < 4; ++Offset) {
+                    Run(4099, Smem, false, Threads, 0, Offset, Table);
+                }
+            }
+            Run(1028, Smem, true, 0, 0, 0, Table);
+            Run(1281, Smem, true, 0, 0, 0, Table);
+            Run(1028, Smem, false, 256, 0, 1, Table);
         }
         Run(Large, FitsShared, false, 0, 0, 0, Table);
+        Run(Large, FitsShared, true, 0, 0, 0, Table);
         if (FitsShared && sizeof(Key) == 8) {
             for (size_t Count : {339968u, 344064u}) {
                 Run(Count, true, false, 0, 0, 0, Table);
+                Run(Count, true, false, 256, 0, 0, Table);
                 Run(Count, true, true, 512, 0, 0, Table);
             }
         }
@@ -294,12 +340,12 @@ VerifyBatches(
             Run(513, false, Streaming, 0, 0, 0, Table);
             Run(1027, FitsShared, Streaming, 256, 0, 0, Table);
             Run(4097, FitsShared, Streaming, 0, 0, 0, Shifted + 4);
-            for (Offset = 1; Offset < 16 / sizeof(Key); ++Offset) {
-                Run(4097, FitsShared, Streaming, 96, Offset, 0, Table);
-            }
-            for (Offset = 1; Offset < 4; ++Offset) {
-                Run(4097, FitsShared, Streaming, 128, 0, Offset, Table);
-            }
+        }
+        for (Offset = 1; Offset < 16 / sizeof(Key); ++Offset) {
+            Run(4097, FitsShared, true, 96, Offset, 0, Table);
+        }
+        for (Offset = 1; Offset < 4; ++Offset) {
+            Run(4097, FitsShared, true, 128, 0, Offset, Table);
         }
     }
     Check(cudaFree(Shifted), "free shifted table");
