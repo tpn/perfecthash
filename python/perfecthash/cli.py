@@ -843,13 +843,17 @@ def wasm_pack(
         ),
     ] = True,
     max_solve_attempts: Annotated[
-        int,
+        int | None,
         typer.Option(
             "--max-solve-attempts",
             min=1,
-            help="Maximum solve attempts when solving from raw keys.",
+            help=(
+                "Maximum solve attempts when solving from raw keys "
+                "(defaults to 4096 for MultiplyShiftR/RX & Mulshrolate2RX/4RX, "
+                "512 for XorShift hashes)."
+            ),
         ),
-    ] = 512,
+    ] = None,
     rng_seed: Annotated[
         int,
         typer.Option(

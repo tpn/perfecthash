@@ -37,6 +37,7 @@ export const HASH_CATALOG = Object.freeze([
     name: "MultiplyShiftR",
     shortName: "MSR",
     seeds: 3,
+    defaultSolveAttempts: 4096,
     summary: "1 multiply + shift + mask (or rotr in FastRange).",
   },
   {
@@ -44,6 +45,7 @@ export const HASH_CATALOG = Object.freeze([
     name: "MultiplyShiftRX",
     shortName: "MSRX",
     seeds: 3,
+    defaultSolveAttempts: 4096,
     summary: "Fastest 1-multiply maskless lookup kernel.",
   },
   {
@@ -51,6 +53,7 @@ export const HASH_CATALOG = Object.freeze([
     name: "Mulshrolate2RX",
     shortName: "Mul2RX",
     seeds: 3,
+    defaultSolveAttempts: 4096,
     summary: "1 multiply + hardware rotr32 per leg.",
   },
   {
@@ -58,6 +61,7 @@ export const HASH_CATALOG = Object.freeze([
     name: "Mulshrolate4RX",
     shortName: "Mul4RX",
     seeds: 5,
+    defaultSolveAttempts: 4096,
     summary: "2 multiplies + hardware rotr32 per leg.",
   },
   {
@@ -65,6 +69,7 @@ export const HASH_CATALOG = Object.freeze([
     name: "XorShiftMultiplyRX",
     shortName: "XSMRX",
     seeds: 3,
+    defaultSolveAttempts: 512,
     summary: "GF(2) xorshift + 1 multiply; SIMD-friendly & fast fixed-size solve.",
   },
   {
@@ -72,9 +77,15 @@ export const HASH_CATALOG = Object.freeze([
     name: "MultiplyXorShiftMultiplyRX",
     shortName: "MXSMRX",
     seeds: 5,
+    defaultSolveAttempts: 512,
     summary: "Strongest 2-multiply + xorshift mixer; solves dense graphs in ~2 tries.",
   },
 ]);
+
+export function defaultMaxSolveAttemptsForHash(hashId) {
+  const found = HASH_CATALOG.find((h) => h.id === Number(hashId));
+  return found ? found.defaultSolveAttempts : 512;
+}
 
 export const HASH_NAME_BY_ID = Object.freeze(
   Object.fromEntries(HASH_CATALOG.map((h) => [h.id, h.name]))
@@ -137,7 +148,7 @@ export const BENCHMARK_PRESETS = Object.freeze({
   },
   thorough: {
     id: "thorough",
-    label: "Paper-Grade (~18-25s)",
+    label: "Thorough (~18-25s)",
     description: "9 interleaved AB/BA passes, 80ms/pass — leaderboard-grade quartiles ( >=5 samples, <1.25% timer quantization ).",
     samples: 9,
     targetSampleMs: 80,
@@ -764,7 +775,9 @@ export class PerfectHashWasmEngine {
     const layoutInfo = LAYOUT_CATALOG[config.layoutId] || LAYOUT_CATALOG.fastrange;
     const hashId = Number(config.hashFunctionId || 5);
     const hashName = HASH_NAME_BY_ID[hashId] || "XorShiftMultiplyRX";
-    const maxAttempts = Number(config.maxSolveAttempts || 512);
+    const maxAttempts = Number(
+      config.maxSolveAttempts || defaultMaxSolveAttemptsForHash(hashId)
+    );
     const rngSeed = BigInt(config.rngSeed || 12345);
     const yieldToEventLoop = () =>
       new Promise((resolve) => setTimeout(resolve, 0));
