@@ -1,0 +1,73 @@
+/* Copyright (c) 2026 Trent Nelson <trent@trent.me>
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Comic Mono Nerd Font (@font-face + site-wide monospace stack). Relative font
+ * URLs resolve cleanly from both root guide chapters and nested routes such as
+ * /benchmark/.
+ */
+
+@font-face {
+  font-family: "Comic Mono NF";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("fonts/ComicMonoNerdFontComplete.woff2") format("woff2"),
+       url("fonts/ComicMonoNerdFontComplete.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Comic Mono NF";
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url("fonts/ComicMonoBoldNerdFontComplete.woff2") format("woff2"),
+       url("fonts/ComicMonoBoldNerdFontComplete.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Comic Mono NF";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("fonts/ComicMonoBoldNerdFontComplete.woff2") format("woff2"),
+       url("fonts/ComicMonoBoldNerdFontComplete.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Comic Mono";
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url("fonts/ComicMonoNerdFontComplete.woff2") format("woff2"),
+       url("fonts/ComicMonoNerdFontComplete.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "Comic Mono";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("fonts/ComicMonoBoldNerdFontComplete.woff2") format("woff2"),
+       url("fonts/ComicMonoBoldNerdFontComplete.ttf") format("truetype");
+}
+
+:root,
+body,
+html[data-bs-theme="light"],
+html[data-bs-theme="dark"] {
+  --bs-font-monospace: "Comic Mono NF", "Comic Mono", "Monaco", monospace;
+  --quarto-font-monospace: "Comic Mono NF", "Comic Mono", "Monaco", monospace;
+}
+
+code,
+kbd,
+pre,
+samp,
+tt,
+pre code,
+div.sourceCode,
+pre.sourceCode,
+code.sourceCode,
+.sourceCode code {
+  font-family: "Comic Mono NF", "Comic Mono", "Monaco", monospace;
+}

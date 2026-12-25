@@ -41,37 +41,118 @@ In generated C/C++17 and RawDog JIT code, all seeds, shifts, and masks are baked
 
 ::: {.panel-tabset}
 
-## `MultiplyShiftRX` (`And`)
+## `MultiplyShiftR` (`FastRange`)
 
 ```c
-uint32_t Index(uint32_t Key) {
-    uint32_t Vertex1 = (Key * SEED1) >> SHIFT;
-    uint32_t Vertex2 = (Key * SEED2) >> SHIFT;
-    return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;
+uint32_t
+Index(
+    uint32_t Key
+    )
+{
+    uint32_t U1;
+    uint32_t U2;
+    uint32_t Vertex1;
+    uint32_t Vertex2;
+
+    U1 = Ror32(Key * SEED1, SEED3_BYTE1);
+    U2 = Ror32(Key * SEED2, SEED3_BYTE2);
+    Vertex1 = (uint32_t)(((uint64_t)U1 * BANK1_ELEMENTS) >> 32u);
+    Vertex2 = BANK1_ELEMENTS +
+              (uint32_t)(((uint64_t)U2 * BANK2_ELEMENTS) >> 32u);
+    return ((uint32_t)Assigned[Vertex1] + (uint32_t)Assigned[Vertex2]) & INDEX_MASK;
 }
 ```
 
-## `MultiplyShiftR` (`FastRange` Bipartite)
+## `MultiplyShiftRX` (`And`)
 
 ```c
-uint32_t Index(uint32_t Key) {
-    uint32_t H1 = (Key * SEED1) >> SEED3_BYTE1;
-    uint32_t H2 = (Key * SEED2) >> SEED3_BYTE2;
-    uint32_t Vertex1 = (uint32_t)(((uint64_t)H1 * HALF_VERTICES) >> 32);
-    uint32_t Vertex2 = HALF_VERTICES + (uint32_t)(((uint64_t)H2 * HALF_VERTICES) >> 32);
-    return (uint32_t)((uint16_t)(Assigned[Vertex1] + Assigned[Vertex2]));
+uint32_t
+Index(
+    uint32_t Key
+    )
+{
+    uint32_t Vertex1;
+    uint32_t Vertex2;
+
+    Vertex1 = (Key * SEED1) >> SEED3_BYTE1;
+    Vertex2 = (Key * SEED2) >> SEED3_BYTE1;
+    return ((uint32_t)Assigned[Vertex1] + (uint32_t)Assigned[Vertex2]) & INDEX_MASK;
+}
+```
+
+## `Mulshrolate2RX`
+
+```c
+uint32_t
+Index(
+    uint32_t Key
+    )
+{
+    uint32_t Vertex1;
+    uint32_t Vertex2;
+
+    Vertex1 = Ror32(Key * SEED1, SEED3_BYTE2) >> SEED3_BYTE1;
+    Vertex2 = Ror32(Key * SEED2, SEED3_BYTE3) >> SEED3_BYTE1;
+    return ((uint32_t)Assigned[Vertex1] + (uint32_t)Assigned[Vertex2]) & INDEX_MASK;
+}
+```
+
+## `Mulshrolate4RX`
+
+```c
+uint32_t
+Index(
+    uint32_t Key
+    )
+{
+    uint32_t Vertex1;
+    uint32_t Vertex2;
+
+    Vertex1 = (Ror32(Key * SEED1, SEED3_BYTE2) * SEED4) >> SEED3_BYTE1;
+    Vertex2 = (Ror32(Key * SEED2, SEED3_BYTE3) * SEED5) >> SEED3_BYTE1;
+    return ((uint32_t)Assigned[Vertex1] + (uint32_t)Assigned[Vertex2]) & INDEX_MASK;
 }
 ```
 
 ## `XorShiftMultiplyRX`
 
 ```c
-uint32_t Index(uint32_t Key) {
-    uint32_t Mixed1 = Key ^ (Key >> SEED3_BYTE2);
-    uint32_t Mixed2 = Key ^ (Key >> SEED3_BYTE3);
-    uint32_t Vertex1 = (Mixed1 * SEED1) >> SEED3_BYTE1;
-    uint32_t Vertex2 = (Mixed2 * SEED2) >> SEED3_BYTE1;
-    return (uint32_t)(Assigned[Vertex1] + Assigned[Vertex2]) & INDEX_MASK;
+uint32_t
+Index(
+    uint32_t Key
+    )
+{
+    uint32_t Mixed1;
+    uint32_t Mixed2;
+    uint32_t Vertex1;
+    uint32_t Vertex2;
+
+    Mixed1 = Key ^ (Key >> SEED3_BYTE2);
+    Mixed2 = Key ^ (Key >> SEED3_BYTE3);
+    Vertex1 = (Mixed1 * SEED1) >> SEED3_BYTE1;
+    Vertex2 = (Mixed2 * SEED2) >> SEED3_BYTE1;
+    return ((uint32_t)Assigned[Vertex1] + (uint32_t)Assigned[Vertex2]) & INDEX_MASK;
+}
+```
+
+## `MultiplyXorShiftMultiplyRX`
+
+```c
+uint32_t
+Index(
+    uint32_t Key
+    )
+{
+    uint32_t P1;
+    uint32_t P2;
+    uint32_t Vertex1;
+    uint32_t Vertex2;
+
+    P1 = Key * SEED1;
+    P2 = Key * SEED2;
+    Vertex1 = ((P1 ^ (P1 >> SEED3_BYTE2)) * SEED4) >> SEED3_BYTE1;
+    Vertex2 = ((P2 ^ (P2 >> SEED3_BYTE3)) * SEED5) >> SEED3_BYTE1;
+    return ((uint32_t)Assigned[Vertex1] + (uint32_t)Assigned[Vertex2]) & INDEX_MASK;
 }
 ```
 

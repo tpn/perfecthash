@@ -131,6 +131,252 @@
     setTimeout(() => URL.revokeObjectURL(url), 2500);
   }
 
+  //
+  // Zero-dependency single-pass syntax highlighter for C11, WebAssembly Text
+  // (WAT), and JavaScript (ES2022).  Every token slice is escaped exactly once
+  // and split cleanly across line boundaries so HTML tags never cross lines.
+  //
+
+  const C_KEYWORDS = new Set([
+    "if", "else", "for", "while", "do", "switch", "case", "default",
+    "break", "continue", "return", "static", "inline", "const", "extern",
+    "typedef", "struct", "union", "enum", "sizeof", "__attribute__",
+  ]);
+
+  const C_TYPES = new Set([
+    "void", "int", "unsigned", "long", "char", "size_t", "uintptr_t",
+    "uint8_t", "uint16_t", "uint32_t", "uint64_t", "__uint128_t",
+    "ULONG", "ULONGLONG", "USHORT", "BYTE", "BOOLEAN", "HRESULT",
+    "PH_WASM_TABLE_DESCRIPTOR", "PH_WASM_INLINE", "PH_WASM_NOINLINE",
+    "PH_AOT_INLINE", "PH_AOT_NOINLINE", "PH_AOT_EXPORT",
+    "PH_WASM_LIKELY", "PH_WASM_UNLIKELY",
+    "_In_", "_Out_", "_Inout_", "_In_opt_", "_In_reads_", "_Out_writes_",
+  ]);
+
+  const WAT_FORMS = new Set([
+    "module", "import", "func", "export", "param", "result", "local",
+    "memory", "global", "type", "mut", "table", "elem", "data",
+  ]);
+
+  const WAT_CONTROL = new Set([
+    "block", "loop", "if", "then", "else", "end", "br", "br_if",
+    "br_table", "return", "select", "call", "call_indirect", "drop",
+  ]);
+
+  const WAT_TYPES = new Set(["i32", "i64", "f32", "f64", "v128"]);
+
+  const JS_KEYWORDS = new Set([
+    "function", "const", "let", "var", "for", "while", "if", "else",
+    "return", "new", "of", "in", "export", "import", "from", "async",
+    "await", "true", "false", "null", "undefined", "typeof",
+  ]);
+
+  const JS_BUILTINS = new Set([
+    "Map", "Set", "Uint32Array", "Uint16Array", "Uint8Array",
+    "BigUint64Array", "BigInt", "WebAssembly", "Number", "Math",
+    "Array", "Object", "performance",
+  ]);
+
+  function tokenizeCode(code, lang) {
+    const tokens = [];
+    let re;
+    if (lang === "wat") {
+      re =
+        /;;[^\n]*|"(?:\\.|[^"\\])*"|\$[A-Za-z0-9_]+|\b(?:offset|align)=(?:0x[0-9a-fA-F]+|\d+)\b|-?\b0x[0-9a-fA-F]+\b|-?\b\d+\b|\b[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+\b|\b[a-z_][a-z0-9_]*\b|[()]+|[^\s()]+|\s+/g;
+    } else if (lang === "js") {
+      re =
+        /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b0x[0-9a-fA-F]+n?\b|\b\d+(?:\.\d+)?n?\b|\b[A-Za-z_$]\w*\b|[+\-*/%&|^~!<>=?:;,.()[\]{}]+|\s+/g;
+    } else {
+      re =
+        /\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[a-zA-Z_]\w*|"(?:\\.|[^"\\])*"|<[A-Za-z0-9_./+-]+\.h>|\b0x[0-9a-fA-F]+(?:u|U|ull|ULL|ul|UL)?\b|\b\d+(?:u|U|ull|ULL|ul|UL)?\b|\b[A-Za-z_]\w*\b|[+\-*/%&|^~!<>=?:;,.()[\]{}]+|\s+/g;
+    }
+
+    let match;
+    while ((match = re.exec(code)) !== null) {
+      const text = match[0];
+      const nextIdx = re.lastIndex;
+      let cls = "";
+
+      if (/^\s+$/.test(text)) {
+        cls = "";
+      } else if (lang === "wat") {
+        if (text.startsWith(";;")) {
+          cls = "ph-tok-cmt";
+        } else if (text.startsWith('"')) {
+          cls = "ph-tok-str";
+        } else if (text.startsWith("$")) {
+          cls = "ph-tok-var";
+        } else if (text.startsWith("offset=") || text.startsWith("align=")) {
+          cls = "ph-tok-attr";
+        } else if (/^-?(?:0x[0-9a-fA-F]+|\d+)$/.test(text)) {
+          cls = "ph-tok-num";
+        } else if (WAT_FORMS.has(text)) {
+          cls = "ph-tok-kw";
+        } else if (WAT_CONTROL.has(text)) {
+          cls = "ph-tok-pp";
+        } else if (WAT_TYPES.has(text)) {
+          cls = "ph-tok-ty";
+        } else if (/^(?:v128|i8x16|i16x8|i32x4|i64x2)\./.test(text)) {
+          cls = "ph-tok-simd";
+        } else if (/^(?:i32|i64|f32|f64|local|global|memory)\./.test(text)) {
+          cls = "ph-tok-fn";
+        } else if (text === "(" || text === ")") {
+          cls = "ph-tok-op";
+        }
+      } else if (lang === "js") {
+        if (text.startsWith("//") || text.startsWith("/*")) {
+          cls = "ph-tok-cmt";
+        } else if (text.startsWith('"') || text.startsWith("'")) {
+          cls = "ph-tok-str";
+        } else if (/^(?:0x[0-9a-fA-F]+n?|\d+(?:\.\d+)?n?)$/.test(text)) {
+          cls = "ph-tok-num";
+        } else if (JS_KEYWORDS.has(text)) {
+          cls = "ph-tok-kw";
+        } else if (JS_BUILTINS.has(text)) {
+          cls = "ph-tok-ty";
+        } else if (/^[A-Za-z_$]\w*$/.test(text)) {
+          const lookahead = code.slice(nextIdx, nextIdx + 8);
+          if (/^\s*\(/.test(lookahead)) {
+            cls = "ph-tok-fn";
+          }
+        } else {
+          cls = "ph-tok-op";
+        }
+      } else {
+        if (text.startsWith("//") || text.startsWith("/*")) {
+          cls = "ph-tok-cmt";
+        } else if (text.startsWith("#")) {
+          cls = "ph-tok-pp";
+        } else if (text.startsWith('"') || (text.startsWith("<") && text.endsWith(".h>"))) {
+          cls = "ph-tok-str";
+        } else if (/^(?:0x[0-9a-fA-F]+|\d+)/.test(text)) {
+          cls = "ph-tok-num";
+        } else if (C_KEYWORDS.has(text)) {
+          cls = "ph-tok-kw";
+        } else if (C_TYPES.has(text)) {
+          cls = "ph-tok-ty";
+        } else if (
+          /^[A-Z][A-Z0-9_]{2,}$/.test(text) ||
+          text.startsWith("PhWasmHash") ||
+          text.startsWith("PhWasmAlgorithm")
+        ) {
+          cls = "ph-tok-cn";
+        } else if (/^[A-Za-z_]\w*$/.test(text)) {
+          const lookahead = code.slice(nextIdx, nextIdx + 8);
+          if (/^\s*\(/.test(lookahead)) {
+            cls = "ph-tok-fn";
+          }
+        } else {
+          cls = "ph-tok-op";
+        }
+      }
+      tokens.push({ cls, text });
+    }
+    return tokens;
+  }
+
+  function highlightCodeToHtml(code, lang) {
+    const tokens = tokenizeCode(code, lang);
+    const lines = [""];
+    for (const tok of tokens) {
+      const parts = tok.text.split("\n");
+      for (let i = 0; i < parts.length; i++) {
+        if (i > 0) lines.push("");
+        const chunk = parts[i];
+        if (!chunk) continue;
+        const esc = escapeHtml(chunk);
+        lines[lines.length - 1] += tok.cls
+          ? `<span class="${tok.cls}">${esc}</span>`
+          : esc;
+      }
+    }
+    return lines
+      .map((lineHtml) => `<span class="ph-code-line">${lineHtml}</span>`)
+      .join("");
+  }
+
+  function roundUpPow2U32(value) {
+    let v = value >>> 0;
+    if (v <= 1) return 1;
+    v -= 1;
+    v |= v >>> 1;
+    v |= v >>> 2;
+    v |= v >>> 4;
+    v |= v >>> 8;
+    v |= v >>> 16;
+    return (v + 1) >>> 0;
+  }
+
+  function ctz32(value) {
+    const v = value >>> 0;
+    if (v === 0) return 32;
+    return 31 - Math.clz32(v & -v);
+  }
+
+  function alignUpU32(value, align) {
+    const mask = (align - 1) >>> 0;
+    return ((value + mask) & ~mask) >>> 0;
+  }
+
+  const CODE_TIER_SPECS = [
+    {
+      id: "rawdog_wasm_simd128",
+      tabLabel: "RawDog SIMD128",
+      lang: "wat",
+      langBadge: "WAT · wasm-simd128 (v128)",
+      isChm: true,
+    },
+    {
+      id: "rawdog_wasm_scalar",
+      tabLabel: "RawDog Scalar",
+      lang: "wat",
+      langBadge: "WAT · Scalar Immediate",
+      isChm: true,
+    },
+    {
+      id: "aot_c_wasm_simd128",
+      tabLabel: "AOT C → WASM",
+      lang: "c",
+      langBadge: "C11 · clang -O3 -msimd128",
+      isChm: true,
+    },
+    {
+      id: "generic_wasm_chm01",
+      tabLabel: "Generic Chm01",
+      lang: "c",
+      langBadge: "C11 · Table-Driven Descriptor",
+      isChm: true,
+    },
+    {
+      id: "compact_pilot_wasm",
+      tabLabel: "CompactPilot (~2.6 bpk)",
+      lang: "c",
+      langBadge: "C11 · PilotMphf Bucket-Pilot",
+      isChm: false,
+    },
+    {
+      id: "baseline_wasm_flathash",
+      tabLabel: "WASM FlatHash",
+      lang: "c",
+      langBadge: "C11 · 50%-Load Linear Probing",
+      isChm: false,
+    },
+    {
+      id: "baseline_wasm_bsearch",
+      tabLabel: "WASM BinarySearch",
+      lang: "c",
+      langBadge: "C11 · Branchless Lower-Bound",
+      isChm: false,
+    },
+    {
+      id: "baseline_js_map",
+      tabLabel: "JS Map.get()",
+      lang: "js",
+      langBadge: "JavaScript · Engine Built-in",
+      isChm: false,
+    },
+  ];
+
   async function mountBenchmarkApp(host) {
     const envInfo = detectDeviceEnvironment();
     const sdkUrl = new URL("perfecthash-wasm.mjs", wasmBaseUrl).href;
@@ -187,6 +433,12 @@
       error: null,
       report: null,
       hashSweepReports: null,
+      sweepChmTables: {},
+      codeTierId: supportsWasmSimd128()
+        ? "rawdog_wasm_simd128"
+        : "rawdog_wasm_scalar",
+      codeHashId: initialHashObj.id,
+      codeLayoutId: initialLayout,
       chartMetric: "throughput", // "throughput" | "latency" | "footprint"
       toast: "",
       workerReady: false,
@@ -457,6 +709,7 @@
       state.toast = "";
       state.report = null;
       state.hashSweepReports = null;
+      state.sweepChmTables = {};
       if (state.contractMode === "latency") {
         state.chartMetric = "latency";
       } else if (state.chartMetric === "latency" && state.contractMode === "throughput") {
@@ -477,6 +730,17 @@
             }
           );
           state.report = report;
+          if (report.chmTable) {
+            const solvedHash = HASH_CATALOG.find(
+              (h) => h.name === report.chmTable.hashName
+            );
+            if (solvedHash) state.codeHashId = solvedHash.id;
+            if (LAYOUT_CATALOG[report.configuration?.layoutId]) {
+              state.codeLayoutId = report.configuration.layoutId;
+            }
+          } else if (report.compactPilotTable) {
+            state.codeTierId = "compact_pilot_wasm";
+          }
         } else {
           // 6-Hash Family Sweep across all curated good hashes!
           const sweepRows = [];
@@ -535,6 +799,9 @@
               continue;
             }
             // Pick fastest Chm01 tier (RawDog SIMD128 or RawDog Scalar or Generic)
+            if (subReport.chmTable) {
+              state.sweepChmTables[h.id] = subReport.chmTable;
+            }
             const bestChm =
               subReport.results.find((r) => r.id === "rawdog_wasm_simd128") ||
               subReport.results.find((r) => r.id === "rawdog_wasm_scalar") ||
@@ -543,6 +810,8 @@
               sweepRows.push({
                 ...bestChm,
                 id: `sweep_${h.name}`,
+                sweepHashId: h.id,
+                sweepBaseTierId: bestChm.id,
                 label: `${h.name} (${bestChm.shortLabel})`,
                 shortLabel: `${h.name}`,
                 solveAttempts: subReport.chmTable?.solveAttempts || 1,
@@ -649,11 +918,15 @@
           if (parsed.header.algorithmId === 1) {
             if (HASH_CATALOG.some((h) => h.id === parsed.header.hashFunctionId)) {
               state.hashFunctionId = parsed.header.hashFunctionId;
+              state.codeHashId = parsed.header.hashFunctionId;
             }
             const inferredLayout = layoutFromFlags(parsed.header.flags);
             if (inferredLayout && inferredLayout.id) {
               state.layoutId = inferredLayout.id;
+              state.codeLayoutId = inferredLayout.id;
             }
+          } else if (parsed.header.algorithmId === 2) {
+            state.codeTierId = "compact_pilot_wasm";
           }
         }
         if (state.suiteMode === "hash_sweep" && sweepUnavailableReason()) {
@@ -853,6 +1126,9 @@
                 <span class="ph-bench-bar-name">
                   ${escapeHtml(row.label)}
                   <span class="ph-bench-bar-tag">${escapeHtml(row.isa)}</span>
+                  <button type="button" class="ph-bench-code-jump" data-phb-jump-code="${escapeHtml(
+                    row.id
+                  )}" title="View syntax-highlighted kernel code">&lt;/&gt; Code</button>
                 </span>
                 <span class="ph-bench-bar-num">
                   ${escapeHtml(mainText)}
@@ -899,7 +1175,12 @@
             : `${formatBytes(r.tableBytes)} (${r.bitsPerKey.toFixed(2)} bpk)`;
           return `
             <tr>
-              <td><strong>${escapeHtml(r.shortLabel)}</strong></td>
+              <td>
+                <strong>${escapeHtml(r.shortLabel)}</strong>
+                <button type="button" class="ph-bench-code-jump" data-phb-jump-code="${escapeHtml(
+                  r.id
+                )}" title="Inspect variant code">&lt;/&gt;</button>
+              </td>
               <td>${escapeHtml(footprintText)}</td>
               <td><strong>${tpBest}</strong></td>
               <td><strong>${tpMed}</strong></td>
@@ -1091,6 +1372,1169 @@
           </div>
         </div>
       `;
+    }
+
+    function resolveActiveDatasetInfo() {
+      if (state.datasetId === "custom" && state.customUpload) {
+        return {
+          id: "custom",
+          label: state.customUpload.fileName,
+          numberOfKeys: state.customUpload.count || 31016,
+          keyBits: state.customUpload.keyBits || 32,
+          pinnedSeedsByLayout: {},
+          pinnedClassicSeeds: {},
+        };
+      }
+      const ds =
+        BUNDLED_DATASETS.find((d) => d.id === state.datasetId) ||
+        BUNDLED_DATASETS[0];
+      return {
+        id: ds.id,
+        label: ds.label,
+        numberOfKeys: ds.expectedCount || ds.count || 31016,
+        keyBits: ds.keyBits || 32,
+        pinnedSeedsByLayout: ds.pinnedSeedsByLayout || {},
+        pinnedClassicSeeds: ds.pinnedClassicSeeds || {},
+      };
+    }
+
+    function resolveChmCodeGeometry(hashId, layoutId) {
+      const dsInfo = resolveActiveDatasetInfo();
+      const hashMeta =
+        HASH_CATALOG.find((h) => h.id === hashId) || HASH_CATALOG[4];
+      const layoutMeta =
+        LAYOUT_CATALOG[layoutId] || LAYOUT_CATALOG.fastrange;
+      const flags = layoutMeta.flags >>> 0;
+      const isCacheSkew = (flags & 8) !== 0;
+      const isFastRange = (flags & 2) !== 0 || isCacheSkew;
+      const isBipartite = (flags & 1) !== 0 || isFastRange;
+
+      // Check whether we have a live-solved Chm01 descriptor for (hashId, layoutId).
+      let liveChm = null;
+      if (state.report) {
+        const repLayoutId = state.report.configuration?.layoutId;
+        if (repLayoutId === layoutMeta.id) {
+          if (state.sweepChmTables && state.sweepChmTables[hashId]) {
+            liveChm = state.sweepChmTables[hashId];
+          } else if (
+            state.report.chmTable &&
+            state.report.chmTable.hashName === hashMeta.name
+          ) {
+            liveChm = state.report.chmTable;
+          }
+        }
+      }
+
+      const n = liveChm ? liveChm.numberOfKeys : dsInfo.numberOfKeys;
+      let bank1;
+      let bank2;
+      let totalElements;
+      let assignedBytes;
+      let hashShift;
+      let hashMask;
+      let indexMask;
+
+      if (isFastRange) {
+        assignedBytes = liveChm
+          ? liveChm.assignedElementBytes
+          : n <= 65536
+            ? 2
+            : 4;
+        if (liveChm) {
+          bank1 = liveChm.bank1Elements;
+          bank2 = liveChm.bank2Elements;
+          totalElements = liveChm.numberOfTableElements;
+        } else {
+          let half = alignUpU32(n + Math.floor((n + 19) / 20) + 8, 16);
+          if (half < 16) half = 16;
+          if (assignedBytes === 2) half = alignUpU32(half, 32);
+          bank2 = half;
+          bank1 = half;
+          if (isCacheSkew) {
+            const page = assignedBytes === 2 ? 2048 : 1024;
+            const target = assignedBytes === 2 ? 1056 : 528;
+            if (bank1 > 8 * page) {
+              bank1 = (bank1 + ((target - bank1) & (page - 1))) >>> 0;
+            }
+          }
+          totalElements = bank1 + bank2;
+        }
+        hashShift = 0;
+        hashMask = 0;
+        indexMask = assignedBytes === 2 ? 0x0000ffff : 0xffffffff;
+      } else {
+        const edges = n < 8 ? 8 : roundUpPow2U32(n);
+        totalElements = liveChm ? liveChm.numberOfTableElements : (edges << 1) >>> 0;
+        assignedBytes = liveChm
+          ? liveChm.assignedElementBytes
+          : totalElements - 1 <= 0xffff && edges <= 0x8000 && n <= 0x7fff
+            ? 2
+            : 4;
+        if (isBipartite) {
+          bank1 = liveChm ? liveChm.bank1Elements : totalElements >>> 1;
+          bank2 = liveChm ? liveChm.bank2Elements : bank1;
+          hashShift = 32 - ctz32(bank1);
+          hashMask = (bank1 - 1) >>> 0;
+        } else {
+          bank1 = totalElements;
+          bank2 = 0;
+          hashShift = 32 - ctz32(totalElements);
+          hashMask = (totalElements - 1) >>> 0;
+        }
+        indexMask = (edges - 1) >>> 0;
+      }
+
+      let seeds;
+      if (liveChm && Array.isArray(liveChm.seeds)) {
+        seeds = liveChm.seeds.map((v) => v >>> 0);
+      } else {
+        const pinned =
+          dsInfo.pinnedSeedsByLayout?.[flags]?.[hashId] ||
+          (flags === 0 ? dsInfo.pinnedClassicSeeds?.[hashId] : null);
+        if (pinned) {
+          seeds = pinned.map((v) => v >>> 0);
+        } else {
+          const b1 = isFastRange
+            ? 11
+            : hashId === 1
+              ? Math.min(11, hashShift)
+              : hashShift;
+          const b2 = isFastRange
+            ? 13
+            : hashId === 1
+              ? Math.min(7, hashShift)
+              : 13;
+          const b3 = 7;
+          const s3 = ((b1 & 0x1f) | ((b2 & 0x1f) << 8) | ((b3 & 0x1f) << 16)) >>> 0;
+          const need5 = hashId === 4 || hashId === 6;
+          seeds = [
+            0x9e3779b1,
+            0x85ebca77,
+            s3,
+            need5 ? 0xc2b2ae3d : 0,
+            need5 ? 0x27d4eb2f : 0,
+          ];
+        }
+      }
+
+      const b1 = seeds[2] & 0x1f;
+      const b2 = (seeds[2] >>> 8) & 0x1f;
+      const b3 = (seeds[2] >>> 16) & 0x1f;
+      const tableBytes = totalElements * assignedBytes;
+      const bitsPerKey = (tableBytes * 8) / Math.max(1, n);
+      const bank1ByteOffset = 0x10000;
+      const bank2ByteOffset = isBipartite
+        ? bank1ByteOffset + bank1 * assignedBytes
+        : bank1ByteOffset;
+      const downsizeHex =
+        liveChm?.downsizeBitmapHex ||
+        (dsInfo.keyBits === 64 ? "0x07f800ff00ff07f8" : null);
+
+      return {
+        isLive: Boolean(liveChm),
+        dsInfo,
+        hashId,
+        hashName: hashMeta.name,
+        hashSummary: hashMeta.summary,
+        layoutId: layoutMeta.id,
+        layoutLabel: layoutMeta.label,
+        graphName: layoutMeta.graphName,
+        flags,
+        isFastRange,
+        isBipartite,
+        isCacheSkew,
+        n,
+        keyBits: state.report?.dataset?.keyBits || dsInfo.keyBits,
+        bank1,
+        bank2,
+        totalElements,
+        assignedBytes,
+        elemTypeC: assignedBytes === 2 ? "uint16_t" : "uint32_t",
+        elemShift: assignedBytes === 2 ? 1 : 2,
+        wasmLoadOp: assignedBytes === 2 ? "i32.load16_u" : "i32.load",
+        wasmLoadAlign: assignedBytes === 2 ? 2 : 4,
+        hashShift,
+        hashMask,
+        indexMask,
+        seeds,
+        b1,
+        b2,
+        b3,
+        tableBytes,
+        bitsPerKey,
+        bank1ByteOffset,
+        bank2ByteOffset,
+        downsizeHex,
+        solveAttempts: liveChm?.solveAttempts || null,
+        solveMs: liveChm?.solveMs ?? null,
+      };
+    }
+
+    function hex32C(val) {
+      return `0x${(val >>> 0).toString(16).toUpperCase().padStart(8, "0")}u`;
+    }
+
+    function hex32Wat(val) {
+      return `0x${(val >>> 0).toString(16).toUpperCase().padStart(8, "0")}`;
+    }
+
+    function emitAotC11Sample(g) {
+      const s1 = hex32C(g.seeds[0]);
+      const s2 = hex32C(g.seeds[1]);
+      const s4 = hex32C(g.seeds[3]);
+      const s5 = hex32C(g.seeds[4]);
+      const hMask = hex32C(g.hashMask);
+      const iMask = hex32C(g.indexMask);
+      const fnSuffix = `${g.hashName}_${g.graphName}`;
+      const tblName = `PhAotAssigned_${fnSuffix}`;
+      const needRotr =
+        g.hashId === 1
+          ? g.isFastRange
+          : g.hashId === 3 || g.hashId === 4;
+
+      const lines = [
+        `// Ahead-of-time C11 lookup compiled with:`,
+        `//   clang --target=wasm32-unknown-unknown -std=c11 -O3 -msimd128 -mbulk-memory -nostdlib`,
+        `// Layout: ${g.graphName} (${g.totalElements.toLocaleString()} x ${g.elemTypeC} = ${formatBytes(g.tableBytes)}, ${g.bitsPerKey.toFixed(2)} bits/key)`,
+        `static const ${g.elemTypeC} ${tblName}[${g.totalElements}u] = { /* solved vertex weights */ };`,
+        "",
+      ];
+
+      if (needRotr) {
+        lines.push(
+          "PH_AOT_INLINE",
+          "uint32_t",
+          "PhAotRotr32(",
+          "    _In_ uint32_t Value,",
+          "    _In_ uint32_t Shift",
+          "    )",
+          "{",
+          "    return (Value >> Shift) | (Value << (32u - Shift));",
+          "}",
+          ""
+        );
+      }
+
+      if (g.keyBits === 64) {
+        lines.push(
+          `// Injective 64-bit -> 32-bit bit-plane gather (DownsizeBitmap = ${g.downsizeHex}ULL)`,
+          "PH_AOT_INLINE",
+          "uint32_t",
+          `PhAotIndex64_${fnSuffix}(`,
+          "    _In_ uint64_t RawKey",
+          "    )",
+          "{",
+          "    uint32_t Key;"
+        );
+      } else {
+        lines.push(
+          "PH_AOT_INLINE",
+          "uint32_t",
+          `PhAotIndex32_${fnSuffix}(`,
+          "    _In_ uint32_t Key",
+          "    )",
+          "{"
+        );
+      }
+
+      if (g.isFastRange) {
+        if (g.hashId === 6) {
+          lines.push("    uint32_t P1;", "    uint32_t P2;");
+        }
+        lines.push("    uint32_t U1;", "    uint32_t U2;", "    uint32_t V1;", "    uint32_t V2;", "");
+        if (g.keyBits === 64) {
+          lines.push(`    Key = PhWasmExtractBits64(RawKey, ${g.downsizeHex.toUpperCase()}ULL);`);
+        }
+        if (g.hashId === 1) {
+          lines.push(
+            `    U1 = PhAotRotr32(Key * ${s1}, ${g.b1}u);`,
+            `    U2 = PhAotRotr32(Key * ${s2}, ${g.b2}u);`
+          );
+        } else if (g.hashId === 2) {
+          lines.push(`    U1 = Key * ${s1};`, `    U2 = Key * ${s2};`);
+        } else if (g.hashId === 3) {
+          lines.push(
+            `    U1 = PhAotRotr32(Key * ${s1}, ${g.b2}u);`,
+            `    U2 = PhAotRotr32(Key * ${s2}, ${g.b3}u);`
+          );
+        } else if (g.hashId === 4) {
+          lines.push(
+            `    U1 = PhAotRotr32(Key * ${s1}, ${g.b2}u) * ${s4};`,
+            `    U2 = PhAotRotr32(Key * ${s2}, ${g.b3}u) * ${s5};`
+          );
+        } else if (g.hashId === 5) {
+          lines.push(
+            `    U1 = (Key ^ (Key >> ${g.b2}u)) * ${s1};`,
+            `    U2 = (Key ^ (Key >> ${g.b3}u)) * ${s2};`
+          );
+        } else {
+          lines.push(
+            `    P1 = Key * ${s1};`,
+            `    P2 = Key * ${s2};`,
+            `    U1 = (P1 ^ (P1 >> ${g.b2}u)) * ${s4};`,
+            `    U2 = (P2 ^ (P2 >> ${g.b3}u)) * ${s5};`
+          );
+        }
+        lines.push(
+          `    V1 = (uint32_t)(((uint64_t)U1 * ${g.bank1}ULL) >> 32u);`,
+          `    V2 = ${g.bank1}u + (uint32_t)(((uint64_t)U2 * ${g.bank2}ULL) >> 32u);`
+        );
+      } else {
+        const b2Add = g.isBipartite ? `${g.bank1}u + ` : "";
+        if (g.hashId === 6) {
+          lines.push("    uint32_t P1;", "    uint32_t P2;");
+        }
+        lines.push("    uint32_t V1;", "    uint32_t V2;", "");
+        if (g.keyBits === 64) {
+          lines.push(`    Key = PhWasmExtractBits64(RawKey, ${g.downsizeHex.toUpperCase()}ULL);`);
+        }
+        if (g.hashId === 1) {
+          lines.push(
+            `    V1 = ((Key * ${s1}) >> ${g.b1}u) & ${hMask};`,
+            `    V2 = ${b2Add}(((Key * ${s2}) >> ${g.b2}u) & ${hMask});`
+          );
+        } else if (g.hashId === 2) {
+          lines.push(
+            `    V1 = (Key * ${s1}) >> ${g.b1}u;`,
+            `    V2 = ${b2Add}((Key * ${s2}) >> ${g.b1}u);`
+          );
+        } else if (g.hashId === 3) {
+          lines.push(
+            `    V1 = PhAotRotr32(Key * ${s1}, ${g.b2}u) >> ${g.b1}u;`,
+            `    V2 = ${b2Add}(PhAotRotr32(Key * ${s2}, ${g.b3}u) >> ${g.b1}u);`
+          );
+        } else if (g.hashId === 4) {
+          lines.push(
+            `    V1 = (PhAotRotr32(Key * ${s1}, ${g.b2}u) * ${s4}) >> ${g.b1}u;`,
+            `    V2 = ${b2Add}((PhAotRotr32(Key * ${s2}, ${g.b3}u) * ${s5}) >> ${g.b1}u);`
+          );
+        } else if (g.hashId === 5) {
+          lines.push(
+            `    V1 = ((Key ^ (Key >> ${g.b2}u)) * ${s1}) >> ${g.b1}u;`,
+            `    V2 = ${b2Add}(((Key ^ (Key >> ${g.b3}u)) * ${s2}) >> ${g.b1}u);`
+          );
+        } else {
+          lines.push(
+            `    P1 = Key * ${s1};`,
+            `    P2 = Key * ${s2};`,
+            `    V1 = ((P1 ^ (P1 >> ${g.b2}u)) * ${s4}) >> ${g.b1}u;`,
+            `    V2 = ${b2Add}(((P2 ^ (P2 >> ${g.b3}u)) * ${s5}) >> ${g.b1}u);`
+          );
+        }
+      }
+
+      if (g.indexMask === 0xffffffff) {
+        lines.push(
+          `    return (uint32_t)(${tblName}[V1] +`,
+          `                      ${tblName}[V2]);`
+        );
+      } else {
+        lines.push(
+          `    return ((uint32_t)${tblName}[V1] +`,
+          `            (uint32_t)${tblName}[V2]) & ${iMask};`
+        );
+      }
+      lines.push("}");
+      return lines.join("\n");
+    }
+
+    function emitWatSimdLegExpr(g, isLeg2) {
+      const mulA = hex32Wat(isLeg2 ? g.seeds[1] : g.seeds[0]);
+      const mulB = hex32Wat(isLeg2 ? g.seeds[4] : g.seeds[3]);
+      const rot = isLeg2 ? g.b3 : g.b2;
+      const msrShift = isLeg2 ? g.b2 : g.b1;
+      const outVar = isLeg2 ? "$V2Bytes" : "$V1Bytes";
+      const bankVar = isLeg2 ? "$Bank2Vec" : "$Bank1Vec";
+      const lines = [];
+
+      if (g.hashId === 1) {
+        lines.push(
+          `        (local.set $TmpVec (i32x4.mul (local.get $KeysVec) (i32x4.splat (i32.const ${mulA}))))`
+        );
+        if (g.isFastRange) {
+          lines.push(
+            `        (local.set $TmpVec (v128.or`,
+            `          (i32x4.shr_u (local.get $TmpVec) (i32.const ${msrShift}))`,
+            `          (i32x4.shl   (local.get $TmpVec) (i32.const ${(32 - msrShift) & 31}))))`
+          );
+        } else {
+          lines.push(
+            `        (local.set $TmpVec (v128.and`,
+            `          (i32x4.shr_u (local.get $TmpVec) (i32.const ${msrShift}))`,
+            `          (i32x4.splat (i32.const ${hex32Wat(g.hashMask)}))))`
+          );
+        }
+      } else if (g.hashId === 2) {
+        if (g.isFastRange) {
+          lines.push(
+            `        (local.set $TmpVec (i32x4.mul (local.get $KeysVec) (i32x4.splat (i32.const ${mulA}))))`
+          );
+        } else {
+          lines.push(
+            `        (local.set $TmpVec (i32x4.shr_u`,
+            `          (i32x4.mul (local.get $KeysVec) (i32x4.splat (i32.const ${mulA})))`,
+            `          (i32.const ${g.b1})))`
+          );
+        }
+      } else if (g.hashId === 3) {
+        lines.push(
+          `        (local.set $TmpVec (i32x4.mul (local.get $KeysVec) (i32x4.splat (i32.const ${mulA}))))`,
+          `        (local.set $TmpVec (v128.or`,
+          `          (i32x4.shr_u (local.get $TmpVec) (i32.const ${rot}))`,
+          `          (i32x4.shl   (local.get $TmpVec) (i32.const ${(32 - rot) & 31}))))`
+        );
+        if (!g.isFastRange && g.b1 !== 0) {
+          lines.push(
+            `        (local.set $TmpVec (i32x4.shr_u (local.get $TmpVec) (i32.const ${g.b1})))`
+          );
+        }
+      } else if (g.hashId === 4) {
+        lines.push(
+          `        (local.set $TmpVec (i32x4.mul (local.get $KeysVec) (i32x4.splat (i32.const ${mulA}))))`,
+          `        (local.set $TmpVec (i32x4.mul`,
+          `          (v128.or (i32x4.shr_u (local.get $TmpVec) (i32.const ${rot}))`,
+          `                   (i32x4.shl   (local.get $TmpVec) (i32.const ${(32 - rot) & 31})))`,
+          `          (i32x4.splat (i32.const ${mulB}))))`
+        );
+        if (!g.isFastRange && g.b1 !== 0) {
+          lines.push(
+            `        (local.set $TmpVec (i32x4.shr_u (local.get $TmpVec) (i32.const ${g.b1})))`
+          );
+        }
+      } else if (g.hashId === 5) {
+        lines.push(
+          `        (local.set $TmpVec (i32x4.mul`,
+          `          (v128.xor (local.get $KeysVec) (i32x4.shr_u (local.get $KeysVec) (i32.const ${rot})))`,
+          `          (i32x4.splat (i32.const ${mulA}))))`
+        );
+        if (!g.isFastRange && g.b1 !== 0) {
+          lines.push(
+            `        (local.set $TmpVec (i32x4.shr_u (local.get $TmpVec) (i32.const ${g.b1})))`
+          );
+        }
+      } else {
+        lines.push(
+          `        (local.set $TmpVec (i32x4.mul (local.get $KeysVec) (i32x4.splat (i32.const ${mulA}))))`,
+          `        (local.set $TmpVec (i32x4.mul`,
+          `          (v128.xor (local.get $TmpVec) (i32x4.shr_u (local.get $TmpVec) (i32.const ${rot})))`,
+          `          (i32x4.splat (i32.const ${mulB}))))`
+        );
+        if (!g.isFastRange && g.b1 !== 0) {
+          lines.push(
+            `        (local.set $TmpVec (i32x4.shr_u (local.get $TmpVec) (i32.const ${g.b1})))`
+          );
+        }
+      }
+
+      if (g.isFastRange) {
+        lines.push(
+          `        ;; 4-wide FastRange32: i64x2.extmul_{low,high}_i32x4_u + i8x16.shuffle -> ARM64 UMULL/UMULL2 + UZP2`,
+          `        (local.set ${outVar} (i32x4.shl`,
+          `          (i8x16.shuffle 4 5 6 7 12 13 14 15 20 21 22 23 28 29 30 31`,
+          `            (i64x2.extmul_low_i32x4_u  (local.get $TmpVec) (local.get ${bankVar}))`,
+          `            (i64x2.extmul_high_i32x4_u (local.get $TmpVec) (local.get ${bankVar})))`,
+          `          (i32.const ${g.elemShift})))`
+        );
+      } else {
+        lines.push(
+          `        (local.set ${outVar} (i32x4.shl (local.get $TmpVec) (i32.const ${g.elemShift})))`
+        );
+      }
+      return lines.join("\n");
+    }
+
+    function emitRawDogSimdWatSample(g) {
+      const b1Off = hex32Wat(g.bank1ByteOffset);
+      const b2Off = hex32Wat(g.bank2ByteOffset);
+      const maskWrapOpen = g.indexMask !== 0xffffffff ? "(i32.and " : "";
+      const maskWrapClose =
+        g.indexMask !== 0xffffffff
+          ? ` (i32.const ${hex32Wat(g.indexMask)}))`
+          : "";
+      const note64 =
+        g.keyBits === 64
+          ? ";; Note: 64-bit workloads downsize to u32[] first or use RawDog-WASM Scalar inline bit-run gather.\n"
+          : "";
+
+      const bankSetup = g.isFastRange
+        ? [
+            `    (local.set $Bank1Vec (i32x4.splat (i32.const ${g.bank1})))`,
+            `    (local.set $Bank2Vec (i32x4.splat (i32.const ${g.bank2})))`,
+          ].join("\n") + "\n"
+        : "";
+
+      const laneGathers = [0, 1, 2, 3]
+        .map(
+          (lane) =>
+            `        (local.set $Acc (i32.add (local.get $Acc) ${maskWrapOpen}(i32.add\n` +
+            `          (${g.wasmLoadOp} offset=${b1Off} align=${g.wasmLoadAlign} (i32x4.extract_lane ${lane} (local.get $V1Bytes)))\n` +
+            `          (${g.wasmLoadOp} offset=${b2Off} align=${g.wasmLoadAlign} (i32x4.extract_lane ${lane} (local.get $V2Bytes))))${maskWrapClose}))`
+        )
+        .join("\n");
+
+      return (
+        `${note64};; Synthesized in memory by rawdog-wasm-jit.mjs (<0.3 ms, ~920 B .wasm module)\n` +
+        `;; Hash: ${g.hashName} · Layout: ${g.graphName} (Bank1=${g.bank1}, Bank2=${g.bank2 || g.bank1})\n` +
+        `(module\n` +
+        `  (import "env" "memory" (memory 1))\n` +
+        `  (func (export "benchThroughputSimd128")\n` +
+        `    (param $QueriesPtr i32) (param $Count i32) (param $Rounds i32) (result i32)\n` +
+        `    (local $Acc i32) (local $Cursor i32) (local $VecEnd i32)\n` +
+        `    (local $KeysVec v128) (local $TmpVec v128) (local $V1Bytes v128) (local $V2Bytes v128)\n` +
+        `    (local $Bank1Vec v128) (local $Bank2Vec v128)\n` +
+        bankSetup +
+        `    (local.set $VecEnd (i32.add (local.get $QueriesPtr)\n` +
+        `      (i32.shl (i32.and (local.get $Count) (i32.const -4)) (i32.const 2))))\n` +
+        `    (local.set $Cursor (local.get $QueriesPtr))\n` +
+        `    (block $Break\n` +
+        `      (loop $VecLoop\n` +
+        `        (br_if $Break (i32.ge_u (local.get $Cursor) (local.get $VecEnd)))\n` +
+        `        (local.set $KeysVec (v128.load align=4 (local.get $Cursor)))\n\n` +
+        `        ;; Leg 1: 4 keys -> 4 byte-scaled Bank1 offsets\n` +
+        emitWatSimdLegExpr(g, false) +
+        `\n\n        ;; Leg 2: 4 keys -> 4 byte-scaled Bank2 offsets (base folded into offset=${b2Off})\n` +
+        emitWatSimdLegExpr(g, true) +
+        `\n\n        ;; 4-lane immediate-offset Assigned[] gather\n` +
+        laneGathers +
+        `\n        (local.set $Cursor (i32.add (local.get $Cursor) (i32.const 16)))\n` +
+        `        (br $VecLoop)))\n` +
+        `    (local.get $Acc)))`
+      );
+    }
+
+    function emitWatScalarRawHash(g, isLeg2) {
+      const mulA = hex32Wat(isLeg2 ? g.seeds[1] : g.seeds[0]);
+      const mulB = hex32Wat(isLeg2 ? g.seeds[4] : g.seeds[3]);
+      const rot = isLeg2 ? g.b3 : g.b2;
+      const msrShift = isLeg2 ? g.b2 : g.b1;
+
+      if (g.hashId === 1) {
+        if (g.isFastRange) {
+          return `(i32.rotr (i32.mul (local.get $Key) (i32.const ${mulA})) (i32.const ${msrShift}))`;
+        }
+        return `(i32.and (i32.shr_u (i32.mul (local.get $Key) (i32.const ${mulA})) (i32.const ${msrShift})) (i32.const ${hex32Wat(g.hashMask)}))`;
+      }
+      if (g.hashId === 2) {
+        const prod = `(i32.mul (local.get $Key) (i32.const ${mulA}))`;
+        return g.isFastRange ? prod : `(i32.shr_u ${prod} (i32.const ${g.b1}))`;
+      }
+      if (g.hashId === 3) {
+        const rotExpr = `(i32.rotr (i32.mul (local.get $Key) (i32.const ${mulA})) (i32.const ${rot}))`;
+        return g.isFastRange ? rotExpr : `(i32.shr_u ${rotExpr} (i32.const ${g.b1}))`;
+      }
+      if (g.hashId === 4) {
+        const m4 = `(i32.mul (i32.rotr (i32.mul (local.get $Key) (i32.const ${mulA})) (i32.const ${rot})) (i32.const ${mulB}))`;
+        return g.isFastRange ? m4 : `(i32.shr_u ${m4} (i32.const ${g.b1}))`;
+      }
+      if (g.hashId === 5) {
+        const xm = `(i32.mul (i32.xor (local.get $Key) (i32.shr_u (local.get $Key) (i32.const ${rot}))) (i32.const ${mulA}))`;
+        return g.isFastRange ? xm : `(i32.shr_u ${xm} (i32.const ${g.b1}))`;
+      }
+      const mxm = `(i32.mul (i32.xor (local.tee $Scratch (i32.mul (local.get $Key) (i32.const ${mulA}))) (i32.shr_u (local.get $Scratch) (i32.const ${rot}))) (i32.const ${mulB}))`;
+      return g.isFastRange ? mxm : `(i32.shr_u ${mxm} (i32.const ${g.b1}))`;
+    }
+
+    function emitRawDogScalarWatSample(g) {
+      const b1Off = hex32Wat(g.bank1ByteOffset);
+      const b2Off = hex32Wat(g.bank2ByteOffset);
+
+      function wrapLegLoad(isLeg2) {
+        const raw = emitWatScalarRawHash(g, isLeg2);
+        const bank = isLeg2 ? g.bank2 : g.bank1;
+        const off = isLeg2 ? b2Off : b1Off;
+        if (g.isFastRange) {
+          return (
+            `      (${g.wasmLoadOp} offset=${off} align=${g.wasmLoadAlign}\n` +
+            `        (i32.shl\n` +
+            `          (i32.wrap_i64 (i64.shr_u\n` +
+            `            (i64.mul (i64.extend_i32_u ${raw}) (i64.const ${bank}))\n` +
+            `            (i64.const 32)))\n` +
+            `          (i32.const ${g.elemShift})))`
+          );
+        }
+        return (
+          `      (${g.wasmLoadOp} offset=${off} align=${g.wasmLoadAlign}\n` +
+          `        (i32.shl ${raw} (i32.const ${g.elemShift})))`
+        );
+      }
+
+      const paramSig =
+        g.keyBits === 64 ? "(param $RawKey64 i64)" : "(param $Key i32)";
+      let localsLine = "";
+      if (g.keyBits === 64) {
+        const maskBig = BigInt(g.downsizeHex || "0x07f800ff00ff07f8");
+        const runs = [];
+        let dstBit = 0;
+        let bitPos = 0;
+        while (bitPos < 64) {
+          if (((maskBig >> BigInt(bitPos)) & 1n) === 0n) {
+            bitPos++;
+            continue;
+          }
+          const start = bitPos;
+          while (bitPos < 64 && ((maskBig >> BigInt(bitPos)) & 1n) === 1n) {
+            bitPos++;
+          }
+          const len = bitPos - start;
+          runs.push({ start, len, dstBit });
+          dstBit += len;
+        }
+        let downsizeWat;
+        if (maskBig === 0n || maskBig === 0xffffffffn) {
+          downsizeWat = "    (local.set $Key (i32.wrap_i64 (local.get $RawKey64)))\n";
+        } else if (runs.length <= 12) {
+          const terms = runs.map((r) => {
+            const runMask = hex32Wat(
+              Number(((1n << BigInt(r.len)) - 1n) << BigInt(r.dstBit)) >>> 0
+            );
+            const delta = r.start - r.dstBit;
+            const shifted =
+              delta > 0
+                ? `(i32.wrap_i64 (i64.shr_u (local.get $RawKey64) (i64.const ${delta})))`
+                : delta < 0
+                  ? `(i32.shl (i32.wrap_i64 (local.get $RawKey64)) (i32.const ${-delta}))`
+                  : `(i32.wrap_i64 (local.get $RawKey64))`;
+            return `(i32.and ${shifted} (i32.const ${runMask}))`;
+          });
+          let accExpr = terms[0];
+          for (let ti = 1; ti < terms.length; ti++) {
+            accExpr = `(i32.or\n      ${accExpr}\n      ${terms[ti]})`;
+          }
+          downsizeWat = `    (local.set $Key ${accExpr})\n`;
+        } else {
+          downsizeWat =
+            `    ;; >12 disjoint bit runs: compact LSB-peeling gather loop over ${g.downsizeHex}\n` +
+            `    (local.set $Rem64 (i64.const ${g.downsizeHex}))\n` +
+            `    (local.set $Bit32 (i32.const 1))\n` +
+            `    (block $Done (loop $NextBit\n` +
+            `      (br_if $Done (i64.eqz (local.get $Rem64)))\n` +
+            `      (if (i64.ne (i64.and (local.get $RawKey64) (i64.and (local.get $Rem64) (i64.sub (i64.const 0) (local.get $Rem64)))) (i64.const 0))\n` +
+            `        (then (local.set $Key (i32.or (local.get $Key) (local.get $Bit32)))))\n` +
+            `      (local.set $Rem64 (i64.and (local.get $Rem64) (i64.sub (local.get $Rem64) (i64.const 1))))\n` +
+            `      (local.set $Bit32 (i32.shl (local.get $Bit32) (i32.const 1)))\n` +
+            `      (br $NextBit)))\n`;
+        }
+        const extraLocals =
+          runs.length > 12 ? " (local $Bit32 i32) (local $Rem64 i64)" : "";
+        localsLine =
+          `    (local $Key i32) (local $Scratch i32)${extraLocals}\n` +
+          `    ;; Specialized 64->32 DownsizeBitmap extraction (${g.downsizeHex})\n` +
+          downsizeWat;
+      } else if (g.hashId === 6) {
+        localsLine = "    (local $Scratch i32)\n";
+      }
+
+      const sumExpr = `    (i32.add\n${wrapLegLoad(false)}\n${wrapLegLoad(true)})`;
+      const finalExpr =
+        g.indexMask !== 0xffffffff
+          ? `    (i32.and\n${sumExpr.replace(/^ {4}/gm, "      ")}\n      (i32.const ${hex32Wat(g.indexMask)}))`
+          : sumExpr;
+
+      return (
+        `;; Synthesized in memory by rawdog-wasm-jit.mjs (zero descriptor loads; all seeds & offsets immediate)\n` +
+        `;; Hash: ${g.hashName} · Layout: ${g.graphName} · Bank1 offset=${b1Off}, Bank2 offset=${b2Off}\n` +
+        `(module\n` +
+        `  (import "env" "memory" (memory 1))\n` +
+        `  (func (export "lookup") ${paramSig} (result i32)\n` +
+        localsLine +
+        finalExpr +
+        `))`
+      );
+    }
+
+    function emitGenericChmC11Sample(g) {
+      let hashLegSnippet;
+      if (g.isFastRange) {
+        const hashMap = {
+          1: "U1 = PhWasmRotr32(Key * Table->Seed1, Byte1);\n    U2 = PhWasmRotr32(Key * Table->Seed2, Byte2);",
+          2: "U1 = Key * Table->Seed1;\n    U2 = Key * Table->Seed2;",
+          3: "U1 = PhWasmRotr32(Key * Table->Seed1, Byte2);\n    U2 = PhWasmRotr32(Key * Table->Seed2, Byte3);",
+          4: "U1 = PhWasmRotr32(Key * Table->Seed1, Byte2) * Table->Seed4;\n    U2 = PhWasmRotr32(Key * Table->Seed2, Byte3) * Table->Seed5;",
+          5: "U1 = (Key ^ (Key >> Byte2)) * Table->Seed1;\n    U2 = (Key ^ (Key >> Byte3)) * Table->Seed2;",
+          6: "P1 = Key * Table->Seed1;\n    P2 = Key * Table->Seed2;\n    U1 = (P1 ^ (P1 >> Byte2)) * Table->Seed4;\n    U2 = (P2 ^ (P2 >> Byte3)) * Table->Seed5;",
+        };
+        hashLegSnippet =
+          `    ${hashMap[g.hashId]}\n` +
+          `    V1 = (uint32_t)(((uint64_t)U1 * (uint64_t)Table->Bank1Elements) >> 32u);\n` +
+          `    V2 = Table->Bank1Elements +\n` +
+          `         (uint32_t)(((uint64_t)U2 * (uint64_t)Table->Bank2Elements) >> 32u);`;
+      } else {
+        const b2Base = g.isBipartite ? "(Table->HashMask + 1u) + " : "";
+        const hashMap = {
+          1: `V1 = ((Key * Table->Seed1) >> Byte1) & Table->HashMask;\n    V2 = ${b2Base}(((Key * Table->Seed2) >> Byte2) & Table->HashMask);`,
+          2: `V1 = (Key * Table->Seed1) >> Byte1;\n    V2 = ${b2Base}((Key * Table->Seed2) >> Byte1);`,
+          3: `V1 = PhWasmRotr32(Key * Table->Seed1, Byte2) >> Byte1;\n    V2 = ${b2Base}(PhWasmRotr32(Key * Table->Seed2, Byte3) >> Byte1);`,
+          4: `V1 = (PhWasmRotr32(Key * Table->Seed1, Byte2) * Table->Seed4) >> Byte1;\n    V2 = ${b2Base}((PhWasmRotr32(Key * Table->Seed2, Byte3) * Table->Seed5) >> Byte1);`,
+          5: `V1 = ((Key ^ (Key >> Byte2)) * Table->Seed1) >> Byte1;\n    V2 = ${b2Base}(((Key ^ (Key >> Byte3)) * Table->Seed2) >> Byte1);`,
+          6: `P1 = Key * Table->Seed1;\n    P2 = Key * Table->Seed2;\n    V1 = ((P1 ^ (P1 >> Byte2)) * Table->Seed4) >> Byte1;\n    V2 = ${b2Base}(((P2 ^ (P2 >> Byte3)) * Table->Seed5) >> Byte1);`,
+        };
+        hashLegSnippet = `    ${hashMap[g.hashId]}`;
+      }
+
+      const locals = [];
+      if (g.keyBits === 64) locals.push("    uint32_t Key;");
+      locals.push("    uint32_t Byte1;", "    uint32_t Byte2;");
+      if (g.hashId >= 3) locals.push("    uint32_t Byte3;");
+      if (g.hashId === 6) locals.push("    uint32_t P1;", "    uint32_t P2;");
+      if (g.isFastRange) locals.push("    uint32_t U1;", "    uint32_t U2;");
+      locals.push("    uint32_t V1;", "    uint32_t V2;");
+      locals.push(`    const ${g.elemTypeC} *Assigned;`);
+
+      return [
+        `// Freestanding C11 oracle in PerfectHashWasmCore.c (perfecthash-core.wasm, 41.6 KiB)`,
+        `// Reads seeds, masks, and bank geometry dynamically from PH_WASM_TABLE_DESCRIPTOR.`,
+        "PH_WASM_INLINE",
+        "uint32_t",
+        g.keyBits === 64 ? "PhWasmChm01Lookup64Inline(" : "PhWasmChm01LookupInline(",
+        "    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,",
+        "    _In_ const void *TableData,",
+        g.keyBits === 64 ? "    _In_ uint64_t RawKey" : "    _In_ uint32_t Key",
+        "    )",
+        "{",
+        ...locals,
+        "",
+        ...(g.keyBits === 64
+          ? [
+              "    Key = (Table->DownsizeBitmap != 0ULL)",
+              "        ? PhWasmExtractBits64(RawKey, Table->DownsizeBitmap)",
+              "        : (uint32_t)RawKey;",
+            ]
+          : []),
+        "    Byte1 = Table->Seed3 & 0x1Fu;",
+        "    Byte2 = (Table->Seed3 >> 8u) & 0x1Fu;",
+        ...(g.hashId >= 3 ? ["    Byte3 = (Table->Seed3 >> 16u) & 0x1Fu;"] : []),
+        hashLegSnippet,
+        "",
+        `    Assigned = (const ${g.elemTypeC} *)TableData;`,
+        "    return ((uint32_t)Assigned[V1] + (uint32_t)Assigned[V2]) & Table->IndexMask;",
+        "}",
+      ].join("\n");
+    }
+
+    function emitCompactPilotC11Sample() {
+      const dsInfo = resolveActiveDatasetInfo();
+      const liveP = state.report?.compactPilotTable;
+      const n = liveP ? liveP.numberOfKeys : dsInfo.numberOfKeys;
+      const numParts = liveP ? liveP.numParts : Math.max(1, Math.ceil(n / 98304));
+      const bucketsPerPart = liveP
+        ? liveP.bucketsPerPart
+        : Math.max(16, Math.ceil(n / numParts / 4.2));
+      const slotsPerPart = liveP
+        ? liveP.slotsPerPart
+        : Math.ceil((n / numParts) * 1.012);
+      const remapCount = liveP
+        ? liveP.remapCount
+        : Math.max(16, slotsPerPart * numParts - n);
+      const bpk = liveP ? liveP.bitsPerKey.toFixed(2) : "2.58";
+
+      return [
+        `// CompactPilot (PilotMphf) ~${bpk} bits/key minimal perfect hash lookup`,
+        `// Geometry for N=${n.toLocaleString()} (${dsInfo.keyBits}-bit keys): Parts=${numParts}, Buckets/Part=${bucketsPerPart}, Slots/Part=${slotsPerPart}, Remap=${remapCount}`,
+        "PH_WASM_INLINE",
+        "uint32_t",
+        "PhWasmCompactPilotLookupInline(",
+        "    _In_ const PH_WASM_TABLE_DESCRIPTOR *Table,",
+        "    _In_ const uint8_t *Pilots,",
+        "    _In_ const uint32_t *Remap,",
+        "    _In_ uint64_t RawKey",
+        "    )",
+        "{",
+        "    uint64_t Hx;",
+        "    uint32_t Part;",
+        "    uint32_t Bucket;",
+        "    uint32_t GlobalBucket;",
+        "    uint8_t Pilot;",
+        "    uint32_t Relative;",
+        "    uint32_t Slot;",
+        "",
+        "    Hx = PhWasmSplitMix64(RawKey ^ Table->GlobalSeed);",
+        "    Bucket = PhWasmPilotExtractPartAndBucket(",
+        "        Hx,",
+        "        Table->NumParts,",
+        "        Table->BucketsPerPart,",
+        "        &Part",
+        "    );",
+        "    GlobalBucket = Part * Table->BucketsPerPart + Bucket;",
+        "    Pilot = Pilots[GlobalBucket];",
+        "    Relative = PhWasmPilotHashSlotWithCoeff(",
+        "        Hx,",
+        "        PhWasmPilotCoeffTable[Pilot],",
+        "        Table->SlotsPerPart",
+        "    );",
+        "    Slot = Part * Table->SlotsPerPart + Relative;",
+        "    if (PH_WASM_LIKELY(Slot < Table->NumberOfKeys)) {",
+        "        return Slot;",
+        "    }",
+        "    return Remap[Slot - Table->NumberOfKeys];",
+        "}",
+      ].join("\n");
+    }
+
+    function emitFlatHashC11Sample() {
+      const dsInfo = resolveActiveDatasetInfo();
+      const n = state.report?.dataset?.numberOfKeys || dsInfo.numberOfKeys;
+      const keyBits = state.report?.dataset?.keyBits || dsInfo.keyBits;
+      const cap = roundUpPow2U32(Math.max(16, n * 2));
+      const keyType = keyBits === 64 ? "uint64_t" : "uint32_t";
+      const fibFn = keyBits === 64 ? "PhWasmFibHash64" : "PhWasmFibHash32";
+      const fnName = keyBits === 64 ? "PhWasmFlatHashLookup64" : "PhWasmFlatHashLookup32";
+
+      return [
+        `// Fair in-WASM baseline: power-of-two <=50%-load linear-probing flat hash table`,
+        `// Capacity=${cap.toLocaleString()} slots for N=${n.toLocaleString()} (${((cap * (keyBits / 8 + 5) * 8) / n).toFixed(1)} bits/key)`,
+        "PH_WASM_INLINE",
+        "uint32_t",
+        `${fnName}(`,
+        `    _In_reads_(Capacity) const ${keyType} *SlotsKey,`,
+        "    _In_reads_(Capacity) const uint32_t *SlotsValue,",
+        "    _In_reads_(Capacity) const uint8_t *Occupied,",
+        "    _In_ uint32_t Mask,",
+        "    _In_ uint32_t Shift,",
+        `    _In_ ${keyType} Key`,
+        "    )",
+        "{",
+        "    uint32_t Slot;",
+        "",
+        `    Slot = ${fibFn}(Key, Shift) & Mask;`,
+        "    while (Occupied[Slot]) {",
+        "        if (PH_WASM_LIKELY(SlotsKey[Slot] == Key)) {",
+        "            return SlotsValue[Slot];",
+        "        }",
+        "        Slot = (Slot + 1u) & Mask;",
+        "    }",
+        "    return 0xFFFFFFFFu;",
+        "}",
+      ].join("\n");
+    }
+
+    function emitBinarySearchC11Sample() {
+      const dsInfo = resolveActiveDatasetInfo();
+      const n = state.report?.dataset?.numberOfKeys || dsInfo.numberOfKeys;
+      const keyBits = state.report?.dataset?.keyBits || dsInfo.keyBits;
+      const keyType = keyBits === 64 ? "uint64_t" : "uint32_t";
+      const fnName = keyBits === 64 ? "PhWasmLowerBound64" : "PhWasmLowerBound32";
+      const steps = Math.ceil(Math.log2(Math.max(2, n)));
+
+      return [
+        `// Fair in-WASM baseline: branchless sorted lower-bound search (~${steps} select steps for N=${n.toLocaleString()})`,
+        `// Ternary lowers to WebAssembly 'select', avoiding branch-misprediction stalls.`,
+        "PH_WASM_INLINE",
+        "uint32_t",
+        `${fnName}(`,
+        `    _In_reads_(NumberOfKeys) const ${keyType} *SortedKeys,`,
+        "    _In_ uint32_t NumberOfKeys,",
+        `    _In_ ${keyType} Target`,
+        "    )",
+        "{",
+        "    uint32_t Base;",
+        "    uint32_t Length;",
+        "    uint32_t Half;",
+        "",
+        "    Base = 0u;",
+        "    Length = NumberOfKeys;",
+        "    while (Length > 1u) {",
+        "        Half = Length >> 1u;",
+        "        Base += (SortedKeys[Base + Half - 1u] < Target) ? Half : 0u;",
+        "        Length -= Half;",
+        "    }",
+        "    return Base;",
+        "}",
+      ].join("\n");
+    }
+
+    function emitJsMapSample() {
+      const dsInfo = resolveActiveDatasetInfo();
+      const keyBits = state.report?.dataset?.keyBits || dsInfo.keyBits;
+      const arrType = keyBits === 64 ? "BigInt[]" : "Uint32Array";
+
+      return [
+        `// Browser JS engine baseline (${envInfo.browserEngine}) — ~288+ bits/key estimated heap`,
+        `// Pre-populated with N keys -> [0..N); 64-bit BigInts are pre-unboxed outside timed loops.`,
+        `function benchJsMapThroughput(jsMap, queries /* ${arrType} */, rounds) {`,
+        "  let acc = 0;",
+        "  const len = queries.length;",
+        "  for (let r = 0; r < rounds; r++) {",
+        "    for (let i = 0; i < len; i++) {",
+        "      acc = (acc + (jsMap.get(queries[i]) | 0)) | 0;",
+        "    }",
+        "    acc ^= r;",
+        "  }",
+        "  return acc >>> 0;",
+        "}",
+        "",
+        "function benchJsMapLatency(jsMap, queries, queryMask, steps) {",
+        "  let state = 0;",
+        "  for (let s = 0; s < steps; s++) {",
+        "    const key = queries[(state + s) & queryMask];",
+        "    state = ((jsMap.get(key) | 0) ^ (state >>> 3)) >>> 0;",
+        "  }",
+        "  return state >>> 0;",
+        "}",
+      ].join("\n");
+    }
+
+    function buildVariantCodeSpec() {
+      const tierSpec =
+        CODE_TIER_SPECS.find((t) => t.id === state.codeTierId) ||
+        CODE_TIER_SPECS[0];
+      const g = resolveChmCodeGeometry(state.codeHashId, state.codeLayoutId);
+
+      if (tierSpec.id === "rawdog_wasm_simd128") {
+        return {
+          tierSpec,
+          g,
+          isLive: g.isLive,
+          description:
+            `Bakes <code>${g.hashName}</code> seeds, <code>${g.graphName}</code> bank sizes, and linear-memory base offsets directly into a 4-wide <code>wasm-simd128</code> loop in memory (&lt;0.3 ms)—bypassing mobile OS <code>mmap(PROT_EXEC)</code> limits.`,
+          code: emitRawDogSimdWatSample(g),
+        };
+      }
+      if (tierSpec.id === "rawdog_wasm_scalar") {
+        return {
+          tierSpec,
+          g,
+          isLive: g.isLive,
+          description:
+            `Single-key &amp; pointer-chase WebAssembly bytecode synthesized in memory for <code>${g.hashName}</code> (<code>${g.graphName}</code>), folding <code>Bank1</code> &amp; <code>Bank2</code> base pointers directly into <code>${g.wasmLoadOp} offset=...</code> immediates.`,
+          code: emitRawDogScalarWatSample(g),
+        };
+      }
+      if (tierSpec.id === "aot_c_wasm_simd128") {
+        return {
+          tierSpec,
+          g,
+          isLive: g.isLive,
+          description:
+            `Offline Cutler Normal Form C11 lookup for <code>${g.hashName}</code> (<code>${g.graphName}</code>) compiled ahead-of-time with LLVM <code>wasm32</code> <code>-O3 -msimd128</code>.`,
+          code: emitAotC11Sample(g),
+        };
+      }
+      if (tierSpec.id === "generic_wasm_chm01") {
+        return {
+          tierSpec,
+          g,
+          isLive: g.isLive,
+          description:
+            `Table-driven reference oracle in <code>perfecthash-core.wasm</code>: flexible for any runtime table without JIT compilation, at the cost of descriptor loads and hash-dispatch branches.`,
+          code: emitGenericChmC11Sample(g),
+        };
+      }
+      if (tierSpec.id === "compact_pilot_wasm") {
+        return {
+          tierSpec,
+          g,
+          isLive: Boolean(state.report?.compactPilotTable),
+          description:
+            `Two-level bucket-pilot minimal perfect hash (<code>PilotMphf</code>): packs <code>uint8_t Pilots[]</code> + tiny overflow <code>Remap[]</code> into ~2.55–2.68 bits/key while handling full-entropy 64-bit keys directly.`,
+          code: emitCompactPilotC11Sample(),
+        };
+      }
+      if (tierSpec.id === "baseline_wasm_flathash") {
+        return {
+          tierSpec,
+          g,
+          isLive: Boolean(state.report),
+          description:
+            `Fair <code>-O3</code> in-WASM open-addressed baseline at &le;50% load factor: requires storing full keys alongside values to resolve probe collisions (~112+ bits/key).`,
+          code: emitFlatHashC11Sample(),
+        };
+      }
+      if (tierSpec.id === "baseline_wasm_bsearch") {
+        return {
+          tierSpec,
+          g,
+          isLive: Boolean(state.report),
+          description:
+            `Compact sorted-key array (<code>32</code> or <code>64</code> bits/key) with branchless lower-bound steps (<code>O(log N)</code> dependent memory loads per lookup).`,
+          code: emitBinarySearchC11Sample(),
+        };
+      }
+      return {
+        tierSpec,
+        g,
+        isLive: Boolean(state.report),
+        description:
+          `Browser JavaScript engine's built-in hash map (<code>Map.prototype.get</code>)—convenient for general app state, but ~15–45x slower and ~10x larger than <code>PerfectHash</code> WASM.`,
+        code: emitJsMapSample(),
+      };
+    }
+
+    function renderCodeExplorerInner() {
+      const spec = buildVariantCodeSpec();
+      const { tierSpec, g } = spec;
+      const highlightedHtml = highlightCodeToHtml(spec.code, tierSpec.lang);
+
+      const tierButtonsHtml = CODE_TIER_SPECS.map(
+        (t) =>
+          `<button type="button" role="tab" class="ph-bench-code-tier-btn" data-phb-code-tier="${escapeHtml(
+            t.id
+          )}" aria-selected="${state.codeTierId === t.id}">${escapeHtml(
+            t.tabLabel
+          )}</button>`
+      ).join("");
+
+      const chmSubControlsHtml = tierSpec.isChm
+        ? `
+          <div class="ph-bench-code-subcontrols">
+            <div class="ph-bench-code-subrow" role="group" aria-label="Inspect curated hash variant">
+              <span class="ph-bench-code-sublabel">Hash Variant:</span>
+              ${HASH_CATALOG.map(
+                (h) =>
+                  `<button type="button" class="ph-bench-code-subpill" data-phb-code-hash="${
+                    h.id
+                  }" aria-pressed="${state.codeHashId === h.id}">${escapeHtml(
+                    h.name
+                  )}</button>`
+              ).join("")}
+            </div>
+            <div class="ph-bench-code-subrow" role="group" aria-label="Inspect Chm01 graph layout">
+              <span class="ph-bench-code-sublabel">Graph Layout:</span>
+              ${Object.values(LAYOUT_CATALOG)
+                .map(
+                  (l) =>
+                    `<button type="button" class="ph-bench-code-subpill" data-phb-code-layout="${escapeHtml(
+                      l.id
+                    )}" aria-pressed="${state.codeLayoutId === l.id}">${escapeHtml(
+                      l.graphName
+                    )}</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+        `
+        : "";
+
+      const statusChipHtml = spec.isLive
+        ? `<span class="ph-bench-code-chip ph-bench-code-chip-live">Live Solved Constants${
+            tierSpec.isChm && g.solveAttempts
+              ? ` (${g.solveAttempts} ${g.solveAttempts === 1 ? "try" : "tries"})`
+              : ""
+          }</span>`
+        : `<span class="ph-bench-code-chip">Canonical Preview Constants</span>`;
+
+      return `
+        <div class="ph-bench-code-top">
+          <div class="ph-bench-code-heading-row">
+            <h3 class="ph-bench-code-title">Variant Kernel Code Explorer</h3>
+            <div class="ph-bench-code-status-row">
+              ${statusChipHtml}
+              <span class="ph-bench-code-chip">${escapeHtml(tierSpec.langBadge)}</span>
+            </div>
+          </div>
+          <div class="ph-bench-code-tier-tabs" role="tablist" aria-label="Execution tier code samples">
+            ${tierButtonsHtml}
+          </div>
+          ${chmSubControlsHtml}
+        </div>
+        <div class="ph-bench-code-toolbar">
+          <div class="ph-bench-code-desc">${spec.description}</div>
+          <div class="ph-bench-code-toolbar-right">
+            <button type="button" class="ph-bench-code-copy-btn" data-phb-copy-code>Copy Code</button>
+          </div>
+        </div>
+        <pre class="ph-bench-code-pre"><code class="language-${escapeHtml(
+          tierSpec.lang
+        )}">${highlightedHtml}</code></pre>
+      `;
+    }
+
+    function renderCodeExplorerSection() {
+      return `<div class="ph-bench-code-box" id="phb-code-explorer">${renderCodeExplorerInner()}</div>`;
+    }
+
+    function updateCodeExplorerDom() {
+      const box = host.querySelector("#phb-code-explorer");
+      if (!box) return;
+      box.innerHTML = renderCodeExplorerInner();
+      bindCodeExplorerListeners();
+    }
+
+    function bindCodeExplorerListeners() {
+      const box = host.querySelector("#phb-code-explorer");
+      if (!box) return;
+
+      box.querySelectorAll("[data-phb-code-tier]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.codeTierId = btn.getAttribute("data-phb-code-tier");
+          updateCodeExplorerDom();
+        });
+      });
+
+      box.querySelectorAll("[data-phb-code-hash]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.codeHashId = Number(btn.getAttribute("data-phb-code-hash")) || 5;
+          updateCodeExplorerDom();
+        });
+      });
+
+      box.querySelectorAll("[data-phb-code-layout]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.codeLayoutId =
+            btn.getAttribute("data-phb-code-layout") || "fastrange";
+          updateCodeExplorerDom();
+        });
+      });
+
+      const copyBtn = box.querySelector("[data-phb-copy-code]");
+      if (copyBtn) {
+        copyBtn.addEventListener("click", async () => {
+          const spec = buildVariantCodeSpec();
+          try {
+            if (!navigator.clipboard || !navigator.clipboard.writeText) {
+              throw new Error("Clipboard unavailable");
+            }
+            await navigator.clipboard.writeText(spec.code);
+            copyBtn.textContent = "Copied!";
+          } catch {
+            const ext =
+              spec.tierSpec.lang === "wat"
+                ? "wat"
+                : spec.tierSpec.lang === "js"
+                  ? "js"
+                  : "c";
+            downloadBlob(`perfecthash-${spec.tierSpec.id}.${ext}`, "text/plain", spec.code);
+            copyBtn.textContent = "Downloaded!";
+          }
+          setTimeout(() => {
+            if (copyBtn.isConnected) copyBtn.textContent = "Copy Code";
+          }, 1800);
+        });
+      }
+    }
+
+    function bindCodeJumpListeners() {
+      host.querySelectorAll("[data-phb-jump-code]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const rowId = btn.getAttribute("data-phb-jump-code") || "";
+          if (rowId.startsWith("sweep_")) {
+            const hashName = rowId.slice("sweep_".length);
+            const foundHash = HASH_CATALOG.find((h) => h.name === hashName);
+            if (foundHash) {
+              state.codeHashId = foundHash.id;
+            }
+            const repRow = state.report?.results?.find((r) => r.id === rowId);
+            if (repRow && repRow.sweepBaseTierId) {
+              state.codeTierId = repRow.sweepBaseTierId;
+            } else {
+              const curSpec = CODE_TIER_SPECS.find(
+                (t) => t.id === state.codeTierId
+              );
+              if (!curSpec || !curSpec.isChm) {
+                state.codeTierId = state.simdSupported
+                  ? "rawdog_wasm_simd128"
+                  : "rawdog_wasm_scalar";
+              }
+            }
+          } else if (CODE_TIER_SPECS.some((t) => t.id === rowId)) {
+            state.codeTierId = rowId;
+          }
+          updateCodeExplorerDom();
+          const box = host.querySelector("#phb-code-explorer");
+          if (box) {
+            box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        });
+      });
     }
 
     function render() {
@@ -1332,10 +2776,14 @@
           }
 
           ${renderResultsSection()}
+          ${renderCodeExplorerSection()}
         </div>
       `;
 
       // Bind interactive listeners
+      bindCodeExplorerListeners();
+      bindCodeJumpListeners();
+
       host.querySelectorAll("[data-phb-suite]").forEach((btn) => {
         btn.addEventListener("click", () => {
           if (state.running) return;
@@ -1354,8 +2802,17 @@
           }
           const ds = BUNDLED_DATASETS.find((d) => d.id === state.datasetId);
           if (ds) {
-            if (ds.defaultHashId) state.hashFunctionId = ds.defaultHashId;
-            if (ds.defaultLayout) state.layoutId = ds.defaultLayout;
+            if (ds.defaultHashId) {
+              state.hashFunctionId = ds.defaultHashId;
+              state.codeHashId = ds.defaultHashId;
+            }
+            if (ds.defaultLayout) {
+              state.layoutId = ds.defaultLayout;
+              state.codeLayoutId = ds.defaultLayout;
+            }
+            if (ds.pilotOnly) {
+              state.codeTierId = "compact_pilot_wasm";
+            }
           }
           syncUrlQuery();
           render();
@@ -1366,7 +2823,9 @@
       if (laySel) {
         laySel.addEventListener("change", () => {
           state.layoutId = laySel.value;
+          state.codeLayoutId = laySel.value;
           syncUrlQuery();
+          updateCodeExplorerDom();
         });
       }
 
@@ -1374,7 +2833,9 @@
       if (hashSel) {
         hashSel.addEventListener("change", () => {
           state.hashFunctionId = Number(hashSel.value);
+          state.codeHashId = state.hashFunctionId;
           syncUrlQuery();
+          updateCodeExplorerDom();
         });
       }
 
