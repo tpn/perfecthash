@@ -349,8 +349,17 @@ typedef struct _AVX512_OPS {
         )
     {
         if constexpr (Assigned16) {
+#if defined(_MSC_VER) && !defined(__clang__)
+            //
+            // Compare the low words as dwords so MSVC can reuse the
+            // masked first vertex when packing the pair for the store.
+            //
+            return _mm512_cmpeq_epi32_mask(Mask(First, 0xFFFFu),
+                                            Mask(Second, 0xFFFFu)) != 0;
+#else
             return _mm512_mask_cmpeq_epi16_mask(0x55555555u, First, Second)
                    != 0;
+#endif
         }
         return _mm512_cmpeq_epi32_mask(First, Second) != 0;
     }
