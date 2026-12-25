@@ -1527,8 +1527,10 @@ export class PerfectHashWasmEngine {
               q3NsPerKey: Number(tpStats.q3.toFixed(3)),
               iqrNsPerKey: Number(tpStats.iqr.toFixed(3)),
               minNsPerKey: Number(tpStats.min.toFixed(3)),
-              gkeysPerSec: Number((1 / tpStats.median).toFixed(4)),
-              mkeysPerSec: Number((1000 / tpStats.median).toFixed(1)),
+              gkeysPerSec: Number((1 / Math.max(tpStats.median, 1e-6)).toFixed(4)),
+              mkeysPerSec: Number((1000 / Math.max(tpStats.median, 1e-6)).toFixed(1)),
+              peakGkeysPerSec: Number((1 / Math.max(tpStats.min, 1e-6)).toFixed(4)),
+              peakMkeysPerSec: Number((1000 / Math.max(tpStats.min, 1e-6)).toFixed(1)),
               rawSamplesNs: tier.tpSamplesNs.map((v) => Number(v.toFixed(3))),
             }
           : null,
@@ -1539,7 +1541,8 @@ export class PerfectHashWasmEngine {
               q3NsPerLookup: Number(latStats.q3.toFixed(3)),
               iqrNsPerLookup: Number(latStats.iqr.toFixed(3)),
               minNsPerLookup: Number(latStats.min.toFixed(3)),
-              mopsPerSec: Number((1000 / latStats.median).toFixed(1)),
+              mopsPerSec: Number((1000 / Math.max(latStats.median, 1e-6)).toFixed(1)),
+              peakMopsPerSec: Number((1000 / Math.max(latStats.min, 1e-6)).toFixed(1)),
               rawSamplesNs: tier.latSamplesNs.map((v) => Number(v.toFixed(3))),
             }
           : null,
@@ -1792,20 +1795,28 @@ export function formatMarkdownSummary(report, deviceMeta = {}) {
     `- **Dataset**: \`${report.dataset.label}\` (${report.dataset.numberOfKeys.toLocaleString()} × ${report.dataset.keyBits}-bit keys)`,
     `- **Preset**: ${report.configuration.presetLabel} · SIMD128: \`${report.configuration.simd128Supported ? "yes" : "no"}\``,
     "",
-    "| Tier | Footprint | Throughput (ns/key) | Mkeys/s | Latency (ns) | vs JS Map |",
-    "| :--- | ---: | ---: | ---: | ---: | ---: |",
+    "| Tier | Footprint | Best (ns/key) | Median (ns/key) | Mkeys/s (Med / Peak) | Latency Med / Best (ns) | vs JS Map |",
+    "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
   ];
   for (const r of report.results) {
+    const tpBest = r.throughput ? `${r.throughput.minNsPerKey.toFixed(2)}` : "—";
     const tp = r.throughput ? `${r.throughput.medianNsPerKey.toFixed(2)}` : "—";
-    const mk = r.throughput ? `${r.throughput.mkeysPerSec.toFixed(1)}` : "—";
-    const lat = r.latency ? `${r.latency.medianNsPerLookup.toFixed(2)}` : "—";
+    const peakMk = r.throughput
+      ? (r.throughput.peakMkeysPerSec ?? 1000 / Math.max(r.throughput.minNsPerKey, 1e-6))
+      : 0;
+    const mk = r.throughput
+      ? `${r.throughput.mkeysPerSec.toFixed(1)} / ${peakMk.toFixed(1)}`
+      : "—";
+    const lat = r.latency
+      ? `${r.latency.medianNsPerLookup.toFixed(2)} / ${r.latency.minNsPerLookup.toFixed(2)}`
+      : "—";
     const spd =
       r.throughput && r.throughput.speedupVsJsMap
         ? `${r.throughput.speedupVsJsMap.toFixed(2)}x`
         : "—";
     const kb = (r.tableBytes / 1024).toFixed(1);
     lines.push(
-      `| **${r.shortLabel}** | ${kb} KiB (${r.bitsPerKey} bpk) | **${tp}** | ${mk} | ${lat} | ${spd} |`
+      `| **${r.shortLabel}** | ${kb} KiB (${r.bitsPerKey} bpk) | **${tpBest}** | **${tp}** | ${mk} | ${lat} | ${spd} |`
     );
   }
   return lines.join("\n") + "\n";

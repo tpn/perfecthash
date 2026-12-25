@@ -782,6 +782,14 @@
         .sort((a, b) => a.latency.medianNsPerLookup - b.latency.medianNsPerLookup);
       const bestTp = tpRows[0] || null;
       const bestLat = latRows[0] || null;
+      const peakTp =
+        [...tpRows].sort(
+          (a, b) => a.throughput.minNsPerKey - b.throughput.minNsPerKey
+        )[0] || null;
+      const peakLat =
+        [...latRows].sort(
+          (a, b) => a.latency.minNsPerLookup - b.latency.minNsPerLookup
+        )[0] || null;
       const pilotRow = rep.results.find((r) => r.family === "perfecthash_pilot");
       const rawdogRow = rep.results.find((r) => r.id.startsWith("rawdog_wasm_"));
       const maxDrift = Math.max(...rep.results.map((r) => Math.abs(r.driftPct || 0)));
@@ -794,7 +802,7 @@
       if (state.chartMetric === "latency" && bestLat) {
         metricRows = latRows;
         maxBarVal = Math.max(...metricRows.map((r) => r.latency.medianNsPerLookup));
-        chartTitle = "Dependent Pointer-Chasing Latency (ns/lookup — lower is faster)";
+        chartTitle = "Dependent Pointer-Chasing Latency (median & best ns/lookup — lower is faster)";
       } else if (state.chartMetric === "footprint") {
         metricRows = [...rep.results].sort((a, b) => a.bitsPerKey - b.bitsPerKey);
         maxBarVal = Math.max(...metricRows.map((r) => r.bitsPerKey));
@@ -804,7 +812,7 @@
         maxBarVal = Math.max(
           ...metricRows.map((r) => (r.throughput ? r.throughput.medianNsPerKey : 0))
         );
-        chartTitle = "Streaming Batch Lookup Throughput (ns/key — lower is faster)";
+        chartTitle = "Streaming Batch Lookup Throughput (median & best ns/key — lower is faster)";
       }
 
       const barsHtml = metricRows
@@ -815,7 +823,7 @@
           if (state.chartMetric === "latency" && row.latency) {
             val = row.latency.medianNsPerLookup;
             mainText = `${val.toFixed(2)} ns`;
-            subText = `${row.latency.mopsPerSec.toFixed(1)} Mops/s (IQR ${row.latency.iqrNsPerLookup.toFixed(2)} ns)`;
+            subText = `best ${row.latency.minNsPerLookup.toFixed(2)} ns · ${row.latency.mopsPerSec.toFixed(1)} Mops/s (IQR ${row.latency.iqrNsPerLookup.toFixed(2)} ns)`;
           } else if (state.chartMetric === "footprint") {
             val = row.bitsPerKey;
             mainText = `${val.toFixed(2)} bpk`;
@@ -823,10 +831,13 @@
           } else if (row.throughput) {
             val = row.throughput.medianNsPerKey;
             mainText = `${val.toFixed(2)} ns/key`;
+            const peakMk =
+              row.throughput.peakMkeysPerSec ??
+              1000 / Math.max(row.throughput.minNsPerKey, 1e-6);
             const vsMap = row.throughput.speedupVsJsMap
               ? ` · ${row.throughput.speedupVsJsMap.toFixed(1)}x vs JS Map`
               : "";
-            subText = `${row.throughput.mkeysPerSec.toFixed(0)} Mkeys/s${vsMap}`;
+            subText = `best ${row.throughput.minNsPerKey.toFixed(2)} ns · ${row.throughput.mkeysPerSec.toFixed(0)} Mkeys/s (peak ${peakMk.toFixed(0)})${vsMap}`;
           }
           const pct = Math.max(3, Math.min(100, (val / (maxBarVal || 1)) * 100));
           const fillClass =
@@ -858,12 +869,21 @@
 
       const tableRowsHtml = rep.results
         .map((r) => {
+          const tpBest = r.throughput ? r.throughput.minNsPerKey.toFixed(2) : "—";
           const tpMed = r.throughput ? r.throughput.medianNsPerKey.toFixed(2) : "—";
           const tpIqr = r.throughput
             ? `${r.throughput.q1NsPerKey.toFixed(2)}–${r.throughput.q3NsPerKey.toFixed(2)}`
             : "—";
-          const mk = r.throughput ? r.throughput.mkeysPerSec.toFixed(1) : "—";
-          const latMed = r.latency ? r.latency.medianNsPerLookup.toFixed(2) : "—";
+          const peakMk = r.throughput
+            ? (r.throughput.peakMkeysPerSec ??
+              1000 / Math.max(r.throughput.minNsPerKey, 1e-6))
+            : 0;
+          const mk = r.throughput
+            ? `${r.throughput.mkeysPerSec.toFixed(1)} / ${peakMk.toFixed(1)}`
+            : "—";
+          const latMedBest = r.latency
+            ? `${r.latency.medianNsPerLookup.toFixed(2)} / ${r.latency.minNsPerLookup.toFixed(2)}`
+            : "—";
           const vsMap =
             r.throughput && r.throughput.speedupVsJsMap
               ? `${r.throughput.speedupVsJsMap.toFixed(2)}x`
@@ -881,10 +901,11 @@
             <tr>
               <td><strong>${escapeHtml(r.shortLabel)}</strong></td>
               <td>${escapeHtml(footprintText)}</td>
+              <td><strong>${tpBest}</strong></td>
               <td><strong>${tpMed}</strong></td>
               <td>${tpIqr}</td>
               <td>${mk}</td>
-              <td>${latMed}</td>
+              <td>${latMedBest}</td>
               <td>${vsMap}</td>
               <td>${escapeHtml(buildNote)}</td>
               <td><code>0x${(r.checksum >>> 0).toString(16).padStart(8, "0")}</code></td>
@@ -920,7 +941,7 @@
         ${skippedBanner}
         <div class="ph-bench-kpis">
           <div class="ph-bench-kpi">
-            <div class="ph-bench-kpi-label">Fastest Lookup</div>
+            <div class="ph-bench-kpi-label">Fastest Lookup (Median · Best)</div>
             <div class="ph-bench-kpi-value">${
               bestTp
                 ? `${bestTp.throughput.medianNsPerKey.toFixed(2)} ns/key`
@@ -929,9 +950,25 @@
                   : "—"
             }</div>
             <div class="ph-bench-kpi-sub">${
-              bestTp
-                ? `${escapeHtml(bestTp.shortLabel)} · ${bestTp.throughput.mkeysPerSec.toFixed(0)} Mkeys/s`
-                : escapeHtml(bestLat?.shortLabel || "")
+              bestTp && peakTp
+                ? `${escapeHtml(bestTp.shortLabel)} · Best ${peakTp.throughput.minNsPerKey.toFixed(2)} ns/key (${
+                    peakTp.id !== bestTp.id
+                      ? `${escapeHtml(peakTp.shortLabel)}, `
+                      : ""
+                  }${(
+                    peakTp.throughput.peakMkeysPerSec ??
+                    1000 / Math.max(peakTp.throughput.minNsPerKey, 1e-6)
+                  ).toFixed(0)} Mkeys/s peak)`
+                : bestLat && peakLat
+                  ? `${escapeHtml(bestLat.shortLabel)} · Best ${peakLat.latency.minNsPerLookup.toFixed(2)} ns (${
+                      peakLat.id !== bestLat.id
+                        ? `${escapeHtml(peakLat.shortLabel)}, `
+                        : ""
+                    }${(
+                      peakLat.latency.peakMopsPerSec ??
+                      1000 / Math.max(peakLat.latency.minNsPerLookup, 1e-6)
+                    ).toFixed(1)} Mops/s peak)`
+                  : ""
             }</div>
           </div>
           <div class="ph-bench-kpi">
@@ -944,8 +981,10 @@
                   : "—"
             }</div>
             <div class="ph-bench-kpi-sub">${
-              bestLat
-                ? `Dependent latency: ${bestLat.latency.medianNsPerLookup.toFixed(2)} ns`
+              bestLat && peakLat
+                ? peakLat.id === bestLat.id
+                  ? `Latency (${escapeHtml(bestLat.shortLabel)}): ${bestLat.latency.medianNsPerLookup.toFixed(2)} ns med · ${bestLat.latency.minNsPerLookup.toFixed(2)} ns best`
+                  : `Latency: ${bestLat.latency.medianNsPerLookup.toFixed(2)} ns med (${escapeHtml(bestLat.shortLabel)}) · ${peakLat.latency.minNsPerLookup.toFixed(2)} ns best (${escapeHtml(peakLat.shortLabel)})`
                 : `${rep.configuration.samples} interleaved AB/BA passes`
             }</div>
           </div>
@@ -1017,10 +1056,11 @@
                 <tr>
                   <th>Tier / Engine</th>
                   <th>Table Footprint</th>
+                  <th>Best (ns/key)</th>
                   <th>Median (ns/key)</th>
                   <th>IQR (Q1–Q3)</th>
-                  <th>Mkeys/s</th>
-                  <th>Latency (ns)</th>
+                  <th>Mkeys/s (Med / Peak)</th>
+                  <th>Latency Med / Best (ns)</th>
                   <th>vs JS Map</th>
                   <th>Compile / Solve</th>
                   <th>Checksum</th>
@@ -1486,7 +1526,7 @@
           <li><strong>2. Calibrated Sample Windows (&ge;35–80 ms each):</strong> For security reasons, web browsers intentionally round high-resolution timers to roughly <code>0.1–1 ms</code> so websites cannot abuse microsecond timing attacks. We automatically scale how many lookups each engine performs per pass so every sample lasts tens of milliseconds, keeping timer-rounding noise below ~1–2%.</li>
           <li><strong>3. Interleaved <code>AB/BA</code> Pass Order:</strong> Phones and tablets have no cooling fans. Under heavy load they warm up within seconds and automatically lower their processor clock speed to stay cool (<em>thermal throttling</em>). If Engine A ran all its trials first and Engine B ran all its trials second, Engine B would look artificially slower just because the device got warmer. Instead, Pass 1 tests engines forward (<code>A &rarr; B &rarr; C&hellip;</code>), Pass 2 tests them in reverse (<code>&hellip;C &rarr; B &rarr; A</code>), and so on across 5–9 passes.</li>
         </ul>
-        <p><strong>Why we do this:</strong> Pairing forward (<code>AB</code>) and reverse (<code>BA</code>) passes gives every engine the same average chip temperature. The results table then reports the middle pass (<strong>median</strong>), the middle-half spread (<strong>IQR</strong>, showing run-to-run consistency), and <strong>drift</strong> (how much speed shifted between the first half and second half of the run if your device started throttling).</p>
+        <p><strong>Why we do this:</strong> Pairing forward (<code>AB</code>) and reverse (<code>BA</code>) passes gives every engine the same average chip temperature. Because every pass performs the exact same fixed lookup work, an engine cannot get lucky by doing less work; slower passes only happen when background browser tasks or heat slow the chip down. <strong>Best</strong> shows your device's unthrottled peak speed ceiling, while <strong>Median</strong>, <strong>IQR</strong> (middle-half spread), and <strong>Drift</strong> (first-half vs. second-half shift) show repeatable sustained speed.</p>
       `,
     },
   };
