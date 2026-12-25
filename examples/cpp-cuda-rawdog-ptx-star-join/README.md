@@ -1,4 +1,4 @@
-# Fuse a three-dimension star join with RawDog PTX
+# Three-dimension star join with RawDog PTX
 
 Given three foreign-key columns, count facts that match all three distinct
 dimensions and sum the three matched amounts. The first dimension also has
@@ -7,11 +7,11 @@ alone does not prove membership, so each probe compares the full key.
 
 [RawDog](rawdog.hpp) asks `PhOnlineJitGetCudaPtxEx` for three uniquely named
 device functions with baked 64-bit addresses. A single entry calls them in
-order. A miss or a failed category check skips the remaining probes. Each
-`ld.global.nc.v2.u32` gathers a category and amount. A thread accumulates its
-matches, a warp reduces with shuffles, then one lane combines eight warp
-totals and issues two 64-bit atomic adds per block. The kernel streams the
-fact columns once without writing per-fact intermediates.
+order. A miss or a failed category check skips the remaining probes.
+Each thread accumulates its matches. Shuffles reduce each warp's totals,
+then one lane combines eight warp totals and issues two 64-bit atomic adds
+per block. The kernel streams the fact columns once without writing
+per-fact intermediates.
 
 [NVRTC](nvrtc.hpp) compiles the equivalent CUDA C++17 kernel from three
 `PhOnlineJitGetCudaSourceEx` fragments. Both modules belong to one context
@@ -55,6 +55,31 @@ loads, it skips with exit 77 if CUDA reports no device, an insufficient
 driver or a stub driver, or if the selected GPU predates SM 8.0.
 The half-hit tests also exercise unloading and reloading each module.
 The filter tests exercise the profiler start and stop calls.
+To exercise the compact path at its threshold, run
+`"$bench" 4194304 4096 half 2 warm` with the solver switch set as above.
+
+## Small dimensions
+
+With 4,096 keys per dimension and at least 4,194,304 facts, RawDog uses
+a compact copy if every category and amount fits in 16 unsigned bits.
+The existing scatter launches also write a single 32 KiB allocation in
+slot order. The first dimension packs the category above the amount in a
+32-bit word. The other two store only 16-bit amounts. All three checks
+still use full keys. This reduces the payload data read by the PTX query
+from 96 to 32 KiB. The original arrays stay available to the other methods.
+Allocating the copy last preserves their allocation order. The copy lives
+through both module loads in a warm trial.
+
+The compact kernel launches one wave of 256-thread blocks using the
+driver's occupancy estimate. For staged kernels on compute capability
+12.0 only, it requests a 25% shared memory carveout before querying
+occupancy to leave more room for L1. The driver chooses the actual split.
+
+The threshold is a conservative choice for this workload. Below it, or
+when a field is too wide, RawDog uses the original `ld.global.nc.v2.u32`
+loads and eight blocks per SM. Both small-table grids are capped at the
+number of blocks needed to cover the facts once. The 2,097,152-key path,
+NVRTC and the pipeline keep their original payloads and launch policies.
 
 ## Experiments
 
@@ -89,16 +114,18 @@ done
 
 `dim_build_ms` measures all three builds through synchronization. PerfectHash
 uses the online CUDA pilot solver, exports the packed indexes to the host,
-uploads them and scatters keys and payloads into slot order. The pipeline
-also pays `scratch_ms` once for its intermediate buffer. Input generation,
-common uploads, context creation, verification and teardown are excluded.
+uploads them and scatters keys and payloads into slot order. When enabled,
+the compact allocation and extra stores are included in this shared time
+for all PerfectHash rows. The pipeline also pays `scratch_ms` once for
+its intermediate buffer. Input generation, common uploads, context
+creation, verification and teardown are excluded.
 
 `emit_ms` covers PTX stitching or C++ generation and NVRTC compilation.
 `query_codegen_ms` includes that work plus driver module load and function
-resolution. RawDog runs before NVRTC and can pay one-time driver
-initialization costs that the next module avoids. `first_exec_ms` times
-the first result clear, launch sequence
-and synchronization on the host. Their sum with setup
+resolution, including any carveout and occupancy calls. RawDog runs before
+NVRTC and can pay one-time driver initialization costs that the next module
+avoids. `first_exec_ms` times the first result clear, launch sequence and
+synchronization on the host. Their sum with setup
 (`dim_build_ms + scratch_ms + query_codegen_ms + first_exec_ms`) is the
 single-query `ad_hoc_total_ms`. Shared setup is charged once per alternative.
 
@@ -107,7 +134,10 @@ query, excluding the result clear. `k_vs_view` projects the first positive
 integer K for which setup plus K kernel intervals beats the device-view
 pipeline and stays ahead. Setup includes code generation. Zero means no
 sustained win. This estimate excludes launch warmup and synchronization
-overhead. Repeat with representative data before choosing a plan.
+overhead. The kernel comparison includes differences in payload layout and
+launch geometry as well as fusion. For a single query compare
+`ad_hoc_total_ms`, since compilation can dominate. Repeat with
+representative data before choosing a plan.
 
 ## Measure DRAM traffic
 

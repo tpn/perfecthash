@@ -97,15 +97,41 @@ struct Dimension {
 
 #include "pipeline.cuh"
 
+// Only the first dimension needs a category. Keep the three arrays
+// together and reuse their addresses across module reloads.
+constexpr unsigned small_size = 4096;
+
+struct CompactPayload {
+    unsigned first[small_size];
+    unsigned short amount[2][small_size];
+};
+
+static_assert(sizeof(CompactPayload) == 32 * 1024);
+
+bool use_compact(unsigned size, unsigned count, bool fits)
+{
+    return size == small_size && count >= (1u << 22) && fits;
+}
+
 // Permute both columns once. Checked probes retain the original key.
+template<bool Project>
 __global__ void scatter(Dimension d, const unsigned* keys, const uint2* payload,
-                        unsigned* ordered, uint2* values)
+                        unsigned* ordered, uint2* values,
+                        CompactPayload* compact, unsigned dim)
 {
     unsigned row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row < d.view.Index.Count) {
         unsigned slot = d.view.lookup(keys[row]);
         ordered[slot] = keys[row];
-        values[slot] = payload[row];
+        const uint2 value = payload[row];
+        values[slot] = value;
+        if constexpr (Project) {
+            if (dim == 0) {
+                compact->first[slot] = (value.x << 16) | value.y;
+            } else {
+                compact->amount[dim - 1][slot] = static_cast<unsigned short>(value.y);
+            }
+        }
     }
 }
 
@@ -116,8 +142,7 @@ struct Table {
     Buffer<uint2> values;
     Dimension dim{};
 
-    void build(PH_ONLINE_JIT_CONTEXT* context, unsigned size, const unsigned* host,
-               const unsigned* keys, const uint2* payload)
+    void build(PH_ONLINE_JIT_CONTEXT* context, unsigned size, const unsigned* host)
     {
         ph(PhOnlineJitCreateTable32Ex(context, PhOnlineJitHashMultiplyShiftR,
             host, size, PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
@@ -140,8 +165,19 @@ struct Table {
             throw std::runtime_error("invalid CompactPilot descriptor");
         }
         dim.payload = values.data;
-        scatter<<<(size + threads - 1) / threads, threads>>>(
-            dim, keys, payload, ordered.data, values.data);
+    }
+
+    void order(const unsigned* keys, const uint2* payload,
+               CompactPayload* compact, unsigned id)
+    {
+        const unsigned grid = (dim.view.Index.Count + threads - 1) / threads;
+        if (compact) {
+            scatter<true><<<grid, threads>>>(dim, keys, payload, ordered.data,
+                                             values.data, compact, id);
+        } else {
+            scatter<false><<<grid, threads>>>(dim, keys, payload, ordered.data,
+                                              values.data, nullptr, id);
+        }
         check(cudaGetLastError());
     }
 
@@ -154,12 +190,16 @@ struct Table {
 struct Module {
     CUmodule module{};
     CUfunction kernel{};
+    unsigned grid = blocks;
     double emit_ms = 0, codegen_ms = 0;
 
-    void compile(const Table* tables, bool stage, bool raw)
+    void compile(const Table* tables, bool stage, bool raw,
+                 const cudaDeviceProp& props, unsigned count,
+                 const CompactPayload* compact)
     {
         const auto start = Clock::now();
-        auto ptx = raw ? rawdog_ptx(tables, stage) : nvrtc_ptx(tables, stage);
+        auto ptx = raw ? rawdog_ptx(tables, stage, compact)
+                       : nvrtc_ptx(tables, stage);
         emit_ms = elapsed(start);
         char log[4096]{};
         CUjit_option options[] = {CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES};
@@ -170,6 +210,24 @@ struct Module {
             driver(status);
         }
         driver(cuModuleGetFunction(&kernel, module, raw ? "RawDogStar" : "NvrtcStar"));
+        if (raw && compact) {
+            // The shared partition competes with the payloads for L1.
+            // Apply the preference before sizing one resident wave.
+            if (stage && props.major == 12 && props.minor == 0) {
+                driver(cuFuncSetAttribute(kernel,
+                    CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT, 25));
+            }
+            int active = 0;
+            driver(cuOccupancyMaxActiveBlocksPerMultiprocessor(
+                &active, kernel, threads, 0));
+            if (!active) {
+                throw std::runtime_error("no resident block for star join");
+            }
+            grid = active * props.multiProcessorCount;
+        }
+        if (raw && tables[0].dim.view.Index.Count == small_size) {
+            grid = std::min(grid, (count + threads - 1) / threads);
+        }
         codegen_ms = elapsed(start);
     }
 
@@ -177,7 +235,7 @@ struct Module {
     {
         void* args[] = {&q.keys[0], &q.keys[1], &q.keys[2],
                         &q.count, &q.threshold, &q.result};
-        driver(cuLaunchKernel(kernel, blocks, 1, 1, threads, 1, 1, 0, nullptr,
+        driver(cuLaunchKernel(kernel, grid, 1, 1, threads, 1, 1, 0, nullptr,
                               args, nullptr));
     }
 
@@ -205,6 +263,7 @@ struct Data {
     Buffer<unsigned long long> result{2};
     Query query{};
     Totals expected{};
+    bool fits = true;
 
     Data(unsigned n, unsigned size, const std::string& mode)
     {
@@ -219,6 +278,9 @@ struct Data {
             for (unsigned j = 0; j < size; ++j) {
                 host[d][j] = key(j, d);
                 data[j] = payload(j, d);
+                if (size == small_size && (data[j].x | data[j].y) > USHRT_MAX) {
+                    fits = false;
+                }
             }
             build[d].upload(host[d].data(), size);
             values[d].upload(data.data(), size);
@@ -305,7 +367,7 @@ int main(int argc, char** argv) try
         return 77;
     }
     blocks = 8 * props.multiProcessorCount;
-    const bool stage = size == 4096;
+    const bool stage = size == small_size;
     Data input(n, size, mode);
     const Query q = input.query;
     auto start = Clock::now();
@@ -319,10 +381,22 @@ int main(int argc, char** argv) try
     Table tables[3];
     Dimension dims[3];
     start = Clock::now();
+    const bool project = use_compact(size, q.count, input.fits);
     for (unsigned i = 0; i < 3; ++i) {
-        tables[i].build(ctx, size, input.host[i].data(),
-                        input.build[i].data, input.values[i].data);
+        tables[i].build(ctx, size, input.host[i].data());
         dims[i] = tables[i].dim;
+        if (!project) {
+            tables[i].order(input.build[i].data, input.values[i].data, nullptr, i);
+        }
+    }
+    // Allocate last so the extra storage does not shift the other
+    // methods' hot arrays to different cache locations.
+    Buffer<CompactPayload> compact(project ? 1 : 0);
+    if (project) {
+        for (unsigned i = 0; i < 3; ++i) {
+            tables[i].order(input.build[i].data, input.values[i].data,
+                            compact.data, i);
+        }
     }
     check(cudaDeviceSynchronize());
     const double build_ms = elapsed(start);
@@ -385,10 +459,10 @@ int main(int argc, char** argv) try
     for (bool raw : {true, false}) {
         if (option == "warm") {
             Module prime;
-            prime.compile(tables, stage, raw);
+            prime.compile(tables, stage, raw, props, q.count, compact.data);
         }
         Module compiled;
-        compiled.compile(tables, stage, raw);
+        compiled.compile(tables, stage, raw, props, q.count, compact.data);
         measure(raw ? "ptx" : "nvrtc", build_ms, 0, compiled.emit_ms,
                 compiled.codegen_ms, [&] { compiled.run(q); });
     }

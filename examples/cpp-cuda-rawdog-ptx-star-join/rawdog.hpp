@@ -39,7 +39,8 @@ void stage_index(std::string& code, const std::string& name)
     replace("ld.global.nc.u32 %slot,", "ld.shared.u32 %slot,");
 }
 
-std::string rawdog_ptx(const Table* tables, bool stage)
+std::string rawdog_ptx(const Table* tables, bool stage,
+                       const CompactPayload* compact)
 {
     static_assert(threads == 256);
     std::ostringstream module, copy, probes;
@@ -84,10 +85,22 @@ std::string rawdog_ptx(const Table* tables, bool stage)
                << "st.param.b32 [arg], key;\n"
                << "call (slot), " << name << "_lookup, (arg);\n"
                << "ld.param.b32 j, [slot];\n"
-               << "setp.eq.u32 p, j, 0xffffffff;\n@p bra Next;\n"
-               << "mov.u64 src, " << uintptr_t(d.payload) << ";\n"
-               << "mad.wide.u32 addr, j, 8, src;\n"
-               << "ld.global.nc.v2.u32 {category, amount}, [addr];\n";
+               << "setp.eq.u32 p, j, 0xffffffff;\n@p bra Next;\n";
+        if (!compact) {
+            probes << "mov.u64 src, " << uintptr_t(d.payload) << ";\n"
+                   << "mad.wide.u32 addr, j, 8, src;\n"
+                   << "ld.global.nc.v2.u32 {category, amount}, [addr];\n";
+        } else if (i == 0) {
+            probes << "mov.u64 src, " << uintptr_t(compact->first) << ";\n"
+                   << "mad.wide.u32 addr, j, 4, src;\n"
+                   << "ld.global.nc.u32 amount, [addr];\n"
+                   << "shr.u32 category, amount, 16;\n"
+                   << "and.b32 amount, amount, 65535;\n";
+        } else {
+            probes << "mov.u64 src, " << uintptr_t(compact->amount[i - 1]) << ";\n"
+                   << "mad.wide.u32 addr, j, 2, src;\n"
+                   << "ld.global.nc.u16 amount, [addr];\n";
+        }
         if (i == 0) {
             probes << "setp.ge.u32 p, category, threshold;\n@p bra Next;\n";
         }
