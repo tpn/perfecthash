@@ -485,9 +485,9 @@ Routine Description:
 }
 
 //
-// Slots minimize line count, maximize concentration, then minimize page
-// count, used lines and misses. Positive window means sort in the same
-// order as their unsigned bit patterns. Page and miss ties need the
+// Slots minimize line count, maximize concentration or assigned-array
+// score, then minimize page count, used lines and misses. Positive window
+// means sort like their unsigned bit patterns. Page and miss ties need the
 // locked line comparison because that secondary value can move either way.
 //
 

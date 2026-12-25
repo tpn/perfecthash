@@ -435,7 +435,9 @@ Table Create Flags:
         HighestScore and LowestWindowedEndpointPages. The primary must
         be LowestWindowedEndpointCacheLines and the shortlist count
         must be 3. Scoring the assigned values requires assignment for
-        every solution and can increase creation time.
+        every solution and can increase creation time. With Auto and
+        no subset, omit the primary for mixed probes. Explicitly naming
+        the windowed primary selects sorted probes.
 
     --UseKeyDeltaPreFilter
 

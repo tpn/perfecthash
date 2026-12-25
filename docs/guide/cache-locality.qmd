@@ -49,12 +49,16 @@ Use `--TuneBestGraphWithScore` to time the distinct winners of
 `LowestWindowedEndpointPages`. This enables `--TuneBestGraph` and
 `--FindBestGraph`. Keep the default primary and three slots.
 The ordinary tuner still uses endpoint read concentration.
+With `Auto` and no subset, omitting the primary mixes sorted and random
+probes. Explicitly naming the windowed primary selects sorted probes.
 
 `HighestScore` rewards packing nonzero assigned values into fewer cache
-lines. The solver must assign every successful graph to score it, even
-when its endpoints lose on both window metrics. Allow for that extra
-creation cost when choosing a search budget. For example, to tune for
-random lookups with two workers, run
+lines at the solver's assignment width. If FastRange narrows a 32-bit
+solution to 16 bits, the score still uses 32-bit entries and the lookup
+trials use the 16-bit table. The solver must assign every successful
+graph to score it, even when its endpoints lose on both window metrics.
+Allow for that extra creation cost when choosing a search budget.
+To tune for random lookups with two workers, run
 
 ```bash
 PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \

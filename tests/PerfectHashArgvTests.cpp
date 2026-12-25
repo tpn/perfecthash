@@ -1666,6 +1666,7 @@ TEST_F(PerfectHashArgvTests, TuneBestGraphWithScore) {
       (retryDirectory_ / "out").string(), "Chm01", "MultiplyShiftRX", "And",
       "2", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
       "--KeySizeInBytes=8", "--TuneBestGraphOrder=Sorted",
+      "--BestCoverageType=LowestWindowedEndpointCacheLines",
       "--BestGraphShortlistCount=3", "--TuneBestGraphWithScore"}));
 }
 
@@ -1687,6 +1688,13 @@ TEST_F(PerfectHashArgvTests, RejectTuneBestGraphWithScoreOtherPrimary) {
       "1", "--NoFileIo", "--Quiet", "--DisableCsvOutputFile",
       "--KeySizeInBytes=8", "--BestCoverageType=HighestScore",
       "--TuneBestGraphWithScore"}));
+}
+
+TEST_F(PerfectHashArgvTests, RejectScoreTuningWithOriginalHashRoutines) {
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  Flags.TuneBestGraphWithScore = TRUE;
+  Flags.UseOriginalSeededHashRoutines = TRUE;
+  EXPECT_EQ(PH_E_INVALID_TABLE_CREATE_FLAGS, IsValidTableCreateFlags(&Flags));
 }
 
 TEST_F(PerfectHashArgvTests, RejectTuneBestGraphWithScoreFirstWins) {

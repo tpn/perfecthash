@@ -197,13 +197,17 @@ Solve(
     Params[Count].Id = TableCreateParameterRngId;
     Params[Count++].AsRngId = PerfectHashRngPhilox43210Id;
     //
-    // The first stream solves on draw one. The second gives at least
-    // two distinct leaders with the default rules over 64 draws.
+    // Use a known solution for the single draw. Seed 3 separates the
+    // score and line winners in both FastRange widths over 64 draws.
     //
 
     Params[Count].Id = TableCreateParameterRngSeedId;
-    Params[Count++].AsULongLong = Test->Attempts == 1 ?
-                                  0x2021050819811025ULL : 1;
+    if (Test->Attempts == 1) {
+        Params[Count++].AsULongLong = 0x2021050819811025ULL;
+    } else {
+        Params[Count++].AsULongLong = Test->WithScore && Test->FastRange ?
+                                      3 : 1;
+    }
     Params[Count].Id = TableCreateParameterMinNumberOfKeysForFindBestGraphId;
     Params[Count++].AsULong = 1;
     Params[Count].Id = TableCreateParameterFixedAttemptsId;
@@ -376,6 +380,7 @@ CheckCase(
     ULONG PrimarySeeds[MAX_NUMBER_OF_SEEDS] = { 0 };
     ULONGLONG PrimaryAttempt = 0;
     ULONGLONG BestScore = 0;
+    TABLE_INFO_ON_DISK ScoreInfo = { 0 };
     SIZE_T Bytes;
     PTABLE_INFO_ON_DISK Info;
     PPERFECT_HASH_TABLE Table = NULL;
@@ -568,7 +573,7 @@ CheckCase(
         !FIELD(EndpointReadConcentration) ||
         Unique != Context->TuneFinalistCount ||
         (Test->Attempts == 1 && Unique != 1) ||
-        (!Test->WithScore && Test->Workers == 1 &&
+        ((Test->WithScore || Test->Workers == 1) &&
          Test->Attempts > 1 && Unique < 2) ||
         (Unique == 1) != (Context->TuneElapsedMicroseconds == 0) ||
         !(Context->TuneSpeedup >= 1.0) ||
@@ -578,6 +583,31 @@ CheckCase(
         goto End;
     }
 #undef FIELD
+
+    //
+    // Workers can publish tied scores in different orders. Replay the
+    // actual score finalist before the next solve clears the shortlist.
+    //
+
+    if (Test->WithScore && Test->Workers > 1) {
+        ULONGLONG ReplayScore;
+
+        BestScore = (ULONGLONG)Context->ShortlistThresholds[1];
+        ScoreInfo.NumberOfSeeds = Info->NumberOfSeeds;
+        memcpy(&ScoreInfo.FirstSeed, Context->Shortlist[1].Seeds, Bytes);
+        Result = Solve(Context, Keys, Test, BestCoverageTypeHighestScoreId,
+                       FALSE, &ScoreInfo, &Other);
+        if (Result != S_OK) {
+            goto End;
+        }
+        ReplayScore = Other->State.CoverageUsesAssigned16 ?
+                      Other->Coverage16->Score : Other->Coverage->Score;
+        if (!BestScore || ReplayScore != BestScore) {
+            fprintf(stderr, "Incorrect parallel score finalist\n");
+            goto End;
+        }
+        RELEASE(Other);
+    }
 
     //
     // Reuse the same context without tuning. A single seeded draw must
@@ -690,15 +720,18 @@ main(
     }
 
     //
-    // Force promotion of the score winner on a single worker, then check
-    // both widths and layouts with real timing and parallel workers.
+    // Force promotion of the score winner at both assignment widths,
+    // then check real timing with one and eight workers.
     //
 
     Test.Attempts = 64;
     Test.WithScore = TRUE;
     Challenge = 1;
-    if (!CheckCase(Context, Keys, Online, &Test)) {
-        goto End;
+    for (Index = 0; Index < 2; Index++) {
+        Test.Assigned16 = (Index != 0);
+        if (!CheckCase(Context, Keys, Online, &Test)) {
+            goto End;
+        }
     }
     Challenge = 0;
     for (Index = 0; Index < 8; Index++) {
@@ -709,8 +742,24 @@ main(
             goto End;
         }
     }
-    Test.WithScore = FALSE;
+
+    //
+    // Check the standalone HighestScore result when the 32-bit solver
+    // narrows the table to 16 bits and Auto follows a supplied subset.
+    //
+
     Test.Workers = 1;
+    Test.Primary = Predicates[0];
+    Test.FastRange = TRUE;
+    Test.Assigned16 = TRUE;
+    Test.Asymmetric = TRUE;
+    Test.Subset = TRUE;
+    if (!CheckCase(Context, Keys, Online, &Test)) {
+        goto End;
+    }
+    Test.Asymmetric = FALSE;
+    Test.Subset = FALSE;
+    Test.WithScore = FALSE;
     Test.Assigned16 = FALSE;
     Test.FastRange = FALSE;
     Test.Primary = BestCoverageTypeHighestScoreId;
