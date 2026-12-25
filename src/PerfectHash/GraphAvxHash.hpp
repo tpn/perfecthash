@@ -105,6 +105,14 @@ HashKeys(
                 // Replay from this vector before storing any of its lanes.
                 // The scalar loop commits exactly the collision-free prefix.
                 //
+#if defined(_MSC_VER) && !defined(__clang__)
+                //
+                // This complete vector contains the first collision.  Give
+                // replay its own bound so MSVC keeps the two loop exits
+                // distinct and avoids VZEROUPPER and spills on both edges.
+                //
+                NumberOfKeys = (ULONG)Edge + Ops::Lanes;
+#endif
                 break;
             }
         } else {
