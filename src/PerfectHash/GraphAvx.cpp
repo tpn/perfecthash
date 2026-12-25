@@ -108,6 +108,12 @@ typedef struct _AVX2_OPS {
         return _mm256_and_si256(Value, _mm256_set1_epi32((int)Bits));
     }
 
+    //
+    // GCC defines __tune_haswell__ for both Haswell and Broadwell.  On
+    // these cores a single XMM count is cheaper than per-lane shifts.
+    // Keep the latter on Zen 4, including both halves of a rotate.
+    //
+
     template<bool AfterXorMultiply = false>
     PH_INLINE_AVX2
     Vector
@@ -116,7 +122,11 @@ typedef struct _AVX2_OPS {
         _In_ ULONG Count
         )
     {
+#ifdef __tune_haswell__
+        return _mm256_srl_epi32(Value, _mm_cvtsi32_si128((int)Count));
+#else
         return _mm256_srlv_epi32(Value, _mm256_set1_epi32((int)Count));
+#endif
     }
 
     PH_INLINE_AVX2
@@ -136,10 +146,17 @@ typedef struct _AVX2_OPS {
         _In_ ULONG Count
         )
     {
+#ifdef __tune_haswell__
+        const auto Left = _mm_cvtsi32_si128((int)(32u - Count));
+
+        return _mm256_or_si256(Shift(Value, Count),
+                               _mm256_sll_epi32(Value, Left));
+#else
         const auto Left = _mm256_set1_epi32((int)(32u - Count));
 
         return _mm256_or_si256(Shift(Value, Count),
                                _mm256_sllv_epi32(Value, Left));
+#endif
     }
 
     PH_INLINE_AVX2
@@ -332,8 +349,17 @@ typedef struct _AVX512_OPS {
         )
     {
         if constexpr (Assigned16) {
+#if defined(_MSC_VER) && !defined(__clang__)
+            //
+            // Compare the low words as dwords so MSVC can reuse the
+            // masked first vertex when packing the pair for the store.
+            //
+            return _mm512_cmpeq_epi32_mask(Mask(First, 0xFFFFu),
+                                            Mask(Second, 0xFFFFu)) != 0;
+#else
             return _mm512_mask_cmpeq_epi16_mask(0x55555555u, First, Second)
                    != 0;
+#endif
         }
         return _mm512_cmpeq_epi32_mask(First, Second) != 0;
     }
