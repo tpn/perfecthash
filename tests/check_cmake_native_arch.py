@@ -85,15 +85,18 @@ perfecthash_apply_common_settings(probe)
 
 
 def check_sve2(build, cmake, root, cc, cxx, generator, *cmake_args):
-    """Reconfigure the real Arm probe when only the C++ target changes."""
+    """Check C++ target changes and an explicit pre-SVE CPU under -Werror."""
     probe = build / "src/PerfectHash/CMakeFiles/ph_sve2_bitperm_probe/build_Release"
-    for target in ("", "-march=armv8-a", ""):
+    for c, cpp in (
+        ("", ""), ("", "-march=armv8-a"), ("", ""),
+        ("-mcpu=cortex-a53 -Werror", ""),
+    ):
         subprocess.run(
             [
                 cmake, "-S", root, "-B", str(build), "-G", generator, *cmake_args,
                 f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}",
                 "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CONFIGURATION_TYPES=Debug",
-                "-DCMAKE_C_FLAGS=", f"-DCMAKE_CXX_FLAGS={target}",
+                f"-DCMAKE_C_FLAGS={c}", f"-DCMAKE_CXX_FLAGS={cpp}",
                 "-DCMAKE_C_FLAGS_DEBUG=-finvalid-inactive-debug-flag",
                 "-DCMAKE_DISABLE_FIND_PACKAGE_LLVM=TRUE",
                 "-DPERFECTHASH_ENABLE_INSTALL=OFF", "-DPERFECTHASH_BUILD_EXES=OFF",
@@ -105,8 +108,11 @@ def check_sve2(build, cmake, root, cc, cxx, generator, *cmake_args):
         )
         flags = next(line for line in (probe / "build.ninja").read_text().splitlines()
                      if line.lstrip().startswith("FLAGS = "))
-        if ("-march=native" in shlex.split(flags)) != (not target):
-            raise AssertionError(f"C++ target {target!r} produced probe {flags}")
+        options = shlex.split(flags)
+        if not set(shlex.split(c)) <= set(options):
+            raise AssertionError(f"Missing C flags {c!r} in probe {flags}")
+        if ("-march=native" in options) != (not c and not cpp):
+            raise AssertionError(f"C target {c!r}, C++ target {cpp!r} produced probe {flags}")
 
 
 def main():
