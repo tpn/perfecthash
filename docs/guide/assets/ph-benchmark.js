@@ -951,12 +951,20 @@
             }</div>
             <div class="ph-bench-kpi-sub">${
               bestTp && peakTp
-                ? `${escapeHtml(bestTp.shortLabel)} · Best ${peakTp.throughput.minNsPerKey.toFixed(2)} ns/key (${(
+                ? `${escapeHtml(bestTp.shortLabel)} · Best ${peakTp.throughput.minNsPerKey.toFixed(2)} ns/key (${
+                    peakTp.id !== bestTp.id
+                      ? `${escapeHtml(peakTp.shortLabel)}, `
+                      : ""
+                  }${(
                     peakTp.throughput.peakMkeysPerSec ??
                     1000 / Math.max(peakTp.throughput.minNsPerKey, 1e-6)
                   ).toFixed(0)} Mkeys/s peak)`
                 : bestLat && peakLat
-                  ? `${escapeHtml(bestLat.shortLabel)} · Best ${peakLat.latency.minNsPerLookup.toFixed(2)} ns (${(
+                  ? `${escapeHtml(bestLat.shortLabel)} · Best ${peakLat.latency.minNsPerLookup.toFixed(2)} ns (${
+                      peakLat.id !== bestLat.id
+                        ? `${escapeHtml(peakLat.shortLabel)}, `
+                        : ""
+                    }${(
                       peakLat.latency.peakMopsPerSec ??
                       1000 / Math.max(peakLat.latency.minNsPerLookup, 1e-6)
                     ).toFixed(1)} Mops/s peak)`
@@ -974,7 +982,9 @@
             }</div>
             <div class="ph-bench-kpi-sub">${
               bestLat && peakLat
-                ? `Latency: ${bestLat.latency.medianNsPerLookup.toFixed(2)} ns med · ${peakLat.latency.minNsPerLookup.toFixed(2)} ns best`
+                ? peakLat.id === bestLat.id
+                  ? `Latency (${escapeHtml(bestLat.shortLabel)}): ${bestLat.latency.medianNsPerLookup.toFixed(2)} ns med · ${bestLat.latency.minNsPerLookup.toFixed(2)} ns best`
+                  : `Latency: ${bestLat.latency.medianNsPerLookup.toFixed(2)} ns med (${escapeHtml(bestLat.shortLabel)}) · ${peakLat.latency.minNsPerLookup.toFixed(2)} ns best (${escapeHtml(peakLat.shortLabel)})`
                 : `${rep.configuration.samples} interleaved AB/BA passes`
             }</div>
           </div>
@@ -1516,7 +1526,7 @@
           <li><strong>2. Calibrated Sample Windows (&ge;35–80 ms each):</strong> For security reasons, web browsers intentionally round high-resolution timers to roughly <code>0.1–1 ms</code> so websites cannot abuse microsecond timing attacks. We automatically scale how many lookups each engine performs per pass so every sample lasts tens of milliseconds, keeping timer-rounding noise below ~1–2%.</li>
           <li><strong>3. Interleaved <code>AB/BA</code> Pass Order:</strong> Phones and tablets have no cooling fans. Under heavy load they warm up within seconds and automatically lower their processor clock speed to stay cool (<em>thermal throttling</em>). If Engine A ran all its trials first and Engine B ran all its trials second, Engine B would look artificially slower just because the device got warmer. Instead, Pass 1 tests engines forward (<code>A &rarr; B &rarr; C&hellip;</code>), Pass 2 tests them in reverse (<code>&hellip;C &rarr; B &rarr; A</code>), and so on across 5–9 passes.</li>
         </ul>
-        <p><strong>Why we do this:</strong> Pairing forward (<code>AB</code>) and reverse (<code>BA</code>) passes gives every engine the same average chip temperature. The results table then reports the middle pass (<strong>median</strong>), the middle-half spread (<strong>IQR</strong>, showing run-to-run consistency), and <strong>drift</strong> (how much speed shifted between the first half and second half of the run if your device started throttling).</p>
+        <p><strong>Why we do this:</strong> Pairing forward (<code>AB</code>) and reverse (<code>BA</code>) passes gives every engine the same average chip temperature. Because every pass performs the exact same fixed lookup work, an engine cannot get lucky by doing less work; slower passes only happen when background browser tasks or heat slow the chip down. <strong>Best</strong> shows your device's unthrottled peak speed ceiling, while <strong>Median</strong>, <strong>IQR</strong> (middle-half spread), and <strong>Drift</strong> (first-half vs. second-half shift) show repeatable sustained speed.</p>
       `,
     },
   };
