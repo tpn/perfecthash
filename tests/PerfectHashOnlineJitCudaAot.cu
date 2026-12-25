@@ -142,6 +142,8 @@ static_assert(UseVectorPilot64Index(7, 0, 6 * MiB, 6 * MiB + 1));
 static_assert(!UseVectorPilot64Index(8, 0, 2 * MiB, MiB));
 static_assert(!UseVectorPilot64Index(8, 6, 0, MiB));
 static_assert(!UseVectorPilot64Index(8, 6, -1, MiB));
+static_assert(!UseVectorPilot64Index(8, 6, 2 * MiB, MiB / 4 - 1));
+static_assert(UseVectorPilot64Index(8, 6, 2 * MiB, MiB / 4));
 static_assert(UseVectorPilot64Index(8, 6, MiB, MiB / 2));
 static_assert(!UseVectorPilot64Index(8, 6, MiB, MiB / 2 + 1));
 static_assert(UseVectorPilot64Index(8, 6, 2 * MiB, MiB));
@@ -196,7 +198,8 @@ VerifyBatches(
     auto ExpectVectorIndex = [&](size_t TableBytes) {
         if (Major == 8 && Minor == 6 && CacheBytes > 0 &&
             CacheBytes <= 2 * MiB) {
-            return TableBytes <= size_t(CacheBytes / 2);
+            return TableBytes >= MiB / 4 &&
+                   TableBytes <= size_t(CacheBytes / 2);
         }
         return Major >= 12 || (Major == 10 && Minor >= 7) ||
                (Major == 7 && TableBytes > size_t(CacheBytes));
@@ -375,17 +378,19 @@ VerifyBatches(
     Check(cudaDeviceGetAttribute(&Minor, cudaDevAttrComputeCapabilityMinor,
                                  Device), "get compute capability minor");
     //
-    // Prepare two equal parts at and just beyond half and full L2.
+    // Prepare two equal parts around 256 KiB, half L2 and full L2.
     // No table storage is needed until launch.
     //
     if (sizeof(Key) == 8 && Descriptor.NumParts > 1 && CacheBytes >= 4) {
+        const uint32_t MinPart = 128u << 10;
         const uint32_t Half = uint32_t(CacheBytes) / 2;
         auto Pilot = Descriptor;
         Pilot.NumParts = 2;
         Pilot.SlotsPerPart = 64;
         Pilot.Info.NumberOfKeys = 128;
         Pilot.RemapCount = 0;
-        for (uint32_t PartSize : {Half / 2, Half / 2 + 1, Half, Half + 1}) {
+        for (uint32_t PartSize : {MinPart - 1, MinPart, Half / 2,
+                                  Half / 2 + 1, Half, Half + 1}) {
             Ph::PLAN Plan{};
 
             Pilot.Info.HashMask = PartSize;

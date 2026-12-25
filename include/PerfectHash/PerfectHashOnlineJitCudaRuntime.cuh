@@ -898,7 +898,8 @@ ChooseGrid(
 //
 // Aligned, direct multi-part 64-bit pilot indexing. On SM 7 the vector
 // kernel can run more blocks per SM, which helps above L2. On small-L2
-// SM 8.6 devices vectors won up to half of L2 but lost near capacity.
+// SM 8.6 devices vectors lost on very small tables and near L2 capacity.
+// Later SM 10.x revisions and SM 12+ keep vectors across table sizes.
 //
 constexpr bool
 UseVectorPilot64Index(
@@ -913,6 +914,7 @@ UseVectorPilot64Index(
     }
     if (Major == 8 && Minor == 6) {
         return CacheBytes > 0 && CacheBytes <= (2 << 20) &&
+               TableBytes >= (256u << 10) &&
                TableBytes <= size_t(CacheBytes) / 2;
     }
     return (Major == 10 && Minor >= 7) || Major >= 12;
