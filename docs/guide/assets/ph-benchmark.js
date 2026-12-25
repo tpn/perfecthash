@@ -1509,6 +1509,7 @@
     function closePopover() {
       clearHideTimer();
       if (activeTrigger) {
+        activeTrigger.dataset.phPinned = "0";
         activeTrigger.setAttribute("aria-expanded", "false");
         activeTrigger.removeAttribute("aria-describedby");
         activeTrigger = null;
@@ -1586,6 +1587,7 @@
       popover.addEventListener("mouseenter", clearHideTimer);
       popover.addEventListener("mouseleave", () => {
         if (Date.now() - lastTouchTs < 600) return;
+        if (activeTrigger && activeTrigger.dataset.phPinned === "1") return;
         hideTimer = setTimeout(closePopover, 150);
       });
     }
@@ -1606,6 +1608,7 @@
 
       trigger.addEventListener("mouseleave", () => {
         if (Date.now() - lastTouchTs < 600) return;
+        if (trigger.dataset.phPinned === "1") return;
         clearHideTimer();
         hideTimer = setTimeout(closePopover, 160);
       });
@@ -1616,6 +1619,7 @@
       });
 
       trigger.addEventListener("blur", (ev) => {
+        if (trigger.dataset.phPinned === "1") return;
         if (popover && ev.relatedTarget && popover.contains(ev.relatedTarget)) {
           return;
         }
