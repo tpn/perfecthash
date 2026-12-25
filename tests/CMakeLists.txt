@@ -619,6 +619,12 @@ if(PERFECTHASH_HAS_CUDA)
             set_target_properties(perfecthash_nvcomp_stub PROPERTIES
                 OUTPUT_NAME nvcomp SOVERSION 5
                 LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/stub")
+            foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+                string(TOUPPER "${config}" config_upper)
+                set_target_properties(perfecthash_nvcomp_stub PROPERTIES
+                    LIBRARY_OUTPUT_DIRECTORY_${config_upper}
+                        "${CMAKE_CURRENT_BINARY_DIR}/stub/${config}")
+            endforeach()
             add_dependencies(perfecthash_cuda_decompression perfecthash_nvcomp_stub)
             add_test(NAME perfecthash.cuda.decompression.incompatible
                 COMMAND perfecthash_cuda_decompression incompatible
