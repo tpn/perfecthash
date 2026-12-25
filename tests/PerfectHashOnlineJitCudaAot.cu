@@ -169,6 +169,47 @@ VerifyBatches(
             Descriptor.NumParts > 1 && Bytes > size_t(CacheBytes);
         size_t Position;
 
+        auto Active = [&](int Width) {
+            int Common = INT_MAX;
+            for (const void *Kernel : {
+                     Plan.Kernel, Plan.MembershipKernel,
+                     Plan.VectorKernel, Plan.VectorMembershipKernel}) {
+                cudaFuncAttributes Attributes;
+                int Resident;
+                if (!Kernel) {
+                    continue;
+                }
+                Check(cudaFuncGetAttributes(&Attributes, Kernel),
+                      "batch attributes");
+                if (Width > Attributes.maxThreadsPerBlock) {
+                    return 0;
+                }
+                Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+                          &Resident, Kernel, Width, Plan.SharedBytes),
+                      "batch occupancy");
+                Common = (std::min)(Common, Resident);
+            }
+            return Common;
+        };
+
+        //
+        // Check wide requests against the same kernels prepared at the
+        // default width. Only an independently verified resource limit
+        // can prevent a launch from exercising the buffers below.
+        //
+        if (Threads > 256) {
+            Check(Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming, 256),
+                  "prepare reference width");
+            if (!Active(Threads)) {
+                if (Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming,
+                                Threads) != cudaErrorInvalidConfiguration ||
+                    Plan.Threads != 256) {
+                    std::fprintf(stderr, "[%s] bad width rejection\n", Label);
+                    std::exit(1);
+                }
+                return;
+            }
+        }
         Check(Threads ? Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming,
                                     Threads) :
                         Ph::Prepare(Plan, Descriptor, Count, Smem, Streaming),
@@ -205,28 +246,6 @@ VerifyBatches(
                 std::exit(1);
             }
             if (Count >= 339968) {
-                auto Active = [&](int Width) {
-                    int Common = INT_MAX;
-                    for (const void *Kernel : {
-                             Plan.Kernel, Plan.MembershipKernel,
-                             Plan.VectorKernel, Plan.VectorMembershipKernel}) {
-                        cudaFuncAttributes Attributes;
-                        int Resident;
-                        if (!Kernel) {
-                            continue;
-                        }
-                        Check(cudaFuncGetAttributes(&Attributes, Kernel),
-                              "batch attributes");
-                        if (Width > Attributes.maxThreadsPerBlock) {
-                            return 0;
-                        }
-                        Check(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-                                  &Resident, Kernel, Width, Plan.SharedBytes),
-                              "batch occupancy");
-                        Common = (std::min)(Common, Resident);
-                    }
-                    return Common;
-                };
                 const int Resident = Active(Plan.Threads);
                 const size_t Limit = size_t(Sms) * Resident;
                 const size_t Copies = Count * sizeof(Key) / Plan.SharedBytes;
@@ -254,6 +273,26 @@ VerifyBatches(
                                  Label, Plan.Blocks, Plan.Threads);
                     std::exit(1);
                 }
+            }
+        }
+        //
+        // Force the aligned launch to use the vector entry point.
+        // Shifted slices must require the missing striped entry point.
+        //
+        if (Threads == 256 && Count == 4099 &&
+            (Membership ? Plan.VectorMembershipKernel : Plan.VectorKernel)) {
+            auto VectorOnly = Plan;
+            VectorOnly.Kernel = VectorOnly.MembershipKernel = nullptr;
+            if (KeyOffset || OutOffset) {
+                if (Ph::Launch(VectorOnly, Data, Keys + KeyOffset,
+                               Indexes + Start, Membership ? Ordered : nullptr)
+                    != cudaErrorInvalidValue) {
+                    std::fprintf(stderr, "[%s] vectorized shifted slice\n",
+                                 Label);
+                    std::exit(1);
+                }
+            } else {
+                Plan = VectorOnly;
             }
         }
         Check(cudaMemset(Indexes, 0xA5, Size), "clear batch");
