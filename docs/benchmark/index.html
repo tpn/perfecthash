@@ -368,7 +368,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 
 <div class="column-page">
-<p>Measure real <code>PerfectHash</code> lookup throughput (<code>ns/key</code>) and serial pointer-chasing latency (<code>ns/lookup</code>) on your own hardware—including <strong>iPhone and iPad Safari (WebKit)</strong>, <strong>Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)</strong>, and desktop browsers—inside a dedicated Web Worker. Every run verifies <strong>100% bijective oracle parity</strong> before executing thermally calibrated interleaved <strong>AB/BA passes</strong> across up to eight execution tiers.</p>
+<p>Measure real <code>PerfectHash</code> lookup throughput (<code>ns/key</code>) and serial pointer-chasing latency (<code>ns/lookup</code>) on your own hardware—including <strong>iPhone and iPad Safari (WebKit)</strong>, <strong>Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)</strong>, and desktop browsers—inside a dedicated Web Worker. Every run verifies <span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="oracle-parity" aria-expanded="false">100% bijective oracle parity</span> before executing <span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="abba-passes" aria-expanded="false">thermally calibrated interleaved AB/BA passes</span> across up to eight execution tiers.</p>
 <div data-ph-benchmark=""></div>
 <div class="ph-bench-fallback">
   <p><strong>JavaScript &amp; WebAssembly are required to run live on-device benchmarks.</strong> You can also pack and inspect portable <code>.phwasm</code> table bundles from the terminal with <code>ph wasm pack</code> and <code>ph wasm inspect</code>:</p>

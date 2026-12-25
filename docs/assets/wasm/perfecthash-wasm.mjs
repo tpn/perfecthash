@@ -163,6 +163,17 @@ export const BUNDLED_DATASETS = Object.freeze([
       3: [0x36b166e3, 0x059700b5, 0x1c080110, 0, 0],
       4: [0xed1baa28, 0x5570f5a6, 0x0e050810, 0x76ea4ff2, 0xba628c02],
     },
+    pinnedSeedsByLayout: {
+      0: {
+        1: [0x41ad0edf, 0x5f8d672d, 0x00000d09, 0, 0],
+        2: [0xc2e3c0b7, 0xe8d9cdf9, 0x00001b10, 0, 0],
+        3: [0x36b166e3, 0x059700b5, 0x1c080110, 0, 0],
+        4: [0xed1baa28, 0x5570f5a6, 0x0e050810, 0x76ea4ff2, 0xba628c02],
+      },
+      1: {
+        4: [0x9f846f67, 0x4332f68d, 0x00110c11, 0x176bc371, 0xe9e381cb],
+      },
+    },
   },
   {
     id: "mshtml-37209",
@@ -174,6 +185,15 @@ export const BUNDLED_DATASETS = Object.freeze([
     defaultHashId: 6,
     defaultLayout: "fastrange",
     pinnedClassicSeeds: {},
+    pinnedSeedsByLayout: {
+      3: {
+        2: [0x6ac3151d, 0xa9a5597d, 0x00150b0e, 0, 0],
+      },
+      11: {
+        1: [0x1c45eecf, 0x197aec65, 0x000c0215, 0, 0],
+        2: [0xc5b8b6f1, 0x250df5fb, 0x00080f0a, 0, 0],
+      },
+    },
   },
   {
     id: "synth-4k-u32",
@@ -884,6 +904,14 @@ export class PerfectHashWasmEngine {
       const tSolve0 = performance.now();
       let st;
       const aotMatch = this.findMatchingAotEntry(fixtureSlug, hashId, layoutInfo.flags);
+      const layoutPinnedSeeds =
+        (config.pinnedSeedsByLayout &&
+          config.pinnedSeedsByLayout[layoutInfo.flags] &&
+          config.pinnedSeedsByLayout[layoutInfo.flags][hashId]) ||
+        (layoutInfo.flags === 0 &&
+          config.pinnedClassicSeeds &&
+          config.pinnedClassicSeeds[hashId]) ||
+        null;
       if (aotMatch && Array.isArray(aotMatch.seeds)) {
         // Use exact AOT seeds so AOT C->WASM, RawDog-WASM JIT, and Generic WASM
         // evaluate the EXACT same solved vertex table and produce identical checksums!
@@ -901,18 +929,14 @@ export class PerfectHashWasmEngine {
           (s[4] || 0) >>> 0,
           outDescPtr
         );
-      } else if (
-        layoutInfo.flags === 0 &&
-        config.pinnedClassicSeeds &&
-        config.pinnedClassicSeeds[hashId]
-      ) {
-        const s = config.pinnedClassicSeeds[hashId];
+      } else if (Array.isArray(layoutPinnedSeeds)) {
+        const s = layoutPinnedSeeds;
         st = this.E.PhWasmBuildChm01FromSeeds(
           keysPtr,
           numberOfKeys,
           keyBytes,
           hashId,
-          0,
+          layoutInfo.flags,
           s[0] >>> 0,
           s[1] >>> 0,
           s[2] >>> 0,
@@ -1579,6 +1603,7 @@ export class PerfectHashWasmEngine {
       configuration: {
         presetId: preset.id,
         presetLabel: preset.label,
+        maxSolveAttempts: maxAttempts,
         hashFunctionId: chmDesc
           ? chmDesc.hashFunctionId
           : !wantChm && pilotDesc
