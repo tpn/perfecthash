@@ -4337,7 +4337,12 @@ PhChm01ComputeVerticesFastInline(
     }
 
     *OutV1 = U1;
-    *OutV2 = UsingBipartite ? (Bank1Elements + U2) : U2;
+    //
+    // Keep the bank offset independent of the key so it can be hoisted
+    // out of the batch loop.
+    //
+
+    *OutV2 = (UsingBipartite ? Bank1Elements : 0u) + U2;
 }
 
 FORCEINLINE
@@ -4347,11 +4352,11 @@ PhChm01Index32BatchPrefetchLoop(
     _In_reads_(NumberOfKeys) const uint32_t *Keys,
     _In_ size_t NumberOfKeys,
     _Out_writes_(NumberOfKeys) uint32_t *Indexes,
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashId,
     _In_ BOOLEAN SecondOnly
     )
 {
     PTABLE_INFO_ON_DISK TableInfo = InnerTable->TableInfoOnDisk;
-    PERFECT_HASH_HASH_FUNCTION_ID HashId;
     BOOLEAN UsingFastRange;
     BOOLEAN UsingBipartite;
     BOOLEAN Is16;
@@ -4371,7 +4376,6 @@ PhChm01Index32BatchPrefetchLoop(
     size_t MainLimit;
     size_t Index;
 
-    HashId = InnerTable->HashFunctionId;
     UsingFastRange = SecondOnly || InnerTable->State.UsingFastRange;
     UsingBipartite = (InnerTable->State.UsingBipartite != FALSE);
     Seed1 = TableInfo->Seed1;
@@ -4585,6 +4589,37 @@ PhChm01Index32BatchPrefetchLoop(
     return S_OK;
 }
 
+FORCEINLINE
+HRESULT
+PhChm01PrefetchForHash(
+    _In_ PPERFECT_HASH_TABLE InnerTable,
+    _In_reads_(NumberOfKeys) const uint32_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _Out_writes_(NumberOfKeys) uint32_t *Indexes,
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashId
+    )
+{
+    //
+    // Select the schedule once per batch. The Bank 2 only loop always
+    // uses FastRange, so neither decision needs a per-key branch.
+    //
+
+    if (PhChm01PrefetchSecondOnly(InnerTable)) {
+        return PhChm01Index32BatchPrefetchLoop(InnerTable,
+                                               Keys,
+                                               NumberOfKeys,
+                                               Indexes,
+                                               HashId,
+                                               TRUE);
+    }
+    return PhChm01Index32BatchPrefetchLoop(InnerTable,
+                                           Keys,
+                                           NumberOfKeys,
+                                           Indexes,
+                                           HashId,
+                                           FALSE);
+}
+
 static
 HRESULT
 PhChm01Index32BatchPrefetchInternal(
@@ -4607,22 +4642,25 @@ PhChm01Index32BatchPrefetchInternal(
     }
 
     //
-    // Select the schedule once per batch. The Bank 2 only loop always
-    // uses FastRange, so neither decision needs a per-key branch.
+    // Select the hash once per batch. Passing a constant through the
+    // inlined loops keeps the hash switch out of the per-key path.
     //
 
-    if (PhChm01PrefetchSecondOnly(InnerTable)) {
-        return PhChm01Index32BatchPrefetchLoop(InnerTable,
-                                               Keys,
-                                               NumberOfKeys,
-                                               Indexes,
-                                               TRUE);
+#define PH_PREFETCH_HASH(Name)                                            \
+    case PerfectHashHash##Name##FunctionId:                               \
+        return PhChm01PrefetchForHash(InnerTable,                         \
+                                      Keys,                               \
+                                      NumberOfKeys,                       \
+                                      Indexes,                            \
+                                      PerfectHashHash##Name##FunctionId);
+
+    switch ((ULONG)InnerTable->HashFunctionId) {
+        PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(PH_PREFETCH_HASH)
+        default:
+            return PH_E_NOT_IMPLEMENTED;
     }
-    return PhChm01Index32BatchPrefetchLoop(InnerTable,
-                                           Keys,
-                                           NumberOfKeys,
-                                           Indexes,
-                                           FALSE);
+
+#undef PH_PREFETCH_HASH
 }
 
 static
