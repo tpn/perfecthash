@@ -166,6 +166,10 @@
       (envInfo.isMobile ? "quick" : "standard");
     const initialSuite =
       params.get("suite") === "hash_sweep" ? "hash_sweep" : "tier_matrix";
+    const parsedAttempts = Number(params.get("attempts"));
+    const initialMaxAttempts = [128, 256, 512, 2048, 4096].includes(parsedAttempts)
+      ? parsedAttempts
+      : 512;
 
     const state = {
       suiteMode: initialSuite, // "tier_matrix" | "hash_sweep"
@@ -173,6 +177,7 @@
       hashFunctionId: initialHashObj.id,
       layoutId: initialLayout,
       presetId: initialPreset,
+      maxSolveAttempts: initialMaxAttempts,
       contractMode: "both", // "both" | "throughput" | "latency"
       deviceName: params.get("device") || envInfo.suggestedName,
       deviceEditedByUser: Boolean(params.get("device")),
@@ -340,6 +345,11 @@
       next.searchParams.set("layout", state.layoutId);
       next.searchParams.set("preset", state.presetId);
       next.searchParams.set("suite", state.suiteMode);
+      if (state.maxSolveAttempts !== 512) {
+        next.searchParams.set("attempts", String(state.maxSolveAttempts));
+      } else {
+        next.searchParams.delete("attempts");
+      }
       window.history.replaceState(null, "", next.toString());
     }
 
@@ -384,6 +394,7 @@
             hashFunctionId: effectiveHashId,
             layoutId: state.layoutId,
             presetId: state.presetId,
+            maxSolveAttempts: state.maxSolveAttempts,
             mode: state.contractMode,
           };
         }
@@ -396,6 +407,7 @@
           hashFunctionId: effectiveHashId,
           layoutId: state.layoutId,
           presetId: state.presetId,
+          maxSolveAttempts: state.maxSolveAttempts,
           mode: state.contractMode,
         };
       }
@@ -410,9 +422,11 @@
           bundledFileUrl: new URL(ds.file, wasmBaseUrl).href,
           keyBits: ds.keyBits,
           pinnedClassicSeeds: ds.pinnedClassicSeeds || {},
+          pinnedSeedsByLayout: ds.pinnedSeedsByLayout || {},
           hashFunctionId: effectiveHashId,
           layoutId: state.layoutId,
           presetId: state.presetId,
+          maxSolveAttempts: state.maxSolveAttempts,
           mode: state.contractMode,
         };
       }
@@ -428,6 +442,7 @@
         hashFunctionId: effectiveHashId,
         layoutId: state.layoutId,
         presetId: state.presetId,
+        maxSolveAttempts: state.maxSolveAttempts,
         mode: state.contractMode,
       };
     }
@@ -465,7 +480,8 @@
         } else {
           // 6-Hash Family Sweep across all curated good hashes!
           const sweepRows = [];
-          const skippedHashes = [];
+          const budgetExhaustedHashes = [];
+          const otherSkippedHashes = [];
           let baseReport = null;
           for (let i = 0; i < HASH_CATALOG.length; i++) {
             const h = HASH_CATALOG[i];
@@ -501,12 +517,21 @@
               ) {
                 throw hashErr;
               }
-              skippedHashes.push(`${h.name} (${msg})`);
+              if (/solve budget exhausted/i.test(msg)) {
+                budgetExhaustedHashes.push(h.name);
+              } else {
+                otherSkippedHashes.push(`${h.name} (${msg})`);
+              }
               continue;
             }
             if (!baseReport) baseReport = subReport;
             if (subReport.configuration?.chmSkippedReason && !subReport.chmTable) {
-              skippedHashes.push(`${h.name} (${subReport.configuration.chmSkippedReason})`);
+              const reason = subReport.configuration.chmSkippedReason;
+              if (/solve budget exhausted/i.test(reason)) {
+                budgetExhaustedHashes.push(h.name);
+              } else {
+                otherSkippedHashes.push(`${h.name} (${reason})`);
+              }
               continue;
             }
             // Pick fastest Chm01 tier (RawDog SIMD128 or RawDog Scalar or Generic)
@@ -525,11 +550,12 @@
             }
           }
           if (!baseReport) {
-            throw new Error(
-              skippedHashes.length > 0
-                ? `No hash succeeded in sweep: ${skippedHashes[0]}`
-                : "6-hash sweep produced no results."
-            );
+            const firstErr =
+              otherSkippedHashes[0] ||
+              (budgetExhaustedHashes.length > 0
+                ? `${budgetExhaustedHashes.join(", ")} exhausted ${state.maxSolveAttempts} fixed-size solve attempts`
+                : "6-hash sweep produced no results.");
+            throw new Error(`No hash succeeded in sweep: ${firstErr}`);
           }
           const extras = baseReport.results.filter(
             (r) => r.family !== "perfecthash_chm"
@@ -546,15 +572,35 @@
               );
             }
           }
+          let sweepSkipNote = baseReport.configuration.chmSkippedReason || null;
+          if (budgetExhaustedHashes.length > 0 || otherSkippedHashes.length > 0) {
+            const parts = [];
+            if (budgetExhaustedHashes.length > 0) {
+              const isClusteredPeDataset =
+                (state.datasetId === "hologram-31016" ||
+                  state.datasetId === "mshtml-37209") &&
+                state.layoutId !== "classic";
+              const algebraWhy = isClusteredPeDataset
+                ? " — clustered Windows PE RVAs contain dense arithmetic progressions (k1 + k4 ≡ k2 + k3 mod 2^32) that induce >99% equal-sum 4-cycles at tight 2.10N FastRange/Bipartite geometry for multiply/rotate hashes without downward x ^ (x >> r) bit-folding (XorShiftMultiplyRX & MultiplyXorShiftMultiplyRX break equal sums in 1–4 attempts)."
+                : " — try increasing Solve Budget (MaxSolveAttempts) or switching Chm01 Graph Layout.";
+              parts.push(
+                `Exhausted fixed-size solve budget (${state.maxSolveAttempts.toLocaleString()} attempts) on ${budgetExhaustedHashes.join(
+                  ", "
+                )}${algebraWhy}`
+              );
+            }
+            if (otherSkippedHashes.length > 0) {
+              parts.push(`Skipped: ${otherSkippedHashes.join(" · ")}`);
+            }
+            sweepSkipNote = parts.join(" ");
+          }
           state.report = {
             ...baseReport,
             suiteMode: "hash_sweep",
+            sweepExhaustedCount: budgetExhaustedHashes.length,
             configuration: {
               ...baseReport.configuration,
-              chmSkippedReason:
-                skippedHashes.length > 0
-                  ? `Skipped in sweep: ${skippedHashes.join(" · ")}`
-                  : baseReport.configuration.chmSkippedReason,
+              chmSkippedReason: sweepSkipNote,
             },
             results: combined,
           };
@@ -847,10 +893,27 @@
         })
         .join("");
 
+      const offerClassicAllSix =
+        rep.suiteMode === "hash_sweep" &&
+        (rep.sweepExhaustedCount || 0) > 0 &&
+        state.layoutId !== "classic" &&
+        (state.datasetId === "hologram-31016" || state.datasetId === "mshtml-37209");
+
       const skippedBanner = rep.configuration.chmSkippedReason
-        ? `<div class="ph-bench-alert"><strong>Benchmark note:</strong> ${escapeHtml(
-            rep.configuration.chmSkippedReason
-          )}</div>`
+        ? `<div class="ph-bench-alert">
+            <div><strong>Benchmark note:</strong> ${escapeHtml(
+              rep.configuration.chmSkippedReason
+            )}</div>
+            ${
+              offerClassicAllSix
+                ? `<div class="ph-bench-alert-actions">
+                    <button type="button" class="ph-bench-alert-btn" data-phb-action="switch-classic-sweep">
+                      Switch to Classic Power-of-Two Layout &amp; Compare All 6 Hashes
+                    </button>
+                  </div>`
+                : ""
+            }
+          </div>`
         : "";
 
       return `
@@ -1132,6 +1195,26 @@
             </div>
 
             <div class="ph-bench-field">
+              <label for="phb-solve-cap">Solve Budget (MaxSolveAttempts)</label>
+              <select id="phb-solve-cap" ${state.running ? "disabled" : ""}>
+                ${[
+                  [128, "128 attempts (Fast Probe)"],
+                  [256, "256 attempts (Mobile Quick)"],
+                  [512, "512 attempts (Default)"],
+                  [2048, "2,048 attempts (Extended)"],
+                  [4096, "4,096 attempts (Paper-1 Cap)"],
+                ]
+                  .map(
+                    ([val, label]) =>
+                      `<option value="${val}" ${
+                        state.maxSolveAttempts === val ? "selected" : ""
+                      }>${escapeHtml(label)}</option>`
+                  )
+                  .join("")}
+              </select>
+            </div>
+
+            <div class="ph-bench-field">
               <label for="phb-device">Device Label (for Export)</label>
               <input id="phb-device" type="text" value="${escapeHtml(
                 state.deviceName
@@ -1270,6 +1353,27 @@
         });
       }
 
+      const capSel = host.querySelector("#phb-solve-cap");
+      if (capSel) {
+        capSel.addEventListener("change", () => {
+          state.maxSolveAttempts = Number(capSel.value) || 512;
+          syncUrlQuery();
+        });
+      }
+
+      const switchClassicBtn = host.querySelector(
+        '[data-phb-action="switch-classic-sweep"]'
+      );
+      if (switchClassicBtn) {
+        switchClassicBtn.addEventListener("click", () => {
+          if (state.running) return;
+          state.layoutId = "classic";
+          state.suiteMode = "hash_sweep";
+          syncUrlQuery();
+          handleRun();
+        });
+      }
+
       const devInp = host.querySelector("#phb-device");
       if (devInp) {
         devInp.addEventListener("input", () => {
@@ -1358,7 +1462,226 @@
     };
   }
 
+  const TERM_TOOLTIPS = {
+    "oracle-parity": {
+      eyebrow: "Correctness & Codegen Gate",
+      title: "100% Bijective Oracle Parity",
+      html: `
+        <p><strong>What it checks before timing starts:</strong></p>
+        <ul>
+          <li><strong>Full-Keyset Bijection (<code>PhWasmVerifyTable</code>):</strong> Probes every member key <em>k</em> against a zeroed occupancy bitmap in WASM linear memory, proving the solved table maps all <em>N</em> keys to distinct valid slots with zero collisions and zero out-of-range indices.</li>
+          <li><strong>Cross-Tier Checksum Parity:</strong> Runs identical batch-throughput and pointer-chasing probe streams across every active <code>Chm01</code> tier (<code>AOT C&rarr;WASM</code>, <code>RawDog SIMD128 v128</code>, <code>RawDog Scalar</code>, and <code>Generic C</code>) and requires bit-identical 32-bit accumulators.</li>
+        </ul>
+        <p><strong>Why it matters:</strong> <code>RawDog-WASM</code> synthesizes raw WebAssembly bytecode, 4-wide <code>i64x2.extmul</code> / <code>i8x16.shuffle</code> NEON/AVX lanes, immediate load offsets, and 64&rarr;32 bit-extract shifts on the fly in &lt;0.3 ms. Gating timing on oracle parity guarantees no lane-shuffle or mask bug can ever pass off corrupted lookups as a speedup.</p>
+      `,
+    },
+    "abba-passes": {
+      eyebrow: "Mobile & Browser Methodology",
+      title: "Thermally Calibrated Interleaved AB/BA Passes",
+      html: `
+        <p><strong>How each run defeats mobile DVFS drift &amp; browser timer jitter:</strong></p>
+        <ul>
+          <li><strong>JIT Tier-Up &amp; Core Promotion (200–360 ms):</strong> Warms every tier continuously so browser engines finish background optimizing compilation (Safari WebKit <code>BBQ&rarr;OMG</code>, Chrome/Android V8 <code>Liftoff&rarr;TurboFan</code>, Firefox <code>Baseline&rarr;Ion</code>) and OS schedulers promote the Web Worker onto high-clock Apple Silicon P-cores or Android Prime cores.</li>
+          <li><strong>Window Auto-Calibration (&ge;35–80 ms/sample):</strong> Scales per-tier iteration budgets (<code>1..65,536</code> rounds) so each timed window spans tens of milliseconds, neutralizing the ~1 ms (or 100 &micro;s) <code>performance.now()</code> coarsening browsers apply for Spectre mitigation.</li>
+          <li><strong>Palindromic <code>A&rarr;B</code> / <code>B&rarr;A</code> Interleaving:</strong> Odd passes measure tiers forward (<code>1&hellip;K</code>); even passes reverse the order (<code>K&hellip;1</code>) across 5–9 passes, reporting median, IQR (<code>Q1–Q3</code>), and first-half vs. second-half drift (<code>&plusmn;%</code>).</li>
+        </ul>
+        <p><strong>Why it matters:</strong> Fanless phones and tablets throttle CPU clocks within seconds under sustained SIMD load. Sequential runs systematically penalize later tiers on a hotter SoC; palindromic <code>AB/BA</code> pairing cancels monotonic thermal clock drift across tiers.</p>
+      `,
+    },
+  };
+
+  function initTermTooltips() {
+    const triggers = Array.from(document.querySelectorAll("[data-ph-tip]"));
+    if (triggers.length === 0) return;
+
+    let popover = null;
+    let activeTrigger = null;
+    let hideTimer = null;
+    let lastTouchTs = 0;
+
+    function clearHideTimer() {
+      if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+    }
+
+    function closePopover() {
+      clearHideTimer();
+      if (activeTrigger) {
+        activeTrigger.setAttribute("aria-expanded", "false");
+        activeTrigger.removeAttribute("aria-describedby");
+        activeTrigger = null;
+      }
+      if (popover) {
+        popover.remove();
+        popover = null;
+      }
+    }
+
+    function positionPopover(trigger) {
+      if (!popover || !trigger) return;
+      const margin = 12;
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      const vh = window.innerHeight;
+      const rect = trigger.getBoundingClientRect();
+      const popRect = popover.getBoundingClientRect();
+
+      let left = rect.left + rect.width / 2 - popRect.width / 2;
+      left = Math.max(margin, Math.min(left, vw - popRect.width - margin));
+
+      let top = rect.bottom + 10;
+      if (top + popRect.height > vh - margin && rect.top - popRect.height - 10 >= margin) {
+        top = rect.top - popRect.height - 10;
+      } else if (top + popRect.height > vh - margin) {
+        top = Math.max(margin, vh - popRect.height - margin);
+      }
+
+      popover.style.left = `${Math.round(left)}px`;
+      popover.style.top = `${Math.round(top)}px`;
+    }
+
+    function openPopover(trigger) {
+      const key = trigger.getAttribute("data-ph-tip");
+      const spec = TERM_TOOLTIPS[key];
+      if (!spec) return;
+
+      clearHideTimer();
+      if (activeTrigger === trigger && popover) {
+        positionPopover(trigger);
+        return;
+      }
+      closePopover();
+
+      activeTrigger = trigger;
+      const popId = `ph-tip-pop-${key}`;
+      trigger.setAttribute("aria-expanded", "true");
+      trigger.setAttribute("aria-describedby", popId);
+
+      popover = document.createElement("div");
+      popover.id = popId;
+      popover.className = "ph-tip-popover";
+      popover.setAttribute("role", "dialog");
+      popover.setAttribute("aria-label", spec.title);
+      popover.innerHTML = `
+        <div class="ph-tip-header">
+          <div>
+            <span class="ph-tip-eyebrow">${escapeHtml(spec.eyebrow)}</span>
+            <h4 class="ph-tip-title">${escapeHtml(spec.title)}</h4>
+          </div>
+          <button type="button" class="ph-tip-close" aria-label="Close explanation">&times;</button>
+        </div>
+        <div class="ph-tip-body">${spec.html}</div>
+      `;
+      document.body.appendChild(popover);
+      positionPopover(trigger);
+
+      const closeBtn = popover.querySelector(".ph-tip-close");
+      if (closeBtn) {
+        closeBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          closePopover();
+        });
+      }
+      popover.addEventListener("mouseenter", clearHideTimer);
+      popover.addEventListener("mouseleave", () => {
+        if (Date.now() - lastTouchTs < 600) return;
+        hideTimer = setTimeout(closePopover, 150);
+      });
+    }
+
+    triggers.forEach((trigger) => {
+      trigger.addEventListener(
+        "touchstart",
+        () => {
+          lastTouchTs = Date.now();
+        },
+        { passive: true }
+      );
+
+      trigger.addEventListener("mouseenter", () => {
+        if (Date.now() - lastTouchTs < 600) return;
+        openPopover(trigger);
+      });
+
+      trigger.addEventListener("mouseleave", () => {
+        if (Date.now() - lastTouchTs < 600) return;
+        clearHideTimer();
+        hideTimer = setTimeout(closePopover, 160);
+      });
+
+      trigger.addEventListener("focus", () => {
+        if (Date.now() - lastTouchTs < 600) return;
+        openPopover(trigger);
+      });
+
+      trigger.addEventListener("blur", (ev) => {
+        if (popover && ev.relatedTarget && popover.contains(ev.relatedTarget)) {
+          return;
+        }
+        hideTimer = setTimeout(closePopover, 120);
+      });
+
+      trigger.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (activeTrigger === trigger && popover) {
+          // On touch (or explicit click while already pinned), toggle closed;
+          // if mouseenter just opened it <250ms ago on desktop, keep it open.
+          if (Date.now() - lastTouchTs < 600 || trigger.dataset.phPinned === "1") {
+            trigger.dataset.phPinned = "0";
+            closePopover();
+          } else {
+            trigger.dataset.phPinned = "1";
+          }
+        } else {
+          trigger.dataset.phPinned = "1";
+          openPopover(trigger);
+        }
+      });
+
+      trigger.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          if (activeTrigger === trigger && popover) {
+            closePopover();
+          } else {
+            openPopover(trigger);
+          }
+        } else if (ev.key === "Escape") {
+          closePopover();
+        }
+      });
+    });
+
+    document.addEventListener("click", (ev) => {
+      if (!popover) return;
+      if (popover.contains(ev.target)) return;
+      if (activeTrigger && activeTrigger.contains(ev.target)) return;
+      closePopover();
+    });
+
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && popover) {
+        closePopover();
+      }
+    });
+
+    window.addEventListener("scroll", () => {
+      if (popover && activeTrigger) {
+        positionPopover(activeTrigger);
+      }
+    }, { passive: true });
+
+    window.addEventListener("resize", () => {
+      if (popover && activeTrigger) {
+        positionPopover(activeTrigger);
+      }
+    });
+  }
+
   function initAll() {
+    initTermTooltips();
     document.querySelectorAll("[data-ph-benchmark]").forEach((host) => {
       mountBenchmarkApp(host).catch((err) => {
         host.innerHTML = `<div class="ph-bench-alert ph-bench-alert-err">Failed initializing PerfectHash WASM Benchmark: ${escapeHtml(

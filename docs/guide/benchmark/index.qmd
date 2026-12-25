@@ -11,7 +11,7 @@ include-in-header:
 
 ::: {.column-page}
 
-Measure real `PerfectHash` lookup throughput (`ns/key`) and serial pointer-chasing latency (`ns/lookup`) on your own hardware—including **iPhone and iPad Safari (WebKit)**, **Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)**, and desktop browsers—inside a dedicated Web Worker. Every run verifies **100% bijective oracle parity** before executing thermally calibrated interleaved **AB/BA passes** across up to eight execution tiers.
+Measure real `PerfectHash` lookup throughput (`ns/key`) and serial pointer-chasing latency (`ns/lookup`) on your own hardware—including **iPhone and iPad Safari (WebKit)**, **Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)**, and desktop browsers—inside a dedicated Web Worker. Every run verifies `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="oracle-parity" aria-expanded="false">100% bijective oracle parity</span>`{=html} before executing `<span role="button" tabindex="0" class="ph-term-tip" data-ph-tip="abba-passes" aria-expanded="false">thermally calibrated interleaved AB/BA passes</span>`{=html} across up to eight execution tiers.
 
 ```{=html}
 <div data-ph-benchmark></div>
