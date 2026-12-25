@@ -350,6 +350,12 @@ struct Pilot {
     }
 };
 
+//
+// Use a separate specialization for streaming. Misaligned, non-streaming
+// batches also use striped probes but benefit from a different schedule.
+//
+struct StreamingPilot64 : Pilot<uint64_t, true> {};
+
 template<class T, EXTRACTION Kind, unsigned Hash, bool FastRange,
          bool Bipartite>
 struct Chm {
@@ -545,8 +551,7 @@ Probe(
     // of the four streaming loads until after the first shared lookup
     // on sm_70 and sm_90. Other shapes have different register limits.
     //
-    if constexpr (Smem && !Vector && !CheckMembership &&
-                  std::is_same_v<Shape, Pilot<uint64_t, true>>) {
+    if constexpr (std::is_same_v<Shape, StreamingPilot64>) {
         TailStep = Stride / Items;
     } else {
         TailStep = (Vector || Smem) ? Step : blockDim.x;
@@ -908,6 +913,9 @@ PreparePlan(
 {
     auto Kernels = Select(Descriptor, Smem);
     const auto &Info = Descriptor.Info;
+    const bool Pilot64 =
+        Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
+        Info.OriginalKeySizeInBytes == 8;
     const uint32_t Seed = Info.Seed3;
     size_t SharedBytes = 0;
     size_t Tile, Tiles;
@@ -925,9 +933,11 @@ PreparePlan(
 
     if (Streaming) {
         Kernels.VectorIndex = Kernels.VectorMembership = nullptr;
-    } else if (!Smem &&
-               Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT &&
-               Descriptor.NumParts > 1 && Info.OriginalKeySizeInBytes == 8) {
+        if (Smem && Pilot64 && Descriptor.NumParts == 1) {
+            Kernels.Index = reinterpret_cast<const void *>(
+                Probe<StreamingPilot64, true, false, false>);
+        }
+    } else if (!Smem && Pilot64 && Descriptor.NumParts > 1) {
         //
         // Each of the two 128-bit probe loads uses only half of each
         // 32-byte sector. Prefer coalesced stripes for the additional

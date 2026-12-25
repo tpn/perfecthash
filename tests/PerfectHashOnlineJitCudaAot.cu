@@ -357,6 +357,20 @@ VerifyBatches(
             }
         }
     }
+    if (FitsShared && sizeof(Key) == 8 && Descriptor.NumParts == 1 &&
+        Descriptor.Flags == PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) {
+        Ph::PLAN Normal{}, Stream{};
+
+        Check(Ph::Prepare(Normal, Descriptor, Large, true, false),
+              "prepare staged pilot");
+        Check(Ph::Prepare(Stream, Descriptor, Large, true, true),
+              "prepare streaming pilot");
+        if (Stream.Kernel == Normal.Kernel ||
+            Stream.MembershipKernel != Normal.MembershipKernel) {
+            std::fprintf(stderr, "[%s] wrong streaming pilot kernel\n", Label);
+            std::exit(1);
+        }
+    }
     Check(cudaMemcpy(Column.data(), Ordered, Members * sizeof(Key),
                      cudaMemcpyDeviceToHost), "read ordered keys");
     Miss = Column[0] ^ (Key{1} << (8 * sizeof(Key) - 1));
