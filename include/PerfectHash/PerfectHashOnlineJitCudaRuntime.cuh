@@ -896,6 +896,31 @@ ChooseGrid(
 }
 
 //
+// Aligned, direct multi-part 64-bit pilot indexing. On SM 7 the vector
+// kernel can run more blocks per SM, which helps above L2. On small-L2
+// SM 8.6 devices vectors lost on very small tables and near L2 capacity.
+// Later SM 10.x revisions and SM 12+ keep vectors across table sizes.
+//
+constexpr bool
+UseVectorPilot64Index(
+    int Major,
+    int Minor,
+    int CacheBytes,
+    uint64_t TableBytes
+    )
+{
+    if (Major == 7) {
+        return TableBytes > size_t(CacheBytes);
+    }
+    if (Major == 8 && Minor == 6) {
+        return CacheBytes > 0 && CacheBytes <= (2 << 20) &&
+               TableBytes >= (256u << 10) &&
+               TableBytes <= size_t(CacheBytes) / 2;
+    }
+    return (Major == 10 && Minor >= 7) || Major >= 12;
+}
+
+//
 // Resolve all selectable kernels before timing launches. Request the
 // device maximum opt-in size so concurrent prepares never lower it.
 // Descriptor may be Plan.Descriptor. Replace Plan only on success.
@@ -944,6 +969,8 @@ PreparePlan(
         // membership gather even when both arrays fit in L2.
         //
         int Device, Major;
+        int Minor = 0;
+        int CacheBytes = 0;
         auto Error = cudaGetDevice(&Device);
         if (Error != cudaSuccess) {
             return Error;
@@ -953,23 +980,23 @@ PreparePlan(
         if (Error != cudaSuccess) {
             return Error;
         }
-        Kernels.VectorMembership = nullptr;
-
-        //
-        // Keep vector indexing on SM 12+ and for large images on SM 7,
-        // where the vector kernel can run more blocks per SM.
-        //
-        if (Major == 7) {
-            int CacheBytes;
+        if (Major == 8 || Major == 10) {
+            Error = cudaDeviceGetAttribute(
+                &Minor, cudaDevAttrComputeCapabilityMinor, Device);
+            if (Error != cudaSuccess) {
+                return Error;
+            }
+        }
+        if (Major == 7 || (Major == 8 && Minor == 6)) {
             Error = cudaDeviceGetAttribute(&CacheBytes, cudaDevAttrL2CacheSize,
                                            Device);
             if (Error != cudaSuccess) {
                 return Error;
             }
-            if (Descriptor.TableDataSizeInBytes <= size_t(CacheBytes)) {
-                Kernels.VectorIndex = nullptr;
-            }
-        } else if (Major < 12) {
+        }
+        Kernels.VectorMembership = nullptr;
+        if (!UseVectorPilot64Index(Major, Minor, CacheBytes,
+                                   Descriptor.TableDataSizeInBytes)) {
             Kernels.VectorIndex = nullptr;
         }
     }

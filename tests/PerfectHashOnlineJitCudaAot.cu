@@ -130,6 +130,41 @@ LaunchLegacyHelpers(
 }
 
 //
+// Check PreparePlan's direct index policy independently of the test GPU.
+//
+namespace {
+
+using Ph::detail::UseVectorPilot64Index;
+constexpr int MiB = 1 << 20;
+
+static_assert(!UseVectorPilot64Index(7, 0, 6 * MiB, 6 * MiB));
+static_assert(UseVectorPilot64Index(7, 0, 6 * MiB, 6 * MiB + 1));
+static_assert(!UseVectorPilot64Index(8, 0, 2 * MiB, MiB));
+static_assert(!UseVectorPilot64Index(8, 6, 0, MiB));
+static_assert(!UseVectorPilot64Index(8, 6, -1, MiB));
+static_assert(!UseVectorPilot64Index(8, 6, 2 * MiB, MiB / 4 - 1));
+static_assert(UseVectorPilot64Index(8, 6, 2 * MiB, MiB / 4));
+static_assert(UseVectorPilot64Index(8, 6, MiB, MiB / 2));
+static_assert(!UseVectorPilot64Index(8, 6, MiB, MiB / 2 + 1));
+static_assert(UseVectorPilot64Index(8, 6, 2 * MiB, MiB));
+static_assert(!UseVectorPilot64Index(8, 6, 2 * MiB, MiB + 1));
+static_assert(!UseVectorPilot64Index(8, 6, 2 * MiB, 2 * MiB));
+static_assert(!UseVectorPilot64Index(8, 6, 2 * MiB, 2 * MiB + 1));
+static_assert(!UseVectorPilot64Index(8, 6, 2 * MiB + 1, MiB));
+static_assert(!UseVectorPilot64Index(8, 6, 6 * MiB, MiB));
+static_assert(!UseVectorPilot64Index(8, 7, 2 * MiB, MiB));
+static_assert(!UseVectorPilot64Index(9, 0, 50 * MiB, MiB));
+static_assert(!UseVectorPilot64Index(10, 0, 0, MiB));
+static_assert(!UseVectorPilot64Index(10, 3, 0, MiB));
+static_assert(!UseVectorPilot64Index(10, 6, 0, MiB));
+static_assert(UseVectorPilot64Index(10, 7, 0, MiB));
+static_assert(UseVectorPilot64Index(10, 8, 0, 80 * MiB));
+static_assert(!UseVectorPilot64Index(11, 0, 0, MiB));
+static_assert(UseVectorPilot64Index(12, 0, 0, MiB));
+
+} // namespace
+
+//
 // Use the CPU permutation in slot order as an independent index oracle.
 // Repeat it to exercise grid strides even with small, highly resident tables.
 //
@@ -156,9 +191,19 @@ VerifyBatches(
     uint32_t *Indexes = nullptr;
     uint8_t *Shifted = nullptr;
     Key Miss;
-    int Device, Sms, CacheBytes, Major;
+    int Device, Sms, CacheBytes, Major, Minor;
     size_t Index, Offset;
     bool Membership = false;
+
+    auto ExpectVectorIndex = [&](size_t TableBytes) {
+        if (Major == 8 && Minor == 6 && CacheBytes > 0 &&
+            CacheBytes <= 2 * MiB) {
+            return TableBytes >= MiB / 4 &&
+                   TableBytes <= size_t(CacheBytes / 2);
+        }
+        return Major >= 12 || (Major == 10 && Minor >= 7) ||
+               (Major == 7 && TableBytes > size_t(CacheBytes));
+    };
 
     auto Run = [&](size_t Count, bool Smem, bool Streaming, int Threads,
                    size_t KeyOffset, size_t OutOffset, const void *Data) {
@@ -168,8 +213,7 @@ VerifyBatches(
         const bool DirectPilot64 = !Smem && sizeof(Key) == 8 &&
             Descriptor.NumParts > 1;
         const bool VectorIndex = !Streaming &&
-            (!DirectPilot64 || Major >= 12 ||
-             (Major == 7 && Bytes > size_t(CacheBytes)));
+            (!DirectPilot64 || ExpectVectorIndex(Bytes));
         const bool VectorCheck = !Streaming && !DirectPilot64;
         size_t Position;
 
@@ -331,26 +375,31 @@ VerifyBatches(
           "get L2 size");
     Check(cudaDeviceGetAttribute(&Major, cudaDevAttrComputeCapabilityMajor,
                                  Device), "get compute capability");
+    Check(cudaDeviceGetAttribute(&Minor, cudaDevAttrComputeCapabilityMinor,
+                                 Device), "get compute capability minor");
     //
-    // Prepare two equal parts at and just beyond the L2 boundary.
+    // Prepare two equal parts around 256 KiB, half L2 and full L2.
     // No table storage is needed until launch.
     //
-    if (sizeof(Key) == 8 && Descriptor.NumParts > 1 && CacheBytes >= 2) {
+    if (sizeof(Key) == 8 && Descriptor.NumParts > 1 && CacheBytes >= 4) {
+        const uint32_t MinPart = 128u << 10;
+        const uint32_t Half = uint32_t(CacheBytes) / 2;
         auto Pilot = Descriptor;
         Pilot.NumParts = 2;
         Pilot.SlotsPerPart = 64;
         Pilot.Info.NumberOfKeys = 128;
         Pilot.RemapCount = 0;
-        for (uint32_t Extra : {0u, 1u}) {
+        for (uint32_t PartSize : {MinPart - 1, MinPart, Half / 2,
+                                  Half / 2 + 1, Half, Half + 1}) {
             Ph::PLAN Plan{};
-            const bool VectorIndex = Major >= 12 || (Major == 7 && Extra);
 
-            Pilot.Info.HashMask = uint32_t(CacheBytes) / 2 + Extra;
+            Pilot.Info.HashMask = PartSize;
             Pilot.Info.NumberOfTableElements = 2ull * Pilot.Info.HashMask;
             Pilot.TableDataSizeInBytes = Pilot.Info.NumberOfTableElements;
             Check(Ph::Prepare(Plan, Pilot, Large, false), "prepare L2 pilot");
             if (!Plan.Kernel || !Plan.MembershipKernel ||
-                bool(Plan.VectorKernel) != VectorIndex ||
+                bool(Plan.VectorKernel) !=
+                    ExpectVectorIndex(Pilot.TableDataSizeInBytes) ||
                 Plan.VectorMembershipKernel) {
                 std::fprintf(stderr, "[%s] wrong L2 dispatch\n", Label);
                 std::exit(1);
