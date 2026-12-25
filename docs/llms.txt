@@ -27,6 +27,7 @@
 - [Install and Build Profiles](https://perfecthash.trent.me/install.html)
 - [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
 - [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
+- [Interactive Mobile & WebAssembly Benchmark Lab](https://perfecthash.trent.me/benchmark/)
 - [When & When Not to Use PerfectHash (SOTA Wins & Alternatives)](https://perfecthash.trent.me/when-to-use.html)
 - [Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)](https://perfecthash.trent.me/algorithms.html)
 - [Curated Hash Functions and Odd Seed Rules](https://perfecthash.trent.me/hash-functions.html)

@@ -27,6 +27,7 @@
 - [Install and Build Profiles](https://perfecthash.trent.me/install.html)
 - [Five-Minute Quickstart](https://perfecthash.trent.me/quickstart.html)
 - [Interactive Configuration Advisor](https://perfecthash.trent.me/advisor.html)
+- [Interactive Mobile & WebAssembly Benchmark Lab](https://perfecthash.trent.me/benchmark/)
 - [When & When Not to Use PerfectHash (SOTA Wins & Alternatives)](https://perfecthash.trent.me/when-to-use.html)
 - [Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)](https://perfecthash.trent.me/algorithms.html)
 - [Curated Hash Functions and Odd Seed Rules](https://perfecthash.trent.me/hash-functions.html)
@@ -341,6 +342,37 @@ Walk through the 9 multiple-choice questions below—starting with an upfront **
 - **Probe a persistent uint64 dictionary** with the C++ or Python example after exporting `index.ph` with the native CLI. Keep the verified file immutable. A match returns the original zero-based row. The native miss value is `UINT32_MAX`.
 - **Share a recommendation** by copying the page URL. Each valid selection updates the query parameters and the JSON in `#ph-advisor-output` and `window.PerfectHashAdvisor.getState()`. Use `ph advise --format json` for the same result in a terminal. See [Agent & JSON Automation](https://perfecthash.trent.me/agent-guide.html).
 - **CHM table sizes.** FastRange accepts up to 2,000,000,000 distinct keys per table. Power-of-two layouts accept up to 1,073,741,824. If the selected layout cannot fit the input, `ph advise` reports an input error and the browser sets the recommendation JSON to `null`.
+
+---
+
+# Interactive Mobile & WebAssembly Benchmark Lab (https://perfecthash.trent.me/benchmark/)
+
+Measure real `PerfectHash` lookup throughput (`ns/key`) and serial pointer-chasing latency (`ns/lookup`) on your own hardware—including **iPhone and iPad Safari (WebKit)**, **Android Chrome / Samsung Internet (V8) &amp; Firefox Android (SpiderMonkey)**, and desktop browsers—inside a dedicated Web Worker. Every run verifies **100% bijective oracle parity** before executing thermally calibrated interleaved **AB/BA passes** across up to eight execution tiers.
+
+### How the On-Device WebAssembly Tiers Work
+
+| Execution Tier | How It Runs on Mobile & Desktop Browsers | Typical Footprint |
+| :--- | :--- | :--- |
+| **AOT C &rarr; WASM (`clang -O3 -msimd128`)** | Offline static C11 tables compiled ahead-of-time with LLVM `wasm32` + `wasm-simd128` for bundled canonical key sets (`HologramWorld-31016`, `mshtml-37209`). | ~33.6 bpk (`Assigned16`) |
+| **RawDog-WASM JIT (`SIMD128` &amp; `Scalar`)** | Synthesizes a specialized ~500–950 byte `.wasm` binary module in memory on the fly (&lt;0.3 ms), baking `Seed1..Seed5`, masks, `FastRange` bank multipliers (`i64x2.extmul` &rarr; ARM64 NEON `UMULL`/`UZP2`), and `TableData` base offsets directly into WebAssembly immediates. Works across both iOS/iPadOS WebKit (without needing native `mmap(PROT_EXEC)` entitlements) and Android Chrome V8 / Firefox SpiderMonkey on ARM64 Snapdragon, Oryon, Tensor, and Cortex-X/A cores. | ~33.6 bpk (`Assigned16`) |
+| **Generic Table-Driven WASM (`Chm01`)** | Freestanding 40 KiB C11 runtime (`perfecthash-core.wasm`) reading seeds and vertex arrays from a live `PH_WASM_TABLE_DESCRIPTOR` struct. | ~33.6–112.7 bpk |
+| **CompactPilot WASM (`PilotMphf`)** | Solved live on device in a single Web Worker pass using skewed bucketing, 8-bit per-bucket pilots, bounded cuckoo eviction, and direct overflow-hole remapping—fitting 37K keys in **~11.6 KiB** (L1D-resident on Apple A/M-series). | **~2.55–2.68 bpk** |
+| **WASM FlatHash / Binary Search / JS `Map`** | Fair `-O3` C-to-WASM 50%-load linear-probing flat hash table, branchless lower-bound binary search, and the browser's built-in `Map.get()`. | 32–288+ bpk |
+
+### Packing Custom Tables from the CLI (`ph wasm`)
+
+You can upload raw `.keys` (binary 32/64-bit), `.txt` (newline/hex/decimal integers), or pre-solved `.phwasm` bundles produced locally by `ph wasm pack` (including from an existing `PerfectHashCreate` output directory):
+
+```bash
+# Pack raw keys into a verified .phwasm bundle + companion ESM loader:
+ph wasm pack keys/HologramWorld-31016.keys -o hologram.phwasm --layout fastrange --emit-mjs
+
+# Or convert an existing offline PerfectHashCreate output directory:
+ph wasm pack out/my-generated-table/ -o my-table.phwasm
+
+# Inspect header geometry, seeds, and bits/key as Markdown or JSON:
+ph wasm inspect hologram.phwasm --format json
+```
 
 ---
 

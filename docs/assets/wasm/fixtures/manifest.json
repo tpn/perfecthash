@@ -1,0 +1,206 @@
+{
+  "schemaVersion": "1.0.0",
+  "perfecthashCommit": "4680f6d4d6f0645a25b03ae1c60f3b13256e79e7",
+  "toolchain": {
+    "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+    "wasmLd": "Ubuntu LLD 18.1.3",
+    "coreCflags": [
+      "--target=wasm32-unknown-unknown",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wdeclaration-after-statement",
+      "-O3",
+      "-mbulk-memory",
+      "-nostdlib"
+    ],
+    "aotCflags": [
+      "--target=wasm32-unknown-unknown",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wdeclaration-after-statement",
+      "-O3",
+      "-mbulk-memory",
+      "-nostdlib",
+      "-msimd128"
+    ]
+  },
+  "artifacts": {
+    "coreWasm": {
+      "file": "perfecthash-core.wasm",
+      "bytes": 42575,
+      "sha256": "c29082b265d8833fed010effe6579cf6195513a3e946a646b6a8112c7709c8ab"
+    },
+    "aotFixturesWasm": {
+      "file": "perfecthash-aot-fixtures.wasm",
+      "bytes": 1344806,
+      "sha256": "bd9c28d4cff15d0e2be4257dfb83ef61a7de94a1cd035b09ddc8a6f9bf02c22f"
+    }
+  },
+  "tables": [
+    {
+      "id": "HologramMsrClassic",
+      "datasetId": "hologram-31016",
+      "hashFunctionId": 1,
+      "hashName": "MultiplyShiftR",
+      "layoutFlags": 0,
+      "numberOfKeys": 31016,
+      "numberOfElements": 65536,
+      "assignedElementBytes": 2,
+      "tableBytes": 131072,
+      "bitsPerKey": 33.81,
+      "seeds": [
+        1101860575,
+        1603102509,
+        3337,
+        0,
+        0
+      ],
+      "bundleFile": "fixtures/HologramMsrClassic.phwasm",
+      "lookupExport": "PhWasmAotLookup_HologramMsrClassic",
+      "throughputExport": "PhWasmAotBenchThroughput_HologramMsrClassic",
+      "latencyExport": "PhWasmAotBenchLatency_HologramMsrClassic"
+    },
+    {
+      "id": "HologramMsrxClassic",
+      "datasetId": "hologram-31016",
+      "hashFunctionId": 2,
+      "hashName": "MultiplyShiftRX",
+      "layoutFlags": 0,
+      "numberOfKeys": 31016,
+      "numberOfElements": 65536,
+      "assignedElementBytes": 2,
+      "tableBytes": 131072,
+      "bitsPerKey": 33.81,
+      "seeds": [
+        3269705911,
+        3906588153,
+        6928,
+        0,
+        0
+      ],
+      "bundleFile": "fixtures/HologramMsrxClassic.phwasm",
+      "lookupExport": "PhWasmAotLookup_HologramMsrxClassic",
+      "throughputExport": "PhWasmAotBenchThroughput_HologramMsrxClassic",
+      "latencyExport": "PhWasmAotBenchLatency_HologramMsrxClassic"
+    },
+    {
+      "id": "HologramMul2rxClassic",
+      "datasetId": "hologram-31016",
+      "hashFunctionId": 3,
+      "hashName": "Mulshrolate2RX",
+      "layoutFlags": 0,
+      "numberOfKeys": 31016,
+      "numberOfElements": 65536,
+      "assignedElementBytes": 2,
+      "tableBytes": 131072,
+      "bitsPerKey": 33.81,
+      "seeds": [
+        917595875,
+        93782197,
+        470286608,
+        0,
+        0
+      ],
+      "bundleFile": "fixtures/HologramMul2rxClassic.phwasm",
+      "lookupExport": "PhWasmAotLookup_HologramMul2rxClassic",
+      "throughputExport": "PhWasmAotBenchThroughput_HologramMul2rxClassic",
+      "latencyExport": "PhWasmAotBenchLatency_HologramMul2rxClassic"
+    },
+    {
+      "id": "HologramXsmrxFastRange",
+      "datasetId": "hologram-31016",
+      "hashFunctionId": 5,
+      "hashName": "XorShiftMultiplyRX",
+      "layoutFlags": 3,
+      "numberOfKeys": 31016,
+      "numberOfElements": 65152,
+      "assignedElementBytes": 2,
+      "tableBytes": 130304,
+      "bitsPerKey": 33.61,
+      "seeds": [
+        3461611215,
+        3725978293,
+        793879,
+        0,
+        0
+      ],
+      "bundleFile": "fixtures/HologramXsmrxFastRange.phwasm",
+      "lookupExport": "PhWasmAotLookup_HologramXsmrxFastRange",
+      "throughputExport": "PhWasmAotBenchThroughput_HologramXsmrxFastRange",
+      "latencyExport": "PhWasmAotBenchLatency_HologramXsmrxFastRange"
+    },
+    {
+      "id": "HologramMxsmrxFastRange",
+      "datasetId": "hologram-31016",
+      "hashFunctionId": 6,
+      "hashName": "MultiplyXorShiftMultiplyRX",
+      "layoutFlags": 3,
+      "numberOfKeys": 31016,
+      "numberOfElements": 65152,
+      "assignedElementBytes": 2,
+      "tableBytes": 130304,
+      "bitsPerKey": 33.61,
+      "seeds": [
+        1547649739,
+        756420223,
+        1383952,
+        2551019755,
+        2177033949
+      ],
+      "bundleFile": "fixtures/HologramMxsmrxFastRange.phwasm",
+      "lookupExport": "PhWasmAotLookup_HologramMxsmrxFastRange",
+      "throughputExport": "PhWasmAotBenchThroughput_HologramMxsmrxFastRange",
+      "latencyExport": "PhWasmAotBenchLatency_HologramMxsmrxFastRange"
+    },
+    {
+      "id": "MshtmlMxsmrxFastRange",
+      "datasetId": "mshtml-37209",
+      "hashFunctionId": 6,
+      "hashName": "MultiplyXorShiftMultiplyRX",
+      "layoutFlags": 3,
+      "numberOfKeys": 37209,
+      "numberOfElements": 78208,
+      "assignedElementBytes": 2,
+      "tableBytes": 156416,
+      "bitsPerKey": 33.63,
+      "seeds": [
+        213093955,
+        526787253,
+        1842968,
+        1746941725,
+        1853100465
+      ],
+      "bundleFile": "fixtures/MshtmlMxsmrxFastRange.phwasm",
+      "lookupExport": "PhWasmAotLookup_MshtmlMxsmrxFastRange",
+      "throughputExport": "PhWasmAotBenchThroughput_MshtmlMxsmrxFastRange",
+      "latencyExport": "PhWasmAotBenchLatency_MshtmlMxsmrxFastRange"
+    },
+    {
+      "id": "MshtmlMxsmrxClassic",
+      "datasetId": "mshtml-37209",
+      "hashFunctionId": 6,
+      "hashName": "MultiplyXorShiftMultiplyRX",
+      "layoutFlags": 0,
+      "numberOfKeys": 37209,
+      "numberOfElements": 131072,
+      "assignedElementBytes": 4,
+      "tableBytes": 524288,
+      "bitsPerKey": 112.72,
+      "seeds": [
+        2849051041,
+        571572825,
+        923151,
+        4145281261,
+        879680741
+      ],
+      "bundleFile": "fixtures/MshtmlMxsmrxClassic.phwasm",
+      "lookupExport": "PhWasmAotLookup_MshtmlMxsmrxClassic",
+      "throughputExport": "PhWasmAotBenchThroughput_MshtmlMxsmrxClassic",
+      "latencyExport": "PhWasmAotBenchLatency_MshtmlMxsmrxClassic"
+    }
+  ]
+}
