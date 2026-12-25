@@ -2918,6 +2918,10 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
         set(_ph_sve2_kernel_flags "")
     elseif(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
         set(_ph_sve2_kernel_flags "/clang:-march=armv8-a+sve2-bitperm" "/clang:-msve-vector-bits=scalable")
+    elseif(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+        # Adding -march conflicts with an explicit -mcpu under GCC. Enable
+        # BitPerm locally in the probe and kernel, keeping the CPU tuning.
+        set(_ph_sve2_kernel_flags "-DPH_GCC_SVE2_TARGET=1" "-msve-vector-bits=scalable")
     else()
         set(_ph_sve2_kernel_flags "-march=armv8-a+sve2-bitperm" "-msve-vector-bits=scalable")
     endif()
@@ -2947,6 +2951,9 @@ if(PERFECTHASH_ARCH_ARM64 AND NOT PERFECTHASH_IS_MAC)
     endforeach()
 
     string(CONCAT _ph_sve2_probe_code
+        "#ifdef PH_GCC_SVE2_TARGET\n"
+        "#pragma GCC target (\"+sve2-bitperm\")\n"
+        "#endif\n"
         "#include <arm_sve.h>\n"
         "#include <stddef.h>\n"
         "#include <stdint.h>\n"

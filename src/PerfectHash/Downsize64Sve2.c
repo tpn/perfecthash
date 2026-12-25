@@ -22,6 +22,11 @@ Abstract:
     (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)) && \
     (!defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__))
 
+#ifdef PH_GCC_SVE2_TARGET
+#pragma GCC push_options
+#pragma GCC target ("+sve2-bitperm")
+#endif
+
 #include <arm_sve.h>
 
 DECLSPEC_NOINLINE
@@ -148,6 +153,10 @@ PhDownsizeChunk64Sve2BitPerm(
         Index += Lanes64;
     }
 }
+
+#ifdef PH_GCC_SVE2_TARGET
+#pragma GCC pop_options
+#endif
 
 #else
 
