@@ -14,6 +14,16 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT TARGET PerfectHash::PerfectHash
     message(FATAL_ERROR "Use a Linux PerfectHash SDK with CUDA and nvCOMP enabled")
 endif()
 
+# The executable and the SDK share one CUDA runtime. An older minor
+# runtime can lack APIs used by the installed solver and decoder.
+get_target_property(sdk_cuda PerfectHash::PerfectHashCuda PERFECTHASH_CUDA_VERSION)
+string(REGEX MATCH "^[0-9]+" sdk_major "${sdk_cuda}")
+if(NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
+   CUDAToolkit_VERSION VERSION_LESS sdk_cuda)
+    message(FATAL_ERROR "PerfectHashCuda requires CUDA ${sdk_cuda} or a newer "
+        "minor version of the same CUDA major")
+endif()
+
 find_package(OpenMP REQUIRED COMPONENTS CXX)
 find_path(NVCOMP_INCLUDE_DIR nvcomp/bitcomp.h
     PATH_SUFFIXES libnvcomp5-dev-cuda-${CUDAToolkit_VERSION_MAJOR} REQUIRED)

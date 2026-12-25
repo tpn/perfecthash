@@ -15,8 +15,9 @@ after a restart or read files from another producer.
 
 ## Build and run
 
-Use a little-endian Linux host, a CUDA GPU, OpenMP for C++, and nvCOMP 5.3
-(or a later 5.x release) for the same CUDA major version as PerfectHash.
+Use a little-endian Linux host, a CUDA GPU with memory pool support,
+OpenMP for C++ and nvCOMP 5.3 (or a later 5.x release) for the same
+CUDA major version as PerfectHash.
 Use matching nvCOMP headers and runtime. Set `NVCOMP_INCLUDE_DIR` to the
 directory containing `nvcomp.h` and `NVCOMP_LIBRARY` to the full path of
 `libnvcomp.so.5`. From the repository root, with a CUDA architecture
@@ -37,14 +38,16 @@ build-checkpoint/bin/cpp-cuda-section-checkpoint random.phc --random
 
 Alternatively, configure this directory directly with `CMAKE_PREFIX_PATH`
 pointing at a PerfectHash SDK built with CUDA and nvCOMP enabled. Provide
-the same CUDA architecture, nvCOMP paths and build type. The executable
+the same CUDA architecture, nvCOMP paths and build type. Use the same CUDA
+toolkit version as the SDK or a newer minor in that major. The executable
 links nvCOMP even when using `--raw`, which disables encoding and decoding.
 
 Choose fresh paths on a filesystem supporting 4096-byte aligned `O_DIRECT`.
 The self-test uses `TMPDIR` or `/tmp` on such a filesystem. It skips when
-no CUDA device or driver is available. Normal runs leave the named files
-for inspection. Existing files are never opened for writing. A successful
-save includes `fdatasync`. There is no atomic publication or directory sync.
+no CUDA device, driver or memory pool support is available. Normal runs leave
+the named files for inspection. Existing files are never opened for writing.
+A successful save includes `fdatasync`. There is no atomic publication or
+directory sync.
 
 ## What the example checks
 
@@ -61,8 +64,8 @@ save includes `fdatasync`. There is no atomic publication or directory sync.
    payload, including padding, with the retained image. Only then use the
    producer's known ranges for a fresh decode plan. Never submit unverified
    compressed bytes to the GPU. Poison the destinations before restore and
-   compare every logical byte on the device. Discard the session on CUDA
-   failure.
+   compare every logical byte on the device. A failed save or CUDA restore
+   prevents further use of the session.
 4. The returned section ranges are borrowed from the session. Keep the
    original table and CUDA device alive. Finish reading the restored ranges
    before another restore or session destruction. Reusing the session saves

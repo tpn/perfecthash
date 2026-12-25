@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "checkpoint.hpp"
+#include "format.hpp"
 #include <cuda_runtime_api.h>
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <iostream>
 #include <stdexcept>
@@ -51,6 +54,54 @@ void rejectChange(Checkpoint &session, int fd, const char *expected)
     throw std::runtime_error("Accepted a changed checkpoint");
 }
 
+// The small self-test index fits in one page. Inspect the serialized
+// offsets independently of the in-memory ranges used for restoration.
+void checkIndex(int fd, const std::vector<Extent> &extents)
+{
+    alignas(4096) unsigned char page[4096];
+    require(pread(fd, page, sizeof(page), 0) == sizeof(page), "Short index");
+    Header header{};
+    std::memcpy(&header, page, sizeof(header));
+    size_t pos = sizeof(header) + extents.size() * sizeof(Record);
+    require(std::memcmp(header.magic, "PHCHECK", 8) == 0 && header.version == 1 &&
+            header.sections == extents.size() && header.blockBytes == 65536 &&
+            header.indexBytes == sizeof(page) && pos <= sizeof(page) &&
+            header.chunks <= (sizeof(page) - pos) / sizeof(Chunk), "Bad header");
+
+    size_t next = sizeof(page);
+    size_t first = 0;
+    for (size_t i = 0; i < extents.size(); ++i) {
+        const auto &e = extents[i];
+        Record r{};
+        std::memcpy(&r, page + sizeof(header) + i * sizeof(r), sizeof(r));
+        require(std::strncmp(r.name, e.name.c_str(), sizeof(r.name)) == 0 &&
+                r.offset == next && r.offset == e.offset && r.logical == e.logical &&
+                r.stored == e.stored && (r.codec != 0) == e.compressed &&
+                r.first == first && r.count <= header.chunks - first, "Bad section");
+        size_t remaining = e.logical;
+        size_t cursor = next;
+        next += e.stored;
+        for (size_t j = 0; j < r.count; ++j) {
+            Chunk c{};
+            std::memcpy(&c, page + pos, sizeof(c));
+            pos += sizeof(c);
+            require(c.offset == cursor && remaining &&
+                    c.logical == std::min<size_t>(header.blockBytes, remaining) &&
+                    c.stored && c.stored <= 4194304 &&
+                    (e.compressed || c.stored == c.logical), "Bad chunk");
+            cursor += c.stored;
+            if (e.compressed) {
+                cursor = (cursor + 255) & ~size_t(255);
+            }
+            remaining -= c.logical;
+        }
+        require(!remaining && cursor <= next && next - cursor < 4096, "Bad extent");
+        first += r.count;
+    }
+    require(first == header.chunks && next == header.fileBytes &&
+            lseek(fd, 0, SEEK_END) == off_t(next), "Bad index totals");
+}
+
 void test(bool random, bool compress)
 {
     // Exercise a short last chunk in each integer column.
@@ -59,6 +110,7 @@ void test(bool random, bool compress)
     File file("");
     session.save(file.fd);
     session.restore(file.fd);
+    checkIndex(file.fd, session.extents());
     const auto &out = session.restore(file.fd);
     require(out.size() == table.sections().size(), "Missing section");
     for (size_t i = 0; i < out.size(); ++i) {
@@ -115,6 +167,18 @@ try {
         throw std::runtime_error(cudaGetErrorString(status));
     }
     require(devices > 0, "CUDA device required");
+    int device = 0, pools = 0;
+    status = cudaGetDevice(&device);
+    if (status == cudaSuccess) {
+        status = cudaDeviceGetAttribute(&pools, cudaDevAttrMemoryPoolsSupported, device);
+    }
+    if (status != cudaSuccess) {
+        throw std::runtime_error(cudaGetErrorString(status));
+    }
+    if (selfTest && !pools) {
+        return 77;
+    }
+    require(pools, "CompactPilot requires CUDA memory pool support");
     if (selfTest) {
         test(false, true);
         test(true, true);

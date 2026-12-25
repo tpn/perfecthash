@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "checkpoint.hpp"
+#include "format.hpp"
 #include "kernels.cuh"
 #include <PerfectHash/PerfectHashCudaDecompression.h>
 #include <nvcomp.h>
@@ -32,10 +33,20 @@ constexpr size_t page = 4096;
 constexpr size_t block = 65536;
 constexpr size_t request = 4 * 1024 * 1024;
 
-size_t rounded(size_t n, size_t unit = page)
+constexpr size_t rounded(size_t n, size_t unit = page)
 {
     return (n + unit - 1) & ~(unit - 1);
 }
+
+constexpr size_t retainedBytes(size_t logical, size_t packed)
+{
+    const size_t stored = rounded(packed);
+    return stored * 115 <= logical * 100 ? stored : 0;
+}
+
+// Keep equality. Reject an otherwise good ratio lost to sector padding.
+static_assert(retainedBytes(115 * page, 100 * page) == 100 * page);
+static_assert(retainedBytes(115 * page + 512, 100 * page + 256) == 0);
 
 void require(bool ok, const char *message)
 {
@@ -85,27 +96,6 @@ public:
     Buffer(const Buffer &) = delete;
     Buffer &operator=(const Buffer &) = delete;
 };
-
-// The table builder bounds the input to five sections and 2^22 keys.
-// All file offsets are absolute. Raw chunks are contiguous. Compressed
-// chunks begin at 256-byte boundaries within a sector-aligned extent.
-static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
-struct Header {
-    char magic[8];
-    uint32_t version, sections, chunks, blockBytes;
-    uint32_t nvcompVersion, algorithm;
-    uint64_t indexBytes, fileBytes, reserved[2];
-};
-struct Record {
-    char name[16];
-    uint64_t offset, logical, stored;
-    uint32_t width, codec, type, first, count, reserved;
-};
-struct Chunk {
-    uint64_t offset;
-    uint32_t stored, logical;
-};
-static_assert(sizeof(Header) == 64 && sizeof(Record) == 64 && sizeof(Chunk) == 16);
 
 bool lowEntropy(const Byte *sample)
 {
@@ -197,8 +187,8 @@ struct Encoder {
             chunks[i].CompressedBytes = n;
             bytes += rounded(n, 256);
         }
-        bytes = rounded(bytes);
-        if (bytes * 115 > logical * 100) {
+        bytes = retainedBytes(logical, bytes);
+        if (!bytes) {
             return 0;
         }
         starts.data[count] = bytes;
@@ -318,7 +308,8 @@ struct Checkpoint::Impl {
     size_t indexBytes = 0;
     size_t fileBytes = 0;
     std::unique_ptr<Buffer<Byte, true>> index, readIndex;
-    bool ready = false;
+    enum class State { Empty, Saved, Failed };
+    State state = State::Empty;
 
     Impl(const Table &table, bool compress)
     {
@@ -433,7 +424,8 @@ const std::vector<Extent> &Checkpoint::extents() const
 void Checkpoint::save(int fd)
 {
     auto &s = *impl;
-    s.ready = false;
+    require(s.state != Impl::State::Failed, "Discard the failed session");
+    s.state = Impl::State::Failed;
     struct stat st{};
     int flags = fcntl(fd, F_GETFL);
     require(flags >= 0 && (flags & O_DIRECT) && !(flags & O_APPEND) &&
@@ -456,22 +448,25 @@ void Checkpoint::save(int fd)
     }
     s.transfer(fd, true);
     require(fdatasync(fd) == 0, "Cannot synchronize checkpoint");
-    s.ready = true;
+    s.state = Impl::State::Saved;
 }
 
 const std::vector<Section> &Checkpoint::restore(int fd)
 {
     auto &s = *impl;
-    require(s.ready, "No completed save");
-    s.ready = false;
+    require(s.state == Impl::State::Saved, "No completed save");
+    s.state = Impl::State::Empty;
     struct stat st{};
     require(fstat(fd, &st) == 0 && st.st_size == off_t(s.fileBytes),
             "Unexpected checkpoint length");
     s.transfer(fd, false);
+    // If CUDA fails, a transfer may still be using the pinned buffers.
+    // Allow only destruction, which drains the streams before release.
+    s.state = Impl::State::Failed;
     for (size_t i = 0; i < s.lanes.size(); ++i) {
         s.lanes[i]->restore(s.extents[i]);
     }
-    s.ready = true;
+    s.state = Impl::State::Saved;
     return s.output;
 }
 
