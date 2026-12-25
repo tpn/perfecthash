@@ -134,6 +134,10 @@
     <CudaCompile Include="Graph.cu">
       <AdditionalOptions Condition="'$(PerfectHashCudaDll)'=='true'">--extended-lambda --restrict %(AdditionalOptions)</AdditionalOptions>
     </CudaCompile>
+    <CudaCompile Include="Decompression.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
+      <Defines>_PERFECT_HASH_CUDA_INTERNAL_BUILD;%(Defines)</Defines>
+      <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
+    </CudaCompile>
     <CudaCompile Include="PilotMphfCuda.cu" Condition="'$(PerfectHashCudaDll)'=='true'">
       <GenerateRelocatableDeviceCode>false</GenerateRelocatableDeviceCode>
     </CudaCompile>
@@ -151,6 +155,8 @@
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashCuda.h" />
     <ClInclude Include="..\..\include\PerfectHash\PerfectHashErrors.h" />
     <ClInclude Include="Coverage.cuh" />
+    <ClInclude Include="DecompressionPrivate.cuh" />
+    <ClInclude Include="..\..\include\PerfectHash\PerfectHashCudaDecompression.h" />
     <ClInclude Include="PilotMphfCuda.cuh" />
     <ClInclude Include="Threshold2Bitset.cuh" />
   </ItemGroup>

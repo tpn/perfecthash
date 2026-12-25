@@ -6,6 +6,7 @@ set(target PerfectHashCuda)
 ################################################################################
 set(Header_Files
     "Coverage.cuh"
+    "DecompressionPrivate.cuh"
     "Graph.cuh"
     "PilotMphfCuda.cuh"
     "Threshold2Bitset.cuh"
@@ -14,6 +15,7 @@ source_group("Header Files" FILES ${Header_Files})
 
 set(Source_Files
     "Coverage.cu"
+    "Decompression.cu"
     "Graph.cu"
     #"Graph3.cu"
     #"Graph4.cu"
@@ -58,6 +60,19 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
 endif()
 
 add_library(${target} SHARED ${ALL_FILES} $<TARGET_OBJECTS:PerfectHashCudaPilot>)
+
+option(PERFECTHASH_USE_NVCOMP "Enable optional nvCOMP 5.3 SM decompression" OFF)
+if(PERFECTHASH_USE_NVCOMP)
+    if(NOT PERFECTHASH_IS_LINUX)
+        message(FATAL_ERROR "PERFECTHASH_USE_NVCOMP requires Linux")
+    endif()
+    find_path(NVCOMP_INCLUDE_DIR nvcomp/ans.h
+        PATH_SUFFIXES libnvcomp5-dev-cuda-${CUDAToolkit_VERSION_MAJOR}
+        REQUIRED)
+    target_include_directories(${target} PRIVATE "${NVCOMP_INCLUDE_DIR}")
+    target_compile_definitions(${target} PRIVATE PERFECTHASH_USE_NVCOMP)
+    target_link_libraries(${target} PRIVATE ${CMAKE_DL_LIBS})
+endif()
 
 # These libraries resolve the constructor dynamically. A targeted online
 # build must still produce its runtime plugin, without linking against it.

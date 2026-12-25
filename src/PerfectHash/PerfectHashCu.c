@@ -373,6 +373,8 @@ Return Value:
 
         //
         // Only the legacy linker needs the full device attributes.
+        // The CUDA plugin checks optional decompression support when
+        // a consumer requests a plan.
         //
 
         CuResult = Cu->DeviceGetAttribute(

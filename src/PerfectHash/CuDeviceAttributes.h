@@ -139,7 +139,9 @@ Abstract:
     ENTRY(DeferredMappingCUDAArraysSupported)                     \
     ENTRY(CanUse64BitStreamMemOpsV2)                              \
     ENTRY(CanUseStreamWaitValueNorV2)                             \
-    LAST_ENTRY(DMABufSupported)
+    ENTRY(DMABufSupported)                                        \
+    ENTRY(MemDecompressAlgorithmMask)                             \
+    LAST_ENTRY(MemDecompressMaximumLength)
 
 #define EXPAND_AS_CU_DEVICE_ATTRIBUTE_STRUCT(Name) ULONG Name;
 
@@ -279,7 +281,13 @@ typedef struct _CU_DEVICE_ATTRIBUTES_OLD {
 } CU_DEVICE_ATTRIBUTES_OLD;
 typedef CU_DEVICE_ATTRIBUTES *PCU_DEVICE_ATTRIBUTES;
 
-C_ASSERT(sizeof(CU_DEVICE_ATTRIBUTES) == sizeof(CU_DEVICE_ATTRIBUTES_OLD));
+//
+// The original fields are indexed by CUDA attribute ID minus one.
+// Skip IDs 125 through 135 and query the two added fields explicitly.
+//
+
+C_ASSERT(sizeof(CU_DEVICE_ATTRIBUTES) ==
+         sizeof(CU_DEVICE_ATTRIBUTES_OLD) + 2 * sizeof(ULONG));
 
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :
