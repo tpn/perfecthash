@@ -16,6 +16,7 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include <stdio.h>
 
 #define UNBOUNDED_GRAPH_SOLVING_ATTEMPTS (~0U)
 #define BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD 4096
@@ -526,6 +527,127 @@ PhProjectionForcesCycle(
         }
     }
     return TRUE;
+}
+
+//
+// Repeated differences imply equal pair sums. With tight tables these
+// can produce 4-cycles across many seeds. Estimate the risk only after
+// exhaustion, without recording any per-attempt graph statistics.
+//
+
+static
+DECLSPEC_NOINLINE
+VOID
+PhPrintClusteredKeysHint(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ BOOLEAN CustomLayout
+    )
+{
+    PPERFECT_HASH_KEYS Keys = Table->Keys;
+    const ULONG *Words = (const ULONG *)Keys->KeyArrayBaseAddress;
+    ULONGLONG Count = Keys->NumberOfKeys.QuadPart;
+    ULONGLONG Span;
+    ULONGLONG Pairs;
+    ULONG MinKey;
+    ULONG MaxKey;
+    ULONG Index;
+    ULONG GapLimit;
+    ULONG SmallGaps = 0;
+    PCSZ SizingHint;
+#ifndef PH_WINDOWS
+    struct sigaction Action;
+#endif
+
+    //
+    // Only the single-table command reports this hint. BulkCreate owns
+    // a compact progress row and online callers have separate guidance.
+    //
+
+    if (!IsContextTableCreate(Table->Context) ||
+        !Table->Context->CommandLineW || !Table->Context->CommandLineW[0] ||
+        Table->TableCreateFlags.Silent || Table->TableCreateFlags.Quiet ||
+        !Words || Keys->KeySizeInBytes != sizeof(ULONG) || Count < 512) {
+        return;
+    }
+
+    if (Table->HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Table->HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId &&
+        Table->HashFunctionId != PerfectHashHashMulshrolate2RXFunctionId &&
+        Table->HashFunctionId != PerfectHashHashMulshrolate4RXFunctionId) {
+        return;
+    }
+
+#ifndef PH_WINDOWS
+    //
+    // The CLI ignores SIGPIPE. An embedding caller of TableCreateArgv
+    // may not. Never risk terminating it on a closed diagnostic pipe.
+    //
+
+    if (sigaction(SIGPIPE, NULL, &Action) != 0 ||
+        Action.sa_handler != SIG_IGN) {
+        return;
+    }
+#endif
+
+    //
+    // Use the solver words after any downsizing. Callers can preserve
+    // input order, so neither endpoint is necessarily an extremum. A
+    // small gap must be at most 64 and no more than half the expected
+    // spacing of uniform keys across the 32-bit domain.
+    //
+
+    MinKey = Words[0];
+    MaxKey = Words[0];
+    GapLimit = (ULONG)min(64ULL, (1ULL << 31) / Count);
+    for (Index = 1; Index < Count; Index++) {
+        ULONG Key = Words[Index];
+        ULONG Previous = Words[Index - 1];
+        ULONG Gap = Key >= Previous ? Key - Previous : Previous - Key;
+
+        MinKey = min(MinKey, Key);
+        MaxKey = max(MaxKey, Key);
+        if (Gap <= GapLimit) {
+            SmallGaps++;
+        }
+    }
+
+    //
+    // Look for small gaps between at least half the consecutive keys,
+    // or at least eight pairs per possible difference. Above 262144 keys
+    // even uniform 32-bit inputs meet the latter threshold, so require
+    // twice the full-range density as well. PH_MAXIMUM_CHM_KEYS bounds
+    // the pair count well within 64 bits.
+    //
+
+    Span = (ULONGLONG)MaxKey - MinKey;
+    Pairs = Count * (Count - 1) / 2;
+    if (2ULL * SmallGaps < Count - 1 &&
+        (Span > (1ULL << 31) || Pairs < 8 * max(Span, 1ULL))) {
+        return;
+    }
+
+    if (CustomLayout) {
+        SizingHint = "Or enlarge the banks. To use --UseFastRange with "
+                     "--TableElements, remove bank, preset and cache-skew "
+                     "options.";
+    } else if (Table->State.UsingFastRange) {
+        SizingHint = "Or increase --TableElements. In one FastRange test "
+                     "on HologramWorld, XOR folding took 1-4 attempts at "
+                     "2.1x the key count and MultiplyShiftRX took 1813 at "
+                     "4.25x.";
+    } else {
+        SizingHint = "Or increase --TableElements to a larger power of two.";
+    }
+
+    fprintf(stderr,
+            "Clustered %skeys [0x%08X, 0x%08X] can form equal-sum 4-cycles "
+            "(mod 2^32) with multiply/rotate hashes in tight tables.\n"
+            "Try XorShiftMultiplyRX or MultiplyXorShiftMultiplyRX at this "
+            "size before raising --MaxSolveAttempts.\n%s\n",
+            KeysWereDownsized(Keys) ? "downsized " : "",
+            (unsigned)MinKey,
+            (unsigned)MaxKey,
+            SizingHint);
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
@@ -1139,6 +1261,11 @@ Return Value:
     RELEASE(Table->OutputPath);
 
     if (Result != S_OK) {
+        if (Result == PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED) {
+            PhPrintClusteredKeysHint(Table,
+                                     SawPreset || CustomBanks ||
+                                     TableCreateFlags.UseCacheSkew);
+        }
         goto Error;
     }
 

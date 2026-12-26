@@ -209,8 +209,10 @@ Abstract:
 // MessageText:
 //
 // The maximum number of solve attempts was reached. Try XorShiftMultiplyRX
-// or MultiplyXorShiftMultiplyRX, or raise --MaxSolveAttempts. For Chm02,
-// increase GPU concurrency to process a larger budget faster.
+// or MultiplyXorShiftMultiplyRX. Increase the bank sizes or use a larger
+// --TableElements without bank, preset or cache-skew options. Check any
+// pinned seeds before raising --MaxSolveAttempts. For Chm02, increase GPU
+// concurrency to process a larger budget faster.
 //
 #define PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED ((HRESULT)0x60040082L)
 
@@ -5414,8 +5416,10 @@ Abstract:
 // MessageText:
 //
 // The maximum number of solve attempts was reached. Try XorShiftMultiplyRX
-// or MultiplyXorShiftMultiplyRX. Raise the limit with PhOnlineJitSetMaxSolveAttempts
-// or PhOnlineJitSetCudaSolveOptions. For Chm02, increase GPU concurrency to
+// or MultiplyXorShiftMultiplyRX. For a larger table, increase the bank ratios
+// with PhOnlineJitSetFastRangeOptions. There is no PhOnlineJitSetTableElements.
+// Raise the limit with PhOnlineJitSetMaxSolveAttempts or
+// PhOnlineJitSetCudaSolveOptions. For Chm02, increase GPU concurrency to
 // process a larger budget faster.
 //
 #define PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED ((HRESULT)0xE0040082L)

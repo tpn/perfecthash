@@ -443,6 +443,45 @@ TEST_F(PerfectHashOnlineTests, UnsolvedTableDoesNotReturnAHandle) {
   }
 }
 
+TEST_F(PerfectHashOnlineTests, SolveExhaustionOmitsCliHint) {
+  ULONG Index;
+  ULONG Keys[512];
+  ULONG Seeds[] = {1, 1};
+  PERFECT_HASH_TABLE_CREATE_FLAGS Flags = {};
+  PERFECT_HASH_TABLE_CREATE_PARAMETER Params[2] = {};
+  PERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters = {};
+  PPERFECT_HASH_TABLE Table = nullptr;
+  HRESULT Result;
+
+  // Leave Quiet and Silent clear. Pin every edge to the same pair.
+  for (Index = 0; Index < 512; Index++) {
+    Keys[Index] = Index + 1;
+  }
+  Flags.UseFastRange = TRUE;
+  Params[0].Id = TableCreateParameterSeedsId;
+  Params[0].AsValueArray.Values = Seeds;
+  Params[0].AsValueArray.NumberOfValues = 2;
+  Params[0].AsValueArray.ValueSizeInBytes = sizeof(ULONG);
+  Params[1].Id = TableCreateParameterMaxSolveAttemptsId;
+  Params[1].AsULong = 1;
+  Parameters.SizeOfStruct = sizeof(Parameters);
+  Parameters.NumberOfElements = 2;
+  Parameters.Params = Params;
+
+  testing::internal::CaptureStderr();
+  Result = online_->Vtbl->CreateTableFromKeys(
+      online_, PerfectHashChm01AlgorithmId,
+      PerfectHashHashMultiplyShiftRXFunctionId, PerfectHashAndMaskFunctionId,
+      sizeof(ULONG), 512, Keys, nullptr, &Flags, &Parameters, &Table);
+  EXPECT_EQ(testing::internal::GetCapturedStderr().find("equal-sum"),
+            std::string::npos);
+  EXPECT_EQ(Result, PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED);
+  EXPECT_EQ(Table, nullptr);
+  if (Table) {
+    reinterpret_cast<PerfectHashTableShim *>(Table)->Vtbl->Release(Table);
+  }
+}
+
 TEST_F(PerfectHashOnlineTests, SolveTimeoutDoesNotReturnAHandle) {
   // Identical fixed multipliers produce identical vertices for every key.
   std::vector<ULONG> keys = {1, 3, 5, 7};

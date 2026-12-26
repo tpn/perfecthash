@@ -1136,6 +1136,15 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
     # These Python drivers execute the target programs directly.
     if(NOT CMAKE_CROSSCOMPILING)
         add_test(
+            NAME perfecthash.cli.solve-exhaustion
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_solve_exhaustion.py
+                $<TARGET_FILE:PerfectHashCreateExe>
+                $<TARGET_FILE:PerfectHashBulkCreateExe>
+                ${TEST_KEYS_FILE}
+        )
+
+        add_test(
             NAME perfecthash.cli.text-keys
             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_text_keys.py
                 $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
