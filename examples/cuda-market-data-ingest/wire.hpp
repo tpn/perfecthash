@@ -1,0 +1,55 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+
+namespace ingest {
+
+constexpr unsigned slot_bytes = 2048;
+constexpr unsigned max_entries = 60;
+constexpr unsigned batch_size = 64;
+constexpr unsigned ring_size = 1024;
+constexpr uint32_t book_miss = UINT32_MAX;
+constexpr uint16_t magic = 0x5048;
+
+struct alignas(8) Slot {
+    uint8_t bytes[slot_bytes];
+};
+
+// Little-endian wire header followed by entry_count packed uint64_t keys.
+struct Header {
+    uint32_t seq_num;
+    uint16_t entry_count;
+    uint16_t signature;
+};
+static_assert(sizeof(Header) == 8 && sizeof(Slot) == slot_bytes);
+
+constexpr unsigned payload_bytes(unsigned entries) {
+    return sizeof(Header) + 8 * entries;
+}
+
+enum class Status : uint32_t { ready, routed, invalid };
+
+struct Descriptor {
+    uint64_t rx_timestamp_ns;
+    uint32_t seq_num;
+    uint16_t payload_offset;
+    uint16_t payload_len;
+    uint16_t entry_count;
+    Status status;
+};
+
+struct Result {
+    Descriptor desc;
+    uint32_t books[max_entries];
+};
+
+inline uint64_t now_ns() {
+    using namespace std::chrono;
+    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+} // namespace ingest

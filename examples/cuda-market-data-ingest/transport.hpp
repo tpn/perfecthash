@@ -1,0 +1,50 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
+#include "wire.hpp"
+#include <array>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+namespace ingest {
+
+using Address = std::array<uint8_t, 32>;
+struct Unavailable : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+// Single owner per endpoint. Poll returns a contiguous run starting at
+// head, possibly empty. Release only after the GPU or host has finished
+// all reads. The producer can then recycle the slots in posting order.
+struct Transport {
+    const Slot* device = nullptr; // GPU receiver
+    const Slot* host = nullptr;   // CPU echo receiver
+    unsigned head = 0;
+    unsigned mtu = 0;
+    const char* mem_mode = "host";
+
+    virtual ~Transport() = default;
+    virtual Address address() const = 0;
+    virtual void connect(const Address& peer) = 0;
+    virtual unsigned poll(Descriptor* desc, unsigned limit) = 0;
+    virtual void release(unsigned count) = 0;
+    // Submit count <= batch_size equally sized packets, bytes at offset 0.
+    // Source storage can be reused on return.
+    virtual void send(const Slot* packets, unsigned count, unsigned bytes) = 0;
+};
+
+// Bind a numeric IPv4 address, port 0 selects an ephemeral port.
+// address() returns the bound port in the first two bytes (big endian).
+// Use the supplied peer IP and the port passed to connect().
+std::unique_ptr<Transport> udp(const std::string& local, uint16_t port,
+                               const std::string& peer_ip, bool gpu_rx);
+
+#ifdef PH_INGEST_WITH_IBVERBS
+// Empty local IP selects an active local RoCE IPv4 GID for loopback.
+std::unique_ptr<Transport> verbs(const std::string& local, bool gpu_rx);
+#endif
+
+} // namespace ingest
