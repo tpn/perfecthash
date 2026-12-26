@@ -1363,6 +1363,7 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     PFUNCTION_ENTRY_CALLBACK CallbackModes[FunctionHookModeCount];
     PFUNCTION_HOOK_CONFIGURE_THREAD_COUNTERS ConfigureThreadCounters;
     PBYTE CallbackCounterBuffer;
+    PLONG CallbackReservation;
     ULONG CallbackCounterStride;
     ULONG CallbackMode;
 #endif

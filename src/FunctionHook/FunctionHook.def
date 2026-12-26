@@ -19,3 +19,4 @@ EXPORTS
     ClearFunctionExitCallback
     IsFunctionExitCallbackEnabled
     SetFunctionHookSaveXmm
+    FunctionHookContextInUse DATA

@@ -16,6 +16,13 @@ Abstract:
 
 volatile ULONG HookedSaveXmmRegisters;
 
+//
+// One CLI context owns the entry hook even while collection is off.
+// All clients of this hook DLL share the same interlocked reservation.
+//
+
+LONG FunctionHookContextInUse;
+
 _Use_decl_annotations_
 VOID
 NTAPI

@@ -283,6 +283,8 @@ PerfectHashContextRundownFunctionHook(
     if (!FreeLibrary(Context->CallbackModule)) {
         SYS_ERROR(FreeLibrary_CallbackModule);
     }
+    InterlockedExchange(Context->CallbackReservation, FALSE);
+    Context->CallbackReservation = NULL;
     if (!FreeLibrary(Context->FunctionHookModule)) {
         SYS_ERROR(FreeLibrary_FunctionHookModule);
     }
@@ -3457,6 +3459,8 @@ Return Value:
     ULONG Index;
     ULONG Count;
     HRESULT Result;
+    static LONG LegacyReservation;
+    PLONG Reservation = NULL;
     PCSTRING Name = NULL;
     PUNICODE_STRING Path = NULL;
     HMODULE CallbackModule = NULL;
@@ -3619,6 +3623,20 @@ Return Value:
     }
     IsCallbackEnabled = (PIS_FUNCTION_ENTRY_CALLBACK_ENABLED)Proc;
 
+    //
+    // Claim the hook before checking or configuring it. The enabled bit
+    // alone cannot exclude a second context during a live console toggle.
+    // With older hook DLLs serialize the contexts of this library locally.
+    //
+
+    Proc = (PVOID)GetProcAddress(FunctionHookModule, "FunctionHookContextInUse");
+    Reservation = Proc ? (PLONG)Proc : &LegacyReservation;
+    if (InterlockedCompareExchange(Reservation, TRUE, FALSE)) {
+        Reservation = NULL;
+        Result = HRESULT_FROM_WIN32(ERROR_BUSY);
+        goto Error;
+    }
+
     if (IsCallbackEnabled()) {
         Result = HRESULT_FROM_WIN32(ERROR_BUSY);
         goto Error;
@@ -3668,6 +3686,7 @@ Return Value:
     Context->CallbackDllPath = Path;
     Context->CallbackModule = CallbackModule;
     Context->FunctionHookModule = FunctionHookModule;
+    Context->CallbackReservation = Reservation;
     Context->FunctionEntryCallback = Callback;
     Context->SetFunctionEntryCallback = SetCallback;
     Context->GetFunctionEntryCallback = GetCallback;
@@ -3711,6 +3730,10 @@ Error:
             SYS_ERROR(FreeLibrary_CallbackModule);
         }
         CallbackModule = NULL;
+    }
+
+    if (Reservation) {
+        InterlockedExchange(Reservation, FALSE);
     }
 
     if (FunctionHookModule) {
