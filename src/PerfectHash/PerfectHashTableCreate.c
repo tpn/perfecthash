@@ -570,15 +570,11 @@ PhPrintClusteredKeysHint(
         return;
     }
 
-    switch (Table->HashFunctionId) {
-        case PerfectHashHashMultiplyShiftRFunctionId:
-        case PerfectHashHashMultiplyShiftRXFunctionId:
-        case PerfectHashHashMulshrolate2RXFunctionId:
-        case PerfectHashHashMulshrolate4RXFunctionId:
-            break;
-
-        default:
-            return;
+    if (Table->HashFunctionId != PerfectHashHashMultiplyShiftRFunctionId &&
+        Table->HashFunctionId != PerfectHashHashMultiplyShiftRXFunctionId &&
+        Table->HashFunctionId != PerfectHashHashMulshrolate2RXFunctionId &&
+        Table->HashFunctionId != PerfectHashHashMulshrolate4RXFunctionId) {
+        return;
     }
 
 #ifndef PH_WINDOWS
