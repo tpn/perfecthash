@@ -151,7 +151,7 @@ Passing both `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` and `PH_ONLINE_JIT_CREATE_F
 
 ### Measured Linux THP impact (zero reserved `HugeTLB` pages)
 
-On a Linux AMD Ryzen Threadripper PRO 7975WX (`32 MiB` L3 per CCD, no pre-allocated `HugeTLB` pool, `AnonHugePages` verified in `/proc/self/smaps`, 12 alternating `AB/BA` pairs on one pinned core over `6,291,456` random member probes per arm), automatic THP backing eliminated over `99.999%` of dTLB misses on 32-bit `Chm01` FastRange tables:
+On a Linux AMD Ryzen Threadripper PRO 7975WX (`32 MiB` L3 per CCD, no pre-allocated `HugeTLB` pool, `AnonHugePages` verified in `/proc/self/smaps`, 12 alternating `AB/BA` pairs on one pinned core over `6,291,456` random member probes per arm), automatic THP backing eliminated over `99.97%` of dTLB misses across all measured 32-bit `Chm01` FastRange rows (over `99.999%` at `6M` and `10M` keys):
 
 | Table & key count | RawDog batch | Disabled -> auto (`ns/key`) | Auto speedup | Explicit speedup | dTLB misses/key (disabled -> auto) |
 |---|---|---|---|---|---|

@@ -102,10 +102,10 @@ For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github
 
 | Flag | Purpose |
 |---|---|
-| `--pin-pcore` | Pins the lookup, JIT compile, `std::unordered_map` / `std::map` baseline, and single-worker `--compact-pilot` worker thread to a permitted top-efficiency-class core (and requests P-core QoS on macOS) |
-| `--ccd=auto\|vcache\|freq` | Selects the shared L3 slice on asymmetric 3D V-Cache (`X3D`) hosts when paired with `--pin-pcore`: `auto` (default) picks the smaller-L3 Frequency CCD when index bytes `<= MaxL2` and the larger-L3 3D V-Cache CCD above `MaxL2`; `vcache` or `freq` forces one slice (required for multi-size Google Benchmark runs on asymmetric hosts unless `--pin-cpu=N` is set) |
-| `--pin-cpu=N` | Pins the benchmark worker to explicit logical processor `N` (takes precedence over `--pin-pcore` and `--ccd`) |
-| `--keep-os-qos` | Preserves the caller's OS thread QoS / power throttling class instead of requesting high-performance QoS |
+| `--pin-pcore` | Pins the lookup, JIT compile, `std::unordered_map` / `std::map` baseline, and single-worker `--compact-pilot` worker thread to a permitted top-efficiency-class core (requests P-core thread QoS on macOS; mutually exclusive with `--pin-cpu=N`) |
+| `--ccd=auto\|vcache\|freq` | Selects the shared L3 slice on asymmetric 3D V-Cache (`X3D`) hosts when paired with `--pin-pcore`: `auto` (default) picks the smaller-L3 Frequency CCD when index bytes `<= MaxL2` and the larger-L3 3D V-Cache CCD above `MaxL2`; `vcache` or `freq` forces one slice (in multi-size Google Benchmark runs on asymmetric hosts, `--ccd=vcache` or `--ccd=freq` enables pinning automatically while explicit `--ccd=auto` without `--pin-cpu=N` is rejected) |
+| `--pin-cpu=N` | Pins the benchmark worker to explicit logical processor `N` on Windows and Linux (mutually exclusive with `--pin-pcore`; unsupported on macOS; ignores `--ccd`) |
+| `--keep-os-qos` | Preserves the caller's OS thread QoS / power throttling class instead of requesting high-performance QoS (cannot be combined with `--pin-pcore` on macOS, where P-core steering relies on thread QoS) |
 
 : CPU affinity and asymmetric L3 (`X3D`) slice selection flags in `PerfectHashBenchmarks`. See [Asymmetric 3D V-Cache CCD Steering](cache-locality.qmd#sec-asymmetric-l3-ccd). {#tbl-benchmark-ccd-flags}
 
