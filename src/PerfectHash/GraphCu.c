@@ -677,7 +677,7 @@ GraphCuVerifySubsetBatch(
     }
     Value = (PCHAR)malloc(Size);
     if (!Value) {
-        return TRUE;
+        return FALSE;
     }
     Length = GetEnvironmentVariableA(Name, Value, Size);
     Enabled = (Length && Length < Size && *Value != '0');

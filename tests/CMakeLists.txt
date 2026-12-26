@@ -896,8 +896,13 @@ if(PERFECTHASH_HAS_CUDA)
         endif()
         add_test(NAME perfecthash.cuda.subset-shortlist
             COMMAND perfecthash_cuda_subset_shortlist_test)
-        set_tests_properties(perfecthash.cuda.subset-shortlist PROPERTIES
+        add_test(NAME perfecthash.cuda.subset-caller-error
+            COMMAND perfecthash_cuda_subset_shortlist_test --caller-error)
+        set_tests_properties(perfecthash.cuda.subset-shortlist
+            perfecthash.cuda.subset-caller-error PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77 TIMEOUT 300)
+        set_tests_properties(perfecthash.cuda.subset-caller-error PROPERTIES
+            ENVIRONMENT "PH_VERIFY_CUDA_BATCH=0")
 
         add_executable(perfecthash_cuda_coverage_test GraphCuCoverageTest.c)
         target_link_libraries(perfecthash_cuda_coverage_test PRIVATE

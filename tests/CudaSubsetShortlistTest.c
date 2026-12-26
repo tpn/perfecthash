@@ -54,6 +54,7 @@ static PGRAPH_RESET Reset;
 static PPH_CU_RANK_SUBSET RankSubset;
 static HRESULT RankResult;
 static BOOLEAN Replay;
+static BOOLEAN CallerError;
 static BOOLEAN CheckedVisits;
 static BOOLEAN Limited;
 static ULONG Keys[35000];
@@ -85,7 +86,20 @@ ObserveRank(
     _Out_ PULONG Attempt
     )
 {
+    //
+    // Exercise a stale runtime error on the worker itself. Check the
+    // error slot before returning to the ordinary assignment kernels.
+    //
+
+    if (CallerError &&
+        (cudaSetDevice(-1) != cudaErrorInvalidDevice ||
+         cudaPeekAtLastError() != cudaErrorInvalidDevice)) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
     RankResult = RankSubset(Graph, Batch, Stream, Budget, Winner, Attempt);
+    if (CallerError && cudaGetLastError() != cudaErrorInvalidDevice) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
     return RankResult;
 }
 
@@ -294,9 +308,11 @@ CheckCase(
     Flags.UseBipartiteGraph = Test->Layout != Classic;
     Flags.UseFastRange = Test->Layout >= Symmetric;
     Flags.UseCacheSkew = Test->Layout == Asymmetric;
+
     //
-    // An oversized stream must keep the ordinary wide fallback even
-    // when narrow tables are allowed. Neither run should rank it.
+    // Emit16 describes the expected result. For oversized probes let
+    // the sizer choose. Its legacy CPU subset histogram requires wide
+    // elements even when narrow tables are allowed by the caller.
     //
 
     if (Oversized) {
@@ -394,7 +410,8 @@ End:
 
 INT
 main(
-    VOID
+    _In_ INT Argc,
+    _In_reads_(Argc) CHAR **Argv
     )
 {
     static const SUBSET_CASE Cases[] = {
@@ -436,6 +453,10 @@ main(
     const char *Force = getenv("PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK");
     const char *Verify = getenv("PH_VERIFY_CUDA_BATCH");
 
+    CallerError = (Argc == 2 && strcmp(Argv[1], "--caller-error") == 0);
+    if (Argc != 1 && !CallerError) {
+        return 1;
+    }
     Status = SelectChm02TestDevice(1, &Ordinal);
     if (Status) {
         return Status;
@@ -470,6 +491,11 @@ main(
     Assign = GraphCuInterface.Assign;
     Reset = GraphCuInterface.Reset;
     GraphCuInterface.Reset = ObserveReset;
+    if (CallerError) {
+        Status = CheckCase(Online, (ULONG)Ordinal, &Cases[0], FALSE, FALSE) ?
+                 0 : 1;
+        goto End;
+    }
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
         if (!CheckCase(Online, (ULONG)Ordinal, &Cases[Index], FALSE, FALSE) ||
             !CheckCase(Online, (ULONG)Ordinal, &Cases[Index], TRUE, FALSE)) {
@@ -492,6 +518,8 @@ main(
             Status = 0;
         }
     }
+
+End:
     GraphCuInterface.Reset = Reset;
     Online->Vtbl->Release(Online);
     return Status;

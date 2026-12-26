@@ -3659,11 +3659,10 @@ GraphCuRankSubsetV1(
     }
 
     //
-    // Check launch status directly without clearing the caller's
-    // CUDA error slot. Peel packets reuse the storage after readback.
+    // Check each API result directly. The worker's last error may
+    // belong to its caller. Peel packets reuse storage after readback.
     //
 
-    CUDA_CALL(cudaPeekAtLastError());
     DeviceScores = (PULONGLONG)Batch->Vertices;
     Result = GraphCuTransferRankData(Device, DeviceScores + Budget,
                                      Subset->Values, ProbeCount * sizeof(ULONG),
