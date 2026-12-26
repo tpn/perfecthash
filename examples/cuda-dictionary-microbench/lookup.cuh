@@ -130,6 +130,8 @@ struct Workload {
     Buffer<Book> results;
     Index index{};
     cudaDeviceProp prop{};
+    bool can_persist = false;
+    bool active = false;
 
     Workload(const Options& options, const Fixture& data, cudaStream_t s)
         : opt(options), f(data), stream(s), image(f.image), probes(f.probes),
@@ -138,6 +140,7 @@ struct Workload {
             throw std::runtime_error("device index");
         }
         CUDA_CHECK(cudaGetDeviceProperties(&prop, 0));
+        can_persist = prop.persistingL2CacheMaxSize && prop.accessPolicyMaxWindowSize;
         std::cerr << prop.name << " L2=" << prop.l2CacheSize
                   << " max_persist=" << prop.persistingL2CacheMaxSize
                   << " max_window=" << prop.accessPolicyMaxWindowSize
@@ -145,33 +148,40 @@ struct Workload {
                   << " remaps=" << f.descriptor.RemapCount << " seed=" << index.Seed << '\n';
     }
 
-    bool supported() const {
-        return prop.persistingL2CacheMaxSize && prop.accessPolicyMaxWindowSize;
+    // A runtime can advertise nonzero limits yet reject policy changes.
+    // Once a window is live, any failure to reset it must stop the run.
+    bool policy(cudaError_t rc) const {
+        if (!active && (rc == cudaErrorNotSupported || rc == cudaErrorUnsupportedLimit)) {
+            const auto last = cudaGetLastError();
+            if (last != rc) {
+                CUDA_CHECK(last);
+            }
+            return false;
+        }
+        check_cuda(rc, "configure persisting L2");
+        return true;
     }
 
-    void reset() const {
-        if (supported()) {
+    void reset() {
+        if (can_persist) {
             cudaStreamAttrValue disabled{};
-            CUDA_CHECK(cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow,
-                                              &disabled));
-            CUDA_CHECK(cudaCtxResetPersistingL2Cache());
-            CUDA_CHECK(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, 0));
+            can_persist = policy(cudaStreamSetAttribute(
+                stream, cudaStreamAttributeAccessPolicyWindow, &disabled)) &&
+                policy(cudaCtxResetPersistingL2Cache()) &&
+                policy(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, 0));
+            active = false;
         }
     }
 
-    bool persist() const {
+    bool persist() {
         const size_t bytes = f.image.size();
-        if (!supported() || bytes > size_t(prop.persistingL2CacheMaxSize) ||
-            bytes > size_t(prop.accessPolicyMaxWindowSize)) {
+        constexpr auto limit = cudaLimitPersistingL2CacheSize;
+        if (!can_persist || bytes > size_t(prop.persistingL2CacheMaxSize) ||
+            bytes > size_t(prop.accessPolicyMaxWindowSize) ||
+            !policy(cudaDeviceSetLimit(limit, bytes))) {
             return false;
         }
-        CUDA_CHECK(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, bytes));
-        size_t reserved;
-        CUDA_CHECK(cudaDeviceGetLimit(&reserved, cudaLimitPersistingL2CacheSize));
-        std::cerr << "reserved=" << reserved << " window=" << bytes << '\n';
-        if (!reserved) {
-            return false;
-        }
+        size_t reserved = 0;
         cudaStreamAttrValue attr{};
         auto& w = attr.accessPolicyWindow;
         w.base_ptr = image.data();
@@ -179,9 +189,14 @@ struct Workload {
         w.hitRatio = 1;
         w.hitProp = cudaAccessPropertyPersisting;
         w.missProp = cudaAccessPropertyNormal;
-        CUDA_CHECK(cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow,
+        active = policy(cudaDeviceGetLimit(&reserved, limit)) && reserved >= bytes &&
+            policy(cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow,
                                           &attr));
-        return true;
+        std::cerr << "reserved=" << reserved << " window=" << bytes << '\n';
+        if (!active) {
+            CUDA_CHECK(cudaDeviceSetLimit(limit, 0));
+        }
+        return active;
     }
 
     bool want(const std::string& method, const std::string& group) const {

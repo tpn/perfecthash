@@ -5,6 +5,7 @@
 
 #include "common.cuh"
 #include <algorithm>
+#include <cstdlib>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -76,6 +77,10 @@ struct Fixture {
         : keys(o.n), ordered(o.n), payload(o.n, miss) {
         for (Book i = 0; i < o.n; ++i) {
             keys[i] = symbol(i, o.equities);
+        }
+        const char* solver = std::getenv("PERFECT_HASH_PILOT_CUDA");
+        if (solver && std::string(solver) == "1") {
+            throw std::runtime_error("CPU fixture requires PERFECT_HASH_PILOT_CUDA=0");
         }
         PH_ONLINE_JIT_CONTEXT* ctx = nullptr;
         require_ok(PhOnlineJitOpen(&ctx), "open");

@@ -37,6 +37,10 @@ Tested on Linux with CUDA 13.5, cuCollections `e7283ed9` and CCCL
 
 ## Run
 
+Leave `PERFECT_HASH_PILOT_CUDA` unset or set it to `0`. The fixture
+rejects `1` because the GPU solver can change the partition geometry
+used for comparison with the arithmetic kernels. CTest sets it to `0`.
+
 ```sh
 "$bench" --method alu --repeats 25
 "$bench" --method hops --keys 1500000 --queries 1048576

@@ -79,5 +79,6 @@ if(BUILD_TESTING)
     add_test(NAME dictionary.smoke COMMAND ${app} --method packed --equities
         --queries 4096 --repeats 2)
     set_tests_properties(dictionary.check dictionary.smoke PROPERTIES
+        ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0"
         SKIP_RETURN_CODE 77 LABELS cuda RESOURCE_LOCK cuda_gpu TIMEOUT 180)
 endif()
