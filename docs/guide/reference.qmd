@@ -78,6 +78,37 @@ optional key tag ROM always requests block RAM.
 
 For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) or use the interactive [CLI Flag Builder](https://perfecthash.trent.me/create/).
 
+## Online C/C++ flags (`PerfectHashOnlineJit.h`)
+
+| Flag | Bit | Purpose |
+|---|---|---|
+| `PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS` / `PRESERVE_KEY_ORDER` / `KEYS_ARE_SORTED` | `1u << 0..2` | Input key-order controls (`SORT_KEYS` sorts unsorted keys; `PRESERVE_KEY_ORDER` retains caller input indices when sorting; `KEYS_ARE_SORTED` asserts pre-sorted input) |
+| `PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16` | `1u << 3` | Forces 32-bit `Assigned[]` elements even when vertex counts fit in 16-bit `Assigned16` |
+| `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` | `1u << 4` | Disjoint two-bank CHM vertex halves (`[0, V/2)` and `[V/2, V)`); supports literal key `0` |
+| `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` | `1u << 5` | Non-power-of-two Lemire FastRange sizing (`~2.10N` vertices; implies `BIPARTITE`) |
+| `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` | `1u << 6` | Builds a `~2.65–2.68 bpk` `CompactPilot` (`PilotMphf`) table instead of CHM |
+| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS` | `1u << 7` | Disables odd-multiplier seed biasing and shift normalization |
+| `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` | `1u << 8` | Solves CHM on the GPU via `Chm02` (incompatible with `COMPACT_PILOT` and `DISABLE_LARGE_PAGES`) |
+| `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW` / `DISABLE_CACHE_SKEW` | `1u << 10`, `1u << 11` | Explicitly enables or disables `+33` cache-line (`2,112 B mod 4,096`) FastRange Bank-2 skew |
+| `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` | `1u << 12` | Requests `2 MiB` large-page / Linux THP backing even below `GetLargePageMinimum()` and lets FastRange lift its `8 MiB` `4 KiB`-DTLB Bank-2 cap when a probe succeeds (omitting both large-page flags still enables automatic large pages at `>= GetLargePageMinimum()` without changing bank sizes) |
+| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` | `1u << 13` | Forces ordinary base pages (`MADV_NOHUGEPAGE` on Linux); mutually exclusive with `LARGE_PAGES`, `CUDA_SOLVE`, and projected 128-bit `CompactPilot` |
+| `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` | `1u << 0` | Fails compilation instead of downgrading `VectorWidth` if the target ISA cannot satisfy it |
+| `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` | `1u << 1` | Enables batch software prefetching in `PhOnlineJitIndex32Batch` and `PhOnlineJitIndex64Batch` |
+| `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` | `1u << 2` | Installs RawDog's native 32-key (`D32`) circular prefetch ring for `CompactPilot` at width `16` (or `0`) |
+
+: Key `PhOnlineJitCreateTable*Ex` and `PhOnlineJitCompileTableEx` flags. See [Online Runtime](online-jit.qmd#sec-online-large-pages). {#tbl-online-jit-flags}
+
+## `PerfectHashBenchmarks` CPU placement and CCD steering flags
+
+| Flag | Purpose |
+|---|---|
+| `--pin-pcore` | Pins the lookup, JIT compile, `std::unordered_map` / `std::map` baseline, and single-worker `--compact-pilot` worker thread to a permitted top-efficiency-class core (and requests P-core QoS on macOS) |
+| `--ccd=auto\|vcache\|freq` | Selects the shared L3 slice on asymmetric 3D V-Cache (`X3D`) hosts when paired with `--pin-pcore`: `auto` (default) picks the smaller-L3 Frequency CCD when index bytes `<= MaxL2` and the larger-L3 3D V-Cache CCD above `MaxL2`; `vcache` or `freq` forces one slice (required for multi-size Google Benchmark runs on asymmetric hosts unless `--pin-cpu=N` is set) |
+| `--pin-cpu=N` | Pins the benchmark worker to explicit logical processor `N` (takes precedence over `--pin-pcore` and `--ccd`) |
+| `--keep-os-qos` | Preserves the caller's OS thread QoS / power throttling class instead of requesting high-performance QoS |
+
+: CPU affinity and asymmetric L3 (`X3D`) slice selection flags in `PerfectHashBenchmarks`. See [Asymmetric 3D V-Cache CCD Steering](cache-locality.qmd#sec-asymmetric-l3-ccd). {#tbl-benchmark-ccd-flags}
+
 ## Console output progress legend
 
 When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate` print single-character status markers per table:

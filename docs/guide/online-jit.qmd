@@ -113,6 +113,58 @@ PERFECT_HASH_PILOT_CUDA=0 ./build/sparse/sparse-bench pipeline 262145 8193 50
 Only `pilot-packed-2` calls `PhOnlineJitLookupExact64`. The other three
 controls call `PhOnlineJitIndex64Batch` and verify slots themselves.
 
+## Large-page and Linux THP lookup table backing {#sec-online-large-pages}
+
+Random lookups across multi-MiB tables can spend a large fraction of query latency walking 4-level page tables. On `4 KiB` base pages, a `3,072`-entry L2 DTLB covers `12 MiB` of virtual address space (`64` L1 DTLB entries cover `256 KiB`), so uniform probes across `16–80 MiB` tables incur regular L2 DTLB misses. Backing the retained lookup array with `2 MiB` pages expands a `64`-entry `2 MiB` L1 DTLB to `128 MiB` of reach.
+
+`PerfectHashOnlineJit.h` supports three page-backing policies on Linux and Windows:
+
+| Create-flag policy | Retained lookup buffer behavior | FastRange bank geometry |
+|---|---|---|
+| *(default: neither flag set)* | Automatically tries `2 MiB` large-page or Linux THP backing once the final lookup buffer (`Assigned[]` or packed `Remap[] + Pilots[]`, including `PhOnlineJitImportPilotMphfTable*`) reaches the OS large-page minimum | Unchanged (preserves the `4 KiB`-DTLB `8 MiB` Bank-2 cap and serialized table bytes) |
+| `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` (`1u << 12`) | Also requests large-page backing on tables smaller than the OS large-page minimum | Permits FastRange's sizing probe to lift the `8 MiB` Bank-2 cap when a large-page probe succeeds (can change bank sizes) |
+| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` (`1u << 13`) | Allocates ordinary base pages and advises `MADV_NOHUGEPAGE` on Linux | Unchanged (`4 KiB` base-page sizing) |
+
+: Online lookup table large-page policies in `PerfectHashOnlineJit.h`. {#tbl-online-large-pages}
+
+```c
+PH_ONLINE_JIT_TABLE *Table = NULL;
+
+// Default automatic mode: uses 2 MiB HugeTLB/THP (Linux) or MEM_LARGE_PAGES
+// (Windows) when the retained table payload is >= GetLargePageMinimum(),
+// while keeping default FastRange bank counts deterministic.
+int32_t Hr = PhOnlineJitCreateTable32Ex(
+    Ctx,
+    Keys,
+    KeyCount,
+    PhOnlineJitHashXorShiftMultiplyRX,
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+    &Table
+);
+```
+
+### Platform allocation and flag constraints
+
+On Linux, the allocator tries explicit `MAP_HUGETLB` pages first. When no `HugeTLB` pool is pre-reserved, it maps an over-aligned anonymous region, trims the leading and trailing `2 MiB` alignment slop, and calls `madvise(..., MADV_HUGEPAGE)` so Transparent Huge Pages can back the table without administrator setup. Because THP promotion depends on kernel compaction and memory pressure, inspect `AnonHugePages` in `/proc/self/smaps` to confirm physical `2 MiB` residency. Hosts with restrictive `HugeTLB` quotas can still fault on first touch after a mapping succeeds. On Windows, the allocator checks `SeLockMemoryPrivilege` (`Lock pages in memory`) for `MEM_LARGE_PAGES` and falls back to standard `VirtualAlloc` pages when that privilege or contiguous physical memory is unavailable.
+
+Passing both `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` and `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` returns `E_INVALIDARG` across all key widths. Projected 128-bit `CompactPilot` (`PhOnlineJitCreateTable128Ex` with `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) uses automatic mode and rejects explicit page-flag overrides with `E_INVALIDARG`. `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` manages its own retained `Chm02` buffer and rejects `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` with `E_INVALIDARG`. On 16-bit `Chm01` tables (`Assigned16`), RawDog JIT allocates a separate padded heap copy that keeps its standard heap allocator even when custom bank ratios push that copy above `2 MiB`.
+
+### Measured Linux THP impact (zero reserved `HugeTLB` pages)
+
+On a Linux AMD Ryzen Threadripper PRO 7975WX (`32 MiB` L3 per CCD, no pre-allocated `HugeTLB` pool, `AnonHugePages` verified in `/proc/self/smaps`, 12 alternating `AB/BA` pairs on one pinned core over `6,291,456` random member probes per arm), automatic THP backing eliminated over `99.999%` of dTLB misses on 32-bit `Chm01` FastRange tables:
+
+| Table & key count | RawDog batch | Disabled -> auto (`ns/key`) | Auto speedup | Explicit speedup | dTLB misses/key (disabled -> auto) |
+|---|---|---|---|---|---|
+| `Chm01` `2,097,152` (`16.8 MiB`) | `×8` | `1.909 -> 1.459` | `1.31×` | `1.28×` | `0.584220 -> 0.000003` |
+| `Chm01` `2,097,152` (`16.8 MiB`) | `×16` | `1.903 -> 1.464` | `1.30×` | `1.25×` | `0.588943 -> 0.000155` |
+| `Chm01` `6,000,000` (`48.1 MiB`) | `×8` | `4.517 -> 2.852` | `1.59×` | `1.56×` | `1.511448 -> 0.000004` |
+| `Chm01` `6,000,000` (`48.1 MiB`) | `×16` | `3.964 -> 2.552` | `1.56×` | `1.54×` | `1.511405 -> 0.000003` |
+| `Chm01` `10,000,000` (`80.1 MiB`) | `×8` | `5.688 -> 4.305` | `1.30×` | `1.32×` | `1.707802 -> 0.000007` |
+| `Chm01` `10,000,000` (`80.1 MiB`) | `×16` | `4.657 -> 3.698` | `1.32×` | `1.37×` | `1.707365 -> 0.000006` |
+| `CompactPilot` `8,000,000` (`~2.6 MiB`) | `×16` | `2.541 -> 2.421` | `1.05×` | `1.05×` | `0.000241 -> 0.000221` |
+
+: Linux Transparent Huge Page (`MADV_HUGEPAGE`) lookup latency and dTLB miss reduction vs. `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`. {#tbl-thp-dtlb-results}
+
 ## Concurrency and lifecycle rules
 
 ::: {.callout-important}
