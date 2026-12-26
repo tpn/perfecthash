@@ -3550,8 +3550,8 @@
       },
     ];
 
-    // Single-attempt acyclicity probabilities (% / random seed draw) measured
-    // directly with perfecthash-core.wasm across bundled real PE RVA key sets.
+    // Single-attempt acyclicity probabilities (% / random seed draw) sampled
+    // across 400 PhWasmSolveChm01(maxAttempts=1) trials per cell on bundled PE RVAs.
     const EMPIRICAL_PE_SOLVE_PCT = {
       "hologram-31016": {
         fastrange: { 1: 0.01, 2: 0.01, 3: 0.01, 4: 0.05, 5: 26.8, 6: 35.0 },
@@ -3742,9 +3742,14 @@
     }
 
     function renderSpecPaneInner() {
-      const g = resolveChmCodeGeometry(state.hashFunctionId, state.layoutId);
-      const classicG = resolveChmCodeGeometry(state.hashFunctionId, "classic");
-      const frG = resolveChmCodeGeometry(state.hashFunctionId, "fastrange");
+      const g = resolveChmCodeGeometry(
+        state.suiteMode === "hash_sweep"
+          ? state.codeHashId || state.hashFunctionId
+          : state.hashFunctionId,
+        state.layoutId
+      );
+      const classicG = resolveChmCodeGeometry(g.hashId, "classic");
+      const frG = resolveChmCodeGeometry(g.hashId, "fastrange");
       const elemTag = g.assignedBytes === 2 ? "u16" : "u32";
       const classicElemTag = classicG.assignedBytes === 2 ? "u16" : "u32";
       const frElemTag = frG.assignedBytes === 2 ? "u16" : "u32";
@@ -3793,10 +3798,14 @@
       }
 
       const memRefsCell = g.dsInfo.pilotOnly ? "1× u8" : `2× ${elemTag}`;
+      const activeMatrixHashId =
+        state.suiteMode === "hash_sweep"
+          ? state.codeHashId || state.hashFunctionId
+          : state.hashFunctionId;
       const rowsHtml = HASH_SPEC_MATRIX.map((row) => {
         const hashMeta =
           HASH_CATALOG.find((h) => h.id === row.id) || HASH_CATALOG[0];
-        const isSelected = state.hashFunctionId === row.id;
+        const isSelected = activeMatrixHashId === row.id;
         const isSweep = state.suiteMode === "hash_sweep";
         const rowCls = [
           "ph-bench-spec-row",
@@ -3816,10 +3825,10 @@
         const prefix = isSelected ? "★ " : isSweep ? "• " : "";
 
         return `
-          <tr class="${rowCls}" data-phb-select-hash="${
-            row.id
-          }" tabindex="0" role="button" aria-pressed="${isSelected}">
-            <td>${prefix}${escapeHtml(row.name)}</td>
+          <tr class="${rowCls}" data-phb-select-hash="${row.id}">
+            <td><button type="button" class="ph-spec-hash-btn" aria-pressed="${isSelected}">${prefix}${escapeHtml(
+              row.name
+            )}</button></td>
             <td class="ph-spec-math">${mathHtml}</td>
             <td>${escapeHtml(opsText)}</td>
             <td><span class="ph-heat-pill ${l1Class}">${escapeHtml(
@@ -3891,13 +3900,31 @@
       `;
     }
 
+    function isHashDropdownLocked() {
+      const dsInfo = resolveActiveDatasetInfo();
+      return (
+        state.running ||
+        state.suiteMode === "hash_sweep" ||
+        dsInfo.pilotOnly ||
+        (state.datasetId === "custom" && state.customUpload?.kind === "bundle")
+      );
+    }
+
     function selectHashFromMatrix(nextHashId) {
       if (state.running) return;
+      const dsInfo = resolveActiveDatasetInfo();
       if (
-        state.datasetId === "custom" &&
-        state.customUpload?.kind === "bundle" &&
-        state.suiteMode === "tier_matrix"
+        dsInfo.pilotOnly ||
+        (state.datasetId === "custom" && state.customUpload?.kind === "bundle")
       ) {
+        return;
+      }
+      if (state.suiteMode === "hash_sweep") {
+        // In 6-hash sweep mode all 6 hashes run; clicking a row previews that
+        // hash's 2-leg pipeline and Code Explorer without mutating #phb-hash.
+        state.codeHashId = nextHashId;
+        updateSpecPaneDom();
+        updateCodeExplorerDom();
         return;
       }
       state.hashFunctionId = nextHashId;
@@ -3926,12 +3953,6 @@
         const hashId = Number(rowEl.getAttribute("data-phb-select-hash")) || 5;
         rowEl.addEventListener("click", () => {
           selectHashFromMatrix(hashId);
-        });
-        rowEl.addEventListener("keydown", (ev) => {
-          if (ev.key === "Enter" || ev.key === " ") {
-            ev.preventDefault();
-            selectHashFromMatrix(hashId);
-          }
         });
       });
     }
@@ -4088,12 +4109,7 @@
                     'id="phb-lbl-hash"'
                   )}</span>
                   <select id="phb-hash" aria-labelledby="phb-lbl-hash" ${
-                    state.running ||
-                    state.suiteMode === "hash_sweep" ||
-                    (state.datasetId === "custom" &&
-                      state.customUpload?.kind === "bundle")
-                      ? "disabled"
-                      : ""
+                    isHashDropdownLocked() ? "disabled" : ""
                   }>
                     ${hashOptionsHtml}
                   </select>
@@ -4653,7 +4669,7 @@
       eyebrow: "Build Reliability Heatmap · Higher % = Easier Solve (Greener)",
       title: "Solve Prob (Per-Attempt Success Rate)",
       html: `
-        <p>Chance that <strong>one random seed draw</strong> produces a completely loop-free (acyclic) 2-graph for the currently selected <strong>Key Set</strong> and <strong>Graph Layout</strong>, calibrated directly against <code>perfecthash-core.wasm</code>:</p>
+        <p>Approximate chance that <strong>one random seed draw</strong> produces a completely loop-free (acyclic) 2-graph for the currently selected <strong>Key Set</strong> and <strong>Graph Layout</strong> (sampled across 400 <code>perfecthash-core.wasm</code> trials per cell on bundled PE RVAs and estimated from the random 2-graph acyclicity curve <code>&radic;(1 &minus; (2N/V)&sup2;)</code> on uniform/custom sets):</p>
         <ul>
           <li><strong>How <code>Chm01</code> Solving Works:</strong> Each key draws an edge between its two candidate vertices <code>(v1, v2)</code>. As long as the graph has <strong>no closed loops (cycles)</strong>, the solver can assign vertex weights in a single linear pass.</li>
           <li><strong>Green (<code>~20%–80% / try</code>):</strong> Solves in just <strong>1–5 random tries</strong> (&lt;2 ms in WebAssembly). Notice how <code>XorShiftMultiplyRX</code> and <code>MultiplyXorShiftMultiplyRX</code> stay bright green even on dense Windows PE function offsets!</li>
