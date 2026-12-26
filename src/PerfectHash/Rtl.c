@@ -521,6 +521,354 @@ Return Value:
 }
 
 
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
+static
+VOID
+RtlRecordProcessorCache(
+    _Inout_ PRTL_PROCESSOR_CACHE Processor,
+    _In_ ULONG Level,
+    _In_ ULONG Bytes
+    )
+{
+    if (Level == 1) {
+        Processor->L1Data = Bytes;
+    } else if (Level == 2) {
+        Processor->L2 = Bytes;
+    } else if (Level == 3) {
+        Processor->L3 = Bytes;
+    }
+}
+#endif
+
+#ifdef PH_LINUX
+static
+BOOLEAN
+RtlReadCacheAttribute(
+    _In_ INT Directory,
+    _In_z_ PCSTR Name,
+    _Out_writes_(Capacity) PCHAR Buffer,
+    _In_ SIZE_T Capacity
+    )
+{
+    INT File;
+    ssize_t Length;
+
+    File = openat(Directory, Name, O_RDONLY | O_CLOEXEC);
+    if (File < 0) {
+        return FALSE;
+    }
+    Length = read(File, Buffer, Capacity - 1);
+    close(File);
+    if (Length <= 0) {
+        return FALSE;
+    }
+    Buffer[Length] = '\0';
+    return TRUE;
+}
+
+//
+// sysfs repeats the same slice on each sharing CPU. Only its lowest
+// numbered member contributes to the total. The alternative bitmap is
+// printed as comma-separated 32-bit words, most significant first.
+//
+
+static
+BOOLEAN
+RtlIsFirstCacheProcessor(
+    _In_ INT Directory,
+    _In_ ULONG Number
+    )
+{
+    CHAR Buffer[4096];
+    PCHAR End;
+    PCHAR Word;
+    ULONG Base = 0;
+    ULONG Bits;
+
+    if (RtlReadCacheAttribute(Directory, "shared_cpu_list", Buffer,
+                              sizeof(Buffer))) {
+        ULONG First = (ULONG)strtoul(Buffer, &End, 10);
+        return (BOOLEAN)(End != Buffer && First == Number);
+    }
+    if (!RtlReadCacheAttribute(Directory, "shared_cpu_map", Buffer,
+                               sizeof(Buffer))) {
+        return FALSE;
+    }
+    for (;;) {
+        Word = strrchr(Buffer, ',');
+        Bits = (ULONG)strtoul(Word ? Word + 1 : Buffer, NULL, 16);
+        if (Bits) {
+            return (BOOLEAN)(Base + (ULONG)__builtin_ctz(Bits) == Number);
+        }
+        if (!Word) {
+            return FALSE;
+        }
+        *Word = '\0';
+        Base += 32;
+    }
+}
+
+static
+VOID
+RtlReadLinuxCache(
+    _In_ INT Directory,
+    _In_ ULONG Number,
+    _Inout_ PRTL_CACHE_TOPOLOGY Topology,
+    _Inout_opt_ PRTL_PROCESSOR_CACHE Processor
+    )
+{
+    CHAR Buffer[32];
+    PCHAR Unit;
+    ULONG Level;
+    ULONGLONG Size;
+
+    if (!RtlReadCacheAttribute(Directory, "level", Buffer, sizeof(Buffer))) {
+        return;
+    }
+    Level = (ULONG)strtoul(Buffer, NULL, 10);
+    if (Level < 1 || Level > 3 ||
+        !RtlReadCacheAttribute(Directory, "type", Buffer, sizeof(Buffer)) ||
+        (strncmp(Buffer, "Data", 4) && strncmp(Buffer, "Unified", 7)) ||
+        !RtlReadCacheAttribute(Directory, "size", Buffer, sizeof(Buffer))) {
+        return;
+    }
+
+    Size = strtoull(Buffer, &Unit, 10);
+    if (*Unit == 'K' || *Unit == 'k') {
+        Size *= 1024;
+    } else if (*Unit == 'M' || *Unit == 'm') {
+        Size *= 1024 * 1024;
+    } else if (*Unit != '\n' && *Unit != '\0') {
+        return;
+    }
+    if (!Size || Size > UINT32_MAX) {
+        return;
+    }
+    if (Processor) {
+        RtlRecordProcessorCache(Processor, Level, (ULONG)Size);
+    }
+    if (Level != 3 || RtlIsFirstCacheProcessor(Directory, Number)) {
+        RtlRecordCache(Topology, Level, (ULONG)Size);
+    }
+}
+#endif
+
+//
+// Only the full library shares this private query with its benchmark.
+// The optional processor array uses Linux CPU numbers or group * 64 + LP.
+// Missing cache information must not prevent library initialization.
+//
+
+#if !defined(PerfectHash_EXPORTS)
+static
+#elif defined(PH_WINDOWS)
+__declspec(dllexport)
+#elif defined(__GNUC__)
+__attribute__((visibility("default")))
+#endif
+VOID
+PhRtlQueryCacheTopology(
+    _Out_ PRTL_CACHE_TOPOLOGY Topology,
+    _Out_writes_opt_(Count) PRTL_PROCESSOR_CACHE Processors,
+    _In_ SIZE_T Count
+    )
+{
+    const RTL_CACHE_TOPOLOGY EmptyTopology = { 0 };
+    const RTL_PROCESSOR_CACHE EmptyProcessor = { 0 };
+    SIZE_T Index;
+#ifdef PH_WINDOWS
+    PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX Info;
+    PBYTE Buffer;
+    DWORD Length = 0;
+    DWORD Offset;
+#elif defined(PH_LINUX)
+    DIR *Cpus;
+    struct dirent *Cpu;
+#endif
+
+    *Topology = EmptyTopology;
+    if (!Processors) {
+        Count = 0;
+    }
+    for (Index = 0; Index < Count; Index++) {
+        Processors[Index] = EmptyProcessor;
+    }
+
+#ifdef PH_WINDOWS
+    if (GetLogicalProcessorInformationEx(RelationAll, NULL, &Length) ||
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER || !Length) {
+        return;
+    }
+
+    Buffer = (PBYTE)HeapAlloc(GetProcessHeap(), 0, Length);
+    if (!Buffer) {
+        return;
+    }
+    Info = (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)Buffer;
+    if (!GetLogicalProcessorInformationEx(RelationAll, Info, &Length)) {
+        HeapFree(GetProcessHeap(), 0, Buffer);
+        return;
+    }
+
+    Offset = 0;
+    while (Length - Offset >= 2 * sizeof(DWORD)) {
+        PCACHE_RELATIONSHIP Cache;
+        PGROUP_AFFINITY Group;
+        DWORD Remaining;
+
+        Info = (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)(Buffer + Offset);
+        if (Info->Size < 2 * sizeof(DWORD) || Info->Size > Length - Offset) {
+            break;
+        }
+        Offset += Info->Size;
+        if (Info->Relationship != RelationCache ||
+            Info->Size < FIELD_OFFSET(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+                                      Cache.GroupMask) + sizeof(*Group)) {
+            continue;
+        }
+
+        Cache = &Info->Cache;
+        if (Cache->Type != CacheData && Cache->Type != CacheUnified) {
+            continue;
+        }
+        RtlRecordCache(Topology, Cache->Level, Cache->CacheSize);
+        if (!Count) {
+            continue;
+        }
+
+        //
+        // The variable-length record also works with older SDKs that
+        // declare just the first GroupMask.
+        //
+
+        Group = &Cache->GroupMask;
+        Remaining = (DWORD)((Buffer + Offset) - (PBYTE)Group);
+        while (Remaining >= sizeof(*Group)) {
+            KAFFINITY Mask = Group->Mask;
+
+            Index = (SIZE_T)Group->Group * 64;
+            while (Mask && Index < Count) {
+                if (Mask & 1) {
+                    RtlRecordProcessorCache(&Processors[Index],
+                                            Cache->Level,
+                                            Cache->CacheSize);
+                }
+                Mask >>= 1;
+                Index++;
+            }
+            Remaining -= (DWORD)sizeof(*Group);
+            Group++;
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, Buffer);
+#elif defined(PH_LINUX)
+    Cpus = opendir("/sys/devices/system/cpu");
+    if (!Cpus) {
+        return;
+    }
+    while ((Cpu = readdir(Cpus)) != NULL) {
+        CHAR Path[64];
+        DIR *Caches;
+        ULONG Number;
+        struct dirent *Entry;
+
+        if (strncmp(Cpu->d_name, "cpu", 3) ||
+            Cpu->d_name[3] < '0' || Cpu->d_name[3] > '9') {
+            continue;
+        }
+        Number = (ULONG)strtoul(Cpu->d_name + 3, NULL, 10);
+        snprintf(Path, sizeof(Path), "/sys/devices/system/cpu/cpu%u/cache",
+                 (unsigned)Number);
+        Caches = opendir(Path);
+        if (!Caches) {
+            continue;
+        }
+        while ((Entry = readdir(Caches)) != NULL) {
+            INT Directory;
+
+            if (strncmp(Entry->d_name, "index", 5)) {
+                continue;
+            }
+            Directory = openat(dirfd(Caches), Entry->d_name,
+                               O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+            if (Directory >= 0) {
+                RtlReadLinuxCache(Directory,
+                                  Number,
+                                  Topology,
+                                  Number < Count ? &Processors[Number] : NULL);
+                close(Directory);
+            }
+        }
+        closedir(Caches);
+    }
+    closedir(Cpus);
+#endif
+}
+
+//
+// Repeated online table creation must not rescan the system. Cache
+// physical capacities only, never the caller's mutable CPU eligibility.
+//
+
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
+static RTL_CACHE_TOPOLOGY SystemCacheTopology;
+#endif
+
+#ifdef PH_WINDOWS
+static INIT_ONCE CacheOnce = INIT_ONCE_STATIC_INIT;
+
+static
+BOOL
+CALLBACK
+RtlInitializeSystemCacheTopology(
+    _Inout_ PINIT_ONCE InitOnce,
+    _Inout_opt_ PVOID Parameter,
+    _Outptr_opt_result_maybenull_ PVOID *Context
+    )
+{
+    UNREFERENCED_PARAMETER(InitOnce);
+    UNREFERENCED_PARAMETER(Parameter);
+    UNREFERENCED_PARAMETER(Context);
+
+    PhRtlQueryCacheTopology(&SystemCacheTopology, NULL, 0);
+    return TRUE;
+}
+#elif defined(PH_LINUX)
+static pthread_once_t CacheOnce = PTHREAD_ONCE_INIT;
+
+static
+VOID
+RtlInitializeSystemCacheTopology(
+    VOID
+    )
+{
+    PhRtlQueryCacheTopology(&SystemCacheTopology, NULL, 0);
+}
+#endif
+
+static
+VOID
+RtlInitializeCacheTopology(
+    _Inout_ PRTL_CPU_FEATURES Features
+    )
+{
+#ifdef PH_WINDOWS
+    InitOnceExecuteOnce(&CacheOnce,
+                        RtlInitializeSystemCacheTopology,
+                        NULL,
+                        NULL);
+#elif defined(PH_LINUX)
+    pthread_once(&CacheOnce, RtlInitializeSystemCacheTopology);
+#endif
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
+    Features->CacheTopology = SystemCacheTopology;
+#else
+    PhRtlQueryCacheTopology(&Features->CacheTopology, NULL, 0);
+#endif
+    Features->Flags.HasAsymmetricL3Cache =
+        RtlHasAsymmetricL3Cache(&Features->CacheTopology);
+}
+
 #if defined(_M_AMD64) || defined(_M_X64) || defined(_M_IX86)
 #ifdef PH_WINDOWS
 HRESULT
@@ -808,7 +1156,7 @@ Return Value:
         Features->AMD.IBS = BooleanFlagOn(F81Ecx, 1 << 10);
         Features->AMD.LWP = BooleanFlagOn(F81Ecx, 1 << 15);
         Features->AMD.MMXEXT = BooleanFlagOn(F81Edx, 1 << 22);
-        Features->AMD.THREEDNOW = BooleanFlagOn(F81Edx, 1 << 31);
+        Features->AMD.THREEDNOW = BooleanFlagOn(F81Edx, 1u << 31);
         Features->AMD.THREEDNOWEXT = BooleanFlagOn(F81Edx, 1 << 30);
     }
 
@@ -869,6 +1217,7 @@ Return Value:
         goto End;
     }
 #endif
+    RtlInitializeCacheTopology(Features);
 
     //
     // Intentional follow-on.
@@ -964,6 +1313,7 @@ RtlInitializeCpuFeatures(
     )
 {
     ZeroStruct(Rtl->CpuFeatures);
+    RtlInitializeCacheTopology(&Rtl->CpuFeatures);
     return RtlInitializeBitManipulationFunctionPointers(Rtl);
 }
 

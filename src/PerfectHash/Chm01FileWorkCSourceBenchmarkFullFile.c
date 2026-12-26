@@ -28,8 +28,6 @@ PrepareCSourceBenchmarkFullFileChm01(
     PCHAR Output;
     PPERFECT_HASH_FILE File;
 
-    UNREFERENCED_PARAMETER(Context);
-
     //
     // Initialize aliases.
     //
@@ -42,7 +40,13 @@ PrepareCSourceBenchmarkFullFileChm01(
     // Write the text and finish up.
     //
 
-    OUTPUT_INCLUDE_STDAFX_AND_SUPPORT_H();
+    OUTPUT_INCLUDE_STDAFX_H();
+    OUTPUT_RAW("#define TABLE_DATA_SIZE_IN_BYTES (");
+    OUTPUT_INT(
+        Context->GraphInfoOnDisk->TableInfoOnDisk.NumberOfTableElements.QuadPart
+    );
+    OUTPUT_RAW("u * sizeof(TABLE_DATA[0]))\n");
+    OUTPUT_INCLUDE_SUPPORT_H();
 
     OUTPUT_PRAGMA_WARNING_DISABLE_FUNC_SELECTED_FOR_INLINE_EXP_WARNING();
 
