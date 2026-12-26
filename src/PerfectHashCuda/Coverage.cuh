@@ -196,24 +196,53 @@ GraphCuCoverageKernel(
 }
 
 //
+// The solver packs narrow pairs into one word. Mixed-width tables keep
+// two words per pair but use the emitted 16-bit element width for reads.
+//
+
+typedef struct _ENDPOINT_STREAM {
+    const void *Pairs;
+    const ULONG *Indices;
+    uint32_t Count;
+    uint32_t LineShift;
+    uint32_t PageShift;
+    bool Narrow;
+
+    __device__
+    uint2
+    Read(
+        _In_ uint32_t Index
+        ) const
+    {
+        const uint32_t Edge = Indices ? Indices[Index] : Index;
+
+        if (Narrow) {
+            const ushort2 Pair = ((const ushort2 *)Pairs)[Edge];
+
+            return make_uint2(Pair.x, Pair.y);
+        }
+        return ((const uint2 *)Pairs)[Edge];
+    }
+} ENDPOINT_STREAM;
+
+//
 // Each thread processes one subset key.  Even invalid tail lanes participate
 // in warp votes.  The CPU oracle counts both visits when both vertices hit
-// the same sector.  Subset solves always use 32-bit vertices and assignments.
+// the same sector. Pair width and emitted element size are independent.
 //
 
 __global__
 void
 GraphCuCoveragePairsKernel(
-    _In_ const uint2 *Pairs,
-    _In_reads_(Count) const uint32_t *Indices,
-    _In_ uint32_t Count,
+    _In_ ENDPOINT_STREAM Input,
+    _In_ uint32_t ElementShift,
     _Inout_ uint32_t *Sectors,
     _Inout_ COVERAGE_SUMMARY *Summary
     )
 {
     const uint32_t Index = blockDim.x * blockIdx.x + threadIdx.x;
-    const bool Valid = Index < Count;
-    const uint32_t Shift = GPU_SECTOR_SHIFT - ASSIGNED_SHIFT;
+    const bool Valid = Index < Input.Count;
+    const uint32_t Shift = GPU_SECTOR_SHIFT - ElementShift;
     uint2 Pair;
     uint32_t Difference = 0;
     uint32_t SectorMask;
@@ -223,7 +252,7 @@ GraphCuCoveragePairsKernel(
     uint32_t LargePageMask;
 
     if (Valid) {
-        Pair = Pairs[Indices[Index]];
+        Pair = Input.Read(Index);
         Difference = Pair.x ^ Pair.y;
         atomicAdd(&Sectors[Pair.x >> Shift], 1u);
         atomicAdd(&Sectors[Pair.y >> Shift], 1u);
@@ -231,17 +260,17 @@ GraphCuCoveragePairsKernel(
 
     SectorMask = __ballot_sync(~0u, Valid && (Difference >> Shift) == 0);
     LineMask = __ballot_sync(
-        ~0u, Valid && (Difference >> (CACHE_LINE_SHIFT - ASSIGNED_SHIFT)) == 0
+        ~0u, Valid && (Difference >> (CACHE_LINE_SHIFT - ElementShift)) == 0
     );
     GpuLineMask = __ballot_sync(
         ~0u,
-        Valid && (Difference >> (GPU_CACHE_LINE_SHIFT - ASSIGNED_SHIFT)) == 0
+        Valid && (Difference >> (GPU_CACHE_LINE_SHIFT - ElementShift)) == 0
     );
     PageMask = __ballot_sync(
-        ~0u, Valid && (Difference >> (PAGE_SHIFT - ASSIGNED_SHIFT)) == 0
+        ~0u, Valid && (Difference >> (PAGE_SHIFT - ElementShift)) == 0
     );
     LargePageMask = __ballot_sync(
-        ~0u, Valid && (Difference >> (LARGE_PAGE_SHIFT - ASSIGNED_SHIFT)) == 0
+        ~0u, Valid && (Difference >> (LARGE_PAGE_SHIFT - ElementShift)) == 0
     );
 
     if ((threadIdx.x & 31u) == 0) {
@@ -290,8 +319,8 @@ GraphCuCoverageReduceWarp(
 //
 // One lane reads four sector counts, covering a GPU cache line.  A warp
 // therefore covers 4 KiB.  The caller clears LargePages, and also Pages
-// when the host page size exceeds 4 KiB.  Hits above 16 affect the maxima
-// and usage counts but have no bin.  Derive empty bins from totals - used.
+// when the host page size exceeds 4 KiB. Hits beyond the last bin still
+// affect maxima and usage counts. Derive empty bins from totals - used.
 //
 
 __global__
@@ -329,6 +358,8 @@ GraphCuCoverageSubsetKernel(
 
     if (threadIdx.x <= 16) {
         Local.Sectors[threadIdx.x] = 0;
+    }
+    if (threadIdx.x <= 32) {
         Local.Lines[threadIdx.x] = 0;
     }
     if (threadIdx.x == 0) {
@@ -369,7 +400,7 @@ GraphCuCoverageSubsetKernel(
         GpuHits += Hits;
         MaxLine = max(MaxLine, Hits);
         UsedLines += (Hits != 0);
-        if (Hits && Hits <= 16) {
+        if (Hits && Hits <= 32) {
             atomicAdd(&Local.Lines[Hits], 1u);
         }
         if (Index * 2 + Part < NumberOfLines) {
@@ -415,9 +446,9 @@ GraphCuCoverageSubsetKernel(
         if (Local.Sectors[Bin]) {
             atomicAdd(&Summary->Sectors[Bin], Local.Sectors[Bin]);
         }
-        if (Local.Lines[Bin]) {
-            atomicAdd(&Summary->Lines[Bin], Local.Lines[Bin]);
-        }
+    }
+    if (threadIdx.x <= 32 && Local.Lines[threadIdx.x]) {
+        atomicAdd(&Summary->Lines[threadIdx.x], Local.Lines[threadIdx.x]);
     }
     if (threadIdx.x == 0 && Local.UsedSectors) {
         atomicAdd(&Summary->UsedSectors, Local.UsedSectors);
@@ -430,36 +461,6 @@ GraphCuCoverageSubsetKernel(
         atomicMax(&Summary->MaxGpuLine, Local.MaxGpuLine);
     }
 }
-
-//
-// The solver packs narrow pairs into one word. Mixed-width tables keep
-// two words per pair but use the emitted 16-bit element width for reads.
-//
-
-typedef struct _ENDPOINT_STREAM {
-    const void *Pairs;
-    const ULONG *Indices;
-    uint32_t Count;
-    uint32_t LineShift;
-    uint32_t PageShift;
-    bool Narrow;
-
-    __device__
-    uint2
-    Read(
-        _In_ uint32_t Index
-        ) const
-    {
-        const uint32_t Edge = Indices ? Indices[Index] : Index;
-
-        if (Narrow) {
-            const ushort2 Pair = ((const ushort2 *)Pairs)[Edge];
-
-            return make_uint2(Pair.x, Pair.y);
-        }
-        return ((const uint2 *)Pairs)[Edge];
-    }
-} ENDPOINT_STREAM;
 
 __global__
 void

@@ -880,6 +880,30 @@ if(PERFECTHASH_HAS_CUDA)
         set_tests_properties(perfecthash.cuda.endpoint-coverage PROPERTIES
             LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77 TIMEOUT 300)
 
+        add_executable(perfecthash_cuda_subset_shortlist_test
+            CudaSubsetShortlistTest.c
+            $<TARGET_OBJECTS:perfecthash_cuda_test_device>)
+        target_link_libraries(perfecthash_cuda_subset_shortlist_test PRIVATE
+            PerfectHashOnlineCoreStatic CUDA::cudart)
+        target_compile_definitions(perfecthash_cuda_subset_shortlist_test PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_subset_shortlist_test PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        add_dependencies(perfecthash_cuda_subset_shortlist_test PerfectHashCuda)
+        if(UNIX)
+            set_property(TARGET perfecthash_cuda_subset_shortlist_test APPEND
+                PROPERTY BUILD_RPATH "$<TARGET_FILE_DIR:PerfectHashCuda>")
+        endif()
+        add_test(NAME perfecthash.cuda.subset-shortlist
+            COMMAND perfecthash_cuda_subset_shortlist_test)
+        add_test(NAME perfecthash.cuda.subset-caller-error
+            COMMAND perfecthash_cuda_subset_shortlist_test --caller-error)
+        set_tests_properties(perfecthash.cuda.subset-shortlist
+            perfecthash.cuda.subset-caller-error PROPERTIES
+            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77 TIMEOUT 300)
+        set_tests_properties(perfecthash.cuda.subset-caller-error PROPERTIES
+            ENVIRONMENT "PH_VERIFY_CUDA_BATCH=0")
+
         add_executable(perfecthash_cuda_coverage_test GraphCuCoverageTest.c)
         target_link_libraries(perfecthash_cuda_coverage_test PRIVATE
             PerfectHashOnlineCoreStatic PerfectHashCuda CUDA::cudart)
@@ -2083,9 +2107,98 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
                 --library-dir $<TARGET_FILE_DIR:PerfectHash>
         )
 
+        # Exercise the CLI and on-disk result as well as the online oracle.
+        # The old fixture treated adjacent budgets and a shifted probe
+        # window as exclusions. They now have the same replay contract.
+        set(ph_subset_test "${CMAKE_CURRENT_BINARY_DIR}/test_subset_refill.py")
+        file(WRITE "${ph_subset_test}" [=[
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+import csv
+import ctypes
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+exe, fixture, strings = sys.argv[1:]
+driver = (ctypes.WinDLL("nvcuda.dll") if os.name == "nt" else
+          ctypes.CDLL("libcuda.so.1"))
+device, coop = ctypes.c_int(), ctypes.c_int()
+if (driver.cuInit(0) or driver.cuDeviceGet(ctypes.byref(device), 0) or
+        driver.cuDeviceGetAttribute(ctypes.byref(coop), 95, device)):
+    raise RuntimeError("Cannot determine cooperative launch support")
+
+env = {k: v for k, v in os.environ.items()
+       if k not in ("PH_DEBUG_CUDA_CHM02", "PH_VERIFY_CUDA_BATCH")
+       and not k.startswith("PH_FORCE_CUDA_")}
+
+def solve(budget, *flags, start=0, exhaust=False):
+    output = Path(tempfile.mkdtemp(dir=root))
+    probes = struct.unpack_from("<512I", data, start * 4)
+    subprocess.run([
+        exe, keys, output, "Chm02", "MultiplyShiftRX", "And", "1",
+        "--CuConcurrency=1", "--TableElements=131072",
+        "--DoNotTryUseHash16Impl", "--FindBestGraph", "--Rng=Philox43210",
+        "--RngSeed=50903", "--CuRngSeed=50903", f"--FixedAttempts={budget}",
+        "--BestCoverageType=LowestGpuSectorsThenCacheLines",
+        "--KeysSubset=" + ",".join(map(str, probes)), "--BinaryOnly", *flags,
+    ], env=env, check=True, timeout=120)
+    report, = output.glob("*.csv")
+    with report.open(newline="") as stream:
+        row, = csv.DictReader(stream)
+    status = "PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION"
+    expected = ("Unknown" if strings == "0" else status) if exhaust else "S_OK"
+    if row["TableCreateResult"] != expected:
+        raise AssertionError((budget, flags, row["TableCreateResult"]))
+    solutions = int(row["NumberOfSolutionsFound"])
+    attempts = int(row["Attempts"])
+    if exhaust:
+        if attempts != budget or solutions:
+            raise AssertionError((attempts, solutions))
+        return
+    table, = output.rglob("*.pht1")
+    assignment = table.read_bytes()
+    if len(assignment) != 131072 * 4:
+        raise AssertionError(len(assignment))
+    if not flags and coop.value and (solutions != 1 or
+            float(row["SolutionsFoundRatio"]) or int(row["PredictedAttempts"])):
+        raise AssertionError("Expected one winner without a feasibility estimate")
+    record = int(row["NewBestGraphCount"])
+    winner = tuple(int(row[k]) for k in (
+        "Attempts", "AttemptThatFoundBestGraph", f"BestGraph{record}_Value",
+        "NumberOfUsedCacheLines", "Seed1", "Seed2", "Seed3"))
+    return winner, assignment, solutions
+
+with tempfile.TemporaryDirectory() as root:
+    data = Path(fixture).read_bytes()
+    keys = Path(root) / "World.keys"
+    keys.write_bytes(data)
+    # The 2048-draw winner follows 64 failed draws across 20-row packets.
+    for budget, start in ((2048, 0), (8192, 0), (2047, 0), (8193, 0), (2048, 1)):
+        winner, table, count = solve(budget, start=start)
+        ordered, reference, total = solve(budget, "--BestCoverageAttempts=1",
+                                          start=start)
+        if winner != ordered or winner[0] != budget or table != reference:
+            raise AssertionError((budget, start, winner, ordered))
+        if total <= 1 or (not coop.value and count != total):
+            raise AssertionError((budget, start, count, total))
+        if budget == 2048 and not start and (total != 183 or winner != (
+                2048, 1479, 923, 890, 1295368949, 1360251397, 4623)):
+            raise AssertionError((winner, total))
+        if budget == 8192 and winner[:4] != (8192, 4870, 770, 690):
+            raise AssertionError(winner)
+    target, _, _ = solve(2048, "--BestCoverageTargetValue=1024")
+    if target[:4] != (45, 45, 1012, 971):
+        raise AssertionError(target)
+    keys.write_bytes(data[:-4] + data[-8:-4])
+    solve(2049, "--SkipKeysVerification", exhaust=True)
+]=])
         add_test(
             NAME perfecthash.cuda.chm02.subset-refill
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/check_cuda_chm02_subset.py
+            COMMAND ${Python3_EXECUTABLE} "${ph_subset_test}"
                 $<TARGET_FILE:PerfectHashCreateExe> ${TEST_KEYS_FILE}
                 $<BOOL:${PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS}>
         )

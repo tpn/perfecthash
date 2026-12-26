@@ -15,6 +15,10 @@ Abstract:
 #include "stdafx.h"
 #include "Chm02Private.h"
 
+#ifndef PH_WINDOWS
+#include <dlfcn.h>
+#endif
+
 //
 // Forward decls.
 //
@@ -92,6 +96,7 @@ GraphAssign16(
 // COM scaffolding routines for initialization and rundown.
 //
 
+GRAPH_SET_INFO GraphCuSetInfo;
 GRAPH_INITIALIZE GraphCuInitialize;
 
 _Use_decl_annotations_
@@ -212,6 +217,14 @@ Return Value:
         }
     }
 
+    //
+    // The shared vtable starts with GraphSetInfo. Keep any caller
+    // override and specialize only this CUDA instance.
+    //
+
+    if (Graph->Vtbl->SetInfo == GraphSetInfo) {
+        Graph->Vtbl->SetInfo = GraphCuSetInfo;
+    }
     Graph->Vtbl->RegisterSolved = (IsUsingAssigned16(Graph) ?
                                     GraphRegisterSolved16 :
                                     GraphRegisterSolved);
@@ -449,7 +462,280 @@ Return Value:
 // Main interface entry points.
 //
 
-GRAPH_SET_INFO GraphCuSetInfo;
+//
+// Older modules assume the first 512 keys and wide vertex pairs. Check
+// for the general probe and coverage support before selecting a layout.
+//
+
+static
+BOOLEAN
+GraphCuSupportsGeneralSubset(
+    _In_ PCU Cu
+    )
+{
+    PCSTR Name = "GraphCuSupportsGeneralSubset";
+
+#ifdef PH_WINDOWS
+    return GetProcAddress(Cu->PerfectHashCudaModule, Name) != NULL;
+#else
+    if (!dlsym(Cu->PerfectHashCudaModule, Name)) {
+        (VOID)dlerror();
+        return FALSE;
+    }
+    return TRUE;
+#endif
+}
+
+static
+BOOLEAN
+GraphCuHasRankableProbes(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PKEYS_SUBSET Subset = Context->KeysSubset;
+
+    return (Subset && Subset->Values && Subset->NumberOfValues &&
+            Subset->NumberOfValues <= PH_CU_MAX_RANK_SUBSET_KEYS &&
+            Context->FixedAttempts &&
+            Context->FixedAttempts <= PH_CU_MAX_RANK_SUBSET_ATTEMPTS);
+}
+
+//
+// Shared preparation reserves wide elements for the legacy CPU subset
+// histogram. Once the single CUDA worker and its module are known, use
+// ordinary table sizing for the composite predicate. The coordinator
+// sets info before launching either graph. Reapply the original bank
+// options so alignment and cache skew use the emitted element size.
+//
+
+static
+HRESULT
+GraphCuPrepareSubsetLayout(
+    _In_ PGRAPH Graph,
+    _Inout_ PGRAPH_INFO Info
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Info->Context;
+    PPERFECT_HASH_TABLE Table = Context->Table;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+    PPERFECT_HASH_TABLE_CREATE_PARAMETERS Params = Table->TableCreateParameters;
+    PH_FAST_RANGE_OPTIONS Banks = { 0 };
+    ULONGLONG Requested = 0;
+    ULONG Index;
+    HRESULT Result = S_OK;
+
+    if (!BestMemoryCoverageForKeysSubset(Context) ||
+        !GraphCuHasRankableProbes(Context) ||
+        Context->BestCoverageType !=
+            BestCoverageTypeLowestGpuSectorsThenCacheLinesId ||
+        Context->MaximumConcurrency != 1 ||
+        Table->GraphImpl != 3 ||
+        Table->TableCreateFlags.DoNotTryUseHash16Impl ||
+        Table->TableCreateFlags.UseKeyDeltaPreFilter ||
+        Table->TableCreateFlags.TuneBestGraph ||
+        Context->BestGraphShortlistCount || Runtime->CuPtxPath ||
+        Runtime->CuCudaDevRuntimeLibPath ||
+        Chm02NeedsCpuGraph(Graph, Runtime->GraphFlags) ||
+        Table->Keys->NumberOfKeys.QuadPart > 65536 ||
+        (!Table->State.UsingFastRange &&
+         (Table->Keys->NumberOfKeys.LowPart > 32767 ||
+          Info->Dimensions.NumberOfVertices > 65536)) ||
+        !GraphCuSupportsGeneralSubset(Context->Cu)) {
+        return S_OK;
+    }
+
+    if (Table->State.UsingFastRange) {
+        for (Index = 0; Params && Index < Params->NumberOfElements; Index++) {
+            PPERFECT_HASH_TABLE_CREATE_PARAMETER Param = &Params->Params[Index];
+
+            switch ((ULONG)Param->Id) {
+                case TableCreateParameterTableElementsId:
+                    Requested = Param->AsULongLong;
+                    break;
+                case TableCreateParameterFastRangeBank1RatioId:
+                    Banks.Ratio1 = Param->AsDouble;
+                    break;
+                case TableCreateParameterFastRangeBank2RatioId:
+                    Banks.Ratio2 = Param->AsDouble;
+                    break;
+                case TableCreateParameterFastRangeBank1ElementsId:
+                    Banks.Elements1 = Param->AsULong;
+                    break;
+                case TableCreateParameterFastRangeBank2ElementsId:
+                    Banks.Elements2 = Param->AsULong;
+                    break;
+                case TableCreateParameterFastRangeAsymmetryPresetId:
+                    Banks.Preset = Param->AsULong;
+                    break;
+            }
+        }
+        if (Requested % (2 * NUM_ASSIGNED16_PER_CACHE_LINE)) {
+            return S_OK;
+        }
+        Table->RequestedNumberOfTableElements.QuadPart = Requested;
+    }
+
+    Context->State.BestMemoryCoverageForKeysSubset = FALSE;
+    if (Table->State.UsingFastRange) {
+        Result = PhChm01InitializeFastRangeBanks(Table, &Banks);
+    }
+    if (SUCCEEDED(Result)) {
+        Result = PrepareGraphInfoChm02(Table, Info);
+    }
+    Context->State.BestMemoryCoverageForKeysSubset = TRUE;
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    //
+    // Keep the solver dimensions for assignment tracing. In mixed
+    // mode it scans ULONGs even though the subset kernel groups probes
+    // by the emitted USHORT size. Only widen the hit counters, since
+    // visits need not be bounded by the number of elements per line.
+    //
+
+    Info->NumberOfAssignedPerPageSizeInBytes =
+        Info->AssignedArrayNumberOfPages * sizeof(ULONG);
+    Info->NumberOfAssignedPerLargePageSizeInBytes =
+        Info->AssignedArrayNumberOfLargePages * sizeof(ULONG);
+    Info->NumberOfAssignedPerCacheLineSizeInBytes =
+        Info->AssignedArrayNumberOfCacheLines * sizeof(ULONG);
+    Info->SubsetHitsPerGpuSectorSizeInBytes =
+        Info->AssignedArrayNumberOfGpuSectors * sizeof(ULONG);
+    return S_OK;
+}
+
+//
+// This optimization requires a fixed, deterministic objective. Keep the
+// ordinary registration order for targets, progress limits, diagnostics
+// and tuning. Older modules only know how to score a fixed prefix.
+// Even a matching graph shape cannot establish which probes they score.
+//
+
+static
+BOOLEAN
+GraphCuHasFixedSubsetObjective(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PPERFECT_HASH_TABLE Table = Context->Table;
+
+    if (Context->MaximumConcurrency != 1 ||
+        !FindBestMemoryCoverage(Context) ||
+        (Context->BestCoverageType !=
+            BestCoverageTypeLowestGpuSectorsThenCacheLinesId &&
+         Context->BestCoverageType !=
+            BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId) ||
+        !GraphCuHasRankableProbes(Context) ||
+        Context->TargetNumberOfSolutions || Context->BestCoverageAttempts ||
+        Context->MaxNumberOfEqualBestGraphs ||
+        IsLookingForBestCoverageTargetValue(Context) ||
+        Context->BestGraphShortlistCount || Table->CuAttemptStride ||
+        Table->TableCreateFlags.TuneBestGraph) {
+        return FALSE;
+    }
+
+    return TRUE;
+}
+
+static
+BOOLEAN
+CanRankChm02Subset(
+    _In_ PGRAPH Graph
+    )
+{
+    PPERFECT_HASH_CONTEXT Context = Graph->Context;
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+
+    return (Graph->Attempt == 1 && Runtime->RankSubset &&
+            Runtime->Ordered && !Runtime->ValidateBatch &&
+            Runtime->DeviceCount == 1 &&
+            GraphCuHasFixedSubsetObjective(Context) &&
+            GraphCuSupportsGeneralSubset(Context->Cu));
+}
+
+//
+// Match the diagnostic override in ResetChm02Batch, including changes
+// made to the process environment after the Windows CRT was initialized.
+//
+
+static
+BOOLEAN
+GraphCuVerifySubsetBatch(
+    VOID
+    )
+{
+    PCSTR Name = "PH_VERIFY_CUDA_BATCH";
+#ifdef PH_WINDOWS
+    DWORD Size = GetEnvironmentVariableA(Name, NULL, 0);
+    DWORD Length;
+    BOOLEAN Enabled;
+    PCHAR Value;
+
+    if (Size < 2) {
+        return FALSE;
+    }
+    Value = (PCHAR)malloc(Size);
+    if (!Value) {
+        return FALSE;
+    }
+    Length = GetEnvironmentVariableA(Name, Value, Size);
+    Enabled = (Length && Length < Size && *Value != '0');
+    free(Value);
+    return Enabled;
+#else
+    PCSTR Value = getenv(Name);
+
+    return (Value && *Value && *Value != '0');
+#endif
+}
+
+//
+// The ordinary ordered batch has a key-count crossover. Ranking only
+// needs storage proportional to the probes and a single peel row. Allow
+// this one worker to opt in outside that range, with the same seed and
+// device restrictions as ResetChm02Batch. Leave validation runs alone.
+//
+
+static
+VOID
+GraphCuEnableSubsetBatch(
+    _In_ PGRAPH Graph,
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
+    PPERFECT_HASH_TABLE Table = Context->Table;
+    PPH_CU_DEVICE_CONTEXT Device;
+
+    if (Runtime->Ordered || !Runtime->RankSubset || !Runtime->LaunchBatch ||
+        !Runtime->MemoryInfo || Table->MaxSolveTimeInSeconds ||
+        !GraphCuHasFixedSubsetObjective(Context) ||
+        Context->CuConcurrency != 1 ||
+        Context->RngId != PerfectHashRngPhilox43210Id ||
+        Context->RngFlags.UseRandomStartSeed || Context->UserSeeds ||
+        (Table->TableCreateParameters &&
+         Table->TableCreateParameters->Flags.HasSeedMaskCounts) ||
+        !IsGoodPerfectHashHashFunctionId(Table->HashFunctionId) ||
+        Runtime->LaunchOverrides || Runtime->CuPtxPath ||
+        Runtime->CuCudaDevRuntimeLibPath ||
+        Chm02NeedsCpuGraph(Graph, Runtime->GraphFlags) ||
+        GraphCuVerifySubsetBatch() ||
+        !GraphCuSupportsGeneralSubset(Context->Cu)) {
+        return;
+    }
+    Device = Graph->CuSolveContext->DeviceContext;
+    if (!Device->Device->Attributes.CooperativeLaunch ||
+        !Device->Device->Attributes.MultiprocessorCount) {
+        return;
+    }
+
+    Runtime->BatchDevices[0] = Device;
+    Runtime->DeviceCount = 1;
+    Runtime->ValidateBatch = FALSE;
+    Runtime->Ordered = TRUE;
+    Runtime->UseBatch = TRUE;
+}
 
 _Use_decl_annotations_
 HRESULT
@@ -478,33 +764,29 @@ Return Value:
 
 --*/
 {
-    HRESULT Result = S_OK;
+    HRESULT Result;
+    PPERFECT_HASH_CONTEXT Context;
 
-    if (!ARGUMENT_PRESENT(Graph)) {
-        Result = E_POINTER;
-        goto End;
+    //
+    // Validate the current table on every solve, including pool reuse.
+    // The coordinator sets info on the CPU oracle separately.
+    //
+
+    Result = GraphSetInfo(Graph, Info);
+    if (FAILED(Result)) {
+        return Result;
     }
 
-    if (!ARGUMENT_PRESENT(Info)) {
-        Result = E_POINTER;
-        goto End;
-    }
-
-    Graph->Info = Info;
-    Graph->Flags.IsInfoSet = TRUE;
-    Graph->Flags.IsInfoLoaded = FALSE;
-
-    if (Graph->CpuGraph) {
-        Result = Graph->CpuGraph->Vtbl->SetInfo(Graph->CpuGraph, Info);
+    Context = Info->Context;
+    if (Context && Context->CuRuntimeContext && Context->GpuGraphs &&
+        Graph == Context->GpuGraphs[0]) {
+        Result = GraphCuPrepareSubsetLayout(Graph, Info);
         if (FAILED(Result)) {
-            PH_ERROR(GraphCuSetInfo_CpuGraph_SetInfo, Result);
-        } else {
-            Graph->CpuGraph->Flags.IsInfoLoaded = FALSE;
+            return Result;
         }
+        GraphCuEnableSubsetBatch(Graph, Context);
     }
-
-End:
-    return Result;
+    return S_OK;
 }
 
 static
@@ -789,6 +1071,7 @@ Return Value:
     HRESULT Result;
     PVOID Allocation;
     BOOLEAN WantAssigned16;
+    BOOLEAN MapSubset;
     ULONGLONG ScratchBytes;
     CU_RESULT CuResult;
     PGRAPH SpareGraph = NULL;
@@ -1052,7 +1335,11 @@ Return Value:
     Graph->EndpointSubsetEdges = NULL;
     Graph->DistinctSubsetEdges = 0;
     Graph->MaximumDistinctProbes = 0;
-    if (Info->EndpointLocalityScratchSizeInBytes && Context->KeysSubset) {
+    MapSubset = Context->KeysSubset &&
+        (Info->EndpointLocalityScratchSizeInBytes ||
+         (BestMemoryCoverageForKeysSubset(Context) &&
+          Table->State.UsingAssigned16));
+    if (MapSubset) {
         ScratchBytes += (ULONGLONG)Context->KeysSubset->NumberOfValues *
                         sizeof(VERTEX_PAIR);
     }
@@ -1061,7 +1348,7 @@ Return Value:
         goto Error;
     }
     ALLOC_DEVICE_BYTES(CuVertexLocks, ScratchBytes);
-    if (Info->EndpointLocalityScratchSizeInBytes && Context->KeysSubset) {
+    if (MapSubset) {
         Result = GraphCuPrepareEndpointSubset(Graph);
         if (FAILED(Result)) {
             goto Error;
@@ -1197,6 +1484,9 @@ Return Value:
                           NumberOfAssignedPerLargePage,
                           PASSIGNED_LARGE_PAGE_COUNT);
 
+        if (Info->SubsetHitsPerGpuSectorSizeInBytes > 0) {
+            RESIZE_HOST_ARRAY(Coverage16, SubsetHitsPerGpuSector, PULONG);
+        }
         NumberOfAssignedPerPage = Coverage16->NumberOfAssignedPerPage;
         NumberOfAssignedPerLargePage = Coverage16->NumberOfAssignedPerLargePage;
         NumberOfAssignedPerCacheLine = Coverage16->NumberOfAssignedPerCacheLine;
@@ -1244,7 +1534,8 @@ Finalize:
 
     Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
         GraphCuFinalizeCoverage;
-    if (!SpareGraph && WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
+    if (!SpareGraph && WantsAssignedMemoryCoverageForKeysSubset(Graph) &&
+        !Table->State.UsingAssigned16) {
         Result = Cu->AssignedCoverage(Graph, CuCoveragePrepare);
         if (Result == S_FALSE) {
             Graph->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset =
@@ -1447,44 +1738,6 @@ ReserveChm02Attempt(
     return Result;
 }
 
-//
-// This optimization requires a fixed, deterministic objective. Keep the
-// ordinary registration order for targets, progress limits, diagnostics
-// and tuning. Only the measured geometry can use the prefix in device
-// key storage as its probe set. Other subsets can include nonmembers.
-//
-
-static
-BOOLEAN
-CanRankChm02Subset(
-    _In_ PGRAPH Graph
-    )
-{
-    PPERFECT_HASH_CONTEXT Context = Graph->Context;
-    PPERFECT_HASH_TABLE Table = Context->Table;
-    PPH_CU_RUNTIME_CONTEXT Runtime = Context->CuRuntimeContext;
-    PKEYS_SUBSET Subset = Context->KeysSubset;
-
-    return (Graph->Attempt == 1 && Runtime->RankSubset &&
-            Runtime->Ordered && !Runtime->ValidateBatch &&
-            Context->MaximumConcurrency == 1 && Runtime->DeviceCount == 1 &&
-            FindBestMemoryCoverage(Context) &&
-            Context->BestCoverageType ==
-                BestCoverageTypeLowestGpuSectorsThenCacheLinesId &&
-            Context->FixedAttempts >= 2048 && Context->FixedAttempts <= 8192 &&
-            !Context->TargetNumberOfSolutions &&
-            !Context->BestCoverageAttempts &&
-            !Context->MaxNumberOfEqualBestGraphs &&
-            !IsLookingForBestCoverageTargetValue(Context) &&
-            !Context->BestGraphShortlistCount && !Table->CuAttemptStride &&
-            !Context->RngOffset && !Context->RngSubsequence &&
-            Table->HashFunctionId == PerfectHashHashMultiplyShiftRXFunctionId &&
-            !IsDisableOddSeeds(Table) && !Table->State.UsingBipartite &&
-            !IsGraphFastRange(Graph) && !IsUsingAssigned16(Graph) &&
-            Graph->NumberOfKeys == 31016 && Graph->NumberOfVertices == 131072 &&
-            Table->HashShift == 15 && Subset && Subset->NumberOfValues == 512 &&
-            !memcmp(Subset->Values, Graph->HostKeys, 512 * sizeof(ULONG)));
-}
 
 //
 // Each resident candidate needs one packed degree and neighbor sum per
@@ -1511,6 +1764,7 @@ SubmitChm02Candidates(
     SIZE_T TotalBytes;
     SIZE_T Size;
     SIZE_T PerRow;
+    SIZE_T RankBytes = 0;
     SIZE_T ResultBytes;
     ULONG Rows;
     ULONG MinimumRows;
@@ -1528,6 +1782,11 @@ SubmitChm02Candidates(
     //
 
     PerRow = (SIZE_T)Batch->NumberOfVertices * sizeof(ULONGLONG);
+    if (RankBudget) {
+        RankBytes = PH_CU_RANK_SUBSET_BYTES(
+            RankBudget, Graph->Context->KeysSubset->NumberOfValues
+        );
+    }
     Grow = (Device->BatchScratch && !Device->TriedWideBatch &&
             Batch->Width > PH_CU_MAX_CANDIDATES);
     if (!Device->BatchScratch || Grow) {
@@ -1561,10 +1820,25 @@ SubmitChm02Candidates(
         Rows = Size > ResultBytes ?
                (ULONG)min(Rows, (Size - ResultBytes) / PerRow) : 0;
 
+        //
+        // Reuse the tracked degree rows for scores and probe values before
+        // peeling. Small graphs may need more space for scores than rows.
+        // Keep the ordinary allocation available under memory pressure.
+        //
+
+        if (RankBytes + ResultBytes > Size) {
+            RankBytes = 0;
+            RankBudget = 0;
+        }
         while (Rows >= MinimumRows) {
-            Size = PerRow * Rows + ResultBytes;
+            Size = max(PerRow * Rows, RankBytes) + ResultBytes;
             CuResult = AllocateChm02Buffer(Device, &Scratch, Size);
             if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {
+                if (RankBytes > PerRow * Rows) {
+                    RankBytes = 0;
+                    RankBudget = 0;
+                    continue;
+                }
                 if (Rows == MinimumRows) {
                     break;
                 }
@@ -1611,7 +1885,7 @@ SubmitChm02Candidates(
     Batch->Results = (PPH_CU_CANDIDATE)Device->BatchScratch;
     Batch->Vertices = (PVOID)(Device->BatchScratch + ResultBytes);
 
-    if (RankBudget) {
+    if (RankBudget && RankBytes <= Device->BatchBytes - ResultBytes) {
         Result = Runtime->RankSubset(Graph,
                                      Batch,
                                      Device->Stream,
@@ -1750,7 +2024,11 @@ PrepareChm02Candidates(
     if (Table->CuAttemptStride && !Runtime->LaunchShardBatch) {
         return S_FALSE;
     }
-    if (!Graph->NumberOfVertices || Graph->NumberOfVertices > (1u << 22) ||
+    if (CanRankChm02Subset(Graph)) {
+        RankBudget = Context->FixedAttempts;
+    }
+    if (!Graph->NumberOfVertices ||
+        (!RankBudget && Graph->NumberOfVertices > (1u << 22)) ||
         Graph->NumberOfSeeds > ARRAYSIZE(Batch.SeedMasks)) {
         return S_FALSE;
     }
@@ -1844,10 +2122,6 @@ PrepareChm02Candidates(
     if (Context->SeedMasks) {
         CopyInline(Batch.SeedMasks, &Context->SeedMasks->Mask1,
                    Batch.NumberOfSeeds * sizeof(ULONG));
-    }
-
-    if (CanRankChm02Subset(Graph)) {
-        RankBudget = Limit;
     }
 
     while (Launched < Count) {
@@ -3123,7 +3397,12 @@ GraphCuAssign(
     }
 
     if (USES_CU_COVERAGE(Graph)) {
-        Result = Cu->AssignedCoverage(Graph, CuCoverageCalculate);
+        if (WantsAssignedMemoryCoverageForKeysSubset(Graph) &&
+            Graph->EndpointSubsetEdges) {
+            Result = GraphCuScoreEndpoints(Graph, CuCoverageCalculate);
+        } else {
+            Result = Cu->AssignedCoverage(Graph, CuCoverageCalculate);
+        }
         if (FAILED(Result)) {
             return Result;
         }

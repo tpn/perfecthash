@@ -1759,6 +1759,16 @@ typedef enum _CU_COVERAGE_OPERATION {
 } CU_COVERAGE_OPERATION;
 
 //
+// Each probe contributes at most two sectors and two lines. Each count
+// fits in 16 bits. The low 32 bits of the score hold the original draw.
+//
+
+#define PH_CU_MAX_RANK_SUBSET_KEYS 4096u
+#define PH_CU_MAX_RANK_SUBSET_ATTEMPTS 262144u
+#define PH_CU_RANK_SUBSET_BYTES(Budget, Count) \
+    ((Budget) * sizeof(ULONGLONG) + (Count) * sizeof(ULONG))
+
+//
 // Allow for a fixed summary even on graphs with very small frontiers.
 //
 
