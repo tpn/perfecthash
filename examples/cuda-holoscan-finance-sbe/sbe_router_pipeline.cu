@@ -34,7 +34,7 @@ __global__ void gather(Books books, const uint32_t* ids, uint32_t n, State* dest
     const uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) {
         const auto id = ids[i];
-        dest[i] = books.pending[id].enlisted ? books.states[id] : State{};
+        dest[i] = books.pending[id].flags ? books.states[id] : State{};
     }
 }
 
@@ -69,7 +69,7 @@ struct Pipeline::Impl {
     DeviceBuffer<Totals> totals{1};
     DeviceBuffer<State> states;
     DeviceBuffer<Pending> pending;
-    DeviceBuffer<uint32_t> active, count{1};
+    DeviceBuffer<uint32_t> active, count{1}, touched, touched_count{1};
     Books books;
     std::vector<Packet> meta;
     Totals used{};
@@ -80,7 +80,9 @@ struct Pipeline::Impl {
         : keys(directory), capacity(n), midnight(day), policy(mode),
           router(std::make_unique<Router>(keys, stream)), storage(n * MAX_ENTRIES),
           packets(n), states(keys.size()), pending(keys.size()), active(keys.size()),
-          books{states.get(), pending.get(), active.get(), count.get()} {
+          touched(std::min(keys.size(), size_t(n) * MAX_ENTRIES)),
+          books{states.get(), pending.get(), active.get(), count.get(),
+                touched.get(), touched_count.get()} {
         meta.reserve(n);
     }
 
@@ -95,10 +97,11 @@ struct Pipeline::Impl {
             return;
         }
         active_bound = uint32_t(std::min(keys.size(), size_t(active_bound) + (end-begin)));
+        check(cudaMemsetAsync(touched_count.get(), 0, sizeof(uint32_t), stream));
         scatter<<<blocks(end-begin), THREADS, 0, stream>>>(
             books, packets.get(), storage.columns, begin, end);
         check(cudaGetLastError());
-        apply<<<blocks(active_bound), THREADS, 0, stream>>>(
+        apply<<<blocks(std::min(active_bound, end-begin)), THREADS, 0, stream>>>(
             books, packets.get(), storage.columns);
         check(cudaGetLastError());
     }

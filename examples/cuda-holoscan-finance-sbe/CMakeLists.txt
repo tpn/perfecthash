@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 cmake_minimum_required(VERSION 3.24)
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES AND NOT DEFINED ENV{CUDAARCHS})
-    set(CMAKE_CUDA_ARCHITECTURES native)
-endif()
 project(cuda-holoscan-finance-sbe LANGUAGES CXX CUDA)
 include(CTest)
 find_package(CUDAToolkit 11.3 REQUIRED)

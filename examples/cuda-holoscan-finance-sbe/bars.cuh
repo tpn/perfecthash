@@ -11,15 +11,18 @@ namespace sbe {
 // rank = packet * 30 + compacted lane + 1. Within an accepted batch
 // this is strictly increasing in wire_seq, even across unknowns and gaps.
 // Zero means untouched. The highest ranked quote OR halt wins.
+constexpr uint32_t ACTIVE = 1;   // Session list, for closes and gaps.
+constexpr uint32_t TOUCHED = 2;  // Segment list, for apply.
+
 struct Pending {
-    uint32_t enlisted, quote, trade;
+    uint32_t flags, quote, trade;
     unsigned long long volume;
 };
 
 struct Books {
     State* states;
     Pending* pending;
-    uint32_t *active, *count;
+    uint32_t *active, *count, *touched, *touched_count;
 };
 
 __device__ uint32_t physical(const Packet* packets, uint32_t rank) {
@@ -42,8 +45,12 @@ __global__ void scatter(Books books, const Packet* packets, Columns c,
     const uint32_t row = packet.offset + lane;
     const auto id = c.book[row];
     auto& pending = books.pending[id];
-    if (atomicCAS(&pending.enlisted, 0u, 1u) == 0) {
-        books.active[atomicAdd(books.count, 1u)] = id;
+    const auto prior = atomicOr(&pending.flags, TOUCHED);
+    if (!(prior & TOUCHED)) {
+        books.touched[atomicAdd(books.touched_count, 1u)] = id;
+        if (!(prior & ACTIVE)) {
+            books.active[atomicAdd(books.count, 1u)] = id;
+        }
     }
     const auto f = c.flags[row];
     if (f.kind == 1 || (f.kind == 3 && f.status == 2)) {
@@ -58,16 +65,16 @@ __global__ void scatter(Books books, const Packet* packets, Columns c,
 
 __global__ void apply(Books books, const Packet* packets, Columns c) {
     const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
-    if (idx >= *books.count) {
+    if (idx >= *books.touched_count) {
         return;
     }
-    const auto id = books.active[idx];
+    const auto id = books.touched[idx];
     auto& p = books.pending[id];
     auto& state = books.states[id];
-    if (p.enlisted == 1) {
+    if (!(p.flags & ACTIVE)) {
         state = State{};
-        p.enlisted = 2;
     }
+    p.flags = ACTIVE;
     if (p.quote) {
         const auto row = physical(packets, p.quote);
         state.mid = c.flags[row].valid ? (c.bid[row] + c.ask[row]) * 0.5 : missing;

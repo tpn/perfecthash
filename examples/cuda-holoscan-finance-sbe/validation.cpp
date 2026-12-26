@@ -209,7 +209,7 @@ void membership(const Keys& keys, Unknown policy) {
     }
 }
 
-void transitions(Pipeline& gpu, const Keys& keys, Method method) {
+uint64_t transitions(Pipeline& gpu, const Keys& keys, Method method) {
     gpu.reset();
     Reference cpu(keys, DAY);
     std::vector<uint32_t> ids{0, 1, 2, uint32_t(keys.size()-1)};
@@ -279,6 +279,7 @@ void transitions(Pipeline& gpu, const Keys& keys, Method method) {
     same(gpu.snapshot({0})[0].previous, missing);
     entry(clock.packet(0, seq+3, 1), keys[1], DAY + 210*BAR_NS);
     require(replay(clock, gpu, cpu, method, ids).bars == 120, "long jump");
+    return seq + 4;
 }
 
 } // namespace
@@ -298,8 +299,9 @@ void validate(const Keys& keys) {
     Pipeline gpu(keys, 4096, DAY);
     all_keys(gpu, keys);
     malformed(gpu, keys);
+    uint64_t next = 0;
     for (auto method : methods) {
-        transitions(gpu, keys, method);
+        next = transitions(gpu, keys, method);
     }
     const auto before = gpu.snapshot({1})[0];
     auto replacement = keys;
@@ -307,13 +309,16 @@ void validate(const Keys& keys) {
     gpu.reload(replacement);
     compare(before, gpu.snapshot({1})[0]);
     compare(State{}, gpu.snapshot({2})[0]);
-    Batch update(2);
-    entry(update.packet(0, 2000, 1), keys[2], DAY + 211*BAR_NS);
-    entry(update.packet(1, 2001, 1), 0, DAY + 211*BAR_NS);
+    Batch update(4);
+    entry(update.packet(0, next-1, 1), keys[1], DAY + 211*BAR_NS);
+    entry(update.packet(1, next, 1), keys[1], DAY + 209*BAR_NS);
+    entry(update.packet(2, next, 1), keys[2], DAY + 211*BAR_NS);
+    entry(update.packet(3, next, 1), 0, DAY + 211*BAR_NS);
     Input input(update);
-    const auto result = gpu.run(input.slots.get(), input.lengths.get(), 2);
-    require(result.rejected_packets == 1 && result.observations == 1 &&
-            gpu.decoded().front().book == 2, "reload membership");
+    const auto result = gpu.run(input.slots.get(), input.lengths.get(), 4);
+    require(result.rejected_packets == 3 && result.observations == 1 &&
+            !result.gaps && result.bars == 1 && gpu.decoded().front().book == 2,
+            "reload membership or session clock");
     std::cout << "PASS CPU/GPU bit parity, directory size " << keys.size() << '\n';
 }
 

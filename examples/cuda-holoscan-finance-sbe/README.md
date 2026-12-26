@@ -12,8 +12,9 @@ equities and 1,500,000 packed OSI options in the same order as
 From the repository root, use CMake 3.24+, a C++17 host compiler, NVCC
 11.3+ and a CUDA device with stream-ordered memory pools. Build the SDK
 with the same CUDA major version and at most the client toolkit version.
-Set an explicit `CMAKE_CUDA_ARCHITECTURES` instead of `native` when
-cross-compiling.
+Both commands below target the visible GPU. For a build without a visible
+GPU, replace `native` with the deployment architecture in both commands.
+The standalone example leaves the compiler default intact if omitted.
 
 ```sh
 cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release \
@@ -21,7 +22,8 @@ cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CUDA_ARCHITECTURES=native -DCMAKE_INSTALL_PREFIX="$PWD/install"
 cmake --build build/sdk --config Release --target install --parallel 8
 cmake -S examples/cuda-holoscan-finance-sbe -B build/sbe \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install"
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=native \
+    -DCMAKE_PREFIX_PATH="$PWD/install"
 cmake --build build/sbe --config Release --parallel 8
 ctest --test-dir build/sbe -C Release --output-on-failure
 build/sbe/finance_sbe --test --options-roots 1500
@@ -38,10 +40,12 @@ an insufficient driver or missing memory pool support. Other CUDA errors
 fail the test.
 
 ```sh
-for tool in memcheck initcheck racecheck synccheck; do
-    compute-sanitizer --tool "$tool" --error-exitcode 99 \
-        build/sbe/finance_sbe --test --options-roots 4 || break
-done
+(
+    for tool in memcheck initcheck racecheck synccheck; do
+        compute-sanitizer --tool "$tool" --error-exitcode 99 \
+            build/sbe/finance_sbe --test --options-roots 4 || exit "$?"
+    done
+)
 ```
 
 ## Wire contract
@@ -93,7 +97,8 @@ Thirty require 1,704 bytes and a larger MTU. Use little-endian replay hosts.
   timestamps. It splits at gaps, rejections and five-second boundaries.
   Within a segment, packet index and compacted lane have the same order as
   wire sequence. Atomic maxima select the final quote or halt and final
-  positive trade independently. One thread per active book commits state.
+  positive trade independently. One thread per touched book commits state.
+  Only bar closes and gap invalidation visit the full active list.
   Whole-share volume is summed as uint64. Keep session totals below overflow.
 * `bars.cuh` closes a bar **before** processing a boundary event. A quote
   needs positive sizes, positive noncrossed prices, no halt flag and
