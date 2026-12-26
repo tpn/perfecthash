@@ -880,13 +880,18 @@
           if (budgetExhaustedHashes.length > 0 || otherSkippedHashes.length > 0) {
             const parts = [];
             if (budgetExhaustedHashes.length > 0) {
-              const isClusteredPeDataset =
-                (state.datasetId === "hologram-31016" ||
-                  state.datasetId === "mshtml-37209") &&
-                state.layoutId !== "classic";
-              const algebraWhy = isClusteredPeDataset
-                ? " — these real Windows binary offsets contain tightly clustered, evenly spaced addresses (+2/+4 bytes) that form colliding graph loops at compact 2.10N FastRange sizing under simpler multiply/rotate hashes; XorShiftMultiplyRX and MultiplyXorShiftMultiplyRX fold upper bits downward first (x ^ (x >> r)) to break that pattern in 1–4 attempts."
-                : " — try increasing Solve Budget (MaxSolveAttempts) or switching Chm01 Graph Layout.";
+              const tightHologram =
+                state.datasetId === "hologram-31016" && state.layoutId !== "classic";
+              const algebraWhy = tightHologram
+                ? ". HologramWorld-31016 packs 31,016 addresses into a span of 739,563 bytes. " +
+                  "Many pairs have the same sum modulo 2^32. In a small bipartite table, " +
+                  "these pairs can form four-key loops with MultiplyShiftR, MultiplyShiftRX " +
+                  "and Mulshrolate2RX. In a separate FastRange test with two equal banks of " +
+                  "32,576 slots (2.10 slots per key), MultiplyShiftRX left at least 23 " +
+                  "independent loops. At 65,536 slots per bank (4.23 per key), we got down to one. " +
+                  "Mulshrolate4RX breaks the pattern at 2.10 slots per key by multiplying " +
+                  "again after rotation. Both XorShift hashes fold high bits down with x ^ (x >> r)."
+                : ". Try increasing the solve budget or switching the graph layout.";
               parts.push(
                 `Exhausted fixed-size solve budget (${state.maxSolveAttempts.toLocaleString()} attempts) on ${budgetExhaustedHashes.join(
                   ", "

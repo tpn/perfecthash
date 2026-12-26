@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2ba6e359043f3f97dde47ce8825e646f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1199b72761581b250ee749c672b40ff0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-789c8e84ad22c2124ef3ea2d36fe5085.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-a65e403f00c6cceb09984e90d4075cef.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -485,6 +485,7 @@ window.Quarto = {
   <li><a href="#sec-hash-functions" id="toc-sec-hash-functions" class="nav-link active" data-scroll-target="#sec-hash-functions">Curated Hash Functions and Seed Rules</a>
   <ul class="collapse">
   <li><a href="#the-curated-six-hash-set" id="toc-the-curated-six-hash-set" class="nav-link" data-scroll-target="#the-curated-six-hash-set">The curated six-hash set</a></li>
+  <li><a href="#why-clustered-keys-can-form-4-cycles" id="toc-why-clustered-keys-can-form-4-cycles" class="nav-link" data-scroll-target="#why-clustered-keys-can-form-4-cycles">Why clustered keys can form 4-cycles</a></li>
   <li><a href="#scalar-lookup-anatomy" id="toc-scalar-lookup-anatomy" class="nav-link" data-scroll-target="#scalar-lookup-anatomy">Scalar lookup anatomy</a></li>
   <li><a href="#odd-multiplicative-seeds-and-shift-normalization" id="toc-odd-multiplicative-seeds-and-shift-normalization" class="nav-link" data-scroll-target="#odd-multiplicative-seeds-and-shift-normalization">Odd multiplicative seeds and shift normalization</a></li>
   </ul></li>
@@ -503,6 +504,7 @@ window.Quarto = {
 <p>PerfectHash standardizes on a curated family of <strong>six</strong> multiplicative, shift, rotate, and xorshift hash functions (<code>IsGoodPerfectHashHashFunctionId()</code> in <code>include/PerfectHash/PerfectHash.h</code>). Every member of this set is supported across offline codegen, CPU SIMD solving (<code>GraphImpl=3</code> AVX2/AVX-512 and ARM64 NEON), RawDog JIT, LLVM JIT, Python, and CUDA <code>Chm02</code>.</p>
 <section id="the-curated-six-hash-set" class="level2">
 <h2 class="anchored" data-anchor-id="the-curated-six-hash-set">The curated six-hash set</h2>
+<p>Each key gives two vertices. For 32-bit <code>FastRange</code>, the table shows the word <code>U</code> each hash computes for one vertex before range reduction. Write <code>P = Key * S</code>, with <code>S = Seed1</code> on the first leg and <code>S = Seed2</code> on the second. The second multiplier <code>T</code>, when present, is <code>Seed4</code> or <code>Seed5</code>, respectively. Each product wraps modulo <span class="math inline">\(2^{32}\)</span>.</p>
 <div id="tbl-hash-functions" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-hash-functions-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -520,7 +522,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <tr class="header">
 <th>Hash function</th>
 <th style="text-align: right;">Seeds</th>
-<th>Core arithmetic per vertex</th>
+<th><code>FastRange</code> word <code>U</code></th>
 <th>When to choose it</th>
 </tr>
 </thead>
@@ -528,44 +530,46 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <tr class="odd">
 <td><code>MultiplyShiftR</code></td>
 <td style="text-align: right;">3</td>
-<td><code>((Key * Seed) &gt;&gt; Shift) &amp; HashMask</code> (or <code>FastRange32</code>)</td>
-<td><strong>Default general-purpose choice</strong> for both <code>FastRange</code> and <code>And</code> across CPU and CUDA</td>
+<td><code>rotr32(P, R)</code></td>
+<td>General-purpose <code>And</code> tables and uniformly distributed keys</td>
 </tr>
 <tr class="even">
 <td><code>MultiplyShiftRX</code></td>
 <td style="text-align: right;">3</td>
-<td><code>(Key * Seed) &gt;&gt; Shift</code> (shift absorbs mask width)</td>
-<td><strong>Fastest scalar <code>And</code> lookup</strong> (~6 cycles, 8 uops on x86-64) for small/medium power-of-two tables</td>
+<td><code>P</code></td>
+<td>Low-cost scalar lookup with a single shift for <code>And</code></td>
 </tr>
 <tr class="odd">
 <td><code>Mulshrolate2RX</code></td>
 <td style="text-align: right;">3</td>
-<td><code>( Ror32(Key * Seed1, R1) * ... ) &gt;&gt; Shift</code> (rotate + multiply)</td>
-<td><strong>Best first step-up</strong> for structured, low-entropy, or downsized 64/128-bit keys and <code>FastRange</code></td>
+<td><code>rotr32(P, R)</code></td>
+<td>Separate rotations before the shared shift in <code>And</code></td>
 </tr>
 <tr class="even">
 <td><code>Mulshrolate4RX</code></td>
 <td style="text-align: right;">5</td>
-<td>Additional rotate-multiply mixing stage (5 seeds)</td>
-<td>Structured keys that need more mixing at a fixed vertex count</td>
+<td><code>rotr32(P, R) * T</code></td>
+<td>Structured keys that need more mixing after rotation</td>
 </tr>
 <tr class="odd">
 <td><code>XorShiftMultiplyRX</code></td>
 <td style="text-align: right;">3</td>
-<td><code>(((Key ^ (Key &gt;&gt; S)) * Seed) &gt;&gt; Shift)</code></td>
-<td>Clustered sequential/stride integer IDs where high-to-low avalanche before multiply helps</td>
+<td><code>(Key ^ (Key &gt;&gt; R)) * S</code></td>
+<td>Clustered addresses or offsets, especially in tight <code>FastRange</code> tables</td>
 </tr>
 <tr class="even">
 <td><code>MultiplyXorShiftMultiplyRX</code></td>
 <td style="text-align: right;">5</td>
-<td>Two-multiply xorshift finalizer (5 seeds)</td>
-<td>Dense FastRange graphs with patterns that survive a single multiply</td>
+<td><code>(P ^ (P &gt;&gt; R)) * T</code></td>
+<td>Patterns that persist after a single multiply</td>
 </tr>
 </tbody>
 </table>
 </div>
 </figure>
 </div>
+<p><code>rotr32</code> rotates right. Count bytes from the low end of <code>Seed3</code> and take the low five bits of each count. <code>MultiplyShiftR</code> reads <code>R</code> from bytes 1 and 2. The other hashes that use <code>R</code> read bytes 2 and 3. For example, <code>MultiplyShiftR</code> with <code>Seed3 = 0x0000121a</code> and <code>Mulshrolate2RX</code> with <code>Seed3 = 0x00121a00</code> both rotate by 26 and 18 bits. With the same multipliers and bank sizes, they give identical <code>FastRange</code> vertices.</p>
+<p>For banks of <span class="math inline">\(B_1\)</span> and <span class="math inline">\(B_2\)</span> slots, the two vertices are <span class="math inline">\(\lfloor U_1 B_1 / 2^{32} \rfloor\)</span> and <span class="math inline">\(B_1 + \lfloor U_2 B_2 / 2^{32} \rfloor\)</span>. These products use 64 bits. For <code>And</code>, <code>MultiplyShiftR</code> shifts each product right and masks the result. <code>Mulshrolate2RX</code> rotates each product and then shifts both words right by the count in byte 1.</p>
 <div class="callout callout-style-default callout-tip callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -582,11 +586,23 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 </div>
 </div>
 </section>
+<section id="why-clustered-keys-can-form-4-cycles" class="level2">
+<h2 class="anchored" data-anchor-id="why-clustered-keys-can-form-4-cycles">Why clustered keys can form 4-cycles</h2>
+<p>Four distinct keys with <span class="math inline">\(a + d \equiv b + c \pmod{2^{32}}\)</span> have two repeated differences, <span class="math inline">\(b-a=d-c\)</span> and <span class="math inline">\(c-a=d-b\)</span> modulo <span class="math inline">\(2^{32}\)</span>. Multiplication preserves each equality. If the first leg maps <span class="math inline">\(a,b\)</span> to one vertex and <span class="math inline">\(c,d\)</span> to another, and the second leg does the same for <span class="math inline">\(a,c\)</span> and <span class="math inline">\(b,d\)</span>, the four edges form a cycle. CHM must reject that seed tuple.</p>
+<p>For keys in a narrow interval, let <span class="math inline">\(w(\delta)\)</span> count pairs with positive difference <span class="math inline">\(\delta\)</span>. Choosing two such pairs gives a candidate for the first leg. Their starting points determine the difference for the second leg.</p>
+<p>Consider a single multiply per leg, as in <code>MultiplyShiftRX</code>. Model the two starting points as independent and uniform within their slots. If both pairs move by <span class="math inline">\(q\)</span> slot widths, <span class="math inline">\(0 \le q \le 1\)</span>, both stay in their original slots with probability <span class="math inline">\((1-q)^2\)</span>. For a displacement uniform around the <span class="math inline">\(B\)</span> slots, counting both directions gives <span class="math inline">\(2\int_0^1(1-q)^2\,dq/B = 2/(3B)\)</span>. Assuming independent legs and neglecting pairs that share a key gives the following estimate for equal-sum 4-cycles.</p>
+<p><span class="math display">\[
+\mathbb{E}[\mathcal{C}_{4=}] \approx
+\frac{4}{9 B^2} \sum_{\delta \ge 1} \binom{w(\delta)}{2}.
+\]</span></p>
+<p>In classic CHM, each leg can use all <span class="math inline">\(V\)</span> vertices. Splitting the same array into two equal banks gives each leg <span class="math inline">\(B = M = V/2\)</span> slots. Halving <span class="math inline">\(B\)</span> quadruples this estimate. For <code>HologramWorld-31016</code>, 31,016 addresses span 739,563 bytes. The sum is about <span class="math inline">\(2.41 \times 10^{11}\)</span>, giving roughly 25 such cycles at <span class="math inline">\(B = 65{,}536\)</span> and 101 at the symmetric <code>FastRange</code> size of <span class="math inline">\(B = 32{,}576\)</span>. Actual counts vary with the seeds.</p>
+<p><code>XorShiftMultiplyRX</code> folds high bits into low bits before multiplication, so equal key differences can become unequal. In <code>Mulshrolate4RX</code>, a carry out of bit <span class="math inline">\(R-1\)</span> in one pair but not the other can change the difference after rotation. The second multiply spreads that difference before range reduction. Both hashes can build acyclic graphs on these keys at 32,576 slots per bank.</p>
+</section>
 <section id="scalar-lookup-anatomy" class="level2">
 <h2 class="anchored" data-anchor-id="scalar-lookup-anatomy">Scalar lookup anatomy</h2>
 <p>In generated C/C++17 and RawDog JIT code, all seeds, shifts, and masks are baked as immediate instruction constants rather than memory-loaded struct fields:</p>
 <div class="tabset-margin-container"></div><div class="panel-tabset">
-<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href=""><code>MultiplyShiftR</code> (<code>FastRange</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href=""><code>MultiplyShiftRX</code> (<code>And</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href=""><code>Mulshrolate2RX</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href=""><code>Mulshrolate4RX</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-5-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-5" role="tab" aria-controls="tabset-1-5" aria-selected="false" href=""><code>XorShiftMultiplyRX</code></a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-6-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-6" role="tab" aria-controls="tabset-1-6" aria-selected="false" href=""><code>MultiplyXorShiftMultiplyRX</code></a></li></ul>
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href=""><code>MultiplyShiftR</code> (<code>FastRange</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href=""><code>MultiplyShiftRX</code> (<code>And</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href=""><code>Mulshrolate2RX</code> (<code>And</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href=""><code>Mulshrolate4RX</code> (<code>And</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-5-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-5" role="tab" aria-controls="tabset-1-5" aria-selected="false" href=""><code>XorShiftMultiplyRX</code> (<code>And</code>)</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-6-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-6" role="tab" aria-controls="tabset-1-6" aria-selected="false" href=""><code>MultiplyXorShiftMultiplyRX</code> (<code>And</code>)</a></li></ul>
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
@@ -690,11 +706,11 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 </section>
 <section id="odd-multiplicative-seeds-and-shift-normalization" class="level2">
 <h2 class="anchored" data-anchor-id="odd-multiplicative-seeds-and-shift-normalization">Odd multiplicative seeds and shift normalization</h2>
-<p>Even 32-bit multipliers lose low-bit bijectivity modulo <span class="math inline">\(2^{32}\)</span>, and degenerate shift/rotate counts (<code>0</code> or <span class="math inline">\(\ge 32\)</span>) either waste attempts or trigger undefined C shift widths. By default, PerfectHash normalizes candidate RNG draws before hashing:</p>
+<p>By default, the CPU and CUDA solvers normalize random 32-bit seeds before hashing.</p>
 <ol type="1">
-<li><strong>Odd multipliers</strong>: Multiplicative seeds are forced odd (<code>Seed |= 1</code>), with automatic even-attempt singly-even alternation on classic non-bipartite <code>MultiplyShiftRX</code> / equal-shift <code>MultiplyShiftR</code> &amp; <code>Mulshrolate2RX</code> so key <code>0x80000000</code> cannot lock into a fixed-point self-loop.</li>
-<li><strong>Valid shift/rotate ranges</strong>: Shift and rotate bytes in <code>Seed3</code> (and <code>Seed4</code>/<code>Seed5</code> for 5-seed hashes) are normalized into valid non-trivial ranges (<code>1..31</code> for rotational/xorshift hashes and <code>FastRange</code> <code>MultiplyShiftR</code>; <code>0..HashShift</code> for power-of-two <code>MultiplyShiftR</code>).</li>
-<li><strong>Periodic raw fallback</strong>: After 64 attempts, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.</li>
+<li>An odd multiplier permutes the 32-bit values modulo <span class="math inline">\(2^{32}\)</span>. The solvers set the low bit of <code>Seed1</code> and <code>Seed2</code>, and of <code>Seed4</code> and <code>Seed5</code> for the five-seed hashes. In classic CHM, two odd multipliers with matching shifts or rotations can force a self-loop for <code>0x80000000</code>. On even attempts, the solver can change one unpinned multiplier to twice an odd number for <code>MultiplyShiftRX</code>, equal-shift <code>MultiplyShiftR</code> or equal-rotation <code>Mulshrolate2RX</code>.</li>
+<li><code>Seed3</code> holds the shift and rotation counts. The solvers choose <code>1..31</code> for rotations and xorshift counts, including the rotations in <code>FastRange</code> <code>MultiplyShiftR</code>. For power-of-two <code>MultiplyShiftR</code>, they choose right shifts in <code>0..HashShift</code>.</li>
+<li>After 64 attempts, every fourth attempt uses raw draws with safety checks. This lets the solvers try even multipliers and zero rotations.</li>
 </ol>
 <p>You only need <code>--DisableOddSeeds</code> (<code>--UseRawSeeds</code> / <code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS</code>) when reproducing historical pre-2026 seed streams or running A/B solver experiments.</p>
 

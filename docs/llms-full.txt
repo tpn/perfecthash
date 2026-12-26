@@ -581,16 +581,37 @@ PerfectHash standardizes on a curated family of **six** multiplicative, shift, r
 
 ## The curated six-hash set
 
-| Hash function | Seeds | Core arithmetic per vertex | When to choose it |
+Each key gives two vertices. For 32-bit `FastRange`, the table shows
+the word `U` each hash computes for one vertex before range reduction.
+Write `P = Key * S`, with `S = Seed1` on the first leg and `S = Seed2`
+on the second. The second multiplier `T`, when present, is `Seed4` or
+`Seed5`, respectively. Each product wraps modulo $2^{32}$.
+
+| Hash function | Seeds | `FastRange` word `U` | When to choose it |
 |---|---:|---|---|
-| `MultiplyShiftR` | 3 | `((Key * Seed) >> Shift) & HashMask` (or `FastRange32`) | **Default general-purpose choice** for both `FastRange` and `And` across CPU and CUDA |
-| `MultiplyShiftRX` | 3 | `(Key * Seed) >> Shift` (shift absorbs mask width) | **Fastest scalar `And` lookup** (~6 cycles, 8 uops on x86-64) for small/medium power-of-two tables |
-| `Mulshrolate2RX` | 3 | `( Ror32(Key * Seed1, R1) * ... ) >> Shift` (rotate + multiply) | **Best first step-up** for structured, low-entropy, or downsized 64/128-bit keys and `FastRange` |
-| `Mulshrolate4RX` | 5 | Additional rotate-multiply mixing stage (5 seeds) | Structured keys that need more mixing at a fixed vertex count |
-| `XorShiftMultiplyRX` | 3 | `(((Key ^ (Key >> S)) * Seed) >> Shift)` | Clustered sequential/stride integer IDs where high-to-low avalanche before multiply helps |
-| `MultiplyXorShiftMultiplyRX` | 5 | Two-multiply xorshift finalizer (5 seeds) | Dense FastRange graphs with patterns that survive a single multiply |
+| `MultiplyShiftR` | 3 | `rotr32(P, R)` | General-purpose `And` tables and uniformly distributed keys |
+| `MultiplyShiftRX` | 3 | `P` | Low-cost scalar lookup with a single shift for `And` |
+| `Mulshrolate2RX` | 3 | `rotr32(P, R)` | Separate rotations before the shared shift in `And` |
+| `Mulshrolate4RX` | 5 | `rotr32(P, R) * T` | Structured keys that need more mixing after rotation |
+| `XorShiftMultiplyRX` | 3 | `(Key ^ (Key >> R)) * S` | Clustered addresses or offsets, especially in tight `FastRange` tables |
+| `MultiplyXorShiftMultiplyRX` | 5 | `(P ^ (P >> R)) * T` | Patterns that persist after a single multiply |
 
 : Curated PerfectHash functions (`GOOD_HASH_FUNCTIONS`). {#tbl-hash-functions}
+
+`rotr32` rotates right. Count bytes from the low end of `Seed3` and
+take the low five bits of each count. `MultiplyShiftR` reads `R` from
+bytes 1 and 2. The other hashes that use `R` read bytes 2 and 3.
+For example, `MultiplyShiftR` with `Seed3 = 0x0000121a` and
+`Mulshrolate2RX` with `Seed3 = 0x00121a00` both rotate by 26 and 18
+bits. With the same multipliers and bank sizes, they give identical
+`FastRange` vertices.
+
+For banks of $B_1$ and $B_2$ slots, the two vertices are
+$\lfloor U_1 B_1 / 2^{32} \rfloor$ and
+$B_1 + \lfloor U_2 B_2 / 2^{32} \rfloor$. These products use 64 bits.
+For `And`, `MultiplyShiftR` shifts each product right and masks the
+result. `Mulshrolate2RX` rotates each product and then shifts both
+words right by the count in byte 1.
 
 ## ALU cycles and fixed-size solve probability
 For $N$ keys, symmetric FastRange targets $V = 2.10N$ vertices before
@@ -609,6 +630,49 @@ If `MultiplyShiftR` or `MultiplyShiftRX` exhausts the budget on structured
 same geometry. A different mix can change the per-attempt probability.
 More `Chm02` GPU workers can test more candidates per second at that
 geometry without changing the probability for a given seed distribution.
+
+## Why clustered keys can form 4-cycles
+
+Four distinct keys with $a + d \equiv b + c \pmod{2^{32}}$ have two
+repeated differences, $b-a=d-c$ and $c-a=d-b$ modulo $2^{32}$.
+Multiplication preserves each equality. If the first leg maps $a,b$
+to one vertex and $c,d$ to another, and the second leg does the same
+for $a,c$ and $b,d$, the four edges form a cycle. CHM must reject
+that seed tuple.
+
+For keys in a narrow interval, let $w(\delta)$ count pairs with
+positive difference $\delta$. Choosing two such pairs gives a
+candidate for the first leg. Their starting points determine the
+difference for the second leg.
+
+Consider a single multiply per leg, as in `MultiplyShiftRX`. Model
+the two starting points as independent and uniform within their slots.
+If both pairs move by $q$ slot widths, $0 \le q \le 1$, both stay in
+their original slots with probability $(1-q)^2$.
+For a displacement uniform around the $B$ slots, counting both
+directions gives $2\int_0^1(1-q)^2\,dq/B = 2/(3B)$. Assuming
+independent legs and neglecting pairs that share a key gives the
+following estimate for equal-sum 4-cycles.
+
+$$
+\mathbb{E}[\mathcal{C}_{4=}] \approx
+\frac{4}{9 B^2} \sum_{\delta \ge 1} \binom{w(\delta)}{2}.
+$$
+
+In classic CHM, each leg can use all $V$ vertices. Splitting the same
+array into two equal banks gives each leg $B = M = V/2$ slots.
+Halving $B$ quadruples this estimate. For `HologramWorld-31016`,
+31,016 addresses span 739,563 bytes. The sum is about
+$2.41 \times 10^{11}$, giving roughly 25 such cycles at $B = 65{,}536$
+and 101 at the symmetric `FastRange` size of $B = 32{,}576$.
+Actual counts vary with the seeds.
+
+`XorShiftMultiplyRX` folds high bits into low bits before multiplication,
+so equal key differences can become unequal. In `Mulshrolate4RX`, a carry out
+of bit $R-1$ in one pair but not the other can change the difference
+after rotation. The second multiply spreads that difference before
+range reduction. Both hashes can build acyclic graphs on these keys
+at 32,576 slots per bank.
 
 ## Scalar lookup anatomy
 
@@ -653,7 +717,7 @@ Index(
 }
 ```
 
-## `Mulshrolate2RX`
+## `Mulshrolate2RX` (`And`)
 
 ```c
 uint32_t
@@ -670,7 +734,7 @@ Index(
 }
 ```
 
-## `Mulshrolate4RX`
+## `Mulshrolate4RX` (`And`)
 
 ```c
 uint32_t
@@ -687,7 +751,7 @@ Index(
 }
 ```
 
-## `XorShiftMultiplyRX`
+## `XorShiftMultiplyRX` (`And`)
 
 ```c
 uint32_t
@@ -708,7 +772,7 @@ Index(
 }
 ```
 
-## `MultiplyXorShiftMultiplyRX`
+## `MultiplyXorShiftMultiplyRX` (`And`)
 
 ```c
 uint32_t
@@ -731,11 +795,22 @@ Index(
 
 ## Odd multiplicative seeds and shift normalization
 
-Even 32-bit multipliers lose low-bit bijectivity modulo $2^{32}$, and degenerate shift/rotate counts (`0` or $\ge 32$) either waste attempts or trigger undefined C shift widths. By default, PerfectHash normalizes candidate RNG draws before hashing:
+By default, the CPU and CUDA solvers normalize random 32-bit seeds
+before hashing.
 
-1. **Odd multipliers**: Multiplicative seeds are forced odd (`Seed |= 1`), with automatic even-attempt singly-even alternation on classic non-bipartite `MultiplyShiftRX` / equal-shift `MultiplyShiftR` & `Mulshrolate2RX` so key `0x80000000` cannot lock into a fixed-point self-loop.
-2. **Valid shift/rotate ranges**: Shift and rotate bytes in `Seed3` (and `Seed4`/`Seed5` for 5-seed hashes) are normalized into valid non-trivial ranges (`1..31` for rotational/xorshift hashes and `FastRange` `MultiplyShiftR`; `0..HashShift` for power-of-two `MultiplyShiftR`).
-3. **Periodic raw fallback**: After 64 attempts, every 4th attempt uses raw RNG draws (clamped only for memory safety) so pathological key sets that genuinely require an even factor remain solvable.
+1. An odd multiplier permutes the 32-bit values modulo $2^{32}$.
+   The solvers set the low bit of `Seed1` and `Seed2`, and of `Seed4`
+   and `Seed5` for the five-seed hashes. In classic CHM, two odd
+   multipliers with matching shifts or rotations can force a self-loop
+   for `0x80000000`. On even attempts, the solver can change one
+   unpinned multiplier to twice an odd number for `MultiplyShiftRX`,
+   equal-shift `MultiplyShiftR` or equal-rotation `Mulshrolate2RX`.
+2. `Seed3` holds the shift and rotation counts. The solvers choose
+   `1..31` for rotations and xorshift counts, including the rotations
+   in `FastRange` `MultiplyShiftR`. For power-of-two `MultiplyShiftR`,
+   they choose right shifts in `0..HashShift`.
+3. After 64 attempts, every fourth attempt uses raw draws with safety
+   checks. This lets the solvers try even multipliers and zero rotations.
 
 You only need `--DisableOddSeeds` (`--UseRawSeeds` / `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS`) when reproducing historical pre-2026 seed streams or running A/B solver experiments.
 
