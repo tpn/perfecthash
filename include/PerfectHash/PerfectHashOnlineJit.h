@@ -122,6 +122,19 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW         (1u << 10)
 #define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW (1u << 11)
 
+//
+// By default, CHM01 and CompactPilot try large pages for the final
+// lookup buffer once its payload reaches the system large page size.
+// This leaves CHM bank sizing unchanged. LARGE_PAGES also requests
+// large pages for smaller buffers and lets FastRange size its banks
+// for large pages. Allocation is best effort, including transparent
+// huge pages on Linux. DISABLE_LARGE_PAGES requests ordinary pages.
+// The two flags are mutually exclusive.
+//
+
+#define PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES         (1u << 12)
+#define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES (1u << 13)
+
 typedef enum _PH_ONLINE_JIT_FAST_RANGE_PRESET {
     PhOnlineJitFastRangePresetNone = 0,
     PhOnlineJitFastRangePresetAuto,
@@ -714,7 +727,8 @@ PhOnlineJitGetCudaTableDescriptor(
 //
 // Import the packed CompactPilot bytes from GetCudaTableData for CPU
 // lookup or compilation. Copies the data and checks geometry and remap
-// bounds. The caller remains responsible for the key-to-slot mapping.
+// bounds. Uses the default page policy. The caller remains responsible
+// for the key-to-slot mapping.
 // Release the result with PhOnlineJitReleaseTable.
 //
 

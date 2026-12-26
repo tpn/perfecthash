@@ -60,6 +60,18 @@ EXTERN_C_END
 #include <unistd.h>
 #endif
 
+//
+// Standalone users of the solver do not link the compatibility layer.
+//
+
+#if defined(_PERFECT_HASH_INTERNAL_BUILD) && \
+    (defined(PH_WINDOWS) || defined(__linux__))
+#define PH_PILOT_VIRTUAL_ALLOC
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
+#endif
+
 #if defined(__GNUC__) || defined(__clang__)
 #define PH_PILOT_NOINLINE __attribute__((noinline))
 #define PH_PILOT_LIKELY(Expr)   __builtin_expect(!!(Expr), 1)
@@ -495,6 +507,126 @@ PhPilotFreeAligned(
     free(Buffer);
 #endif
 }
+
+#ifdef PH_PILOT_VIRTUAL_ALLOC
+static
+PVOID
+PhPilotTryMapTableData(
+    _In_ SIZE_T Bytes,
+    _In_ SIZE_T PageBytes,
+    _In_ PH_PILOT_PAGE_POLICY PagePolicy
+    )
+{
+    if (PagePolicy == PhPilotPagesDisabled) {
+#ifdef MADV_NOHUGEPAGE
+        PVOID Buffer;
+
+        //
+        // Keep the advice off heap pages shared with other allocations.
+        //
+
+        Buffer = VirtualAlloc(NULL,
+                              Bytes,
+                              MEM_COMMIT | MEM_RESERVE,
+                              PAGE_READWRITE);
+        if (Buffer) {
+            (void)madvise(Buffer, Bytes, MADV_NOHUGEPAGE);
+        }
+        return Buffer;
+#else
+        return NULL;
+#endif
+    }
+
+    if (Bytes > SIZE_MAX - (PageBytes - 1)) {
+        return NULL;
+    }
+    return VirtualAlloc(NULL,
+                        ALIGN_UP(Bytes, PageBytes),
+                        MEM_COMMIT | MEM_RESERVE | MEM_LARGE_PAGES,
+                        PAGE_READWRITE);
+}
+#endif
+
+EXTERN_C_BEGIN
+
+HRESULT
+PhPilotAllocateTableData(
+    _Inout_ PPH_PILOT_MPHF_TABLE Table,
+    _In_ PH_PILOT_PAGE_POLICY PagePolicy
+    )
+{
+    const size_t Buckets = (size_t)Table->TotalBuckets;
+    const size_t Count = Table->RemapCount;
+
+#ifdef PH_PILOT_VIRTUAL_ALLOC
+    const SIZE_T PageBytes = GetLargePageMinimum();
+    const uint64_t RemapBytes = (uint64_t)Count * sizeof(uint32_t);
+
+    if (PageBytes && (PagePolicy == PhPilotPagesLarge ||
+                      Buckets + RemapBytes >= PageBytes)) {
+        const size_t Mask = sizeof(uint32_t) - 1;
+        const size_t Offset = (Buckets + Mask) & ~Mask;
+        size_t Bytes;
+        uint8_t *Pilots;
+        uint32_t *Remap;
+
+        //
+        // Keep the pilots at the mapping base and align the remap after
+        // them.  The packed format and page threshold exclude padding.
+        //
+
+        if (Offset < Buckets || RemapBytes > SIZE_MAX - Offset) {
+            return E_OUTOFMEMORY;
+        }
+        Bytes = Offset + (size_t)RemapBytes;
+        Pilots = (uint8_t *)PhPilotTryMapTableData(Bytes,
+                                                   PageBytes,
+                                                   PagePolicy);
+        if (Pilots) {
+            Table->DataAllocation = PhPilotDataVirtual;
+        } else if (Table->Pilots) {
+            return S_OK;
+        } else {
+            Pilots = (uint8_t *)PhPilotAllocateAligned(Bytes);
+            if (!Pilots) {
+                return E_OUTOFMEMORY;
+            }
+            memset(Pilots, 0, Bytes);
+            Table->DataAllocation = PhPilotDataAligned;
+        }
+        Remap = (uint32_t *)(Pilots + Offset);
+
+        //
+        // The optional CUDA builder already returned separate heap
+        // buffers.  Copy only if we acquired a dedicated mapping.
+        //
+
+        if (Table->Pilots) {
+            memcpy(Pilots, Table->Pilots, Buckets);
+            memcpy(Remap, Table->Remap, (size_t)RemapBytes);
+            free(Table->Pilots);
+            free(Table->Remap);
+        }
+        Table->Pilots = Pilots;
+        Table->Remap = Remap;
+        return S_OK;
+    }
+#else
+    UNREFERENCED_PARAMETER(PagePolicy);
+#endif
+
+    if (!Table->Pilots) {
+        Table->Pilots = (uint8_t *)calloc(Buckets, sizeof(uint8_t));
+        Table->Remap = (uint32_t *)calloc(Count ? Count : 1u, sizeof(uint32_t));
+        if (!Table->Pilots || !Table->Remap) {
+            return E_OUTOFMEMORY;
+        }
+    }
+    return S_OK;
+}
+
+EXTERN_C_END
 
 //
 // Each worker owns one allocation, with the widest slice first.  The
@@ -2026,13 +2158,12 @@ PhPilotMphfCreateInternal(
     _In_ uint64_t NumberOfKeys,
     _In_ uint32_t MaximumConcurrency,
     _In_ uint64_t BaseSeed,
+    _In_ PH_PILOT_PAGE_POLICY PagePolicy,
     _Outptr_ PPH_PILOT_MPHF_TABLE *TablePointer
     )
 {
     HRESULT Result = S_OK;
     PPH_PILOT_MPHF_TABLE Table = NULL;
-    uint8_t *Pilots = NULL;
-    uint32_t *Remap = NULL;
     uint64_t *AllPartHx = NULL;
     uint64_t *GlobalOccupiedWords = NULL;
     PH_PILOT_BUILD_SHARED Shared;
@@ -2063,11 +2194,21 @@ PhPilotMphfCreateInternal(
 
 #if defined(PH_USE_CUDA) && defined(_PERFECT_HASH_INTERNAL_BUILD)
     if (IsCudaPilotMphfEnabled()) {
-        return CuCreatePilotMphf(Keys,
-                                 NumberOfKeys,
-                                 sizeof(KeyType),
-                                 BaseSeed,
-                                 TablePointer);
+        Result = CuCreatePilotMphf(Keys,
+                                    NumberOfKeys,
+                                    sizeof(KeyType),
+                                    BaseSeed,
+                                    &Table);
+        if (Result != S_OK) {
+            return Result;
+        }
+        Result = PhPilotAllocateTableData(Table, PagePolicy);
+        if (FAILED(Result)) {
+            PhPilotMphfDestroy(Table);
+            return Result;
+        }
+        *TablePointer = Table;
+        return S_OK;
     }
 #endif
 
@@ -2109,14 +2250,20 @@ PhPilotMphfCreateInternal(
     }
 
     Table = (PPH_PILOT_MPHF_TABLE)calloc(1, sizeof(*Table));
-    Pilots = (uint8_t *)calloc((size_t)TotalBuckets, sizeof(uint8_t));
-    Remap = (uint32_t *)calloc(RemapSlots > 0ULL ? (size_t)RemapSlots : 1u,
-                               sizeof(uint32_t));
+    if (!Table) {
+        return E_OUTOFMEMORY;
+    }
+    Table->TotalBuckets = TotalBuckets;
+    Table->RemapCount = (uint32_t)RemapSlots;
+    Result = PhPilotAllocateTableData(Table, PagePolicy);
+    if (FAILED(Result)) {
+        goto Error;
+    }
     AllPartHx = (uint64_t *)malloc((size_t)NumberOfKeys * sizeof(uint64_t));
     GlobalOccupiedWords =
         (uint64_t *)calloc(TotalOccupiedWords, sizeof(uint64_t));
 
-    if (!Table || !Pilots || !Remap || !AllPartHx || !GlobalOccupiedWords) {
+    if (!AllPartHx || !GlobalOccupiedWords) {
         Result = E_OUTOFMEMORY;
         goto Error;
     }
@@ -2128,7 +2275,7 @@ PhPilotMphfCreateInternal(
     Shared.BucketsPerPart = BucketsPerPart;
     Shared.SlotsPerPart = SlotsPerPart;
     Shared.AllPartHx = AllPartHx;
-    Shared.Pilots = Pilots;
+    Shared.Pilots = Table->Pilots;
     Shared.GlobalOccupiedWords = GlobalOccupiedWords;
 
     if (NumParts > 1u) {
@@ -2180,7 +2327,7 @@ PhPilotMphfCreateInternal(
                                             0u,
                                             AllPartHx,
                                             (uint32_t)NumberOfKeys,
-                                            Pilots,
+                                            Table->Pilots,
                                             GlobalOccupiedWords);
         } else {
             //
@@ -2227,7 +2374,7 @@ PhPilotMphfCreateInternal(
                                          TotalOccupiedWords,
                                          NumberOfKeys,
                                          TotalSlots,
-                                         Remap);
+                                         Table->Remap);
     if (FAILED(Result)) {
         goto Error;
     }
@@ -2237,11 +2384,7 @@ PhPilotMphfCreateInternal(
     Table->NumParts = NumParts;
     Table->BucketsPerPart = BucketsPerPart;
     Table->SlotsPerPart = SlotsPerPart;
-    Table->TotalBuckets = TotalBuckets;
     Table->TotalSlots = TotalSlots;
-    Table->RemapCount = (uint32_t)RemapSlots;
-    Table->Pilots = Pilots;
-    Table->Remap = Remap;
 
     free(PartOffsets);
     PhPilotFreeAligned(Rows);
@@ -2256,9 +2399,7 @@ Error:
     PhPilotFreeAligned(Rows);
     free(GlobalOccupiedWords);
     free(AllPartHx);
-    free(Remap);
-    free(Pilots);
-    free(Table);
+    PhPilotMphfDestroy(Table);
     return Result;
 }
 
@@ -2277,6 +2418,7 @@ PhPilotMphfCreate32(
                                      NumberOfKeys,
                                      MaximumConcurrency,
                                      BaseSeed,
+                                     PhPilotPagesAuto,
                                      TablePointer);
 }
 
@@ -2293,7 +2435,41 @@ PhPilotMphfCreate64(
                                      NumberOfKeys,
                                      MaximumConcurrency,
                                      BaseSeed,
+                                     PhPilotPagesAuto,
                                      TablePointer);
+}
+
+HRESULT
+PhPilotMphfCreateEx(
+    _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) const VOID *Keys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint64_t NumberOfKeys,
+    _In_ uint32_t MaximumConcurrency,
+    _In_ uint64_t BaseSeed,
+    _In_ PH_PILOT_PAGE_POLICY PagePolicy,
+    _Outptr_ PPH_PILOT_MPHF_TABLE *TablePointer
+    )
+{
+    if (KeySizeInBytes == sizeof(uint32_t)) {
+        return PhPilotMphfCreateInternal((const uint32_t *)Keys,
+                                         NumberOfKeys,
+                                         MaximumConcurrency,
+                                         BaseSeed,
+                                         PagePolicy,
+                                         TablePointer);
+    }
+    if (KeySizeInBytes == sizeof(uint64_t)) {
+        return PhPilotMphfCreateInternal((const uint64_t *)Keys,
+                                         NumberOfKeys,
+                                         MaximumConcurrency,
+                                         BaseSeed,
+                                         PagePolicy,
+                                         TablePointer);
+    }
+    if (TablePointer) {
+        *TablePointer = NULL;
+    }
+    return E_INVALIDARG;
 }
 
 VOID
@@ -2304,8 +2480,16 @@ PhPilotMphfDestroy(
     if (!Table) {
         return;
     }
-    free(Table->Remap);
-    free(Table->Pilots);
+    if (Table->DataAllocation == PhPilotDataSeparate) {
+        free(Table->Remap);
+        free(Table->Pilots);
+    } else if (Table->DataAllocation == PhPilotDataAligned) {
+        PhPilotFreeAligned(Table->Pilots);
+#ifdef PH_PILOT_VIRTUAL_ALLOC
+    } else {
+        VirtualFree(Table->Pilots, 0, MEM_RELEASE);
+#endif
+    }
     free(Table);
 }
 

@@ -140,6 +140,18 @@ PhPilotResolveEffectiveWorkers(
                                            PhPilotComputeNumParts(NumberOfKeys));
 }
 
+typedef enum _PH_PILOT_PAGE_POLICY {
+    PhPilotPagesAuto,
+    PhPilotPagesLarge,
+    PhPilotPagesDisabled
+} PH_PILOT_PAGE_POLICY;
+
+typedef enum _PH_PILOT_DATA_ALLOCATION {
+    PhPilotDataSeparate,
+    PhPilotDataAligned,
+    PhPilotDataVirtual
+} PH_PILOT_DATA_ALLOCATION;
+
 typedef struct _PH_PILOT_MPHF_TABLE {
     uint64_t NumberOfKeys;
     uint64_t GlobalSeed;
@@ -150,7 +162,7 @@ typedef struct _PH_PILOT_MPHF_TABLE {
     uint64_t TotalBuckets;
     uint64_t TotalSlots;
     uint32_t RemapCount;
-    uint32_t Reserved;
+    PH_PILOT_DATA_ALLOCATION DataAllocation;
     uint64_t Attempts;
     uint64_t ObservedGroupMask;
     uint8_t *Pilots;
@@ -175,6 +187,37 @@ PhPilotMphfCreate64(
     _Outptr_ PPH_PILOT_MPHF_TABLE *TablePointer
     );
 
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+HRESULT
+PhPilotMphfCreateEx(
+    _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) const VOID *Keys,
+    _In_ uint32_t KeySizeInBytes,
+    _In_ uint64_t NumberOfKeys,
+    _In_ uint32_t MaximumConcurrency,
+    _In_ uint64_t BaseSeed,
+    _In_ PH_PILOT_PAGE_POLICY PagePolicy,
+    _Outptr_ PPH_PILOT_MPHF_TABLE *TablePointer
+    );
+
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+HRESULT
+PhPilotAllocateTableData(
+    _Inout_ PPH_PILOT_MPHF_TABLE Table,
+    _In_ PH_PILOT_PAGE_POLICY PagePolicy
+    );
+
+//
+// An older copy in the same process may assume two heap allocations.
+// Bind internal calls locally while retaining the original ELF symbol.
+//
+
+#if defined(__ELF__) && defined(_PERFECT_HASH_INTERNAL_BUILD)
+__attribute__((visibility("protected")))
+#endif
 VOID
 PhPilotMphfDestroy(
     _In_opt_ _Post_invalid_ PPH_PILOT_MPHF_TABLE Table
