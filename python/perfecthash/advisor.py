@@ -814,10 +814,9 @@ def advise_configuration(
                         severity="info",
                         code="portable-no-jit",
                         message=(
-                            "When executable JIT memory is unavailable, "
-                            "PhOnlineJitCompileTable with Backend=Auto falls "
-                            "back cleanly to portable scalar/pipelined C "
-                            "lookup, or use offline source codegen."
+                            "When executable JIT memory is unavailable, skip "
+                            "compilation and query the table directly with "
+                            "the portable C lookup routines."
                         ),
                     )
                 )
@@ -1210,12 +1209,16 @@ def _build_snippets(
     del layout_id
     c_algo = "Chm02" if algorithm == "Chm02" else "Chm01"
     is_64 = key_domain in {"u64-sparse", "u64-dense"}
+    wide_pilot = key_domain == "u128-wide" and compact_pilot
     keys_file = "keys/input64.keys" if is_64 else "keys/input.keys"
+    if key_domain == "u128-wide":
+        keys_file = "keys/projected32.keys"
     paths = f'"$PWD/{keys_file}" "$PWD/out"'
     native_c = offline_dense and algorithm == "Chm01"
     # Keep the offline CHM alternative separate from the online pilot mixer.
     structured_fallback = compact_pilot and key_domain in _CLUSTERED_OR_DOWNSIZED
     chm_hash = "XorShiftMultiplyRX" if structured_fallback else hash_function
+    chm_limit = _MAXIMUM_CHM_KEYS if structured_fallback else _MAXIMUM_AND_KEYS
     ph_flags = [f"--hash-function {chm_hash}"]
     if c_algo == "Chm02":
         c_flags = ["--CuConcurrency=1", "--CuDevices=0"]
@@ -1226,7 +1229,7 @@ def _build_snippets(
     if fast_range or structured_fallback:
         c_flags.append("--UseFastRange")
         ph_flags.append("--fast-range")
-    elif bipartite or (compact_pilot and key_domain == "u32-with-zero"):
+    elif bipartite or (compact_pilot and key_domain != "u32-nonzero"):
         c_flags.append("--UseBipartiteGraph")
         ph_flags.append("--bipartite")
     if is_64:
@@ -1321,7 +1324,7 @@ def _build_snippets(
             "# Choose an unused output path.\n"
             f"dictionary build {keys_file} index.ph"
         )
-    elif compact_pilot and (offline_dense or key_count > _MAXIMUM_AND_KEYS):
+    elif compact_pilot and (offline_dense or key_count > chm_limit):
         c_cli = (
             "# Online CompactPilot does not emit offline C. "
             "Use the C/C++ runtime API."
@@ -1333,6 +1336,11 @@ def _build_snippets(
             "# examples/string-prefix-perfecthash/README.md."
         )
     elif algorithm == "CompactPilot":
+        if wide_pilot:
+            c_cli = (
+                "# This requires a separate successful 32-bit projection "
+                "with PhDownsizeKeys128.\n" + c_cli
+            )
         c_cli = (
             f"# Note: {algorithm} uses the Online SDK / C++17 or Python "
             "runtime API.\n"
@@ -1348,11 +1356,12 @@ def _build_snippets(
                 py_flags.append("--fast-range")
             elif bipartite:
                 py_flags.append("--bipartite")
-        if is_64:
+        if is_64 or wide_pilot:
             py_flags.append("--key-size-bytes 8")
         if probe_pattern == "vector-batch" or key_count >= 250_000:
             py_flags.append("--prefetch")
-        online_cli = f"ph build-online {keys_file} {' '.join(py_flags)}"
+        online_keys = "keys/projected64.keys" if wide_pilot else keys_file
+        online_cli = f"ph build-online {online_keys} {' '.join(py_flags)}"
         if best_coverage_type:
             python_cli = f"{online_cli}\n# Ranked offline alternative\n# {python_cli}"
         else:
@@ -1417,8 +1426,8 @@ def _build_snippets(
         )
     elif key_domain == "u128-wide":
         python_cli = (
-            "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n"
-            "# once projected to 32-bit/64-bit .keys, verify with:\n"
+            f"# Use PhDownsizeKeys128 to project to {64 if wide_pilot else 32} "
+            "bits first. Check the result before writing the .keys file.\n"
             f"{python_cli}"
         )
     elif algorithm == "Chm02" and lifecycle == "online-jit":
@@ -1479,19 +1488,28 @@ def _build_snippets(
         )
     elif key_domain == "u128-wide":
         proj_bits = "64" if compact_pilot else "32"
+        compile_call = (
+            ""
+            if platform == "portable"
+            else "PhOnlineJitCompileTable("
+            "Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
+        )
         c_cpp = (
             "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
             "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
             "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
             "PH_DOWNSIZE_PLAN128 Plan = {0};\n"
             f"PhOnlineJitOpen(&Ctx);\n{solve_options}"
-            f"PhDownsizeKeys128(Ctx, Keys128, Count, {proj_bits}, "
+            f"int32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, {proj_bits}, "
             "&Plan, ProjectedKeys);\n"
+            "if (Status != 0) {\n"
+            "    PhOnlineJitClose(Ctx);\n"
+            "    return Status;\n"
+            "}\n"
             f"PhOnlineJitCreateTable{proj_bits}Ex(\n"
             f"    Ctx, PhOnlineJitHash{hash_function}, ProjectedKeys, Count,\n"
             f"    {flag_expr}, &Table);\n"
-            "PhOnlineJitCompileTable("
-            "Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
+            f"{compile_call}"
             "// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 "
             "for exact membership."
         )
@@ -1507,6 +1525,13 @@ def _build_snippets(
 
         isa_cap = (
             "PhOnlineJitMaxIsaNeon" if platform == "arm64" else "PhOnlineJitMaxIsaAuto"
+        )
+        compile_call = (
+            ""
+            if platform == "portable"
+            else "PhOnlineJitCompileTableEx(\n"
+            f"    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, {isa_cap},\n"
+            f"    {compile_flags}, NULL, NULL);\n"
         )
         if checked:
             lookup_tail = (
@@ -1535,10 +1560,7 @@ def _build_snippets(
             f"PhOnlineJitCreateTable{width}Ex(\n"
             f"    Ctx, PhOnlineJitHash{hash_function}, Keys, Count,\n"
             f"    {flag_expr}, &Table);\n"
-            "PhOnlineJitCompileTableEx(\n"
-            f"    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, {isa_cap},\n"
-            f"    {compile_flags}, NULL, NULL);\n"
-            f"{lookup_tail}"
+            f"{compile_call}{lookup_tail}"
         )
 
     py_algo_expr = '"pilot_mphf"' if compact_pilot else '"chm01"'
@@ -1587,7 +1609,25 @@ def _build_snippets(
             f"{python_api}"
         )
 
-    if compact_pilot:
+    if wide_pilot:
+        cuda_cpp = (
+            "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n"
+            "// Use the verified host Plan for these PH_KEY128 keys (64-bit output).\n"
+            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\n"
+            "Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;\n"
+            "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n"
+            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\n"
+            "perfecthash::cuda::device_view128 View{};\n"
+            "if (PhOnlineJitCreateTableFromDeviceKeys128Ex(\n"
+            "        d_keys, count, &Plan, &Opts, &GpuTable) == 0) {\n"
+            "    if (PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap) == 0 &&\n"
+            "        perfecthash::cuda::device_view128::make(View, Snap)) {\n"
+            "        // Probe with View.find128(Key) and finish all kernels here.\n"
+            "    }\n"
+            "    PhOnlineJitReleaseCudaTable(GpuTable, nullptr);\n"
+            "}"
+        )
+    elif compact_pilot:
         cuda_width = "64" if is_64 else "32"
         cuda_type = f"uint{cuda_width}_t"
         stage_mode = (

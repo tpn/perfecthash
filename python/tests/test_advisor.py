@@ -655,6 +655,15 @@ def test_clustered_chm(
         assert "XOR before one DSP multiplier per endpoint" in " ".join(rec.rationale)
 
 
+@pytest.mark.parametrize("domain", ["u64-sparse", "u128-wide"])
+def test_downsized_rtl_hash(domain: str) -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "hardware-rtl", "key_domain": domain}, key_count=4096
+    )
+    assert rec.bipartite and not rec.fast_range
+    assert rec.hash_function == "XorShiftMultiplyRX"
+
+
 @pytest.mark.parametrize("domain", ["u32-clustered", "u64-sparse", "u128-wide"])
 @pytest.mark.parametrize("count", [4096, 65_536, 262_144])
 def test_structured_chm_locality(domain: str, count: int) -> None:
@@ -720,7 +729,7 @@ def test_cpu_hash_layout_boundary(
 
 
 @pytest.mark.parametrize(
-    "domain", ["u32-clustered", "u64-sparse", "u128-wide", "u32-with-zero"]
+    "domain", ["u32-clustered", "u64-sparse", "u128-wide", "u32-with-zero", "u64-dense"]
 )
 def test_zero_safe_pilot_offline_alternative(domain: str) -> None:
     rec = advise_configuration(
@@ -730,11 +739,51 @@ def test_zero_safe_pilot_offline_alternative(domain: str) -> None:
     assert rec.compact_pilot and rec.active_pipeline["hash"] == "pilot-mixer"
     assert "--algorithm pilot_mphf" in rec.snippets.python_cli
     assert "ph create" not in rec.snippets.python_cli
-    if domain == "u32-with-zero":
+    for term in ("XorShiftMultiplyRX", "--fast-range", "--bipartite"):
+        assert term not in rec.snippets.python_cli
+    if domain in {"u32-with-zero", "u64-dense"}:
         assert "--UseBipartiteGraph" in rec.snippets.c_cli
     else:
         assert "Chm01 XorShiftMultiplyRX And" in rec.snippets.c_cli
         assert "--UseFastRange" in rec.snippets.c_cli
+
+
+@pytest.mark.parametrize("count", [(1 << 30) + 1, 2_000_000_000, 2_000_000_001])
+def test_clustered_pilot_chm_limit(count: int) -> None:
+    rec = advise_configuration(
+        answers={"key_domain": "u32-clustered", "priority": "memory-footprint"},
+        key_count=count,
+    )
+    assert rec.compact_pilot
+    assert ("--UseFastRange" in rec.snippets.c_cli) == (count <= 2_000_000_000)
+
+
+def test_wide_pilot_and_chm_projections() -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "gpu-device", "key_domain": "u128-wide"}, key_count=4096
+    )
+    assert rec.compact_pilot
+    snippets = rec.snippets
+    assert "projected64.keys" in snippets.python_cli
+    assert "--key-size-bytes 8" in snippets.python_cli
+    assert "projected32.keys" in snippets.c_cli
+    assert "--KeySizeInBytes=8" not in snippets.c_cli
+    assert "Chm01 XorShiftMultiplyRX And" in snippets.c_cli
+    assert "PhOnlineJitCreateTableFromDeviceKeys128Ex" in snippets.cuda_cpp
+    assert "device_view128::make" in snippets.cuda_cpp
+    assert snippets.c_cpp.index("if (Status != 0)") < snippets.c_cpp.index(
+        "PhOnlineJitCreateTable64Ex"
+    )
+
+
+@pytest.mark.parametrize("domain", ["u32-clustered", "u64-sparse", "u128-wide"])
+def test_portable_chm_uses_uncompiled_lookup(domain: str) -> None:
+    rec = advise_configuration(
+        answers={"key_domain": domain, "platform": "portable"}, key_count=31_016
+    )
+    assert "PhOnlineJitHashXorShiftMultiplyRX" in rec.snippets.c_cpp
+    assert "PhOnlineJitCompileTable" not in rec.snippets.c_cpp
+    assert any(note.code == "portable-no-jit" for note in rec.notes)
 
 
 def test_cache_locality_objectives_select_valid_predicates() -> None:
@@ -1219,6 +1268,16 @@ def test_javascript_engine_matches_python_engine() -> None:
         cases.extend({"answers": answers, "key_count": n} for n in counts)
 
     cases.append({"answers": {"key_domain": "u32-clustered"}})
+    add_cases(
+        (1 << 30) + 1,
+        2_000_000_000,
+        2_000_000_001,
+        key_domain="u32-clustered",
+        priority="memory-footprint",
+    )
+    add_cases(31_016, key_domain="u64-dense", priority="memory-footprint")
+    for domain in ("u32-clustered", "u64-sparse", "u128-wide"):
+        add_cases(31_016, key_domain=domain, platform="portable")
     add_cases(
         16_383, 16_384, 16_385, 250_000, lifecycle="gpu-device", priority="fast-build"
     )
