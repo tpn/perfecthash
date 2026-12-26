@@ -29,10 +29,11 @@ __device__ uint32_t physical(const Packet* packets, uint32_t rank) {
 
 __global__ void scatter(Books books, const Packet* packets, Columns c,
                         uint32_t begin, uint32_t end) {
-    const uint32_t pos = begin + blockIdx.x * blockDim.x + threadIdx.x;
-    if (pos >= end) {
+    const uint32_t offset = blockIdx.x * blockDim.x + threadIdx.x;
+    if (offset >= end - begin) {
         return;
     }
+    const uint32_t pos = begin + offset;
     const auto& packet = packets[pos / MAX_ENTRIES];
     const uint32_t lane = pos % MAX_ENTRIES;
     if (lane >= packet.kept) {

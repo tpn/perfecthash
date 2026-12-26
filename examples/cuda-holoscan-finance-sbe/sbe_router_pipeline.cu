@@ -122,13 +122,13 @@ struct Pipeline::Impl {
     // The host schedules contiguous same-bar ranges, reading only packet
     // summaries plus the times of packets that straddle a boundary.
     void schedule(Report& report) {
-        uint32_t begin = 0;
+        uint32_t begin = 0, end = 0;
         for (uint32_t i = 0; i < meta.size(); ++i) {
             auto& p = meta[i];
             const uint32_t pos = i * MAX_ENTRIES;
             if (p.rejected || (p.count && p.seq < expected) ||
                 (p.kept && p.first < last_time)) {
-                flush(begin, pos);
+                flush(begin, end);
                 begin = pos + MAX_ENTRIES;
                 p.rejected = true;
                 ++report.rejected_packets;
@@ -138,7 +138,7 @@ struct Pipeline::Impl {
                 continue;
             }
             if (expected && p.seq > expected) {
-                flush(begin, pos);
+                flush(begin, end);
                 begin = pos;
                 progress(0, true, report);
                 ++report.gaps;
@@ -148,7 +148,7 @@ struct Pipeline::Impl {
                 continue;
             }
             if (p.first >= boundary) {
-                flush(begin, pos);
+                flush(begin, end);
                 begin = pos;
                 progress(p.first, false, report);
             }
@@ -163,10 +163,11 @@ struct Pipeline::Impl {
                     }
                 }
             }
+            end = pos + p.kept;
             last_time = p.last;
             report.observations += p.kept;
         }
-        flush(begin, uint32_t(meta.size()) * MAX_ENTRIES);
+        flush(begin, end);
     }
 
     template<class Map>

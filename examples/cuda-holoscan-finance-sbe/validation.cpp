@@ -10,6 +10,13 @@
 namespace sbe {
 namespace {
 
+constexpr Method methods[] = {
+    Method::Fused, Method::TwoStage,
+#ifdef PH_WITH_CUCO
+    Method::Cuco,
+#endif
+};
+
 void require(bool ok, const char* message) {
     if (!ok) {
         throw std::runtime_error(message);
@@ -131,28 +138,52 @@ void malformed(Pipeline& gpu, const Keys& keys) {
         }
     }
     Reference cpu(keys, DAY);
-    const auto r = replay(batch, gpu, cpu, Method::Fused, {0, 1});
-    require(r.rejected_packets == batch.lengths.size() && !r.observations,
-            "partial or missing packet rejection");
+    for (auto method : methods) {
+        const auto r = replay(batch, gpu, cpu, method, {0, 1});
+        require(r.rejected_packets == batch.lengths.size() && !r.observations,
+                "partial or missing packet rejection");
+    }
 }
 
 uint16_t tag(uint64_t key) {
     return uint16_t(((key ^ (key >> 31)) * 0xa0761d6478bd642fULL) >> 48);
 }
 
-void membership(const Keys& keys, Unknown policy) {
+// A single resident key forces the Tag16 collision to target its own
+// record. An all-miss packet consumes sequence without moving the clock.
+void collision_and_drops(uint64_t key) {
+    const Keys keys{key};
+    constexpr auto policy = Unknown::DropUnknownObservation;
     Pipeline gpu(keys, 4, DAY, policy);
-    Reference cpu(keys, DAY, policy);
-    // Two adversarial misses: identical fixture projection, identical Tag16.
     uint64_t collision = 1;
-    while (tag(collision) != tag(keys[0])) {
+    while (tag(collision) != tag(key) || collision == key) {
         ++collision;
     }
+    Batch batch(4);
+    entry(batch.packet(0, 1, 1), key, DAY);
+    entry(batch.packet(1, 2, 1), collision, DAY + 9*BAR_NS);
+    entry(batch.packet(2, 3, 1), key, DAY + BAR_NS);
+    auto* e = batch.packet(3, 3, 2);
+    entry(e, collision, DAY + BAR_NS);
+    entry(e+56, key, DAY + BAR_NS);
+    for (auto method : methods) {
+        gpu.reset();
+        Reference cpu(keys, DAY, policy);
+        const auto r = replay(batch, gpu, cpu, method, {0});
+        require(r.unknown_symbol_drops == 2 && r.rejected_packets == 1 &&
+                r.bars == 1 && !r.gaps && r.observations == 2 &&
+                gpu.decoded().back().wire_seq == 3, "all-miss or overlap handling");
+    }
+}
+
+void membership(const Keys& keys, Unknown policy) {
+    Pipeline gpu(keys, 4, DAY, policy);
+    // Bit 63 is outside both fixture projection masks.
     Batch batch(4);
     auto* e = batch.packet(0, 1, 5, 2);
     entry(e, keys.back(), DAY);
     entry(e+56, keys[0] ^ (1ULL << 63), DAY);
-    entry(e+112, collision, DAY);
+    entry(e+112, keys.back() ^ (1ULL << 63), DAY);
     entry(e+168, 0, DAY);
     entry(e+224, keys[0], DAY);
     entry(batch.packet(1, 6, 1), keys[1], DAY+1);
@@ -164,12 +195,17 @@ void membership(const Keys& keys, Unknown policy) {
         put(e+44, uint16_t{65534});
     }
     batch.packet(3, 0, 0);
-    const auto r = replay(batch, gpu, cpu, Method::Fused, {0, 1, uint32_t(keys.size()-1)});
-    const bool drop = policy == Unknown::DropUnknownObservation;
-    require(r.rejected_packets == unsigned(!drop) + (keys.size() < UINT16_MAX) &&
-            r.unknown_symbol_drops == (drop ? 3u : 0u), "unknown policy");
-    if (drop) {
-        require(gpu.decoded()[1].wire_seq == 5, "compaction changed wire sequence");
+    const std::vector<uint32_t> ids{0, 1, uint32_t(keys.size()-1)};
+    for (auto method : methods) {
+        gpu.reset();
+        Reference cpu(keys, DAY, policy);
+        const auto r = replay(batch, gpu, cpu, method, ids);
+        const bool drop = policy == Unknown::DropUnknownObservation;
+        require(r.rejected_packets == unsigned(!drop) + (keys.size() < UINT16_MAX) &&
+                r.unknown_symbol_drops == (drop ? 3u : 0u), "unknown policy");
+        if (drop) {
+            require(gpu.decoded()[1].wire_seq == 5, "compaction changed wire sequence");
+        }
     }
 }
 
@@ -256,16 +292,15 @@ void validate(const Keys& keys) {
         }
     }
 
+    collision_and_drops(keys[0]);
     membership(keys, Unknown::RejectPacket);
     membership(keys, Unknown::DropUnknownObservation);
     Pipeline gpu(keys, 4096, DAY);
     all_keys(gpu, keys);
     malformed(gpu, keys);
-    transitions(gpu, keys, Method::Fused);
-    transitions(gpu, keys, Method::TwoStage);
-#ifdef PH_WITH_CUCO
-    transitions(gpu, keys, Method::Cuco);
-#endif
+    for (auto method : methods) {
+        transitions(gpu, keys, method);
+    }
     const auto before = gpu.snapshot({1})[0];
     auto replacement = keys;
     replacement[2] = 0;

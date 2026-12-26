@@ -13,6 +13,8 @@ constexpr unsigned FULL = 0xffffffffu;
 constexpr unsigned THREADS = 128;
 constexpr unsigned WARPS = THREADS / 32;
 
+// Physical ranges are allocated in warp completion order. Packet::offset
+// restores wire order without a separate prefix scan.
 struct Packet {
     uint64_t seq, first, last;
     uint32_t count, offset, kept;
@@ -23,8 +25,6 @@ struct Totals {
     uint32_t rows, drops;
 };
 
-// Physical ranges are allocated in warp completion order. Packet::offset
-// restores wire order without a separate prefix scan.
 struct Flags {
     uint8_t kind, status;
     uint16_t valid;
@@ -92,7 +92,7 @@ __device__ bool spread_ok(int64_t bid, int64_t ask) {
     if (bid <= 0 || ask < bid) {
         return false;
     }
-#if defined(__SIZEOF_INT128__)
+#if defined(__SIZEOF_INT128__) && (__CUDACC_VER_MAJOR__ > 11 || __CUDACC_VER_MINOR__ >= 6)
     return 200 * __int128(ask - bid) <= __int128(ask) + bid;
 #else
     return uint64_t(ask - bid) <= (uint64_t(ask) + uint64_t(bid)) / 200;
@@ -173,7 +173,7 @@ template<bool Separate, class Map>
 __global__ void decode(const uint8_t* slots, const uint32_t* lengths, uint32_t n,
                        uint64_t midnight, uint32_t books, Unknown policy, Map map,
                        Candidate* staging, Packet* packets, Columns out, Totals* totals) {
-    const uint32_t i = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    const uint32_t i = blockIdx.x * WARPS + threadIdx.x / 32;
     const unsigned lane = threadIdx.x % 32;
     if (i >= n) {
         return;
@@ -215,12 +215,13 @@ __global__ void decode(const uint8_t* slots, const uint32_t* lengths, uint32_t n
 template<class Map>
 __global__ void lookup(Map map, const Candidate* staging, uint32_t n,
                        Packet* packets, Columns out, Totals* totals, Unknown policy) {
-    const uint32_t i = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    const uint32_t i = blockIdx.x * WARPS + threadIdx.x / 32;
     const unsigned lane = threadIdx.x % 32;
     if (i >= n) {
         return;
     }
     const auto p = packets[i];
+    __syncwarp(FULL);  // Finish every read before route replaces this packet.
     if (!p.rejected && p.count) {
         Candidate item{};
         if (lane < p.count) {

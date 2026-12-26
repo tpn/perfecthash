@@ -9,9 +9,11 @@ equities and 1,500,000 packed OSI options in the same order as
 
 ## Build and run
 
-From the repository root, use CMake 3.24+, a C++17 host compiler, NVCC and
-a CUDA device with stream-ordered memory pools. Set an explicit
-`CMAKE_CUDA_ARCHITECTURES` instead of `native` when cross-compiling.
+From the repository root, use CMake 3.24+, a C++17 host compiler, NVCC
+11.3+ and a CUDA device with stream-ordered memory pools. Build the SDK
+with the same CUDA major version and at most the client toolkit version.
+Set an explicit `CMAKE_CUDA_ARCHITECTURES` instead of `native` when
+cross-compiling.
 
 ```sh
 cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release \
@@ -31,13 +33,14 @@ Use the `Release` executable directory with multi-configuration generators.
 On Windows use the DLLs from the same SDK and toolkit as the import libraries.
 The standalone consumer needs the CUDA device-key API. It does no dependency
 downloads. CTest exercises equities and four option roots. Each root adds
-1,000 options, with 1–1,500 roots supported. GPU tests return 77 if the
-driver, device or memory pool support is unavailable.
+1,000 options, with 1–1,500 roots supported. GPU tests return 77 for no device,
+an insufficient driver or missing memory pool support. Other CUDA errors
+fail the test.
 
 ```sh
 for tool in memcheck initcheck racecheck synccheck; do
     compute-sanitizer --tool "$tool" --error-exitcode 99 \
-        build/sbe/finance_sbe --test --options-roots 4 || exit 1
+        build/sbe/finance_sbe --test --options-roots 4 || break
 done
 ```
 
@@ -120,7 +123,10 @@ the upstream covariance matrix, dashboard and feed transport.
 Each CSV row averages CUDA event intervals over batches of 4,096 packets
 with 25 quotes each after 22 warm-up bars. Each batch advances one bar.
 A fixed seed supplies frequent updates to the first 4,096 books plus
-uniform and skewed draws across the directory. The default compares
+uniform and skewed draws across the directory. At 1.5 million books the
+active set keeps growing during measurement. Compare runs with the same
+repeat count, as the average analytics time depends on that growth.
+The default compares
 dense v0 where representable, sparse v1 with inline CompactPilot, and
 the same sparse input with a separate lookup kernel. Set
 `-DCUCO_ROOT=/path/to/cuCollections` for a fourth method using
