@@ -24,6 +24,7 @@ struct Transport {
     const Slot* host = nullptr;   // CPU echo receiver
     unsigned head = 0;
     unsigned mtu = 0;
+    int rcvbuf = 0, sndbuf = 0; // UDP socket defaults, in bytes
     const char* mem_mode = "host";
 
     virtual ~Transport() = default;

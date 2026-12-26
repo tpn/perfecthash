@@ -82,7 +82,11 @@ __device__ T Load(const Slot &Packet, unsigned Offset)
     static_assert(sizeof(T) == 8);
     T Value;
     if ((Offset & 7) == 0) {
+#if defined(__CUDA_ARCH__) && !defined(_MSC_VER) && CUDART_VERSION >= 12000
         const auto *Ptr = __builtin_assume_aligned(Packet.bytes + Offset, 8);
+#else
+        const auto *Ptr = Packet.bytes + Offset;
+#endif
         memcpy(&Value, Ptr, sizeof(T));
     } else {
         uint64_t Word = 0;

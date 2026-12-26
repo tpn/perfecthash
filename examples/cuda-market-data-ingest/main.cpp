@@ -74,7 +74,7 @@ Trial parse(int argc, char** argv) {
     }
     if (t.test) {
         t.packets = ring_size + 7;
-        t.burst = 8;
+        t.burst = 7; // Cross the ring boundary within a burst.
         t.rate = 0;
     }
     require(t.feed.entries && t.feed.entries <= max_entries &&
@@ -174,8 +174,13 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
             for (unsigned i = 0; i < count; ++i) sent[t.seq(offered + i)] = now;
             tx.send(packets.data() + offered, count, payload_bytes(t.feed.entries));
             offered += count;
-            if (offered == t.packets) {
-                elapsed = now_ns() - start;
+        }
+        if (offered == t.packets && !elapsed) {
+            // Count the last burst's pacing interval too, polling echoes
+            // while the interval expires. Never shorten a slow send.
+            const auto duration = now_ns() - start;
+            if (!t.rate || duration >= second * offered / t.rate) {
+                elapsed = duration;
                 control_send(*link.control, elapsed);
                 stop = now_ns() + second / 4;
             }
@@ -218,6 +223,7 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
         out << " rtt_p" << label << "_us=" << us
             << " half_rtt_p" << label << "_us=" << us / 2;
     }
+    if (tx.sndbuf) out << " sender_sndbuf=" << tx.sndbuf << " sender_rcvbuf=" << tx.rcvbuf;
     return out.str();
 }
 
@@ -281,14 +287,25 @@ void device_trial(const Trial& t, Router& router) {
                   << " gaps=" << seen.gaps() << '\n';
     }
     if (t.test) {
+        // A payload ending exactly at the last byte is valid.
+        desc[7].payload_offset = uint16_t(slot_bytes - desc[7].payload_len);
+        t.feed.write(packets[7], t.seq(7), desc[7].payload_offset);
         desc[0].payload_offset = slot_bytes - 1;
         desc[1].payload_len--;
         desc[2].payload_len = 7;
         desc[3].status = Status::invalid;
-        packets[4].bytes[42 + 6] = 0;
-        packets[5].bytes[42 + 4] = max_entries + 1;
-        router.ceiling_ns(packets.data(), desc.data(), results.data(), 6, 1);
-        for (unsigned i = 0; i < 6; ++i) {
+        // Keep lengths consistent to exercise the independent count guard.
+        const Header bad[] = {{4, uint16_t(t.feed.entries), 0},
+                              {5, max_entries + 1, magic}, {6, 0, magic}};
+        for (const auto& h : bad) {
+            auto& d = desc[h.seq_num];
+            d.payload_len = uint16_t(payload_bytes(h.entry_count));
+            std::memcpy(packets[h.seq_num].bytes + d.payload_offset, &h, sizeof(h));
+        }
+        router.ceiling_ns(packets.data(), desc.data(), results.data(), 8, 1);
+        require(results[7].desc.seq_num == t.seq(7), "End-of-slot sequence");
+        check_route(t.feed, results[7]);
+        for (unsigned i = 0; i < 7; ++i) {
             require(results[i].desc.status == Status::invalid, "Malformed slot accepted");
         }
     }
@@ -345,7 +362,11 @@ void receive_trial(const Trial& t, Router& router, Link& link, const Address& pe
               << " route_window_ns=" << (last - first)
               << " achieved_mpps=" << rate
               << " mlookups_s=" << rate * t.feed.entries
-              << " payload_gbps=" << rate * payload_bytes(t.feed.entries) * .008 << '\n';
+              << " payload_gbps=" << rate * payload_bytes(t.feed.entries) * .008;
+    if (rx.rcvbuf) {
+        std::cout << " receiver_rcvbuf=" << rx.rcvbuf << " receiver_sndbuf=" << rx.sndbuf;
+    }
+    std::cout << '\n';
     require(seen.unique, "No packets routed");
 }
 #endif
@@ -354,7 +375,11 @@ void run(const Trial& t) {
     if (t.mode == "host-test") return host_test();
     std::cout << std::fixed << std::setprecision(6) << "mode=" << t.mode
               << " role=" << t.role << " options=" << 1000 * t.feed.roots
-              << " entries=" << t.feed.entries << " burst=" << t.burst << '\n';
+              << " entries=" << t.feed.entries;
+    if (t.role != "receive" && t.mode != "device-ring") {
+        std::cout << " burst=" << t.burst;
+    }
+    std::cout << '\n';
     if (t.role == "send") {
         Link sender(t, false);
         std::cout << send_trial(t, sender, sender.control->address()) << '\n';
@@ -383,7 +408,17 @@ void run(const Trial& t) {
         remote.role = "send";
         const Address a = receiver.control->address(), b = sender.control->address();
         auto stats = std::async(std::launch::async, [&] { return send_trial(remote, sender, a); });
-        receive_trial(t, router, receiver, b);
+        try {
+            receive_trial(t, router, receiver, b);
+        } catch (...) {
+            // A sender failure can also cause the receiver to time out.
+            try {
+                stats.get();
+            } catch (const std::exception& e) {
+                std::cerr << "Loopback sender failed. " << e.what() << '\n';
+            }
+            throw;
+        }
         std::cout << stats.get() << '\n';
     }
 #else

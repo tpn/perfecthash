@@ -37,7 +37,9 @@ using Handle = SOCKET;
 using Length = int;
 constexpr auto invalid = INVALID_SOCKET;
 int error_code() { return WSAGetLastError(); }
-bool retry(int code) { return code == WSAEWOULDBLOCK || code == WSAEINTR; }
+bool retry(int code) {
+    return code == WSAEWOULDBLOCK || code == WSAEINTR || code == WSAENOBUFS;
+}
 
 struct Winsock {
     Winsock() {
@@ -75,7 +77,10 @@ using Handle = int;
 using Length = socklen_t;
 constexpr auto invalid = -1;
 int error_code() { return errno; }
-bool retry(int code) { return code == EAGAIN || code == EWOULDBLOCK || code == EINTR; }
+bool retry(int code) {
+    return code == EAGAIN || code == EWOULDBLOCK ||
+           code == EINTR || code == ENOBUFS;
+}
 
 unsigned interface_mtu(Handle fd, in_addr local) {
     ifaddrs* list = nullptr;
@@ -179,6 +184,17 @@ public:
         if (getsockname(sock.fd, sa, &size) != 0) fail("getsockname");
         std::memcpy(bound.data(), &addr.sin_port, 2);
         mtu = interface_mtu(sock.fd, addr.sin_addr);
+        auto buffer = [&](int option) {
+            int value = 0;
+            Length len = sizeof(value);
+            if (getsockopt(sock.fd, SOL_SOCKET, option,
+                           reinterpret_cast<char*>(&value), &len)) {
+                fail("getsockopt");
+            }
+            return value;
+        };
+        rcvbuf = buffer(SO_RCVBUF);
+        sndbuf = buffer(SO_SNDBUF);
 #ifdef _WIN32
         u_long one = 1;
         if (ioctlsocket(sock.fd, FIONBIO, &one) != 0) fail("ioctlsocket");

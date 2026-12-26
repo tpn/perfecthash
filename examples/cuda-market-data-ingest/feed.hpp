@@ -25,6 +25,14 @@ constexpr uint64_t option_key(uint32_t book) {
     return (id << 44) | (days << 28) | ((book & 1) << 27) | strike;
 }
 
+// Golden values from directory(true) in hft-ticker-routing/symbols.hpp.
+// Check both sides, an expiry change, the second root letter and the tail.
+static_assert(option_key(0) == 0x2f52694000c350ULL);
+static_assert(option_key(1) == 0x2f52694800c350ULL);
+static_assert(option_key(100) == 0x2f5269b000c350ULL);
+static_assert(option_key(26000) == 0x3102694000c350ULL);
+static_assert(option_key(1499999) == 0x33e726d380182b8ULL);
+
 inline std::vector<uint64_t> directory(unsigned roots) {
     std::vector<uint64_t> keys(roots * 1000);
     for (unsigned i = 0; i < keys.size(); ++i) {
@@ -52,9 +60,20 @@ struct Feed {
         std::memcpy(p, &h, sizeof(h));
         for (unsigned i = 0; i < entries; ++i) {
             const auto id = book(seq, i);
-            // Alternate a zero key and an unknown strike on miss probes.
-            const auto key = id != book_miss ? option_key(id) :
-                ((uint64_t(seq) * entries + i) & 32 ? option_key(0) + 1 : 0);
+            uint64_t key;
+            if (id != book_miss) {
+                key = option_key(id);
+            } else {
+                // Two of the four probes share all low 32 bits with a member.
+                const auto probe = (seq * entries + i) / 32;
+                const auto member = option_key(probe % (roots * 1000));
+                switch (probe % 4) {
+                case 0: key = 0; break;
+                case 1: key = member + 1; break;
+                case 2: key = member ^ (uint64_t{1} << 63); break;
+                default: key = option_key(1500000 + probe % 1000); break;
+                }
+            }
             std::memcpy(p + sizeof(h) + 8 * i, &key, sizeof(key));
         }
     }

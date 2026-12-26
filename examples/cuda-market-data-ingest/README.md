@@ -15,8 +15,10 @@ the full 64-bit key in a 16-byte record before returning its stored
 ## Build
 
 Use an installed PerfectHash SDK, CMake 3.20+, C++17 and, for routing,
-CUDA 11.3+ with memory pools. From the repository root, with Ninja, CMake 3.24+
-and a visible GPU, run
+CUDA 11.3+ with memory pools. The SDK must be built with CUDA 11.2 or
+newer. Use a toolkit of the same major version and at least the SDK's
+minor version. From the repository root with Ninja, CMake 3.24+ and a
+visible GPU, run
 
 ```sh
 cmake -S . -B build/sdk -G Ninja -DPERFECTHASH_USE_CUDA=ON \
@@ -57,22 +59,26 @@ The default directory uses all 1,500 roots from the
 [synthetic OSI fixture](../hft-ticker-routing/symbols.hpp). Each root
 contributes 1,000 options. `--options-roots 4` builds 4,000 keys.
 Book IDs are zero-based directory ordinals, independent of MPHF slot
-assignment. Every 32nd lookup probes a miss, alternating zero and an
-unknown strike. At 60 entries, 32,768 packets visit all 1,500,000 members.
+assignment. Every 32nd lookup probes a miss, cycling through zero, an
+unknown strike, a high-bit change and a root outside the directory.
+At 60 entries, 32,768 packets visit all 1,500,000 members.
 
 The device ceiling reports Mpackets/s and million lookups/s for 64 repeated
 kernel launches over the same ring after warmup. Allocation, table build,
 ring upload, result download and CPU verification are outside that interval.
-Socket and verbs runs include host work. Loopback uses two local endpoints
-and ephemeral UDP ports on 127.0.0.1. Verbs loopback uses two queue pairs
-on an active device. Only the two-host experiment traverses a cable.
+Each device launch processes the full ring. Socket and verbs runs synchronize
+after at most 64 packets per launch and include host work. Loopback uses
+two local endpoints and ephemeral UDP ports on 127.0.0.1. Verbs loopback
+uses two queue pairs on an active device. Only the two-host experiment
+traverses a cable.
 
 CTest checks member and miss results, malformed slots, sequence gaps, burst
-drains and ring wrap. The GPU tests use `--test` to omit sequence 17 and
-require exactly that gap. Transport tests wait for each eight-packet burst
-to return before sending the next. GPU tests return 77 without a usable
-CUDA device or memory pools. The optional verbs test also skips without a
-matching active device.
+drains and ring wrap. The GPU tests cover one and 60 entries per packet.
+They use `--test` to omit sequence 17 and require exactly that gap.
+Transport tests wait for each seven-packet burst to return before sending
+the next. GPU tests skip with code 77 for no device, an insufficient driver
+or missing memory pools. Other CUDA initialization failures are errors.
+The optional verbs tests also skip without a matching active device.
 
 ## Two hosts
 
@@ -111,13 +117,16 @@ the delivered payload rate.
 ## Reading a trial
 
 - `offered_mpps` counts submitted packets over the sender interval ending
-  at the last send. Packets are generated before timing.
+  at the last send or the end of the final pacing interval, whichever
+  comes later. Packets are generated before timing.
 - `received` counts unique, verified sequences after GPU routing.
   `gaps` counts missing sequences across the entire expected range,
   including both ends. Reordering can fill a gap and duplicates count once.
   `loss_pct` excludes intentional test omissions. The receiver drains until
   complete or idle for 100 ms after sender completion, subject to a hard
-  five-second deadline.
+  five-second deadline. Reaching that deadline fails the trial. UDP retains
+  the OS socket buffer defaults and reports their effective sizes in bytes.
+  Buffer sizes affect burst loss and queueing delay.
 - `achieved_mpps` divides unique routed packets by the longer of the sender
   interval and first receive poll completion through final GPU batch completion.
   `mlookups_s` includes miss probes. `payload_gbps` counts application bytes

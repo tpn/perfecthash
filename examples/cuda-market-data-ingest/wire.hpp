@@ -4,7 +4,9 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace ingest {
 
@@ -46,6 +48,17 @@ struct Result {
     Descriptor desc;
     uint32_t books[max_entries];
 };
+
+static_assert(std::is_trivially_copyable_v<Descriptor> &&
+              sizeof(Descriptor) == 24 &&
+              offsetof(Descriptor, rx_timestamp_ns) == 0 &&
+              offsetof(Descriptor, seq_num) == 8 &&
+              offsetof(Descriptor, payload_offset) == 12 &&
+              offsetof(Descriptor, payload_len) == 14 &&
+              offsetof(Descriptor, entry_count) == 16 &&
+              offsetof(Descriptor, status) == 20);
+static_assert(std::is_trivially_copyable_v<Result> &&
+              offsetof(Result, books) == 24 && sizeof(Result) == 264);
 
 inline uint64_t now_ns() {
     using namespace std::chrono;
