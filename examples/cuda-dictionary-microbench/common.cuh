@@ -29,8 +29,10 @@ public:
     explicit Buffer(size_t n) : count(n) {
         CUDA_CHECK(cudaMalloc(&ptr, count * sizeof(T)));
     }
-    explicit Buffer(const std::vector<T>& v) : Buffer(v.size()) {
-        CUDA_CHECK(cudaMemcpy(ptr, v.data(), count * sizeof(T), cudaMemcpyHostToDevice));
+    // Source vectors outlive the workload's stream synchronization.
+    Buffer(const std::vector<T>& v, cudaStream_t stream) : Buffer(v.size()) {
+        CUDA_CHECK(cudaMemcpyAsync(ptr, v.data(), count * sizeof(T),
+                                   cudaMemcpyHostToDevice, stream));
     }
     Buffer(const Buffer&) = delete;
     Buffer& operator=(const Buffer&) = delete;

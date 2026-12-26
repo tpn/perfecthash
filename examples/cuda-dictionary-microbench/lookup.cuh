@@ -134,8 +134,8 @@ struct Workload {
     bool active = false;
 
     Workload(const Options& options, const Fixture& data, cudaStream_t s)
-        : opt(options), f(data), stream(s), image(f.image), probes(f.probes),
-          results(f.probes.size()) {
+        : opt(options), f(data), stream(s), image(f.image, s),
+          probes(f.probes, s), results(f.probes.size()) {
         if (!Index::make(index, f.descriptor, image.data())) {
             throw std::runtime_error("device index");
         }
@@ -144,6 +144,9 @@ struct Workload {
         std::cerr << prop.name << " L2=" << prop.l2CacheSize
                   << " max_persist=" << prop.persistingL2CacheMaxSize
                   << " max_window=" << prop.accessPolicyMaxWindowSize
+                  << " parts=" << index.NumParts
+                  << " buckets_per_part=" << index.BucketsPerPart
+                  << " slots_per_part=" << index.SlotsPerPart
                   << " pilots=" << size_t(index.NumParts) * index.BucketsPerPart
                   << " remaps=" << f.descriptor.RemapCount << " seed=" << index.Seed << '\n';
     }
@@ -255,22 +258,22 @@ struct Workload {
             }
         }
 
-        Buffer<ulonglong2> input(pairs), packed(entries);
-        Buffer<Book> books(payload);
+        Buffer<ulonglong2> input(pairs, stream), packed(entries, stream);
+        Buffer<Book> books(payload, stream);
         Buffer<Key> ordered(split ? n : 1), checked(Matched ? count : 1);
-        Buffer<uint16_t> filters(tags);
+        Buffer<uint16_t> filters(tags, stream);
         if constexpr (split) {
-            CUDA_CHECK(cudaMemcpy(ordered.data(), f.ordered.data(), n * sizeof(Key),
-                                  cudaMemcpyHostToDevice));
+            CUDA_CHECK(cudaMemcpyAsync(ordered.data(), f.ordered.data(),
+                                       n * sizeof(Key), cudaMemcpyHostToDevice, stream));
         }
         const Tables t{index, packed.data(), ordered.data(), books.data(),
                        filters.data(), stride};
         const unsigned blocks = unsigned((count + threads * Items - 1) / (threads * Items));
         // A stale result from another method must fail the oracle.
         if constexpr (Matched) {
-            CUDA_CHECK(cudaMemset(checked.data(), 0xaa, count * sizeof(Key)));
+            CUDA_CHECK(cudaMemsetAsync(checked.data(), 0xaa, count * sizeof(Key), stream));
         } else {
-            CUDA_CHECK(cudaMemset(results.data(), 0xaa, count * sizeof(Book)));
+            CUDA_CHECK(cudaMemsetAsync(results.data(), 0xaa, count * sizeof(Book), stream));
         }
         const double ms = measure(opt.repeats, [&] {
             lookup<M, Items, Matched><<<blocks, threads, 0, stream>>>(

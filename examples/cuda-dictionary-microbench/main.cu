@@ -129,6 +129,9 @@ int main(int argc, char** argv) try {
     if (!rows || opt.method == "all") {
         memory();
     }
+    if (!std::cout.flush()) {
+        throw std::runtime_error("cannot write CSV");
+    }
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

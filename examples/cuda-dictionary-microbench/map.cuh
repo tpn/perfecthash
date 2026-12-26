@@ -35,7 +35,7 @@ inline void run_map(Workload& work, unsigned load) {
     using Hash = cuco::default_hash_function<Key>;
     work.reset();
     const auto stream = work.stream;
-    Buffer<Key> keys(work.f.keys);
+    Buffer<Key> keys(work.f.keys, stream);
     auto map = cuco::static_map{
         work.f.keys.size(), load / 10.0, cuco::empty_key{UINT64_MAX},
         cuco::empty_value{miss}, cuda::std::equal_to<Key>{},
@@ -47,7 +47,7 @@ inline void run_map(Workload& work, unsigned load) {
     map.insert_async(first, first + work.opt.n, stream);
     const auto ref = map.ref(cuco::find);
     const Book count = Book(work.f.probes.size());
-    CUDA_CHECK(cudaMemset(work.results.data(), 0xaa, count * sizeof(Book)));
+    CUDA_CHECK(cudaMemsetAsync(work.results.data(), 0xaa, count * sizeof(Book), stream));
     const double ms = measure(work.opt.repeats, [&] {
         probe_map<<<(count + threads - 1) / threads, threads, 0, stream>>>(
             ref, work.probes.data(), count, work.results.data());

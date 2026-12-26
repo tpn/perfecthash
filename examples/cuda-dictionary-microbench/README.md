@@ -26,8 +26,9 @@ ctest --test-dir build/dict -C Release --output-on-failure
 bench=build/dict/cuda-dictionary-microbench
 ```
 
-Use a current SDK with the device-key API and CUDA 11.3 or later. On
-multi-config generators use the Release subdirectory. On Windows put
+Use CUDA 11.3 or later. The device-key API is a configure-time SDK
+version check. The benchmark builds from host keys. On multi-config
+generators use the Release subdirectory. On Windows put
 the CUDA runtime on PATH. To include the two device-side map controls,
 add `-DCUCO_ROOT="$HOME/src/cucollections" -DCCCL_ROOT="$HOME/src/cccl"`
 when configuring the example. Both paths are local checkouts. Omit
@@ -78,9 +79,13 @@ ordinary path, excluding input and output.
 **Arithmetic.** Each rate launch runs 65,536 lanes with four independent
 chains of 63 steps. Each latency launch runs one warp with a single
 511-step recurrence per lane. Lane zero reports its last `clock64()`
-interval per step, including feedback, salt and loop overhead. All
-results are checked against host arithmetic. The pilot geometry matches
-the 1.5M fixture. Stage one retains the bucket XOR the low hash word.
+interval per step, including feedback, salt and loop overhead. Use
+`cycles_per_step` for latency and `gops` on rate rows for throughput.
+Event rates on a single warp include launch overhead. Host arithmetic
+checks the results. The synthetic pilot geometry fixes 15 partitions
+of 27,473 buckets and 101,440 slots each, matching the tested 1.5M CPU
+fixture. Check the reported dimensions when changing SDK versions.
+Stage one retains the bucket XOR the low hash word.
 Stage two takes a synthetic hash with its low byte as pilot and part zero.
 The combined chain substitutes the low bucket byte for the pilot read.
 These kernels make no dictionary reads. Operation counts include every
