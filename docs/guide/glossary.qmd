@@ -110,7 +110,30 @@ An optional 1-byte secondary hash fingerprint stored per slot (`Verify.Tags`). D
 
 ### Endpoint-True Locality & `+33` Cache-Line Skew (`--FindBestGraph`) {#sec-glossary-locality}
 
-Multi-attempt offline CHM search (`--FindBestGraph`) scoring candidate acyclic graphs by the actual cache lines or 32B GPU memory sectors touched by `(v1, v2)` pairs (including `0`-valued tree roots), paired with an odd `+33` cache-line inter-bank offset (`Assigned2Base`) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets and way predictors.
+Multi-attempt offline CHM search (`--FindBestGraph` on `Chm01` and `Chm02`) scoring candidate acyclic graphs directly from the `(v1(x), v2(x))` memory load addresses—including `0`-valued BFS tree roots—rather than nonzero `Assigned[]` histograms, paired with an odd `+33` cache-line inter-bank offset (`2,112 B mod 4,096`, `Assigned2Base`) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets or linear-address way predictors.
+
+### `W256` & `P256` (Sliding-Window Endpoint Lines & Pages) {#sec-glossary-w256-p256}
+
+Shorthand for PerfectHash's two 256-key sliding-window locality predicates ([Cache-Locality Search](cache-locality.qmd#sec-windowed-locality)):
+
+- **`W256` (`LowestWindowedEndpointCacheLines`)**: Mean distinct 64-byte cache lines touched across half-overlapping windows of up to `256` consecutive keys (`512` logical endpoint loads per window, stride `128`, final window anchored at the end of the stream). Matches the `~32 KiB` L1d cache residency horizon and outperformed narrower `W8..W128` windows across every tested x86-64 and ARM64 CPU on ordered streams.
+- **`P256` (`LowestWindowedEndpointPages`)**: Mean distinct OS table pages (`4 KiB`, `16 KiB`, `64 KiB`, or `2 MiB` large pages) touched across the same 256-key windows (tie-broken by `W256`), capturing L1/L2 DTLB translation pressure.
+
+### Zero-Read Blindness & $+t/-t$ Color-Shift Invariance {#sec-glossary-color-shift}
+
+Two structural flaws in legacy nonzero-`Assigned[]` metrics (`HighestScore`, `HighestRank`, `HighestNumberOfEmptyCacheLines`): `22%–31%` of CHM lookup loads read `0`-valued tree roots ignored by nonzero histograms, and two-coloring each acyclic tree component to shift labels by $+t / -t \pmod M$ leaves every lookup address `(v1(x), v2(x))` and returned ID unchanged while swinging `Rank` by over `2×` with `0.0%` effect on query latency. All 16 endpoint predicates (`IDs 63..78`) are exact invariants under tree rerooting and $+t/-t$ shifts.
+
+### Asymmetric Bipartite FastRange & Cold-Leg-First (`Assigned2Base`) {#sec-glossary-asymmetric-fastrange}
+
+Unequal FastRange bank partitioning (`--FastRangeAsymmetryPreset=Auto|L1|L2|L3`, `--FastRangeBank1Ratio`, `PhOnlineJitSetFastRangeOptions`) sizing Bank 1 ($M_1 = \alpha_1 N$) to pin inside L1/L2/L3 cache and Bank 2 ($M_2 = \alpha_2 N$) so $\alpha_1 \alpha_2 \ge 1.10$ while keeping $M_2$ within `4 KiB` DTLB reach (`8 MiB` cap when symmetric fits). RawDog JIT hoists a dedicated `Assigned2Base = Assigned + M1` base register and issues the colder Bank 2 load before Bank 1 to maximize Memory-Level Parallelism without register spills; generated C, C++17, and Rust place the Bank 2 read first in source order via compile-time bank offsets, and SystemVerilog maps Bank 1 and Bank 2 to separate parallel ROMs.
+
+### L1d Way-Predictor (`uTag`) Aliasing {#sec-glossary-utag}
+
+Set-conflict pathology on processors with a linear-address L1d micro-tag way predictor (for example, AMD Zen 4's 8-bit fold $\operatorname{uTag}(\text{VA}) = \text{VA}[19:12] \oplus (\text{VA}[24:20] \ll 3)$), where two addresses mapping to the same `(L1d set, uTag)` evict each other on every load even when the remaining ways in the L1d set are empty. Shifting Bank 2 by `+33` cache lines (`2,112 B mod 4,096`, `--UseCacheSkew`) breaks aligned power-of-two bank set and `uTag` collisions with zero runtime instructions.
+
+### Target-CPU Shortlist Micro-Timing (`--TuneBestGraph`) {#sec-glossary-tune-best-graph}
+
+`Chm01` empirical auto-tuner (`--TuneBestGraph` and `--TuneBestGraphWithScore`) that tracks the distinct leaders of 3 (or 5) complementary locality objectives (`W256`, `HighestEndpointReadConcentration` or `HighestScore`, and `P256`, plus `EndpointUsedLines` and `SimulatedDtlbMisses` at `--BestGraphShortlistCount=5`) in a single pre-`Assign()` pass, then runs 4 balanced `AB/BA` lookup trials at identical page alignment on the build CPU—promoting a challenger only if it wins both directions by at least `1.5%` (`<= 0.985×`).
 
 ---
 
