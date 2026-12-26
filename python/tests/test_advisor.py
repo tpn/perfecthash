@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,11 @@ def test_catalog_integrates_real_repo_paths_and_hashes() -> None:
     good_names = {h.value for h in GOOD_HASH_FUNCTIONS}
     for preset in catalog.presets:
         if HAS_REPO_TREE:
+            doc, _, anchor = preset.doc_path.partition("#")
+            source = REPO_ROOT / "docs" / "guide" / Path(doc).with_suffix(".qmd")
+            assert source.is_file(), f"Missing guide: {preset.doc_path}"
+            if anchor:
+                assert f"{{#{anchor}}}" in source.read_text(encoding="utf-8")
             example_dir = REPO_ROOT / preset.example_path
             assert example_dir.is_dir(), f"Missing example dir: {preset.example_path}"
 
@@ -398,7 +404,7 @@ def test_offline_sparse_u64_width() -> None:
     assert "--disable-implicit-key-downsizing" not in rec.snippets.python_cli
 
 
-@pytest.mark.parametrize("count", [511, 512])
+@pytest.mark.parametrize("count", [511, 512, 65_536, 262_144])
 def test_native_u64_cache_locality_snippets(count: int) -> None:
     rec = advise_configuration(
         answers={
@@ -415,9 +421,172 @@ def test_native_u64_cache_locality_snippets(count: int) -> None:
     if best:
         assert "--BestCoverageAttempts=8" in rec.snippets.c_cli
         assert f"--BestCoverageType={rec.best_coverage_type}" in rec.snippets.c_cli
-    for snippet in (rec.snippets.python_cli, rec.snippets.python_api):
-        assert ("first solution" in snippet) == best
-        assert ("--FindBestGraph" in snippet) == best
+    assert not rec.tune_best_graph
+    assert "--TuneBestGraph" not in rec.snippets.c_cli
+    assert "--tune-best-graph" not in rec.snippets.python_cli
+    assert ("--find-best-graph" in rec.snippets.python_cli) == best
+    assert ("find_best_graph=True" in rec.snippets.python_api) == best
+    assert ("max_solve_attempts=4096" in rec.snippets.python_api) != best
+    assert "first solution" not in rec.snippets.python_cli
+    compile(rec.snippets.python_api, "<native create>", "exec")
+
+
+@pytest.mark.parametrize(
+    "lifecycle,domain,platform,count",
+    [
+        ("offline-codegen", "u32-nonzero", "x86_64", 511),
+        ("offline-codegen", "u32-with-zero", "arm64", 512),
+        ("offline-codegen", "u64-dense", "x86_64", 65_536),
+        ("offline-codegen", "u64-sparse", "x86_64", 65_536),
+        ("offline-codegen", "u128-wide", "portable", 262_144),
+        ("persistent-mmap", "u32-nonzero", "arm64", 262_144),
+        ("offline-codegen", "u32-nonzero", "cuda", 262_144),
+        ("gpu-device", "u32-nonzero", "cuda", 262_144),
+        ("hardware-rtl", "u32-nonzero", "portable", 262_144),
+    ],
+)
+def test_advisor_create_matches_native_argv(
+    lifecycle: str, domain: str, platform: str, count: int
+) -> None:
+    rec = advise_configuration(
+        answers={
+            "priority": "cache-locality",
+            "lifecycle": lifecycle,
+            "key_domain": domain,
+            "platform": platform,
+        },
+        key_count=count,
+    )
+    command = shlex.split(rec.snippets.python_cli, comments=True)
+    assert command[:2] == ["ph", "create"]
+    result = RUNNER.invoke(app, [*command[1:], "--emit-c-argv"])
+    assert result.exit_code == 0, result.output
+    argv = shlex.split(result.stdout)
+    expected = shlex.split(rec.snippets.c_cli.replace("\\\n", ""))
+    expected[1:3] = [str(Path(arg)) for arg in expected[1:3]]
+    assert argv[:7] == expected[:7]
+    assert sorted(argv[7:]) == sorted(expected[7:])
+
+
+@pytest.mark.parametrize(
+    "domain,count,primary",
+    [
+        ("u32-nonzero", 512, "HighestNumberOfKeysWithVerticesMappingToSameCacheLine"),
+        ("u32-with-zero", 512, "HighestEndpointReadConcentration"),
+        ("u32-nonzero", 16_385, "HighestEndpointReadConcentration"),
+    ],
+)
+def test_random_point_objective(domain: str, count: int, primary: str) -> None:
+    rec = advise_configuration(
+        answers={
+            "priority": "cache-locality",
+            "key_domain": domain,
+            "probe_pattern": "single-random",
+            "lifecycle": "offline-codegen",
+        },
+        key_count=count,
+    )
+    assert rec.best_coverage_type == primary
+    assert f"--best-coverage-type {primary}" in rec.snippets.python_cli
+    assert "--best-coverage-attempts 8" in rec.snippets.python_cli
+    assert "--max-attempts 4096" in rec.snippets.python_cli
+
+
+@pytest.mark.parametrize("lifecycle", ["offline-codegen", "persistent-mmap"])
+@pytest.mark.parametrize(
+    "pattern,primary,order",
+    [
+        ("sequential-window", "LowestWindowedEndpointCacheLines", "Sorted"),
+        ("single-random", "HighestEndpointReadConcentration", "Random"),
+        ("skewed-hotset", "HighestHardwareLocalityScore", "Auto"),
+        ("vector-batch", "HighestHardwareLocalityScore", "Auto"),
+    ],
+)
+@pytest.mark.parametrize("count", [65_535, 65_536])
+def test_target_cpu_tuning(
+    lifecycle: str, pattern: str, primary: str, order: str, count: int
+) -> None:
+    rec = advise_configuration(
+        answers={
+            "priority": "cache-locality",
+            "probe_pattern": pattern,
+            "lifecycle": lifecycle,
+        },
+        key_count=count,
+    )
+    tuned = count >= 65_536
+    assert rec.find_best_graph and rec.best_coverage_type == primary
+    assert rec.tune_best_graph == tuned
+    assert rec.tune_best_graph_order == (order if tuned else None)
+    assert ("--TuneBestGraph" in rec.snippets.c_cli.split()) == tuned
+    assert (f"--TuneBestGraphOrder={order}" in rec.snippets.c_cli) == tuned
+    assert ("--tune-best-graph" in rec.snippets.python_cli.split()) == tuned
+    assert (f"--tune-best-graph-order {order}" in rec.snippets.python_cli) == tuned
+    assert "--max-attempts 4096" in rec.snippets.python_cli
+    assert "--max-solve-attempts" not in rec.snippets.python_cli
+    if tuned:
+        assert "--best-coverage-attempts" not in rec.snippets.python_cli
+        assert "AB/BA" in " ".join(rec.rationale)
+
+
+def test_gpu_locality_and_hot_subset() -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "gpu-device",
+            "priority": "cache-locality",
+            "probe_pattern": "skewed-hotset",
+        },
+        key_count=262_144,
+    )
+    assert rec.algorithm == "Chm02"
+    assert rec.best_coverage_type == "HighestGpuSectorScore"
+    assert not rec.tune_best_graph
+    assert "--tune-best-graph" not in rec.snippets.python_cli
+    assert "--algorithm Chm02" in rec.snippets.python_cli
+    assert "--KeysSubset" in " ".join(rec.rationale)
+    assert "LowestGpuSectorsThenCacheLines" in " ".join(rec.rationale)
+
+
+@pytest.mark.parametrize(
+    "priority", ["cache-locality", "batch-throughput", "fast-build"]
+)
+@pytest.mark.parametrize("platform", ["cuda", "x86_64"])
+@pytest.mark.parametrize("count", [262_143, 262_144])
+def test_asymmetry_note(priority: str, platform: str, count: int) -> None:
+    rec = advise_configuration(
+        answers={"priority": priority, "platform": platform},
+        key_count=count,
+    )
+    assert rec.fast_range and not rec.tune_best_graph
+    notes = [n for n in rec.notes if n.code == "fastrange-asymmetry-preset"]
+    assert bool(notes) == (priority != "fast-build" and count >= 262_144)
+    if notes:
+        assert notes[0].severity == "info"
+        assert "--FastRangeAsymmetryPreset=Auto" in notes[0].message
+        assert "Keep symmetric" not in notes[0].message
+        assert "PhOnlineJitSetFastRangeOptions" in notes[0].message
+
+
+def test_large_fastrange_keeps_symmetric_banks() -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "offline-codegen", "priority": "cache-locality"},
+        key_count=1_500_000_000,
+    )
+    assert rec.fast_range
+    assert "--UseFastRange" in rec.snippets.c_cli
+    assert "--FastRangeAsymmetryPreset" not in rec.snippets.c_cli
+    note = next(n for n in rec.notes if n.code == "fastrange-asymmetry-preset")
+    assert note.message.startswith("Keep symmetric FastRange")
+    assert "uint32 vertex limit" in note.message
+
+
+def test_rtl_ranking_only_scores_software_lookups() -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "hardware-rtl", "priority": "cache-locality"},
+        key_count=65_536,
+    )
+    assert rec.find_best_graph and not rec.tune_best_graph
+    assert "does not predict FPGA block RAM timing" in " ".join(rec.rationale)
 
 
 def test_zero_key_and_fastrange_sizing_rules() -> None:
@@ -618,6 +787,13 @@ def test_cli_advise_json_and_schema() -> None:
     assert res_schema.exit_code == 0
     schema_obj = json.loads(res_schema.stdout)
     assert schema_obj["schema_version"] == "1.1.0"
+    for term in (
+        "--TuneBestGraph",
+        "HighestEndpointReadConcentration",
+        "LowestWindowedEndpointPages",
+        "--FastRangeAsymmetryPreset=Auto",
+    ):
+        assert term in res_schema.stdout
 
     res_presets = RUNNER.invoke(app, ["advise", "--list-presets", "--format", "json"])
     assert res_presets.exit_code == 0
@@ -887,8 +1063,42 @@ def test_javascript_engine_matches_python_engine() -> None:
             },
             "key_count": 65536,
         },
+        {
+            "answers": {"lifecycle": "offline-codegen", "priority": "cache-locality"},
+            "key_count": 1_500_000_000,
+        },
     ]
-    cases = preset_cases + extra_cases
+    choices = {q.id: [c.value for c in q.choices] for q in catalog.questions}
+    locality_cases: list[dict[str, object]] = [
+        {
+            "answers": {
+                "priority": "cache-locality",
+                "lifecycle": lifecycle,
+                "key_domain": domain,
+                "probe_pattern": pattern,
+                "platform": platform,
+            },
+            "key_count": count,
+        }
+        for lifecycle in choices["lifecycle"]
+        for domain in choices["key_domain"]
+        for pattern in choices["probe_pattern"]
+        for platform in choices["platform"]
+        for count in (511, 512, 65_535, 65_536, 262_143, 262_144)
+    ]
+    cases = preset_cases + extra_cases + locality_cases
+    for host in choices["host_language"]:
+        for priority in ("cache-locality", "batch-throughput"):
+            cases.append(
+                {
+                    "answers": {
+                        "lifecycle": "offline-codegen",
+                        "host_language": host,
+                        "priority": priority,
+                    },
+                    "key_count": 262_144,
+                }
+            )
 
     cat_str = json.dumps(str(catalog_json))
     eng_str = json.dumps(str(js_engine))
@@ -922,6 +1132,7 @@ def test_javascript_engine_matches_python_engine() -> None:
         check=True,
     )
     js_results = json.loads(proc.stdout)
+    assert len(js_results) == len(cases)
 
     for idx, case in enumerate(cases):
         py_rec = advise_configuration(

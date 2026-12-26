@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useRunningCommand } from "../../useRunningCommand.js";
 import { usePlatform } from "../../usePlatform.js";
 import { hashOptions } from "../../hashes.js";
-import { cpuObjectives, createCommand, defaults, objectives } from "./createCommand.js";
+import {
+  createCommand, defaults, endpointObjectives, objectives, presets, subsetObjective, tuningDefault
+} from "./createCommand.js";
 
 export default function UserCreate() {
   const { windows, pending, platformInfo, platformError, retryPlatform } = usePlatform();
@@ -15,6 +17,8 @@ export default function UserCreate() {
   useRunningCommand(busy);
   const bulk = form.mode === "bulk";
   const gpu = form.algorithm === "Chm02";
+  const fastRange = form.graph === "--UseFastRange";
+  const withScore = form.tuning === "--TuneBestGraphWithScore";
   // Another tab may change the selected build while this request is running.
   const [submitted, setSubmitted] = useState(null);
   const command = submitted ?? createCommand(form);
@@ -59,10 +63,13 @@ export default function UserCreate() {
     </label>
   );
 
-  const changeAlgorithm = (event) => {
-    const algorithm = event.target.value;
-    const cpuOnly = cpuObjectives.some(([value]) => form.objective === value);
-    update({ algorithm, objective: cpuOnly ? "HighestScore" : form.objective });
+  const changeTuning = (event) => {
+    const tuning = event.target.value;
+    if (tuning === "--TuneBestGraphWithScore") {
+      update({ tuning, shortlist: "3", objective: form.objective === tuningDefault ? tuningDefault : "" });
+    } else {
+      update({ tuning });
+    }
   };
 
   const handleCopy = async () => {
@@ -124,7 +131,10 @@ export default function UserCreate() {
                 aria-pressed={form.mode === mode}
                 className={form.mode === mode ? "toggle active" : "toggle"}
                 onClick={() => {
-                  if (form.mode !== mode) update({ mode, executable: "" });
+                  if (form.mode !== mode) {
+                    update({ mode, executable: "", keysSubset: "",
+                      objective: form.objective === subsetObjective ? "" : form.objective });
+                  }
                 }}
               >
                 {mode === "create" ? "Create" : "Bulk Create"}
@@ -172,11 +182,12 @@ export default function UserCreate() {
             </p>
           )}
 
-          <h3>Graph and search</h3>
+          <h3>Graph layout</h3>
           <div className="form-grid">
             <label>
               Algorithm
-              <select value={form.algorithm} onChange={changeAlgorithm}>
+              <select value={form.algorithm} onChange={(event) =>
+                update({ algorithm: event.target.value, tuning: "" })}>
                 <option value="Chm01">Chm01 · CPU</option>
                 <option value="Chm02">Chm02 · CUDA</option>
               </select>
@@ -210,34 +221,40 @@ export default function UserCreate() {
                 <input type="number" min="1" {...field("cuda")} />
               </label>
             )}
-            <label>
-              Search objective
-              <select {...field("objective")}>
-                <option value="">First solution</option>
-                {[...objectives, ...(gpu ? [] : cpuObjectives)].map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </select>
-            </label>
-            {form.objective ? (
-              <label>
-                Fixed attempts
-                <input type="number" min="1" {...field("attempts")} />
-              </label>
-            ) : (
-              <label>
-                Max solve attempts
-                <input type="number" min="1" placeholder="CLI default" {...field("maxSolveAttempts")} />
-              </label>
+            {fastRange && (
+              <>
+                <label>
+                  Asymmetry preset
+                  <select {...field("asymmetryPreset")}>
+                    <option value="">CLI default</option>
+                    {presets.map((value) => <option key={value}>{value}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Cache skew
+                  <select {...field("cacheSkew")}>
+                    <option value="">Layout default</option>
+                    <option value="--UseCacheSkew">Enabled</option>
+                    <option value="--DisableCacheSkew">Disabled</option>
+                  </select>
+                </label>
+              </>
             )}
           </div>
           <p className="flag-hint">
             All layouts use the And mask. Bipartite layouts handle key zero.
             Leave Table elements blank for automatic fixed sizing.{" "}
-            {form.graph === "--UseFastRange"
+            {fastRange
               ? "FastRange needs more elements than keys, in multiples of 64 for 16-bit assignments or 32 for 32-bit assignments. Try XorShiftMultiplyRX or MultiplyXorShiftMultiplyRX for dense graphs."
               : "Choose a power of two at least twice the key count and at least 16."}
           </p>
+          {fastRange && (
+            <p className="flag-hint">
+              Auto sizes the first bank for cache. Active presets and custom banks enable skew
+              by default. Specify bank sizes under Advanced options or leave all these controls
+              at their defaults to use Table elements.
+            </p>
+          )}
           {bulk && form.tableElements && (
             <p className="flag-hint">
               One count applies to every file. Check the largest key set and the alignment for each file.
@@ -249,7 +266,95 @@ export default function UserCreate() {
               the CPU. Set both worker counts to 1 for a single GPU worker.
             </p>
           )}
-          {form.objective ? (
+
+          <h3>Search</h3>
+          <div className="form-grid">
+            <label className="full">
+              Search objective
+              <select {...field("objective")}>
+                <option value="">{form.tuning ? "Default · windowed cache lines" : "First solution"}</option>
+                {[...objectives, ...endpointObjectives].map(([value, label]) => (
+                  <option key={value} value={value} disabled={withScore && value !== tuningDefault}>
+                    {label}
+                  </option>
+                ))}
+                {!bulk && !withScore && (
+                  <option value={subsetObjective}>Fewest GPU sectors then cache lines (subset)</option>
+                )}
+              </select>
+            </label>
+            {!gpu && (
+              <label>
+                CPU tuning
+                <select value={form.tuning} onChange={changeTuning}>
+                  <option value="">Off</option>
+                  <option value="--TuneBestGraph">Tune best graph</option>
+                  <option value="--TuneBestGraphWithScore">Tune best graph with score</option>
+                </select>
+              </label>
+            )}
+            {command.ranked ? (
+              <label>
+                {form.tuning ? "Max attempts" : "Fixed attempts"}
+                <input type="number" min="1" {...field("attempts")} />
+              </label>
+            ) : (
+              <label>
+                Max solve attempts
+                <input type="number" min="1" placeholder="CLI default" {...field("maxSolveAttempts")} />
+              </label>
+            )}
+            {form.tuning && (
+              <>
+                <label>
+                  Probe order
+                  <select {...field("tuneOrder")}>
+                    <option>Auto</option>
+                    <option>Sorted</option>
+                    <option>Random</option>
+                  </select>
+                </label>
+                <label>
+                  Shortlist size
+                  <select {...field("shortlist")} disabled={withScore}>
+                    <option>3</option>
+                    <option>5</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {command.showDtlb && (
+              <label>
+                Simulated data TLB entries
+                <input type="number" min="16" max="256" placeholder="64" {...field("dtlbEntries")} />
+              </label>
+            )}
+            {command.showSubset && (
+              <label className="full">
+                Keys subset
+                <input placeholder="10,50,123,600" required={form.objective === subsetObjective}
+                  {...field("keysSubset")} />
+              </label>
+            )}
+          </div>
+          {command.showSubset && (
+            <p className="flag-hint">
+              Supply probe keys in ascending order without repeats. Construction uses all keys.
+            </p>
+          )}
+          {command.canFilter && (
+            <div className="options">
+              {flag("keyDelta", "Use key delta pre-filter (may skip good candidates)")}
+            </div>
+          )}
+          {form.tuning ? (
+            <p className="flag-hint">
+              Time finalists on this CPU using 32-bit solver keys. Larger keys must downsize.
+              With Auto and no subset, the default mixes sorted and random probes. Select
+              windowed cache lines explicitly for sorted probes.
+              {withScore && " With score adds assignment work and requires three rules."}
+            </p>
+          ) : form.objective ? (
             <p className="flag-hint">
               FindBestGraph ranks solutions within the attempt budget. It skips
               ranking below 512 keys by default. A search can exhaust the budget
@@ -301,6 +406,31 @@ export default function UserCreate() {
 
           <details>
             <summary>Advanced options</summary>
+            {fastRange && (
+              <>
+                <p className="flag-hint">
+                  Size each bank as a multiple of the key count or an exact element count
+                  before alignment. Leave one size blank to derive it from the other.
+                </p>
+                <div className="form-grid">
+                  {[1, 2].map((bank) => (
+                    <Fragment key={bank}>
+                      <label>
+                        Bank {bank} unit
+                        <select {...field(`bank${bank}Unit`)}>
+                          <option>Ratio</option>
+                          <option>Elements</option>
+                        </select>
+                      </label>
+                      <label>
+                        Bank {bank} size
+                        <input inputMode="decimal" placeholder="Automatic" {...field(`bank${bank}Size`)} />
+                      </label>
+                    </Fragment>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="options">
               {!gpu && !form.graph && flag("jit", "Try LLVM JIT hashing")}
               {flag("largePages", "Try large pages for keys")}

@@ -257,8 +257,8 @@
       dictionaryExport,
       offlineDense,
       checked,
-      find_best_graph,
       best_coverage_type,
+      tuneOrder,
       key_domain,
       key_count,
       lifecycle,
@@ -273,33 +273,67 @@
     const is64 = key_domain === "u64-sparse" || key_domain === "u64-dense";
     const keysFile = is64 ? "keys/input64.keys" : "keys/input.keys";
     const paths = `"$PWD/${keysFile}" "$PWD/out"`;
-    const cFlags = cAlgo === "Chm02" ? ["--CuConcurrency=1", "--CuDevices=0"] : ["--GraphImpl=3"];
-    if (fast_range) cFlags.push("--UseFastRange");
-    else if (bipartite) cFlags.push("--UseBipartiteGraph");
-    if (is64) cFlags.push("--KeySizeInBytes=8");
     const nativeC = offlineDense && algorithm === "Chm01";
-    if (nativeC) cFlags.push("--DisableImplicitKeyDownsizing");
-    else if (lifecycle === "persistent-mmap") cFlags.push("--BinaryOnly");
-    else if (!checked && lifecycle === "offline-codegen") cFlags.push("--IndexOnly");
-    if (find_best_graph && best_coverage_type) {
-      cFlags.push("--FindBestGraph", "--BestCoverageAttempts=8", `--BestCoverageType=${best_coverage_type}`);
-      // BestCoverageAttempts counts improvements. Scores can plateau.
-      cFlags.push("--MaxAttempts=4096");
+    const phFlags = [`--hash-function ${hash_function}`];
+    const cFlags = [];
+    if (cAlgo === "Chm02") {
+      cFlags.push("--CuConcurrency=1", "--CuDevices=0");
+      phFlags.push("--algorithm Chm02", "--maximum-concurrency 1");
     } else {
-      cFlags.push("--MaxSolveAttempts=4096");
+      cFlags.push("--GraphImpl=3");
+      phFlags.push("--graph-impl 3");
+    }
+    if (fast_range) {
+      cFlags.push("--UseFastRange");
+      phFlags.push("--fast-range");
+    } else if (bipartite) {
+      cFlags.push("--UseBipartiteGraph");
+      phFlags.push("--bipartite");
+    }
+    if (is64) {
+      cFlags.push("--KeySizeInBytes=8");
+      phFlags.push("--key-size-bytes 8");
     }
     if (nativeC) {
+      cFlags.push("--DisableImplicitKeyDownsizing");
+      phFlags.push("--disable-implicit-key-downsizing", "--maximum-concurrency 1");
+    } else if (lifecycle === "persistent-mmap") {
+      cFlags.push("--BinaryOnly");
+      phFlags.push("--binary-only");
+    } else if (!checked && lifecycle === "offline-codegen") {
+      cFlags.push("--IndexOnly");
+      phFlags.push("--index-only");
+    }
+    if (best_coverage_type) {
+      cFlags.push("--FindBestGraph", `--BestCoverageType=${best_coverage_type}`);
+      phFlags.push("--find-best-graph", `--best-coverage-type ${best_coverage_type}`);
+      if (tuneOrder) {
+        cFlags.push("--TuneBestGraph", `--TuneBestGraphOrder=${tuneOrder}`);
+        phFlags.push("--tune-best-graph", `--tune-best-graph-order ${tuneOrder}`);
+      } else {
+        cFlags.push("--BestCoverageAttempts=8");
+        phFlags.push("--best-coverage-attempts 8");
+      }
+      // BestCoverageAttempts counts improvements. Scores can plateau.
+      cFlags.push("--MaxAttempts=4096");
+      phFlags.push("--max-attempts 4096");
+    } else {
+      cFlags.push("--MaxSolveAttempts=4096");
+      phFlags.push("--max-solve-attempts 4096");
+    }
+    let pythonCli = `ph create ${paths} ${phFlags.join(" ")}`;
+    if (nativeC) {
       const { table, directory, source } = nativeCFiles(hash_function);
-      const mode = fast_range ? "fast-range" : "bipartite";
       const option = fast_range ? "use_fast_range" : "use_bipartite_graph";
       const probe = checked ? "Lookup" : "Index";
-      const pythonNote = find_best_graph
-        ? "# Python stops at the first solution. Use the C CLI for --FindBestGraph.\n"
-        : "";
+      const searchKwargs = best_coverage_type
+        ? `    find_best_graph=True, best_coverage_type="${best_coverage_type}",\n` +
+          "    best_coverage_attempts=8, max_attempts=4096,\n"
+        : "    max_solve_attempts=4096,\n";
       const prefix = checked ? "// Lookup returns UINT32_MAX on a miss." : "#define CPH_OMIT_KEYS";
       return {
         c_cli: `PerfectHashCreate ${paths} Chm01 ${hash_function} And 1 ${cFlags.join(" ")}`,
-        python_cli: `${pythonNote}ph create ${paths} --hash-function ${hash_function} --maximum-concurrency 1 --graph-impl 3 --${mode} --key-size-bytes 8 --disable-implicit-key-downsizing`,
+        python_cli: pythonCli,
         cmake:
           `cmake -S ${directory} -B build -DCMAKE_BUILD_TYPE=Release\n` +
           `cmake --build build --config Release --target Test_${table}`,
@@ -308,7 +342,6 @@
           "uint32_t\nProbe(\n    uint64_t Key\n    )\n{\n" +
           `    return ${table}_${probe}(Key);\n}`,
         python_api:
-          pythonNote +
           "from pathlib import Path\n" +
           "from perfecthash.c_cli import run_create_command\n" +
           "from perfecthash.models import CreateRequest\n\n" +
@@ -318,7 +351,7 @@
           `    hash_function="${hash_function}", key_size_bytes=8,\n` +
           `    ${option}=True, graph_impl=3,\n` +
           "    disable_implicit_key_downsizing=True, maximum_concurrency=1,\n" +
-          ")).check_returncode()",
+          searchKwargs + ")).check_returncode()",
         cuda_cpp: "// Native 64-bit Chm01 generates C for the CPU only.",
       };
     }
@@ -342,7 +375,6 @@
       cCli = `# Note: ${algorithm} uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\n${cCli}`;
     }
 
-    let pythonCli;
     if (compact_pilot || lifecycle === "online-jit") {
       const pyAlgo = compact_pilot ? "pilot_mphf" : "chm01";
       const pyFlags = [`--algorithm ${pyAlgo}`];
@@ -353,15 +385,10 @@
       }
       if (is64) pyFlags.push("--key-size-bytes 8");
       if (probe_pattern === "vector-batch" || key_count >= 250000) pyFlags.push("--prefetch");
-      pythonCli = `ph build-online ${keysFile} ${pyFlags.join(" ")}`;
-    } else {
-      const phFlags = [`--hash-function ${hash_function}`, "--graph-impl 3"];
-      if (fast_range) phFlags.push("--fast-range");
-      else if (bipartite) phFlags.push("--bipartite");
-      if (is64) phFlags.push("--key-size-bytes 8");
-      if (lifecycle === "persistent-mmap") phFlags.push("--binary-only");
-      pythonCli = `ph create ${paths} ${phFlags.join(" ")}\n` +
-        "# Uses the layout's first-winner default. Use the native C CLI for an explicit limit or ranked search.";
+      const onlineCli = `ph build-online ${keysFile} ${pyFlags.join(" ")}`;
+      pythonCli = best_coverage_type
+        ? `${onlineCli}\n# Ranked offline alternative\n# ${pythonCli}`
+        : onlineCli;
     }
     if (dictionaryExport) {
       return {
@@ -417,7 +444,7 @@
         `# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n` +
         `# once projected to 32-bit/64-bit .keys, verify with:\n` +
         pythonCli;
-    } else if (algorithm === "Chm02") {
+    } else if (algorithm === "Chm02" && lifecycle === "online-jit") {
       pythonCli =
         `# Note: GPU Chm02 solving runs via PerfectHashCreate or PerfectHashOnlineJit.h (CUDA_SOLVE).\n` +
         `# CPU chm01 equivalent:\n` +
@@ -706,8 +733,8 @@
     let bipartite = false;
     let fastRange = false;
     let compactPilot = false;
-    let findBestGraph = false;
     let bestCoverageType = null;
+    let tuneOrder = null;
     const maskFunction = "And";
     const useCudaBuild = isCuda;
     let cmakeProfile = "online-rawdog-jit";
@@ -954,41 +981,6 @@
         }
         hashNodeId = hashFunction;
 
-        if (priority === "cache-locality") {
-          if (effectiveCount < 512) {
-            notes.push({
-              severity: "info",
-              code: "findbest-min-keys",
-              message:
-                "Tables with <512 keys fit in a handful of L1 lines; --FindBestGraph is skipped below --MinNumberOfKeysForFindBestGraph=512 unless overridden.",
-            });
-          } else {
-            findBestGraph = true;
-            if (isCuda || algorithm === "Chm02") {
-              bestCoverageType = "HighestGpuSectorScore";
-              rationale.push(
-                "--FindBestGraph with HighestGpuSectorScore packs assignments into 32-byte GPU memory sectors."
-              );
-            } else if (probe_pattern === "sequential-window") {
-              bestCoverageType = "LowestWindowedEndpointCacheLines";
-              rationale.push(
-                "LowestWindowedEndpointCacheLines minimizes distinct 64B cache lines touched across sliding 256-key windows."
-              );
-            } else if (!bipartite && probe_pattern === "single-random") {
-              bestCoverageType = "HighestNumberOfKeysWithVerticesMappingToSameCacheLine";
-              rationale.push(
-                "Same-cache-line coalescing maximizes keys whose two CHM vertex loads hit the same 64B cache line on non-bipartite And tables."
-              );
-            } else {
-              bestCoverageType = "HighestHardwareLocalityScore";
-              rationale.push(
-                "HighestHardwareLocalityScore balances endpoint line reuse with an L2 set-access chi-squared penalty to prevent set pile-ups."
-              );
-            }
-            docs.push("cache-locality.html");
-          }
-        }
-
         if (lifecycle === "offline-codegen") {
           runtimeId = "aot-compiled";
           cmakeProfile = "full";
@@ -1059,6 +1051,79 @@
           `CHM with ${layout} sizing accepts at most ${formatInt(limit)} keys per table. ` +
             "Split the input into smaller tables."
         );
+      }
+
+      if (priority === "cache-locality") {
+        if (effectiveCount < 512) {
+          notes.push({
+            severity: "info",
+            code: "findbest-min-keys",
+            message:
+              "Tables with <512 keys fit in a handful of L1 lines; --FindBestGraph is skipped below --MinNumberOfKeysForFindBestGraph=512 unless overridden.",
+          });
+        } else {
+          if (isCuda || algorithm === "Chm02") {
+            bestCoverageType = "HighestGpuSectorScore";
+            rationale.push(
+              "--FindBestGraph with HighestGpuSectorScore packs assignments into 32-byte GPU memory sectors. For a profiled hot set, use --KeysSubset with LowestGpuSectorsThenCacheLines to break sector ties by line count."
+            );
+          } else if (probe_pattern === "sequential-window") {
+            bestCoverageType = "LowestWindowedEndpointCacheLines";
+            rationale.push(
+              "LowestWindowedEndpointCacheLines minimizes distinct 64B cache lines touched across sliding 256-key windows."
+            );
+          } else if (!bipartite && probe_pattern === "single-random") {
+            bestCoverageType = "HighestNumberOfKeysWithVerticesMappingToSameCacheLine";
+            rationale.push(
+              "Same-cache-line coalescing maximizes keys whose two CHM vertex loads hit the same 64B cache line on non-bipartite And tables."
+            );
+          } else if (probe_pattern === "single-random") {
+            bestCoverageType = "HighestEndpointReadConcentration";
+            rationale.push(
+              "HighestEndpointReadConcentration maximizes the sum of squared read counts per cache line. It counts both endpoint loads, including reads of zero-valued roots, even when the banks occupy disjoint lines."
+            );
+          } else {
+            bestCoverageType = "HighestHardwareLocalityScore";
+            rationale.push(
+              "HighestHardwareLocalityScore balances endpoint line reuse with an L2 set-access chi-squared penalty to prevent set pile-ups."
+            );
+          }
+          if (
+            algorithm === "Chm01" &&
+            (lifecycle === "offline-codegen" || lifecycle === "persistent-mmap") &&
+            effectiveCount >= 65536 &&
+            !offlineDense
+          ) {
+            if (probe_pattern === "sequential-window") tuneOrder = "Sorted";
+            else if (probe_pattern === "single-random") tuneOrder = "Random";
+            else tuneOrder = "Auto";
+            rationale.push(
+              "--TuneBestGraph tracks windowed cache lines (W256), EndpointReadConcentration and windowed pages (P256) in one pre-Assign pass, then runs an AB/BA lookup tournament among distinct finalists on the target CPU."
+            );
+          }
+          if (lifecycle === "hardware-rtl") {
+            rationale.push("This objective scores software lookups only. It does not predict FPGA block RAM timing.");
+          }
+          docs.push("cache-locality.html");
+        }
+      }
+
+      if (
+        fastRange &&
+        effectiveCount >= 262144 &&
+        (priority === "cache-locality" || priority === "batch-throughput")
+      ) {
+        // Auto selects L3 (0.44N + 2.50N) at large counts. Reserve
+        // two lines for alignment and a page for skew, in uint32 entries.
+        const caution = 2.94 * effectiveCount + 2 * 16 + 1024 > 0xffffffff
+          ? "Keep symmetric FastRange. At this size Auto can exceed the uint32 vertex limit after alignment and skew. "
+          : "";
+        notes.push({
+          severity: "info",
+          code: "fastrange-asymmetry-preset",
+          message: caution +
+            "--FastRangeAsymmetryPreset=Auto (PhOnlineJitSetFastRangeOptions online) shrinks Bank 1 toward L2/L3 cache size with +33 cache-line skew and cold-leg-first loads. On 4 KiB pages, Auto initially caps Bank 2 at 8 MiB if a symmetric bank would fit.",
+        });
       }
     }
 
@@ -1152,8 +1217,8 @@
       dictionaryExport,
       offlineDense,
       checked,
-      find_best_graph: findBestGraph,
       best_coverage_type: bestCoverageType,
+      tuneOrder,
       key_domain,
       key_count: effectiveCount,
       lifecycle,
@@ -1230,8 +1295,10 @@
       fast_range: fastRange,
       compact_pilot: compactPilot,
       checked_membership: checked,
-      find_best_graph: findBestGraph,
+      find_best_graph: bestCoverageType !== null,
       best_coverage_type: bestCoverageType,
+      tune_best_graph: tuneOrder !== null,
+      tune_best_graph_order: tuneOrder,
       cmake_build_profile: cmakeProfile,
       use_cuda: useCudaBuild,
       primary_header: primaryHeader,
@@ -1799,6 +1866,9 @@
       ];
       if (latestRec.find_best_graph && latestRec.best_coverage_type) {
         badges.push(`Objective: ${latestRec.best_coverage_type}`);
+      }
+      if (latestRec.tune_best_graph) {
+        badges.push(`--TuneBestGraphOrder=${latestRec.tune_best_graph_order}`);
       }
       q("[data-rec-badges]").replaceChildren(
         ...badges.map((b) => {

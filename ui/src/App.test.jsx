@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App.jsx";
 import { buildDirectoryKey, formatCommand } from "./command.js";
-import { createCommand, defaults } from "./pages/user/createCommand.js";
+import { coverageTypes, createCommand, defaults } from "./pages/user/createCommand.js";
 
 const renderApp = (initialEntry) => {
   const router = createMemoryRouter([{ path: "*", element: <App /> }], {
@@ -315,7 +316,7 @@ describe("Create command controls", () => {
     await user.selectOptions(screen.getByLabelText("Search objective"), "HighestHardwareLocalityScore");
     await user.selectOptions(screen.getByLabelText("Algorithm"), "Chm02");
     const objective = screen.getByLabelText("Search objective");
-    expect(objective).toHaveValue("HighestScore");
+    expect(objective).toHaveValue("HighestHardwareLocalityScore");
     await user.selectOptions(objective, "HighestGpuSectorScore");
     await user.selectOptions(screen.getByLabelText("Graph layout"), "--UseFastRange");
     const workers = screen.getByLabelText("CUDA workers");
@@ -341,6 +342,245 @@ describe("Create command controls", () => {
     ]);
     await user.selectOptions(screen.getByLabelText("Algorithm"), "Chm01");
     expect(screen.getByTestId("command-preview")).not.toHaveTextContent("--CuConcurrency");
+  });
+
+  it("ranks endpoint reads on both algorithms and validates probe subsets", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const preview = screen.getByTestId("command-preview");
+    const run = screen.getByRole("button", { name: "Run locally" });
+    const objective = screen.getByLabelText("Search objective");
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    for (const algorithm of ["Chm01", "Chm02"]) {
+      await user.selectOptions(screen.getByLabelText("Algorithm"), algorithm);
+      for (const metric of ["WindowedEndpointPages", "EndpointReadConcentration", "SimulatedDtlbMisses"]) {
+        for (const direction of ["Highest", "Lowest"]) {
+          await user.selectOptions(objective, direction + metric);
+          expect(preview).toHaveTextContent("--FindBestGraph --BestCoverageType=" + direction + metric);
+          expect(run).toBeEnabled();
+        }
+      }
+    }
+    const entries = screen.getByLabelText("Simulated data TLB entries");
+    await user.type(entries, "257");
+    expect(run).toBeDisabled();
+    await user.clear(entries);
+    await user.type(entries, "256");
+    expect(preview).toHaveTextContent("--BestCoverageDtlbEntries=256");
+    expect(run).toBeEnabled();
+
+    await user.selectOptions(objective, "LowestGpuSectorsThenCacheLines");
+    expect(preview).not.toHaveTextContent("--BestCoverageDtlbEntries");
+    expect(run).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy command" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Keys subset"), "0, 1, 10");
+    expect(preview).toHaveTextContent("--KeysSubset=0,1,10");
+    expect(run).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Bulk Create" }));
+    expect(screen.queryByLabelText("Keys subset")).not.toBeInTheDocument();
+    expect(preview).not.toHaveTextContent(/KeysSubset|LowestGpuSectorsThenCacheLines/);
+    expect(run).toBeEnabled();
+  });
+
+  it("switches CPU tuning between default, explicit and score shortlists", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const preview = screen.getByTestId("command-preview");
+    const tuning = screen.getByLabelText("CPU tuning");
+    const objective = screen.getByLabelText("Search objective");
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    await user.selectOptions(tuning, "--TuneBestGraph");
+    expect(preview).toHaveTextContent(
+      "--FindBestGraph --TuneBestGraph --TuneBestGraphOrder=Auto --BestGraphShortlistCount=3 --MaxAttempts=128"
+    );
+    expect(preview).not.toHaveTextContent(/MaxSolveAttempts|FixedAttempts|BestCoverageType/);
+    const count = screen.getByLabelText("Shortlist size");
+    await user.selectOptions(count, "5");
+    await user.selectOptions(screen.getByLabelText("Probe order"), "Sorted");
+    await user.selectOptions(objective, "LowestWindowedEndpointPages");
+    await user.selectOptions(screen.getByLabelText("Hash function"), "MultiplyShiftRX");
+    await user.click(screen.getByLabelText(/key delta pre-filter/));
+    expect(preview).toHaveTextContent("--TuneBestGraphOrder=Sorted --BestGraphShortlistCount=5");
+    expect(preview).toHaveTextContent("--UseKeyDeltaPreFilter");
+    await user.selectOptions(tuning, "--TuneBestGraphWithScore");
+    expect(count).toBeDisabled();
+    expect(count).toHaveValue("3");
+    expect(objective).toHaveValue("");
+    expect(preview).toHaveTextContent("--TuneBestGraphWithScore");
+    await user.selectOptions(objective, "LowestWindowedEndpointCacheLines");
+    expect(preview).toHaveTextContent("--BestCoverageType=LowestWindowedEndpointCacheLines");
+    await user.selectOptions(screen.getByLabelText("Algorithm"), "Chm02");
+    expect(screen.queryByLabelText("CPU tuning")).not.toBeInTheDocument();
+    expect(preview).not.toHaveTextContent(/TuneBestGraph|BestGraphShortlistCount|UseKeyDeltaPreFilter/);
+    expect(preview).toHaveTextContent("--FixedAttempts=128");
+  });
+
+  it("validates native search constraints even with extra arguments", () => {
+    const form = { ...defaults, keys: "sample.keys", objective: "LowestGpuSectorsThenCacheLines" };
+    for (const keysSubset of ["", "1,0", "1,1", "1,,2", "1,", "-1", "1.2", "4294967296"]) {
+      expect(createCommand({ ...form, keysSubset }).error).toMatch(/keys/i);
+    }
+    const subset = { ...form, keysSubset: "0,4294967295", graph: "--UseFastRange", tableElements: "65120" };
+    expect(createCommand(subset).error).toBe("");
+    expect(createCommand({ ...subset, objective: "HighestEndpointReadConcentration" }).error).toMatch(/64/);
+    expect(createCommand({ ...form, mode: "bulk" }).error).toMatch(/only for Create/);
+    expect(createCommand({ ...form, extra: "--KeysSubset=1,2" }).error).toBe("");
+    const tune = { ...form, objective: "", tuning: "--TuneBestGraphWithScore", width: "64" };
+    expect(createCommand(tune).error).toBe("");
+    expect(createCommand({ ...tune, extra: "--DisableImplicitKeyDownsizing" }).error).toMatch(/32-bit/);
+    expect(createCommand({ ...tune, algorithm: "Chm02" }).error).toMatch(/Chm01/);
+    expect(createCommand({ ...tune, shortlist: "5" }).error).toMatch(/shortlist of 3/);
+    expect(createCommand({ ...tune, objective: "HighestScore" }).error).toMatch(/windowed cache lines/);
+    expect(createCommand({ ...tune, extra: "--MaxSolveAttempts=2" }).error).toMatch(/first-solution/);
+    expect(createCommand({ ...tune, extra: "--FixedAttempts=2" }).error).toMatch(/fixed attempts/);
+    for (const extra of ["--FixedAttempts=2", "--MaxAttempts=2"]) {
+      expect(createCommand({ ...defaults, keys: "sample.keys", extra }).error).toMatch(/Max solve attempts/);
+    }
+  });
+
+  it("rejects conflicting minimum attempts and unused probe subsets", () => {
+    const form = { ...defaults, keys: "sample.keys", maxSolveAttempts: "", extra: "--MinAttempts=2" };
+    expect(createCommand(form).error).toBe("");
+    expect(createCommand({ ...form, objective: "HighestScore" }).error).toMatch(/MinAttempts/);
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph" }).error).toMatch(/MinAttempts/);
+    expect(createCommand({ ...form, extra: "--FixedAttempts=5 --MinAttempts=2" }).error).toMatch(/MinAttempts/);
+    const probes = { ...form, extra: "--KeysSubset=1,2" };
+    expect(createCommand(probes).error).toMatch(/keys subset/);
+    expect(createCommand({ ...probes, objective: "HighestGpuSectorScore" }).error).toMatch(/keys subset/);
+    expect(createCommand({ ...probes, objective: "LowestWindowedEndpointPages" }).error).toBe("");
+    expect(createCommand({ ...probes, objective: "HighestScore", tuning: "--TuneBestGraph" }).error).toBe("");
+  });
+
+  it("matches the native coverage types and preserves exact enum spelling", () => {
+    const table = readFileSync("../include/PerfectHash/PerfectHash.h", "utf8")
+      .split("#define LEGACY_BEST_COVERAGE_TYPE_TABLE(")[1].split("#define BEST_COVERAGE_TYPE_TABLE(")[0];
+    const rows = table.matchAll(/\b(?:FIRST_|LAST_)?ENTRY\((\w+),\s*(Highest|Lowest)\s*,/g);
+    const names = Array.from(rows, ([, metric, direction]) => direction + metric);
+    expect(names).toHaveLength(79);
+    expect(coverageTypes).toEqual(new Set(names));
+    const form = { ...defaults, keys: "sample.keys" };
+    const extra = "--usefastrange --fastrangeasymmetrypreset=Auto";
+    expect(createCommand({ ...form, extra }).args.slice(-2))
+      .toEqual(["--UseFastRange", "--FastRangeAsymmetryPreset=Auto"]);
+    expect(createCommand({ ...form, extra: "--FastRangeAsymmetryPreset=auto" }).error).toMatch(/preset/);
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph", tuneOrder: "sorted" }).error).toMatch(/order/);
+    expect(createCommand({ ...form, extra: "--BestCoverageType=highestscore" }).error).toMatch(/spelling/);
+    for (const flag of ["--KeysSubset", "--BestGraphShortlistCount", "--FastRangeBank1Ratio="]) {
+      expect(createCommand({ ...form, extra: flag }).error).toMatch(/Supply a value/);
+    }
+    expect(createCommand({ ...form, extra: "--TuneBestGraph=false" }).error).toMatch(/takes no value/);
+  });
+
+  it("requires host vertex pairs when tuning or ranking endpoints with older GraphImpls", () => {
+    const form = { ...defaults, keys: "sample.keys", objective: "LowestWindowedEndpointPages" };
+    for (const impl of [1, 2]) {
+      const extra = `--GraphImpl=${impl} --DoNotHashAllKeysFirst`;
+      expect(createCommand({ ...form, extra }).error).toMatch(/HashAllKeysFirst/);
+      expect(createCommand({ ...form, extra, objective: "", tuning: "--TuneBestGraph" }).error)
+        .toMatch(/HashAllKeysFirst/);
+      expect(createCommand({ ...form, extra, objective: "HighestScore" }).error).toBe("");
+      expect(createCommand({ ...form, extra: extra + " --HashAllKeysFirst" }).error).toBe("");
+    }
+  });
+
+  it("checks key delta screening against the effective search", () => {
+    const form = { ...defaults, keys: "sample.keys", hash: "MultiplyShiftRX", extra: "--UseKeyDeltaPreFilter" };
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph" }).error).toBe("");
+    for (const change of [{ objective: "" }, { width: "64" }, { hash: "XorShiftMultiplyRX" },
+                          { objective: "HighestScore" }, { algorithm: "Chm02" }]) {
+      expect(createCommand({ ...form, objective: "LowestWindowedEndpointPages", ...change }).error)
+        .toMatch(/Key delta/);
+    }
+  });
+
+  it("validates attempt ranges and the first-winner limit against solution targets", () => {
+    const form = { ...defaults, keys: "sample.keys", maxSolveAttempts: "" };
+    for (const extra of ["--MinAttempts=0", "--MaxAttempts=-1", "--MinAttempts=10 --MaxAttempts=5"]) {
+      expect(createCommand({ ...form, extra }).error).toMatch(/Attempts/);
+    }
+    expect(createCommand({ ...form, extra: "--MinAttempts=5 --MaxAttempts=5" }).error).toBe("");
+    expect(createCommand({ ...defaults, keys: "sample.keys", extra: "--TargetNumberOfSolutions=2" }).error)
+      .toMatch(/Max solve attempts/);
+  });
+
+  it("validates table dimensions after merging the selected and extra layout options", () => {
+    const form = { ...defaults, keys: "sample.keys" };
+    for (const extra of ["--FastRange", "--UseFastRange"]) {
+      expect(createCommand({ ...form, tableElements: "65152", extra }).error).toBe("");
+      expect(createCommand({ ...form, extra: extra + " --TableElements=96" }).error).toMatch(/64/);
+    }
+    const fast = { ...form, graph: "--UseFastRange", extra: "--TableElements=96" };
+    expect(createCommand(fast).error).toMatch(/64/);
+    expect(createCommand({ ...fast, extra: fast.extra + " --DoNotTryUseHash16Impl" }).error).toBe("");
+    expect(createCommand({ ...form, extra: "--TableElements=96" }).error).toMatch(/power of two/);
+  });
+
+  it("checks graph implementation and skew against the effective layout", () => {
+    const form = { ...defaults, keys: "sample.keys" };
+    for (const graph of ["--UseBipartiteGraph", "--UseFastRange"]) {
+      expect(createCommand({ ...form, graph, extra: "--GraphImpl=1" }).error).toMatch(/GraphImpl=3/);
+      expect(createCommand({ ...form, graph, extra: "--GraphImpl=3" }).error).toBe("");
+    }
+    for (const layout of ["--Bipartite", "--FastRange", "--FastRangeAsymmetryPreset=Auto", "--FastRangeBank2Ratio=2"]) {
+      expect(createCommand({ ...form, extra: layout + " --GraphImpl=2" }).error).toMatch(/GraphImpl=3/);
+    }
+    expect(createCommand({ ...form, extra: "--FastRangeAsymmetryPreset=None --GraphImpl=2" }).error).toBe("");
+    expect(createCommand({ ...form, extra: "--UseCacheSkew" }).error).toMatch(/FastRange/);
+    expect(createCommand({ ...form, extra: "--FastRangeBank1Elements=256 --UseCacheSkew" }).error).toBe("");
+  });
+
+  it("validates FastRange bank sizes and conflicts across controls and extra arguments", () => {
+    const form = { ...defaults, keys: "sample.keys", graph: "--UseFastRange", bank1Size: ".44" };
+    expect(createCommand(form).error).toBe("");
+    expect(createCommand({ ...form, asymmetryPreset: "None" }).error).toBe("");
+    expect(createCommand({ ...form, asymmetryPreset: "Auto" }).error).toMatch(/either/);
+    expect(createCommand({ ...form, tableElements: "65536" }).error).toMatch(/Table elements/);
+    expect(createCommand({ ...form, extra: "--FastRangeBank1Elements=512" }).error).toMatch(/either/);
+    expect(createCommand({ ...form, cacheSkew: "--UseCacheSkew", extra: "--DisableCacheSkew" }).error)
+      .toMatch(/only one/);
+    for (const size of ["0", "-1", "4294967296", "NaN", "1e999", "Infinity", "1.2x"]) {
+      expect(createCommand({ ...form, bank1Size: size }).error).toMatch(/ratio/);
+      expect(createCommand({ ...form, bank2Size: size, bank2Unit: "Elements" }).error).toMatch(/whole/);
+    }
+    expect(createCommand({ ...form, bank1Unit: "Elements" }).error).toMatch(/whole/);
+  });
+
+  it("keeps FastRange bank and skew choices separate from fixed sizing", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(platformResponse("linux")));
+    renderApp("/user/create");
+    const user = userEvent.setup();
+    const preview = screen.getByTestId("command-preview");
+    const run = screen.getByRole("button", { name: "Run locally" });
+    await user.type(screen.getByLabelText("Keys path"), "sample.keys");
+    const graph = screen.getByLabelText("Graph layout");
+    await user.selectOptions(graph, "--UseFastRange");
+    const preset = screen.getByLabelText("Asymmetry preset");
+    for (const name of ["None", "L1", "L2", "L3", "Auto"]) {
+      await user.selectOptions(preset, name);
+      expect(preview).toHaveTextContent("--FastRangeAsymmetryPreset=" + name);
+      expect(run).toBeEnabled();
+    }
+    await user.type(screen.getByLabelText("Table elements"), "65536");
+    expect(run).toBeDisabled();
+    await user.selectOptions(preset, "");
+    expect(run).toBeEnabled();
+    for (const flag of ["--UseCacheSkew", "--DisableCacheSkew"]) {
+      await user.selectOptions(screen.getByLabelText("Cache skew"), flag);
+      expect(preview).toHaveTextContent(flag);
+      expect(run).toBeDisabled();
+    }
+    await user.clear(screen.getByLabelText("Table elements"));
+    await user.click(screen.getByText("Advanced options"));
+    await user.type(screen.getByLabelText("Bank 1 size"), "0.44");
+    await user.selectOptions(screen.getByLabelText("Bank 2 unit"), "Elements");
+    await user.type(screen.getByLabelText("Bank 2 size"), "100000");
+    expect(preview).toHaveTextContent("--FastRangeBank1Ratio=0.44 --FastRangeBank2Elements=100000");
+    expect(run).toBeEnabled();
+    await user.selectOptions(graph, "--UseBipartiteGraph");
+    expect(preview).not.toHaveTextContent(/CacheSkew|FastRange/);
+    expect(run).toBeEnabled();
   });
 
   it("quotes Windows paths and rejects incomplete arguments or invalid counts", async () => {
