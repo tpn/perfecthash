@@ -43,7 +43,8 @@ LAYOUT_FLAGS: dict[str, int] = {
     "classic": 0,
     "bipartite": 1,
     "fastrange": 3,
-    "fastrange-skew": 11,
+    "fastrange_skew": 11,
+    "fastrange-skew": 11,  # Accept the original CLI spelling.
 }
 
 Leg = tuple[int, int, int]  # multiplier, rotate or shift, post-multiplier
@@ -232,7 +233,25 @@ class SieveResult:
             if self.hash_function in {"Mulshrolate4RX", "MultiplyXorShiftMultiplyRX"}
             else 3
         )
-        return "--Seeds=" + ",".join(f"0x{s:08X}" for s in self.seeds[:count])
+        words = list(self.seeds[:count])
+        if self.hash_function == "MultiplyShiftR":
+            # GraphApplyUserSeeds skips zero bytes. Pin a zero shift with
+            # a nonzero byte that GraphApplySeedMasks maps to zero.
+            for offset in (0, 8):
+                if not (words[2] >> offset) & 31:
+                    words[2] |= 0x20 << offset
+        return "--Seeds=" + ",".join(f"0x{s:08X}" for s in words)
+
+    def format_cli_layout(self) -> str:
+        if self.flags & 2:
+            # The sizes already include WASM alignment and any first-bank skew.
+            return (
+                "--UseFastRange --DisableCacheSkew "
+                f"--FastRangeBank1Elements={self.bank1_elements} "
+                f"--FastRangeBank2Elements={self.bank2_elements}"
+            )
+        prefix = "--Bipartite " if self.flags & 1 else ""
+        return f"{prefix}--TableElements={self.bank1_elements + self.bank2_elements}"
 
 
 def _align_up(val: int, align: int) -> int:
@@ -387,7 +406,7 @@ def try_analytic_farey_msrx(
     return SieveResult(
         method="analytic-farey-inverse",
         hash_function="MultiplyShiftRX",
-        layout=layout,
+        layout=layout.replace("-", "_"),
         flags=flags,
         number_of_keys=n,
         bank1_elements=b1,
@@ -460,20 +479,29 @@ def sieve_seeds(
             counts[vertex] += 1
         return pairs
 
-    def shortlist(bank: int) -> list[Leg]:
+    def shortlist(bank: int, draws: range) -> list[Leg]:
         # Keep draw order on ties in both implementations.
         return heapq.nsmallest(
             top_legs,
-            (draw_leg(i) for i in range(leg_candidates)),
+            (draw_leg(i) for i in draws),
             key=lambda leg: score(leg, bank),
         )
 
-    first = shortlist(b1)
-    # Equal banks can share a pool since swapping legs preserves acyclicity.
+    draws = range(leg_candidates)
+    if not b2 and hash_id == 2 and 0x80000000 in keys:
+        # This key requires opposite parities. Ranking the two together
+        # can eliminate every even multiplier before the graph check.
+        first = shortlist(b1, draws[::2])
+        second = shortlist(b1, draws[1::2])
+    else:
+        first = shortlist(b1, draws)
+        second = shortlist(b2, draws) if b2 and b1 != b2 else first
+
+    # Swapping legs in a shared pool preserves acyclicity.
     pairs = (
-        itertools.product(first, shortlist(b2))
-        if b2 and b1 != b2
-        else itertools.combinations(first, 2)
+        itertools.combinations(first, 2)
+        if second is first
+        else itertools.product(first, second)
     )
     for (s1, r1, s4), (s2, r2, s5) in pairs:
         args = (hash_id, flags, s1, s2, r1, r2, s4, s5, shift, b1, b2)
@@ -485,7 +513,7 @@ def sieve_seeds(
             return SieveResult(
                 method="decoupled-1leg-c2-sieve",
                 hash_function=hash_function,
-                layout=layout,
+                layout=layout.replace("-", "_"),
                 flags=flags,
                 number_of_keys=n,
                 bank1_elements=b1,
@@ -518,7 +546,12 @@ def main(argv: list[str] | None = None) -> int:
         default="fastrange",
     )
     parser.add_argument("--leg-candidates", type=int, default=20000)
-    parser.add_argument("--top-legs", type=int, default=150)
+    parser.add_argument(
+        "--top-legs",
+        type=int,
+        default=150,
+        help="Legs retained per pool (a shared pool needs at least two)",
+    )
     parser.add_argument("--rng-seed", type=int, default=20261225)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -553,7 +586,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"Hash   : {res.hash_function}")
         print(f"Seeds  : {res.format_hex_list()}")
-        print(f"CLI    : {res.format_cli_seeds()}")
+        print(f"CLI    : {res.format_cli_layout()} {res.format_cli_seeds()}")
     return 0
 
 

@@ -131,3 +131,35 @@ def test_cli(
         with pytest.raises(SystemExit) as exc:
             sieve.main([str(path)])
         assert exc.value.code == 2
+
+
+def test_classic_requires_both_multiplier_parities(sieve: ModuleType) -> None:
+    # Every even multiplier collides on the first and last keys. Keeping
+    # only the best overall scores would leave the middle key a self-loop.
+    keys = (1, 0x80000000, 0x80000001)
+    result = sieve.sieve_seeds(keys, "MultiplyShiftRX", "classic", 128, 8, 42)
+    s1, s2, shift, _, _ = result.seeds
+    assert (s1 ^ s2) & 1
+    assert sieve.is_acyclic_py(keys, 2, 0, s1, s2, 0, 0, 0, 0, shift, 16, 0)
+
+
+@pytest.mark.parametrize(
+    ("packed", "native"), [(0, 0x2020), (9, 0x2009), (0x900, 0x920)]
+)
+def test_native_zero_shift(sieve: ModuleType, packed: int, native: int) -> None:
+    result = sieve.SieveResult(
+        "test", "MultiplyShiftR", "classic", 0, 100, 256, 0, (3, 5, packed, 0, 0)
+    )
+    assert result.format_cli_seeds() == f"--Seeds=0x00000003,0x00000005,0x{native:08X}"
+    assert result.seeds[2] == native & 0x1F1F == packed
+
+
+def test_skew_layout_replay(sieve: ModuleType) -> None:
+    keys = tuple(range(16000))
+    result = sieve.sieve_seeds(keys, "MultiplyShiftRX", "fastrange-skew")
+    assert result.layout == "fastrange_skew"
+    assert result == sieve.sieve_seeds(keys, "MultiplyShiftRX", "fastrange_skew")
+    assert result.format_cli_layout() == (
+        "--UseFastRange --DisableCacheSkew "
+        "--FastRangeBank1Elements=17440 --FastRangeBank2Elements=16832"
+    )
