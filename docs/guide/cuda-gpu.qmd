@@ -87,3 +87,5 @@ CUDA_VISIBLE_DEVICES=0 PerfectHashCreate "$PWD/keys.keys" "$PWD/out0" \
 ```
 
 Rank $R$ deterministically evaluates global attempts $1 + R + (L - 1)W$, preserving exact single-process seed reproducibility across distributed GPU fleets.
+
+- **Device-native `--FindBestGraph` locality search**: `Chm02` evaluates both 32-byte GPU sector objectives (`HighestGpuSectorScore`, `LowestGpuSectorsThenCacheLines`) and all 16 endpoint-true cache/page/DTLB/concentration predicates (`IDs 63..78`, including `--KeysSubset`) directly on GPU vertex pairs before `Assign()`, and supports wide-batch 128-candidate/GPU screening on FastRange graphs up to 32,768 vertices (see [Cache-Locality Search](cache-locality.qmd) and [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md)).

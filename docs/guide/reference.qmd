@@ -28,7 +28,7 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--TuneBestGraphWithScore` | Search | Enable Chm01 tuning with the windowed line minimum, `HighestScore` and the windowed page minimum. Requires the default primary and three slots. |
 | `--TuneBestGraphOrder=Auto` | Search | Choose the tuning probe order. `Auto` follows the supplied subset or the primary rule. Override it with `Sorted` or `Random`. |
 | `--BestGraphShortlistCount=3` | Search | Tune with three locality rules (default) or choose `5` to include endpoint line footprint and simulated data TLB misses. |
-| `--KeysSubset=k1,k2,...` | Search | Supply one or more distinct keys in ascending order to score Chm01 lookup probes in `PerfectHashCreate`. A probe may be absent from the input. |
+| `--KeysSubset=k1,k2,...` | Search | Supply one or more distinct keys in ascending order to score `Chm01` or `Chm02` lookup probes in `PerfectHashCreate` (including non-member probes absent from the build set). |
 | `--BestCoverageDtlbEntries=N` | Search | Set the capacity of the simulated data TLB to 16 through 256 entries (default 64). |
 | `--UseKeyDeltaPreFilter` | Search | After the first winner, screen multipliers for minimum windowed line or page searches on sorted 32-bit keys. This can skip good candidates. |
 | `--BestCoverageTargetValue=D` | Search | Early-stops `--FindBestGraph` once the target predicate threshold (e.g. `HighestRank` `0.5`) is met |
@@ -113,8 +113,12 @@ When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate`
 Maintainers and researchers looking for implementation and benchmark details can also consult the standalone notes in the repository's `docs/` directory:
 
 - [`ARCHITECTURE.md`](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md): High-level component layout across `src/PerfectHash`, `src/PerfectHashCuda`, `src/CompiledPerfectHashTable`, and `python/`.
+- [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md): Two-constraint asymmetric FastRange sizing ($\alpha_1 \alpha_2 \ge 1.10$ and DTLB page reach), `+33` cache-line skew (`uTag` / set rotation), and cold-leg-first `Assigned2Base` benchmarks.
 - [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md): Device Philox screening waves, scratch growth, `--CompareGpuAndCpuGraphs`, and `--CuAttemptShard=R,W` semantics.
-- [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): Deterministic `--FindBestGraph` GPU sector experiments and endpoint-true CPU cache-locality scoring math.
+- [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): Deterministic `--FindBestGraph` GPU sector and device endpoint-locality (`IDs 63..78`, `LowestGpuSectorsThenCacheLines`) experiments on `Chm01` and `Chm02`.
 - [`docs/chm02-fixed-benchmark.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md): Fixed-attempt throughput benchmarking methodology.
+- [`docs/cuda-decompression.md`](https://github.com/tpn/perfecthash/blob/main/docs/cuda-decompression.md): Compressed GPU table container checkpoints and verified device block decompression.
+- [`docs/phdict.md`](https://github.com/tpn/perfecthash/blob/main/docs/phdict.md): Persistent memory-mapped integer dictionary (`PhDict`) format and C/C++ usage.
+- [`docs/systemverilog-synthesis.md`](https://github.com/tpn/perfecthash/blob/main/docs/systemverilog-synthesis.md): Synthesizable SystemVerilog `Chm01` / asymmetric / LUT6 / reloadable BRAM & `CompactPilot` hardware table generation.
 - [`docs/python-cli-and-api.md`](https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md): Design notes on the `ph` CLI and `perfecthash` Python package.
 - [`docs/packaging.md`](https://github.com/tpn/perfecthash/blob/main/docs/packaging.md) & [`docs/release-process.md`](https://github.com/tpn/perfecthash/blob/main/docs/release-process.md): Multi-output Conda recipes, PyPI OIDC wheel bundling, and tag-driven release automation.

@@ -9,6 +9,7 @@ PerfectHash provides two complementary algorithm families—2-part acyclic hyper
 | `Chm01` / `Chm02` Classic (`And`) |Order-preserved `[0, N)` (or `[0, 2^k)`) | $2 \times \text{pow2}(N)$ elements | Only if `0` does not self-loop | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | Small static tables ($\le 16,384$ non-zero keys) needing ~6-cycle scalar latency |
 | `Chm01` / `Chm02` `--UseBipartiteGraph` | Order-preserved `[0, N)` | $2 \times \text{pow2}(N)$ elements | **Yes** | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | Power-of-two masking where literal `0` can appear or odd cycles/self-loops hurt solve rate |
 | `Chm01` / `Chm02` `--UseFastRange` | Order-preserved `[0, N)` | $\approx 2.10 N$ elements (`uint16_t` up to **$65,536$ keys**, else `uint32_t`) | **Yes** (implies bipartite) | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | General CHM default above 16K keys; eliminates $4\times$ power-of-two memory cliffs |
+| `Chm01` / `Chm02` `--FastRangeAsymmetryPreset=Auto` | Order-preserved `[0, N)` | Unequal banks $M_1 = \alpha_1 N$, $M_2 = \alpha_2 N$ ($\alpha_1 \alpha_2 \ge 1.10$, `+33` CL skew) | **Yes** (implies FastRange) | No (32-bit / downsized keys) | Large random-access CHM tables ($\ge 4\text{--}10\text{M}$ keys) pinning Bank 1 in CPU L3 or GPU L2 |
 | `CompactPilot` (`PilotMphf`) | Dense minimal `[0, N)` | **~2.65–2.68 bits/key** (`uint8_t Pilots[]` + `uint32_t Remap[]`) | **Yes** | **Yes** (full 64-bit entropy) | Large key sets, full-entropy 64-bit keys, GPU shared-memory/L2 tables, and persistent `mmap` |
 
 : PerfectHash table layouts and trade-offs. {#tbl-algorithms}
@@ -55,6 +56,22 @@ Consider the generated C index arrays for $N = 65,537 = 2^{16} + 1$ keys at the 
 ::: {.callout-note}
 `--UseFastRange` automatically implies `--UseBipartiteGraph`, so literal key `0` is always supported.
 :::
+
+### Asymmetric FastRange banks, `+33` cache-line skew, and cold-leg-first loads {#sec-asymmetric-fastrange}
+
+Symmetric `--UseFastRange` splits $V \approx 2.10 N$ into two equal banks ($M_1 = M_2 \approx 1.05 N$). When the full `Assigned[]` table exceeds cache, you can shrink Bank 1 so it stays resident in a faster cache level while expanding Bank 2 to keep the 2-step random-graph branching factor $(\alpha_1 \alpha_2)^{-1} < 1$:
+
+$$
+v_1(x) = \left\lfloor \frac{h_1(x) \cdot M_1}{2^{32}} \right\rfloor, \qquad v_2(x) = M_1 + \left\lfloor \frac{h_2(x) \cdot M_2}{2^{32}} \right\rfloor, \qquad \frac{M_1}{N} \cdot \frac{M_2}{N} \ge 1.10
+$$
+
+Configure unequal banks via `--FastRangeAsymmetryPreset=Auto|L1|L2|L3` (or explicit `--FastRangeBank1Ratio` / `--FastRangeBank2Ratio` / `--FastRangeBank1Elements` / `--FastRangeBank2Elements` on the CLI, and `PhOnlineJitSetFastRangeOptions` in C/C++):
+
+1. **DTLB-aware Bank-2 cap**: On `4 KiB`-page hosts, if a symmetric bank fits within `8 MiB`, active presets cap Bank 2 at `8 MiB` (`2,048` 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1's cache savings. Once symmetric tables exceed L3/DTLB reach (for example, `10M` keys with `--FastRangeAsymmetryPreset=L3`, $\alpha_1 = 0.44, \alpha_2 = 2.50$), pinning the `16.8 MiB` Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (`+15.3%` on RTX 5080, or `+33.0%` with an L2 persisting access window).
+2. **`+33` cache-line inter-bank skew (`--UseCacheSkew`)**: Enabled automatically by active presets and explicit bank sizes whenever Bank 1 exceeds `32 KiB`, padding Bank 1 so Bank 2 starts at byte offset **`2,112 mod 4,096`** (`+33` cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (`uTag`) way predictors at **zero ALU instruction cost**.
+3. **Dedicated `Assigned2Base` and cold-leg-first loads**: Generated C, C++17, Rust, SystemVerilog, and RawDog JIT precompute `Assigned2Base = Assigned + M1` (removing `+ M1` from address generation) and issue the colder Bank 2 read before the hotter Bank 1 read to overlap memory latency.
+
+See [Cache-Locality Search](cache-locality.qmd#sec-quarter-table-vs-asymmetric) and [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md) for trade-offs across page sizes and probe distributions.
 
 ## Minimal bucket-pilot hashing (`CompactPilot` / `PilotMphf`)
 

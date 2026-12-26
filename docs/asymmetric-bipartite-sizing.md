@@ -27,16 +27,14 @@ To save only the table and its metadata, add `--BinaryOnly`. Keep the
 `.pht1` file with its `:Info` stream when copying it. A loader that assumes
 equal banks cannot load the unequal layout.
 
-## Choose a split
+## Choose a split: the two-constraint asymmetry law
 
 For $N$ keys, let $M_1$ and $M_2$ be the number of entries in each bank
-and $\alpha_i = M_i / N$ the corresponding ratios. Each key connects one
-vertex in each bank. With independent uniform endpoints, the Galton–Watson
-approximation gives an expected $N/M_i$ further edges at a vertex in bank
-$i$. After two steps the expected branching factor is
-$1/(\alpha_1 \alpha_2)$. A product above one puts this model in the
-subcritical regime. Use $\alpha_1 \alpha_2 \ge 1.10$ for a margin.
-Individual seed pairs can still produce cycles.
+and $\alpha_i = M_i / N$ the corresponding ratios ($w \in \{16, 32\}$ bits per entry). Each key connects one
+vertex in each bank. Two simultaneous physical constraints govern asymmetric sizing:
+
+1. **Subcritical 2-step graph branching ($\alpha_1 \alpha_2 > 1$)**: With independent uniform endpoints, the Galton–Watson approximation gives an expected $N / M_i = 1 / \alpha_i$ further edges at a vertex in bank $i$. After two steps (Bank 1 $\to$ Bank 2 $\to$ Bank 1) the expected branching factor is $(\alpha_1 \alpha_2)^{-1}$. Keeping $\alpha_1 \alpha_2 \ge 1.10$ places the random 2-graph in the subcritical acyclic regime (e.g., $\alpha_1 = 0.50, \alpha_2 = 2.20$ or $\alpha_1 = 0.44, \alpha_2 = 2.50$). Individual seed pairs can still cycle.
+2. **Bank-2 data-TLB page reach ($M_2 \cdot w/8 \le \text{DTLB\_Reach}(\text{PageSize})$)**: Compressing Bank 1 by $5\times$ forces Bank 2 to expand by $\sim 5\times$ to preserve $\alpha_1 \alpha_2 \ge 1.10$. If Bank 2 overflows L2 DTLB translation reach on `4 KiB` base pages (`~6–12 MiB`), page-table walks on every cold Bank 2 load overwhelm the cache hits gained on Bank 1. In a controlled comparison at $N = 10^6$ keys (`0.20 / 5.50` split = `781 KiB` Bank 1 + `21.8 MiB` Bank 2 = `5,580` 4 KiB pages vs. `349` 64 KiB pages), **identical NVIDIA Grace Neoverse-V2 silicon slowed down `+11.52%` under `4 KiB` OS pages (`+55%` to `+134%` across 4 KiB x86-64 hosts) yet sped up `-13.19%` under `64 KiB` OS pages!** Once symmetric tables already overflow L2 DTLB reach ($N = 10^7$, `84 MiB`), moderate L3-pinned asymmetry (`0.44 / 2.50`, `16.8 MiB` Bank 1 + `95.4 MiB` Bank 2) won across every evaluated x86-64 and ARM64 system (`18 / 18` hosts, `-5.10%` fleet median).
 
 | CLI choice | Sizing before alignment and page limits |
 | --- | --- |
@@ -71,14 +69,18 @@ bank options or `--UseCacheSkew`. See [the sizing rules](../USAGE.txt).
 If a first-winner search exhausts `--MaxSolveAttempts`, try another hash
 or a higher attempt limit at the same geometry.
 
-## Cache lines and page translations
+## Cache lines, `+33` cache-line skew, and page translations
 
 Active presets and explicit sizes imply FastRange and enable cache skew.
 The solver rounds each custom bank up to whole 64-byte lines. Once Bank 1
 exceeds 32 KiB, skew extends it until the Bank 2 offset from the start of
-the array is 2,112 bytes modulo 4,096. This shifts Bank 2 by 33 cache
-lines relative to a 4 KiB boundary to reduce cache set conflicts. A 24 KiB
-Bank 1 stays unchanged. Use `--DisableCacheSkew` for a control. To test
+the array is **`2,112` bytes modulo `4,096`**. This shifts Bank 2 by **`+33` cache
+lines** (`32 + 1` lines = half of a `32 KiB` 8-way L1d set ring plus 1 odd line) relative to a `4 KiB` page boundary:
+
+- **Defeating power-of-two $K$-way L1d set cliffs**: In an 8-way `32 KiB` L1d (`64` sets × `64 B` = `4,096 B` set period), nine hot lines spaced by `4,096 B` multiples thrash a single set at `30.92` cycles/load; rotating the stride by `+1` odd cache line (`4,160 B`) spreads them across sets at `4.00` cycles/load (`7.72×` faster).
+- **Defeating L1d linear-address way-predictor (`uTag`) self-eviction**: On processors using an 8-bit virtual-address micro-tag predictor (such as AMD Zen 4, where $\operatorname{uTag}(\text{VA}) = \text{VA}[19:12] \oplus (\text{VA}[24:20] \ll 3)$ permits only one L1d-resident line per `(set, uTag)` pair), two addresses separated by exact page strides (`0x108 × 4 KiB = 1,056 KiB`, `0x210 × 4 KiB = 2,112 KiB`, `0x420 × 4 KiB = 4,224 KiB`, `0x840 × 4 KiB = 8,448 KiB`) suffer **100% L1d eviction (`25.04` vs. `4.00` cycles/load) even with 6 of 8 ways empty**. Offsetting Bank 2 by `+33` cache lines breaks `4 KiB`-aligned Bank 1 / Bank 2 set and `uTag` collisions at **zero ALU instruction cost** on the lookup path (delivering up to `-31.2%` on `4 MiB + 4 MiB` `Zipf(1.2)` probes, whereas 1-cycle XOR index swizzling adds `+22%` to `+42%` ALU overhead on L1/L2-resident tables).
+
+A `24 KiB` Bank 1 stays unchanged. Use `--DisableCacheSkew` for a control. To test
 skew with equal banks, use `--UseFastRange --UseCacheSkew`, which keeps
 both sizes equal.
 
@@ -104,11 +106,14 @@ A transparent huge page hint alone leaves the sizing rule unchanged.
 The 4 KiB cap also does not apply to 16 KiB or 64 KiB base pages. Check
 translation pressure and throughput on each target.
 
-## Lookup paths
+## Lookup paths: dedicated `Assigned2Base` and cold-leg-first ordering
 
-RawDog and the generated C++ header request the Bank 2 load first to
-allow a slower read to overlap the Bank 1 read. Batch prefetch is a
-separate choice.
+RawDog JIT (`Assigned2Base`), the scalar C index, and generated C, C++, and Rust emit a **dedicated Bank 2 base pointer** (`Base2 = Assigned + M1`) and issue the **colder Bank 2 load ahead of the hotter Bank 1 load**:
+
+- **Dedicated AGU base pointer**: Precomputing `Assigned2Base` removes `Vertex2 += M1` from the per-lookup address-generation critical path (`mov edx, [rcx + rdx*4]; mov eax, [r10 + rax*4]; add eax, edx` on x86-64; `ldr w4, [x10, w4, uxtw #2]; ldr w3, [x9, w3, uxtw #2]; add w3, w3, w4` on ARM64).
+- **Per-lane cold-leg-first MLP without register spills**: Issuing the likely-missing Bank 2 load first lets its L2/L3/DRAM line fill overlap the L1/L2-hitting Bank 1 load in the core's Miss Address Buffers. Doing so *per lane* (rather than splitting an 8-key batch into two separate loops that hold 8 live intermediate words) avoids stack spills on 16-GPR x86-64 while preserving dual-AGU overlap on both x86-64 and 31-GPR ARM64.
+
+Batch software prefetch is a separate choice:
 
 - For online CHM creation, call `PhOnlineJitSetFastRangeOptions` with
   ratios or a preset on the context before creating the table. Passing
@@ -133,7 +138,7 @@ descriptor size is unchanged. Use `PhOnlineJitGetCudaPtxEx` and reuse a
 module only for byte-identical PTX and a compatible target. Rebuild
 consumers of `PerfectHashOnlineJitCudaRuntime.cuh` with the current header.
 
-See [Chm02 cache search](chm02-cache-search.md) to compare endpoint
+See [Chm02 cache search](chm02-cache-search.md) and the [Cache-Locality Search guide](guide/cache-locality.qmd) to compare endpoint
 locality within each layout.
 
 ## What changed in measured lookups
