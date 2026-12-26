@@ -54,7 +54,8 @@ def test_all_native_predicates_and_target_types() -> None:
     doubles = types_for("DoesBestCoverageTypeUseDouble")
     wide = types_for("DoesBestCoverageTypeUseULongLong")
     subsets = types_for("DoesBestCoverageTypeRequireKeysSubset")
-    assert (len(doubles), len(wide), len(subsets)) == (14, 8, 17)
+    endpoints = types_for("DoesBestCoverageTypeRequireHostVertexPairs")
+    assert (len(doubles), len(wide), len(subsets), len(endpoints)) == (14, 8, 17, 16)
     for name in names:
         target = 1.25 if name in doubles else 2**64 - 1 if name in wide else 2**32 - 1
         options = {
@@ -70,8 +71,13 @@ def test_all_native_predicates_and_target_types() -> None:
         else:
             args = render_bulk_create_c_argv(_bulk(**options))
             assert f"--BestCoverageType={name}" in args
-        args = render_create_c_argv(_create(**options, keys_subset=[0, 7]))
-        assert "--KeysSubset=0,7" in args
+        if name in subsets or name in endpoints:
+            args = render_create_c_argv(_create(**options, keys_subset=[0, 7]))
+            assert "--KeysSubset=0,7" in args
+        else:
+            with pytest.raises(ValidationError):
+                _create(**options, keys_subset=[0, 7])
+            args = render_create_c_argv(_create(**options))
         # ExtractArg decodes the target using the preceding predicate.
         assert args.index(f"--BestCoverageType={name}") < args.index(
             f"--BestCoverageTargetValue={target}"
@@ -210,7 +216,7 @@ def test_hot_gpu_probes() -> None:
 )
 def test_invalid_subset(values: object) -> None:
     with pytest.raises(ValidationError):
-        _create(keys_subset=values)
+        _create(keys_subset=values, tune_best_graph=True)
 
 
 def test_subset_is_create_only() -> None:
@@ -223,6 +229,12 @@ def test_subset_is_create_only() -> None:
         "--key-size-bytes 8 --disable-implicit-key-downsizing --keys-subset 1,2",
         valid=False,
     )
+
+
+def test_hot_probes_must_affect_ranking_or_timing() -> None:
+    options = "--best-coverage-type HighestGpuSectorScore --keys-subset 1,2"
+    _cli("create", f"--find-best-graph --fixed-attempts 10 {options}", valid=False)
+    assert "--KeysSubset=1,2" in _cli("create", f"--tune-best-graph {options}")
 
 
 def test_subset_layout_and_target_normalization() -> None:

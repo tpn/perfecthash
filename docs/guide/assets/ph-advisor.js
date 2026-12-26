@@ -1101,6 +1101,9 @@
               "--TuneBestGraph tracks windowed cache lines (W256), EndpointReadConcentration and windowed pages (P256) in one pre-Assign pass, then runs an AB/BA lookup tournament among distinct finalists on the target CPU."
             );
           }
+          if (lifecycle === "hardware-rtl") {
+            rationale.push("This objective scores software lookups only. It does not predict FPGA block RAM timing.");
+          }
           docs.push("cache-locality.html");
         }
       }
@@ -1110,11 +1113,16 @@
         effectiveCount >= 262144 &&
         (priority === "cache-locality" || priority === "batch-throughput")
       ) {
+        // Auto selects L3 (0.44N + 2.50N) at large counts. Reserve
+        // two lines for alignment and a page for skew, in uint32 entries.
+        const caution = 2.94 * effectiveCount + 2 * 16 + 1024 > 0xffffffff
+          ? "Keep symmetric FastRange. At this size Auto can exceed the uint32 vertex limit after alignment and skew. "
+          : "";
         notes.push({
           severity: "info",
           code: "fastrange-asymmetry-preset",
-          message:
-            "Try --FastRangeAsymmetryPreset=Auto (PhOnlineJitSetFastRangeOptions online) to shrink Bank 1 toward L2/L3 cache size with +33 cache-line skew and cold-leg-first loads. On 4 KiB pages, Auto initially caps Bank 2 at 8 MiB if a symmetric bank would fit.",
+          message: caution +
+            "--FastRangeAsymmetryPreset=Auto (PhOnlineJitSetFastRangeOptions online) shrinks Bank 1 toward L2/L3 cache size with +33 cache-line skew and cold-leg-first loads. On 4 KiB pages, Auto initially caps Bank 2 at 8 MiB if a symmetric bank would fit.",
         });
       }
     }

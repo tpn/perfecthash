@@ -563,7 +563,30 @@ def test_asymmetry_note(priority: str, platform: str, count: int) -> None:
     if notes:
         assert notes[0].severity == "info"
         assert "--FastRangeAsymmetryPreset=Auto" in notes[0].message
+        assert "Keep symmetric" not in notes[0].message
         assert "PhOnlineJitSetFastRangeOptions" in notes[0].message
+
+
+def test_large_fastrange_keeps_symmetric_banks() -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "offline-codegen", "priority": "cache-locality"},
+        key_count=1_500_000_000,
+    )
+    assert rec.fast_range
+    assert "--UseFastRange" in rec.snippets.c_cli
+    assert "--FastRangeAsymmetryPreset" not in rec.snippets.c_cli
+    note = next(n for n in rec.notes if n.code == "fastrange-asymmetry-preset")
+    assert note.message.startswith("Keep symmetric FastRange")
+    assert "uint32 vertex limit" in note.message
+
+
+def test_rtl_ranking_only_scores_software_lookups() -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": "hardware-rtl", "priority": "cache-locality"},
+        key_count=65_536,
+    )
+    assert rec.find_best_graph and not rec.tune_best_graph
+    assert "does not predict FPGA block RAM timing" in " ".join(rec.rationale)
 
 
 def test_zero_key_and_fastrange_sizing_rules() -> None:
@@ -1039,6 +1062,10 @@ def test_javascript_engine_matches_python_engine() -> None:
                 "probe_pattern": "single-random",
             },
             "key_count": 65536,
+        },
+        {
+            "answers": {"lifecycle": "offline-codegen", "priority": "cache-locality"},
+            "key_count": 1_500_000_000,
         },
     ]
     choices = {q.id: [c.value for c in q.choices] for q in catalog.questions}

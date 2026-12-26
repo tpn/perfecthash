@@ -222,6 +222,20 @@ class _CreateOptions(BaseModel):
             raise ValueError(
                 f"{self.best_coverage_type} requires --keys-subset on create"
             )
+        # ScoresKeysSubset also accepts optional probes for endpoint rules
+        # and for timing a shortlist, regardless of its primary rule.
+        if has_subset and not (tuning or self._requires_subset):
+            primary = self.best_coverage_type or ""
+            if "Endpoint" not in primary and not primary.endswith(
+                (
+                    "NumberOfKeysWithVerticesMappingToSameCacheLine",
+                    "HardwareLocalityScore",
+                    "SimulatedDtlbMisses",
+                )
+            ):
+                raise ValueError(
+                    "--keys-subset requires a subset or endpoint objective or tuning"
+                )
         if self.key_size_bytes == 8 and self.disable_implicit_key_downsizing:
             if tuning or has_subset or self.algorithm == "Chm02":
                 raise ValueError(

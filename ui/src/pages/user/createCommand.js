@@ -110,8 +110,17 @@ function layoutError(options) {
       options.has("--usecacheskew") || options.has("--disablecacheskew"))) {
     return "Clear Table elements to use a preset, explicit bank sizes or cache skew settings.";
   }
-  if (banks && preset && preset !== "none") {
+  const activePreset = preset && preset !== "none";
+  if (banks && activePreset) {
     return "Choose either an asymmetry preset or explicit bank sizes.";
+  }
+  const fastRange = banks || activePreset || options.has("--usefastrange") || options.has("--fastrange");
+  const bipartite = fastRange || options.has("--usebipartitegraph") || options.has("--bipartite");
+  if (bipartite && options.has("--graphimpl") && Number(options.get("--graphimpl")) !== 3) {
+    return "Bipartite and FastRange layouts require --GraphImpl=3.";
+  }
+  if (options.has("--usecacheskew") && !fastRange) {
+    return "Enable FastRange to use cache skew.";
   }
   return "";
 }
@@ -129,6 +138,7 @@ function optionsError(args, bulk, gpu, mayUseNative64) {
   const objective = options.get("--bestcoveragetype");
   const withScore = options.has("--tunebestgraphwithscore");
   const tuning = withScore || options.has("--tunebestgraph");
+  const ranked = tuning || options.has("--findbestgraph");
   const shortlist = options.get("--bestgraphshortlistcount");
   const order = options.get("--tunebestgraphorder");
   const subset = options.get("--keyssubset");
@@ -137,6 +147,10 @@ function optionsError(args, bulk, gpu, mayUseNative64) {
     return "Keys subset is available only for Create.";
   }
   if (requiresSubset && !subset) return "Enter a keys subset for this objective.";
+  if (subset && !tuning && (!ranked || (!requiresSubset &&
+      !endpointObjectives.some(([value]) => value.toLowerCase() === objective)))) {
+    return "Choose an endpoint or subset objective or enable CPU tuning to use a keys subset.";
+  }
   if (subset !== undefined && !subset.split(",").every((key, i, keys) =>
     uint(key, 0) && (!i || Number(key) > Number(keys[i - 1])))) {
     return "Enter distinct unsigned 32-bit keys in ascending order, separated by commas.";
@@ -161,9 +175,11 @@ function optionsError(args, bulk, gpu, mayUseNative64) {
   if (entries !== undefined && (!uint(entries, 16) || Number(entries) > 256)) {
     return "Enter 16 to 256 simulated data TLB entries.";
   }
-  if ((tuning || options.has("--findbestgraph")) &&
-      (options.has("--maxsolveattempts") || options.has("--firstgraphwins"))) {
+  if (ranked && (options.has("--maxsolveattempts") || options.has("--firstgraphwins"))) {
     return "Remove first-solution options for ranked searches.";
+  }
+  if (options.has("--minattempts") && (ranked || options.has("--fixedattempts"))) {
+    return "Remove --MinAttempts for ranked searches or fixed attempts.";
   }
   if (options.has("--fixedattempts") && options.has("--maxattempts")) {
     return "Use either fixed attempts or max attempts.";

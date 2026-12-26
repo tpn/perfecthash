@@ -439,6 +439,33 @@ describe("Create command controls", () => {
     }
   });
 
+  it("rejects conflicting minimum attempts and unused probe subsets", () => {
+    const form = { ...defaults, keys: "sample.keys", maxSolveAttempts: "", extra: "--MinAttempts=2" };
+    expect(createCommand(form).error).toBe("");
+    expect(createCommand({ ...form, objective: "HighestScore" }).error).toMatch(/MinAttempts/);
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph" }).error).toMatch(/MinAttempts/);
+    expect(createCommand({ ...form, extra: "--FixedAttempts=5 --MinAttempts=2" }).error).toMatch(/MinAttempts/);
+    const probes = { ...form, extra: "--KeysSubset=1,2" };
+    expect(createCommand(probes).error).toMatch(/keys subset/);
+    expect(createCommand({ ...probes, objective: "HighestGpuSectorScore" }).error).toMatch(/keys subset/);
+    expect(createCommand({ ...probes, objective: "LowestWindowedEndpointPages" }).error).toBe("");
+    expect(createCommand({ ...probes, objective: "HighestScore", tuning: "--TuneBestGraph" }).error).toBe("");
+  });
+
+  it("checks graph implementation and skew against the effective layout", () => {
+    const form = { ...defaults, keys: "sample.keys" };
+    for (const graph of ["--UseBipartiteGraph", "--UseFastRange"]) {
+      expect(createCommand({ ...form, graph, extra: "--GraphImpl=1" }).error).toMatch(/GraphImpl=3/);
+      expect(createCommand({ ...form, graph, extra: "--GraphImpl=3" }).error).toBe("");
+    }
+    for (const layout of ["--Bipartite", "--FastRange", "--FastRangeAsymmetryPreset=Auto", "--FastRangeBank2Ratio=2"]) {
+      expect(createCommand({ ...form, extra: layout + " --GraphImpl=2" }).error).toMatch(/GraphImpl=3/);
+    }
+    expect(createCommand({ ...form, extra: "--FastRangeAsymmetryPreset=None --GraphImpl=2" }).error).toBe("");
+    expect(createCommand({ ...form, extra: "--UseCacheSkew" }).error).toMatch(/FastRange/);
+    expect(createCommand({ ...form, extra: "--FastRangeBank1Elements=256 --UseCacheSkew" }).error).toBe("");
+  });
+
   it("validates FastRange bank sizes and conflicts across controls and extra arguments", () => {
     const form = { ...defaults, keys: "sample.keys", graph: "--UseFastRange", bank1Size: ".44" };
     expect(createCommand(form).error).toBe("");
