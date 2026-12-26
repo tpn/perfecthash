@@ -67,6 +67,11 @@ _PEXIT _pexit_fast;
 // and their callees must preserve all upper lanes (including no vzeroupper).
 // The explicit _penter_gpr entry always bypasses the SSE saves.
 //
+// To opt into GPR dispatch in the CLI, export FunctionHookGprCounters as
+// an alias of InterlockedIncrement. This promises that every Increment*
+// and InterlockedIncrement* callback uses integer registers only. Leave
+// this alias out of custom DLLs that need the legacy SSE saves.
+//
 
 typedef
 VOID
@@ -91,6 +96,8 @@ typedef enum _FUNCTION_HOOK_MODE {
 // dispatch. Each row has a reserved header followed by the same layout as
 // TableValues. After quiescence detach with (NULL, 0, 0) and sum the rows
 // into TableValues, which also holds any atomic overflow counts.
+// The CLI owns entry dispatch and the configured rows until rundown.
+// Do not install exit callbacks that use the same rows during that time.
 //
 
 #define FUNCTION_HOOK_COUNTER_HEADER_SIZE 64

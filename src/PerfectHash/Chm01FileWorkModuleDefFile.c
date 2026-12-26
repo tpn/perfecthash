@@ -176,6 +176,16 @@ PrepareModuleDefFileChm01(
         WRITE_CPH_EXPORT_ALIAS(Lookup);
         WRITE_CPH_EXPORT_ALIAS(Delete);
         WRITE_CPH_EXPORT_ALIAS(InterlockedIncrement);
+
+        //
+        // Explicitly advertise the GPR-only counter family. Table metadata
+        // and an export called InterlockedIncrement alone are insufficient
+        // to make that guarantee for third-party callbacks.
+        //
+
+        OUTPUT_RAW("    FunctionHookGprCounters = CompiledPerfectHash_");
+        OUTPUT_STRING(BaseName);
+        OUTPUT_RAW("_InterlockedIncrement\n");
     }
 
     //

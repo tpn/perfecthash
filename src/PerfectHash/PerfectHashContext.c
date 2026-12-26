@@ -3296,6 +3296,7 @@ static
 HRESULT
 ResolveCallbackModes(
     _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ HMODULE Hook,
     _In_ HMODULE Module,
     _In_ PFUNCTION_ENTRY_CALLBACK Callback
     )
@@ -3357,6 +3358,30 @@ ResolveCallbackModes(
         return S_OK;
     }
     Configure = (PFUNCTION_HOOK_CONFIGURE_THREAD_COUNTERS)Proc;
+
+    //
+    // Private rows are module-wide. Do not attach them to a table that
+    // an independent exit callback already uses for non-atomic updates.
+    //
+
+    Proc = (PVOID)GetProcAddress(Hook, "GetFunctionExitCallback");
+    if (Proc) {
+        PFUNCTION_EXIT_CALLBACK Exit;
+        PGET_FUNCTION_EXIT_CALLBACK GetExit;
+        PVOID Data;
+        PVOID Base;
+        ULONG Size;
+        ULONG Ignore;
+
+        GetExit = (PGET_FUNCTION_EXIT_CALLBACK)Proc;
+        GetExit(&Exit, &Data, &Base, &Size, &Ignore);
+        for (Index = 0; Index < FunctionHookModeCount; Index++) {
+            if (Exit && Exit == Context->CallbackModes[Index]) {
+                return HRESULT_FROM_WIN32(ERROR_BUSY);
+            }
+        }
+    }
+
     Width = Context->CallbackModuleTableValueSizeInBytes;
     Count = Context->CallbackModuleNumberOfTableValues;
     if (!Context->CallbackModuleTableValues || !Count ||
@@ -3594,7 +3619,15 @@ Return Value:
     }
     IsCallbackEnabled = (PIS_FUNCTION_ENTRY_CALLBACK_ENABLED)Proc;
 
-    Result = ResolveCallbackModes(Context, CallbackModule, Callback);
+    if (IsCallbackEnabled()) {
+        Result = HRESULT_FROM_WIN32(ERROR_BUSY);
+        goto Error;
+    }
+
+    Result = ResolveCallbackModes(Context,
+                                  FunctionHookModule,
+                                  CallbackModule,
+                                  Callback);
     if (FAILED(Result)) {
         goto Error;
     }
@@ -3612,12 +3645,12 @@ Return Value:
         PSET_FUNCTION_HOOK_SAVE_XMM SetSaveXmm;
 
         SetSaveXmm = (PSET_FUNCTION_HOOK_SAVE_XMM)Proc;
-        if (Context->CallbackMode == FunctionHookModeCount ||
-            !Context->CallbackModuleTableValues ||
-            !Context->CallbackModuleNumberOfTableValues ||
-            !Context->CallbackModuleTableValueSizeInBytes) {
+        Proc = (PVOID)GetProcAddress(CallbackModule, "FunctionHookGprCounters");
+        if (Context->CallbackMode == FunctionHookModeCount || !Proc ||
+            Proc != (PVOID)GetProcAddress(CallbackModule,
+                                          "InterlockedIncrement")) {
             SetSaveXmm(TRUE);
-        } else if (!IsCallbackEnabled()) {
+        } else {
             Proc = (PVOID)GetProcAddress(FunctionHookModule,
                                          "IsFunctionExitCallbackEnabled");
             if (!Proc || !((PIS_FUNCTION_EXIT_CALLBACK_ENABLED)Proc)()) {

@@ -1438,6 +1438,21 @@ SolverFinished:
 
 }
 
+//
+// Local file times can move backwards. The solver can also publish a
+// newer winner between sampling the clock and taking the graph snapshot.
+//
+
+static
+ULONGLONG
+ElapsedFileTimeChm01(
+    _In_ ULONGLONG Start,
+    _In_ ULONGLONG End
+    )
+{
+    return (End > Start ? End - Start : 0);
+}
+
 static
 VOID
 PrintCallbackModeChm01(
@@ -1505,6 +1520,7 @@ Return Value:
     BOOL Success;
     PCHAR Output;
     PGRAPH Graph;
+    GRAPH Snapshot;
     PCHAR Buffer;
     HRESULT Result;
     HANDLE OutputHandle;
@@ -1515,7 +1531,7 @@ Return Value:
     LONGLONG CurrentAttempts;
     DOUBLE AttemptsPerSecond;
     DOUBLE DurationInSeconds;
-    ULONGLONG GraphSizeInBytes;
+    ULONGLONG GraphSizeInBytes = 0;
     DOUBLE CurrentAttemptsPerSecond;
     DOUBLE CurrentDurationInSeconds;
     PFILETIME64 TableFileTime;
@@ -1967,7 +1983,8 @@ Return Value:
     }
 
     TableFileTime = &Context->Table->FileTime;
-    Duration.QuadPart = FileTime.AsULongLong - TableFileTime->AsULongLong;
+    Duration.QuadPart = ElapsedFileTimeChm01(TableFileTime->AsULongLong,
+                                             FileTime.AsULongLong);
 
     Chars = GetDurationFormatEx(NULL,
                                 0,
@@ -2007,9 +2024,9 @@ Return Value:
 
     CurrentAttempts = Context->Attempts - Context->BaselineAttempts;
     if (Context->BaselineFileTime.AsULongLong > 0) {
-        Duration.QuadPart = (
-            FileTime.AsULongLong -
-            Context->BaselineFileTime.AsULongLong
+        Duration.QuadPart = ElapsedFileTimeChm01(
+            Context->BaselineFileTime.AsULongLong,
+            FileTime.AsULongLong
         );
 
         CurrentDurationInSeconds = (DOUBLE)(
@@ -2078,24 +2095,24 @@ Return Value:
     }
 
     //
-    // If there's a best graph, construct a friendly h/m/s duration
-    // representation for when it was solved.
+    // A displaced winner returns to the worker pool immediately. Copy
+    // the inline stats and seeds while it is still the published graph.
+    // Do not follow any pointers in the snapshot after dropping the lock.
     //
 
-    _No_competing_thread_begin_
+    EnterCriticalSection(&Context->BestGraphCriticalSection);
     Graph = Context->BestGraph;
+    if (Graph) {
+        GraphSizeInBytes = sizeof(GRAPH) + Graph->Info->AllocSize;
+        CopyMemoryInline(&Snapshot, Graph, sizeof(Snapshot));
+        Graph = &Snapshot;
+    }
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
+
     if (Graph != NULL) {
-
-        //
-        // Capture the size in bytes required for each graph instance.
-        //
-
-        GraphSizeInBytes = sizeof(GRAPH);
-        GraphSizeInBytes+= Graph->Info->AllocSize;
-
-        Duration.QuadPart = (
-            Graph->SolvedTime.AsULongLong -
-            TableFileTime->AsULongLong
+        Duration.QuadPart = ElapsedFileTimeChm01(
+            TableFileTime->AsULongLong,
+            Graph->SolvedTime.AsULongLong
         );
 
         Chars = GetDurationFormatEx(NULL,
@@ -2120,8 +2137,9 @@ Return Value:
         // Calculate the duration since we last found a best graph.
         //
 
-        DurationSinceLastBest.QuadPart = (
-            FileTime.AsULongLong - Graph->SolvedTime.AsULongLong
+        DurationSinceLastBest.QuadPart = ElapsedFileTimeChm01(
+            Graph->SolvedTime.AsULongLong,
+            FileTime.AsULongLong
         );
 
         Chars = GetDurationFormatEx(NULL,
@@ -2144,13 +2162,10 @@ Return Value:
             Chars * sizeof(WCHAR)
         );
     } else {
-        GraphSizeInBytes = 0;
         DurationSinceLastBestString.Buffer = NULL;
         DurationSinceLastBestString.Length = 0;
         DurationSinceLastBestString.MaximumLength = 0;
     }
-
-    _No_competing_thread_end_
 
     //
     // Final step: set the global _dtoa_Allocator.
