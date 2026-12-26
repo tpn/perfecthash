@@ -546,13 +546,19 @@ PhPrintClusteredKeysHint(
     const ULONG *Words = (const ULONG *)Keys->KeyArrayBaseAddress;
     ULONGLONG Count = Keys->NumberOfKeys.QuadPart;
     ULONGLONG Span;
+    ULONGLONG Pairs;
     ULONG MinKey;
     ULONG MaxKey;
     ULONG Index;
     ULONG SmallGaps = 0;
 
-    if (Table->TableCreateFlags.Silent || Table->TableCreateFlags.Quiet ||
-        IsContextBulkCreate(Table->Context) ||
+    //
+    // Only the single-table command reports this hint. BulkCreate owns
+    // a compact progress row and online callers have separate guidance.
+    //
+
+    if (!IsContextTableCreate(Table->Context) ||
+        Table->TableCreateFlags.Silent || Table->TableCreateFlags.Quiet ||
         !Words || Keys->KeySizeInBytes != sizeof(ULONG) || Count < 512) {
         return;
     }
@@ -573,7 +579,8 @@ PhPrintClusteredKeysHint(
     // input order, so neither endpoint is necessarily an extremum.
     //
 
-    MinKey = MaxKey = Words[0];
+    MinKey = Words[0];
+    MaxKey = Words[0];
     for (Index = 1; Index < Count; Index++) {
         ULONG Key = Words[Index];
         ULONG Previous = Words[Index - 1];
@@ -587,26 +594,32 @@ PhPrintClusteredKeysHint(
     }
 
     //
-    // Look for at least eight pairs per possible difference or small
-    // gaps between at least half the consecutive keys. PH_MAXIMUM_CHM_KEYS
-    // bounds the pair count well within 64 bits.
+    // Look for small gaps between at least half the consecutive keys,
+    // or at least eight pairs per possible difference. Above 262144 keys
+    // even uniform 32-bit inputs meet the latter threshold, so require
+    // twice the full-range density as well. PH_MAXIMUM_CHM_KEYS bounds
+    // the pair count well within 64 bits.
     //
 
     Span = (ULONGLONG)MaxKey - MinKey;
-    if (Count * (Count - 1) / 2 < 8 * max(Span, 1ULL) &&
-        2ULL * SmallGaps < Count - 1) {
+    Pairs = Count * (Count - 1) / 2;
+    if (2ULL * SmallGaps < Count - 1 &&
+        (Span > (1ULL << 31) || Pairs < 8 * max(Span, 1ULL))) {
         return;
     }
 
     fprintf(stderr,
-            "Clustered keys [0x%08X, 0x%08X] can form equal-sum 4-cycles "
+            "Clustered %skeys [0x%08X, 0x%08X] can form equal-sum 4-cycles "
             "(mod 2^32) with multiply/rotate hashes in tight tables.\n"
             "Try XorShiftMultiplyRX or MultiplyXorShiftMultiplyRX at this "
-            "size (1-4 attempts on HologramWorld at 2.1x).\n"
-            "Or increase --TableElements (e.g. at least 4.25x the key "
-            "count for FastRange).\n",
+            "size, or increase --TableElements before --MaxSolveAttempts.\n%s",
+            KeysWereDownsized(Keys) ? "downsized " : "",
             (unsigned)MinKey,
-            (unsigned)MaxKey);
+            (unsigned)MaxKey,
+            Table->State.UsingFastRange ?
+            "In a FastRange test on HologramWorld, XOR folding took 1-4 "
+            "attempts at 2.1x the key count and MultiplyShiftRX took 1813 "
+            "at 4.25x.\n" : "");
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;

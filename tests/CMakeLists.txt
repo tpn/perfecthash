@@ -1139,7 +1139,8 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
             NAME perfecthash.cli.solve-exhaustion
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_solve_exhaustion.py
-                $<TARGET_FILE:PerfectHashCreateExe> $<TARGET_FILE:PerfectHashBulkCreateExe>
+                $<TARGET_FILE:PerfectHashCreateExe>
+                $<TARGET_FILE:PerfectHashBulkCreateExe>
                 ${TEST_KEYS_FILE}
         )
 

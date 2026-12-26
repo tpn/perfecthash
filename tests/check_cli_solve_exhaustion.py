@@ -15,12 +15,15 @@ PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED = 0x60040082
 create, bulk, hologram = sys.argv[1:]
 
 
-def exhaust(source, attempts, *flags, hash_name="MultiplyShiftRX", exe=create):
+def exhaust(source, attempts, *flags, hash_name="MultiplyShiftRX", exe=create,
+            fast_range=True):
     with tempfile.TemporaryDirectory() as output:
         args = [exe, source, output, "Chm01", hash_name, "And", "1",
-                "--NoFileIo", "--DisableCsvOutputFile", "--UseFastRange",
+                "--NoFileIo", "--DisableCsvOutputFile",
                 "--Rng=Philox43210", "--RngSeed=0",
                 f"--MaxSolveAttempts={attempts}", *flags]
+        if fast_range:
+            args.append("--UseFastRange")
         result = subprocess.run(args, capture_output=True, timeout=30)
 
     expected = PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED
@@ -32,33 +35,43 @@ def exhaust(source, attempts, *flags, hash_name="MultiplyShiftRX", exe=create):
     return result.stderr
 
 
-hint = exhaust(hologram, 8)
+size = "--TableElements=65152"
+hint = exhaust(hologram, 8, size)
 for fragment in (b"Clustered keys [0x98000101, 0x980B49EC]",
                  b"equal-sum 4-cycles", b"mod 2^32", b"XorShiftMultiplyRX",
-                 b"--TableElements"):
+                 b"--TableElements", b"--MaxSolveAttempts", b"4.25x"):
     if fragment not in hint:
         raise AssertionError(f"Missing {fragment!r} in {hint!r}")
 
 for flag in ("--Silent", "--Quiet"):
-    if exhaust(hologram, 8, flag):
+    if exhaust(hologram, 8, size, flag):
         raise AssertionError(f"Unexpected diagnostic with {flag}")
+
+classic = exhaust(hologram, 1, "--Seeds=1,1,16", fast_range=False)
+if b"--TableElements" not in classic or b"4.25x" in classic:
+    raise AssertionError(f"Unexpected power-of-two guidance: {classic!r}")
 
 with tempfile.TemporaryDirectory() as tmp:
     keys = Path(tmp) / "Test.keys"
     # Pin both multipliers to one. Uniform keys that land in the same
     # FastRange bucket now produce identical edges on the first attempt.
-    sample = sorted(random.Random(88).sample(range(1, 1 << 32), 1024))
-    keys.write_bytes(struct.pack("<1024I", *sample))
-    if exhaust(keys, 1, "--Seeds=1,1"):
-        raise AssertionError("Unexpected hint for uniform keys")
+    # The larger sample exceeds eight pairs per difference by size alone.
+    for count in (1024, 262145):
+        sample = sorted(random.Random(88).sample(range(1, 1 << 32), count))
+        keys.write_bytes(struct.pack(f"<{count}I", *sample))
+        if exhaust(keys, 1, "--Seeds=1,1"):
+            raise AssertionError(f"Unexpected hint for {count} uniform keys")
 
     # Only the gap test can fire with this outlier. Downsizing packs
     # the high word into the 32-bit solver key.
     words = [*range(1, 512), 0xffffffff]
     keys.write_bytes(struct.pack("<512Q", *(word << 32 for word in words)))
     wide = ("--KeySizeInBytes=8", "--Seeds=1,1")
-    if b"[0x00000001, 0xFFFFFFFF]" not in exhaust(keys, 1, *wide):
+    downsized = exhaust(keys, 1, *wide)
+    if b"downsized keys [0x00000001, 0xFFFFFFFF]" not in downsized:
         raise AssertionError("Missing hint for downsized keys")
+    if exhaust(keys, 1, *wide, "--DisableImplicitKeyDownsizing"):
+        raise AssertionError("Unexpected hint for native 64-bit keys")
     if b"equal-sum" in exhaust(tmp, 1, *wide, exe=bulk):
         raise AssertionError("Unexpected hint during bulk creation")
 
