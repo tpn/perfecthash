@@ -16,6 +16,7 @@ Abstract:
 --*/
 
 #include "stdafx.h"
+#include <stdio.h>
 
 #define UNBOUNDED_GRAPH_SOLVING_ATTEMPTS (~0U)
 #define BOUNDED_GRAPH_SOLVING_ATTEMPTS_THRESHOLD 4096
@@ -526,6 +527,86 @@ PhProjectionForcesCycle(
         }
     }
     return TRUE;
+}
+
+//
+// Repeated differences imply equal pair sums. With tight tables these
+// can produce 4-cycles across many seeds. Estimate the risk only after
+// exhaustion, without recording any per-attempt graph statistics.
+//
+
+static
+DECLSPEC_NOINLINE
+VOID
+PhPrintClusteredKeysHint(
+    _In_ PPERFECT_HASH_TABLE Table
+    )
+{
+    PPERFECT_HASH_KEYS Keys = Table->Keys;
+    const ULONG *Words = (const ULONG *)Keys->KeyArrayBaseAddress;
+    ULONGLONG Count = Keys->NumberOfKeys.QuadPart;
+    ULONGLONG Span;
+    ULONG MinKey;
+    ULONG MaxKey;
+    ULONG Index;
+    ULONG SmallGaps = 0;
+
+    if (Table->TableCreateFlags.Silent || Table->TableCreateFlags.Quiet ||
+        IsContextBulkCreate(Table->Context) ||
+        !Words || Keys->KeySizeInBytes != sizeof(ULONG) || Count < 512) {
+        return;
+    }
+
+    switch (Table->HashFunctionId) {
+        case PerfectHashHashMultiplyShiftRFunctionId:
+        case PerfectHashHashMultiplyShiftRXFunctionId:
+        case PerfectHashHashMulshrolate2RXFunctionId:
+        case PerfectHashHashMulshrolate4RXFunctionId:
+            break;
+
+        default:
+            return;
+    }
+
+    //
+    // Use the solver words after any downsizing. Callers can preserve
+    // input order, so neither endpoint is necessarily an extremum.
+    //
+
+    MinKey = MaxKey = Words[0];
+    for (Index = 1; Index < Count; Index++) {
+        ULONG Key = Words[Index];
+        ULONG Previous = Words[Index - 1];
+        ULONG Gap = Key >= Previous ? Key - Previous : Previous - Key;
+
+        MinKey = min(MinKey, Key);
+        MaxKey = max(MaxKey, Key);
+        if (Gap <= 64) {
+            SmallGaps++;
+        }
+    }
+
+    //
+    // Look for at least eight pairs per possible difference or small
+    // gaps between at least half the consecutive keys. PH_MAXIMUM_CHM_KEYS
+    // bounds the pair count well within 64 bits.
+    //
+
+    Span = (ULONGLONG)MaxKey - MinKey;
+    if (Count * (Count - 1) / 2 < 8 * max(Span, 1ULL) &&
+        2ULL * SmallGaps < Count - 1) {
+        return;
+    }
+
+    fprintf(stderr,
+            "Clustered keys [0x%08X, 0x%08X] can form equal-sum 4-cycles "
+            "(mod 2^32) with multiply/rotate hashes in tight tables.\n"
+            "Try XorShiftMultiplyRX or MultiplyXorShiftMultiplyRX at this "
+            "size (1-4 attempts on HologramWorld at 2.1x).\n"
+            "Or increase --TableElements (e.g. at least 4.25x the key "
+            "count for FastRange).\n",
+            (unsigned)MinKey,
+            (unsigned)MaxKey);
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
@@ -1139,6 +1220,9 @@ Return Value:
     RELEASE(Table->OutputPath);
 
     if (Result != S_OK) {
+        if (Result == PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED) {
+            PhPrintClusteredKeysHint(Table);
+        }
         goto Error;
     }
 
