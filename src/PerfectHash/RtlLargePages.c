@@ -28,6 +28,7 @@ RtlLargePageAllocationSize(
     _In_ SIZE_T Size
     )
 {
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
     SIZE_T Minimum = GetLargePageMinimum();
 
     if (!Minimum || Size > SIZE_MAX - (Minimum - 1)) {
@@ -35,6 +36,10 @@ RtlLargePageAllocationSize(
     }
 
     return ALIGN_UP(max(Size, Minimum), Minimum);
+#else
+    UNREFERENCED_PARAMETER(Size);
+    return 0;
+#endif
 }
 
 RTL_TRY_LARGE_PAGE_VIRTUAL_ALLOC RtlTryLargePageVirtualAlloc;

@@ -231,15 +231,16 @@ PhAllocateChm01TableData(
 
     *LargePages = (Table->TableCreateFlags.TryLargePagesForTableData != 0);
 #if defined(PH_LINUX) || defined(PH_WINDOWS)
-    if (Minimum && Size >= Minimum && Base &&
-        Base->SizeOfStruct == sizeof(PH_ONLINE_JIT_CREATE_PARAMETERS)) {
+    if (Base && Base->SizeOfStruct == sizeof(PH_ONLINE_JIT_CREATE_PARAMETERS)) {
         PPH_ONLINE_JIT_CREATE_PARAMETERS Create =
             (PPH_ONLINE_JIT_CREATE_PARAMETERS)Base;
 
         if (Base->Params == Create->Params) {
             Disable = !!(Create->Flags &
                          PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES);
-            *LargePages = !Disable;
+            if (Minimum && Size >= Minimum) {
+                *LargePages = !Disable;
+            }
         }
     }
 #endif

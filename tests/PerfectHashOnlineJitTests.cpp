@@ -6,6 +6,8 @@
 #include <PerfectHash/PerfectHashOnlineJitPrivate.h>
 #ifdef PH_LINUX
 #include <PerfectHash/PilotMphf.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
 #endif
 
 #include <algorithm>
@@ -2292,6 +2294,41 @@ TEST(PerfectHashOnlineJitTests, Downsized64Bmi2BatchChunkBoundariesParity) {
 
 namespace {
 
+#if defined(PH_LINUX) && defined(PR_GET_THP_DISABLE)
+TEST(LinuxPageTests, DisabledThpDoesNotSatisfyLargePageProbe)
+{
+    constexpr size_t Size = 2u << 20;
+    void *Huge = mmap(nullptr, Size, PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_HUGE_2MB,
+                      -1, 0);
+
+    if (Huge != MAP_FAILED) {
+        ASSERT_EQ(munmap(Huge, Size), 0);
+        GTEST_SKIP() << "Explicit large pages are available";
+    }
+    if (prctl(PR_GET_THP_DISABLE, 0UL, 0UL, 0UL, 0UL) < 0) {
+        GTEST_SKIP() << "Process THP policy is unavailable";
+    }
+
+    //
+    // Change policy in a child so other tests keep the original state.
+    //
+
+    ASSERT_EXIT(
+        {
+            void *Probe;
+
+            if (prctl(PR_SET_THP_DISABLE, 1UL, 0UL, 0UL, 0UL) < 0) {
+                _exit(1);
+            }
+            Probe = VirtualAlloc(nullptr, Size, MEM_COMMIT | MEM_LARGE_PAGES,
+                                 PAGE_READWRITE);
+            _exit(Probe ? 2 : 0);
+        },
+        ::testing::ExitedWithCode(0), "");
+}
+#endif
+
 class OnlinePageTests : public ::testing::Test {
 protected:
     static constexpr auto Hash = PhOnlineJitHashXorShiftMultiplyRX;
@@ -2301,27 +2338,30 @@ protected:
     static constexpr uint32_t PageBytes = 2u << 20;
     PH_ONLINE_JIT_CONTEXT *Context = nullptr;
     PH_ONLINE_JIT_TABLE *Table = nullptr;
-    bool CanMapLarge = false;
 
-    void SetUp() override
-    {
 #ifdef PH_LINUX
+    static bool CanMapLarge(size_t Size)
+    {
         //
-        // Probe the allocator independently of online creation. An
-        // unrounded request must still yield an aligned mapping and
-        // release its entire extent, including the final partial page.
+        // Probe the actual payload size. A smaller request can succeed
+        // with a limited pool even when the table needs ordinary pages.
         //
 
-        void *Probe = VirtualAlloc(nullptr, PageBytes + 1,
+        void *Probe = VirtualAlloc(nullptr, Size,
                                    MEM_COMMIT | MEM_LARGE_PAGES,
                                    PAGE_READWRITE);
 
-        CanMapLarge = (Probe != nullptr);
-        if (Probe) {
-            EXPECT_EQ(reinterpret_cast<uintptr_t>(Probe) % PageBytes, 0u);
-            ASSERT_TRUE(VirtualFree(Probe, 0, MEM_RELEASE));
+        if (!Probe) {
+            return false;
         }
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(Probe) % PageBytes, 0u);
+        EXPECT_TRUE(VirtualFree(Probe, 0, MEM_RELEASE));
+        return true;
+    }
 #endif
+
+    void SetUp() override
+    {
         ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
         ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 1), S_OK);
         ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(
@@ -2390,10 +2430,14 @@ TEST_F(OnlinePageTests, SmallCompactPilotPagePolicy)
         ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys, 4,
                                              Pilot | Policy, &Table), S_OK);
 #ifdef PH_LINUX
-        if (Policy != Large) {
+        if (!Policy) {
             EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
-        } else if (CanMapLarge) {
+        } else if (Policy == Large && CanMapLarge(PageBytes)) {
             EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataVirtual);
+#ifdef MADV_NOHUGEPAGE
+        } else if (Policy == Disable) {
+            EXPECT_NE(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+#endif
         }
 #endif
         PhOnlineJitReleaseTable(Table);
@@ -2446,12 +2490,20 @@ TEST_F(OnlinePageTests, PreserveDefaultFastRangeGeometry)
             std::memcpy(&Vtbl, Table->Table, sizeof(Vtbl));
             ASSERT_EQ(Vtbl->GetFlags(Table->Table, sizeof(State), &State),
                       S_OK);
+            GetSystemInfo(&System);
             if (Policy == Disable) {
                 EXPECT_FALSE(State.TableDataUsesLargePages);
-            } else if (CanMapLarge) {
-                EXPECT_TRUE(State.TableDataUsesLargePages);
             }
-            GetSystemInfo(&System);
+#ifdef PH_LINUX
+            if (Policy != Disable &&
+                CanMapLarge(Info.NumberOfTableElements *
+                            Info.AssignedElementSizeInBytes)) {
+                EXPECT_TRUE(State.TableDataUsesLargePages);
+                if (Policy == Large && System.dwPageSize == 4096) {
+                    EXPECT_GT(Info.HashMask, (8u << 20) / sizeof(uint32_t));
+                }
+            }
+#endif
             if (System.dwPageSize == 4096 && Policy != Large) {
                 EXPECT_EQ(Info.HashMask, (8u << 20) / sizeof(uint32_t));
             }
@@ -2517,7 +2569,7 @@ TEST_F(OnlinePageTests, CompactPilotImportAtLargePageThreshold)
                                            Data.size(), &Table), S_OK);
 #ifdef PH_LINUX
     ASSERT_NE(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
-    if (CanMapLarge) {
+    if (CanMapLarge(Data.size())) {
         EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataVirtual);
     }
     if (Table->PilotTable->DataAllocation == PhPilotDataVirtual) {

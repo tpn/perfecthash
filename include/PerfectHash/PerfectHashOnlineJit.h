@@ -123,8 +123,8 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW (1u << 11)
 
 //
-// By default, CHM01 and CompactPilot try large pages for the final
-// lookup buffer once its payload reaches the system large page size.
+// On Linux and Windows, CHM01 and CompactPilot try large pages for
+// the final lookup buffer once it reaches the system large page size.
 // This leaves CHM bank sizing unchanged. LARGE_PAGES also requests
 // large pages for smaller buffers and lets FastRange size its banks
 // for large pages. Allocation is best effort, including transparent

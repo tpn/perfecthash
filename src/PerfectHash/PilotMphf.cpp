@@ -563,8 +563,17 @@ PhPilotAllocateTableData(
     const SIZE_T PageBytes = GetLargePageMinimum();
     const uint64_t RemapBytes = (uint64_t)Count * sizeof(uint32_t);
 
-    if (PageBytes && (PagePolicy == PhPilotPagesLarge ||
-                      Buckets + RemapBytes >= PageBytes)) {
+    //
+    // Even a small opt-out needs a private mapping for MADV_NOHUGEPAGE.
+    //
+
+#ifdef MADV_NOHUGEPAGE
+    const bool Explicit = PagePolicy != PhPilotPagesAuto;
+#else
+    const bool Explicit = PagePolicy == PhPilotPagesLarge;
+#endif
+
+    if (PageBytes && (Explicit || Buckets + RemapBytes >= PageBytes)) {
         const size_t Mask = sizeof(uint32_t) - 1;
         const size_t Offset = (Buckets + Mask) & ~Mask;
         size_t Bytes;
@@ -592,7 +601,6 @@ PhPilotAllocateTableData(
             if (!Pilots) {
                 return E_OUTOFMEMORY;
             }
-            memset(Pilots, 0, Bytes);
             Table->DataAllocation = PhPilotDataAligned;
         }
         Remap = (uint32_t *)(Pilots + Offset);
