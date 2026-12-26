@@ -231,7 +231,7 @@ PhResolveOnlineJitCreateFlags(
 typedef struct _PH_ONLINE_JIT_CREATE_PARAMETERS {
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Base;
     ULONG Flags;
-    ULONG Reserved;
+    BOOL MatchSearchPages;
     const uint64_t *Keys64;
     PKEYS_SUBSET Projection;
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
@@ -327,7 +327,7 @@ PhAllocateChm01TableData(
         if (Base->Params == Create->Params) {
             Disable = !!(Create->Flags &
                          PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES);
-            if (Minimum && Size >= Minimum) {
+            if (!Create->MatchSearchPages && Minimum && Size >= Minimum) {
                 *LargePages = !Disable;
             }
         }
@@ -394,18 +394,16 @@ PhPopulateOnlineJitCreateParameters(
             !!(Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE);
 
         //
-        // The ordinary-page model and tuning buffer must also describe
-        // the retained mapping. Don't switch to large pages after graph
-        // selection for these searches. An explicit request still applies
-        // to all three stages, including FastRange bank sizing.
+        // Keep the solver's page request for the retained buffer.
+        // Only an explicit DISABLE_LARGE_PAGES asks Linux to opt out
+        // of transparent huge pages on this mapping.
         //
 
-        if (!CudaSolve && !TableFlags->TryLargePagesForTableData &&
-            (TableFlags->TuneBestGraph ||
-             Best->Type == BestCoverageTypeLowestWindowedEndpointPagesId ||
-             Best->Type == BestCoverageTypeLowestSimulatedDtlbMissesId)) {
-            Create->Flags |= PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES;
-        }
+        Create->MatchSearchPages = (
+            TableFlags->TuneBestGraph ||
+            Best->Type == BestCoverageTypeLowestWindowedEndpointPagesId ||
+            Best->Type == BestCoverageTypeLowestSimulatedDtlbMissesId
+        );
 
         Params[ParamCount].Id = TableCreateParameterBestCoverageTypeId;
         Params[ParamCount++].AsBestCoverageType = Best->Type;
@@ -673,6 +671,7 @@ PhValidateOnlineJitCreateFlags(
 {
     HRESULT Result;
     uint32_t OrderFlags;
+    PPH_ONLINE_JIT_BEST_GRAPH Best = PhOnlineJitBestGraph(Context);
 
     Result = PhMapOnlineJitHashFunction(HashFunction, HashFunctionId);
     if (FAILED(Result)) {
@@ -700,7 +699,7 @@ PhValidateOnlineJitCreateFlags(
     }
 
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
-        (PhOnlineJitBanks(Context) || PhOnlineJitBestGraph(Context) ||
+        (PhOnlineJitBanks(Context) || Best ||
          (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
                     PH_ONLINE_JIT_PAGE_FLAGS |
                     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
@@ -708,19 +707,23 @@ PhValidateOnlineJitCreateFlags(
         return E_INVALIDARG;
     }
 
-    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) &&
-        ((Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES) ||
-         !IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
-         (Context->MaxConcurrency &&
-          Context->CuConcurrency > Context->MaxConcurrency))) {
-        return E_INVALIDARG;
-    }
-
-#ifndef PH_USE_CUDA
     if (Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) {
+        if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES) ||
+            !IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
+            (Context->MaxConcurrency &&
+             Context->CuConcurrency > Context->MaxConcurrency)) {
+            return E_INVALIDARG;
+        }
+
+#ifdef PH_USE_CUDA
+        if (Best &&
+            (Best->Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+#else
         return PH_E_NOT_IMPLEMENTED;
-    }
 #endif
+    }
 
     return S_OK;
 }
@@ -3111,10 +3114,6 @@ PhCreateOnlineJitTable(
 
         MaximumConcurrency = Context->CuConcurrency;
         AlgorithmId = PerfectHashChm02AlgorithmId;
-        if (Best &&
-            (Best->Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH)) {
-            return PH_E_NOT_IMPLEMENTED;
-        }
         TableCreateFlags.SkipMemoryCoverageInFirstGraphWinsMode = !Best;
     }
 #endif

@@ -1024,15 +1024,14 @@ ExtractKeysSubsetFile(
     ULONG Index;
     PULONG Values;
     PBYTE Input = NULL;
+    ULONG Offset = 0;
     HRESULT Result = PH_E_SYSTEM_CALL_FAILED;
 #ifdef PH_WINDOWS
     HANDLE File;
-    DWORD BytesRead;
 #else
     INT File;
     PSTR Name;
     struct stat Status;
-    ULONG Offset = 0;
 #endif
 
     if (!PathLength) {
@@ -1082,14 +1081,16 @@ ExtractKeysSubsetFile(
         goto End;
     }
 
-#ifdef PH_WINDOWS
-    if (!ReadFile(File, Input, Length, &BytesRead, NULL) ||
-        BytesRead != Length) {
-        goto End;
-    }
-#else
     while (Offset < Length) {
         ULONG Chunk = min(Length - Offset, 1u << 20);
+#ifdef PH_WINDOWS
+        DWORD BytesRead;
+
+        if (!ReadFile(File, Input + Offset, Chunk, &BytesRead, NULL) ||
+            !BytesRead) {
+            goto End;
+        }
+#else
         ssize_t BytesRead = read(File, Input + Offset, Chunk);
 
         if (BytesRead < 0 && errno == EINTR) {
@@ -1098,9 +1099,9 @@ ExtractKeysSubsetFile(
         if (BytesRead <= 0) {
             goto End;
         }
+#endif
         Offset += (ULONG)BytesRead;
     }
-#endif
 
     Result = PH_E_INVALID_KEYS_SUBSET;
     if (Binary) {

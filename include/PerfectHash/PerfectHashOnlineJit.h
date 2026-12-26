@@ -294,16 +294,20 @@ typedef enum _PH_ONLINE_JIT_BEST_COVERAGE_TYPE {
 // tuning.
 //
 // CHM01 tuning, LowestWindowedEndpointPages and LowestSimulatedDtlbMisses
-// use ordinary pages for scoring, timing and lookup unless LARGE_PAGES
-// is requested. Large-page allocation remains best effort.
+// use the system page size for scoring and skip the automatic large-page
+// request unless LARGE_PAGES is set. Linux may promote ordinary mappings
+// independently. DISABLE_LARGE_PAGES advises against promotion of the
+// retained table only. Actual backing can differ during finalist timing.
 //
 // Supply strictly increasing probes in the original key width. The context
 // copies them. A nonempty subset requires a matching 32- or 64-bit create.
 // Each 64-bit creation projects probes with that table's downsize bitmap.
-// A 64-bit table that cannot downsize returns PH_E_NOT_IMPLEMENTED.
-// Unordered or duplicate probes, including duplicates after projection,
-// return PH_E_INVALID_KEYS_SUBSET. Other invalid settings return E_INVALIDARG
-// and a failed copy returns E_OUTOFMEMORY.
+// Bits outside that bitmap are discarded, so a nonmember probe may alias
+// an input key. A 64-bit table that cannot downsize returns
+// PH_E_NOT_IMPLEMENTED (0xE0040230). Unordered or duplicate probes,
+// including duplicates after projection, return PH_E_INVALID_KEYS_SUBSET
+// (0xE004034E). Other invalid settings return E_INVALIDARG and a failed
+// copy returns E_OUTOFMEMORY.
 //
 // Endpoint predicates score the subset if present.
 // LowestGpuSectorsThenCacheLines and the two ForKeysSubset predicates

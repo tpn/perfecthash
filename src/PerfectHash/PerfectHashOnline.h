@@ -55,7 +55,7 @@ extern PERFECT_HASH_ONLINE_CREATE_TABLE_FROM_KEYS
     PerfectHashOnlineCreateTableFromKeys;
 extern PERFECT_HASH_ONLINE_COMPILE_TABLE PerfectHashOnlineCompileTable;
 
-#if defined(__ELF__)
+#if defined(__ELF__) || defined(__APPLE__)
 __attribute__((visibility("hidden")))
 #endif
 HRESULT
