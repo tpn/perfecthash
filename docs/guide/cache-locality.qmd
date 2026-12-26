@@ -27,7 +27,7 @@ Whenever legacy `HighestScore` did produce a faster table, the speedup came indi
 
 ## Endpoint-true locality objectives (`Chm01` and `Chm02`)
 
-Endpoint-true predicates (`IDs 63..78`) score candidate graphs directly from the `(v1(x), v2(x))` load addresses using the emitted table element width (including mixed-width FastRange solves where 32-bit solver vertex pairs emit a 16-bit `Assigned16` array). Every predicate is therefore invariant to `Assigned[v] == 0` root choice and $+t/-t$ tree color shifts. Both `Chm01` (CPU) and `Chm02` (CUDA GPU) evaluate all 16 endpoint predicates before running `Assign()`, rejecting `>99.8%` of non-improving acyclic candidates via lock-free atomic shadow thresholds without touching `Assigned[]`.
+Endpoint-true predicates (`IDs 63..78`, plus subset sector+line `LowestGpuSectorsThenCacheLines` `ID 79`) score candidate graphs directly from the `(v1(x), v2(x))` load addresses using the emitted table element width (including mixed-width FastRange solves where 32-bit solver vertex pairs emit a 16-bit `Assigned16` array). Every predicate is therefore invariant to `Assigned[v] == 0` root choice and $+t/-t$ tree color shifts. Both `Chm01` (CPU) and `Chm02` (CUDA GPU) evaluate these endpoint predicates before running `Assign()`, rejecting `>99.8%` of non-improving acyclic candidates via lock-free atomic shadow thresholds without touching `Assigned[]`.
 
 Supply `--KeysSubset=k1,k2,...` to score a profiled probe stream while still constructing and verifying the full table. The CLI accepts distinct keys in ascending order; C API callers may supply repeated or out-of-order probe traces, including non-member keys absent from the build set. (`Chm01` `GraphImpl` 1 and 2 require `--HashAllKeysFirst`.)
 
@@ -44,7 +44,7 @@ Supply `--KeysSubset=k1,k2,...` to score a profiled probe stream while still con
 
 : Endpoint-true cache-locality objectives supported on `Chm01` and `Chm02`. {#tbl-endpoint-objectives}
 
-The opposite-direction counterparts (`HighestNumberOfEndpointUsedCacheLines`, `LowestNumberOfEndpointEmptyCacheLines`, `LowestNumberOfKeysWithVerticesMappingToSameCacheLine`, `HighestWindowedEndpointCacheLines`, `LowestHardwareLocalityScore`, `HighestWindowedEndpointPages`, `LowestEndpointReadConcentration`, `HighestSimulatedDtlbMisses`) are also available for A/B controls and adversarial worst-case testing.
+The equivalent empty-line formulation (`HighestNumberOfEndpointEmptyCacheLines`) and the eight opposite-direction counterparts (`HighestNumberOfEndpointUsedCacheLines`, `LowestNumberOfEndpointEmptyCacheLines`, `LowestNumberOfKeysWithVerticesMappingToSameCacheLine`, `HighestWindowedEndpointCacheLines`, `LowestHardwareLocalityScore`, `HighestWindowedEndpointPages`, `LowestEndpointReadConcentration`, `HighestSimulatedDtlbMisses`) complete the 16-predicate `IDs 63..78` family (`LowestGpuSectorsThenCacheLines` is `ID 79` for `--KeysSubset` sector+line tie-breaking).
 
 ### How sliding-window locality works (`W256`, `P256`, and why `256` keys beats `W8..W128`) {#sec-windowed-locality}
 
