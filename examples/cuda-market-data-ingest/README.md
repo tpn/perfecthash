@@ -68,7 +68,7 @@ kernel launches over the same ring after warmup. Allocation, table build,
 ring upload, result download and CPU verification are outside that interval.
 Each device launch processes the full ring. Socket and verbs runs synchronize
 after at most 64 packets per launch and include host work. Loopback uses
-two local endpoints and ephemeral UDP ports on 127.0.0.1. Verbs loopback
+two IPv4 loopback endpoints and ephemeral UDP ports. Verbs loopback
 uses two queue pairs on an active device. Only the two-host experiment
 traverses a cable.
 
@@ -79,6 +79,9 @@ Transport tests wait for each seven-packet burst to return before sending
 the next. GPU tests skip with code 77 for no device, an insufficient driver
 or missing memory pools. Other CUDA initialization failures are errors.
 The optional verbs tests also skip without a matching active device.
+If discovery fails to find a match after an open or query error, the test
+reports that error. The host test checks paced, slow and unpaced submission
+intervals and, in verbs builds, empty GID and permission error handling.
 
 ## Two hosts
 
@@ -106,7 +109,7 @@ uses the next port. UD data and replies use the queue pairs directly.
 Use a fresh port pair for each run. A dropped control message fails the
 bounded trial. No listener stays running.
 
-Try sender targets of 10000, 100000, 500000, 1000000 and 0 packets/s.
+Try sender targets of 10000, 100000, 500000, 1000000, 2000000 and 0 packets/s.
 Zero runs unthrottled. The sender schedules bursts of 1–64 packets against
 a monotonic clock. The first burst starts immediately. Use many bursts per
 trial, up to 250,000 packets and four seconds of requested pacing.
@@ -139,6 +142,82 @@ the delivered payload rate.
   path. `half_rtt` is a symmetry estimate only. Unequal packet sizes and host
   work can bias it. There are no synchronized one-way NIC timestamps.
   Lost replies reduce the sample count without changing ingress loss.
+
+## Measured bursts
+
+Tables report the median of five runs for each metric. Latency columns show
+p50 / p99 / p99.9 in microseconds for verified echoes only.
+RTT/2 estimates one-way time under a symmetry assumption.
+These short runs used Linux, CUDA 13.5, the full 1.5 million options and
+64-packet bursts. Rates count forward traffic. Mpps means million packets
+per second and Mlookup/s includes misses.
+
+### NVIDIA GeForce RTX 5080 (SM 12.0)
+
+The device column shows the kernel ceiling in Mlookup/s for offsets
+0 / 40 / 42. All other columns measure unthrottled UDP loopback. Every run
+received all 32,768 packets and verified all replies with 64 MiB socket
+buffers. The long tails include host scheduling and queuing.
+
+| Keys | Device Mlookup/s | Offered Mpps | Routed Mpps | UDP Mlookup/s | Payload Gb/s | RTT µs | RTT/2 µs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3,131.5 / 3,131.5 / 2,687.7 | 0.1674 | 0.0928 | 0.093 | 0.0119 | 4,155.7 / 7,109.6 / 317,870.7 | 2,077.8 / 3,554.8 / 158,935.4 |
+| 8 | 21,222.8 / 21,222.8 / 19,692.3 | 0.1572 | 0.0942 | 0.754 | 0.0543 | 6,420.3 / 9,042.5 / 312,727.0 | 3,210.1 / 4,521.3 / 156,363.5 |
+| 30 | 30,967.7 / 30,536.8 / 30,044.0 | 0.1688 | 0.0911 | 2.732 | 0.1806 | 4,856.4 / 7,643.8 / 324,880.2 | 2,428.2 / 3,821.9 / 162,440.1 |
+| 60 | 32,611.5 / 32,370.9 / 32,209.7 | 0.1631 | 0.1044 | 6.266 | 0.4077 | 2,749.4 / 6,219.5 / 278,774.9 | 1,374.7 / 3,109.7 / 139,387.5 |
+
+### Paired NVIDIA GB10 (SM 12.1) nodes connected back-to-back via 200GbE NVIDIA ConnectX-7
+
+One host sent 30 keys per packet (248 bytes) and the other returned 128-byte
+BookId replies. Each 10k run sent 16,384 packets. All other runs sent 65,536.
+Both NICs reported a 200 Gb/s link, IP MTU 9,000 and active RoCE MTU 4,096.
+Physical transmit and receive counters advanced on both ports during each
+trial. The reported Gb/s measure application payload after routing.
+
+Both paths used `pinned-mapped`. UDP used batched sockets with 212,992-byte
+buffers. RoCE UD registered the mapped ring with the NIC because device
+registration or ordering support was unavailable.
+No trial reported `gpudirect-device`.
+
+In five 32.768 ms sender intervals at 2 Mpps, UD routed every packet
+(60 Mlookup/s). With pacing disabled, the sender offered over 6 Mpps
+at the median and the receiver missed about half the sequences. UDP fell
+short of the 1 Mpps target. Its p99.9 RTT at that target varied from 1.35
+to 36.00 ms across runs. Compare offered rates and loss alongside latency.
+
+Targets are packets/s. Max disables pacing. Ingress loss counts missing
+sequences at the application after routing, regardless of where a packet
+was dropped. The range in parentheses spans all five trials.
+
+| Mode | Target | Offered Mpps | Routed Mpps | Mlookup/s | Payload Gb/s | Ingress loss % (min–max) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| UDP | 10k | 0.0100 | 0.0100 | 0.300 | 0.0198 | 0.000 (0.000–0.000) |
+| UD | 10k | 0.0100 | 0.0100 | 0.300 | 0.0198 | 0.000 (0.000–0.000) |
+| UDP | 100k | 0.1000 | 0.1000 | 3.000 | 0.1984 | 0.000 (0.000–0.000) |
+| UD | 100k | 0.1000 | 0.1000 | 3.000 | 0.1984 | 0.000 (0.000–0.000) |
+| UDP | 500k | 0.5000 | 0.4990 | 14.970 | 0.9900 | 0.107 (0.020–2.859) |
+| UD | 500k | 0.5000 | 0.5000 | 15.000 | 0.9920 | 0.000 (0.000–0.000) |
+| UDP | 1M | 0.8083 | 0.6898 | 20.693 | 1.3685 | 4.800 (0.832–8.771) |
+| UD | 1M | 1.0000 | 1.0000 | 30.000 | 1.9840 | 0.000 (0.000–0.000) |
+| UDP | 2M | 0.8626 | 0.5818 | 17.454 | 1.1543 | 9.576 (0.330–34.021) |
+| UD | 2M | 2.0000 | 2.0000 | 60.000 | 3.9680 | 0.000 (0.000–0.000) |
+| UDP | Max | 0.8011 | 0.5611 | 16.833 | 1.1132 | 30.194 (5.191–36.803) |
+| UD | Max | 6.0578 | 2.8590 | 85.770 | 5.6722 | 51.367 (48.438–53.058) |
+
+| Mode | Target | Verified echoes | RTT µs | RTT/2 µs |
+| --- | ---: | ---: | ---: | ---: |
+| UDP | 10k | 16,384 | 1,057.1 / 1,165.3 / 1,241.0 | 528.5 / 582.6 / 620.5 |
+| UD | 10k | 16,384 | 33.6 / 46.4 / 226.3 | 16.8 / 23.2 / 113.1 |
+| UDP | 100k | 65,536 | 701.3 / 1,125.1 / 1,339.5 | 350.6 / 562.5 / 669.8 |
+| UD | 100k | 65,536 | 33.5 / 42.7 / 210.4 | 16.7 / 21.3 / 105.2 |
+| UDP | 500k | 65,135 | 701.1 / 1,395.5 / 1,530.9 | 350.6 / 697.7 / 765.5 |
+| UD | 500k | 65,536 | 32.8 / 42.7 / 217.6 | 16.4 / 21.3 / 108.8 |
+| UDP | 1M | 60,207 | 1,189.8 / 1,714.9 / 1,802.4 | 594.9 / 857.4 / 901.2 |
+| UD | 1M | 65,536 | 32.8 / 42.3 / 213.3 | 16.4 / 21.2 / 106.7 |
+| UDP | 2M | 44,270 | 921.3 / 1,756.4 / 1,880.8 | 460.7 / 878.2 / 940.4 |
+| UD | 2M | 65,536 | 35.5 / 159.3 / 244.5 | 17.7 / 79.6 / 122.2 |
+| UDP | Max | 41,727 | 1,033.4 / 1,573.2 / 1,636.2 | 516.7 / 786.6 / 818.1 |
+| UD | Max | 31,872 | 366.7 / 412.5 / 458.5 | 183.4 / 206.3 / 229.2 |
 
 ## Slot contract
 

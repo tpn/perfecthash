@@ -44,6 +44,26 @@ int completions(ibv_cq* queue, unsigned limit, ibv_wc* wc) {
     return n;
 }
 
+// Keep looking after a failed probe. Only a clean search with no matching
+// address qualifies as a hardware skip.
+struct Discovery {
+    int error = 0;
+    const char* operation = nullptr;
+
+    bool failed(int status, const char* name, int empty = 0) {
+        if (status && status != empty && !error) {
+            error = status;
+            operation = name;
+        }
+        return status != 0;
+    }
+
+    [[noreturn]] void exhausted() const {
+        if (error) check(error, operation);
+        throw Unavailable("No matching active mlx5 RoCE v2 IPv4 GID");
+    }
+};
+
 class Ud final : public Transport {
     // Reverse destruction order stops the QP before retiring registrations
     // and frees storage only after deregistration.
@@ -76,19 +96,29 @@ class Ud final : public Transport {
             }
             check(error ? error : EIO, "ibv_get_device_list");
         }
+        Discovery search;
         for (int i = 0; i < count; ++i) {
             auto* nic = list.get()[i];
             if (!mlx5dv_is_supported(nic)) continue;
-            ctx.reset(ibv_open_device(nic));
+            auto* candidate = ibv_open_device(nic);
+            if (!candidate) {
+                const int error = errno;
+                search.failed(error ? error : EIO, "ibv_open_device");
+                continue;
+            }
+            ctx.reset(candidate);
             ibv_device_attr attr{};
-            if (!ctx || ibv_query_device(ctx.get(), &attr)) continue;
+            if (search.failed(ibv_query_device(ctx.get(), &attr),
+                              "ibv_query_device")) continue;
             for (unsigned p = 1; p <= attr.phys_port_cnt; ++p) {
                 ibv_port_attr port{};
-                if (ibv_query_port(ctx.get(), p, &port) ||
+                if (search.failed(ibv_query_port(ctx.get(), p, &port),
+                                  "ibv_query_port") ||
                     port.state != IBV_PORT_ACTIVE ||
                     port.link_layer != IBV_LINK_LAYER_ETHERNET) continue;
                 for (int g = 0; g < port.gid_tbl_len && g <= UINT8_MAX; ++g) {
-                    if (ibv_query_gid_ex(ctx.get(), p, g, &gid, 0) ||
+                    if (search.failed(ibv_query_gid_ex(ctx.get(), p, g, &gid, 0),
+                                      "ibv_query_gid_ex", ENODATA) ||
                         gid.gid_type != IBV_GID_TYPE_ROCE_V2) continue;
                     in6_addr addr{};
                     std::memcpy(&addr, gid.gid.raw, sizeof(addr));
@@ -99,7 +129,7 @@ class Ud final : public Transport {
                 }
             }
         }
-        throw Unavailable("No matching active mlx5 RoCE v2 IPv4 GID");
+        search.exhausted();
     }
 
     void register_ring(bool gpu_rx) {
@@ -285,6 +315,28 @@ public:
 };
 
 } // namespace
+
+void test_discovery() {
+    Discovery search;
+    if (!search.failed(ENODATA, "ibv_query_gid_ex", ENODATA)) {
+        throw std::runtime_error("Empty GID accepted");
+    }
+    try {
+        search.exhausted();
+    } catch (const Unavailable&) {
+        // A table with only empty GIDs is a valid skip.
+    }
+    search.failed(EACCES, "ibv_open_device");
+    search.failed(EIO, "ibv_query_port");
+    if (search.failed(0, "ibv_query_device")) {
+        throw std::runtime_error("Later device rejected");
+    }
+    try {
+        search.exhausted();
+    } catch (const std::system_error& e) {
+        if (e.code().value() != EACCES) throw;
+    }
+}
 
 std::unique_ptr<Transport> verbs(const std::string& local, bool gpu_rx) {
     return std::make_unique<Ud>(local, gpu_rx);

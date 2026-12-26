@@ -150,6 +150,12 @@ unsigned echo_bytes(unsigned entries) {
     return sizeof(Header) + entries * sizeof(uint32_t);
 }
 
+// The last burst owns its full pacing interval. Count a slower submission
+// in full too, but never charge subsequent echo polling to the sender.
+uint64_t send_interval(uint64_t completion_ns, unsigned packets, unsigned rate) {
+    return rate ? std::max(completion_ns, second * packets / rate) : completion_ns;
+}
+
 // Timestamp each submitted burst and match replies by sequence. The peer
 // returns every BookId, including misses, only after stream completion.
 std::string send_trial(Trial t, Link& link, const Address& control_peer) {
@@ -165,6 +171,7 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
     const auto deadline = start + 6 * second;
     unsigned offered = 0;
     uint64_t elapsed = 0, stop = deadline;
+    bool announced = false;
     while (true) {
         const auto now = now_ns();
         require(now < deadline, "Send trial timeout");
@@ -174,16 +181,14 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
             for (unsigned i = 0; i < count; ++i) sent[t.seq(offered + i)] = now;
             tx.send(packets.data() + offered, count, payload_bytes(t.feed.entries));
             offered += count;
-        }
-        if (offered == t.packets && !elapsed) {
-            // Count the last burst's pacing interval too, polling echoes
-            // while the interval expires. Never shorten a slow send.
-            const auto duration = now_ns() - start;
-            if (!t.rate || duration >= second * offered / t.rate) {
-                elapsed = duration;
-                control_send(*link.control, elapsed);
-                stop = now_ns() + second / 4;
+            if (offered == t.packets) {
+                elapsed = send_interval(now_ns() - start, offered, t.rate);
             }
+        }
+        if (offered == t.packets && !announced && now_ns() - start >= elapsed) {
+            control_send(*link.control, elapsed);
+            announced = true;
+            stop = now_ns() + second / 4;
         }
 
         Descriptor desc[batch_size];
@@ -204,9 +209,9 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
         }
         if (n) {
             tx.release(n);
-            if (elapsed) stop = now_ns() + second / 4;
+            if (announced) stop = now_ns() + second / 4;
         }
-        if (elapsed && (replies.unique == offered || now_ns() >= stop)) break;
+        if (announced && (replies.unique == offered || now_ns() >= stop)) break;
     }
     require(!rtt.empty(), "No verified echoes");
     if (t.test) require(replies.gaps() == 1 && !replies.duplicates, "Echo gap check");
@@ -228,6 +233,12 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
 }
 
 void host_test() {
+    require(send_interval(500, 64, 10000) == 6'400'000, "Final pacing interval");
+    require(send_interval(7'000'000, 64, 10000) == 7'000'000, "Slow submission");
+    require(send_interval(500, 64, 0) == 500, "Unpaced submission");
+#ifdef PH_INGEST_WITH_IBVERBS
+    test_discovery();
+#endif
     Sequence ids(6);
     for (unsigned id : {3, 2, 0, 4, 2}) ids.record(id);
     require(ids.gaps() == 2 && ids.duplicates == 1, "Sequence tracking");

@@ -44,6 +44,7 @@ std::unique_ptr<Transport> udp(const std::string& local, uint16_t port,
                                const std::string& peer_ip, bool gpu_rx);
 
 #ifdef PH_INGEST_WITH_IBVERBS
+void test_discovery();
 // Empty local IP selects an active local RoCE IPv4 GID for loopback.
 std::unique_ptr<Transport> verbs(const std::string& local, bool gpu_rx);
 #endif
