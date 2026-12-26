@@ -554,6 +554,9 @@ PhPrintClusteredKeysHint(
     ULONG GapLimit;
     ULONG SmallGaps = 0;
     PCSZ SizingHint;
+#ifndef PH_WINDOWS
+    struct sigaction Action;
+#endif
 
     //
     // Only the single-table command reports this hint. BulkCreate owns
@@ -561,6 +564,7 @@ PhPrintClusteredKeysHint(
     //
 
     if (!IsContextTableCreate(Table->Context) ||
+        !Table->Context->CommandLineW || !Table->Context->CommandLineW[0] ||
         Table->TableCreateFlags.Silent || Table->TableCreateFlags.Quiet ||
         !Words || Keys->KeySizeInBytes != sizeof(ULONG) || Count < 512) {
         return;
@@ -576,6 +580,18 @@ PhPrintClusteredKeysHint(
         default:
             return;
     }
+
+#ifndef PH_WINDOWS
+    //
+    // The CLI ignores SIGPIPE. An embedding caller of TableCreateArgv
+    // may not. Never risk terminating it on a closed diagnostic pipe.
+    //
+
+    if (sigaction(SIGPIPE, NULL, &Action) != 0 ||
+        Action.sa_handler != SIG_IGN) {
+        return;
+    }
+#endif
 
     //
     // Use the solver words after any downsizing. Callers can preserve
