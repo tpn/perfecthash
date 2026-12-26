@@ -125,7 +125,8 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 //
 // On Linux and Windows, CHM01 and CompactPilot try large pages for
 // the final lookup buffer once it reaches the system large page size.
-// This leaves CHM bank sizing unchanged. LARGE_PAGES also requests
+// This leaves CHM bank sizing unchanged. CHM01 tuning and page-based
+// searches follow the best-graph policy below. LARGE_PAGES also requests
 // large pages for smaller buffers and lets FastRange size its banks
 // for large pages. Allocation is best effort, including transparent
 // huge pages on Linux. There a successful probe can lift the bank
@@ -198,7 +199,7 @@ PhOnlineJitSetMaxConcurrency(
 
 //
 // Configure a positive CPU CHM attempt limit (default 4096).
-// On exhaustion CPU and CUDA searches return a null table and
+// On exhaustion CPU and CUDA first-winner searches return a null table and
 // PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED (0xE0040082).
 //
 
@@ -257,19 +258,19 @@ PhOnlineJitSetFastRangeOptions(
 
 typedef enum _PH_ONLINE_JIT_BEST_COVERAGE_TYPE {
     PhOnlineJitBestCoverageNone = 0,
-    PhOnlineJitBestCoverageHighestScore,
-    PhOnlineJitBestCoverageHighestRank,
-    PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
-    PhOnlineJitBestCoverageHighestEndpointReadConcentration,
-    PhOnlineJitBestCoverageLowestWindowedEndpointCacheLines,
-    PhOnlineJitBestCoverageHighestHardwareLocalityScore,
-    PhOnlineJitBestCoverageLowestWindowedEndpointPages,
-    PhOnlineJitBestCoverageLowestSimulatedDtlbMisses,
-    PhOnlineJitBestCoverageHighestSameCacheLineKeys,
-    PhOnlineJitBestCoverageHighestGpuSectorScore,
-    PhOnlineJitBestCoverageLowestGpuSectorsThenCacheLines,
-    PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset,
-    PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset
+    PhOnlineJitBestCoverageHighestScore = 1,
+    PhOnlineJitBestCoverageHighestRank = 2,
+    PhOnlineJitBestCoverageLowestEndpointUsedCacheLines = 3,
+    PhOnlineJitBestCoverageHighestEndpointReadConcentration = 4,
+    PhOnlineJitBestCoverageLowestWindowedEndpointCacheLines = 5,
+    PhOnlineJitBestCoverageHighestHardwareLocalityScore = 6,
+    PhOnlineJitBestCoverageLowestWindowedEndpointPages = 7,
+    PhOnlineJitBestCoverageLowestSimulatedDtlbMisses = 8,
+    PhOnlineJitBestCoverageHighestSameCacheLineKeys = 9,
+    PhOnlineJitBestCoverageHighestGpuSectorScore = 10,
+    PhOnlineJitBestCoverageLowestGpuSectorsThenCacheLines = 11,
+    PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset = 12,
+    PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset = 13
 } PH_ONLINE_JIT_BEST_COVERAGE_TYPE;
 
 #define PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS  (1u << 0)
@@ -281,18 +282,30 @@ typedef enum _PH_ONLINE_JIT_BEST_COVERAGE_TYPE {
 // Configure FindBestGraph for subsequent CHM creations, even for small
 // tables. AttemptBudget must be positive and replaces the first-winner
 // limit. It caps total attempts and new best graphs. FIXED_ATTEMPTS
-// requests a fixed number of draws. COMPACT_PILOT returns E_INVALIDARG
-// while best-graph options are active.
+// requests a fixed number of draws. Exhaustion without a solution returns
+// 0xE0040081 and a null table. COMPACT_PILOT returns E_INVALIDARG while
+// best-graph options are active.
 //
-// TUNE_BEST_GRAPH times three finalists on the CPU (five with SHORTLIST_5).
-// TUNE_WITH_SCORE implies tuning and requires LowestWindowedEndpointCacheLines
-// with three slots. CUDA_SOLVE supports search but returns PH_E_NOT_IMPLEMENTED
-// for tuning.
+// TUNE_BEST_GRAPH uses three shortlist slots (five with SHORTLIST_5).
+// The primary winner participates separately if distinct. CPU timing
+// runs only when more than one distinct finalist remains. TUNE_WITH_SCORE
+// implies tuning and requires LowestWindowedEndpointCacheLines with three
+// slots. CUDA_SOLVE supports search but returns PH_E_NOT_IMPLEMENTED for
+// tuning.
 //
-// Supply a strictly increasing subset of the input keys in their original
-// width. The context copies it. Each 64-bit creation projects it with that
-// table's downsize bitmap. A nonempty subset requires a matching 32- or
-// 64-bit creation. Endpoint predicates score the subset if present.
+// CHM01 tuning, LowestWindowedEndpointPages and LowestSimulatedDtlbMisses
+// use ordinary pages for scoring, timing and lookup unless LARGE_PAGES
+// is requested. Large-page allocation remains best effort.
+//
+// Supply strictly increasing probes in the original key width. The context
+// copies them. A nonempty subset requires a matching 32- or 64-bit create.
+// Each 64-bit creation projects probes with that table's downsize bitmap.
+// A 64-bit table that cannot downsize returns PH_E_NOT_IMPLEMENTED.
+// Unordered or duplicate probes, including duplicates after projection,
+// return PH_E_INVALID_KEYS_SUBSET. Other invalid settings return E_INVALIDARG
+// and a failed copy returns E_OUTOFMEMORY.
+//
+// Endpoint predicates score the subset if present.
 // LowestGpuSectorsThenCacheLines and the two ForKeysSubset predicates
 // require a subset. Table construction and key order still use all keys.
 //
@@ -459,7 +472,7 @@ PhFoldKey128(
 // Use CHM on 32-bit projections (bipartite to handle zero), or specify
 // COMPACT_PILOT for a 64-bit projection. CHM also accepts CUDA_SOLVE.
 // Both constructors return PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED if the
-// projection search fails before solving. CHM attempt exhaustion
+// projection search fails before solving. CHM first-winner exhaustion
 // returns PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED. Other
 // unsuccessful searches can return 0xE0040081.
 // CHM assigns ascending (High, Low) ordinals by default and with SORT_KEYS.

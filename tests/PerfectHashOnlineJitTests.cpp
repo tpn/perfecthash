@@ -2544,6 +2544,46 @@ TEST_F(OnlinePageTests, PreserveDefaultFastRangeGeometry)
     }
 }
 
+TEST_F(OnlinePageTests, PageSearchKeepsScoringPolicyAtLargePageThreshold)
+{
+    constexpr auto Type = PhOnlineJitBestCoverageLowestWindowedEndpointPages;
+    constexpr auto Fixed = PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS;
+    constexpr auto Flags = PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16;
+    std::vector<uint32_t> Keys(4096);
+
+    for (uint32_t Index = 0; Index < Keys.size(); Index++) {
+        Keys[Index] = Index * 2654435761u;
+    }
+    ASSERT_EQ(PhOnlineJitSetFastRangeOptions(Context, 64, 64, 0), S_OK);
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(Context, Type, 4, Fixed,
+                                               nullptr, 0), S_OK);
+    for (auto Policy : {0u, Disable, Large}) {
+        PPERFECT_HASH_TABLE_VTBL Vtbl;
+        PERFECT_HASH_TABLE_FLAGS State{};
+        PH_ONLINE_JIT_TABLE_INFO Info{};
+
+        ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(),
+                                             Keys.size(), Flags | Policy,
+                                             &Table), S_OK);
+        ASSERT_EQ(PhOnlineJitGetTableInfo(Table, &Info), S_OK);
+        const auto Size =
+            Info.NumberOfTableElements * Info.AssignedElementSizeInBytes;
+        ASSERT_GE(Size, PageBytes);
+        std::memcpy(&Vtbl, Table->Table, sizeof(Vtbl));
+        ASSERT_EQ(Vtbl->GetFlags(Table->Table, sizeof(State), &State), S_OK);
+        if (Policy != Large) {
+            EXPECT_FALSE(State.TableDataUsesLargePages);
+        }
+#ifdef PH_LINUX
+        if (Policy == Large && CanMapLarge(Size)) {
+            EXPECT_TRUE(State.TableDataUsesLargePages);
+        }
+#endif
+        PhOnlineJitReleaseTable(Table);
+        Table = nullptr;
+    }
+}
+
 TEST_F(OnlinePageTests, CompactPilotImportAtLargePageThreshold)
 {
     PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor{};
@@ -2770,7 +2810,12 @@ TEST_F(OnlineBestGraphTests, ValidateAndReuseOptions)
                                                nullptr, 0);
     };
 
-    ASSERT_EQ(Set(Endpoint, Attempts, Fixed), S_OK);
+    std::vector<uint32_t> Probes(Keys.begin(), Keys.begin() + 16);
+    std::sort(Probes.begin(), Probes.end());
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, Endpoint, Attempts, Fixed, Probes.data(),
+                  Probes.size()), S_OK);
+    std::fill(Probes.begin(), Probes.end(), 0);
     EXPECT_EQ(PhOnlineJitClearBestGraphOptions(nullptr), E_INVALIDARG);
     EXPECT_EQ(PhOnlineJitSetBestGraphOptions32(nullptr, Endpoint, 1, 0,
                                                nullptr, 0), E_INVALIDARG);
@@ -2781,7 +2826,11 @@ TEST_F(OnlineBestGraphTests, ValidateAndReuseOptions)
     EXPECT_EQ(Set(Endpoint, 1, Score), E_INVALIDARG);
     EXPECT_EQ(Set(PhOnlineJitBestCoverageLowestWindowedEndpointCacheLines,
                   1, Score | Five), E_INVALIDARG);
-    EXPECT_EQ(Set(Required, 1, 0), E_INVALIDARG);
+    for (auto Type : {Required,
+                      PhOnlineJitBestCoverageLowestGpuSectorsThenCacheLines,
+                      PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset}) {
+        EXPECT_EQ(Set(Type, 1, 0), E_INVALIDARG);
+    }
     EXPECT_EQ(Set(None, 0, Tune), E_INVALIDARG);
     EXPECT_EQ(PhOnlineJitSetBestGraphOptions32(
                   Context, Endpoint, 1, Fixed, nullptr, 1), E_INVALIDARG);
@@ -2799,12 +2848,29 @@ TEST_F(OnlineBestGraphTests, ValidateAndReuseOptions)
               E_INVALIDARG);
     EXPECT_EQ(Table, nullptr);
 
-    // Invalid requests must leave the previous search intact.
+    // Invalid requests must leave the copied probes and budget intact.
+    PH_ONLINE_JIT_TABLE_INFO Selected[2]{};
     for (int Pass = 0; Pass < 2; Pass++) {
         auto Search = Create32();
 
         ASSERT_NE(Search, nullptr);
         CheckSearch(Search.get());
+        ASSERT_EQ(PhOnlineJitGetTableInfo(Search.get(), &Selected[Pass]), S_OK);
+    }
+    EXPECT_EQ(Selected[0].Seed1, Selected[1].Seed1);
+    EXPECT_EQ(Selected[0].Seed2, Selected[1].Seed2);
+    EXPECT_EQ(Selected[0].Seed3, Selected[1].Seed3);
+
+    // Replace the subset with a bounded tune over the entire table.
+    ASSERT_EQ(Set(Endpoint, Attempts, Tune), S_OK);
+    {
+        auto Tuned = Create32();
+        PH_ONLINE_JIT_TABLE_METRICS Search{};
+
+        ASSERT_NE(Tuned, nullptr);
+        ASSERT_EQ(PhOnlineJitGetTableMetrics(Tuned.get(), &Search), S_OK);
+        EXPECT_GT(Search.NumberOfSolutionsFound, 1u);
+        EXPECT_LE(Search.NumberOfAttempts, Attempts);
     }
     ASSERT_EQ(Set(None, 0, 0), S_OK);
     auto First = Create32();
@@ -3264,6 +3330,15 @@ TEST(PerfectHashOnlineJitTests, CpuAttemptLimitAndInvalidFlags) {
   ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, seeds, 3), S_OK);
   EXPECT_EQ(create(0), PH_E_ONLINE_MAXIMUM_SOLVE_ATTEMPTS_REACHED);
   EXPECT_EQ(created, nullptr);
+  for (auto Options : {0u, PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS}) {
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  raw, PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
+                  2, Options, nullptr, 0), S_OK);
+    EXPECT_EQ(create(0),
+              PH_E_ONLINE_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION);
+    EXPECT_EQ(created, nullptr);
+  }
+  ASSERT_EQ(PhOnlineJitClearBestGraphOptions(raw), S_OK);
   ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, nullptr, 0), S_OK);
   ASSERT_EQ(PhOnlineJitSetMaxSolveAttempts(raw, 4096), S_OK);
   ASSERT_EQ(create(PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE), S_OK);

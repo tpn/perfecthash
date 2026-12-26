@@ -55,6 +55,9 @@ extern PERFECT_HASH_ONLINE_CREATE_TABLE_FROM_KEYS
     PerfectHashOnlineCreateTableFromKeys;
 extern PERFECT_HASH_ONLINE_COMPILE_TABLE PerfectHashOnlineCompileTable;
 
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
 HRESULT
 PhProjectOnlineJitKeysSubset(
     _In_ PPERFECT_HASH_KEYS Keys,

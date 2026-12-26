@@ -393,6 +393,20 @@ PhPopulateOnlineJitCreateParameters(
         TableFlags->TuneBestGraphWithScore =
             !!(Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE);
 
+        //
+        // The ordinary-page model and tuning buffer must also describe
+        // the retained mapping. Don't switch to large pages after graph
+        // selection for these searches. An explicit request still applies
+        // to all three stages, including FastRange bank sizing.
+        //
+
+        if (!CudaSolve && !TableFlags->TryLargePagesForTableData &&
+            (TableFlags->TuneBestGraph ||
+             Best->Type == BestCoverageTypeLowestWindowedEndpointPagesId ||
+             Best->Type == BestCoverageTypeLowestSimulatedDtlbMissesId)) {
+            Create->Flags |= PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES;
+        }
+
         Params[ParamCount].Id = TableCreateParameterBestCoverageTypeId;
         Params[ParamCount++].AsBestCoverageType = Best->Type;
         Params[ParamCount].Id =
@@ -2778,6 +2792,9 @@ PhSetOnlineJitBestGraphOptions(
     SIZE_T Bytes;
     ULONGLONG Value;
     ULONGLONG Previous = 0;
+
+    C_ASSERT(ARRAYSIZE(Types) ==
+             PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset + 1);
 
     if (!BestCoverageType && !Flags && !Count) {
         return PhOnlineJitClearBestGraphOptions(Context);
