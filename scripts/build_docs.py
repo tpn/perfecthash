@@ -480,6 +480,7 @@ def check_site(output_dir: Path) -> None:
         "assets/fonts/ComicMonoBoldNerdFontComplete.woff2",
         "assets/fonts/ComicMonoNerdFontComplete.ttf",
         "assets/fonts/ComicMonoBoldNerdFontComplete.ttf",
+        "assets/fonts/ibm-plex-sans-latin-wght-normal.woff2",
         "assets/ph-advisor.js",
         "assets/ph-advisor.css",
         "assets/ph-benchmark.js",
