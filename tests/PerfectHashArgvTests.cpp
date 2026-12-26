@@ -139,13 +139,17 @@ protected:
         reinterpret_cast<void **>(&retryTable_)));
   }
 
-  void OpenProjectedTable() {
+  void CreateRetryDirectory() {
     std::random_device entropy;
     const auto candidate = std::filesystem::temp_directory_path() /
         ("perfecthash-optional-" + std::to_string(entropy()) + "-" +
          std::to_string(entropy()));
     ASSERT_TRUE(std::filesystem::create_directory(candidate));
     retryDirectory_ = candidate;
+  }
+
+  void OpenProjectedTable() {
+    ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
     const auto keysPath = retryDirectory_ / "Projected.8.keys";
     {
       const ULONGLONG keys[] = {0xffffffff00000001ULL, 0xffffffff00000002ULL};
@@ -864,8 +868,13 @@ TEST_F(PerfectHashArgvTests, RejectRetiredFlags) {
 
 TEST_F(PerfectHashArgvTests, StableParameterIds) {
   EXPECT_EQ(TableCreateParameterFixedAttemptsId, 6);
+  EXPECT_EQ(TableCreateParameterMinNumberOfKeysForFindBestGraphId, 11);
+  EXPECT_EQ(TableCreateParameterKeysSubsetId, 12);
+  EXPECT_EQ(TableCreateParameterMainWorkThreadpoolPriorityId, 13);
   EXPECT_EQ(TableCreateParameterFunctionHookCallbackDllPathId, 28);
   EXPECT_EQ(TableCreateParameterBestGraphShortlistCountId, 53);
+  EXPECT_EQ(TableCreateParameterTableElementsId, 55);
+  EXPECT_EQ(TableCreateParameterInvalidId, 56);
   for (int Id : {1, 2, 3, 27}) {
     EXPECT_FALSE(IsValidPerfectHashTableCreateParameterId(
         static_cast<PERFECT_HASH_TABLE_CREATE_PARAMETER_ID>(Id)));
@@ -1049,6 +1058,172 @@ TEST_F(PerfectHashArgvTests, FailedFileCreateRegeneratesSharedFiles) {
   EXPECT_EQ(PH_I_CREATE_TABLE_ROUTINE_FAILED_TO_FIND_SOLUTION, create());
   EXPECT_GT(std::filesystem::file_size(outputPath / "CompiledPerfectHash.props"), 0u);
   EXPECT_GT(std::filesystem::file_size(outputPath / "CompiledPerfectHash.h"), 0u);
+}
+
+TEST_F(PerfectHashArgvTests, FileBackedKeysSubset) {
+  ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+  const auto Binary = retryDirectory_ / "hot keys.KeYs";
+  const auto Text = retryDirectory_ / "hot keys.txt";
+  std::vector<ULONG> Values(2048);
+  {
+    std::ofstream Stream(Binary, std::ios::binary);
+    for (ULONG Index = 0; Index < Values.size(); ++Index) {
+      const ULONG Key = (Index + 1) * 0x100001u;
+      Values[Index] = Key;
+      for (ULONG Shift = 0; Shift < 32; Shift += 8) {
+        Stream.put(static_cast<char>((Key >> Shift) & 255u));
+      }
+    }
+    Stream.close();
+    ASSERT_TRUE(Stream.good());
+  }
+  {
+    std::ofstream Stream(Text, std::ios::binary);
+    Stream << "# decimal and hex\r\n0, 010\t0x10\n0Xff # last line\r\n"
+              "4294967295 # no final newline";
+    Stream.close();
+    ASSERT_TRUE(Stream.good());
+  }
+
+  // Both spellings yield one ordinary, allocator-owned KeysSubset.
+  auto Check = [&](const std::wstring &Option,
+                   const std::vector<ULONG> &Expected) {
+    SCOPED_TRACE(Option);
+    std::wstring Args[] = {L"PerfectHashCreate", L"keys", L"out", L"Chm01",
+                           L"MultiplyShiftR", L"And", L"1", Option};
+    std::vector<PWSTR> Argv;
+    for (auto &Arg : Args) {
+      Argv.push_back(Arg.data());
+    }
+    UNICODE_STRING Keys = {}, Output = {};
+    PERFECT_HASH_ALGORITHM_ID Algorithm = {};
+    PERFECT_HASH_HASH_FUNCTION_ID Hash = {};
+    PERFECT_HASH_MASK_FUNCTION_ID Mask = {};
+    ULONG Concurrency = 0;
+    PERFECT_HASH_CONTEXT_TABLE_CREATE_FLAGS ContextFlags = {};
+    PERFECT_HASH_KEYS_LOAD_FLAGS KeysFlags = {};
+    PERFECT_HASH_TABLE_CREATE_FLAGS CreateFlags = {};
+    PERFECT_HASH_TABLE_COMPILE_FLAGS CompileFlags = {};
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Params = {};
+    Params.SizeOfStruct = sizeof(Params);
+    ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
+        classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_ALLOCATOR),
+        reinterpret_cast<void **>(&Params.Allocator)));
+    const auto Result = context_->Vtbl->ExtractTableCreateArgsFromArgvW(
+        context_, static_cast<ULONG>(Argv.size()), Argv.data(), Argv[0],
+        &Keys, &Output, &Algorithm, &Hash, &Mask, &Concurrency, &ContextFlags,
+        &KeysFlags, &CreateFlags, &CompileFlags, &Params);
+    EXPECT_TRUE(SUCCEEDED(Result));
+    if (SUCCEEDED(Result)) {
+      EXPECT_EQ(1u, Params.NumberOfElements);
+      if (Params.NumberOfElements == 1) {
+        const auto &Param = Params.Params[0];
+        EXPECT_EQ(TableCreateParameterKeysSubsetId, Param.Id);
+        const auto &Subset = Param.AsKeysSubset;
+        EXPECT_EQ(sizeof(ULONG), Subset.ValueSizeInBytes);
+        EXPECT_EQ(Expected.size(), Subset.NumberOfValues);
+        EXPECT_NE(nullptr, Subset.Values);
+        if (Subset.Values && Subset.NumberOfValues == Expected.size()) {
+          const auto End = Subset.Values + Expected.size();
+          EXPECT_EQ(Expected, std::vector<ULONG>(Subset.Values, End));
+        }
+        Params.Allocator->Vtbl->Free(Params.Allocator, Subset.Values);
+      }
+      Params.Allocator->Vtbl->Free(Params.Allocator, Params.Params);
+    }
+    Params.Allocator->Vtbl->Release(Params.Allocator);
+  };
+  for (const auto Prefix : {L"--KeysSubset=@", L"--KeysSubsetFile="}) {
+    Check(Prefix + Binary.wstring(), Values);
+    Check(Prefix + Text.wstring(), {0, 10, 16, 255, 0xffffffffu});
+  }
+
+  const auto Input = retryDirectory_ / "Input.keys";
+  ASSERT_TRUE(std::filesystem::copy_file(Binary, Input));
+  EXPECT_EQ(S_OK, RunTableCreate({
+      "PerfectHashCreate", Input.string(), (retryDirectory_ / "out").string(),
+      "Chm01", "MultiplyShiftR", "And", "1", "--NoFileIo", "--Silent",
+      "--DisableCsvOutputFile", "--TuneBestGraph", "--BestCoverageAttempts=1",
+      "--BestCoverageType=LowestNumberOfEndpointUsedCacheLines",
+      "--KeysSubsetFile=" + Text.string()}));
+}
+
+TEST_F(PerfectHashArgvTests, KeysSubsetRejectsInvalidFilesAndDuplicates) {
+  ASSERT_NO_FATAL_FAILURE(CreateRetryDirectory());
+  const auto Binary = retryDirectory_ / "subset.keys";
+  const auto Text = retryDirectory_ / "subset.csv";
+  const auto Input = retryDirectory_ / "Input.keys";
+  const auto Output = retryDirectory_ / "out";
+  const auto At = "--KeysSubset=@" + Binary.string();
+  const auto File = "--KeysSubsetFile=" + Text.string();
+  auto Run = [&](const std::string &First, const std::string &Second = "") {
+    std::vector<std::string> Args = {
+        "PerfectHashCreate", Input.string(), Output.string(), "Chm01",
+        "MultiplyShiftR", "And", "1", "--NoFileIo", "--Silent",
+        "--DisableCsvOutputFile", "--FindBestGraph",
+        "--BestCoverageType=LowestNumberOfCacheLinesUsedByKeysSubset",
+        "--BestCoverageAttempts=1", First};
+    if (!Second.empty()) {
+      Args.push_back(Second);
+    }
+    return RunTableCreate(Args);
+  };
+  {
+    std::ofstream Stream(Input, std::ios::binary);
+    for (ULONG Key = 1; Key <= 4096; ++Key) {
+      Stream.write(reinterpret_cast<const char *>(&Key), sizeof(Key));
+    }
+    Stream.close();
+    ASSERT_TRUE(Stream.good());
+  }
+  EXPECT_EQ(PH_E_COMMANDLINE_ARG_MISSING_VALUE, Run("--KeysSubsetFile"));
+  EXPECT_EQ(PH_E_INVALID_KEYS_SUBSET, Run("--KeysSubsetFile="));
+  EXPECT_EQ(PH_E_INVALID_KEYS_SUBSET, Run("--KeysSubset=@"));
+  EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED, Run(At));
+  EXPECT_EQ(PH_E_SYSTEM_CALL_FAILED, Run(File));
+  EXPECT_EQ(PH_E_KEYS_SUBSET_NOT_SORTED, Run("--KeysSubset=2,1"));
+  EXPECT_EQ(PH_E_DUPLICATE_VALUE_DETECTED_IN_KEYS_SUBSET,
+            Run("--KeysSubset=1,1"));
+  EXPECT_EQ(PH_E_DUPLICATE_TABLE_CREATE_PARAMETER_DETECTED,
+            Run("--KeysSubset=1,2", File));
+  for (const std::string &Bad : std::vector<std::string>{
+           "", " # no values", "2 1", "10,0xa", "-1", "+1", "0x", "2.0",
+           "0x1z", "1,,2", "4294967296", "0X100000000",
+           std::string("1\0 2", 4)}) {
+    SCOPED_TRACE(Bad);
+    ASSERT_TRUE(std::ofstream(Text, std::ios::binary) << Bad);
+    EXPECT_EQ(PH_E_INVALID_KEYS_SUBSET, Run(File));
+  }
+  for (const std::vector<ULONG> &Bad : std::vector<std::vector<ULONG>>{
+           {}, {5, 4}, {1, 2, 2}}) {
+    {
+      std::ofstream Stream(Binary, std::ios::binary);
+      for (ULONG Value : Bad) {
+        Stream.write(reinterpret_cast<const char *>(&Value), sizeof(Value));
+      }
+      ASSERT_TRUE(Stream.good());
+    }
+    EXPECT_EQ(PH_E_INVALID_KEYS_SUBSET, Run(At));
+  }
+  ASSERT_TRUE(std::ofstream(Binary, std::ios::binary) << "1,2");
+  EXPECT_EQ(PH_E_INVALID_KEYS_SUBSET, Run(At));
+  ASSERT_TRUE(std::ofstream(Text) << "0, 0x10 # a valid subset\n");
+  {
+    std::ofstream Stream(Binary, std::ios::binary);
+    for (ULONG Key = 2; Key <= 4096; Key += 2) {
+      Stream.write(reinterpret_cast<const char *>(&Key), sizeof(Key));
+    }
+    ASSERT_TRUE(Stream.good());
+  }
+  const std::string Inline = "--KeysSubset=1,2";
+  for (const auto &First : {Inline, At, File}) {
+    for (const auto &Second : {Inline, At, File}) {
+      EXPECT_EQ(PH_E_DUPLICATE_TABLE_CREATE_PARAMETER_DETECTED,
+                Run(First, Second)) << First << " then " << Second;
+    }
+  }
+  EXPECT_FALSE(std::filesystem::exists(Output));
+  EXPECT_EQ(S_OK, Run(At));
 }
 
 TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {

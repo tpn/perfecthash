@@ -255,6 +255,80 @@ PhOnlineJitSetFastRangeOptions(
     uint32_t Preset
     );
 
+typedef enum _PH_ONLINE_JIT_BEST_COVERAGE_TYPE {
+    PhOnlineJitBestCoverageNone = 0,
+    PhOnlineJitBestCoverageHighestScore,
+    PhOnlineJitBestCoverageHighestRank,
+    PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
+    PhOnlineJitBestCoverageHighestEndpointReadConcentration,
+    PhOnlineJitBestCoverageLowestWindowedEndpointCacheLines,
+    PhOnlineJitBestCoverageHighestHardwareLocalityScore,
+    PhOnlineJitBestCoverageLowestWindowedEndpointPages,
+    PhOnlineJitBestCoverageLowestSimulatedDtlbMisses,
+    PhOnlineJitBestCoverageHighestSameCacheLineKeys,
+    PhOnlineJitBestCoverageHighestGpuSectorScore,
+    PhOnlineJitBestCoverageLowestGpuSectorsThenCacheLines,
+    PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset,
+    PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset
+} PH_ONLINE_JIT_BEST_COVERAGE_TYPE;
+
+#define PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS  (1u << 0)
+#define PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH (1u << 1)
+#define PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE (1u << 2)
+#define PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5     (1u << 3)
+
+//
+// Configure FindBestGraph for subsequent CHM creations, even for small
+// tables. AttemptBudget must be positive and replaces the first-winner
+// limit. It caps total attempts and new best graphs. FIXED_ATTEMPTS
+// requests a fixed number of draws. COMPACT_PILOT returns E_INVALIDARG
+// while best-graph options are active.
+//
+// TUNE_BEST_GRAPH times three finalists on the CPU (five with SHORTLIST_5).
+// TUNE_WITH_SCORE implies tuning and requires LowestWindowedEndpointCacheLines
+// with three slots. CUDA_SOLVE supports search but returns PH_E_NOT_IMPLEMENTED
+// for tuning.
+//
+// Supply a strictly increasing subset of the input keys in their original
+// width. The context copies it. Each 64-bit creation projects it with that
+// table's downsize bitmap. A nonempty subset requires a matching 32- or
+// 64-bit creation. Endpoint predicates score the subset if present.
+// LowestGpuSectorsThenCacheLines and the two ForKeysSubset predicates
+// require a subset. Table construction and key order still use all keys.
+//
+// Serialize changes with creates on this context. Invalid settings leave
+// prior options intact. None with zero flags and count, or Clear, restores
+// first-graph-wins and releases the copy. Existing tables are unaffected.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetBestGraphOptions32(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t BestCoverageType,
+    uint32_t AttemptBudget,
+    uint32_t BestGraphFlags,
+    const uint32_t *KeysSubset,
+    uint64_t KeysSubsetCount
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetBestGraphOptions64(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t BestCoverageType,
+    uint32_t AttemptBudget,
+    uint32_t BestGraphFlags,
+    const uint64_t *KeysSubset,
+    uint64_t KeysSubsetCount
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitClearBestGraphOptions(
+    PH_ONLINE_JIT_CONTEXT *Context
+    );
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitSetDeterministicRngSeed(
@@ -967,6 +1041,28 @@ PhOnlineCreateRawTableWithConcurrency(
     void *TableCreateParameters,
     uint32_t MaximumConcurrency,
     void **RawPerfectHashTablePointer
+    );
+
+//
+// Borrow the native RawDog or LLVM entry for a compiled 32-bit CHM
+// table. Calls are unchecked, just like PhOnlineJitIndex32 on a member.
+// The entry is immutable until recompilation or PhOnlineJitReleaseTable.
+// Keep the table alive and wait for all readers of a retired entry before
+// recompiling or releasing it. Publishing a new pointer alone cannot
+// retire the old code or its assigned array safely.
+//
+// Returns E_INVALIDARG for null arguments and PH_E_NOT_IMPLEMENTED for
+// other key widths, CompactPilot or an uncompiled table. On failure,
+// a supplied output pointer receives NULL.
+//
+
+typedef uint32_t (*PH_ONLINE_JIT_INDEX32_FN)(uint32_t Key);
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetScalarIndex32Function(
+    const PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_INDEX32_FN *FunctionPointer
     );
 
 PH_ONLINE_JIT_API

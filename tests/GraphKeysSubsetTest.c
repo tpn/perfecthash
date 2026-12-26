@@ -2020,6 +2020,8 @@ End:
     return Status;
 }
 
+C_ASSERT(BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId == 27);
+C_ASSERT(BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId == 55);
 C_ASSERT(BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId == 63);
 C_ASSERT(BestCoverageTypeHighestNumberOfEndpointUsedCacheLinesId == 64);
 C_ASSERT(BestCoverageTypeHighestNumberOfEndpointEmptyCacheLinesId == 65);
@@ -2295,6 +2297,42 @@ TestEndpointLocalityCoverageAndSkew(
             Cov32Avx->EndpointReadConcentration != 18ULL ||
             Cov32Avx->HardwareLocalityScore != 80.0) {
             return 84;
+        }
+    }
+
+    //
+    // With identity key-to-edge mapping the two disjoint subsets {1, 2}
+    // and {0, 3} touch lines {0, 3} and {0, 1, 2}, respectively. Count
+    // zero-valued assignments too, and recover all four lines on clear.
+    //
+
+    {
+        ULONG Together[] = { 1, 2 };
+        ULONG Apart[] = { 0, 3 };
+        KEYS_SUBSET Subset = { Together, ARRAYSIZE(Together), sizeof(ULONG) };
+        PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Predicate;
+
+        Predicate = BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId;
+        Context32.KeysSubset = &Subset;
+        Graph32.EndpointSubsetEdges = Together;
+        if (!GraphScoreEndpointCandidate(&Graph32, Predicate) ||
+            Cov32->NumberOfEndpointUsedCacheLines != 2) {
+            return 107;
+        }
+
+        Subset.Values = Apart;
+        Graph32.EndpointSubsetEdges = Apart;
+        if (!GraphScoreEndpointCandidate(&Graph32, Predicate) ||
+            Cov32->NumberOfEndpointUsedCacheLines != 3) {
+            return 108;
+        }
+
+        Context32.KeysSubset = NULL;
+        Graph32.EndpointSubsetEdges = NULL;
+        if (!GraphScoreEndpointCandidate(&Graph32, Predicate) ||
+            Cov32->NumberOfEndpointUsedCacheLines != 4 ||
+            memcmp(Assigned32, AssignedBefore, sizeof(Assigned32))) {
+            return 109;
         }
     }
 

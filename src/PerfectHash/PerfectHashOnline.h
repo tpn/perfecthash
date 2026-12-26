@@ -56,6 +56,12 @@ extern PERFECT_HASH_ONLINE_CREATE_TABLE_FROM_KEYS
 extern PERFECT_HASH_ONLINE_COMPILE_TABLE PerfectHashOnlineCompileTable;
 
 HRESULT
+PhProjectOnlineJitKeysSubset(
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Base
+    );
+
+HRESULT
 PerfectHashOnlineCreateTableFromKeysWithConcurrency(
     _In_ PPERFECT_HASH_ONLINE Online,
     _In_ PERFECT_HASH_ALGORITHM_ID AlgorithmId,

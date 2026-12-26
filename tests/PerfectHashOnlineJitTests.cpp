@@ -2602,6 +2602,419 @@ TEST_F(OnlinePageTests, CompactPilotImportAtLargePageThreshold)
     CheckBatch(Keys, Expected);
 }
 
+//
+// Recompute both MultiplyShiftRX endpoint addresses from the public table
+// snapshot. Count distinct 64-byte lines, including reads of zero entries.
+//
+
+static size_t EndpointLines(
+    const PH_ONLINE_JIT_TABLE_INFO &Info,
+    const std::vector<uint32_t> &Subset
+    )
+{
+    std::unordered_set<uint32_t> Lines;
+
+    EXPECT_EQ(Info.HashFunctionId, PhOnlineJitHashMultiplyShiftRX);
+    for (auto Key : Subset) {
+        for (auto Seed : {Info.Seed1, Info.Seed2}) {
+            uint32_t Vertex = ((Key * Seed) >> (Info.Seed3 & 31)) &
+                              Info.HashMask;
+
+            Lines.insert(Vertex * Info.AssignedElementSizeInBytes / 64);
+        }
+    }
+    return Lines.size();
+}
+
+using OnlineTable = std::unique_ptr<PH_ONLINE_JIT_TABLE,
+                                    decltype(&PhOnlineJitReleaseTable)>;
+
+class OnlineBestGraphTests : public ::testing::Test {
+protected:
+    static constexpr auto Hash = PhOnlineJitHashMultiplyShiftRX;
+    static constexpr auto Endpoint =
+        PhOnlineJitBestCoverageLowestEndpointUsedCacheLines;
+    static constexpr auto Fixed = PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS;
+    static constexpr auto Tune = PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH;
+    static constexpr auto Score = PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE;
+    static constexpr auto Five = PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5;
+    static constexpr auto Preserve =
+        PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER;
+    static constexpr uint32_t Attempts = 128;
+    PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+    std::vector<uint32_t> Keys;
+
+    void SetUp() override
+    {
+        ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+        ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 1), S_OK);
+        ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(
+                      Context, 0x1a2b3c4d5e6f7890ULL, 1), S_OK);
+
+        // Below the CLI's default 512-key threshold. Keep input order.
+        for (uint32_t Index = 1; Index <= 257; Index++) {
+            Keys.push_back(static_cast<uint32_t>(Mix64(Index)));
+        }
+    }
+
+    void TearDown() override
+    {
+        PhOnlineJitClose(Context);
+    }
+
+    OnlineTable Create32(
+        uint32_t Flags = 0,
+        PH_ONLINE_JIT_HASH_FUNCTION Function = Hash
+        )
+    {
+        PH_ONLINE_JIT_TABLE *Table = nullptr;
+
+        EXPECT_EQ(PhOnlineJitCreateTable32Ex(Context, Function, Keys.data(),
+                                            Keys.size(), Preserve | Flags,
+                                            &Table), S_OK);
+        return OnlineTable(Table, PhOnlineJitReleaseTable);
+    }
+
+    void CheckSearch(PH_ONLINE_JIT_TABLE *Table)
+    {
+        PH_ONLINE_JIT_TABLE_METRICS Metrics{};
+
+        ASSERT_EQ(PhOnlineJitGetTableMetrics(Table, &Metrics), S_OK);
+        EXPECT_EQ(Metrics.NumberOfAttempts, Attempts);
+        EXPECT_GT(Metrics.NumberOfSolutionsFound, 1u);
+    }
+
+    void CheckOrdinals(
+        PH_ONLINE_JIT_TABLE *Table,
+        PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto
+        )
+    {
+#if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
+        PH_ONLINE_JIT_INDEX32_FN Function = nullptr;
+
+        ASSERT_EQ(PhOnlineJitCompileTable(Context, Table, Backend, 1,
+                                          PhOnlineJitMaxIsaAuto), S_OK);
+        ASSERT_EQ(PhOnlineJitGetScalarIndex32Function(Table, &Function), S_OK);
+        ASSERT_NE(Function, nullptr);
+#else
+        (void)Backend;
+#endif
+        for (uint32_t Index = 0; Index < Keys.size(); Index++) {
+            uint32_t Slot = UINT32_MAX;
+
+            ASSERT_EQ(PhOnlineJitIndex32(Table, Keys[Index], &Slot), S_OK);
+            ASSERT_EQ(Slot, Index);
+#if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
+            ASSERT_EQ(Function(Keys[Index]), Slot);
+#endif
+        }
+    }
+};
+
+TEST_F(OnlineBestGraphTests, DisjointPhasesReduceEndpointLinesAndKeepOrdinals)
+{
+    std::vector<uint32_t> Hot[] = {
+        {Keys.begin(), Keys.begin() + 16},
+        {Keys.end() - 16, Keys.end()}
+    };
+    PH_ONLINE_JIT_TABLE_INFO Baseline{}, Selected[2]{};
+    auto First = Create32();
+    std::vector<OnlineTable> Tables;
+
+    ASSERT_NE(First, nullptr);
+    ASSERT_EQ(PhOnlineJitGetTableInfo(First.get(), &Baseline), S_OK);
+    for (size_t Phase = 0; Phase < 2; Phase++) {
+        auto Copy = Hot[Phase];
+
+        std::sort(Copy.begin(), Copy.end());
+        ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                      Context, Endpoint, Attempts, Fixed, Copy.data(),
+                      Copy.size()), S_OK);
+        std::fill(Copy.begin(), Copy.end(), 0u);
+        Tables.push_back(Create32());
+        ASSERT_NE(Tables.back(), nullptr);
+        CheckSearch(Tables.back().get());
+        ASSERT_EQ(PhOnlineJitGetTableInfo(Tables.back().get(),
+                                          &Selected[Phase]), S_OK);
+    }
+    ASSERT_EQ(PhOnlineJitClearBestGraphOptions(Context), S_OK);
+
+    //
+    // Each phase should beat both the initial and the other phase's graph.
+    // Both tables remain callable after clearing the creation options.
+    //
+    for (size_t Phase = 0; Phase < 2; Phase++) {
+        auto Before = EndpointLines(Baseline, Hot[Phase]);
+        auto After = EndpointLines(Selected[Phase], Hot[Phase]);
+
+        SCOPED_TRACE(Phase);
+        RecordProperty(Phase ? "FirstB" : "FirstA", std::to_string(Before));
+        RecordProperty(Phase ? "BestB" : "BestA", std::to_string(After));
+        EXPECT_LT(After, Before);
+        EXPECT_LT(After, EndpointLines(Selected[1 - Phase], Hot[Phase]));
+        CheckOrdinals(Tables[Phase].get());
+    }
+}
+
+TEST_F(OnlineBestGraphTests, ValidateAndReuseOptions)
+{
+    constexpr auto Required =
+        PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset;
+    constexpr auto None = PhOnlineJitBestCoverageNone;
+    constexpr auto Pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    const uint32_t Duplicate[] = {1, 1};
+    const uint64_t Descending[] = {2, 1};
+    PH_ONLINE_JIT_TABLE *Table = nullptr;
+    auto Set = [&](uint32_t Type, uint32_t Budget, uint32_t Flags) {
+        return PhOnlineJitSetBestGraphOptions32(Context, Type, Budget, Flags,
+                                               nullptr, 0);
+    };
+
+    ASSERT_EQ(Set(Endpoint, Attempts, Fixed), S_OK);
+    EXPECT_EQ(PhOnlineJitClearBestGraphOptions(nullptr), E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitSetBestGraphOptions32(nullptr, Endpoint, 1, 0,
+                                               nullptr, 0), E_INVALIDARG);
+    EXPECT_EQ(Set(UINT32_MAX, 1, 0), E_INVALIDARG);
+    EXPECT_EQ(Set(Endpoint, 0, Fixed), E_INVALIDARG);
+    EXPECT_EQ(Set(Endpoint, 1, 1u << 4), E_INVALIDARG);
+    EXPECT_EQ(Set(Endpoint, 1, Five), E_INVALIDARG);
+    EXPECT_EQ(Set(Endpoint, 1, Score), E_INVALIDARG);
+    EXPECT_EQ(Set(PhOnlineJitBestCoverageLowestWindowedEndpointCacheLines,
+                  1, Score | Five), E_INVALIDARG);
+    EXPECT_EQ(Set(Required, 1, 0), E_INVALIDARG);
+    EXPECT_EQ(Set(None, 0, Tune), E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, Endpoint, 1, Fixed, nullptr, 1), E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, Endpoint, 1, Fixed, Duplicate, UINT64_MAX),
+              E_INVALIDARG);
+    EXPECT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, Endpoint, 1, Fixed, Duplicate, 2),
+              PH_E_INVALID_KEYS_SUBSET);
+    EXPECT_EQ(PhOnlineJitSetBestGraphOptions64(
+                  Context, Endpoint, 1, Fixed, Descending, 2),
+              PH_E_INVALID_KEYS_SUBSET);
+    EXPECT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(),
+                                        Keys.size(), Pilot, &Table),
+              E_INVALIDARG);
+    EXPECT_EQ(Table, nullptr);
+
+    // Invalid requests must leave the previous search intact.
+    for (int Pass = 0; Pass < 2; Pass++) {
+        auto Search = Create32();
+
+        ASSERT_NE(Search, nullptr);
+        CheckSearch(Search.get());
+    }
+    ASSERT_EQ(Set(None, 0, 0), S_OK);
+    auto First = Create32();
+    PH_ONLINE_JIT_TABLE_METRICS Metrics{};
+
+    ASSERT_NE(First, nullptr);
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(First.get(), &Metrics), S_OK);
+    EXPECT_EQ(Metrics.NumberOfSolutionsFound, 1u);
+    EXPECT_LT(Metrics.NumberOfAttempts, Attempts);
+}
+
+TEST_F(OnlineBestGraphTests, BoundedSearchAcrossPredicates)
+{
+    std::vector<uint32_t> Probes(Keys.begin(), Keys.begin() + 16);
+
+    std::sort(Probes.begin(), Probes.end());
+    for (auto Type : {PhOnlineJitBestCoverageHighestScore,
+                      PhOnlineJitBestCoverageHighestRank,
+                      PhOnlineJitBestCoverageHighestEndpointReadConcentration,
+                      PhOnlineJitBestCoverageLowestWindowedEndpointPages,
+                      PhOnlineJitBestCoverageLowestSimulatedDtlbMisses,
+                      PhOnlineJitBestCoverageHighestSameCacheLineKeys,
+                      PhOnlineJitBestCoverageHighestGpuSectorScore,
+                      PhOnlineJitBestCoverageLowestGpuSectorsThenCacheLines,
+                      PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset,
+                      PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset}) {
+        PH_ONLINE_JIT_TABLE_METRICS Metrics{};
+
+        SCOPED_TRACE(Type);
+        ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(Context, Type, 16, 0,
+                                                   Probes.data(),
+                                                   Probes.size()), S_OK);
+        auto Table = Create32();
+        ASSERT_NE(Table, nullptr);
+        ASSERT_EQ(PhOnlineJitGetTableMetrics(Table.get(), &Metrics), S_OK);
+        EXPECT_GE(Metrics.NumberOfSolutionsFound, 1u);
+        EXPECT_LE(Metrics.NumberOfAttempts, 16u);
+    }
+}
+
+TEST_F(OnlineBestGraphTests, TuneClassicFastRangeAndL1)
+{
+    constexpr auto Fast = PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE;
+    constexpr auto Hardware =
+        PhOnlineJitBestCoverageHighestHardwareLocalityScore;
+    constexpr auto Window =
+        PhOnlineJitBestCoverageLowestWindowedEndpointCacheLines;
+    std::vector<uint32_t> Probes(Keys.begin(), Keys.begin() + 32);
+
+    std::sort(Probes.begin(), Probes.end());
+    for (auto Preset : {PhOnlineJitFastRangePresetNone,
+                        PhOnlineJitFastRangePresetL1}) {
+        ASSERT_EQ(PhOnlineJitSetFastRangeOptions(Context, 0, 0, Preset), S_OK);
+        for (auto Flags : {0u, Fast}) {
+            if (Preset && Flags) {
+                continue;
+            }
+            for (auto Options : {Fixed, Fixed | Tune | Five, Fixed | Score}) {
+                auto Type = (Options & Score) ? Window :
+                            (Options & Tune) ? Endpoint : Hardware;
+                PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Layout{};
+
+                SCOPED_TRACE(Preset);
+                SCOPED_TRACE(Flags);
+                SCOPED_TRACE(Options);
+                ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                              Context, Type, Attempts, Options, Probes.data(),
+                              Probes.size()), S_OK);
+                auto Table = Create32(Flags);
+                ASSERT_NE(Table, nullptr);
+                CheckSearch(Table.get());
+                Layout.SizeOfStruct = sizeof(Layout);
+                ASSERT_EQ(PhOnlineJitGetCudaTableDescriptor(Table.get(),
+                                                            &Layout), S_OK);
+                EXPECT_EQ((Layout.Flags & Fast) != 0, Preset || Flags);
+#ifdef PH_HAS_RAWDOG_JIT
+                CheckOrdinals(Table.get());
+#endif
+            }
+        }
+    }
+}
+
+TEST_F(OnlineBestGraphTests, DownsizedAddressesUseProjectedSubset)
+{
+    std::vector<uint64_t> Addresses;
+    PH_ONLINE_JIT_TABLE *Raw = nullptr;
+    PH_ONLINE_JIT_TABLE_INFO Wide{}, Narrow{};
+    PH_ONLINE_JIT_INDEX32_FN Function = [](uint32_t Key) { return Key; };
+
+    // The OR bitmap keeps the twelve high bits and bits 4 through 13.
+    Keys.clear();
+    for (uint32_t Index = 0; Index <= 256; Index++) {
+        Addresses.push_back(0x00007ff800001000ULL + Index * 16);
+        Keys.push_back(0x3ffd00u + Index);
+    }
+    // Distinct probes can collide when the input keeps no low address bits.
+    const uint64_t Aliases[] = {Addresses[0], Addresses[0] + 1};
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions64(
+                  Context, Endpoint, Attempts, Fixed, Aliases, 2), S_OK);
+    EXPECT_EQ(PhOnlineJitCreateTable64(Context, Hash, Addresses.data(),
+                                      Addresses.size(), &Raw),
+              PH_E_INVALID_KEYS_SUBSET);
+    EXPECT_EQ(Raw, nullptr);
+
+    std::vector<uint64_t> Probes(Addresses.begin(), Addresses.begin() + 16);
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions64(
+                  Context, Endpoint, Attempts, Fixed, Probes.data(),
+                  Probes.size()), S_OK);
+    std::fill(Probes.begin(), Probes.end(), 0);
+    EXPECT_EQ(PhOnlineJitCreateTable32(Context, Hash, Keys.data(), Keys.size(),
+                                      &Raw), E_INVALIDARG);
+    EXPECT_EQ(Raw, nullptr);
+    ASSERT_EQ(PhOnlineJitCreateTable64(Context, Hash, Addresses.data(),
+                                      Addresses.size(), &Raw), S_OK);
+    OnlineTable Table(Raw, PhOnlineJitReleaseTable);
+    CheckSearch(Table.get());
+    ASSERT_EQ(PhOnlineJitGetTableInfo(Table.get(), &Wide), S_OK);
+    EXPECT_EQ(Wide.DownsizeBitmap, 0x00007ff800003ff0ULL);
+
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, Endpoint, Attempts, Fixed, Keys.data(), 16), S_OK);
+    auto Projected = Create32();
+    ASSERT_NE(Projected, nullptr);
+    ASSERT_EQ(PhOnlineJitGetTableInfo(Projected.get(), &Narrow), S_OK);
+    EXPECT_EQ(Wide.Seed1, Narrow.Seed1);
+    EXPECT_EQ(Wide.Seed2, Narrow.Seed2);
+    EXPECT_EQ(Wide.Seed3, Narrow.Seed3);
+
+#if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
+    ASSERT_EQ(PhOnlineJitCompileTable(Context, Table.get(),
+                                      PhOnlineJitBackendAuto, 1,
+                                      PhOnlineJitMaxIsaAuto), S_OK);
+#endif
+    EXPECT_EQ(PhOnlineJitGetScalarIndex32Function(Table.get(), &Function),
+              PH_E_NOT_IMPLEMENTED);
+    EXPECT_EQ(Function, nullptr);
+    for (uint32_t Index = 0; Index < Addresses.size(); Index++) {
+        uint32_t Slot = UINT32_MAX;
+
+        ASSERT_EQ(PhOnlineJitIndex64(Table.get(), Addresses[Index], &Slot),
+                  S_OK);
+        ASSERT_EQ(Slot, Index);
+    }
+}
+
+TEST_F(OnlineBestGraphTests, ScalarEntriesAcrossHashesAndBackends)
+{
+    for (auto Algorithm : {PhOnlineJitHashMultiplyShiftR, Hash,
+                           PhOnlineJitHashMulshrolate2RX,
+                           PhOnlineJitHashMulshrolate4RX,
+                           PhOnlineJitHashXorShiftMultiplyRX,
+                           PhOnlineJitHashMultiplyXorShiftMultiplyRX}) {
+        auto Table = Create32(0, Algorithm);
+        PH_ONLINE_JIT_INDEX32_FN Function = [](uint32_t Key) { return Key; };
+
+        SCOPED_TRACE(Algorithm);
+        ASSERT_NE(Table, nullptr);
+        EXPECT_EQ(PhOnlineJitGetScalarIndex32Function(Table.get(), nullptr),
+                  E_INVALIDARG);
+        EXPECT_EQ(PhOnlineJitGetScalarIndex32Function(Table.get(), &Function),
+                  PH_E_NOT_IMPLEMENTED);
+        EXPECT_EQ(Function, nullptr);
+#ifdef PH_HAS_RAWDOG_JIT
+        CheckOrdinals(Table.get(), PhOnlineJitBackendRawDogJit);
+#endif
+#ifdef PH_HAS_LLVM
+        CheckOrdinals(Table.get(), PhOnlineJitBackendLlvmJit);
+#endif
+    }
+}
+
+TEST_F(OnlineBestGraphTests, RejectPilotAndProjectedScalarEntries)
+{
+    std::vector<PH_KEY128> Pairs;
+    PH_ONLINE_JIT_TABLE *Raw = nullptr;
+    PH_ONLINE_JIT_INDEX32_FN Function = [](uint32_t Key) { return Key; };
+
+    EXPECT_EQ(PhOnlineJitGetScalarIndex32Function(nullptr, &Function),
+              E_INVALIDARG);
+    EXPECT_EQ(Function, nullptr);
+    for (auto Key : Keys) {
+        Pairs.push_back({Key, 0});
+    }
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, Endpoint, Attempts, Fixed, Keys.data(), 1), S_OK);
+    EXPECT_EQ(PhOnlineJitCreateTable128(Context, Hash, Pairs.data(),
+                                       Pairs.size(), &Raw), E_INVALIDARG);
+    EXPECT_EQ(Raw, nullptr);
+    ASSERT_EQ(PhOnlineJitClearBestGraphOptions(Context), S_OK);
+    ASSERT_EQ(PhOnlineJitCreateTable128(Context, Hash, Pairs.data(),
+                                       Pairs.size(), &Raw), S_OK);
+    OnlineTable Projected(Raw, PhOnlineJitReleaseTable);
+#ifdef PH_HAS_RAWDOG_JIT
+    ASSERT_EQ(PhOnlineJitCompileTable(Context, Projected.get(),
+                                      PhOnlineJitBackendRawDogJit, 1,
+                                      PhOnlineJitMaxIsaAuto), S_OK);
+#endif
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(
+                  Context, Hash, Keys.data(), Keys.size(),
+                  PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Raw), S_OK);
+    OnlineTable Pilot(Raw, PhOnlineJitReleaseTable);
+    for (auto Table : {Pilot.get(), Projected.get()}) {
+        Function = [](uint32_t Key) { return Key; };
+        EXPECT_EQ(PhOnlineJitGetScalarIndex32Function(Table, &Function),
+                  PH_E_NOT_IMPLEMENTED);
+        EXPECT_EQ(Function, nullptr);
+    }
+}
+
 }  // namespace
 
 TEST(PerfectHashOnlineJitTests, AsymmetricFastRangeOptions) {
@@ -2923,6 +3336,56 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
 #ifdef PH_TEST_CUDA_SOLVE
 extern "C" int SelectChm02TestDevice(int Workers, int *Ordinal);
 
+static void CheckChm02BestGraph(PH_ONLINE_JIT_CONTEXT *Context, int Ordinal)
+{
+    constexpr auto Coverage =
+        PhOnlineJitBestCoverageLowestEndpointUsedCacheLines;
+    constexpr auto Hash = PhOnlineJitHashMultiplyShiftRX;
+    constexpr auto Cuda = PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE;
+    constexpr auto Fixed = PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS;
+    constexpr auto Tune = PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH;
+    PH_ONLINE_JIT_TABLE *Raw = nullptr;
+    PH_ONLINE_JIT_TABLE_METRICS Metrics{};
+    std::vector<uint32_t> Keys;
+
+    for (uint32_t Index = 1; Index <= 257; Index++) {
+        Keys.push_back(static_cast<uint32_t>(Mix64(Index)));
+    }
+    std::sort(Keys.begin(), Keys.end());
+    ASSERT_EQ(PhOnlineJitSetCudaSolveOptions(Context, Ordinal, 1, 128), S_OK);
+    ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(
+                  Context, 0x1a2b3c4d5e6f7890ULL, 1), S_OK);
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, Coverage, 32, Tune, Keys.data(), 16), S_OK);
+    EXPECT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(),
+                                        Keys.size(), Cuda, &Raw),
+              PH_E_NOT_IMPLEMENTED);
+    EXPECT_EQ(Raw, nullptr);
+    ASSERT_EQ(PhOnlineJitSetBestGraphOptions32(
+                  Context, Coverage, 32, Fixed, Keys.data(), 16), S_OK);
+    ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(),
+                                        Keys.size(), Cuda, &Raw), S_OK);
+    OnlineTable Table(Raw, PhOnlineJitReleaseTable);
+    ASSERT_EQ(PhOnlineJitGetTableMetrics(Table.get(), &Metrics), S_OK);
+    EXPECT_EQ(Metrics.AlgorithmId, PerfectHashChm02AlgorithmId);
+    EXPECT_EQ(Metrics.NumberOfAttempts, 32u);
+    // A ranked CUDA shortlist can materialize only the winner.
+    EXPECT_GT(Metrics.NumberOfSolutionsFound, 0u);
+#ifdef PH_HAS_RAWDOG_JIT
+    PH_ONLINE_JIT_INDEX32_FN Function = nullptr;
+
+    ASSERT_EQ(PhOnlineJitCompileTable(Context, Table.get(),
+                                      PhOnlineJitBackendRawDogJit, 1,
+                                      PhOnlineJitMaxIsaAuto), S_OK);
+    ASSERT_EQ(PhOnlineJitGetScalarIndex32Function(Table.get(), &Function),
+              S_OK);
+    ASSERT_NE(Function, nullptr);
+    for (uint32_t Index = 0; Index < Keys.size(); Index++) {
+        ASSERT_EQ(Function(Keys[Index]), Index);
+    }
+#endif
+}
+
 static void CheckChm02LowestAttemptAcrossWorkers(PH_ONLINE_JIT_CONTEXT *raw) {
   // The debug oracle uses the independent worker path. The two-worker
   // check also needs a device in default compute mode and two CPU slots.
@@ -3234,6 +3697,8 @@ TEST(PerfectHashOnlineJitTests, CudaSolveChm02AllGoodHashesAndCpuLookup) {
   check_shift(0, 0x40000801u, 0x60001801u, 29, 29, 0);
   check_shift(fast, 0x40000801u, 0x48001801u, 1, 1, 0);
   CheckChm02LowestAttemptAcrossWorkers(raw);
+  ASSERT_EQ(PhOnlineJitSetCreateSeeds(raw, nullptr, 0), S_OK);
+  CheckChm02BestGraph(raw, ordinal);
 }
 #endif
 

@@ -919,6 +919,232 @@ End:
     return Result;
 }
 
+//
+// Count, then fill from the same private buffer. No sentinel is required.
+// A comma needs a value on both sides, even across whitespace or comments.
+//
+
+static
+ULONG
+ParseKeysSubsetText(
+    _In_reads_bytes_(Length) const BYTE *Input,
+    _In_ ULONG Length,
+    _Out_opt_ PULONG Values
+    )
+{
+    BYTE Character;
+    ULONG Base;
+    ULONG Digit;
+    ULONG Start;
+    ULONG Value;
+    ULONG Previous = 0;
+    ULONG Offset = 0;
+    ULONG Count = 0;
+    BOOLEAN AfterComma = FALSE;
+
+    while (Offset < Length) {
+        Character = Input[Offset];
+        if (Character == ' ' || (Character >= '\t' && Character <= '\r')) {
+            Offset++;
+            continue;
+        }
+        if (Character == '#') {
+            while (Offset < Length &&
+                   Input[Offset] != '\r' && Input[Offset] != '\n') {
+                Offset++;
+            }
+            continue;
+        }
+        if (Character == ',') {
+            if (!Count || AfterComma) {
+                return 0;
+            }
+            AfterComma = TRUE;
+            Offset++;
+            continue;
+        }
+
+        Base = 10;
+        if (Length - Offset >= 2 && Character == '0' &&
+            (Input[Offset + 1] == 'x' || Input[Offset + 1] == 'X')) {
+            Base = 16;
+            Offset += 2;
+        }
+        Start = Offset;
+        Value = 0;
+        while (Offset < Length) {
+            Character = Input[Offset];
+            if (Character >= '0' && Character <= '9') {
+                Digit = Character - '0';
+            } else if (Base == 16 && Character >= 'a' && Character <= 'f') {
+                Digit = Character - 'a' + 10;
+            } else if (Base == 16 && Character >= 'A' && Character <= 'F') {
+                Digit = Character - 'A' + 10;
+            } else {
+                break;
+            }
+            if (Value > (UINT32_MAX - Digit) / Base) {
+                return 0;
+            }
+            Value = Value * Base + Digit;
+            Offset++;
+        }
+        if (Offset == Start || (Count && Value <= Previous)) {
+            return 0;
+        }
+        if (Values) {
+            Values[Count] = Value;
+        }
+        Count++;
+        Previous = Value;
+        AfterComma = FALSE;
+    }
+
+    return AfterComma ? 0 : Count;
+}
+
+//
+// Read at most one ULONG-sized byte count. Windows builds without the
+// CRT use native file APIs. Preserve POSIX argv byte escapes in paths.
+//
+
+static
+HRESULT
+ExtractKeysSubsetFile(
+    _In_ PALLOCATOR Allocator,
+    _In_z_ PCWSTR Path,
+    _In_ SIZE_T PathLength,
+    _Out_ PKEYS_SUBSET Subset
+    )
+{
+    BOOLEAN Binary;
+    LARGE_INTEGER Size;
+    ULONG Length;
+    ULONG Count;
+    ULONG Index;
+    PULONG Values;
+    PBYTE Input = NULL;
+    HRESULT Result = PH_E_SYSTEM_CALL_FAILED;
+#ifdef PH_WINDOWS
+    HANDLE File;
+    DWORD BytesRead;
+#else
+    INT File;
+    PSTR Name;
+    struct stat Status;
+    ULONG Offset = 0;
+#endif
+
+    if (!PathLength) {
+        return PH_E_INVALID_KEYS_SUBSET;
+    }
+    Binary = (PathLength >= 5 &&
+              Path[PathLength - 5] == L'.' &&
+              (Path[PathLength - 4] | 0x20) == L'k' &&
+              (Path[PathLength - 3] | 0x20) == L'e' &&
+              (Path[PathLength - 2] | 0x20) == L'y' &&
+              (Path[PathLength - 1] | 0x20) == L's');
+
+#ifdef PH_WINDOWS
+    File = CreateFileW(Path, GENERIC_READ, FILE_SHARE_READ, NULL,
+                       OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (File == INVALID_HANDLE_VALUE) {
+        return Result;
+    }
+    if (!GetFileSizeEx(File, &Size)) {
+        goto End;
+    }
+#else
+    Name = CreateStringFromWide(Path);
+    if (!Name) {
+        return Result;
+    }
+    File = open(Name, O_RDONLY | O_NONBLOCK);
+    free(Name);
+    if (File < 0) {
+        return Result;
+    }
+    if (fstat(File, &Status) || !S_ISREG(Status.st_mode)) {
+        goto End;
+    }
+    Size.QuadPart = Status.st_size;
+#endif
+
+    if (Size.QuadPart <= 0 || Size.HighPart ||
+        (Binary && Size.LowPart % sizeof(ULONG))) {
+        Result = PH_E_INVALID_KEYS_SUBSET;
+        goto End;
+    }
+    Length = Size.LowPart;
+    Input = Allocator->Vtbl->Malloc(Allocator, Length);
+    if (!Input) {
+        Result = E_OUTOFMEMORY;
+        goto End;
+    }
+
+#ifdef PH_WINDOWS
+    if (!ReadFile(File, Input, Length, &BytesRead, NULL) ||
+        BytesRead != Length) {
+        goto End;
+    }
+#else
+    while (Offset < Length) {
+        ULONG Chunk = min(Length - Offset, 1u << 20);
+        ssize_t BytesRead = read(File, Input + Offset, Chunk);
+
+        if (BytesRead < 0 && errno == EINTR) {
+            continue;
+        }
+        if (BytesRead <= 0) {
+            goto End;
+        }
+        Offset += (ULONG)BytesRead;
+    }
+#endif
+
+    Result = PH_E_INVALID_KEYS_SUBSET;
+    if (Binary) {
+        Count = (ULONG)(Length / sizeof(ULONG));
+        Values = (PULONG)Input;
+        for (Index = 0; Index < Count; Index++) {
+            PBYTE Bytes = Input + Index * sizeof(ULONG);
+            ULONG Value = ((ULONG)Bytes[0]       | (ULONG)Bytes[1] << 8 |
+                           (ULONG)Bytes[2] << 16 | (ULONG)Bytes[3] << 24);
+
+            if (Index && Value <= Values[Index - 1]) {
+                goto End;
+            }
+            Values[Index] = Value;
+        }
+        Input = NULL;
+    } else {
+        Count = ParseKeysSubsetText(Input, Length, NULL);
+        if (!Count || Count > UINT32_MAX / sizeof(ULONG)) {
+            goto End;
+        }
+        Values = Allocator->Vtbl->Calloc(Allocator, Count, sizeof(ULONG));
+        if (!Values) {
+            Result = E_OUTOFMEMORY;
+            goto End;
+        }
+        ParseKeysSubsetText(Input, Length, Values);
+    }
+
+    Subset->Values = Values;
+    Subset->NumberOfValues = Count;
+    Subset->ValueSizeInBytes = sizeof(ULONG);
+    Result = S_OK;
+
+End:
+#ifdef PH_WINDOWS
+    CloseHandle(File);
+#else
+    close(File);
+#endif
+    Allocator->Vtbl->FreePointer(Allocator, (PVOID *)&Input);
+    return Result;
+}
+
 TRY_EXTRACT_SEED_MASK_COUNTS TryExtractSeedMaskCounts;
 
 _Use_decl_annotations_
@@ -1230,6 +1456,7 @@ Return Value:
     DECL_ARG(Name);
 
     TABLE_CREATE_PARAMETER_TABLE_ENTRY(EXPAND_AS_TABLE_PARAM_DECL_ARG)
+    DECL_ARG(KeysSubsetFile);
 
 #define EXPAND_AS_BEST_COVERAGE_DECL_ARG(Name, Comparison, Comparator) \
     DECL_ARG(Comparison##Name);
@@ -1336,6 +1563,10 @@ Return Value:
         TABLE_CREATE_PARAMETER_TABLE_ENTRY(EXPAND_AS_IS_TABLE_CREATE_PARAM)
     } while (0);
 
+    if (IS_EQUAL(KeysSubsetFile)) {
+        TableParamFound = TRUE;
+    }
+
     if (!EqualSignFound) {
 
         //
@@ -1386,6 +1617,38 @@ Return Value:
 
     if (RTL_LAST_CHAR(ValueString) != L'\0') {
         return E_INVALIDARG;
+    }
+
+    //
+    // Both file spellings use the existing KeysSubset parameter. Check
+    // for duplicates before opening a second file or parsing its contents.
+    //
+
+    if (IS_EQUAL(KeysSubset) || IS_EQUAL(KeysSubsetFile)) {
+        Result = GetTableCreateParameterForId(TableCreateParameters,
+                                              TableCreateParameterKeysSubsetId,
+                                              &Existing);
+        if (Result == S_OK) {
+            return PH_E_DUPLICATE_TABLE_CREATE_PARAMETER_DETECTED;
+        }
+        if (FAILED(Result)) {
+            return Result;
+        }
+
+        if (IS_EQUAL(KeysSubsetFile) || *Source == L'@') {
+            SIZE_T Skip = IS_EQUAL(KeysSubset) ? 1 : 0;
+            SIZE_T Length = ValueString->Length / sizeof(WCHAR);
+
+            Result = ExtractKeysSubsetFile(Allocator,
+                                           Source + Skip,
+                                           Length - Skip,
+                                           &LocalParam.AsKeysSubset);
+            if (FAILED(Result)) {
+                return Result;
+            }
+            LocalParam.Id = TableCreateParameterKeysSubsetId;
+            goto AddParam;
+        }
     }
 
     if (IS_EQUAL(BestGraphShortlistCount)) {
@@ -1988,7 +2251,8 @@ AddParam:
 
     for (Index = 0; Index < NumberOfTableCreateParameters; Index++, Param++) {
         if (Param->Id == LocalParam.Id) {
-            return PH_E_DUPLICATE_TABLE_CREATE_PARAMETER_DETECTED;
+            Result = PH_E_DUPLICATE_TABLE_CREATE_PARAMETER_DETECTED;
+            goto Error;
         }
     }
 
@@ -2041,6 +2305,12 @@ AddParam:
     goto End;
 
 Error:
+
+    //
+    // Ownership only transfers once the parameter is appended.
+    //
+
+    MaybeDeallocateTableCreateParameter(Allocator, &LocalParam);
 
     if (Result == S_FALSE) {
         Result = E_UNEXPECTED;

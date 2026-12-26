@@ -101,12 +101,23 @@ PhNormalizeOnlineJitResult(
 //
 // Keep the existing context prefix for internal callers that supply their
 // own context. PhOnlineJitOpen records the allocation size in Reserved.
-// An older or caller-supplied context has no FastRange extension.
+// An older or caller-supplied context has no extension.
 //
+
+typedef struct _PH_ONLINE_JIT_BEST_GRAPH {
+    PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
+    ULONG Budget;
+    ULONG Flags;
+    ULONG Count;
+    ULONG Width;
+    ULONG Reserved;
+    PVOID Keys;
+} PH_ONLINE_JIT_BEST_GRAPH, *PPH_ONLINE_JIT_BEST_GRAPH;
 
 typedef struct _PH_ONLINE_JIT_CONTEXT_EX {
     PH_ONLINE_JIT_CONTEXT Base;
     PH_FAST_RANGE_OPTIONS Banks;
+    PH_ONLINE_JIT_BEST_GRAPH Best;
 } PH_ONLINE_JIT_CONTEXT_EX, *PPH_ONLINE_JIT_CONTEXT_EX;
 
 FORCEINLINE
@@ -122,6 +133,21 @@ PhOnlineJitBanks(
     }
     Banks = &((PPH_ONLINE_JIT_CONTEXT_EX)Context)->Banks;
     return (Banks->Ratio1 || Banks->Ratio2 || Banks->Preset) ? Banks : NULL;
+}
+
+FORCEINLINE
+PPH_ONLINE_JIT_BEST_GRAPH
+PhOnlineJitBestGraph(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context
+    )
+{
+    PPH_ONLINE_JIT_BEST_GRAPH Best;
+
+    if (Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX)) {
+        return NULL;
+    }
+    Best = &((PPH_ONLINE_JIT_CONTEXT_EX)Context)->Best;
+    return Best->Type ? Best : NULL;
 }
 
 static
@@ -190,11 +216,11 @@ PhResolveOnlineJitCreateFlags(
 }
 
 //
-// RNG, seed, literal seeds, attempt budget, two
-// CUDA options and either a preset or up to two FastRange ratios.
+// RNG, seed, literal seeds, two CUDA options, two FastRange ratios,
+// coverage type, minimum size, two budgets, shortlist and subset.
 //
 
-#define PH_ONLINE_JIT_MAX_CREATE_PARAMS 8
+#define PH_ONLINE_JIT_MAX_CREATE_PARAMS 13
 
 //
 // Carry the page policy with this synchronous create. Only the online
@@ -206,8 +232,71 @@ typedef struct _PH_ONLINE_JIT_CREATE_PARAMETERS {
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Base;
     ULONG Flags;
     ULONG Reserved;
+    const uint64_t *Keys64;
+    PKEYS_SUBSET Projection;
     PERFECT_HASH_TABLE_CREATE_PARAMETER Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
 } PH_ONLINE_JIT_CREATE_PARAMETERS, *PPH_ONLINE_JIT_CREATE_PARAMETERS;
+
+static
+int
+PhCompareProjectedKeys(
+    _In_ const VOID *Left,
+    _In_ const VOID *Right
+    )
+{
+    ULONG A = *(const ULONG *)Left;
+    ULONG B = *(const ULONG *)Right;
+
+    return (A > B) - (A < B);
+}
+
+//
+// The key loader computes a different projection for each input. Apply
+// that same bitmap to a temporary subset for this synchronous solve.
+// Never replace the original keys owned by the JIT context.
+//
+
+HRESULT
+PhProjectOnlineJitKeysSubset(
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Base
+    )
+{
+    PPH_ONLINE_JIT_CREATE_PARAMETERS Create;
+    PULONG Values;
+    ULONG Count;
+    ULONG Index;
+
+    if (Base->SizeOfStruct != sizeof(*Create)) {
+        return S_OK;
+    }
+    Create = (PPH_ONLINE_JIT_CREATE_PARAMETERS)Base;
+    if (Base->Params != Create->Params || !Create->Projection) {
+        return S_OK;
+    }
+    if (!Keys->Flags.DownsizingOccurred) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    Count = Create->Projection->NumberOfValues;
+    Values = (PULONG)malloc(Count * sizeof(*Values));
+    if (!Values) {
+        return E_OUTOFMEMORY;
+    }
+    Create->Projection->Values = Values;
+    PhDownsizeKeys64To32(Keys->Rtl,
+                         Create->Keys64,
+                         Count,
+                         Keys->DownsizeBitmap,
+                         Values);
+    qsort(Values, Count, sizeof(*Values), PhCompareProjectedKeys);
+    for (Index = 1; Index < Count; Index++) {
+        if (Values[Index - 1] == Values[Index]) {
+            return PH_E_INVALID_KEYS_SUBSET;
+        }
+    }
+    return S_OK;
+}
 
 PVOID
 PhAllocateChm01TableData(
@@ -265,10 +354,12 @@ PhPopulateOnlineJitCreateParameters(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ BOOLEAN CudaSolve,
     _In_ ULONG Flags,
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_FLAGS TableFlags,
     _Out_ PPH_ONLINE_JIT_CREATE_PARAMETERS Create
     )
 {
     ULONG ParamCount = 0;
+    PPH_ONLINE_JIT_BEST_GRAPH Best = PhOnlineJitBestGraph(Context);
     PPH_FAST_RANGE_OPTIONS Banks = PhOnlineJitBanks(Context);
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Params = Create->Params;
 
@@ -293,12 +384,65 @@ PhPopulateOnlineJitCreateParameters(
         ParamCount++;
     }
 
-    Params[ParamCount].Id = TableCreateParameterMaxSolveAttemptsId;
-    Params[ParamCount].AsULong = (CudaSolve ?
-        Context->CudaMaxSolveAttempts :
-        (Context->MaxSolveAttempts ? Context->MaxSolveAttempts :
-         PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS));
-    ParamCount++;
+    if (Best) {
+        ULONG Options = Best->Flags;
+
+        TableFlags->FindBestGraph = TRUE;
+        TableFlags->TuneBestGraph =
+            !!(Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH);
+        TableFlags->TuneBestGraphWithScore =
+            !!(Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE);
+
+        Params[ParamCount].Id = TableCreateParameterBestCoverageTypeId;
+        Params[ParamCount++].AsBestCoverageType = Best->Type;
+        Params[ParamCount].Id =
+            TableCreateParameterMinNumberOfKeysForFindBestGraphId;
+        Params[ParamCount++].AsULong = 1;
+
+        //
+        // BestCoverageAttempts counts improvements. Bound the total
+        // number of draws too, even if the first winner is unbeatable.
+        // MaxSolveAttempts is only valid in first-graph-wins mode.
+        //
+
+        if (Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS) {
+            Params[ParamCount].Id = TableCreateParameterFixedAttemptsId;
+        } else {
+            if (!TableFlags->TuneBestGraph) {
+                Params[ParamCount].Id =
+                    TableCreateParameterBestCoverageAttemptsId;
+                Params[ParamCount++].AsULongLong = Best->Budget;
+            }
+            Params[ParamCount].Id = TableCreateParameterMaxAttemptsId;
+        }
+        Params[ParamCount++].AsULong = Best->Budget;
+
+        if (Options & PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5) {
+            Params[ParamCount].Id =
+                TableCreateParameterBestGraphShortlistCountId;
+            Params[ParamCount++].AsULong = 5;
+        }
+
+        if (Best->Count) {
+            PKEYS_SUBSET Subset = &Params[ParamCount].AsKeysSubset;
+
+            Params[ParamCount++].Id = TableCreateParameterKeysSubsetId;
+            Subset->NumberOfValues = Best->Count;
+            Subset->ValueSizeInBytes = sizeof(ULONG);
+            if (Best->Width == sizeof(ULONG)) {
+                Subset->Values = (PULONG)Best->Keys;
+            } else {
+                Create->Keys64 = Best->Keys;
+                Create->Projection = Subset;
+            }
+        }
+    } else {
+        Params[ParamCount].Id = TableCreateParameterMaxSolveAttemptsId;
+        Params[ParamCount++].AsULong = (CudaSolve ?
+            Context->CudaMaxSolveAttempts :
+            (Context->MaxSolveAttempts ? Context->MaxSolveAttempts :
+             PH_ONLINE_JIT_CPU_DEFAULT_MAX_SOLVE_ATTEMPTS));
+    }
 
     if (Context->HasDeterministicRngSeed != 0) {
         Params[ParamCount].Id = TableCreateParameterRngSeedId;
@@ -542,7 +686,7 @@ PhValidateOnlineJitCreateFlags(
     }
 
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
-        (PhOnlineJitBanks(Context) ||
+        (PhOnlineJitBanks(Context) || PhOnlineJitBestGraph(Context) ||
          (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
                     PH_ONLINE_JIT_PAGE_FLAGS |
                     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
@@ -581,6 +725,11 @@ PhValidateOnlineJitCreate(
     _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
     )
 {
+    PPH_ONLINE_JIT_BEST_GRAPH Best = PhOnlineJitBestGraph(Context);
+
+    if (Best && Best->Count) {
+        return E_INVALIDARG;
+    }
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
         (Flags & PH_ONLINE_JIT_PAGE_FLAGS)) {
         return E_INVALIDARG;
@@ -2489,6 +2638,7 @@ PhOnlineJitClose(
         Context->ClassFactory = NULL;
     }
 
+    PhOnlineJitClearBestGraphOptions(Context);
     free(Context);
 }
 
@@ -2569,6 +2719,167 @@ PhOnlineJitSetFastRangeOptions(
     Banks->Ratio2 = Bank2Ratio;
     Banks->Preset = Preset;
     return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitClearBestGraphOptions(
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context
+    )
+{
+    PPH_ONLINE_JIT_BEST_GRAPH Best;
+
+    if (!Context || Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX)) {
+        return E_INVALIDARG;
+    }
+
+    Best = &((PPH_ONLINE_JIT_CONTEXT_EX)Context)->Best;
+    free(Best->Keys);
+    memset(Best, 0, sizeof(*Best));
+    return S_OK;
+}
+
+static
+HRESULT
+PhSetOnlineJitBestGraphOptions(
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ ULONG BestCoverageType,
+    _In_ ULONG AttemptBudget,
+    _In_ ULONG Flags,
+    _In_reads_bytes_opt_(Count * Width) const VOID *Keys,
+    _In_ ULONGLONG Count,
+    _In_ ULONG Width
+    )
+{
+    //
+    // Public JIT values are independent of the solver's coverage enum.
+    //
+
+    static const PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Types[] = {
+        BestCoverageTypeNullId,
+        BestCoverageTypeHighestScoreId,
+        BestCoverageTypeHighestRankId,
+        BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId,
+        BestCoverageTypeHighestEndpointReadConcentrationId,
+        BestCoverageTypeLowestWindowedEndpointCacheLinesId,
+        BestCoverageTypeHighestHardwareLocalityScoreId,
+        BestCoverageTypeLowestWindowedEndpointPagesId,
+        BestCoverageTypeLowestSimulatedDtlbMissesId,
+        BestCoverageTypeHighestNumberOfKeysWithVerticesMappingToSameCacheLineId,
+        BestCoverageTypeHighestGpuSectorScoreId,
+        BestCoverageTypeLowestGpuSectorsThenCacheLinesId,
+        BestCoverageTypeLowestNumberOfCacheLinesUsedByKeysSubsetId,
+        BestCoverageTypeLowestNumberOfGpuSectorsUsedByKeysSubsetId
+    };
+    PERFECT_HASH_TABLE_BEST_COVERAGE_TYPE_ID Type;
+    PPH_ONLINE_JIT_BEST_GRAPH Best;
+    PVOID Copy = NULL;
+    ULONG Index;
+    SIZE_T Bytes;
+    ULONGLONG Value;
+    ULONGLONG Previous = 0;
+
+    if (!BestCoverageType && !Flags && !Count) {
+        return PhOnlineJitClearBestGraphOptions(Context);
+    }
+
+    if (!Context || Context->Reserved != sizeof(PH_ONLINE_JIT_CONTEXT_EX) ||
+        !BestCoverageType || BestCoverageType >= ARRAYSIZE(Types) ||
+        !AttemptBudget || Count > PH_MAXIMUM_CHM_KEYS ||
+        Count > SIZE_MAX / Width || (Count && !Keys) ||
+        (Flags & ~(PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS |
+                   PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH |
+                   PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE |
+                   PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5))) {
+        return E_INVALIDARG;
+    }
+
+    Type = Types[BestCoverageType];
+    if (!Count && DoesBestCoverageTypeRequireKeysSubset(Type)) {
+        return E_INVALIDARG;
+    }
+
+    if (Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE) {
+        if (Type != BestCoverageTypeLowestWindowedEndpointCacheLinesId ||
+            (Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5)) {
+            return E_INVALIDARG;
+        }
+        Flags |= PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH;
+    }
+
+    if ((Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5) &&
+        !(Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH)) {
+        return E_INVALIDARG;
+    }
+
+    if (Count) {
+        for (Index = 0; Index < Count; Index++) {
+            Value = (Width == sizeof(uint32_t) ?
+                     ((const uint32_t *)Keys)[Index] :
+                     ((const uint64_t *)Keys)[Index]);
+            if (Index && Value <= Previous) {
+                return PH_E_INVALID_KEYS_SUBSET;
+            }
+            Previous = Value;
+        }
+
+        Bytes = (SIZE_T)Count * Width;
+        Copy = malloc(Bytes);
+        if (!Copy) {
+            return E_OUTOFMEMORY;
+        }
+        memcpy(Copy, Keys, Bytes);
+    }
+
+    Best = &((PPH_ONLINE_JIT_CONTEXT_EX)Context)->Best;
+    free(Best->Keys);
+    Best->Type = Type;
+    Best->Budget = AttemptBudget;
+    Best->Flags = Flags;
+    Best->Keys = Copy;
+    Best->Count = (ULONG)Count;
+    Best->Width = Width;
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetBestGraphOptions32(
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ uint32_t BestCoverageType,
+    _In_ uint32_t AttemptBudget,
+    _In_ uint32_t BestGraphFlags,
+    _In_reads_opt_(KeysSubsetCount) const uint32_t *KeysSubset,
+    _In_ uint64_t KeysSubsetCount
+    )
+{
+    return PhSetOnlineJitBestGraphOptions(Context,
+                                          BestCoverageType,
+                                          AttemptBudget,
+                                          BestGraphFlags,
+                                          KeysSubset,
+                                          KeysSubsetCount,
+                                          sizeof(*KeysSubset));
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetBestGraphOptions64(
+    _Inout_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ uint32_t BestCoverageType,
+    _In_ uint32_t AttemptBudget,
+    _In_ uint32_t BestGraphFlags,
+    _In_reads_opt_(KeysSubsetCount) const uint64_t *KeysSubset,
+    _In_ uint64_t KeysSubsetCount
+    )
+{
+    return PhSetOnlineJitBestGraphOptions(Context,
+                                          BestCoverageType,
+                                          AttemptBudget,
+                                          BestGraphFlags,
+                                          KeysSubset,
+                                          KeysSubsetCount,
+                                          sizeof(*KeysSubset));
 }
 
 PH_ONLINE_JIT_API
@@ -2689,6 +3000,7 @@ PhCreateOnlineJitTable(
     HRESULT Result;
     PERFECT_HASH_KEYS_LOAD_FLAGS KeysLoadFlags = {0};
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags = {0};
+    PPH_ONLINE_JIT_BEST_GRAPH Best;
     BOOLEAN CudaSolve;
     ULONG MaximumConcurrency;
     PERFECT_HASH_ALGORITHM_ID AlgorithmId;
@@ -2715,6 +3027,11 @@ PhCreateOnlineJitTable(
                                             &HashFunctionId);
     if (FAILED(Result)) {
         return Result;
+    }
+
+    Best = PhOnlineJitBestGraph(Context);
+    if (Best && Best->Count && Best->Width != KeySizeInBytes) {
+        return E_INVALIDARG;
     }
 
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0) {
@@ -2777,13 +3094,18 @@ PhCreateOnlineJitTable(
 
         MaximumConcurrency = Context->CuConcurrency;
         AlgorithmId = PerfectHashChm02AlgorithmId;
-        TableCreateFlags.SkipMemoryCoverageInFirstGraphWinsMode = TRUE;
+        if (Best &&
+            (Best->Flags & PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        TableCreateFlags.SkipMemoryCoverageInFirstGraphWinsMode = !Best;
     }
 #endif
 
     PhPopulateOnlineJitCreateParameters(Context,
                                         CudaSolve,
                                         Flags,
+                                        &TableCreateFlags,
                                         &CreateParams);
 
     Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
@@ -2800,6 +3122,10 @@ PhCreateOnlineJitTable(
         MaximumConcurrency,
         &Table
     );
+
+    if (CreateParams.Projection) {
+        free(CreateParams.Projection->Values);
+    }
 
     if (Result != S_OK) {
         if (Table) {
@@ -4067,6 +4393,40 @@ PhRunPilotScalar32(
     } else {
         *Index = PhPilotMphfIndex32(Table->PilotTable, Key);
     }
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetScalarIndex32Function(
+    _In_ const PH_ONLINE_JIT_TABLE *Table,
+    _Out_ PH_ONLINE_JIT_INDEX32_FN *FunctionPointer
+    )
+{
+    PTABLE_INFO_ON_DISK Info;
+    PPERFECT_HASH_TABLE_JIT Jit;
+
+    if (!FunctionPointer) {
+        return E_INVALIDARG;
+    }
+    *FunctionPointer = NULL;
+    if (!Table) {
+        return E_INVALIDARG;
+    }
+
+    if (Table->PilotTable || Table->Count128 || !Table->Table) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    Info = Table->Table->TableInfoOnDisk;
+    Jit = Table->Table->Jit;
+    if (!Info || Info->OriginalKeySizeInBytes != sizeof(uint32_t) ||
+        !Jit || !Jit->Flags.Valid || !Jit->Flags.Index32Compiled ||
+        !Jit->Index32Function) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    *FunctionPointer = (PH_ONLINE_JIT_INDEX32_FN)Jit->Index32Function;
     return S_OK;
 }
 
