@@ -125,7 +125,7 @@ Two structural flaws in legacy nonzero-`Assigned[]` metrics (`HighestScore`, `Hi
 
 ### Asymmetric Bipartite FastRange & Cold-Leg-First (`Assigned2Base`) {#sec-glossary-asymmetric-fastrange}
 
-Unequal FastRange bank partitioning (`--FastRangeAsymmetryPreset=Auto|L1|L2|L3`, `--FastRangeBank1Ratio`, `PhOnlineJitSetFastRangeOptions`) sizing Bank 1 ($M_1 = \alpha_1 N$) to pin inside L1/L2/L3 cache and Bank 2 ($M_2 = \alpha_2 N$) so $\alpha_1 \alpha_2 \ge 1.10$ while keeping $M_2$ within `4 KiB` DTLB reach (`8 MiB` cap when symmetric fits). Lookup emitters hoist a dedicated `Assigned2Base = Assigned + M1` pointer and issue the colder Bank 2 load before Bank 1 to maximize Memory-Level Parallelism without register spills.
+Unequal FastRange bank partitioning (`--FastRangeAsymmetryPreset=Auto|L1|L2|L3`, `--FastRangeBank1Ratio`, `PhOnlineJitSetFastRangeOptions`) sizing Bank 1 ($M_1 = \alpha_1 N$) to pin inside L1/L2/L3 cache and Bank 2 ($M_2 = \alpha_2 N$) so $\alpha_1 \alpha_2 \ge 1.10$ while keeping $M_2$ within `4 KiB` DTLB reach (`8 MiB` cap when symmetric fits). RawDog JIT hoists a dedicated `Assigned2Base = Assigned + M1` base register and issues the colder Bank 2 load before Bank 1 to maximize Memory-Level Parallelism without register spills; generated C, C++17, and Rust place the Bank 2 read first in source order via compile-time bank offsets, and SystemVerilog maps Bank 1 and Bank 2 to separate parallel ROMs.
 
 ### L1d Way-Predictor (`uTag`) Aliasing {#sec-glossary-utag}
 

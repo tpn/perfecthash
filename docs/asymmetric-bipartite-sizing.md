@@ -106,11 +106,11 @@ A transparent huge page hint alone leaves the sizing rule unchanged.
 The 4 KiB cap also does not apply to 16 KiB or 64 KiB base pages. Check
 translation pressure and throughput on each target.
 
-## Lookup paths: dedicated `Assigned2Base` and cold-leg-first ordering
+## Lookup paths: RawDog `Assigned2Base` and cold-leg-first ordering
 
-RawDog JIT (`Assigned2Base`), the scalar C index, and generated C, C++, and Rust emit a **dedicated Bank 2 base pointer** (`Base2 = Assigned + M1`) and issue the **colder Bank 2 load ahead of the hotter Bank 1 load**:
+RawDog JIT precomputes a dedicated Bank 2 base pointer (`Assigned2Base = Assigned + M1` in its own register) and issues the colder Bank 2 load ahead of the hotter Bank 1 load. Generated C (`BANK1_ELEMENTS + V2`), C++17 (`bank2_base + v2`), and Rust (`BANK1_ELEMENTS as usize + v2`) place the Bank 2 array read first in source order using compile-time constant bank offsets (which compilers can fold into constant base addresses, subject to compiler and out-of-order CPU scheduling), while generated SystemVerilog instantiates separate Bank 1 and Bank 2 ROMs read in parallel on the same clock edge:
 
-- **Dedicated AGU base pointer**: Precomputing `Assigned2Base` removes `Vertex2 += M1` from the per-lookup address-generation critical path (`mov edx, [rcx + rdx*4]; mov eax, [r10 + rax*4]; add eax, edx` on x86-64; `ldr w4, [x10, w4, uxtw #2]; ldr w3, [x9, w3, uxtw #2]; add w3, w3, w4` on ARM64).
+- **Dedicated RawDog AGU base register**: Hoisting `Assigned2Base` into a register in RawDog JIT removes `Vertex2 += M1` from the per-lookup address-generation critical path (`mov edx, [rcx + rdx*4]; mov eax, [r10 + rax*4]; add eax, edx` on x86-64; `ldr w4, [x10, w4, uxtw #2]; ldr w3, [x9, w3, uxtw #2]; add w3, w3, w4` on ARM64).
 - **Per-lane cold-leg-first MLP without register spills**: Issuing the likely-missing Bank 2 load first lets its L2/L3/DRAM line fill overlap the L1/L2-hitting Bank 1 load in the core's Miss Address Buffers. Doing so *per lane* (rather than splitting an 8-key batch into two separate loops that hold 8 live intermediate words) avoids stack spills on 16-GPR x86-64 while preserving dual-AGU overlap on both x86-64 and 31-GPR ARM64.
 
 Batch software prefetch is a separate choice:
