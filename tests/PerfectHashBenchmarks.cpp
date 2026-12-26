@@ -46,6 +46,9 @@
 #include <PerfectHash/PerfectHashOnlineJitPrivate.h>
 #include <PerfectHash/PerfectHashPcoreSelect.h>
 #include <PerfectHash/PilotMphf.h>
+#define PH_RTL_CACHE_ONLY
+#include <PerfectHash/Rtl.h>
+#undef PH_RTL_CACHE_ONLY
 
 #ifdef min
 #undef min
@@ -62,7 +65,18 @@ struct PerfectHashTableShim {
 
 constexpr int kUnsupportedCompareWidth = 3;
 
+bool ParseCcd(const char *value, std::string *mode) {
+  *mode = value;
+  return *mode == "auto" || *mode == "vcache" || *mode == "freq";
+}
+
+uint64_t CcdWorkingSet(const std::string &mode, uint64_t bytes) {
+  return mode == "vcache" ? UINT64_MAX : (mode == "freq" ? 0 : bytes);
+}
+
 struct BenchmarkOptions {
+  std::string ccd = "auto";
+  uint64_t lookup_bytes = 0;
   size_t key_count = 100000;
   size_t iterations = 5;
   size_t loops = 50;
@@ -121,6 +135,7 @@ struct BenchmarkOptions {
 };
 
 struct BenchmarkResult {
+  std::string lookup_cpu;
   size_t key_count = 0;
   double sort_ms = 0.0;
   double table_create_ms = 0.0;
@@ -163,6 +178,137 @@ bool ParseUnsigned(const char *value, uint64_t *out) {
 
   *out = static_cast<uint64_t>(parsed);
   return true;
+}
+
+struct MemoryDevices {
+  std::string type;
+  std::string speed;
+
+  static void Record(std::string &field, const std::string &value) {
+    if (!value.empty() && value != "Unknown") {
+      field = field.empty() || field == value ? value : "mixed";
+    }
+  }
+
+  // SMBIOS Type 17. Skip empty slots and report configured transfer rates,
+  // never the module's advertised maximum (Speed, offset 0x15).
+  void ReadSmbios(const uint8_t *data, size_t size) {
+    while (size >= 4 && data[0] != 127) {
+      size_t len = data[1];
+      if (len < 4 || len > size) {
+        break;
+      }
+      if (data[0] == 17 && len >= 0x13 && (data[12] || data[13])) {
+        static const char *const names[] = {
+            "DDR3", "", "DDR4", "LPDDR", "LPDDR2", "LPDDR3", "LPDDR4", "",
+            "HBM", "HBM2", "DDR5", "LPDDR5", "HBM3", "MRDIMM", "LPDDR6"};
+        const unsigned id = data[0x12];
+        if (id >= 0x18 && id - 0x18 < sizeof(names) / sizeof(names[0])) {
+          Record(type, names[id - 0x18]);
+        }
+        if (len >= 0x22) {
+          uint32_t rate = data[0x20] | (uint32_t{data[0x21]} << 8);
+          if (rate == 0xffff) {
+            rate = 0;
+            if (len >= 0x5c) {
+              std::memcpy(&rate, data + 0x58, sizeof(rate));
+            }
+          }
+          if (rate && rate <= 0x7fffffff) {
+            Record(speed, std::to_string(rate) + " MT/s");
+          }
+        }
+      }
+      // The variable-length string area ends with two NUL bytes.
+      while (len + 1 < size && (data[len] || data[len + 1])) {
+        ++len;
+      }
+      if (len + 1 >= size) {
+        break;
+      }
+      data += len + 2;
+      size -= len + 2;
+    }
+  }
+};
+
+std::string DescribeSystemRam() {
+  MemoryDevices devices;
+  uint64_t bytes = 0;
+#ifdef PH_WINDOWS
+  MEMORYSTATUSEX status = {};
+  status.dwLength = sizeof(status);
+  if (GlobalMemoryStatusEx(&status)) {
+    bytes = status.ullTotalPhys;
+  }
+  constexpr DWORD provider = 0x52534d42;  // RSMB
+  const UINT size = GetSystemFirmwareTable(provider, 0, nullptr, 0);
+  if (size >= 8) {
+    std::vector<uint8_t> buf(size);
+    if (GetSystemFirmwareTable(provider, 0, buf.data(), size) == size) {
+      uint32_t length = 0;
+      std::memcpy(&length, buf.data() + 4, sizeof(length));
+      if (length <= size - 8) {
+        devices.ReadSmbios(buf.data() + 8, length);
+      }
+    }
+  }
+#elif defined(_SC_PHYS_PAGES)
+  const long pages = sysconf(_SC_PHYS_PAGES);
+  const long page_size = sysconf(_SC_PAGESIZE);
+  if (pages > 0 && page_size > 0) {
+    bytes = static_cast<uint64_t>(pages) * static_cast<uint64_t>(page_size);
+  }
+#endif
+#ifdef __linux__
+  std::ifstream dmi("/sys/firmware/dmi/tables/DMI", std::ios::binary);
+  if (dmi) {
+    std::ostringstream table;
+    table << dmi.rdbuf();
+    const auto buf = table.str();
+    devices.ReadSmbios(reinterpret_cast<const uint8_t *>(buf.data()),
+                       buf.size());
+  } else {
+    // udev may publish memory device attributes even when raw DMI is private.
+    std::ifstream udev("/run/udev/data/+dmi:id");
+    std::string line;
+    while (std::getline(udev, line)) {
+      constexpr std::string_view prefix = "E:MEMORY_DEVICE_";
+      if (line.compare(0, prefix.size(), prefix) != 0) {
+        continue;
+      }
+      const auto pos = line.find_first_not_of("0123456789", prefix.size());
+      if (pos == std::string::npos || pos == prefix.size()) {
+        continue;
+      }
+      const auto eq = line.find('=', pos);
+      if (eq == std::string::npos) {
+        continue;
+      }
+      const auto attr = line.substr(pos, eq - pos);
+      if (attr == "_TYPE") {
+        devices.Record(devices.type, line.substr(eq + 1));
+      } else if (attr == "_CONFIGURED_SPEED_MTS") {
+        uint64_t rate = 0;
+        if (ParseUnsigned(line.c_str() + eq + 1, &rate) &&
+            rate && rate <= 0x7fffffff) {
+          devices.Record(devices.speed, std::to_string(rate) + " MT/s");
+        }
+      }
+    }
+  }
+#endif
+  std::ostringstream out;
+  if (bytes) {
+    out << std::fixed << std::setprecision(1)
+        << static_cast<double>(bytes) / 1073741824.0 << " GiB";
+  } else {
+    out << "capacity unknown";
+  }
+  out << ", " << (devices.type.empty() ? "type unknown" : devices.type)
+      << ", configured "
+      << (devices.speed.empty() ? "speed unknown" : devices.speed);
+  return out.str();
 }
 
 bool ParseDecimalCpuId(const char *value, uint32_t *out) {
@@ -658,6 +804,13 @@ bool ParseArguments(int argc, char **argv, BenchmarkOptions *options) {
       continue;
     }
 
+    if (StartsWith(arg, "--ccd=")) {
+      if (!ParseCcd(arg + 6, &options->ccd)) {
+        return false;
+      }
+      continue;
+    }
+
     if (StartsWith(arg, "--pin-cpu=")) {
       uint32_t cpu_id = 0;
       if (!ParseDecimalCpuId(arg + 10, &cpu_id)) {
@@ -761,7 +914,10 @@ void PrintUsage(const char *exe) {
             << " [--index32x2] [--index32x4] [--index32x8] [--index32x16]"
             << " [--jit-vector-index32x2] [--jit-vector-index32x4]"
             << " [--jit-vector-index32x8]"
-            << " [--pin-pcore] [--pin-cpu=N] [--keep-os-qos]\n"
+            << " [--pin-pcore] [--pin-cpu=N] [--ccd=auto|vcache|freq]"
+            << " [--keep-os-qos]\n"
+            << "On asymmetric L3, auto prefers the larger slice for tables "
+               "exceeding L2, the smaller slice otherwise. --pin-cpu wins.\n"
             << "Note: --pin-pcore and --pin-cpu=N run lookups, JIT "
                "compilation, std::unordered_map/std::map baselines, and "
                "single-worker --compact-pilot solves on a dedicated worker "
@@ -1043,6 +1199,7 @@ std::vector<std::string> BuildChildArgs(const BenchmarkOptions &options,
   if (options.pin_pcore) {
     args.emplace_back("--pin-pcore");
   }
+  args.emplace_back("--ccd=" + options.ccd);
   if (options.pin_cpu_set) {
     AppendUnsignedArg(&args, "--pin-cpu", options.pin_cpu);
   }
@@ -1475,6 +1632,77 @@ bool QueryLinuxThreadAffinity(LinuxCpuMask *mask_out) {
   return false;
 }
 #endif
+
+struct CacheInventory {
+  RTL_CACHE_TOPOLOGY topology{};
+  std::vector<RTL_PROCESSOR_CACHE> processors;
+
+  CacheInventory() {
+#ifdef PH_WINDOWS
+    processors.resize(static_cast<size_t>(GetActiveProcessorGroupCount()) * 64);
+#elif defined(__linux__)
+    LinuxCpuMask mask;
+    if (QueryLinuxThreadAffinity(&mask)) {
+      processors.resize(static_cast<size_t>(mask.num_cpus));
+    }
+#endif
+    PhRtlQueryCacheTopology(&topology, processors.data(), processors.size());
+  }
+
+  RTL_PROCESSOR_CACHE At(size_t number, size_t group = 0) const {
+    const size_t index = group * 64 + number;
+    return index < processors.size() ? processors[index] : RTL_PROCESSOR_CACHE{};
+  }
+
+  bool asymmetric() const { return RtlHasAsymmetricL3Cache(&topology) != 0; }
+};
+
+const CacheInventory &CpuCaches() {
+  static const CacheInventory caches;
+  return caches;
+}
+
+std::string DescribeLookupCpu(bool pinned) {
+  const auto &caches = CpuCaches();
+  const auto &summary = caches.topology;
+  RTL_PROCESSOR_CACHE cache{};
+  std::ostringstream out;
+  out << (pinned ? "Pinned CPU " : "Sampled CPU ");
+#ifdef PH_WINDOWS
+  PROCESSOR_NUMBER cpu{};
+  GetCurrentProcessorNumberEx(&cpu);
+  cache = caches.At(cpu.Number, cpu.Group);
+  out << cpu.Group << ":" << static_cast<unsigned>(cpu.Number);
+#elif defined(__linux__)
+  const int cpu = sched_getcpu();
+  if (cpu >= 0) {
+    cache = caches.At(static_cast<size_t>(cpu));
+    out << cpu;
+  } else {
+    out << "unknown";
+  }
+#else
+  out << "unknown";
+#endif
+  auto capacity = [&](const char *name, ULONG bytes) {
+    out << ", " << name << " ";
+    if (bytes >= 1048576 && bytes % 1048576 == 0) {
+      out << bytes / 1048576 << " MiB";
+    } else if (bytes) {
+      out << bytes / 1024 << " KiB";
+    } else {
+      out << "unknown";
+    }
+  };
+  capacity("L1d", cache.L1Data);
+  capacity("L2", cache.L2);
+  capacity("L3 slice", cache.L3);
+  if (caches.asymmetric()) {
+    out << " [asymmetric L3: " << summary.L3MinSliceSizeInBytes / 1048576.0
+        << ".." << summary.L3MaxSliceSizeInBytes / 1048576.0 << " MiB]";
+  }
+  return out.str();
+}
 
 struct PinnedWorkerAffinitySnapshot {
 #if defined(__linux__)
@@ -1989,8 +2217,10 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
                             bool pin_cpu_set,
                             uint32_t pin_cpu,
                             bool keep_os_qos,
+                            uint64_t working_set,
                             PinnedWorkerAffinitySnapshot *snapshot_out,
                             std::string *error_out) {
+  (void)working_set;
   if (!pin_pcore && !pin_cpu_set) {
     return true;
   }
@@ -2055,6 +2285,18 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
               " is out of range or excluded by process/thread affinity.";
         }
         return false;
+      }
+    } else if (!candidates.empty() && CpuCaches().asymmetric()) {
+      const auto &caches = CpuCaches();
+      std::vector<RTL_AFFINITY_CANDIDATE> ranked;
+      for (const auto &cpu : candidates) {
+        ranked.push_back({cpu.Efficiency, cpu.Scheduling, cpu.Group, cpu.LpIndex,
+                          caches.At(cpu.LpIndex, cpu.Group).L3, TRUE});
+      }
+      const auto *best = RtlSelectPreferredAffinityForWorkingSet(
+          &caches.topology, ranked.data(), ranked.size(), working_set);
+      if (best) {
+        chosen = &candidates[static_cast<size_t>(best - ranked.data())];
       }
     } else if (!candidates.empty()) {
       chosen = PhSelectBestWindowsPcore(candidates.data(), candidates.size());
@@ -2278,13 +2520,39 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
         return false;
       }
 
-      const PH_LINUX_PCORE_CANDIDATE *best = PhSelectBestLinuxPcore(
-          candidates.data(),
-          candidates.size(),
-          all_have_cap ? 1 : 0,
-          all_have_freq ? 1 : 0,
-          all_have_cppc ? 1 : 0);
-      chosen_cpu = best ? best->Cpu : -1;
+      const auto &caches = CpuCaches();
+      if (caches.asymmetric()) {
+        // Different boost ceilings on AMD chiplets do not imply different
+        // core architectures. Prefer explicit PMU/CPUID core types whenever
+        // available, then capacity or maximum frequency on hybrid systems.
+        bool amd = false;
+#if defined(__x86_64__) || defined(__i386__)
+        unsigned eax, ebx, ecx, edx;
+        amd = __get_cpuid(0, &eax, &ebx, &ecx, &edx) &&
+              ebx == signature_AMD_ebx && ecx == signature_AMD_ecx &&
+              edx == signature_AMD_edx;
+#endif
+        std::vector<RTL_AFFINITY_CANDIDATE> ranked;
+        for (const auto &cpu : candidates) {
+          uint64_t tier = static_cast<uint64_t>(cpu.TypeTier);
+          if (!have_pmu_core_types && !have_cpuid_types && !amd) {
+            tier = has_distinct_capacity ? cpu.Capacity
+                   : has_distinct_freq   ? cpu.MaxFreq
+                   : has_distinct_cppc   ? cpu.HighestPerf : 0;
+          }
+          const auto number = static_cast<ULONG>(cpu.Cpu);
+          ranked.push_back({tier, all_have_cppc ? cpu.HighestPerf : 0,
+                            0, number, caches.At(number).L3, TRUE});
+        }
+        const auto *best = RtlSelectPreferredAffinityForWorkingSet(
+            &caches.topology, ranked.data(), ranked.size(), working_set);
+        chosen_cpu = best ? static_cast<int>(best->Number) : -1;
+      } else {
+        const auto *best = PhSelectBestLinuxPcore(
+            candidates.data(), candidates.size(), all_have_cap, all_have_freq,
+            all_have_cppc);
+        chosen_cpu = best ? best->Cpu : -1;
+      }
     }
   }
 
@@ -2436,7 +2704,8 @@ class PinnedBenchmarkExecutor {
              bool pin_cpu_set,
              uint32_t pin_cpu,
              bool keep_os_qos,
-             std::string *error_out) {
+             std::string *error_out,
+             uint64_t working_set = 0) {
     Stop();
     if (!pin_pcore && !pin_cpu_set) {
       return true;
@@ -2451,6 +2720,7 @@ class PinnedBenchmarkExecutor {
              pin_cpu_set,
              pin_cpu,
              keep_os_qos,
+             working_set,
              &init_done,
              &init_ok,
              &init_err]() {
@@ -2459,6 +2729,7 @@ class PinnedBenchmarkExecutor {
                                                      pin_cpu_set,
                                                      pin_cpu,
                                                      keep_os_qos,
+                                                     working_set,
                                                      nullptr,
                                                      &init_err);
               {
@@ -2814,13 +3085,10 @@ uint32_t EffectiveCompactPilotWorkers(size_t key_count,
 }
 
 template <typename Fn>
-bool RunOnPinnedBenchmarkWorker(bool pin_pcore,
-                                bool pin_cpu_set,
-                                uint32_t pin_cpu,
-                                bool keep_os_qos,
+bool RunOnPinnedBenchmarkWorker(const BenchmarkOptions &options,
                                 std::string *error_out,
                                 Fn &&fn) {
-  if (!pin_pcore && !pin_cpu_set) {
+  if (!options.pin_pcore && !options.pin_cpu_set) {
     fn();
     return true;
   }
@@ -2830,11 +3098,12 @@ bool RunOnPinnedBenchmarkWorker(bool pin_pcore,
   }
   PinnedBenchmarkExecutor local_executor;
   if (!local_executor.Start(CaptureCallerCpuPolicy(),
-                            pin_pcore,
-                            pin_cpu_set,
-                            pin_cpu,
-                            keep_os_qos,
-                            error_out)) {
+                            options.pin_pcore,
+                            options.pin_cpu_set,
+                            options.pin_cpu,
+                            options.keep_os_qos,
+                            error_out,
+                            CcdWorkingSet(options.ccd, options.lookup_bytes))) {
     return false;
   }
   local_executor.Execute([&]() { fn(); });
@@ -3004,6 +3273,28 @@ int RunBenchmark(const BenchmarkOptions &base,
     std::cout.flush();
   }
 
+  // Defer automatic pinning until the solved table's actual byte count is
+  // known. In particular, CompactPilot includes both buckets and remap data.
+  auto prepare_lookup = [&](uint64_t bytes) {
+    options.lookup_bytes = bytes;
+    if (!options.pin_cpu_set && CpuCaches().asymmetric()) {
+      options.pin_pcore = true;
+    }
+  };
+  auto report_lookup = [&]() {
+    const auto cpu = DescribeLookupCpu(options.pin_cpu_set || options.pin_pcore);
+    if (verbose) {
+      std::cout << "  " << cpu << "\n"
+                << "  Table:      " << options.lookup_bytes << " bytes"
+                << " (ccd=" << (options.pin_cpu_set ? "explicit CPU" : options.ccd)
+                << ")\n"
+                << "  RAM:        " << DescribeSystemRam() << "\n";
+    }
+    if (result) {
+      result->lookup_cpu = cpu;
+    }
+  };
+
   if (options.compact_pilot) {
     PH_ONLINE_JIT_HASH_FUNCTION onlineHash = PhOnlineJitHashMultiplyShiftR;
     if (!MapHashFunctionToOnlineJit(options.hash_function_id, &onlineHash)) {
@@ -3031,10 +3322,7 @@ int RunBenchmark(const BenchmarkOptions &base,
     if (inlineSingleWorkerPilot && (options.pin_pcore || options.pin_cpu_set)) {
       std::string inline_solve_aff_err;
       if (!RunOnPinnedBenchmarkWorker(
-              options.pin_pcore,
-              options.pin_cpu_set,
-              options.pin_cpu,
-              options.keep_os_qos,
+              options,
               &solve_pin_err,
               [&]() {
                 tableCreateMs = MeasureMillis([&]() {
@@ -3097,6 +3385,14 @@ int RunBenchmark(const BenchmarkOptions &base,
       return 1;
     }
 
+    PH_ONLINE_JIT_TABLE_METRICS metrics{};
+    if (PhOnlineJitGetTableMetrics(jitTable, &metrics) < 0) {
+      std::cerr << "Unable to query CompactPilot table size.\n";
+      PhOnlineJitReleaseTable(jitTable);
+      PhOnlineJitClose(jitCtx);
+      return 1;
+    }
+    prepare_lookup(metrics.TableDataSizeInBytes);
     int lookupEligibleCpus = -1;
     int lookupPinnedCpu = -1;
 
@@ -3113,12 +3409,10 @@ int RunBenchmark(const BenchmarkOptions &base,
     std::string pin_err;
     std::string pilot_lookup_aff_err;
     if (!RunOnPinnedBenchmarkWorker(
-            options.pin_pcore,
-            options.pin_cpu_set,
-            options.pin_cpu,
-            options.keep_os_qos,
+            options,
             &pin_err,
             [&]() {
+              report_lookup();
               if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
                 lookupEligibleCpus = QueryCurrentThreadEligibleCpuCount(
                     true, &lookupPinnedCpu, &pilot_lookup_aff_err);
@@ -3483,14 +3777,21 @@ int RunBenchmark(const BenchmarkOptions &base,
   }
 
   auto *shim = reinterpret_cast<PerfectHashTableShim *>(table);
-  ULONG assignedElementBits = 0;
-  {
-    PERFECT_HASH_TABLE_FLAGS flags = {0};
-    HRESULT flagsResult = shim->Vtbl->GetFlags(table, sizeof(flags), &flags);
-    if (flagsResult >= 0) {
-      assignedElementBits = flags.AssignedElementSizeInBits << 3;
+  PH_ONLINE_JIT_TABLE_METRICS metrics{};
+  if (PhOnlineGetRawTableMetrics(table, &metrics) < 0) {
+    std::cerr << "Unable to query CHM table size.\n";
+    shim->Vtbl->Release(table);
+    online->Vtbl->Release(online);
+    classFactory->Vtbl->Release(classFactory);
+#ifdef PH_WINDOWS
+    if (module) {
+      FreeLibrary(module);
     }
+#endif
+    return 1;
   }
+  prepare_lookup(metrics.NumberOfTableElements * metrics.AssignedElementSizeInBytes);
+  const ULONG assignedElementBits = metrics.AssignedElementSizeInBytes * 8u;
 
   PERFECT_HASH_TABLE_COMPILE_FLAGS compileFlags = {0};
   if (options.index32x2) {
@@ -3570,12 +3871,10 @@ int RunBenchmark(const BenchmarkOptions &base,
   std::string pin_err;
 
   const bool pin_ok = RunOnPinnedBenchmarkWorker(
-      options.pin_pcore,
-      options.pin_cpu_set,
-      options.pin_cpu,
-      options.keep_os_qos,
+      options,
       &pin_err,
       [&]() {
+        report_lookup();
         if (verbose && (options.pin_pcore || options.pin_cpu_set)) {
           std::string lookup_aff_err;
           lookupEligibleCpus = QueryCurrentThreadEligibleCpuCount(
@@ -4495,6 +4794,8 @@ int RunCompare(const BenchmarkOptions &base) {
   }
 
   const BenchmarkResult &baseline = entries.front().result;
+  std::cout << "  " << baseline.lookup_cpu << "\n"
+            << "  RAM: " << DescribeSystemRam() << "\n";
   std::cout << "PerfectHash benchmark comparison\n";
   std::cout << "  Keys:       " << baseline.key_count << "\n";
   if (options.use_keys_file) {
@@ -4734,6 +5035,8 @@ int RunBackendCompare(const BenchmarkOptions &base) {
   }
 
   const BenchmarkResult &baseline = entries.front().result;
+  std::cout << "  " << baseline.lookup_cpu << "\n"
+            << "  RAM: " << DescribeSystemRam() << "\n";
   std::cout << "PerfectHash JIT backend comparison\n";
   std::cout << "  Keys:       " << baseline.key_count << "\n";
   if (options.use_keys_file) {
@@ -5131,6 +5434,7 @@ int main(int argc, char **argv) {
 
   if (gbench_mode) {
 #if defined(PH_HAS_GBENCH)
+    std::string gbench_ccd = "auto";
     bool gbench_keep_os_qos = false;
     bool gbench_pin_pcore = false;
     bool gbench_pin_cpu_set = false;
@@ -5153,6 +5457,13 @@ int main(int argc, char **argv) {
       }
       if (std::strcmp(argv[j], "--pin-pcore") == 0) {
         gbench_pin_pcore = true;
+        continue;
+      }
+      if (StartsWith(argv[j], "--ccd=")) {
+        if (!ParseCcd(argv[j] + 6, &gbench_ccd)) {
+          PrintUsage(argv[0]);
+          return 1;
+        }
         continue;
       }
       if (StartsWith(argv[j], "--pin-cpu=")) {
@@ -5181,6 +5492,11 @@ int main(int argc, char **argv) {
 
     ConfigureBenchmarkExecutionQos(gbench_keep_os_qos);
     int gbenchArgc = static_cast<int>(gbenchArgv.size());
+    // Google Benchmark runs many different table sizes on one worker.
+    // Honor explicit slice requests without guessing a common table size.
+    if (!gbench_pin_cpu_set && gbench_ccd != "auto" && CpuCaches().asymmetric()) {
+      gbench_pin_pcore = true;
+    }
     if (!gbench_pin_pcore && !gbench_pin_cpu_set) {
       return RunGoogleBenchmarks(gbenchArgc, gbenchArgv.data());
     }
@@ -5218,6 +5534,7 @@ int main(int argc, char **argv) {
                                           gbench_pin_cpu_set,
                                           gbench_pin_cpu,
                                           gbench_keep_os_qos,
+                                          CcdWorkingSet(gbench_ccd, 0),
                                           &pinning_state.snapshot,
                                           &pin_err)) {
                 return;
@@ -5304,7 +5621,7 @@ int main(int argc, char **argv) {
   };
 
   BenchmarkCallerCpuPolicy standalone_caller_policy;
-  if (options.pin_pcore || options.pin_cpu_set) {
+  if (options.pin_cpu_set || (options.pin_pcore && !CpuCaches().asymmetric())) {
     standalone_caller_policy = CaptureCallerCpuPolicy();
 #ifdef PH_WINDOWS
     if (standalone_caller_policy.query_failed) {

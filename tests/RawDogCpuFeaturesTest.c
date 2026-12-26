@@ -297,3 +297,137 @@ InspectRawDogCompiledKernels(
 
     return 1;
 }
+
+#define TEST_MIB (1024u * 1024u)
+
+int
+TestSymmetricCacheSlices(
+    VOID
+    )
+{
+    RTL_CACHE_TOPOLOGY Topology = { 0 };
+    RTL_AFFINITY_CANDIDATE Cpus[4];
+    ULONG Index;
+
+    RtlRecordCache(&Topology, 1, 32768);
+    RtlRecordCache(&Topology, 2, TEST_MIB);
+    for (Index = 0; Index < 4; Index++) {
+        RTL_AFFINITY_CANDIDATE Cpu = {
+            1, 0, 0, Index * 8, 32 * TEST_MIB, TRUE
+        };
+        Cpus[Index] = Cpu;
+        RtlRecordCache(&Topology, 3, Cpu.L3SizeInBytes);
+    }
+    RtlRecordCache(&Topology, 3, 0);
+    if (RtlHasAsymmetricL3Cache(&Topology) ||
+        Topology.L1DataCacheSizeInBytes != 32768 ||
+        Topology.L2MaxCoreSizeInBytes != TEST_MIB ||
+        Topology.L3MinSliceSizeInBytes != 32 * TEST_MIB ||
+        Topology.L3MaxSliceSizeInBytes != 32 * TEST_MIB ||
+        Topology.L3TotalSizeInBytes != 128 * TEST_MIB ||
+        RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 4, 0) !=
+        &Cpus[3]) {
+        return __LINE__;
+    }
+    return 0;
+}
+
+int
+TestAsymmetricCacheSlices(
+    int Reversed
+    )
+{
+    static const ULONG Bytes[] = {
+        0, TEST_MIB, TEST_MIB + 1, 2 * TEST_MIB, 48 * TEST_MIB, 80 * TEST_MIB
+    };
+    RTL_CACHE_TOPOLOGY Topology = { 0 };
+    RTL_AFFINITY_CANDIDATE Cpus[2] = {
+        { 1, 0, 0, 0, 0, TRUE },
+        { 1, 1, 0, 16, 0, TRUE }
+    };
+    ULONG Index;
+    ULONG Large = Reversed ? 1 : 0;
+    ULONG Small = 1 - Large;
+
+    Cpus[Large].L3SizeInBytes = 96 * TEST_MIB;
+    Cpus[Small].L3SizeInBytes = 32 * TEST_MIB;
+    RtlRecordCache(&Topology, 2, TEST_MIB);
+    RtlRecordCache(&Topology, 2, TEST_MIB / 2);
+    RtlRecordCache(&Topology, 3, Cpus[0].L3SizeInBytes);
+    RtlRecordCache(&Topology, 3, Cpus[1].L3SizeInBytes);
+    if (!RtlHasAsymmetricL3Cache(&Topology) ||
+        Topology.L3TotalSizeInBytes != 128 * TEST_MIB) {
+        return __LINE__;
+    }
+    for (Index = 0; Index < ARRAYSIZE(Bytes); Index++) {
+        ULONG Expected = Bytes[Index] > TEST_MIB ? Large : Small;
+
+        if (RtlSelectPreferredAffinityForWorkingSet(&Topology,
+                                                    Cpus,
+                                                    2,
+                                                    Bytes[Index]) !=
+            &Cpus[Expected]) {
+            return __LINE__;
+        }
+    }
+
+    Cpus[Small].Permitted = FALSE;
+    if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 2, 0) !=
+        &Cpus[Large]) {
+        return __LINE__;
+    }
+    Cpus[Small].Permitted = TRUE;
+    Cpus[Large].Permitted = FALSE;
+    if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 2,
+                                                48 * TEST_MIB) !=
+        &Cpus[Small]) {
+        return __LINE__;
+    }
+    Cpus[Small].Permitted = FALSE;
+    if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 2, 0)) {
+        return __LINE__;
+    }
+    return 0;
+}
+
+int
+TestHybridCacheAffinity(
+    VOID
+    )
+{
+    RTL_CACHE_TOPOLOGY Topology = { 0 };
+    RTL_AFFINITY_CANDIDATE Cpus[] = {
+        { 0, 255, 0, 0,  8 * TEST_MIB, TRUE },
+        { 1, 0,   1, 0, 32 * TEST_MIB, TRUE },
+        { 1, 1,   1, 4, 32 * TEST_MIB, TRUE },
+        { 1, 1,   0, 8, 32 * TEST_MIB, TRUE },
+        { 0, 255, 0, 9, 64 * TEST_MIB, TRUE }
+    };
+    ULONG Index;
+
+    RtlRecordCache(&Topology, 2, TEST_MIB);
+    RtlRecordCache(&Topology, 3, 8 * TEST_MIB);
+    RtlRecordCache(&Topology, 3, 32 * TEST_MIB);
+    RtlRecordCache(&Topology, 3, 64 * TEST_MIB);
+    for (Index = 0; Index < 2; Index++) {
+        ULONG Bytes = Index * 2 * TEST_MIB;
+
+        if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 5,
+                                                    Bytes) != &Cpus[3]) {
+            return __LINE__;
+        }
+    }
+    Cpus[3].Permitted = FALSE;
+    if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 5, 0) !=
+        &Cpus[2]) {
+        return __LINE__;
+    }
+    Cpus[1].SchedulingClass = 1;
+    if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 5, 0) !=
+        &Cpus[1]) {
+        return __LINE__;
+    }
+    return 0;
+}
+
+#undef TEST_MIB

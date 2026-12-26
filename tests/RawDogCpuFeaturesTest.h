@@ -47,6 +47,43 @@ InspectRawDogCompiledKernels(
     RAWDOG_TEST_KERNEL_INFO *Out
     );
 
+int
+TestSymmetricCacheSlices(
+    void
+    );
+
+int
+TestAsymmetricCacheSlices(
+    int Reversed
+    );
+
+int
+TestHybridCacheAffinity(
+    void
+    );
+
 #ifdef __cplusplus
+}
+
+#include <gtest/gtest.h>
+
+TEST(RawDogCpuFeaturesTest, SymmetricZenSlices)
+{
+    EXPECT_EQ(0, TestSymmetricCacheSlices());
+}
+
+TEST(RawDogCpuFeaturesTest, VCacheFirstAndRestrictedAffinity)
+{
+    EXPECT_EQ(0, TestAsymmetricCacheSlices(0));
+}
+
+TEST(RawDogCpuFeaturesTest, FrequencyFirstAndRestrictedAffinity)
+{
+    EXPECT_EQ(0, TestAsymmetricCacheSlices(1));
+}
+
+TEST(RawDogCpuFeaturesTest, HybridEfficiencyAndProcessorGroups)
+{
+    EXPECT_EQ(0, TestHybridCacheAffinity());
 }
 #endif

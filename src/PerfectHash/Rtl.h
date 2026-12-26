@@ -36,6 +36,131 @@ Abstract:
 extern "C" {
 #endif
 
+//
+// Cache capacity and logical processor identity are independent of which
+// processors a caller is allowed to use. Keep these declarations available
+// to the benchmark without including the private component definitions.
+//
+
+typedef struct _RTL_CACHE_TOPOLOGY {
+    ULONG L1DataCacheSizeInBytes;
+    ULONG L2MaxCoreSizeInBytes;
+    ULONG L3MinSliceSizeInBytes;
+    ULONG L3MaxSliceSizeInBytes;
+    ULONGLONG L3TotalSizeInBytes;
+} RTL_CACHE_TOPOLOGY, *PRTL_CACHE_TOPOLOGY;
+
+typedef struct _RTL_PROCESSOR_CACHE {
+    ULONG L1Data;
+    ULONG L2;
+    ULONG L3;
+} RTL_PROCESSOR_CACHE, *PRTL_PROCESSOR_CACHE;
+
+typedef struct _RTL_AFFINITY_CANDIDATE {
+    ULONGLONG EfficiencyClass;
+    ULONGLONG SchedulingClass;
+    ULONG Group;
+    ULONG Number;
+    ULONG L3SizeInBytes;
+    BOOL Permitted;
+} RTL_AFFINITY_CANDIDATE, *PRTL_AFFINITY_CANDIDATE;
+
+static inline
+VOID
+RtlRecordCache(
+    _Inout_ PRTL_CACHE_TOPOLOGY Topology,
+    _In_ ULONG Level,
+    _In_ ULONG Bytes
+    )
+{
+    if (Level == 1 && Bytes > Topology->L1DataCacheSizeInBytes) {
+        Topology->L1DataCacheSizeInBytes = Bytes;
+    } else if (Level == 2 && Bytes > Topology->L2MaxCoreSizeInBytes) {
+        Topology->L2MaxCoreSizeInBytes = Bytes;
+    } else if (Level == 3 && Bytes) {
+        if (!Topology->L3MinSliceSizeInBytes ||
+            Bytes < Topology->L3MinSliceSizeInBytes) {
+            Topology->L3MinSliceSizeInBytes = Bytes;
+        }
+        if (Bytes > Topology->L3MaxSliceSizeInBytes) {
+            Topology->L3MaxSliceSizeInBytes = Bytes;
+        }
+        Topology->L3TotalSizeInBytes += Bytes;
+    }
+}
+
+static inline
+BOOLEAN
+RtlHasAsymmetricL3Cache(
+    _In_ const RTL_CACHE_TOPOLOGY *Topology
+    )
+{
+    return (BOOLEAN)(Topology->L3MinSliceSizeInBytes > 0 &&
+                     Topology->L3MaxSliceSizeInBytes >
+                     Topology->L3MinSliceSizeInBytes);
+}
+
+//
+// A slice preference never overrides eligibility or a higher core class.
+// Retain the high-index tie break on symmetric machines.
+//
+
+static inline
+const RTL_AFFINITY_CANDIDATE *
+RtlSelectPreferredAffinityForWorkingSet(
+    _In_ const RTL_CACHE_TOPOLOGY *Topology,
+    _In_reads_(Count) const RTL_AFFINITY_CANDIDATE *Candidates,
+    _In_ SIZE_T Count,
+    _In_ ULONGLONG WorkingSetSizeInBytes
+    )
+{
+    SIZE_T Index;
+    ULONG Target = 0;
+    const RTL_AFFINITY_CANDIDATE *Best = NULL;
+
+    if (RtlHasAsymmetricL3Cache(Topology)) {
+        Target = (WorkingSetSizeInBytes > Topology->L2MaxCoreSizeInBytes ?
+                  Topology->L3MaxSliceSizeInBytes :
+                  Topology->L3MinSliceSizeInBytes);
+    }
+
+    for (Index = 0; Index < Count; Index++) {
+        const RTL_AFFINITY_CANDIDATE *Cpu = &Candidates[Index];
+        BOOL Prefer;
+
+        if (!Cpu->Permitted) {
+            continue;
+        }
+        if (!Best || Cpu->EfficiencyClass != Best->EfficiencyClass) {
+            Prefer = !Best || Cpu->EfficiencyClass > Best->EfficiencyClass;
+        } else if (Target && ((Cpu->L3SizeInBytes == Target) !=
+                              (Best->L3SizeInBytes == Target))) {
+            Prefer = Cpu->L3SizeInBytes == Target;
+        } else if (Cpu->SchedulingClass != Best->SchedulingClass) {
+            Prefer = Cpu->SchedulingClass > Best->SchedulingClass;
+        } else if (Cpu->Group != Best->Group) {
+            Prefer = Target ? Cpu->Group < Best->Group :
+                              Cpu->Group > Best->Group;
+        } else {
+            Prefer = Target ? Cpu->Number < Best->Number :
+                              Cpu->Number > Best->Number;
+        }
+        if (Prefer) {
+            Best = Cpu;
+        }
+    }
+    return Best;
+}
+
+#ifdef PH_RTL_CACHE_ONLY
+VOID
+PhRtlQueryCacheTopology(
+    _Out_ PRTL_CACHE_TOPOLOGY Topology,
+    _Out_writes_opt_(Count) PRTL_PROCESSOR_CACHE Processors,
+    _In_ SIZE_T Count
+    );
+#else
+
 #if PH_WINDOWS
 #include <minwindef.h>
 #endif
@@ -1036,12 +1161,13 @@ typedef union _RTL_CPU_FEATURES_FLAGS {
         //
 
         ULONG HasProcessorInformation:1;
+        ULONG HasAsymmetricL3Cache:1;
 
         //
         // Unused bits.
         //
 
-        ULONG Unused:31;
+        ULONG Unused:30;
     };
 
     LONG AsLong;
@@ -1215,6 +1341,7 @@ typedef struct _RTL_CPU_FEATURES {
 
     ULONG Padding3;
     SYSTEM_LOGICAL_PROCESSOR_INFO_ARRAY ProcInfoArray;
+    RTL_CACHE_TOPOLOGY CacheTopology;
 
 } RTL_CPU_FEATURES;
 typedef RTL_CPU_FEATURES *PRTL_CPU_FEATURES;
@@ -3499,6 +3626,8 @@ ResetSRWLock(PSRWLOCK Lock)
 #define TLS_KEY_TYPE pthread_key_t
 #endif
 
+
+#endif // PH_RTL_CACHE_ONLY
 
 #ifdef __cplusplus
 } // extern "C"
