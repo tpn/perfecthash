@@ -6,11 +6,16 @@ CphQueryPerformanceCounter(
     _Out_ PLARGE_INTEGER Count
     );
 
-// ARM64 PMU counters are per-core. Use a dedicated pinned worker so the
-// caller's complete scheduling eligibility (including processor groups) stays
-// unchanged. Thread setup is outside the timed region.
+//
+// ARM64 PMU counters are per-core. Also use a dedicated pinned worker
+// on x64 when L3 capacity differs across chiplets. Thread setup stays
+// outside the timed region and leaves the caller's affinity unchanged.
+//
+
 typedef ULONG (CPHCALLTYPE *CPH_CYCLE_BENCHMARK_ROUTINE)(ULONG Seconds);
-#if defined(_WIN32) && defined(_M_ARM64)
+#if defined(_WIN32) && (defined(_M_ARM64) || defined(_M_X64))
+typedef uintptr_t SIZE_T;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -128,38 +133,200 @@ typedef BOOL (__stdcall *PCPH_GET_SYSTEM_CPU_SET_INFORMATION)(
     _In_opt_ PVOID Process,
     _In_ ULONG Flags
     );
-typedef struct _CPH_CYCLE_BENCHMARK_CONTEXT {
-    CPH_CYCLE_BENCHMARK_ROUTINE Routine;
-    ULONG Seconds;
-} CPH_CYCLE_BENCHMARK_CONTEXT;
+
+//
+// Mirror the RelationCache payload so generated Windows benchmarks do
+// not need the SDK headers or CRT. Older systems return a single mask
+// with GroupCount in the reserved (zero) bytes.
+//
+
+typedef struct _CPH_CACHE_RECORD {
+    ULONG Relationship;
+    ULONG Size;
+    BYTE Level;
+    BYTE Associativity;
+    USHORT LineSize;
+    ULONG CacheSize;
+    ULONG Type;
+    BYTE Reserved[18];
+    USHORT GroupCount;
+} CPH_CACHE_RECORD;
+
+typedef struct _CPH_CACHE_TOPOLOGY {
+    PBYTE Buffer;
+    ULONG Length;
+    BOOL PreferLargeL3;
+} CPH_CACHE_TOPOLOGY;
+
+typedef BOOL (__stdcall *PCPH_GET_LOGICAL_PROCESSOR_INFORMATION_EX)(
+    _In_ ULONG Relationship,
+    _Out_writes_bytes_opt_(*Length) PVOID Buffer,
+    _Inout_ PULONG Length
+    );
+
+_Success_(return != 0)
 static
 BOOL
-CphConfigureWorkerQosAndPinBestCore(
-    void
+CphQueryAsymmetricL3(
+    _In_ SIZE_T WorkingSetBytes,
+    _Out_ CPH_CACHE_TOPOLOGY *Topology
+    )
+{
+    const ULONG RelationCache = 2u;
+    PCPH_GET_LOGICAL_PROCESSOR_INFORMATION_EX Query;
+    PVOID Kernel = GetModuleHandleA("kernel32.dll");
+    PVOID Heap = GetProcessHeap();
+    PBYTE Buffer;
+    ULONG Length = 0;
+    ULONG Offset;
+    ULONG MaxL2 = 0;
+    ULONG MinL3 = 0;
+    ULONG MaxL3 = 0;
+
+    if (!Kernel) {
+        return FALSE;
+    }
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+    Query = (PCPH_GET_LOGICAL_PROCESSOR_INFORMATION_EX)(
+        GetProcAddress(Kernel, "GetLogicalProcessorInformationEx")
+    );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    if (!Query || Query(RelationCache, 0, &Length) ||
+        GetLastError() != 122u || !Length) {
+        return FALSE;
+    }
+    Buffer = (PBYTE)HeapAlloc(Heap, 0, Length);
+    if (!Buffer) {
+        return FALSE;
+    }
+    if (!Query(RelationCache, Buffer, &Length)) {
+        goto Error;
+    }
+
+    Offset = 0;
+    while (Offset < Length) {
+        const CPH_CACHE_RECORD *Cache;
+        ULONG GroupCount;
+
+        Cache = (const CPH_CACHE_RECORD *)(const void *)(Buffer + Offset);
+        if (Length - Offset < sizeof(*Cache) ||
+            Cache->Relationship != RelationCache ||
+            Cache->Size > Length - Offset ||
+            (Cache->Size & 7u) != 0u) {
+            goto Error;
+        }
+        GroupCount = Cache->GroupCount ? Cache->GroupCount : 1u;
+        if (Cache->Size < sizeof(*Cache) +
+                          GroupCount * sizeof(CPH_GROUP_AFFINITY)) {
+            goto Error;
+        }
+        Offset += Cache->Size;
+
+        //
+        // Count unified and data caches only.
+        //
+
+        if (!Cache->CacheSize || (Cache->Type != 0u && Cache->Type != 2u)) {
+            continue;
+        }
+        if (Cache->Level == 2u && Cache->CacheSize > MaxL2) {
+            MaxL2 = Cache->CacheSize;
+        } else if (Cache->Level == 3u) {
+            if (!MinL3 || Cache->CacheSize < MinL3) {
+                MinL3 = Cache->CacheSize;
+            }
+            if (Cache->CacheSize > MaxL3) {
+                MaxL3 = Cache->CacheSize;
+            }
+        }
+    }
+    if (MaxL3 > MinL3) {
+        Topology->Buffer = Buffer;
+        Topology->Length = Length;
+        Topology->PreferLargeL3 = WorkingSetBytes > MaxL2;
+        return TRUE;
+    }
+
+Error:
+    HeapFree(Heap, 0, Buffer);
+    return FALSE;
+}
+
+static
+ULONG
+CphGetL3SizeInBytes(
+    _In_ const CPH_CACHE_TOPOLOGY *Topology,
+    _In_ const CPH_SYSTEM_CPU_SET_ENTRY *Entry
+    )
+{
+    ULONG Offset = 0;
+
+    while (Offset < Topology->Length) {
+        const CPH_CACHE_RECORD *Cache;
+        const CPH_GROUP_AFFINITY *Groups;
+        ULONG Count;
+        ULONG Index;
+
+        Cache = (const CPH_CACHE_RECORD *)(const void *)(
+            Topology->Buffer + Offset
+        );
+        Offset += Cache->Size;
+        if (Cache->Level != 3u || !Cache->CacheSize ||
+            (Cache->Type != 0u && Cache->Type != 2u)) {
+            continue;
+        }
+        Groups = (const CPH_GROUP_AFFINITY *)(const void *)(Cache + 1);
+        Count = Cache->GroupCount ? Cache->GroupCount : 1u;
+        for (Index = 0; Index < Count; Index++) {
+            if (Groups[Index].Group == Entry->Group &&
+                (Groups[Index].Mask &
+                 ((uintptr_t)1 << Entry->LogicalProcessorIndex))) {
+                return Cache->CacheSize;
+            }
+        }
+    }
+    return 0;
+}
+
+typedef struct _CPH_CORE_SELECTION {
+    CPH_GROUP_AFFINITY Best;
+    CPH_GROUP_AFFINITY Current;
+} CPH_CORE_SELECTION;
+
+typedef struct _CPH_CYCLE_BENCHMARK_CONTEXT {
+    CPH_CYCLE_BENCHMARK_ROUTINE Routine;
+    CPH_CORE_SELECTION Selection;
+    ULONG Seconds;
+    BOOL Preselected;
+} CPH_CYCLE_BENCHMARK_CONTEXT;
+
+_Success_(return != 0)
+static
+BOOL
+CphSelectWorkerCore(
+    _In_opt_ const CPH_CACHE_TOPOLOGY *Topology,
+    _Out_ CPH_CORE_SELECTION *Selection
     )
 {
     const PVOID CurrentProcess = (PVOID)(intptr_t)-1;
     const PVOID CurrentThread = (PVOID)(intptr_t)-2;
-    char EnvBuffer[16] = { 0 };
-    ULONG EnvLength;
     PVOID KernelModule;
     PVOID Heap;
-    PCPH_GET_PROCESS_INFORMATION GetProcessInfoFn = 0;
-    PCPH_SET_THREAD_INFORMATION SetThreadInfoFn = 0;
     PCPH_GET_PROCESS_AFFINITY_MASK GetProcessAffinityFn = 0;
     PCPH_GET_PROCESS_GROUP_AFFINITY GetProcessGroupsFn = 0;
     PCPH_GET_CURRENT_PROCESSOR_NUMBER_EX GetCurrentProcExFn = 0;
     PCPH_GET_THREAD_GROUP_AFFINITY GetGroupAffinityFn = 0;
-    PCPH_SET_THREAD_GROUP_AFFINITY SetGroupAffinityFn = 0;
     PCPH_GET_THREAD_SELECTED_CPU_SETS GetThreadCpuSetsFn = 0;
     PCPH_GET_PROCESS_DEFAULT_CPU_SETS GetDefaultCpuSetsFn = 0;
     PCPH_GET_THREAD_IDEAL_PROCESSOR_EX GetIdealProcFn = 0;
     PCPH_SET_THREAD_IDEAL_PROCESSOR_EX SetIdealProcFn = 0;
     PCPH_GET_SYSTEM_CPU_SET_INFORMATION GetCpuSetsFn = 0;
-    CPH_POWER_THROTTLING_STATE ProcessThrottling;
-    CPH_POWER_THROTTLING_STATE ThreadThrottling;
     CPH_GROUP_AFFINITY CurrentAffinity;
-    CPH_GROUP_AFFINITY TargetAffinity;
     CPH_PROCESSOR_NUMBER CurrentProc;
     CPH_PROCESSOR_NUMBER ProbeProc;
     CPH_PROCESSOR_NUMBER OrigIdeal;
@@ -192,12 +359,14 @@ CphConfigureWorkerQosAndPinBestCore(
     ULONG SetIndex;
     USHORT GroupIndex;
     BOOLEAN HasBest = 0;
+    ULONG BestL3 = 0;
     USHORT BestGroup = 0;
     BYTE BestEfficiency = 0;
     BYTE BestScheduling = 0;
     BYTE BestLogicalIndex = 0;
     ULONG FallbackProcessor;
 
+    Selection->Current.Mask = 0;
     Heap = GetProcessHeap();
     KernelModule = GetModuleHandleA("kernel32.dll");
     if (!KernelModule) {
@@ -208,12 +377,6 @@ CphConfigureWorkerQosAndPinBestCore(
 #pragma warning(push)
 #pragma warning(disable: 4191)
 #endif
-        GetProcessInfoFn = (PCPH_GET_PROCESS_INFORMATION)(
-            GetProcAddress(KernelModule, "GetProcessInformation")
-        );
-        SetThreadInfoFn = (PCPH_SET_THREAD_INFORMATION)(
-            GetProcAddress(KernelModule, "SetThreadInformation")
-        );
         GetProcessAffinityFn = (PCPH_GET_PROCESS_AFFINITY_MASK)(
             GetProcAddress(KernelModule, "GetProcessAffinityMask")
         );
@@ -225,9 +388,6 @@ CphConfigureWorkerQosAndPinBestCore(
         );
         GetGroupAffinityFn = (PCPH_GET_THREAD_GROUP_AFFINITY)(
             GetProcAddress(KernelModule, "GetThreadGroupAffinity")
-        );
-        SetGroupAffinityFn = (PCPH_SET_THREAD_GROUP_AFFINITY)(
-            GetProcAddress(KernelModule, "SetThreadGroupAffinity")
         );
         GetThreadCpuSetsFn = (PCPH_GET_THREAD_SELECTED_CPU_SETS)(
             GetProcAddress(KernelModule, "GetThreadSelectedCpuSets")
@@ -249,28 +409,10 @@ CphConfigureWorkerQosAndPinBestCore(
 #endif
     }
 
-    EnvLength = GetEnvironmentVariableA("PERFECT_HASH_KEEP_OS_QOS",
-                                        EnvBuffer,
-                                        (ULONG)sizeof(EnvBuffer));
-    if (GetProcessInfoFn && SetThreadInfoFn &&
-        !(EnvLength > 0u && !(EnvLength == 1u && EnvBuffer[0] == '0'))) {
-        ProcessThrottling.Version = 1u;
-        ProcessThrottling.ControlMask = 0u;
-        ProcessThrottling.StateMask = 0u;
-        if (GetProcessInfoFn(CurrentProcess,
-                             4,
-                             &ProcessThrottling,
-                             (ULONG)sizeof(ProcessThrottling)) &&
-            !((ProcessThrottling.ControlMask & 1u) != 0u &&
-              (ProcessThrottling.StateMask & 1u) != 0u)) {
-            ThreadThrottling.Version = 1u;
-            ThreadThrottling.ControlMask = 1u;
-            ThreadThrottling.StateMask = 0u;
-            (void)SetThreadInfoFn(CurrentThread,
-                                  3,
-                                  &ThreadThrottling,
-                                  (ULONG)sizeof(ThreadThrottling));
-        }
+    if (Topology && (!GetGroupAffinityFn || !GetProcessAffinityFn ||
+                     !GetProcessGroupsFn || !GetThreadCpuSetsFn ||
+                     !GetDefaultCpuSetsFn || !GetCpuSetsFn)) {
+        return FALSE;
     }
 
     if (GetGroupAffinityFn) {
@@ -282,11 +424,14 @@ CphConfigureWorkerQosAndPinBestCore(
         }
     }
 
-    if (GetProcessAffinityFn &&
-        GetProcessAffinityFn(CurrentProcess, &ProcessMask, &SystemMask) &&
-        ProcessMask != 0 &&
-        ProcessMask != SystemMask) {
-        SingleGroupRestricted = 1;
+    if (GetProcessAffinityFn) {
+        if (!GetProcessAffinityFn(CurrentProcess, &ProcessMask, &SystemMask)) {
+            if (Topology) {
+                return FALSE;
+            }
+        } else if (ProcessMask && ProcessMask != SystemMask) {
+            SingleGroupRestricted = TRUE;
+        }
     }
 
     if (GetCurrentProcExFn) {
@@ -307,7 +452,7 @@ CphConfigureWorkerQosAndPinBestCore(
         }
     }
 
-    if (SetGroupAffinityFn && GetCpuSetsFn &&
+    if (GetCpuSetsFn &&
         (!SingleGroupRestricted || HasCurrentAffinity)) {
         if (GetProcessGroupsFn) {
             if (GetProcessGroupsFn(CurrentProcess,
@@ -579,6 +724,12 @@ CphConfigureWorkerQosAndPinBestCore(
                     }
                 }
                 if (Permitted) {
+                    ULONG L3 = 0;
+                    BOOL Prefer;
+
+                    if (Topology) {
+                        L3 = CphGetL3SizeInBytes(Topology, Entry);
+                    }
                     if (HasCurrentProc &&
                         Entry->Group == CurrentProc.Group &&
                         Entry->LogicalProcessorIndex == CurrentProc.Number) {
@@ -586,16 +737,35 @@ CphConfigureWorkerQosAndPinBestCore(
                         CurrentProcEfficiency = Entry->EfficiencyClass;
                         CurrentProcScheduling = Entry->SchedulingClass;
                     }
-                    if (!HasBest ||
-                        Entry->EfficiencyClass > BestEfficiency ||
-                        (Entry->EfficiencyClass == BestEfficiency &&
-                         Entry->SchedulingClass > BestScheduling) ||
-                        (Entry->EfficiencyClass == BestEfficiency &&
-                         Entry->SchedulingClass == BestScheduling &&
-                         (Entry->Group > BestGroup ||
-                          (Entry->Group == BestGroup &&
-                           Entry->LogicalProcessorIndex > BestLogicalIndex)))) {
-                        HasBest = 1;
+
+                    //
+                    // Only use the slice to break ties within a core
+                    // class. Preserve the legacy symmetric tie order.
+                    //
+
+                    if (!HasBest || Entry->EfficiencyClass != BestEfficiency) {
+                        Prefer = !HasBest ||
+                                 Entry->EfficiencyClass > BestEfficiency;
+                    } else if (Topology && L3 != BestL3) {
+                        if (!L3 || !BestL3) {
+                            Prefer = L3 != 0;
+                        } else {
+                            Prefer = Topology->PreferLargeL3 ? L3 > BestL3 :
+                                                              L3 < BestL3;
+                        }
+                    } else if (Entry->SchedulingClass != BestScheduling) {
+                        Prefer = Entry->SchedulingClass > BestScheduling;
+                    } else if (Entry->Group != BestGroup) {
+                        Prefer = Topology ? Entry->Group < BestGroup :
+                                            Entry->Group > BestGroup;
+                    } else {
+                        Prefer = Topology ?
+                            Entry->LogicalProcessorIndex < BestLogicalIndex :
+                            Entry->LogicalProcessorIndex > BestLogicalIndex;
+                    }
+                    if (Prefer) {
+                        HasBest = TRUE;
+                        BestL3 = L3;
                         BestGroup = Entry->Group;
                         BestEfficiency = Entry->EfficiencyClass;
                         BestScheduling = Entry->SchedulingClass;
@@ -617,67 +787,165 @@ CphConfigureWorkerQosAndPinBestCore(
         }
 
         if (HasBest) {
-            if (CurrentProcPermitted &&
+            Selection->Best.Mask = (uintptr_t)1 << BestLogicalIndex;
+            Selection->Best.Group = BestGroup;
+            if (!Topology && CurrentProcPermitted &&
                 CurrentProcEfficiency == BestEfficiency &&
                 CurrentProcScheduling == BestScheduling) {
-                TargetAffinity.Mask = (uintptr_t)1 << CurrentProc.Number;
-                TargetAffinity.Group = CurrentProc.Group;
-                TargetAffinity.Reserved[0] = 0u;
-                TargetAffinity.Reserved[1] = 0u;
-                TargetAffinity.Reserved[2] = 0u;
-                if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
-                    return TRUE;
-                }
+                Selection->Current.Mask = (uintptr_t)1 << CurrentProc.Number;
+                Selection->Current.Group = CurrentProc.Group;
             }
-            if (!CurrentProcPermitted ||
-                CurrentProc.Group != BestGroup ||
-                CurrentProc.Number != BestLogicalIndex) {
-                TargetAffinity.Mask = (uintptr_t)1 << BestLogicalIndex;
-                TargetAffinity.Group = BestGroup;
-                TargetAffinity.Reserved[0] = 0u;
-                TargetAffinity.Reserved[1] = 0u;
-                TargetAffinity.Reserved[2] = 0u;
-                if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
-                    return TRUE;
-                }
-            }
-            return FALSE;
-        }
-
-        if (CpuSetPolicyKnown) {
-            return FALSE;
-        }
-    }
-
-    if (CpuSetLookupFailed) {
-        return FALSE;
-    }
-
-    if (HasCurrentProc && SetGroupAffinityFn) {
-        TargetAffinity.Mask = (uintptr_t)1 << CurrentProc.Number;
-        TargetAffinity.Group = CurrentProc.Group;
-        TargetAffinity.Reserved[0] = 0u;
-        TargetAffinity.Reserved[1] = 0u;
-        TargetAffinity.Reserved[2] = 0u;
-        if (SetGroupAffinityFn(CurrentThread, &TargetAffinity, 0)) {
             return TRUE;
         }
     }
 
-    if (CpuSetPolicyKnown) {
+    if (CpuSetLookupFailed || CpuSetPolicyKnown || Topology) {
         return FALSE;
     }
 
-    FallbackProcessor = GetCurrentProcessorNumber();
-    if (FallbackProcessor >= 64u) {
-        return FALSE;
+    //
+    // Without CPU Set APIs, keep the legacy current-processor fallback.
+    //
+
+    if (!HasCurrentProc) {
+        FallbackProcessor = GetCurrentProcessorNumber();
+        if (FallbackProcessor >= 64u) {
+            return FALSE;
+        }
+        CurrentProc.Group = 0;
+        CurrentProc.Number = (BYTE)FallbackProcessor;
     }
-    if (!SetThreadAffinityMask(CurrentThread,
-                               (uintptr_t)1 << FallbackProcessor)) {
-        return FALSE;
-    }
+    Selection->Best.Mask = (uintptr_t)1 << CurrentProc.Number;
+    Selection->Best.Group = CurrentProc.Group;
     return TRUE;
 }
+
+static
+BOOL
+CphConfigureWorkerQosAndPin(
+    _Inout_ CPH_CORE_SELECTION *Selection
+    )
+{
+    const PVOID CurrentProcess = (PVOID)(intptr_t)-1;
+    const PVOID CurrentThread = (PVOID)(intptr_t)-2;
+    char EnvBuffer[16] = { 0 };
+    ULONG EnvLength;
+    PVOID KernelModule;
+    PCPH_GET_PROCESS_INFORMATION GetProcessInfoFn = 0;
+    PCPH_SET_THREAD_INFORMATION SetThreadInfoFn = 0;
+    PCPH_SET_THREAD_GROUP_AFFINITY SetGroupAffinityFn = 0;
+    CPH_POWER_THROTTLING_STATE ProcessThrottling;
+    CPH_POWER_THROTTLING_STATE ThreadThrottling;
+
+    KernelModule = GetModuleHandleA("kernel32.dll");
+    if (!KernelModule) {
+        KernelModule = GetModuleHandleA("KernelBase.dll");
+    }
+    if (KernelModule) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+        GetProcessInfoFn = (PCPH_GET_PROCESS_INFORMATION)(
+            GetProcAddress(KernelModule, "GetProcessInformation")
+        );
+        SetThreadInfoFn = (PCPH_SET_THREAD_INFORMATION)(
+            GetProcAddress(KernelModule, "SetThreadInformation")
+        );
+        SetGroupAffinityFn = (PCPH_SET_THREAD_GROUP_AFFINITY)(
+            GetProcAddress(KernelModule, "SetThreadGroupAffinity")
+        );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    }
+
+    EnvLength = GetEnvironmentVariableA("PERFECT_HASH_KEEP_OS_QOS",
+                                        EnvBuffer,
+                                        (ULONG)sizeof(EnvBuffer));
+    if (GetProcessInfoFn && SetThreadInfoFn &&
+        !(EnvLength > 0u && !(EnvLength == 1u && EnvBuffer[0] == '0'))) {
+        ProcessThrottling.Version = 1u;
+        ProcessThrottling.ControlMask = 0u;
+        ProcessThrottling.StateMask = 0u;
+        if (GetProcessInfoFn(CurrentProcess,
+                             4,
+                             &ProcessThrottling,
+                             (ULONG)sizeof(ProcessThrottling)) &&
+            !((ProcessThrottling.ControlMask & 1u) != 0u &&
+              (ProcessThrottling.StateMask & 1u) != 0u)) {
+            ThreadThrottling.Version = 1u;
+            ThreadThrottling.ControlMask = 1u;
+            ThreadThrottling.StateMask = 0u;
+            (void)SetThreadInfoFn(CurrentThread,
+                                  3,
+                                  &ThreadThrottling,
+                                  (ULONG)sizeof(ThreadThrottling));
+        }
+    }
+
+    if (!SetGroupAffinityFn) {
+        return SetThreadAffinityMask(CurrentThread, Selection->Best.Mask) != 0;
+    }
+    if (Selection->Current.Mask) {
+        Selection->Current.Reserved[0] = 0;
+        Selection->Current.Reserved[1] = 0;
+        Selection->Current.Reserved[2] = 0;
+        if (SetGroupAffinityFn(CurrentThread, &Selection->Current, 0)) {
+            return TRUE;
+        }
+    }
+    Selection->Best.Reserved[0] = 0;
+    Selection->Best.Reserved[1] = 0;
+    Selection->Best.Reserved[2] = 0;
+    return SetGroupAffinityFn(CurrentThread, &Selection->Best, 0);
+}
+
+static inline
+BOOL
+CphConfigureWorkerQosAndPinBestCoreForBytes(
+    _In_ SIZE_T WorkingSetBytes
+    )
+{
+    CPH_CACHE_TOPOLOGY Topology;
+    CPH_CORE_SELECTION Selection;
+    BOOL Selected;
+
+    if (CphQueryAsymmetricL3(WorkingSetBytes, &Topology)) {
+        Selected = CphSelectWorkerCore(&Topology, &Selection);
+        HeapFree(GetProcessHeap(), 0, Topology.Buffer);
+    } else {
+        Selected = CphSelectWorkerCore(0, &Selection);
+    }
+    return Selected && CphConfigureWorkerQosAndPin(&Selection);
+}
+
+static inline
+SIZE_T
+CphTableWorkingSetBytes(
+    VOID
+    )
+{
+#ifdef TABLE_DATA_SIZE_IN_BYTES
+    return TABLE_DATA_SIZE_IN_BYTES;
+#elif defined(PH_UNITY)
+    return sizeof(TABLE_DATA);
+#else
+    return 0;
+#endif
+}
+
+static inline
+BOOL
+CphConfigureWorkerQosAndPinBestCore(
+    VOID
+    )
+{
+    return CphConfigureWorkerQosAndPinBestCoreForBytes(
+        CphTableWorkingSetBytes()
+    );
+}
+
 static
 ULONG
 __stdcall
@@ -685,13 +953,20 @@ CphCycleBenchmarkWorker(
     _In_ PVOID Parameter
     )
 {
-    CPH_CYCLE_BENCHMARK_CONTEXT Context =
-        *(CPH_CYCLE_BENCHMARK_CONTEXT *)Parameter;
-    HeapFree(GetProcessHeap(), 0, Parameter);
-    if (!CphConfigureWorkerQosAndPinBestCore()) {
+    CPH_CYCLE_BENCHMARK_CONTEXT *Context =
+        (CPH_CYCLE_BENCHMARK_CONTEXT *)Parameter;
+    CPH_CYCLE_BENCHMARK_ROUTINE Routine = Context->Routine;
+    ULONG Seconds = Context->Seconds;
+    BOOL Pinned;
+
+    Pinned = Context->Preselected ?
+        CphConfigureWorkerQosAndPin(&Context->Selection) :
+        CphConfigureWorkerQosAndPinBestCore();
+    HeapFree(GetProcessHeap(), 0, Context);
+    if (!Pinned) {
         return (ULONG)-1;
     }
-    return Context.Routine(Context.Seconds);
+    return Routine(Seconds);
 }
 
 static inline
@@ -703,27 +978,70 @@ CphRunCycleBenchmark(
 {
     PVOID Thread;
     ULONG Cycles = (ULONG)-1;
-    CPH_CYCLE_BENCHMARK_CONTEXT *Context =
-        (CPH_CYCLE_BENCHMARK_CONTEXT *)HeapAlloc(GetProcessHeap(), 0,
-                                               sizeof(*Context));
-    if (!Context) {
-        return Cycles;
+    CPH_CYCLE_BENCHMARK_CONTEXT *Context;
+    CPH_CACHE_TOPOLOGY Topology;
+    BOOL Asymmetric;
+
+    Asymmetric = CphQueryAsymmetricL3(CphTableWorkingSetBytes(), &Topology);
+#ifndef _M_ARM64
+    if (!Asymmetric) {
+        return Routine(Seconds);
     }
+#endif
+    Context = (CPH_CYCLE_BENCHMARK_CONTEXT *)HeapAlloc(GetProcessHeap(),
+                                                       0,
+                                                       sizeof(*Context));
+    if (!Context) {
+        if (Asymmetric) {
+            HeapFree(GetProcessHeap(), 0, Topology.Buffer);
+        }
+        goto Unavailable;
+    }
+
+    //
+    // A new thread need not inherit the caller's CPU Sets or hard
+    // affinity. Rank asymmetric candidates on the caller before launch.
+    //
+
+    if (Asymmetric) {
+        BOOL Selected = CphSelectWorkerCore(&Topology, &Context->Selection);
+
+        HeapFree(GetProcessHeap(), 0, Topology.Buffer);
+        if (!Selected) {
+            HeapFree(GetProcessHeap(), 0, Context);
+            goto Unavailable;
+        }
+    }
+    Context->Preselected = Asymmetric;
     Context->Routine = Routine;
     Context->Seconds = Seconds;
     Thread = CreateThread(0, 0, CphCycleBenchmarkWorker, Context, 0, 0);
     if (!Thread) {
         HeapFree(GetProcessHeap(), 0, Context);
-        return Cycles;
+        goto Unavailable;
     }
     // The worker owns Context, including when this wait fails.
-    if (WaitForSingleObject(Thread, (ULONG)-1) == 0) {
-        if (!GetExitCodeThread(Thread, &Cycles)) {
-            Cycles = (ULONG)-1;
-        }
+    if (WaitForSingleObject(Thread, (ULONG)-1) != 0 ||
+        !GetExitCodeThread(Thread, &Cycles)) {
+        CloseHandle(Thread);
+        return (ULONG)-1;
     }
     CloseHandle(Thread);
-    return Cycles;
+    if (Cycles != (ULONG)-1) {
+        return Cycles;
+    }
+
+Unavailable:
+#ifdef _M_ARM64
+    return (ULONG)-1;
+#else
+    //
+    // x64 can still measure on the original caller with its own affinity
+    // if worker setup failed or the worker returned no timing sample.
+    //
+
+    return Routine(Seconds);
+#endif
 }
 #else
 static inline
