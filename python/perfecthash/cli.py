@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import shlex
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Literal, cast
 
 import typer
+from pydantic import ValidationError
 
 from ._version import __version__
 from .advisor import (
@@ -22,7 +24,13 @@ from .c_cli import (
     run_create_command,
 )
 from .hash_functions import GOOD_HASH_FUNCTION_NAMES, GoodHashFunction
-from .models import BulkCreateRequest, CreateRequest
+from .models import (
+    BulkCreateRequest,
+    CreateRequest,
+    FastRangePreset,
+    OfflineAlgorithm,
+    TuneOrder,
+)
 from .table import TableAlgorithm, build_table
 from .wasm import (
     WasmAlgorithmMode,
@@ -82,6 +90,165 @@ DisableKeyDownsizing = Annotated[
         help="Keep native 64-bit keys for MultiplyShiftR or MultiplyShiftRX.",
     ),
 ]
+
+OfflineSolver = Annotated[
+    OfflineAlgorithm,
+    typer.Option("--algorithm", help="Chm02 uses one CUDA worker on device 0."),
+]
+IndexOnly = Annotated[
+    bool,
+    typer.Option(
+        "--index-only", help="Generate only the index, without a values array."
+    ),
+]
+FindBestGraph = Annotated[
+    bool,
+    typer.Option(
+        "--find-best-graph", help="Rank solutions by the selected coverage type."
+    ),
+]
+BestCoverageType = Annotated[
+    str | None,
+    typer.Option(
+        "--best-coverage-type",
+        help="Native ranking rule, e.g. HighestEndpointReadConcentration.",
+    ),
+]
+CoverageAttempts = Annotated[
+    int | None,
+    typer.Option(
+        "--best-coverage-attempts",
+        help="Stop after this many improvements to the best graph.",
+    ),
+]
+CoverageTarget = Annotated[
+    str | None,
+    typer.Option(
+        "--best-coverage-target-value",
+        help="Stop at this integer or floating-point coverage target.",
+    ),
+]
+DtlbEntries = Annotated[
+    int | None,
+    typer.Option(
+        "--best-coverage-dtlb-entries",
+        help="Simulated data TLB capacity from 16 to 256.",
+    ),
+]
+MaxTies = Annotated[
+    int | None,
+    typer.Option(
+        "--max-number-of-equal-best-graphs",
+        help="Stop after this many ties for the best graph.",
+    ),
+]
+MinimumRankedKeys = Annotated[
+    int | None,
+    typer.Option(
+        "--min-number-of-keys-for-find-best-graph",
+        help="Below this key count use the first solution.",
+    ),
+]
+UseKeyDeltaPreFilter = Annotated[
+    bool,
+    typer.Option(
+        "--use-key-delta-pre-filter",
+        help="Screen windowed MultiplyShiftR/RX using sorted 32-bit key deltas.",
+    ),
+]
+TuneBestGraph = Annotated[
+    bool,
+    typer.Option(
+        "--tune-best-graph",
+        help="Time a shortlist on this CPU (Chm01, 32-bit solver keys).",
+    ),
+]
+TuneBestGraphWithScore = Annotated[
+    bool,
+    typer.Option(
+        "--tune-best-graph-with-score",
+        help="Tune three finalists including HighestScore and the windowed primary.",
+    ),
+]
+TuneBestGraphOrder = Annotated[
+    TuneOrder | None,
+    typer.Option("--tune-best-graph-order", help="Probe order for target CPU timing."),
+]
+BestGraphShortlistCount = Annotated[
+    int | None,
+    typer.Option(
+        "--best-graph-shortlist-count", help="Number of tuning rules (3 or 5)."
+    ),
+]
+FixedAttempts = Annotated[
+    int | None,
+    typer.Option("--fixed-attempts", help="Run a fixed number of attempts."),
+]
+MaxAttempts = Annotated[
+    int | None,
+    typer.Option("--max-attempts", help="Cap the total number of attempts."),
+]
+MaxSolveAttempts = Annotated[
+    int | None,
+    typer.Option("--max-solve-attempts", help="Cap first-winner attempts."),
+]
+TableElements = Annotated[
+    int | None,
+    typer.Option("--table-elements", help="Set a fixed vertex count."),
+]
+AsymmetryPreset = Annotated[
+    FastRangePreset | None,
+    typer.Option(
+        "--fast-range-asymmetry-preset", help="Size the FastRange banks using a preset."
+    ),
+]
+FastRangeBank1Ratio = Annotated[
+    float | None,
+    typer.Option("--fast-range-bank1-ratio", help="First bank elements per key."),
+]
+FastRangeBank2Ratio = Annotated[
+    float | None,
+    typer.Option("--fast-range-bank2-ratio", help="Second bank elements per key."),
+]
+FastRangeBank1Elements = Annotated[
+    int | None,
+    typer.Option(
+        "--fast-range-bank1-elements", help="First bank element count before alignment."
+    ),
+]
+FastRangeBank2Elements = Annotated[
+    int | None,
+    typer.Option(
+        "--fast-range-bank2-elements",
+        help="Second bank element count before alignment.",
+    ),
+]
+UseCacheSkew = Annotated[
+    bool,
+    typer.Option(
+        "--use-cache-skew", help="Skew the FastRange bank boundary by 33 cache lines."
+    ),
+]
+DisableCacheSkew = Annotated[
+    bool,
+    typer.Option(
+        "--disable-cache-skew", help="Disable automatic FastRange cache skew."
+    ),
+]
+
+
+@contextmanager
+def _offline_errors() -> Iterator[None]:
+    """Report request validation failures as CLI usage errors."""
+    try:
+        yield
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        hint = None
+        if error["loc"]:
+            hint = "--" + str(error["loc"][0]).replace("_", "-")
+        message = error["msg"].removeprefix("Value error, ")
+        raise typer.BadParameter(message, param_hint=hint) from exc
 
 
 def _offline_key_size(size: int | None) -> Literal[1, 2, 4, 8] | None:
@@ -193,6 +360,38 @@ def create(
             help="Emit the C CLI --MaxSolveTimeInSeconds=<N> parameter.",
         ),
     ] = None,
+    algorithm: OfflineSolver = "Chm01",
+    index_only: IndexOnly = False,
+    find_best_graph: FindBestGraph = False,
+    best_coverage_type: BestCoverageType = None,
+    best_coverage_attempts: CoverageAttempts = None,
+    best_coverage_target_value: CoverageTarget = None,
+    best_coverage_dtlb_entries: DtlbEntries = None,
+    max_number_of_equal_best_graphs: MaxTies = None,
+    min_number_of_keys_for_find_best_graph: MinimumRankedKeys = None,
+    use_key_delta_pre_filter: UseKeyDeltaPreFilter = False,
+    tune_best_graph: TuneBestGraph = False,
+    tune_best_graph_with_score: TuneBestGraphWithScore = False,
+    tune_best_graph_order: TuneBestGraphOrder = None,
+    best_graph_shortlist_count: BestGraphShortlistCount = None,
+    fixed_attempts: FixedAttempts = None,
+    max_attempts: MaxAttempts = None,
+    max_solve_attempts: MaxSolveAttempts = None,
+    table_elements: TableElements = None,
+    fast_range_asymmetry_preset: AsymmetryPreset = None,
+    fast_range_bank1_ratio: FastRangeBank1Ratio = None,
+    fast_range_bank2_ratio: FastRangeBank2Ratio = None,
+    fast_range_bank1_elements: FastRangeBank1Elements = None,
+    fast_range_bank2_elements: FastRangeBank2Elements = None,
+    use_cache_skew: UseCacheSkew = False,
+    disable_cache_skew: DisableCacheSkew = False,
+    keys_subset: Annotated[
+        str | None,
+        typer.Option(
+            "--keys-subset",
+            help="Comma-separated distinct 32-bit probes in ascending order.",
+        ),
+    ] = None,
     emit_c_argv: Annotated[
         bool,
         typer.Option(
@@ -216,26 +415,51 @@ def create(
     ] = False,
 ) -> None:
     """Generate an offline table via the existing C create workflow."""
-    if binary_only and compile_:
-        raise typer.BadParameter("--binary-only cannot be combined with --compile")
-    request = CreateRequest(
-        keys_path=keys_path,
-        output_dir=output_dir,
-        hash_function=hash_function,
-        maximum_concurrency=maximum_concurrency,
-        key_size_bytes=_offline_key_size(key_size_bytes),
-        disable_implicit_key_downsizing=disable_implicit_key_downsizing,
-        compile=compile_,
-        binary_only=binary_only,
-        skip_test_after_create=skip_test_after_create,
-        disable_csv_output_file=disable_csv_output_file,
-        do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
-        use_bipartite_graph=bipartite,
-        use_fast_range=fast_range,
-        disable_odd_seeds=disable_odd_seeds,
-        graph_impl=graph_impl,
-        max_solve_time_in_seconds=max_solve_time_in_seconds,
-    )
+    with _offline_errors():
+        request = CreateRequest(
+            keys_path=keys_path,
+            output_dir=output_dir,
+            hash_function=hash_function,
+            maximum_concurrency=maximum_concurrency,
+            key_size_bytes=_offline_key_size(key_size_bytes),
+            disable_implicit_key_downsizing=disable_implicit_key_downsizing,
+            compile=compile_,
+            binary_only=binary_only,
+            skip_test_after_create=skip_test_after_create,
+            disable_csv_output_file=disable_csv_output_file,
+            do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
+            use_bipartite_graph=bipartite,
+            use_fast_range=fast_range,
+            disable_odd_seeds=disable_odd_seeds,
+            graph_impl=graph_impl,
+            max_solve_time_in_seconds=max_solve_time_in_seconds,
+            algorithm=algorithm,
+            index_only=index_only,
+            find_best_graph=find_best_graph,
+            best_coverage_type=best_coverage_type,
+            best_coverage_attempts=best_coverage_attempts,
+            best_coverage_target_value=best_coverage_target_value,
+            best_coverage_dtlb_entries=best_coverage_dtlb_entries,
+            max_number_of_equal_best_graphs=max_number_of_equal_best_graphs,
+            min_number_of_keys_for_find_best_graph=min_number_of_keys_for_find_best_graph,
+            use_key_delta_pre_filter=use_key_delta_pre_filter,
+            tune_best_graph=tune_best_graph,
+            tune_best_graph_with_score=tune_best_graph_with_score,
+            tune_best_graph_order=tune_best_graph_order,
+            best_graph_shortlist_count=best_graph_shortlist_count,
+            fixed_attempts=fixed_attempts,
+            max_attempts=max_attempts,
+            max_solve_attempts=max_solve_attempts,
+            table_elements=table_elements,
+            fast_range_asymmetry_preset=fast_range_asymmetry_preset,
+            fast_range_bank1_ratio=fast_range_bank1_ratio,
+            fast_range_bank2_ratio=fast_range_bank2_ratio,
+            fast_range_bank1_elements=fast_range_bank1_elements,
+            fast_range_bank2_elements=fast_range_bank2_elements,
+            use_cache_skew=use_cache_skew,
+            disable_cache_skew=disable_cache_skew,
+            keys_subset=keys_subset,
+        )
 
     if emit_c_argv:
         typer.echo(
@@ -389,6 +613,31 @@ def bulk_create(
             help="Emit the C CLI --MaxSolveTimeInSeconds=<N> parameter.",
         ),
     ] = None,
+    algorithm: OfflineSolver = "Chm01",
+    index_only: IndexOnly = False,
+    find_best_graph: FindBestGraph = False,
+    best_coverage_type: BestCoverageType = None,
+    best_coverage_attempts: CoverageAttempts = None,
+    best_coverage_target_value: CoverageTarget = None,
+    best_coverage_dtlb_entries: DtlbEntries = None,
+    max_number_of_equal_best_graphs: MaxTies = None,
+    min_number_of_keys_for_find_best_graph: MinimumRankedKeys = None,
+    use_key_delta_pre_filter: UseKeyDeltaPreFilter = False,
+    tune_best_graph: TuneBestGraph = False,
+    tune_best_graph_with_score: TuneBestGraphWithScore = False,
+    tune_best_graph_order: TuneBestGraphOrder = None,
+    best_graph_shortlist_count: BestGraphShortlistCount = None,
+    fixed_attempts: FixedAttempts = None,
+    max_attempts: MaxAttempts = None,
+    max_solve_attempts: MaxSolveAttempts = None,
+    table_elements: TableElements = None,
+    fast_range_asymmetry_preset: AsymmetryPreset = None,
+    fast_range_bank1_ratio: FastRangeBank1Ratio = None,
+    fast_range_bank2_ratio: FastRangeBank2Ratio = None,
+    fast_range_bank1_elements: FastRangeBank1Elements = None,
+    fast_range_bank2_elements: FastRangeBank2Elements = None,
+    use_cache_skew: UseCacheSkew = False,
+    disable_cache_skew: DisableCacheSkew = False,
     emit_c_argv: Annotated[
         bool,
         typer.Option(
@@ -412,30 +661,54 @@ def bulk_create(
     ] = False,
 ) -> None:
     """Generate offline tables for a directory of keys via C bulk-create."""
-    if binary_only and compile_:
-        raise typer.BadParameter("--binary-only cannot be combined with --compile")
-    request = BulkCreateRequest(
-        keys_dir=keys_dir,
-        text_keys=text_keys,
-        output_dir=output_dir,
-        hash_function=hash_function,
-        maximum_concurrency=maximum_concurrency,
-        key_size_bytes=_offline_key_size(key_size_bytes),
-        disable_implicit_key_downsizing=disable_implicit_key_downsizing,
-        compile=compile_,
-        binary_only=binary_only,
-        skip_test_after_create=skip_test_after_create,
-        quiet=quiet,
-        disable_csv_output_file=disable_csv_output_file,
-        omit_csv_row_if_table_create_failed=omit_csv_row_if_table_create_failed,
-        omit_csv_row_if_table_create_succeeded=omit_csv_row_if_table_create_succeeded,
-        do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
-        use_bipartite_graph=bipartite,
-        use_fast_range=fast_range,
-        disable_odd_seeds=disable_odd_seeds,
-        graph_impl=graph_impl,
-        max_solve_time_in_seconds=max_solve_time_in_seconds,
-    )
+    with _offline_errors():
+        request = BulkCreateRequest(
+            keys_dir=keys_dir,
+            text_keys=text_keys,
+            output_dir=output_dir,
+            hash_function=hash_function,
+            maximum_concurrency=maximum_concurrency,
+            key_size_bytes=_offline_key_size(key_size_bytes),
+            disable_implicit_key_downsizing=disable_implicit_key_downsizing,
+            compile=compile_,
+            binary_only=binary_only,
+            skip_test_after_create=skip_test_after_create,
+            quiet=quiet,
+            disable_csv_output_file=disable_csv_output_file,
+            omit_csv_row_if_table_create_failed=omit_csv_row_if_table_create_failed,
+            omit_csv_row_if_table_create_succeeded=omit_csv_row_if_table_create_succeeded,
+            do_not_try_use_hash16_impl=do_not_try_use_hash16_impl,
+            use_bipartite_graph=bipartite,
+            use_fast_range=fast_range,
+            disable_odd_seeds=disable_odd_seeds,
+            graph_impl=graph_impl,
+            max_solve_time_in_seconds=max_solve_time_in_seconds,
+            algorithm=algorithm,
+            index_only=index_only,
+            find_best_graph=find_best_graph,
+            best_coverage_type=best_coverage_type,
+            best_coverage_attempts=best_coverage_attempts,
+            best_coverage_target_value=best_coverage_target_value,
+            best_coverage_dtlb_entries=best_coverage_dtlb_entries,
+            max_number_of_equal_best_graphs=max_number_of_equal_best_graphs,
+            min_number_of_keys_for_find_best_graph=min_number_of_keys_for_find_best_graph,
+            use_key_delta_pre_filter=use_key_delta_pre_filter,
+            tune_best_graph=tune_best_graph,
+            tune_best_graph_with_score=tune_best_graph_with_score,
+            tune_best_graph_order=tune_best_graph_order,
+            best_graph_shortlist_count=best_graph_shortlist_count,
+            fixed_attempts=fixed_attempts,
+            max_attempts=max_attempts,
+            max_solve_attempts=max_solve_attempts,
+            table_elements=table_elements,
+            fast_range_asymmetry_preset=fast_range_asymmetry_preset,
+            fast_range_bank1_ratio=fast_range_bank1_ratio,
+            fast_range_bank2_ratio=fast_range_bank2_ratio,
+            fast_range_bank1_elements=fast_range_bank1_elements,
+            fast_range_bank2_elements=fast_range_bank2_elements,
+            use_cache_skew=use_cache_skew,
+            disable_cache_skew=disable_cache_skew,
+        )
 
     if emit_c_argv:
         typer.echo(

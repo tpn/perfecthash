@@ -19,9 +19,11 @@ test("runner rejects cross-origin requests and nonlocal Host headers", async ({ 
   expect(direct.status()).toBe(403);
 });
 
-for (const bulk of [false, true]) {
+for (const mode of ["create", "bulk", "tuned"]) {
+  const bulk = mode === "bulk";
+  const tuned = mode === "tuned";
   const name = bulk ? "PerfectHashBulkCreate" : "PerfectHashCreate";
-  test(name + " solves the bundled keys through the local runner", async ({ page }) => {
+  test(`${name} solves the bundled keys through the local runner (${mode})`, async ({ page }) => {
     const bin = process.env.PERFECTHASH_UI_CLI_DIR;
     test.skip(!bin, "Set PERFECTHASH_UI_CLI_DIR to a native CLI build.");
     const output = await mkdtemp(join(tmpdir(), "ph-ui-"));
@@ -34,23 +36,42 @@ for (const bulk of [false, true]) {
       await page.getByLabel("Executable path").fill(join(bin, name));
       await page.getByLabel("Max concurrency").fill("1");
       await page.getByLabel("Artifacts").selectOption("--NoFileIo");
-      if (bulk) {
+      if (bulk || tuned) {
         await page.getByLabel("Graph layout").selectOption("--UseFastRange");
-        await page.getByLabel("Search objective").selectOption("HighestHardwareLocalityScore");
-        await page.getByText("Advanced options").click();
+        if (tuned) {
+          await page.getByLabel("Asymmetry preset").selectOption("Auto");
+          await page.getByLabel("Cache skew").selectOption("--UseCacheSkew");
+          await page.getByLabel("CPU tuning").selectOption("--TuneBestGraph");
+          await page.getByLabel("Search objective").selectOption("HighestEndpointReadConcentration");
+          await page.getByLabel("Probe order").selectOption("Random");
+          await page.getByLabel("Shortlist size").selectOption("5");
+          await page.getByLabel("Simulated data TLB entries").fill("128");
+          await page.getByLabel("Keys subset").fill("0,1,2,777");
+        } else {
+          await page.getByLabel("Search objective").selectOption("HighestHardwareLocalityScore");
+        }
+        await page.getByText("Advanced options", { exact: true }).click();
         await page.getByLabel("Extra arguments")
           .fill("--Rng=Philox43210 --RngSeed=12345");
       }
       const preview = page.getByTestId("command-preview");
       await expect(preview).toContainText("Chm01 XorShiftMultiplyRX And 1");
-      await expect(preview).toContainText(bulk ? "--FixedAttempts=128" : "--MaxSolveAttempts=128");
-      await expect(preview).not.toContainText(bulk ? "--MaxSolveAttempts" : "--FixedAttempts");
+      if (tuned) {
+        await expect(preview).toContainText("--FastRangeAsymmetryPreset=Auto --UseCacheSkew");
+        await expect(preview).toContainText("--TuneBestGraphOrder=Random --BestGraphShortlistCount=5 --MaxAttempts=128");
+        await expect(preview).toContainText("--KeysSubset=0,1,2,777");
+      } else {
+        await expect(preview).toContainText(bulk ? "--FixedAttempts=128" : "--MaxSolveAttempts=128");
+      }
+      await expect(preview).not.toContainText(bulk || tuned ? "--MaxSolveAttempts" : "--FixedAttempts");
       await page.getByRole("button", { name: "Run locally" }).click();
       await expect(page.getByRole("status")).toContainText("Process exit code 0", { timeout: 15000 });
 
       const files = await readdir(output);
       expect(files).toHaveLength(1);
-      expect(files[0]).toMatch(bulk ? /BulkCreateBest_.*\.csv$/ : /TableCreate_.*\.csv$/);
+      const filePrefix = { create: "TableCreate_", bulk: "BulkCreateBest_", tuned: "TableCreateBest_" };
+      expect(files[0]).toContain(filePrefix[mode]);
+      expect(files[0]).toMatch(/\.csv$/);
       const csv = await readFile(join(output, files[0]), "utf8");
       expect(csv).toContain(",HologramWorld_31016,31016,");
       const [header, ...rows] = csv.trim().split(/\r?\n/);
@@ -58,6 +79,7 @@ for (const bulk of [false, true]) {
       expect(result).toBeGreaterThanOrEqual(0);
       expect(rows.map((row) => row.split(",")[result])).toEqual(["S_OK"]);
       if (bulk) expect(csv).toContain(",HighestHardwareLocalityScore,");
+      if (tuned) expect(csv).toContain(",HighestEndpointReadConcentration,");
     } finally {
       await rm(output, { recursive: true, force: true });
     }

@@ -75,13 +75,30 @@ It does not grant access to the local runner.
    **Max solve attempts** defaults to `--MaxSolveAttempts=128` and stops
    early on success. Clear it to use the CLI default. Choosing highest
    hardware locality switches to `--FindBestGraph` with `--FixedAttempts=128`
-   in place of the first-solution limit. CPU-only objectives require Chm01.
-   Chm02 requires a CUDA build and GPU.
+   in place of the first-solution limit. Both Chm01 and Chm02 support
+   endpoint objectives. Chm02 requires a CUDA build and GPU.
 4. Choose table and source files, binary only, or no table output. Use a
    fresh destination. A failed full-source run can replace existing files.
    CSV output is independent. A zero
    exit code can include an unsolved search. Check each row's
    `TableCreateResult` for `S_OK` before comparing results.
+
+For **FastRange**, choose **Auto** to size the first bank for cache, or
+target L1, L2 or L3. For manual sizing, set each bank under **Advanced
+options** as a multiple of the key count or a number of elements. Omit
+one bank to derive its size. Active presets and custom banks enable skew
+by default. Leave these options at their defaults for a fixed vertex count.
+
+For **Create**, enter a comma-separated **Keys subset** in ascending order
+to score endpoint reads for selected probes. The GPU sectors then cache
+lines objective requires a subset. The solver still builds the whole table.
+
+On Chm01, **CPU tuning** replaces fixed attempts with a maximum and times
+shortlisted graphs on the current CPU. The solver needs 32-bit keys after
+downsizing. With automatic probe order and no subset, leaving the primary
+at its default mixes sorted and random probes. Explicitly selecting the
+fewest windowed endpoint cache lines uses sorted probes. Tuning with score
+requires this primary and a three-rule shortlist.
 
 For a single `.txt` file, **Automatic** chooses 32 bits unless a value
 exceeds 4294967295, then uses 64 bits. Select 8, 16, 32 or 64 bits to
@@ -92,7 +109,8 @@ while `HologramWorld-31016.keys` falls back to 32 bits.
 
 See [CLI options](../USAGE.txt) for extra arguments. The UI splits these
 on whitespace outside single or double quotes and preserves backslashes.
-It passes the resulting arguments through without checking conflicts.
+The UI checks for conflicts with the search and layout controls.
+Check other combinations against the CLI options before running.
 The analysis pages offer examples and guidance. They do not upload or
 parse local files. Online lookup features such as CompactPilot, checked
 lookup, RawDog and LLVM JIT, and CUDA device views have separate

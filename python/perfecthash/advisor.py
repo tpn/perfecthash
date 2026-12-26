@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .models import TuneOrder
+
 AdvisorQuestionId = Literal[
     "workload_fit",
     "lifecycle",
@@ -176,6 +178,8 @@ class AdvisorRecommendation(BaseModel):
     checked_membership: bool
     find_best_graph: bool
     best_coverage_type: str | None = None
+    tune_best_graph: bool = False
+    tune_best_graph_order: TuneOrder | None = None
     cmake_build_profile: str
     use_cuda: bool
     primary_header: str
@@ -481,8 +485,8 @@ def advise_configuration(
     bipartite = False
     fast_range = False
     compact_pilot = False
-    find_best_graph = False
     best_coverage_type: str | None = None
+    tune_order: TuneOrder | None = None
     mask_function = "And"
     use_cuda_build = is_cuda
     cmake_profile = "online-rawdog-jit"
@@ -778,54 +782,6 @@ def advise_configuration(
                 )
             hash_node_id = hash_function
 
-            if priority == "cache-locality":
-                if effective_count < 512:
-                    notes.append(
-                        AdvisorNote(
-                            severity="info",
-                            code="findbest-min-keys",
-                            message=(
-                                "Tables with <512 keys fit in a handful of "
-                                "L1 lines; --FindBestGraph is skipped below "
-                                "--MinNumberOfKeysForFindBestGraph=512 "
-                                "unless overridden."
-                            ),
-                        )
-                    )
-                else:
-                    find_best_graph = True
-                    if is_cuda or algorithm == "Chm02":
-                        best_coverage_type = "HighestGpuSectorScore"
-                        rationale.append(
-                            "--FindBestGraph with HighestGpuSectorScore "
-                            "packs assignments into 32-byte GPU memory "
-                            "sectors."
-                        )
-                    elif probe_pattern == "sequential-window":
-                        best_coverage_type = "LowestWindowedEndpointCacheLines"
-                        rationale.append(
-                            "LowestWindowedEndpointCacheLines minimizes "
-                            "distinct 64B cache lines touched across "
-                            "sliding 256-key windows."
-                        )
-                    elif not bipartite and probe_pattern == "single-random":
-                        best_coverage_type = (
-                            "HighestNumberOfKeysWithVerticesMappingToSameCacheLine"
-                        )
-                        rationale.append(
-                            "Same-cache-line coalescing maximizes keys whose "
-                            "two CHM vertex loads hit the same 64B cache "
-                            "line on non-bipartite And tables."
-                        )
-                    else:
-                        best_coverage_type = "HighestHardwareLocalityScore"
-                        rationale.append(
-                            "HighestHardwareLocalityScore balances endpoint "
-                            "line reuse with an L2 set-access chi-squared "
-                            "penalty to prevent set pile-ups."
-                        )
-                    docs.append("cache-locality.html")
-
             if lifecycle == "offline-codegen":
                 runtime_id = "aot-compiled"
                 cmake_profile = "full"
@@ -902,6 +858,100 @@ def advise_configuration(
             raise ValueError(
                 f"CHM with {layout} sizing accepts at most {limit:,} keys per table. "
                 "Split the input into smaller tables."
+            )
+
+        if priority == "cache-locality":
+            if effective_count < 512:
+                notes.append(
+                    AdvisorNote(
+                        severity="info",
+                        code="findbest-min-keys",
+                        message=(
+                            "Tables with <512 keys fit in a handful of "
+                            "L1 lines; --FindBestGraph is skipped below "
+                            "--MinNumberOfKeysForFindBestGraph=512 "
+                            "unless overridden."
+                        ),
+                    )
+                )
+            else:
+                if is_cuda or algorithm == "Chm02":
+                    best_coverage_type = "HighestGpuSectorScore"
+                    rationale.append(
+                        "--FindBestGraph with HighestGpuSectorScore "
+                        "packs assignments into 32-byte GPU memory "
+                        "sectors. For a profiled hot set, use --KeysSubset with "
+                        "LowestGpuSectorsThenCacheLines to break sector ties by "
+                        "line count."
+                    )
+                elif probe_pattern == "sequential-window":
+                    best_coverage_type = "LowestWindowedEndpointCacheLines"
+                    rationale.append(
+                        "LowestWindowedEndpointCacheLines minimizes "
+                        "distinct 64B cache lines touched across "
+                        "sliding 256-key windows."
+                    )
+                elif not bipartite and probe_pattern == "single-random":
+                    best_coverage_type = (
+                        "HighestNumberOfKeysWithVerticesMappingToSameCacheLine"
+                    )
+                    rationale.append(
+                        "Same-cache-line coalescing maximizes keys whose "
+                        "two CHM vertex loads hit the same 64B cache "
+                        "line on non-bipartite And tables."
+                    )
+                elif probe_pattern == "single-random":
+                    best_coverage_type = "HighestEndpointReadConcentration"
+                    rationale.append(
+                        "HighestEndpointReadConcentration maximizes the sum of "
+                        "squared read counts per cache line. It counts both "
+                        "endpoint loads, including reads of zero-valued roots, "
+                        "even when the banks occupy disjoint lines."
+                    )
+                else:
+                    best_coverage_type = "HighestHardwareLocalityScore"
+                    rationale.append(
+                        "HighestHardwareLocalityScore balances endpoint "
+                        "line reuse with an L2 set-access chi-squared "
+                        "penalty to prevent set pile-ups."
+                    )
+                if (
+                    algorithm == "Chm01"
+                    and lifecycle in {"offline-codegen", "persistent-mmap"}
+                    and effective_count >= 65_536
+                    and not offline_dense
+                ):
+                    if probe_pattern == "sequential-window":
+                        tune_order = "Sorted"
+                    elif probe_pattern == "single-random":
+                        tune_order = "Random"
+                    else:
+                        tune_order = "Auto"
+                    rationale.append(
+                        "--TuneBestGraph tracks windowed cache lines (W256), "
+                        "EndpointReadConcentration and windowed pages (P256) "
+                        "in one pre-Assign pass, then runs an AB/BA lookup "
+                        "tournament among distinct finalists on the target CPU."
+                    )
+                docs.append("cache-locality.html")
+
+        if (
+            fast_range
+            and effective_count >= 262_144
+            and priority in {"cache-locality", "batch-throughput"}
+        ):
+            notes.append(
+                AdvisorNote(
+                    severity="info",
+                    code="fastrange-asymmetry-preset",
+                    message=(
+                        "Try --FastRangeAsymmetryPreset=Auto "
+                        "(PhOnlineJitSetFastRangeOptions online) to shrink Bank 1 "
+                        "toward L2/L3 cache size with +33 cache-line skew and "
+                        "cold-leg-first loads. On 4 KiB pages, Auto initially "
+                        "caps Bank 2 at 8 MiB if a symmetric bank would fit."
+                    ),
+                )
             )
 
     if host_language == "python":
@@ -1007,8 +1057,8 @@ def advise_configuration(
         dictionary_export=dictionary_export,
         offline_dense=offline_dense,
         checked=checked,
-        find_best_graph=find_best_graph,
         best_coverage_type=best_coverage_type,
+        tune_order=tune_order,
         key_domain=key_domain,
         key_count=effective_count,
         lifecycle=lifecycle,
@@ -1093,8 +1143,10 @@ def advise_configuration(
         fast_range=fast_range,
         compact_pilot=compact_pilot,
         checked_membership=checked,
-        find_best_graph=find_best_graph,
+        find_best_graph=best_coverage_type is not None,
         best_coverage_type=best_coverage_type,
+        tune_best_graph=tune_order is not None,
+        tune_best_graph_order=tune_order,
         cmake_build_profile=cmake_profile,
         use_cuda=use_cuda_build,
         primary_header=primary_header,
@@ -1134,8 +1186,8 @@ def _build_snippets(
     dictionary_export: bool,
     offline_dense: bool,
     checked: bool,
-    find_best_graph: bool,
     best_coverage_type: str | None,
+    tune_order: TuneOrder | None,
     key_domain: str,
     key_count: int,
     lifecycle: str,
@@ -1150,43 +1202,63 @@ def _build_snippets(
     is_64 = key_domain in {"u64-sparse", "u64-dense"}
     keys_file = "keys/input64.keys" if is_64 else "keys/input.keys"
     paths = f'"$PWD/{keys_file}" "$PWD/out"'
-    c_flags: list[str] = ["--GraphImpl=3"]
+    native_c = offline_dense and algorithm == "Chm01"
+    ph_flags = [f"--hash-function {hash_function}"]
     if c_algo == "Chm02":
         c_flags = ["--CuConcurrency=1", "--CuDevices=0"]
+        ph_flags.extend(["--algorithm Chm02", "--maximum-concurrency 1"])
+    else:
+        c_flags = ["--GraphImpl=3"]
+        ph_flags.append("--graph-impl 3")
     if fast_range:
         c_flags.append("--UseFastRange")
+        ph_flags.append("--fast-range")
     elif bipartite:
         c_flags.append("--UseBipartiteGraph")
+        ph_flags.append("--bipartite")
     if is_64:
         c_flags.append("--KeySizeInBytes=8")
-    native_c = offline_dense and algorithm == "Chm01"
+        ph_flags.append("--key-size-bytes 8")
     if native_c:
         c_flags.append("--DisableImplicitKeyDownsizing")
+        ph_flags.extend(
+            ["--disable-implicit-key-downsizing", "--maximum-concurrency 1"]
+        )
     elif lifecycle == "persistent-mmap":
         c_flags.append("--BinaryOnly")
+        ph_flags.append("--binary-only")
     elif not checked and lifecycle == "offline-codegen":
         c_flags.append("--IndexOnly")
-    if find_best_graph and best_coverage_type is not None:
-        c_flags.extend(
-            [
-                "--FindBestGraph",
-                "--BestCoverageAttempts=8",
-                f"--BestCoverageType={best_coverage_type}",
-            ]
+        ph_flags.append("--index-only")
+    if best_coverage_type:
+        c_flags.extend(["--FindBestGraph", f"--BestCoverageType={best_coverage_type}"])
+        ph_flags.extend(
+            ["--find-best-graph", f"--best-coverage-type {best_coverage_type}"]
         )
+        if tune_order:
+            c_flags.extend(["--TuneBestGraph", f"--TuneBestGraphOrder={tune_order}"])
+            ph_flags.extend(
+                ["--tune-best-graph", f"--tune-best-graph-order {tune_order}"]
+            )
+        else:
+            c_flags.append("--BestCoverageAttempts=8")
+            ph_flags.append("--best-coverage-attempts 8")
         # BestCoverageAttempts counts improvements. Scores can plateau.
         c_flags.append("--MaxAttempts=4096")
+        ph_flags.append("--max-attempts 4096")
     else:
         c_flags.append("--MaxSolveAttempts=4096")
+        ph_flags.append("--max-solve-attempts 4096")
+    python_cli = f"ph create {paths} {' '.join(ph_flags)}"
     if native_c:
         table, directory, source = _native_c_files(hash_function)
-        mode = "fast-range" if fast_range else "bipartite"
         option = "use_fast_range" if fast_range else "use_bipartite_graph"
         probe = "Lookup" if checked else "Index"
-        python_note = (
-            "# Python stops at the first solution. Use the C CLI for --FindBestGraph.\n"
-            if find_best_graph
-            else ""
+        search_kwargs = (
+            f'    find_best_graph=True, best_coverage_type="{best_coverage_type}",\n'
+            "    best_coverage_attempts=8, max_attempts=4096,\n"
+            if best_coverage_type
+            else "    max_solve_attempts=4096,\n"
         )
         prefix = (
             "// Lookup returns UINT32_MAX on a miss."
@@ -1198,11 +1270,7 @@ def _build_snippets(
                 f"PerfectHashCreate {paths} Chm01 {hash_function} And 1 "
                 f"{' '.join(c_flags)}"
             ),
-            python_cli=(
-                f"{python_note}ph create {paths} --hash-function {hash_function} "
-                f"--maximum-concurrency 1 --graph-impl 3 --{mode} "
-                "--key-size-bytes 8 --disable-implicit-key-downsizing"
-            ),
+            python_cli=python_cli,
             cmake=(
                 f"cmake -S {directory} -B build -DCMAKE_BUILD_TYPE=Release\n"
                 f"cmake --build build --config Release --target Test_{table}"
@@ -1213,7 +1281,7 @@ def _build_snippets(
                 f"    return {table}_{probe}(Key);\n}}"
             ),
             python_api=(
-                f"{python_note}from pathlib import Path\n"
+                "from pathlib import Path\n"
                 "from perfecthash.c_cli import run_create_command\n"
                 "from perfecthash.models import CreateRequest\n\n"
                 "run_create_command(CreateRequest(\n"
@@ -1222,7 +1290,7 @@ def _build_snippets(
                 f'    hash_function="{hash_function}", key_size_bytes=8,\n'
                 f"    {option}=True, graph_impl=3,\n"
                 "    disable_implicit_key_downsizing=True, maximum_concurrency=1,\n"
-                ")).check_returncode()"
+                f"{search_kwargs})).check_returncode()"
             ),
             cuda_cpp="// Native 64-bit Chm01 generates C for the CPU only.",
         )
@@ -1271,22 +1339,11 @@ def _build_snippets(
             py_flags.append("--key-size-bytes 8")
         if probe_pattern == "vector-batch" or key_count >= 250_000:
             py_flags.append("--prefetch")
-        python_cli = f"ph build-online {keys_file} {' '.join(py_flags)}"
-    else:
-        ph_flags = [f"--hash-function {hash_function}", "--graph-impl 3"]
-        if fast_range:
-            ph_flags.append("--fast-range")
-        elif bipartite:
-            ph_flags.append("--bipartite")
-        if is_64:
-            ph_flags.append("--key-size-bytes 8")
-        if lifecycle == "persistent-mmap":
-            ph_flags.append("--binary-only")
-        python_cli = (
-            f"ph create {paths} {' '.join(ph_flags)}\n"
-            "# Uses the layout's first-winner default. Use the native C CLI "
-            "for an explicit limit or ranked search."
-        )
+        online_cli = f"ph build-online {keys_file} {' '.join(py_flags)}"
+        if best_coverage_type:
+            python_cli = f"{online_cli}\n# Ranked offline alternative\n# {python_cli}"
+        else:
+            python_cli = online_cli
 
     if dictionary_export:
         return AdvisorSnippets(
@@ -1351,7 +1408,7 @@ def _build_snippets(
             "# once projected to 32-bit/64-bit .keys, verify with:\n"
             f"{python_cli}"
         )
-    elif algorithm == "Chm02":
+    elif algorithm == "Chm02" and lifecycle == "online-jit":
         python_cli = (
             "# Note: GPU Chm02 solving runs via PerfectHashCreate or "
             "PerfectHashOnlineJit.h (CUDA_SOLVE).\n"
