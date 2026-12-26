@@ -115,14 +115,8 @@ RtlSelectPreferredAffinityForWorkingSet(
     )
 {
     SIZE_T Index;
-    ULONG Target = 0;
+    BOOLEAN Asymmetric = RtlHasAsymmetricL3Cache(Topology);
     const RTL_AFFINITY_CANDIDATE *Best = NULL;
-
-    if (RtlHasAsymmetricL3Cache(Topology)) {
-        Target = (WorkingSetSizeInBytes > Topology->L2MaxCoreSizeInBytes ?
-                  Topology->L3MaxSliceSizeInBytes :
-                  Topology->L3MinSliceSizeInBytes);
-    }
 
     for (Index = 0; Index < Count; Index++) {
         const RTL_AFFINITY_CANDIDATE *Cpu = &Candidates[Index];
@@ -133,17 +127,28 @@ RtlSelectPreferredAffinityForWorkingSet(
         }
         if (!Best || Cpu->EfficiencyClass != Best->EfficiencyClass) {
             Prefer = !Best || Cpu->EfficiencyClass > Best->EfficiencyClass;
-        } else if (Target && ((Cpu->L3SizeInBytes == Target) !=
-                              (Best->L3SizeInBytes == Target))) {
-            Prefer = Cpu->L3SizeInBytes == Target;
+        } else if (Asymmetric && Cpu->L3SizeInBytes != Best->L3SizeInBytes) {
+
+            //
+            // The system extreme may belong to a lower class or an
+            // excluded CPU. Rank known slices within the eligible class.
+            //
+
+            if (!Cpu->L3SizeInBytes || !Best->L3SizeInBytes) {
+                Prefer = Cpu->L3SizeInBytes != 0;
+            } else if (WorkingSetSizeInBytes > Topology->L2MaxCoreSizeInBytes) {
+                Prefer = Cpu->L3SizeInBytes > Best->L3SizeInBytes;
+            } else {
+                Prefer = Cpu->L3SizeInBytes < Best->L3SizeInBytes;
+            }
         } else if (Cpu->SchedulingClass != Best->SchedulingClass) {
             Prefer = Cpu->SchedulingClass > Best->SchedulingClass;
         } else if (Cpu->Group != Best->Group) {
-            Prefer = Target ? Cpu->Group < Best->Group :
-                              Cpu->Group > Best->Group;
+            Prefer = Asymmetric ? Cpu->Group < Best->Group :
+                                  Cpu->Group > Best->Group;
         } else {
-            Prefer = Target ? Cpu->Number < Best->Number :
-                              Cpu->Number > Best->Number;
+            Prefer = Asymmetric ? Cpu->Number < Best->Number :
+                                  Cpu->Number > Best->Number;
         }
         if (Prefer) {
             Best = Cpu;

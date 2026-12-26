@@ -663,6 +663,8 @@ RtlReadLinuxCache(
 static
 #elif defined(PH_WINDOWS)
 __declspec(dllexport)
+#elif defined(__GNUC__)
+__attribute__((visibility("default")))
 #endif
 VOID
 PhRtlQueryCacheTopology(
@@ -803,14 +805,36 @@ PhRtlQueryCacheTopology(
 #endif
 }
 
-#ifdef PH_LINUX
 //
-// Repeated online table creation must not rescan sysfs. Cache physical
-// capacities only, never the caller's mutable CPU eligibility.
+// Repeated online table creation must not rescan the system. Cache
+// physical capacities only, never the caller's mutable CPU eligibility.
 //
 
-static pthread_once_t CacheOnce = PTHREAD_ONCE_INIT;
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
 static RTL_CACHE_TOPOLOGY SystemCacheTopology;
+#endif
+
+#ifdef PH_WINDOWS
+static INIT_ONCE CacheOnce = INIT_ONCE_STATIC_INIT;
+
+static
+BOOL
+CALLBACK
+RtlInitializeSystemCacheTopology(
+    _Inout_ PINIT_ONCE InitOnce,
+    _Inout_opt_ PVOID Parameter,
+    _Outptr_opt_result_maybenull_ PVOID *Context
+    )
+{
+    UNREFERENCED_PARAMETER(InitOnce);
+    UNREFERENCED_PARAMETER(Parameter);
+    UNREFERENCED_PARAMETER(Context);
+
+    PhRtlQueryCacheTopology(&SystemCacheTopology, NULL, 0);
+    return TRUE;
+}
+#elif defined(PH_LINUX)
+static pthread_once_t CacheOnce = PTHREAD_ONCE_INIT;
 
 static
 VOID
@@ -828,8 +852,15 @@ RtlInitializeCacheTopology(
     _Inout_ PRTL_CPU_FEATURES Features
     )
 {
-#ifdef PH_LINUX
+#ifdef PH_WINDOWS
+    InitOnceExecuteOnce(&CacheOnce,
+                        RtlInitializeSystemCacheTopology,
+                        NULL,
+                        NULL);
+#elif defined(PH_LINUX)
     pthread_once(&CacheOnce, RtlInitializeSystemCacheTopology);
+#endif
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
     Features->CacheTopology = SystemCacheTopology;
 #else
     PhRtlQueryCacheTopology(&Features->CacheTopology, NULL, 0);

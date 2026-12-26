@@ -4794,10 +4794,12 @@ int RunCompare(const BenchmarkOptions &base) {
   }
 
   const BenchmarkResult &baseline = entries.front().result;
-  std::cout << "  " << baseline.lookup_cpu << "\n"
-            << "  RAM: " << DescribeSystemRam() << "\n";
   std::cout << "PerfectHash benchmark comparison\n";
   std::cout << "  Keys:       " << baseline.key_count << "\n";
+  if (!baseline.lookup_cpu.empty()) {
+    std::cout << "  " << baseline.lookup_cpu << "\n";
+  }
+  std::cout << "  RAM:        " << DescribeSystemRam() << "\n";
   if (options.use_keys_file) {
     std::cout << "  Keys file:  " << options.keys_file << "\n";
   }
@@ -5035,10 +5037,12 @@ int RunBackendCompare(const BenchmarkOptions &base) {
   }
 
   const BenchmarkResult &baseline = entries.front().result;
-  std::cout << "  " << baseline.lookup_cpu << "\n"
-            << "  RAM: " << DescribeSystemRam() << "\n";
   std::cout << "PerfectHash JIT backend comparison\n";
   std::cout << "  Keys:       " << baseline.key_count << "\n";
+  if (!baseline.lookup_cpu.empty()) {
+    std::cout << "  " << baseline.lookup_cpu << "\n";
+  }
+  std::cout << "  RAM:        " << DescribeSystemRam() << "\n";
   if (options.use_keys_file) {
     std::cout << "  Keys file:  " << options.keys_file << "\n";
   }

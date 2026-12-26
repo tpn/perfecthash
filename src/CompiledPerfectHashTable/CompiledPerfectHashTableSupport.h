@@ -155,7 +155,7 @@ typedef struct _CPH_CACHE_RECORD {
 typedef struct _CPH_CACHE_TOPOLOGY {
     PBYTE Buffer;
     ULONG Length;
-    ULONG PreferredL3;
+    BOOL PreferLargeL3;
 } CPH_CACHE_TOPOLOGY;
 
 typedef BOOL (__stdcall *PCPH_GET_LOGICAL_PROCESSOR_INFORMATION_EX)(
@@ -248,7 +248,7 @@ CphQueryAsymmetricL3(
     if (MaxL3 > MinL3) {
         Topology->Buffer = Buffer;
         Topology->Length = Length;
-        Topology->PreferredL3 = WorkingSetBytes > MaxL2 ? MaxL3 : MinL3;
+        Topology->PreferLargeL3 = WorkingSetBytes > MaxL2;
         return TRUE;
     }
 
@@ -258,8 +258,8 @@ Error:
 }
 
 static
-BOOLEAN
-CphHasPreferredL3(
+ULONG
+CphGetL3SizeInBytes(
     _In_ const CPH_CACHE_TOPOLOGY *Topology,
     _In_ const CPH_SYSTEM_CPU_SET_ENTRY *Entry
     )
@@ -276,7 +276,7 @@ CphHasPreferredL3(
             Topology->Buffer + Offset
         );
         Offset += Cache->Size;
-        if (Cache->Level != 3u || Cache->CacheSize != Topology->PreferredL3 ||
+        if (Cache->Level != 3u || !Cache->CacheSize ||
             (Cache->Type != 0u && Cache->Type != 2u)) {
             continue;
         }
@@ -286,11 +286,11 @@ CphHasPreferredL3(
             if (Groups[Index].Group == Entry->Group &&
                 (Groups[Index].Mask &
                  ((uintptr_t)1 << Entry->LogicalProcessorIndex))) {
-                return TRUE;
+                return Cache->CacheSize;
             }
         }
     }
-    return FALSE;
+    return 0;
 }
 
 typedef struct _CPH_CORE_SELECTION {
@@ -359,7 +359,7 @@ CphSelectWorkerCore(
     ULONG SetIndex;
     USHORT GroupIndex;
     BOOLEAN HasBest = 0;
-    BOOLEAN BestPreferred = FALSE;
+    ULONG BestL3 = 0;
     USHORT BestGroup = 0;
     BYTE BestEfficiency = 0;
     BYTE BestScheduling = 0;
@@ -724,11 +724,11 @@ CphSelectWorkerCore(
                     }
                 }
                 if (Permitted) {
-                    BOOLEAN Preferred = FALSE;
+                    ULONG L3 = 0;
                     BOOL Prefer;
 
                     if (Topology) {
-                        Preferred = CphHasPreferredL3(Topology, Entry);
+                        L3 = CphGetL3SizeInBytes(Topology, Entry);
                     }
                     if (HasCurrentProc &&
                         Entry->Group == CurrentProc.Group &&
@@ -746,8 +746,13 @@ CphSelectWorkerCore(
                     if (!HasBest || Entry->EfficiencyClass != BestEfficiency) {
                         Prefer = !HasBest ||
                                  Entry->EfficiencyClass > BestEfficiency;
-                    } else if (Preferred != BestPreferred) {
-                        Prefer = Preferred;
+                    } else if (Topology && L3 != BestL3) {
+                        if (!L3 || !BestL3) {
+                            Prefer = L3 != 0;
+                        } else {
+                            Prefer = Topology->PreferLargeL3 ? L3 > BestL3 :
+                                                              L3 < BestL3;
+                        }
                     } else if (Entry->SchedulingClass != BestScheduling) {
                         Prefer = Entry->SchedulingClass > BestScheduling;
                     } else if (Entry->Group != BestGroup) {
@@ -760,7 +765,7 @@ CphSelectWorkerCore(
                     }
                     if (Prefer) {
                         HasBest = TRUE;
-                        BestPreferred = Preferred;
+                        BestL3 = L3;
                         BestGroup = Entry->Group;
                         BestEfficiency = Entry->EfficiencyClass;
                         BestScheduling = Entry->SchedulingClass;
@@ -990,7 +995,7 @@ CphRunCycleBenchmark(
         if (Asymmetric) {
             HeapFree(GetProcessHeap(), 0, Topology.Buffer);
         }
-        return Cycles;
+        goto Unavailable;
     }
 
     //
@@ -1004,7 +1009,7 @@ CphRunCycleBenchmark(
         HeapFree(GetProcessHeap(), 0, Topology.Buffer);
         if (!Selected) {
             HeapFree(GetProcessHeap(), 0, Context);
-            return Cycles;
+            goto Unavailable;
         }
     }
     Context->Preselected = Asymmetric;
@@ -1013,16 +1018,30 @@ CphRunCycleBenchmark(
     Thread = CreateThread(0, 0, CphCycleBenchmarkWorker, Context, 0, 0);
     if (!Thread) {
         HeapFree(GetProcessHeap(), 0, Context);
-        return Cycles;
+        goto Unavailable;
     }
     // The worker owns Context, including when this wait fails.
-    if (WaitForSingleObject(Thread, (ULONG)-1) == 0) {
-        if (!GetExitCodeThread(Thread, &Cycles)) {
-            Cycles = (ULONG)-1;
-        }
+    if (WaitForSingleObject(Thread, (ULONG)-1) != 0 ||
+        !GetExitCodeThread(Thread, &Cycles)) {
+        CloseHandle(Thread);
+        return (ULONG)-1;
     }
     CloseHandle(Thread);
-    return Cycles;
+    if (Cycles != (ULONG)-1) {
+        return Cycles;
+    }
+
+Unavailable:
+#ifdef _M_ARM64
+    return (ULONG)-1;
+#else
+    //
+    // x64 can still measure on the original caller with its own affinity
+    // if worker setup failed or the worker returned no timing sample.
+    //
+
+    return Routine(Seconds);
+#endif
 }
 #else
 static inline

@@ -427,6 +427,35 @@ TestHybridCacheAffinity(
         &Cpus[1]) {
         return __LINE__;
     }
+
+    //
+    // E-cores own both global extremes. The permitted P-cores still have
+    // a choice between 16 and 32 MiB. Give each disfavored slice a higher
+    // scheduling class to ensure it cannot override the size preference.
+    //
+
+    Cpus[1].L3SizeInBytes = 16 * TEST_MIB;
+    Cpus[2].SchedulingClass = 2;
+    if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 5,
+                                                TEST_MIB) != &Cpus[1]) {
+        return __LINE__;
+    }
+    Cpus[1].SchedulingClass = 3;
+    if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 5,
+                                                TEST_MIB + 1) != &Cpus[2]) {
+        return __LINE__;
+    }
+    Cpus[0].Permitted = FALSE;
+    Cpus[4].Permitted = FALSE;
+    Cpus[3].Permitted = TRUE;
+    Cpus[3].L3SizeInBytes = 0;
+    Cpus[3].SchedulingClass = 255;
+    if (RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 5, 0) !=
+        &Cpus[1] ||
+        RtlSelectPreferredAffinityForWorkingSet(&Topology, Cpus, 5,
+                                                80 * TEST_MIB) != &Cpus[2]) {
+        return __LINE__;
+    }
     return 0;
 }
 
