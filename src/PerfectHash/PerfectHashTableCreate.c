@@ -539,7 +539,8 @@ static
 DECLSPEC_NOINLINE
 VOID
 PhPrintClusteredKeysHint(
-    _In_ PPERFECT_HASH_TABLE Table
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ BOOLEAN CustomLayout
     )
 {
     PPERFECT_HASH_KEYS Keys = Table->Keys;
@@ -550,7 +551,9 @@ PhPrintClusteredKeysHint(
     ULONG MinKey;
     ULONG MaxKey;
     ULONG Index;
+    ULONG GapLimit;
     ULONG SmallGaps = 0;
+    PCSZ SizingHint;
 
     //
     // Only the single-table command reports this hint. BulkCreate owns
@@ -576,11 +579,14 @@ PhPrintClusteredKeysHint(
 
     //
     // Use the solver words after any downsizing. Callers can preserve
-    // input order, so neither endpoint is necessarily an extremum.
+    // input order, so neither endpoint is necessarily an extremum. A
+    // small gap must be at most 64 and no more than half the expected
+    // spacing of uniform keys across the 32-bit domain.
     //
 
     MinKey = Words[0];
     MaxKey = Words[0];
+    GapLimit = (ULONG)min(64ULL, (1ULL << 31) / Count);
     for (Index = 1; Index < Count; Index++) {
         ULONG Key = Words[Index];
         ULONG Previous = Words[Index - 1];
@@ -588,7 +594,7 @@ PhPrintClusteredKeysHint(
 
         MinKey = min(MinKey, Key);
         MaxKey = max(MaxKey, Key);
-        if (Gap <= 64) {
+        if (Gap <= GapLimit) {
             SmallGaps++;
         }
     }
@@ -608,18 +614,28 @@ PhPrintClusteredKeysHint(
         return;
     }
 
+    if (CustomLayout) {
+        SizingHint = "Or enlarge the banks. To use --UseFastRange with "
+                     "--TableElements, remove bank, preset and cache-skew "
+                     "options.";
+    } else if (Table->State.UsingFastRange) {
+        SizingHint = "Or increase --TableElements. In one FastRange test "
+                     "on HologramWorld, XOR folding took 1-4 attempts at "
+                     "2.1x the key count and MultiplyShiftRX took 1813 at "
+                     "4.25x.";
+    } else {
+        SizingHint = "Or increase --TableElements to a larger power of two.";
+    }
+
     fprintf(stderr,
             "Clustered %skeys [0x%08X, 0x%08X] can form equal-sum 4-cycles "
             "(mod 2^32) with multiply/rotate hashes in tight tables.\n"
             "Try XorShiftMultiplyRX or MultiplyXorShiftMultiplyRX at this "
-            "size, or increase --TableElements before --MaxSolveAttempts.\n%s",
+            "size before raising --MaxSolveAttempts.\n%s\n",
             KeysWereDownsized(Keys) ? "downsized " : "",
             (unsigned)MinKey,
             (unsigned)MaxKey,
-            Table->State.UsingFastRange ?
-            "In a FastRange test on HologramWorld, XOR folding took 1-4 "
-            "attempts at 2.1x the key count and MultiplyShiftRX took 1813 "
-            "at 4.25x.\n" : "");
+            SizingHint);
 }
 
 PERFECT_HASH_TABLE_CREATE PerfectHashTableCreate;
@@ -1234,7 +1250,9 @@ Return Value:
 
     if (Result != S_OK) {
         if (Result == PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED) {
-            PhPrintClusteredKeysHint(Table);
+            PhPrintClusteredKeysHint(Table,
+                                     SawPreset || CustomBanks ||
+                                     TableCreateFlags.UseCacheSkew);
         }
         goto Error;
     }

@@ -209,9 +209,10 @@ Abstract:
 // MessageText:
 //
 // The maximum number of solve attempts was reached. Try XorShiftMultiplyRX
-// or MultiplyXorShiftMultiplyRX, or increase --TableElements. To try more
-// seeds, raise --MaxSolveAttempts. For Chm02, increase GPU concurrency to
-// process a larger budget faster.
+// or MultiplyXorShiftMultiplyRX. Increase the bank sizes or use a larger
+// --TableElements without bank, preset or cache-skew options. Check any
+// pinned seeds before raising --MaxSolveAttempts. For Chm02, increase GPU
+// concurrency to process a larger budget faster.
 //
 #define PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED ((HRESULT)0x60040082L)
 

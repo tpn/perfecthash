@@ -43,6 +43,10 @@ for fragment in (b"Clustered keys [0x98000101, 0x980B49EC]",
     if fragment not in hint:
         raise AssertionError(f"Missing {fragment!r} in {hint!r}")
 
+for name in ("MultiplyShiftR", "Mulshrolate2RX", "Mulshrolate4RX"):
+    if b"equal-sum" not in exhaust(hologram, 8, size, hash_name=name):
+        raise AssertionError(f"Missing hint for {name}")
+
 for flag in ("--Silent", "--Quiet"):
     if exhaust(hologram, 8, size, flag):
         raise AssertionError(f"Unexpected diagnostic with {flag}")
@@ -51,14 +55,23 @@ classic = exhaust(hologram, 1, "--Seeds=1,1,16", fast_range=False)
 if b"--TableElements" not in classic or b"4.25x" in classic:
     raise AssertionError(f"Unexpected power-of-two guidance: {classic!r}")
 
+for option in ("--FastRangeBank1Ratio=1.05", "--FastRangeAsymmetryPreset=Auto",
+               "--UseCacheSkew"):
+    custom = exhaust(hologram, 1, "--Seeds=1,1", option)
+    if b"enlarge the banks" not in custom or b"remove bank" not in custom:
+        raise AssertionError(f"Unexpected guidance for {option}: {custom!r}")
+
 with tempfile.TemporaryDirectory() as tmp:
     keys = Path(tmp) / "Test.keys"
     # Pin both multipliers to one. Uniform keys that land in the same
     # FastRange bucket now produce identical edges on the first attempt.
     # The larger sample exceeds eight pairs per difference by size alone.
+    rng = random.Random(88)
+    sample = set()
     for count in (1024, 262145):
-        sample = sorted(random.Random(88).sample(range(1, 1 << 32), count))
-        keys.write_bytes(struct.pack(f"<{count}I", *sample))
+        while len(sample) < count:
+            sample.add(rng.randrange(1, 1 << 32))
+        keys.write_bytes(struct.pack(f"<{count}I", *sorted(sample)))
         if exhaust(keys, 1, "--Seeds=1,1"):
             raise AssertionError(f"Unexpected hint for {count} uniform keys")
 
