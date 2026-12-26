@@ -1,0 +1,456 @@
+// SPDX-FileCopyrightText: Copyright (c) 2026 Trent Nelson
+// SPDX-License-Identifier: Apache-2.0
+
+#include "feed.hpp"
+#include "router.hpp"
+#include "transport.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <future>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+
+namespace ingest {
+namespace {
+
+constexpr uint64_t second = 1'000'000'000;
+
+void require(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+struct Trial {
+    std::string mode, role = "loop", local = "127.0.0.1", peer = "127.0.0.1";
+    Feed feed{30, 1500};
+    unsigned packets = 32768, rate = 0, burst = batch_size, port = 0;
+    bool test = false;
+
+    // Test deliberately drops sequence 17 even on a perfect link.
+    unsigned sequences() const { return packets + unsigned(test); }
+    unsigned seq(unsigned i) const { return i + unsigned(test && i >= 17); }
+};
+
+Trial parse(int argc, char** argv) {
+    require(argc >= 2, "Expected device-ring, udp-pinned, ibverbs-ud or host-test");
+    Trial t;
+    t.mode = argv[1];
+    for (int i = 2; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--test") {
+            t.test = true;
+            continue;
+        }
+        require(++i < argc, "Missing value");
+        const std::string value = argv[i];
+        if (arg == "--role") t.role = value;
+        else if (arg == "--local") t.local = value;
+        else if (arg == "--peer") t.peer = value;
+        else {
+            unsigned n = 0;
+            const auto end = value.data() + value.size();
+            const auto r = std::from_chars(value.data(), end, n);
+            require(r.ec == std::errc{} && r.ptr == end, "Invalid integer");
+            if (arg == "--entries") t.feed.entries = n;
+            else if (arg == "--options-roots") t.feed.roots = n;
+            else if (arg == "--packets") t.packets = n;
+            else if (arg == "--pps") t.rate = n;
+            else if (arg == "--burst") t.burst = n;
+            else if (arg == "--port") t.port = n;
+            else throw std::invalid_argument("Unknown argument " + arg);
+        }
+    }
+    require(t.mode == "device-ring" || t.mode == "udp-pinned" ||
+            t.mode == "ibverbs-ud" || t.mode == "host-test", "Unknown mode");
+    if (t.role == "loop") {
+        require(!t.port && t.local == "127.0.0.1" && t.peer == t.local,
+                "Loopback uses ephemeral ports on 127.0.0.1");
+    } else {
+        require((t.role == "send" || t.role == "receive") &&
+                t.port >= 18500 && t.port <= 65534 && t.local != t.peer &&
+                (t.mode == "udp-pinned" || t.mode == "ibverbs-ud") && !t.test,
+                "Specify send/receive, distinct IPv4 addresses and a high port");
+    }
+    if (t.test) {
+        t.packets = ring_size + 7;
+        t.burst = 7; // Cross the ring boundary within a burst.
+        t.rate = 0;
+    }
+    require(t.feed.entries && t.feed.entries <= max_entries &&
+            t.feed.roots && t.feed.roots <= 1500 &&
+            t.burst && t.burst <= batch_size && t.packets && t.packets <= 250000 &&
+            (!t.rate || t.packets <= 4ull * t.rate), "Out of bounds or trial exceeds 4 s");
+    return t;
+}
+
+template<class T>
+void control_send(Transport& control, const T& value) {
+    Slot slot;
+    static_assert(sizeof(value) <= slot_bytes);
+    std::memcpy(slot.bytes, &value, sizeof(value));
+    control.send(&slot, 1, sizeof(value));
+}
+
+template<class T>
+bool control_poll(Transport& control, T& value) {
+    Descriptor d;
+    if (!control.poll(&d, 1)) return false;
+    require(d.payload_len == sizeof(value), "Bad control datagram");
+    std::memcpy(&value, control.host[control.head].bytes, sizeof(value));
+    control.release(1);
+    return true;
+}
+
+struct Link {
+    std::unique_ptr<Transport> control, data;
+
+    Link(const Trial& t, bool receiver)
+        : control(udp(t.local, uint16_t(t.port), t.peer, false)) {
+        if (t.mode == "ibverbs-ud") {
+#ifdef PH_INGEST_WITH_IBVERBS
+            data = verbs(t.port ? t.local : "", receiver);
+#else
+            throw std::invalid_argument("Build with PH_INGEST_WITH_IBVERBS=ON");
+#endif
+        } else {
+            data = udp(t.local, t.port ? uint16_t(t.port + 1) : 0, t.peer, receiver);
+        }
+    }
+
+    // One setup exchange over UDP. Both remote endpoints bind the same
+    // control port. Loopback passes independently assigned ports directly.
+    void start(const Trial& t, const Address& control_peer) {
+        control->connect(control_peer);
+        struct Setup {
+            Address address;
+            uint32_t signature, ud, packets, entries, roots;
+        };
+        Setup own{data->address(), magic, t.mode == "ibverbs-ud",
+                  t.packets, t.feed.entries, t.feed.roots}, other{};
+        const auto timeout = now_ns() + 3 * second;
+        if (t.role == "send") control_send(*control, own);
+        else if (t.role == "receive") std::cerr << "READY\n";
+        while (!control_poll(*control, other)) {
+            require(now_ns() < timeout, "Setup timeout");
+        }
+        require(other.signature == magic && other.ud == own.ud &&
+                other.packets == own.packets && other.entries == own.entries &&
+                other.roots == own.roots, "Trial mismatch");
+        data->connect(other.address);
+        if (t.role != "send") control_send(*control, own);
+    }
+};
+
+double mpps(uint64_t count, double ns) {
+    return double(count) * 1000 / ns;
+}
+
+unsigned echo_bytes(unsigned entries) {
+    return sizeof(Header) + entries * sizeof(uint32_t);
+}
+
+// The last burst owns its full pacing interval. Count a slower submission
+// in full too, but never charge subsequent echo polling to the sender.
+uint64_t send_interval(uint64_t completion_ns, unsigned packets, unsigned rate) {
+    return rate ? std::max(completion_ns, second * packets / rate) : completion_ns;
+}
+
+// Timestamp each submitted burst and match replies by sequence. The peer
+// returns every BookId, including misses, only after stream completion.
+std::string send_trial(Trial t, Link& link, const Address& control_peer) {
+    auto& tx = *link.data;
+    std::vector<Slot> packets(t.packets);
+    std::vector<uint64_t> sent(t.sequences()), rtt;
+    rtt.reserve(t.packets);
+    Sequence replies(t.sequences());
+    for (unsigned i = 0; i < t.packets; ++i) t.feed.write(packets[i], t.seq(i));
+    link.start(t, control_peer);
+
+    const auto start = now_ns();
+    const auto deadline = start + 6 * second;
+    unsigned offered = 0;
+    uint64_t elapsed = 0, stop = deadline;
+    bool announced = false;
+    while (true) {
+        const auto now = now_ns();
+        require(now < deadline, "Send trial timeout");
+        if (offered < t.packets && (!t.test || replies.unique == offered) &&
+            (!t.rate || now - start >= second * offered / t.rate)) {
+            const auto count = std::min(t.burst, t.packets - offered);
+            for (unsigned i = 0; i < count; ++i) sent[t.seq(offered + i)] = now;
+            tx.send(packets.data() + offered, count, payload_bytes(t.feed.entries));
+            offered += count;
+            if (offered == t.packets) {
+                elapsed = send_interval(now_ns() - start, offered, t.rate);
+            }
+        }
+        if (offered == t.packets && !announced && now_ns() - start >= elapsed) {
+            control_send(*link.control, elapsed);
+            announced = true;
+            stop = now_ns() + second / 4;
+        }
+
+        Descriptor desc[batch_size];
+        const auto n = tx.poll(desc, batch_size);
+        for (unsigned i = 0; i < n; ++i) {
+            const auto* p = tx.host[tx.head + i].bytes + desc[i].payload_offset;
+            Header h;
+            require(desc[i].payload_len == echo_bytes(t.feed.entries), "Bad echo length");
+            std::memcpy(&h, p, sizeof(h));
+            require(h.signature == magic && h.entry_count == t.feed.entries &&
+                    h.seq_num < sent.size() && sent[h.seq_num], "Bad echo header");
+            uint32_t books[max_entries];
+            std::memcpy(books, p + sizeof(h), h.entry_count * sizeof(uint32_t));
+            t.feed.verify(h.seq_num, books);
+            if (replies.record(h.seq_num)) {
+                rtt.push_back(desc[i].rx_timestamp_ns - sent[h.seq_num]);
+            }
+        }
+        if (n) {
+            tx.release(n);
+            if (announced) stop = now_ns() + second / 4;
+        }
+        if (announced && (replies.unique == offered || now_ns() >= stop)) break;
+    }
+    require(!rtt.empty(), "No verified echoes");
+    if (t.test) require(replies.gaps() == 1 && !replies.duplicates, "Echo gap check");
+    std::sort(rtt.begin(), rtt.end());
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(6)
+        << "sent=" << offered << " target_pps=" << t.rate
+        << " send_ns=" << elapsed
+        << " offered_mpps=" << mpps(offered, double(elapsed))
+        << " echoes=" << replies.unique << " echo_duplicates=" << replies.duplicates;
+    for (const auto p : {500u, 990u, 999u}) {
+        const double us = rtt[(p * rtt.size() + 999) / 1000 - 1] / 1000.0;
+        const char* label = p == 500 ? "50" : p == 990 ? "99" : "99.9";
+        out << " rtt_p" << label << "_us=" << us
+            << " half_rtt_p" << label << "_us=" << us / 2;
+    }
+    if (tx.sndbuf) out << " sender_sndbuf=" << tx.sndbuf << " sender_rcvbuf=" << tx.rcvbuf;
+    return out.str();
+}
+
+void host_test() {
+    require(send_interval(500, 64, 10000) == 6'400'000, "Final pacing interval");
+    require(send_interval(7'000'000, 64, 10000) == 7'000'000, "Slow submission");
+    require(send_interval(500, 64, 0) == 500, "Unpaced submission");
+#ifdef PH_INGEST_WITH_IBVERBS
+    test_discovery();
+#endif
+    Sequence ids(6);
+    for (unsigned id : {3, 2, 0, 4, 2}) ids.record(id);
+    require(ids.gaps() == 2 && ids.duplicates == 1, "Sequence tracking");
+    auto a = udp("127.0.0.1", 0, "127.0.0.1", false);
+    auto b = udp("127.0.0.1", 0, "127.0.0.1", false);
+    a->connect(b->address());
+    b->connect(a->address());
+    Slot batch[8]{};
+    Feed feed{max_entries, 1500};
+    for (unsigned i = 0; i < 8; ++i) feed.write(batch[i], i);
+    a->send(batch, 8, payload_bytes(feed.entries));
+    const auto timeout = now_ns() + second;
+    for (unsigned i = 0; i < 8; ++i) {
+        Descriptor d;
+        while (!b->poll(&d, 1)) require(now_ns() < timeout, "Host UDP timeout");
+        require(d.payload_len == payload_bytes(feed.entries) && !d.payload_offset &&
+                !std::memcmp(&batch[i], b->host + b->head, d.payload_len), "Host UDP");
+        b->release(1);
+    }
+}
+
+#ifdef PH_INGEST_CUDA
+void check_route(const Feed& feed, const Result& result) {
+    const auto& d = result.desc;
+    require(d.status == Status::routed && d.entry_count == feed.entries,
+            "Packet rejected or wrong entry count");
+    feed.verify(d.seq_num, result.books);
+}
+
+void device_trial(const Trial& t, Router& router) {
+    std::vector<Slot> packets(t.packets);
+    std::vector<Descriptor> desc(t.packets);
+    std::vector<Result> results(t.packets);
+    for (uint16_t offset : {0, 40, 42}) {
+        const auto length = uint16_t(payload_bytes(t.feed.entries));
+        const unsigned repeats = t.test ? 1 : 64;
+        for (unsigned i = 0; i < t.packets; ++i) {
+            t.feed.write(packets[i], t.seq(i), offset);
+            desc[i] = {now_ns(), 0, offset, length, 0, Status::ready};
+        }
+        const auto ns = router.ceiling_ns(packets.data(), desc.data(), results.data(),
+                                          t.packets, repeats);
+        Sequence seen(t.sequences());
+        for (unsigned i = 0; i < t.packets; ++i) {
+            const auto& d = results[i].desc;
+            require(d.seq_num == t.seq(i) && d.payload_offset == offset &&
+                    d.payload_len == length && d.rx_timestamp_ns == desc[i].rx_timestamp_ns,
+                    "Descriptor mismatch");
+            seen.record(d.seq_num);
+            check_route(t.feed, results[i]);
+        }
+        require(seen.gaps() == unsigned(t.test), "Device gap check");
+        const double rate = mpps(uint64_t(t.packets) * repeats, ns);
+        std::cout << "offset=" << offset << " mem_mode=device"
+                  << " slots=" << t.packets << " repeats=" << repeats
+                  << " mpps=" << rate << " mlookups_s=" << rate * t.feed.entries
+                  << " gaps=" << seen.gaps() << '\n';
+    }
+    if (t.test) {
+        // A payload ending exactly at the last byte is valid.
+        desc[7].payload_offset = uint16_t(slot_bytes - desc[7].payload_len);
+        t.feed.write(packets[7], t.seq(7), desc[7].payload_offset);
+        desc[0].payload_offset = slot_bytes - 1;
+        desc[1].payload_len--;
+        desc[2].payload_len = 7;
+        desc[3].status = Status::invalid;
+        // Keep lengths consistent to exercise the independent count guard.
+        const Header bad[] = {{4, uint16_t(t.feed.entries), 0},
+                              {5, max_entries + 1, magic}, {6, 0, magic}};
+        for (const auto& h : bad) {
+            auto& d = desc[h.seq_num];
+            d.payload_len = uint16_t(payload_bytes(h.entry_count));
+            std::memcpy(packets[h.seq_num].bytes + d.payload_offset, &h, sizeof(h));
+        }
+        router.ceiling_ns(packets.data(), desc.data(), results.data(), 8, 1);
+        require(results[7].desc.seq_num == t.seq(7), "End-of-slot sequence");
+        check_route(t.feed, results[7]);
+        for (unsigned i = 0; i < 7; ++i) {
+            require(results[i].desc.status == Status::invalid, "Malformed slot accepted");
+        }
+    }
+}
+
+void receive_trial(const Trial& t, Router& router, Link& link, const Address& peer) {
+    auto& rx = *link.data;
+    Sequence seen(t.sequences());
+    Descriptor desc[batch_size];
+    Result out[batch_size];
+    Slot echo[batch_size];
+    link.start(t, peer);
+    const auto deadline = now_ns() + 5 * second;
+    uint64_t first = 0, last = 0, elapsed = 0, stop = deadline;
+    for (;;) {
+        const auto now = now_ns();
+        require(now < deadline, "Receive trial timeout");
+        const auto n = rx.poll(desc, batch_size);
+        if (!n) {
+            // Read the sender duration only when the data queue is empty.
+            // Allow the control datagram to overtake the last data burst.
+            if (!elapsed && control_poll(*link.control, elapsed)) {
+                require(elapsed && elapsed <= 5 * second, "Invalid sender duration");
+                stop = now + second / 10;
+            }
+            if (elapsed && (seen.unique == t.packets || now >= stop)) break;
+            continue;
+        }
+        if (!first) first = desc[0].rx_timestamp_ns;
+        router.route(rx.device + rx.head, desc, out, n);
+        last = now_ns();
+        rx.release(n);
+        for (unsigned i = 0; i < n; ++i) {
+            check_route(t.feed, out[i]);
+            const auto& d = out[i].desc;
+            require(!t.test || d.seq_num != 17, "Missing sequence unexpectedly received");
+            seen.record(d.seq_num);
+            const Header h{d.seq_num, d.entry_count, magic};
+            std::memcpy(echo[i].bytes, &h, sizeof(h));
+            std::memcpy(echo[i].bytes + sizeof(h), out[i].books,
+                        d.entry_count * sizeof(uint32_t));
+        }
+        rx.send(echo, n, echo_bytes(t.feed.entries));
+        if (elapsed) stop = now_ns() + second / 10;
+    }
+
+    if (t.test) require(seen.gaps() == 1 && !seen.duplicates, "Receive gap check");
+    const unsigned lost = t.packets - seen.unique;
+    const double rate = mpps(seen.unique, double(std::max(elapsed, last - first)));
+    std::cout << "mem_mode=" << rx.mem_mode << " mtu=" << rx.mtu
+              << " interface_mtu=" << link.control->mtu
+              << " received=" << seen.unique << " duplicates=" << seen.duplicates
+              << " gaps=" << seen.gaps() << " loss_pct=" << lost * 100.0 / t.packets
+              << " route_window_ns=" << (last - first)
+              << " achieved_mpps=" << rate
+              << " mlookups_s=" << rate * t.feed.entries
+              << " payload_gbps=" << rate * payload_bytes(t.feed.entries) * .008;
+    if (rx.rcvbuf) {
+        std::cout << " receiver_rcvbuf=" << rx.rcvbuf << " receiver_sndbuf=" << rx.sndbuf;
+    }
+    std::cout << '\n';
+    require(seen.unique, "No packets routed");
+}
+#endif
+
+void run(const Trial& t) {
+    if (t.mode == "host-test") return host_test();
+    std::cout << std::fixed << std::setprecision(6) << "mode=" << t.mode
+              << " role=" << t.role << " options=" << 1000 * t.feed.roots
+              << " entries=" << t.feed.entries;
+    if (t.role != "receive" && t.mode != "device-ring") {
+        std::cout << " burst=" << t.burst;
+    }
+    std::cout << '\n';
+    if (t.role == "send") {
+        Link sender(t, false);
+        std::cout << send_trial(t, sender, sender.control->address()) << '\n';
+        return;
+    }
+#ifdef PH_INGEST_CUDA
+    if (!gpu_available()) throw Unavailable("CUDA device with memory pools required");
+    Router router(directory(t.feed.roots));
+    if (t.mode == "device-ring") return device_trial(t, router);
+
+    // Resolve any lazy kernel loading before the sender starts its clock.
+    Slot probe{};
+    t.feed.write(probe, 0);
+    Descriptor desc{now_ns(), 0, 0, uint16_t(payload_bytes(t.feed.entries)),
+                    0, Status::ready};
+    Result result{};
+    router.ceiling_ns(&probe, &desc, &result, 1, 1);
+    check_route(t.feed, result);
+
+    Link receiver(t, true);
+    if (t.role == "receive") {
+        receive_trial(t, router, receiver, receiver.control->address());
+    } else {
+        Link sender(t, false);
+        Trial remote = t;
+        remote.role = "send";
+        const Address a = receiver.control->address(), b = sender.control->address();
+        auto stats = std::async(std::launch::async, [&] { return send_trial(remote, sender, a); });
+        try {
+            receive_trial(t, router, receiver, b);
+        } catch (...) {
+            // A sender failure can also cause the receiver to time out.
+            try {
+                stats.get();
+            } catch (const std::exception& e) {
+                std::cerr << "Loopback sender failed. " << e.what() << '\n';
+            }
+            throw;
+        }
+        std::cout << stats.get() << '\n';
+    }
+#else
+    throw std::invalid_argument("Build with PH_INGEST_CUDA=ON for GPU routing");
+#endif
+}
+
+} // namespace
+} // namespace ingest
+
+int main(int argc, char** argv) {
+    try {
+        const uint16_t endian = 1;
+        ingest::require(*reinterpret_cast<const unsigned char*>(&endian) == 1,
+                        "This wire format requires little-endian hosts");
+        ingest::run(ingest::parse(argc, argv));
+    } catch (const ingest::Unavailable& error) {
+        std::cerr << error.what() << '\n';
+        return 77;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
