@@ -408,7 +408,7 @@ GraphCuAssignedCoverageV3(
     uint8_t *Base = (uint8_t *)Graph->CuVertexLocks;
     COVERAGE_SUMMARY *Device = (COVERAGE_SUMMARY *)Base;
     COVERAGE_SUMMARY Summary;
-    const uint32_t *Indices = nullptr;
+    const ULONG *Indices = nullptr;
     uint32_t *Sectors;
     uint32_t *LargePages;
     uint8_t *Pages;
@@ -537,7 +537,7 @@ GraphCuAssignedCoverageV3(
         if (!Owner) {
             return E_UNEXPECTED;
         }
-        Indices = (const uint32_t *)(Owner + MapOffset);
+        Indices = (const ULONG *)(Owner + MapOffset);
     }
 
     //

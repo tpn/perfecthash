@@ -486,6 +486,20 @@ GraphCuSupportsGeneralSubset(
 #endif
 }
 
+static
+BOOLEAN
+GraphCuHasRankableProbes(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    PKEYS_SUBSET Subset = Context->KeysSubset;
+
+    return (Subset && Subset->Values && Subset->NumberOfValues &&
+            Subset->NumberOfValues <= PH_CU_MAX_RANK_SUBSET_KEYS &&
+            Context->FixedAttempts &&
+            Context->FixedAttempts <= PH_CU_MAX_RANK_SUBSET_ATTEMPTS);
+}
+
 //
 // Shared preparation reserves wide elements for the legacy CPU subset
 // histogram. Once the single CUDA worker and its module are known, use
@@ -507,12 +521,11 @@ GraphCuPrepareSubsetLayout(
     PPERFECT_HASH_TABLE_CREATE_PARAMETERS Params = Table->TableCreateParameters;
     PH_FAST_RANGE_OPTIONS Banks = { 0 };
     ULONGLONG Requested = 0;
-    ULONGLONG Bytes;
     ULONG Index;
     HRESULT Result = S_OK;
 
     if (!BestMemoryCoverageForKeysSubset(Context) ||
-        !Context->FixedAttempts ||
+        !GraphCuHasRankableProbes(Context) ||
         Context->BestCoverageType !=
             BestCoverageTypeLowestGpuSectorsThenCacheLinesId ||
         Context->MaximumConcurrency != 1 ||
@@ -575,14 +588,12 @@ GraphCuPrepareSubsetLayout(
     }
 
     //
-    // Visits can exceed the number of elements in a line. Retain ULONG
-    // hit counts, including when graph vertices occupy two bytes.
+    // Keep the solver dimensions for assignment tracing. In mixed
+    // mode it scans ULONGs even though the subset kernel groups probes
+    // by the emitted USHORT size. Only widen the hit counters, since
+    // visits need not be bounded by the number of elements per line.
     //
 
-    Bytes = (ULONGLONG)Info->Dimensions.NumberOfVertices << ASSIGNED16_SHIFT;
-    Info->AssignedArrayNumberOfPages = (ULONG)BYTES_TO_PAGES(Bytes);
-    Info->AssignedArrayNumberOfLargePages = (ULONG)BYTES_TO_LARGE_PAGES(Bytes);
-    Info->AssignedArrayNumberOfCacheLines = (ULONG)BYTES_TO_CACHE_LINES(Bytes);
     Info->NumberOfAssignedPerPageSizeInBytes =
         Info->AssignedArrayNumberOfPages * sizeof(ULONG);
     Info->NumberOfAssignedPerLargePageSizeInBytes =
@@ -608,7 +619,6 @@ GraphCuHasFixedSubsetObjective(
     )
 {
     PPERFECT_HASH_TABLE Table = Context->Table;
-    PKEYS_SUBSET Subset = Context->KeysSubset;
 
     if (Context->MaximumConcurrency != 1 ||
         !FindBestMemoryCoverage(Context) ||
@@ -616,15 +626,12 @@ GraphCuHasFixedSubsetObjective(
             BestCoverageTypeLowestGpuSectorsThenCacheLinesId &&
          Context->BestCoverageType !=
             BestCoverageTypeLowestNumberOfEndpointUsedCacheLinesId) ||
-        !Context->FixedAttempts ||
-        Context->FixedAttempts > PH_CU_MAX_RANK_SUBSET_ATTEMPTS ||
+        !GraphCuHasRankableProbes(Context) ||
         Context->TargetNumberOfSolutions || Context->BestCoverageAttempts ||
         Context->MaxNumberOfEqualBestGraphs ||
         IsLookingForBestCoverageTargetValue(Context) ||
         Context->BestGraphShortlistCount || Table->CuAttemptStride ||
-        Table->TableCreateFlags.TuneBestGraph ||
-        !Subset || !Subset->Values || !Subset->NumberOfValues ||
-        Subset->NumberOfValues > PH_CU_MAX_RANK_SUBSET_KEYS) {
+        Table->TableCreateFlags.TuneBestGraph) {
         return FALSE;
     }
 
@@ -645,6 +652,42 @@ CanRankChm02Subset(
             Runtime->DeviceCount == 1 &&
             GraphCuHasFixedSubsetObjective(Context) &&
             GraphCuSupportsGeneralSubset(Context->Cu));
+}
+
+//
+// Match the diagnostic override in ResetChm02Batch, including changes
+// made to the process environment after the Windows CRT was initialized.
+//
+
+static
+BOOLEAN
+GraphCuVerifySubsetBatch(
+    VOID
+    )
+{
+    PCSTR Name = "PH_VERIFY_CUDA_BATCH";
+#ifdef PH_WINDOWS
+    DWORD Size = GetEnvironmentVariableA(Name, NULL, 0);
+    DWORD Length;
+    BOOLEAN Enabled;
+    PCHAR Value;
+
+    if (Size < 2) {
+        return FALSE;
+    }
+    Value = (PCHAR)malloc(Size);
+    if (!Value) {
+        return TRUE;
+    }
+    Length = GetEnvironmentVariableA(Name, Value, Size);
+    Enabled = (Length && Length < Size && *Value != '0');
+    free(Value);
+    return Enabled;
+#else
+    PCSTR Value = getenv(Name);
+
+    return (Value && *Value && *Value != '0');
+#endif
 }
 
 //
@@ -677,14 +720,8 @@ GraphCuEnableSubsetBatch(
         Runtime->LaunchOverrides || Runtime->CuPtxPath ||
         Runtime->CuCudaDevRuntimeLibPath ||
         Chm02NeedsCpuGraph(Graph, Runtime->GraphFlags) ||
+        GraphCuVerifySubsetBatch() ||
         !GraphCuSupportsGeneralSubset(Context->Cu)) {
-        return;
-    }
-#ifdef PH_WINDOWS
-    if (GetEnvironmentVariableA("PH_VERIFY_CUDA_BATCH", NULL, 0)) {
-#else
-    if (getenv("PH_VERIFY_CUDA_BATCH")) {
-#endif
         return;
     }
     Device = Graph->CuSolveContext->DeviceContext;

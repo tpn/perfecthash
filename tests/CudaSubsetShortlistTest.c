@@ -49,13 +49,15 @@ typedef struct _SUBSET_CASE {
 
 #define WIDE_BUDGET 65537u
 
+static PGRAPH_ASSIGN Assign;
 static PGRAPH_RESET Reset;
 static PPH_CU_RANK_SUBSET RankSubset;
 static HRESULT RankResult;
 static BOOLEAN Replay;
+static BOOLEAN CheckedVisits;
 static BOOLEAN Limited;
 static ULONG Keys[35000];
-static ULONG Probes[4096];
+static ULONG Probes[PH_CU_MAX_RANK_SUBSET_KEYS + 1];
 
 //
 // In a 96 + 96 vertex graph these probes all map to the first sector in
@@ -120,7 +122,9 @@ ObserveReset(
         Runtime->RankSubset = ObserveRank;
     }
     if (Replay) {
-        if (Graph->Context->FixedAttempts == WIDE_BUDGET) {
+        if (Graph->Context->FixedAttempts == WIDE_BUDGET ||
+            Graph->Context->KeysSubset->NumberOfValues >
+                PH_CU_MAX_RANK_SUBSET_KEYS) {
             Runtime->MemoryInfo = LimitScratch;
         } else {
             Runtime->RankSubset = NULL;
@@ -142,6 +146,9 @@ SameWinner(
 {
     PTABLE_INFO_ON_DISK Left = Ranked->TableInfoOnDisk;
     PTABLE_INFO_ON_DISK Right = Ordered->TableInfoOnDisk;
+    BOOLEAN Oversized = Test->ProbeCount > PH_CU_MAX_RANK_SUBSET_KEYS;
+    BOOLEAN Mixed = Ranked->State.UsingAssigned16 &&
+                    !Ranked->State.CoverageUsesAssigned16;
 
 #define FIELD(Table, Name)                                       \
     ((Table)->State.CoverageUsesAssigned16 ?                      \
@@ -150,8 +157,11 @@ SameWinner(
     return (Left && Right && Ranked->Coverage && Ordered->Coverage &&
             Left->NumberOfAttempts == Test->Budget &&
             Right->NumberOfAttempts == Test->Budget &&
-            Left->NumberOfSolutionsFound == 1 &&
-            Ranked->SolutionsFoundRatio == 0.0 &&
+            (Oversized ?
+             (Limited && Left->NumberOfSolutionsFound > 1 &&
+              Left->NumberOfSolutionsFound == Right->NumberOfSolutionsFound) :
+             (Left->NumberOfSolutionsFound == 1 &&
+              Ranked->SolutionsFoundRatio == 0.0)) &&
             Right->NumberOfSolutionsFound > 0 &&
             Ranked->State.UsingBipartite == (Test->Layout != Classic) &&
             Ranked->State.UsingFastRange == (Test->Layout >= Symmetric) &&
@@ -161,6 +171,8 @@ SameWinner(
             Ranked->State.UsingAssigned16 == Test->Emit16 &&
             Ranked->State.CoverageUsesAssigned16 ==
                 (Test->Emit16 && Test->KeyCount <= 32767) &&
+            (!Mixed || FIELD(Ranked, TotalNumberOfCacheLines) ==
+                BYTES_TO_CACHE_LINES(2 * Ranked->TableDataSizeInBytes)) &&
             FIELD(Ranked, Attempt) > 0 &&
             (Test->Budget != WIDE_BUDGET ||
              (Limited && FIELD(Ranked, Attempt) == 65536 &&
@@ -184,6 +196,51 @@ SameWinner(
 #undef FIELD
 }
 
+//
+// Repeated zero probes in a classic graph visit element zero twice per
+// probe. Check a bin above 16 and a count beyond the last bin without
+// relying on the other solve to validate a shared coverage kernel.
+//
+
+static
+HRESULT
+STDAPICALLTYPE
+CheckZeroVisits(
+    _In_ PGRAPH Graph
+    )
+{
+    PASSIGNED16_MEMORY_COVERAGE Coverage = &Graph->Assigned16MemoryCoverage;
+    ULONG Hits = 2 * Graph->Context->KeysSubset->NumberOfValues;
+    ULONG Index;
+    HRESULT Result = Assign(Graph);
+
+    if (FAILED(Result)) {
+        return Result;
+    }
+    if (!IsUsingAssigned16(Graph) || Coverage->NumberOfUsedCacheLines != 1 ||
+        Coverage->MaxAssignedPerCacheLineCount != Hits) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+    for (Index = 1; Index <= NUM_ASSIGNED16_PER_CACHE_LINE; Index++) {
+        if (Coverage->NumberOfAssignedPerCacheLineCounts[Index] !=
+            (ULONG)(Index == Hits)) {
+            return PH_E_INVARIANT_CHECK_FAILED;
+        }
+    }
+
+    Result = Graph->Context->Cu->AssignedCoverage(Graph, CuCoverageCopy);
+    if (FAILED(Result)) {
+        return Result;
+    }
+    if (((PULONG)Coverage->NumberOfAssignedPerPage)[0] != Hits ||
+        ((PULONG)Coverage->NumberOfAssignedPerCacheLine)[0] != Hits ||
+        Coverage->SubsetHitsPerGpuSector[0] != Hits) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+    CheckedVisits = TRUE;
+    return S_OK;
+}
+
 static
 BOOLEAN
 CheckCase(
@@ -195,6 +252,8 @@ CheckCase(
     )
 {
     BOOLEAN Wide = Test->Budget == WIDE_BUDGET;
+    BOOLEAN Repeated = Test->ProbeCount == 11 || Test->ProbeCount == 17;
+    BOOLEAN Oversized = Test->ProbeCount > PH_CU_MAX_RANK_SUBSET_KEYS;
     ULONG Count = 0;
     ULONG Index;
     HRESULT Result;
@@ -216,7 +275,7 @@ CheckCase(
     for (Index = 0; Index < Test->ProbeCount; Index++) {
         if (Wide) {
             Probes[Index] = WideProbes[Index];
-        } else if (Test->ProbeCount == 1) {
+        } else if (Test->ProbeCount == 1 || Repeated) {
             Probes[Index] = 0;
         } else if (Test->ProbeCount == 317) {
             Probes[Index] = Keys[2 * Index + 1];
@@ -235,7 +294,15 @@ CheckCase(
     Flags.UseBipartiteGraph = Test->Layout != Classic;
     Flags.UseFastRange = Test->Layout >= Symmetric;
     Flags.UseCacheSkew = Test->Layout == Asymmetric;
-    Flags.DoNotTryUseHash16Impl = !Test->Emit16;
+    //
+    // An oversized stream must keep the ordinary wide fallback even
+    // when narrow tables are allowed. Neither run should rank it.
+    //
+
+    if (Oversized) {
+        ExpectedRank = E_UNEXPECTED;
+    }
+    Flags.DoNotTryUseHash16Impl = !Test->Emit16 && !Oversized;
     Flags.DisableOddSeeds = Test->RawSeeds != 0;
 
     Params[Count].Id = TableCreateParameterGraphImplId;
@@ -281,8 +348,12 @@ CheckCase(
     Create.Params = Params;
     Create.NumberOfElements = Count;
 
+    if (Repeated) {
+        GraphCuInterface.Assign = CheckZeroVisits;
+    }
     for (Index = 0; Index < ARRAYSIZE(Tables); Index++) {
         RankResult = E_UNEXPECTED;
+        CheckedVisits = FALSE;
         Limited = FALSE;
         Replay = Index != 0;
         Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
@@ -300,6 +371,7 @@ CheckCase(
             &Tables[Index]
         );
         if (Result != Expected || (Tables[Index] != NULL) == Exhaust ||
+            (Repeated && !CheckedVisits) ||
             RankResult != (Replay ? E_UNEXPECTED : ExpectedRank)) {
             goto End;
         }
@@ -307,6 +379,7 @@ CheckCase(
     Passed = Exhaust || SameWinner(Test, Tables[0], Tables[1]);
 
 End:
+    GraphCuInterface.Assign = Assign;
     if (!Passed) {
         fprintf(stderr, "Chm02 subset mismatch, hash %u, probes %u, "
                 "lines only %u, replay %u, result %#x, rank %#x\n",
@@ -326,7 +399,7 @@ main(
 {
     static const SUBSET_CASE Cases[] = {
         { PerfectHashHashMultiplyShiftRFunctionId,
-          Classic, 4096, 1, 64, FALSE, FALSE },
+          Classic, 127, 1, 64, FALSE, FALSE },
         { PerfectHashHashMultiplyShiftRXFunctionId,
           Bipartite, 4096, 317, 257, TRUE, TRUE },
         { PerfectHashHashMulshrolate2RXFunctionId,
@@ -337,6 +410,16 @@ main(
           Classic, 4096, 4096, 99, FALSE, TRUE },
         { PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId,
           Asymmetric, 35000, 317, 128, FALSE, FALSE }
+    };
+    static const SUBSET_CASE Repeated[] = {
+        { PerfectHashHashMultiplyShiftRXFunctionId,
+          Classic, 4096, 11, 64, TRUE, FALSE },
+        { PerfectHashHashMultiplyShiftRXFunctionId,
+          Classic, 4096, 17, 64, TRUE, FALSE }
+    };
+    static const SUBSET_CASE Oversized = {
+        PerfectHashHashXorShiftMultiplyRXFunctionId,
+        Classic, 4096, ARRAYSIZE(Probes), 99, FALSE, TRUE
     };
     static const SUBSET_CASE Wide = {
         PerfectHashHashMultiplyShiftRXFunctionId,
@@ -384,6 +467,7 @@ main(
         State = State * 1664525u + 1013904223u;
         Keys[Index] = (Index << 16) | (State >> 16);
     }
+    Assign = GraphCuInterface.Assign;
     Reset = GraphCuInterface.Reset;
     GraphCuInterface.Reset = ObserveReset;
     for (Index = 0; Index < ARRAYSIZE(Cases); Index++) {
@@ -395,6 +479,9 @@ main(
 
     Status = 1;
     if (Index == ARRAYSIZE(Cases) &&
+        CheckCase(Online, (ULONG)Ordinal, &Repeated[0], FALSE, FALSE) &&
+        CheckCase(Online, (ULONG)Ordinal, &Repeated[1], FALSE, FALSE) &&
+        CheckCase(Online, (ULONG)Ordinal, &Oversized, FALSE, FALSE) &&
         CheckCase(Online, (ULONG)Ordinal, &Wide, FALSE, FALSE)) {
         //
         // Parallel edges force a complete refill followed by ordered replay.
