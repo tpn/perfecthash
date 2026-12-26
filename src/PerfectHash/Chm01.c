@@ -1996,7 +1996,10 @@ Return Value:
         ((DOUBLE)1e7)
     );
 
-    AttemptsPerSecond = (((DOUBLE)Context->Attempts) / DurationInSeconds);
+    AttemptsPerSecond = (
+        DurationInSeconds > 0.0 ?
+        (DOUBLE)Context->Attempts / DurationInSeconds : 0.0
+    );
 
     //
     // Calculate "current" values.
@@ -2031,7 +2034,7 @@ Return Value:
     // and perform some predictions based on the current solving rate.
     //
 
-    if (Context->FinishedCount > 0) {
+    if (Context->FinishedCount > 0 && Context->Attempts > 0) {
         SolutionsFoundRatio = (DOUBLE)(
             ((DOUBLE)Context->FinishedCount) /
             ((DOUBLE)Context->Attempts)
@@ -2050,17 +2053,11 @@ Return Value:
                 ((LONGLONG)Context->MostRecentSolvedAttempt)
             )
         );
-        if (PredictedAttemptsRemaining.QuadPart > 0) {
-            SecondsUntilNextSolve = (
-                ((DOUBLE)PredictedAttemptsRemaining.QuadPart) /
-                AttemptsPerSecond
-            );
-        } else {
-            SecondsUntilNextSolve = (
-                ((DOUBLE)(PredictedAttemptsRemaining.QuadPart * -1LL)) /
-                AttemptsPerSecond
-            ) * -1;
-        }
+        SecondsUntilNextSolve = (
+            AttemptsPerSecond > 0.0 ?
+            (DOUBLE)PredictedAttemptsRemaining.QuadPart / AttemptsPerSecond :
+            0.0
+        );
 
     } else {
         PredictedAttempts = 0;

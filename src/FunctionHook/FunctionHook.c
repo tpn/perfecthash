@@ -30,8 +30,50 @@ SetFunctionHookSaveXmm(
 // Keep the original exported entry data symbols.  Publish an even generation
 // after all fields are written so live toggles cannot mix different callbacks,
 // contexts and filters in the same dispatch.  Setters are serialized by the
-// owner.  Neither trampoline needs a locked instruction.
+// owner. A thread normally claims its own dispatch slot just once.
 //
+
+//
+// Match the offsets and mask in _penter_x64.asm. Each slot has a single
+// writer for Depth. Threads that hash to an occupied slot share Overflow.
+//
+
+typedef struct _HOOK_SLOT {
+    ULONG_PTR Owner;
+    volatile LONG Depth;
+    volatile LONG Overflow;
+    BYTE Padding[48];
+} HOOK_SLOT, *PHOOK_SLOT;
+
+C_ASSERT(sizeof(HOOK_SLOT) == 64);
+
+#define HOOK_SLOT_COUNT 1024
+
+__declspec(align(64)) HOOK_SLOT EntrySlots[HOOK_SLOT_COUNT];
+__declspec(align(64)) HOOK_SLOT ExitSlots[HOOK_SLOT_COUNT];
+
+static
+VOID
+DrainCallbacks(
+    _In_reads_(HOOK_SLOT_COUNT) PHOOK_SLOT Slots
+    )
+{
+    ULONG Index;
+
+    //
+    // The hook increments its depth before rechecking the generation.
+    // Force pending stores on every processor to become visible after
+    // unpublishing the callback. A later entrant sees the new generation
+    // and cannot call the old pointer. Keep the fence off the hot path.
+    //
+
+    FlushProcessWriteBuffers();
+    for (Index = 0; Index < HOOK_SLOT_COUNT; Index++) {
+        while (Slots[Index].Depth || Slots[Index].Overflow) {
+            Sleep(1);
+        }
+    }
+}
 
 volatile LONG EntryGeneration;
 volatile PFUNCTION_ENTRY_CALLBACK FunctionEntryCallback;
@@ -78,11 +120,27 @@ GetFunctionEntryCallback(
     PULONG IgnoreRip
     )
 {
-    *Context = FunctionEntryCallbackContext;
-    *ModuleSizeInBytes = HookedModuleSizeInBytes;
-    *ModuleBaseAddress = HookedModuleBaseAddress;
-    *IgnoreRip = HookedModuleIgnoreRip;
-    *Callback = FunctionEntryCallback;
+    LONG Generation;
+    ULONG Size;
+    ULONG Ignore;
+    PVOID Data;
+    PVOID Base;
+    PFUNCTION_ENTRY_CALLBACK Function;
+
+    do {
+        Generation = EntryGeneration;
+        Data = FunctionEntryCallbackContext;
+        Size = HookedModuleSizeInBytes;
+        Base = HookedModuleBaseAddress;
+        Ignore = HookedModuleIgnoreRip;
+        Function = FunctionEntryCallback;
+    } while ((Generation & 1) || Generation != EntryGeneration);
+
+    *Context = Data;
+    *ModuleSizeInBytes = Size;
+    *ModuleBaseAddress = Base;
+    *IgnoreRip = Ignore;
+    *Callback = Function;
 }
 
 BOOLEAN
@@ -130,6 +188,7 @@ ClearFunctionEntryCallback(
     }
 
     SetFunctionEntryCallback(NULL, NULL, NULL, 0, 0);
+    DrainCallbacks(EntrySlots);
 }
 
 _Use_decl_annotations_
@@ -163,11 +222,27 @@ GetFunctionExitCallback(
     PULONG IgnoreRip
     )
 {
-    *Context = FunctionExitCallbackContext;
-    *ModuleSizeInBytes = ExitModuleSizeInBytes;
-    *ModuleBaseAddress = ExitModuleBaseAddress;
-    *IgnoreRip = ExitModuleIgnoreRip;
-    *Callback = FunctionExitCallback;
+    LONG Generation;
+    ULONG Size;
+    ULONG Ignore;
+    PVOID Data;
+    PVOID Base;
+    PFUNCTION_EXIT_CALLBACK Function;
+
+    do {
+        Generation = ExitGeneration;
+        Data = FunctionExitCallbackContext;
+        Size = ExitModuleSizeInBytes;
+        Base = ExitModuleBaseAddress;
+        Ignore = ExitModuleIgnoreRip;
+        Function = FunctionExitCallback;
+    } while ((Generation & 1) || Generation != ExitGeneration);
+
+    *Context = Data;
+    *ModuleSizeInBytes = Size;
+    *ModuleBaseAddress = Base;
+    *IgnoreRip = Ignore;
+    *Callback = Function;
 }
 
 BOOLEAN
@@ -215,4 +290,5 @@ ClearFunctionExitCallback(
     }
 
     SetFunctionExitCallback(NULL, NULL, NULL, 0, 0);
+    DrainCallbacks(ExitSlots);
 }

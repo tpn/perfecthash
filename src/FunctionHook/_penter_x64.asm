@@ -18,6 +18,8 @@
 include PerfectHash.inc
 
 EXTERN HookedSaveXmmRegisters:ULONG
+EXTERN EntrySlots:BYTE
+EXTERN ExitSlots:BYTE
 EXTERN EntryGeneration:ULONG
 EXTERN FunctionEntryCallback:PTR PROC
 EXTERN FunctionEntryCallbackContext:PVOID
@@ -68,11 +70,12 @@ EXTERN ExitModuleIgnoreRip:ULONG
 ; disabled and enabled timing runs pay the same save and restore costs.
 ;
 
-HOOK macro Routine, Callback, UserData, Image, ImageSize, Ignore, Version, Fast, Gpr
+HOOK macro Routine, Callback, UserData, Image, ImageSize, Ignore, Version, Slots, Fast, Gpr
         local   FrameSize, Restore, Done, Invoke, NoIgnore
+        local   EnterSlot, EnterShared, Validate, LeaveSlot, LeaveShared
 
         if Fast
-FrameSize = 88
+FrameSize = 104
         else
 FrameSize = 120
         endif
@@ -130,9 +133,38 @@ FrameSize = 120
         je      Restore
 
 NoIgnore:
+;
+; Publish the active call before the last generation check. Hash the
+; TEB page number to one of 1024 cache lines. The owning thread can
+; update its nesting depth without a lock. Only a first claim or a
+; collision needs an interlocked operation. See DrainCallbacks.
+;
+
+        mov     r9, gs:[30h]
+        mov     r8d, r9d
+        shr     r8d, 6
+        and     r8d, 0ffc0h
+        lea     rdx, Slots
+        add     r8, rdx
+        mov     rax, [r8]
+        cmp     rax, r9
+        je      EnterSlot
+        test    rax, rax
+        jnz     EnterShared
+        lock cmpxchg qword ptr [r8], r9
+        je      EnterSlot
+        cmp     rax, r9
+        jne     EnterShared
+EnterSlot:
+        inc     dword ptr [r8+8]
+        jmp     Validate
+EnterShared:
+        lock inc dword ptr [r8+12]
+Validate:
+        mov     [rbp+88], r8
         mov     rdx, UserData
         cmp     r11d, Version
-        jne     Restore
+        jne     LeaveSlot
 
 ;
 ; A leaf can issue the instrumentation call with no stack adjustment.
@@ -147,11 +179,20 @@ NoIgnore:
         cmp     HookedSaveXmmRegisters, 0
         je      Invoke
         call    HookWithXmm
-        jmp     Restore
+        jmp     LeaveSlot
         endif
 Invoke:
         call    r10
 
+LeaveSlot:
+        mov     r8, [rbp+88]
+        mov     r9, gs:[30h]
+        cmp     qword ptr [r8], r9
+        jne     LeaveShared
+        dec     dword ptr [r8+8]
+        jmp     Restore
+LeaveShared:
+        lock dec dword ptr [r8+12]
 Restore:
         mov     rax, [rbp+32]
         mov     rcx, [rbp+40]
@@ -171,13 +212,13 @@ Done:
 ENTRY_HOOK macro Routine, Fast, Gpr
         HOOK Routine, FunctionEntryCallback, FunctionEntryCallbackContext, \
              HookedModuleBaseAddress, HookedModuleSizeInBytes, \
-             HookedModuleIgnoreRip, EntryGeneration, Fast, Gpr
+             HookedModuleIgnoreRip, EntryGeneration, EntrySlots, Fast, Gpr
         endm
 
 EXIT_HOOK macro Routine, Fast
         HOOK Routine, FunctionExitCallback, FunctionExitCallbackContext, \
              ExitModuleBaseAddress, ExitModuleSizeInBytes, \
-             ExitModuleIgnoreRip, ExitGeneration, Fast, 0
+             ExitModuleIgnoreRip, ExitGeneration, ExitSlots, Fast, 0
         endm
 
         ENTRY_HOOK _penter_gpr,  1, 1

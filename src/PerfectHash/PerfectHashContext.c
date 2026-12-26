@@ -240,7 +240,8 @@ PerfectHashContextRundownFunctionHook(
     //
     // The CLI drains solver and file work before releasing its command
     // line. Disable collection before folding the per-thread rows into
-    // the shared counts and taking the snapshot.
+    // the shared counts and taking the snapshot. Another process can still
+    // be incrementing the same DLL's shared TableValues section.
     //
 
     Context->ClearFunctionEntryCallback(NULL, NULL, NULL, NULL, NULL);
@@ -255,10 +256,18 @@ PerfectHashContextRundownFunctionHook(
             for (Index = 0; Index < Context->CallbackModuleNumberOfTableValues;
                  Index++) {
                 if (Context->CallbackModuleTableValueSizeInBytes == 4) {
-                    ((PULONG)Values)[Index] += ((PULONG)Counters)[Index];
+                    LONG Delta = ((PLONG)Counters)[Index];
+
+                    if (Delta != 0) {
+                        InterlockedExchangeAdd((PLONG)Values + Index, Delta);
+                    }
                 } else {
-                    ((PULONGLONG)Values)[Index] +=
-                        ((PULONGLONG)Counters)[Index];
+                    LONGLONG Delta = ((PLONGLONG)Counters)[Index];
+
+                    if (Delta != 0) {
+                        InterlockedExchangeAdd64((PLONGLONG)Values + Index,
+                                                 Delta);
+                    }
                 }
             }
         }
@@ -3588,6 +3597,33 @@ Return Value:
     Result = ResolveCallbackModes(Context, CallbackModule, Callback);
     if (FAILED(Result)) {
         goto Error;
+    }
+
+    //
+    // Custom callbacks can overwrite volatile XMM arguments. Enable SSE
+    // saves before publishing such a callback, and keep them enabled for
+    // the whole run, even if the user changes mode. Only choose the GPR
+    // path for a compiled counter when neither hook is already active.
+    // Older hook DLLs do not export the preservation switch.
+    //
+
+    Proc = (PVOID)GetProcAddress(FunctionHookModule, "SetFunctionHookSaveXmm");
+    if (Proc) {
+        PSET_FUNCTION_HOOK_SAVE_XMM SetSaveXmm;
+
+        SetSaveXmm = (PSET_FUNCTION_HOOK_SAVE_XMM)Proc;
+        if (Context->CallbackMode == FunctionHookModeCount ||
+            !Context->CallbackModuleTableValues ||
+            !Context->CallbackModuleNumberOfTableValues ||
+            !Context->CallbackModuleTableValueSizeInBytes) {
+            SetSaveXmm(TRUE);
+        } else if (!IsCallbackEnabled()) {
+            Proc = (PVOID)GetProcAddress(FunctionHookModule,
+                                         "IsFunctionExitCallbackEnabled");
+            if (!Proc || !((PIS_FUNCTION_EXIT_CALLBACK_ENABLED)Proc)()) {
+                SetSaveXmm(FALSE);
+            }
+        }
     }
 
     //

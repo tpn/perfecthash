@@ -26,8 +26,9 @@ extern "C" {
 //
 // Entry and exit independently filter five-byte direct call sites.  ReturnRip
 // is the zero-extended, module-relative address of the call instruction.
-// Serialize configuration changes.  Clear prevents new dispatches, but drain
-// instrumented threads before freeing a context or unloading a callback DLL.
+// Serialize changes outside of callbacks and the loader lock. Clear
+// waits for outstanding callbacks of that kind before returning. Callbacks
+// must return normally. Clear before releasing callback data or code.
 //
 
 typedef FUNCTION_ENTRY_CALLBACK FUNCTION_EXIT_CALLBACK;

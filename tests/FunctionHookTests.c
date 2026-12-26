@@ -353,6 +353,73 @@ TestHook(
 }
 
 static
+VOID
+NTAPI
+HoldEntryCallback(
+    _In_ PVOID ReturnRip,
+    _In_ PVOID Context
+    )
+{
+    UNREFERENCED_PARAMETER(ReturnRip);
+
+    if (SetEvent(Context)) {
+        while (IsFunctionEntryCallbackEnabled()) {
+            YieldProcessor();
+        }
+        SetEvent(Context);
+    }
+}
+
+static
+DWORD
+WINAPI
+EnterOnThread(
+    _In_opt_ PVOID Parameter
+    )
+{
+    UNREFERENCED_PARAMETER(Parameter);
+    InstrumentedFunction();
+    return 0;
+}
+
+static
+BOOLEAN
+TestClearWhileActive(
+    _In_ PVOID Image,
+    _In_ ULONG Size
+    )
+{
+    HANDLE Handles[2];
+    DWORD Entered;
+    DWORD Completed;
+
+    //
+    // Consume the first auto-reset signal before disabling the callback.
+    // Also wait on the worker so a missing /Gh call fails without hanging.
+    // The second signal must already be visible before joining the worker.
+    //
+
+    Handles[0] = CreateEventW(NULL, FALSE, FALSE, NULL);
+    CHECK(Handles[0] != NULL);
+    SetFunctionEntryCallback(HoldEntryCallback, Handles[0], Image, Size, 0);
+    Handles[1] = CreateThread(NULL, 0, EnterOnThread, NULL, 0, NULL);
+    if (!Handles[1]) {
+        ClearFunctionEntryCallback(NULL, NULL, NULL, NULL, NULL);
+        CloseHandle(Handles[0]);
+        return FALSE;
+    }
+
+    Entered = WaitForMultipleObjects(2, Handles, FALSE, INFINITE);
+    ClearFunctionEntryCallback(NULL, NULL, NULL, NULL, NULL);
+    Completed = WaitForSingleObject(Handles[0], 0);
+    CHECK(WaitForSingleObject(Handles[1], INFINITE) == WAIT_OBJECT_0);
+    CHECK(CloseHandle(Handles[1]));
+    CHECK(CloseHandle(Handles[0]));
+    CHECK(Entered == WAIT_OBJECT_0 && Completed == WAIT_OBJECT_0);
+    return TRUE;
+}
+
+static
 BOOLEAN
 TestHooks(
     _In_ PROBE_CODE Probe,
@@ -409,6 +476,9 @@ TestHooks(
     ClearFunctionEntryCallback(NULL, NULL, NULL, NULL, NULL);
     CHECK(IsFunctionExitCallbackEnabled());
     ClearFunctionExitCallback(NULL, NULL, NULL, NULL, NULL);
+    if (SaveXmm) {
+        CHECK(TestClearWhileActive(Image, Size));
+    }
     return TRUE;
 }
 
