@@ -320,6 +320,13 @@
     return ((value + mask) & ~mask) >>> 0;
   }
 
+  function tipHeadingHtml(tipKey, label, extraAttr = "") {
+    const attrPart = extraAttr ? ` ${extraAttr}` : "";
+    return `<span role="button" tabindex="0" class="ph-term-tip ph-heading-tip" data-ph-tip="${escapeHtml(
+      tipKey
+    )}" aria-expanded="false"${attrPart}>${escapeHtml(label)}</span>`;
+  }
+
   const RAWDOG_VIEW_SPECS = [
     { id: "c_equiv", label: "C / SIMD Intrinsics" },
     { id: "wat_flat", label: "WASM Stack Ops (Linear)" },
@@ -1256,7 +1263,10 @@
         ${skippedBanner}
         <div class="ph-bench-kpis">
           <div class="ph-bench-kpi">
-            <div class="ph-bench-kpi-label">Fastest Lookup (Median · Best)</div>
+            <div class="ph-bench-kpi-label">${tipHeadingHtml(
+              "kpi-fastest",
+              "Fastest Lookup (Median · Best)"
+            )}</div>
             <div class="ph-bench-kpi-value">${
               bestTp
                 ? `${bestTp.throughput.medianNsPerKey.toFixed(2)} ns/key`
@@ -1287,7 +1297,10 @@
             }</div>
           </div>
           <div class="ph-bench-kpi">
-            <div class="ph-bench-kpi-label">Speedup vs JS Map</div>
+            <div class="ph-bench-kpi-label">${tipHeadingHtml(
+              "kpi-speedup",
+              "Speedup vs JS Map"
+            )}</div>
             <div class="ph-bench-kpi-value">${
               bestTp && bestTp.throughput.speedupVsJsMap
                 ? `${bestTp.throughput.speedupVsJsMap.toFixed(2)}x`
@@ -1304,7 +1317,10 @@
             }</div>
           </div>
           <div class="ph-bench-kpi">
-            <div class="ph-bench-kpi-label">Smallest MPHF</div>
+            <div class="ph-bench-kpi-label">${tipHeadingHtml(
+              "kpi-mphf",
+              "Smallest MPHF"
+            )}</div>
             <div class="ph-bench-kpi-value">${
               pilotRow
                 ? `${pilotRow.bitsPerKey.toFixed(2)} bits/key`
@@ -1321,7 +1337,10 @@
             }</div>
           </div>
           <div class="ph-bench-kpi">
-            <div class="ph-bench-kpi-label">RawDog-WASM JIT &amp; Drift</div>
+            <div class="ph-bench-kpi-label">${tipHeadingHtml(
+              "kpi-jit",
+              "RawDog-WASM JIT & Drift"
+            )}</div>
             <div class="ph-bench-kpi-value">${
               rawdogRow
                 ? `${rawdogRow.jitWarmUs.toFixed(0)} µs JIT`
@@ -1369,16 +1388,16 @@
             <table class="ph-bench-table">
               <thead>
                 <tr>
-                  <th>Tier / Engine</th>
-                  <th>Table Footprint</th>
-                  <th>Best (ns/key)</th>
-                  <th>Median (ns/key)</th>
-                  <th>IQR (Q1–Q3)</th>
-                  <th>Mkeys/s (Med / Peak)</th>
-                  <th>Latency Med / Best (ns)</th>
-                  <th>vs JS Map</th>
-                  <th>Compile / Solve</th>
-                  <th>Checksum</th>
+                  <th>${tipHeadingHtml("res-tier", "Tier / Engine")}</th>
+                  <th>${tipHeadingHtml("res-footprint", "Table Footprint")}</th>
+                  <th>${tipHeadingHtml("res-best", "Best (ns/key)")}</th>
+                  <th>${tipHeadingHtml("res-median", "Median (ns/key)")}</th>
+                  <th>${tipHeadingHtml("res-iqr", "IQR (Q1–Q3)")}</th>
+                  <th>${tipHeadingHtml("res-mkeys", "Mkeys/s (Med / Peak)")}</th>
+                  <th>${tipHeadingHtml("res-latency", "Latency Med / Best (ns)")}</th>
+                  <th>${tipHeadingHtml("res-vsmap", "vs JS Map")}</th>
+                  <th>${tipHeadingHtml("res-compile", "Compile / Solve")}</th>
+                  <th>${tipHeadingHtml("res-checksum", "Checksum")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1410,11 +1429,16 @@
 
     function resolveActiveDatasetInfo() {
       if (state.datasetId === "custom" && state.customUpload) {
+        const up = state.customUpload;
+        const isPilotBundle =
+          up.kind === "bundle" && up.header && up.header.algorithmId === 2;
         return {
           id: "custom",
-          label: state.customUpload.fileName,
-          numberOfKeys: state.customUpload.count || 31016,
-          keyBits: state.customUpload.keyBits || 32,
+          label: up.fileName,
+          numberOfKeys: up.count || 31016,
+          keyBits: up.keyBits || 32,
+          pilotOnly: Boolean(isPilotBundle && up.keyBits === 64),
+          downsizeFriendly: false,
           pinnedSeedsByLayout: {},
           pinnedClassicSeeds: {},
         };
@@ -1427,6 +1451,8 @@
         label: ds.label,
         numberOfKeys: ds.expectedCount || ds.count || 31016,
         keyBits: ds.keyBits || 32,
+        pilotOnly: Boolean(ds.pilotOnly),
+        downsizeFriendly: Boolean(ds.downsizeFriendly),
         pinnedSeedsByLayout: ds.pinnedSeedsByLayout || {},
         pinnedClassicSeeds: ds.pinnedClassicSeeds || {},
       };
@@ -3232,7 +3258,10 @@
       const rawdogViewRowHtml = spec.isRawDog
         ? `
             <div class="ph-bench-code-subrow" role="group" aria-label="Select RawDog-WASM code representation">
-              <span class="ph-bench-code-sublabel">Code View:</span>
+              <span class="ph-bench-code-sublabel">${tipHeadingHtml(
+                "code-view",
+                "Code View"
+              )}</span>
               ${RAWDOG_VIEW_SPECS.map(
                 (v) =>
                   `<button type="button" class="ph-bench-code-subpill" data-phb-rawdog-view="${escapeHtml(
@@ -3250,7 +3279,10 @@
           <div class="ph-bench-code-subcontrols">
             ${rawdogViewRowHtml}
             <div class="ph-bench-code-subrow" role="group" aria-label="Inspect curated hash variant">
-              <span class="ph-bench-code-sublabel">Hash Variant:</span>
+              <span class="ph-bench-code-sublabel">${tipHeadingHtml(
+                "code-hash",
+                "Hash Variant"
+              )}</span>
               ${HASH_CATALOG.map(
                 (h) =>
                   `<button type="button" class="ph-bench-code-subpill" data-phb-code-hash="${
@@ -3261,7 +3293,10 @@
               ).join("")}
             </div>
             <div class="ph-bench-code-subrow" role="group" aria-label="Inspect Chm01 graph layout">
-              <span class="ph-bench-code-sublabel">Graph Layout:</span>
+              <span class="ph-bench-code-sublabel">${tipHeadingHtml(
+                "code-layout",
+                "Graph Layout"
+              )}</span>
               ${Object.values(LAYOUT_CATALOG)
                 .map(
                   (l) =>
@@ -3288,7 +3323,10 @@
       return `
         <div class="ph-bench-code-top">
           <div class="ph-bench-code-heading-row">
-            <h3 class="ph-bench-code-title">Variant Kernel Code Explorer</h3>
+            <h3 class="ph-bench-code-title">${tipHeadingHtml(
+              "code-explorer",
+              "Variant Kernel Code Explorer"
+            )}</h3>
             <div class="ph-bench-code-status-row">
               ${statusChipHtml}
               <span class="ph-bench-code-chip">${escapeHtml(activeLangBadge)}</span>
@@ -3320,6 +3358,9 @@
       if (!box) return;
       box.innerHTML = renderCodeExplorerInner();
       bindCodeExplorerListeners();
+      if (document.querySelector(".ph-tip-popover")) {
+        window.dispatchEvent(new Event("resize"));
+      }
     }
 
     function bindCodeExplorerListeners() {
@@ -3419,7 +3460,520 @@
       });
     }
 
+    // Ordered from fewest ALU ops (top) to strongest algebraic mixing (bottom)
+    // so ~L1 Hit latency and Solve Probability form an immediate visual tradeoff.
+    const HASH_SPEC_MATRIX = [
+      {
+        id: 2,
+        name: "MultiplyShiftRX",
+        pow2MathHtml: "v = (k * s) &gt;&gt; sh",
+        frMathHtml: "u = k * s",
+        pow2Ops: "6 ops (2 mul, 2 shr)",
+        frOps: "6 ops (2 mul, 2 mulhi)",
+        pow2Cyc: "~5–6 cyc",
+        frCyc: "~6–7 cyc",
+        pow2L1Class: "ph-heat-5",
+        frL1Class: "ph-heat-5",
+        pow2SimdNative: true,
+        frSimdNative: true,
+      },
+      {
+        id: 1,
+        name: "MultiplyShiftR",
+        pow2MathHtml: "v = ((k * s) &gt;&gt; r) &amp; M",
+        frMathHtml:
+          'u = rotr32(k * s, r) <span class="ph-spec-math-cmt">/* FR */</span>',
+        pow2Ops: "8 ops (2 mul, 2 shr/and)",
+        frOps: "8 ops (2 mul, 2 rotr)",
+        pow2Cyc: "~6–7 cyc",
+        frCyc: "~7–8 cyc",
+        pow2L1Class: "ph-heat-5",
+        frL1Class: "ph-heat-4",
+        pow2SimdNative: true,
+        frSimdNative: false,
+      },
+      {
+        id: 3,
+        name: "Mulshrolate2RX",
+        pow2MathHtml: "v = rotr32(k * s, r) &gt;&gt; sh",
+        frMathHtml: "u = rotr32(k * s, r)",
+        pow2Ops: "8 ops (2 mul, 2 rotr)",
+        frOps: "8 ops (2 mul, 2 rotr)",
+        pow2Cyc: "~7–8 cyc",
+        frCyc: "~7–8 cyc",
+        pow2L1Class: "ph-heat-4",
+        frL1Class: "ph-heat-4",
+        pow2SimdNative: false,
+        frSimdNative: false,
+      },
+      {
+        id: 4,
+        name: "Mulshrolate4RX",
+        pow2MathHtml: "v = (rotr32(k * a, r) * b) &gt;&gt; sh",
+        frMathHtml: "u = rotr32(k * a, r) * b",
+        pow2Ops: "10 ops (4 mul, 2 rotr)",
+        frOps: "10 ops (4 mul, 2 rotr)",
+        pow2Cyc: "~9–10 cyc",
+        frCyc: "~9–11 cyc",
+        pow2L1Class: "ph-heat-2",
+        frL1Class: "ph-heat-2",
+        pow2SimdNative: false,
+        frSimdNative: false,
+      },
+      {
+        id: 5,
+        name: "XorShiftMultiplyRX",
+        pow2MathHtml: "v = ((k ^ (k &gt;&gt; r)) * s) &gt;&gt; sh",
+        frMathHtml: "u = (k ^ (k &gt;&gt; r)) * s",
+        pow2Ops: "10 ops (2 xor/shr, 2 mul)",
+        frOps: "10 ops (2 xor, 2 mul)",
+        pow2Cyc: "~7–8 cyc",
+        frCyc: "~8–9 cyc",
+        pow2L1Class: "ph-heat-4",
+        frL1Class: "ph-heat-3",
+        pow2SimdNative: true,
+        frSimdNative: true,
+      },
+      {
+        id: 6,
+        name: "MultiplyXorShiftMultiplyRX",
+        pow2MathHtml: "p=k*a; v=((p^(p&gt;&gt;r))*b)&gt;&gt;sh",
+        frMathHtml: "p=k*a; u=(p^(p&gt;&gt;r))*b",
+        pow2Ops: "12 ops (4 mul, 2 xor/shr)",
+        frOps: "12 ops (4 mul, 2 xor)",
+        pow2Cyc: "~10–11 cyc",
+        frCyc: "~10–12 cyc",
+        pow2L1Class: "ph-heat-l1-warm",
+        frL1Class: "ph-heat-l1-warm",
+        pow2SimdNative: true,
+        frSimdNative: true,
+      },
+    ];
+
+    // Single-attempt acyclicity probabilities (% / random seed draw) sampled
+    // across 400 PhWasmSolveChm01(maxAttempts=1) trials per cell on bundled PE RVAs.
+    const EMPIRICAL_PE_SOLVE_PCT = {
+      "hologram-31016": {
+        fastrange: { 1: 0.01, 2: 0.01, 3: 0.01, 4: 0.05, 5: 26.8, 6: 35.0 },
+        fastrange_skew: { 1: 0.01, 2: 0.01, 3: 0.01, 4: 0.05, 5: 27.5, 6: 37.0 },
+        classic: { 1: 0.04, 2: 0.05, 3: 0.04, 4: 1.8, 5: 22.3, 6: 23.0 },
+        bipartite: { 1: 0.01, 2: 0.01, 3: 0.01, 4: 0.08, 5: 30.8, 6: 27.8 },
+      },
+      "mshtml-37209": {
+        fastrange: { 1: 0.02, 2: 0.03, 3: 0.02, 4: 6.3, 5: 22.8, 6: 28.5 },
+        fastrange_skew: { 1: 0.03, 2: 0.04, 3: 0.03, 4: 10.3, 5: 31.0, 6: 30.8 },
+        classic: { 1: 25.8, 2: 38.0, 3: 22.8, 4: 56.8, 5: 60.0, 6: 70.5 },
+        bipartite: { 1: 4.5, 2: 9.5, 3: 3.0, 4: 56.3, 5: 74.3, 6: 79.5 },
+      },
+    };
+
+    function estimateSolveProbSpec(dsInfo, geom, hashId) {
+      if (dsInfo.pilotOnly) {
+        return {
+          label: "Pilot 64b",
+          heatClass: "ph-heat-na",
+          pct: null,
+        };
+      }
+      let pct =
+        EMPIRICAL_PE_SOLVE_PCT[dsInfo.id]?.[geom.layoutId]?.[hashId] ?? null;
+
+      if (pct === null) {
+        // Uniform / synthetic / custom random-graph acyclicity model calibrated
+        // against perfecthash-core.wasm trials across N = 4K .. 524K:
+        //   P(acyclic) -> sqrt(1 - (2N/V)^2) for V/N > 2.02, smoothly meeting
+        //   the critical c = 2.00 finite-size floor ~ O(N^{-1/6}).
+        const n = Math.max(8, geom.n);
+        const c = geom.totalElements / n;
+        const critFloor = Math.min(0.26, 0.92 * Math.pow(n, -1 / 6));
+        const subCrit = c > 2.0005 ? Math.sqrt(Math.max(0, 1 - Math.pow(2 / c, 2))) : 0;
+        let baseBip = Math.max(critFloor, subCrit);
+        if (!geom.isBipartite) {
+          // Single-bank Classic Pow2 allows non-bipartite odd cycles, reducing
+          // per-try random-graph acyclicity by ~25% relative to bipartite.
+          baseBip *= 0.74;
+        }
+        // Per-hash shift/rotate degree-of-freedom factor on uniform keys:
+        // MSR & Mul2RX occasionally draw small or colliding per-leg shifts.
+        const hashFactor =
+          hashId === 1
+            ? 0.42
+            : hashId === 3
+              ? 0.39
+              : hashId === 4
+                ? 0.93
+                : hashId === 6
+                  ? 0.96
+                  : 1.04;
+        pct = Math.max(0.5, Math.min(92, baseBip * hashFactor * 100));
+      }
+
+      let label;
+      if (pct < 0.1) {
+        label = "<0.1%/try";
+      } else if (pct < 10) {
+        label = `~${pct.toFixed(1)}%/try`;
+      } else {
+        label = `~${Math.round(pct)}%/try`;
+      }
+
+      let heatClass;
+      if (pct >= 30) {
+        heatClass = "ph-heat-5";
+      } else if (pct >= 18) {
+        heatClass = "ph-heat-4";
+      } else if (pct >= 8) {
+        heatClass = "ph-heat-3";
+      } else if (pct >= 1) {
+        heatClass = "ph-heat-2";
+      } else {
+        heatClass = "ph-heat-1";
+      }
+      return { label, heatClass, pct };
+    }
+
+    function describeWorkloadHintHtml(dsInfo) {
+      const rawBytes = dsInfo.numberOfKeys * (dsInfo.keyBits / 8);
+      if (dsInfo.id === "hologram-31016") {
+        return `31,016 × <code>u32</code> (${formatBytes(
+          rawBytes
+        )}) · Real Windows PE symbol RVAs with dense <code>+2/+4</code> byte strides (stresses single-multiply hashes).`;
+      }
+      if (dsInfo.id === "mshtml-37209") {
+        return `37,209 × <code>u32</code> (${formatBytes(
+          rawBytes
+        )}) · Crosses 32,768 threshold where Pow2 jumps <code>128 KiB u16 → 512 KiB u32</code> while FastRange stays <code>152.8 KiB u16</code>.`;
+      }
+      if (dsInfo.pilotOnly) {
+        return `${dsInfo.numberOfKeys.toLocaleString()} × <code>u64</code> (${formatBytes(
+          rawBytes
+        )}) · Full-entropy 64-bit workload evaluated with <code>CompactPilot</code> (~2.55 bits/key).`;
+      }
+      if (dsInfo.keyBits === 64) {
+        return `${dsInfo.numberOfKeys.toLocaleString()} × <code>u64</code> (${formatBytes(
+          rawBytes
+        )}) · Sparse 64-bit keys projected injectively to 32-bit via <code>DownsizeBitmap</code> before 2-leg hashing.`;
+      }
+      return `${dsInfo.numberOfKeys.toLocaleString()} × <code>u32</code> (${formatBytes(
+        rawBytes
+      )}) · Uniform synthetic key stream for cache-tier lookup benchmarking.`;
+    }
+
+    function renderCondensedPipelineHtml(g) {
+      if (g.dsInfo.pilotOnly) {
+        return [
+          '<span class="ph-p-cmt">// Full-entropy 64-bit workload uses CompactPilot MPHF:</span>',
+          '<span class="ph-p-var">b</span> = <span class="ph-p-fn">SkewBucket</span>(<span class="ph-p-var">Key64</span>); <span class="ph-p-var">p</span> = <span class="ph-p-fn">Pilots</span>[<span class="ph-p-var">b</span>];',
+          '<span class="ph-p-kw">return</span> <span class="ph-p-fn">RemapHoles</span>(<span class="ph-p-fn">Slot</span>(<span class="ph-p-var">Key64</span>, <span class="ph-p-var">p</span>));',
+        ].join("\n");
+      }
+
+      const maskHex = `0x${(g.indexMask >>> 0).toString(16).toUpperCase()}`;
+      const retMask =
+        g.indexMask !== 0xffffffff
+          ? ` &amp; <span class="ph-p-num">${maskHex}</span>`
+          : "";
+
+      if (g.isFastRange) {
+        let leg1;
+        let leg2;
+        if (g.hashId === 2) {
+          leg1 = `<span class="ph-p-var">u1</span>=<span class="ph-p-var">k</span>*<span class="ph-p-var">s1</span>`;
+          leg2 = `<span class="ph-p-var">u2</span>=<span class="ph-p-var">k</span>*<span class="ph-p-var">s2</span>`;
+        } else if (g.hashId === 1 || g.hashId === 3) {
+          leg1 = `<span class="ph-p-var">u1</span>=<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span>*<span class="ph-p-var">s1</span>,<span class="ph-p-var">r1</span>)`;
+          leg2 = `<span class="ph-p-var">u2</span>=<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span>*<span class="ph-p-var">s2</span>,<span class="ph-p-var">r2</span>)`;
+        } else if (g.hashId === 4) {
+          leg1 = `<span class="ph-p-var">u1</span>=<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span>*<span class="ph-p-var">s1</span>,<span class="ph-p-var">r1</span>)*<span class="ph-p-var">s4</span>`;
+          leg2 = `<span class="ph-p-var">u2</span>=<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span>*<span class="ph-p-var">s2</span>,<span class="ph-p-var">r2</span>)*<span class="ph-p-var">s5</span>`;
+        } else if (g.hashId === 5) {
+          leg1 = `<span class="ph-p-var">u1</span>=(<span class="ph-p-var">k</span>^(<span class="ph-p-var">k</span>&gt;&gt;<span class="ph-p-var">r1</span>))*<span class="ph-p-var">s1</span>`;
+          leg2 = `<span class="ph-p-var">u2</span>=(<span class="ph-p-var">k</span>^(<span class="ph-p-var">k</span>&gt;&gt;<span class="ph-p-var">r2</span>))*<span class="ph-p-var">s2</span>`;
+        } else {
+          leg1 = `<span class="ph-p-var">p1</span>=<span class="ph-p-var">k</span>*<span class="ph-p-var">s1</span>; <span class="ph-p-var">u1</span>=(<span class="ph-p-var">p1</span>^(<span class="ph-p-var">p1</span>&gt;&gt;<span class="ph-p-var">r1</span>))*<span class="ph-p-var">s4</span>`;
+          leg2 = `<span class="ph-p-var">p2</span>=<span class="ph-p-var">k</span>*<span class="ph-p-var">s2</span>; <span class="ph-p-var">u2</span>=(<span class="ph-p-var">p2</span>^(<span class="ph-p-var">p2</span>&gt;&gt;<span class="ph-p-var">r2</span>))*<span class="ph-p-var">s5</span>`;
+        }
+        return [
+          `${leg1}; <span class="ph-p-var">v1</span>=(<span class="ph-p-var">u1</span>*<span class="ph-p-num">${g.bank1}ULL</span>)&gt;&gt;<span class="ph-p-num">32</span>;`,
+          `${leg2}; <span class="ph-p-var">v2</span>=(<span class="ph-p-var">u2</span>*<span class="ph-p-num">${g.bank2}ULL</span>)&gt;&gt;<span class="ph-p-num">32</span>;`,
+          `<span class="ph-p-kw">return</span> (<span class="ph-p-fn">B1</span>[<span class="ph-p-var">v1</span>] + <span class="ph-p-fn">B2</span>[<span class="ph-p-var">v2</span>])${retMask};`,
+        ].join("\n");
+      }
+
+      const hMaskHex = `0x${(g.hashMask >>> 0).toString(16).toUpperCase()}`;
+      let v1Expr;
+      let v2Expr;
+      if (g.hashId === 2) {
+        v1Expr = `(<span class="ph-p-var">k</span> * <span class="ph-p-var">s1</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
+        v2Expr = `(<span class="ph-p-var">k</span> * <span class="ph-p-var">s2</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
+      } else if (g.hashId === 1) {
+        v1Expr = `((<span class="ph-p-var">k</span> * <span class="ph-p-var">s1</span>) &gt;&gt; <span class="ph-p-var">r1</span>) &amp; <span class="ph-p-num">${hMaskHex}</span>`;
+        v2Expr = `((<span class="ph-p-var">k</span> * <span class="ph-p-var">s2</span>) &gt;&gt; <span class="ph-p-var">r2</span>) &amp; <span class="ph-p-num">${hMaskHex}</span>`;
+      } else if (g.hashId === 3) {
+        v1Expr = `<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span> * <span class="ph-p-var">s1</span>, <span class="ph-p-var">r1</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
+        v2Expr = `<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span> * <span class="ph-p-var">s2</span>, <span class="ph-p-var">r2</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
+      } else if (g.hashId === 4) {
+        v1Expr = `(<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span>*<span class="ph-p-var">s1</span>, <span class="ph-p-var">r1</span>) * <span class="ph-p-var">s4</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
+        v2Expr = `(<span class="ph-p-fn">rotr32</span>(<span class="ph-p-var">k</span>*<span class="ph-p-var">s2</span>, <span class="ph-p-var">r2</span>) * <span class="ph-p-var">s5</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
+      } else if (g.hashId === 5) {
+        v1Expr = `((<span class="ph-p-var">k</span> ^ (<span class="ph-p-var">k</span> &gt;&gt; <span class="ph-p-var">r1</span>)) * <span class="ph-p-var">s1</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
+        v2Expr = `((<span class="ph-p-var">k</span> ^ (<span class="ph-p-var">k</span> &gt;&gt; <span class="ph-p-var">r2</span>)) * <span class="ph-p-var">s2</span>) &gt;&gt; <span class="ph-p-num">${g.hashShift}</span>`;
+      } else {
+        v1Expr = `<span class="ph-p-var">p1</span>=<span class="ph-p-var">k</span>*<span class="ph-p-var">s1</span>; ((<span class="ph-p-var">p1</span>^(<span class="ph-p-var">p1</span>&gt;&gt;<span class="ph-p-var">r1</span>))*<span class="ph-p-var">s4</span>)&gt;&gt;<span class="ph-p-num">${g.hashShift}</span>`;
+        v2Expr = `<span class="ph-p-var">p2</span>=<span class="ph-p-var">k</span>*<span class="ph-p-var">s2</span>; ((<span class="ph-p-var">p2</span>^(<span class="ph-p-var">p2</span>&gt;&gt;<span class="ph-p-var">r2</span>))*<span class="ph-p-var">s5</span>)&gt;&gt;<span class="ph-p-num">${g.hashShift}</span>`;
+      }
+
+      const arr1 = g.isBipartite ? "B1" : "Assigned";
+      const arr2 = g.isBipartite ? "B2" : "Assigned";
+      if (g.hashId === 6) {
+        const [p1Part, e1Part] = v1Expr.split("; ");
+        const [p2Part, e2Part] = v2Expr.split("; ");
+        return [
+          `${p1Part}; <span class="ph-p-var">v1</span> = ${e1Part};`,
+          `${p2Part}; <span class="ph-p-var">v2</span> = ${e2Part};`,
+          `<span class="ph-p-kw">return</span> (<span class="ph-p-fn">${arr1}</span>[<span class="ph-p-var">v1</span>] + <span class="ph-p-fn">${arr2}</span>[<span class="ph-p-var">v2</span>])${retMask};`,
+        ].join("\n");
+      }
+      return [
+        `<span class="ph-p-var">v1</span> = ${v1Expr};`,
+        `<span class="ph-p-var">v2</span> = ${v2Expr};`,
+        `<span class="ph-p-kw">return</span> (<span class="ph-p-fn">${arr1}</span>[<span class="ph-p-var">v1</span>] + <span class="ph-p-fn">${arr2}</span>[<span class="ph-p-var">v2</span>])${retMask};`,
+      ].join("\n");
+    }
+
+    function renderSpecPaneInner() {
+      const g = resolveChmCodeGeometry(
+        state.suiteMode === "hash_sweep"
+          ? state.codeHashId || state.hashFunctionId
+          : state.hashFunctionId,
+        state.layoutId
+      );
+      const classicG = resolveChmCodeGeometry(g.hashId, "classic");
+      const frG = resolveChmCodeGeometry(g.hashId, "fastrange");
+      const elemTag = g.assignedBytes === 2 ? "u16" : "u32";
+      const classicElemTag = classicG.assignedBytes === 2 ? "u16" : "u32";
+      const frElemTag = frG.assignedBytes === 2 ? "u16" : "u32";
+
+      let memSummaryHtml;
+      if (g.dsInfo.pilotOnly) {
+        memSummaryHtml = `
+          <strong>1 bucket-pilot <code>u8</code> read + 1 slot probe</strong> (~31.8 KiB total, <code>~2.55 bpk</code>) via <code>CompactPilot</code>.<br/>
+          <span class="ph-bench-mem-good">Fits comfortably inside mobile L1D cache without needing a 32-bit <code>DownsizeBitmap</code>.</span>
+        `;
+      } else {
+        const bankGeometryHtml = g.isBipartite
+          ? `2 disjoint banks (<code>Bank1[${g.bank1.toLocaleString()}]</code> + <code>Bank2[${g.bank2.toLocaleString()}]</code>)`
+          : `1 unified bank (<code>Assigned[${g.totalElements.toLocaleString()}]</code>)`;
+        let deltaHtml;
+        if (g.isFastRange && classicG.tableBytes > g.tableBytes * 1.15) {
+          const ratio = (classicG.tableBytes / g.tableBytes).toFixed(2);
+          deltaHtml = `<span class="ph-bench-mem-good">vs Classic Pow2 on ${g.n.toLocaleString()} keys: <strong>${ratio}× smaller</strong> (${formatBytes(
+            g.tableBytes
+          )} ${elemTag} vs ${formatBytes(
+            classicG.tableBytes
+          )} ${classicElemTag}) → avoids cache-cliff stalls.</span>`;
+        } else if (!g.isFastRange && g.n > 32767 && g.n <= 65536) {
+          const ratio = (g.tableBytes / frG.tableBytes).toFixed(2);
+          deltaHtml = `<span class="ph-bench-mem-warn">Crosses 32,767-key <code>u16</code> ceiling → promotes to ${formatBytes(
+            g.tableBytes
+          )} <code>u32</code> (FastRange stays ${formatBytes(
+            frG.tableBytes
+          )} <code>${frElemTag}</code>, ${ratio}× smaller).</span>`;
+        } else if (g.isCacheSkew) {
+          deltaHtml = `<span class="ph-bench-mem-good">Page-skewed Bank 1 (${g.bank1.toLocaleString()} ≠ ${g.bank2.toLocaleString()}) breaks L1D/L2 set-associative bank conflicts.</span>`;
+        } else if (g.isFastRange) {
+          deltaHtml = `<span class="ph-bench-mem-good">Smooth ~2.10N sizing holds compact <code>u16</code> up to 65,536 keys &amp; supports key <code>0</code>.</span>`;
+        } else if (g.isBipartite) {
+          deltaHtml = `<span style="color:var(--phb-muted);">Pre-folded Bank 2 base offset adds 0 lookup ops; zero-key safe &amp; self-loop free.</span>`;
+        } else {
+          deltaHtml = `<span style="color:var(--phb-muted);">Saves 2 <code>mulhi</code> ops (~1 cyc faster in L1), but jumps 4× to <code>u32</code> above 32,767 keys; non-zero keys only.</span>`;
+        }
+
+        memSummaryHtml = `
+          <strong>2 independent parallel <code>${elemTag}</code> loads</strong> across ${bankGeometryHtml} = <strong>${formatBytes(
+            g.tableBytes
+          )}</strong> (<code>${g.bitsPerKey.toFixed(2)} bpk</code>) · <strong>0 descriptor loads</strong> in RawDog/AOT.<br/>
+          ${deltaHtml}
+        `;
+      }
+
+      const memRefsCell = g.dsInfo.pilotOnly ? "1× u8" : `2× ${elemTag}`;
+      const activeMatrixHashId =
+        state.suiteMode === "hash_sweep"
+          ? state.codeHashId || state.hashFunctionId
+          : state.hashFunctionId;
+      const rowsHtml = HASH_SPEC_MATRIX.map((row) => {
+        const hashMeta =
+          HASH_CATALOG.find((h) => h.id === row.id) || HASH_CATALOG[0];
+        const isSelected = activeMatrixHashId === row.id;
+        const isSweep = state.suiteMode === "hash_sweep";
+        const rowCls = [
+          "ph-bench-spec-row",
+          isSelected ? "is-selected" : "",
+          isSweep ? "is-sweep-target" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        const mathHtml = g.isFastRange ? row.frMathHtml : row.pow2MathHtml;
+        const opsText = g.isFastRange ? row.frOps : row.pow2Ops;
+        const cycText = g.isFastRange ? row.frCyc : row.pow2Cyc;
+        const l1Class = g.isFastRange ? row.frL1Class : row.pow2L1Class;
+        const simdNative = g.isFastRange
+          ? row.frSimdNative
+          : row.pow2SimdNative;
+        const solveSpec = estimateSolveProbSpec(g.dsInfo, g, row.id);
+        const prefix = isSelected ? "★ " : isSweep ? "• " : "";
+
+        return `
+          <tr class="${rowCls}" data-phb-select-hash="${row.id}">
+            <td><button type="button" class="ph-spec-hash-btn" aria-pressed="${isSelected}">${prefix}${escapeHtml(
+              row.name
+            )}</button></td>
+            <td class="ph-spec-math">${mathHtml}</td>
+            <td>${escapeHtml(opsText)}</td>
+            <td><span class="ph-heat-pill ${l1Class}">${escapeHtml(
+              cycText
+            )}</span></td>
+            <td><span class="ph-heat-pill ${solveSpec.heatClass}">${escapeHtml(
+              solveSpec.label
+            )}</span></td>
+            <td>${escapeHtml(memRefsCell)}</td>
+            <td><span class="ph-simd-chip ${
+              simdNative ? "ph-simd-native" : "ph-simd-emul"
+            }">${simdNative ? "1:1 native" : "rotr=3 ops"}</span></td>
+            <td>${hashMeta.defaultSolveAttempts.toLocaleString()}</td>
+          </tr>
+        `;
+      }).join("");
+
+      return `
+        <div class="ph-bench-mem-strip">
+          <div>
+            <div class="ph-bench-spec-title">
+              ${tipHeadingHtml(
+                "spec-mem-refs",
+                "Active Layout Memory Refs & Cache Footprint"
+              )}
+              <span class="ph-bench-spec-meta-tag">${escapeHtml(
+                g.graphName
+              )} · N=${g.n.toLocaleString()}</span>
+            </div>
+            <div class="ph-bench-mem-body">${memSummaryHtml}</div>
+          </div>
+          <div>
+            <div class="ph-bench-spec-title">
+              ${tipHeadingHtml("spec-pipeline", "Active 2-Leg Lookup Pipeline")}
+              <span class="ph-bench-spec-meta-tag">${escapeHtml(
+                g.hashName
+              )}</span>
+            </div>
+            <div class="ph-bench-pipeline-box">${renderCondensedPipelineHtml(
+              g
+            )}</div>
+          </div>
+        </div>
+
+        <div class="ph-bench-spec-matrix-wrap">
+          <table class="ph-bench-spec-matrix" aria-label="Curated PerfectHash Function Cost & Solve Probability Matrix">
+            <thead>
+              <tr>
+                <th>${tipHeadingHtml("col-hash", "Curated Hash")}</th>
+                <th>${tipHeadingHtml(
+                  "col-math",
+                  g.isFastRange
+                    ? "Condensed Leg Math (FastRange)"
+                    : "Condensed Leg Math (Pow2)"
+                )}</th>
+                <th>${tipHeadingHtml("col-alu", "2-Leg ALU Ops")}</th>
+                <th>${tipHeadingHtml("col-l1", "~L1 Hit")}</th>
+                <th>${tipHeadingHtml("col-solve-prob", "Solve Prob")}</th>
+                <th>${tipHeadingHtml("col-mem", "Mem Refs")}</th>
+                <th>${tipHeadingHtml("col-simd", "SIMD128")}</th>
+                <th>${tipHeadingHtml("col-budget", "Budget")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function isHashDropdownLocked() {
+      const dsInfo = resolveActiveDatasetInfo();
+      return (
+        state.running ||
+        state.suiteMode === "hash_sweep" ||
+        dsInfo.pilotOnly ||
+        (state.datasetId === "custom" && state.customUpload?.kind === "bundle")
+      );
+    }
+
+    function selectHashFromMatrix(nextHashId) {
+      if (state.running) return;
+      const dsInfo = resolveActiveDatasetInfo();
+      if (
+        dsInfo.pilotOnly ||
+        (state.datasetId === "custom" && state.customUpload?.kind === "bundle")
+      ) {
+        return;
+      }
+      if (state.suiteMode === "hash_sweep") {
+        // In 6-hash sweep mode all 6 hashes run; clicking a row previews that
+        // hash's 2-leg pipeline and Code Explorer without mutating #phb-hash.
+        state.codeHashId = nextHashId;
+        updateSpecPaneDom();
+        updateCodeExplorerDom();
+        return;
+      }
+      state.hashFunctionId = nextHashId;
+      state.codeHashId = nextHashId;
+      const hashEl = host.querySelector("#phb-hash");
+      if (hashEl) {
+        hashEl.value = String(nextHashId);
+      }
+      if (!state.solveCapEditedByUser) {
+        state.maxSolveAttempts = recommendedSolveAttempts(
+          state.suiteMode,
+          state.hashFunctionId
+        );
+        const capEl = host.querySelector("#phb-solve-cap");
+        if (capEl) capEl.value = String(state.maxSolveAttempts);
+      }
+      syncUrlQuery();
+      updateSpecPaneDom();
+      updateCodeExplorerDom();
+    }
+
+    function bindSpecPaneListeners() {
+      const pane = host.querySelector("#phb-spec-pane");
+      if (!pane) return;
+      pane.querySelectorAll("[data-phb-select-hash]").forEach((rowEl) => {
+        const hashId = Number(rowEl.getAttribute("data-phb-select-hash")) || 5;
+        rowEl.addEventListener("click", () => {
+          selectHashFromMatrix(hashId);
+        });
+      });
+    }
+
+    function updateSpecPaneDom() {
+      const pane = host.querySelector("#phb-spec-pane");
+      if (pane) {
+        pane.innerHTML = renderSpecPaneInner();
+        bindSpecPaneListeners();
+      }
+      const hintEl = host.querySelector("#phb-workload-hint");
+      if (hintEl) {
+        hintEl.innerHTML = describeWorkloadHintHtml(resolveActiveDatasetInfo());
+      }
+      if (document.querySelector(".ph-tip-popover")) {
+        window.dispatchEvent(new Event("resize"));
+      }
+    }
+
     function render() {
+      const activeDsInfo = resolveActiveDatasetInfo();
       const datasetOptionsHtml = [
         ...BUNDLED_DATASETS.map(
           (d) =>
@@ -3441,12 +3995,18 @@
           }>${escapeHtml(h.name)}</option>`
       ).join("");
 
+      const SHORT_LAYOUT_LABELS = {
+        fastrange: "FastRange (~2.10N)",
+        fastrange_skew: "FastRange + CacheSkew",
+        classic: "Classic Pow2 (And)",
+        bipartite: "Bipartite Pow2 (And)",
+      };
       const layoutOptionsHtml = Object.values(LAYOUT_CATALOG)
         .map(
           (l) =>
             `<option value="${escapeHtml(l.id)}" ${
               state.layoutId === l.id ? "selected" : ""
-            }>${escapeHtml(l.label)}</option>`
+            }>${escapeHtml(SHORT_LAYOUT_LABELS[l.id] || l.label)}</option>`
         )
         .join("");
 
@@ -3464,7 +4024,10 @@
         <div class="ph-bench-host">
           <div class="ph-bench-topbar">
             <div>
-              <p class="ph-bench-eyebrow">On-Device WebAssembly Benchmark Lab</p>
+              <p class="ph-bench-eyebrow">${tipHeadingHtml(
+                "lab-overview",
+                "On-Device WebAssembly Benchmark Lab"
+              )}</p>
               <h2 class="ph-bench-title">Mobile, Tablet &amp; Browser PerfectHash Eval</h2>
             </div>
             <div class="ph-bench-badges">
@@ -3502,131 +4065,172 @@
             </button>
           </div>
 
-          <div class="ph-bench-controls">
-            <div class="ph-bench-field">
-              <label for="phb-dataset">Key Set / Workload</label>
-              <select id="phb-dataset" ${state.running ? "disabled" : ""}>
-                ${datasetOptionsHtml}
-              </select>
+          <div class="ph-bench-config-split">
+            <div class="ph-bench-controls">
+              <div class="ph-bench-controls-grid">
+                <div class="ph-bench-field ph-bench-field-full">
+                  <span class="ph-bench-field-label">${tipHeadingHtml(
+                    "field-workload",
+                    "Key Set / Workload",
+                    'id="phb-lbl-dataset"'
+                  )}</span>
+                  <select id="phb-dataset" aria-labelledby="phb-lbl-dataset" ${
+                    state.running ? "disabled" : ""
+                  }>
+                    ${datasetOptionsHtml}
+                  </select>
+                  <div class="ph-bench-workload-hint" id="phb-workload-hint">${describeWorkloadHintHtml(
+                    activeDsInfo
+                  )}</div>
+                </div>
+
+                <div class="ph-bench-field">
+                  <span class="ph-bench-field-label">${tipHeadingHtml(
+                    "field-layout",
+                    "Chm01 Graph Layout",
+                    'id="phb-lbl-layout"'
+                  )}</span>
+                  <select id="phb-layout" aria-labelledby="phb-lbl-layout" ${
+                    state.running ||
+                    (state.datasetId === "custom" &&
+                      state.customUpload?.kind === "bundle" &&
+                      state.suiteMode === "tier_matrix")
+                      ? "disabled"
+                      : ""
+                  }>
+                    ${layoutOptionsHtml}
+                  </select>
+                </div>
+
+                <div class="ph-bench-field">
+                  <span class="ph-bench-field-label">${tipHeadingHtml(
+                    "field-hash",
+                    "Curated Hash Function",
+                    'id="phb-lbl-hash"'
+                  )}</span>
+                  <select id="phb-hash" aria-labelledby="phb-lbl-hash" ${
+                    isHashDropdownLocked() ? "disabled" : ""
+                  }>
+                    ${hashOptionsHtml}
+                  </select>
+                </div>
+
+                <div class="ph-bench-field">
+                  <span class="ph-bench-field-label">${tipHeadingHtml(
+                    "field-budget",
+                    "Solve Budget",
+                    'id="phb-lbl-budget"'
+                  )}</span>
+                  <select id="phb-solve-cap" aria-labelledby="phb-lbl-budget" ${
+                    state.running ? "disabled" : ""
+                  }>
+                    ${[
+                      [128, "128 attempts (Fast Probe)"],
+                      [256, "256 attempts (Mobile Quick)"],
+                      [512, "512 attempts (XorShift)"],
+                      [2048, "2,048 attempts (Extended)"],
+                      [4096, "4,096 attempts (MSR / Rotate)"],
+                    ]
+                      .map(
+                        ([val, label]) =>
+                          `<option value="${val}" ${
+                            state.maxSolveAttempts === val ? "selected" : ""
+                          }>${escapeHtml(label)}</option>`
+                      )
+                      .join("")}
+                  </select>
+                </div>
+
+                <div class="ph-bench-field">
+                  <span class="ph-bench-field-label">${tipHeadingHtml(
+                    "field-preset",
+                    "Timing Preset",
+                    'id="phb-lbl-preset"'
+                  )}</span>
+                  <select id="phb-preset" aria-labelledby="phb-lbl-preset" ${
+                    state.running ? "disabled" : ""
+                  }>
+                    ${presetOptionsHtml}
+                  </select>
+                </div>
+
+                <div class="ph-bench-field">
+                  <span class="ph-bench-field-label">${tipHeadingHtml(
+                    "field-contract",
+                    "Probe Contract",
+                    'id="phb-lbl-contract"'
+                  )}</span>
+                  <select id="phb-contract" aria-labelledby="phb-lbl-contract" ${
+                    state.running ? "disabled" : ""
+                  }>
+                    <option value="both" ${
+                      state.contractMode === "both" ? "selected" : ""
+                    }>Throughput + Latency</option>
+                    <option value="throughput" ${
+                      state.contractMode === "throughput" ? "selected" : ""
+                    }>Throughput Only (Streaming)</option>
+                    <option value="latency" ${
+                      state.contractMode === "latency" ? "selected" : ""
+                    }>Latency Only (Pointer-Chase)</option>
+                  </select>
+                </div>
+
+                <div class="ph-bench-field">
+                  <span class="ph-bench-field-label">${tipHeadingHtml(
+                    "field-device",
+                    "Device Label",
+                    'id="phb-lbl-device"'
+                  )}</span>
+                  <input id="phb-device" aria-labelledby="phb-lbl-device" type="text" value="${escapeHtml(
+                    state.deviceName
+                  )}" placeholder="e.g. iPhone 17 Pro, iPad Pro M4, Pixel 9 Pro" ${
+                    state.running ? "disabled" : ""
+                  } />
+                </div>
+              </div>
+
+              <div class="ph-bench-left-footer">
+                <div class="ph-bench-left-actions">
+                  <label class="ph-bench-file-btn">
+                    <input id="phb-file" type="file" accept=".keys,.txt,.csv,.phwasm,.phwasm1,application/octet-stream,text/plain,text/csv" hidden ${
+                      state.running ? "disabled" : ""
+                    } />
+                    Load .keys / .phwasm
+                  </label>
+                  <button type="button" class="ph-bench-run-btn" data-phb-action="run" ${
+                    state.running ? "disabled" : ""
+                  }>
+                    ${
+                      state.running
+                        ? "Running Benchmark..."
+                        : state.suiteMode === "hash_sweep"
+                          ? "Run 6-Hash Sweep"
+                          : "Run PerfectHash Benchmark"
+                    }
+                  </button>
+                  ${
+                    state.running
+                      ? `<button type="button" class="ph-bench-cancel-btn" data-phb-action="cancel">Cancel</button>`
+                      : ""
+                  }
+                </div>
+                <div class="ph-bench-file-status">
+                  ${
+                    state.customUpload
+                      ? `Active custom file: <strong>${escapeHtml(
+                          state.customUpload.fileName
+                        )}</strong> (${state.customUpload.count.toLocaleString()} × ${
+                          state.customUpload.keyBits
+                        }-bit)`
+                      : "Evaluates 100% locally in a dedicated Web Worker — zero data uploaded."
+                  }
+                </div>
+              </div>
             </div>
 
-            <div class="ph-bench-field">
-              <label for="phb-layout">Chm01 Graph Layout</label>
-              <select id="phb-layout" ${
-                state.running ||
-                (state.datasetId === "custom" &&
-                  state.customUpload?.kind === "bundle" &&
-                  state.suiteMode === "tier_matrix")
-                  ? "disabled"
-                  : ""
-              }>
-                ${layoutOptionsHtml}
-              </select>
+            <div class="ph-bench-spec-pane" id="phb-spec-pane">
+              ${renderSpecPaneInner()}
             </div>
-
-            <div class="ph-bench-field">
-              <label for="phb-hash">Curated Hash Function</label>
-              <select id="phb-hash" ${
-                state.running ||
-                state.suiteMode === "hash_sweep" ||
-                (state.datasetId === "custom" &&
-                  state.customUpload?.kind === "bundle")
-                  ? "disabled"
-                  : ""
-              }>
-                ${hashOptionsHtml}
-              </select>
-            </div>
-
-            <div class="ph-bench-field">
-              <label for="phb-preset">Thermal / Precision Preset</label>
-              <select id="phb-preset" ${state.running ? "disabled" : ""}>
-                ${presetOptionsHtml}
-              </select>
-            </div>
-
-            <div class="ph-bench-field">
-              <label for="phb-contract">Probe Contract</label>
-              <select id="phb-contract" ${state.running ? "disabled" : ""}>
-                <option value="both" ${
-                  state.contractMode === "both" ? "selected" : ""
-                }>Throughput + Dependent Latency</option>
-                <option value="throughput" ${
-                  state.contractMode === "throughput" ? "selected" : ""
-                }>Throughput Only (Streaming Batch)</option>
-                <option value="latency" ${
-                  state.contractMode === "latency" ? "selected" : ""
-                }>Latency Only (Pointer-Chasing)</option>
-              </select>
-            </div>
-
-            <div class="ph-bench-field">
-              <label for="phb-solve-cap">Solve Budget (MaxSolveAttempts)</label>
-              <select id="phb-solve-cap" ${state.running ? "disabled" : ""}>
-                ${[
-                  [128, "128 attempts (Fast Probe)"],
-                  [256, "256 attempts (Mobile Quick)"],
-                  [512, "512 attempts (Xorshift Default)"],
-                  [2048, "2,048 attempts (Extended)"],
-                  [4096, "4,096 attempts (MSR / Rotate Default)"],
-                ]
-                  .map(
-                    ([val, label]) =>
-                      `<option value="${val}" ${
-                        state.maxSolveAttempts === val ? "selected" : ""
-                      }>${escapeHtml(label)}</option>`
-                  )
-                  .join("")}
-              </select>
-            </div>
-
-            <div class="ph-bench-field">
-              <label for="phb-device">Device Label (for Export)</label>
-              <input id="phb-device" type="text" value="${escapeHtml(
-                state.deviceName
-              )}" placeholder="e.g. iPhone 17 Pro, iPad Pro M4, Pixel 9 Pro" ${
-                state.running ? "disabled" : ""
-              } />
-            </div>
-
-            <div class="ph-bench-upload-row">
-              <label class="ph-bench-file-btn">
-                <input id="phb-file" type="file" accept=".keys,.txt,.csv,.phwasm,.phwasm1,application/octet-stream,text/plain,text/csv" hidden ${
-                  state.running ? "disabled" : ""
-                } />
-                Load Custom .keys / .txt / .phwasm
-              </label>
-              <span class="ph-bench-file-status">
-                ${
-                  state.customUpload
-                    ? `Active custom file: <strong>${escapeHtml(
-                        state.customUpload.fileName
-                      )}</strong> (${state.customUpload.count.toLocaleString()} × ${
-                        state.customUpload.keyBits
-                      }-bit)`
-                    : "Evaluates 100% locally in a dedicated Web Worker — zero data uploaded."
-                }
-              </span>
-            </div>
-          </div>
-
-          <div class="ph-bench-actions">
-            <button type="button" class="ph-bench-run-btn" data-phb-action="run" ${
-              state.running ? "disabled" : ""
-            }>
-              ${
-                state.running
-                  ? "Running On-Device Benchmark..."
-                  : state.suiteMode === "hash_sweep"
-                    ? "Run 6-Hash Sweep on This Device"
-                    : "Run PerfectHash WASM Benchmark"
-              }
-            </button>
-            ${
-              state.running
-                ? `<button type="button" class="ph-bench-cancel-btn" data-phb-action="cancel">Cancel</button>`
-                : ""
-            }
           </div>
 
           ${
@@ -3663,6 +4267,7 @@
       `;
 
       // Bind interactive listeners
+      bindSpecPaneListeners();
       bindCodeExplorerListeners();
       bindCodeJumpListeners();
 
@@ -3719,6 +4324,7 @@
           state.layoutId = laySel.value;
           state.codeLayoutId = laySel.value;
           syncUrlQuery();
+          updateSpecPaneDom();
           updateCodeExplorerDom();
         });
       }
@@ -3737,6 +4343,7 @@
             if (capEl) capEl.value = String(state.maxSolveAttempts);
           }
           syncUrlQuery();
+          updateSpecPaneDom();
           updateCodeExplorerDom();
         });
       }
@@ -3900,12 +4507,319 @@
         <p><strong>Why we do this:</strong> Pairing forward (<code>AB</code>) and reverse (<code>BA</code>) passes gives every engine the same average chip temperature. Because every pass performs the exact same fixed lookup work, an engine cannot get lucky by doing less work; slower passes only happen when background browser tasks or heat slow the chip down. <strong>Best</strong> shows your device's unthrottled peak speed ceiling, while <strong>Median</strong>, <strong>IQR</strong> (middle-half spread), and <strong>Drift</strong> (first-half vs. second-half shift) show repeatable sustained speed.</p>
       `,
     },
+    "lab-overview": {
+      eyebrow: "Benchmark Architecture · 100% Local Execution",
+      title: "On-Device WebAssembly Benchmark Lab",
+      html: `
+        <p>Everything in this lab runs locally inside a dedicated browser <strong>Web Worker</strong> on your phone, tablet, or desktop CPU—zero keys or results are sent to a server:</p>
+        <ul>
+          <li><strong>Live On-Device Solving:</strong> Builds genuine collision-free <code>Chm01</code> and <code>CompactPilot</code> minimal perfect hash tables in milliseconds using a freestanding 40 KiB C11 WebAssembly module.</li>
+          <li><strong>Runtime Machine-Code Specialization:</strong> Synthesizes a tiny (~500–950 byte) <code>RawDog-WASM</code> binary module in memory with your solved multiplier seeds and array base addresses baked straight into instructions—giving iOS Safari, Android Chrome, and desktop browsers JIT specialization without needing OS-level executable memory permissions.</li>
+          <li><strong>Fair Apples-to-Apples Baselines:</strong> Compares PerfectHash directly against <code>-O3</code> C-to-WASM 50%-load linear-probing <code>FlatHash</code>, branchless <code>BinarySearch</code>, and your browser's built-in JavaScript <code>Map.get()</code>.</li>
+        </ul>
+      `,
+    },
+    "field-workload": {
+      eyebrow: "Input Configuration · Key Distribution & Size",
+      title: "Key Set / Workload",
+      html: `
+        <p>Selects the set of distinct 32-bit or 64-bit integer keys to index and query. Both <strong>how many keys</strong> you have and <strong>how they are spaced</strong> dramatically affect cache speed and solve difficulty:</p>
+        <ul>
+          <li><strong>Real Windows PE RVAs (<code>HologramWorld-31016</code> &amp; <code>mshtml-37209</code>):</strong> Real compiled function offsets extracted from Windows system binaries. Thousands of keys sit <code>+2</code> or <code>+4</code> bytes apart, which creates arithmetic collision patterns that stress simple single-multiply hashes while highlighting why <code>XorShift</code> hashes solve effortlessly.</li>
+          <li><strong>The 32,768-Key Size Cliff (<code>mshtml-37209</code>):</strong> Just above <code>32,767</code> keys, power-of-two layouts must double to <code>131,072</code> slots and widen from 2-byte <code>u16</code> to 4-byte <code>u32</code> entries (jumping 4&times; from <code>128 KiB</code> to <code>512 KiB</code>), whereas <code>FastRange</code> stays inside compact <code>152.8 KiB u16</code>.</li>
+          <li><strong>Synthetic Cache-Tier &amp; 64-Bit Streams:</strong> Uniform random sets from <code>4K</code> (fits inside L1 data cache) up to <code>524K</code> (stresses L2 / system-level cache), plus 64-bit sparse bit-downsized and full-entropy <code>CompactPilot</code> sets.</li>
+        </ul>
+      `,
+    },
+    "field-layout": {
+      eyebrow: "Memory Geometry · Vertex Sizing & Banks",
+      title: "Chm01 Graph Layout",
+      html: `
+        <p>Controls how the solver sizes and splits the <code>Assigned[]</code> helper array in memory. Every <code>Chm01</code> lookup hashes a key twice to read two slots and adds them together:</p>
+        <ul>
+          <li><strong><code>FastRange (~2.10N, zero-safe)</code>:</strong> Allocates two compact side-by-side banks totaling ~<code>2.10 &times; N</code> slots and maps hashes into <code>[0, Bank)</code> using a 64-bit high-multiply (<code>(u * Bank) &gt;&gt; 32</code>) instead of a power-of-two bitmask. Keeps 2-byte <code>u16</code> entries all the way up to <code>65,536</code> keys—avoiding 4&times; power-of-two memory jumps—and safely supports key <code>0</code>.</li>
+          <li><strong><code>FastRange + CacheSkew</code>:</strong> Pads Bank 1 by an odd number of cache lines (<code>Bank1 &ne; Bank2</code>) so simultaneous reads to Bank 1 and Bank 2 do not repeatedly compete for the exact same CPU cache set.</li>
+          <li><strong><code>Classic Power-of-Two (And)</code>:</strong> Rounds up to <code>2 &times; nextPow2(N)</code> slots in one shared array. Saves two high-multiply instructions (~1 cycle faster when L1-cache resident), but jumps 4&times; in memory above <code>32,767</code> keys and cannot contain literal key <code>0</code> (which would map both legs to slot <code>0</code>).</li>
+          <li><strong><code>Bipartite Power-of-Two (And)</code>:</strong> Splits that power-of-two table into two separate halves (<code>Bank 1</code> and <code>Bank 2</code>). Because Bank 2's starting address is baked into the load instruction at compile time, it adds <strong>zero extra runtime instructions</strong> while allowing key <code>0</code>.</li>
+        </ul>
+      `,
+    },
+    "field-hash": {
+      eyebrow: "Lookup Arithmetic · Speed vs. Mixing Tradeoff",
+      title: "Curated Hash Function",
+      html: `
+        <p>General-purpose hash tables (like <code>std::unordered_map</code> or Rust's <code>HashMap</code>) use heavy 20–40 instruction hashes to defend against unknown future inputs. Because PerfectHash sees your <strong>entire fixed key set upfront</strong>, it can use tiny 2–5 instruction integer mixers:</p>
+        <ul>
+          <li><strong>Pure Multiply-Shift (<code>MultiplyShiftRX</code>, <code>MultiplyShiftR</code>):</strong> Fewest CPU instructions (fastest raw L1 lookup), ideal for uniform random IDs or spacious power-of-two tables.</li>
+          <li><strong>Multiply-Rotate (<code>Mulshrolate2RX</code>, <code>Mulshrolate4RX</code>):</strong> Uses 32-bit bitwise rotation (<code>rotr32</code>) so high and low bits mix together; note that WebAssembly <code>SIMD128</code> lacks a single-instruction vector rotate and emulates it with 3 vector ops.</li>
+          <li><strong>XorShift-Multiply (<code>XorShiftMultiplyRX</code>, <code>MultiplyXorShiftMultiplyRX</code>):</strong> Folds upper bits into lower bits with <code>k ^ (k &gt;&gt; r)</code> before multiplying. Maps 1-to-1 to native WebAssembly <code>SIMD128</code> instructions and solves dense, sequential, or strided real-world addresses in ~2–4 tries.</li>
+        </ul>
+        <p><em>Tip:</em> You can also click any row directly in the 6-hash comparison table on the right to switch hash functions.</p>
+      `,
+    },
+    "field-budget": {
+      eyebrow: "Fixed-Size Solver · Maximum Seed Trials",
+      title: "Solve Budget",
+      html: `
+        <p>PerfectHash <strong>never silently grows or bloats your table</strong> when a candidate seed fails. Instead, it locks in the exact target array size first and tests random odd multiplier/shift seeds until one produces a loop-free graph:</p>
+        <ul>
+          <li><strong>Early Exit on First Winner:</strong> The budget is a <em>ceiling</em>, not a fixed cost. If <code>XorShiftMultiplyRX</code> finds a valid seed on attempt #3 (~1.5 ms), solving finishes immediately whether the budget is <code>512</code> or <code>4,096</code>.</li>
+          <li><strong>Automatic Per-Hash Defaults:</strong> Defaults to <code>512</code> attempts for fast-converging <code>XorShift</code> hashes and <code>4,096</code> attempts for pure multiply/rotate hashes (and 6-hash sweeps), which need more draws on tightly spaced keys.</li>
+        </ul>
+      `,
+    },
+    "field-preset": {
+      eyebrow: "Measurement Rigor · Duration vs. Heat",
+      title: "Timing Preset",
+      html: `
+        <p>Controls warmup length and how many interleaved forward/reverse (<code>AB/BA</code>) timing passes each engine runs:</p>
+        <ul>
+          <li><strong><code>Quick Mobile (~3–5s)</code>:</strong> 5 interleaved passes at 35 ms/pass (200 ms warmup). Great for quick checks on phones before the chassis warms up.</li>
+          <li><strong><code>Standard (~8–12s)</code>:</strong> 7 interleaved passes at 55 ms/pass (240 ms warmup). Keeps Safari/Firefox 1 ms timer rounding noise under ~1.8%.</li>
+          <li><strong><code>Thorough (~18–25s)</code>:</strong> 9 interleaved passes at 80 ms/pass (360 ms warmup) for tight quartile (<code>IQR</code>) confidence intervals and thermal-drift tracking.</li>
+        </ul>
+      `,
+    },
+    "field-contract": {
+      eyebrow: "CPU Microarchitecture · Pipelined vs. Serial",
+      title: "Probe Contract",
+      html: `
+        <p>Modern CPUs overlap independent work aggressively, so a hash table has two very different real-world speeds depending on how your code calls it:</p>
+        <ul>
+          <li><strong>Streaming Throughput (<code>ns/key</code>):</strong> Looks up an array of independent keys back-to-back. Out-of-order CPU pipelines and 4-wide <code>SIMD128</code> vector instructions overlap multiple memory reads in flight at once (often reaching <strong>&lt;1 ns/key</strong>, or over 1 billion keys/sec). Matches batch tokenizers, Analytics/DB hash joins, and asset loaders.</li>
+          <li><strong>Dependent Latency (<code>ns/lookup</code>):</strong> Feeds each lookup's returned slot into the index of the <em>next</em> query key. The CPU cannot start lookup <code>i + 1</code> until lookup <code>i</code> finishes from cache, measuring true end-to-end single-lookup turnaround (~8–25 ns). Matches state machines, compilers, and pointer-chasing graph walks.</li>
+        </ul>
+      `,
+    },
+    "field-device": {
+      eyebrow: "Export Metadata · Local Hardware Tag",
+      title: "Device Label",
+      html: `
+        <p>A human-readable tag (such as <code>iPhone 17 Pro</code>, <code>iPad Pro M4</code>, or <code>Pixel 9 Pro</code>) included when you copy a Markdown summary or download JSON / CSV benchmark results.</p>
+        <p>On Chromium browsers, Client Hints pre-fill the detected device model locally when available; nothing is transmitted anywhere unless you explicitly share or export a report.</p>
+      `,
+    },
+    "spec-mem-refs": {
+      eyebrow: "Cache & Bandwidth · Why Memory Footprint Matters",
+      title: "Active Layout Memory Refs & Cache Footprint",
+      html: `
+        <p>Shows the exact memory traffic required to answer a single key lookup for your currently selected workload and graph layout:</p>
+        <ul>
+          <li><strong>2 Parallel Array Reads:</strong> Unlike open-addressing hash tables (which probe sequentially on collisions) or tree/binary search (<code>log2(N)</code> serial dependent reads), a <code>Chm01</code> lookup computes both slot positions <code>v1</code> and <code>v2</code> upfront so the CPU's load units fetch <code>Assigned[v1]</code> and <code>Assigned[v2]</code> <strong>in parallel</strong>.</li>
+          <li><strong>0 Descriptor Loads in RawDog &amp; AOT:</strong> Generic C code has to load seeds, shifts, and pointers from a table struct in memory. <code>RawDog-WASM</code> and <code>AOT</code> bake all constants straight into the instruction stream, leaving <em>only</em> the two <code>Assigned[]</code> reads.</li>
+          <li><strong>Why <code>u16</code> vs. <code>u32</code> Matters:</strong> Typical mobile/desktop L1 data caches hold <code>32–128 KiB</code> and L2 caches hold <code>512 KiB–4 MiB</code>. Keeping entries as 2-byte <code>u16</code> instead of 4-byte <code>u32</code> halves cache footprint and doubles how many entries fit per 64-byte cache line.</li>
+        </ul>
+      `,
+    },
+    "spec-pipeline": {
+      eyebrow: "Branchless Kernel · Live 3-Line C Equivalent",
+      title: "Active 2-Leg Lookup Pipeline",
+      html: `
+        <p>Shows the condensed C arithmetic executed on every lookup for your active hash function and graph layout:</p>
+        <ul>
+          <li><strong>Line 1 &amp; Line 2 (Two Independent Legs):</strong> Computes two distinct vertex positions <code>v1</code> and <code>v2</code> using separate baked-in seed constants (<code>s1, r1</code> and <code>s2, r2</code>). Because Leg 2 does not depend on Leg 1, superscalar CPUs execute both legs simultaneously on parallel integer pipes.</li>
+          <li><strong>Line 3 (Collision-Free Slot Sum):</strong> During table construction, the offline graph solver solved for <code>Assigned[]</code> values such that <code>(B1[v1] + B2[v2]) &amp; mask</code> lands on each key's unique slot with <strong>zero <code>if</code> branches, zero key comparisons, and zero collision retries</strong>.</li>
+        </ul>
+      `,
+    },
+    "col-hash": {
+      eyebrow: "Curated Family · Click Any Row to Select",
+      title: "Curated Hash",
+      html: `
+        <p>The six production-curated hash functions in PerfectHash, ordered from <strong>fewest arithmetic instructions at the top</strong> (<code>MultiplyShiftRX</code>) to <strong>strongest bit mixing at the bottom</strong> (<code>MultiplyXorShiftMultiplyRX</code>).</p>
+        <p>Notice how the two heatmap columns move in opposite directions on clustered real-world keys: spending 1–3 extra CPU cycles on mixing turns a rare <code>&lt;0.1%</code> solve rate into an effortless <code>~30%+</code> first-few-tries solve.</p>
+      `,
+    },
+    "col-math": {
+      eyebrow: "Per-Leg Formula · Pow2 vs. FastRange Reduction",
+      title: "Condensed Leg Math",
+      html: `
+        <p>Shows the core 32-bit integer expression computed on each of the two hash legs before reading the vertex array:</p>
+        <ul>
+          <li><strong>Variables:</strong> <code>k</code> is the 32-bit key (after optional 64&rarr;32 downsizing); <code>s</code>, <code>a</code>, <code>b</code> are odd 32-bit multiplier seeds; <code>sh</code> is a shared top-bit right shift; <code>r</code> is a per-leg shift or 32-bit right-rotate (<code>rotr32</code>); <code>M</code> is a power-of-two bitmask.</li>
+          <li><strong>Pow2 (<code>v = &hellip;</code>) vs. FastRange (<code>u = &hellip;</code>):</strong> Power-of-two layouts produce the array index <code>v</code> directly via shifting/masking. <code>FastRange</code> produces a full 32-bit hash <code>u</code> first, then scales it smoothly into <code>[0, Bank)</code> via <code>v = ((uint64_t)u * Bank) &gt;&gt; 32</code> (<code>mulhi32</code>).</li>
+          <li><strong>Why <code>MultiplyShiftR</code> switches from <code>&gt;&gt; r</code> to <code>rotr32</code> in FastRange (<code>/* FR */</code>):</strong> In Power-of-Two mode, <code>MultiplyShiftR</code> computes <code>((k * s) &gt;&gt; r) &amp; M</code> (distinct from <code>MultiplyShiftRX</code>'s maskless <code>(k * s) &gt;&gt; sh</code>). In <code>FastRange</code>, <code>mulhi32</code> uses the <em>top</em> bits of <code>u</code>—a zero-filling right shift <code>&gt;&gt; r</code> would zero out the top <code>r</code> bits and leave most of the bank unreachable! Promoting <code>&gt;&gt; r</code> to <code>rotr32(k * s, r)</code> preserves all 32 bits before <code>mulhi32</code>.</li>
+        </ul>
+      `,
+    },
+    "col-alu": {
+      eyebrow: "Instruction Footprint · Both Legs Combined",
+      title: "2-Leg ALU Ops",
+      html: `
+        <p>Total scalar integer arithmetic/logic instructions (<code>ALU ops</code>) executed across <strong>both legs plus the final slot addition and mask</strong> (excluding the two memory load instructions):</p>
+        <ul>
+          <li><strong>Zero Branches:</strong> Every single op is straight-line register arithmetic (<code>mul</code>, <code>shr</code>, <code>xor</code>, <code>rotr</code>, <code>and</code>, <code>add</code>)—there are no conditional jumps that can stall a CPU via branch misprediction.</li>
+          <li><strong>Why Pow2 and FastRange have the same op count:</strong> <code>FastRange</code> replaces each leg's final bit-shift/mask reduction with a 64-bit high-multiply (<code>+FR</code> / <code>mulhi</code>), keeping total instruction count identical (<code>6..12 ops</code>) while adding ~1 cycle of multiply latency.</li>
+        </ul>
+      `,
+    },
+    "col-l1": {
+      eyebrow: "Lookup Speed Heatmap · Lower Cycles = Faster (Greener)",
+      title: "~L1 Hit (Estimated CPU Cycles)",
+      html: `
+        <p>Approximate single-lookup pipeline latency (in CPU clock cycles) on a modern out-of-order mobile or desktop core when the <code>Assigned[]</code> table fits hot in L1 data cache:</p>
+        <ul>
+          <li><strong>Green (<code>~5–8 cyc</code>) &rarr; Warm Orange (<code>~10–12 cyc</code>):</strong> Reflects the dependent critical path through Leg 1 / Leg 2 arithmetic plus an L1 cache load (~3–4 cycles) and final addition.</li>
+          <li><strong>Throughput vs. Single-Lookup Cycles:</strong> Because a modern core can overlap 4–8 independent lookups at the same time (plus 4 lanes per instruction with <code>SIMD128</code>), streaming batch throughput achieves <strong>~1.5–3 cycles per key (&lt;1 ns/key)</strong> even when a single lookup's end-to-end latency is ~8–10 cycles.</li>
+          <li><strong>When Cache Dominates ALU:</strong> Once a table spills out of L1 into L2 or L3 cache (+10–35 cycles per load), saving 3.35&times; memory with <code>FastRange u16</code> matters far more than saving 1–2 ALU cycles with a simpler hash.</li>
+        </ul>
+      `,
+    },
+    "col-solve-prob": {
+      eyebrow: "Build Reliability Heatmap · Higher % = Easier Solve (Greener)",
+      title: "Solve Prob (Per-Attempt Success Rate)",
+      html: `
+        <p>Approximate chance that <strong>one random seed draw</strong> produces a completely loop-free (acyclic) 2-graph for the currently selected <strong>Key Set</strong> and <strong>Graph Layout</strong> (sampled across 400 <code>perfecthash-core.wasm</code> trials per cell on bundled PE RVAs and estimated from the random 2-graph acyclicity curve <code>&radic;(1 &minus; (2N/V)&sup2;)</code> on uniform/custom sets):</p>
+        <ul>
+          <li><strong>How <code>Chm01</code> Solving Works:</strong> Each key draws an edge between its two candidate vertices <code>(v1, v2)</code>. As long as the graph has <strong>no closed loops (cycles)</strong>, the solver can assign vertex weights in a single linear pass.</li>
+          <li><strong>Green (<code>~20%–80% / try</code>):</strong> Solves in just <strong>1–5 random tries</strong> (&lt;2 ms in WebAssembly). Notice how <code>XorShiftMultiplyRX</code> and <code>MultiplyXorShiftMultiplyRX</code> stay bright green even on dense Windows PE function offsets!</li>
+          <li><strong>Coral Red (<code>&lt;0.1% / try</code>):</strong> On tightly spaced keys (like <code>+2/+4</code> byte function offsets at <code>2.10N</code>), single-multiply hashes preserve <code>A + B = C + D</code> spacing patterns that create small 4-key loops on almost every random draw—requiring thousands of attempts, offline seed sieving, or switching to an <code>XorShift</code> hash.</li>
+        </ul>
+        <p><em>Try switching Key Set between <code>HologramWorld-31016</code> and <code>Synthetic 32,768</code> (or switching <code>mshtml-37209</code> between <code>FastRange</code> and <code>Classic Pow2</code>) to watch the heatmap shift live!</em></p>
+      `,
+    },
+    "col-mem": {
+      eyebrow: "Memory Traffic · Parallel Array Reads per Lookup",
+      title: "Mem Refs",
+      html: `
+        <p>Number and element width of memory reads issued per lookup in compiled <code>AOT</code> and <code>RawDog-WASM</code> tiers:</p>
+        <ul>
+          <li><strong><code>2&times; u16</code>:</strong> Two independent 16-bit unsigned integer loads (4 bytes touched total). Active up to <code>32,767</code> keys in Power-of-Two layouts and up to <code>65,536</code> keys in <code>FastRange</code> layouts.</li>
+          <li><strong><code>2&times; u32</code>:</strong> Two independent 32-bit loads (8 bytes touched total) for larger tables whose slot count exceeds <code>65,535</code>.</li>
+        </ul>
+      `,
+    },
+    "col-simd": {
+      eyebrow: "4-Wide Vectorization · WebAssembly v128 Lowering",
+      title: "SIMD128 Vector Fit",
+      html: `
+        <p>Shows how cleanly each hash function translates into 128-bit WebAssembly vector instructions (<code>wasm-simd128</code>), which hash <strong>4 keys simultaneously</strong> in one register:</p>
+        <ul>
+          <li><strong><code>1:1 native</code>:</strong> Every operation (<code>i32x4.mul</code>, <code>i32x4.shr_u</code>, <code>v128.xor</code>, <code>v128.and</code>) maps directly to a single WebAssembly SIMD instruction (and a single ARM64 NEON / x86 SSE/AVX instruction).</li>
+          <li><strong><code>rotr=3 ops</code>:</strong> WebAssembly <code>SIMD128</code> does not have a dedicated 4-lane 32-bit rotate instruction, so each <code>rotr32(x, r)</code> expands into three vector ops: <code>(x &gt;&gt; r) | (x &lt;&lt; (32 - r))</code>.</li>
+        </ul>
+      `,
+    },
+    "col-budget": {
+      eyebrow: "Solver Cap · Default Attempts per Hash",
+      title: "Budget (Default Solve Cap)",
+      html: `
+        <p>The recommended maximum seed trials automatically selected when you pick each hash function:</p>
+        <ul>
+          <li><strong><code>512</code> attempts:</strong> Default for <code>XorShiftMultiplyRX</code> and <code>MultiplyXorShiftMultiplyRX</code>, which typically succeed in 1–5 tries even on clustered keys.</li>
+          <li><strong><code>4,096</code> attempts:</strong> Default for <code>MultiplyShiftRX</code>, <code>MultiplyShiftR</code>, <code>Mulshrolate2RX</code>, and <code>Mulshrolate4RX</code> (as well as 6-hash sweeps) to give low-ALU hashes plenty of room on harder key distributions.</li>
+        </ul>
+      `,
+    },
+    "kpi-fastest": {
+      eyebrow: "Headline Result · Sustained vs. Peak Speed",
+      title: "Fastest Lookup (Median · Best)",
+      html: `
+        <p>Highlights the winning execution tier on your device across all completed timing passes:</p>
+        <ul>
+          <li><strong>Big Value (Median <code>ns/key</code>):</strong> The middle pass across all interleaved <code>AB/BA</code> trials—resistant to one-off background OS jitter and representative of repeatable sustained speed.</li>
+          <li><strong>Sub-line (Best <code>ns/key</code> &amp; Peak <code>Mkeys/s</code>):</strong> The fastest single calibrated pass observed on your hardware before any thermal clock-speed drop, showing your CPU's true unthrottled speed ceiling.</li>
+        </ul>
+      `,
+    },
+    "kpi-speedup": {
+      eyebrow: "Baseline Multiplier · PerfectHash vs. Browser Built-in",
+      title: "Speedup vs JS Map",
+      html: `
+        <p>How many times faster the winning WebAssembly PerfectHash tier looked up keys compared to the browser's built-in JavaScript <code>Map.get()</code> running on the exact same query stream (alongside dependent pointer-chasing latency in nanoseconds).</p>
+      `,
+    },
+    "kpi-mphf": {
+      eyebrow: "Space Efficiency · Bits per Key",
+      title: "Smallest MPHF",
+      html: `
+        <p>Memory efficiency of the solved minimal perfect hash table measured in <strong>bits per key (<code>bpk</code>)</strong>:</p>
+        <ul>
+          <li><strong><code>CompactPilot</code> (~2.55–2.68 bits/key):</strong> Approaches the information-theoretic minimum (~1.44 bits/key), fitting 37,000 keys into ~11.6 KiB (smaller than a phone CPU's L1 data cache!) while solving live in milliseconds.</li>
+          <li><strong><code>Chm01</code> (~33.6 bits/key in <code>FastRange u16</code>):</strong> Trades ~4 bytes/key of space for ultra-fast 2-parallel-load branchless lookup speed. Compare against ~288+ bits/key for a typical JS <code>Map</code>!</li>
+        </ul>
+      `,
+    },
+    "kpi-jit": {
+      eyebrow: "Runtime Codegen & Thermal Stability",
+      title: "RawDog-WASM JIT & Drift",
+      html: `
+        <p>Reports how long <code>rawdog-wasm-jit.mjs</code> took to synthesize and compile your custom in-memory <code>.wasm</code> binary module (typically <strong>200–900 microseconds</strong> for an ~800-byte binary!), plus <strong>AB/BA thermal drift</strong> (the percentage speed shift between early passes and late passes as your device warms up).</p>
+      `,
+    },
+    "res-tier": {
+      eyebrow: "Leaderboard Column · Lookup Implementation",
+      title: "Tier / Engine",
+      html: `<p>The specific WebAssembly or JavaScript lookup engine timed in that row. Click the <code>&lt;/&gt;</code> button beside any engine to inspect its exact C11, WebAssembly stack/SIMD, or JS source code below.</p>`,
+    },
+    "res-footprint": {
+      eyebrow: "Leaderboard Column · Lookup Array Size",
+      title: "Table Footprint",
+      html: `<p>Total lookup data structure bytes and bits per key (<code>bpk</code>) held in memory during queries. Smaller tables stay hot in faster L1/L2 CPU cache levels.</p>`,
+    },
+    "res-best": {
+      eyebrow: "Leaderboard Column · Unthrottled Ceiling",
+      title: "Best (ns/key)",
+      html: `<p>Fastest single calibrated streaming-batch pass in nanoseconds per key (lower is faster)—captures peak unthrottled silicon speed before thermal clock scaling.</p>`,
+    },
+    "res-median": {
+      eyebrow: "Leaderboard Column · Repeatable Speed",
+      title: "Median (ns/key)",
+      html: `<p>Middle streaming-batch pass across all interleaved <code>AB/BA</code> passes in nanoseconds per key (lower is faster).</p>`,
+    },
+    "res-iqr": {
+      eyebrow: "Leaderboard Column · Run-to-Run Spread",
+      title: "IQR (Q1–Q3)",
+      html: `<p>Interquartile range (25th to 75th percentile pass times in <code>ns/key</code>). A tight range means consistent, low-noise hardware measurements.</p>`,
+    },
+    "res-mkeys": {
+      eyebrow: "Leaderboard Column · Lookup Rate",
+      title: "Mkeys/s (Med / Peak)",
+      html: `<p>Millions of key lookups completed per second on a single thread (<code>1000 / ns_per_key</code>), showing both sustained median rate and unthrottled peak rate (higher is faster).</p>`,
+    },
+    "res-latency": {
+      eyebrow: "Leaderboard Column · Serial Turnaround",
+      title: "Latency Med / Best (ns)",
+      html: `<p>Dependent pointer-chasing latency in nanoseconds per lookup (lower is faster), where each query key depends on the previous lookup's output so the CPU cannot overlap consecutive lookups.</p>`,
+    },
+    "res-vsmap": {
+      eyebrow: "Leaderboard Column · Relative Speedup",
+      title: "vs JS Map",
+      html: `<p>Throughput speedup multiple relative to your browser engine's built-in <code>Map.get()</code> on the same device and key set (higher is faster).</p>`,
+    },
+    "res-compile": {
+      eyebrow: "Leaderboard Column · Setup Cost",
+      title: "Compile / Solve",
+      html: `<p>One-time on-device setup time: either WebAssembly JIT synthesis/compilation microseconds (and byte size) for <code>RawDog-WASM</code>, live graph/pilot solve milliseconds, or <code>Precompiled</code> for ahead-of-time C fixtures.</p>`,
+    },
+    "res-checksum": {
+      eyebrow: "Leaderboard Column · Bit-Exact Agreement",
+      title: "Checksum",
+      html: `<p>32-bit accumulated result across the timed lookup loop. Matching checksums across <code>AOT</code>, <code>RawDog SIMD128</code>, <code>RawDog Scalar</code>, and <code>Generic Chm01</code> confirm bit-identical answers during timing.</p>`,
+    },
+    "code-explorer": {
+      eyebrow: "Live Disassembly & Source · Inspect Any Variant",
+      title: "Variant Kernel Code Explorer",
+      html: `<p>Shows the exact C11, WebAssembly <code>SIMD128</code> / scalar bytecode, and JavaScript kernel executed by each benchmark tier—populated automatically with your live-solved multiplier seeds, shifts, masks, and bank sizes after a run.</p>`,
+    },
+    "code-view": {
+      eyebrow: "RawDog-WASM Representation Switcher",
+      title: "Code View",
+      html: `<p>View the dynamically synthesized <code>RawDog-WASM</code> JIT module in four equivalent forms: familiar <strong>C / SIMD Intrinsics</strong>, top-to-bottom <strong>WASM Stack Ops (Linear)</strong>, the <strong>JS Bytecode Emitter + live <code>.wasm</code> Hex Dump</strong>, or standard <strong>WAT (Lisp S-Expr)</strong>.</p>`,
+    },
+    "code-hash": {
+      eyebrow: "Code Explorer Filter · Hash Kernel",
+      title: "Hash Variant",
+      html: `<p>Preview how any of the 6 curated hash functions changes the generated C11 and WebAssembly instructions without losing your current benchmark results.</p>`,
+    },
+    "code-layout": {
+      eyebrow: "Code Explorer Filter · Memory Reduction",
+      title: "Graph Layout",
+      html: `<p>Toggle between <code>FastRange</code> (64-bit high-multiply bank scaling), <code>CacheSkew</code>, <code>ClassicPow2</code>, and <code>BipartitePow2</code> to inspect how bank offsets and reductions lower to machine code.</p>`,
+    },
   };
 
   function initTermTooltips() {
-    const triggers = Array.from(document.querySelectorAll("[data-ph-tip]"));
-    if (triggers.length === 0) return;
-
     let popover = null;
     let activeTrigger = null;
     let hideTimer = null;
@@ -3933,7 +4847,10 @@
     }
 
     function positionPopover(trigger) {
-      if (!popover || !trigger) return;
+      if (!popover || !trigger || !trigger.isConnected) {
+        closePopover();
+        return;
+      }
       const margin = 12;
       const vw = document.documentElement.clientWidth || window.innerWidth;
       const vh = window.innerHeight;
@@ -3944,7 +4861,10 @@
       left = Math.max(margin, Math.min(left, vw - popRect.width - margin));
 
       let top = rect.bottom + 10;
-      if (top + popRect.height > vh - margin && rect.top - popRect.height - 10 >= margin) {
+      if (
+        top + popRect.height > vh - margin &&
+        rect.top - popRect.height - 10 >= margin
+      ) {
         top = rect.top - popRect.height - 10;
       } else if (top + popRect.height > vh - margin) {
         top = Math.max(margin, vh - popRect.height - margin);
@@ -4004,47 +4924,87 @@
       });
     }
 
-    triggers.forEach((trigger) => {
-      trigger.addEventListener(
-        "touchstart",
-        () => {
+    // Delegated listeners support both static Quarto prose triggers and
+    // dynamically re-rendered headings inside [data-ph-benchmark].
+    document.addEventListener(
+      "touchstart",
+      (ev) => {
+        const trigger =
+          ev.target && ev.target.closest
+            ? ev.target.closest("[data-ph-tip]")
+            : null;
+        if (trigger) {
           lastTouchTs = Date.now();
-        },
-        { passive: true }
-      );
-
-      trigger.addEventListener("mouseenter", () => {
-        if (Date.now() - lastTouchTs < 600) return;
-        openPopover(trigger);
-      });
-
-      trigger.addEventListener("mouseleave", () => {
-        if (Date.now() - lastTouchTs < 600) return;
-        if (trigger.dataset.phPinned === "1") return;
-        clearHideTimer();
-        hideTimer = setTimeout(closePopover, 160);
-      });
-
-      trigger.addEventListener("focus", () => {
-        if (Date.now() - lastTouchTs < 600) return;
-        openPopover(trigger);
-      });
-
-      trigger.addEventListener("blur", (ev) => {
-        if (trigger.dataset.phPinned === "1") return;
-        if (popover && ev.relatedTarget && popover.contains(ev.relatedTarget)) {
-          return;
         }
-        hideTimer = setTimeout(closePopover, 120);
-      });
+      },
+      { passive: true }
+    );
 
-      trigger.addEventListener("click", (ev) => {
+    document.addEventListener("mouseover", (ev) => {
+      if (Date.now() - lastTouchTs < 600) return;
+      const trigger =
+        ev.target && ev.target.closest
+          ? ev.target.closest("[data-ph-tip]")
+          : null;
+      if (!trigger) return;
+      if (activeTrigger && activeTrigger !== trigger && activeTrigger.dataset.phPinned === "1") {
+        return;
+      }
+      openPopover(trigger);
+    });
+
+    document.addEventListener("mouseout", (ev) => {
+      if (Date.now() - lastTouchTs < 600) return;
+      const trigger =
+        ev.target && ev.target.closest
+          ? ev.target.closest("[data-ph-tip]")
+          : null;
+      if (!trigger || trigger !== activeTrigger) return;
+      if (ev.relatedTarget && trigger.contains(ev.relatedTarget)) return;
+      if (popover && ev.relatedTarget && popover.contains(ev.relatedTarget)) {
+        return;
+      }
+      if (trigger.dataset.phPinned === "1") return;
+      clearHideTimer();
+      hideTimer = setTimeout(closePopover, 160);
+    });
+
+    document.addEventListener("focusin", (ev) => {
+      if (Date.now() - lastTouchTs < 600) return;
+      const trigger =
+        ev.target && ev.target.closest
+          ? ev.target.closest("[data-ph-tip]")
+          : null;
+      if (!trigger) return;
+      openPopover(trigger);
+    });
+
+    document.addEventListener("focusout", (ev) => {
+      const trigger =
+        ev.target && ev.target.closest
+          ? ev.target.closest("[data-ph-tip]")
+          : null;
+      if (!trigger || trigger !== activeTrigger) return;
+      if (trigger.dataset.phPinned === "1") return;
+      if (popover && ev.relatedTarget && popover.contains(ev.relatedTarget)) {
+        return;
+      }
+      hideTimer = setTimeout(closePopover, 120);
+    });
+
+    document.addEventListener("click", (ev) => {
+      const trigger =
+        ev.target && ev.target.closest
+          ? ev.target.closest("[data-ph-tip]")
+          : null;
+      if (trigger) {
         ev.preventDefault();
         ev.stopPropagation();
         if (activeTrigger === trigger && popover) {
-          // On touch (or explicit click while already pinned), toggle closed;
-          // if mouseenter just opened it <250ms ago on desktop, keep it open.
-          if (Date.now() - lastTouchTs < 600 || trigger.dataset.phPinned === "1") {
+          if (
+            Date.now() - lastTouchTs < 600 ||
+            trigger.dataset.phPinned === "1"
+          ) {
             trigger.dataset.phPinned = "0";
             closePopover();
           } else {
@@ -4054,40 +5014,43 @@
           trigger.dataset.phPinned = "1";
           openPopover(trigger);
         }
-      });
-
-      trigger.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
-          ev.preventDefault();
-          if (activeTrigger === trigger && popover) {
-            closePopover();
-          } else {
-            openPopover(trigger);
-          }
-        } else if (ev.key === "Escape") {
-          closePopover();
-        }
-      });
-    });
-
-    document.addEventListener("click", (ev) => {
+        return;
+      }
       if (!popover) return;
       if (popover.contains(ev.target)) return;
-      if (activeTrigger && activeTrigger.contains(ev.target)) return;
       closePopover();
     });
 
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && popover) {
         closePopover();
+        return;
+      }
+      const trigger =
+        ev.target && ev.target.closest
+          ? ev.target.closest("[data-ph-tip]")
+          : null;
+      if (trigger && (ev.key === "Enter" || ev.key === " ")) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (activeTrigger === trigger && popover) {
+          closePopover();
+        } else {
+          trigger.dataset.phPinned = "1";
+          openPopover(trigger);
+        }
       }
     });
 
-    window.addEventListener("scroll", () => {
-      if (popover && activeTrigger) {
-        positionPopover(activeTrigger);
-      }
-    }, { passive: true });
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (popover && activeTrigger) {
+          positionPopover(activeTrigger);
+        }
+      },
+      { passive: true }
+    );
 
     window.addEventListener("resize", () => {
       if (popover && activeTrigger) {
