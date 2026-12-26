@@ -199,7 +199,7 @@ PhResolveOnlineJitCreateFlags(
 //
 // Carry the page policy with this synchronous create. Only the online
 // JIT supplies this extended block with its inline parameter array.
-// Ordinary Create callers retain their existing allocation policy.
+// Ordinary Create callers still have to opt in to large pages.
 //
 
 typedef struct _PH_ONLINE_JIT_CREATE_PARAMETERS {
@@ -503,8 +503,9 @@ PhMapOnlineJitHashFunction(
     return S_OK;
 }
 
+static
 HRESULT
-PhValidateOnlineJitCreate(
+PhValidateOnlineJitCreateFlags(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     _In_ uint32_t Flags,
@@ -549,7 +550,8 @@ PhValidateOnlineJitCreate(
     }
 
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) &&
-        (!IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
+        ((Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES) ||
+         !IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
          (Context->MaxConcurrency &&
           Context->CuConcurrency > Context->MaxConcurrency))) {
         return E_INVALIDARG;
@@ -562,6 +564,30 @@ PhValidateOnlineJitCreate(
 #endif
 
     return S_OK;
+}
+
+//
+// Validate before projecting 128-bit keys. The CompactPilot projection
+// forwards only the layout bit to the 64-bit constructor. Never silently
+// turn a page override into automatic allocation.
+//
+
+HRESULT
+PhValidateOnlineJitCreate(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_ uint32_t Flags,
+    _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
+    )
+{
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
+        (Flags & PH_ONLINE_JIT_PAGE_FLAGS)) {
+        return E_INVALIDARG;
+    }
+    return PhValidateOnlineJitCreateFlags(Context,
+                                          HashFunction,
+                                          Flags,
+                                          HashFunctionId);
 }
 
 static
@@ -2682,10 +2708,10 @@ PhCreateOnlineJitTable(
         return E_INVALIDARG;
     }
 
-    Result = PhValidateOnlineJitCreate(Context,
-                                       HashFunction,
-                                       Flags,
-                                       &HashFunctionId);
+    Result = PhValidateOnlineJitCreateFlags(Context,
+                                            HashFunction,
+                                            Flags,
+                                            &HashFunctionId);
     if (FAILED(Result)) {
         return Result;
     }

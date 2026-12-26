@@ -2301,9 +2301,27 @@ protected:
     static constexpr uint32_t PageBytes = 2u << 20;
     PH_ONLINE_JIT_CONTEXT *Context = nullptr;
     PH_ONLINE_JIT_TABLE *Table = nullptr;
+    bool CanMapLarge = false;
 
     void SetUp() override
     {
+#ifdef PH_LINUX
+        //
+        // Probe the allocator independently of online creation. An
+        // unrounded request must still yield an aligned mapping and
+        // release its entire extent, including the final partial page.
+        //
+
+        void *Probe = VirtualAlloc(nullptr, PageBytes + 1,
+                                   MEM_COMMIT | MEM_LARGE_PAGES,
+                                   PAGE_READWRITE);
+
+        CanMapLarge = (Probe != nullptr);
+        if (Probe) {
+            EXPECT_EQ(reinterpret_cast<uintptr_t>(Probe) % PageBytes, 0u);
+            ASSERT_TRUE(VirtualFree(Probe, 0, MEM_RELEASE));
+        }
+#endif
         ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
         ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 1), S_OK);
         ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(
@@ -2363,6 +2381,32 @@ TEST_F(OnlinePageTests, RejectConflictingFlags)
     }
 }
 
+TEST_F(OnlinePageTests, SmallCompactPilotPagePolicy)
+{
+    const uint32_t Keys[] = {1, 3, 5, 7};
+    const PH_KEY128 Pairs[] = {{1, 0}, {3, 0}, {5, 0}, {7, 0}};
+
+    for (auto Policy : {0u, Disable, Large}) {
+        ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys, 4,
+                                             Pilot | Policy, &Table), S_OK);
+#ifdef PH_LINUX
+        if (Policy != Large) {
+            EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+        } else if (CanMapLarge) {
+            EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataVirtual);
+        }
+#endif
+        PhOnlineJitReleaseTable(Table);
+        Table = nullptr;
+        if (Policy) {
+            EXPECT_EQ(PhOnlineJitCreateTable128Ex(Context, Hash, Pairs, 4,
+                                                  Pilot | Policy, &Table),
+                      E_INVALIDARG);
+            ASSERT_EQ(Table, nullptr);
+        }
+    }
+}
+
 TEST_F(OnlinePageTests, PreserveDefaultFastRangeGeometry)
 {
     constexpr uint32_t Count = 600000;
@@ -2404,6 +2448,8 @@ TEST_F(OnlinePageTests, PreserveDefaultFastRangeGeometry)
                       S_OK);
             if (Policy == Disable) {
                 EXPECT_FALSE(State.TableDataUsesLargePages);
+            } else if (CanMapLarge) {
+                EXPECT_TRUE(State.TableDataUsesLargePages);
             }
             GetSystemInfo(&System);
             if (System.dwPageSize == 4096 && Policy != Large) {
@@ -2471,6 +2517,9 @@ TEST_F(OnlinePageTests, CompactPilotImportAtLargePageThreshold)
                                            Data.size(), &Table), S_OK);
 #ifdef PH_LINUX
     ASSERT_NE(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+    if (CanMapLarge) {
+        EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataVirtual);
+    }
     if (Table->PilotTable->DataAllocation == PhPilotDataVirtual) {
         EXPECT_EQ(reinterpret_cast<uintptr_t>(Table->PilotTable->Pilots) %
                       PageBytes, 0u);
@@ -2762,6 +2811,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
   constexpr auto hash = PhOnlineJitHashMulshrolate4RX;
   PH_ONLINE_JIT_TABLE *table = nullptr;
   for (auto invalid : {PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                       PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES,
                        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
                            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
                        1u << 31}) {

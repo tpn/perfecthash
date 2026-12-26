@@ -19,6 +19,7 @@ Abstract:
 #include <sys/random.h>
 #ifdef PH_LINUX
 #include <linux/magic.h>
+#include <sys/prctl.h>
 #include <sys/vfs.h>
 #include "PerfectHashCompatView.h"
 #endif
@@ -3062,6 +3063,50 @@ HeapFree(
 #if defined(PH_LINUX) && defined(MADV_HUGEPAGE)
 
 //
+// MADV_HUGEPAGE can succeed even when THP is disabled. Avoid lifting
+// the FastRange bank cap on an explicit probe in that case. Newer
+// kernels let each page size override the global policy. If sysfs is
+// unavailable, leave the decision to madvise().
+//
+
+static
+BOOLEAN
+PhTransparentHugePagesDisabled(
+    VOID
+    )
+{
+    static const CHAR * const Paths[] = {
+        "/sys/kernel/mm/transparent_hugepage/hugepages-2048kB/enabled",
+        "/sys/kernel/mm/transparent_hugepage/enabled"
+    };
+    CHAR Policy[64];
+    SIZE_T Index;
+    ssize_t Length;
+    INT File;
+
+#ifdef PR_GET_THP_DISABLE
+    if (prctl(PR_GET_THP_DISABLE, 0UL, 0UL, 0UL, 0UL) == 1) {
+        return TRUE;
+    }
+#endif
+    for (Index = 0; Index < ARRAYSIZE(Paths); Index++) {
+        File = open(Paths[Index], O_RDONLY | O_CLOEXEC);
+        if (File < 0) {
+            continue;
+        }
+        Length = read(File, Policy, sizeof(Policy) - 1);
+        close(File);
+        if (Length > 0) {
+            Policy[Length] = '\0';
+            if (!strstr(Policy, "[inherit]")) {
+                return strstr(Policy, "[never]") != NULL;
+            }
+        }
+    }
+    return FALSE;
+}
+
+//
 // The caller has rounded Size up to a whole number of large pages.
 // Leave room to align the mapping without replacing any existing pages.
 // Advise before first touch.  Success permits transparent huge pages but
@@ -3187,6 +3232,12 @@ VirtualAlloc(
     if (BaseAddress == MAP_FAILED) {
 #if defined(PH_LINUX) && defined(MADV_HUGEPAGE)
         if (LargePageSize >= (2u << 20)) {
+            INT SavedError = errno;
+
+            if (PhTransparentHugePagesDisabled()) {
+                SetLastError(SavedError);
+                return NULL;
+            }
             return PhMapTransparentHugePages(Address,
                                              Size,
                                              LargePageSize,

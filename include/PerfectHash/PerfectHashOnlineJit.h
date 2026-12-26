@@ -128,8 +128,13 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 // This leaves CHM bank sizing unchanged. LARGE_PAGES also requests
 // large pages for smaller buffers and lets FastRange size its banks
 // for large pages. Allocation is best effort, including transparent
-// huge pages on Linux. DISABLE_LARGE_PAGES requests ordinary pages.
-// The two flags are mutually exclusive.
+// huge pages on Linux. There a successful probe can lift the bank
+// cap and TableDataUsesLargePages can report accepted THP advice.
+// Check the mapping in /proc/self/smaps for actual residency.
+//
+// DISABLE_LARGE_PAGES requests ordinary pages. It is incompatible
+// with LARGE_PAGES and with CUDA_SOLVE, which has its own policy for
+// the retained Chm02 table.
 //
 
 #define PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES         (1u << 12)
@@ -385,8 +390,10 @@ PhFoldKey128(
 // unsuccessful searches can return 0xE0040081.
 // CHM assigns ascending (High, Low) ordinals by default and with SORT_KEYS.
 // Only CHM accepts PRESERVE_KEY_ORDER to request input ordinals.
-// CompactPilot assigns its own slots. Both support uncompiled lookup
-// or RawDog JIT. Explicit LLVM JIT is unsupported for 128-bit tables.
+// CompactPilot assigns its own slots. For 128-bit CompactPilot keys
+// only the automatic page policy is supported. Explicit page flags
+// return E_INVALIDARG. Both layouts support uncompiled lookup or
+// RawDog JIT. Explicit LLVM JIT is unsupported for 128-bit tables.
 // KEYS_ARE_SORTED validates (High, Low) order and preserves the original
 // ordinals for CHM even when a projection reorders the keys. The table
 // owns the keys in slot order. CompileTable, GetTableInfo and CUDA
