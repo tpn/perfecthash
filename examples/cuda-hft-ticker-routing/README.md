@@ -34,7 +34,8 @@ done
 ```
 
 With CMake 3.20–3.23 or a headless build host, specify the target CUDA
-architecture number in both builds. Multi-configuration generators put
+architecture number in both builds. Use the same toolkit major as the SDK
+and at least its minor version. Multi-configuration generators put
 the executable under `Release`. Windows builds check device-key DLL exports
 with dumpbin or objdump, then copy the two SDK DLLs and the selected CUDA
 runtime DLL when available. Put other runtime dependencies on `PATH`.
@@ -46,12 +47,16 @@ The build fetches nothing. Tested with cuCollections
 `c3366544195eabcff22be3ffa3e3b25f5ac7d8f6`.
 
 CTest runs `cuda-hft-check` with 100 roots, plus `cuda-hft-bench-smoke`
-with 10 roots and an incomplete final tile. Both skip with exit 77 when
+with 10 roots and an incomplete final tile. A third test exercises the packet
+CSV path. Leave `CUDA_LAUNCH_BLOCKING` unset for the producer and GPU to
+make progress concurrently. CTest sets it to zero. Tests skip with exit 77 when
 the CUDA device, driver or required memory features are unavailable.
 The full check above uses 1,500 roots. It tests every member and three
 negatives per key, directed collisions on the actual Tag8 and Tag16
 slots, zero separately, every supported batch layout, packet completion
 and the epoch switch. No test depends on a performance threshold.
+Use batch mode for `--stage`, `--probes`, `--repeats` and explicit `N/A`
+rows. Check mode always tries all supported stages without writing CSV.
 
 ## Inputs and variants
 
@@ -195,15 +200,15 @@ and repeated hot keys.
 
 | Router | RTX equity uniform | RTX options uniform | RTX options Zipf | GB10 equity uniform | GB10 options uniform | GB10 options Zipf |
 |---|---:|---:|---:|---:|---:|---:|
-| CPU | 0.147 | 0.039 | 0.064 | 0.190 | 0.026 | 0.052 |
-| Packed16 | 82.75 | 35.70 | 77.60 | 19.89 | 5.48 | 12.60 |
-| Split12 | 71.98 | 24.30 | 59.71 | 19.65 | 11.09 | 12.04 |
-| Tag8 | 63.08 | 18.39 | 48.38 | 19.13 | 8.81 | 12.61 |
-| Tag16 | 45.09 | 18.39 | 47.34 | 17.87 | 8.50 | 11.90 |
-| Chm01 | 25.45 | 18.41 | 46.10 | 12.07 | 1.34 | 6.40 |
-| Direct23 | 74.64 | 61.42 | 104.94 | 19.40 | 4.21 | 13.31 |
-| cuco-map5 | 37.61 | 28.58 | 43.27 | — | — | — |
-| cuco-map8 | 9.85 | 9.26 | 10.13 | — | — | — |
+| CPU | 0.144 | 0.062 | 0.086 | 0.190 | 0.025 | 0.052 |
+| Packed16 | 83.65 | 35.09 | 76.74 | 19.78 | 5.54 | 12.55 |
+| Split12 | 71.35 | 24.26 | 59.66 | 19.39 | 11.07 | 11.41 |
+| Tag8 | 63.08 | 18.40 | 47.94 | 18.60 | 8.74 | 12.51 |
+| Tag16 | 45.10 | 18.24 | 47.96 | 18.27 | 7.53 | 11.83 |
+| Chm01 | 25.47 | 18.40 | 47.28 | 12.11 | 1.31 | 6.41 |
+| Direct23 | 74.56 | 61.36 | 102.96 | 19.30 | 4.22 | 13.29 |
+| cuco-map5 | 36.97 | 28.34 | 42.92 | — | — | — |
+| cuco-map8 | 9.83 | 9.28 | 10.21 | — | — | — |
 
 For uniform options, these are global → persist rates. RTX 5080 has
 64 MiB of L2 and a 40 MiB set-aside limit. GB10 has 24 MiB and an
@@ -212,16 +217,16 @@ GB10 window. A partial window slowed multiple GB10 cases.
 
 | Device | Router | Warm | After sweep |
 |---|---|---:|---:|
-| RTX 5080 | Packed16 | 35.70 → 35.61 | 24.85 → 35.03 |
-| RTX 5080 | Split12 | 24.30 → 24.31 | 20.69 → 24.24 |
-| GB10 | Packed16 | 5.48 → 3.18 | 4.81 → 3.35 |
-| GB10 | Split12 | 11.09 → 9.63 | 7.66 → 8.56 |
+| RTX 5080 | Packed16 | 35.09 → 35.09 | 24.91 → 34.85 |
+| RTX 5080 | Split12 | 24.26 → 24.29 | 20.64 → 24.01 |
+| GB10 | Packed16 | 5.54 → 3.21 | 4.82 → 3.16 |
+| GB10 | Split12 | 11.07 → 9.68 | 7.71 → 9.21 |
 
 Direct23 was fastest on warm uniform options on RTX 5080 despite its
 128 MiB allocation. The probes only touch a subset of the grid.
-After the sweep it fell to 18.28 Gprobes/s. On equities, staging Packed16
-pilots or the entire index reached 69.53 or 69.76 Gprobes/s on RTX 5080
-and 18.79 or 19.15 on GB10.
+After the sweep it fell to 18.42 Gprobes/s. On equities, staging Packed16
+pilots or the entire index reached 69.28 or 69.79 Gprobes/s on RTX 5080
+and 18.94 or 18.42 on GB10.
 
 The following uniform option passes compare CPU / GPU host-observed ns
 for Packed16. The first sampled GPU win was at 4,096 probes on both
@@ -230,11 +235,11 @@ on device. A feed with host I/O needs its own transfer and batching budget.
 
 | Probes | RTX 5080 system | GB10 system |
 |---:|---:|---:|
-| 32 | 220 / 7,021 | 144 / 9,120 |
-| 256 | 1,673 / 6,941 | 1,088 / 9,472 |
-| 4,096 | 32,901 / 9,014 | 19,920 / 9,088 |
-| 65,536 | 742,381 / 9,024 | 640,897 / 13,104 |
-| 4,194,304 | 107,341,205 / 122,068 | 161,710,747 / 770,657 |
+| 32 | 200 / 7,000 | 144 / 8,976 |
+| 256 | 1,703 / 7,011 | 1,104 / 9,360 |
+| 4,096 | 33,442 / 9,023 | 21,088 / 9,008 |
+| 65,536 | 750,403 / 9,054 | 604,769 / 13,104 |
+| 4,194,304 | 67,508,902 / 123,731 | 168,247,277 / 761,473 |
 
 ### Miss filtering and memory traffic
 
@@ -246,9 +251,9 @@ They include probe traffic. The extra tag reads cost L2 requests even at
 
 | Miss target | Gprobes/s | Million L2 read sectors | DRAM read MB |
 |---:|---|---|---|
-| 10% | 24.30 / 18.39 / 18.39 | 12.99 / 16.79 / 16.76 | 52.11 / 53.63 / 55.12 |
-| 50% | 27.93 / 22.92 / 23.19 | 11.27 / 13.38 / 13.34 | 52.11 / 53.57 / 55.07 |
-| 90% | 32.85 / 30.42 / 30.42 | 9.56 / 9.98 / 9.95 | 51.44 / 49.12 / 50.51 |
+| 10% | 24.26 / 18.40 / 18.24 | 12.99 / 16.78 / 16.76 | 52.11 / 53.60 / 55.12 |
+| 50% | 27.92 / 22.93 / 22.91 | 11.28 / 13.38 / 13.34 | 52.24 / 53.57 / 55.06 |
+| 90% | 32.87 / 30.43 / 30.41 | 9.56 / 9.99 / 9.95 | 51.44 / 49.12 / 50.51 |
 
 To reproduce with the cuco build, skip the 56 equity probe launches.
 Take the fourth launch per method, after validation and two warmups.
@@ -274,21 +279,25 @@ The last two columns use open loop.
 
 | Device | Directory | Keys | CPU | Launch | Ring | Ring open | Reload window |
 |---|---|---:|---|---|---|---|---|
-| RTX 5080 | equity | 8 | 0.080 / 0.250 / 0.390 | 6.019 / 6.991 / 11.548 | 3.325 / 3.645 / 7.952 | 8.103 / 11.517 / 11.718 | 6.800 / 12.369 / 12.850 |
-| RTX 5080 | equity | 30 | 0.250 / 0.441 / 0.782 | 6.059 / 6.590 / 11.217 | 3.255 / 3.605 / 7.862 | 8.202 / 15.144 / 20.561 | 6.961 / 13.641 / 14.893 |
-| RTX 5080 | options | 8 | 0.270 / 0.611 / 0.811 | 6.270 / 6.781 / 10.876 | 3.335 / 3.496 / 7.131 | 8.202 / 12.900 / 378.561 | 7.441 / 13.270 / 13.470 |
-| RTX 5080 | options | 30 | 0.651 / 1.272 / 2.103 | 6.270 / 6.791 / 10.807 | 3.285 / 3.486 / 7.081 | 8.322 / 103.889 / 403.991 | 7.532 / 13.641 / 13.932 |
-| GB10 | equity | 8 | 0.064 / 0.320 / 0.448 | 6.224 / 12.928 / 28.784 | 2.688 / 2.960 / 3.760 | 6.576 / 9.968 / 112.640 | 5.504 / 9.920 / 10.048 |
-| GB10 | equity | 30 | 0.176 / 0.304 / 0.832 | 6.256 / 12.848 / 25.984 | 3.008 / 3.216 / 3.968 | 6.816 / 14.160 / 116.416 | 6.800 / 10.001 / 10.224 |
-| GB10 | options | 8 | 0.192 / 0.720 / 1.120 | 6.496 / 7.008 / 14.288 | 2.688 / 2.960 / 5.232 | 6.640 / 13.056 / 110.097 | 6.240 / 10.944 / 11.184 |
-| GB10 | options | 30 | 0.528 / 1.344 / 2.592 | 6.496 / 6.976 / 14.160 | 3.024 / 3.232 / 7.120 | 6.800 / 17.424 / 81.712 | 6.304 / 11.184 / 11.520 |
+| RTX 5080 | equity | 8 | 0.080 / 0.250 / 0.381 | 6.019 / 6.300 / 11.217 | 3.326 / 3.646 / 7.161 | 8.153 / 11.618 / 12.328 | 7.021 / 12.289 / 13.030 |
+| RTX 5080 | equity | 30 | 0.250 / 0.401 / 0.641 | 6.050 / 6.350 / 11.037 | 3.265 / 3.475 / 6.841 | 8.262 / 11.728 / 11.888 | 8.242 / 12.469 / 13.401 |
+| RTX 5080 | options | 8 | 0.200 / 0.571 / 0.791 | 6.309 / 6.891 / 11.638 | 3.335 / 3.485 / 7.691 | 8.233 / 11.618 / 12.819 | 8.874 / 13.651 / 130.310 |
+| RTX 5080 | options | 30 | 0.571 / 0.972 / 1.412 | 6.230 / 6.680 / 11.238 | 3.335 / 3.976 / 8.372 | 8.203 / 12.669 / 14.802 | 7.602 / 13.651 / 13.942 |
+| GB10 | equity | 8 | 0.064 / 0.304 / 0.448 | 6.288 / 6.592 / 16.288 | 2.720 / 2.960 / 3.232 | 6.800 / 10.256 / 59.328 | 6.080 / 10.080 / 10.304 |
+| GB10 | equity | 30 | 0.176 / 0.272 / 0.816 | 6.304 / 6.576 / 13.728 | 3.024 / 3.744 / 17.792 | 6.704 / 10.192 / 53.232 | 6.576 / 10.000 / 10.272 |
+| GB10 | options | 8 | 0.192 / 0.768 / 1.120 | 6.544 / 7.008 / 13.648 | 2.704 / 2.976 / 3.648 | 6.880 / 17.952 / 55.776 | 6.224 / 11.088 / 11.360 |
+| GB10 | options | 30 | 0.528 / 1.296 / 2.288 | 6.496 / 7.008 / 13.376 | 3.008 / 3.264 / 4.080 | 6.704 / 24.320 / 90.768 | 6.192 / 11.136 / 11.360 |
 
 A single CPU thread had lower median latency at both packet sizes. Some
 GB10 eight-key CPU minima were below timer resolution and recorded as
 zero. The persistent kernel reduced closed-loop GPU latency. Open-loop
-tails included long outliers. In the 30-key RTX 5080 option run, 41
-baseline submissions encountered a full queue. All replies were checked
-in order. Across 64 switches, publication never waited for the previous
-generation and no switch packet encountered a full queue. A long host
-delay can still affect a switch. For example, one 30-key GB10 uniform
-option cutover took 131.905 µs with 17 requests outstanding.
+tails included long outliers. In the 30-key RTX 5080 Zipf option run,
+44 submissions encountered a full queue during the 20,000-packet reload
+replay. None were inside its 2,048-packet window. All replies were
+checked in order.
+
+Across 64 switches, publication never waited for the previous generation
+and no switch packet encountered a full queue. The slowest first B
+packet took 10.225 µs. Other packets near publication could take much
+longer. For example, the eight-key RTX 5080 Zipf option window had a
+130.310 µs p99.9 while the first B packet took 9.705 µs.

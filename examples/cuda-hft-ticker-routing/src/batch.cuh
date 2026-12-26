@@ -71,6 +71,8 @@ struct Session {
     cudaEvent_t Begin{}, End{};
     size_t Prior = 0;
     size_t Limit = 0;
+    bool LimitChanged = false;
+    bool WindowActive = false;
     size_t PressureCount;
     Buffer<uint32_t> Pressure;
 
@@ -107,8 +109,11 @@ struct Session {
         if (!Size || !Optional(cudaDeviceSetLimit(Cache, Size))) {
             return 0;
         }
+        LimitChanged = true;
         size_t Actual;
-        CHECK_CUDA(cudaDeviceGetLimit(&Actual, Cache));
+        if (!Optional(cudaDeviceGetLimit(&Actual, Cache)) || !Actual) {
+            return 0;
+        }
         cudaStreamAttrValue Attribute{};
         auto &Window = Attribute.accessPolicyWindow;
         Window.base_ptr = const_cast<void *>(Base);
@@ -116,18 +121,23 @@ struct Session {
         Window.hitRatio = 1.0f;
         Window.hitProp = cudaAccessPropertyPersisting;
         Window.missProp = cudaAccessPropertyNormal;
-        return Optional(cudaStreamSetAttribute(Stream, cudaStreamAttributeAccessPolicyWindow,
-                                               &Attribute)) ? Window.num_bytes : 0;
+        WindowActive = Optional(cudaStreamSetAttribute(
+            Stream, cudaStreamAttributeAccessPolicyWindow, &Attribute));
+        return WindowActive ? Window.num_bytes : 0;
     }
 
     void Restore()
     {
-        if (Limit) {
+        if (WindowActive) {
             cudaStreamAttrValue Empty{};
             CHECK_CUDA(cudaStreamSetAttribute(Stream, cudaStreamAttributeAccessPolicyWindow,
                                               &Empty));
             CHECK_CUDA(cudaCtxResetPersistingL2Cache());
+            WindowActive = false;
+        }
+        if (LimitChanged) {
             CHECK_CUDA(cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, Prior));
+            LimitChanged = false;
         }
     }
 

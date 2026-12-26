@@ -12,6 +12,15 @@ if(NOT TARGET PerfectHash::PerfectHashCuda)
     message(FATAL_ERROR "Use a PerfectHash SDK built with PERFECTHASH_USE_CUDA=ON")
 endif()
 
+# A newer SDK can import symbols missing from an older toolkit DLL
+# even within the same CUDA major version.
+get_target_property(sdk_cuda PerfectHash::PerfectHashCuda PERFECTHASH_CUDA_VERSION)
+string(REGEX MATCH "^[0-9]+" sdk_major "${sdk_cuda}")
+if(NOT sdk_major STREQUAL "${CUDAToolkit_VERSION_MAJOR}" OR
+   CUDAToolkit_VERSION VERSION_LESS sdk_cuda OR sdk_cuda VERSION_LESS 11.2)
+    message(FATAL_ERROR "Use a compatible CUDA toolkit for the SDK (${sdk_cuda})")
+endif()
+
 function(check_hft_sdk target config)
     # Older CUDA-enabled SDKs exposed the solver without the device-key API.
     include(CheckSourceCompiles)
@@ -157,6 +166,9 @@ if(BUILD_TESTING)
     add_test(NAME cuda-hft-check COMMAND ${example} --options-roots 100)
     add_test(NAME cuda-hft-bench-smoke COMMAND ${example}
         --batch --options-roots 10 --probes 4097 --repeats 1)
-    set_tests_properties(cuda-hft-check cuda-hft-bench-smoke PROPERTIES
+    add_test(NAME cuda-hft-packet-smoke COMMAND ${example}
+        --packets --options-roots 10 --packet-count 136)
+    set_tests_properties(cuda-hft-check cuda-hft-bench-smoke cuda-hft-packet-smoke PROPERTIES
+        ENVIRONMENT "CUDA_LAUNCH_BLOCKING=0"
         LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77 TIMEOUT 180)
 endif()

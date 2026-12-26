@@ -173,15 +173,14 @@ inline void Replay(Ring &Host, Ring *Gpu, const Trace &Input, unsigned Width,
     Samples All, Window, Flip;
     All.Ns.reserve(Count);
     Window.Ns.reserve(2 * Radius);
-    Clock::time_point Start[Depth];
+    Clock::time_point Origin, Start[Depth];
     Host = {};
     for (unsigned First = 0; First < Count; ) {
         unsigned End = Count;
         if (Persistent && Watchdog) {
             End = std::min(Count, First + 512);
-            if (Reload && End == Cutover) {
-                ++End; // Keep the switch inside a single kernel.
-            }
+            // The cutover is two packets into a burst, never at a
+            // 512-packet watchdog boundary.
         }
         if (Persistent) {
             Host.Running = 0;
@@ -195,7 +194,9 @@ inline void Replay(Ring &Host, Ring *Gpu, const Trace &Input, unsigned Width,
             }
         }
 
-        const auto Origin = Clock::now();
+        if (First == 0) {
+            Origin = Clock::now();
+        }
         unsigned Sent = First, Received = First;
         bool Blocked = false;
         while (Received < End) {
@@ -232,7 +233,7 @@ inline void Replay(Ring &Host, Ring *Gpu, const Trace &Input, unsigned Width,
                 continue;
             }
             if (Open && Now < Origin + std::chrono::microseconds(
-                                           uint64_t((Sent - First) / 4) * 40)) {
+                                           uint64_t(Sent / 4) * 40)) {
                 continue;
             }
             if (Sent - Received == Depth) {

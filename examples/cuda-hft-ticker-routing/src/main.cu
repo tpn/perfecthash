@@ -8,6 +8,7 @@
 #include "maps.cuh"
 #endif
 #include <charconv>
+#include <cstdlib>
 #include <string_view>
 
 namespace hft {
@@ -266,6 +267,9 @@ int Main(const Options &Opt)
     if (!Pools || !D.canMapHostMemory || !D.unifiedAddressing || D.major < 7) {
         return 77;
     }
+    const char *Blocking = std::getenv("CUDA_LAUNCH_BLOCKING");
+    Require(!Blocking || !*Blocking || std::string_view(Blocking) == "0",
+            "unset CUDA_LAUNCH_BLOCKING for asynchronous packet and batch launches");
     CHECK_CUDA(cudaSetDevice(0));
     cudaFuncAttributes Attributes{};
     const auto Image = cudaFuncGetAttributes(&Attributes, packets::Consume);
