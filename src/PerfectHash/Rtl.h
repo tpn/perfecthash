@@ -685,9 +685,10 @@ C_ASSERT(sizeof(ZMM_PERMUTEX2VAR_INDEX32) == sizeof(ULONG));
 #define ClearFlag(_F,_SF)     ((_F) &= ~(_SF))
 #endif
 
-#if defined(_M_AMD64) || defined(_M_X64) || defined(_M_IX86) || defined(_M_ARM64)
+#if defined(_M_AMD64) || defined(_M_X64) || defined(_M_IX86) || \
+    defined(_M_ARM64)
 ////////////////////////////////////////////////////////////////////////////////
-// Intel/AMD x86/x64 CPU Features
+// CPU features shared by x86, x64 and ARM64
 ////////////////////////////////////////////////////////////////////////////////
 
 typedef union _CPU_INFO {
@@ -1351,7 +1352,7 @@ typedef struct _RTL_CPU_FEATURES {
 } RTL_CPU_FEATURES;
 typedef RTL_CPU_FEATURES *PRTL_CPU_FEATURES;
 
-#endif // defined(_M_AMD64) || defined(_M_X64) || defined(_M_IX86)
+#endif // x86, x64 or ARM64
 
 ////////////////////////////////////////////////////////////////////////////////
 // Memory/String

@@ -918,6 +918,10 @@ void PrintUsage(const char *exe) {
             << " [--keep-os-qos]\n"
             << "On asymmetric L3, auto prefers the larger slice for tables "
                "exceeding L2, the smaller slice otherwise. --pin-cpu wins.\n"
+#if defined(PH_HAS_GBENCH)
+            << "Google Benchmark runs multiple table sizes on one worker. "
+               "Use --ccd=vcache or --ccd=freq to choose one slice per run.\n"
+#endif
             << "Note: --pin-pcore and --pin-cpu=N run lookups, JIT "
                "compilation, std::unordered_map/std::map baselines, and "
                "single-worker --compact-pilot solves on a dedicated worker "
@@ -1404,7 +1408,7 @@ bool ContainsWhitespaceToken(std::string_view text, std::string_view needle) {
 }
 
 bool IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(
-    const std::vector<int> &allowed_cpus) {
+    const std::vector<int> &allowed_cpus, bool asymmetric_l3) {
   if (allowed_cpus.size() <= 1) {
     return true;
   }
@@ -1452,7 +1456,10 @@ bool IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(
       std::string l2_size;
       std::string l3_size;
       (void)TryReadLinuxSysfsString(cache_base + "/index2/size", &l2_size);
-      (void)TryReadLinuxSysfsString(cache_base + "/index3/size", &l3_size);
+      // An asymmetric L3 can span cores of the same type.
+      if (!asymmetric_l3) {
+        (void)TryReadLinuxSysfsString(cache_base + "/index3/size", &l3_size);
+      }
 
       std::string sig = vendor_id + "|" + cpu_family + "|" + model + "|" +
                         arm_impl + "|" + arm_arch + "|" + arm_variant + "|" +
@@ -1545,6 +1552,27 @@ bool IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(
 }
 
 #if defined(__x86_64__) || defined(__i386__)
+// AMD reports heterogeneous cores at the topology level that contains
+// both types. Different boost clocks alone on X3D do not imply a hybrid.
+constexpr unsigned kAmdExtendedTopology = 0x80000026u;
+
+bool HasAmdHybridCores() {
+  if (__get_cpuid_max(0x80000000u, nullptr) < kAmdExtendedTopology) {
+    return false;
+  }
+  for (unsigned level = 0; level < 4; ++level) {
+    unsigned eax, ebx, ecx, edx;
+    __cpuid_count(kAmdExtendedTopology, level, eax, ebx, ecx, edx);
+    if (!(ebx & 0xffffu)) {
+      break;
+    }
+    if (eax & (1u << 30)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool QueryX86HybridCpuSupport(bool *can_query_native_model_id_out) {
   if (can_query_native_model_id_out) {
     *can_query_native_model_id_out = false;
@@ -1667,7 +1695,11 @@ std::string DescribeLookupCpu(bool pinned) {
   const auto &summary = caches.topology;
   RTL_PROCESSOR_CACHE cache{};
   std::ostringstream out;
+#ifdef __APPLE__
+  out << (pinned ? "P-core QoS preference, CPU " : "Sampled CPU ");
+#else
   out << (pinned ? "Pinned CPU " : "Sampled CPU ");
+#endif
 #ifdef PH_WINDOWS
   PROCESSOR_NUMBER cpu{};
   GetCurrentProcessorNumberEx(&cpu);
@@ -2408,13 +2440,23 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
       const bool have_pmu_core_types =
           have_core_list || have_atom_list || have_lowpower_list;
 
+      const auto &caches = CpuCaches();
       std::unordered_map<int, int> cpuid_tiers;
       bool have_cpuid_types = false;
+      bool amd = false;
       bool known_x86_hybrid = false;
 #if defined(__x86_64__) || defined(__i386__)
       bool can_query_cpuid_0x1a = false;
       known_x86_hybrid = QueryX86HybridCpuSupport(&can_query_cpuid_0x1a);
-      if (!have_pmu_core_types && known_x86_hybrid && can_query_cpuid_0x1a) {
+      if (caches.asymmetric()) {
+        unsigned eax, ebx, ecx, edx;
+        amd = __get_cpuid(0, &eax, &ebx, &ecx, &edx) &&
+              ebx == signature_AMD_ebx && ecx == signature_AMD_ecx &&
+              edx == signature_AMD_edx;
+      }
+      const bool amd_hybrid = amd && HasAmdHybridCores();
+      known_x86_hybrid = known_x86_hybrid || amd_hybrid;
+      if (!have_pmu_core_types && (amd_hybrid || can_query_cpuid_0x1a)) {
         LinuxCpuMask probe_mask;
         if (probe_mask.Allocate(allowed_mask.num_cpus)) {
           bool all_probed = true;
@@ -2429,6 +2471,18 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
             unsigned int ebx = 0;
             unsigned int ecx = 0;
             unsigned int edx = 0;
+            if (amd_hybrid) {
+              __cpuid_count(kAmdExtendedTopology, 0, eax, ebx, ecx, edx);
+              // AMD core types 0, 1 and 2 are performance, efficiency
+              // and low power, respectively.
+              const unsigned type = ebx >> 28;
+              if (!(ebx & 0xffffu) || type > 2u) {
+                all_probed = false;
+                break;
+              }
+              cpuid_tiers[cpu] = 3 - static_cast<int>(type);
+              continue;
+            }
             __cpuid_count(0x1a, 0, eax, ebx, ecx, edx);
             const unsigned int native_type = (eax >> 24) & 0xffu;
             if (native_type == 0u) {
@@ -2511,7 +2565,8 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
           has_distinct_freq || has_distinct_cppc;
       if (!has_distinguishing_topology &&
           (known_x86_hybrid ||
-           !IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(allowed_cpus))) {
+           !IsLinuxAllowedCpuSetHomogeneousFromProcCpuinfo(
+               allowed_cpus, caches.asymmetric()))) {
         if (error_out) {
           *error_out =
               "Unable to determine performance core on Linux without "
@@ -2520,22 +2575,15 @@ bool PinCurrentWorkerThread(const BenchmarkCallerCpuPolicy &policy,
         return false;
       }
 
-      const auto &caches = CpuCaches();
       if (caches.asymmetric()) {
-        // Different boost ceilings on AMD chiplets do not imply different
-        // core architectures. Prefer explicit PMU/CPUID core types whenever
-        // available, then capacity or maximum frequency on hybrid systems.
-        bool amd = false;
-#if defined(__x86_64__) || defined(__i386__)
-        unsigned eax, ebx, ecx, edx;
-        amd = __get_cpuid(0, &eax, &ebx, &ecx, &edx) &&
-              ebx == signature_AMD_ebx && ecx == signature_AMD_ecx &&
-              edx == signature_AMD_edx;
-#endif
+        // Prefer explicit PMU/CPUID types, then OS tiers. Homogeneous
+        // AMD cores stay in the same class across both X3D chiplets.
+        const bool use_os_tiers = !have_pmu_core_types && !have_cpuid_types &&
+                                  (!amd || known_x86_hybrid);
         std::vector<RTL_AFFINITY_CANDIDATE> ranked;
         for (const auto &cpu : candidates) {
           uint64_t tier = static_cast<uint64_t>(cpu.TypeTier);
-          if (!have_pmu_core_types && !have_cpuid_types && !amd) {
+          if (use_os_tiers) {
             tier = has_distinct_capacity ? cpu.Capacity
                    : has_distinct_freq   ? cpu.MaxFreq
                    : has_distinct_cppc   ? cpu.HighestPerf : 0;
@@ -3281,6 +3329,7 @@ int RunBenchmark(const BenchmarkOptions &base,
       options.pin_pcore = true;
     }
   };
+  const auto ram = verbose ? DescribeSystemRam() : std::string{};
   auto report_lookup = [&]() {
     const auto cpu = DescribeLookupCpu(options.pin_cpu_set || options.pin_pcore);
     if (verbose) {
@@ -3288,7 +3337,7 @@ int RunBenchmark(const BenchmarkOptions &base,
                 << "  Table:      " << options.lookup_bytes << " bytes"
                 << " (ccd=" << (options.pin_cpu_set ? "explicit CPU" : options.ccd)
                 << ")\n"
-                << "  RAM:        " << DescribeSystemRam() << "\n";
+                << "  RAM:        " << ram << "\n";
     }
     if (result) {
       result->lookup_cpu = cpu;
@@ -4812,9 +4861,6 @@ int RunCompare(const BenchmarkOptions &base) {
   }
   std::cout << "  JIT Max ISA cap: "
             << JitMaxIsaToString(options.jit_max_isa) << "\n";
-  if (baseline.assigned_element_bits) {
-    std::cout << "  Assigned bits: " << baseline.assigned_element_bits << "\n";
-  }
   if (options.seed_count > 0) {
     std::cout << "  Seeds:      ";
     for (size_t i = 0; i < options.seed_count; ++i) {
@@ -5438,7 +5484,7 @@ int main(int argc, char **argv) {
 
   if (gbench_mode) {
 #if defined(PH_HAS_GBENCH)
-    std::string gbench_ccd = "auto";
+    std::string gbench_ccd;
     bool gbench_keep_os_qos = false;
     bool gbench_pin_pcore = false;
     bool gbench_pin_cpu_set = false;
@@ -5498,7 +5544,12 @@ int main(int argc, char **argv) {
     int gbenchArgc = static_cast<int>(gbenchArgv.size());
     // Google Benchmark runs many different table sizes on one worker.
     // Honor explicit slice requests without guessing a common table size.
-    if (!gbench_pin_cpu_set && gbench_ccd != "auto" && CpuCaches().asymmetric()) {
+    if (!gbench_pin_cpu_set && !gbench_ccd.empty() && CpuCaches().asymmetric()) {
+      if (gbench_ccd == "auto") {
+        std::cerr << "--ccd=auto requires a single table. Use --ccd=vcache "
+                     "or --ccd=freq for a Google Benchmark run.\n";
+        return 1;
+      }
       gbench_pin_pcore = true;
     }
     if (!gbench_pin_pcore && !gbench_pin_cpu_set) {
