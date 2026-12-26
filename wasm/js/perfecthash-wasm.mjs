@@ -184,6 +184,12 @@ export const BUNDLED_DATASETS = Object.freeze([
       1: {
         4: [0x9f846f67, 0x4332f68d, 0x00110c11, 0x176bc371, 0xe9e381cb],
       },
+      3: {
+        4: [0x924bcbf1, 0x52337345, 0x00041e00, 0x00686273, 0x10d9eb0b],
+      },
+      11: {
+        4: [0x676de919, 0x8b3a402f, 0x00040e00, 0x07073071, 0x409fef6f],
+      },
     },
   },
   {
@@ -198,11 +204,14 @@ export const BUNDLED_DATASETS = Object.freeze([
     pinnedClassicSeeds: {},
     pinnedSeedsByLayout: {
       3: {
+        1: [0x90af9e0f, 0x8595b089, 0x0000121a, 0, 0],
         2: [0x6ac3151d, 0xa9a5597d, 0x00150b0e, 0, 0],
+        3: [0x90af9e0f, 0x8595b089, 0x00121a00, 0, 0],
       },
       11: {
         1: [0x1c45eecf, 0x197aec65, 0x000c0215, 0, 0],
         2: [0xc5b8b6f1, 0x250df5fb, 0x00080f0a, 0, 0],
+        3: [0xc2544e43, 0x73703971, 0x00181900, 0, 0],
       },
     },
   },

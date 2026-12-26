@@ -471,47 +471,6 @@ test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard Compact
   assert.equal(jsonParsed.count, 4);
   assert.equal(jsonParsed.keyBits, 32);
 
-  // 5. Verify all pinnedSeedsByLayout entries across bundled canonical datasets
-  for (const ds of BUNDLED_DATASETS) {
-    if (!ds.pinnedSeedsByLayout) continue;
-    const relPath =
-      ds.id === "hologram-31016"
-        ? path.join(REPO_ROOT, "keys", "HologramWorld-31016.keys")
-        : path.join(REPO_ROOT, "data", "mshtml-37209.keys");
-    const raw = fs.readFileSync(relPath);
-    const nKeys = raw.byteLength / 4;
-    for (const [flagsStr, byHash] of Object.entries(ds.pinnedSeedsByLayout)) {
-      const flags = Number(flagsStr);
-      for (const [hashStr, seeds] of Object.entries(byHash)) {
-        const hashId = Number(hashStr);
-        const mark = E.PhWasmGetHeapMark();
-        const kPtr = E.PhWasmAlloc(raw.byteLength, 16);
-        new Uint8Array(mem.buffer, kPtr, raw.byteLength).set(raw);
-        const st = E.PhWasmBuildChm01FromSeeds(
-          kPtr,
-          nKeys,
-          4,
-          hashId,
-          flags,
-          seeds[0] >>> 0,
-          seeds[1] >>> 0,
-          seeds[2] >>> 0,
-          (seeds[3] || 0) >>> 0,
-          (seeds[4] || 0) >>> 0,
-          outPtr
-        );
-        assert.equal(
-          st,
-          0,
-          `Pinned seed build failed for ${ds.id} flags=${flags} hash=${hashId}`
-        );
-        const descPtr = new DataView(mem.buffer).getUint32(outPtr, true);
-        assert.equal(E.PhWasmVerifyTable(descPtr, kPtr, nKeys), 0);
-        E.PhWasmRewindHeap(mark);
-      }
-    }
-  }
-
   // 5. Verify per-hash default solve attempts (4096 for MSR/MSRX/Mulshrolate, 512 for XorShift) & no paper labels
   for (const hId of [1, 2, 3, 4]) {
     assert.equal(defaultMaxSolveAttemptsForHash(hId), 4096);
@@ -521,5 +480,94 @@ test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard Compact
   }
   for (const p of Object.values(BENCHMARK_PRESETS)) {
     assert.doesNotMatch(p.label, /paper/i);
+  }
+});
+
+test("Every bundled layout pin and all 24 mshtml hash/layout choices verify", async () => {
+  const { coreBytes } = loadEngineSyncParts();
+  const { E, memory } = await PerfectHashWasmEngine.create({ coreWasmSource: coreBytes });
+  const outPtr = E.PhWasmAlloc(8, 8);
+  let mshtmlVerified = 0;
+  for (const ds of BUNDLED_DATASETS) {
+    if (ds.kind !== "bundled_keys") continue;
+    const raw = fs.readFileSync(path.join(WASM_ASSETS_DIR, ds.file));
+    const kPtr = E.PhWasmAlloc(raw.length, 16);
+    new Uint8Array(memory.buffer, kPtr, raw.length).set(raw);
+    assert.equal(raw.length, ds.expectedCount * (ds.keyBits / 8));
+
+    let pinsVerified = 0;
+    for (const layout of Object.values(LAYOUT_CATALOG)) {
+      for (const hash of HASH_CATALOG) {
+        const seeds = ds.pinnedSeedsByLayout?.[layout.flags]?.[hash.id];
+        if (!seeds && ds.id !== "mshtml-37209") continue;
+        const mark = E.PhWasmGetHeapMark();
+        const args = [kPtr, ds.expectedCount, ds.keyBits / 8, hash.id, layout.flags];
+        const label = `${ds.id} / ${layout.id} / ${hash.name}`;
+        if (seeds) assert.equal(seeds.length, 5, label);
+        // Mirror the benchmark's default RNG seed for unpinned choices.
+        const st = seeds
+          ? E.PhWasmBuildChm01FromSeeds(...args, ...seeds, outPtr)
+          : E.PhWasmSolveChm01(
+              ...args, defaultMaxSolveAttemptsForHash(hash.id), 12345n, outPtr
+            );
+        assert.equal(st, 0, label);
+        const descPtr = new DataView(memory.buffer).getUint32(outPtr, true);
+        assert.equal(E.PhWasmVerifyTable(descPtr, kPtr, ds.expectedCount), 0, label);
+        E.PhWasmRewindHeap(mark);
+        if (seeds) pinsVerified++;
+        if (ds.id === "mshtml-37209") mshtmlVerified++;
+      }
+    }
+    // Catch pins filed under a hash or layout outside the catalogs.
+    const pins = Object.values(ds.pinnedSeedsByLayout || {}).flatMap(Object.values);
+    assert.equal(pinsVerified, pins.length, ds.id);
+  }
+  assert.equal(mshtmlVerified, 24);
+});
+
+test("Pinned FastRange reports supply live code explorer and spec matrix metadata", async () => {
+  const { coreBytes, aotBytes, manifest } = loadEngineSyncParts();
+  const engine = await PerfectHashWasmEngine.create({
+    coreWasmSource: coreBytes,
+    aotWasmSource: aotBytes,
+    aotManifest: manifest,
+  });
+  for (const [datasetId, flags, hashId, bank1, bank2] of [
+    ["hologram-31016", 3, 4, 32576, 32576],
+    ["hologram-31016", 11, 4, 33824, 32576],
+    ["mshtml-37209", 3, 1, 39104, 39104],
+    ["mshtml-37209", 3, 3, 39104, 39104],
+    ["mshtml-37209", 11, 3, 39968, 39104],
+  ]) {
+    const ds = BUNDLED_DATASETS.find((d) => d.id === datasetId);
+    const layout = Object.values(LAYOUT_CATALOG).find((l) => l.flags === flags);
+    const hash = HASH_CATALOG.find((h) => h.id === hashId);
+    const seeds = ds.pinnedSeedsByLayout[flags][hashId];
+    assert.ok(seeds);
+    const { dataset, configuration, chmTable } = await engine.runBenchmarkSuite({
+      datasetId,
+      rawKeyBytes: fs.readFileSync(path.join(WASM_ASSETS_DIR, ds.file)),
+      keyBits: ds.keyBits,
+      pinnedSeedsByLayout: ds.pinnedSeedsByLayout,
+      hashFunctionId: hashId,
+      layoutId: layout.id,
+      presetId: "quick",
+      mode: "throughput",
+      enableBaselines: false,
+      enableCompactPilot: false,
+    });
+    assert.equal(dataset.id, datasetId);
+    assert.equal(configuration.layoutId, layout.id);
+    assert.equal(configuration.layoutName, layout.graphName);
+    assert.equal(configuration.hashFunctionId, hashId);
+    assert.equal(configuration.maxSolveAttempts, hash.defaultSolveAttempts);
+    assert.equal(chmTable.hashName, hash.name);
+    assert.equal(chmTable.numberOfKeys, ds.expectedCount);
+    assert.equal(chmTable.bank1Elements, bank1);
+    assert.equal(chmTable.bank2Elements, bank2);
+    assert.equal(chmTable.numberOfTableElements, bank1 + bank2);
+    assert.equal(chmTable.assignedElementBytes, 2);
+    assert.equal(chmTable.solveAttempts, 1);
+    assert.deepEqual(chmTable.seeds, seeds);
   }
 });
