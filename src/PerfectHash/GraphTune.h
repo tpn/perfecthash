@@ -96,34 +96,33 @@ GraphTuneCompareKeys(
 }
 
 static
-HRESULT
-GraphTunePrepareProbes(
-    _In_ PGRAPH Primary,
-    _In_ ULONG Count,
-    _Out_writes_(Count) PULONG Probes
+VOID
+GraphTuneSortProbes(
+    _Inout_updates_(Count) PULONG Probes,
+    _In_ ULONG Count
     )
 {
     ULONG Index;
-    ULONG Length;
+
+    for (Index = 1; Index < Count; Index++) {
+        if (Probes[Index] < Probes[Index - 1]) {
+            qsort(Probes, Count, sizeof(*Probes), GraphTuneCompareKeys);
+            break;
+        }
+    }
+}
+
+static
+ULONG
+GraphTuneOrderedCount(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG Count
+    )
+{
     ULONG Ordered;
-    ULONG Random;
-    ULONG Sample;
-    ULONG Offset;
-    PULONG Keys;
-    HRESULT Result;
-    RNG Rng = { 0 };
-    PPERFECT_HASH_CONTEXT Context;
     PERFECT_HASH_TUNE_BEST_GRAPH_ORDER Order;
 
-    Context = Primary->Context;
     Order = Context->TuneBestGraphOrder;
-    if (Context->KeysSubset) {
-        Keys = Context->KeysSubset->Values;
-        Length = Context->KeysSubset->NumberOfValues;
-    } else {
-        Keys = (PULONG)Primary->Keys->KeyArrayBaseAddress;
-        Length = Primary->NumberOfKeys;
-    }
 
     //
     // Auto replays a supplied trace in order, including repeated keys.
@@ -158,26 +157,107 @@ GraphTunePrepareProbes(
         Ordered = 0;
     }
 
+    return Ordered;
+}
+
+static
+HRESULT
+GraphTunePrepareProbes(
+    _In_ PGRAPH Primary,
+    _In_ ULONG Count,
+    _Out_writes_(Count) PULONG Probes
+    )
+{
+    ULONG Index;
+    ULONG Length;
+    ULONG Ordered;
+    ULONG Random;
+    ULONG Sample;
+    ULONG Contiguous;
+    ULONG First;
+    ULONG Scattered;
+    ULONG Offset;
+    PULONG Keys;
+    HRESULT Result;
+    RNG Rng = { 0 };
+    PPERFECT_HASH_CONTEXT Context;
+    PERFECT_HASH_TUNE_BEST_GRAPH_ORDER Order;
+
+    Context = Primary->Context;
+    Order = Context->TuneBestGraphOrder;
+    if (Context->KeysSubset) {
+        Keys = Context->KeysSubset->Values;
+        Length = Context->KeysSubset->NumberOfValues;
+    } else {
+        Keys = (PULONG)Primary->Keys->KeyArrayBaseAddress;
+        Length = Primary->NumberOfKeys;
+    }
+
+    Ordered = GraphTuneOrderedCount(Context, Count);
+
     //
-    // Sample contiguous windows throughout long inputs to preserve local
-    // reuse. For small inputs replay whole sweeps up to the probe budget.
+    // Keep half of a partial ordered sweep in two long runs. At the
+    // probe limit each run spans 64K keys (32K for mixed Auto), long
+    // enough to expose reuse across many pages. Then sample the gap
+    // between the runs in distributed 256-key windows. Excluding both
+    // ends avoids repeating keys even just above the probe limit.
+    //
+    // Sorted order applies within each run or window. Time the long
+    // runs together before restarting in the gap, even for sorted input.
+    // A global sort would interleave the two parts of this workload.
     //
 
     Sample = min(Length, Ordered);
-    for (Index = 0; Index < Sample; Index += 256) {
-        ULONG Block;
+    Contiguous = (!Context->KeysSubset && Length > Ordered) ? Ordered / 2 : 0;
+    First = Contiguous / 2;
+    if (Contiguous) {
+        ULONG Last;
 
-        Block = min(256u, Sample - Index);
-        Offset = (ULONG)(((ULONGLONG)Index * Length) / Sample);
-        memcpy(Probes + Index, Keys + Offset, Block * sizeof(ULONG));
+        Last = Contiguous - First;
+        memcpy(Probes, Keys, First * sizeof(ULONG));
+        memcpy(Probes + First, Keys + (Length - Last), Last * sizeof(ULONG));
+        GraphTuneSortProbes(Probes, First);
+        GraphTuneSortProbes(Probes + First, Last);
     }
-    if (!Context->KeysSubset || Order == TuneBestGraphOrderSorted) {
-        for (Index = 1; Index < Sample; Index++) {
-            if (Probes[Index] < Probes[Index - 1]) {
-                qsort(Probes, Sample, sizeof(*Probes), GraphTuneCompareKeys);
-                break;
+
+    Scattered = Sample - Contiguous;
+    for (Index = 0; Index < Scattered; Index += 256) {
+        ULONG Block;
+        PULONG Window;
+
+        Block = min(256u, Scattered - Index);
+        if (Contiguous) {
+            ULONG LastWindow;
+
+            //
+            // Anchor the outer windows at opposite ends of the gap.
+            // Space any others evenly, allowing a short final window.
+            //
+
+            LastWindow = ((Scattered - 1) / 256) * 256;
+            Offset = First + Index;
+            if (LastWindow) {
+                Offset += (ULONG)(((ULONGLONG)Index * (Length - Sample)) /
+                                  LastWindow);
             }
+        } else {
+            Offset = (ULONG)(((ULONGLONG)Index * Length) / Scattered);
         }
+        Window = Probes + Contiguous + Index;
+        memcpy(Window, Keys + Offset, Block * sizeof(ULONG));
+        if (Contiguous) {
+            GraphTuneSortProbes(Window, Block);
+        }
+    }
+
+    //
+    // Keep complete sweeps and subset traces in their original order
+    // unless sorting is required. Repeat short sweeps to fill the budget.
+    //
+
+    if (!Contiguous &&
+        (!Context->KeysSubset || Order == TuneBestGraphOrderSorted)) {
+        GraphTuneSortProbes(Probes, Sample);
     }
     for (Index = Sample; Index < Ordered; Index++) {
         Probes[Index] = Probes[Index - Sample];
@@ -201,6 +281,39 @@ GraphTunePrepareProbes(
     }
 
     return S_OK;
+}
+
+static
+PVOID
+GraphTuneBorrowVertices(
+    _Inout_ PGRAPH Graph,
+    _In_ SIZE_T Bytes
+    )
+{
+    SYSTEM_INFO SystemInfo;
+    SIZE_T PageSize;
+
+    if (Graph->Impl != 3 || IsCuGraph(Graph) || !Graph->Vertices3) {
+        return NULL;
+    }
+
+    GetSystemInfo(&SystemInfo);
+    PageSize = SystemInfo.dwPageSize;
+    if (!PageSize || Graph->Info->Vertices3SizeInBytes <
+                     (ULONGLONG)Bytes + PageSize + sizeof(ULONG)) {
+        return NULL;
+    }
+
+    //
+    // Alignment can push the last page beyond the packed words. Use
+    // the same full-width reset as a promotion to unpacked vertices.
+    //
+
+    Graph->Flags.Vertices3Dirty = TRUE;
+    if (Graph->Flags.UsingPackedVertices3) {
+        Graph->Flags.AttemptPromotedVertices3 = TRUE;
+    }
+    return (PVOID)ALIGN_UP(Graph->Vertices3, PageSize);
 }
 
 #ifndef PH_GRAPH_TUNE_SELECTION_ONLY
@@ -266,7 +379,7 @@ GraphTuneProbe(
 static
 HRESULT
 GraphTuneFinalists(
-    _In_ PGRAPH Primary,
+    _Inout_ PGRAPH Primary,
     _In_ ULONG Count,
     _In_reads_(Count) PGRAPH_TUNE_FINALIST Finalists,
     _Out_ PULONG WinnerIndex,
@@ -282,6 +395,7 @@ GraphTuneFinalists(
     SIZE_T Bytes;
     HRESULT Result;
     BOOLEAN LargePages;
+    PVOID Allocation = NULL;
     PALLOCATOR Allocator;
     PRTL Rtl;
     PULONG Probes;
@@ -325,19 +439,35 @@ GraphTuneFinalists(
     Bytes = (SIZE_T)Info.NumberOfTableElements.QuadPart *
             Info.AssignedElementSizeInBytes;
     LargePages = Table->TableCreateFlags.TryLargePagesForTableData != FALSE;
-    Lookup.TableDataBaseAddress = Rtl->Vtbl->TryLargePageVirtualAlloc(
-        Rtl,
-        NULL,
-        LargePages ? ROUND_TO_LARGE_PAGES(Bytes + sizeof(ULONG)) :
-                     Bytes + sizeof(ULONG),
-        MEM_RESERVE | MEM_COMMIT,
-        PAGE_READWRITE,
-        &LargePages
-    );
-    if (!Lookup.TableDataBaseAddress) {
-        return E_OUTOFMEMORY;
-    }
     ProbeCount = max(65536u, min(Primary->NumberOfKeys, 262144u));
+
+    //
+    // A large partial sweep can spend more time on lookups. Avoid
+    // faulting in another table-sized buffer. Once peeling is complete,
+    // verification reads Assigned and its bitmap. The degree array is idle.
+    // Only the separate scratch graph can be replayed after timing.
+    //
+
+    if (!LargePages && Primary->NumberOfKeys > ProbeCount &&
+        !Lookup.Context->KeysSubset &&
+        GraphTuneOrderedCount(Lookup.Context, ProbeCount)) {
+        Lookup.TableDataBaseAddress = GraphTuneBorrowVertices(Primary, Bytes);
+    }
+    if (!Lookup.TableDataBaseAddress) {
+        Allocation = Rtl->Vtbl->TryLargePageVirtualAlloc(
+            Rtl,
+            NULL,
+            LargePages ? ROUND_TO_LARGE_PAGES(Bytes + sizeof(ULONG)) :
+                         Bytes + sizeof(ULONG),
+            MEM_RESERVE | MEM_COMMIT,
+            PAGE_READWRITE,
+            &LargePages
+        );
+        if (!Allocation) {
+            return E_OUTOFMEMORY;
+        }
+        Lookup.TableDataBaseAddress = Allocation;
+    }
     Probes = Allocator->Vtbl->Calloc(Allocator, ProbeCount, sizeof(ULONG));
     if (!Probes) {
         Result = E_OUTOFMEMORY;
@@ -447,7 +577,9 @@ Cleanup:
     if (Probes) {
         Allocator->Vtbl->FreePointer(Allocator, PPV(&Probes));
     }
-    VirtualFree(Lookup.TableDataBaseAddress, 0, MEM_RELEASE);
+    if (Allocation) {
+        VirtualFree(Allocation, 0, MEM_RELEASE);
+    }
     return Result;
 }
 

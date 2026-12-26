@@ -47,7 +47,10 @@ static const COVERAGE_TYPE Predicates[] = {
     BestCoverageTypeLowestSimulatedDtlbMissesId
 };
 
+#define LARGE_KEY_COUNT 300000u
+
 static ULONG Values[777];
+static ULONG ProbeKeys[2000000];
 static ULONG Probes[317];
 static PTABLE_INFO_ON_DISK ReplayInfo;
 static ULONG Challenge;
@@ -87,52 +90,248 @@ ReplaySeeds(
 
 static
 BOOLEAN
-CheckProbeOrder(
-    _In_ PPERFECT_HASH_CONTEXT Context,
-    _In_ PPERFECT_HASH_KEYS Keys
+CheckProbeLayout(
+    _In_ PGRAPH Graph,
+    _In_ ULONG Count,
+    _In_ BOOLEAN Descending
     )
 {
-    static GRAPH Graph;
-    ULONG Trace[] = { 7, 3, 3, 11 };
-    KEYS_SUBSET Subset = { 0 };
-    ULONG Mixed[512];
-    ULONG Random[512];
-    ULONG Actual[512];
-    HRESULT Result;
+    static ULONG Actual[262144];
+    static ULONG Random[262144];
+    ULONG Index;
+    ULONG Length;
+    ULONG Ordered;
+    ULONG Offset;
+    ULONG Size;
+    ULONG Position;
+    ULONG PreviousEnd;
+    ULONG Pass;
+    ULONG Expected;
+    SIZE_T RandomBytes;
+    PPERFECT_HASH_CONTEXT Context;
+    RNG Rng = { 0 };
 
-    Graph.Keys = Keys;
-    Graph.Context = Context;
-    Graph.NumberOfKeys = ARRAYSIZE(Values);
-    Context->RngSeed = 1234;
+    Context = Graph->Context;
+    Length = Graph->NumberOfKeys;
+    for (Index = 0; Index < Length; Index++) {
+        ProbeKeys[Index] = Descending ? Length - Index : Index + 1;
+    }
+
+    //
+    // Both random-only orders and the random suffix of Auto must use
+    // the same Philox draws and index the original, unmodified keys.
+    //
+
+    Rng.Seed = Context->RngSeed;
+    RngPhilox43210Init(&Rng.Philox43210);
+    if (RngPhilox43210GenerateRandomBytes(&Rng.Philox43210,
+                                          Count * sizeof(ULONG),
+                                          (PBYTE)Random) != S_OK) {
+        return FALSE;
+    }
+    for (Index = 0; Index < Count; Index++) {
+        Offset = PhFastRange32(Random[Index], Length);
+        Random[Index] = Descending ? Length - Offset : Offset + 1;
+    }
+
+    Context->TuneBestGraphDefaultCoverage = FALSE;
     Context->TuneBestGraphOrder = TuneBestGraphOrderRandom;
-    if (GraphTunePrepareProbes(&Graph, 512, Random) != S_OK ||
-        !memcmp(Random, Values, sizeof(Random))) {
+    if (GraphTunePrepareProbes(Graph, Count, Actual) != S_OK ||
+        memcmp(Actual, Random, Count * sizeof(ULONG))) {
         return FALSE;
     }
     Context->TuneBestGraphOrder = TuneBestGraphOrderAuto;
     Context->BestCoverageType = BestCoverageTypeHighestScoreId;
-    if (GraphTunePrepareProbes(&Graph, 512, Actual) != S_OK ||
-        memcmp(Actual, Random, sizeof(Random))) {
+    if (GraphTunePrepareProbes(Graph, Count, Actual) != S_OK ||
+        memcmp(Actual, Random, Count * sizeof(ULONG))) {
         return FALSE;
     }
+
     Context->BestCoverageType = BestCoverageTypeLowestWindowedEndpointPagesId;
-    if (GraphTunePrepareProbes(&Graph, 512, Actual) != S_OK ||
-        memcmp(Actual, Values, 256 * sizeof(ULONG))) {
+    for (Pass = 0; Pass < 3; Pass++) {
+        Context->TuneBestGraphOrder = Pass == 0 ? TuneBestGraphOrderSorted :
+                                                  TuneBestGraphOrderAuto;
+        Context->TuneBestGraphDefaultCoverage = (Pass == 2);
+        Ordered = Pass == 2 ? Count / 2 : Count;
+        RandomBytes = (Count - Ordered) * sizeof(ULONG);
+        if (GraphTunePrepareProbes(Graph, Count, Actual) != S_OK ||
+            (RandomBytes && memcmp(Actual + Ordered, Random, RandomBytes))) {
+            return FALSE;
+        }
+
+        //
+        // For descending input the lowest key in a sorted source range
+        // comes from its last element. Check every key in each range.
+        //
+
+        PreviousEnd = Ordered / 4;
+        for (Index = 0; Index < Ordered; Index += Size) {
+            if (Length <= Ordered) {
+                Size = min(Length, Ordered - Index);
+                Expected = 1;
+            } else if (Index == 0) {
+                Size = Ordered / 4;
+                Expected = Descending ? Length - Size + 1 : 1;
+            } else if (Index < Ordered / 2) {
+                Size = Ordered / 2 - Index;
+                Expected = Descending ? 1 : Length - Size + 1;
+            } else {
+                ULONG Copied;
+                ULONG Gaps;
+
+                Size = min(256u, Ordered - Index);
+                Gaps = (Ordered - Ordered / 2 - 1) / 256;
+                Copied = Index - Ordered / 2;
+                Offset = Ordered / 4 + Copied;
+                if (Gaps) {
+                    Offset += (ULONG)(((ULONGLONG)(Copied / 256) *
+                                       (Length - Ordered)) / Gaps);
+                }
+                if (Offset < PreviousEnd ||
+                    Offset + Size > Length - (Ordered / 2 - Ordered / 4)) {
+                    return FALSE;
+                }
+                PreviousEnd = Offset + Size;
+                Expected = Descending ? Length - Offset - Size + 1 :
+                                        Offset + 1;
+            }
+            for (Position = 0; Position < Size; Position++) {
+                if (Actual[Index + Position] != Expected + Position) {
+                    fprintf(stderr, "Invalid probe %u of %u for %u keys\n",
+                            (unsigned)(Index + Position), (unsigned)Ordered,
+                            (unsigned)Length);
+                    return FALSE;
+                }
+            }
+        }
+    }
+    return TRUE;
+}
+
+static
+BOOLEAN
+CheckProbeOrder(
+    VOID
+    )
+{
+    static GRAPH Graph;
+    static PERFECT_HASH_KEYS Keys;
+    static PERFECT_HASH_CONTEXT Context;
+    static const ULONG Lengths[] = {
+        777, 131072, 131073, 262144, 262145, LARGE_KEY_COUNT, 2000000
+    };
+    ULONG Trace[] = { 11, 7, 7, 3, 1 };
+    ULONG Sorted[] = { 1, 3, 7, 7, 11 };
+    ULONG LateInversion[] = { 1, 3, 7, 11, 7 };
+    KEYS_SUBSET Subset = { 0 };
+    ULONG Index;
+    ULONG Actual[512];
+    ULONG Pass;
+    PULONG Expected;
+
+    Keys.KeyArrayBaseAddress = ProbeKeys;
+    Graph.Keys = &Keys;
+    Graph.Context = &Context;
+    Context.RngSeed = 1234;
+    for (Index = 0; Index < ARRAYSIZE(Lengths); Index++) {
+        Graph.NumberOfKeys = Lengths[Index];
+        if (!CheckProbeLayout(&Graph, 262144, FALSE) ||
+            !CheckProbeLayout(&Graph, 262144, TRUE)) {
+            return FALSE;
+        }
+    }
+    Graph.NumberOfKeys = 65539;
+    if (!CheckProbeLayout(&Graph, Graph.NumberOfKeys, TRUE)) {
         return FALSE;
     }
-    Context->TuneBestGraphDefaultCoverage = TRUE;
-    if (GraphTunePrepareProbes(&Graph, 512, Mixed) != S_OK ||
-        memcmp(Mixed, Values, 256 * sizeof(ULONG)) ||
-        memcmp(Mixed + 256, Random, 256 * sizeof(ULONG))) {
+    Graph.NumberOfKeys = ARRAYSIZE(ProbeKeys);
+    if (!CheckProbeLayout(&Graph, 65539, TRUE)) {
         return FALSE;
     }
+
+    GraphTuneSortProbes(LateInversion, ARRAYSIZE(LateInversion));
+    if (memcmp(LateInversion, Sorted, sizeof(Sorted))) {
+        return FALSE;
+    }
+
     Subset.Values = Trace;
     Subset.NumberOfValues = ARRAYSIZE(Trace);
-    Context->KeysSubset = &Subset;
-    Result = GraphTunePrepareProbes(&Graph, 512, Actual);
-    Context->KeysSubset = NULL;
-    return (Result == S_OK && !memcmp(Actual, Trace, sizeof(Trace)) &&
-            !memcmp(Actual + 4, Trace, sizeof(Trace)));
+    Context.KeysSubset = &Subset;
+    for (Pass = 0; Pass < 2; Pass++) {
+        Context.TuneBestGraphOrder = Pass ? TuneBestGraphOrderSorted :
+                                           TuneBestGraphOrderAuto;
+        Expected = Pass ? Sorted : Trace;
+        if (GraphTunePrepareProbes(&Graph, ARRAYSIZE(Actual), Actual) != S_OK) {
+            return FALSE;
+        }
+        for (Index = 0; Index < ARRAYSIZE(Actual); Index++) {
+            if (Actual[Index] != Expected[Index % ARRAYSIZE(Trace)]) {
+                return FALSE;
+            }
+        }
+    }
+
+    //
+    // An oversized trace still samples in trace order at the original
+    // 256-key stride. Its second window starts halfway through the trace.
+    //
+
+    Subset.Values = ProbeKeys;
+    Subset.NumberOfValues = ARRAYSIZE(ProbeKeys);
+    Context.TuneBestGraphOrder = TuneBestGraphOrderAuto;
+    if (GraphTunePrepareProbes(&Graph, ARRAYSIZE(Actual), Actual) != S_OK ||
+        memcmp(Actual, ProbeKeys, 256 * sizeof(ULONG)) ||
+        memcmp(Actual + 256, ProbeKeys + 1000000, 256 * sizeof(ULONG))) {
+        return FALSE;
+    }
+    Context.TuneBestGraphOrder = TuneBestGraphOrderSorted;
+    if (GraphTunePrepareProbes(&Graph, ARRAYSIZE(Actual), Actual) != S_OK) {
+        return FALSE;
+    }
+    for (Index = 0; Index < 256; Index++) {
+        if (Actual[Index] != ProbeKeys[1000000 + 255 - Index] ||
+            Actual[256 + Index] != ProbeKeys[255 - Index]) {
+            return FALSE;
+        }
+    }
+    Context.KeysSubset = NULL;
+    return TRUE;
+}
+
+static
+BOOLEAN
+CheckBorrowedVertices(
+    VOID
+    )
+{
+    static GRAPH Graph;
+    static GRAPH_INFO Info;
+    SYSTEM_INFO SystemInfo;
+    SIZE_T Bytes;
+    PVOID Buffer;
+
+    //
+    // A packed graph has space for twice as many bytes as its packed
+    // words occupy. Force the lookup buffer to cross that boundary.
+    //
+
+    GetSystemInfo(&SystemInfo);
+    Bytes = LARGE_KEY_COUNT * sizeof(ULONG);
+    Graph.Impl = 3;
+    Graph.Info = &Info;
+    Graph.Flags.UsingPackedVertices3 = TRUE;
+    Graph.Vertices3 = (PVERTEX3)(ALIGN_UP(ProbeKeys, SystemInfo.dwPageSize) +
+                                 sizeof(VERTEX3));
+    Info.Vertices3SizeInBytes = Bytes;
+    if (GraphTuneBorrowVertices(&Graph, Bytes) ||
+        Graph.Flags.Vertices3Dirty || Graph.Flags.AttemptPromotedVertices3) {
+        return FALSE;
+    }
+    Info.Vertices3SizeInBytes = Bytes * 2;
+    Buffer = GraphTuneBorrowVertices(&Graph, Bytes);
+    return (Buffer && Buffer != Graph.Vertices3 &&
+            ((ULONG_PTR)Buffer % SystemInfo.dwPageSize) == 0 &&
+            Graph.Flags.Vertices3Dirty && Graph.Flags.AttemptPromotedVertices3);
 }
 
 static
@@ -287,14 +486,16 @@ Solve(
 static
 BOOLEAN
 CheckIndexes(
-    _In_ PPERFECT_HASH_TABLE Table
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ PPERFECT_HASH_KEYS Keys
     )
 {
     ULONG Index;
     ULONG Actual;
+    PULONG Members = (PULONG)Keys->KeyArrayBaseAddress;
 
-    for (Index = 0; Index < ARRAYSIZE(Values); Index++) {
-        if (Table->Vtbl->Index(Table, Values[Index], &Actual) != S_OK ||
+    for (Index = 0; Index < Keys->NumberOfKeys.LowPart; Index++) {
+        if (Table->Vtbl->Index(Table, Members[Index], &Actual) != S_OK ||
             Actual != Index) {
             fprintf(stderr, "Lookup failed for key %u\n", (unsigned)Index);
             return FALSE;
@@ -329,10 +530,17 @@ CheckLegacySubset(
     // vertices. Count its shared line and page exactly once.
     //
 
+    for (Index = 2; Index < ARRAYSIZE(Probes); Index++) {
+        Probes[Index] = Values[Index * 2];
+    }
     Probes[0] = 0;
     Probes[1] = 1;
     if (Solve(Context, Keys, &Test, Test.Primary, TRUE, NULL, &Table) != S_OK ||
-        !CheckIndexes(Table)) {
+        !CheckIndexes(Table, Keys)) {
+        goto End;
+    }
+    if (Context->TuneFinalistCount < 2) {
+        fprintf(stderr, "Nonmember trace needs two distinct finalists\n");
         goto End;
     }
     for (Index = 0; Index < ARRAYSIZE(Probes); Index++) {
@@ -582,7 +790,7 @@ CheckCase(
         !(Context->TuneSpeedup >= 1.0) ||
         (Unique == 1 && Context->TuneSpeedup != 1.0) ||
         FIELD(Attempt) != Context->TuneWinningAttempt ||
-        !CheckIndexes(Table)) {
+        !CheckIndexes(Table, Keys)) {
         goto End;
     }
 #undef FIELD
@@ -633,7 +841,8 @@ CheckCase(
     Compile.Jit = TRUE;
     Compile.JitBackendRawDog = TRUE;
     Result = Online->Vtbl->CompileTable(Online, Table, &Compile);
-    if (Result != S_OK || !Table->Flags.JitEnabled || !CheckIndexes(Table)) {
+    if (Result != S_OK || !Table->Flags.JitEnabled ||
+        !CheckIndexes(Table, Keys)) {
         goto End;
     }
 #endif
@@ -675,6 +884,10 @@ main(
         1, 3, 1, TuneBestGraphOrderAuto, 0, 0, 0, 0, 0,
         BestCoverageTypeNullId, FALSE
     };
+    TUNING_CASE Large = {
+        1, 3, 16, TuneBestGraphOrderSorted, 0, 0, 0, 0, 0,
+        BestCoverageTypeLowestWindowedEndpointCacheLinesId, FALSE
+    };
 
     //
     // Both context entry points select the CSV schema before Table->Create.
@@ -687,6 +900,10 @@ main(
         return 1;
     }
 
+    if (!CheckBorrowedVertices()) {
+        fprintf(stderr, "Incorrect lookup buffer or reset flags\n");
+        return 1;
+    }
     if (!CheckSelection()) {
         fprintf(stderr, "Incorrect timing noise guard\n");
         return 1;
@@ -732,7 +949,7 @@ main(
                                           Values);
     if (FAILED(Result) ||
         FAILED(PerfectHashContextInitializeLowMemoryMonitor(Context, FALSE)) ||
-        !CheckProbeOrder(Context, Keys) ||
+        !CheckProbeOrder() ||
         !CheckCase(Context, Keys, Online, &Test)) {
         goto End;
     }
@@ -835,10 +1052,59 @@ main(
         }
     }
     Challenge = 0;
-    Passed = CheckLegacySubset(Context, Keys);
-    if (!Passed) {
-        fprintf(stderr, "Incorrect tuned subset coverage\n");
+
+    //
+    // Pass a descending trace with repeated members through the API.
+    //
+
+    for (Index = 0; Index < ARRAYSIZE(Probes); Index++) {
+        Probes[Index] = Values[ARRAYSIZE(Values) - 1 - Index / 2];
     }
+    Test.Subset = TRUE;
+    if (!CheckCase(Context, Keys, Online, &Test)) {
+        goto End;
+    }
+    if (!CheckLegacySubset(Context, Keys)) {
+        fprintf(stderr, "Incorrect tuned subset coverage\n");
+        goto End;
+    }
+
+    //
+    // Force both challenger paths over the sorted probe limit, then
+    // check random and mixed orders with real timing. The first three
+    // draws suffice to separate window and concentration winners.
+    //
+
+    RELEASE(Keys);
+    Result = Factory->Vtbl->CreateInstance(Factory,
+                                           NULL,
+                                           &IID_PERFECT_HASH_KEYS,
+                                           PPV(&Keys));
+    if (FAILED(Result)) {
+        goto End;
+    }
+    for (Index = 0; Index < LARGE_KEY_COUNT; Index++) {
+        ProbeKeys[Index] = Index + 1;
+    }
+    Result = PerfectHashKeysLoadFromArray(Keys, &Load, sizeof(ULONG),
+                                          LARGE_KEY_COUNT, ProbeKeys);
+    if (FAILED(Result)) {
+        goto End;
+    }
+    for (Challenge = 1; Challenge <= 2; Challenge++) {
+        if (!CheckCase(Context, Keys, Online, &Large)) {
+            goto End;
+        }
+    }
+    Challenge = 0;
+    Large.Attempts = 3;
+    Large.Order = TuneBestGraphOrderRandom;
+    if (!CheckCase(Context, Keys, Online, &Large)) {
+        goto End;
+    }
+    Large.Order = TuneBestGraphOrderAuto;
+    Large.Primary = BestCoverageTypeNullId;
+    Passed = CheckCase(Context, Keys, Online, &Large);
 
 End:
 
