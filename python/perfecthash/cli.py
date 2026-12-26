@@ -125,7 +125,10 @@ CoverageTarget = Annotated[
     str | None,
     typer.Option(
         "--best-coverage-target-value",
-        help="Stop at this integer or floating-point coverage target.",
+        help=(
+            "Stop at this numeric target. It overrides --best-coverage-attempts. "
+            "Use --max-attempts to bound the search."
+        ),
     ),
 ]
 DtlbEntries = Annotated[
@@ -153,7 +156,10 @@ UseKeyDeltaPreFilter = Annotated[
     bool,
     typer.Option(
         "--use-key-delta-pre-filter",
-        help="Screen windowed MultiplyShiftR/RX using sorted 32-bit key deltas.",
+        help=(
+            "Screen windowed Chm01 MultiplyShiftR/RX searches using sorted "
+            "32-bit key deltas. This can skip good candidates."
+        ),
     ),
 ]
 TuneBestGraph = Annotated[

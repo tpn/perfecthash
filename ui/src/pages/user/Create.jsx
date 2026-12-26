@@ -269,17 +269,7 @@ export default function UserCreate() {
 
           <h3>Search</h3>
           <div className="form-grid">
-            {!gpu && (
-              <label>
-                CPU tuning
-                <select value={form.tuning} onChange={changeTuning}>
-                  <option value="">Off</option>
-                  <option value="--TuneBestGraph">Tune best graph</option>
-                  <option value="--TuneBestGraphWithScore">Tune best graph with score</option>
-                </select>
-              </label>
-            )}
-            <label>
+            <label className="full">
               Search objective
               <select {...field("objective")}>
                 <option value="">{form.tuning ? "Default · windowed cache lines" : "First solution"}</option>
@@ -293,6 +283,16 @@ export default function UserCreate() {
                 )}
               </select>
             </label>
+            {!gpu && (
+              <label>
+                CPU tuning
+                <select value={form.tuning} onChange={changeTuning}>
+                  <option value="">Off</option>
+                  <option value="--TuneBestGraph">Tune best graph</option>
+                  <option value="--TuneBestGraphWithScore">Tune best graph with score</option>
+                </select>
+              </label>
+            )}
             {command.ranked ? (
               <label>
                 {form.tuning ? "Max attempts" : "Fixed attempts"}

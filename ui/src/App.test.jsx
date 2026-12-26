@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App.jsx";
 import { buildDirectoryKey, formatCommand } from "./command.js";
-import { createCommand, defaults } from "./pages/user/createCommand.js";
+import { coverageTypes, createCommand, defaults } from "./pages/user/createCommand.js";
 
 const renderApp = (initialEntry) => {
   const router = createMemoryRouter([{ path: "*", element: <App /> }], {
@@ -450,6 +451,70 @@ describe("Create command controls", () => {
     expect(createCommand({ ...probes, objective: "HighestGpuSectorScore" }).error).toMatch(/keys subset/);
     expect(createCommand({ ...probes, objective: "LowestWindowedEndpointPages" }).error).toBe("");
     expect(createCommand({ ...probes, objective: "HighestScore", tuning: "--TuneBestGraph" }).error).toBe("");
+  });
+
+  it("matches the native coverage types and preserves exact enum spelling", () => {
+    const table = readFileSync("../include/PerfectHash/PerfectHash.h", "utf8")
+      .split("#define LEGACY_BEST_COVERAGE_TYPE_TABLE(")[1].split("#define BEST_COVERAGE_TYPE_TABLE(")[0];
+    const rows = table.matchAll(/\b(?:FIRST_|LAST_)?ENTRY\((\w+),\s*(Highest|Lowest)\s*,/g);
+    const names = Array.from(rows, ([, metric, direction]) => direction + metric);
+    expect(names).toHaveLength(79);
+    expect(coverageTypes).toEqual(new Set(names));
+    const form = { ...defaults, keys: "sample.keys" };
+    const extra = "--usefastrange --fastrangeasymmetrypreset=Auto";
+    expect(createCommand({ ...form, extra }).args.slice(-2))
+      .toEqual(["--UseFastRange", "--FastRangeAsymmetryPreset=Auto"]);
+    expect(createCommand({ ...form, extra: "--FastRangeAsymmetryPreset=auto" }).error).toMatch(/preset/);
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph", tuneOrder: "sorted" }).error).toMatch(/order/);
+    expect(createCommand({ ...form, extra: "--BestCoverageType=highestscore" }).error).toMatch(/spelling/);
+    for (const flag of ["--KeysSubset", "--BestGraphShortlistCount", "--FastRangeBank1Ratio="]) {
+      expect(createCommand({ ...form, extra: flag }).error).toMatch(/Supply a value/);
+    }
+    expect(createCommand({ ...form, extra: "--TuneBestGraph=false" }).error).toMatch(/takes no value/);
+  });
+
+  it("requires host vertex pairs when tuning or ranking endpoints with older GraphImpls", () => {
+    const form = { ...defaults, keys: "sample.keys", objective: "LowestWindowedEndpointPages" };
+    for (const impl of [1, 2]) {
+      const extra = `--GraphImpl=${impl} --DoNotHashAllKeysFirst`;
+      expect(createCommand({ ...form, extra }).error).toMatch(/HashAllKeysFirst/);
+      expect(createCommand({ ...form, extra, objective: "", tuning: "--TuneBestGraph" }).error)
+        .toMatch(/HashAllKeysFirst/);
+      expect(createCommand({ ...form, extra, objective: "HighestScore" }).error).toBe("");
+      expect(createCommand({ ...form, extra: extra + " --HashAllKeysFirst" }).error).toBe("");
+    }
+  });
+
+  it("checks key delta screening against the effective search", () => {
+    const form = { ...defaults, keys: "sample.keys", hash: "MultiplyShiftRX", extra: "--UseKeyDeltaPreFilter" };
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph" }).error).toBe("");
+    for (const change of [{ objective: "" }, { width: "64" }, { hash: "XorShiftMultiplyRX" },
+                          { objective: "HighestScore" }, { algorithm: "Chm02" }]) {
+      expect(createCommand({ ...form, objective: "LowestWindowedEndpointPages", ...change }).error)
+        .toMatch(/Key delta/);
+    }
+  });
+
+  it("validates attempt ranges and the first-winner limit against solution targets", () => {
+    const form = { ...defaults, keys: "sample.keys", maxSolveAttempts: "" };
+    for (const extra of ["--MinAttempts=0", "--MaxAttempts=-1", "--MinAttempts=10 --MaxAttempts=5"]) {
+      expect(createCommand({ ...form, extra }).error).toMatch(/Attempts/);
+    }
+    expect(createCommand({ ...form, extra: "--MinAttempts=5 --MaxAttempts=5" }).error).toBe("");
+    expect(createCommand({ ...defaults, keys: "sample.keys", extra: "--TargetNumberOfSolutions=2" }).error)
+      .toMatch(/Max solve attempts/);
+  });
+
+  it("validates table dimensions after merging the selected and extra layout options", () => {
+    const form = { ...defaults, keys: "sample.keys" };
+    for (const extra of ["--FastRange", "--UseFastRange"]) {
+      expect(createCommand({ ...form, tableElements: "65152", extra }).error).toBe("");
+      expect(createCommand({ ...form, extra: extra + " --TableElements=96" }).error).toMatch(/64/);
+    }
+    const fast = { ...form, graph: "--UseFastRange", extra: "--TableElements=96" };
+    expect(createCommand(fast).error).toMatch(/64/);
+    expect(createCommand({ ...fast, extra: fast.extra + " --DoNotTryUseHash16Impl" }).error).toBe("");
+    expect(createCommand({ ...form, extra: "--TableElements=96" }).error).toMatch(/power of two/);
   });
 
   it("checks graph implementation and skew against the effective layout", () => {

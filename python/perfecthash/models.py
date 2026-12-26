@@ -209,6 +209,36 @@ class _CreateOptions(BaseModel):
             )
         if tuning and self.algorithm != "Chm01":
             raise ValueError("--tune-best-graph requires Chm01")
+        # GraphInitializeKeyDeltas uses the original input width, even when
+        # the solver can downsize keys. Text input may infer it at load time.
+        if self.use_key_delta_pre_filter and (
+            not ranking
+            or self.algorithm != "Chm01"
+            or self.key_size_bytes not in (None, 4)
+            or self.hash_function
+            not in (GoodHashFunction.MultiplyShiftR, GoodHashFunction.MultiplyShiftRX)
+            or (self.best_coverage_type or "LowestWindowedEndpointCacheLines")
+            not in ("LowestWindowedEndpointCacheLines", "LowestWindowedEndpointPages")
+        ):
+            raise ValueError(
+                "--use-key-delta-pre-filter requires Chm01 ranking on sorted "
+                "32-bit inputs with MultiplyShiftR or MultiplyShiftRX and "
+                "LowestWindowedEndpointCacheLines or LowestWindowedEndpointPages"
+            )
+        if (
+            self.best_coverage_attempts
+            and self.best_coverage_target_value is not None
+            and not (
+                self.fixed_attempts
+                or self.max_attempts
+                or self.max_solve_time_in_seconds
+            )
+        ):
+            raise ValueError(
+                "--best-coverage-target-value overrides --best-coverage-attempts. "
+                "Remove the improvement count or supply an independent attempt "
+                "or time limit."
+            )
         if self.tune_best_graph_with_score and (
             self.best_graph_shortlist_count == 5
             or self.best_coverage_type not in (None, "LowestWindowedEndpointCacheLines")

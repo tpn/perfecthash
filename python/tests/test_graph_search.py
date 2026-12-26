@@ -223,12 +223,51 @@ def test_subset_is_create_only() -> None:
     with pytest.raises(ValidationError):
         _bulk(keys_subset=[1])
     _cli("bulk-create", "--keys-subset 1,2", valid=False)
-    _cli("create", "--keys-subset 2,1", valid=False)
+    _cli("create", "--tune-best-graph --keys-subset 2,1", valid=False)
+    probes = (
+        "--find-best-graph --best-coverage-type LowestWindowedEndpointPages "
+        "--fixed-attempts 10 --key-size-bytes 8 --keys-subset 1,2"
+    )
+    assert "--KeysSubset=1,2" in _cli("create", probes)
+    _cli("create", f"{probes} --disable-implicit-key-downsizing", valid=False)
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_target_takes_precedence_over_improvements(command: str) -> None:
+    options = (
+        "--find-best-graph --best-coverage-type HighestRank "
+        "--best-coverage-target-value 2 --best-coverage-attempts 1"
+    )
+    _cli(command, options, valid=False)
+    for limit in (
+        "--max-attempts 10",
+        "--fixed-attempts 10",
+        "--max-solve-time-in-seconds 1",
+    ):
+        assert "--BestCoverageTargetValue=2.0" in _cli(command, f"{options} {limit}")
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_key_delta_filter_uses_original_input_keys(command: str) -> None:
+    delta = "--use-key-delta-pre-filter"
+    assert "--UseKeyDeltaPreFilter" in _cli(command, f"--tune-best-graph {delta}")
+    options = f"--find-best-graph --fixed-attempts 4 {delta}"
+    window = f"{options} --best-coverage-type LowestWindowedEndpointCacheLines"
+    assert "--UseKeyDeltaPreFilter" in _cli(command, f"{window} --key-size-bytes 4")
+    _cli(command, delta, valid=False)
+    _cli(command, f"{window} --algorithm Chm02", valid=False)
+    _cli(command, f"{window} --key-size-bytes 8", valid=False)
     _cli(
-        "create",
-        "--key-size-bytes 8 --disable-implicit-key-downsizing --keys-subset 1,2",
+        command,
+        f"{options} --best-coverage-type HighestEndpointReadConcentration",
         valid=False,
     )
+    with pytest.raises(ValidationError, match="--use-key-delta-pre-filter"):
+        _create(
+            hash_function="XorShiftMultiplyRX",
+            tune_best_graph=True,
+            use_key_delta_pre_filter=True,
+        )
 
 
 def test_hot_probes_must_affect_ranking_or_timing() -> None:
