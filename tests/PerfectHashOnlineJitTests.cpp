@@ -749,22 +749,27 @@ TEST(PerfectHashOnlineJitTests, SwitchBackendsAndReportCompiledWidth) {
     return PhOnlineJitCompileTableEx(context.get(), table.get(), backend, width,
                                      isa, flags, &effective_backend, &effective_width);
   };
+  auto check_scalar = [&]() {
+    EXPECT_EQ(PhOnlineJitIndex32(table.get(), keys[0], nullptr), E_INVALIDARG);
+    for (size_t i = 0; i < keys.size(); ++i) {
+      uint32_t index = 0;
+      ASSERT_GE(PhOnlineJitIndex32(table.get(), keys[i], &index), 0);
+      EXPECT_EQ(index, expected[i]);
+    }
+  };
   for (auto backend : {PhOnlineJitBackendRawDogJit, PhOnlineJitBackendLlvmJit,
                        PhOnlineJitBackendRawDogJit}) {
     ASSERT_GE(compile(backend, 1, PhOnlineJitMaxIsaAuto,
                       PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH), 0);
     ASSERT_EQ(effective_backend, backend);
     ASSERT_EQ(effective_width, 1u);
-    for (size_t i = 0; i < keys.size(); ++i) {
-      uint32_t index = 0;
-      ASSERT_GE(PhOnlineJitIndex32(table.get(), keys[i], &index), 0);
-      EXPECT_EQ(index, expected[i]);
-    }
+    check_scalar();
   }
 
   const auto strict = PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH;
   ASSERT_GE(compile(PhOnlineJitBackendLlvmJit, 8, PhOnlineJitMaxIsaAuto, strict), 0);
   auto check_x8 = [&]() {
+    check_scalar();
     std::array<uint32_t, 16> actual = {};
     for (size_t i = 0; i < keys.size(); i += 8) {
       ASSERT_GE(PhOnlineJitIndex32x8(table.get(), &keys[i], &actual[i]), 0);
@@ -829,6 +834,7 @@ TEST(PerfectHashOnlineJitTests, SwitchBackendsAndReportCompiledWidth) {
   second = std::async(std::launch::async, recompile_auto);
   EXPECT_TRUE(first.get());
   EXPECT_TRUE(second.get());
+  check_scalar();
 }
 #endif
 
@@ -878,6 +884,16 @@ TEST(PerfectHashOnlineJitTests, CreateTable64AndIndex64) {
                                          nullptr,
                                          nullptr);
     }
+
+#if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
+    ASSERT_GE(result, 0);
+#endif
+
+    // Downsizing does not change the width accepted by the public API.
+    uint32_t untouched = UINT32_MAX;
+    EXPECT_EQ(PhOnlineJitIndex32(table.get(), static_cast<uint32_t>(keys[0]),
+                                 &untouched), PH_E_NOT_IMPLEMENTED);
+    EXPECT_EQ(untouched, UINT32_MAX);
 
     std::unordered_set<uint32_t> seen;
     seen.reserve(keys.size());
