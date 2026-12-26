@@ -212,6 +212,75 @@ PerfectHashContextReplaceCommandLine(
     }
 }
 
+#ifdef PH_WINDOWS
+
+//
+// Permit more threads than the solver concurrency to account for file,
+// console and other workers. Excess threads use the shared atomic counter.
+//
+
+#define CALLBACK_COUNTER_ROWS 128
+
+static
+VOID
+PerfectHashContextRundownFunctionHook(
+    _Inout_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    ULONG Row;
+    SIZE_T Index;
+    PBYTE Counters;
+    PVOID Values;
+    HRESULT Result;
+
+    if (!Context->State.HasFunctionHooking) {
+        return;
+    }
+
+    //
+    // The CLI drains solver and file work before releasing its command
+    // line. Disable collection before folding the per-thread rows into
+    // the shared counts and taking the snapshot.
+    //
+
+    Context->ClearFunctionEntryCallback(NULL, NULL, NULL, NULL, NULL);
+    Context->State.HasFunctionHooking = FALSE;
+    if (Context->CallbackCounterBuffer) {
+        Context->ConfigureThreadCounters(NULL, 0, 0);
+        Values = Context->CallbackModuleTableValues;
+        for (Row = 0; Row < CALLBACK_COUNTER_ROWS; Row++) {
+            Counters = Context->CallbackCounterBuffer +
+                       (SIZE_T)Row * Context->CallbackCounterStride +
+                       FUNCTION_HOOK_COUNTER_HEADER_SIZE;
+            for (Index = 0; Index < Context->CallbackModuleNumberOfTableValues;
+                 Index++) {
+                if (Context->CallbackModuleTableValueSizeInBytes == 4) {
+                    ((PULONG)Values)[Index] += ((PULONG)Counters)[Index];
+                } else {
+                    ((PULONGLONG)Values)[Index] +=
+                        ((PULONGLONG)Counters)[Index];
+                }
+            }
+        }
+        VirtualFree(Context->CallbackCounterBuffer, 0, MEM_RELEASE);
+        Context->CallbackCounterBuffer = NULL;
+    }
+
+    Result = PerfectHashContextTryRundownCallbackTableValuesFile(Context);
+    if (FAILED(Result)) {
+        PH_ERROR(TryRundownCallbackTableValuesFile, Result);
+    }
+
+    if (!FreeLibrary(Context->CallbackModule)) {
+        SYS_ERROR(FreeLibrary_CallbackModule);
+    }
+    if (!FreeLibrary(Context->FunctionHookModule)) {
+        SYS_ERROR(FreeLibrary_FunctionHookModule);
+    }
+}
+
+#endif
+
 VOID
 PerfectHashContextClearCommandLine(
     _Inout_ PPERFECT_HASH_CONTEXT Context
@@ -228,6 +297,10 @@ PerfectHashContextClearCommandLine(
     PerfectHashContextReplaceCommandLine(Context, EmptyCommandLine);
     ReleaseSRWLockExclusive(&Context->Lock);
     ReleaseSRWLockExclusive(&Context->CommandLineLock);
+
+#ifdef PH_WINDOWS
+    PerfectHashContextRundownFunctionHook(Context);
+#endif
 }
 
 HRESULT
@@ -1390,20 +1463,7 @@ Return Value:
     }
 
 #ifdef PH_WINDOWS
-    Result = PerfectHashContextTryRundownCallbackTableValuesFile(Context);
-    if (FAILED(Result)) {
-        PH_ERROR(TryRundownCallbackTableValuesFile, Result);
-    }
-
-    if (Context->State.HasFunctionHooking != FALSE) {
-        Context->ClearFunctionEntryCallback(NULL, NULL, NULL, NULL, NULL);
-        if (!FreeLibrary(Context->CallbackModule)) {
-            SYS_ERROR(FreeLibrary_CallbackModule);
-        }
-        if (!FreeLibrary(Context->FunctionHookModule)) {
-            SYS_ERROR(FreeLibrary_FunctionHookModule);
-        }
-    }
+    PerfectHashContextRundownFunctionHook(Context);
 
     //
     // Close the low-memory resource notification handle.
@@ -2934,20 +2994,15 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
     HRESULT Result;
-    PCHAR Output;
     PWCHAR WideOutput;
-    PCHAR Buffer = NULL;
-    ULONG SizeInBytes;
-    STRING TimestampA = { 0, };
+    CHAR TimestampBuffer[RTL_TIMESTAMP_FORMAT_FILE_SUFFIX_LENGTH];
+    WCHAR SuffixBuffer[64] = { 0 };
+    STRING TimestampA = { 0 };
     UNICODE_STRING SuffixW;
     UNICODE_STRING TimestampW;
     LARGE_INTEGER EndOfFile;
     PCUNICODE_STRING BaseName;
-    ULONGLONG BufferSizeInBytes = 0;
-    ULONGLONG RemainingBytes;
-    ULONG NumberOfPagesForBuffer;
     PCUNICODE_STRING NewDirectory;
     PPERFECT_HASH_PATH Path = NULL;
     PPERFECT_HASH_FILE File = NULL;
@@ -2971,7 +3026,8 @@ Return Value:
         return S_FALSE;
     }
 
-    if ((Context->CallbackModuleNumberOfTableValues == 0)   ||
+    if (!Context->CallbackModuleTableValues ||
+        (Context->CallbackModuleNumberOfTableValues == 0)   ||
         (Context->CallbackModuleTableValueSizeInBytes == 0) ||
         (Context->CallbackDllPath == NULL) ||
         (!IsValidUnicodeStringWithMinimumLengthInChars(Context->CallbackDllPath,
@@ -2985,12 +3041,6 @@ Return Value:
     ASSERT(Context->BaseOutputDirectory != NULL);
     ASSERT(Context->BaseOutputDirectory->Path != NULL);
     ASSERT(Context->BaseOutputDirectory->Path->FullPath.Buffer != NULL);
-
-    //
-    // Initialize aliases.
-    //
-
-    Rtl = Context->Rtl;
 
     //
     // Create a path instance for the callback DLL path.
@@ -3034,25 +3084,12 @@ Return Value:
     NewDirectory = &Context->BaseOutputDirectory->Path->FullPath;
 
     //
-    // Create a temporary buffer to use for path construction.
+    // Keep the wide suffix aligned, including on ARM64. The ASCII
+    // timestamp is an odd number of bytes without its terminator.
     //
 
-    NumberOfPagesForBuffer = 1;
-    Result = Rtl->Vtbl->CreateBuffer(Rtl,
-                                     &Context->ProcessHandle,
-                                     NumberOfPagesForBuffer,
-                                     NULL,
-                                     &BufferSizeInBytes,
-                                     &Buffer);
-
-    if (FAILED(Result)) {
-        PH_ERROR(TryPrepareCallbackTableValuesFile_CreateBuffer, Result);
-        goto Error;
-    }
-
-    SizeInBytes = RTL_TIMESTAMP_FORMAT_FILE_SUFFIX_LENGTH;
-    Result = InitializeTimestampStringForFileSuffix(Buffer,
-                                                    SizeInBytes,
+    Result = InitializeTimestampStringForFileSuffix(TimestampBuffer,
+                                                    sizeof(TimestampBuffer),
                                                     &TimestampA,
                                                     &Context->SystemTime);
     if (FAILED(Result)) {
@@ -3064,24 +3101,18 @@ Return Value:
     // Convert the char timestamp to a wide timestamp.
     //
 
-    Output = Buffer;
-    RemainingBytes = BufferSizeInBytes - TimestampA.Length;
-
-    Output += TimestampA.Length;
-    SuffixW.Length = 0;
-    SuffixW.MaximumLength = 0;
-    SuffixW.Buffer = WideOutput = (PWSTR)Output;
-
+    if (TableValuesSuffix.Length + sizeof(WCHAR) * sizeof(TimestampBuffer) >
+        sizeof(SuffixBuffer)) {
+        Result = PH_E_STRING_BUFFER_TOO_SMALL;
+        goto Error;
+    }
+    SuffixW.Buffer = WideOutput = SuffixBuffer;
+    SuffixW.MaximumLength = sizeof(SuffixBuffer);
     WIDE_OUTPUT_UNICODE_STRING(WideOutput, &TableValuesSuffix);
-
-    ASSERT(*WideOutput == L'\0');
-
-    SuffixW.Length = (USHORT)(RtlPointerToOffset(SuffixW.Buffer, WideOutput));
-    RemainingBytes -= SuffixW.Length;
-
+    SuffixW.Length = TableValuesSuffix.Length;
     TimestampW.Buffer = WideOutput;
     TimestampW.Length = 0;
-    TimestampW.MaximumLength = (USHORT)min(0xffff, RemainingBytes);
+    TimestampW.MaximumLength = (USHORT)(SuffixW.MaximumLength - SuffixW.Length);
 
     Result = AppendStringToUnicodeStringFast(&TimestampA, &TimestampW);
     if (FAILED(Result)) {
@@ -3092,9 +3123,7 @@ Return Value:
         goto Error;
     }
 
-    RemainingBytes -= TimestampW.Length;
     SuffixW.Length += TimestampW.Length;
-    SuffixW.MaximumLength -= (USHORT)min(0xffff, RemainingBytes);
 
     //
     // Create the path name for the table values file.
@@ -3167,24 +3196,9 @@ Error:
 
 End:
 
-    //
-    // Release the path and file objects, destroy the temporary buffer if
-    // applicable, then return.
-    //
-
+    RELEASE(DllPath);
     RELEASE(Path);
     RELEASE(File);
-
-    if (Buffer != NULL) {
-        ASSERT(BufferSizeInBytes != 0);
-        Result = Rtl->Vtbl->DestroyBuffer(Rtl,
-                                          Context->ProcessHandle,
-                                          &Buffer,
-                                          BufferSizeInBytes);
-        if (FAILED(Result)) {
-            PH_ERROR(TryPrepareCallbackTableValuesFile_DestroyBuffer, Result);
-        }
-    }
 
     return Result;
 }
@@ -3244,7 +3258,6 @@ Return Value:
     //
 
     Rtl = Context->Rtl;
-
     SizeInBytes = Context->CallbackModuleTableValuesEndOfFile.QuadPart;
     CopyMemory(File->BaseAddress,
                Context->CallbackModuleTableValues,
@@ -3268,6 +3281,104 @@ Return Value:
     RELEASE(Context->CallbackModuleTableValuesFile);
 
     return Result;
+}
+
+static
+HRESULT
+ResolveCallbackModes(
+    _Inout_ PPERFECT_HASH_CONTEXT Context,
+    _In_ HMODULE Module,
+    _In_ PFUNCTION_ENTRY_CALLBACK Callback
+    )
+{
+    static const PCSZ Atomic[FunctionHookModeCount] = {
+        "InterlockedIncrement",
+        "InterlockedIncrementBsearch",
+        "InterlockedIncrementBsearchBranchless",
+        "InterlockedIncrementLinear"
+    };
+    static const PCSZ Local[FunctionHookModeCount] = {
+        "Increment",
+        "IncrementBsearch",
+        "IncrementBsearchBranchless",
+        "IncrementLinear"
+    };
+    PVOID Proc;
+    PBYTE Buffer;
+    ULONG Index;
+    ULONG Stride;
+    SIZE_T Width;
+    SIZE_T Count;
+    const PCSZ *Names = Atomic;
+    PFUNCTION_HOOK_CONFIGURE_THREAD_COUNTERS Configure;
+
+    //
+    // Compare export addresses so the short and table-qualified spellings
+    // of each Increment routine both select per-thread counters.
+    //
+
+    for (Index = 0; Index < FunctionHookModeCount; Index++) {
+        Proc = (PVOID)GetProcAddress(Module, Local[Index]);
+        if ((PFUNCTION_ENTRY_CALLBACK)Proc == Callback) {
+            Names = Local;
+            break;
+        }
+    }
+
+    Context->CallbackMode = FunctionHookModeCount;
+    for (Index = 0; Index < FunctionHookModeCount; Index++) {
+        Proc = (PVOID)GetProcAddress(Module, Names[Index]);
+        Context->CallbackModes[Index] = (PFUNCTION_ENTRY_CALLBACK)Proc;
+        if (Context->CallbackModes[Index] == Callback) {
+            Context->CallbackMode = Index;
+        }
+    }
+
+    if (Names != Local) {
+        return S_OK;
+    }
+
+    //
+    // The generated DLL can use a private cache-line-aligned row per
+    // thread. Custom DLLs are free to manage their own counter storage.
+    //
+
+    Proc = (PVOID)GetProcAddress(Module, "ConfigureThreadCounters");
+    if (!Proc) {
+        return S_OK;
+    }
+    Configure = (PFUNCTION_HOOK_CONFIGURE_THREAD_COUNTERS)Proc;
+    Width = Context->CallbackModuleTableValueSizeInBytes;
+    Count = Context->CallbackModuleNumberOfTableValues;
+    if (!Context->CallbackModuleTableValues || !Count ||
+        (Width != sizeof(ULONG) && Width != sizeof(ULONGLONG))) {
+        return E_INVALIDARG;
+    }
+
+    if (Count > (UINT32_MAX - FUNCTION_HOOK_COUNTER_HEADER_SIZE -
+                 (CACHE_LINE_SIZE - 1)) / Width) {
+        return E_OUTOFMEMORY;
+    }
+    Stride = (ULONG)ALIGN_UP(FUNCTION_HOOK_COUNTER_HEADER_SIZE + Count * Width,
+                             CACHE_LINE_SIZE);
+
+    Buffer = VirtualAlloc(NULL,
+                          (SIZE_T)Stride * CALLBACK_COUNTER_ROWS,
+                          MEM_RESERVE | MEM_COMMIT,
+                          PAGE_READWRITE);
+    if (!Buffer) {
+        return E_OUTOFMEMORY;
+    }
+
+    if (!Configure(Buffer, Stride, CALLBACK_COUNTER_ROWS)) {
+        VirtualFree(Buffer, 0, MEM_RELEASE);
+        return E_INVALIDARG;
+    }
+
+    Context->ConfigureThreadCounters = Configure;
+    Context->CallbackCounterBuffer = Buffer;
+    Context->CallbackCounterStride = Stride;
+    return S_OK;
 }
 
 PERFECT_HASH_CONTEXT_INITIALIZE_FUNCTION_HOOK_CALLBACK_DLL
@@ -3308,7 +3419,6 @@ Return Value:
 
 --*/
 {
-    PRTL Rtl;
     PVOID Proc;
     ULONG Index;
     ULONG Count;
@@ -3317,13 +3427,12 @@ Return Value:
     PUNICODE_STRING Path = NULL;
     HMODULE CallbackModule = NULL;
     HMODULE FunctionHookModule = NULL;
-    PPERFECT_HASH_PATH CallbackDllPath = NULL;
     PPERFECT_HASH_TABLE_CREATE_PARAMETER Param;
-    PFUNCTION_ENTRY_CALLBACK FunctionEntryCallback;
-    PSET_FUNCTION_ENTRY_CALLBACK SetFunctionEntryCallback;
-    PGET_FUNCTION_ENTRY_CALLBACK GetFunctionEntryCallback;
-    PCLEAR_FUNCTION_ENTRY_CALLBACK ClearFunctionEntryCallback;
-    PIS_FUNCTION_ENTRY_CALLBACK_ENABLED IsFunctionEntryCallbackEnabled;
+    PFUNCTION_ENTRY_CALLBACK Callback;
+    PSET_FUNCTION_ENTRY_CALLBACK SetCallback;
+    PGET_FUNCTION_ENTRY_CALLBACK GetCallback;
+    PCLEAR_FUNCTION_ENTRY_CALLBACK ClearCallback;
+    PIS_FUNCTION_ENTRY_CALLBACK_ENABLED IsCallbackEnabled;
 
     UNREFERENCED_PARAMETER(TableCreateFlags);
 
@@ -3331,7 +3440,7 @@ Return Value:
     // Initialize aliases.
     //
 
-    Rtl = Context->Rtl;
+    Context->CallbackModuleIgnoreRip = 0;
     Count = TableCreateParameters->NumberOfElements;
     Param = TableCreateParameters->Params;
 
@@ -3397,7 +3506,6 @@ Return Value:
         Result = PH_E_FAILED_TO_LOAD_FUNCTION_HOOK_CALLBACK_DLL;
         goto Error;
     }
-    Context->CallbackDllPath = Path;
 
     //
     // Attempt to resolve the callback function.
@@ -3409,27 +3517,24 @@ Return Value:
         Result = PH_E_FAILED_TO_GET_ADDRESS_OF_FUNCTION_HOOK_CALLBACK;
         goto Error;
     }
-    FunctionEntryCallback = (PFUNCTION_ENTRY_CALLBACK)Proc;
+    Callback = (PFUNCTION_ENTRY_CALLBACK)Proc;
 
     //
     // Attempt to get the table values from the callback DLL.  If we can't,
     // that's fine, it's not considered a fatal error.
     //
 
-    Proc = (PVOID)GetProcAddress(CallbackModule, "TableValues");
-    if (Proc) {
-        Context->CallbackModuleTableValues = (PVOID)Proc;
-    }
+    Context->CallbackModuleTableValues = (PVOID)GetProcAddress(CallbackModule,
+                                                               "TableValues");
+
+    //
+    // Both generated data exports are ULONG even in a 64-bit DLL.
+    //
 
     Proc = (PVOID)GetProcAddress(CallbackModule, "NumberOfTableValues");
-    if (Proc) {
-        Context->CallbackModuleNumberOfTableValues = *((SIZE_T *)Proc);
-    }
-
+    Context->CallbackModuleNumberOfTableValues = Proc ? *(PULONG)Proc : 0;
     Proc = (PVOID)GetProcAddress(CallbackModule, "TableValueSizeInBytes");
-    if (Proc) {
-        Context->CallbackModuleTableValueSizeInBytes = *((SIZE_T *)Proc);
-    }
+    Context->CallbackModuleTableValueSizeInBytes = Proc ? *(PULONG)Proc : 0;
 
     //
     // Successfully resolved the callback function.  Obtain a reference to the
@@ -3450,7 +3555,7 @@ Return Value:
         Result = PH_E_FAILED_TO_GET_ADDRESS_OF_SET_FUNCTION_ENTRY_CALLBACK;
         goto Error;
     }
-    SetFunctionEntryCallback = (PSET_FUNCTION_ENTRY_CALLBACK)Proc;
+    SetCallback = (PSET_FUNCTION_ENTRY_CALLBACK)Proc;
 
     Proc = (PVOID)GetProcAddress(FunctionHookModule,
                                  "GetFunctionEntryCallback");
@@ -3459,7 +3564,7 @@ Return Value:
         Result = PH_E_FAILED_TO_GET_ADDRESS_OF_GET_FUNCTION_ENTRY_CALLBACK;
         goto Error;
     }
-    GetFunctionEntryCallback = (PGET_FUNCTION_ENTRY_CALLBACK)Proc;
+    GetCallback = (PGET_FUNCTION_ENTRY_CALLBACK)Proc;
 
     Proc = (PVOID)GetProcAddress(FunctionHookModule,
                                  "ClearFunctionEntryCallback");
@@ -3468,7 +3573,7 @@ Return Value:
         Result = PH_E_FAILED_TO_GET_ADDRESS_OF_CLEAR_FUNCTION_ENTRY_CALLBACK;
         goto Error;
     }
-    ClearFunctionEntryCallback = (PCLEAR_FUNCTION_ENTRY_CALLBACK)Proc;
+    ClearCallback = (PCLEAR_FUNCTION_ENTRY_CALLBACK)Proc;
 
     Proc = (PVOID)GetProcAddress(FunctionHookModule,
                                  "IsFunctionEntryCallbackEnabled");
@@ -3478,7 +3583,12 @@ Return Value:
             PH_E_FAILED_TO_GET_ADDRESS_OF_IS_FUNCTION_ENTRY_CALLBACK_ENABLED;
         goto Error;
     }
-    IsFunctionEntryCallbackEnabled = (PIS_FUNCTION_ENTRY_CALLBACK_ENABLED)Proc;
+    IsCallbackEnabled = (PIS_FUNCTION_ENTRY_CALLBACK_ENABLED)Proc;
+
+    Result = ResolveCallbackModes(Context, CallbackModule, Callback);
+    if (FAILED(Result)) {
+        goto Error;
+    }
 
     //
     // Everything has been loaded successfully.  Save all of the module and
@@ -3486,31 +3596,33 @@ Return Value:
     // step, set the function entry callback.
     //
 
+    Context->CallbackDllPath = Path;
     Context->CallbackModule = CallbackModule;
     Context->FunctionHookModule = FunctionHookModule;
-    Context->FunctionEntryCallback = FunctionEntryCallback;
-    Context->SetFunctionEntryCallback = SetFunctionEntryCallback;
-    Context->ClearFunctionEntryCallback = ClearFunctionEntryCallback;
-    Context->IsFunctionEntryCallbackEnabled = IsFunctionEntryCallbackEnabled;
+    Context->FunctionEntryCallback = Callback;
+    Context->SetFunctionEntryCallback = SetCallback;
+    Context->GetFunctionEntryCallback = GetCallback;
+    Context->ClearFunctionEntryCallback = ClearCallback;
+    Context->IsFunctionEntryCallbackEnabled = IsCallbackEnabled;
 
     Context->State.HasFunctionHooking = TRUE;
 
-    SetFunctionEntryCallback(FunctionEntryCallback,
-                             CallbackModule,
-                             PerfectHashModuleInfo.lpBaseOfDll,
-                             PerfectHashModuleInfo.SizeOfImage,
-                             Context->CallbackModuleIgnoreRip);
+    SetCallback(Callback,
+                CallbackModule,
+                PerfectHashModuleInfo.lpBaseOfDll,
+                PerfectHashModuleInfo.SizeOfImage,
+                Context->CallbackModuleIgnoreRip);
 
     //
     // Save the runtime values such that the hooking can be toggled on and off
     // at runtime via console input.
     //
 
-    GetFunctionEntryCallback(&Context->CallbackFunction,
-                             &Context->CallbackContext,
-                             &Context->CallbackModuleBaseAddress,
-                             &Context->CallbackModuleSizeInBytes,
-                             &Context->CallbackModuleIgnoreRip);
+    GetCallback(&Context->CallbackFunction,
+                &Context->CallbackContext,
+                &Context->CallbackModuleBaseAddress,
+                &Context->CallbackModuleSizeInBytes,
+                &Context->CallbackModuleIgnoreRip);
 
     //
     // We're done!  Indicate success and finish up.
@@ -3544,8 +3656,6 @@ Error:
     //
 
 End:
-
-    RELEASE(CallbackDllPath);
 
     return Result;
 }

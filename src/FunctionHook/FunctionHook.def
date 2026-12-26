@@ -1,6 +1,10 @@
 LIBRARY FunctionHook
 EXPORTS
     _penter=_penter_slow
+    _penter_fast
+    _penter_gpr
+    _pexit=_pexit_slow
+    _pexit_fast
     HookedModuleIgnoreRip
     HookedModuleBaseAddress
     HookedModuleSizeInBytes
@@ -10,3 +14,8 @@ EXPORTS
     GetFunctionEntryCallback
     ClearFunctionEntryCallback
     IsFunctionEntryCallbackEnabled
+    SetFunctionExitCallback
+    GetFunctionExitCallback
+    ClearFunctionExitCallback
+    IsFunctionExitCallbackEnabled
+    SetFunctionHookSaveXmm

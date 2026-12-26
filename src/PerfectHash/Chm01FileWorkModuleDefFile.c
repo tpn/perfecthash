@@ -90,10 +90,25 @@ PrepareModuleDefFileChm01(
     OUTPUT_RAW(#Export);                    \
     OUTPUT_RAW("\n");
 
+#define WRITE_KEY_COUNTER_EXPORTS(Write)             \
+    Write(ConfigureThreadCounters);                  \
+    Write(InterlockedIncrementBsearch);              \
+    Write(InterlockedIncrementBsearchBranchless);    \
+    Write(InterlockedIncrementLinear);               \
+    Write(Increment);                                \
+    Write(IncrementBsearch);                         \
+    Write(IncrementBsearchBranchless);               \
+    Write(IncrementLinear)
+
     WRITE_CPH_EXPORT(Index);
     WRITE_CPH_EXPORT(IndexIaca);
     if (IncludeKeys) {
         WRITE_CPH_EXPORT(IndexBsearch);
+        WRITE_CPH_EXPORT(IndexBsearchBranchless);
+        WRITE_CPH_EXPORT(IndexLinear);
+        if (!IsIndexOnly(Table)) {
+            WRITE_KEY_COUNTER_EXPORTS(WRITE_CPH_EXPORT);
+        }
     }
     if (!IsIndexOnly(Table)) {
         WRITE_CPH_EXPORT(Insert);
@@ -150,6 +165,11 @@ PrepareModuleDefFileChm01(
     WRITE_CPH_EXPORT_ALIAS(IndexIaca);
     if (IncludeKeys) {
         WRITE_CPH_EXPORT_ALIAS(IndexBsearch);
+        WRITE_CPH_EXPORT_ALIAS(IndexBsearchBranchless);
+        WRITE_CPH_EXPORT_ALIAS(IndexLinear);
+        if (!IsIndexOnly(Table)) {
+            WRITE_KEY_COUNTER_EXPORTS(WRITE_CPH_EXPORT_ALIAS);
+        }
     }
     if (!IsIndexOnly(Table)) {
         WRITE_CPH_EXPORT_ALIAS(Insert);

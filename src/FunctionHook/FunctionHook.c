@@ -1,6 +1,6 @@
 /*++
 
-Copyright (c) 2022-2023 Trent Nelson <trent@trent.me>
+Copyright (c) 2022-2026 Trent Nelson <trent@trent.me>
 
 Module Name:
 
@@ -8,49 +8,74 @@ Module Name:
 
 Abstract:
 
-    This module implements function hooking glue.
+    Independent callback settings for MSVC entry and exit instrumentation.
 
 --*/
 
 #include "stdafx.h"
 
-//
-// Globals
-//
+volatile ULONG HookedSaveXmmRegisters;
 
-volatile PFUNCTION_ENTRY_CALLBACK FunctionEntryCallback = NULL;
-volatile PVOID FunctionEntryCallbackContext = NULL;
-volatile PVOID HookedModuleBaseAddress = NULL;
-volatile ULONG HookedModuleSizeInBytes = 0;
-volatile ULONG HookedModuleIgnoreRip = 0;
-
-//
-// Functions
-//
-
+_Use_decl_annotations_
 VOID
-SetFunctionEntryCallback (
-    _In_ PFUNCTION_ENTRY_CALLBACK Callback,
-    _In_ PVOID Context,
-    _In_ PVOID ModuleBaseAddress,
-    _In_ ULONG ModuleSizeInBytes,
-    _In_ ULONG IgnoreRip
+NTAPI
+SetFunctionHookSaveXmm(
+    BOOLEAN SaveXmm
     )
 {
+    HookedSaveXmmRegisters = (SaveXmm != FALSE);
+}
+
+//
+// Keep the original exported entry data symbols.  Publish an even generation
+// after all fields are written so live toggles cannot mix different callbacks,
+// contexts and filters in the same dispatch.  Setters are serialized by the
+// owner.  Neither trampoline needs a locked instruction.
+//
+
+volatile LONG EntryGeneration;
+volatile PFUNCTION_ENTRY_CALLBACK FunctionEntryCallback;
+volatile PVOID FunctionEntryCallbackContext;
+volatile PVOID HookedModuleBaseAddress;
+volatile ULONG HookedModuleSizeInBytes;
+volatile ULONG HookedModuleIgnoreRip;
+
+volatile LONG ExitGeneration;
+volatile PFUNCTION_EXIT_CALLBACK FunctionExitCallback;
+volatile PVOID FunctionExitCallbackContext;
+volatile PVOID ExitModuleBaseAddress;
+volatile ULONG ExitModuleSizeInBytes;
+volatile ULONG ExitModuleIgnoreRip;
+
+_Use_decl_annotations_
+VOID
+NTAPI
+SetFunctionEntryCallback(
+    PFUNCTION_ENTRY_CALLBACK Callback,
+    PVOID Context,
+    PVOID ModuleBaseAddress,
+    ULONG ModuleSizeInBytes,
+    ULONG IgnoreRip
+    )
+{
+    InterlockedIncrement(&EntryGeneration);
     FunctionEntryCallbackContext = Context;
     HookedModuleSizeInBytes = ModuleSizeInBytes;
     HookedModuleBaseAddress = ModuleBaseAddress;
     HookedModuleIgnoreRip = IgnoreRip;
     FunctionEntryCallback = Callback;
+    InterlockedIncrement(&EntryGeneration);
 }
 
+_Use_decl_annotations_
 VOID
-GetFunctionEntryCallback (
-    _Out_ PFUNCTION_ENTRY_CALLBACK *Callback,
-    _Out_ PVOID *Context,
-    _Out_ PVOID *ModuleBaseAddress,
-    _Out_ ULONG *ModuleSizeInBytes,
-    _Out_ ULONG *IgnoreRip
+NTAPI
+GetFunctionEntryCallback(
+    PFUNCTION_ENTRY_CALLBACK *Callback,
+    PVOID *Context,
+    PVOID *ModuleBaseAddress,
+    PULONG ModuleSizeInBytes,
+    PULONG IgnoreRip
     )
 {
     *Context = FunctionEntryCallbackContext;
@@ -61,7 +86,8 @@ GetFunctionEntryCallback (
 }
 
 BOOLEAN
-IsFunctionEntryCallbackEnabled (
+NTAPI
+IsFunctionEntryCallbackEnabled(
     VOID
     )
 {
@@ -72,13 +98,15 @@ IsFunctionEntryCallbackEnabled (
     );
 }
 
+_Use_decl_annotations_
 VOID
-ClearFunctionEntryCallback (
-    _Out_opt_ PFUNCTION_ENTRY_CALLBACK *Callback,
-    _Out_opt_ PVOID *Context,
-    _Out_opt_ PVOID *ModuleBaseAddress,
-    _Out_opt_ ULONG *ModuleSizeInBytes,
-    _Out_opt_ ULONG *IgnoreRip
+NTAPI
+ClearFunctionEntryCallback(
+    PFUNCTION_ENTRY_CALLBACK *Callback,
+    PVOID *Context,
+    PVOID *ModuleBaseAddress,
+    PULONG ModuleSizeInBytes,
+    PULONG IgnoreRip
     )
 {
     if (ARGUMENT_PRESENT(Context)) {
@@ -101,11 +129,90 @@ ClearFunctionEntryCallback (
         *Callback = FunctionEntryCallback;
     }
 
-    FunctionEntryCallback = NULL;
-    HookedModuleBaseAddress = NULL;
-    HookedModuleSizeInBytes = 0;
-    HookedModuleIgnoreRip = 0;
-    FunctionEntryCallbackContext = NULL;
+    SetFunctionEntryCallback(NULL, NULL, NULL, 0, 0);
 }
 
-// vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :
+_Use_decl_annotations_
+VOID
+NTAPI
+SetFunctionExitCallback(
+    PFUNCTION_EXIT_CALLBACK Callback,
+    PVOID Context,
+    PVOID ModuleBaseAddress,
+    ULONG ModuleSizeInBytes,
+    ULONG IgnoreRip
+    )
+{
+    InterlockedIncrement(&ExitGeneration);
+    FunctionExitCallbackContext = Context;
+    ExitModuleSizeInBytes = ModuleSizeInBytes;
+    ExitModuleBaseAddress = ModuleBaseAddress;
+    ExitModuleIgnoreRip = IgnoreRip;
+    FunctionExitCallback = Callback;
+    InterlockedIncrement(&ExitGeneration);
+}
+
+_Use_decl_annotations_
+VOID
+NTAPI
+GetFunctionExitCallback(
+    PFUNCTION_EXIT_CALLBACK *Callback,
+    PVOID *Context,
+    PVOID *ModuleBaseAddress,
+    PULONG ModuleSizeInBytes,
+    PULONG IgnoreRip
+    )
+{
+    *Context = FunctionExitCallbackContext;
+    *ModuleSizeInBytes = ExitModuleSizeInBytes;
+    *ModuleBaseAddress = ExitModuleBaseAddress;
+    *IgnoreRip = ExitModuleIgnoreRip;
+    *Callback = FunctionExitCallback;
+}
+
+BOOLEAN
+NTAPI
+IsFunctionExitCallbackEnabled(
+    VOID
+    )
+{
+    return (
+        FunctionExitCallback != NULL &&
+        ExitModuleBaseAddress != NULL &&
+        ExitModuleSizeInBytes > 0
+    );
+}
+
+_Use_decl_annotations_
+VOID
+NTAPI
+ClearFunctionExitCallback(
+    PFUNCTION_EXIT_CALLBACK *Callback,
+    PVOID *Context,
+    PVOID *ModuleBaseAddress,
+    PULONG ModuleSizeInBytes,
+    PULONG IgnoreRip
+    )
+{
+    if (ARGUMENT_PRESENT(Context)) {
+        *Context = FunctionExitCallbackContext;
+    }
+
+    if (ARGUMENT_PRESENT(ModuleSizeInBytes)) {
+        *ModuleSizeInBytes = ExitModuleSizeInBytes;
+    }
+
+    if (ARGUMENT_PRESENT(ModuleBaseAddress)) {
+        *ModuleBaseAddress = ExitModuleBaseAddress;
+    }
+
+    if (ARGUMENT_PRESENT(IgnoreRip)) {
+        *IgnoreRip = ExitModuleIgnoreRip;
+    }
+
+    if (ARGUMENT_PRESENT(Callback)) {
+        *Callback = FunctionExitCallback;
+    }
+
+    SetFunctionExitCallback(NULL, NULL, NULL, 0, 0);
+}

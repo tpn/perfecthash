@@ -16,7 +16,7 @@ Abstract:
 
 #include "targetver.h"
 
-#include <PerfectHash/PerfectHash.h>
+#include <PerfectHash/FunctionHook.h>
 #include <PerfectHash/PerfectHashErrors.h>
 
 

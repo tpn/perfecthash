@@ -1438,6 +1438,46 @@ SolverFinished:
 
 }
 
+static
+VOID
+PrintCallbackModeChm01(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    static const STRING Names[FunctionHookModeCount] = {
+        RTL_CONSTANT_STRING("PerfectHash"),
+        RTL_CONSTANT_STRING("Bsearch"),
+        RTL_CONSTANT_STRING("BsearchBranchless"),
+        RTL_CONSTANT_STRING("LinearScan")
+    };
+    PCHAR Output;
+    DWORD BytesWritten;
+
+    if (!Context->State.HasFunctionHooking ||
+        !Context->ConsoleBuffer || !IsValidHandle(Context->OutputHandle)) {
+        return;
+    }
+
+    Output = Context->ConsoleBuffer;
+    OUTPUT_RAW("[m] Cycle callback mode (");
+    if (!Context->IsFunctionEntryCallbackEnabled()) {
+        OUTPUT_RAW("off");
+    } else if (Context->CallbackMode < FunctionHookModeCount) {
+        OUTPUT_STRING(&Names[Context->CallbackMode]);
+    } else {
+        OUTPUT_RAW("custom");
+    }
+    OUTPUT_RAW(")\n");
+
+    if (!WriteFile(Context->OutputHandle,
+                   Context->ConsoleBuffer,
+                   (DWORD)(Output - Context->ConsoleBuffer),
+                   &BytesWritten,
+                   NULL)) {
+        SYS_ERROR(WriteFile);
+    }
+}
+
 _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
@@ -1977,8 +2017,13 @@ Return Value:
         CurrentDurationInSeconds = DurationInSeconds;
     }
 
+    //
+    // A refresh may arrive in the same clock tick as a mode change.
+    //
+
     CurrentAttemptsPerSecond = (
-        ((DOUBLE)CurrentAttempts) / CurrentDurationInSeconds
+        CurrentDurationInSeconds > 0.0 ?
+        (DOUBLE)CurrentAttempts / CurrentDurationInSeconds : 0.0
     );
 
     //
@@ -2169,6 +2214,7 @@ Return Value:
     }
 
     PerfectHashPrintMessage(PH_MSG_PERFECT_HASH_CONSOLE_KEYS_HELP);
+    PrintCallbackModeChm01(Context);
 
     //
     // Intentional follow-on to End.
@@ -2209,6 +2255,7 @@ Return Value:
     BOOL IsVerbose;
     BOOL IsMoreHelp;
     BOOL IsToggleCallback;
+    BOOL IsCycleCallbackMode;
     BOOL HasConsoleInput;
     BOOL DoFlushOnExit;
     BOOL IsInputEvent;
@@ -2228,9 +2275,6 @@ Return Value:
     HANDLE Events[8] = { 0, };
     KEY_EVENT_RECORD *KeyEvent;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
-    PSET_FUNCTION_ENTRY_CALLBACK SetFunctionEntryCallback;
-    PCLEAR_FUNCTION_ENTRY_CALLBACK ClearFunctionEntryCallback;
-    PIS_FUNCTION_ENTRY_CALLBACK_ENABLED IsFunctionEntryCallbackEnabled;
 
     //
     // Initialize aliases.
@@ -2238,9 +2282,6 @@ Return Value:
 
     InputHandle = Context->InputHandle;
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
-    SetFunctionEntryCallback = Context->SetFunctionEntryCallback;
-    ClearFunctionEntryCallback = Context->ClearFunctionEntryCallback;
-    IsFunctionEntryCallbackEnabled = Context->IsFunctionEntryCallbackEnabled;
     HasConsoleInput = FALSE;
     ConsoleMode = 0;
 
@@ -2340,6 +2381,7 @@ Return Value:
             IsVerbose = FALSE;
             IsMoreHelp = FALSE;
             IsToggleCallback = FALSE;
+            IsCycleCallbackMode = FALSE;
 
             //
             // As all the context's events are created as manual reset, we need
@@ -2446,6 +2488,12 @@ Return Value:
                 (KeyEvent->uChar.AsciiChar == 'C') ||
                 (KeyEvent->wVirtualKeyCode == 0x0043)
             );
+
+            IsCycleCallbackMode = (
+                (KeyEvent->uChar.AsciiChar == 'm') ||
+                (KeyEvent->uChar.AsciiChar == 'M') ||
+                (KeyEvent->wVirtualKeyCode == 0x004D)
+            );
         }
 
         if (IsFinish) {
@@ -2488,24 +2536,48 @@ Return Value:
                 );
             }
 
-        } else if (IsToggleCallback) {
+        } else if (IsToggleCallback || IsCycleCallbackMode) {
 
             if (!Context->State.HasFunctionHooking) {
                 continue;
             }
 
-            if (IsFunctionEntryCallbackEnabled()) {
-                ClearFunctionEntryCallback(&Context->CallbackFunction,
-                                           &Context->CallbackContext,
-                                           &Context->CallbackModuleBaseAddress,
-                                           &Context->CallbackModuleSizeInBytes,
-                                           &Context->CallbackModuleIgnoreRip);
+            if (IsCycleCallbackMode) {
+                ULONG Index;
+                ULONG Mode;
+
+                //
+                // Older callback DLLs may export only some of the modes.
+                // A custom callback starts at the first available mode.
+                //
+
+                Mode = Context->CallbackMode;
+                for (Index = 0; Index < FunctionHookModeCount; Index++) {
+                    Mode = (Mode >= FunctionHookModeCount - 1 ? 0 : Mode + 1);
+                    if (Context->CallbackModes[Mode]) {
+                        break;
+                    }
+                }
+
+                if (Index == FunctionHookModeCount) {
+                    continue;
+                }
+
+                Context->CallbackMode = Mode;
+                Context->CallbackFunction = Context->CallbackModes[Mode];
+            }
+
+            if (IsToggleCallback && Context->IsFunctionEntryCallbackEnabled()) {
+                Context->ClearFunctionEntryCallback(NULL, NULL, NULL, NULL,
+                                                    NULL);
             } else {
-                SetFunctionEntryCallback(Context->CallbackFunction,
-                                         Context->CallbackContext,
-                                         Context->CallbackModuleBaseAddress,
-                                         Context->CallbackModuleSizeInBytes,
-                                         Context->CallbackModuleIgnoreRip);
+                Context->SetFunctionEntryCallback(
+                    Context->CallbackFunction,
+                    Context->CallbackContext,
+                    Context->CallbackModuleBaseAddress,
+                    Context->CallbackModuleSizeInBytes,
+                    Context->CallbackModuleIgnoreRip
+                );
             }
 
             //
@@ -2520,12 +2592,14 @@ Return Value:
 
             Context->BaselineAttempts = Context->Attempts;
             Context->BaselineFileTime.AsULongLong = FileTime.AsULongLong;
+            PrintCallbackModeChm01(Context);
 
             continue;
 
         } else if (IsMoreHelp) {
 
             PerfectHashPrintMessage(PH_MSG_PERFECT_HASH_CONSOLE_KEYS_MORE_HELP);
+            PrintCallbackModeChm01(Context);
             continue;
 
         } else {
