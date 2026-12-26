@@ -4,8 +4,10 @@
 
 import json
 import shutil
+import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from python.summarize import summarize
@@ -38,6 +40,41 @@ def main(exe, image, directory):
         if result.returncode != 1:
             raise RuntimeError("expected graceful failure on malformed trace")
     (directory / "summary.json").write_text(json.dumps(summary))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        graph = Path(tmp) / "graphs.txt"
+        graph.write_text("saved graph")
+        result = subprocess.run(
+            [
+                exe,
+                "--live",
+                "--keys=" + str(directory / "image.keys"),
+                "--solves=" + tmp,
+                "--capture=" + str(graph),
+            ],
+            capture_output=True,
+        )
+        if result.returncode != 1 or graph.read_text() != "saved graph":
+            raise RuntimeError("capture can overwrite graph input")
+
+        # A short synthetic phase must reach ranks beyond the 16-bit boundary.
+        n = 131071
+        keys = Path(tmp) / "large.keys"
+        keys.write_bytes(struct.pack(f"<{n}I", *range(n)))
+        sample = Path(tmp) / "large.bin"
+        subprocess.run(
+            [
+                exe,
+                "--keys=" + str(keys),
+                "--zipf=1024",
+                "--method=hash-open-addr",
+                "--capture=" + str(sample),
+            ],
+            check=True,
+        )
+        records = struct.iter_unpack("<IH", sample.read_bytes())
+        if not any(rva >= 65535 and window == 0 for rva, window in records):
+            raise RuntimeError("synthetic rank is limited to 16 bits")
 
 
 if __name__ == "__main__":

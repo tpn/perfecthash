@@ -69,7 +69,8 @@ bench/trace-bench --keys=keys/HologramWorld-31016.keys --zipf=65536
   closes the database. The driver warms SQLite once before capturing.
   `mixed` interleaves the two workloads by phase.
 * Live mode captures a training pass, then reruns the workload under each
-  hook. Replay preserves event order and excludes application execution.
+  hook. Replay trains the hot order and subset on the same stream it times.
+  It preserves event order and excludes application execution.
   `--zipf=N` generates N synthetic events per phase over supplied keys.
   [Capture real CPython 3.12 workloads](python/README.md) for either OS.
 * Files use little-endian sorted unique uint32 RVAs and packed six-byte
@@ -84,8 +85,9 @@ bench/trace-bench --keys=keys/HologramWorld-31016.keys --zipf=65536
 * Each replay worker processes the full stream. Compare `--counters=tls`
   (default, private banks reduced after timing) with `--counters=atomic`
   (one shared bank). Times include dispatch and increment, and exclude
-  capture, training, verification and worker creation. The two-thread
-  rate is aggregate. Use one thread for live hooks.
+  capture, training, verification and worker creation. Threaded rates are
+  aggregate and include worker wake-up and join. Increase `--repeat` for
+  short streams. Use one thread for live hooks.
 
 ## How the comparison works
 
@@ -166,18 +168,18 @@ one pass per method. The first three columns are CPython 3.12.15
 
 | Method | Imports | AST | ETL | SQLite | Mixed | World |
 |---|---:|---:|---:|---:|---:|---:|
-| `linear-scalar` | 1066.74 | 1046.93 | 1086.85 | 1082.41 | 748.75 | 2626.59 |
-| `linear-simd` | 142.81 | 143.65 | 144.10 | 147.30 | 103.27 | 367.68 |
-| `linear-hot-front` | 18.40 | 20.33 | 22.50 | 18.58 | 102.75 | 903.64 |
-| `bsearch-branchy` | 27.77 | 30.08 | 28.97 | 27.09 | 32.37 | 42.33 |
-| `bsearch-branchless` | 11.74 | 12.45 | 12.37 | 11.71 | 12.32 | 16.47 |
-| `bsearch-eytzinger` | 15.90 | 16.64 | 16.60 | 17.04 | 20.01 | 22.50 |
-| `hash-open-addr` | 4.01 | 4.11 | 4.10 | 3.83 | 4.64 | 5.23 |
-| `ph-first` | 6.29 | 6.51 | 6.65 | 6.19 | 6.47 | 6.34 |
-| `ph-best-global` | 6.39 | 6.44 | 6.88 | 6.55 | 6.36 | 6.48 |
-| `ph-subset-l1` | 6.45 | 6.43 | 6.71 | 6.51 | 6.15 | 6.43 |
-| `ph-subset-preserve-order` | 6.35 | 6.44 | 6.66 | 6.62 | 6.62 | 6.54 |
-| `ph-aot` | 3.99 | 4.14 | 4.15 | 4.04 | 4.07 | 4.14 |
+| `linear-scalar` | 1066.74 | 1046.93 | 1086.85 | 1082.41 | 748.75 | 2677.16 |
+| `linear-simd` | 142.81 | 143.65 | 144.10 | 147.30 | 103.27 | 362.59 |
+| `linear-hot-front` | 18.40 | 20.33 | 22.50 | 18.58 | 102.75 | 877.65 |
+| `bsearch-branchy` | 27.77 | 30.08 | 28.97 | 27.09 | 32.37 | 44.67 |
+| `bsearch-branchless` | 11.74 | 12.45 | 12.37 | 11.71 | 12.32 | 15.74 |
+| `bsearch-eytzinger` | 15.90 | 16.64 | 16.60 | 17.04 | 20.01 | 29.11 |
+| `hash-open-addr` | 4.01 | 4.11 | 4.10 | 3.83 | 4.64 | 4.56 |
+| `ph-first` | 6.29 | 6.51 | 6.65 | 6.19 | 6.47 | 6.13 |
+| `ph-best-global` | 6.39 | 6.44 | 6.88 | 6.55 | 6.36 | 6.33 |
+| `ph-subset-l1` | 6.45 | 6.43 | 6.71 | 6.51 | 6.15 | 6.33 |
+| `ph-subset-preserve-order` | 6.35 | 6.44 | 6.66 | 6.62 | 6.62 | 6.34 |
+| `ph-aot` | 3.99 | 4.14 | 4.15 | 4.04 | 4.07 | 4.13 |
 
 Live Mixed included application work. Over three passes RawDog First took
 15.51 ns per entry and open addressing took 12.93 ns. Locality training
@@ -188,7 +190,7 @@ Linux GCC Release on the same CPU model, 6,715 static keys, 160,727
 Mixed events per pass. Here are scaled `perf stat` misses per **1,000**
 replayed entries, TLS, pinned thread, 32 passes per row. Events were
 multiplexed and other builds were active. Treat these as an example
-of the counters to examine, not a ranking across machines.
+of the counters to examine on a particular system.
 
 | Method | Branch misses | L1 data load misses |
 |---|---:|---:|

@@ -12,6 +12,7 @@
 #include <thread>
 #ifdef __linux__
 #include <poll.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -297,8 +298,10 @@ void benchmark(Options o)
         auto overlaps = [](const fs::path &a, const fs::path &b) {
             return fs::exists(a) && fs::exists(b) && fs::equivalent(a, b);
         };
+        auto graph = fs::path(o.solves) / "graphs.txt";
         if (overlaps(o.capture, o.keys) || overlaps(sidecar, o.keys) ||
-            overlaps(sidecar, o.capture)) {
+            overlaps(sidecar, o.capture) || (!o.solves.empty() &&
+            (overlaps(o.capture, graph) || overlaps(sidecar, graph)))) {
             throw std::runtime_error("overlapping input or capture files");
         }
         trace.save(o.capture);

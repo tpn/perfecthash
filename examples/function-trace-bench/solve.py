@@ -31,7 +31,7 @@ def train(keys, trace):
     return order
 
 
-def solve(exe, keys, directory, predicate, *flags):
+def solve(exe, keys, directory, predicate, *flags, expected_probes=0):
     directory.mkdir()
     subprocess.run(
         [
@@ -64,6 +64,13 @@ def solve(exe, keys, directory, predicate, *flags):
         or int(row["NumberOfSolutionsFound"]) < 1
     ):
         raise RuntimeError(f"Offline search failed for {predicate}")
+    # Older creators can parse @file as a single zero and report success.
+    count = row.get("NumberOfKeysInSubset")
+    if count != str(expected_probes):
+        raise RuntimeError(
+            f"Expected {expected_probes} subset keys, creator reported {count}. "
+            "Long lists require PerfectHashCreate with --KeysSubset=@file support."
+        )
     graph = [row[field] for field in ("NumberOfVertices", "Seed1", "Seed2", "Seed3")]
     print(
         predicate,
@@ -123,6 +130,7 @@ def main():
             "--FastRangeAsymmetryPreset=L1",
             "--UseCacheSkew",
             "--KeysSubset=" + subset,
+            expected_probes=len(probes),
         )
 
     # Bind the seeds to the complete pass-1 RVA order, including cold keys.

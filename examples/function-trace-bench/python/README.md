@@ -88,3 +88,27 @@ The timer spans `Py_BytesMain` and excludes writing the files.
   windows and the top 1%, 5% and 10% of static RVAs, rounded up. Counts
   break ties by ascending RVA. Use `--workload NAME` with `summarize.py`
   to override the directory name.
+
+## Live entry costs
+
+These are median wall times in milliseconds inside `Py_BytesMain` for
+CPython 3.12.15 on AMD Ryzen Threadripper PRO 7975WX systems. Each run
+started a fresh process pinned to one logical CPU. The four modes ran
+in alternating forward and reverse order for eight rounds on Linux
+(GCC 13.3) and six on Windows (MSVC 19.44). Baseline omits instrumentation.
+Off still takes the entry trampoline. Capture includes writing the buffer
+in memory and excludes flushing it to disk.
+
+| System and batch | Baseline | Off | Count | Capture | Count overhead (ns/entry) |
+|---|---:|---:|---:|---:|---:|
+| Linux Imports | 147.30 | 181.57 | 251.47 | 364.08 | 4.95 |
+| Linux AST | 105.95 | 132.16 | 189.54 | 276.31 | 5.22 |
+| Linux ETL | 108.49 | 133.24 | 188.24 | 264.75 | 5.22 |
+| Windows Imports | 118.90 | 138.67 | 174.44 | 216.49 | 2.32 |
+| Windows AST | 89.57 | 106.49 | 132.96 | 165.21 | 2.36 |
+| Windows ETL | 89.77 | 104.20 | 130.58 | 160.20 | 2.29 |
+
+Count overhead divides the difference between Count and Baseline by
+the median entry count in Count mode. It includes changes to generated
+code and layout. The launcher only counts or records entries here.
+The main benchmark measures lookup strategies on the recorded streams.

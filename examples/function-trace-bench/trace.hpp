@@ -8,8 +8,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <numeric>
+#include <random>
 #include <unordered_map>
 
 namespace fs = std::filesystem;
@@ -58,15 +60,18 @@ struct Trace {
 
     void zipf(const Keys &keys, unsigned count)
     {
-        uint32_t random = 13;
+        std::mt19937 random(13);
+        unsigned octaves = 1;
+        for (auto n = keys.size(); n > 1; n >>= 1) {
+            ++octaves;
+        }
         for (unsigned i = 0; i < 4; ++i) {
             phase(i);
             for (unsigned j = 0; j < count; ++j) {
                 unsigned width, rank;
                 do {
-                    random = random * 1664525 + 1013904223;
-                    width = 1u << ((random >> 16) % 16);
-                    rank = width - 1 + (random & (width - 1));
+                    width = 1u << (random() % octaves);
+                    rank = width - 1 + (random() & (width - 1));
                 } while (rank >= keys.size());
                 record(keys[(rank + i * keys.size() / 4) % keys.size()]);
             }

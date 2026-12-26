@@ -22,9 +22,14 @@ inline Scan *selectSimd(std::string &name)
     int regs[4];
     __cpuid(regs, 1);
     auto state = (regs[2] & (1 << 27)) ? _xgetbv(0) : 0;
+    bool fma = (regs[2] & (1 << 12)) != 0;
     __cpuidex(regs, 7, 0);
-    bool narrow = (state & 6) == 6 && (regs[1] & (1 << 5));
-    bool wide = (state & 0xe6) == 0xe6 && (regs[1] & (1 << 16));
+    // MSVC /arch permits BMI1, AVX2, BMI2 and the F, DQ, CD, BW, VL set.
+    constexpr unsigned avx2Bits = (1u << 3) | (1u << 5) | (1u << 8);
+    constexpr unsigned wideBits = (1u << 16) | (1u << 17) | (1u << 28) |
+                                  (1u << 30) | (1u << 31);
+    bool narrow = fma && (state & 6) == 6 && (regs[1] & avx2Bits) == avx2Bits;
+    bool wide = narrow && (state & 0xe6) == 0xe6 && (regs[1] & wideBits) == wideBits;
 #else
     bool narrow = __builtin_cpu_supports("avx2");
     bool wide = __builtin_cpu_supports("avx512f");
