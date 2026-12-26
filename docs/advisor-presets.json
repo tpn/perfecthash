@@ -127,7 +127,7 @@
       "preset_id": "sqlite-dimension-join",
       "fit_verdict": "recommended",
       "better_alternatives": [],
-      "headline": "Chm01 + FastRange + MultiplyShiftR (Pure Unchecked Index)",
+      "headline": "Chm01 + FastRange + XorShiftMultiplyRX (Pure Unchecked Index)",
       "summary": "Recommended for 31,016 keys (u32-with-zero): 33.61 index bits/key (127.3 KiB total incl. verification, CPU L2 (<=1 MiB)).",
       "answers": {
         "workload_fit": "static-reused",
@@ -155,7 +155,7 @@
       "key_count": 31016,
       "algorithm": "Chm01",
       "layout": "chm-fastrange",
-      "hash_function": "MultiplyShiftR",
+      "hash_function": "XorShiftMultiplyRX",
       "mask_function": "And",
       "bipartite": true,
       "fast_range": true,
@@ -172,13 +172,13 @@
         "ingestion": "native-u32",
         "solver": "cpu-graphimpl3",
         "layout": "chm-fastrange",
-        "hash": "MultiplyShiftR",
+        "hash": "XorShiftMultiplyRX",
         "runtime": "rawdog-jit",
         "verification": "unchecked-index"
       },
       "rationale": [
         "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
-        "MultiplyShiftR pairs directly with 64-bit FastRange high-multiply reduction on x64, ARM64 NEON, and CUDA."
+        "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. For larger FastRange tables this extra mixing reduces sensitivity to regular spacing in the keys."
       ],
       "notes": [],
       "footprints": [
@@ -235,11 +235,11 @@
         "examples/sqlite-online-jit"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
-        "python_cli": "ph build-online keys/input.keys --algorithm chm01 --hash-function MultiplyShiftR --fast-range --prefetch",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 XorShiftMultiplyRX And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
+        "python_cli": "ph build-online keys/input.keys --algorithm chm01 --hash-function XorShiftMultiplyRX --fast-range --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, NULL, NULL);\nPhOnlineJitIndex32Batch(Table, ProbeKeys, ProbeCount, OutSlots);",
-        "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", fast_range=True, prefetch=True, exact=False) as table:\n    slots = table.index_many(keys)",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashXorShiftMultiplyRX, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, NULL, NULL);\nPhOnlineJitIndex32Batch(Table, ProbeKeys, ProbeCount, OutSlots);",
+        "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"XorShiftMultiplyRX\", fast_range=True, prefetch=True, exact=False) as table:\n    slots = table.index_many(keys)",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    nullptr, stream);"
       }
     },
@@ -365,7 +365,7 @@
         "examples/llm-inference-kernels"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8 --MaxSolveAttempts=4096",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8 --MaxSolveAttempts=4096",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8 --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashCuda PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -629,7 +629,7 @@
         "examples/llm-inference-kernels"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8 --MaxSolveAttempts=4096",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8 --MaxSolveAttempts=4096",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full \\\n  -DPERFECTHASH_USE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=native\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashCuda PerfectHash::PerfectHashOnline)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -642,7 +642,7 @@
       "preset_id": "ipv6-xdp-routing",
       "fit_verdict": "recommended",
       "better_alternatives": [],
-      "headline": "Chm01 + FastRange + Mulshrolate2RX (Exact Membership)",
+      "headline": "Chm01 + FastRange + XorShiftMultiplyRX (Exact Membership)",
       "summary": "Recommended for 250,000 keys (u128-wide): 67.20 index bits/key (5.82 MiB total incl. verification, CPU L3 (<=32 MiB)).",
       "answers": {
         "workload_fit": "static-reused",
@@ -670,7 +670,7 @@
       "key_count": 250000,
       "algorithm": "Chm01",
       "layout": "chm-fastrange",
-      "hash_function": "Mulshrolate2RX",
+      "hash_function": "XorShiftMultiplyRX",
       "mask_function": "And",
       "bipartite": true,
       "fast_range": true,
@@ -687,13 +687,13 @@
         "ingestion": "downsize-128",
         "solver": "cpu-graphimpl3",
         "layout": "chm-fastrange",
-        "hash": "Mulshrolate2RX",
+        "hash": "XorShiftMultiplyRX",
         "runtime": "aot-compiled",
         "verification": "checked-keys"
       },
       "rationale": [
         "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
-        "Mulshrolate2RX adds a pre-multiply rotation that boosts FastRange first-size solve probability on structured or downsized keys."
+        "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. This can disrupt equal-sum 4-cycles on clustered offsets or downsized keys at a fixed table size."
       ],
       "notes": [],
       "footprints": [
@@ -753,10 +753,10 @@
         "examples/networking-ipv6-xdp"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
-        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function Mulshrolate2RX --graph-impl 3 --fast-range --max-solve-attempts 4096",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/projected32.keys\" \"$PWD/out\" \\\n  Chm01 XorShiftMultiplyRX And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
+        "python_cli": "# Use PhDownsizeKeys128 to project to 32 bits first. Check the result before writing the .keys file.\nph create \"$PWD/keys/projected32.keys\" \"$PWD/out\" --hash-function XorShiftMultiplyRX --graph-impl 3 --fast-range --max-solve-attempts 4096",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nint32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nif (Status != 0) {\n    PhOnlineJitClose(Ctx);\n    return Status;\n}\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashXorShiftMultiplyRX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
         "python_api": "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n# For projected inputs use PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
@@ -766,7 +766,7 @@
       "preset_id": "hft-ticker-routing",
       "fit_verdict": "recommended",
       "better_alternatives": [],
-      "headline": "Chm01 + Bipartite + Mulshrolate2RX (Exact Membership)",
+      "headline": "Chm01 + Bipartite + XorShiftMultiplyRX (Exact Membership)",
       "summary": "Recommended for 16,384 keys (u64-sparse): 32.00 index bits/key (192.0 KiB total incl. verification, CPU L2 (<=1 MiB)).",
       "answers": {
         "workload_fit": "static-reused",
@@ -794,7 +794,7 @@
       "key_count": 16384,
       "algorithm": "Chm01",
       "layout": "chm-bipartite",
-      "hash_function": "Mulshrolate2RX",
+      "hash_function": "XorShiftMultiplyRX",
       "mask_function": "And",
       "bipartite": true,
       "fast_range": false,
@@ -811,13 +811,13 @@
         "ingestion": "downsize-64-32",
         "solver": "cpu-graphimpl3",
         "layout": "chm-bipartite",
-        "hash": "Mulshrolate2RX",
+        "hash": "XorShiftMultiplyRX",
         "runtime": "rawdog-jit",
         "verification": "checked-keys"
       },
       "rationale": [
         "--UseBipartiteGraph splits vertices into disjoint halves, eliminating self-loops and supporting literal key 0 across multiplicative hashes.",
-        "Mulshrolate2RX mixes extracted bit runs cleanly before final shift/mask."
+        "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. This can disrupt equal-sum 4-cycles on clustered offsets or downsized keys at a fixed table size."
       ],
       "notes": [],
       "footprints": [
@@ -878,11 +878,11 @@
         "examples/cpp-console-online-rawdog-jit"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8 --MaxSolveAttempts=4096",
-        "python_cli": "ph build-online keys/input64.keys --algorithm chm01 --hash-function Mulshrolate2RX --bipartite --key-size-bytes 8",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 XorShiftMultiplyRX And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8 --MaxSolveAttempts=4096",
+        "python_cli": "ph build-online keys/input64.keys --algorithm chm01 --hash-function XorShiftMultiplyRX --bipartite --key-size-bytes 8",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
-        "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"Mulshrolate2RX\", bipartite=True, key_size_bytes=8) as table:\n    # Packed verification uses 16 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashXorShiftMultiplyRX, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
+        "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"XorShiftMultiplyRX\", bipartite=True, key_size_bytes=8) as table:\n    # Packed verification uses 16 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
     },
@@ -1004,7 +1004,7 @@
         "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --MaxSolveAttempts=4096",
         "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --bipartite --max-solve-attempts 4096",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    0u, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys32, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact32(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE, &Table);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys32, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact32(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
         "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", bipartite=True) as table:\n    # Packed verification uses 8 bytes per key.\n    slots = table.lookup_exact_many(keys)  # 0xFFFFFFFF on a miss",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
@@ -1133,7 +1133,7 @@
         "examples/hpc-sparse-and-kmer"
       ],
       "snippets": {
-        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --KeySizeInBytes=8 --MaxSolveAttempts=4096",
+        "c_cli": "# Note: CompactPilot uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\nPerfectHashCreate \"$PWD/keys/input64.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseBipartiteGraph --KeySizeInBytes=8 --MaxSolveAttempts=4096",
         "python_cli": "ph build-online keys/input64.keys --algorithm pilot_mphf --key-size-bytes 8 --prefetch",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnlineCore)",
         "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitCreateTable64Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,\n    PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH, NULL, NULL);\nPH_ONLINE_JIT_VERIFY Verify = {sizeof(Verify), 0, Count, OrderedKeys64, SlotToRowId, NULL, NULL};\nPhOnlineJitLookupExact64(Table, ProbeKeys, ProbeCount, &Verify, OutRows);\n// Non-members write UINT32_MAX to OutRows[i].",
@@ -1146,7 +1146,7 @@
       "preset_id": "game-engine-cook",
       "fit_verdict": "recommended",
       "better_alternatives": [],
-      "headline": "Chm01 + FastRange + Mulshrolate2RX (Exact Membership)",
+      "headline": "Chm01 + FastRange + XorShiftMultiplyRX (Exact Membership)",
       "summary": "Recommended for 500,000 keys (u128-wide): 67.20 index bits/key (11.63 MiB total incl. verification, CPU L3 (<=32 MiB)).",
       "answers": {
         "workload_fit": "static-reused",
@@ -1174,7 +1174,7 @@
       "key_count": 500000,
       "algorithm": "Chm01",
       "layout": "chm-fastrange",
-      "hash_function": "Mulshrolate2RX",
+      "hash_function": "XorShiftMultiplyRX",
       "mask_function": "And",
       "bipartite": true,
       "fast_range": true,
@@ -1191,13 +1191,13 @@
         "ingestion": "downsize-128",
         "solver": "cpu-graphimpl3",
         "layout": "chm-fastrange",
-        "hash": "Mulshrolate2RX",
+        "hash": "XorShiftMultiplyRX",
         "runtime": "aot-compiled",
         "verification": "checked-keys"
       },
       "rationale": [
         "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
-        "Mulshrolate2RX adds a pre-multiply rotation that boosts FastRange first-size solve probability on structured or downsized keys."
+        "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. This can disrupt equal-sum 4-cycles on clustered offsets or downsized keys at a fixed table size."
       ],
       "notes": [],
       "footprints": [
@@ -1258,10 +1258,10 @@
         "examples/networking-ipv6-xdp"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 Mulshrolate2RX And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
-        "python_cli": "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n# once projected to 32-bit/64-bit .keys, verify with:\nph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function Mulshrolate2RX --graph-impl 3 --fast-range --max-solve-attempts 4096",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/projected32.keys\" \"$PWD/out\" \\\n  Chm01 XorShiftMultiplyRX And 0 \\\n  --GraphImpl=3 --UseFastRange --MaxSolveAttempts=4096",
+        "python_cli": "# Use PhDownsizeKeys128 to project to 32 bits first. Check the result before writing the .keys file.\nph create \"$PWD/keys/projected32.keys\" \"$PWD/out\" --hash-function XorShiftMultiplyRX --graph-impl 3 --fast-range --max-solve-attempts 4096",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMulshrolate2RX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPH_DOWNSIZE_PLAN128 Plan = {0};\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nint32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, 32, &Plan, ProjectedKeys);\nif (Status != 0) {\n    PhOnlineJitClose(Ctx);\n    return Status;\n}\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashXorShiftMultiplyRX, ProjectedKeys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.",
         "python_api": "# Note: Python build_table() accepts 32-bit or 64-bit integer keys.\n# For projected inputs use PhDownsizeKeys128 (C/C++17).\n# Exact membership requires checking the original 128-bit keys.",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    d_ordered_build_keys, stream);"
       }
@@ -1395,7 +1395,7 @@
       "preset_id": "cache-optimal-offline",
       "fit_verdict": "recommended",
       "better_alternatives": [],
-      "headline": "Chm01 + FastRange + MultiplyShiftR (Pure Unchecked Index)",
+      "headline": "Chm01 + FastRange + XorShiftMultiplyRX (Pure Unchecked Index)",
       "summary": "Recommended for 31,016 keys (u32-nonzero): 33.61 index bits/key (127.3 KiB total incl. verification, CPU L2 (<=1 MiB)).",
       "answers": {
         "workload_fit": "static-reused",
@@ -1423,7 +1423,7 @@
       "key_count": 31016,
       "algorithm": "Chm01",
       "layout": "chm-fastrange",
-      "hash_function": "MultiplyShiftR",
+      "hash_function": "XorShiftMultiplyRX",
       "mask_function": "And",
       "bipartite": true,
       "fast_range": true,
@@ -1440,13 +1440,13 @@
         "ingestion": "native-u32",
         "solver": "cpu-graphimpl3",
         "layout": "chm-fastrange",
-        "hash": "MultiplyShiftR",
+        "hash": "XorShiftMultiplyRX",
         "runtime": "aot-compiled",
         "verification": "unchecked-index"
       },
       "rationale": [
         "--UseFastRange uses about 2.10N vertices without rounding to a power of two. FastRange uses 16-bit entries through 65,536 keys.",
-        "MultiplyShiftR pairs directly with 64-bit FastRange high-multiply reduction on x64, ARM64 NEON, and CUDA.",
+        "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. For larger FastRange tables this extra mixing reduces sensitivity to regular spacing in the keys.",
         "HighestHardwareLocalityScore balances endpoint line reuse with an L2 set-access chi-squared penalty to prevent set pile-ups."
       ],
       "notes": [],
@@ -1505,11 +1505,11 @@
         "examples/cmake-fetchcontent-consumer"
       ],
       "snippets": {
-        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 MultiplyShiftR And 0 \\\n  --GraphImpl=3 --UseFastRange --IndexOnly --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --BestCoverageAttempts=8 --MaxAttempts=4096",
-        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function MultiplyShiftR --graph-impl 3 --fast-range --index-only --find-best-graph --best-coverage-type HighestHardwareLocalityScore --best-coverage-attempts 8 --max-attempts 4096",
+        "c_cli": "PerfectHashCreate \"$PWD/keys/input.keys\" \"$PWD/out\" \\\n  Chm01 XorShiftMultiplyRX And 0 \\\n  --GraphImpl=3 --UseFastRange --IndexOnly --FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --BestCoverageAttempts=8 --MaxAttempts=4096",
+        "python_cli": "ph create \"$PWD/keys/input.keys\" \"$PWD/out\" --hash-function XorShiftMultiplyRX --graph-impl 3 --fast-range --index-only --find-best-graph --best-coverage-type HighestHardwareLocalityScore --best-coverage-attempts 8 --max-attempts 4096",
         "cmake": "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \\\n  -DPERFECTHASH_BUILD_PROFILE=full\ncmake --build build --parallel\n# Consumer CMake target_link_libraries:\n# target_link_libraries(app PRIVATE PerfectHash::PerfectHashOnline)",
-        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashMultiplyShiftR, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaNeon,\n    0u, NULL, NULL);\nuint32_t Slot = 0;\nPhOnlineJitIndex32(Table, ProbeKey, &Slot);",
-        "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"MultiplyShiftR\", fast_range=True, exact=False) as table:\n    slots = table.index_many(keys)",
+        "c_cpp": "#include <PerfectHash/PerfectHashOnlineJit.h>\n\nPH_ONLINE_JIT_CONTEXT *Ctx = NULL;\nPH_ONLINE_JIT_TABLE *Table = NULL;\nPhOnlineJitOpen(&Ctx);\nPhOnlineJitSetMaxSolveAttempts(Ctx, 4096);\nPhOnlineJitCreateTable32Ex(\n    Ctx, PhOnlineJitHashXorShiftMultiplyRX, Keys, Count,\n    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE, &Table);\nPhOnlineJitCompileTableEx(\n    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaNeon,\n    0u, NULL, NULL);\nuint32_t Slot = 0;\nPhOnlineJitIndex32(Table, ProbeKey, &Slot);",
+        "python_api": "from perfecthash import build_table\n\nwith build_table(keys, algorithm=\"chm01\", hash_function=\"XorShiftMultiplyRX\", fast_range=True, exact=False) as table:\n    slots = table.index_many(keys)",
         "cuda_cpp": "#include <PerfectHash/PerfectHashOnlineJitCudaRuntime.cuh>\n\nPH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Desc = {sizeof(Desc)};\nPhOnlineJitGetCudaTableDescriptor(Table, &Desc);\nperfecthash::cuda::PLAN Plan{};\nperfecthash::cuda::Prepare(Plan, Desc, ProbeCount, false);\nperfecthash::cuda::Launch(\n    Plan, d_table_data, d_probe_keys, d_out_indexes,\n    nullptr, stream);"
       }
     }
