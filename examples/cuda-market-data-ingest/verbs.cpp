@@ -69,7 +69,13 @@ class Ud final : public Transport {
         }
         int count = 0;
         Handle<ibv_device*, ibv_free_device_list> list(ibv_get_device_list(&count));
-        if (!list) throw std::runtime_error("ibv_get_device_list failed");
+        if (!list) {
+            const int error = errno;
+            if (error == ENOSYS || error == ENODEV) {
+                throw Unavailable("No kernel RDMA support");
+            }
+            check(error ? error : EIO, "ibv_get_device_list");
+        }
         for (int i = 0; i < count; ++i) {
             auto* nic = list.get()[i];
             if (!mlx5dv_is_supported(nic)) continue;

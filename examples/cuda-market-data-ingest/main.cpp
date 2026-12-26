@@ -306,14 +306,15 @@ void receive_trial(const Trial& t, Router& router, Link& link, const Address& pe
     for (;;) {
         const auto now = now_ns();
         require(now < deadline, "Receive trial timeout");
-        if (!elapsed && control_poll(*link.control, elapsed)) {
-            require(elapsed && elapsed <= 5 * second, "Invalid sender duration");
-            stop = now + second / 10;
-        }
-        if (elapsed && seen.unique == t.packets) break;
         const auto n = rx.poll(desc, batch_size);
         if (!n) {
-            if (elapsed && now >= stop) break;
+            // Read the sender duration only when the data queue is empty.
+            // Allow the control datagram to overtake the last data burst.
+            if (!elapsed && control_poll(*link.control, elapsed)) {
+                require(elapsed && elapsed <= 5 * second, "Invalid sender duration");
+                stop = now + second / 10;
+            }
+            if (elapsed && (seen.unique == t.packets || now >= stop)) break;
             continue;
         }
         if (!first) first = desc[0].rx_timestamp_ns;

@@ -87,12 +87,17 @@ if(PH_INGEST_CUDA)
            (NOT MSVC_CXX_ARCHITECTURE_ID AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$"))
             set(arch arm64)
         endif()
+        set(runtime_found OFF)
         foreach(dir IN ITEMS "${CUDAToolkit_BIN_DIR}/${arch}" "${CUDAToolkit_BIN_DIR}")
             if(EXISTS "${dir}/${runtime}")
                 list(APPEND dlls "${dir}/${runtime}")
+                set(runtime_found ON)
                 break()
             endif()
         endforeach()
+        if(NOT runtime_found)
+            message(WARNING "Cannot stage ${runtime}. Ensure it is on PATH before running the example or CTest.")
+        endif()
         add_custom_target(stage-ingest-runtime
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${app}>"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${dlls} "$<TARGET_FILE_DIR:${app}>"

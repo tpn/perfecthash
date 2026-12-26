@@ -15,15 +15,15 @@ the full 64-bit key in a 16-byte record before returning its stored
 ## Build
 
 Use an installed PerfectHash SDK, CMake 3.20+, C++17 and, for routing,
-CUDA 11.3+ with memory pools. From the repository root, with CMake 3.24+
+CUDA 11.3+ with memory pools. From the repository root, with Ninja, CMake 3.24+
 and a visible GPU, run
 
 ```sh
-cmake -S . -B build/sdk -DPERFECTHASH_USE_CUDA=ON \
+cmake -S . -B build/sdk -G Ninja -DPERFECTHASH_USE_CUDA=ON \
   -DPERFECTHASH_ENABLE_TESTS=OFF -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CUDA_ARCHITECTURES=native -DCMAKE_INSTALL_PREFIX="$PWD/install"
 cmake --build build/sdk --target install --config Release -j 8
-cmake -S examples/cuda-market-data-ingest -B build/ingest \
+cmake -S examples/cuda-market-data-ingest -B build/ingest -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/install" \
   -DCMAKE_CUDA_ARCHITECTURES=native -DPH_INGEST_CUDA=ON
 cmake --build build/ingest --config Release -j 8
