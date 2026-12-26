@@ -388,6 +388,8 @@ window.Quarto = {
   <ul class="collapse">
   <li><a href="#fixed-sizing-and-solve-limits" id="toc-fixed-sizing-and-solve-limits" class="nav-link" data-scroll-target="#fixed-sizing-and-solve-limits">Fixed sizing and solve limits</a></li>
   </ul></li>
+  <li><a href="#online-cc-flags-perfecthashonlinejit.h" id="toc-online-cc-flags-perfecthashonlinejit.h" class="nav-link" data-scroll-target="#online-cc-flags-perfecthashonlinejit.h">Online C/C++ flags (<code>PerfectHashOnlineJit.h</code>)</a></li>
+  <li><a href="#perfecthashbenchmarks-cpu-placement-and-ccd-steering-flags" id="toc-perfecthashbenchmarks-cpu-placement-and-ccd-steering-flags" class="nav-link" data-scroll-target="#perfecthashbenchmarks-cpu-placement-and-ccd-steering-flags"><code>PerfectHashBenchmarks</code> CPU placement and CCD steering flags</a></li>
   <li><a href="#console-output-progress-legend" id="toc-console-output-progress-legend" class="nav-link" data-scroll-target="#console-output-progress-legend">Console output progress legend</a></li>
   <li><a href="#public-header-map-includeperfecthash" id="toc-public-header-map-includeperfecthash" class="nav-link" data-scroll-target="#public-header-map-includeperfecthash">Public header map (<code>include/PerfectHash/</code>)</a></li>
   <li><a href="#deep-dive-engineering-notes-in-docs" id="toc-deep-dive-engineering-notes-in-docs" class="nav-link" data-scroll-target="#deep-dive-engineering-notes-in-docs">Deep-dive engineering notes in <code>docs/</code></a></li>
@@ -600,6 +602,141 @@ window.Quarto = {
 <p>The generated SystemVerilog module pads each ROM independently. If the first bank is smaller than the second and fits in <code>LUTRAM_MAX_ELEMENTS</code> (default 1,024), the module requests LUT storage for the first bank. Set this parameter to zero to request block RAM for both banks. The optional key tag ROM always requests block RAM.</p>
 <p>For the exhaustive 1,000-line CLI flag listing, see <a href="https://github.com/tpn/perfecthash/blob/main/USAGE.txt"><code>USAGE.txt</code></a> or use the interactive <a href="https://perfecthash.trent.me/create/">CLI Flag Builder</a>.</p>
 </section>
+</section>
+<section id="online-cc-flags-perfecthashonlinejit.h" class="level2">
+<h2 class="anchored" data-anchor-id="online-cc-flags-perfecthashonlinejit.h">Online C/C++ flags (<code>PerfectHashOnlineJit.h</code>)</h2>
+<div id="tbl-online-jit-flags" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-online-jit-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Key <code>PhOnlineJitCreateTable*Ex</code> and <code>PhOnlineJitCompileTableEx</code> flags. See <a href="./online-jit.html#sec-online-large-pages">Online Runtime</a>.
+</figcaption>
+<div aria-describedby="tbl-online-jit-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Flag</th>
+<th>Bit</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS</code> / <code>PRESERVE_KEY_ORDER</code> / <code>KEYS_ARE_SORTED</code></td>
+<td><code>1u &lt;&lt; 0..2</code></td>
+<td>Input key-order controls (<code>SORT_KEYS</code> sorts unsorted keys; <code>PRESERVE_KEY_ORDER</code> retains caller input indices when sorting; <code>KEYS_ARE_SORTED</code> asserts pre-sorted input)</td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16</code></td>
+<td><code>1u &lt;&lt; 3</code></td>
+<td>Forces 32-bit <code>Assigned[]</code> elements even when vertex counts fit in 16-bit <code>Assigned16</code></td>
+</tr>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE</code></td>
+<td><code>1u &lt;&lt; 4</code></td>
+<td>Disjoint two-bank CHM vertex halves (<code>[0, V/2)</code> and <code>[V/2, V)</code>); supports literal key <code>0</code></td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE</code></td>
+<td><code>1u &lt;&lt; 5</code></td>
+<td>Non-power-of-two Lemire FastRange sizing (<code>~2.10N</code> vertices; implies <code>BIPARTITE</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code></td>
+<td><code>1u &lt;&lt; 6</code></td>
+<td>Builds a <code>~2.65–2.68 bpk</code> <code>CompactPilot</code> (<code>PilotMphf</code>) table instead of CHM</td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS</code></td>
+<td><code>1u &lt;&lt; 7</code></td>
+<td>Disables odd-multiplier seed biasing and shift normalization</td>
+</tr>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code></td>
+<td><code>1u &lt;&lt; 8</code></td>
+<td>Solves CHM on the GPU via <code>Chm02</code> (incompatible with <code>COMPACT_PILOT</code> and <code>DISABLE_LARGE_PAGES</code>)</td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW</code> / <code>DISABLE_CACHE_SKEW</code></td>
+<td><code>1u &lt;&lt; 10</code>, <code>1u &lt;&lt; 11</code></td>
+<td>Explicitly enables or disables <code>+33</code> cache-line (<code>2,112 B mod 4,096</code>) FastRange Bank-2 skew</td>
+</tr>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code></td>
+<td><code>1u &lt;&lt; 12</code></td>
+<td>Requests <code>2 MiB</code> large-page / Linux THP backing even below <code>GetLargePageMinimum()</code> and lets FastRange lift its <code>8 MiB</code> <code>4 KiB</code>-DTLB Bank-2 cap when a probe succeeds (omitting both large-page flags still enables automatic large pages at <code>&gt;= GetLargePageMinimum()</code> without changing bank sizes)</td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code></td>
+<td><code>1u &lt;&lt; 13</code></td>
+<td>Forces ordinary base pages (<code>MADV_NOHUGEPAGE</code> on Linux); mutually exclusive with <code>LARGE_PAGES</code>, <code>CUDA_SOLVE</code>, and projected 128-bit <code>CompactPilot</code></td>
+</tr>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH</code></td>
+<td><code>1u &lt;&lt; 0</code></td>
+<td>Fails compilation instead of downgrading <code>VectorWidth</code> if the target ISA cannot satisfy it</td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH</code></td>
+<td><code>1u &lt;&lt; 1</code></td>
+<td>Enables batch software prefetching in <code>PhOnlineJitIndex32Batch</code> and <code>PhOnlineJitIndex64Batch</code></td>
+</tr>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code></td>
+<td><code>1u &lt;&lt; 2</code></td>
+<td>Installs RawDog’s native 32-key (<code>D32</code>) circular prefetch ring for <code>CompactPilot</code> at width <code>16</code> (or <code>0</code>)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="perfecthashbenchmarks-cpu-placement-and-ccd-steering-flags" class="level2">
+<h2 class="anchored" data-anchor-id="perfecthashbenchmarks-cpu-placement-and-ccd-steering-flags"><code>PerfectHashBenchmarks</code> CPU placement and CCD steering flags</h2>
+<div id="tbl-benchmark-ccd-flags" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-benchmark-ccd-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: CPU affinity and asymmetric L3 (<code>X3D</code>) slice selection flags in <code>PerfectHashBenchmarks</code>. See <a href="./cache-locality.html#sec-asymmetric-l3-ccd">Asymmetric 3D V-Cache CCD Steering</a>.
+</figcaption>
+<div aria-describedby="tbl-benchmark-ccd-flags-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Flag</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--pin-pcore</code></td>
+<td>Pins the lookup, JIT compile, <code>std::unordered_map</code> / <code>std::map</code> baseline, and single-worker <code>--compact-pilot</code> worker thread to a permitted top-efficiency-class core (requests P-core thread QoS on macOS; mutually exclusive with <code>--pin-cpu=N</code>)</td>
+</tr>
+<tr class="even">
+<td><code>--ccd=auto\|vcache\|freq</code></td>
+<td>Selects the shared L3 slice on asymmetric 3D V-Cache (<code>X3D</code>) hosts when paired with <code>--pin-pcore</code>: <code>auto</code> (default) picks the smaller-L3 Frequency CCD when index bytes <code>&lt;= MaxL2</code> and the larger-L3 3D V-Cache CCD above <code>MaxL2</code>; <code>vcache</code> or <code>freq</code> forces one slice (in multi-size Google Benchmark runs on asymmetric hosts, <code>--ccd=vcache</code> or <code>--ccd=freq</code> enables pinning automatically while explicit <code>--ccd=auto</code> without <code>--pin-cpu=N</code> is rejected)</td>
+</tr>
+<tr class="odd">
+<td><code>--pin-cpu=N</code></td>
+<td>Pins the benchmark worker to explicit logical processor <code>N</code> on Windows and Linux (mutually exclusive with <code>--pin-pcore</code>; unsupported on macOS; ignores <code>--ccd</code>)</td>
+</tr>
+<tr class="even">
+<td><code>--keep-os-qos</code></td>
+<td>Preserves the caller’s OS thread QoS / power throttling class instead of requesting high-performance QoS (cannot be combined with <code>--pin-pcore</code> on macOS, where P-core steering relies on thread QoS)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
 </section>
 <section id="console-output-progress-legend" class="level2">
 <h2 class="anchored" data-anchor-id="console-output-progress-legend">Console output progress legend</h2>

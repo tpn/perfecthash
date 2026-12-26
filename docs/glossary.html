@@ -416,6 +416,8 @@ window.Quarto = {
   <li><a href="#sec-glossary-asymmetric-fastrange" id="toc-sec-glossary-asymmetric-fastrange" class="nav-link" data-scroll-target="#sec-glossary-asymmetric-fastrange">Asymmetric Bipartite FastRange &amp; Cold-Leg-First (<code>Assigned2Base</code>)</a></li>
   <li><a href="#sec-glossary-utag" id="toc-sec-glossary-utag" class="nav-link" data-scroll-target="#sec-glossary-utag">L1d Way-Predictor (<code>uTag</code>) Aliasing</a></li>
   <li><a href="#sec-glossary-tune-best-graph" id="toc-sec-glossary-tune-best-graph" class="nav-link" data-scroll-target="#sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</a></li>
+  <li><a href="#sec-glossary-x3d-ccd" id="toc-sec-glossary-x3d-ccd" class="nav-link" data-scroll-target="#sec-glossary-x3d-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) Dual-CCD Steering (<code>--ccd=auto|vcache|freq</code>)</a></li>
+  <li><a href="#sec-glossary-large-pages" id="toc-sec-glossary-large-pages" class="nav-link" data-scroll-target="#sec-glossary-large-pages">Large-Page &amp; Linux THP Lookup Table Backing (<code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code>)</a></li>
   </ul></li>
   <li><a href="#networking-ebpf-linux-kernel-data-plane-terms" id="toc-networking-ebpf-linux-kernel-data-plane-terms" class="nav-link" data-scroll-target="#networking-ebpf-linux-kernel-data-plane-terms">Networking, eBPF &amp; Linux Kernel Data-Plane Terms</a>
   <ul class="collapse">
@@ -584,6 +586,14 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
 <section id="sec-glossary-tune-best-graph" class="level3">
 <h3 class="anchored" data-anchor-id="sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</h3>
 <p><code>Chm01</code> empirical auto-tuner (<code>--TuneBestGraph</code> and <code>--TuneBestGraphWithScore</code>) that tracks the distinct leaders of 3 (or 5) complementary locality objectives (<code>W256</code>, <code>HighestEndpointReadConcentration</code> or <code>HighestScore</code>, and <code>P256</code>, plus <code>EndpointUsedLines</code> and <code>SimulatedDtlbMisses</code> at <code>--BestGraphShortlistCount=5</code>) in a single pre-<code>Assign()</code> pass, then runs 4 balanced <code>AB/BA</code> lookup trials at identical page alignment on the build CPU—promoting a challenger only if it wins both directions by at least <code>1.5%</code> (<code>&lt;= 0.985×</code>).</p>
+</section>
+<section id="sec-glossary-x3d-ccd" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-x3d-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) Dual-CCD Steering (<code>--ccd=auto|vcache|freq</code>)</h3>
+<p>Working-set-aware core placement for processors with unequal L3 cache slices across chiplets (such as the AMD Ryzen 9 7950X3D, which pairs a <code>96 MiB</code> 3D V-Cache CCD with a higher-clocked <code>32 MiB</code> Frequency CCD). After filtering to permitted CPUs in the highest core efficiency class, automatic steering (<a href="./cache-locality.html#sec-asymmetric-l3-ccd">Cache-Locality Search</a>) assigns L1/L2-resident tables (<code>TableDataBytes &lt;= MaxL2Bytes</code>) to the smaller-L3 Frequency CCD and L3-resident tables (<code>TableDataBytes &gt; MaxL2Bytes</code>) to the larger-L3 3D V-Cache CCD across <code>PerfectHashBenchmarks</code> and generated Windows <code>*BenchmarkIndex</code> / <code>*BenchmarkFull</code> workers.</p>
+</section>
+<section id="sec-glossary-large-pages" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-large-pages">Large-Page &amp; Linux THP Lookup Table Backing (<code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code>)</h3>
+<p><code>2 MiB</code> page-translation optimization for online <code>Chm01</code> and <code>CompactPilot</code> lookup buffers (<a href="./online-jit.html#sec-online-large-pages">Online Runtime</a>). By default, tables whose retained lookup payload reaches <code>GetLargePageMinimum()</code> (<code>2 MiB</code> on x86-64 Linux and Windows) opportunistically request <code>MEM_LARGE_PAGES</code> on Windows or <code>MAP_HUGETLB</code> followed by a <code>2 MiB</code>-aligned <code>MADV_HUGEPAGE</code> Transparent Huge Page mapping on Linux while preserving deterministic <code>4 KiB</code> FastRange bank geometry. Passing <code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code> also requests large pages on smaller buffers and permits FastRange to lift its <code>8 MiB</code> <code>4 KiB</code>-DTLB Bank-2 cap when a probe succeeds; <code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code> forces ordinary base pages (<code>MADV_NOHUGEPAGE</code> on Linux).</p>
 <hr>
 </section>
 </section>

@@ -463,6 +463,11 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#compactpilot-prefetch" id="toc-compactpilot-prefetch" class="nav-link" data-scroll-target="#compactpilot-prefetch">CompactPilot prefetch</a></li>
   <li><a href="#exact-lookup-with-a-compiled-table" id="toc-exact-lookup-with-a-compiled-table" class="nav-link" data-scroll-target="#exact-lookup-with-a-compiled-table">Exact lookup with a compiled table</a></li>
   </ul></li>
+  <li><a href="#sec-online-large-pages" id="toc-sec-online-large-pages" class="nav-link" data-scroll-target="#sec-online-large-pages">Large-page and Linux THP lookup table backing</a>
+  <ul class="collapse">
+  <li><a href="#platform-allocation-and-flag-constraints" id="toc-platform-allocation-and-flag-constraints" class="nav-link" data-scroll-target="#platform-allocation-and-flag-constraints">Platform allocation and flag constraints</a></li>
+  <li><a href="#measured-linux-thp-impact-zero-reserved-hugetlb-pages" id="toc-measured-linux-thp-impact-zero-reserved-hugetlb-pages" class="nav-link" data-scroll-target="#measured-linux-thp-impact-zero-reserved-hugetlb-pages">Measured Linux THP impact (zero reserved <code>HugeTLB</code> pages)</a></li>
+  </ul></li>
   <li><a href="#concurrency-and-lifecycle-rules" id="toc-concurrency-and-lifecycle-rules" class="nav-link" data-scroll-target="#concurrency-and-lifecycle-rules">Concurrency and lifecycle rules</a></li>
   </ul></li>
   </ul>
@@ -619,6 +624,160 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <p>After <a href="./examples-hpc-systems.html">building the sparse matrix and k-mer example</a>, run its <code>pipeline</code> command from the repository root to compare four D32 configurations on a supported CPU.</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="va">PERFECT_HASH_PILOT_CUDA</span><span class="op">=</span>0 <span class="ex">./build/sparse/sparse-bench</span> pipeline 262145 8193 50</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Only <code>pilot-packed-2</code> calls <code>PhOnlineJitLookupExact64</code>. The other three controls call <code>PhOnlineJitIndex64Batch</code> and verify slots themselves.</p>
+</section>
+</section>
+<section id="sec-online-large-pages" class="level2">
+<h2 class="anchored" data-anchor-id="sec-online-large-pages">Large-page and Linux THP lookup table backing</h2>
+<p>Random lookups across multi-MiB tables can spend a large fraction of query latency walking 4-level page tables. On <code>4 KiB</code> base pages, a <code>3,072</code>-entry L2 DTLB covers <code>12 MiB</code> of virtual address space (<code>64</code> L1 DTLB entries cover <code>256 KiB</code>), so uniform probes across <code>16–80 MiB</code> tables incur regular L2 DTLB misses. Backing the retained lookup array with <code>2 MiB</code> pages expands a <code>64</code>-entry <code>2 MiB</code> L1 DTLB to <code>128 MiB</code> of reach.</p>
+<p><code>PerfectHashOnlineJit.h</code> supports three page-backing policies on Linux and Windows:</p>
+<div id="tbl-online-large-pages" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-online-large-pages-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Online lookup table large-page policies in <code>PerfectHashOnlineJit.h</code>.
+</figcaption>
+<div aria-describedby="tbl-online-large-pages-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Create-flag policy</th>
+<th>Retained lookup buffer behavior</th>
+<th>FastRange bank geometry</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><em>(default: neither flag set)</em></td>
+<td>Automatically tries <code>2 MiB</code> large-page or Linux THP backing once the final lookup buffer (<code>Assigned[]</code> or packed <code>Remap[] + Pilots[]</code>, including <code>PhOnlineJitImportCompactPilot</code>) reaches the OS large-page minimum</td>
+<td>Unchanged (preserves the <code>4 KiB</code>-DTLB <code>8 MiB</code> Bank-2 cap and serialized table bytes)</td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code> (<code>1u &lt;&lt; 12</code>)</td>
+<td>Also requests large-page backing on tables smaller than the OS large-page minimum</td>
+<td>Permits FastRange’s sizing probe to lift the <code>8 MiB</code> Bank-2 cap when a large-page probe succeeds (can change bank sizes)</td>
+</tr>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code> (<code>1u &lt;&lt; 13</code>)</td>
+<td>Allocates ordinary base pages and advises <code>MADV_NOHUGEPAGE</code> on Linux</td>
+<td>Unchanged (<code>4 KiB</code> base-page sizing)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co">// Default automatic mode: uses 2 MiB HugeTLB/THP (Linux) or MEM_LARGE_PAGES</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co">// (Windows) when the retained table payload is &gt;= GetLargePageMinimum(),</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co">// while keeping default FastRange bank counts deterministic.</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> PhOnlineJitCreateTable32Ex<span class="op">(</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    Keys<span class="op">,</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    KeyCount<span class="op">,</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitHashXorShiftMultiplyRX<span class="op">,</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE<span class="op">,</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>Table</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<section id="platform-allocation-and-flag-constraints" class="level3">
+<h3 class="anchored" data-anchor-id="platform-allocation-and-flag-constraints">Platform allocation and flag constraints</h3>
+<p>On Linux, the allocator tries explicit <code>MAP_HUGETLB</code> pages first. When no <code>HugeTLB</code> pool is pre-reserved, it maps an over-aligned anonymous region, trims the leading and trailing <code>2 MiB</code> alignment slop, and calls <code>madvise(..., MADV_HUGEPAGE)</code> so Transparent Huge Pages can back the table without administrator setup. Because THP promotion depends on kernel compaction and memory pressure, inspect <code>AnonHugePages</code> in <code>/proc/self/smaps</code> to confirm physical <code>2 MiB</code> residency. Hosts with restrictive <code>HugeTLB</code> quotas can still fault on first touch after a mapping succeeds. On Windows, the allocator checks <code>SeLockMemoryPrivilege</code> (<code>Lock pages in memory</code>) for <code>MEM_LARGE_PAGES</code> and falls back to standard <code>VirtualAlloc</code> pages when that privilege or contiguous physical memory is unavailable.</p>
+<p>Passing both <code>PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES</code> and <code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code> returns <code>E_INVALIDARG</code> across all key widths. Projected 128-bit <code>CompactPilot</code> (<code>PhOnlineJitCreateTable128Ex</code> with <code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code>) uses automatic mode and rejects explicit page-flag overrides with <code>E_INVALIDARG</code>. <code>PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE</code> manages its own retained <code>Chm02</code> buffer and rejects <code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code> with <code>E_INVALIDARG</code>. On 16-bit <code>Chm01</code> tables (<code>Assigned16</code>), RawDog JIT allocates a separate padded heap copy that keeps its standard heap allocator even when custom bank ratios push that copy above <code>2 MiB</code>.</p>
+</section>
+<section id="measured-linux-thp-impact-zero-reserved-hugetlb-pages" class="level3">
+<h3 class="anchored" data-anchor-id="measured-linux-thp-impact-zero-reserved-hugetlb-pages">Measured Linux THP impact (zero reserved <code>HugeTLB</code> pages)</h3>
+<p>On a Linux AMD Ryzen Threadripper PRO 7975WX (<code>32 MiB</code> L3 per CCD, no pre-allocated <code>HugeTLB</code> pool, <code>AnonHugePages</code> verified in <code>/proc/self/smaps</code>, 12 alternating <code>AB/BA</code> pairs on one pinned core over <code>6,291,456</code> random member probes per arm), automatic THP backing eliminated over <code>99.97%</code> of dTLB misses across all measured 32-bit <code>Chm01</code> FastRange rows (over <code>99.999%</code> at <code>6M</code> and <code>10M</code> keys). Latency and dTLB miss figures below are arm medians, and speedups are the medians of the 12 paired <code>AB/BA</code> ratios against each policy’s own disabled control:</p>
+<div id="tbl-thp-dtlb-results" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-thp-dtlb-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: Linux Transparent Huge Page (<code>MADV_HUGEPAGE</code>) lookup latency and dTLB miss reduction vs.&nbsp;<code>PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES</code>.
+</figcaption>
+<div aria-describedby="tbl-thp-dtlb-results-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+<col style="width: 16%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Table &amp; key count</th>
+<th>RawDog batch</th>
+<th>Disabled -&gt; auto (<code>ns/key</code>)</th>
+<th>Auto speedup</th>
+<th>Explicit speedup</th>
+<th>dTLB misses/key (disabled -&gt; auto)</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Chm01</code> <code>2,097,152</code> (<code>16.8 MiB</code>)</td>
+<td><code>×8</code></td>
+<td><code>1.909 -&gt; 1.459</code></td>
+<td><code>1.31×</code></td>
+<td><code>1.28×</code></td>
+<td><code>0.584220 -&gt; 0.000003</code></td>
+</tr>
+<tr class="even">
+<td><code>Chm01</code> <code>2,097,152</code> (<code>16.8 MiB</code>)</td>
+<td><code>×16</code></td>
+<td><code>1.903 -&gt; 1.464</code></td>
+<td><code>1.30×</code></td>
+<td><code>1.25×</code></td>
+<td><code>0.588943 -&gt; 0.000155</code></td>
+</tr>
+<tr class="odd">
+<td><code>Chm01</code> <code>6,000,000</code> (<code>48.1 MiB</code>)</td>
+<td><code>×8</code></td>
+<td><code>4.517 -&gt; 2.852</code></td>
+<td><code>1.59×</code></td>
+<td><code>1.56×</code></td>
+<td><code>1.511448 -&gt; 0.000004</code></td>
+</tr>
+<tr class="even">
+<td><code>Chm01</code> <code>6,000,000</code> (<code>48.1 MiB</code>)</td>
+<td><code>×16</code></td>
+<td><code>3.964 -&gt; 2.552</code></td>
+<td><code>1.56×</code></td>
+<td><code>1.54×</code></td>
+<td><code>1.511405 -&gt; 0.000003</code></td>
+</tr>
+<tr class="odd">
+<td><code>Chm01</code> <code>10,000,000</code> (<code>80.1 MiB</code>)</td>
+<td><code>×8</code></td>
+<td><code>5.688 -&gt; 4.305</code></td>
+<td><code>1.30×</code></td>
+<td><code>1.32×</code></td>
+<td><code>1.707802 -&gt; 0.000007</code></td>
+</tr>
+<tr class="even">
+<td><code>Chm01</code> <code>10,000,000</code> (<code>80.1 MiB</code>)</td>
+<td><code>×16</code></td>
+<td><code>4.657 -&gt; 3.698</code></td>
+<td><code>1.32×</code></td>
+<td><code>1.37×</code></td>
+<td><code>1.707365 -&gt; 0.000006</code></td>
+</tr>
+<tr class="odd">
+<td><code>CompactPilot</code> <code>8,000,000</code> (<code>~2.6 MiB</code>)</td>
+<td><code>×16</code></td>
+<td><code>2.541 -&gt; 2.421</code></td>
+<td><code>1.05×</code></td>
+<td><code>1.05×</code></td>
+<td><code>0.000241 -&gt; 0.000221</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
 </section>
 </section>
 <section id="concurrency-and-lifecycle-rules" class="level2">

@@ -552,11 +552,11 @@ $$
 
 Configure unequal banks via `--FastRangeAsymmetryPreset=Auto|L1|L2|L3` (or explicit `--FastRangeBank1Ratio` / `--FastRangeBank2Ratio` / `--FastRangeBank1Elements` / `--FastRangeBank2Elements` on the CLI, and `PhOnlineJitSetFastRangeOptions` in C/C++):
 
-1. **DTLB-aware Bank-2 cap**: On `4 KiB`-page hosts, if a symmetric bank fits within `8 MiB`, active presets cap Bank 2 at `8 MiB` (`2,048` 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1's cache savings. Once symmetric tables exceed L3/DTLB reach (for example, `10M` keys with `--FastRangeAsymmetryPreset=L3`, $\alpha_1 = 0.44, \alpha_2 = 2.50$), pinning the `16.8 MiB` Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (`+15.3%` on RTX 5080, or `+33.0%` with an L2 persisting access window).
-2. **`+33` cache-line inter-bank skew (`--UseCacheSkew`)**: Enabled automatically by active presets and explicit bank sizes whenever Bank 1 exceeds `32 KiB`, padding Bank 1 so Bank 2 starts at byte offset **`2,112 mod 4,096`** (`+33` cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (`uTag`) way predictors at **zero ALU instruction cost**.
+1. **DTLB-aware Bank-2 cap**: On `4 KiB`-page hosts, if a symmetric bank fits within `8 MiB`, active presets cap Bank 2 at `8 MiB` (`2,048` 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1's cache savings. Online callers passing `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` allow FastRange to lift this `8 MiB` cap when a `2 MiB` large-page or Linux THP probe succeeds, whereas default automatic `>= 2 MiB` large-page backing leaves `4 KiB` FastRange bank sizes unchanged ([Online Large-Page Backing](https://perfecthash.trent.me/online-jit.html#sec-online-large-pages)). Once symmetric tables exceed L3/DTLB reach (for example, `10M` keys with `--FastRangeAsymmetryPreset=L3`, $\alpha_1 = 0.44, \alpha_2 = 2.50$), pinning the `16.8 MiB` Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (`+15.3%` on RTX 5080, or `+33.0%` with an L2 persisting access window).
+2. **`+33` cache-line inter-bank skew (`--UseCacheSkew`)**: Enabled automatically by active presets and explicit bank sizes whenever Bank 1 exceeds `32 KiB`, padding Bank 1 so Bank 2 starts at byte offset **`2,112 mod 4,096`** (`+33` cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (`uTag`) way predictors at **zero ALU instruction cost** across both Zen 4 (`32 KiB` 8-way L1d) and Zen 5 (`48 KiB` 12-way L1d, preserving the same `64`-set `4,096 B` way stride).
 3. **Cold-leg-first loads and RawDog `Assigned2Base`**: RawDog JIT hoists `Assigned2Base = Assigned + M1` into a dedicated register (removing `+ M1` from address generation) and issues the colder Bank 2 read before Bank 1; generated C, C++17, and Rust likewise place the Bank 2 read first in source order using compile-time constant bank offsets (`BANK1_ELEMENTS` / `bank2_base`), while SystemVerilog instantiates independent Bank 1 and Bank 2 ROMs read in parallel (mapping a small Bank 1 to LUTRAM when `<= LUTRAM_MAX_ELEMENTS`).
 
-See [Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html#sec-quarter-table-vs-asymmetric) and [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md) for trade-offs across page sizes and probe distributions.
+See [Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html#sec-quarter-table-vs-asymmetric) (including [Asymmetric 3D V-Cache (`X3D`) CCD Steering](https://perfecthash.trent.me/cache-locality.html#sec-asymmetric-l3-ccd)) and [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md) for trade-offs across page sizes, L3 slice topologies, and probe distributions.
 
 ## Minimal bucket-pilot hashing (`CompactPilot` / `PilotMphf`)
 
@@ -1122,6 +1122,31 @@ PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
   --TuneBestGraphWithScore --TuneBestGraphOrder=Random --FixedAttempts=512
 ```
 
+## Asymmetric 3D V-Cache (`X3D`) CCD crossover and working-set steering {#sec-asymmetric-l3-ccd}
+
+Dual-CCD AMD 3D V-Cache processors such as the Ryzen 9 7950X3D combine two chiplets with unequal shared L3 slices: one 3D V-Cache CCD (`96 MiB` L3 slice, lower boost clock) and one Frequency CCD (`32 MiB` L3 slice, higher boost clock), while keeping identical per-core `32 KiB` L1d and `1 MiB` L2 caches. Summing the two slices into a single `128 MiB` L3 figure hides which logical processors can address the `96 MiB` cache and obscures a sharp working-set crossover at the `1 MiB` L2 boundary.
+
+When table data fits in per-core L1d or L2 (`<= 1 MiB`), lookups rarely touch L3, so the higher-clocked `32 MiB` Frequency CCD executes compiled C AOT and AVX-512 RawDog probes `6%–13%` faster (`0.721 vs 0.795 ns/key` on `RawDog ×8`, `0.751 vs 0.848 ns/key` on compiled C AOT, `1.266 ns/key` on `CompactPilot` AVX-512; CPU SIMD `GraphHashKeys` during solving also runs `1.6×–1.8×` faster on the Frequency CCD). Once `Assigned[]` or `Pilots[] + Remap[]` spills past `1 MiB` L2, the `96 MiB` 3D V-Cache CCD absorbs `16–80 MiB` working sets that miss into DRAM on a `32 MiB` slice, delivering `1.22×–2.50×` faster random lookups (`1.489 vs 3.137 ns/key` at `16.80 MiB` `×16`, `1.524 vs 3.816 ns/key` at `16.80 MiB` `×8`, and `3.904 vs 5.178–7.276 ns/key` at `80.11 MiB`).
+
+| Keys ($N$) | 32-bit FastRange `Assigned[]` | `96 MiB` V-Cache CCD (`ns/key`, `×8` / `×16`) | `32 MiB` Frequency CCD (`ns/key`, `×8` / `×16`) | Faster CCD |
+|---|---|---|---|---|
+| `31,016` | `0.25 MiB` | `0.795` / `0.799` | `0.721` / `0.727` | Frequency CCD (`1.10×`) |
+| `100,000` | `0.80 MiB` | `0.858` / `0.861` | `0.779` / `0.783` | Frequency CCD (`1.10×`) |
+| `262,144` | `2.11 MiB` | `1.015` / `1.007` | `1.242` / `1.229` | 3D V-Cache CCD (`1.22×`) |
+| `2,097,152` | `16.80 MiB` | `1.524` / `1.489` | `3.816` / `3.137` | 3D V-Cache CCD (`2.50×` / `2.11×`) |
+| `6,000,000` | `48.06 MiB` | `3.899` / `3.882` | `5.041` / `4.812` | 3D V-Cache CCD (`1.29×` / `1.24×`) |
+| `10,000,000` | `80.11 MiB` | `3.996` / `3.904` | `7.276` / `5.178` | 3D V-Cache CCD (`1.82×` / `1.33×`) |
+
+: Dual-CCD crossover on AMD Ryzen 9 7950X3D (`Chm01` 32-bit `--UseFastRange` RawDog JIT random lookups on `4 KiB` pages). {#tbl-x3d-ccd-crossover}
+
+Notice why the `96 MiB` 3D V-Cache slice plateaus near `~3.90 ns/key` from `48 MiB` to `80 MiB` on `4 KiB` base pages: both tables fit inside the `96 MiB` L3 cache, so the remaining latency is dominated by `4 KiB`-page L2-DTLB misses (`3,072` entries = `12 MiB` reach). Backing `>= 2 MiB` online tables with `2 MiB` large pages or Linux Transparent Huge Pages removes that translation bottleneck; see [Large-Page and Linux THP Lookup Table Backing](https://perfecthash.trent.me/online-jit.html#sec-online-large-pages).
+
+### Automatic slice selection and `--ccd=auto|vcache|freq`
+
+PerfectHash discovers per-processor cache capacities and shared L3 slice sizes on Windows (`GetLogicalProcessorInformationEx` + `GetSystemCpuSetInformation`) and Linux (sysfs cache-sharing maps, hybrid PMU core lists, and AMD extended topology `CPUID 0x80000026`). Permitted CPUs in the highest performance core class always outrank lower-tier efficiency cores, so hybrid Intel P/E-core or ARM big.LITTLE processors never mistake an efficiency cluster for a Frequency CCD. Within that top efficiency class on asymmetric-L3 hosts, automatic placement selects the smaller L3 slice when solved index bytes (`Assigned[]` or `Pilots[] + Remap[]`, excluding separate caller payload arrays) satisfy `TableDataBytes <= MaxL2Bytes`, and switches to the larger L3 slice once index bytes exceed `MaxL2Bytes`. Symmetric hosts retain their existing core-selection order.
+
+In `PerfectHashBenchmarks`, pair `--pin-pcore` with `--ccd=auto` (default), `--ccd=vcache`, or `--ccd=freq`. `--pin-cpu=N` pins an explicit logical processor instead and is mutually exclusive with `--pin-pcore`. Multi-size Google Benchmark runs execute on a single worker thread across sizes; pass `--ccd=vcache` or `--ccd=freq` to pin one slice per run (which automatically enables top-class core pinning on asymmetric hosts, whereas explicit `--ccd=auto` without `--pin-cpu=N` is rejected). Output headers identify the selected logical CPU, local cache hierarchy, asymmetric L3 range, and system RAM (`Pinned CPU 0:0, L1d 32 KiB, L2 1 MiB, L3 slice 96 MiB [asymmetric L3: 32..96 MiB]`). Standalone generated Windows `*BenchmarkIndex.exe` and `*BenchmarkFull.exe` binaries (`CompiledPerfectHashTableSupport.h`) query `RelationCache` at startup on asymmetric x64 hosts and pin a dedicated measurement worker using the same `TableDataBytes <= MaxL2Bytes` rule without altering the caller thread's affinity or processor-group mask.
+
 ## GPU sector and bulk-create objectives
 
 For GPU 32-byte sector packing (`Chm02` or GPU lookup tables), use `--BestCoverageType=HighestGpuSectorScore` (or `LowestNumberOfUsedGpuSectors`) to concentrate assignments into 32-byte GPU memory sectors, or evaluate any of the 16 endpoint predicates (`IDs 63..78`) directly on GPU in `Chm02` ([`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md)).
@@ -1434,6 +1459,58 @@ PERFECT_HASH_PILOT_CUDA=0 ./build/sparse/sparse-bench pipeline 262145 8193 50
 
 Only `pilot-packed-2` calls `PhOnlineJitLookupExact64`. The other three
 controls call `PhOnlineJitIndex64Batch` and verify slots themselves.
+
+## Large-page and Linux THP lookup table backing {#sec-online-large-pages}
+
+Random lookups across multi-MiB tables can spend a large fraction of query latency walking 4-level page tables. On `4 KiB` base pages, a `3,072`-entry L2 DTLB covers `12 MiB` of virtual address space (`64` L1 DTLB entries cover `256 KiB`), so uniform probes across `16–80 MiB` tables incur regular L2 DTLB misses. Backing the retained lookup array with `2 MiB` pages expands a `64`-entry `2 MiB` L1 DTLB to `128 MiB` of reach.
+
+`PerfectHashOnlineJit.h` supports three page-backing policies on Linux and Windows:
+
+| Create-flag policy | Retained lookup buffer behavior | FastRange bank geometry |
+|---|---|---|
+| *(default: neither flag set)* | Automatically tries `2 MiB` large-page or Linux THP backing once the final lookup buffer (`Assigned[]` or packed `Remap[] + Pilots[]`, including `PhOnlineJitImportCompactPilot`) reaches the OS large-page minimum | Unchanged (preserves the `4 KiB`-DTLB `8 MiB` Bank-2 cap and serialized table bytes) |
+| `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` (`1u << 12`) | Also requests large-page backing on tables smaller than the OS large-page minimum | Permits FastRange's sizing probe to lift the `8 MiB` Bank-2 cap when a large-page probe succeeds (can change bank sizes) |
+| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` (`1u << 13`) | Allocates ordinary base pages and advises `MADV_NOHUGEPAGE` on Linux | Unchanged (`4 KiB` base-page sizing) |
+
+: Online lookup table large-page policies in `PerfectHashOnlineJit.h`. {#tbl-online-large-pages}
+
+```c
+PH_ONLINE_JIT_TABLE *Table = NULL;
+
+// Default automatic mode: uses 2 MiB HugeTLB/THP (Linux) or MEM_LARGE_PAGES
+// (Windows) when the retained table payload is >= GetLargePageMinimum(),
+// while keeping default FastRange bank counts deterministic.
+int32_t Hr = PhOnlineJitCreateTable32Ex(
+    Ctx,
+    Keys,
+    KeyCount,
+    PhOnlineJitHashXorShiftMultiplyRX,
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
+    &Table
+);
+```
+
+### Platform allocation and flag constraints
+
+On Linux, the allocator tries explicit `MAP_HUGETLB` pages first. When no `HugeTLB` pool is pre-reserved, it maps an over-aligned anonymous region, trims the leading and trailing `2 MiB` alignment slop, and calls `madvise(..., MADV_HUGEPAGE)` so Transparent Huge Pages can back the table without administrator setup. Because THP promotion depends on kernel compaction and memory pressure, inspect `AnonHugePages` in `/proc/self/smaps` to confirm physical `2 MiB` residency. Hosts with restrictive `HugeTLB` quotas can still fault on first touch after a mapping succeeds. On Windows, the allocator checks `SeLockMemoryPrivilege` (`Lock pages in memory`) for `MEM_LARGE_PAGES` and falls back to standard `VirtualAlloc` pages when that privilege or contiguous physical memory is unavailable.
+
+Passing both `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` and `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` returns `E_INVALIDARG` across all key widths. Projected 128-bit `CompactPilot` (`PhOnlineJitCreateTable128Ex` with `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`) uses automatic mode and rejects explicit page-flag overrides with `E_INVALIDARG`. `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` manages its own retained `Chm02` buffer and rejects `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` with `E_INVALIDARG`. On 16-bit `Chm01` tables (`Assigned16`), RawDog JIT allocates a separate padded heap copy that keeps its standard heap allocator even when custom bank ratios push that copy above `2 MiB`.
+
+### Measured Linux THP impact (zero reserved `HugeTLB` pages)
+
+On a Linux AMD Ryzen Threadripper PRO 7975WX (`32 MiB` L3 per CCD, no pre-allocated `HugeTLB` pool, `AnonHugePages` verified in `/proc/self/smaps`, 12 alternating `AB/BA` pairs on one pinned core over `6,291,456` random member probes per arm), automatic THP backing eliminated over `99.97%` of dTLB misses across all measured 32-bit `Chm01` FastRange rows (over `99.999%` at `6M` and `10M` keys). Latency and dTLB miss figures below are arm medians, and speedups are the medians of the 12 paired `AB/BA` ratios against each policy's own disabled control:
+
+| Table & key count | RawDog batch | Disabled -> auto (`ns/key`) | Auto speedup | Explicit speedup | dTLB misses/key (disabled -> auto) |
+|---|---|---|---|---|---|
+| `Chm01` `2,097,152` (`16.8 MiB`) | `×8` | `1.909 -> 1.459` | `1.31×` | `1.28×` | `0.584220 -> 0.000003` |
+| `Chm01` `2,097,152` (`16.8 MiB`) | `×16` | `1.903 -> 1.464` | `1.30×` | `1.25×` | `0.588943 -> 0.000155` |
+| `Chm01` `6,000,000` (`48.1 MiB`) | `×8` | `4.517 -> 2.852` | `1.59×` | `1.56×` | `1.511448 -> 0.000004` |
+| `Chm01` `6,000,000` (`48.1 MiB`) | `×16` | `3.964 -> 2.552` | `1.56×` | `1.54×` | `1.511405 -> 0.000003` |
+| `Chm01` `10,000,000` (`80.1 MiB`) | `×8` | `5.688 -> 4.305` | `1.30×` | `1.32×` | `1.707802 -> 0.000007` |
+| `Chm01` `10,000,000` (`80.1 MiB`) | `×16` | `4.657 -> 3.698` | `1.32×` | `1.37×` | `1.707365 -> 0.000006` |
+| `CompactPilot` `8,000,000` (`~2.6 MiB`) | `×16` | `2.541 -> 2.421` | `1.05×` | `1.05×` | `0.000241 -> 0.000221` |
+
+: Linux Transparent Huge Page (`MADV_HUGEPAGE`) lookup latency and dTLB miss reduction vs. `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`. {#tbl-thp-dtlb-results}
 
 ## Concurrency and lifecycle rules
 
@@ -2436,6 +2513,37 @@ optional key tag ROM always requests block RAM.
 
 For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github.com/tpn/perfecthash/blob/main/USAGE.txt) or use the interactive [CLI Flag Builder](https://perfecthash.trent.me/create/).
 
+## Online C/C++ flags (`PerfectHashOnlineJit.h`)
+
+| Flag | Bit | Purpose |
+|---|---|---|
+| `PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS` / `PRESERVE_KEY_ORDER` / `KEYS_ARE_SORTED` | `1u << 0..2` | Input key-order controls (`SORT_KEYS` sorts unsorted keys; `PRESERVE_KEY_ORDER` retains caller input indices when sorting; `KEYS_ARE_SORTED` asserts pre-sorted input) |
+| `PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16` | `1u << 3` | Forces 32-bit `Assigned[]` elements even when vertex counts fit in 16-bit `Assigned16` |
+| `PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE` | `1u << 4` | Disjoint two-bank CHM vertex halves (`[0, V/2)` and `[V/2, V)`); supports literal key `0` |
+| `PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE` | `1u << 5` | Non-power-of-two Lemire FastRange sizing (`~2.10N` vertices; implies `BIPARTITE`) |
+| `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` | `1u << 6` | Builds a `~2.65–2.68 bpk` `CompactPilot` (`PilotMphf`) table instead of CHM |
+| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS` | `1u << 7` | Disables odd-multiplier seed biasing and shift normalization |
+| `PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE` | `1u << 8` | Solves CHM on the GPU via `Chm02` (incompatible with `COMPACT_PILOT` and `DISABLE_LARGE_PAGES`) |
+| `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW` / `DISABLE_CACHE_SKEW` | `1u << 10`, `1u << 11` | Explicitly enables or disables `+33` cache-line (`2,112 B mod 4,096`) FastRange Bank-2 skew |
+| `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` | `1u << 12` | Requests `2 MiB` large-page / Linux THP backing even below `GetLargePageMinimum()` and lets FastRange lift its `8 MiB` `4 KiB`-DTLB Bank-2 cap when a probe succeeds (omitting both large-page flags still enables automatic large pages at `>= GetLargePageMinimum()` without changing bank sizes) |
+| `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` | `1u << 13` | Forces ordinary base pages (`MADV_NOHUGEPAGE` on Linux); mutually exclusive with `LARGE_PAGES`, `CUDA_SOLVE`, and projected 128-bit `CompactPilot` |
+| `PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH` | `1u << 0` | Fails compilation instead of downgrading `VectorWidth` if the target ISA cannot satisfy it |
+| `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` | `1u << 1` | Enables batch software prefetching in `PhOnlineJitIndex32Batch` and `PhOnlineJitIndex64Batch` |
+| `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH` | `1u << 2` | Installs RawDog's native 32-key (`D32`) circular prefetch ring for `CompactPilot` at width `16` (or `0`) |
+
+: Key `PhOnlineJitCreateTable*Ex` and `PhOnlineJitCompileTableEx` flags. See [Online Runtime](https://perfecthash.trent.me/online-jit.html#sec-online-large-pages). {#tbl-online-jit-flags}
+
+## `PerfectHashBenchmarks` CPU placement and CCD steering flags
+
+| Flag | Purpose |
+|---|---|
+| `--pin-pcore` | Pins the lookup, JIT compile, `std::unordered_map` / `std::map` baseline, and single-worker `--compact-pilot` worker thread to a permitted top-efficiency-class core (requests P-core thread QoS on macOS; mutually exclusive with `--pin-cpu=N`) |
+| `--ccd=auto\|vcache\|freq` | Selects the shared L3 slice on asymmetric 3D V-Cache (`X3D`) hosts when paired with `--pin-pcore`: `auto` (default) picks the smaller-L3 Frequency CCD when index bytes `<= MaxL2` and the larger-L3 3D V-Cache CCD above `MaxL2`; `vcache` or `freq` forces one slice (in multi-size Google Benchmark runs on asymmetric hosts, `--ccd=vcache` or `--ccd=freq` enables pinning automatically while explicit `--ccd=auto` without `--pin-cpu=N` is rejected) |
+| `--pin-cpu=N` | Pins the benchmark worker to explicit logical processor `N` on Windows and Linux (mutually exclusive with `--pin-pcore`; unsupported on macOS; ignores `--ccd`) |
+| `--keep-os-qos` | Preserves the caller's OS thread QoS / power throttling class instead of requesting high-performance QoS (cannot be combined with `--pin-pcore` on macOS, where P-core steering relies on thread QoS) |
+
+: CPU affinity and asymmetric L3 (`X3D`) slice selection flags in `PerfectHashBenchmarks`. See [Asymmetric 3D V-Cache CCD Steering](https://perfecthash.trent.me/cache-locality.html#sec-asymmetric-l3-ccd). {#tbl-benchmark-ccd-flags}
+
 ## Console output progress legend
 
 When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate` print single-character status markers per table:
@@ -2621,6 +2729,14 @@ Set-conflict pathology on processors with a linear-address L1d micro-tag way pre
 ### Target-CPU Shortlist Micro-Timing (`--TuneBestGraph`) {#sec-glossary-tune-best-graph}
 
 `Chm01` empirical auto-tuner (`--TuneBestGraph` and `--TuneBestGraphWithScore`) that tracks the distinct leaders of 3 (or 5) complementary locality objectives (`W256`, `HighestEndpointReadConcentration` or `HighestScore`, and `P256`, plus `EndpointUsedLines` and `SimulatedDtlbMisses` at `--BestGraphShortlistCount=5`) in a single pre-`Assign()` pass, then runs 4 balanced `AB/BA` lookup trials at identical page alignment on the build CPU—promoting a challenger only if it wins both directions by at least `1.5%` (`<= 0.985×`).
+
+### Asymmetric 3D V-Cache (`X3D`) Dual-CCD Steering (`--ccd=auto|vcache|freq`) {#sec-glossary-x3d-ccd}
+
+Working-set-aware core placement for processors with unequal L3 cache slices across chiplets (such as the AMD Ryzen 9 7950X3D, which pairs a `96 MiB` 3D V-Cache CCD with a higher-clocked `32 MiB` Frequency CCD). After filtering to permitted CPUs in the highest core efficiency class, automatic steering ([Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html#sec-asymmetric-l3-ccd)) assigns L1/L2-resident tables (`TableDataBytes <= MaxL2Bytes`) to the smaller-L3 Frequency CCD and L3-resident tables (`TableDataBytes > MaxL2Bytes`) to the larger-L3 3D V-Cache CCD across `PerfectHashBenchmarks` and generated Windows `*BenchmarkIndex` / `*BenchmarkFull` workers.
+
+### Large-Page & Linux THP Lookup Table Backing (`PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`) {#sec-glossary-large-pages}
+
+`2 MiB` page-translation optimization for online `Chm01` and `CompactPilot` lookup buffers ([Online Runtime](https://perfecthash.trent.me/online-jit.html#sec-online-large-pages)). By default, tables whose retained lookup payload reaches `GetLargePageMinimum()` (`2 MiB` on x86-64 Linux and Windows) opportunistically request `MEM_LARGE_PAGES` on Windows or `MAP_HUGETLB` followed by a `2 MiB`-aligned `MADV_HUGEPAGE` Transparent Huge Page mapping on Linux while preserving deterministic `4 KiB` FastRange bank geometry. Passing `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` also requests large pages on smaller buffers and permits FastRange to lift its `8 MiB` `4 KiB`-DTLB Bank-2 cap when a probe succeeds; `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` forces ordinary base pages (`MADV_NOHUGEPAGE` on Linux).
 
 ---
 

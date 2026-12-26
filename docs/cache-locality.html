@@ -496,6 +496,10 @@ window.Quarto = {
   <ul class="collapse">
   <li><a href="#include-the-assigned-array-score" id="toc-include-the-assigned-array-score" class="nav-link" data-scroll-target="#include-the-assigned-array-score">Include the assigned-array score</a></li>
   </ul></li>
+  <li><a href="#sec-asymmetric-l3-ccd" id="toc-sec-asymmetric-l3-ccd" class="nav-link" data-scroll-target="#sec-asymmetric-l3-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) CCD crossover and working-set steering</a>
+  <ul class="collapse">
+  <li><a href="#automatic-slice-selection-and---ccdautovcachefreq" id="toc-automatic-slice-selection-and---ccdautovcachefreq" class="nav-link" data-scroll-target="#automatic-slice-selection-and---ccdautovcachefreq">Automatic slice selection and <code>--ccd=auto|vcache|freq</code></a></li>
+  </ul></li>
   <li><a href="#gpu-sector-and-bulk-create-objectives" id="toc-gpu-sector-and-bulk-create-objectives" class="nav-link" data-scroll-target="#gpu-sector-and-bulk-create-objectives">GPU sector and bulk-create objectives</a>
   <ul class="collapse">
   <li><a href="#breaking-sector-ties-with-64-byte-lines" id="toc-breaking-sector-ties-with-64-byte-lines" class="nav-link" data-scroll-target="#breaking-sector-ties-with-64-byte-lines">Breaking sector ties with 64-byte lines</a></li>
@@ -749,6 +753,88 @@ Table&nbsp;2: Workload-to-predicate selection matrix.
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftR And 2 <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--TableElements</span><span class="op">=</span>131072 <span class="dt">\</span></span>
 <span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraphWithScore</span> <span class="at">--TuneBestGraphOrder</span><span class="op">=</span>Random <span class="at">--FixedAttempts</span><span class="op">=</span>512</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+</section>
+<section id="sec-asymmetric-l3-ccd" class="level2">
+<h2 class="anchored" data-anchor-id="sec-asymmetric-l3-ccd">Asymmetric 3D V-Cache (<code>X3D</code>) CCD crossover and working-set steering</h2>
+<p>Dual-CCD AMD 3D V-Cache processors such as the Ryzen 9 7950X3D combine two chiplets with unequal shared L3 slices: one 3D V-Cache CCD (<code>96 MiB</code> L3 slice, lower boost clock) and one Frequency CCD (<code>32 MiB</code> L3 slice, higher boost clock), while keeping identical per-core <code>32 KiB</code> L1d and <code>1 MiB</code> L2 caches. Summing the two slices into a single <code>128 MiB</code> L3 figure hides which logical processors can address the <code>96 MiB</code> cache and obscures a sharp working-set crossover at the <code>1 MiB</code> L2 boundary.</p>
+<p>When table data fits in per-core L1d or L2 (<code>&lt;= 1 MiB</code>), lookups rarely touch L3, so the higher-clocked <code>32 MiB</code> Frequency CCD executes compiled C AOT and AVX-512 RawDog probes <code>6%–13%</code> faster (<code>0.721 vs 0.795 ns/key</code> on <code>RawDog ×8</code>, <code>0.751 vs 0.848 ns/key</code> on compiled C AOT, <code>1.266 ns/key</code> on <code>CompactPilot</code> AVX-512; CPU SIMD <code>GraphHashKeys</code> during solving also runs <code>1.6×–1.8×</code> faster on the Frequency CCD). Once <code>Assigned[]</code> or <code>Pilots[] + Remap[]</code> spills past <code>1 MiB</code> L2, the <code>96 MiB</code> 3D V-Cache CCD absorbs <code>16–80 MiB</code> working sets that miss into DRAM on a <code>32 MiB</code> slice, delivering <code>1.22×–2.50×</code> faster random lookups (<code>1.489 vs 3.137 ns/key</code> at <code>16.80 MiB</code> <code>×16</code>, <code>1.524 vs 3.816 ns/key</code> at <code>16.80 MiB</code> <code>×8</code>, and <code>3.904 vs 5.178–7.276 ns/key</code> at <code>80.11 MiB</code>).</p>
+<div id="tbl-x3d-ccd-crossover" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-x3d-ccd-crossover-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Dual-CCD crossover on AMD Ryzen 9 7950X3D (<code>Chm01</code> 32-bit <code>--UseFastRange</code> RawDog JIT random lookups on <code>4 KiB</code> pages).
+</figcaption>
+<div aria-describedby="tbl-x3d-ccd-crossover-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Keys (<span class="math inline">\(N\)</span>)</th>
+<th>32-bit FastRange <code>Assigned[]</code></th>
+<th><code>96 MiB</code> V-Cache CCD (<code>ns/key</code>, <code>×8</code> / <code>×16</code>)</th>
+<th><code>32 MiB</code> Frequency CCD (<code>ns/key</code>, <code>×8</code> / <code>×16</code>)</th>
+<th>Faster CCD</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>31,016</code></td>
+<td><code>0.25 MiB</code></td>
+<td><code>0.795</code> / <code>0.799</code></td>
+<td><code>0.721</code> / <code>0.727</code></td>
+<td>Frequency CCD (<code>1.10×</code>)</td>
+</tr>
+<tr class="even">
+<td><code>100,000</code></td>
+<td><code>0.80 MiB</code></td>
+<td><code>0.858</code> / <code>0.861</code></td>
+<td><code>0.779</code> / <code>0.783</code></td>
+<td>Frequency CCD (<code>1.10×</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>262,144</code></td>
+<td><code>2.11 MiB</code></td>
+<td><code>1.015</code> / <code>1.007</code></td>
+<td><code>1.242</code> / <code>1.229</code></td>
+<td>3D V-Cache CCD (<code>1.22×</code>)</td>
+</tr>
+<tr class="even">
+<td><code>2,097,152</code></td>
+<td><code>16.80 MiB</code></td>
+<td><code>1.524</code> / <code>1.489</code></td>
+<td><code>3.816</code> / <code>3.137</code></td>
+<td>3D V-Cache CCD (<code>2.50×</code> / <code>2.11×</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>6,000,000</code></td>
+<td><code>48.06 MiB</code></td>
+<td><code>3.899</code> / <code>3.882</code></td>
+<td><code>5.041</code> / <code>4.812</code></td>
+<td>3D V-Cache CCD (<code>1.29×</code> / <code>1.24×</code>)</td>
+</tr>
+<tr class="even">
+<td><code>10,000,000</code></td>
+<td><code>80.11 MiB</code></td>
+<td><code>3.996</code> / <code>3.904</code></td>
+<td><code>7.276</code> / <code>5.178</code></td>
+<td>3D V-Cache CCD (<code>1.82×</code> / <code>1.33×</code>)</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Notice why the <code>96 MiB</code> 3D V-Cache slice plateaus near <code>~3.90 ns/key</code> from <code>48 MiB</code> to <code>80 MiB</code> on <code>4 KiB</code> base pages: both tables fit inside the <code>96 MiB</code> L3 cache, so the remaining latency is dominated by <code>4 KiB</code>-page L2-DTLB misses (<code>3,072</code> entries = <code>12 MiB</code> reach). Backing <code>&gt;= 2 MiB</code> online tables with <code>2 MiB</code> large pages or Linux Transparent Huge Pages removes that translation bottleneck; see <a href="./online-jit.html#sec-online-large-pages">Large-Page and Linux THP Lookup Table Backing</a>.</p>
+<section id="automatic-slice-selection-and---ccdautovcachefreq" class="level3">
+<h3 class="anchored" data-anchor-id="automatic-slice-selection-and---ccdautovcachefreq">Automatic slice selection and <code>--ccd=auto|vcache|freq</code></h3>
+<p>PerfectHash discovers per-processor cache capacities and shared L3 slice sizes on Windows (<code>GetLogicalProcessorInformationEx</code> + <code>GetSystemCpuSetInformation</code>) and Linux (sysfs cache-sharing maps, hybrid PMU core lists, and AMD extended topology <code>CPUID 0x80000026</code>). Permitted CPUs in the highest performance core class always outrank lower-tier efficiency cores, so hybrid Intel P/E-core or ARM big.LITTLE processors never mistake an efficiency cluster for a Frequency CCD. Within that top efficiency class on asymmetric-L3 hosts, automatic placement selects the smaller L3 slice when solved index bytes (<code>Assigned[]</code> or <code>Pilots[] + Remap[]</code>, excluding separate caller payload arrays) satisfy <code>TableDataBytes &lt;= MaxL2Bytes</code>, and switches to the larger L3 slice once index bytes exceed <code>MaxL2Bytes</code>. Symmetric hosts retain their existing core-selection order.</p>
+<p>In <code>PerfectHashBenchmarks</code>, pair <code>--pin-pcore</code> with <code>--ccd=auto</code> (default), <code>--ccd=vcache</code>, or <code>--ccd=freq</code>. <code>--pin-cpu=N</code> pins an explicit logical processor instead and is mutually exclusive with <code>--pin-pcore</code>. Multi-size Google Benchmark runs execute on a single worker thread across sizes; pass <code>--ccd=vcache</code> or <code>--ccd=freq</code> to pin one slice per run (which automatically enables top-class core pinning on asymmetric hosts, whereas explicit <code>--ccd=auto</code> without <code>--pin-cpu=N</code> is rejected). Output headers identify the selected logical CPU, local cache hierarchy, asymmetric L3 range, and system RAM (<code>Pinned CPU 0:0, L1d 32 KiB, L2 1 MiB, L3 slice 96 MiB [asymmetric L3: 32..96 MiB]</code>). Standalone generated Windows <code>*BenchmarkIndex.exe</code> and <code>*BenchmarkFull.exe</code> binaries (<code>CompiledPerfectHashTableSupport.h</code>) query <code>RelationCache</code> at startup on asymmetric x64 hosts and pin a dedicated measurement worker using the same <code>TableDataBytes &lt;= MaxL2Bytes</code> rule without altering the caller thread’s affinity or processor-group mask.</p>
 </section>
 </section>
 <section id="gpu-sector-and-bulk-create-objectives" class="level2">
