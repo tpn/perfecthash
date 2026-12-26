@@ -3938,6 +3938,31 @@ PhOnlineJitIndex32x2(
     return PhDispatchOnlineJitVectorChunk(Jit, 2, Keys, Indexes);
 }
 
+//
+// Keep the addressable Pilot key in a separate frame so CHM lookups can
+// pass the key in a register and tail-call the portable index routine.
+//
+
+static
+DECLSPEC_NOINLINE
+int32_t
+PhRunPilotScalar32(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ uint32_t Key,
+    _Out_ uint32_t *Index
+    )
+{
+    if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+    if (Table->PilotBatch) {
+        PhRunPilotBatch(Table, &Key, Index, 1);
+    } else {
+        *Index = PhPilotMphfIndex32(Table->PilotTable, Key);
+    }
+    return S_OK;
+}
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex32(
@@ -3947,6 +3972,8 @@ PhOnlineJitIndex32(
     )
 {
     PTABLE_INFO_ON_DISK TableInfo;
+    PPERFECT_HASH_TABLE_JIT Jit;
+    ULONG (*IndexFunction)(_In_ ULONG Key);
 
     if (!ARGUMENT_PRESENT(Table) ||
         !ARGUMENT_PRESENT(Index)) {
@@ -3954,15 +3981,7 @@ PhOnlineJitIndex32(
     }
 
     if (Table->PilotTable != NULL) {
-        if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
-            return PH_E_NOT_IMPLEMENTED;
-        }
-        if (Table->PilotBatch) {
-            PhRunPilotBatch(Table, &Key, Index, 1);
-            return S_OK;
-        }
-        *Index = PhPilotMphfIndex32(Table->PilotTable, Key);
-        return S_OK;
+        return PhRunPilotScalar32(Table, Key, Index);
     }
 
     if (!ARGUMENT_PRESENT(Table->Table)) {
@@ -3973,6 +3992,20 @@ PhOnlineJitIndex32(
     if (ARGUMENT_PRESENT(TableInfo) &&
         TableInfo->OriginalKeySizeInBytes > sizeof(uint32_t)) {
         return PH_E_NOT_IMPLEMENTED;
+    }
+
+    //
+    // Both JIT backends bind the scalar entry on the table.  Call it
+    // directly so each lookup needs only one indirect call.  Read the
+    // current binding on every lookup as compilation can replace it.
+    //
+
+    Jit = Table->Table->Jit;
+    if (Jit && Jit->Flags.Valid && Jit->Flags.Index32Compiled &&
+        Jit->Index32Function) {
+        IndexFunction = (ULONG (*)(_In_ ULONG Key))Jit->Index32Function;
+        *Index = IndexFunction((ULONG)Key);
+        return S_OK;
     }
 
     return Table->Table->Vtbl->Index(Table->Table, (ULONG)Key, (PULONG)Index);
