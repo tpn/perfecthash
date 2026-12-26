@@ -115,8 +115,18 @@ struct Trace {
         if (path == sidecar || windows.size() > 65536) {
             throw std::runtime_error("invalid capture path or window count");
         }
+        if (fs::exists(path) || fs::exists(sidecar)) {
+            throw std::runtime_error("choose a fresh capture path and windows.csv");
+        }
         std::ofstream output(path, std::ios::binary);
+        // The new file can also be visible as windows.csv on a caseless volume.
+        if (!output || fs::exists(sidecar)) {
+            throw std::runtime_error("cannot create separate capture files");
+        }
         std::ofstream times(sidecar);
+        if (!times) {
+            throw std::runtime_error("cannot create windows.csv");
+        }
         times << "window,phase,timestamp_ns\n";
         for (size_t i = 0; i < windows.size(); ++i) {
             uint16_t id = static_cast<uint16_t>(i);

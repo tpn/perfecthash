@@ -94,8 +94,6 @@ if(mode)
         endif()
         set_source_files_properties("${TRACE_SQLITE}" PROPERTIES COMPILE_OPTIONS "${flags}")
     endif()
-    set_target_properties(hooked_workload PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY "${output}" LIBRARY_OUTPUT_DIRECTORY "${output}")
     set(extracted "${output}/image.keys" "${output}/symbols.json")
     add_custom_command(OUTPUT ${extracted}
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/extract_rvas.py"
@@ -134,12 +132,15 @@ else()
     target_sources(trace-bench PRIVATE simd.cpp)
 endif()
 if(WIN32)
-    add_custom_command(TARGET trace-bench POST_BUILD
+    # Recheck DLL contents even when the import library and executable
+    # are up to date. The staging helper skips matching files.
+    add_custom_target(stage-runtime
         COMMAND ${CMAKE_COMMAND} "-Dfiles=${PERFECTHASH_ONLINE_JIT_RUNTIME_FILES}"
             "-Ddestination=$<TARGET_FILE_DIR:trace-bench>"
             "-Dstate_dir=${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/runtime"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/StagePerfectHashRuntime.cmake"
         VERBATIM)
+    add_dependencies(trace-bench stage-runtime)
 endif()
 
 set(TRACE_CREATOR "" CACHE FILEPATH "Enable pinned graph tests with this PerfectHashCreate")
@@ -160,14 +161,17 @@ if(BUILD_TESTING)
     add_test(NAME shared COMMAND trace-bench --self-test --threads=3 --counters=atomic)
     add_test(NAME private COMMAND trace-bench --self-test --threads=2)
     if(mode)
-        set(keys "$<TARGET_FILE_DIR:hooked_workload>/image.keys")
+        set(keys "${output}/image.keys")
         set(pass "${CMAKE_CURRENT_BINARY_DIR}/pass")
         file(MAKE_DIRECTORY "${pass}")
+        add_test(NAME prepare COMMAND ${CMAKE_COMMAND} -E rm -f
+            "${pass}/trace.bin" "${pass}/windows.csv")
+        set_tests_properties(prepare PROPERTIES FIXTURES_SETUP empty)
         add_test(NAME live COMMAND trace-bench --live "--keys=${keys}"
             "--capture=${pass}/trace.bin")
-        set_tests_properties(live PROPERTIES FIXTURES_SETUP pass1)
+        set_tests_properties(live PROPERTIES FIXTURES_REQUIRED empty FIXTURES_SETUP pass1)
         add_test(NAME capture COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/test_trace.py"
-            "$<TARGET_FILE:trace-bench>" "$<TARGET_FILE_DIR:hooked_workload>" "${pass}")
+            "$<TARGET_FILE:trace-bench>" "${output}" "${pass}")
         set_tests_properties(capture PROPERTIES FIXTURES_REQUIRED pass1)
         add_test(NAME replay COMMAND trace-bench "--keys=${keys}"
             "--trace=${pass}/trace.bin" --counters=atomic)

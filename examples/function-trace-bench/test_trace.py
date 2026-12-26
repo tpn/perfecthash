@@ -57,6 +57,18 @@ def main(exe, image, directory):
         if result.returncode != 1 or graph.read_text() != "saved graph":
             raise RuntimeError("capture can overwrite graph input")
 
+        times = Path(tmp) / "windows.csv"
+        times.write_text("previous run")
+        folder = Path(tmp) / "directory"
+        folder.mkdir()
+        result = subprocess.run(
+            [exe, "--self-test", "--capture=" + str(folder)],
+            capture_output=True,
+        )
+        if result.returncode != 1 or times.read_text() != "previous run":
+            raise RuntimeError("failed capture can overwrite previous timestamps")
+        times.unlink()
+
         # A short synthetic phase must reach ranks beyond the 16-bit boundary.
         n = 131071
         keys = Path(tmp) / "large.keys"

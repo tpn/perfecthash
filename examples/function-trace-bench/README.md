@@ -1,8 +1,9 @@
 # Function entry lookup benchmark
 
 Given a return address in a known image, which lookup should a profiler
-use to increment a 32-bit counter? Compare eight approaches with the same
-events and check every counter against an independent histogram.
+use to increment a 32-bit counter? Compare seven conventional lookups
+and several PerfectHash configurations on the same events. Check every
+counter against an independent histogram.
 
 ## Build and test
 
@@ -41,9 +42,12 @@ bench/Release/trace-bench.exe --live --keys=bench/Release/image.keys --workload=
 
 ## Capture, train, replay
 
-The build extracts `image.keys` and `symbols.json` beside `hooked_workload`.
+Building `trace-bench` or `extract-rvas` writes `image.keys` and
+`symbols.json` to the build directory (the configuration subdirectory
+for multi-config builds). Building only `hooked_workload` skips extraction.
 Keep the exact binary, keys, stream and trained graphs together. Rebuilds
-can change RVAs. Use a separate directory per capture.
+can change RVAs. Use a separate directory per capture. `--capture` requires
+both the event file and its sibling `windows.csv` to be new.
 
 ```sh
 mkdir run
@@ -112,8 +116,8 @@ graph and training order.
 `PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER`. Descending frequency
 (ties by ascending RVA) puts the first 16 counters on one aligned 64-byte
 line and the first 256 in 1 KiB. Without solves, the L1 order-preserving
-case is a fresh `ph-first-preserve-order` graph. Reported Assigned lines
-are relative to array offset zero. Actual heap alignment can differ.
+case is a fresh `ph-first-preserve-order` graph. The Assigned line counts
+model offsets from the start of the array. Actual heap alignment can differ.
 The +33-line skew policy only takes effect above the SDK's first-bank
 size threshold. The smaller L1 banks here stayed below it.
 

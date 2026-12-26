@@ -23,17 +23,22 @@ class ExtractTests(unittest.TestCase):
         struct.pack_into("<I12xQ", data, 64, 1, 0x400000)
         struct.pack_into("<I", data, 120, 2)
         symbols = """
+00401080 l     F .text 000000000000000b __fentry__
 00401000 l     F .text 000000000000000a local
 00401010 g    DF .text 0000000000000012 Base exported
 00404100 g     O .data 0000000000000004 variable
 00000000  w   DF *UND* 0000000000000000 (GLIBC_2.13) __fentry__
 00403000 R_X86_64_GLOB_DAT __fentry__@GLIBC_2.13
+00403008 R_X86_64_RELATIVE *ABS*+0x401080
+00403010 R_X86_64_RELATIVE *ABS*+0x401000
 """
         with patch("extract_rvas.tool_output", return_value=symbols):
             base, names, got = extract_rvas.elf_metadata(data, "app", "objdump")
         self.assertEqual(base, 0x400000)
-        self.assertEqual(names, {0x401000: "local", 0x401010: "exported"})
-        self.assertEqual(got, {0x403000})
+        self.assertEqual(
+            names, {0x401000: "local", 0x401010: "exported", 0x401080: "__fentry__"}
+        )
+        self.assertEqual(got, {0x403000, 0x403008})
 
     def test_calls_match_return_ip_minus_five(self):
         lines = [

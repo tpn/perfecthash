@@ -203,6 +203,7 @@ double run(const Options &o, const Trace &trace, const Profile &profile,
 
 #ifdef HAVE_WORKLOAD
     if (o.live) {
+        counters = storage.front().data();
         SetHook(callback, o.workload != Workload::Bank);
     }
 #endif
@@ -294,16 +295,6 @@ void benchmark(Options o)
     }
     Profile profile(keys, trace.events);
     if (!o.capture.empty()) {
-        auto sidecar = fs::path(o.capture).parent_path() / "windows.csv";
-        auto overlaps = [](const fs::path &a, const fs::path &b) {
-            return fs::exists(a) && fs::exists(b) && fs::equivalent(a, b);
-        };
-        auto graph = fs::path(o.solves) / "graphs.txt";
-        if (overlaps(o.capture, o.keys) || overlaps(sidecar, o.keys) ||
-            overlaps(sidecar, o.capture) || (!o.solves.empty() &&
-            (overlaps(o.capture, graph) || overlaps(sidecar, graph)))) {
-            throw std::runtime_error("overlapping input or capture files");
-        }
         trace.save(o.capture);
     }
     auto limit = UINT32_MAX / (o.atomic ? o.threads : 1) / o.repeat;

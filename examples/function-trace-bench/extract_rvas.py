@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 from bisect import bisect_right
+from itertools import combinations
 from pathlib import Path
 
 
@@ -17,7 +18,7 @@ def tool_output(tool, *args):
     return subprocess.check_output([tool, *args], text=True, errors="replace")
 
 
-def elf_metadata(data, image, tool):
+def elf_metadata(data, image, tool, hook_rva=None):
     """Read ELF64 PT_LOAD base, STT_FUNC symbols and __fentry__ GOT slots."""
     if data[4:6] != b"\x02\x01":
         raise ValueError("expected little-endian ELF64")
@@ -32,6 +33,7 @@ def elf_metadata(data, image, tool):
         flags += ["-T", "-R"]
     names = {}
     got = set()
+    relative = {}
     for line in tool_output(tool, *flags, image).splitlines():
         fields = line.split()
         if not fields or not re.fullmatch(r"[\da-fA-F]+", fields[0]):
@@ -51,6 +53,18 @@ def elf_metadata(data, image, tool):
             and fields[2].split("@")[0] == "__fentry__"
         ):
             got.add(va)
+        # An unrelaxed indirect call to a hidden hook has a local GOT slot.
+        if len(fields) >= 3 and fields[1] == "R_X86_64_RELATIVE":
+            addend = fields[2].removeprefix("*ABS*+")
+            if re.fullmatch(r"0x[0-9a-fA-F]+", addend):
+                relative[va] = int(addend, 16)
+    for slot, target in relative.items():
+        if hook_rva is not None:
+            match = target == base + hook_rva
+        else:
+            match = names.get(target) == "__fentry__"
+        if match:
+            got.add(slot)
     return base, names, got
 
 
@@ -196,7 +210,7 @@ def extract(image, mode, hook_rva=None, map_file=None, objdump=None):
     if data.startswith(b"\xcf\xfa\xed\xfe") and mode == "functions":
         return macho_functions(data, image)
     if data.startswith(b"\x7fELF") and mode in ("functions", "fentry"):
-        base, names, got = elf_metadata(data, image, tool)
+        base, names, got = elf_metadata(data, image, tool, hook_rva)
         if mode == "functions":
             return {va - base: name for va, name in names.items()}
         if struct.unpack_from("<H", data, 18)[0] != 62:
@@ -278,7 +292,10 @@ def main():
         files = [args.image, args.keys, args.symbols]
         if args.map:
             files.append(args.map)
-        if len({path.resolve() for path in files}) != len(files):
+        if len({path.resolve() for path in files}) != len(files) or any(
+            a.exists() and b.exists() and a.samefile(b)
+            for a, b in combinations(files, 2)
+        ):
             parser.error("input and output paths must be distinct")
         symbols = extract(args.image, args.mode, args.hook_rva, args.map, args.objdump)
         write_outputs(symbols, args.keys, args.symbols)
