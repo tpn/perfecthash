@@ -104,7 +104,7 @@ __global__ void Consume(Ring *Queue, unsigned First, unsigned Width,
                     Epoch = 2;
                     break;
                 }
-                // On WDDM, cap the whole kernel, even with a busy queue.
+                // With a watchdog, cap the whole kernel, even with a busy queue.
                 if (Watchdog ? Now - Start > 150000000ULL :
                                Now - WaitStart > 3000000000ULL) {
                     Publish(Queue->Timeout, 1);
@@ -137,6 +137,18 @@ struct ReleaseRing {
         cudaFreeHost(Host);
     }
 };
+
+inline void CheckLaunch()
+{
+    CHECK_CUDA(cudaGetLastError());
+#ifdef _WIN32
+    // Prompt WDDM to submit a buffered launch before polling mapped memory.
+    const auto Status = cudaStreamQuery(nullptr);
+    if (Status != cudaErrorNotReady) {
+        CHECK_CUDA(Status);
+    }
+#endif
+}
 
 enum class Path { Cpu, Launch, Persistent };
 
@@ -185,7 +197,7 @@ inline void Replay(Ring &Host, Ring *Gpu, const Trace &Input, unsigned Width,
         if (Persistent) {
             Host.Running = 0;
             Consume<<<1, 32>>>(Gpu, First, Width, A.Map, B.Map, Watchdog);
-            CHECK_CUDA(cudaGetLastError());
+            CheckLaunch();
             const auto Deadline = Clock::now() + std::chrono::seconds(5);
             while (!Acquire(Host.Running)) {
                 if (Clock::now() > Deadline) {
@@ -253,7 +265,7 @@ inline void Replay(Ring &Host, Ring *Gpu, const Trace &Input, unsigned Width,
                 Publish(Tail.Ready, Sent + 1);
             } else if (Method == Path::Launch) {
                 Launch<<<1, 32>>>(Gpu->Slots + Slot, Width, A.Map, Sent + 1);
-                CHECK_CUDA(cudaGetLastError());
+                CheckLaunch();
             } else {
                 for (unsigned Lane = 0; Lane < Width; ++Lane) {
                     Tail.Output[Lane] = A.Host(Tail.Input[Lane]);
@@ -310,11 +322,13 @@ inline void Packets(const cudaDeviceProp &Device, const Trace &Input,
     Require(Count >= 4 && (Width == 8 || Width == 30) &&
             Input.Queries.size() >= Size && Input.Expected.size() >= Size,
             "Invalid packet trace");
+    int Timeout;
+    CHECK_CUDA(cudaDeviceGetAttribute(&Timeout, cudaDevAttrKernelExecTimeout, 0));
 #ifdef _WIN32
-    const bool Watchdog = !Device.tccDriver;
+    const bool Watchdog = Timeout || !Device.tccDriver;
 #else
     (void)Device;
-    const bool Watchdog = false;
+    const bool Watchdog = Timeout != 0;
 #endif
     Ring *Memory = nullptr, *Gpu = nullptr;
     CHECK_CUDA(cudaHostAlloc(&Memory, sizeof(Ring),

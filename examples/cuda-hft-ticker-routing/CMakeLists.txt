@@ -80,6 +80,25 @@ else()
     check_hft_sdk(PerfectHash::PerfectHashCuda "${CMAKE_BUILD_TYPE}")
 endif()
 
+# Check the system-scope operations used on both sides of the mapped ring.
+include(CheckSourceCompiles)
+set(CMAKE_CUDA_STANDARD 17)
+set(CMAKE_CUDA_STANDARD_REQUIRED YES)
+unset(PH_HFT_HAS_ATOMIC_REF CACHE)
+check_source_compiles(CUDA [=[
+    #include <cuda/atomic>
+    #include <cstdint>
+    __host__ __device__ void transfer(std::uint64_t &value) {
+        cuda::atomic_ref<std::uint64_t, cuda::thread_scope_system> ref(value);
+        ref.store(ref.load(cuda::std::memory_order_acquire),
+                  cuda::std::memory_order_release);
+    }
+    int main() { return 0; }
+]=] PH_HFT_HAS_ATOMIC_REF)
+if(NOT PH_HFT_HAS_ATOMIC_REF)
+    message(FATAL_ERROR "Use a CUDA toolkit with system-scope cuda::atomic_ref")
+endif()
+
 set(example cuda-hft-check)
 add_executable(${example} src/main.cu)
 target_link_libraries(${example} PRIVATE PerfectHash::PerfectHashCuda
@@ -96,8 +115,6 @@ if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA")
 endif()
 set_target_properties(${example} PROPERTIES
     CUDA_RUNTIME_LIBRARY Shared
-    CUDA_STANDARD 17
-    CUDA_STANDARD_REQUIRED YES
 )
 
 if(UNIX)
@@ -164,10 +181,16 @@ endif()
 
 if(BUILD_TESTING)
     add_test(NAME cuda-hft-check COMMAND ${example} --options-roots 100)
-    add_test(NAME cuda-hft-bench-smoke COMMAND ${example}
+    find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+    set(smoke ${example})
+    if(Python3_Interpreter_FOUND)
+        set(smoke "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test_csv.py"
+            "$<TARGET_FILE:${example}>")
+    endif()
+    add_test(NAME cuda-hft-bench-smoke COMMAND ${smoke}
         --batch --options-roots 10 --probes 4097 --repeats 1)
-    add_test(NAME cuda-hft-packet-smoke COMMAND ${example}
-        --packets --options-roots 10 --packet-count 136)
+    add_test(NAME cuda-hft-packet-smoke COMMAND ${smoke}
+        --packets --options-roots 10 --packet-count 1027)
     set_tests_properties(cuda-hft-check cuda-hft-bench-smoke cuda-hft-packet-smoke PROPERTIES
         ENVIRONMENT "CUDA_LAUNCH_BLOCKING=0"
         LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77 TIMEOUT 180)

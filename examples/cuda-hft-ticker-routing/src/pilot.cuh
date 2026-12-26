@@ -206,13 +206,13 @@ struct SplitImage : DirectoryImage {
         for (Book I = 0; I < Count; ++I) {
             Values[I] = A.Entries[I].First;
             Ids[I] = A.Entries[I].Second;
-            if constexpr (TagBytes) {
+            if constexpr (TagBytes != 0) {
                 Filter[I] = Tag(Fingerprint(Values[I]) >> (16 - 8 * TagBytes));
             }
         }
         CHECK_CUDA(cudaMemcpy(Ordered, Values.data(), Count * 8, cudaMemcpyHostToDevice));
         CHECK_CUDA(cudaMemcpy(Books, Ids.data(), Count * 4, cudaMemcpyHostToDevice));
-        if constexpr (TagBytes) {
+        if constexpr (TagBytes != 0) {
             CHECK_CUDA(cudaMemcpy(Tags, Filter.data(), Count * TagBytes, cudaMemcpyHostToDevice));
         }
     }

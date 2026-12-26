@@ -280,7 +280,7 @@ int Main(const Options &Opt)
     std::cerr << D.name << " L2=" << D.l2CacheSize << " persist=" << D.persistingL2CacheMaxSize
               << " max_window=" << D.accessPolicyMaxWindowSize
               << " smem=" << D.sharedMemPerBlockOptin << '\n';
-    Session Gpu(D);
+    Session Gpu(D, Opt.Mode == "--batch");
     std::cout.precision(10);
     if (Opt.Mode == "--batch") {
         std::cout << "directory,keys,seed,miss_pct,distribution,probes,misses,input_hash,method,projection,"
@@ -305,8 +305,9 @@ int main(int Argc, char **Argv) try
     if (Argc == 2 && std::string_view(Argv[1]) == "--help") {
         std::cout << "cuda-hft-check [--check|--batch|--packets] [--options-roots 1..1500]\n"
                      "  [--distribution both|uniform|zipf] [--miss-pct 0..100] [--seed N]\n"
-                     "  [--stage all|global|persist|pilots|shared] [--repeats 1..1000]\n"
-                     "  [--probes 1..16777216] [--packet-count 4..1000000]\n";
+                     "Batch only  [--stage all|global|persist|pilots|shared]\n"
+                     "            [--repeats 1..1000] [--probes 1..16777216]\n"
+                     "Packets and check  [--packet-count 4..1000000]\n";
         return 0;
     }
     return hft::Main(hft::Parse(Argc, Argv));

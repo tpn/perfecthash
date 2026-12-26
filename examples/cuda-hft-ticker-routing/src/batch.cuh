@@ -76,9 +76,9 @@ struct Session {
     size_t PressureCount;
     Buffer<uint32_t> Pressure;
 
-    explicit Session(cudaDeviceProp D)
+    Session(cudaDeviceProp D, bool Benchmark)
         : Device(D), PressureCount((size_t(std::max(D.l2CacheSize, 1)) + 1) / 2),
-          Pressure(PressureCount)
+          Pressure(Benchmark ? PressureCount : 0)
     {
         CHECK_CUDA(cudaStreamCreate(&Stream));
         CHECK_CUDA(cudaEventCreate(&Begin));
@@ -207,7 +207,7 @@ struct Batch {
     }
 
     void Report(Method M, const char *Storage, size_t Window, size_t Smem,
-                size_t Pressure, double Ns = 0, double Wall = 0)
+                size_t Pressure, double Ns = -1, double Wall = 0)
     {
         if (!Repeats) {
             return;
@@ -221,12 +221,17 @@ struct Batch {
                   << ',' << (M.AssignedBits == 32 ? "32" : "N/A")
                   << ',' << Storage << ',' << M.Bytes << ',' << M.Capacity
                   << ',' << Window << ',' << Smem << ',' << Pressure << ',' << Skipped;
-        if (Ns > 0) {
-            std::cout << ",ok," << Repeats << ',' << Ns << ',' << Ns / Count
-                      << ',' << 1e3 * Count / Ns << ',' << Wall << '\n';
-        } else {
+        if (Ns < 0) {
             std::cout << ",N/A,0,N/A,N/A,N/A,N/A\n";
+            return;
         }
+        std::cout << ",ok," << Repeats << ',' << Ns << ',' << Ns / Count << ',';
+        if (Ns == 0) {
+            std::cout << "N/A"; // Below timer resolution.
+        } else {
+            std::cout << 1e3 * Count / Ns;
+        }
+        std::cout << ',' << Wall << '\n';
     }
 
     void Cpu(const Pilot &A)
