@@ -2096,15 +2096,26 @@ Return Value:
 
     //
     // A displaced winner returns to the worker pool immediately. Copy
-    // the inline stats and seeds while it is still the published graph.
-    // Do not follow any pointers in the snapshot after dropping the lock.
+    // only the displayed statistics and seeds. A worker may still hold
+    // or release the component's SRW lock after publishing the graph.
     //
 
     EnterCriticalSection(&Context->BestGraphCriticalSection);
     Graph = Context->BestGraph;
     if (Graph) {
         GraphSizeInBytes = sizeof(GRAPH) + Graph->Info->AllocSize;
-        CopyMemoryInline(&Snapshot, Graph, sizeof(Snapshot));
+        Snapshot.Attempt = Graph->Attempt;
+        Snapshot.SolutionNumber = Graph->SolutionNumber;
+        Snapshot.SolvedTime = Graph->SolvedTime;
+        Snapshot.Collisions = Graph->Collisions;
+        Snapshot.MaximumTraversalDepth = Graph->MaximumTraversalDepth;
+        Snapshot.GraphSeeds = Graph->GraphSeeds;
+        Snapshot.Flags = Graph->Flags;
+        if (IsUsingAssigned16(Graph)) {
+            Snapshot.Assigned16MemoryCoverage = Graph->Assigned16MemoryCoverage;
+        } else {
+            Snapshot.AssignedMemoryCoverage = Graph->AssignedMemoryCoverage;
+        }
         Graph = &Snapshot;
     }
     LeaveCriticalSection(&Context->BestGraphCriticalSection);
