@@ -45,8 +45,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2ba6e359043f3f97dde47ce8825e646f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1199b72761581b250ee749c672b40ff0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-789c8e84ad22c2124ef3ea2d36fe5085.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-a65e403f00c6cceb09984e90d4075cef.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -411,6 +411,11 @@ window.Quarto = {
   <li><a href="#sec-glossary-rawdog" id="toc-sec-glossary-rawdog" class="nav-link" data-scroll-target="#sec-glossary-rawdog"><code>RawDog</code> JIT vs.&nbsp;LLVM JIT vs.&nbsp;AOT</a></li>
   <li><a href="#sec-glossary-device-view" id="toc-sec-glossary-device-view" class="nav-link" data-scroll-target="#sec-glossary-device-view"><code>DeviceView</code> (<code>static_mphf_ref</code>) &amp; Shared-Memory Staging (<code>SMEM</code>)</a></li>
   <li><a href="#sec-glossary-locality" id="toc-sec-glossary-locality" class="nav-link" data-scroll-target="#sec-glossary-locality">Endpoint-True Locality &amp; <code>+33</code> Cache-Line Skew (<code>--FindBestGraph</code>)</a></li>
+  <li><a href="#sec-glossary-w256-p256" id="toc-sec-glossary-w256-p256" class="nav-link" data-scroll-target="#sec-glossary-w256-p256"><code>W256</code> &amp; <code>P256</code> (Sliding-Window Endpoint Lines &amp; Pages)</a></li>
+  <li><a href="#sec-glossary-color-shift" id="toc-sec-glossary-color-shift" class="nav-link" data-scroll-target="#sec-glossary-color-shift">Zero-Read Blindness &amp; <span class="math inline">\(+t/-t\)</span> Color-Shift Invariance</a></li>
+  <li><a href="#sec-glossary-asymmetric-fastrange" id="toc-sec-glossary-asymmetric-fastrange" class="nav-link" data-scroll-target="#sec-glossary-asymmetric-fastrange">Asymmetric Bipartite FastRange &amp; Cold-Leg-First (<code>Assigned2Base</code>)</a></li>
+  <li><a href="#sec-glossary-utag" id="toc-sec-glossary-utag" class="nav-link" data-scroll-target="#sec-glossary-utag">L1d Way-Predictor (<code>uTag</code>) Aliasing</a></li>
+  <li><a href="#sec-glossary-tune-best-graph" id="toc-sec-glossary-tune-best-graph" class="nav-link" data-scroll-target="#sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</a></li>
   </ul></li>
   <li><a href="#networking-ebpf-linux-kernel-data-plane-terms" id="toc-networking-ebpf-linux-kernel-data-plane-terms" class="nav-link" data-scroll-target="#networking-ebpf-linux-kernel-data-plane-terms">Networking, eBPF &amp; Linux Kernel Data-Plane Terms</a>
   <ul class="collapse">
@@ -554,7 +559,31 @@ K^* = \left\lceil \frac{T_{\text{build, PH}} - T_{\text{build, base}}}{T_{\text{
 </section>
 <section id="sec-glossary-locality" class="level3">
 <h3 class="anchored" data-anchor-id="sec-glossary-locality">Endpoint-True Locality &amp; <code>+33</code> Cache-Line Skew (<code>--FindBestGraph</code>)</h3>
-<p>Multi-attempt offline CHM search (<code>--FindBestGraph</code>) scoring candidate acyclic graphs by the actual cache lines or 32B GPU memory sectors touched by <code>(v1, v2)</code> pairs (including <code>0</code>-valued tree roots), paired with an odd <code>+33</code> cache-line inter-bank offset (<code>Assigned2Base</code>) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets and way predictors.</p>
+<p>Multi-attempt offline CHM search (<code>--FindBestGraph</code> on <code>Chm01</code> and <code>Chm02</code>) scoring candidate acyclic graphs directly from the <code>(v1(x), v2(x))</code> memory load addresses—including <code>0</code>-valued BFS tree roots—rather than nonzero <code>Assigned[]</code> histograms, paired with an odd <code>+33</code> cache-line inter-bank offset (<code>2,112 B mod 4,096</code>, <code>Assigned2Base</code>) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets or linear-address way predictors.</p>
+</section>
+<section id="sec-glossary-w256-p256" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-w256-p256"><code>W256</code> &amp; <code>P256</code> (Sliding-Window Endpoint Lines &amp; Pages)</h3>
+<p>Shorthand for PerfectHash’s two 256-key sliding-window locality predicates (<a href="./cache-locality.html#sec-windowed-locality">Cache-Locality Search</a>):</p>
+<ul>
+<li><strong><code>W256</code> (<code>LowestWindowedEndpointCacheLines</code>)</strong>: Mean distinct 64-byte cache lines touched across half-overlapping windows of up to <code>256</code> consecutive keys (<code>512</code> logical endpoint loads per window, stride <code>128</code>, final window anchored at the end of the stream). Matches the <code>~32 KiB</code> L1d cache residency horizon and outperformed narrower <code>W8..W128</code> windows across every tested x86-64 and ARM64 CPU on ordered streams.</li>
+<li><strong><code>P256</code> (<code>LowestWindowedEndpointPages</code>)</strong>: Mean distinct OS table pages (<code>4 KiB</code>, <code>16 KiB</code>, <code>64 KiB</code>, or <code>2 MiB</code> large pages) touched across the same 256-key windows (tie-broken by <code>W256</code>), capturing L1/L2 DTLB translation pressure.</li>
+</ul>
+</section>
+<section id="sec-glossary-color-shift" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-color-shift">Zero-Read Blindness &amp; <span class="math inline">\(+t/-t\)</span> Color-Shift Invariance</h3>
+<p>Two structural flaws in legacy nonzero-<code>Assigned[]</code> metrics (<code>HighestScore</code>, <code>HighestRank</code>, <code>HighestNumberOfEmptyCacheLines</code>): <code>22%–31%</code> of CHM lookup loads read <code>0</code>-valued tree roots ignored by nonzero histograms, and two-coloring each acyclic tree component to shift labels by <span class="math inline">\(+t / -t \pmod M\)</span> leaves every lookup address <code>(v1(x), v2(x))</code> and returned ID unchanged while swinging <code>Rank</code> by over <code>2×</code> with <code>0.0%</code> effect on query latency. All 16 endpoint predicates (<code>IDs 63..78</code>) are exact invariants under tree rerooting and <span class="math inline">\(+t/-t\)</span> shifts.</p>
+</section>
+<section id="sec-glossary-asymmetric-fastrange" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-asymmetric-fastrange">Asymmetric Bipartite FastRange &amp; Cold-Leg-First (<code>Assigned2Base</code>)</h3>
+<p>Unequal FastRange bank partitioning (<code>--FastRangeAsymmetryPreset=Auto|L1|L2|L3</code>, <code>--FastRangeBank1Ratio</code>, <code>PhOnlineJitSetFastRangeOptions</code>) sizing Bank 1 (<span class="math inline">\(M_1 = \alpha_1 N\)</span>) to pin inside L1/L2/L3 cache and Bank 2 (<span class="math inline">\(M_2 = \alpha_2 N\)</span>) so <span class="math inline">\(\alpha_1 \alpha_2 \ge 1.10\)</span> while keeping <span class="math inline">\(M_2\)</span> within <code>4 KiB</code> DTLB reach (<code>8 MiB</code> cap when symmetric fits). RawDog JIT hoists a dedicated <code>Assigned2Base = Assigned + M1</code> base register and issues the colder Bank 2 load before Bank 1 to maximize Memory-Level Parallelism without register spills; generated C, C++17, and Rust place the Bank 2 read first in source order via compile-time bank offsets, and SystemVerilog maps Bank 1 and Bank 2 to separate parallel ROMs.</p>
+</section>
+<section id="sec-glossary-utag" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-utag">L1d Way-Predictor (<code>uTag</code>) Aliasing</h3>
+<p>Set-conflict pathology on processors with a linear-address L1d micro-tag way predictor (for example, AMD Zen 4’s 8-bit fold <span class="math inline">\(\operatorname{uTag}(\text{VA}) = \text{VA}[19:12] \oplus (\text{VA}[24:20] \ll 3)\)</span>), where two addresses mapping to the same <code>(L1d set, uTag)</code> evict each other on every load even when the remaining ways in the L1d set are empty. Shifting Bank 2 by <code>+33</code> cache lines (<code>2,112 B mod 4,096</code>, <code>--UseCacheSkew</code>) breaks aligned power-of-two bank set and <code>uTag</code> collisions with zero runtime instructions.</p>
+</section>
+<section id="sec-glossary-tune-best-graph" class="level3">
+<h3 class="anchored" data-anchor-id="sec-glossary-tune-best-graph">Target-CPU Shortlist Micro-Timing (<code>--TuneBestGraph</code>)</h3>
+<p><code>Chm01</code> empirical auto-tuner (<code>--TuneBestGraph</code> and <code>--TuneBestGraphWithScore</code>) that tracks the distinct leaders of 3 (or 5) complementary locality objectives (<code>W256</code>, <code>HighestEndpointReadConcentration</code> or <code>HighestScore</code>, and <code>P256</code>, plus <code>EndpointUsedLines</code> and <code>SimulatedDtlbMisses</code> at <code>--BestGraphShortlistCount=5</code>) in a single pre-<code>Assign()</code> pass, then runs 4 balanced <code>AB/BA</code> lookup trials at identical page alignment on the build CPU—promoting a challenger only if it wins both directions by at least <code>1.5%</code> (<code>&lt;= 0.985×</code>).</p>
 <hr>
 </section>
 </section>

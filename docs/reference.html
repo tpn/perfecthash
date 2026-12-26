@@ -44,8 +44,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2ba6e359043f3f97dde47ce8825e646f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1199b72761581b250ee749c672b40ff0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-789c8e84ad22c2124ef3ea2d36fe5085.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-a65e403f00c6cceb09984e90d4075cef.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -534,7 +534,7 @@ window.Quarto = {
 <tr class="odd">
 <td><code>--KeysSubset=k1,k2,...</code></td>
 <td>Search</td>
-<td>Supply one or more distinct keys in ascending order to score Chm01 lookup probes in <code>PerfectHashCreate</code>. A probe may be absent from the input.</td>
+<td>Supply one or more distinct keys in ascending order to score <code>Chm01</code> or <code>Chm02</code> lookup probes in <code>PerfectHashCreate</code> (including non-member probes absent from the build set).</td>
 </tr>
 <tr class="even">
 <td><code>--BestCoverageDtlbEntries=N</code></td>
@@ -713,9 +713,13 @@ window.Quarto = {
 <p>Maintainers and researchers looking for implementation and benchmark details can also consult the standalone notes in the repository’s <code>docs/</code> directory:</p>
 <ul>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md"><code>ARCHITECTURE.md</code></a>: High-level component layout across <code>src/PerfectHash</code>, <code>src/PerfectHashCuda</code>, <code>src/CompiledPerfectHashTable</code>, and <code>python/</code>.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md"><code>docs/asymmetric-bipartite-sizing.md</code></a>: Two-constraint asymmetric FastRange sizing (<span class="math inline">\(\alpha_1 \alpha_2 \ge 1.10\)</span> and DTLB page reach), <code>+33</code> cache-line skew (<code>uTag</code> / set rotation), and cold-leg-first <code>Assigned2Base</code> benchmarks.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md"><code>docs/chm02-cuda-mainline.md</code></a>: Device Philox screening waves, scratch growth, <code>--CompareGpuAndCpuGraphs</code>, and <code>--CuAttemptShard=R,W</code> semantics.</li>
-<li><a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md"><code>docs/chm02-cache-search.md</code></a>: Deterministic <code>--FindBestGraph</code> GPU sector experiments and endpoint-true CPU cache-locality scoring math.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md"><code>docs/chm02-cache-search.md</code></a>: Deterministic <code>--FindBestGraph</code> GPU sector and device endpoint-locality (<code>IDs 63..78</code>, <code>LowestGpuSectorsThenCacheLines</code>) experiments on <code>Chm01</code> and <code>Chm02</code>.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md"><code>docs/chm02-fixed-benchmark.md</code></a>: Fixed-attempt throughput benchmarking methodology.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/main/docs/cuda-decompression.md"><code>docs/cuda-decompression.md</code></a>: Compressed GPU table container checkpoints and verified device block decompression.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/main/docs/phdict.md"><code>docs/phdict.md</code></a>: Persistent memory-mapped integer dictionary (<code>PhDict</code>) format and C/C++ usage.</li>
+<li><a href="https://github.com/tpn/perfecthash/blob/main/docs/systemverilog-synthesis.md"><code>docs/systemverilog-synthesis.md</code></a>: Synthesizable SystemVerilog <code>Chm01</code> / asymmetric / LUT6 / reloadable BRAM &amp; <code>CompactPilot</code> hardware table generation.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md"><code>docs/python-cli-and-api.md</code></a>: Design notes on the <code>ph</code> CLI and <code>perfecthash</code> Python package.</li>
 <li><a href="https://github.com/tpn/perfecthash/blob/main/docs/packaging.md"><code>docs/packaging.md</code></a> &amp; <a href="https://github.com/tpn/perfecthash/blob/main/docs/release-process.md"><code>docs/release-process.md</code></a>: Multi-output Conda recipes, PyPI OIDC wheel bundling, and tag-driven release automation.</li>
 </ul>

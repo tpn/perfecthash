@@ -496,6 +496,7 @@ PerfectHash provides two complementary algorithm families—2-part acyclic hyper
 | `Chm01` / `Chm02` Classic (`And`) |Order-preserved `[0, N)` (or `[0, 2^k)`) | $2 \times \text{pow2}(N)$ elements | Only if `0` does not self-loop | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | Small static tables ($\le 16,384$ non-zero keys) needing ~6-cycle scalar latency |
 | `Chm01` / `Chm02` `--UseBipartiteGraph` | Order-preserved `[0, N)` | $2 \times \text{pow2}(N)$ elements | **Yes** | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | Power-of-two masking where literal `0` can appear or odd cycles/self-loops hurt solve rate |
 | `Chm01` / `Chm02` `--UseFastRange` | Order-preserved `[0, N)` | $\approx 2.10 N$ elements (`uint16_t` up to **$65,536$ keys**, else `uint32_t`) | **Yes** (implies bipartite) | Chm01 offline C with `MultiplyShiftR` or `MultiplyShiftRX` | General CHM default above 16K keys; eliminates $4\times$ power-of-two memory cliffs |
+| `Chm01` / `Chm02` `--FastRangeAsymmetryPreset=Auto` | Order-preserved `[0, N)` | Unequal banks $M_1 = \alpha_1 N$, $M_2 = \alpha_2 N$ ($\alpha_1 \alpha_2 \ge 1.10$, `+33` CL skew) | **Yes** (implies FastRange) | No (32-bit / downsized keys) | Large random-access CHM tables ($\ge 4\text{--}10\text{M}$ keys) pinning Bank 1 in CPU L3 or GPU L2 |
 | `CompactPilot` (`PilotMphf`) | Dense minimal `[0, N)` | **~2.65–2.68 bits/key** (`uint8_t Pilots[]` + `uint32_t Remap[]`) | **Yes** | **Yes** (full 64-bit entropy) | Large key sets, full-entropy 64-bit keys, GPU shared-memory/L2 tables, and persistent `mmap` |
 
 : PerfectHash table layouts and trade-offs. {#tbl-algorithms}
@@ -540,6 +541,22 @@ Consider the generated C index arrays for $N = 65,537 = 2^{16} + 1$ keys at the 
   where $V \approx 2.10 N$. It grows smoothly with $N$ and uses modular `uint16_t` / `uint32_t` direct-sum assignment—extending 2-byte `Assigned16` tables all the way to **$N = 65,536$ keys** (~269 KiB) and holding $N = 65,537$ to ~538 KiB instead of 1,024 KiB.
 
 `--UseFastRange` automatically implies `--UseBipartiteGraph`, so literal key `0` is always supported.
+
+### Asymmetric FastRange banks, `+33` cache-line skew, and cold-leg-first loads {#sec-asymmetric-fastrange}
+
+Symmetric `--UseFastRange` splits $V \approx 2.10 N$ into two equal banks ($M_1 = M_2 \approx 1.05 N$). When the full `Assigned[]` table exceeds cache, you can shrink Bank 1 so it stays resident in a faster cache level while expanding Bank 2 to keep the 2-step random-graph branching factor $(\alpha_1 \alpha_2)^{-1} < 1$:
+
+$$
+v_1(x) = \left\lfloor \frac{h_1(x) \cdot M_1}{2^{32}} \right\rfloor, \qquad v_2(x) = M_1 + \left\lfloor \frac{h_2(x) \cdot M_2}{2^{32}} \right\rfloor, \qquad \frac{M_1}{N} \cdot \frac{M_2}{N} \ge 1.10
+$$
+
+Configure unequal banks via `--FastRangeAsymmetryPreset=Auto|L1|L2|L3` (or explicit `--FastRangeBank1Ratio` / `--FastRangeBank2Ratio` / `--FastRangeBank1Elements` / `--FastRangeBank2Elements` on the CLI, and `PhOnlineJitSetFastRangeOptions` in C/C++):
+
+1. **DTLB-aware Bank-2 cap**: On `4 KiB`-page hosts, if a symmetric bank fits within `8 MiB`, active presets cap Bank 2 at `8 MiB` (`2,048` 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1's cache savings. Once symmetric tables exceed L3/DTLB reach (for example, `10M` keys with `--FastRangeAsymmetryPreset=L3`, $\alpha_1 = 0.44, \alpha_2 = 2.50$), pinning the `16.8 MiB` Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (`+15.3%` on RTX 5080, or `+33.0%` with an L2 persisting access window).
+2. **`+33` cache-line inter-bank skew (`--UseCacheSkew`)**: Enabled automatically by active presets and explicit bank sizes whenever Bank 1 exceeds `32 KiB`, padding Bank 1 so Bank 2 starts at byte offset **`2,112 mod 4,096`** (`+33` cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (`uTag`) way predictors at **zero ALU instruction cost**.
+3. **Cold-leg-first loads and RawDog `Assigned2Base`**: RawDog JIT hoists `Assigned2Base = Assigned + M1` into a dedicated register (removing `+ M1` from address generation) and issues the colder Bank 2 read before Bank 1; generated C, C++17, and Rust likewise place the Bank 2 read first in source order using compile-time constant bank offsets (`BANK1_ELEMENTS` / `bank2_base`), while SystemVerilog instantiates independent Bank 1 and Bank 2 ROMs read in parallel (mapping a small Bank 1 to LUTRAM when `<= LUTRAM_MAX_ELEMENTS`).
+
+See [Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html#sec-quarter-table-vs-asymmetric) and [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md) for trade-offs across page sizes and probe distributions.
 
 ## Minimal bucket-pilot hashing (`CompactPilot` / `PilotMphf`)
 
@@ -891,43 +908,120 @@ Both CUDA lookup surfaces support exact membership natively:
 
 # Cache-Locality Search (`--FindBestGraph`) {#sec-cache-locality}
 
-Many distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in **`--FirstGraphWins`** mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.
+Many distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in `--FirstGraphWins` mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.
 
-When you build a static table offline and query it millions or billions of times, **`--FindBestGraph`** continues solving across an attempt or improvement budget and retains the graph that optimizes a hardware cache-locality predicate (`--BestCoverageType`).
+When you build a static table offline and query it millions or billions of times, `--FindBestGraph` continues solving across an attempt or improvement budget and retains the graph that optimizes a hardware cache-locality predicate (`--BestCoverageType`). Alternatively, `--TuneBestGraph` micro-times a shortlist of complementary finalists on the build processor before writing the table.
 
 ## Minimum key-count threshold
-Tables with fewer than 512 keys occupy only a handful of 64-byte cache lines, so cache-packing variance is negligible. `--FindBestGraph` automatically falls back to `--FirstGraphWins` below `--MinNumberOfKeysForFindBestGraph=512` unless you lower that threshold explicitly.
+Tables with fewer than 512 keys occupy at most a few dozen 64-byte cache lines, so cache-packing variance is negligible. `--FindBestGraph` automatically falls back to `--FirstGraphWins` below `--MinNumberOfKeysForFindBestGraph=512` unless you lower that threshold explicitly (or pass `--TuneBestGraph`, which lowers the default minimum to `1`).
 
-## Endpoint-true CPU locality objectives (`Chm01`)
+## Why legacy nonzero-`Assigned[]` scores fail as causal predictors {#sec-legacy-score-blind-spots}
 
-Every CHM lookup `Assigned[v1(x)] + Assigned[v2(x)]` reads **both** vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (`HighestScore`, `HighestNumberOfEmptyCacheLines`) ignored. On `Chm01`, endpoint predicates count both reads using the emitted table width, including when 32-bit vertex pairs produce a 16-bit table. Supply `--KeysSubset=k1,k2,...` to score just those probes in order. The CLI accepts one or more distinct keys in ascending order. API callers can provide repeated or out-of-order probes. A key absent from the construction set is hashed with the candidate seeds. The solver still constructs and verifies the full table.
+A 64-byte cache line holds $C = 512 / w$ table words ($C = 16$ for 32-bit entries, $C = 32$ for 16-bit entries). Early PerfectHash versions ranked solved tables by histogramming how many nonzero `Assigned[]` values ($k \in \{1, \dots, C\}$) landed on each cache line ($Y_k$ lines with $k$ nonzeros, $A_{\ne 0} = \sum_{k=1}^{C} k Y_k$):
 
-| `--BestCoverageType` | Target probe pattern | What it optimizes |
-|---|---|---|
-| `HighestHardwareLocalityScore` | **General & skewed/Zipfian CPU probes** *(recommended default)* | Combines same-line coalescing, 256-key window reuse, and empty lines with an L2 set-access $\chi^2$ imbalance penalty to prevent cache-set pile-ups |
-| `LowestWindowedEndpointCacheLines` | **Sequential / clustered key streams** | Minimizes mean distinct 64B cache lines touched across sliding 256-key windows (stride 128); terminates early if the theoretical per-window floor is reached |
-| `LowestWindowedEndpointPages` | Clustered probes with translation pressure | Minimizes the mean number of distinct table pages per window |
-| `HighestEndpointReadConcentration` | Random probes | Maximizes the sum of squared read counts per 64-byte line, counting two reads even for a same-line pair |
-| `LowestSimulatedDtlbMisses` | Repeated ordered probes | Minimizes second-pass misses in a fully associative LRU model after one warm pass |
-| `LowestNumberOfEndpointUsedCacheLines` | **Working-set footprint pressure** | Minimizes total distinct 64B cache lines touched across all `{v1(x), v2(x)}` endpoints |
-| `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` | **Non-bipartite `And` point lookups** | Maximizes keys whose two vertex loads land in the **same** 64B cache line (1 cache miss instead of 2 on cold probes) |
+$$
+\text{Score} = \sum_{k=1}^{C} k^2 Y_k, \qquad \text{Rank} = \frac{\text{Score}}{C \cdot A_{\ne 0}} \in (0, 1]
+$$
 
-: Endpoint-true CPU cache-locality objectives. {#tbl-endpoint-objectives}
+Hardware counter audits and controlled graph replays established two structural blind spots in nonzero-assignment histograms.
 
-The page and line windows contain up to 256 keys. Full windows advance by 128 keys, with the last window anchored at the end of the stream. Equal minimum page counts or simulated miss counts favor the smaller line mean. The reverse objectives are `HighestWindowedEndpointPages`, `LowestEndpointReadConcentration` and `HighestSimulatedDtlbMisses`.
+First, nonzero histograms suffer from zero-read blindness. Every CHM lookup `(Assigned[v1(x)] + Assigned[v2(x)]) mod M` dereferences both vertex endpoints in memory, including every connected tree root assigned `0` during breadth-first traversal. Across `HologramWorld-31016` (`31,016` keys, `62,032` endpoint loads at $V = 131,072$), `22.2%–31.0%` of all query loads read zero-valued words. On the top historical `HighestScore` solutions (`Snapshot 6` and `Snapshot 12`), `91.9%–100%` of the cache lines classified as "empty" by nonzero `Coverage` are actively read during a full query pass (`1,503 / 1,636` lines at 32 bits; `306 / 306` lines at 16 bits).
 
-The model assumes a page-aligned table and uses the host page size, or 2 MiB when large pages are requested for table data. Actual backing can differ if allocation falls back. Set `--BestCoverageDtlbEntries=N` from 16 to 256 (default 64). When the table fits, either miss objective reaches zero on the first solution. Use `--FixedAttempts` to continue comparing ties. The model only tracks table reads and visits the first endpoint before the second, independent of instruction scheduling. A probe stream that cannot exceed the configured capacity also reaches zero on the first solution. Measure representative lookups on the target CPU before choosing a rule.
+Second, `Score` and `Rank` are not invariant under BFS tree rerooting or $+t/-t$ bipartite color shifts. Every acyclic component is a tree and therefore two-colorable. Adding $+t \pmod M$ to one color of a tree and subtracting $t \pmod M$ from the other leaves every edge sum `Assigned[v1] + Assigned[v2]` and every memory address `(v1(x), v2(x))` unchanged. Yet on `Snapshot 12`'s fixed seeds at 16 bits, $+t/-t$ color shifts swing `Rank` by `2.18×` (`0.2638` to `0.5748`), and merely picking the lowest-numbered vertex instead of the highest-numbered vertex as each tree's `0` root drops `Rank` from `0.5463` to `0.2827` (below unoptimized `First` at `0.2906`). Across 18 x86-64 and ARM64 systems (`324` multi-placement paired runs across six probe streams), inflating `First`'s `Rank` to `0.42–0.66` purely via $+t/-t$ shifts changed median lookup time by `0.0%` (`-0.01%` to `-0.07%`).
 
-For sorted 32-bit input, `--UseKeyDeltaPreFilter` can reduce search work for the two minimum window objectives with `MultiplyShiftR` or `MultiplyShiftRX`. Once a winner exists, the filter estimates the stride of each multiplier from up to four frequent adjacent key differences. It can skip a draw if both mean strides exceed four lines or four pages. Four consecutive draws in each block of sixteen are retained unconditionally so all seed phases remain eligible. Skipped draws count against the attempt budget and can include good solutions. The filter is off by default.
+Whenever legacy `HighestScore` did produce a faster table, the speedup came indirectly from a seed or shift draw that happened to cluster the endpoint addresses `(v1(x), v2(x))`, not from where `0` roots were placed.
+
+## Endpoint-true locality objectives (`Chm01` and `Chm02`)
+
+Endpoint-true predicates (`IDs 63..78`, plus subset sector+line `LowestGpuSectorsThenCacheLines` `ID 79`) score candidate graphs directly from the `(v1(x), v2(x))` load addresses using the emitted table element width (including mixed-width FastRange solves where 32-bit solver vertex pairs emit a 16-bit `Assigned16` array). Every predicate is therefore invariant to `Assigned[v] == 0` root choice and $+t/-t$ tree color shifts. Both `Chm01` (CPU) and `Chm02` (CUDA GPU) evaluate these endpoint predicates before running `Assign()`, rejecting `>99.8%` of non-improving acyclic candidates via lock-free atomic shadow thresholds without touching `Assigned[]`.
+
+Supply `--KeysSubset=k1,k2,...` to score a profiled probe stream while still constructing and verifying the full table. The CLI accepts distinct keys in ascending order; C API callers may supply repeated or out-of-order probe traces, including non-member keys absent from the build set. (`Chm01` `GraphImpl` 1 and 2 require `--HashAllKeysFirst`.)
+
+| `--BestCoverageType` | Shorthand | Target probe genre | What it optimizes |
+|---|---|---|---|
+| `HighestHardwareLocalityScore` | $J_{\text{hw}}$ | General & skewed / Zipfian CPU probes *(recommended static default)* | Composite score combining same-line coalescing, `W256` window reuse, and unused lines minus an L2 cache-set $\chi^2$ imbalance penalty |
+| `LowestWindowedEndpointCacheLines` | `W256` | Sequential / sorted / clustered streams | Minimizes mean distinct 64-byte cache lines touched per 256-key sliding window (stride 128); stops early if the theoretical per-window floor is hit |
+| `LowestWindowedEndpointPages` | `P256` | Ordered streams crossing DTLB reach (`4 KiB` pages) | Minimizes mean distinct OS table pages per 256-key sliding window (tie-broken by `W256`) |
+| `HighestEndpointReadConcentration` | $\sum \text{Hits}^2$ | Uniform random & cache-thrashing probes | Maximizes $\sum_{\ell} \text{LineHits}[\ell]^2$ across 64-byte lines (counting both reads on same-line pairs, with zero root-assignment blindness) |
+| `LowestSimulatedDtlbMisses` | `DTLB` | Repeated ordered passes exceeding TLB capacity | Minimizes second-pass page misses in a warm fully associative LRU model (`--BestCoverageDtlbEntries=16..256`, default `64`, tie-broken by `W256`) |
+| `LowestNumberOfEndpointUsedCacheLines` | $U_{\text{ep}}$ | Global working-set footprint pressure | Minimizes total distinct 64-byte cache lines touched across all `{v1(x), v2(x)}` endpoints |
+| `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` | $S_{\text{same}}$ | Non-bipartite Classic `And` point lookups | Maximizes keys where $\lfloor v_1(x)/C \rfloor = \lfloor v_2(x)/C \rfloor$ (coalescing 2 loads into 1 cache-line fetch on cold probes) |
+| `LowestGpuSectorsThenCacheLines` | `Sector+CL` | Hot-subset GPU / CPU probes (`--KeysSubset`) | Minimizes distinct 32-byte GPU sectors touched by `--KeysSubset`, breaking ties by fewer 64-byte cache lines |
+
+: Endpoint-true cache-locality objectives supported on `Chm01` and `Chm02`. {#tbl-endpoint-objectives}
+
+The equivalent empty-line formulation (`HighestNumberOfEndpointEmptyCacheLines`) and the eight opposite-direction counterparts (`HighestNumberOfEndpointUsedCacheLines`, `LowestNumberOfEndpointEmptyCacheLines`, `LowestNumberOfKeysWithVerticesMappingToSameCacheLine`, `HighestWindowedEndpointCacheLines`, `LowestHardwareLocalityScore`, `HighestWindowedEndpointPages`, `LowestEndpointReadConcentration`, `HighestSimulatedDtlbMisses`) complete the 16-predicate `IDs 63..78` family (`LowestGpuSectorsThenCacheLines` is `ID 79` for `--KeysSubset` sector+line tie-breaking).
+
+### How sliding-window locality works (`W256`, `P256`, and why `256` keys beats `W8..W128`) {#sec-windowed-locality}
+
+In `LowestWindowedEndpointCacheLines` (`W256`) and `LowestWindowedEndpointPages` (`P256`), the scorer slides a window of up to $W = 256$ consecutive keys across the sorted build keys (or `--KeysSubset` sequence), advancing by `128` keys (`floor(W / 2)`) with a final full window anchored at `Count - W`.
+
+A 256-key window performs `2 × 256 = 512` logical loads. When multipliers scatter adjacent keys across the table, those 512 loads touch `~492–503` distinct 64-byte lines (`~31.5 KiB`, churning nearly an entire `32 KiB` L1d cache every 256 queries). When a multiplier maps frequent adjacent key differences ($\Delta k$, such as `+4` or `+18` bytes in compiled symbol RVAs or `+1` in dense IDs) to small word strides in `Assigned[]`, neighboring keys reuse cache lines while they remain L1d-resident. On `HologramWorld-31016`, `W256` drops mean lines per window from `502.5` (`First`) and `493.8` (`Snapshot 12`) down to `312.3`, cutting median sorted lookup time by `-15.04%` across eight x86-64 and ARM64 CPUs.
+
+To verify the window width itself, an ablation swept every width $k \in [8, 256]$ (`W8`, `W16`, `W32`, `W64`, `W128`, `W256`) across all `28,403` valid `HologramWorld` graphs on eight processors. `W256` achieved the strongest population rank correlation and beat `W8` (`+4.97%` slower) and `W32` (`+2.46%` slower) head-to-head on all eight CPUs. Narrow windows (`W8` = 16 loads, `W32` = 64 loads) only measure immediate out-of-order instruction-window reuse while missing 16–200-key L1d cache residency.
+
+Two graphs with low line counts can still differ sharply in page dispersion (`P256`). On `HologramWorld-31016` (`512 KiB` 32-bit table = `128` 4 KiB pages, twice a typical 64-entry L1 DTLB), candidate `81,327` touched more cache lines per window than `W256` (`435.0` vs. `312.3`) but ranked `#1 / 28,403` on distinct 4 KiB pages per 256 keys (`82.59` vs. `104.68` pages). That reduced AMD Zen 4 hardware L1 DTLB misses from `709.1` to `191.6` per 1,000 sorted queries and beat `W256` by `-7.43%` (`48/48` placements) on `4 KiB` pages—an advantage that collapsed to `0.96%` when backed by a single `2 MiB` huge page (`0.99` L1 DTLB misses/1K). Across `184` cross-corpus cases (`17` key sets, `32 KiB`–`4 MiB`), standalone `P256` was polarizing (`62` wins / `45` losses beyond `2%`), making `P256` most effective as a shortlist finalist alongside `W256` rather than a standalone replacement.
+
+The page and simulated-DTLB predicates assume a page-aligned table and use the host base page size (`4 KiB`, `16 KiB`, or `64 KiB`), or `2 MiB` when large pages are requested for table data. Set `--BestCoverageDtlbEntries=N` (`16..256`, default `64`). When the entire table or probe footprint fits within `N` pages, `SimulatedDtlbMisses` reaches `0` on the first solution; pass `--FixedAttempts` to continue tie-breaking via `W256`.
+
+For sorted 32-bit input, `--UseKeyDeltaPreFilter` can accelerate `Chm01` `W256` and `P256` searches with `MultiplyShiftR` or `MultiplyShiftRX`. Once a first winner exists, it estimates each multiplier's stride across up to four frequent adjacent key differences and skips draws where both estimated strides exceed four lines or pages (retaining draws `12..15 mod 16` unconditionally so every seed phase stays reachable). Skipped draws count against the attempt budget and can omit good graphs; the filter is off by default.
+
+### Composite set-balanced hardware score (`HighestHardwareLocalityScore`) {#sec-hardware-locality-score}
+
+`HighestHardwareLocalityScore` combines coalescing, sliding-window reuse, and unused line count while penalizing cache-set crowding across `2,048` modeled L2 sets (`LineIndex mod 2048`):
+
+$$
+J_{\text{hw}} = 4 \cdot S_{\text{same}} + 20 \cdot (2W - W_{256}) + 0.5 \cdot (L_{\text{total}} - U_{\text{ep}}) - 150 \cdot \max\!\left(0,\, \chi^2_{\text{L2}} - 2.2\right)
+$$
+
+where $W = \min(N, 256)$, $L_{\text{total}}$ is total allocated table lines, and $\chi^2_{\text{L2}} = \frac{1}{S_{\text{L2}}} \sum_{s=0}^{S_{\text{L2}}-1} \frac{(\text{Acc}(s) - \mu_s)^2}{\mu_s}$ measures L2 set-access variance against each active set's capacity-weighted expectation $\mu_s$. Across 19 CPU systems, $J_{\text{hw}}$ matched `W256` on sorted scans (`-12.60%` vs. `First`, `19/19` hosts) while doubling legacy `HighestScore`'s speedup on skewed `Zipf(1.2)` traffic (`-3.24%` vs. `-1.39%`, `16/19` hosts) by rejecting half-cache set pile-ups.
 
 ## Same-cache-line objective vs. Bipartite / FastRange
-On `--UseBipartiteGraph` and `--UseFastRange` tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 ($v_1$) and Bank 2 ($v_2$) occupy disjoint cache lines by construction, so `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` is provably `0` (and stops immediately after the first solved graph unless `--FixedAttempts` is set). Use `HighestHardwareLocalityScore` or `LowestNumberOfEndpointUsedCacheLines` for bipartite and FastRange tables.
+On `--UseBipartiteGraph` and `--UseFastRange` tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 ($v_1$) and Bank 2 ($v_2$) occupy disjoint cache lines by construction, so `HighestNumberOfKeysWithVerticesMappingToSameCacheLine` ($S_{\text{same}}$) is provably `0` and terminates immediately after the first solved graph unless `--FixedAttempts` is set. Use `HighestHardwareLocalityScore`, `HighestEndpointReadConcentration`, `LowestWindowedEndpointCacheLines`, or `--TuneBestGraph` for bipartite and FastRange tables.
+
+## Workload-genre crossover: why no single static predicate wins everywhere {#sec-workload-crossover}
+
+Multi-architecture fleet sweeps (`18–23` CPU profiles spanning x86-64 Intel Broadwell through Granite Rapids, AMD Zen 2 through Zen 5, and ARM64 Cortex-A76/A78AE/A725/X925, Apple M1, and NVIDIA Grace Neoverse-V2) demonstrated two fundamental crossovers.
+
+The first crossover separates ordered scans from uniform random probes. Optimizing `W256` clusters adjacent sorted keys into nearby cache lines (`-15.04%` 8-CPU median sorted speedup on `HologramWorld`), yet on uniform random probes `W256` (`-2.15%`) lost on `8/8` CPUs to global read-concentration winners (`HighestScore` `-8.49%`, `LowestNumberOfEndpointUsedCacheLines` `-4.83%`). Endpoint-true `HighestEndpointReadConcentration` ($\sum_\ell \text{LineHits}[\ell]^2$) outperformed legacy `Score`/`Rank` correlation on `7/8` CPUs without zero-root blind spots.
+
+The second crossover appears on large tables (`128–512 MiB`). On a `512 MiB` table (`50.3M` keys, `134.2M` entries), every 256-key window touches `512` distinct lines and `512` distinct 4 KiB pages, leaving `W256` and `P256` without headroom. When replaying the exact same two solved 512 MiB tables (`Candidate #6` vs. `Candidate #1`) across seven processors on identical sorted probe streams, `#6` ran `-16.04%` faster on Intel Tiger Lake and `-14.21%` faster on Intel Xeon Cascade Lake-W, yet ran `+8.91%` slower on AMD Zen 4 and `+21.11%` slower on ARM Cortex-X925 due to processor-specific L2/L3 prefetcher and DTLB hierarchy interactions.
+
+| Workload genre | Recommended CLI flags | Notes |
+|---|---|---|
+| Sequential / clustered streams (`<= 1 MiB`) | `--FindBestGraph --BestCoverageType=LowestWindowedEndpointCacheLines --FixedAttempts=128` | Or `--BestCoverageAttempts=8 --MaxAttempts=4096` |
+| Skewed / Zipfian or general CPU traffic (`<= 1 MiB`) | `--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128` | L2 $\chi^2$ penalty prevents cold-tail set crowding |
+| Uniform random probes (Classic `And`) | `--FindBestGraph --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine --FixedAttempts=128` | Coalesces `(v1, v2)` onto one 64-byte line |
+| Uniform random probes (Bipartite / FastRange) | `--FindBestGraph --BestCoverageType=HighestEndpointReadConcentration --FixedAttempts=128` | Or `LowestNumberOfEndpointUsedCacheLines` |
+| Large LLC/DRAM-spanning random probes (`>= 4–10M` keys) | `--FastRangeAsymmetryPreset=Auto --FindBestGraph --BestCoverageType=HighestEndpointReadConcentration --FixedAttempts=64` | Pins Bank 1 in L2/L3 with `+33` CL skew and cold-leg-first loads |
+| Long-lived CPU tables built on deployment host (`>= 2 MiB`) | `--TuneBestGraph --TuneBestGraphOrder=Auto --MaxAttempts=256` | Times `{W256, ReadConcentration, P256}` finalists via `AB/BA` trials |
+
+: Workload-to-predicate selection matrix. {#tbl-workload-genre-routing}
+
+## Quarter-table shift tricks (`Seed3Byte1`) vs. asymmetric FastRange {#sec-quarter-table-vs-asymmetric}
+
+In classic power-of-two `MultiplyShiftR` (`((Key * Seed_i) >> Seed3_Byte_i) & HashMask` with $V = 2^k$ and `HashShift = 32 - k`), right-shifting Leg 1 by `HashShift + 1` or `HashShift + 2` bits shifts leading zeros into the masked bits, restricting `v1(x)` to the first half `[0, V/2)` or first quarter `[0, V/4)` of `Assigned[]` while `v2(x)` still spans `[0, V)`. Historically, users sometimes forced or weighted this effect manually via `--Seeds=0,0,0x11` or `--Seed3Byte1MaskCounts=...` (and in 2022 `HologramWorld` Experiment 4, `Snapshot 12` emerged naturally at attempt `1,648,720` with shifts `[17, 7]` on $V = 2^{17}$).
+
+Hardware PMU counters, deterministic cache-set/DTLB simulators, and 20-system benchmarks established that forcing Leg 1 into Quarter 1 is not universally optimal and degrades three common regimes:
+
+1. Under `Zipf(1.2)` traffic, `Snapshot 12` ran `+1.23%` slower at 16-bit and `+4.14%` slower at 32-bit than `First`. Hot head keys' `(v1, v2)` lines naturally stay resident in L1d/L2 on an unskewed table; forcing every cold Zipf-tail query's `v1` load into Quarter 1 evicts hot head lines from those cache sets (`654.2 -> 685.9` L1d misses per 1,000 probes on AMD Zen 4 PMU).
+2. On sorted scans, `Snapshot 12` ran `+5.13%` slower than `W256` at 32-bit across `7/8` CPUs. Putting `62.6%` of reads in Quarter 1 still leaves `493.8` distinct lines per 256 sorted keys (vs. `312.3` for `W256`) while triggering dense-region L1 stream-prefetcher Miss Address Buffer (MAB) pollution (`817.8` vs. `460.9` hardware-prefetch MAB allocations/1K, most evicted before demand use).
+3. On `256 KiB` 16-bit tables (`64` 4 KiB pages, already fitting a 64-entry L1 DTLB at `6.7` misses/1K), Quarter-1 compression saves zero DTLB misses while directing `75.02%` of all memory accesses into the lower half of a `1 MiB` 8-way L2 (`Sets 0..1023`). Under cache-thrashing bursts, L2 misses rise `+13.5%` and effective Memory-Level Parallelism ($\text{MLP} = \text{MAB-cycles} / \text{cycles}$) drops `-8.34%` (`7.93 -> 7.26` concurrent misses) because fast L1-hitting `v1` loads retire immediately instead of overlapping long-latency `v2` misses (`+0.42%` to `+1.97%` net slowdown despite `-164/1K` fewer L1d misses). At native 32-bit (`512 KiB`, `128` pages), Quarter 1 cuts L1 DTLB misses `-39.5%` (`881.8 -> 534.0/1K`) and flips into a `-3.82%` to `-7.63%` random/thrash speedup.
+
+By default, PerfectHash's seed normalizer keeps `ClassicPow2` `MultiplyShiftR` shifts inside `0..HashShift` for the first 64 attempts (preserving full hash entropy and solve probability) instead of silently over-shifting. When your workload is a large random or working-set-bound table that benefits from pinning one leg in cache, use `--FastRangeAsymmetryPreset=Auto` (or `L1` / `L2` / `L3`, or `PhOnlineJitSetFastRangeOptions` online; see [Algorithms & Table Layouts](https://perfecthash.trent.me/algorithms.html#sec-asymmetric-fastrange) and [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md)). Asymmetric FastRange allocates no unused dark slots in Bank 1, enforces both subcritical graph solvability ($\alpha_1 \alpha_2 \ge 1.10$) and a `4 KiB`-page Bank-2 DTLB reach cap (`8 MiB`), offsets Bank 2 by `+33` cache lines (`2,112 B mod 4,096`) to defeat power-of-two L1d set and linear-address micro-tag (`uTag`) collisions at zero ALU cost, and issues the colder Bank 2 load first (using a dedicated `Assigned2Base` base register in RawDog JIT and compile-time `BANK1_ELEMENTS` / `bank2_base` offsets in generated C, C++17, and Rust) to preserve MLP.
 
 ## Timing finalists on the target CPU
 
-Use `--TuneBestGraph` when you build a Chm01 table on the CPU that will run the lookups. It enables `--FindBestGraph`, lowers the default key threshold to one, and uses at most 256 attempts unless you supply a search budget. The default primary rule is `LowestWindowedEndpointCacheLines`. The shortlist also tracks the highest endpoint read concentration and the fewest windowed pages. Set `--BestGraphShortlistCount=5` to add the fewest used endpoint lines and the fewest simulated data TLB misses.
+Use `--TuneBestGraph` when you build a `Chm01` table on the processor architecture that will serve lookups. It enables `--FindBestGraph`, lowers `--MinNumberOfKeysForFindBestGraph` to `1`, and defaults to `--MaxAttempts=256` when no explicit attempt budget is supplied.
 
-With `--TuneBestGraphOrder=Auto`, timing follows `--KeysSubset` when supplied. Without a subset, explicit windowed and simulated TLB rules use sorted probes. `HighestScore`, `HighestRank`, `HighestEndpointReadConcentration` and `LowestNumberOfEndpointUsedCacheLines` use random probes. Other rules and an unspecified primary mix sorted and random probes equally. Override the order with `Sorted` or `Random` to match your workload. A single finalist skips timing. A challenger must win both trial orders and reduce median lookup time by at least 1.5%. Timing can change the winner between runs.
+During solving, a fused pre-`Assign()` pass tracks the distinct leaders of three orthogonal locality rules without assigning losing graphs: `LowestWindowedEndpointCacheLines` (`W256`, default primary), `HighestEndpointReadConcentration` ($\sum_\ell \text{Hits}[\ell]^2$), and `LowestWindowedEndpointPages` (`P256`). Pass `--BestGraphShortlistCount=5` to add `LowestNumberOfEndpointUsedCacheLines` and `LowestSimulatedDtlbMisses`.
+
+After solver threads drain, a single unique finalist across all shortlist slots skips timing altogether (`0 ms` overhead). When `2..5` distinct finalists exist, the tuner materializes them one at a time into a single page-aligned scratch buffer (eliminating virtual-address and `uTag` set-placement bias between candidates) and times 4 balanced `AB/BA` trial rounds using RawDog scalar JIT (or vtable `Index` when JIT is compiled out). A challenger replaces the primary winner only if it wins both forward (`{1, 3}`) and reverse (`{2, 4}`) round pairs and reduces median lookup time by at least `1.5%` (`<= 0.985×`).
+
+With `--TuneBestGraphOrder=Auto` (default), timing replays `--KeysSubset` when supplied; otherwise `Auto` uses sorted probes for explicit windowed/TLB primaries, random probes for `HighestScore`, `HighestRank`, `HighestEndpointReadConcentration`, or `LowestNumberOfEndpointUsedCacheLines`, and a 50/50 sorted+random split for other or unspecified primaries. Override with `Sorted` or `Random` to match production queries.
+
+## When to use `--TuneBestGraph` vs. a single static predicate
+Under PerfectHash's default odd-multiplier and shift normalization, `<= 1 MiB` tables already cluster tightly in quality across `256–600` attempts, so a single static predicate (`W256` for ordered scans, `HighestHardwareLocalityScore` for general/skewed traffic) captures nearly the full gain with zero tournament overhead. `--TuneBestGraph` delivers its largest payoffs on `>= 2 MiB` long-lived tables (`-3.71%` median sorted gain at `2–4 MiB` amortizing in `~15M–40M` lookups; up to `-14.3%` at `512 MiB` amortizing in `~1.9B` lookups / ~38 full passes).
 
 ### Include the assigned-array score
 
@@ -955,27 +1049,26 @@ PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
 
 ## GPU sector and bulk-create objectives
 
-- **GPU 32-byte sector packing (`Chm02` or GPU lookup tables)**: Use `--BestCoverageType=HighestGpuSectorScore` (or `LowestNumberOfUsedGpuSectors`) to concentrate assignments into 32-byte GPU memory sectors (`docs/chm02-cache-search.md`).
-- **Known hot key subset (`--KeysSubset`)**: When a small profiled subset of keys dominates traffic, supply `--KeysSubset=k1,k2,...` (ascending integers) with `LowestNumberOfCacheLinesUsedByKeysSubset` or `LowestNumberOfGpuSectorsUsedByKeysSubset` (`PerfectHashCreate` only).
-- **Bulk creation across varying table sizes (`PerfectHashBulkCreate`)**: Raw line counts and sum-of-squares scores depend on $N$. Use normalized rank (`--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5`) together with `--MaxNumberOfEqualBestGraphs=10` so every table across a heterogeneous directory stops once tightly packed.
+For GPU 32-byte sector packing (`Chm02` or GPU lookup tables), use `--BestCoverageType=HighestGpuSectorScore` (or `LowestNumberOfUsedGpuSectors`) to concentrate assignments into 32-byte GPU memory sectors, or evaluate any of the 16 endpoint predicates (`IDs 63..78`) directly on GPU in `Chm02` ([`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md)).
+
+When a small profiled subset of keys dominates traffic (`PerfectHashCreate` only), supply `--KeysSubset=k1,k2,...` (ascending integers on the CLI) with `LowestNumberOfEndpointUsedCacheLines`, `LowestGpuSectorsThenCacheLines`, `LowestNumberOfCacheLinesUsedByKeysSubset`, or `LowestNumberOfGpuSectorsUsedByKeysSubset`.
+
+For bulk creation across varying table sizes (`PerfectHashBulkCreate`), raw line counts and sum-of-squares scores scale with $N$. Use normalized rank (`--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5`) together with `--MaxNumberOfEqualBestGraphs=10` and `--MaxAttempts=4096` so every table across a heterogeneous directory stops once tightly packed.
 
 ### Breaking sector ties with 64-byte lines
 
 Use `--FindBestGraph --BestCoverageType=LowestGpuSectorsThenCacheLines` with `--KeysSubset` to minimize distinct 32-byte sectors across both endpoint reads. Ties favor fewer distinct 64-byte lines. An exact tie keeps the incumbent. The reported predicate value is the sector count. The existing sector-only predicate still ignores the line count.
 
-An ordered single-worker Chm02 search can rank the entire budget before peeling graphs. This path uses Philox, classic `MultiplyShiftRX`, 32-bit assignments (`--DoNotTryUseHash16Impl`), 31,016 keys, `--TableElements=131072`, the first 512 keys as the subset and `--FixedAttempts` from 2,048 through 8,192. It tests successive groups in score order, breaking exact ties by original attempt, until it finds a feasible graph or exhausts the budget.
-
-On this path `Attempts` counts scored draws. Only the winner goes through assignment and registration, so solution counts and progress records omit other feasible draws. The CSV fields `SolutionsFoundRatio` and `PredictedAttempts` are zero because the fraction of feasible draws is unknown. Other configurations use the conventional search and compare solved graphs under the same rule.
+An ordered single-worker `Chm02` search can rank the entire attempt budget on the subset before 2-core peeling, testing candidate groups in best-score-first order (breaking ties by original attempt ordinal) until the first acyclic graph is verified or the budget is exhausted. On that pre-peel fast path, `Attempts` counts scored draws, only the winning graph runs assignment and registration, and CSV `SolutionsFoundRatio` / `PredictedAttempts` report `0` because unpeeled draws do not measure global acyclicity rate. Configurations outside the pre-peel fast-path guard evaluate solved graphs post-peel under the exact same `(Sectors, CacheLines, Attempt)` comparison rule.
 
 ## Example commands
 
-These commands write CSV results only. Omit `--NoFileIo` to generate
-tables and use a fresh output directory for each layout.
+These commands write CSV results only (`keys="$PWD/keys/HologramWorld-31016.keys"`). Omit `--NoFileIo` to generate tables and use a fresh output directory for each layout.
 
 ## Skewed / General CPU Hot Table
 
 ```bash
-PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+PerfectHashCreate "$keys" "$PWD/out-hw" \
   Chm01 XorShiftMultiplyRX And 1 \
   --GraphImpl=3 --UseFastRange --NoFileIo \
   --FindBestGraph \
@@ -983,21 +1076,32 @@ PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
   --FixedAttempts=128
 ```
 
+## Target-CPU Shortlist Auto-Tuner
+
+```bash
+PerfectHashCreate "$keys" "$PWD/out-tune" \
+  Chm01 XorShiftMultiplyRX And 4 \
+  --GraphImpl=3 --UseFastRange --NoFileIo \
+  --TuneBestGraph \
+  --TuneBestGraphOrder=Auto \
+  --MaxAttempts=256
+```
+
 ## Non-Bipartite Same-Line Coalescing
 
 ```bash
-PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
-  Chm01 XorShiftMultiplyRX And 1 \
+PerfectHashCreate "$keys" "$PWD/out-sameline" \
+  Chm01 MultiplyShiftRX And 1 \
   --GraphImpl=3 --NoFileIo \
   --FindBestGraph \
   --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine \
   --FixedAttempts=128
 ```
 
-## Deterministic GPU `Chm02` Sector Search
+## Deterministic GPU `Chm02` Endpoint / Sector Search
 
 ```bash
-PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
+PerfectHashCreate "$keys" "$PWD/out-gpu" \
   Chm02 XorShiftMultiplyRX And 1 \
   --CuConcurrency=1 --CuDevices=0 --UseFastRange --NoFileIo \
   --Rng=Philox43210 --RngSeed=11 \
@@ -1495,6 +1599,8 @@ CUDA_VISIBLE_DEVICES=0 PerfectHashCreate "$PWD/keys.keys" "$PWD/out0" \
 ```
 
 Rank $R$ deterministically evaluates global attempts $1 + R + (L - 1)W$, preserving exact single-process seed reproducibility across distributed GPU fleets.
+
+- **Device-native `--FindBestGraph` locality search**: `Chm02` evaluates both 32-byte GPU sector objectives (`HighestGpuSectorScore`, `LowestGpuSectorsThenCacheLines`) and all 16 endpoint-true cache/page/DTLB/concentration predicates (`IDs 63..78`, including `--KeysSubset`) directly on GPU vertex pairs before `Assign()`, and supports wide-batch 128-candidate/GPU screening on FastRange graphs up to 32,768 vertices (see [Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html) and [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md)).
 
 ---
 
@@ -2205,7 +2311,7 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--TuneBestGraphWithScore` | Search | Enable Chm01 tuning with the windowed line minimum, `HighestScore` and the windowed page minimum. Requires the default primary and three slots. |
 | `--TuneBestGraphOrder=Auto` | Search | Choose the tuning probe order. `Auto` follows the supplied subset or the primary rule. Override it with `Sorted` or `Random`. |
 | `--BestGraphShortlistCount=3` | Search | Tune with three locality rules (default) or choose `5` to include endpoint line footprint and simulated data TLB misses. |
-| `--KeysSubset=k1,k2,...` | Search | Supply one or more distinct keys in ascending order to score Chm01 lookup probes in `PerfectHashCreate`. A probe may be absent from the input. |
+| `--KeysSubset=k1,k2,...` | Search | Supply one or more distinct keys in ascending order to score `Chm01` or `Chm02` lookup probes in `PerfectHashCreate` (including non-member probes absent from the build set). |
 | `--BestCoverageDtlbEntries=N` | Search | Set the capacity of the simulated data TLB to 16 through 256 entries (default 64). |
 | `--UseKeyDeltaPreFilter` | Search | After the first winner, screen multipliers for minimum windowed line or page searches on sorted 32-bit keys. This can skip good candidates. |
 | `--BestCoverageTargetValue=D` | Search | Early-stops `--FindBestGraph` once the target predicate threshold (e.g. `HighestRank` `0.5`) is met |
@@ -2290,9 +2396,13 @@ When running without `--Silent`, `PerfectHashCreate` and `PerfectHashBulkCreate`
 Maintainers and researchers looking for implementation and benchmark details can also consult the standalone notes in the repository's `docs/` directory:
 
 - [`ARCHITECTURE.md`](https://github.com/tpn/perfecthash/blob/main/ARCHITECTURE.md): High-level component layout across `src/PerfectHash`, `src/PerfectHashCuda`, `src/CompiledPerfectHashTable`, and `python/`.
+- [`docs/asymmetric-bipartite-sizing.md`](https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md): Two-constraint asymmetric FastRange sizing ($\alpha_1 \alpha_2 \ge 1.10$ and DTLB page reach), `+33` cache-line skew (`uTag` / set rotation), and cold-leg-first `Assigned2Base` benchmarks.
 - [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md): Device Philox screening waves, scratch growth, `--CompareGpuAndCpuGraphs`, and `--CuAttemptShard=R,W` semantics.
-- [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): Deterministic `--FindBestGraph` GPU sector experiments and endpoint-true CPU cache-locality scoring math.
+- [`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md): Deterministic `--FindBestGraph` GPU sector and device endpoint-locality (`IDs 63..78`, `LowestGpuSectorsThenCacheLines`) experiments on `Chm01` and `Chm02`.
 - [`docs/chm02-fixed-benchmark.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-fixed-benchmark.md): Fixed-attempt throughput benchmarking methodology.
+- [`docs/cuda-decompression.md`](https://github.com/tpn/perfecthash/blob/main/docs/cuda-decompression.md): Compressed GPU table container checkpoints and verified device block decompression.
+- [`docs/phdict.md`](https://github.com/tpn/perfecthash/blob/main/docs/phdict.md): Persistent memory-mapped integer dictionary (`PhDict`) format and C/C++ usage.
+- [`docs/systemverilog-synthesis.md`](https://github.com/tpn/perfecthash/blob/main/docs/systemverilog-synthesis.md): Synthesizable SystemVerilog `Chm01` / asymmetric / LUT6 / reloadable BRAM & `CompactPilot` hardware table generation.
 - [`docs/python-cli-and-api.md`](https://github.com/tpn/perfecthash/blob/main/docs/python-cli-and-api.md): Design notes on the `ph` CLI and `perfecthash` Python package.
 - [`docs/packaging.md`](https://github.com/tpn/perfecthash/blob/main/docs/packaging.md) & [`docs/release-process.md`](https://github.com/tpn/perfecthash/blob/main/docs/release-process.md): Multi-output Conda recipes, PyPI OIDC wheel bundling, and tag-driven release automation.
 
@@ -2412,7 +2522,30 @@ An optional 1-byte secondary hash fingerprint stored per slot (`Verify.Tags`). D
 
 ### Endpoint-True Locality & `+33` Cache-Line Skew (`--FindBestGraph`) {#sec-glossary-locality}
 
-Multi-attempt offline CHM search (`--FindBestGraph`) scoring candidate acyclic graphs by the actual cache lines or 32B GPU memory sectors touched by `(v1, v2)` pairs (including `0`-valued tree roots), paired with an odd `+33` cache-line inter-bank offset (`Assigned2Base`) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets and way predictors.
+Multi-attempt offline CHM search (`--FindBestGraph` on `Chm01` and `Chm02`) scoring candidate acyclic graphs directly from the `(v1(x), v2(x))` memory load addresses—including `0`-valued BFS tree roots—rather than nonzero `Assigned[]` histograms, paired with an odd `+33` cache-line inter-bank offset (`2,112 B mod 4,096`, `Assigned2Base`) so Bank 1 and Bank 2 do not alias the same CPU L1d/L2 associativity sets or linear-address way predictors.
+
+### `W256` & `P256` (Sliding-Window Endpoint Lines & Pages) {#sec-glossary-w256-p256}
+
+Shorthand for PerfectHash's two 256-key sliding-window locality predicates ([Cache-Locality Search](https://perfecthash.trent.me/cache-locality.html#sec-windowed-locality)):
+
+- **`W256` (`LowestWindowedEndpointCacheLines`)**: Mean distinct 64-byte cache lines touched across half-overlapping windows of up to `256` consecutive keys (`512` logical endpoint loads per window, stride `128`, final window anchored at the end of the stream). Matches the `~32 KiB` L1d cache residency horizon and outperformed narrower `W8..W128` windows across every tested x86-64 and ARM64 CPU on ordered streams.
+- **`P256` (`LowestWindowedEndpointPages`)**: Mean distinct OS table pages (`4 KiB`, `16 KiB`, `64 KiB`, or `2 MiB` large pages) touched across the same 256-key windows (tie-broken by `W256`), capturing L1/L2 DTLB translation pressure.
+
+### Zero-Read Blindness & $+t/-t$ Color-Shift Invariance {#sec-glossary-color-shift}
+
+Two structural flaws in legacy nonzero-`Assigned[]` metrics (`HighestScore`, `HighestRank`, `HighestNumberOfEmptyCacheLines`): `22%–31%` of CHM lookup loads read `0`-valued tree roots ignored by nonzero histograms, and two-coloring each acyclic tree component to shift labels by $+t / -t \pmod M$ leaves every lookup address `(v1(x), v2(x))` and returned ID unchanged while swinging `Rank` by over `2×` with `0.0%` effect on query latency. All 16 endpoint predicates (`IDs 63..78`) are exact invariants under tree rerooting and $+t/-t$ shifts.
+
+### Asymmetric Bipartite FastRange & Cold-Leg-First (`Assigned2Base`) {#sec-glossary-asymmetric-fastrange}
+
+Unequal FastRange bank partitioning (`--FastRangeAsymmetryPreset=Auto|L1|L2|L3`, `--FastRangeBank1Ratio`, `PhOnlineJitSetFastRangeOptions`) sizing Bank 1 ($M_1 = \alpha_1 N$) to pin inside L1/L2/L3 cache and Bank 2 ($M_2 = \alpha_2 N$) so $\alpha_1 \alpha_2 \ge 1.10$ while keeping $M_2$ within `4 KiB` DTLB reach (`8 MiB` cap when symmetric fits). RawDog JIT hoists a dedicated `Assigned2Base = Assigned + M1` base register and issues the colder Bank 2 load before Bank 1 to maximize Memory-Level Parallelism without register spills; generated C, C++17, and Rust place the Bank 2 read first in source order via compile-time bank offsets, and SystemVerilog maps Bank 1 and Bank 2 to separate parallel ROMs.
+
+### L1d Way-Predictor (`uTag`) Aliasing {#sec-glossary-utag}
+
+Set-conflict pathology on processors with a linear-address L1d micro-tag way predictor (for example, AMD Zen 4's 8-bit fold $\operatorname{uTag}(\text{VA}) = \text{VA}[19:12] \oplus (\text{VA}[24:20] \ll 3)$), where two addresses mapping to the same `(L1d set, uTag)` evict each other on every load even when the remaining ways in the L1d set are empty. Shifting Bank 2 by `+33` cache lines (`2,112 B mod 4,096`, `--UseCacheSkew`) breaks aligned power-of-two bank set and `uTag` collisions with zero runtime instructions.
+
+### Target-CPU Shortlist Micro-Timing (`--TuneBestGraph`) {#sec-glossary-tune-best-graph}
+
+`Chm01` empirical auto-tuner (`--TuneBestGraph` and `--TuneBestGraphWithScore`) that tracks the distinct leaders of 3 (or 5) complementary locality objectives (`W256`, `HighestEndpointReadConcentration` or `HighestScore`, and `P256`, plus `EndpointUsedLines` and `SimulatedDtlbMisses` at `--BestGraphShortlistCount=5`) in a single pre-`Assign()` pass, then runs 4 balanced `AB/BA` lookup trials at identical page alignment on the build CPU—promoting a challenger only if it wins both directions by at least `1.5%` (`<= 0.985×`).
 
 ---
 

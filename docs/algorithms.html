@@ -45,8 +45,8 @@ ul.task-list li input[type="checkbox"] {
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2ba6e359043f3f97dde47ce8825e646f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1199b72761581b250ee749c672b40ff0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-789c8e84ad22c2124ef3ea2d36fe5085.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-a65e403f00c6cceb09984e90d4075cef.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -454,6 +454,7 @@ window.Quarto = {
   <ul class="collapse">
   <li><a href="#classic-and-vs.---usebipartitegraph" id="toc-classic-and-vs.---usebipartitegraph" class="nav-link" data-scroll-target="#classic-and-vs.---usebipartitegraph">Classic <code>And</code> vs.&nbsp;<code>--UseBipartiteGraph</code></a></li>
   <li><a href="#eliminating-power-of-two-cliffs-with---usefastrange" id="toc-eliminating-power-of-two-cliffs-with---usefastrange" class="nav-link" data-scroll-target="#eliminating-power-of-two-cliffs-with---usefastrange">Eliminating power-of-two cliffs with <code>--UseFastRange</code></a></li>
+  <li><a href="#sec-asymmetric-fastrange" id="toc-sec-asymmetric-fastrange" class="nav-link" data-scroll-target="#sec-asymmetric-fastrange">Asymmetric FastRange banks, <code>+33</code> cache-line skew, and cold-leg-first loads</a></li>
   </ul></li>
   <li><a href="#minimal-bucket-pilot-hashing-compactpilot-pilotmphf" id="toc-minimal-bucket-pilot-hashing-compactpilot-pilotmphf" class="nav-link" data-scroll-target="#minimal-bucket-pilot-hashing-compactpilot-pilotmphf">Minimal bucket-pilot hashing (<code>CompactPilot</code> / <code>PilotMphf</code>)</a></li>
   </ul></li>
@@ -523,6 +524,14 @@ Table&nbsp;1: PerfectHash table layouts and trade-offs.
 <td>General CHM default above 16K keys; eliminates <span class="math inline">\(4\times\)</span> power-of-two memory cliffs</td>
 </tr>
 <tr class="even">
+<td><code>Chm01</code> / <code>Chm02</code> <code>--FastRangeAsymmetryPreset=Auto</code></td>
+<td>Order-preserved <code>[0, N)</code></td>
+<td>Unequal banks <span class="math inline">\(M_1 = \alpha_1 N\)</span>, <span class="math inline">\(M_2 = \alpha_2 N\)</span> (<span class="math inline">\(\alpha_1 \alpha_2 \ge 1.10\)</span>, <code>+33</code> CL skew)</td>
+<td><strong>Yes</strong> (implies FastRange)</td>
+<td>No (32-bit / downsized keys)</td>
+<td>Large random-access CHM tables (<span class="math inline">\(\ge 4\text{--}10\text{M}\)</span> keys) pinning Bank 1 in CPU L3 or GPU L2</td>
+</tr>
+<tr class="odd">
 <td><code>CompactPilot</code> (<code>PilotMphf</code>)</td>
 <td>Dense minimal <code>[0, N)</code></td>
 <td><strong>~2.65–2.68 bits/key</strong> (<code>uint8_t Pilots[]</code> + <code>uint32_t Remap[]</code>)</td>
@@ -582,6 +591,20 @@ Note
 <p><code>--UseFastRange</code> automatically implies <code>--UseBipartiteGraph</code>, so literal key <code>0</code> is always supported.</p>
 </div>
 </div>
+</section>
+<section id="sec-asymmetric-fastrange" class="level3">
+<h3 class="anchored" data-anchor-id="sec-asymmetric-fastrange">Asymmetric FastRange banks, <code>+33</code> cache-line skew, and cold-leg-first loads</h3>
+<p>Symmetric <code>--UseFastRange</code> splits <span class="math inline">\(V \approx 2.10 N\)</span> into two equal banks (<span class="math inline">\(M_1 = M_2 \approx 1.05 N\)</span>). When the full <code>Assigned[]</code> table exceeds cache, you can shrink Bank 1 so it stays resident in a faster cache level while expanding Bank 2 to keep the 2-step random-graph branching factor <span class="math inline">\((\alpha_1 \alpha_2)^{-1} &lt; 1\)</span>:</p>
+<p><span class="math display">\[
+v_1(x) = \left\lfloor \frac{h_1(x) \cdot M_1}{2^{32}} \right\rfloor, \qquad v_2(x) = M_1 + \left\lfloor \frac{h_2(x) \cdot M_2}{2^{32}} \right\rfloor, \qquad \frac{M_1}{N} \cdot \frac{M_2}{N} \ge 1.10
+\]</span></p>
+<p>Configure unequal banks via <code>--FastRangeAsymmetryPreset=Auto|L1|L2|L3</code> (or explicit <code>--FastRangeBank1Ratio</code> / <code>--FastRangeBank2Ratio</code> / <code>--FastRangeBank1Elements</code> / <code>--FastRangeBank2Elements</code> on the CLI, and <code>PhOnlineJitSetFastRangeOptions</code> in C/C++):</p>
+<ol type="1">
+<li><strong>DTLB-aware Bank-2 cap</strong>: On <code>4 KiB</code>-page hosts, if a symmetric bank fits within <code>8 MiB</code>, active presets cap Bank 2 at <code>8 MiB</code> (<code>2,048</code> 4 KiB pages) so page-table walks on Bank 2 do not erase Bank 1’s cache savings. Once symmetric tables exceed L3/DTLB reach (for example, <code>10M</code> keys with <code>--FastRangeAsymmetryPreset=L3</code>, <span class="math inline">\(\alpha_1 = 0.44, \alpha_2 = 2.50\)</span>), pinning the <code>16.8 MiB</code> Bank 1 inside CPU L3 or GPU L2 speeds up random lookups across C++, RawDog JIT, and CUDA (<code>+15.3%</code> on RTX 5080, or <code>+33.0%</code> with an L2 persisting access window).</li>
+<li><strong><code>+33</code> cache-line inter-bank skew (<code>--UseCacheSkew</code>)</strong>: Enabled automatically by active presets and explicit bank sizes whenever Bank 1 exceeds <code>32 KiB</code>, padding Bank 1 so Bank 2 starts at byte offset <strong><code>2,112 mod 4,096</code></strong> (<code>+33</code> cache lines). This rotates Bank 2 across L1d sets and linear-address micro-tag (<code>uTag</code>) way predictors at <strong>zero ALU instruction cost</strong>.</li>
+<li><strong>Cold-leg-first loads and RawDog <code>Assigned2Base</code></strong>: RawDog JIT hoists <code>Assigned2Base = Assigned + M1</code> into a dedicated register (removing <code>+ M1</code> from address generation) and issues the colder Bank 2 read before Bank 1; generated C, C++17, and Rust likewise place the Bank 2 read first in source order using compile-time constant bank offsets (<code>BANK1_ELEMENTS</code> / <code>bank2_base</code>), while SystemVerilog instantiates independent Bank 1 and Bank 2 ROMs read in parallel (mapping a small Bank 1 to LUTRAM when <code>&lt;= LUTRAM_MAX_ELEMENTS</code>).</li>
+</ol>
+<p>See <a href="./cache-locality.html#sec-quarter-table-vs-asymmetric">Cache-Locality Search</a> and <a href="https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md"><code>docs/asymmetric-bipartite-sizing.md</code></a> for trade-offs across page sizes and probe distributions.</p>
 </section>
 </section>
 <section id="minimal-bucket-pilot-hashing-compactpilot-pilotmphf" class="level2">

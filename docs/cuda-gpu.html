@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2ba6e359043f3f97dde47ce8825e646f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1199b72761581b250ee749c672b40ff0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-789c8e84ad22c2124ef3ea2d36fe5085.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-a65e403f00c6cceb09984e90d4075cef.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -612,6 +612,9 @@ window.Quarto = {
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--Rng</span><span class="op">=</span>Philox43210 <span class="at">--RngSeed</span><span class="op">=</span>12345 <span class="at">--CuAttemptShard</span><span class="op">=</span>0,4 <span class="dt">\</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--SkipMemoryCoverageInFirstGraphWinsMode</span> <span class="at">--MaxSolveAttempts</span><span class="op">=</span>125000</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Rank <span class="math inline">\(R\)</span> deterministically evaluates global attempts <span class="math inline">\(1 + R + (L - 1)W\)</span>, preserving exact single-process seed reproducibility across distributed GPU fleets.</p>
+<ul>
+<li><strong>Device-native <code>--FindBestGraph</code> locality search</strong>: <code>Chm02</code> evaluates both 32-byte GPU sector objectives (<code>HighestGpuSectorScore</code>, <code>LowestGpuSectorsThenCacheLines</code>) and all 16 endpoint-true cache/page/DTLB/concentration predicates (<code>IDs 63..78</code>, including <code>--KeysSubset</code>) directly on GPU vertex pairs before <code>Assign()</code>, and supports wide-batch 128-candidate/GPU screening on FastRange graphs up to 32,768 vertices (see <a href="./cache-locality.html">Cache-Locality Search</a> and <a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md"><code>docs/chm02-cache-search.md</code></a>).</li>
+</ul>
 
 
 </section>

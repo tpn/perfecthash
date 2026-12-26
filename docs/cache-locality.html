@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-2ba6e359043f3f97dde47ce8825e646f.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-1199b72761581b250ee749c672b40ff0.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-789c8e84ad22c2124ef3ea2d36fe5085.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-a65e403f00c6cceb09984e90d4075cef.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": false,
@@ -484,7 +484,14 @@ window.Quarto = {
   <ul>
   <li><a href="#sec-cache-locality" id="toc-sec-cache-locality" class="nav-link active" data-scroll-target="#sec-cache-locality">Cache-Locality Search (<code>--FindBestGraph</code>)</a>
   <ul class="collapse">
-  <li><a href="#endpoint-true-cpu-locality-objectives-chm01" id="toc-endpoint-true-cpu-locality-objectives-chm01" class="nav-link" data-scroll-target="#endpoint-true-cpu-locality-objectives-chm01">Endpoint-true CPU locality objectives (<code>Chm01</code>)</a></li>
+  <li><a href="#sec-legacy-score-blind-spots" id="toc-sec-legacy-score-blind-spots" class="nav-link" data-scroll-target="#sec-legacy-score-blind-spots">Why legacy nonzero-<code>Assigned[]</code> scores fail as causal predictors</a></li>
+  <li><a href="#endpoint-true-locality-objectives-chm01-and-chm02" id="toc-endpoint-true-locality-objectives-chm01-and-chm02" class="nav-link" data-scroll-target="#endpoint-true-locality-objectives-chm01-and-chm02">Endpoint-true locality objectives (<code>Chm01</code> and <code>Chm02</code>)</a>
+  <ul class="collapse">
+  <li><a href="#sec-windowed-locality" id="toc-sec-windowed-locality" class="nav-link" data-scroll-target="#sec-windowed-locality">How sliding-window locality works (<code>W256</code>, <code>P256</code>, and why <code>256</code> keys beats <code>W8..W128</code>)</a></li>
+  <li><a href="#sec-hardware-locality-score" id="toc-sec-hardware-locality-score" class="nav-link" data-scroll-target="#sec-hardware-locality-score">Composite set-balanced hardware score (<code>HighestHardwareLocalityScore</code>)</a></li>
+  </ul></li>
+  <li><a href="#sec-workload-crossover" id="toc-sec-workload-crossover" class="nav-link" data-scroll-target="#sec-workload-crossover">Workload-genre crossover: why no single static predicate wins everywhere</a></li>
+  <li><a href="#sec-quarter-table-vs-asymmetric" id="toc-sec-quarter-table-vs-asymmetric" class="nav-link" data-scroll-target="#sec-quarter-table-vs-asymmetric">Quarter-table shift tricks (<code>Seed3Byte1</code>) vs.&nbsp;asymmetric FastRange</a></li>
   <li><a href="#timing-finalists-on-the-target-cpu" id="toc-timing-finalists-on-the-target-cpu" class="nav-link" data-scroll-target="#timing-finalists-on-the-target-cpu">Timing finalists on the target CPU</a>
   <ul class="collapse">
   <li><a href="#include-the-assigned-array-score" id="toc-include-the-assigned-array-score" class="nav-link" data-scroll-target="#include-the-assigned-array-score">Include the assigned-array score</a></li>
@@ -507,8 +514,8 @@ window.Quarto = {
 
 <section id="sec-cache-locality" class="level1">
 <h1>Cache-Locality Search (<code>--FindBestGraph</code>)</h1>
-<p>Many distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in <strong><code>--FirstGraphWins</code></strong> mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.</p>
-<p>When you build a static table offline and query it millions or billions of times, <strong><code>--FindBestGraph</code></strong> continues solving across an attempt or improvement budget and retains the graph that optimizes a hardware cache-locality predicate (<code>--BestCoverageType</code>).</p>
+<p>Many distinct acyclic 2-graphs exist for the same key set. By default, PerfectHash runs in <code>--FirstGraphWins</code> mode: parallel solver workers stop as soon as the first valid graph is verified, minimizing build time.</p>
+<p>When you build a static table offline and query it millions or billions of times, <code>--FindBestGraph</code> continues solving across an attempt or improvement budget and retains the graph that optimizes a hardware cache-locality predicate (<code>--BestCoverageType</code>). Alternatively, <code>--TuneBestGraph</code> micro-times a shortlist of complementary finalists on the build processor before writing the table.</p>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -519,75 +526,116 @@ window.Quarto = {
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>Tables with fewer than 512 keys occupy only a handful of 64-byte cache lines, so cache-packing variance is negligible. <code>--FindBestGraph</code> automatically falls back to <code>--FirstGraphWins</code> below <code>--MinNumberOfKeysForFindBestGraph=512</code> unless you lower that threshold explicitly.</p>
+<p>Tables with fewer than 512 keys occupy at most a few dozen 64-byte cache lines, so cache-packing variance is negligible. <code>--FindBestGraph</code> automatically falls back to <code>--FirstGraphWins</code> below <code>--MinNumberOfKeysForFindBestGraph=512</code> unless you lower that threshold explicitly (or pass <code>--TuneBestGraph</code>, which lowers the default minimum to <code>1</code>).</p>
 </div>
 </div>
-<section id="endpoint-true-cpu-locality-objectives-chm01" class="level2">
-<h2 class="anchored" data-anchor-id="endpoint-true-cpu-locality-objectives-chm01">Endpoint-true CPU locality objectives (<code>Chm01</code>)</h2>
-<p>Every CHM lookup <code>Assigned[v1(x)] + Assigned[v2(x)]</code> reads <strong>both</strong> vertex endpoints—including zero-valued tree roots that older nonzero-assignment histograms (<code>HighestScore</code>, <code>HighestNumberOfEmptyCacheLines</code>) ignored. On <code>Chm01</code>, endpoint predicates count both reads using the emitted table width, including when 32-bit vertex pairs produce a 16-bit table. Supply <code>--KeysSubset=k1,k2,...</code> to score just those probes in order. The CLI accepts one or more distinct keys in ascending order. API callers can provide repeated or out-of-order probes. A key absent from the construction set is hashed with the candidate seeds. The solver still constructs and verifies the full table.</p>
+<section id="sec-legacy-score-blind-spots" class="level2">
+<h2 class="anchored" data-anchor-id="sec-legacy-score-blind-spots">Why legacy nonzero-<code>Assigned[]</code> scores fail as causal predictors</h2>
+<p>A 64-byte cache line holds <span class="math inline">\(C = 512 / w\)</span> table words (<span class="math inline">\(C = 16\)</span> for 32-bit entries, <span class="math inline">\(C = 32\)</span> for 16-bit entries). Early PerfectHash versions ranked solved tables by histogramming how many nonzero <code>Assigned[]</code> values (<span class="math inline">\(k \in \{1, \dots, C\}\)</span>) landed on each cache line (<span class="math inline">\(Y_k\)</span> lines with <span class="math inline">\(k\)</span> nonzeros, <span class="math inline">\(A_{\ne 0} = \sum_{k=1}^{C} k Y_k\)</span>):</p>
+<p><span class="math display">\[
+\text{Score} = \sum_{k=1}^{C} k^2 Y_k, \qquad \text{Rank} = \frac{\text{Score}}{C \cdot A_{\ne 0}} \in (0, 1]
+\]</span></p>
+<p>Hardware counter audits and controlled graph replays established two structural blind spots in nonzero-assignment histograms.</p>
+<p>First, nonzero histograms suffer from zero-read blindness. Every CHM lookup <code>(Assigned[v1(x)] + Assigned[v2(x)]) mod M</code> dereferences both vertex endpoints in memory, including every connected tree root assigned <code>0</code> during breadth-first traversal. Across <code>HologramWorld-31016</code> (<code>31,016</code> keys, <code>62,032</code> endpoint loads at <span class="math inline">\(V = 131,072\)</span>), <code>22.2%–31.0%</code> of all query loads read zero-valued words. On the top historical <code>HighestScore</code> solutions (<code>Snapshot 6</code> and <code>Snapshot 12</code>), <code>91.9%–100%</code> of the cache lines classified as “empty” by nonzero <code>Coverage</code> are actively read during a full query pass (<code>1,503 / 1,636</code> lines at 32 bits; <code>306 / 306</code> lines at 16 bits).</p>
+<p>Second, <code>Score</code> and <code>Rank</code> are not invariant under BFS tree rerooting or <span class="math inline">\(+t/-t\)</span> bipartite color shifts. Every acyclic component is a tree and therefore two-colorable. Adding <span class="math inline">\(+t \pmod M\)</span> to one color of a tree and subtracting <span class="math inline">\(t \pmod M\)</span> from the other leaves every edge sum <code>Assigned[v1] + Assigned[v2]</code> and every memory address <code>(v1(x), v2(x))</code> unchanged. Yet on <code>Snapshot 12</code>’s fixed seeds at 16 bits, <span class="math inline">\(+t/-t\)</span> color shifts swing <code>Rank</code> by <code>2.18×</code> (<code>0.2638</code> to <code>0.5748</code>), and merely picking the lowest-numbered vertex instead of the highest-numbered vertex as each tree’s <code>0</code> root drops <code>Rank</code> from <code>0.5463</code> to <code>0.2827</code> (below unoptimized <code>First</code> at <code>0.2906</code>). Across 18 x86-64 and ARM64 systems (<code>324</code> multi-placement paired runs across six probe streams), inflating <code>First</code>’s <code>Rank</code> to <code>0.42–0.66</code> purely via <span class="math inline">\(+t/-t\)</span> shifts changed median lookup time by <code>0.0%</code> (<code>-0.01%</code> to <code>-0.07%</code>).</p>
+<p>Whenever legacy <code>HighestScore</code> did produce a faster table, the speedup came indirectly from a seed or shift draw that happened to cluster the endpoint addresses <code>(v1(x), v2(x))</code>, not from where <code>0</code> roots were placed.</p>
+</section>
+<section id="endpoint-true-locality-objectives-chm01-and-chm02" class="level2">
+<h2 class="anchored" data-anchor-id="endpoint-true-locality-objectives-chm01-and-chm02">Endpoint-true locality objectives (<code>Chm01</code> and <code>Chm02</code>)</h2>
+<p>Endpoint-true predicates (<code>IDs 63..78</code>, plus subset sector+line <code>LowestGpuSectorsThenCacheLines</code> <code>ID 79</code>) score candidate graphs directly from the <code>(v1(x), v2(x))</code> load addresses using the emitted table element width (including mixed-width FastRange solves where 32-bit solver vertex pairs emit a 16-bit <code>Assigned16</code> array). Every predicate is therefore invariant to <code>Assigned[v] == 0</code> root choice and <span class="math inline">\(+t/-t\)</span> tree color shifts. Both <code>Chm01</code> (CPU) and <code>Chm02</code> (CUDA GPU) evaluate these endpoint predicates before running <code>Assign()</code>, rejecting <code>&gt;99.8%</code> of non-improving acyclic candidates via lock-free atomic shadow thresholds without touching <code>Assigned[]</code>.</p>
+<p>Supply <code>--KeysSubset=k1,k2,...</code> to score a profiled probe stream while still constructing and verifying the full table. The CLI accepts distinct keys in ascending order; C API callers may supply repeated or out-of-order probe traces, including non-member keys absent from the build set. (<code>Chm01</code> <code>GraphImpl</code> 1 and 2 require <code>--HashAllKeysFirst</code>.)</p>
 <div id="tbl-endpoint-objectives" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-endpoint-objectives-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;1: Endpoint-true CPU cache-locality objectives.
+Table&nbsp;1: Endpoint-true cache-locality objectives supported on <code>Chm01</code> and <code>Chm02</code>.
 </figcaption>
 <div aria-describedby="tbl-endpoint-objectives-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
 <colgroup>
-<col style="width: 33%">
-<col style="width: 33%">
-<col style="width: 33%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
 </colgroup>
 <thead>
 <tr class="header">
 <th><code>--BestCoverageType</code></th>
-<th>Target probe pattern</th>
+<th>Shorthand</th>
+<th>Target probe genre</th>
 <th>What it optimizes</th>
 </tr>
 </thead>
 <tbody>
 <tr class="odd">
 <td><code>HighestHardwareLocalityScore</code></td>
-<td><strong>General &amp; skewed/Zipfian CPU probes</strong> <em>(recommended default)</em></td>
-<td>Combines same-line coalescing, 256-key window reuse, and empty lines with an L2 set-access <span class="math inline">\(\chi^2\)</span> imbalance penalty to prevent cache-set pile-ups</td>
+<td><span class="math inline">\(J_{\text{hw}}\)</span></td>
+<td>General &amp; skewed / Zipfian CPU probes <em>(recommended static default)</em></td>
+<td>Composite score combining same-line coalescing, <code>W256</code> window reuse, and unused lines minus an L2 cache-set <span class="math inline">\(\chi^2\)</span> imbalance penalty</td>
 </tr>
 <tr class="even">
 <td><code>LowestWindowedEndpointCacheLines</code></td>
-<td><strong>Sequential / clustered key streams</strong></td>
-<td>Minimizes mean distinct 64B cache lines touched across sliding 256-key windows (stride 128); terminates early if the theoretical per-window floor is reached</td>
+<td><code>W256</code></td>
+<td>Sequential / sorted / clustered streams</td>
+<td>Minimizes mean distinct 64-byte cache lines touched per 256-key sliding window (stride 128); stops early if the theoretical per-window floor is hit</td>
 </tr>
 <tr class="odd">
 <td><code>LowestWindowedEndpointPages</code></td>
-<td>Clustered probes with translation pressure</td>
-<td>Minimizes the mean number of distinct table pages per window</td>
+<td><code>P256</code></td>
+<td>Ordered streams crossing DTLB reach (<code>4 KiB</code> pages)</td>
+<td>Minimizes mean distinct OS table pages per 256-key sliding window (tie-broken by <code>W256</code>)</td>
 </tr>
 <tr class="even">
 <td><code>HighestEndpointReadConcentration</code></td>
-<td>Random probes</td>
-<td>Maximizes the sum of squared read counts per 64-byte line, counting two reads even for a same-line pair</td>
+<td><span class="math inline">\(\sum \text{Hits}^2\)</span></td>
+<td>Uniform random &amp; cache-thrashing probes</td>
+<td>Maximizes <span class="math inline">\(\sum_{\ell} \text{LineHits}[\ell]^2\)</span> across 64-byte lines (counting both reads on same-line pairs, with zero root-assignment blindness)</td>
 </tr>
 <tr class="odd">
 <td><code>LowestSimulatedDtlbMisses</code></td>
-<td>Repeated ordered probes</td>
-<td>Minimizes second-pass misses in a fully associative LRU model after one warm pass</td>
+<td><code>DTLB</code></td>
+<td>Repeated ordered passes exceeding TLB capacity</td>
+<td>Minimizes second-pass page misses in a warm fully associative LRU model (<code>--BestCoverageDtlbEntries=16..256</code>, default <code>64</code>, tie-broken by <code>W256</code>)</td>
 </tr>
 <tr class="even">
 <td><code>LowestNumberOfEndpointUsedCacheLines</code></td>
-<td><strong>Working-set footprint pressure</strong></td>
-<td>Minimizes total distinct 64B cache lines touched across all <code>{v1(x), v2(x)}</code> endpoints</td>
+<td><span class="math inline">\(U_{\text{ep}}\)</span></td>
+<td>Global working-set footprint pressure</td>
+<td>Minimizes total distinct 64-byte cache lines touched across all <code>{v1(x), v2(x)}</code> endpoints</td>
 </tr>
 <tr class="odd">
 <td><code>HighestNumberOfKeysWithVerticesMappingToSameCacheLine</code></td>
-<td><strong>Non-bipartite <code>And</code> point lookups</strong></td>
-<td>Maximizes keys whose two vertex loads land in the <strong>same</strong> 64B cache line (1 cache miss instead of 2 on cold probes)</td>
+<td><span class="math inline">\(S_{\text{same}}\)</span></td>
+<td>Non-bipartite Classic <code>And</code> point lookups</td>
+<td>Maximizes keys where <span class="math inline">\(\lfloor v_1(x)/C \rfloor = \lfloor v_2(x)/C \rfloor\)</span> (coalescing 2 loads into 1 cache-line fetch on cold probes)</td>
+</tr>
+<tr class="even">
+<td><code>LowestGpuSectorsThenCacheLines</code></td>
+<td><code>Sector+CL</code></td>
+<td>Hot-subset GPU / CPU probes (<code>--KeysSubset</code>)</td>
+<td>Minimizes distinct 32-byte GPU sectors touched by <code>--KeysSubset</code>, breaking ties by fewer 64-byte cache lines</td>
 </tr>
 </tbody>
 </table>
 </div>
 </figure>
 </div>
-<p>The page and line windows contain up to 256 keys. Full windows advance by 128 keys, with the last window anchored at the end of the stream. Equal minimum page counts or simulated miss counts favor the smaller line mean. The reverse objectives are <code>HighestWindowedEndpointPages</code>, <code>LowestEndpointReadConcentration</code> and <code>HighestSimulatedDtlbMisses</code>.</p>
-<p>The model assumes a page-aligned table and uses the host page size, or 2 MiB when large pages are requested for table data. Actual backing can differ if allocation falls back. Set <code>--BestCoverageDtlbEntries=N</code> from 16 to 256 (default 64). When the table fits, either miss objective reaches zero on the first solution. Use <code>--FixedAttempts</code> to continue comparing ties. The model only tracks table reads and visits the first endpoint before the second, independent of instruction scheduling. A probe stream that cannot exceed the configured capacity also reaches zero on the first solution. Measure representative lookups on the target CPU before choosing a rule.</p>
-<p>For sorted 32-bit input, <code>--UseKeyDeltaPreFilter</code> can reduce search work for the two minimum window objectives with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code>. Once a winner exists, the filter estimates the stride of each multiplier from up to four frequent adjacent key differences. It can skip a draw if both mean strides exceed four lines or four pages. Four consecutive draws in each block of sixteen are retained unconditionally so all seed phases remain eligible. Skipped draws count against the attempt budget and can include good solutions. The filter is off by default.</p>
+<p>The equivalent empty-line formulation (<code>HighestNumberOfEndpointEmptyCacheLines</code>) and the eight opposite-direction counterparts (<code>HighestNumberOfEndpointUsedCacheLines</code>, <code>LowestNumberOfEndpointEmptyCacheLines</code>, <code>LowestNumberOfKeysWithVerticesMappingToSameCacheLine</code>, <code>HighestWindowedEndpointCacheLines</code>, <code>LowestHardwareLocalityScore</code>, <code>HighestWindowedEndpointPages</code>, <code>LowestEndpointReadConcentration</code>, <code>HighestSimulatedDtlbMisses</code>) complete the 16-predicate <code>IDs 63..78</code> family (<code>LowestGpuSectorsThenCacheLines</code> is <code>ID 79</code> for <code>--KeysSubset</code> sector+line tie-breaking).</p>
+<section id="sec-windowed-locality" class="level3">
+<h3 class="anchored" data-anchor-id="sec-windowed-locality">How sliding-window locality works (<code>W256</code>, <code>P256</code>, and why <code>256</code> keys beats <code>W8..W128</code>)</h3>
+<p>In <code>LowestWindowedEndpointCacheLines</code> (<code>W256</code>) and <code>LowestWindowedEndpointPages</code> (<code>P256</code>), the scorer slides a window of up to <span class="math inline">\(W = 256\)</span> consecutive keys across the sorted build keys (or <code>--KeysSubset</code> sequence), advancing by <code>128</code> keys (<code>floor(W / 2)</code>) with a final full window anchored at <code>Count - W</code>.</p>
+<p>A 256-key window performs <code>2 × 256 = 512</code> logical loads. When multipliers scatter adjacent keys across the table, those 512 loads touch <code>~492–503</code> distinct 64-byte lines (<code>~31.5 KiB</code>, churning nearly an entire <code>32 KiB</code> L1d cache every 256 queries). When a multiplier maps frequent adjacent key differences (<span class="math inline">\(\Delta k\)</span>, such as <code>+4</code> or <code>+18</code> bytes in compiled symbol RVAs or <code>+1</code> in dense IDs) to small word strides in <code>Assigned[]</code>, neighboring keys reuse cache lines while they remain L1d-resident. On <code>HologramWorld-31016</code>, <code>W256</code> drops mean lines per window from <code>502.5</code> (<code>First</code>) and <code>493.8</code> (<code>Snapshot 12</code>) down to <code>312.3</code>, cutting median sorted lookup time by <code>-15.04%</code> across eight x86-64 and ARM64 CPUs.</p>
+<p>To verify the window width itself, an ablation swept every width <span class="math inline">\(k \in [8, 256]\)</span> (<code>W8</code>, <code>W16</code>, <code>W32</code>, <code>W64</code>, <code>W128</code>, <code>W256</code>) across all <code>28,403</code> valid <code>HologramWorld</code> graphs on eight processors. <code>W256</code> achieved the strongest population rank correlation and beat <code>W8</code> (<code>+4.97%</code> slower) and <code>W32</code> (<code>+2.46%</code> slower) head-to-head on all eight CPUs. Narrow windows (<code>W8</code> = 16 loads, <code>W32</code> = 64 loads) only measure immediate out-of-order instruction-window reuse while missing 16–200-key L1d cache residency.</p>
+<p>Two graphs with low line counts can still differ sharply in page dispersion (<code>P256</code>). On <code>HologramWorld-31016</code> (<code>512 KiB</code> 32-bit table = <code>128</code> 4 KiB pages, twice a typical 64-entry L1 DTLB), candidate <code>81,327</code> touched more cache lines per window than <code>W256</code> (<code>435.0</code> vs.&nbsp;<code>312.3</code>) but ranked <code>#1 / 28,403</code> on distinct 4 KiB pages per 256 keys (<code>82.59</code> vs.&nbsp;<code>104.68</code> pages). That reduced AMD Zen 4 hardware L1 DTLB misses from <code>709.1</code> to <code>191.6</code> per 1,000 sorted queries and beat <code>W256</code> by <code>-7.43%</code> (<code>48/48</code> placements) on <code>4 KiB</code> pages—an advantage that collapsed to <code>0.96%</code> when backed by a single <code>2 MiB</code> huge page (<code>0.99</code> L1 DTLB misses/1K). Across <code>184</code> cross-corpus cases (<code>17</code> key sets, <code>32 KiB</code>–<code>4 MiB</code>), standalone <code>P256</code> was polarizing (<code>62</code> wins / <code>45</code> losses beyond <code>2%</code>), making <code>P256</code> most effective as a shortlist finalist alongside <code>W256</code> rather than a standalone replacement.</p>
+<p>The page and simulated-DTLB predicates assume a page-aligned table and use the host base page size (<code>4 KiB</code>, <code>16 KiB</code>, or <code>64 KiB</code>), or <code>2 MiB</code> when large pages are requested for table data. Set <code>--BestCoverageDtlbEntries=N</code> (<code>16..256</code>, default <code>64</code>). When the entire table or probe footprint fits within <code>N</code> pages, <code>SimulatedDtlbMisses</code> reaches <code>0</code> on the first solution; pass <code>--FixedAttempts</code> to continue tie-breaking via <code>W256</code>.</p>
+<p>For sorted 32-bit input, <code>--UseKeyDeltaPreFilter</code> can accelerate <code>Chm01</code> <code>W256</code> and <code>P256</code> searches with <code>MultiplyShiftR</code> or <code>MultiplyShiftRX</code>. Once a first winner exists, it estimates each multiplier’s stride across up to four frequent adjacent key differences and skips draws where both estimated strides exceed four lines or pages (retaining draws <code>12..15 mod 16</code> unconditionally so every seed phase stays reachable). Skipped draws count against the attempt budget and can omit good graphs; the filter is off by default.</p>
+</section>
+<section id="sec-hardware-locality-score" class="level3">
+<h3 class="anchored" data-anchor-id="sec-hardware-locality-score">Composite set-balanced hardware score (<code>HighestHardwareLocalityScore</code>)</h3>
+<p><code>HighestHardwareLocalityScore</code> combines coalescing, sliding-window reuse, and unused line count while penalizing cache-set crowding across <code>2,048</code> modeled L2 sets (<code>LineIndex mod 2048</code>):</p>
+<p><span class="math display">\[
+J_{\text{hw}} = 4 \cdot S_{\text{same}} + 20 \cdot (2W - W_{256}) + 0.5 \cdot (L_{\text{total}} - U_{\text{ep}}) - 150 \cdot \max\!\left(0,\, \chi^2_{\text{L2}} - 2.2\right)
+\]</span></p>
+<p>where <span class="math inline">\(W = \min(N, 256)\)</span>, <span class="math inline">\(L_{\text{total}}\)</span> is total allocated table lines, and <span class="math inline">\(\chi^2_{\text{L2}} = \frac{1}{S_{\text{L2}}} \sum_{s=0}^{S_{\text{L2}}-1} \frac{(\text{Acc}(s) - \mu_s)^2}{\mu_s}\)</span> measures L2 set-access variance against each active set’s capacity-weighted expectation <span class="math inline">\(\mu_s\)</span>. Across 19 CPU systems, <span class="math inline">\(J_{\text{hw}}\)</span> matched <code>W256</code> on sorted scans (<code>-12.60%</code> vs.&nbsp;<code>First</code>, <code>19/19</code> hosts) while doubling legacy <code>HighestScore</code>’s speedup on skewed <code>Zipf(1.2)</code> traffic (<code>-3.24%</code> vs.&nbsp;<code>-1.39%</code>, <code>16/19</code> hosts) by rejecting half-cache set pile-ups.</p>
 <div class="callout callout-style-default callout-warning callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -598,14 +646,102 @@ Table&nbsp;1: Endpoint-true CPU cache-locality objectives.
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>On <code>--UseBipartiteGraph</code> and <code>--UseFastRange</code> tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 (<span class="math inline">\(v_1\)</span>) and Bank 2 (<span class="math inline">\(v_2\)</span>) occupy disjoint cache lines by construction, so <code>HighestNumberOfKeysWithVerticesMappingToSameCacheLine</code> is provably <code>0</code> (and stops immediately after the first solved graph unless <code>--FixedAttempts</code> is set). Use <code>HighestHardwareLocalityScore</code> or <code>LowestNumberOfEndpointUsedCacheLines</code> for bipartite and FastRange tables.</p>
+<p>On <code>--UseBipartiteGraph</code> and <code>--UseFastRange</code> tables whose Bank 2 byte offset is 64-byte aligned, Bank 1 (<span class="math inline">\(v_1\)</span>) and Bank 2 (<span class="math inline">\(v_2\)</span>) occupy disjoint cache lines by construction, so <code>HighestNumberOfKeysWithVerticesMappingToSameCacheLine</code> (<span class="math inline">\(S_{\text{same}}\)</span>) is provably <code>0</code> and terminates immediately after the first solved graph unless <code>--FixedAttempts</code> is set. Use <code>HighestHardwareLocalityScore</code>, <code>HighestEndpointReadConcentration</code>, <code>LowestWindowedEndpointCacheLines</code>, or <code>--TuneBestGraph</code> for bipartite and FastRange tables.</p>
 </div>
 </div>
 </section>
+</section>
+<section id="sec-workload-crossover" class="level2">
+<h2 class="anchored" data-anchor-id="sec-workload-crossover">Workload-genre crossover: why no single static predicate wins everywhere</h2>
+<p>Multi-architecture fleet sweeps (<code>18–23</code> CPU profiles spanning x86-64 Intel Broadwell through Granite Rapids, AMD Zen 2 through Zen 5, and ARM64 Cortex-A76/A78AE/A725/X925, Apple M1, and NVIDIA Grace Neoverse-V2) demonstrated two fundamental crossovers.</p>
+<p>The first crossover separates ordered scans from uniform random probes. Optimizing <code>W256</code> clusters adjacent sorted keys into nearby cache lines (<code>-15.04%</code> 8-CPU median sorted speedup on <code>HologramWorld</code>), yet on uniform random probes <code>W256</code> (<code>-2.15%</code>) lost on <code>8/8</code> CPUs to global read-concentration winners (<code>HighestScore</code> <code>-8.49%</code>, <code>LowestNumberOfEndpointUsedCacheLines</code> <code>-4.83%</code>). Endpoint-true <code>HighestEndpointReadConcentration</code> (<span class="math inline">\(\sum_\ell \text{LineHits}[\ell]^2\)</span>) outperformed legacy <code>Score</code>/<code>Rank</code> correlation on <code>7/8</code> CPUs without zero-root blind spots.</p>
+<p>The second crossover appears on large tables (<code>128–512 MiB</code>). On a <code>512 MiB</code> table (<code>50.3M</code> keys, <code>134.2M</code> entries), every 256-key window touches <code>512</code> distinct lines and <code>512</code> distinct 4 KiB pages, leaving <code>W256</code> and <code>P256</code> without headroom. When replaying the exact same two solved 512 MiB tables (<code>Candidate #6</code> vs.&nbsp;<code>Candidate #1</code>) across seven processors on identical sorted probe streams, <code>#6</code> ran <code>-16.04%</code> faster on Intel Tiger Lake and <code>-14.21%</code> faster on Intel Xeon Cascade Lake-W, yet ran <code>+8.91%</code> slower on AMD Zen 4 and <code>+21.11%</code> slower on ARM Cortex-X925 due to processor-specific L2/L3 prefetcher and DTLB hierarchy interactions.</p>
+<div id="tbl-workload-genre-routing" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-workload-genre-routing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: Workload-to-predicate selection matrix.
+</figcaption>
+<div aria-describedby="tbl-workload-genre-routing-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Workload genre</th>
+<th>Recommended CLI flags</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Sequential / clustered streams (<code>&lt;= 1 MiB</code>)</td>
+<td><code>--FindBestGraph --BestCoverageType=LowestWindowedEndpointCacheLines --FixedAttempts=128</code></td>
+<td>Or <code>--BestCoverageAttempts=8 --MaxAttempts=4096</code></td>
+</tr>
+<tr class="even">
+<td>Skewed / Zipfian or general CPU traffic (<code>&lt;= 1 MiB</code>)</td>
+<td><code>--FindBestGraph --BestCoverageType=HighestHardwareLocalityScore --FixedAttempts=128</code></td>
+<td>L2 <span class="math inline">\(\chi^2\)</span> penalty prevents cold-tail set crowding</td>
+</tr>
+<tr class="odd">
+<td>Uniform random probes (Classic <code>And</code>)</td>
+<td><code>--FindBestGraph --BestCoverageType=HighestNumberOfKeysWithVerticesMappingToSameCacheLine --FixedAttempts=128</code></td>
+<td>Coalesces <code>(v1, v2)</code> onto one 64-byte line</td>
+</tr>
+<tr class="even">
+<td>Uniform random probes (Bipartite / FastRange)</td>
+<td><code>--FindBestGraph --BestCoverageType=HighestEndpointReadConcentration --FixedAttempts=128</code></td>
+<td>Or <code>LowestNumberOfEndpointUsedCacheLines</code></td>
+</tr>
+<tr class="odd">
+<td>Large LLC/DRAM-spanning random probes (<code>&gt;= 4–10M</code> keys)</td>
+<td><code>--FastRangeAsymmetryPreset=Auto --FindBestGraph --BestCoverageType=HighestEndpointReadConcentration --FixedAttempts=64</code></td>
+<td>Pins Bank 1 in L2/L3 with <code>+33</code> CL skew and cold-leg-first loads</td>
+</tr>
+<tr class="even">
+<td>Long-lived CPU tables built on deployment host (<code>&gt;= 2 MiB</code>)</td>
+<td><code>--TuneBestGraph --TuneBestGraphOrder=Auto --MaxAttempts=256</code></td>
+<td>Times <code>{W256, ReadConcentration, P256}</code> finalists via <code>AB/BA</code> trials</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-quarter-table-vs-asymmetric" class="level2">
+<h2 class="anchored" data-anchor-id="sec-quarter-table-vs-asymmetric">Quarter-table shift tricks (<code>Seed3Byte1</code>) vs.&nbsp;asymmetric FastRange</h2>
+<p>In classic power-of-two <code>MultiplyShiftR</code> (<code>((Key * Seed_i) &gt;&gt; Seed3_Byte_i) &amp; HashMask</code> with <span class="math inline">\(V = 2^k\)</span> and <code>HashShift = 32 - k</code>), right-shifting Leg 1 by <code>HashShift + 1</code> or <code>HashShift + 2</code> bits shifts leading zeros into the masked bits, restricting <code>v1(x)</code> to the first half <code>[0, V/2)</code> or first quarter <code>[0, V/4)</code> of <code>Assigned[]</code> while <code>v2(x)</code> still spans <code>[0, V)</code>. Historically, users sometimes forced or weighted this effect manually via <code>--Seeds=0,0,0x11</code> or <code>--Seed3Byte1MaskCounts=...</code> (and in 2022 <code>HologramWorld</code> Experiment 4, <code>Snapshot 12</code> emerged naturally at attempt <code>1,648,720</code> with shifts <code>[17, 7]</code> on <span class="math inline">\(V = 2^{17}\)</span>).</p>
+<p>Hardware PMU counters, deterministic cache-set/DTLB simulators, and 20-system benchmarks established that forcing Leg 1 into Quarter 1 is not universally optimal and degrades three common regimes:</p>
+<ol type="1">
+<li>Under <code>Zipf(1.2)</code> traffic, <code>Snapshot 12</code> ran <code>+1.23%</code> slower at 16-bit and <code>+4.14%</code> slower at 32-bit than <code>First</code>. Hot head keys’ <code>(v1, v2)</code> lines naturally stay resident in L1d/L2 on an unskewed table; forcing every cold Zipf-tail query’s <code>v1</code> load into Quarter 1 evicts hot head lines from those cache sets (<code>654.2 -&gt; 685.9</code> L1d misses per 1,000 probes on AMD Zen 4 PMU).</li>
+<li>On sorted scans, <code>Snapshot 12</code> ran <code>+5.13%</code> slower than <code>W256</code> at 32-bit across <code>7/8</code> CPUs. Putting <code>62.6%</code> of reads in Quarter 1 still leaves <code>493.8</code> distinct lines per 256 sorted keys (vs.&nbsp;<code>312.3</code> for <code>W256</code>) while triggering dense-region L1 stream-prefetcher Miss Address Buffer (MAB) pollution (<code>817.8</code> vs.&nbsp;<code>460.9</code> hardware-prefetch MAB allocations/1K, most evicted before demand use).</li>
+<li>On <code>256 KiB</code> 16-bit tables (<code>64</code> 4 KiB pages, already fitting a 64-entry L1 DTLB at <code>6.7</code> misses/1K), Quarter-1 compression saves zero DTLB misses while directing <code>75.02%</code> of all memory accesses into the lower half of a <code>1 MiB</code> 8-way L2 (<code>Sets 0..1023</code>). Under cache-thrashing bursts, L2 misses rise <code>+13.5%</code> and effective Memory-Level Parallelism (<span class="math inline">\(\text{MLP} = \text{MAB-cycles} / \text{cycles}\)</span>) drops <code>-8.34%</code> (<code>7.93 -&gt; 7.26</code> concurrent misses) because fast L1-hitting <code>v1</code> loads retire immediately instead of overlapping long-latency <code>v2</code> misses (<code>+0.42%</code> to <code>+1.97%</code> net slowdown despite <code>-164/1K</code> fewer L1d misses). At native 32-bit (<code>512 KiB</code>, <code>128</code> pages), Quarter 1 cuts L1 DTLB misses <code>-39.5%</code> (<code>881.8 -&gt; 534.0/1K</code>) and flips into a <code>-3.82%</code> to <code>-7.63%</code> random/thrash speedup.</li>
+</ol>
+<p>By default, PerfectHash’s seed normalizer keeps <code>ClassicPow2</code> <code>MultiplyShiftR</code> shifts inside <code>0..HashShift</code> for the first 64 attempts (preserving full hash entropy and solve probability) instead of silently over-shifting. When your workload is a large random or working-set-bound table that benefits from pinning one leg in cache, use <code>--FastRangeAsymmetryPreset=Auto</code> (or <code>L1</code> / <code>L2</code> / <code>L3</code>, or <code>PhOnlineJitSetFastRangeOptions</code> online; see <a href="./algorithms.html#sec-asymmetric-fastrange">Algorithms &amp; Table Layouts</a> and <a href="https://github.com/tpn/perfecthash/blob/main/docs/asymmetric-bipartite-sizing.md"><code>docs/asymmetric-bipartite-sizing.md</code></a>). Asymmetric FastRange allocates no unused dark slots in Bank 1, enforces both subcritical graph solvability (<span class="math inline">\(\alpha_1 \alpha_2 \ge 1.10\)</span>) and a <code>4 KiB</code>-page Bank-2 DTLB reach cap (<code>8 MiB</code>), offsets Bank 2 by <code>+33</code> cache lines (<code>2,112 B mod 4,096</code>) to defeat power-of-two L1d set and linear-address micro-tag (<code>uTag</code>) collisions at zero ALU cost, and issues the colder Bank 2 load first (using a dedicated <code>Assigned2Base</code> base register in RawDog JIT and compile-time <code>BANK1_ELEMENTS</code> / <code>bank2_base</code> offsets in generated C, C++17, and Rust) to preserve MLP.</p>
+</section>
 <section id="timing-finalists-on-the-target-cpu" class="level2">
 <h2 class="anchored" data-anchor-id="timing-finalists-on-the-target-cpu">Timing finalists on the target CPU</h2>
-<p>Use <code>--TuneBestGraph</code> when you build a Chm01 table on the CPU that will run the lookups. It enables <code>--FindBestGraph</code>, lowers the default key threshold to one, and uses at most 256 attempts unless you supply a search budget. The default primary rule is <code>LowestWindowedEndpointCacheLines</code>. The shortlist also tracks the highest endpoint read concentration and the fewest windowed pages. Set <code>--BestGraphShortlistCount=5</code> to add the fewest used endpoint lines and the fewest simulated data TLB misses.</p>
-<p>With <code>--TuneBestGraphOrder=Auto</code>, timing follows <code>--KeysSubset</code> when supplied. Without a subset, explicit windowed and simulated TLB rules use sorted probes. <code>HighestScore</code>, <code>HighestRank</code>, <code>HighestEndpointReadConcentration</code> and <code>LowestNumberOfEndpointUsedCacheLines</code> use random probes. Other rules and an unspecified primary mix sorted and random probes equally. Override the order with <code>Sorted</code> or <code>Random</code> to match your workload. A single finalist skips timing. A challenger must win both trial orders and reduce median lookup time by at least 1.5%. Timing can change the winner between runs.</p>
+<p>Use <code>--TuneBestGraph</code> when you build a <code>Chm01</code> table on the processor architecture that will serve lookups. It enables <code>--FindBestGraph</code>, lowers <code>--MinNumberOfKeysForFindBestGraph</code> to <code>1</code>, and defaults to <code>--MaxAttempts=256</code> when no explicit attempt budget is supplied.</p>
+<p>During solving, a fused pre-<code>Assign()</code> pass tracks the distinct leaders of three orthogonal locality rules without assigning losing graphs: <code>LowestWindowedEndpointCacheLines</code> (<code>W256</code>, default primary), <code>HighestEndpointReadConcentration</code> (<span class="math inline">\(\sum_\ell \text{Hits}[\ell]^2\)</span>), and <code>LowestWindowedEndpointPages</code> (<code>P256</code>). Pass <code>--BestGraphShortlistCount=5</code> to add <code>LowestNumberOfEndpointUsedCacheLines</code> and <code>LowestSimulatedDtlbMisses</code>.</p>
+<p>After solver threads drain, a single unique finalist across all shortlist slots skips timing altogether (<code>0 ms</code> overhead). When <code>2..5</code> distinct finalists exist, the tuner materializes them one at a time into a single page-aligned scratch buffer (eliminating virtual-address and <code>uTag</code> set-placement bias between candidates) and times 4 balanced <code>AB/BA</code> trial rounds using RawDog scalar JIT (or vtable <code>Index</code> when JIT is compiled out). A challenger replaces the primary winner only if it wins both forward (<code>{1, 3}</code>) and reverse (<code>{2, 4}</code>) round pairs and reduces median lookup time by at least <code>1.5%</code> (<code>&lt;= 0.985×</code>).</p>
+<p>With <code>--TuneBestGraphOrder=Auto</code> (default), timing replays <code>--KeysSubset</code> when supplied; otherwise <code>Auto</code> uses sorted probes for explicit windowed/TLB primaries, random probes for <code>HighestScore</code>, <code>HighestRank</code>, <code>HighestEndpointReadConcentration</code>, or <code>LowestNumberOfEndpointUsedCacheLines</code>, and a 50/50 sorted+random split for other or unspecified primaries. Override with <code>Sorted</code> or <code>Random</code> to match production queries.</p>
+<div class="callout callout-style-default callout-tip callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Tip</span>When to use <code>--TuneBestGraph</code> vs.&nbsp;a single static predicate
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>Under PerfectHash’s default odd-multiplier and shift normalization, <code>&lt;= 1 MiB</code> tables already cluster tightly in quality across <code>256–600</code> attempts, so a single static predicate (<code>W256</code> for ordered scans, <code>HighestHardwareLocalityScore</code> for general/skewed traffic) captures nearly the full gain with zero tournament overhead. <code>--TuneBestGraph</code> delivers its largest payoffs on <code>&gt;= 2 MiB</code> long-lived tables (<code>-3.71%</code> median sorted gain at <code>2–4 MiB</code> amortizing in <code>~15M–40M</code> lookups; up to <code>-14.3%</code> at <code>512 MiB</code> amortizing in <code>~1.9B</code> lookups / ~38 full passes).</p>
+</div>
+</div>
 <section id="include-the-assigned-array-score" class="level3">
 <h3 class="anchored" data-anchor-id="include-the-assigned-array-score">Include the assigned-array score</h3>
 <p>Use <code>--TuneBestGraphWithScore</code> to time the distinct winners of <code>LowestWindowedEndpointCacheLines</code>, <code>HighestScore</code> and <code>LowestWindowedEndpointPages</code>. This enables <code>--TuneBestGraph</code> and <code>--FindBestGraph</code>. Keep the default primary and three slots. The ordinary tuner still uses endpoint read concentration. With <code>Auto</code> and no subset, omitting the primary mixes sorted and random probes. Explicitly naming the windowed primary selects sorted probes.</p>
@@ -617,26 +753,23 @@ Table&nbsp;1: Endpoint-true CPU cache-locality objectives.
 </section>
 <section id="gpu-sector-and-bulk-create-objectives" class="level2">
 <h2 class="anchored" data-anchor-id="gpu-sector-and-bulk-create-objectives">GPU sector and bulk-create objectives</h2>
-<ul>
-<li><strong>GPU 32-byte sector packing (<code>Chm02</code> or GPU lookup tables)</strong>: Use <code>--BestCoverageType=HighestGpuSectorScore</code> (or <code>LowestNumberOfUsedGpuSectors</code>) to concentrate assignments into 32-byte GPU memory sectors (<code>docs/chm02-cache-search.md</code>).</li>
-<li><strong>Known hot key subset (<code>--KeysSubset</code>)</strong>: When a small profiled subset of keys dominates traffic, supply <code>--KeysSubset=k1,k2,...</code> (ascending integers) with <code>LowestNumberOfCacheLinesUsedByKeysSubset</code> or <code>LowestNumberOfGpuSectorsUsedByKeysSubset</code> (<code>PerfectHashCreate</code> only).</li>
-<li><strong>Bulk creation across varying table sizes (<code>PerfectHashBulkCreate</code>)</strong>: Raw line counts and sum-of-squares scores depend on <span class="math inline">\(N\)</span>. Use normalized rank (<code>--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5</code>) together with <code>--MaxNumberOfEqualBestGraphs=10</code> so every table across a heterogeneous directory stops once tightly packed.</li>
-</ul>
+<p>For GPU 32-byte sector packing (<code>Chm02</code> or GPU lookup tables), use <code>--BestCoverageType=HighestGpuSectorScore</code> (or <code>LowestNumberOfUsedGpuSectors</code>) to concentrate assignments into 32-byte GPU memory sectors, or evaluate any of the 16 endpoint predicates (<code>IDs 63..78</code>) directly on GPU in <code>Chm02</code> (<a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md"><code>docs/chm02-cache-search.md</code></a>).</p>
+<p>When a small profiled subset of keys dominates traffic (<code>PerfectHashCreate</code> only), supply <code>--KeysSubset=k1,k2,...</code> (ascending integers on the CLI) with <code>LowestNumberOfEndpointUsedCacheLines</code>, <code>LowestGpuSectorsThenCacheLines</code>, <code>LowestNumberOfCacheLinesUsedByKeysSubset</code>, or <code>LowestNumberOfGpuSectorsUsedByKeysSubset</code>.</p>
+<p>For bulk creation across varying table sizes (<code>PerfectHashBulkCreate</code>), raw line counts and sum-of-squares scores scale with <span class="math inline">\(N\)</span>. Use normalized rank (<code>--BestCoverageType=HighestRank --BestCoverageTargetValue=0.5</code>) together with <code>--MaxNumberOfEqualBestGraphs=10</code> and <code>--MaxAttempts=4096</code> so every table across a heterogeneous directory stops once tightly packed.</p>
 <section id="breaking-sector-ties-with-64-byte-lines" class="level3">
 <h3 class="anchored" data-anchor-id="breaking-sector-ties-with-64-byte-lines">Breaking sector ties with 64-byte lines</h3>
 <p>Use <code>--FindBestGraph --BestCoverageType=LowestGpuSectorsThenCacheLines</code> with <code>--KeysSubset</code> to minimize distinct 32-byte sectors across both endpoint reads. Ties favor fewer distinct 64-byte lines. An exact tie keeps the incumbent. The reported predicate value is the sector count. The existing sector-only predicate still ignores the line count.</p>
-<p>An ordered single-worker Chm02 search can rank the entire budget before peeling graphs. This path uses Philox, classic <code>MultiplyShiftRX</code>, 32-bit assignments (<code>--DoNotTryUseHash16Impl</code>), 31,016 keys, <code>--TableElements=131072</code>, the first 512 keys as the subset and <code>--FixedAttempts</code> from 2,048 through 8,192. It tests successive groups in score order, breaking exact ties by original attempt, until it finds a feasible graph or exhausts the budget.</p>
-<p>On this path <code>Attempts</code> counts scored draws. Only the winner goes through assignment and registration, so solution counts and progress records omit other feasible draws. The CSV fields <code>SolutionsFoundRatio</code> and <code>PredictedAttempts</code> are zero because the fraction of feasible draws is unknown. Other configurations use the conventional search and compare solved graphs under the same rule.</p>
+<p>An ordered single-worker <code>Chm02</code> search can rank the entire attempt budget on the subset before 2-core peeling, testing candidate groups in best-score-first order (breaking ties by original attempt ordinal) until the first acyclic graph is verified or the budget is exhausted. On that pre-peel fast path, <code>Attempts</code> counts scored draws, only the winning graph runs assignment and registration, and CSV <code>SolutionsFoundRatio</code> / <code>PredictedAttempts</code> report <code>0</code> because unpeeled draws do not measure global acyclicity rate. Configurations outside the pre-peel fast-path guard evaluate solved graphs post-peel under the exact same <code>(Sectors, CacheLines, Attempt)</code> comparison rule.</p>
 </section>
 </section>
 <section id="example-commands" class="level2">
 <h2 class="anchored" data-anchor-id="example-commands">Example commands</h2>
-<p>These commands write CSV results only. Omit <code>--NoFileIo</code> to generate tables and use a fresh output directory for each layout.</p>
+<p>These commands write CSV results only (<code>keys="$PWD/keys/HologramWorld-31016.keys"</code>). Omit <code>--NoFileIo</code> to generate tables and use a fresh output directory for each layout.</p>
 <div class="tabset-margin-container"></div><div class="panel-tabset">
-<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Skewed / General CPU Hot Table</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Non-Bipartite Same-Line Coalescing</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">Deterministic GPU <code>Chm02</code> Sector Search</a></li></ul>
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Skewed / General CPU Hot Table</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Target-CPU Shortlist Auto-Tuner</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">Non-Bipartite Same-Line Coalescing</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href="">Deterministic GPU <code>Chm02</code> Endpoint / Sector Search</a></li></ul>
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-hw"</span> <span class="dt">\</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
@@ -644,21 +777,29 @@ Table&nbsp;1: Endpoint-true CPU cache-locality objectives.
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestNumberOfKeysWithVerticesMappingToSameCacheLine <span class="dt">\</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-tune"</span> <span class="dt">\</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 4 <span class="dt">\</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraph</span> <span class="dt">\</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraphOrder</span><span class="op">=</span>Auto <span class="dt">\</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--MaxAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  Chm02 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--Rng</span><span class="op">=</span>Philox43210 <span class="at">--RngSeed</span><span class="op">=</span>11 <span class="dt">\</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestGpuSectorScore <span class="dt">\</span></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-sameline"</span> <span class="dt">\</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftRX And 1 <span class="dt">\</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestNumberOfKeysWithVerticesMappingToSameCacheLine <span class="dt">\</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</div>
+<div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-gpu"</span> <span class="dt">\</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  Chm02 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--Rng</span><span class="op">=</span>Philox43210 <span class="at">--RngSeed</span><span class="op">=</span>11 <span class="dt">\</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestGpuSectorScore <span class="dt">\</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>
