@@ -135,6 +135,14 @@ Set-conflict pathology on processors with a linear-address L1d micro-tag way pre
 
 `Chm01` empirical auto-tuner (`--TuneBestGraph` and `--TuneBestGraphWithScore`) that tracks the distinct leaders of 3 (or 5) complementary locality objectives (`W256`, `HighestEndpointReadConcentration` or `HighestScore`, and `P256`, plus `EndpointUsedLines` and `SimulatedDtlbMisses` at `--BestGraphShortlistCount=5`) in a single pre-`Assign()` pass, then runs 4 balanced `AB/BA` lookup trials at identical page alignment on the build CPU—promoting a challenger only if it wins both directions by at least `1.5%` (`<= 0.985×`).
 
+### Asymmetric 3D V-Cache (`X3D`) Dual-CCD Steering (`--ccd=auto|vcache|freq`) {#sec-glossary-x3d-ccd}
+
+Working-set-aware core placement for processors with unequal L3 cache slices across chiplets (such as the AMD Ryzen 9 7950X3D, which pairs a `96 MiB` 3D V-Cache CCD with a higher-clocked `32 MiB` Frequency CCD). After filtering to permitted CPUs in the highest core efficiency class, automatic steering ([Cache-Locality Search](cache-locality.qmd#sec-asymmetric-l3-ccd)) assigns L1/L2-resident tables (`TableDataBytes <= MaxL2Bytes`) to the smaller-L3 Frequency CCD and L3-resident tables (`TableDataBytes > MaxL2Bytes`) to the larger-L3 3D V-Cache CCD across `PerfectHashBenchmarks` and generated Windows `*BenchmarkIndex` / `*BenchmarkFull` workers.
+
+### Large-Page & Linux THP Lookup Table Backing (`PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES`) {#sec-glossary-large-pages}
+
+`2 MiB` page-translation optimization for online `Chm01` and `CompactPilot` lookup buffers ([Online Runtime](online-jit.qmd#sec-online-large-pages)). By default, tables whose retained lookup payload reaches `GetLargePageMinimum()` (`2 MiB` on x86-64 Linux and Windows) opportunistically request `MEM_LARGE_PAGES` on Windows or `MAP_HUGETLB` followed by a `2 MiB`-aligned `MADV_HUGEPAGE` Transparent Huge Page mapping on Linux while preserving deterministic `4 KiB` FastRange bank geometry. Passing `PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES` also requests large pages on smaller buffers and permits FastRange to lift its `8 MiB` `4 KiB`-DTLB Bank-2 cap when a probe succeeds; `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES` forces ordinary base pages (`MADV_NOHUGEPAGE` on Linux).
+
 ---
 
 ## Networking, eBPF & Linux Kernel Data-Plane Terms

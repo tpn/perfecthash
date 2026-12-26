@@ -145,6 +145,31 @@ PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out" \
   --TuneBestGraphWithScore --TuneBestGraphOrder=Random --FixedAttempts=512
 ```
 
+## Asymmetric 3D V-Cache (`X3D`) CCD crossover and working-set steering {#sec-asymmetric-l3-ccd}
+
+Dual-CCD AMD 3D V-Cache processors such as the Ryzen 9 7950X3D combine two chiplets with unequal shared L3 slices: one 3D V-Cache CCD (`96 MiB` L3 slice, lower boost clock) and one Frequency CCD (`32 MiB` L3 slice, higher boost clock), while keeping identical per-core `32 KiB` L1d and `1 MiB` L2 caches. Summing the two slices into a single `128 MiB` L3 figure hides which logical processors can address the `96 MiB` cache and obscures a sharp working-set crossover at the `1 MiB` L2 boundary.
+
+When table data fits in per-core L1d or L2 (`<= 1 MiB`), lookups rarely touch L3, so the higher-clocked `32 MiB` Frequency CCD executes compiled C AOT and AVX-512 RawDog probes `6%–13%` faster (`0.721 vs 0.795 ns/key` on `RawDog ×8`, `0.751 vs 0.848 ns/key` on compiled C AOT, `1.266 ns/key` on `CompactPilot` AVX-512; CPU SIMD `GraphHashKeys` during solving also runs `1.6×–1.8×` faster on the Frequency CCD). Once `Assigned[]` or `Pilots[] + Remap[]` spills past `1 MiB` L2, the `96 MiB` 3D V-Cache CCD absorbs `16–80 MiB` working sets that miss into DRAM on a `32 MiB` slice, delivering `1.22×–2.50×` faster random lookups (`1.489 vs 3.137 ns/key` at `16.80 MiB` `×16`, `1.524 vs 3.816 ns/key` at `16.80 MiB` `×8`, and `3.904 vs 5.178–7.276 ns/key` at `80.11 MiB`).
+
+| Keys ($N$) | 32-bit FastRange `Assigned[]` | `96 MiB` V-Cache CCD (`ns/key`, `×8` / `×16`) | `32 MiB` Frequency CCD (`ns/key`, `×8` / `×16`) | Faster CCD |
+|---|---|---|---|---|
+| `31,016` | `0.25 MiB` | `0.795` / `0.799` | `0.721` / `0.727` | Frequency CCD (`1.10×`) |
+| `100,000` | `0.80 MiB` | `0.858` / `0.861` | `0.779` / `0.783` | Frequency CCD (`1.10×`) |
+| `262,144` | `2.11 MiB` | `1.015` / `1.007` | `1.242` / `1.229` | 3D V-Cache CCD (`1.22×`) |
+| `2,097,152` | `16.80 MiB` | `1.524` / `1.489` | `3.816` / `3.137` | 3D V-Cache CCD (`2.50×` / `2.11×`) |
+| `6,000,000` | `48.06 MiB` | `3.899` / `3.882` | `5.041` / `4.812` | 3D V-Cache CCD (`1.29×` / `1.24×`) |
+| `10,000,000` | `80.11 MiB` | `3.996` / `3.904` | `7.276` / `5.178` | 3D V-Cache CCD (`1.82×` / `1.33×`) |
+
+: Dual-CCD crossover on AMD Ryzen 9 7950X3D (`Chm01` 32-bit `--UseFastRange` RawDog JIT random lookups on `4 KiB` pages). {#tbl-x3d-ccd-crossover}
+
+Notice why the `96 MiB` 3D V-Cache slice plateaus near `~3.90 ns/key` from `48 MiB` to `80 MiB` on `4 KiB` base pages: both tables fit inside the `96 MiB` L3 cache, so the remaining latency is dominated by `4 KiB`-page L2-DTLB misses (`3,072` entries = `12 MiB` reach). Backing `>= 2 MiB` online tables with `2 MiB` large pages or Linux Transparent Huge Pages removes that translation bottleneck; see [Large-Page and Linux THP Lookup Table Backing](online-jit.qmd#sec-online-large-pages).
+
+### Automatic slice selection and `--ccd=auto|vcache|freq`
+
+PerfectHash discovers per-processor cache capacities and shared L3 slice sizes on Windows (`GetLogicalProcessorInformationEx` + `GetSystemCpuSetInformation`) and Linux (sysfs cache-sharing maps, hybrid PMU core lists, and AMD extended topology `CPUID 0x80000026`). Permitted CPUs in the highest performance core class always outrank lower-tier efficiency cores, so hybrid Intel P/E-core or ARM big.LITTLE processors never mistake an efficiency cluster for a Frequency CCD. Within that top efficiency class on asymmetric-L3 hosts, automatic placement selects the smaller L3 slice when solved index bytes (`Assigned[]` or `Pilots[] + Remap[]`, excluding separate caller payload arrays) satisfy `TableDataBytes <= MaxL2Bytes`, and switches to the larger L3 slice once index bytes exceed `MaxL2Bytes`. Symmetric hosts retain their existing core-selection order.
+
+In `PerfectHashBenchmarks`, pair `--pin-pcore` with `--ccd=auto` (default), `--ccd=vcache`, or `--ccd=freq`. `--pin-cpu=N` pins an explicit logical processor instead and is mutually exclusive with `--pin-pcore`. Multi-size Google Benchmark runs execute on a single worker thread across sizes; pass `--ccd=vcache` or `--ccd=freq` to pin one slice per run (which automatically enables top-class core pinning on asymmetric hosts, whereas explicit `--ccd=auto` without `--pin-cpu=N` is rejected). Output headers identify the selected logical CPU, local cache hierarchy, asymmetric L3 range, and system RAM (`Pinned CPU 0:0, L1d 32 KiB, L2 1 MiB, L3 slice 96 MiB [asymmetric L3: 32..96 MiB]`). Standalone generated Windows `*BenchmarkIndex.exe` and `*BenchmarkFull.exe` binaries (`CompiledPerfectHashTableSupport.h`) query `RelationCache` at startup on asymmetric x64 hosts and pin a dedicated measurement worker using the same `TableDataBytes <= MaxL2Bytes` rule without altering the caller thread's affinity or processor-group mask.
+
 ## GPU sector and bulk-create objectives
 
 For GPU 32-byte sector packing (`Chm02` or GPU lookup tables), use `--BestCoverageType=HighestGpuSectorScore` (or `LowestNumberOfUsedGpuSectors`) to concentrate assignments into 32-byte GPU memory sectors, or evaluate any of the 16 endpoint predicates (`IDs 63..78`) directly on GPU in `Chm02` ([`docs/chm02-cache-search.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cache-search.md)).
