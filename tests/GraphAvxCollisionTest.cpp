@@ -134,13 +134,15 @@ template<typename PairType>
 bool
 CheckLayout(
     _In_ LayoutKind Layout,
-    _In_ PGRAPH_HASH_KEYS Runner
+    _In_ PGRAPH_HASH_KEYS Runner,
+    _In_ bool SmallMask = false
     )
 {
     constexpr bool Narrow = sizeof(PairType) == sizeof(VERTEX16_PAIR);
     constexpr ULONG MaxKeys = 64 + 31;
     const bool Bipartite = Layout != LayoutKind::Classic;
     const ULONG Shift = (Narrow ? 16u : 14u) + (Bipartite ? 1u : 0u);
+    KEY CollisionKey = 0;
     KEY Keys[MaxKeys];
     PairType Reference[MaxKeys];
     PairType Expected[MaxKeys + 2];
@@ -169,6 +171,20 @@ CheckLayout(
         Table.Bank1Elements = Table.HashMask + 1u;
     }
     Graph.Seed3Bytes.Byte1 = (BYTE)Shift;
+
+    if (SmallMask) {
+        //
+        // With shifts 9 and 13, key 594 gives 0x952 and 0x26152.
+        // These differ even in the low words but both map to 0x152
+        // under the 11-bit vertex mask.
+        //
+
+        Graph.Seed3Bytes.Byte1 = 9;
+        Graph.Seed3Bytes.Byte2 = 13;
+        Table.HashMask = 0x7FFu;
+        Table.Bank1Elements = Table.HashMask + 1u;
+        CollisionKey = 594;
+    }
 
     //
     // Build a collision-free sequence for this specific layout and width.
@@ -211,7 +227,7 @@ CheckLayout(
                    (Collision ? Lane : Count) * sizeof(PairType));
 
             if (Inject) {
-                Keys[Lane] = 0;
+                Keys[Lane] = CollisionKey;
                 if (Bipartite) {
                     Expected[Lane + 1].Vertex1 = 0;
                     Expected[Lane + 1].Vertex2 =
@@ -276,6 +292,14 @@ CheckMatrix(
     for (const auto &Runners : (UseAvx512 ? Avx512 : Avx2)) {
         Table.HashFunctionId = Runners.HashId;
         Graph.NumberOfSeeds = HashRoutineNumberOfSeeds[Runners.HashId];
+
+        if (Runners.HashId == PerfectHashHashMultiplyShiftRFunctionId &&
+            !CheckLayout<VERTEX16_PAIR>(LayoutKind::Classic,
+                                        Runners.Narrow,
+                                        true)) {
+            return false;
+        }
+
         for (const auto &Counts : Rotates) {
             Graph.Seed3Bytes.Byte2 = Counts[0];
             Graph.Seed3Bytes.Byte3 = Counts[1];
