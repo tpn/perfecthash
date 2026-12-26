@@ -177,18 +177,16 @@ CheckProbeLayout(
                 Expected = Descending ? 1 : Length - Size + 1;
             } else {
                 ULONG Copied;
-                ULONG Skipped;
-
-                //
-                // After copying a fraction of the windows we must
-                // have skipped the same fraction of the omitted keys.
-                //
+                ULONG Gaps;
 
                 Size = min(256u, Ordered - Index);
+                Gaps = (Ordered - Ordered / 2 - 1) / 256;
                 Copied = Index - Ordered / 2;
-                Skipped = (ULONG)(((ULONGLONG)Copied * (Length - Ordered)) /
-                                  (Ordered - Ordered / 2));
-                Offset = Ordered / 4 + Copied + Skipped;
+                Offset = Ordered / 4 + Copied;
+                if (Gaps) {
+                    Offset += (ULONG)(((ULONGLONG)(Copied / 256) *
+                                       (Length - Ordered)) / Gaps);
+                }
                 if (Offset < PreviousEnd ||
                     Offset + Size > Length - (Ordered / 2 - Ordered / 4)) {
                     return FALSE;
@@ -224,6 +222,7 @@ CheckProbeOrder(
     };
     ULONG Trace[] = { 11, 7, 7, 3, 1 };
     ULONG Sorted[] = { 1, 3, 7, 7, 11 };
+    ULONG LateInversion[] = { 1, 3, 7, 11, 7 };
     KEYS_SUBSET Subset = { 0 };
     ULONG Index;
     ULONG Actual[512];
@@ -247,6 +246,11 @@ CheckProbeOrder(
     }
     Graph.NumberOfKeys = ARRAYSIZE(ProbeKeys);
     if (!CheckProbeLayout(&Graph, 65539, TRUE)) {
+        return FALSE;
+    }
+
+    GraphTuneSortProbes(LateInversion, ARRAYSIZE(LateInversion));
+    if (memcmp(LateInversion, Sorted, sizeof(Sorted))) {
         return FALSE;
     }
 
@@ -292,6 +296,42 @@ CheckProbeOrder(
     }
     Context.KeysSubset = NULL;
     return TRUE;
+}
+
+static
+BOOLEAN
+CheckBorrowedVertices(
+    VOID
+    )
+{
+    static GRAPH Graph;
+    static GRAPH_INFO Info;
+    SYSTEM_INFO SystemInfo;
+    SIZE_T Bytes;
+    PVOID Buffer;
+
+    //
+    // A packed graph has space for twice as many bytes as its packed
+    // words occupy. Force the lookup buffer to cross that boundary.
+    //
+
+    GetSystemInfo(&SystemInfo);
+    Bytes = LARGE_KEY_COUNT * sizeof(ULONG);
+    Graph.Impl = 3;
+    Graph.Info = &Info;
+    Graph.Flags.UsingPackedVertices3 = TRUE;
+    Graph.Vertices3 = (PVERTEX3)(ALIGN_UP(ProbeKeys, SystemInfo.dwPageSize) +
+                                 sizeof(VERTEX3));
+    Info.Vertices3SizeInBytes = Bytes;
+    if (GraphTuneBorrowVertices(&Graph, Bytes) ||
+        Graph.Flags.Vertices3Dirty || Graph.Flags.AttemptPromotedVertices3) {
+        return FALSE;
+    }
+    Info.Vertices3SizeInBytes = Bytes * 2;
+    Buffer = GraphTuneBorrowVertices(&Graph, Bytes);
+    return (Buffer && Buffer != Graph.Vertices3 &&
+            ((ULONG_PTR)Buffer % SystemInfo.dwPageSize) == 0 &&
+            Graph.Flags.Vertices3Dirty && Graph.Flags.AttemptPromotedVertices3);
 }
 
 static
@@ -497,6 +537,10 @@ CheckLegacySubset(
     Probes[1] = 1;
     if (Solve(Context, Keys, &Test, Test.Primary, TRUE, NULL, &Table) != S_OK ||
         !CheckIndexes(Table, Keys)) {
+        goto End;
+    }
+    if (Context->TuneFinalistCount < 2) {
+        fprintf(stderr, "Nonmember trace needs two distinct finalists\n");
         goto End;
     }
     for (Index = 0; Index < ARRAYSIZE(Probes); Index++) {
@@ -841,7 +885,7 @@ main(
         BestCoverageTypeNullId, FALSE
     };
     TUNING_CASE Large = {
-        1, 3, 3, TuneBestGraphOrderSorted, 0, 0, 0, 0, 0,
+        1, 3, 16, TuneBestGraphOrderSorted, 0, 0, 0, 0, 0,
         BestCoverageTypeLowestWindowedEndpointCacheLinesId, FALSE
     };
 
@@ -856,6 +900,10 @@ main(
         return 1;
     }
 
+    if (!CheckBorrowedVertices()) {
+        fprintf(stderr, "Incorrect lookup buffer or reset flags\n");
+        return 1;
+    }
     if (!CheckSelection()) {
         fprintf(stderr, "Incorrect timing noise guard\n");
         return 1;
@@ -1022,9 +1070,9 @@ main(
     }
 
     //
-    // Over the sorted probe limit, draws two and three separate the
-    // window and concentration winners. Exercise tuning, replay and
-    // every member lookup without depending on a particular timing win.
+    // Force both challenger paths over the sorted probe limit, then
+    // check random and mixed orders with real timing. The first three
+    // draws suffice to separate window and concentration winners.
     //
 
     RELEASE(Keys);
@@ -1043,9 +1091,13 @@ main(
     if (FAILED(Result)) {
         goto End;
     }
-    if (!CheckCase(Context, Keys, Online, &Large)) {
-        goto End;
+    for (Challenge = 1; Challenge <= 2; Challenge++) {
+        if (!CheckCase(Context, Keys, Online, &Large)) {
+            goto End;
+        }
     }
+    Challenge = 0;
+    Large.Attempts = 3;
     Large.Order = TuneBestGraphOrderRandom;
     if (!CheckCase(Context, Keys, Online, &Large)) {
         goto End;

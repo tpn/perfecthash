@@ -226,8 +226,23 @@ GraphTunePrepareProbes(
         PULONG Window;
 
         Block = min(256u, Scattered - Index);
-        Offset = First + (ULONG)(((ULONGLONG)Index * (Length - Contiguous)) /
-                                 Scattered);
+        if (Contiguous) {
+            ULONG LastWindow;
+
+            //
+            // Anchor the outer windows at opposite ends of the gap.
+            // Space any others evenly, allowing a short final window.
+            //
+
+            LastWindow = ((Scattered - 1) / 256) * 256;
+            Offset = First + Index;
+            if (LastWindow) {
+                Offset += (ULONG)(((ULONGLONG)Index * (Length - Sample)) /
+                                  LastWindow);
+            }
+        } else {
+            Offset = (ULONG)(((ULONGLONG)Index * Length) / Scattered);
+        }
         Window = Probes + Contiguous + Index;
         memcpy(Window, Keys + Offset, Block * sizeof(ULONG));
         if (Contiguous) {
@@ -266,6 +281,39 @@ GraphTunePrepareProbes(
     }
 
     return S_OK;
+}
+
+static
+PVOID
+GraphTuneBorrowVertices(
+    _Inout_ PGRAPH Graph,
+    _In_ SIZE_T Bytes
+    )
+{
+    SYSTEM_INFO SystemInfo;
+    SIZE_T PageSize;
+
+    if (Graph->Impl != 3 || IsCuGraph(Graph) || !Graph->Vertices3) {
+        return NULL;
+    }
+
+    GetSystemInfo(&SystemInfo);
+    PageSize = SystemInfo.dwPageSize;
+    if (!PageSize || Graph->Info->Vertices3SizeInBytes <
+                     (ULONGLONG)Bytes + PageSize + sizeof(ULONG)) {
+        return NULL;
+    }
+
+    //
+    // Alignment can push the last page beyond the packed words. Use
+    // the same full-width reset as a promotion to unpacked vertices.
+    //
+
+    Graph->Flags.Vertices3Dirty = TRUE;
+    if (Graph->Flags.UsingPackedVertices3) {
+        Graph->Flags.AttemptPromotedVertices3 = TRUE;
+    }
+    return (PVOID)ALIGN_UP(Graph->Vertices3, PageSize);
 }
 
 #ifndef PH_GRAPH_TUNE_SELECTION_ONLY
@@ -397,23 +445,13 @@ GraphTuneFinalists(
     // A large partial sweep can spend more time on lookups. Avoid
     // faulting in another table-sized buffer. Once peeling is complete,
     // verification reads Assigned and its bitmap. The degree array is idle.
-    // Borrow page-aligned space there and mark it for clearing on reset.
+    // Only the separate scratch graph can be replayed after timing.
     //
 
-    if (!LargePages && Primary->Impl == 3 && Primary->Vertices3 &&
-        Primary->NumberOfKeys > ProbeCount && !Lookup.Context->KeysSubset &&
+    if (!LargePages && Primary->NumberOfKeys > ProbeCount &&
+        !Lookup.Context->KeysSubset &&
         GraphTuneOrderedCount(Lookup.Context, ProbeCount)) {
-        SYSTEM_INFO SystemInfo;
-        SIZE_T PageSize;
-
-        GetSystemInfo(&SystemInfo);
-        PageSize = SystemInfo.dwPageSize;
-        if (PageSize && Primary->Info->Vertices3SizeInBytes >=
-                        (ULONGLONG)Bytes + PageSize + sizeof(ULONG)) {
-            Lookup.TableDataBaseAddress =
-                (PVOID)ALIGN_UP(Primary->Vertices3, PageSize);
-            Primary->Flags.Vertices3Dirty = TRUE;
-        }
+        Lookup.TableDataBaseAddress = GraphTuneBorrowVertices(Primary, Bytes);
     }
     if (!Lookup.TableDataBaseAddress) {
         Allocation = Rtl->Vtbl->TryLargePageVirtualAlloc(
