@@ -446,6 +446,7 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
+    structured_keys = key_domain in _CLUSTERED_OR_DOWNSIZED
     needs_zero_safe = key_domain != "u32-nonzero"
     and_overflow = effective_count > _MAXIMUM_AND_KEYS
     dictionary_export = lifecycle == "persistent-mmap" and key_domain == "u64-dense"
@@ -538,11 +539,7 @@ def advise_configuration(
         fast_range = False
         layout_id = "chm-bipartite" if bipartite else "chm-and"
         solver_id = "cpu-graphimpl3"
-        hash_function = (
-            "XorShiftMultiplyRX"
-            if key_domain in _CLUSTERED_OR_DOWNSIZED
-            else "MultiplyShiftR"
-        )
+        hash_function = "XorShiftMultiplyRX" if structured_keys else "MultiplyShiftR"
         hash_node_id = hash_function
         runtime_id = "rtl-verilog"
         verification_id = "checked-keys" if checked else "unchecked-index"
@@ -746,15 +743,18 @@ def advise_configuration(
                     "MultiplyShiftRX. The standalone _Unity.c file provides "
                     "Index for known keys and Lookup for exact membership."
                 )
-            elif key_domain in _CLUSTERED_OR_DOWNSIZED or (
-                fast_range and effective_count >= 16_384
-            ):
+            elif structured_keys or (fast_range and effective_count >= 16_384):
                 hash_function = "XorShiftMultiplyRX"
                 rationale.append(
                     "XorShiftMultiplyRX folds high bits into low bits with "
-                    "x ^ (x >> r) before multiplication. This can disrupt "
-                    "equal-sum 4-cycles on clustered offsets or downsized "
-                    "keys at a fixed table size."
+                    "x ^ (x >> r) before multiplication. "
+                    + (
+                        "This can disrupt equal-sum 4-cycles on clustered "
+                        "offsets or downsized keys at a fixed table size."
+                        if structured_keys
+                        else "For larger FastRange tables this extra mixing "
+                        "reduces sensitivity to regular spacing in the keys."
+                    )
                 )
             elif fast_range:
                 hash_function = "MultiplyShiftR"
@@ -1213,17 +1213,20 @@ def _build_snippets(
     keys_file = "keys/input64.keys" if is_64 else "keys/input.keys"
     paths = f'"$PWD/{keys_file}" "$PWD/out"'
     native_c = offline_dense and algorithm == "Chm01"
-    ph_flags = [f"--hash-function {hash_function}"]
+    # Keep the offline CHM alternative separate from the online pilot mixer.
+    structured_fallback = compact_pilot and key_domain in _CLUSTERED_OR_DOWNSIZED
+    chm_hash = "XorShiftMultiplyRX" if structured_fallback else hash_function
+    ph_flags = [f"--hash-function {chm_hash}"]
     if c_algo == "Chm02":
         c_flags = ["--CuConcurrency=1", "--CuDevices=0"]
         ph_flags.extend(["--algorithm Chm02", "--maximum-concurrency 1"])
     else:
         c_flags = ["--GraphImpl=3"]
         ph_flags.append("--graph-impl 3")
-    if fast_range:
+    if fast_range or structured_fallback:
         c_flags.append("--UseFastRange")
         ph_flags.append("--fast-range")
-    elif bipartite:
+    elif bipartite or (compact_pilot and key_domain == "u32-with-zero"):
         c_flags.append("--UseBipartiteGraph")
         ph_flags.append("--bipartite")
     if is_64:
@@ -1305,11 +1308,6 @@ def _build_snippets(
             cuda_cpp="// Native 64-bit Chm01 generates C for the CPU only.",
         )
 
-    # The optional offline CHM command must also accept zero after projection.
-    chm_hash = hash_function
-    if compact_pilot and key_domain in _CLUSTERED_OR_DOWNSIZED:
-        chm_hash = "XorShiftMultiplyRX"
-        c_flags.append("--UseFastRange")
     concurrency_arg = "1" if c_algo == "Chm02" else "0"
     c_cli = (
         f"PerfectHashCreate {paths} \\\n"

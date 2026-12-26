@@ -282,7 +282,10 @@
     const keysFile = is64 ? "keys/input64.keys" : "keys/input.keys";
     const paths = `"$PWD/${keysFile}" "$PWD/out"`;
     const nativeC = offlineDense && algorithm === "Chm01";
-    const phFlags = [`--hash-function ${hash_function}`];
+    // Keep the offline CHM alternative separate from the online pilot mixer.
+    const structuredFallback = compact_pilot && CLUSTERED_OR_DOWNSIZED.has(key_domain);
+    const chmHash = structuredFallback ? "XorShiftMultiplyRX" : hash_function;
+    const phFlags = [`--hash-function ${chmHash}`];
     const cFlags = [];
     if (cAlgo === "Chm02") {
       cFlags.push("--CuConcurrency=1", "--CuDevices=0");
@@ -291,10 +294,10 @@
       cFlags.push("--GraphImpl=3");
       phFlags.push("--graph-impl 3");
     }
-    if (fast_range) {
+    if (fast_range || structuredFallback) {
       cFlags.push("--UseFastRange");
       phFlags.push("--fast-range");
-    } else if (bipartite) {
+    } else if (bipartite || (compact_pilot && key_domain === "u32-with-zero")) {
       cFlags.push("--UseBipartiteGraph");
       phFlags.push("--bipartite");
     }
@@ -364,12 +367,6 @@
       };
     }
 
-    // The optional offline CHM command must also accept zero after projection.
-    let chmHash = hash_function;
-    if (compact_pilot && CLUSTERED_OR_DOWNSIZED.has(key_domain)) {
-      chmHash = "XorShiftMultiplyRX";
-      cFlags.push("--UseFastRange");
-    }
     const concurrencyArg = cAlgo === "Chm02" ? "1" : "0";
     let cCli = `PerfectHashCreate ${paths} \\\n  ${cAlgo} ${chmHash} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
     if (dictionaryExport) {
@@ -715,6 +712,7 @@
 
     const isCuda = platform === "cuda" || lifecycle === "gpu-device" || host_language === "cuda-cpp";
     const isString = key_domain === "byte-strings" || key_domain === "string-prefixes";
+    const structuredKeys = CLUSTERED_OR_DOWNSIZED.has(key_domain);
     const needsZeroSafe = key_domain !== "u32-nonzero";
     const andOverflow = effectiveCount > MAXIMUM_AND_KEYS;
     const dictionaryExport = lifecycle === "persistent-mmap" && key_domain === "u64-dense";
@@ -800,8 +798,7 @@
       fastRange = false;
       layoutId = bipartite ? "chm-bipartite" : "chm-and";
       solverId = "cpu-graphimpl3";
-      hashFunction =
-        CLUSTERED_OR_DOWNSIZED.has(key_domain) ? "XorShiftMultiplyRX" : "MultiplyShiftR";
+      hashFunction = structuredKeys ? "XorShiftMultiplyRX" : "MultiplyShiftR";
       hashNodeId = hashFunction;
       runtimeId = "rtl-verilog";
       verificationId = checked ? "checked-keys" : "unchecked-index";
@@ -960,13 +957,13 @@
           rationale.push(
             "Chm01 generates native 64-bit C with MultiplyShiftR or MultiplyShiftRX. The standalone _Unity.c file provides Index for known keys and Lookup for exact membership."
           );
-        } else if (
-          CLUSTERED_OR_DOWNSIZED.has(key_domain) ||
-          (fastRange && effectiveCount >= 16384)
-        ) {
+        } else if (structuredKeys || (fastRange && effectiveCount >= 16384)) {
           hashFunction = "XorShiftMultiplyRX";
           rationale.push(
-            "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. This can disrupt equal-sum 4-cycles on clustered offsets or downsized keys at a fixed table size."
+            "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. " +
+              (structuredKeys
+                ? "This can disrupt equal-sum 4-cycles on clustered offsets or downsized keys at a fixed table size."
+                : "For larger FastRange tables this extra mixing reduces sensitivity to regular spacing in the keys.")
           );
         } else if (fastRange) {
           hashFunction = "MultiplyShiftR";

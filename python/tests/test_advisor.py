@@ -700,14 +700,41 @@ def test_fastrange_hash_threshold(count: int, expected: str) -> None:
     assert rec.hash_function == expected
 
 
-def test_clustered_pilot_offline_alternative() -> None:
+@pytest.mark.parametrize(
+    "domain,host,count,fast_range,expected",
+    [
+        ("u32-nonzero", "c-cpp", 16_384, False, "MultiplyShiftRX"),
+        ("u32-nonzero", "c-cpp", 16_385, True, "XorShiftMultiplyRX"),
+        ("u32-with-zero", "c-cpp", 16_385, True, "XorShiftMultiplyRX"),
+        ("u32-nonzero", "rust", 16_385, False, "MultiplyShiftR"),
+    ],
+)
+def test_cpu_hash_layout_boundary(
+    domain: str, host: str, count: int, fast_range: bool, expected: str
+) -> None:
     rec = advise_configuration(
-        answers={"key_domain": "u32-clustered", "priority": "memory-footprint"},
+        answers={"key_domain": domain, "host_language": host}, key_count=count
+    )
+    assert rec.fast_range == fast_range
+    assert rec.hash_function == expected
+
+
+@pytest.mark.parametrize(
+    "domain", ["u32-clustered", "u64-sparse", "u128-wide", "u32-with-zero"]
+)
+def test_zero_safe_pilot_offline_alternative(domain: str) -> None:
+    rec = advise_configuration(
+        answers={"key_domain": domain, "priority": "memory-footprint"},
         key_count=31_016,
     )
     assert rec.compact_pilot and rec.active_pipeline["hash"] == "pilot-mixer"
-    assert "Chm01 XorShiftMultiplyRX And" in rec.snippets.c_cli
-    assert "--UseFastRange" in rec.snippets.c_cli
+    assert "--algorithm pilot_mphf" in rec.snippets.python_cli
+    assert "ph create" not in rec.snippets.python_cli
+    if domain == "u32-with-zero":
+        assert "--UseBipartiteGraph" in rec.snippets.c_cli
+    else:
+        assert "Chm01 XorShiftMultiplyRX And" in rec.snippets.c_cli
+        assert "--UseFastRange" in rec.snippets.c_cli
 
 
 def test_cache_locality_objectives_select_valid_predicates() -> None:
@@ -1187,38 +1214,44 @@ def test_javascript_engine_matches_python_engine() -> None:
         for count in (511, 512, 65_535, 65_536, 262_143, 262_144)
     ]
     cases = preset_cases + extra_cases + locality_cases
+
+    def add_cases(*counts: int, **answers: str) -> None:
+        cases.extend({"answers": answers, "key_count": n} for n in counts)
+
     cases.append({"answers": {"key_domain": "u32-clustered"}})
+    add_cases(
+        16_383, 16_384, 16_385, 250_000, lifecycle="gpu-device", priority="fast-build"
+    )
+    for domain in ("u32-nonzero", "u32-with-zero"):
+        for host in ("c-cpp", "rust"):
+            add_cases(16_384, 16_385, key_domain=domain, host_language=host)
     for lifecycle in ("online-jit", "offline-codegen"):
-        cases.append(
-            {
-                "answers": {
-                    "lifecycle": lifecycle,
-                    "key_domain": "u32-clustered",
-                    "membership": "checked-exact",
-                    "host_language": "python",
-                    "priority": "scalar-latency",
-                    "probe_pattern": "vector-batch",
-                },
-                "key_count": 2500,
-            }
+        add_cases(
+            2500,
+            lifecycle=lifecycle,
+            key_domain="u32-clustered",
+            membership="checked-exact",
+            host_language="python",
+            priority="scalar-latency",
+            probe_pattern="vector-batch",
         )
-    for count in (16_383, 16_384, 16_385, 250_000):
-        cases.append(
-            {
-                "answers": {"lifecycle": "gpu-device", "priority": "fast-build"},
-                "key_count": count,
-            }
-        )
-    for lifecycle in choices["lifecycle"]:
-        for domain in ("u32-clustered", "u64-sparse", "u128-wide"):
-            base = {"lifecycle": lifecycle, "key_domain": domain}
+    for domain in ("u32-clustered", "u64-sparse", "u128-wide", "u32-with-zero"):
+        add_cases(31_016, key_domain=domain, priority="memory-footprint")
+        for lifecycle in choices["lifecycle"]:
             for options in (
                 {},
                 {"priority": "memory-footprint"},
                 {"priority": "cache-locality", "membership": "checked-exact"},
             ):
-                for count in (4096, 31_016, 65_536, 262_144):
-                    cases.append({"answers": {**base, **options}, "key_count": count})
+                add_cases(
+                    4096,
+                    31_016,
+                    65_536,
+                    262_144,
+                    lifecycle=lifecycle,
+                    key_domain=domain,
+                    **options,
+                )
     for host in choices["host_language"]:
         for priority in ("cache-locality", "batch-throughput"):
             cases.append(
