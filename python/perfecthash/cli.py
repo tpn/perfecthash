@@ -938,8 +938,9 @@ def advise(
         typer.Option(
             "--key-domain",
             help=(
-                "Key domain: u32-nonzero, u32-with-zero, u64-sparse, "
-                "u64-dense, u128-wide, byte-strings, or string-prefixes."
+                "Key domain: u32-nonzero, u32-with-zero, u32-clustered, "
+                "u64-sparse, u64-dense, u128-wide, byte-strings, or "
+                "string-prefixes."
             ),
         ),
     ] = None,

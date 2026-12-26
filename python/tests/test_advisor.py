@@ -74,7 +74,9 @@ def test_partial_answers_report_next_questions_for_agents() -> None:
     assert "PhOnlineJitLookupExact64" in rec.snippets.c_cpp
 
 
-@pytest.mark.parametrize("domain,width", [("u32-nonzero", 4), ("u64-sparse", 8)])
+@pytest.mark.parametrize(
+    "domain,width", [("u32-nonzero", 4), ("u32-clustered", 4), ("u64-sparse", 8)]
+)
 def test_python_batch_advice(domain: str, width: int) -> None:
     answers = {
         "key_domain": domain,
@@ -438,6 +440,8 @@ def test_native_u64_cache_locality_snippets(count: int) -> None:
         ("offline-codegen", "u32-with-zero", "arm64", 512),
         ("offline-codegen", "u64-dense", "x86_64", 65_536),
         ("offline-codegen", "u64-sparse", "x86_64", 65_536),
+        ("offline-codegen", "u32-clustered", "x86_64", 65_536),
+        ("gpu-device", "u32-clustered", "cuda", 262_144),
         ("offline-codegen", "u128-wide", "portable", 262_144),
         ("persistent-mmap", "u32-nonzero", "arm64", 262_144),
         ("offline-codegen", "u32-nonzero", "cuda", 262_144),
@@ -613,9 +617,97 @@ def test_zero_key_and_fastrange_sizing_rules() -> None:
         },
         key_count=31016,
     )
+    assert rec_fr.hash_function == "XorShiftMultiplyRX"
     assert rec_fr.fast_range is True
     assert rec_fr.bipartite is True
     assert "--UseFastRange" in rec_fr.snippets.c_cli
+
+
+@pytest.mark.parametrize(
+    "lifecycle,count,algorithm,fast_range",
+    [
+        ("online-jit", 4096, "Chm01", False),
+        ("offline-codegen", 65_536, "Chm01", True),
+        ("persistent-mmap", 262_144, "Chm01", True),
+        ("gpu-device", 262_144, "Chm02", True),
+        ("hardware-rtl", 4096, "Chm01", False),
+    ],
+)
+def test_clustered_chm(
+    lifecycle: str, count: int, algorithm: str, fast_range: bool
+) -> None:
+    rec = advise_configuration(
+        answers={"lifecycle": lifecycle, "key_domain": "u32-clustered"},
+        key_count=count,
+    )
+    assert rec.algorithm == algorithm
+    assert rec.active_pipeline["ingestion"] == "native-u32"
+    assert rec.active_pipeline["hash"] == rec.hash_function == "XorShiftMultiplyRX"
+    assert rec.bipartite and rec.fast_range == fast_range
+    flag = "--UseFastRange" if fast_range else "--UseBipartiteGraph"
+    assert flag in rec.snippets.c_cli
+    assert f"{algorithm} XorShiftMultiplyRX And" in rec.snippets.c_cli
+    assert "--KeySizeInBytes=8" not in rec.snippets.c_cli
+    assert "--hash-function XorShiftMultiplyRX" in rec.snippets.python_cli
+    if lifecycle == "online-jit":
+        assert rec.primary_header == "PerfectHash/PerfectHashOnlineRawdog.h"
+    if lifecycle == "hardware-rtl":
+        assert "XOR before one DSP multiplier per endpoint" in " ".join(rec.rationale)
+
+
+@pytest.mark.parametrize("domain", ["u32-clustered", "u64-sparse", "u128-wide"])
+@pytest.mark.parametrize("count", [4096, 65_536, 262_144])
+def test_structured_chm_locality(domain: str, count: int) -> None:
+    rec = advise_configuration(
+        answers={
+            "lifecycle": "offline-codegen",
+            "key_domain": domain,
+            "priority": "cache-locality",
+            "membership": "checked-exact",
+        },
+        key_count=count,
+    )
+    assert rec.bipartite and rec.hash_function == "XorShiftMultiplyRX"
+    assert rec.find_best_graph and "--FindBestGraph" in rec.snippets.c_cli
+    assert rec.best_coverage_type == "HighestEndpointReadConcentration"
+    assert rec.tune_best_graph == (count >= 65_536)
+    assert ("--TuneBestGraph" in rec.snippets.c_cli.split()) == (count >= 65_536)
+    assert ("--TuneBestGraphOrder=Random" in rec.snippets.c_cli) == (count >= 65_536)
+    assert "--DisableImplicitKeyDownsizing" not in rec.snippets.c_cli
+    assert ("--KeySizeInBytes=8" in rec.snippets.c_cli) == (domain == "u64-sparse")
+    assert any("--FastRangeAsymmetryPreset=Auto" in n.message for n in rec.notes) == (
+        count >= 262_144
+    )
+    if domain == "u32-clustered":
+        assert rec.selected_footprint.verify_bytes == 4 * count
+
+
+@pytest.mark.parametrize(
+    "count,expected",
+    [
+        (16_383, "MultiplyShiftR"),
+        (16_384, "XorShiftMultiplyRX"),
+        (16_385, "XorShiftMultiplyRX"),
+        (250_000, "XorShiftMultiplyRX"),
+    ],
+)
+def test_fastrange_hash_threshold(count: int, expected: str) -> None:
+    # The GPU solver selects FastRange even below the CPU layout threshold.
+    rec = advise_configuration(
+        answers={"lifecycle": "gpu-device", "priority": "fast-build"}, key_count=count
+    )
+    assert rec.algorithm == "Chm02" and rec.fast_range
+    assert rec.hash_function == expected
+
+
+def test_clustered_pilot_offline_alternative() -> None:
+    rec = advise_configuration(
+        answers={"key_domain": "u32-clustered", "priority": "memory-footprint"},
+        key_count=31_016,
+    )
+    assert rec.compact_pilot and rec.active_pipeline["hash"] == "pilot-mixer"
+    assert "Chm01 XorShiftMultiplyRX And" in rec.snippets.c_cli
+    assert "--UseFastRange" in rec.snippets.c_cli
 
 
 def test_cache_locality_objectives_select_valid_predicates() -> None:
@@ -788,12 +880,20 @@ def test_cli_advise_json_and_schema() -> None:
     schema_obj = json.loads(res_schema.stdout)
     assert schema_obj["schema_version"] == "1.1.0"
     for term in (
+        "u32-clustered",
         "--TuneBestGraph",
         "HighestEndpointReadConcentration",
         "LowestWindowedEndpointPages",
         "--FastRangeAsymmetryPreset=Auto",
     ):
         assert term in res_schema.stdout
+
+    res_clustered = RUNNER.invoke(
+        app, ["advise", "--key-domain", "u32-clustered", "--format", "json"]
+    )
+    assert res_clustered.exit_code == 0
+    expected = advise_configuration(answers={"key_domain": "u32-clustered"})
+    assert json.loads(res_clustered.stdout) == expected.model_dump()
 
     res_presets = RUNNER.invoke(app, ["advise", "--list-presets", "--format", "json"])
     assert res_presets.exit_code == 0
@@ -1087,6 +1187,38 @@ def test_javascript_engine_matches_python_engine() -> None:
         for count in (511, 512, 65_535, 65_536, 262_143, 262_144)
     ]
     cases = preset_cases + extra_cases + locality_cases
+    cases.append({"answers": {"key_domain": "u32-clustered"}})
+    for lifecycle in ("online-jit", "offline-codegen"):
+        cases.append(
+            {
+                "answers": {
+                    "lifecycle": lifecycle,
+                    "key_domain": "u32-clustered",
+                    "membership": "checked-exact",
+                    "host_language": "python",
+                    "priority": "scalar-latency",
+                    "probe_pattern": "vector-batch",
+                },
+                "key_count": 2500,
+            }
+        )
+    for count in (16_383, 16_384, 16_385, 250_000):
+        cases.append(
+            {
+                "answers": {"lifecycle": "gpu-device", "priority": "fast-build"},
+                "key_count": count,
+            }
+        )
+    for lifecycle in choices["lifecycle"]:
+        for domain in ("u32-clustered", "u64-sparse", "u128-wide"):
+            base = {"lifecycle": lifecycle, "key_domain": domain}
+            for options in (
+                {},
+                {"priority": "memory-footprint"},
+                {"priority": "cache-locality", "membership": "checked-exact"},
+            ):
+                for count in (4096, 31_016, 65_536, 262_144):
+                    cases.append({"answers": {**base, **options}, "key_count": count})
     for host in choices["host_language"]:
         for priority in ("cache-locality", "batch-throughput"):
             cases.append(

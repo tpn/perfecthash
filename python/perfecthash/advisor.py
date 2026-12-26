@@ -40,6 +40,7 @@ FitVerdict = Literal["recommended", "caution", "prefer-alternative"]
 _MAXIMUM_CHM_KEYS = 2_000_000_000
 # And doubles the next power of two into a uint32 vertex count.
 _MAXIMUM_AND_KEYS = 1 << 30
+_CLUSTERED_OR_DOWNSIZED = {"u32-clustered", "u64-sparse", "u128-wide"}
 
 
 class PipelineNode(BaseModel):
@@ -236,7 +237,7 @@ def _classify_cache_tier(total_bytes: int, *, is_cuda: bool) -> str:
 
 
 def _key_verify_width(key_domain: str) -> int:
-    if key_domain in {"u32-nonzero", "u32-with-zero"}:
+    if key_domain in {"u32-nonzero", "u32-with-zero", "u32-clustered"}:
         return 4
     if key_domain in {"u64-sparse", "u64-dense"}:
         return 8
@@ -445,6 +446,7 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
+    needs_zero_safe = key_domain != "u32-nonzero"
     and_overflow = effective_count > _MAXIMUM_AND_KEYS
     dictionary_export = lifecycle == "persistent-mmap" and key_domain == "u64-dense"
     offline_dense = lifecycle == "offline-codegen" and key_domain == "u64-dense"
@@ -532,12 +534,16 @@ def advise_configuration(
             )
     elif lifecycle == "hardware-rtl":
         algorithm = "Chm01"
-        bipartite = key_domain != "u32-nonzero"
+        bipartite = needs_zero_safe
         fast_range = False
         layout_id = "chm-bipartite" if bipartite else "chm-and"
         solver_id = "cpu-graphimpl3"
-        hash_function = "MultiplyShiftR"
-        hash_node_id = "MultiplyShiftR"
+        hash_function = (
+            "XorShiftMultiplyRX"
+            if key_domain in _CLUSTERED_OR_DOWNSIZED
+            else "MultiplyShiftR"
+        )
+        hash_node_id = hash_function
         runtime_id = "rtl-verilog"
         verification_id = "checked-keys" if checked else "unchecked-index"
         cmake_profile = "full"
@@ -545,7 +551,11 @@ def advise_configuration(
         docs.extend(["offline-codegen.html", "playbooks.html"])
         examples.append("examples/hft-ticker-routing")
         rationale.append(
-            "Power-of-two And masking with MultiplyShiftR maps to 1 "
+            "With fixed seeds, XorShiftMultiplyRX uses a wired right shift "
+            "and XOR before one DSP multiplier per endpoint. The physical "
+            "DSP block count depends on the target."
+            if hash_function == "XorShiftMultiplyRX"
+            else "Power-of-two And masking with MultiplyShiftR maps to 1 "
             "multiplier + wire bit-slices and dual-port BRAM reads in "
             "SystemVerilog for deterministic fixed-cycle latency."
         )
@@ -698,12 +708,6 @@ def advise_configuration(
             algorithm = "Chm02" if use_gpu_solver else "Chm01"
             solver_id = "gpu-chm02" if use_gpu_solver else "cpu-graphimpl3"
 
-            needs_zero_safe = key_domain in {
-                "u32-with-zero",
-                "u64-dense",
-                "u64-sparse",
-                "u128-wide",
-            }
             wants_fastrange = (
                 and_overflow
                 or priority == "memory-footprint"
@@ -742,29 +746,21 @@ def advise_configuration(
                     "MultiplyShiftRX. The standalone _Unity.c file provides "
                     "Index for known keys and Lookup for exact membership."
                 )
-            elif fast_range:
-                if (
-                    key_domain in {"u64-sparse", "u128-wide"}
-                    or effective_count >= 250_000
-                ):
-                    hash_function = "Mulshrolate2RX"
-                    rationale.append(
-                        "Mulshrolate2RX adds a pre-multiply rotation that "
-                        "boosts FastRange first-size solve probability on "
-                        "structured or downsized keys."
-                    )
-                else:
-                    hash_function = "MultiplyShiftR"
-                    rationale.append(
-                        "MultiplyShiftR pairs directly with 64-bit FastRange "
-                        "high-multiply reduction on x64, ARM64 NEON, and "
-                        "CUDA."
-                    )
-            elif key_domain in {"u64-sparse", "u128-wide"}:
-                hash_function = "Mulshrolate2RX"
+            elif key_domain in _CLUSTERED_OR_DOWNSIZED or (
+                fast_range and effective_count >= 16_384
+            ):
+                hash_function = "XorShiftMultiplyRX"
                 rationale.append(
-                    "Mulshrolate2RX mixes extracted bit runs cleanly before "
-                    "final shift/mask."
+                    "XorShiftMultiplyRX folds high bits into low bits with "
+                    "x ^ (x >> r) before multiplication. This can disrupt "
+                    "equal-sum 4-cycles on clustered offsets or downsized "
+                    "keys at a fixed table size."
+                )
+            elif fast_range:
+                hash_function = "MultiplyShiftR"
+                rationale.append(
+                    "MultiplyShiftR rotates the 32-bit product before "
+                    "FastRange reduces it to a bank index."
                 )
             elif effective_count <= 16384 and priority == "scalar-latency":
                 hash_function = "MultiplyShiftRX"
@@ -830,10 +826,11 @@ def advise_configuration(
             else:
                 runtime_id = "rawdog-jit"
                 cmake_profile = "online-rawdog-jit"
-                is_simple_32 = key_domain in {"u32-nonzero", "u32-with-zero"}
                 primary_header = (
                     "PerfectHash/PerfectHashOnlineRawdog.h"
-                    if (is_simple_32 and not checked and not use_gpu_solver)
+                    if ingestion_id == "native-u32"
+                    and not checked
+                    and not use_gpu_solver
                     else "PerfectHash/PerfectHashOnlineJit.h"
                 )
                 docs.append("online-jit.html")
@@ -1308,10 +1305,15 @@ def _build_snippets(
             cuda_cpp="// Native 64-bit Chm01 generates C for the CPU only.",
         )
 
+    # The optional offline CHM command must also accept zero after projection.
+    chm_hash = hash_function
+    if compact_pilot and key_domain in _CLUSTERED_OR_DOWNSIZED:
+        chm_hash = "XorShiftMultiplyRX"
+        c_flags.append("--UseFastRange")
     concurrency_arg = "1" if c_algo == "Chm02" else "0"
     c_cli = (
         f"PerfectHashCreate {paths} \\\n"
-        f"  {c_algo} {hash_function} {mask_function} {concurrency_arg} \\\n"
+        f"  {c_algo} {chm_hash} {mask_function} {concurrency_arg} \\\n"
         f"  {' '.join(c_flags)}"
     )
     if dictionary_export:
