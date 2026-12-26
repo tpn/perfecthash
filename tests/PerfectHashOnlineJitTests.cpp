@@ -876,7 +876,11 @@ TEST(PerfectHashOnlineJitTests, CreateTable64AndIndex64) {
                                          nullptr);
     }
 
-    // A compiled downsized table still requires the original 64-bit key.
+#if defined(PH_HAS_RAWDOG_JIT) || defined(PH_HAS_LLVM)
+    ASSERT_GE(result, 0);
+#endif
+
+    // Downsizing does not change the width accepted by the public API.
     uint32_t untouched = UINT32_MAX;
     EXPECT_EQ(PhOnlineJitIndex32(table.get(), static_cast<uint32_t>(keys[0]),
                                  &untouched), PH_E_NOT_IMPLEMENTED);
