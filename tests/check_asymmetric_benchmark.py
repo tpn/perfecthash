@@ -12,7 +12,8 @@ from pathlib import Path
 from statistics import median
 
 ROUTES = {"1", "4", "8", "16"}
-PREFETCH = {"policy", "repeat", "both", "none"}
+PREFETCH = {"policy", "repeat", "none"}
+LEGACY_PREFETCH = PREFETCH | {"both"}
 FIELDS = ("n", "bits", "search", "candidate", "stream", "page", "huge")
 
 
@@ -39,7 +40,6 @@ def check(paths, aot):
                 if aot:
                     require(len(row["identity"]["aot"]) == 2, key)
                 identity = json.dumps(row["identity"], sort_keys=True)
-                series.add((row["n"], row["page"], row["huge"], identity))
                 require(i not in groups[key, row["route"]], key)
                 require(row["order"] == ("BA" if i % 2 else "AB"), key)
                 require(
@@ -48,16 +48,18 @@ def check(paths, aot):
                 left, right = row["arms"]
                 require(left["bank1"] == left["bank2"], key)
                 require(right["bank1"] < right["bank2"] and right["skew"], key)
+                # Before dual-bank indexing, the asymmetric arm selected
+                # Bank 2 alone and the series included a separate both control.
+                legacy = right["second_only"]
                 require(
-                    not left["second_only"]
-                    and right["second_only"] == (row["n"] >= 262144),
-                    key,
+                    not left["second_only"] and (not legacy or row["n"] >= 262144), key
                 )
+                series.add((row["n"], row["page"], row["huge"], identity, legacy))
                 for arm in row["arms"]:
                     table = (row["bits"], row["search"], arm["layout"])
                     hashes = (arm["table"], arm["metadata"])
                     require(tables.setdefault(table, hashes) == hashes, table)
-                    if row["route"] in PREFETCH:
+                    if row["route"] in LEGACY_PREFETCH:
                         addr = arm["address"]
                         require(
                             portable.setdefault((key, i, table), addr) == addr, (key, i)
@@ -70,8 +72,9 @@ def check(paths, aot):
                 groups[key, row["route"]][i] = row
         require(len(placements) == 1, path)
     require(len(series) == 1, series)
-    n = series.pop()[0]
-    routes = ROUTES if n == 31016 else ROUTES | PREFETCH
+    n, _, _, _, legacy = series.pop()
+    prefetch = LEGACY_PREFETCH if legacy else PREFETCH
+    routes = ROUTES if n == 31016 else ROUTES | prefetch
     if aot:
         require(n == 10000000, n)
         routes |= {"AotBatch", "AotScalar"}
@@ -115,7 +118,7 @@ def check(paths, aot):
             left, right = [[median(r["ns"][j]) / n for r in rows] for j in (0, 1)]
             times[route] = right
             yield (*key, route, *compare(left, right))
-        for control in sorted(PREFETCH - {"policy"}) if "policy" in routes else ():
+        for control in sorted(prefetch - {"policy"}) if "policy" in routes else ():
             yield (
                 *key,
                 "policy_vs_" + control,

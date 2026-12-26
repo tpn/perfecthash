@@ -89,13 +89,14 @@ and reports the median within-pair percentage change. Negative is faster.
 A and B are always equal and unequal banks respectively, including BA
 runs. The mode order reverses with the arm order.
 
-`policy` and `repeat` call the portable SDK prefetch entry unchanged.
-For eligible unequal banks this requests Bank 2 only. The `both` control
-temporarily clears the internal selector bit on the same single-threaded
-table. The `none` control recompiles the same SDK translation unit with
-the prefetch intrinsic disabled. Use the `policy_vs_*` rows for these
-within-layout comparisons. See the [sizing guide](../../docs/asymmetric-bipartite-sizing.md)
-for thresholds and the distinction between portable and native batches.
+`policy` and `repeat` both call the portable SDK index batch entry, which
+prefetches both banks. The `none` control recompiles the same SDK
+translation unit with the prefetch intrinsic disabled. Use
+`policy_vs_none` to measure prefetching on the same asymmetric table and
+`policy_vs_repeat` to estimate noise. The checker also accepts historical
+series where `policy` prefetched only Bank 2 and `both` was a separate
+control. See the [sizing guide](../../docs/asymmetric-bipartite-sizing.md)
+for the distinction between portable and native batches.
 
 ## CUDA
 

@@ -4204,11 +4204,9 @@ PhOnlineJitIndex32x16(
 }
 
 //
-// 2-stage software-prefetched streaming ring-buffer batch lookup for CHM
-// tables (standard And, Bipartite And, and Bipartite FastRange, Assigned16 &
-// Assigned32). Look ahead 32 keys. For asymmetric tables with a small
-// first bank and a large second bank, spend prefetches on Bank 2 only.
-// V2 already includes the offset to the second bank.
+// Portable CHM batch indexing uses a 32-key ring for batches of at least
+// 64 keys. Prefetch both vertices during warm-up and on each refill, then
+// reuse the saved vertices for the loads. V2 includes any Bank 2 offset.
 //
 
 #define PH_CHM_PREFETCH_DISTANCE 32u
@@ -4352,8 +4350,7 @@ PhChm01Index32BatchPrefetchLoop(
     _In_reads_(NumberOfKeys) const uint32_t *Keys,
     _In_ size_t NumberOfKeys,
     _Out_writes_(NumberOfKeys) uint32_t *Indexes,
-    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashId,
-    _In_ BOOLEAN SecondOnly
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashId
     )
 {
     PTABLE_INFO_ON_DISK TableInfo = InnerTable->TableInfoOnDisk;
@@ -4376,7 +4373,7 @@ PhChm01Index32BatchPrefetchLoop(
     size_t MainLimit;
     size_t Index;
 
-    UsingFastRange = SecondOnly || InnerTable->State.UsingFastRange;
+    UsingFastRange = (InnerTable->State.UsingFastRange != FALSE);
     UsingBipartite = (InnerTable->State.UsingBipartite != FALSE);
     Seed1 = TableInfo->Seed1;
     Seed2 = TableInfo->Seed2;
@@ -4465,9 +4462,7 @@ PhChm01Index32BatchPrefetchLoop(
                                              &V1,
                                              &V2);
             PH_JIT_PREFETCH_L1(&Assigned16[V2]);
-            if (!SecondOnly) {
-                PH_JIT_PREFETCH_L1(&Assigned16[V1]);
-            }
+            PH_JIT_PREFETCH_L1(&Assigned16[V1]);
             RingV1[Index] = V1;
             RingV2[Index] = V2;
         }
@@ -4496,9 +4491,7 @@ PhChm01Index32BatchPrefetchLoop(
                 &NextV2
             );
             PH_JIT_PREFETCH_L1(&Assigned16[NextV2]);
-            if (!SecondOnly) {
-                PH_JIT_PREFETCH_L1(&Assigned16[NextV1]);
-            }
+            PH_JIT_PREFETCH_L1(&Assigned16[NextV1]);
 
             Slot = Index & PH_CHM_PREFETCH_MASK;
             CurV1 = RingV1[Slot];
@@ -4536,9 +4529,7 @@ PhChm01Index32BatchPrefetchLoop(
                                              &V1,
                                              &V2);
             PH_JIT_PREFETCH_L1(&Assigned32[V2]);
-            if (!SecondOnly) {
-                PH_JIT_PREFETCH_L1(&Assigned32[V1]);
-            }
+            PH_JIT_PREFETCH_L1(&Assigned32[V1]);
             RingV1[Index] = V1;
             RingV2[Index] = V2;
         }
@@ -4567,9 +4558,7 @@ PhChm01Index32BatchPrefetchLoop(
                 &NextV2
             );
             PH_JIT_PREFETCH_L1(&Assigned32[NextV2]);
-            if (!SecondOnly) {
-                PH_JIT_PREFETCH_L1(&Assigned32[NextV1]);
-            }
+            PH_JIT_PREFETCH_L1(&Assigned32[NextV1]);
 
             Slot = Index & PH_CHM_PREFETCH_MASK;
             CurV1 = RingV1[Slot];
@@ -4587,37 +4576,6 @@ PhChm01Index32BatchPrefetchLoop(
     }
 
     return S_OK;
-}
-
-FORCEINLINE
-HRESULT
-PhChm01PrefetchForHash(
-    _In_ PPERFECT_HASH_TABLE InnerTable,
-    _In_reads_(NumberOfKeys) const uint32_t *Keys,
-    _In_ size_t NumberOfKeys,
-    _Out_writes_(NumberOfKeys) uint32_t *Indexes,
-    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashId
-    )
-{
-    //
-    // Select the schedule once per batch. The Bank 2 only loop always
-    // uses FastRange, so neither decision needs a per-key branch.
-    //
-
-    if (PhChm01PrefetchSecondOnly(InnerTable)) {
-        return PhChm01Index32BatchPrefetchLoop(InnerTable,
-                                               Keys,
-                                               NumberOfKeys,
-                                               Indexes,
-                                               HashId,
-                                               TRUE);
-    }
-    return PhChm01Index32BatchPrefetchLoop(InnerTable,
-                                           Keys,
-                                           NumberOfKeys,
-                                           Indexes,
-                                           HashId,
-                                           FALSE);
 }
 
 static
@@ -4648,11 +4606,12 @@ PhChm01Index32BatchPrefetchInternal(
 
 #define PH_PREFETCH_HASH(Name)                                            \
     case PerfectHashHash##Name##FunctionId:                               \
-        return PhChm01PrefetchForHash(InnerTable,                         \
-                                      Keys,                               \
-                                      NumberOfKeys,                       \
-                                      Indexes,                            \
-                                      PerfectHashHash##Name##FunctionId);
+        return PhChm01Index32BatchPrefetchLoop(                           \
+            InnerTable,                                                   \
+            Keys,                                                         \
+            NumberOfKeys,                                                 \
+            Indexes,                                                      \
+            PerfectHashHash##Name##FunctionId);
 
     switch ((ULONG)InnerTable->HashFunctionId) {
         PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(PH_PREFETCH_HASH)

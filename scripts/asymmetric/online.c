@@ -310,33 +310,17 @@ BenchBatch(
     _Out_writes_(Count) PULONG Indexes
     )
 {
-    HRESULT Result;
-    PPERFECT_HASH_TABLE Table;
-    BOOLEAN Asymmetric;
-
     if (Mode == 0 && Handle->Compiled) {
         return PhOnlineJitIndex32Batch(Handle->Online, Keys, Count, Indexes);
     }
-    if (Mode != 1 && Mode != 2) {
+    if (Mode != 1) {
         return E_INVALIDARG;
     }
 
-    //
-    // The portable prefetch selector tests this bit. Clearing it selects
-    // the both-bank control without changing either reduction or pointer.
-    //
-
-    Table = Handle->Online->Table;
-    Asymmetric = Table->State.UsingAsymmetricBipartite;
-    if (Mode == 2) {
-        Table->State.UsingAsymmetricBipartite = FALSE;
-    }
-    Result = PhOnlineJitIndex32BatchPrefetch(Handle->Online,
-                                             Keys,
-                                             Count,
-                                             Indexes);
-    Table->State.UsingAsymmetricBipartite = Asymmetric;
-    return Result;
+    return PhOnlineJitIndex32BatchPrefetch(Handle->Online,
+                                           Keys,
+                                           Count,
+                                           Indexes);
 }
 
 //
