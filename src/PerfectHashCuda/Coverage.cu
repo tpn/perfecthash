@@ -421,7 +421,7 @@ GraphCuAssignedCoverageV3(
         return CalculateEndpoints(Graph, Operation);
     }
 
-    if (Subset) {
+    if (Subset && !Graph->EndpointSubsetEdges) {
         const KEYS_SUBSET *Keys = Graph->Context->KeysSubset;
 
         //
@@ -489,6 +489,7 @@ GraphCuAssignedCoverageV3(
             HostPages = Host.NumberOfAssignedPerPage;
             HostLargePages = Host.NumberOfAssignedPerLargePage;
             HostLines = Host.NumberOfAssignedPerCacheLine;
+            HostSectors = Host.SubsetHitsPerGpuSector;
         } else {
             const auto &Host = Graph->AssignedMemoryCoverage;
 
@@ -528,7 +529,7 @@ GraphCuAssignedCoverageV3(
         return E_UNEXPECTED;
     }
 
-    if (Subset) {
+    if (Subset && !Graph->EndpointSubsetEdges) {
         const GRAPH *Spare = Graph->CuHostSpareGraph;
         const uint8_t *Owner = Spare ? (const uint8_t *)Spare->CuVertexLocks :
                                        Base;
@@ -555,9 +556,21 @@ GraphCuAssignedCoverageV3(
         const uint32_t Blocks = (Count - 1) / 256 + 1;
         const uint32_t FoldBlocks = (NumberOfLines - 1) / 512 + 1;
 
+        const uint32_t Shift = Narrow || Mixed ? ASSIGNED16_SHIFT :
+                                                  ASSIGNED_SHIFT;
+        ENDPOINT_STREAM Input = {};
+
+        Input.Pairs = Graph->CuDeviceVertexPairs;
+        Input.Indices = Indices ? Indices : Graph->EndpointSubsetEdges;
+        Input.Count = Count;
+        Input.Narrow = Narrow;
+        if (Graph->EndpointSubsetEdges && Graph->EndpointLocalityScratch) {
+            Input.Pairs = Graph->EndpointSubsetEdges;
+            Input.Indices = nullptr;
+            Input.Narrow = false;
+        }
         GraphCuCoveragePairsKernel<<<Blocks, 256, 0, Stream>>>(
-            (const uint2 *)Graph->CuDeviceVertexPairs, Indices, Count,
-            Sectors, Device
+            Input, Shift, Sectors, Device
         );
         if (cudaGetLastError() != cudaSuccess) {
             return PH_E_CUDA_ERROR;
@@ -609,7 +622,7 @@ GraphCuAssignedCoverageV3(
     memcpy(&Summary, &Graph->CuDeviceGraphStaging->AssignedMemoryCoverage,
            sizeof(Summary));
     if (Narrow) {
-        StoreCoverage(Summary, &Graph->Assigned16MemoryCoverage, false);
+        StoreCoverage(Summary, &Graph->Assigned16MemoryCoverage, Subset);
     } else {
         StoreCoverage(Summary, &Graph->AssignedMemoryCoverage, Subset);
     }

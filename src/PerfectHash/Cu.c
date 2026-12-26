@@ -358,6 +358,9 @@ GraphCuScoreEndpoints(
     if (FAILED(Status)) {
         return Status;
     }
+    if (Operation == CuCoverageCalculate) {
+        return Status;
+    }
     if (Operation == CuCoverageScoreEndpoints) {
         Host->ScoredAttempt = Graph->Attempt;
     }
@@ -387,6 +390,9 @@ GraphCuFinalizeCoverage(
     if (IsUsingAssigned16(Graph)) {
         Coverage16 = &Graph->Assigned16MemoryCoverage;
         Coverage16->Attempt = Graph->Attempt;
+        if (WantsAssignedMemoryCoverageForKeysSubset(Graph)) {
+            return;
+        }
         Coverage16->SolutionNumber = Graph->SolutionNumber;
         LinearRegressionNumberOfAssigned16PerCacheLineCounts(
             Coverage16->NumberOfAssignedPerCacheLineCounts,
