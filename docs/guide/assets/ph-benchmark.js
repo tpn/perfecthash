@@ -883,14 +883,14 @@
               const tightHologram =
                 state.datasetId === "hologram-31016" && state.layoutId !== "classic";
               const algebraWhy = tightHologram
-                ? ". HologramWorld-31016 packs 31,016 addresses into 739 KB. " +
+                ? ". HologramWorld-31016 packs 31,016 addresses into a span of 739,563 bytes. " +
                   "Many pairs have the same sum modulo 2^32. In a small bipartite table, " +
                   "these pairs can form four-key loops with MultiplyShiftR, MultiplyShiftRX " +
-                  "and Mulshrolate2RX. At 32,576 slots per bank (FastRange, about 2.10 slots " +
-                  "per key), every MultiplyShiftRX seed we tested left at least 23 independent " +
-                  "loops. We got down to one at about 4.25 slots per key. " +
-                  "At 2.10, Mulshrolate4RX breaks the pattern by multiplying again after " +
-                  "rotation. Both XorShift hashes do it by folding high bits down with x ^ (x >> r)."
+                  "and Mulshrolate2RX. In a separate FastRange test with two equal banks of " +
+                  "32,576 slots (2.10 slots per key), MultiplyShiftRX left at least 23 " +
+                  "independent loops. At 65,536 slots per bank (4.23 per key), we got down to one. " +
+                  "Mulshrolate4RX breaks the pattern at 2.10 slots per key by multiplying " +
+                  "again after rotation. Both XorShift hashes fold high bits down with x ^ (x >> r)."
                 : ". Try increasing the solve budget or switching the graph layout.";
               parts.push(
                 `Exhausted fixed-size solve budget (${state.maxSolveAttempts.toLocaleString()} attempts) on ${budgetExhaustedHashes.join(
