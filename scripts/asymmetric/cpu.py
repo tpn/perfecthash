@@ -339,7 +339,7 @@ class Arm:
             raise ValueError(f"Unable to replay {table}")
         self.memory = None
         try:
-            a, b, width, count, skew, asymmetric = info
+            a, b, width, count, skew, _ = info
             if count != len(keys) or width * 8 != bits or (layout == "sym") != (a == b):
                 raise ValueError(f"Unexpected shape {list(info)}")
             if skew and a * width > 32768 and a * width % 4096 != 2112:
@@ -389,9 +389,7 @@ class Arm:
                 "bank1": a * width,
                 "bank2": b * width,
                 "skew": skew,
-                "second_only": bool(
-                    asymmetric and a < b and a * width <= 32 << 20 and b * width >= HUGE
-                ),
+                "second_only": False,
                 "address": address,
                 "span": span,
                 "thp": actual,
@@ -435,7 +433,7 @@ class Arm:
             return getattr(self.aot, mode)(*args)
         if mode == "none":
             return self.sdk.no_hint(self.sdk.BenchOnline(self.handle), *args)
-        flag = {"policy": 1, "both": 2, "repeat": 1}.get(mode, 0)
+        flag = int(mode in ("policy", "repeat"))
         return self.sdk.BenchBatch(self.handle, flag, *args)
 
 
@@ -511,7 +509,7 @@ def run(build, root, n, placement, huge, out, use_aot):
             }
             modes = [1, 4, 8, 16]
             if n >= 262144:
-                modes += ["policy", "both", "none", "repeat"]
+                modes += ["policy", "none", "repeat"]
             if use_aot and n == LARGE:
                 if not all(a.aot for a in arms):
                     raise RuntimeError("Both AOT builds required")

@@ -46,7 +46,7 @@ def sample(placement, route):
                 "metadata": "mb",
                 "bank1": 526400,
                 "bank2": 2306880,
-                "second_only": True,
+                "second_only": False,
                 "thp": 0,
                 "skew": 1,
             },
@@ -55,7 +55,7 @@ def sample(placement, route):
 
 
 class SeriesTest(unittest.TestCase):
-    def series(self, change, aot=False):
+    def series(self, change, aot=False, legacy=False):
         with tempfile.TemporaryDirectory() as directory:
             paths = []
             for i in range(8):
@@ -63,10 +63,13 @@ class SeriesTest(unittest.TestCase):
                 paths.append(path)
                 with path.open("w") as f:
                     routes = ROUTES | PREFETCH
+                    if legacy:
+                        routes.add("both")
                     if aot:
                         routes.update(("AotBatch", "AotScalar"))
                     for route in routes:
                         row = sample(i, route)
+                        row["arms"][1]["second_only"] = legacy
                         if aot:
                             row.update(
                                 n=10000000, candidate="large", aot=[100 + i, 200 + i]
@@ -100,7 +103,21 @@ class SeriesTest(unittest.TestCase):
             bench.measure(PartialBatch(), "4", "sorted", expected, expected, None, 3)
 
     def test_valid(self):
-        self.assertEqual(len(self.series(lambda row: None)), 11)
+        rows = self.series(lambda row: None)
+        self.assertEqual(len(rows), 9)
+        self.assertNotIn("policy_vs_both", {row[7] for row in rows})
+
+    def test_legacy_control(self):
+        rows = self.series(lambda row: None, legacy=True)
+        self.assertEqual(len(rows), 11)
+        self.assertIn("policy_vs_both", {row[7] for row in rows})
+
+        def mix(row):
+            if row["placement"] == 2:
+                row["arms"][1]["second_only"] = True
+
+        with self.assertRaises(ValueError):
+            self.series(mix)
 
     def test_mixed_series(self):
         for field in ("host", "sdk", "table"):
@@ -118,7 +135,7 @@ class SeriesTest(unittest.TestCase):
             if row["placement"] == 2:
                 row["identity"]["aot"][1] = "rebuilt"
 
-        self.assertEqual(len(self.series(lambda row: None, aot=True)), 13)
+        self.assertEqual(len(self.series(lambda row: None, aot=True)), 11)
         with self.assertRaises(ValueError):
             self.series(mix, aot=True)
 
@@ -127,7 +144,7 @@ class SeriesTest(unittest.TestCase):
             row["arms"][1]["address"] = 4096
 
         def move(row):
-            if row["route"] == "both":
+            if row["route"] == "repeat":
                 row["arms"][1]["address"] += 4096
 
         for change in (reuse, move):

@@ -118,13 +118,15 @@ Batch software prefetch is a separate choice:
 - For online CHM creation, call `PhOnlineJitSetFastRangeOptions` with
   ratios or a preset on the context before creating the table. Passing
   three zeros after the context resets those options.
-- For supported CHM tables, `PhOnlineJitIndex32BatchPrefetch` uses the
-  portable pipeline with a 32-key lookahead. It prefetches only Bank 2
-  when Bank 1 is smaller, Bank 1 is at most 32 MiB and Bank 2 is at least
-  2 MiB. Otherwise it prefetches both. The compile flag
-  `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` requests this pipeline for
-  ordinary batch calls too. To measure native RawDog batches, omit the
-  flag and use `PhOnlineJitIndex32Batch`.
+- For supported CHM tables, `PhOnlineJitIndex32BatchPrefetch` prefetches
+  both vertices 32 keys ahead. Batches shorter than 64 keys use direct
+  loads. The compile flag `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH`
+  requests this portable pipeline for ordinary batch calls too. To
+  measure native RawDog batches, omit the flag and use
+  `PhOnlineJitIndex32Batch`.
+- The separate CHM exact lookup block pipeline still prefetches only
+  Bank 2 when Bank 1 is smaller and at most 32 MiB and Bank 2 is at
+  least 2 MiB. Otherwise it prefetches both.
 - The generated C++ `index_batch` uses a 32-key lookahead for Bank 2
   when it is larger than Bank 1 and at least 2 MiB. This path has no
   32 MiB limit on Bank 1. Compare with scalar `index` on the same keys.
@@ -167,10 +169,10 @@ page-walk requests per thousand lookups to 0.18. Removing most translation
 work still left a slower lookup. On an Apple M1 with 16 KiB pages,
 `Auto` selected the uncapped split and scalar time grew by 185%.
 
-To isolate the portable batch policy, keep the asymmetric table fixed.
-Each column below compares **Bank 2 only** against another prefetch
-choice on that same table. The last column repeats the policy as a
-noise check. All rows use 0.44/2.50 and native base pages.
+These historical measurements compare the former **Bank 2 only**
+policy for portable batch indexing with other prefetch choices on the
+same asymmetric table. The last column repeats that policy as a noise
+check. All rows use 0.44/2.50 and native base pages.
 
 | CPU | vs both banks | vs no prefetch | vs repeat |
 | --- | ---: | ---: | ---: |
@@ -194,9 +196,10 @@ policy. The RawDog columns use native batches without portable prefetch.
 | Cortex-X925 | −6.4% | −5.9% | −5.8% | −7.3% | −20.3% |
 | Cortex-A725 | −3.2% | −9.9% | −10.6% | +1.1% | +24.5% |
 
-On the same asymmetric layout, portable Bank 2-only prefetch took
-2.6–49.0% more time than prefetching both across these CPUs. Test the
-lookup route you plan to ship, even when native batches benefit.
+On the same asymmetric layout, the former Bank 2-only policy for
+portable batch indexing took 2.6–49.0% more time than prefetching both
+across these CPUs. Test the lookup route you plan to ship, even when
+native batches benefit.
 
 ### CUDA solve and lookup
 
