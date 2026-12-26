@@ -18,6 +18,7 @@
   const MAXIMUM_CHM_KEYS = 2000000000;
   // And doubles the next power of two into a uint32 vertex count.
   const MAXIMUM_AND_KEYS = 1 << 30;
+  const CLUSTERED_OR_DOWNSIZED = new Set(["u32-clustered", "u64-sparse", "u128-wide"]);
   class ChmKeyLimitError extends RangeError {}
 
   const QUESTION_ORDER = [
@@ -45,6 +46,7 @@
     "chm-and": { label: "Select CHM Classic And layout", patch: { lifecycle: "offline-codegen", key_domain: "u32-nonzero", priority: "scalar-latency" }, key_count: 4096 },
     "chm-bipartite": { label: "Select CHM Bipartite zero-safe layout", patch: { lifecycle: "online-jit", key_domain: "u32-with-zero", priority: "scalar-latency" }, key_count: 4096 },
     "chm-fastrange": { label: "Select CHM FastRange (~2.10N) layout", patch: { lifecycle: "offline-codegen", key_domain: "u32-nonzero", priority: "scalar-latency" }, key_count: 31016 },
+    "XorShiftMultiplyRX": { label: "Select XorShiftMultiplyRX for clustered IDs", patch: { lifecycle: "online-jit", key_domain: "u32-clustered", priority: "scalar-latency" }, key_count: 31016 },
     "compact-pilot": { label: "Select CompactPilot (~2.68 bits/key)", patch: { lifecycle: "online-jit", priority: "memory-footprint" } },
     "string-layered": { label: "Select PhString / PhPrefix index", patch: { key_domain: "byte-strings", membership: "checked-exact" } },
     "aot-compiled": { label: "Switch to Offline AOT Codegen", patch: { lifecycle: "offline-codegen", platform: "x86_64" } },
@@ -109,7 +111,13 @@
   }
 
   function keyVerifyWidth(keyDomain) {
-    if (keyDomain === "u32-nonzero" || keyDomain === "u32-with-zero") return 4;
+    if (
+      keyDomain === "u32-nonzero" ||
+      keyDomain === "u32-with-zero" ||
+      keyDomain === "u32-clustered"
+    ) {
+      return 4;
+    }
     if (keyDomain === "u64-sparse" || keyDomain === "u64-dense") return 8;
     return 16;
   }
@@ -271,10 +279,16 @@
 
     const cAlgo = algorithm === "Chm02" ? "Chm02" : "Chm01";
     const is64 = key_domain === "u64-sparse" || key_domain === "u64-dense";
-    const keysFile = is64 ? "keys/input64.keys" : "keys/input.keys";
+    const widePilot = key_domain === "u128-wide" && compact_pilot;
+    const keysFile = key_domain === "u128-wide" ? "keys/projected32.keys"
+      : is64 ? "keys/input64.keys" : "keys/input.keys";
     const paths = `"$PWD/${keysFile}" "$PWD/out"`;
     const nativeC = offlineDense && algorithm === "Chm01";
-    const phFlags = [`--hash-function ${hash_function}`];
+    // Keep the offline CHM alternative separate from the online pilot mixer.
+    const structuredFallback = compact_pilot && CLUSTERED_OR_DOWNSIZED.has(key_domain);
+    const chmHash = structuredFallback ? "XorShiftMultiplyRX" : hash_function;
+    const chmLimit = structuredFallback ? MAXIMUM_CHM_KEYS : MAXIMUM_AND_KEYS;
+    const phFlags = [`--hash-function ${chmHash}`];
     const cFlags = [];
     if (cAlgo === "Chm02") {
       cFlags.push("--CuConcurrency=1", "--CuDevices=0");
@@ -283,10 +297,10 @@
       cFlags.push("--GraphImpl=3");
       phFlags.push("--graph-impl 3");
     }
-    if (fast_range) {
+    if (fast_range || structuredFallback) {
       cFlags.push("--UseFastRange");
       phFlags.push("--fast-range");
-    } else if (bipartite) {
+    } else if (bipartite || (compact_pilot && key_domain !== "u32-nonzero")) {
       cFlags.push("--UseBipartiteGraph");
       phFlags.push("--bipartite");
     }
@@ -357,14 +371,14 @@
     }
 
     const concurrencyArg = cAlgo === "Chm02" ? "1" : "0";
-    let cCli = `PerfectHashCreate ${paths} \\\n  ${cAlgo} ${hash_function} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
+    let cCli = `PerfectHashCreate ${paths} \\\n  ${cAlgo} ${chmHash} ${mask_function} ${concurrencyArg} \\\n  ${cFlags.join(" ")}`;
     if (dictionaryExport) {
       cCli =
         "# Build examples/persistent-columnar-and-elf. Put dictionary on PATH.\n" +
         "# Export a CompactPilot index from unique little-endian uint64 keys.\n" +
         "# Choose an unused output path.\n" +
         `dictionary build ${keysFile} index.ph`;
-    } else if (compact_pilot && (offlineDense || key_count > MAXIMUM_AND_KEYS)) {
+    } else if (compact_pilot && (offlineDense || key_count > chmLimit)) {
       cCli = "# Online CompactPilot does not emit offline C. Use the C/C++ runtime API.";
     } else if (algorithm === "PhString" || algorithm === "PhPrefix") {
       cCli =
@@ -372,6 +386,9 @@
         "# For PhString.h and its library, follow the build instructions in\n" +
         "# examples/string-prefix-perfecthash/README.md.";
     } else if (algorithm === "CompactPilot") {
+      if (widePilot) {
+        cCli = "# This requires a separate successful 32-bit projection with PhDownsizeKeys128.\n" + cCli;
+      }
       cCli = `# Note: ${algorithm} uses the Online SDK / C++17 or Python runtime API.\n# Nearest offline CHM equivalent:\n${cCli}`;
     }
 
@@ -383,9 +400,10 @@
         if (fast_range) pyFlags.push("--fast-range");
         else if (bipartite) pyFlags.push("--bipartite");
       }
-      if (is64) pyFlags.push("--key-size-bytes 8");
+      if (is64 || widePilot) pyFlags.push("--key-size-bytes 8");
       if (probe_pattern === "vector-batch" || key_count >= 250000) pyFlags.push("--prefetch");
-      const onlineCli = `ph build-online ${keysFile} ${pyFlags.join(" ")}`;
+      const onlineKeys = widePilot ? "keys/projected64.keys" : keysFile;
+      const onlineCli = `ph build-online ${onlineKeys} ${pyFlags.join(" ")}`;
       pythonCli = best_coverage_type
         ? `${onlineCli}\n# Ranked offline alternative\n# ${pythonCli}`
         : onlineCli;
@@ -441,8 +459,7 @@
         `ph advise --key-domain ${key_domain}`;
     } else if (key_domain === "u128-wide") {
       pythonCli =
-        `# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n` +
-        `# once projected to 32-bit/64-bit .keys, verify with:\n` +
+        `# Use PhDownsizeKeys128 to project to ${widePilot ? 64 : 32} bits first. Check the result before writing the .keys file.\n` +
         pythonCli;
     } else if (algorithm === "Chm02" && lifecycle === "online-jit") {
       pythonCli =
@@ -496,11 +513,13 @@
         `PH_ONLINE_JIT_TABLE *Table = NULL;\n` +
         `PH_DOWNSIZE_PLAN128 Plan = {0};\n` +
         `PhOnlineJitOpen(&Ctx);\n${solveOptions}` +
-        `PhDownsizeKeys128(Ctx, Keys128, Count, ${projBits}, &Plan, ProjectedKeys);\n` +
+        `int32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, ${projBits}, &Plan, ProjectedKeys);\n` +
+        "if (Status != 0) {\n    PhOnlineJitClose(Ctx);\n    return Status;\n}\n" +
         `PhOnlineJitCreateTable${projBits}Ex(\n` +
         `    Ctx, PhOnlineJitHash${hash_function}, ProjectedKeys, Count,\n` +
         `    ${flagExpr}, &Table);\n` +
-        `PhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n` +
+        (platform === "portable" ? "" :
+          "PhOnlineJitCompileTable(Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n") +
         `// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 for exact membership.`;
     } else {
       const width = is64 ? "64" : "32";
@@ -526,9 +545,10 @@
         `PhOnlineJitCreateTable${width}Ex(\n` +
         `    Ctx, PhOnlineJitHash${hash_function}, Keys, Count,\n` +
         `    ${flagExpr}, &Table);\n` +
-        `PhOnlineJitCompileTableEx(\n` +
-        `    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, ${isaCap},\n` +
-        `    ${compileFlags}, NULL, NULL);\n` +
+        (platform === "portable" ? "" :
+          `PhOnlineJitCompileTableEx(\n` +
+          `    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, ${isaCap},\n` +
+          `    ${compileFlags}, NULL, NULL);\n`) +
         lookupTail;
     }
 
@@ -572,7 +592,25 @@
     }
 
     let cudaCpp;
-    if (compact_pilot) {
+    if (widePilot) {
+      cudaCpp =
+        "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n" +
+        "\n" +
+        "// Use the verified host Plan for these PH_KEY128 keys (64-bit output).\n" +
+        "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\n" +
+        "Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;\n" +
+        "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n" +
+        "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\n" +
+        "perfecthash::cuda::device_view128 View{};\n" +
+        "if (PhOnlineJitCreateTableFromDeviceKeys128Ex(\n" +
+        "        d_keys, count, &Plan, &Opts, &GpuTable) == 0) {\n" +
+        "    if (PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap) == 0 &&\n" +
+        "        perfecthash::cuda::device_view128::make(View, Snap)) {\n" +
+        "        // Probe with View.find128(Key) and finish all kernels here.\n" +
+        "    }\n" +
+        "    PhOnlineJitReleaseCudaTable(GpuTable, nullptr);\n" +
+        "}";
+    } else if (compact_pilot) {
       const cudaWidth = is64 ? "64" : "32";
       const cudaType = `uint${cudaWidth}_t`;
       const stageMode =
@@ -701,6 +739,8 @@
 
     const isCuda = platform === "cuda" || lifecycle === "gpu-device" || host_language === "cuda-cpp";
     const isString = key_domain === "byte-strings" || key_domain === "string-prefixes";
+    const structuredKeys = CLUSTERED_OR_DOWNSIZED.has(key_domain);
+    const needsZeroSafe = key_domain !== "u32-nonzero";
     const andOverflow = effectiveCount > MAXIMUM_AND_KEYS;
     const dictionaryExport = lifecycle === "persistent-mmap" && key_domain === "u64-dense";
     const offlineDense = lifecycle === "offline-codegen" && key_domain === "u64-dense";
@@ -781,12 +821,12 @@
       }
     } else if (lifecycle === "hardware-rtl") {
       algorithm = "Chm01";
-      bipartite = key_domain !== "u32-nonzero";
+      bipartite = needsZeroSafe;
       fastRange = false;
       layoutId = bipartite ? "chm-bipartite" : "chm-and";
       solverId = "cpu-graphimpl3";
-      hashFunction = "MultiplyShiftR";
-      hashNodeId = "MultiplyShiftR";
+      hashFunction = structuredKeys ? "XorShiftMultiplyRX" : "MultiplyShiftR";
+      hashNodeId = hashFunction;
       runtimeId = "rtl-verilog";
       verificationId = checked ? "checked-keys" : "unchecked-index";
       cmakeProfile = "full";
@@ -794,7 +834,9 @@
       docs.push("offline-codegen.html", "playbooks.html");
       examples.push("examples/hft-ticker-routing");
       rationale.push(
-        "Power-of-two And masking with MultiplyShiftR maps to 1 multiplier + wire bit-slices and dual-port BRAM reads in SystemVerilog for deterministic fixed-cycle latency."
+        hashFunction === "XorShiftMultiplyRX"
+          ? "With fixed seeds, XorShiftMultiplyRX uses a wired right shift and XOR before one DSP multiplier per endpoint. The physical DSP block count depends on the target."
+          : "Power-of-two And masking with MultiplyShiftR maps to 1 multiplier + wire bit-slices and dual-port BRAM reads in SystemVerilog for deterministic fixed-cycle latency."
       );
       if (key_domain === "u64-dense" || key_domain === "u128-wide") {
         notes.push({
@@ -911,11 +953,6 @@
         algorithm = useGpuSolver ? "Chm02" : "Chm01";
         solverId = useGpuSolver ? "gpu-chm02" : "cpu-graphimpl3";
 
-        const needsZeroSafe =
-          key_domain === "u32-with-zero" ||
-          key_domain === "u64-dense" ||
-          key_domain === "u64-sparse" ||
-          key_domain === "u128-wide";
         const wantsFastrange =
           andOverflow ||
           priority === "memory-footprint" ||
@@ -947,26 +984,18 @@
           rationale.push(
             "Chm01 generates native 64-bit C with MultiplyShiftR or MultiplyShiftRX. The standalone _Unity.c file provides Index for known keys and Lookup for exact membership."
           );
-        } else if (fastRange) {
-          if (
-            key_domain === "u64-sparse" ||
-            key_domain === "u128-wide" ||
-            effectiveCount >= 250000
-          ) {
-            hashFunction = "Mulshrolate2RX";
-            rationale.push(
-              "Mulshrolate2RX adds a pre-multiply rotation that boosts FastRange first-size solve probability on structured or downsized keys."
-            );
-          } else {
-            hashFunction = "MultiplyShiftR";
-            rationale.push(
-              "MultiplyShiftR pairs directly with 64-bit FastRange high-multiply reduction on x64, ARM64 NEON, and CUDA."
-            );
-          }
-        } else if (key_domain === "u64-sparse" || key_domain === "u128-wide") {
-          hashFunction = "Mulshrolate2RX";
+        } else if (structuredKeys || (fastRange && effectiveCount >= 16384)) {
+          hashFunction = "XorShiftMultiplyRX";
           rationale.push(
-            "Mulshrolate2RX mixes extracted bit runs cleanly before final shift/mask."
+            "XorShiftMultiplyRX folds high bits into low bits with x ^ (x >> r) before multiplication. " +
+              (structuredKeys
+                ? "This can disrupt equal-sum 4-cycles on clustered offsets or downsized keys at a fixed table size."
+                : "For larger FastRange tables this extra mixing reduces sensitivity to regular spacing in the keys.")
+          );
+        } else if (fastRange) {
+          hashFunction = "MultiplyShiftR";
+          rationale.push(
+            "MultiplyShiftR rotates the 32-bit product before FastRange reduces it to a bank index."
           );
         } else if (effectiveCount <= 16384 && priority === "scalar-latency") {
           hashFunction = "MultiplyShiftRX";
@@ -1013,7 +1042,7 @@
             severity: "info",
             code: "portable-no-jit",
             message:
-              "When executable JIT memory is unavailable, PhOnlineJitCompileTable with Backend=Auto falls back cleanly to portable scalar/pipelined C lookup, or use offline source codegen.",
+              "When executable JIT memory is unavailable, skip compilation and query the table directly with the portable C lookup routines.",
           });
           docs.push("online-jit.html");
           examples.push("examples/cpp-console-online-jit");
@@ -1021,9 +1050,7 @@
           runtimeId = "rawdog-jit";
           cmakeProfile = "online-rawdog-jit";
           primaryHeader =
-            (key_domain === "u32-nonzero" || key_domain === "u32-with-zero") &&
-            !checked &&
-            !useGpuSolver
+            ingestionId === "native-u32" && !checked && !useGpuSolver
               ? "PerfectHash/PerfectHashOnlineRawdog.h"
               : "PerfectHash/PerfectHashOnlineJit.h";
           docs.push("online-jit.html");
