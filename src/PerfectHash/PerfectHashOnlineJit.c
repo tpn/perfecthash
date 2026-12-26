@@ -26,6 +26,9 @@ Abstract:
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef PH_LINUX
+#include <sys/mman.h>
+#endif
 
 #if defined(__GNUC__) || defined(__clang__)
 #define PH_JIT_PREFETCH_L1(Addr) __builtin_prefetch((const void *)(Addr), 0, 3)
@@ -52,6 +55,11 @@ VOID
     );
 typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
 
+#define PH_ONLINE_JIT_PAGE_FLAGS (                 \
+    PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES |        \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES  \
+)
+
 #define PH_ONLINE_JIT_VALID_CREATE_FLAGS (        \
     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |         \
     PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |\
@@ -63,7 +71,8 @@ typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
     PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS | \
     PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |        \
     PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |        \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW  \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW |\
+    PH_ONLINE_JIT_PAGE_FLAGS                      \
 )
 
 static
@@ -129,6 +138,10 @@ PhResolveOnlineJitCreateFlags(
         return E_POINTER;
     }
 
+    if ((Flags & PH_ONLINE_JIT_PAGE_FLAGS) == PH_ONLINE_JIT_PAGE_FLAGS) {
+        return E_INVALIDARG;
+    }
+
     KeysLoadFlags->AsULong = 0;
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER) != 0) {
         KeysLoadFlags->PreserveKeyOrder = TRUE;
@@ -142,6 +155,8 @@ PhResolveOnlineJitCreateFlags(
     TableCreateFlags->NoFileIo = TRUE;
     TableCreateFlags->Quiet = TRUE;
     TableCreateFlags->HashAllKeysFirst = TRUE;
+    TableCreateFlags->TryLargePagesForTableData =
+        !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES);
 #if (defined(_M_AMD64) || defined(_M_X64) || defined(__x86_64__)) && !defined(PH_MAC)
     TableCreateFlags->TryUseAvx2HashFunction = TRUE;
     TableCreateFlags->TryUseAvx512HashFunction = TRUE;
@@ -181,21 +196,84 @@ PhResolveOnlineJitCreateFlags(
 
 #define PH_ONLINE_JIT_MAX_CREATE_PARAMS 8
 
+//
+// Carry the page policy with this synchronous create. Only the online
+// JIT supplies this extended block with its inline parameter array.
+// Ordinary Create callers still have to opt in to large pages.
+//
+
+typedef struct _PH_ONLINE_JIT_CREATE_PARAMETERS {
+    PERFECT_HASH_TABLE_CREATE_PARAMETERS Base;
+    ULONG Flags;
+    ULONG Reserved;
+    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
+} PH_ONLINE_JIT_CREATE_PARAMETERS, *PPH_ONLINE_JIT_CREATE_PARAMETERS;
+
+PVOID
+PhAllocateChm01TableData(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ SIZE_T Size,
+    _Out_ PBOOLEAN LargePages
+    )
+{
+    PRTL Rtl = Table->Rtl;
+    PVOID Buffer;
+#if defined(PH_LINUX) || defined(PH_WINDOWS)
+    SIZE_T Minimum = GetLargePageMinimum();
+    PPERFECT_HASH_TABLE_CREATE_PARAMETERS Base = Table->TableCreateParameters;
+    BOOLEAN Disable = FALSE;
+#endif
+
+    //
+    // Bank sizing and graph selection are complete. Only now consider
+    // opportunistic backing for the retained Assigned array.
+    //
+
+    *LargePages = (Table->TableCreateFlags.TryLargePagesForTableData != 0);
+#if defined(PH_LINUX) || defined(PH_WINDOWS)
+    if (Base && Base->SizeOfStruct == sizeof(PH_ONLINE_JIT_CREATE_PARAMETERS)) {
+        PPH_ONLINE_JIT_CREATE_PARAMETERS Create =
+            (PPH_ONLINE_JIT_CREATE_PARAMETERS)Base;
+
+        if (Base->Params == Create->Params) {
+            Disable = !!(Create->Flags &
+                         PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES);
+            if (Minimum && Size >= Minimum) {
+                *LargePages = !Disable;
+            }
+        }
+    }
+#endif
+
+    Buffer = Rtl->Vtbl->TryLargePageVirtualAlloc(Rtl,
+                                                NULL,
+                                                Size,
+                                                MEM_RESERVE | MEM_COMMIT,
+                                                PAGE_READWRITE,
+                                                LargePages);
+#if defined(PH_LINUX) && defined(MADV_NOHUGEPAGE)
+    if (Buffer && Disable) {
+        (void)madvise(Buffer, Size, MADV_NOHUGEPAGE);
+    }
+#endif
+    return Buffer;
+}
+
 static
 VOID
 PhPopulateOnlineJitCreateParameters(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ BOOLEAN CudaSolve,
-    _Out_writes_(PH_ONLINE_JIT_MAX_CREATE_PARAMS)
-        PPERFECT_HASH_TABLE_CREATE_PARAMETER Params,
-    _Out_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams
+    _In_ ULONG Flags,
+    _Out_ PPH_ONLINE_JIT_CREATE_PARAMETERS Create
     )
 {
     ULONG ParamCount = 0;
     PPH_FAST_RANGE_OPTIONS Banks = PhOnlineJitBanks(Context);
+    PPERFECT_HASH_TABLE_CREATE_PARAMETER Params = Create->Params;
 
-    memset(Params, 0, sizeof(*Params) * PH_ONLINE_JIT_MAX_CREATE_PARAMS);
-    memset(CreateParams, 0, sizeof(*CreateParams));
+    memset(Create, 0, sizeof(*Create));
+    Create->Flags = Flags;
 
     if (CudaSolve || Context->HasDeterministicRngSeed != 0) {
         Params[ParamCount].Id = TableCreateParameterRngId;
@@ -254,9 +332,9 @@ PhPopulateOnlineJitCreateParameters(
         }
     }
 
-    CreateParams->SizeOfStruct = sizeof(*CreateParams);
-    CreateParams->NumberOfElements = ParamCount;
-    CreateParams->Params = Params;
+    Create->Base.SizeOfStruct = sizeof(*Create);
+    Create->Base.NumberOfElements = ParamCount;
+    Create->Base.Params = Params;
 }
 
 //
@@ -278,16 +356,16 @@ PhOnlineJitCheckProjectedSize(
     PERFECT_HASH_TABLE_CREATE_FLAGS CreateFlags;
     HRESULT Result;
 
-    if (NumberOfKeys > PH_MAXIMUM_CHM_KEYS) {
-        return PH_E_TOO_MANY_KEYS;
-    }
-
     Result = PhResolveOnlineJitCreateFlags(Context,
                                            Flags,
                                            &LoadFlags,
                                            &CreateFlags);
     if (FAILED(Result)) {
         return Result;
+    }
+
+    if (NumberOfKeys > PH_MAXIMUM_CHM_KEYS) {
+        return PH_E_TOO_MANY_KEYS;
     }
 
     if (!CreateFlags.UseFastRange) {
@@ -426,8 +504,9 @@ PhMapOnlineJitHashFunction(
     return S_OK;
 }
 
+static
 HRESULT
-PhValidateOnlineJitCreate(
+PhValidateOnlineJitCreateFlags(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
     _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
     _In_ uint32_t Flags,
@@ -442,7 +521,8 @@ PhValidateOnlineJitCreate(
         return Result;
     }
 
-    if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0) {
+    if ((Flags & ~PH_ONLINE_JIT_VALID_CREATE_FLAGS) != 0 ||
+        (Flags & PH_ONLINE_JIT_PAGE_FLAGS) == PH_ONLINE_JIT_PAGE_FLAGS) {
         return E_INVALIDARG;
     }
 
@@ -464,13 +544,15 @@ PhValidateOnlineJitCreate(
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
         (PhOnlineJitBanks(Context) ||
          (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                    PH_ONLINE_JIT_PAGE_FLAGS |
                     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
                     PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)))) {
         return E_INVALIDARG;
     }
 
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE) &&
-        (!IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
+        ((Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES) ||
+         !IsGoodPerfectHashHashFunctionId(*HashFunctionId) ||
          (Context->MaxConcurrency &&
           Context->CuConcurrency > Context->MaxConcurrency))) {
         return E_INVALIDARG;
@@ -483,6 +565,30 @@ PhValidateOnlineJitCreate(
 #endif
 
     return S_OK;
+}
+
+//
+// Validate before projecting 128-bit keys. The CompactPilot projection
+// forwards only the layout bit to the 64-bit constructor. Never silently
+// turn a page override into automatic allocation.
+//
+
+HRESULT
+PhValidateOnlineJitCreate(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_ uint32_t Flags,
+    _Out_ PPERFECT_HASH_HASH_FUNCTION_ID HashFunctionId
+    )
+{
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
+        (Flags & PH_ONLINE_JIT_PAGE_FLAGS)) {
+        return E_INVALIDARG;
+    }
+    return PhValidateOnlineJitCreateFlags(Context,
+                                          HashFunction,
+                                          Flags,
+                                          HashFunctionId);
 }
 
 static
@@ -2586,8 +2692,7 @@ PhCreateOnlineJitTable(
     BOOLEAN CudaSolve;
     ULONG MaximumConcurrency;
     PERFECT_HASH_ALGORITHM_ID AlgorithmId;
-    PERFECT_HASH_TABLE_CREATE_PARAMETER Params[PH_ONLINE_JIT_MAX_CREATE_PARAMS];
-    PERFECT_HASH_TABLE_CREATE_PARAMETERS CreateParams;
+    PH_ONLINE_JIT_CREATE_PARAMETERS CreateParams;
     PERFECT_HASH_HASH_FUNCTION_ID HashFunctionId;
     PPERFECT_HASH_TABLE Table = NULL;
     PH_ONLINE_JIT_TABLE *Wrapper = NULL;
@@ -2604,33 +2709,38 @@ PhCreateOnlineJitTable(
         return E_INVALIDARG;
     }
 
-    Result = PhValidateOnlineJitCreate(Context,
-                                       HashFunction,
-                                       Flags,
-                                       &HashFunctionId);
+    Result = PhValidateOnlineJitCreateFlags(Context,
+                                            HashFunction,
+                                            Flags,
+                                            &HashFunctionId);
     if (FAILED(Result)) {
         return Result;
     }
 
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0) {
         PPH_PILOT_MPHF_TABLE PilotTable = NULL;
+        PH_PILOT_PAGE_POLICY Policy = PhPilotPagesAuto;
         ULONGLONG Seed;
 
+        if (Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES) {
+            Policy = PhPilotPagesDisabled;
+        } else if (Flags & PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES) {
+            Policy = PhPilotPagesLarge;
+        }
+#ifdef PH_WINDOWS
+        if (!Context->Online->Rtl->Flags.IsLargePageEnabled) {
+            Policy = PhPilotPagesDisabled;
+        }
+#endif
         Seed = Context->HasDeterministicRngSeed ?
                Context->DeterministicRngSeed : 0;
-        if (KeySizeInBytes == sizeof(ULONG)) {
-            Result = PhPilotMphfCreate32(Keys,
-                                         NumberOfKeys,
-                                         Context->MaxConcurrency,
-                                         Seed,
-                                         &PilotTable);
-        } else {
-            Result = PhPilotMphfCreate64(Keys,
-                                         NumberOfKeys,
-                                         Context->MaxConcurrency,
-                                         Seed,
-                                         &PilotTable);
-        }
+        Result = PhPilotMphfCreateEx(Keys,
+                                     KeySizeInBytes,
+                                     NumberOfKeys,
+                                     Context->MaxConcurrency,
+                                     Seed,
+                                     Policy,
+                                     &PilotTable);
         if (FAILED(Result)) {
             return PhNormalizeOnlineJitResult(Result);
         }
@@ -2673,7 +2783,7 @@ PhCreateOnlineJitTable(
 
     PhPopulateOnlineJitCreateParameters(Context,
                                         CudaSolve,
-                                        Params,
+                                        Flags,
                                         &CreateParams);
 
     Result = PerfectHashOnlineCreateTableFromKeysWithConcurrency(
@@ -2686,7 +2796,7 @@ PhCreateOnlineJitTable(
         (PVOID)Keys,
         &KeysLoadFlags,
         &TableCreateFlags,
-        &CreateParams,
+        &CreateParams.Base,
         MaximumConcurrency,
         &Table
     );
@@ -3465,10 +3575,7 @@ PhOnlineJitImportCompactPilot(
     Pilot->TotalBuckets = Buckets;
     Pilot->TotalSlots = Slots;
     Pilot->RemapCount = Descriptor->RemapCount;
-    Pilot->Pilots = (uint8_t *)malloc((size_t)Buckets);
-    Pilot->Remap = (uint32_t *)malloc(RemapBytes ? (size_t)RemapBytes :
-                                      sizeof(uint32_t));
-    if (!Pilot->Pilots || !Pilot->Remap) {
+    if (FAILED(PhPilotAllocateTableData(Pilot, PhPilotPagesAuto))) {
         PhPilotMphfDestroy(Pilot);
         return E_OUTOFMEMORY;
     }

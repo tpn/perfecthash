@@ -4,6 +4,11 @@
 #include <PerfectHash/PerfectHashOnlineRawdog.h>
 #include <PerfectHash/PerfectHash.h>
 #include <PerfectHash/PerfectHashOnlineJitPrivate.h>
+#ifdef PH_LINUX
+#include <PerfectHash/PilotMphf.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -632,7 +637,11 @@ TEST(PerfectHashOnlineJitTests, CheckedBatchLayoutsAndTagCollisions) {
       0u, PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
       PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
       PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16,
-      PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT};
+      PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+      PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+          PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES,
+      PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+          PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES};
   for (auto flags : modes) {
     VerifyCheckedBatch<uint32_t, PH_ONLINE_JIT_ENTRY32>(
         raw, flags, PhOnlineJitCreateTable32Ex, PhOnlineJitIndex32,
@@ -2283,6 +2292,302 @@ TEST(PerfectHashOnlineJitTests, Downsized64Bmi2BatchChunkBoundariesParity) {
 }
 #endif // defined(PH_HAS_RAWDOG_JIT)
 
+namespace {
+
+#if defined(PH_LINUX) && defined(PR_GET_THP_DISABLE)
+TEST(LinuxPageTests, DisabledThpDoesNotSatisfyLargePageProbe)
+{
+    constexpr size_t Size = 2u << 20;
+    void *Huge = mmap(nullptr, Size, PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_HUGE_2MB,
+                      -1, 0);
+
+    if (Huge != MAP_FAILED) {
+        ASSERT_EQ(munmap(Huge, Size), 0);
+        GTEST_SKIP() << "Explicit large pages are available";
+    }
+    if (prctl(PR_GET_THP_DISABLE, 0UL, 0UL, 0UL, 0UL) < 0) {
+        GTEST_SKIP() << "Process THP policy is unavailable";
+    }
+
+    //
+    // Change policy in a child so other tests keep the original state.
+    //
+
+    ASSERT_EXIT(
+        {
+            void *Probe;
+
+            if (prctl(PR_SET_THP_DISABLE, 1UL, 0UL, 0UL, 0UL) < 0) {
+                _exit(1);
+            }
+            Probe = VirtualAlloc(nullptr, Size, MEM_COMMIT | MEM_LARGE_PAGES,
+                                 PAGE_READWRITE);
+            _exit(Probe ? 2 : 0);
+        },
+        ::testing::ExitedWithCode(0), "");
+}
+#endif
+
+class OnlinePageTests : public ::testing::Test {
+protected:
+    static constexpr auto Hash = PhOnlineJitHashXorShiftMultiplyRX;
+    static constexpr auto Large = PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES;
+    static constexpr auto Disable = PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES;
+    static constexpr auto Pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+    static constexpr uint32_t PageBytes = 2u << 20;
+    PH_ONLINE_JIT_CONTEXT *Context = nullptr;
+    PH_ONLINE_JIT_TABLE *Table = nullptr;
+
+#ifdef PH_LINUX
+    static bool CanMapLarge(size_t Size)
+    {
+        //
+        // Probe the actual payload size. A smaller request can succeed
+        // with a limited pool even when the table needs ordinary pages.
+        //
+
+        void *Probe = VirtualAlloc(nullptr, Size,
+                                   MEM_COMMIT | MEM_LARGE_PAGES,
+                                   PAGE_READWRITE);
+
+        if (!Probe) {
+            return false;
+        }
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(Probe) % PageBytes, 0u);
+        EXPECT_TRUE(VirtualFree(Probe, 0, MEM_RELEASE));
+        return true;
+    }
+#endif
+
+    void SetUp() override
+    {
+        ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
+        ASSERT_EQ(PhOnlineJitSetMaxConcurrency(Context, 1), S_OK);
+        ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(
+                      Context, 0x1a2b3c4d5e6f7890ULL, 1), S_OK);
+    }
+
+    void TearDown() override
+    {
+        PhOnlineJitReleaseTable(Table);
+        PhOnlineJitClose(Context);
+    }
+
+    void CheckBatch(
+        const std::vector<uint32_t> &Keys,
+        const std::vector<uint32_t> &Expected
+        )
+    {
+        std::vector<uint32_t> Actual(Keys.size());
+
+#ifdef PH_HAS_RAWDOG_JIT
+        if (SupportsPilotD32(PhOnlineJitMaxIsaAuto)) {
+            uint32_t Width = 0;
+            PH_ONLINE_JIT_BACKEND Backend = PhOnlineJitBackendAuto;
+
+            ASSERT_EQ(PhOnlineJitCompileTableEx(
+                          Context, Table, PhOnlineJitBackendRawDogJit, 16,
+                          PhOnlineJitMaxIsaAuto,
+                          PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
+                          &Backend, &Width), S_OK);
+            ASSERT_EQ(Backend, PhOnlineJitBackendRawDogJit);
+            ASSERT_EQ(Width, 16u);
+        }
+#endif
+        ASSERT_EQ(PhOnlineJitIndex32Batch(Table, Keys.data(), Keys.size(),
+                                         Actual.data()), S_OK);
+        EXPECT_EQ(Actual, Expected);
+    }
+};
+
+TEST_F(OnlinePageTests, RejectConflictingFlags)
+{
+    const uint32_t Narrow[] = {1, 2};
+    const uint64_t Wide[] = {1, 2};
+    const PH_KEY128 Pairs[] = {{1, 0}, {2, 0}};
+    for (auto Layout : {0u, Pilot}) {
+        const uint32_t Flags = Layout | Large | Disable;
+
+        EXPECT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Narrow, 2,
+                                             Flags, &Table), E_INVALIDARG);
+        ASSERT_EQ(Table, nullptr);
+        EXPECT_EQ(PhOnlineJitCreateTable64Ex(Context, Hash, Wide, 2,
+                                             Flags, &Table), E_INVALIDARG);
+        ASSERT_EQ(Table, nullptr);
+        EXPECT_EQ(PhOnlineJitCreateTable128Ex(Context, Hash, Pairs, 2,
+                                              Flags, &Table), E_INVALIDARG);
+        ASSERT_EQ(Table, nullptr);
+    }
+}
+
+TEST_F(OnlinePageTests, SmallCompactPilotPagePolicy)
+{
+    const uint32_t Keys[] = {1, 3, 5, 7};
+    const PH_KEY128 Pairs[] = {{1, 0}, {3, 0}, {5, 0}, {7, 0}};
+
+    for (auto Policy : {0u, Disable, Large}) {
+        ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys, 4,
+                                             Pilot | Policy, &Table), S_OK);
+#ifdef PH_LINUX
+        if (!Policy) {
+            EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+        } else if (Policy == Large && CanMapLarge(PageBytes)) {
+            EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataVirtual);
+#ifdef MADV_NOHUGEPAGE
+        } else if (Policy == Disable) {
+            EXPECT_NE(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+#endif
+        }
+#endif
+        PhOnlineJitReleaseTable(Table);
+        Table = nullptr;
+        if (Policy) {
+            EXPECT_EQ(PhOnlineJitCreateTable128Ex(Context, Hash, Pairs, 4,
+                                                  Pilot | Policy, &Table),
+                      E_INVALIDARG);
+            ASSERT_EQ(Table, nullptr);
+        }
+    }
+}
+
+TEST_F(OnlinePageTests, PreserveDefaultFastRangeGeometry)
+{
+    constexpr uint32_t Count = 600000;
+    std::vector<uint32_t> Keys(Count);
+    std::vector<uint32_t> Expected(Count);
+    PH_ONLINE_JIT_TABLE_INFO Reference{};
+    uint32_t Index;
+
+    for (Index = 0; Index < Count; Index++) {
+        Keys[Index] = Index * 2654435761u;
+        Expected[Index] = Index;
+    }
+    std::sort(Keys.begin(), Keys.end());
+
+    //
+    // The L2 preset exceeds the 8 MiB second-bank cap with these keys.
+    // Only an explicit large-page request may change that geometry.
+    //
+
+    ASSERT_EQ(PhOnlineJitSetFastRangeOptions(
+                  Context, 0, 0, PhOnlineJitFastRangePresetL2), S_OK);
+    for (auto Policy : {0u, Disable, Large}) {
+        PH_ONLINE_JIT_TABLE_INFO Info{};
+        const auto Flags = PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED | Policy;
+
+        ASSERT_EQ(PhOnlineJitCreateTable32Ex(Context, Hash, Keys.data(),
+                                             Count, Flags, &Table), S_OK);
+        ASSERT_EQ(PhOnlineJitGetTableInfo(Table, &Info), S_OK);
+        ASSERT_GE(Info.NumberOfTableElements * Info.AssignedElementSizeInBytes,
+                  PageBytes);
+#if defined(PH_LINUX) || defined(PH_WINDOWS)
+        {
+            SYSTEM_INFO System{};
+            PPERFECT_HASH_TABLE_VTBL Vtbl;
+            PERFECT_HASH_TABLE_FLAGS State{};
+
+            std::memcpy(&Vtbl, Table->Table, sizeof(Vtbl));
+            ASSERT_EQ(Vtbl->GetFlags(Table->Table, sizeof(State), &State),
+                      S_OK);
+            GetSystemInfo(&System);
+            if (Policy == Disable) {
+                EXPECT_FALSE(State.TableDataUsesLargePages);
+            }
+#ifdef PH_LINUX
+            if (Policy != Disable &&
+                CanMapLarge(Info.NumberOfTableElements *
+                            Info.AssignedElementSizeInBytes)) {
+                EXPECT_TRUE(State.TableDataUsesLargePages);
+                if (Policy == Large && System.dwPageSize == 4096) {
+                    EXPECT_GT(Info.HashMask, (8u << 20) / sizeof(uint32_t));
+                }
+            }
+#endif
+            if (System.dwPageSize == 4096 && Policy != Large) {
+                EXPECT_EQ(Info.HashMask, (8u << 20) / sizeof(uint32_t));
+            }
+        }
+#endif
+        if (!Policy) {
+            Reference = Info;
+        } else if (Policy == Disable) {
+            EXPECT_EQ(Info.HashMask, Reference.HashMask);
+            EXPECT_EQ(Info.IndexMask, Reference.IndexMask);
+            EXPECT_EQ(Info.NumberOfTableElements,
+                      Reference.NumberOfTableElements);
+            EXPECT_EQ(Info.Seed1, Reference.Seed1);
+            EXPECT_EQ(Info.Seed2, Reference.Seed2);
+            EXPECT_EQ(Info.Seed3, Reference.Seed3);
+            EXPECT_EQ(Info.Seed4, Reference.Seed4);
+            EXPECT_EQ(Info.Seed5, Reference.Seed5);
+        }
+        CheckBatch(Keys, Expected);
+        PhOnlineJitReleaseTable(Table);
+        Table = nullptr;
+    }
+}
+
+TEST_F(OnlinePageTests, CompactPilotImportAtLargePageThreshold)
+{
+    PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR Descriptor{};
+    std::vector<uint8_t> Data(PageBytes);
+    std::vector<uint32_t> Keys(8193);
+    std::vector<uint32_t> Expected(Keys.size());
+    uint32_t Index;
+
+    //
+    // Exercise both regions in a packed import. Neither region by
+    // itself reaches the threshold. Use scalar lookup as the oracle.
+    //
+
+    Descriptor.SizeOfStruct = sizeof(Descriptor);
+    Descriptor.Flags = Pilot;
+    Descriptor.HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
+    Descriptor.NumParts = 1;
+    Descriptor.SlotsPerPart = 8192;
+    Descriptor.RemapCount = 4096;
+    Descriptor.TableDataSizeInBytes = Data.size();
+    Descriptor.Info.KeySizeInBytes = sizeof(uint32_t);
+    Descriptor.Info.OriginalKeySizeInBytes = sizeof(uint32_t);
+    Descriptor.Info.AssignedElementSizeInBytes = 1;
+    Descriptor.Info.HashMask = PageBytes - 4096 * sizeof(uint32_t);
+    Descriptor.Info.NumberOfKeys = 4096;
+    Descriptor.Info.NumberOfTableElements = Data.size();
+    for (Index = 0; Index < Data.size(); Index++) {
+        Data[Index] = static_cast<uint8_t>(Index);
+    }
+    ASSERT_EQ(PhOnlineJitImportCompactPilot(&Descriptor, Data.data(),
+                                           Data.size(), &Table), E_INVALIDARG);
+    ASSERT_EQ(Table, nullptr);
+    for (Index = 0; Index < Descriptor.RemapCount; Index++) {
+        Data[4 * Index + 1] &= 15;
+        Data[4 * Index + 2] = 0;
+        Data[4 * Index + 3] = 0;
+    }
+    ASSERT_EQ(PhOnlineJitImportCompactPilot(&Descriptor, Data.data(),
+                                           Data.size(), &Table), S_OK);
+#ifdef PH_LINUX
+    ASSERT_NE(Table->PilotTable->DataAllocation, PhPilotDataSeparate);
+    if (CanMapLarge(Data.size())) {
+        EXPECT_EQ(Table->PilotTable->DataAllocation, PhPilotDataVirtual);
+    }
+    if (Table->PilotTable->DataAllocation == PhPilotDataVirtual) {
+        EXPECT_EQ(reinterpret_cast<uintptr_t>(Table->PilotTable->Pilots) %
+                      PageBytes, 0u);
+    }
+#endif
+    for (Index = 0; Index < Keys.size(); Index++) {
+        Keys[Index] = Index * 2654435761u;
+        ASSERT_EQ(PhOnlineJitIndex32(Table, Keys[Index], &Expected[Index]),
+                  S_OK);
+        ASSERT_LT(Expected[Index], Descriptor.Info.NumberOfKeys);
+    }
+    CheckBatch(Keys, Expected);
+}
+
+}  // namespace
+
 TEST(PerfectHashOnlineJitTests, AsymmetricFastRangeOptions) {
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
@@ -2558,6 +2863,7 @@ TEST(PerfectHashOnlineJitTests, CudaSolveInvalidOptionsAndFlags) {
   constexpr auto hash = PhOnlineJitHashMulshrolate4RX;
   PH_ONLINE_JIT_TABLE *table = nullptr;
   for (auto invalid : {PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
+                       PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES,
                        PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
                            PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED,
                        1u << 31}) {

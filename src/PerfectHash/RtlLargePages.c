@@ -17,58 +17,62 @@ Abstract:
 
 #include "stdafx.h"
 
+//
+// Windows requires the allocation size to be a multiple of the large
+// page size.  Keep the original request for ordinary-page fallback.
+//
+
+static
+SIZE_T
+RtlLargePageAllocationSize(
+    _In_ SIZE_T Size
+    )
+{
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
+    SIZE_T Minimum = GetLargePageMinimum();
+
+    if (!Minimum || Size > SIZE_MAX - (Minimum - 1)) {
+        return 0;
+    }
+
+    return ALIGN_UP(max(Size, Minimum), Minimum);
+#else
+    UNREFERENCED_PARAMETER(Size);
+    return 0;
+#endif
+}
+
 RTL_TRY_LARGE_PAGE_VIRTUAL_ALLOC RtlTryLargePageVirtualAlloc;
 
 _Use_decl_annotations_
 LPVOID
 RtlTryLargePageVirtualAlloc(
     PRTL     Rtl,
-    LPVOID   lpAddress,
-    SIZE_T   dwSize,
-    DWORD    flAllocationType,
-    DWORD    flProtect,
+    LPVOID   Address,
+    SIZE_T   Size,
+    DWORD    AllocationType,
+    DWORD    Protect,
     PBOOLEAN LargePages
     )
 {
     PVOID BaseAddress;
+    SIZE_T LargeSize;
 
     UNREFERENCED_PARAMETER(Rtl);
 
-    if (!*LargePages) {
-        goto Fallback;
+    LargeSize = *LargePages ? RtlLargePageAllocationSize(Size) : 0;
+    if (LargeSize) {
+        BaseAddress = VirtualAlloc(Address,
+                                   LargeSize,
+                                   AllocationType | MEM_LARGE_PAGES,
+                                   Protect);
+        if (BaseAddress) {
+            return BaseAddress;
+        }
     }
-
-    //
-    // Attempt a large page VirtualAlloc().
-    //
-
-    BaseAddress = VirtualAlloc(lpAddress,
-                               max(dwSize, GetLargePageMinimum()),
-                               flAllocationType | MEM_LARGE_PAGES,
-                               flProtect);
-
-    if (BaseAddress) {
-        return BaseAddress;
-    }
-
-    //
-    // Indicate large pages failed.
-    //
 
     *LargePages = FALSE;
-
-    //
-    // Try again.
-    //
-
-Fallback:
-
-    BaseAddress = VirtualAlloc(lpAddress,
-                               dwSize,
-                               flAllocationType,
-                               flProtect);
-
-    return BaseAddress;
+    return VirtualAlloc(Address, Size, AllocationType, Protect);
 }
 
 RTL_TRY_LARGE_PAGE_VIRTUAL_ALLOC RtlNoLargePageVirtualAlloc;
@@ -104,55 +108,33 @@ _Use_decl_annotations_
 LPVOID
 RtlTryLargePageVirtualAllocEx(
     PRTL     Rtl,
-    HANDLE   hProcess,
-    LPVOID   lpAddress,
-    SIZE_T   dwSize,
-    DWORD    flAllocationType,
-    DWORD    flProtect,
+    HANDLE   Process,
+    LPVOID   Address,
+    SIZE_T   Size,
+    DWORD    AllocationType,
+    DWORD    Protect,
     PBOOLEAN LargePages
     )
 {
     PVOID BaseAddress;
+    SIZE_T LargeSize;
 
     UNREFERENCED_PARAMETER(Rtl);
 
-    if (!*LargePages) {
-        goto Fallback;
+    LargeSize = *LargePages ? RtlLargePageAllocationSize(Size) : 0;
+    if (LargeSize) {
+        BaseAddress = VirtualAllocEx(Process,
+                                     Address,
+                                     LargeSize,
+                                     AllocationType | MEM_LARGE_PAGES,
+                                     Protect);
+        if (BaseAddress) {
+            return BaseAddress;
+        }
     }
-
-    //
-    // Attempt a large page VirtualAllocEx().
-    //
-
-    BaseAddress = VirtualAllocEx(hProcess,
-                                 lpAddress,
-                                 max(dwSize, GetLargePageMinimum()),
-                                 flAllocationType | MEM_LARGE_PAGES,
-                                 flProtect);
-
-    if (BaseAddress) {
-        return BaseAddress;
-    }
-
-    //
-    // Indicate large pages failed.
-    //
 
     *LargePages = FALSE;
-
-    //
-    // Try again.
-    //
-
-Fallback:
-
-    BaseAddress = VirtualAllocEx(hProcess,
-                                 lpAddress,
-                                 dwSize,
-                                 flAllocationType,
-                                 flProtect);
-
-    return BaseAddress;
+    return VirtualAllocEx(Process, Address, Size, AllocationType, Protect);
 }
 
 RTL_TRY_LARGE_PAGE_VIRTUAL_ALLOC_EX RtlNoLargePageVirtualAllocEx;

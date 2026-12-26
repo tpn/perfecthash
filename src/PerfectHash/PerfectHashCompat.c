@@ -19,6 +19,7 @@ Abstract:
 #include <sys/random.h>
 #ifdef PH_LINUX
 #include <linux/magic.h>
+#include <sys/prctl.h>
 #include <sys/vfs.h>
 #include "PerfectHashCompatView.h"
 #endif
@@ -3059,6 +3060,123 @@ HeapFree(
 // Virtual alloc and friends.
 //
 
+#if defined(PH_LINUX) && defined(MADV_HUGEPAGE)
+
+//
+// MADV_HUGEPAGE can succeed even when THP is disabled. Avoid lifting
+// the FastRange bank cap on an explicit probe in that case. Newer
+// kernels let each page size override the global policy. If sysfs is
+// unavailable, leave the decision to madvise().
+//
+
+static
+BOOLEAN
+PhTransparentHugePagesDisabled(
+    VOID
+    )
+{
+    static const CHAR * const Paths[] = {
+        "/sys/kernel/mm/transparent_hugepage/hugepages-2048kB/enabled",
+        "/sys/kernel/mm/transparent_hugepage/enabled"
+    };
+    CHAR Policy[64];
+    SIZE_T Index;
+    ssize_t Length;
+    INT File;
+
+#ifdef PR_GET_THP_DISABLE
+    if (prctl(PR_GET_THP_DISABLE, 0UL, 0UL, 0UL, 0UL) == 1) {
+        return TRUE;
+    }
+#endif
+    for (Index = 0; Index < ARRAYSIZE(Paths); Index++) {
+        File = open(Paths[Index], O_RDONLY | O_CLOEXEC);
+        if (File < 0) {
+            continue;
+        }
+        Length = read(File, Policy, sizeof(Policy) - 1);
+        close(File);
+        if (Length > 0) {
+            Policy[Length] = '\0';
+            if (!strstr(Policy, "[inherit]")) {
+                return strstr(Policy, "[never]") != NULL;
+            }
+        }
+    }
+    return FALSE;
+}
+
+//
+// The caller has rounded Size up to a whole number of large pages.
+// Leave room to align the mapping without replacing any existing pages.
+// Advise before first touch.  Success permits transparent huge pages but
+// the kernel can still back the mapping with ordinary pages.
+//
+
+static
+PVOID
+PhMapTransparentHugePages(
+    _In_opt_ PVOID Address,
+    _In_ SIZE_T Size,
+    _In_ SIZE_T LargePageSize,
+    _In_ INT Prot
+    )
+{
+    INT SavedError;
+    PBYTE Base;
+    SIZE_T Length;
+    SIZE_T Prefix;
+    SIZE_T PageSize = (SIZE_T)getpagesize();
+
+    if (PageSize > LargePageSize ||
+        Size > SIZE_MAX - (LargePageSize - PageSize)) {
+        SetLastError(ENOMEM);
+        return NULL;
+    }
+
+    Length = Size + (LargePageSize - PageSize);
+    Base = mmap(Address, Length, Prot, MAP_ANONYMOUS | MAP_PRIVATE, -1, 0);
+    if (Base == MAP_FAILED) {
+        SetLastError(errno);
+        return NULL;
+    }
+
+    //
+    // Base is page aligned.  Keep Base and Length current after each
+    // trim so rollback never unmaps memory another thread could reuse.
+    //
+
+    Prefix = ALIGN_UP(Base, LargePageSize) - (ULONG_PTR)Base;
+    if (Prefix) {
+        if (munmap(Base, Prefix) != 0) {
+            goto Error;
+        }
+        Base += Prefix;
+        Length -= Prefix;
+    }
+
+    if (Length > Size) {
+        if (munmap(Base + Size, Length - Size) != 0) {
+            goto Error;
+        }
+        Length = Size;
+    }
+
+    if (madvise(Base, Size, MADV_HUGEPAGE) != 0) {
+        goto Error;
+    }
+
+    return PhTrackMapping(Base, Size, FALSE);
+
+Error:
+    SavedError = errno;
+    munmap(Base, Length);
+    SetLastError(SavedError);
+    return NULL;
+}
+
+#endif
+
 WINBASEAPI
 _Ret_maybenull_
 _Post_writable_byte_size_(Size)
@@ -3074,7 +3192,7 @@ VirtualAlloc(
     INT Prot;
     INT Flags;
     PVOID BaseAddress;
-    SIZE_T LargePageSize;
+    SIZE_T LargePageSize = 0;
 
     ASSERT(BooleanFlagOn(AllocationType, MEM_COMMIT));
 
@@ -3088,6 +3206,10 @@ VirtualAlloc(
         //
 
         if (MAP_HUGETLB != 0) {
+            if (Size == 0) {
+                SetLastError(EINVAL);
+                return NULL;
+            }
             LargePageSize = GetLargePageMinimum();
             if (Size > SIZE_MAX - (LargePageSize - 1)) {
                 SetLastError(ENOMEM);
@@ -3108,6 +3230,20 @@ VirtualAlloc(
 
     BaseAddress = mmap(Address, Size, Prot, Flags, -1, 0);
     if (BaseAddress == MAP_FAILED) {
+#if defined(PH_LINUX) && defined(MADV_HUGEPAGE)
+        if (LargePageSize >= (2u << 20)) {
+            INT SavedError = errno;
+
+            if (PhTransparentHugePagesDisabled()) {
+                SetLastError(SavedError);
+                return NULL;
+            }
+            return PhMapTransparentHugePages(Address,
+                                             Size,
+                                             LargePageSize,
+                                             Prot);
+        }
+#endif
         SetLastError(errno);
         SYS_ERROR(mmap);
         return NULL;

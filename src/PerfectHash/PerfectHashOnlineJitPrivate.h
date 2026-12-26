@@ -81,6 +81,18 @@ struct PH_ONLINE_JIT_TABLE {
     uint64_t Count128;
 };
 
+#ifdef _PERFECT_HASH_INTERNAL_BUILD
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+PVOID
+PhAllocateChm01TableData(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_ SIZE_T Size,
+    _Out_ PBOOLEAN LargePages
+    );
+#endif
+
 #if defined(__ELF__)
 __attribute__((visibility("hidden")))
 #endif

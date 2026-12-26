@@ -15,6 +15,8 @@ Abstract:
 #include "stdafx.h"
 #include "Chm01.h"
 #include "Chm01Private.h"
+#include <PerfectHash/PerfectHashOnlineJit.h>
+#include "PerfectHashOnlineJitPrivate.h"
 
 #ifdef PH_COMPAT
 #error This file is Windows only.
@@ -1017,30 +1019,18 @@ Return Value:
             PVOID BaseAddress;
             LONGLONG SizeInBytes;
             BOOLEAN LargePagesForTableData;
-            PRTL_TRY_LARGE_PAGE_VIRTUAL_ALLOC TryLargePageVirtualAlloc;
 
             //
-            // Allocate and copy the table data to an in-memory copy so that the
-            // table can be used after Create() completes successfully.  See the
-            // comment in the SaveTableInfoStreamChm01() routine for more
-            // information about why this is necessary.
+            // Retain the winning graph's table for lookup after Create.
             //
-
-            LargePagesForTableData = (
-                Table->TableCreateFlags.TryLargePagesForTableData == TRUE
-            );
 
             SizeInBytes = (
                 TableInfoOnDisk->NumberOfTableElements.QuadPart *
                 TableInfoOnDisk->AssignedElementSizeInBytes
             );
 
-            TryLargePageVirtualAlloc = Rtl->Vtbl->TryLargePageVirtualAlloc;
-            BaseAddress = TryLargePageVirtualAlloc(Rtl,
-                                                   NULL,
+            BaseAddress = PhAllocateChm01TableData(Table,
                                                    SizeInBytes,
-                                                   MEM_RESERVE | MEM_COMMIT,
-                                                   PAGE_READWRITE,
                                                    &LargePagesForTableData);
 
             Table->TableDataBaseAddress = BaseAddress;

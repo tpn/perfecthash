@@ -122,6 +122,24 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW         (1u << 10)
 #define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW (1u << 11)
 
+//
+// On Linux and Windows, CHM01 and CompactPilot try large pages for
+// the final lookup buffer once it reaches the system large page size.
+// This leaves CHM bank sizing unchanged. LARGE_PAGES also requests
+// large pages for smaller buffers and lets FastRange size its banks
+// for large pages. Allocation is best effort, including transparent
+// huge pages on Linux. There a successful probe can lift the bank
+// cap and TableDataUsesLargePages can report accepted THP advice.
+// Check the mapping in /proc/self/smaps for actual residency.
+//
+// DISABLE_LARGE_PAGES requests ordinary pages. It is incompatible
+// with LARGE_PAGES and with CUDA_SOLVE, which has its own policy for
+// the retained Chm02 table.
+//
+
+#define PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES         (1u << 12)
+#define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES (1u << 13)
+
 typedef enum _PH_ONLINE_JIT_FAST_RANGE_PRESET {
     PhOnlineJitFastRangePresetNone = 0,
     PhOnlineJitFastRangePresetAuto,
@@ -372,8 +390,10 @@ PhFoldKey128(
 // unsuccessful searches can return 0xE0040081.
 // CHM assigns ascending (High, Low) ordinals by default and with SORT_KEYS.
 // Only CHM accepts PRESERVE_KEY_ORDER to request input ordinals.
-// CompactPilot assigns its own slots. Both support uncompiled lookup
-// or RawDog JIT. Explicit LLVM JIT is unsupported for 128-bit tables.
+// CompactPilot assigns its own slots. For 128-bit CompactPilot keys
+// only the automatic page policy is supported. Explicit page flags
+// return E_INVALIDARG. Both layouts support uncompiled lookup or
+// RawDog JIT. Explicit LLVM JIT is unsupported for 128-bit tables.
 // KEYS_ARE_SORTED validates (High, Low) order and preserves the original
 // ordinals for CHM even when a projection reorders the keys. The table
 // owns the keys in slot order. CompileTable, GetTableInfo and CUDA
@@ -714,7 +734,8 @@ PhOnlineJitGetCudaTableDescriptor(
 //
 // Import the packed CompactPilot bytes from GetCudaTableData for CPU
 // lookup or compilation. Copies the data and checks geometry and remap
-// bounds. The caller remains responsible for the key-to-slot mapping.
+// bounds. Uses the default page policy. The caller remains responsible
+// for the key-to-slot mapping.
 // Release the result with PhOnlineJitReleaseTable.
 //
 
