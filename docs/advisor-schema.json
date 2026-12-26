@@ -77,7 +77,7 @@
         {
           "id": "chm-fastrange",
           "label": "CHM FastRange",
-          "tag": "~2.10N smooth"
+          "tag": "~2.10N or asymmetric"
         },
         {
           "id": "compact-pilot",
@@ -490,13 +490,13 @@
           "value": "batch-throughput",
           "label": "Maximum Batch / Streaming Throughput",
           "tag": "SIMD 16x + Prefetch / GPU MLP",
-          "summary": "Saturate vector units and hide DRAM latency across batches of 16 to millions of probes."
+          "summary": "Hide DRAM latency across batches of probes. For large FastRange tables, try --FastRangeAsymmetryPreset=Auto to keep one bank hot."
         },
         {
           "value": "cache-locality",
           "label": "Cache-Optimized Hot / Skewed Layout",
           "tag": "--FindBestGraph objectives",
-          "summary": "Spend extra offline search budget to pack hot or windowed endpoints into fewer CPU cache lines or GPU sectors."
+          "summary": "Use --FindBestGraph to improve cache-line or GPU sector locality. For long-lived Chm01 tables, --TuneBestGraph times finalists on the target CPU."
         },
         {
           "value": "fast-build",
@@ -550,7 +550,7 @@
           "value": "single-random",
           "label": "Uniform Random Point Lookups",
           "tag": "1 key at a time",
-          "summary": "Independent scalar probes distributed across the key space."
+          "summary": "For random probes on bipartite CPU tables, HighestEndpointReadConcentration rewards repeated reads of the same cache lines."
         },
         {
           "value": "skewed-hotset",
@@ -562,7 +562,7 @@
           "value": "sequential-window",
           "label": "Sequential / Clustered Key Windows",
           "tag": "Sliding 256-key windows",
-          "summary": "Adjacent keys in build order are queried together; benefits from LowestWindowedEndpointCacheLines."
+          "summary": "Use LowestWindowedEndpointCacheLines for clustered probes or LowestWindowedEndpointPages to reduce the pages touched per window."
         },
         {
           "value": "vector-batch",
