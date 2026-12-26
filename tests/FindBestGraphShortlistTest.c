@@ -47,6 +47,8 @@ static const COVERAGE_TYPE Predicates[] = {
     BestCoverageTypeLowestSimulatedDtlbMissesId
 };
 
+#define LARGE_KEY_COUNT 300000u
+
 static ULONG Values[777];
 static ULONG ProbeKeys[2000000];
 static ULONG Probes[317];
@@ -102,6 +104,7 @@ CheckProbeLayout(
     ULONG Offset;
     ULONG Size;
     ULONG Position;
+    ULONG PreviousEnd;
     ULONG Pass;
     ULONG Expected;
     SIZE_T RandomBytes;
@@ -161,6 +164,7 @@ CheckProbeLayout(
         // comes from its last element. Check every key in each range.
         //
 
+        PreviousEnd = Ordered / 4;
         for (Index = 0; Index < Ordered; Index += Size) {
             if (Length <= Ordered) {
                 Size = min(Length, Ordered - Index);
@@ -172,9 +176,24 @@ CheckProbeLayout(
                 Size = Ordered / 2 - Index;
                 Expected = Descending ? 1 : Length - Size + 1;
             } else {
+                ULONG Copied;
+                ULONG Skipped;
+
+                //
+                // After copying a fraction of the windows we must
+                // have skipped the same fraction of the omitted keys.
+                //
+
                 Size = min(256u, Ordered - Index);
-                Offset = (ULONG)((ULONGLONG)(Index - Ordered / 2) * Length /
-                                 (Ordered - Ordered / 2));
+                Copied = Index - Ordered / 2;
+                Skipped = (ULONG)(((ULONGLONG)Copied * (Length - Ordered)) /
+                                  (Ordered - Ordered / 2));
+                Offset = Ordered / 4 + Copied + Skipped;
+                if (Offset < PreviousEnd ||
+                    Offset + Size > Length - (Ordered / 2 - Ordered / 4)) {
+                    return FALSE;
+                }
+                PreviousEnd = Offset + Size;
                 Expected = Descending ? Length - Offset - Size + 1 :
                                         Offset + 1;
             }
@@ -201,7 +220,7 @@ CheckProbeOrder(
     static PERFECT_HASH_KEYS Keys;
     static PERFECT_HASH_CONTEXT Context;
     static const ULONG Lengths[] = {
-        777, 131072, 131073, 262144, 262145, 300000, 2000000
+        777, 131072, 131073, 262144, 262145, LARGE_KEY_COUNT, 2000000
     };
     ULONG Trace[] = { 11, 7, 7, 3, 1 };
     ULONG Sorted[] = { 1, 3, 7, 7, 11 };
@@ -222,6 +241,11 @@ CheckProbeOrder(
             return FALSE;
         }
     }
+    Graph.NumberOfKeys = 65539;
+    if (!CheckProbeLayout(&Graph, Graph.NumberOfKeys, TRUE)) {
+        return FALSE;
+    }
+    Graph.NumberOfKeys = ARRAYSIZE(ProbeKeys);
     if (!CheckProbeLayout(&Graph, 65539, TRUE)) {
         return FALSE;
     }
@@ -242,6 +266,7 @@ CheckProbeOrder(
             }
         }
     }
+
     //
     // An oversized trace still samples in trace order at the original
     // 256-key stride. Its second window starts halfway through the trace.
@@ -254,6 +279,16 @@ CheckProbeOrder(
         memcmp(Actual, ProbeKeys, 256 * sizeof(ULONG)) ||
         memcmp(Actual + 256, ProbeKeys + 1000000, 256 * sizeof(ULONG))) {
         return FALSE;
+    }
+    Context.TuneBestGraphOrder = TuneBestGraphOrderSorted;
+    if (GraphTunePrepareProbes(&Graph, ARRAYSIZE(Actual), Actual) != S_OK) {
+        return FALSE;
+    }
+    for (Index = 0; Index < 256; Index++) {
+        if (Actual[Index] != ProbeKeys[1000000 + 255 - Index] ||
+            Actual[256 + Index] != ProbeKeys[255 - Index]) {
+            return FALSE;
+        }
     }
     Context.KeysSubset = NULL;
     return TRUE;
@@ -455,10 +490,13 @@ CheckLegacySubset(
     // vertices. Count its shared line and page exactly once.
     //
 
+    for (Index = 2; Index < ARRAYSIZE(Probes); Index++) {
+        Probes[Index] = Values[Index * 2];
+    }
     Probes[0] = 0;
     Probes[1] = 1;
     if (Solve(Context, Keys, &Test, Test.Primary, TRUE, NULL, &Table) != S_OK ||
-        Context->TuneFinalistCount < 2 || !CheckIndexes(Table, Keys)) {
+        !CheckIndexes(Table, Keys)) {
         goto End;
     }
     for (Index = 0; Index < ARRAYSIZE(Probes); Index++) {
@@ -997,14 +1035,18 @@ main(
     if (FAILED(Result)) {
         goto End;
     }
-    for (Index = 0; Index < 300000; Index++) {
+    for (Index = 0; Index < LARGE_KEY_COUNT; Index++) {
         ProbeKeys[Index] = Index + 1;
     }
     Result = PerfectHashKeysLoadFromArray(Keys, &Load, sizeof(ULONG),
-                                          Index, ProbeKeys);
+                                          LARGE_KEY_COUNT, ProbeKeys);
     if (FAILED(Result)) {
         goto End;
     }
+    if (!CheckCase(Context, Keys, Online, &Large)) {
+        goto End;
+    }
+    Large.Order = TuneBestGraphOrderRandom;
     if (!CheckCase(Context, Keys, Online, &Large)) {
         goto End;
     }

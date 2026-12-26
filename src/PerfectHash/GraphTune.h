@@ -113,36 +113,16 @@ GraphTuneSortProbes(
 }
 
 static
-HRESULT
-GraphTunePrepareProbes(
-    _In_ PGRAPH Primary,
-    _In_ ULONG Count,
-    _Out_writes_(Count) PULONG Probes
+ULONG
+GraphTuneOrderedCount(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ ULONG Count
     )
 {
-    ULONG Index;
-    ULONG Length;
     ULONG Ordered;
-    ULONG Random;
-    ULONG Sample;
-    ULONG Contiguous;
-    ULONG Scattered;
-    ULONG Offset;
-    PULONG Keys;
-    HRESULT Result;
-    RNG Rng = { 0 };
-    PPERFECT_HASH_CONTEXT Context;
     PERFECT_HASH_TUNE_BEST_GRAPH_ORDER Order;
 
-    Context = Primary->Context;
     Order = Context->TuneBestGraphOrder;
-    if (Context->KeysSubset) {
-        Keys = Context->KeysSubset->Values;
-        Length = Context->KeysSubset->NumberOfValues;
-    } else {
-        Keys = (PULONG)Primary->Keys->KeyArrayBaseAddress;
-        Length = Primary->NumberOfKeys;
-    }
 
     //
     // Auto replays a supplied trace in order, including repeated keys.
@@ -177,23 +157,62 @@ GraphTunePrepareProbes(
         Ordered = 0;
     }
 
+    return Ordered;
+}
+
+static
+HRESULT
+GraphTunePrepareProbes(
+    _In_ PGRAPH Primary,
+    _In_ ULONG Count,
+    _Out_writes_(Count) PULONG Probes
+    )
+{
+    ULONG Index;
+    ULONG Length;
+    ULONG Ordered;
+    ULONG Random;
+    ULONG Sample;
+    ULONG Contiguous;
+    ULONG First;
+    ULONG Scattered;
+    ULONG Offset;
+    PULONG Keys;
+    HRESULT Result;
+    RNG Rng = { 0 };
+    PPERFECT_HASH_CONTEXT Context;
+    PERFECT_HASH_TUNE_BEST_GRAPH_ORDER Order;
+
+    Context = Primary->Context;
+    Order = Context->TuneBestGraphOrder;
+    if (Context->KeysSubset) {
+        Keys = Context->KeysSubset->Values;
+        Length = Context->KeysSubset->NumberOfValues;
+    } else {
+        Keys = (PULONG)Primary->Keys->KeyArrayBaseAddress;
+        Length = Primary->NumberOfKeys;
+    }
+
+    Ordered = GraphTuneOrderedCount(Context, Count);
+
     //
     // Keep half of a partial ordered sweep in two long runs. At the
     // probe limit each run spans 64K keys (32K for mixed Auto), long
-    // enough to expose reuse across many pages. Spread the rest across
-    // the input in 256-key windows to sample distant regions as well.
+    // enough to expose reuse across many pages. Then sample the gap
+    // between the runs in distributed 256-key windows. Excluding both
+    // ends avoids repeating keys even just above the probe limit.
     //
-    // Sort each run or window independently for unsorted input. Sorting
-    // the entire sample would interleave the two parts of the sweep.
+    // Sorted order applies within each run or window. Time the long
+    // runs together before restarting in the gap, even for sorted input.
+    // A global sort would interleave the two parts of this workload.
     //
 
     Sample = min(Length, Ordered);
     Contiguous = (!Context->KeysSubset && Length > Ordered) ? Ordered / 2 : 0;
+    First = Contiguous / 2;
     if (Contiguous) {
-        ULONG First;
         ULONG Last;
 
-        First = Contiguous / 2;
         Last = Contiguous - First;
         memcpy(Probes, Keys, First * sizeof(ULONG));
         memcpy(Probes + First, Keys + (Length - Last), Last * sizeof(ULONG));
@@ -207,7 +226,8 @@ GraphTunePrepareProbes(
         PULONG Window;
 
         Block = min(256u, Scattered - Index);
-        Offset = (ULONG)(((ULONGLONG)Index * Length) / Scattered);
+        Offset = First + (ULONG)(((ULONGLONG)Index * (Length - Contiguous)) /
+                                 Scattered);
         Window = Probes + Contiguous + Index;
         memcpy(Window, Keys + Offset, Block * sizeof(ULONG));
         if (Contiguous) {
@@ -311,7 +331,7 @@ GraphTuneProbe(
 static
 HRESULT
 GraphTuneFinalists(
-    _In_ PGRAPH Primary,
+    _Inout_ PGRAPH Primary,
     _In_ ULONG Count,
     _In_reads_(Count) PGRAPH_TUNE_FINALIST Finalists,
     _Out_ PULONG WinnerIndex,
@@ -327,6 +347,7 @@ GraphTuneFinalists(
     SIZE_T Bytes;
     HRESULT Result;
     BOOLEAN LargePages;
+    PVOID Allocation = NULL;
     PALLOCATOR Allocator;
     PRTL Rtl;
     PULONG Probes;
@@ -370,19 +391,45 @@ GraphTuneFinalists(
     Bytes = (SIZE_T)Info.NumberOfTableElements.QuadPart *
             Info.AssignedElementSizeInBytes;
     LargePages = Table->TableCreateFlags.TryLargePagesForTableData != FALSE;
-    Lookup.TableDataBaseAddress = Rtl->Vtbl->TryLargePageVirtualAlloc(
-        Rtl,
-        NULL,
-        LargePages ? ROUND_TO_LARGE_PAGES(Bytes + sizeof(ULONG)) :
-                     Bytes + sizeof(ULONG),
-        MEM_RESERVE | MEM_COMMIT,
-        PAGE_READWRITE,
-        &LargePages
-    );
-    if (!Lookup.TableDataBaseAddress) {
-        return E_OUTOFMEMORY;
-    }
     ProbeCount = max(65536u, min(Primary->NumberOfKeys, 262144u));
+
+    //
+    // A large partial sweep can spend more time on lookups. Avoid
+    // faulting in another table-sized buffer. Once peeling is complete,
+    // verification reads Assigned and its bitmap. The degree array is idle.
+    // Borrow page-aligned space there and mark it for clearing on reset.
+    //
+
+    if (!LargePages && Primary->Impl == 3 && Primary->Vertices3 &&
+        Primary->NumberOfKeys > ProbeCount && !Lookup.Context->KeysSubset &&
+        GraphTuneOrderedCount(Lookup.Context, ProbeCount)) {
+        SYSTEM_INFO SystemInfo;
+        SIZE_T PageSize;
+
+        GetSystemInfo(&SystemInfo);
+        PageSize = SystemInfo.dwPageSize;
+        if (PageSize && Primary->Info->Vertices3SizeInBytes >=
+                        (ULONGLONG)Bytes + PageSize + sizeof(ULONG)) {
+            Lookup.TableDataBaseAddress =
+                (PVOID)ALIGN_UP(Primary->Vertices3, PageSize);
+            Primary->Flags.Vertices3Dirty = TRUE;
+        }
+    }
+    if (!Lookup.TableDataBaseAddress) {
+        Allocation = Rtl->Vtbl->TryLargePageVirtualAlloc(
+            Rtl,
+            NULL,
+            LargePages ? ROUND_TO_LARGE_PAGES(Bytes + sizeof(ULONG)) :
+                         Bytes + sizeof(ULONG),
+            MEM_RESERVE | MEM_COMMIT,
+            PAGE_READWRITE,
+            &LargePages
+        );
+        if (!Allocation) {
+            return E_OUTOFMEMORY;
+        }
+        Lookup.TableDataBaseAddress = Allocation;
+    }
     Probes = Allocator->Vtbl->Calloc(Allocator, ProbeCount, sizeof(ULONG));
     if (!Probes) {
         Result = E_OUTOFMEMORY;
@@ -492,7 +539,9 @@ Cleanup:
     if (Probes) {
         Allocator->Vtbl->FreePointer(Allocator, PPV(&Probes));
     }
-    VirtualFree(Lookup.TableDataBaseAddress, 0, MEM_RELEASE);
+    if (Allocation) {
+        VirtualFree(Allocation, 0, MEM_RELEASE);
+    }
     return Result;
 }
 
