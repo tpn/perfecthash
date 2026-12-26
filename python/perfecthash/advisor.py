@@ -40,6 +40,7 @@ FitVerdict = Literal["recommended", "caution", "prefer-alternative"]
 _MAXIMUM_CHM_KEYS = 2_000_000_000
 # And doubles the next power of two into a uint32 vertex count.
 _MAXIMUM_AND_KEYS = 1 << 30
+_CLUSTERED_OR_DOWNSIZED = {"u32-clustered", "u64-sparse", "u128-wide"}
 
 
 class PipelineNode(BaseModel):
@@ -236,7 +237,7 @@ def _classify_cache_tier(total_bytes: int, *, is_cuda: bool) -> str:
 
 
 def _key_verify_width(key_domain: str) -> int:
-    if key_domain in {"u32-nonzero", "u32-with-zero"}:
+    if key_domain in {"u32-nonzero", "u32-with-zero", "u32-clustered"}:
         return 4
     if key_domain in {"u64-sparse", "u64-dense"}:
         return 8
@@ -445,6 +446,8 @@ def advise_configuration(
         platform == "cuda" or lifecycle == "gpu-device" or host_language == "cuda-cpp"
     )
     is_string = key_domain in {"byte-strings", "string-prefixes"}
+    structured_keys = key_domain in _CLUSTERED_OR_DOWNSIZED
+    needs_zero_safe = key_domain != "u32-nonzero"
     and_overflow = effective_count > _MAXIMUM_AND_KEYS
     dictionary_export = lifecycle == "persistent-mmap" and key_domain == "u64-dense"
     offline_dense = lifecycle == "offline-codegen" and key_domain == "u64-dense"
@@ -532,12 +535,12 @@ def advise_configuration(
             )
     elif lifecycle == "hardware-rtl":
         algorithm = "Chm01"
-        bipartite = key_domain != "u32-nonzero"
+        bipartite = needs_zero_safe
         fast_range = False
         layout_id = "chm-bipartite" if bipartite else "chm-and"
         solver_id = "cpu-graphimpl3"
-        hash_function = "MultiplyShiftR"
-        hash_node_id = "MultiplyShiftR"
+        hash_function = "XorShiftMultiplyRX" if structured_keys else "MultiplyShiftR"
+        hash_node_id = hash_function
         runtime_id = "rtl-verilog"
         verification_id = "checked-keys" if checked else "unchecked-index"
         cmake_profile = "full"
@@ -545,7 +548,11 @@ def advise_configuration(
         docs.extend(["offline-codegen.html", "playbooks.html"])
         examples.append("examples/hft-ticker-routing")
         rationale.append(
-            "Power-of-two And masking with MultiplyShiftR maps to 1 "
+            "With fixed seeds, XorShiftMultiplyRX uses a wired right shift "
+            "and XOR before one DSP multiplier per endpoint. The physical "
+            "DSP block count depends on the target."
+            if hash_function == "XorShiftMultiplyRX"
+            else "Power-of-two And masking with MultiplyShiftR maps to 1 "
             "multiplier + wire bit-slices and dual-port BRAM reads in "
             "SystemVerilog for deterministic fixed-cycle latency."
         )
@@ -698,12 +705,6 @@ def advise_configuration(
             algorithm = "Chm02" if use_gpu_solver else "Chm01"
             solver_id = "gpu-chm02" if use_gpu_solver else "cpu-graphimpl3"
 
-            needs_zero_safe = key_domain in {
-                "u32-with-zero",
-                "u64-dense",
-                "u64-sparse",
-                "u128-wide",
-            }
             wants_fastrange = (
                 and_overflow
                 or priority == "memory-footprint"
@@ -742,29 +743,24 @@ def advise_configuration(
                     "MultiplyShiftRX. The standalone _Unity.c file provides "
                     "Index for known keys and Lookup for exact membership."
                 )
-            elif fast_range:
-                if (
-                    key_domain in {"u64-sparse", "u128-wide"}
-                    or effective_count >= 250_000
-                ):
-                    hash_function = "Mulshrolate2RX"
-                    rationale.append(
-                        "Mulshrolate2RX adds a pre-multiply rotation that "
-                        "boosts FastRange first-size solve probability on "
-                        "structured or downsized keys."
-                    )
-                else:
-                    hash_function = "MultiplyShiftR"
-                    rationale.append(
-                        "MultiplyShiftR pairs directly with 64-bit FastRange "
-                        "high-multiply reduction on x64, ARM64 NEON, and "
-                        "CUDA."
-                    )
-            elif key_domain in {"u64-sparse", "u128-wide"}:
-                hash_function = "Mulshrolate2RX"
+            elif structured_keys or (fast_range and effective_count >= 16_384):
+                hash_function = "XorShiftMultiplyRX"
                 rationale.append(
-                    "Mulshrolate2RX mixes extracted bit runs cleanly before "
-                    "final shift/mask."
+                    "XorShiftMultiplyRX folds high bits into low bits with "
+                    "x ^ (x >> r) before multiplication. "
+                    + (
+                        "This can disrupt equal-sum 4-cycles on clustered "
+                        "offsets or downsized keys at a fixed table size."
+                        if structured_keys
+                        else "For larger FastRange tables this extra mixing "
+                        "reduces sensitivity to regular spacing in the keys."
+                    )
+                )
+            elif fast_range:
+                hash_function = "MultiplyShiftR"
+                rationale.append(
+                    "MultiplyShiftR rotates the 32-bit product before "
+                    "FastRange reduces it to a bank index."
                 )
             elif effective_count <= 16384 and priority == "scalar-latency":
                 hash_function = "MultiplyShiftRX"
@@ -818,10 +814,9 @@ def advise_configuration(
                         severity="info",
                         code="portable-no-jit",
                         message=(
-                            "When executable JIT memory is unavailable, "
-                            "PhOnlineJitCompileTable with Backend=Auto falls "
-                            "back cleanly to portable scalar/pipelined C "
-                            "lookup, or use offline source codegen."
+                            "When executable JIT memory is unavailable, skip "
+                            "compilation and query the table directly with "
+                            "the portable C lookup routines."
                         ),
                     )
                 )
@@ -830,10 +825,11 @@ def advise_configuration(
             else:
                 runtime_id = "rawdog-jit"
                 cmake_profile = "online-rawdog-jit"
-                is_simple_32 = key_domain in {"u32-nonzero", "u32-with-zero"}
                 primary_header = (
                     "PerfectHash/PerfectHashOnlineRawdog.h"
-                    if (is_simple_32 and not checked and not use_gpu_solver)
+                    if ingestion_id == "native-u32"
+                    and not checked
+                    and not use_gpu_solver
                     else "PerfectHash/PerfectHashOnlineJit.h"
                 )
                 docs.append("online-jit.html")
@@ -1213,20 +1209,27 @@ def _build_snippets(
     del layout_id
     c_algo = "Chm02" if algorithm == "Chm02" else "Chm01"
     is_64 = key_domain in {"u64-sparse", "u64-dense"}
+    wide_pilot = key_domain == "u128-wide" and compact_pilot
     keys_file = "keys/input64.keys" if is_64 else "keys/input.keys"
+    if key_domain == "u128-wide":
+        keys_file = "keys/projected32.keys"
     paths = f'"$PWD/{keys_file}" "$PWD/out"'
     native_c = offline_dense and algorithm == "Chm01"
-    ph_flags = [f"--hash-function {hash_function}"]
+    # Keep the offline CHM alternative separate from the online pilot mixer.
+    structured_fallback = compact_pilot and key_domain in _CLUSTERED_OR_DOWNSIZED
+    chm_hash = "XorShiftMultiplyRX" if structured_fallback else hash_function
+    chm_limit = _MAXIMUM_CHM_KEYS if structured_fallback else _MAXIMUM_AND_KEYS
+    ph_flags = [f"--hash-function {chm_hash}"]
     if c_algo == "Chm02":
         c_flags = ["--CuConcurrency=1", "--CuDevices=0"]
         ph_flags.extend(["--algorithm Chm02", "--maximum-concurrency 1"])
     else:
         c_flags = ["--GraphImpl=3"]
         ph_flags.append("--graph-impl 3")
-    if fast_range:
+    if fast_range or structured_fallback:
         c_flags.append("--UseFastRange")
         ph_flags.append("--fast-range")
-    elif bipartite:
+    elif bipartite or (compact_pilot and key_domain != "u32-nonzero"):
         c_flags.append("--UseBipartiteGraph")
         ph_flags.append("--bipartite")
     if is_64:
@@ -1311,7 +1314,7 @@ def _build_snippets(
     concurrency_arg = "1" if c_algo == "Chm02" else "0"
     c_cli = (
         f"PerfectHashCreate {paths} \\\n"
-        f"  {c_algo} {hash_function} {mask_function} {concurrency_arg} \\\n"
+        f"  {c_algo} {chm_hash} {mask_function} {concurrency_arg} \\\n"
         f"  {' '.join(c_flags)}"
     )
     if dictionary_export:
@@ -1321,7 +1324,7 @@ def _build_snippets(
             "# Choose an unused output path.\n"
             f"dictionary build {keys_file} index.ph"
         )
-    elif compact_pilot and (offline_dense or key_count > _MAXIMUM_AND_KEYS):
+    elif compact_pilot and (offline_dense or key_count > chm_limit):
         c_cli = (
             "# Online CompactPilot does not emit offline C. "
             "Use the C/C++ runtime API."
@@ -1333,6 +1336,11 @@ def _build_snippets(
             "# examples/string-prefix-perfecthash/README.md."
         )
     elif algorithm == "CompactPilot":
+        if wide_pilot:
+            c_cli = (
+                "# This requires a separate successful 32-bit projection "
+                "with PhDownsizeKeys128.\n" + c_cli
+            )
         c_cli = (
             f"# Note: {algorithm} uses the Online SDK / C++17 or Python "
             "runtime API.\n"
@@ -1348,11 +1356,12 @@ def _build_snippets(
                 py_flags.append("--fast-range")
             elif bipartite:
                 py_flags.append("--bipartite")
-        if is_64:
+        if is_64 or wide_pilot:
             py_flags.append("--key-size-bytes 8")
         if probe_pattern == "vector-batch" or key_count >= 250_000:
             py_flags.append("--prefetch")
-        online_cli = f"ph build-online {keys_file} {' '.join(py_flags)}"
+        online_keys = "keys/projected64.keys" if wide_pilot else keys_file
+        online_cli = f"ph build-online {online_keys} {' '.join(py_flags)}"
         if best_coverage_type:
             python_cli = f"{online_cli}\n# Ranked offline alternative\n# {python_cli}"
         else:
@@ -1417,8 +1426,8 @@ def _build_snippets(
         )
     elif key_domain == "u128-wide":
         python_cli = (
-            "# Note: 128-bit keys use PhDownsizeKeys128 in C/C++17/CUDA first;\n"
-            "# once projected to 32-bit/64-bit .keys, verify with:\n"
+            f"# Use PhDownsizeKeys128 to project to {64 if wide_pilot else 32} "
+            "bits first. Check the result before writing the .keys file.\n"
             f"{python_cli}"
         )
     elif algorithm == "Chm02" and lifecycle == "online-jit":
@@ -1479,19 +1488,28 @@ def _build_snippets(
         )
     elif key_domain == "u128-wide":
         proj_bits = "64" if compact_pilot else "32"
+        compile_call = (
+            ""
+            if platform == "portable"
+            else "PhOnlineJitCompileTable("
+            "Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
+        )
         c_cpp = (
             "#include <PerfectHash/PerfectHashOnlineJit.h>\n\n"
             "PH_ONLINE_JIT_CONTEXT *Ctx = NULL;\n"
             "PH_ONLINE_JIT_TABLE *Table = NULL;\n"
             "PH_DOWNSIZE_PLAN128 Plan = {0};\n"
             f"PhOnlineJitOpen(&Ctx);\n{solve_options}"
-            f"PhDownsizeKeys128(Ctx, Keys128, Count, {proj_bits}, "
+            f"int32_t Status = PhDownsizeKeys128(Ctx, Keys128, Count, {proj_bits}, "
             "&Plan, ProjectedKeys);\n"
+            "if (Status != 0) {\n"
+            "    PhOnlineJitClose(Ctx);\n"
+            "    return Status;\n"
+            "}\n"
             f"PhOnlineJitCreateTable{proj_bits}Ex(\n"
             f"    Ctx, PhOnlineJitHash{hash_function}, ProjectedKeys, Count,\n"
             f"    {flag_expr}, &Table);\n"
-            "PhOnlineJitCompileTable("
-            "Ctx, Table, PhOnlineJitBackendAuto, 16, PhOnlineJitMaxIsaAuto);\n"
+            f"{compile_call}"
             "// Probe slot, then verify OrderedKeys128[Slot] == ProbeKey128 "
             "for exact membership."
         )
@@ -1507,6 +1525,13 @@ def _build_snippets(
 
         isa_cap = (
             "PhOnlineJitMaxIsaNeon" if platform == "arm64" else "PhOnlineJitMaxIsaAuto"
+        )
+        compile_call = (
+            ""
+            if platform == "portable"
+            else "PhOnlineJitCompileTableEx(\n"
+            f"    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, {isa_cap},\n"
+            f"    {compile_flags}, NULL, NULL);\n"
         )
         if checked:
             lookup_tail = (
@@ -1535,10 +1560,7 @@ def _build_snippets(
             f"PhOnlineJitCreateTable{width}Ex(\n"
             f"    Ctx, PhOnlineJitHash{hash_function}, Keys, Count,\n"
             f"    {flag_expr}, &Table);\n"
-            "PhOnlineJitCompileTableEx(\n"
-            f"    Ctx, Table, PhOnlineJitBackendRawDogJit, 16, {isa_cap},\n"
-            f"    {compile_flags}, NULL, NULL);\n"
-            f"{lookup_tail}"
+            f"{compile_call}{lookup_tail}"
         )
 
     py_algo_expr = '"pilot_mphf"' if compact_pilot else '"chm01"'
@@ -1587,7 +1609,25 @@ def _build_snippets(
             f"{python_api}"
         )
 
-    if compact_pilot:
+    if wide_pilot:
+        cuda_cpp = (
+            "#include <PerfectHash/PerfectHashCudaDeviceView.cuh>\n\n"
+            "// Use the verified host Plan for these PH_KEY128 keys (64-bit output).\n"
+            "PH_ONLINE_JIT_CUDA_BUILD_OPTIONS Opts = {sizeof(Opts)};\n"
+            "Opts.Flags = PH_ONLINE_JIT_CUDA_BUILD_SLOT_TO_ROW_ID;\n"
+            "PH_ONLINE_JIT_CUDA_TABLE *GpuTable = nullptr;\n"
+            "PH_ONLINE_JIT_CUDA_DEVICE_TABLE Snap = {sizeof(Snap)};\n"
+            "perfecthash::cuda::device_view128 View{};\n"
+            "if (PhOnlineJitCreateTableFromDeviceKeys128Ex(\n"
+            "        d_keys, count, &Plan, &Opts, &GpuTable) == 0) {\n"
+            "    if (PhOnlineJitGetCudaDeviceTable(GpuTable, &Snap) == 0 &&\n"
+            "        perfecthash::cuda::device_view128::make(View, Snap)) {\n"
+            "        // Probe with View.find128(Key) and finish all kernels here.\n"
+            "    }\n"
+            "    PhOnlineJitReleaseCudaTable(GpuTable, nullptr);\n"
+            "}"
+        )
+    elif compact_pilot:
         cuda_width = "64" if is_64 else "32"
         cuda_type = f"uint{cuda_width}_t"
         stage_mode = (

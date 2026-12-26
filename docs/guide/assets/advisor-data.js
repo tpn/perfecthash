@@ -110,17 +110,17 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
         {
           "id": "Mulshrolate2RX",
           "label": "Mulshrolate2RX",
-          "tag": "Rotate + Mul"
+          "tag": "Mul + Rotate"
         },
         {
           "id": "Mulshrolate4RX",
           "label": "Mulshrolate4RX",
-          "tag": "High solve rate"
+          "tag": "Mul + Rotate + Mul"
         },
         {
           "id": "XorShiftMultiplyRX",
           "label": "XorShiftMultiplyRX",
-          "tag": "Clustered IDs"
+          "tag": "Clustered / FastRange"
         },
         {
           "id": "MultiplyXorShiftMultiplyRX",
@@ -399,6 +399,12 @@ globalThis.PERFECTHASH_ADVISOR_CATALOG = {
           "label": "32-bit Unsigned Integers (includes 0)",
           "tag": "uint32_t with 0",
           "summary": "32-bit integer keys that may include literal 0; requires Bipartite, FastRange, or CompactPilot to prevent 0*seed self-loops."
+        },
+        {
+          "value": "u32-clustered",
+          "label": "32-bit Clustered Offsets / RVAs / Strided IDs",
+          "tag": "uint32_t clustered",
+          "summary": "32-bit RVAs, symbol offsets, or strided IDs that may include zero. CHM uses XorShiftMultiplyRX with separate vertex banks to avoid self-loops."
         },
         {
           "value": "u64-sparse",
