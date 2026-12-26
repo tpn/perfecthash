@@ -96,6 +96,23 @@ GraphTuneCompareKeys(
 }
 
 static
+VOID
+GraphTuneSortProbes(
+    _Inout_updates_(Count) PULONG Probes,
+    _In_ ULONG Count
+    )
+{
+    ULONG Index;
+
+    for (Index = 1; Index < Count; Index++) {
+        if (Probes[Index] < Probes[Index - 1]) {
+            qsort(Probes, Count, sizeof(*Probes), GraphTuneCompareKeys);
+            break;
+        }
+    }
+}
+
+static
 HRESULT
 GraphTunePrepareProbes(
     _In_ PGRAPH Primary,
@@ -108,6 +125,8 @@ GraphTunePrepareProbes(
     ULONG Ordered;
     ULONG Random;
     ULONG Sample;
+    ULONG Contiguous;
+    ULONG Scattered;
     ULONG Offset;
     PULONG Keys;
     HRESULT Result;
@@ -159,25 +178,51 @@ GraphTunePrepareProbes(
     }
 
     //
-    // Sample contiguous windows throughout long inputs to preserve local
-    // reuse. For small inputs replay whole sweeps up to the probe budget.
+    // Keep half of a partial ordered sweep in two long runs. At the
+    // probe limit each run spans 64K keys (32K for mixed Auto), long
+    // enough to expose reuse across many pages. Spread the rest across
+    // the input in 256-key windows to sample distant regions as well.
+    //
+    // Sort each run or window independently for unsorted input. Sorting
+    // the entire sample would interleave the two parts of the sweep.
     //
 
     Sample = min(Length, Ordered);
-    for (Index = 0; Index < Sample; Index += 256) {
-        ULONG Block;
+    Contiguous = (!Context->KeysSubset && Length > Ordered) ? Ordered / 2 : 0;
+    if (Contiguous) {
+        ULONG First;
+        ULONG Last;
 
-        Block = min(256u, Sample - Index);
-        Offset = (ULONG)(((ULONGLONG)Index * Length) / Sample);
-        memcpy(Probes + Index, Keys + Offset, Block * sizeof(ULONG));
+        First = Contiguous / 2;
+        Last = Contiguous - First;
+        memcpy(Probes, Keys, First * sizeof(ULONG));
+        memcpy(Probes + First, Keys + (Length - Last), Last * sizeof(ULONG));
+        GraphTuneSortProbes(Probes, First);
+        GraphTuneSortProbes(Probes + First, Last);
     }
-    if (!Context->KeysSubset || Order == TuneBestGraphOrderSorted) {
-        for (Index = 1; Index < Sample; Index++) {
-            if (Probes[Index] < Probes[Index - 1]) {
-                qsort(Probes, Sample, sizeof(*Probes), GraphTuneCompareKeys);
-                break;
-            }
+
+    Scattered = Sample - Contiguous;
+    for (Index = 0; Index < Scattered; Index += 256) {
+        ULONG Block;
+        PULONG Window;
+
+        Block = min(256u, Scattered - Index);
+        Offset = (ULONG)(((ULONGLONG)Index * Length) / Scattered);
+        Window = Probes + Contiguous + Index;
+        memcpy(Window, Keys + Offset, Block * sizeof(ULONG));
+        if (Contiguous) {
+            GraphTuneSortProbes(Window, Block);
         }
+    }
+
+    //
+    // Keep complete sweeps and subset traces in their original order
+    // unless sorting is required. Repeat short sweeps to fill the budget.
+    //
+
+    if (!Contiguous &&
+        (!Context->KeysSubset || Order == TuneBestGraphOrderSorted)) {
+        GraphTuneSortProbes(Probes, Sample);
     }
     for (Index = Sample; Index < Ordered; Index++) {
         Probes[Index] = Probes[Index - Sample];
