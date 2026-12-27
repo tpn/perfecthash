@@ -73,3 +73,16 @@ How `PhDownsizeKeys128` chooses a plan:
 2. **Verified seeded 64-bit fold (`Plan.Seed != 0`)**: When masks exceed the bit budget, tests seeded `PhFoldKey128(Key, Seed)` mixes (`__host__ __device__` identical arithmetic on CPU and CUDA) and verifies zero collisions across all `Count` build keys before returning success.
 
 On GPU, `PhOnlineJitCreateTableFromDeviceKeys128Ex` accepts the resulting `PH_DOWNSIZE_PLAN128`, rejects any device duplicate/collision, and populates `OrderedKeys` (16 bytes/key) for exact 128-bit device verification (`examples/downsize-64-128`, `examples/networking-ipv6-xdp`, `examples/game-engine-lookups`).
+
+### Skipping the initial sort for CompactPilot {#sec-pilot-first-attempt}
+
+For unsorted keys such as random UUIDv4s, `PhOnlineJitCreateTable128Ex` can try a 64-bit projection directly. Combine `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` with at most one of the following flags.
+
+| First attempt | Projected word |
+| --- | --- |
+| `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64` | `Key.Low` |
+| `PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD` | `Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)` in unsigned 64-bit arithmetic |
+
+CompactPilot checks for duplicate projected words while building. If it finds one, the constructor retries once with the standard planner on the original keys. Distinct keys can then receive different projected words. Repeated original keys still return `PH_E_DUPLICATE_KEYS_DETECTED`. Other failures propagate directly. The default planner remains useful for already sorted input and for structured keys likely to collide on the first attempt.
+
+Use `PhOnlineJitFind128` or `PhOnlineJitFind128Batch` for exact membership. To reuse a projection, get the **actual** plan with `PhOnlineJitGetDownsizePlan128`. Both first attempts use `Mask.Low == UINT64_MAX`, `Mask.High == 0` and `LowBits == OutputBits == 64`. The low-word plan has `Seed == 0`. The multiply-XOR plan stores the multiplier in `Seed`. A nonzero seed with **zero masks** still selects `PhFoldKey128`. Pass the returned plan unchanged to the matching CUDA device builder.

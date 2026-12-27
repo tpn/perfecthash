@@ -53,6 +53,23 @@ PhCompareKey128(
 }
 
 static inline
+BOOLEAN
+PhKeys128AreSorted(
+    _In_reads_(Count) const PH_KEY128 *Keys,
+    _In_ SIZE_T Count
+    )
+{
+    SIZE_T Index;
+
+    for (Index = 1; Index < Count; Index++) {
+        if (PhCompareKey128(&Keys[Index - 1], &Keys[Index]) > 0) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static inline
 uint64_t
 PhProject128(
     _In_ PRTL Rtl,
@@ -62,6 +79,9 @@ PhProject128(
 {
     uint64_t Value;
 
+    if (Plan->Mask.Low == UINT64_MAX) {
+        return Plan->Seed ? Key.Low ^ (Key.High * Plan->Seed) : Key.Low;
+    }
     if (Plan->Seed) {
         Value = PhFoldKey128(Key, Plan->Seed);
         return Plan->OutputBits == 32 ? (uint32_t)Value : Value;
@@ -173,20 +193,17 @@ PhPlanKeys128(
     Count = (SIZE_T)NumberOfKeys;
     Rtl = Context->Online->Rtl;
     Candidate.OutputBits = OutputBits;
-    for (Index = 1; Index < Count; Index++) {
-        if (PhCompareKey128(&Keys[Index - 1], &Keys[Index]) > 0) {
-            if (CheckSorted) {
-                return PH_E_KEYS_NOT_SORTED;
-            }
-            Copy = (PH_KEY128 *)malloc(Count * sizeof(*Keys));
-            if (!Copy) {
-                return E_OUTOFMEMORY;
-            }
-            memcpy(Copy, Keys, Count * sizeof(*Keys));
-            qsort(Copy, Count, sizeof(*Copy), PhCompareKey128);
-            Sorted = Copy;
-            break;
+    if (!PhKeys128AreSorted(Keys, Count)) {
+        if (CheckSorted) {
+            return PH_E_KEYS_NOT_SORTED;
         }
+        Copy = (PH_KEY128 *)malloc(Count * sizeof(*Keys));
+        if (!Copy) {
+            return E_OUTOFMEMORY;
+        }
+        memcpy(Copy, Keys, Count * sizeof(*Keys));
+        qsort(Copy, Count, sizeof(*Copy), PhCompareKey128);
+        Sorted = Copy;
     }
 
     //
@@ -335,10 +352,12 @@ PhOnlineJitCreateTable128Ex(
     _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
     )
 {
-    PH_DOWNSIZE_PLAN128 Plan;
+    PH_DOWNSIZE_PLAN128 Plan = { 0 };
     PH_ONLINE_JIT_TABLE *Table = NULL;
     const uint32_t Pilot = Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
     const uint32_t Bits = Pilot ? 64 : 32;
+    uint32_t TryFlags = Flags & (PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64 |
+                                 PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD);
     SIZE_T Index;
     uint32_t Slot;
     HRESULT Result;
@@ -357,6 +376,10 @@ PhOnlineJitCreateTable128Ex(
         return E_INVALIDARG;
     }
 
+    if (TryFlags && (!Pilot || (TryFlags & (TryFlags - 1)))) {
+        return E_INVALIDARG;
+    }
+    Flags &= ~TryFlags;
     Result = PhValidateOnlineJitCreate(Context, HashFunction, Flags, &HashId);
     if (FAILED(Result)) {
         return Result;
@@ -374,18 +397,32 @@ PhOnlineJitCreateTable128Ex(
     CheckSorted = ((Flags & PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED) != 0);
     SortPairs = (!Pilot &&
                  !(Flags & PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER));
-    Result = PhPlanKeys128(Context,
-                           Keys,
-                           NumberOfKeys,
-                           Bits,
-                           &Plan,
-                           CheckSorted,
-                           SortPairs ? &SortedCopy : NULL);
-    if (FAILED(Result)) {
-        goto End;
-    }
-    if (SortedCopy) {
-        Keys = SortedCopy;
+
+PlanKeys:
+    if (TryFlags) {
+        if (CheckSorted && !PhKeys128AreSorted(Keys, (SIZE_T)NumberOfKeys)) {
+            return PH_E_KEYS_NOT_SORTED;
+        }
+        Plan.Mask.Low = UINT64_MAX;
+        Plan.LowBits = 64;
+        Plan.OutputBits = 64;
+        if (TryFlags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD) {
+            Plan.Seed = PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER;
+        }
+    } else {
+        Result = PhPlanKeys128(Context,
+                               Keys,
+                               NumberOfKeys,
+                               Bits,
+                               &Plan,
+                               CheckSorted,
+                               SortPairs ? &SortedCopy : NULL);
+        if (FAILED(Result)) {
+            goto End;
+        }
+        if (SortedCopy) {
+            Keys = SortedCopy;
+        }
     }
 
     Projected = malloc((SIZE_T)NumberOfKeys * (Bits / 8));
@@ -427,6 +464,17 @@ PhOnlineJitCreateTable128Ex(
 
         Result = PhOnlineJitCreateTable64Ex(Context, HashFunction, Projected,
                                             NumberOfKeys, Pilot, &Table);
+        if (TryFlags && Result == PH_E_DUPLICATE_KEYS_DETECTED) {
+            //
+            // A repeated word can also mean two distinct original keys.
+            // Let the normal planner distinguish these cases exactly once.
+            //
+
+            TryFlags = 0;
+            free(Projected);
+            Projected = NULL;
+            goto PlanKeys;
+        }
     } else {
         Flags |= PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE;
         Result = PhOnlineJitCreateTable32Ex(Context, HashFunction, Projected,

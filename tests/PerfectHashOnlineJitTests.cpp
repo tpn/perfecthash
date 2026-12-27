@@ -1570,6 +1570,141 @@ TEST(PerfectHashOnlineJitTests, WideKeyMembership) {
   }
 }
 
+TEST(PerfectHashOnlineJitTests, WidePilotSpeculativeProjection) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 1), S_OK);
+  constexpr auto hash = PhOnlineJitHashMultiplyShiftRX;
+  constexpr auto pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+  constexpr auto low = PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64;
+  constexpr auto fold = PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD;
+  constexpr auto sorted = PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED;
+
+  for (auto mode : {low, fold}) {
+    SCOPED_TRACE(mode);
+    const auto seed = mode == fold ? 0x9e3779b97f4a7c15ULL : 0ULL;
+    // This key projects to the same word as {1, 0} in the requested mode.
+    const PH_KEY128 alias{1 ^ seed, 1};
+    std::vector<PH_KEY128> keys;
+    for (uint64_t i = 1; i <= 129; ++i) {
+      keys.push_back({i, 0});
+    }
+    keys.push_back({0, 1});  // Sorted by (High, Low), but not by Low.
+    const auto flags = pilot | mode;
+    for (bool collision : {false, true}) {
+      SCOPED_TRACE(collision);
+      if (collision) {
+        keys.push_back(alias);
+      }
+      auto input = keys;
+      // Put {0, 1} first. For the successful low projection the projected
+      // words are now sorted even though the original pairs are not.
+      std::rotate(input.begin(), input.begin() + 129, input.end());
+      PH_ONLINE_JIT_TABLE *created = nullptr;
+      ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, hash, input.data(),
+          input.size(), flags | sorted, &created), PH_E_KEYS_NOT_SORTED);
+      ASSERT_EQ(created, nullptr);
+
+      for (auto order : {0u, sorted, PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS}) {
+        SCOPED_TRACE(order);
+        const auto &source = order == sorted ? keys : input;
+        ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, hash, source.data(),
+            source.size(), flags | order, &created), S_OK);
+        std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+            table(created, &PhOnlineJitReleaseTable);
+        PH_DOWNSIZE_PLAN128 plan{};
+        ASSERT_EQ(PhOnlineJitGetDownsizePlan128(created, &plan), S_OK);
+        ASSERT_EQ(plan.OutputBits, 64u);
+        if (collision) {
+          PH_DOWNSIZE_PLAN128 stock{};
+          ASSERT_EQ(PhDownsizeKeys128(raw, keys.data(), keys.size(), 64,
+                                     &stock, nullptr), S_OK);
+          EXPECT_EQ(plan.Mask.Low, stock.Mask.Low);
+          EXPECT_EQ(plan.Mask.High, stock.Mask.High);
+          EXPECT_EQ(plan.LowBits, stock.LowBits);
+          EXPECT_EQ(plan.Seed, stock.Seed);
+        } else {
+          EXPECT_EQ(plan.Mask.Low, UINT64_MAX);
+          EXPECT_EQ(plan.Mask.High, 0u);
+          EXPECT_EQ(plan.LowBits, 64u);
+          EXPECT_EQ(plan.Seed, seed);
+        }
+
+        auto probes = keys;
+        // The fallback mask discards bit 1 of High.
+        probes.push_back(collision ? PH_KEY128{1, 2} : alias);
+        auto verify = [&] {
+          std::vector<uint32_t> slots(probes.size());
+          ASSERT_EQ(PhOnlineJitFind128Batch(created, probes.data(),
+              probes.size(), slots.data()), S_OK);
+          EXPECT_EQ(slots.back(), UINT32_MAX);
+          std::unordered_set<uint32_t> seen;
+          for (size_t i = 0; i < keys.size(); ++i) {
+            ASSERT_LT(slots[i], keys.size());
+            EXPECT_TRUE(seen.insert(slots[i]).second);
+            if (!collision) {
+              const auto word = keys[i].Low ^ (keys[i].High * seed);
+              uint32_t slot;
+              ASSERT_EQ(PhOnlineJitIndex64(created, word, &slot), S_OK);
+              EXPECT_EQ(slots[i], slot);
+            }
+          }
+        };
+        ASSERT_NO_FATAL_FAILURE(verify());
+#ifdef PH_HAS_RAWDOG_JIT
+        ASSERT_EQ(PhOnlineJitCompileTable(raw, created,
+            PhOnlineJitBackendRawDogJit, 1, PhOnlineJitMaxIsaAuto), S_OK);
+        ASSERT_NO_FATAL_FAILURE(verify());
+#endif
+      }
+    }
+    keys.push_back(keys.front());
+    PH_ONLINE_JIT_TABLE *out = nullptr;
+    EXPECT_EQ(PhOnlineJitCreateTable128Ex(raw, hash, keys.data(), keys.size(),
+        flags, &out), PH_E_DUPLICATE_KEYS_DETECTED);
+    EXPECT_EQ(out, nullptr);
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, WidePilotRepeatedLowWords) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 4), S_OK);
+
+  // All first-attempt words land in one part. Pilot must still report
+  // duplicates so the wrapper can retry using the varying high words.
+  std::vector<PH_KEY128> keys(100000);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    keys[i] = {7, i};
+  }
+  constexpr auto flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                         PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64;
+  PH_ONLINE_JIT_TABLE *created = nullptr;
+  ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+      keys.data(), keys.size(), flags, &created), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      table(created, &PhOnlineJitReleaseTable);
+  PH_DOWNSIZE_PLAN128 plan{};
+  ASSERT_EQ(PhOnlineJitGetDownsizePlan128(created, &plan), S_OK);
+  EXPECT_EQ(plan.Mask.Low, 0u);
+  EXPECT_NE(plan.Mask.High, 0u);
+  EXPECT_EQ(plan.Seed, 0u);
+
+  std::vector<uint32_t> slots(keys.size());
+  ASSERT_EQ(PhOnlineJitFind128Batch(created, keys.data(), keys.size(),
+                                   slots.data()), S_OK);
+  std::vector<bool> seen(keys.size());
+  for (auto slot : slots) {
+    ASSERT_LT(slot, keys.size());
+    ASSERT_FALSE(seen[slot]);
+    seen[slot] = true;
+  }
+}
+
 TEST(PerfectHashOnlineJitTests, WideSortedReversedWindow) {
   PH_ONLINE_JIT_CONTEXT *raw = nullptr;
   ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
@@ -1640,13 +1775,24 @@ TEST(PerfectHashOnlineJitTests, WideProjectionBoundaries) {
               PH_E_TOO_MANY_VERTICES);
     EXPECT_EQ(out, nullptr);
   }
-  for (auto flags : {1u << 31,
+  constexpr auto pilot = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+  constexpr auto low = PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64;
+  constexpr auto fold = PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD;
+  for (auto flags : {1u << 31, low, fold, pilot | low | fold,
                      PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
                          PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE,
                      PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |
                          PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS}) {
     EXPECT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
         keys, 3, flags, &out), E_INVALIDARG);
+    EXPECT_EQ(out, nullptr);
+  }
+  for (auto flags : {pilot | low, pilot | fold}) {
+    EXPECT_EQ(PhOnlineJitCreateTable32Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+        narrow, 3, flags, &out), E_INVALIDARG);
+    EXPECT_EQ(out, nullptr);
+    EXPECT_EQ(PhOnlineJitCreateTable64Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+        values, 2, flags, &out), E_INVALIDARG);
     EXPECT_EQ(out, nullptr);
   }
   EXPECT_EQ(PhOnlineJitCreateTable128(raw, PhOnlineJitHashMultiplyShiftRX,
@@ -2459,10 +2605,13 @@ TEST_F(OnlinePageTests, SmallCompactPilotPagePolicy)
         PhOnlineJitReleaseTable(Table);
         Table = nullptr;
         if (Policy) {
-            EXPECT_EQ(PhOnlineJitCreateTable128Ex(Context, Hash, Pairs, 4,
-                                                  Pilot | Policy, &Table),
-                      E_INVALIDARG);
-            ASSERT_EQ(Table, nullptr);
+            for (auto Try : {0u, PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64,
+                             PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD}) {
+                EXPECT_EQ(PhOnlineJitCreateTable128Ex(
+                    Context, Hash, Pairs, 4, Pilot | Policy | Try, &Table),
+                    E_INVALIDARG);
+                ASSERT_EQ(Table, nullptr);
+            }
         }
     }
 }

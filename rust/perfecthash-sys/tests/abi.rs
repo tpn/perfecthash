@@ -185,6 +185,17 @@ fn header_matches_bindings() {
         PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE,
     );
 
+    #[cfg(perfecthash_pilot_projection)]
+    {
+        constants!(
+            PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64,
+            PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD,
+        );
+        check!(
+            "PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER",
+            format_args!("{PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER}ULL")
+        );
+    }
     check!(
         "PH_ONLINE_JIT_TAG8(UINT64_MAX)",
         PH_ONLINE_JIT_TAG8(u64::MAX)

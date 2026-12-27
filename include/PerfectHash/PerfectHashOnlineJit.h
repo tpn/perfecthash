@@ -141,6 +141,17 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 #define PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES         (1u << 12)
 #define PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES (1u << 13)
 
+//
+// PhOnlineJitCreateTable128Ex with COMPACT_PILOT only. Select at most
+// one first attempt. Pilot checks the projected words for duplicates.
+// On a collision the normal 128-bit planner retries with the original
+// keys, including its duplicate check. GetDownsizePlan128 reports the
+// projection that succeeded. Neither flag changes checked membership.
+//
+
+#define PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64   (1u << 14)
+#define PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD    (1u << 15)
+
 typedef enum _PH_ONLINE_JIT_FAST_RANGE_PRESET {
     PhOnlineJitFastRangePresetNone = 0,
     PhOnlineJitFastRangePresetAuto,
@@ -407,9 +418,13 @@ PhOnlineJitCreateTable64Ex(
 //
 // Wide keys use numeric limbs, least significant word first. Extract
 // Mask.Low, then Mask.High in increasing bit order. LowBits is the
-// population count of Mask.Low. A nonzero Seed instead selects the
-// verified fold with both masks and LowBits zero.
+// population count of Mask.Low. With a nonzero Seed and zero masks,
+// use PhFoldKey128. PILOT_TRY_LOW64 selects the entire low limb.
+// PILOT_TRY_FOLD uses that same mask with the multiplier below as
+// Seed and projects Key.Low ^ (Key.High * Seed) modulo 2^64.
 //
+
+#define PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER 0x9E3779B97F4A7C15ULL
 
 typedef struct _PH_KEY128 {
     uint64_t Low;
