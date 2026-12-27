@@ -30,6 +30,7 @@ static void generate()
 {
     std::ofstream keys("test.keys", std::ios::binary);
     std::ofstream trace("test.bin", std::ios::binary);
+    std::ofstream other("other.bin", std::ios::binary);
     for (uint32_t i = 0; i < 257; ++i) {
         uint32_t key = i * 131 + 7;
         keys.write(reinterpret_cast<const char *>(&key), 4);
@@ -43,9 +44,15 @@ static void generate()
             uint32_t key = (phase * 32 + i % 4) * 131 + 7;
             trace.write(reinterpret_cast<const char *>(&key), 4);
             trace.write(reinterpret_cast<const char *>(&id), 2);
+            // Same histogram and window count, different event order.
+            if (i < 2) {
+                key = (phase * 32 + 1 - i) * 131 + 7;
+            }
+            other.write(reinterpret_cast<const char *>(&key), 4);
+            other.write(reinterpret_cast<const char *>(&id), 2);
         }
     }
-    require(keys && trace);
+    require(keys && trace && other);
 }
 
 static void checkSwitches(const Keys &keys, Profile &profile, Policy policy)
@@ -103,7 +110,7 @@ static void checkSwitches(const Keys &keys, Profile &profile, Policy policy)
     } else if (!policy.savingNs) {
         require(stats.novel > 1 && stats.gated == stats.novel && !stats.rebuilt);
     } else {
-        require(stats.novel > 1 && !stats.gated && stats.rebuilt == 1);
+        require(stats.novel > stats.gated && stats.rebuilt == 1);
     }
 }
 
@@ -115,6 +122,7 @@ try {
     Profile cold;
     reject([&] { cold.train(keys, trace, 0, 64); });
     cold.train(keys, trace, 6, 64);
+    reject([&] { cold.train(keys, trace, 6, 64); });
     require(cold.labels.size() == 25);
     for (size_t i = 0; i < cold.labels.size(); ++i) {
         auto &hot = cold.subsets[cold.labels[i]];
@@ -124,6 +132,7 @@ try {
     cold.save("test.phphase", keys, 64);
     Profile profile;
     profile.load("test.phphase", keys, 6, 64);
+    reject([&] { profile.load("test.phphase", keys, 6, 64); });
     require(cold.labels == profile.labels && cold.subsets == profile.subsets);
     for (size_t i = 0; i < profile.tables.size(); ++i) {
         require(profile.tables[i]->attempts == 1);
@@ -141,14 +150,29 @@ try {
     heavy.add(keys.front());
     heavy.add(keys.front());
     auto requested = heavy.top();
-    require(heavy.coveredBy(requested, 0.5));
-    for (size_t i = 1; i < 6; ++i) {
+    Batch batch;
+    batch.fill(keys.front());
+    require(heavy.coveredBy(requested, batch, 0.5));
+    heavy.add(keys[1]);
+    // Both keys are still hot, but only the cached key is being called.
+    batch.fill(keys[1]);
+    require(!heavy.coveredBy(requested, batch, 0.5));
+    batch.fill(keys.front());
+    require(heavy.coveredBy(requested, batch, 0.5));
+    for (size_t i = 2; i < 6; ++i) {
         heavy.add(keys[i]);
     }
-    require(!heavy.coveredBy(requested, 0.5));
+    require(!heavy.coveredBy(requested, batch, 0.5));
 
     checkSwitches(keys, profile, {false, 64, 0.5, 0});
     checkSwitches(keys, profile, {true, 64, 0.5, 0});
+    Policy budget{true, 64, 0.5, 10};
+    require(!budget.profitable(250000, 0, 1e6));
+    require(!budget.profitable(50000, 1e8, 1e6));
+    require(!budget.profitable(150000, 1e8, 1e6));
+    require(budget.profitable(250000, 1e8, 1e6));
+    // Force eligibility independently of the speed of the host or sanitizer.
+    profile.buildNs = 1;
     checkSwitches(keys, profile, {true, 64, 0.5, 1e9});
 
     if (std::getenv("PHASE_TIME")) {

@@ -102,6 +102,8 @@ A key outside the hot set still maps to the same ordinal in every table.
 By default, the profiling pass sees the stream being measured. For a
 held-out replay, use `--profile=training.bin --trace=other.bin` with
 `drift` or `mlp` on the same image. Training only runs on a cache miss.
+If you specify `--profile` on a cache hit, the tracer reads it to verify
+the training fingerprint. Omit it to reuse a profile without that file.
 `oracle` requires the original event stream. Its schedule is an offline
 comparison, with no guarantee that any graph minimizes elapsed time.
 
@@ -152,39 +154,44 @@ even on an image with hundreds of hot keys.
 ReLU, a next-phase softmax objective and log dwell regression using
 C++ SGD. Training uses four consecutive sketches, absolute bucket
 changes, collision entropy and a nominal 400 million calls/s. Live rate
-comes from sample times. Captures lack timestamps, so the model cannot
-learn how phase and rate covary. Bucket shifts supply Novel examples.
+comes from sample times. On untimed captures the trainer folds the
+constant rate into the bias before quantization. This keeps the phase
+and dwell outputs independent of an untrained rate coefficient. Bucket
+shifts supply Novel examples.
 The last training window predicts the start of the next batch. The
 quantized model uses 2,880 signed bytes of weights including padding,
 unsigned activations in [0,127] and floating point scales and biases.
 
 A known prediction selects the cached phase. For Novel, the estimated
 remaining calls times `--saving-ns` must exceed the measured build time.
+The manager discounts the calls expected to pass during the solve,
+using the live call rate.
 The default 0.5 ns saving per lookup is a modeling assumption. Set it to
 zero to prevent neural rebuilds. The longest training run bounds the
 prediction. On the Linux imports trace this was 93 windows, or 761,856
 calls. Even at that bound, the default estimate saves under 0.4 ms.
 Building one graph averaged 11.0 ms, so no prediction could pay for a
-rebuild. The profile test also opens the gate with a deliberately high
-estimate and checks for a single solve under sustained Novel input.
+rebuild. The profile test also sets a low initial cost and a deliberately
+high saving to check for a single solve under sustained Novel input.
 
 Both policies require the proposed subset to cover at least `--tau` of
 the latest samples. They skip identical searches for the active subset.
 The neural policy also reuses a temporary table while it covers that
-fraction of the heavy hitters. While one solve runs the manager can
+fraction of heavy hitters and latest samples. During a solve the manager can
 still switch cached tables. A result arriving after the reader stops
 is late. A result is stale if the requested subset no longer covers
-enough of the current heavy hitters or the router now predicts a known
-phase. After a stale result the manager waits four windows before retrying,
-doubling the delay up to 64 windows until a new build is installed.
+enough of the current heavy hitters or latest samples, or if the router
+now predicts a known phase. After a stale result the manager waits four
+windows before retrying, doubling the delay up to 64 windows until a
+new build is installed.
 
 ## Measurements
 
 The CSV separates profile or cache setup from reader time in
 `ns_per_lookup` and elapsed `batch_ms` including thread startup and
 drain. All three exclude reading the replay trace and checking the final
-counters. On a cache miss, `setup_ms` includes reading a separate
-`--profile` trace if you supplied one.
+counters. The `setup_ms` time includes reading a separate `--profile`
+trace if you supplied one.
 `solve_ms` overlaps reader work. `late` and `stale` count completed
 builds that missed the batch or the hot set. Check `dropped` and
 `windows` alongside timing. The manager counts leftover samples at
@@ -210,6 +217,11 @@ only the reader thread.
 
 ### Replay results
 
+These timings and hardware counts use [the measured revision](https://github.com/tpn/perfecthash/tree/ca1bc354bb558bded5d22fe0bac9b6156f308c58/examples/adaptive-phase-tracer).
+It predates the adjustments for untimed training data, time spent
+solving and stale results. Use a fresh cache to repeat the experiment
+on a different build.
+
 Median ns per entry including the counter update, three runs in
 alternating order, four phases, 128 draws, AVX2 enabled. Each process
 had three logical CPUs available on one chiplet. On Linux these were
@@ -228,6 +240,8 @@ The DLL column uses the same Windows capture on both platforms.
 | Drift | 2.31 | 2.50 | 2.52 |
 | Int8 cold | 2.34 | 2.52 | 2.52 |
 | Int8 warm | 2.32 | 2.53 | 2.53 |
+| Atomic | 2.05 | 2.04 | 2.06 |
+| Sample | 2.30 | 2.50 | 2.48 |
 | Windows, MSVC 19.52, binary search | 7.85 | 8.80 | 9.79 |
 | First | 2.06 | 2.26 | 2.26 |
 | Global | 2.07 | 2.25 | 2.22 |
@@ -236,6 +250,8 @@ The DLL column uses the same Windows capture on both platforms.
 | Drift | 2.27 | 2.32 | 2.37 |
 | Int8 cold | 2.32 | 2.28 | 2.35 |
 | Int8 warm | 2.27 | 2.36 | 2.35 |
+| Atomic | 2.02 | 2.05 | 2.08 |
+| Sample | 2.31 | 2.25 | 2.34 |
 
 Both machines used AMD Ryzen Threadripper PRO 7975WX CPUs. Each timed
 run replayed imports once, SQLite 128 times and the DLL four times. The
@@ -269,14 +285,19 @@ exclude background threads. These are misses per million calls.
 | First, reader | 130,787 | 995 |
 | Warm Int8, reader | 126,977 | 1,039 |
 
+First runs on one thread in both passes. Its L1 counts differed by
+about 11% between passes. The smaller difference between the two
+reader-only L1 counts does not establish a locality improvement.
+
 Sampling and draining the ring added 0.24 ns per entry over atomic
-dispatch in this replay. The two live controllers lost to the static
-first graph even though the trained AVX2 router itself took under
+dispatch in this replay. Both controllers took longer than the first
+graph even though the trained AVX2 router itself took under
 200 ns per window in isolation.
 
 ### Predicting the next phase
 
-On the training import trace, using a nominal 400 million calls/s, the
+On the original training import trace at a nominal 400 million calls/s,
+the
 router predicted 2,523 of 2,571 next labels correctly. Repeating the
 current label would get 2,389. The router anticipated 140 of 182 changes.
 Mean absolute error in remaining duration was about 100,100 calls.

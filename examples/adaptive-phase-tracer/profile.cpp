@@ -185,6 +185,7 @@ std::vector<unsigned> cluster(const std::vector<Window> &windows, size_t size,
 
 void Profile::train(const Keys &keys, const Trace &trace, unsigned k, unsigned attempts)
 {
+    require(tables.empty() && subsets.empty(), "profile already in use");
     require(k >= 2 && k <= 6, "expected 2..6 phases");
     fingerprint = trace.fingerprint;
     size_t count = (trace.events.size() + windowCalls - 1) / windowCalls;
@@ -240,7 +241,7 @@ void Profile::train(const Keys &keys, const Trace &trace, unsigned k, unsigned a
 
 // Versioned local cache for the same build and architecture. Store the key
 // domain, profile, trained model and graph seeds. Never persist addresses.
-static constexpr uint64_t version = 0x5048504841534501ull;
+static constexpr uint64_t version = 0x5048504841534502ull;
 
 void Profile::save(const std::string &path, const Keys &keys, unsigned attempts) const
 {
@@ -275,6 +276,7 @@ void Profile::save(const std::string &path, const Keys &keys, unsigned attempts)
 
 void Profile::load(const std::string &path, const Keys &keys, unsigned k, unsigned attempts)
 {
+    require(tables.empty() && subsets.empty(), "profile already in use");
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     std::streamoff size = in.tellg();
     require(size > 8 && size <= 16 * 1024 * 1024, "invalid phase cache size");

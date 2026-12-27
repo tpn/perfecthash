@@ -203,7 +203,16 @@ void Router::train(const std::vector<Observation> &observations,
             b[j].update(y, rate * gradient[j]);
         }
     }
+    // An untimed trace has a constant rate feature. Fold its contribution
+    // into the bias so the unidentifiable slope cannot affect live scores.
+    auto rate = samples.front()[321];
+    bool fixed = std::all_of(samples.begin(), samples.end(),
+                             [rate](const auto &x) { return x[321] == rate; });
     for (size_t j = 0; j < 8; ++j) {
+        if (fixed) {
+            a[j].bias += a[j].weights[321] * (rate / 127.0f);
+            a[j].weights[321] = 0;
+        }
         a[j].pack(hidden[j], 1);
         b[j].pack(output[j], clip);
     }

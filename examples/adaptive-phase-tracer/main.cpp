@@ -137,19 +137,23 @@ try {
         warm = !options.cache.empty() && std::filesystem::exists(options.cache);
         if (warm) {
             profile.load(options.cache, keys, options.k, attempts);
+            if (!options.profile.empty() &&
+                profile.fingerprint != readTrace(options.profile, keys).fingerprint) {
+                throw std::runtime_error("cache does not match --profile");
+            }
         } else {
             if (options.profile.empty()) {
                 profile.train(keys, trace, options.k, attempts);
             } else {
                 profile.train(keys, readTrace(options.profile, keys), options.k, attempts);
             }
-            if (!options.cache.empty()) {
-                profile.save(options.cache, keys, attempts);
-            }
         }
         if (!live && (profile.fingerprint != trace.fingerprint ||
             profile.labels.size() != (trace.events.size() + windowCalls - 1) / windowCalls)) {
             throw std::runtime_error("oracle requires a schedule from this exact stream");
+        }
+        if (!warm && !options.cache.empty()) {
+            profile.save(options.cache, keys, attempts);
         }
         first = profile.tables[profile.labels.front()]->fn;
     } else {

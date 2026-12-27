@@ -8,6 +8,17 @@
 
 namespace adaptive {
 
+using Batch = std::array<uint32_t, samplesPerWindow>;
+
+inline double coverage(const Batch &batch, const Keys &subset)
+{
+    unsigned hits = 0;
+    for (auto key : batch) {
+        hits += std::binary_search(subset.begin(), subset.end(), key);
+    }
+    return double(hits) / batch.size();
+}
+
 // Space-Saving with periodic decay so old bursts eventually leave the set.
 class HeavyHitters {
     struct Bin {
@@ -61,8 +72,13 @@ public:
 
     // Measure coverage of the full current set, even if the solve started
     // with fewer distinct keys than we have now.
-    bool coveredBy(const Keys &subset, double tau) const
+    bool coveredBy(const Keys &subset, const Batch &batch, double tau) const
     {
+        // A recently cached phase can fill the entire last window while
+        // keys from the previous phase still dominate the history.
+        if (coverage(batch, subset) < tau) {
+            return false;
+        }
         auto now = top();
         unsigned overlap = 0;
         for (auto key : now) {
@@ -77,6 +93,14 @@ struct Policy {
     unsigned attempts;
     double tau;
     double savingNs;
+
+    bool profitable(uint64_t dwell, double callsPerSecond, double costNs) const
+    {
+        // Calls served by the current graph while the solver runs cannot
+        // benefit from a replacement.
+        double remaining = dwell - callsPerSecond * 1e-9 * costNs;
+        return callsPerSecond > 0 && remaining * savingNs > costNs;
+    }
 };
 
 struct Statistics {
@@ -88,8 +112,6 @@ struct Statistics {
 // One manager for a replay stream. The reader never waits for a solve.
 // All publishing, model state and handle ownership stay on this side.
 class Controller {
-    using Batch = std::array<uint32_t, samplesPerWindow>;
-
 public:
     Controller(const Keys &keys, Profile &profile, Policy policy,
                Dispatch &dispatch, Reader &reader)
@@ -126,14 +148,18 @@ public:
             bool cached = policy.neural && prediction.phase < profile.tables.size();
             if (pending.valid() &&
                 pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-                complete(!cached);
+                complete(!cached, batch);
+                if (reader.done()) {
+                    break;
+                }
             }
             if (policy.neural) {
                 if (cached) {
                     select(prediction.phase);
                 } else {
                     ++stats.novel;
-                    if (prediction.dwellCalls * policy.savingNs > costNs) {
+                    if (policy.profitable(prediction.dwellCalls,
+                                          obs.callsPerSecond, costNs)) {
                         rebuild(batch);
                     } else {
                         ++stats.gated;
@@ -148,7 +174,7 @@ public:
             ++stats.samples;
         }
         if (pending.valid()) {
-            complete(false);
+            complete(false, batch);
         }
     }
 
@@ -174,20 +200,11 @@ private:
         return active < profile.subsets.size() ? profile.subsets[active] : dynamicSubset;
     }
 
-    static double coverage(const Batch &batch, const Keys &subset)
-    {
-        unsigned hits = 0;
-        for (auto key : batch) {
-            hits += std::binary_search(subset.begin(), subset.end(), key);
-        }
-        return double(hits) / batch.size();
-    }
-
     // At most one outstanding solve. Keep consuming samples and serving
     // cached predictions while the solver owns its private context.
     void rebuild(const Batch &batch)
     {
-        if (pending.valid() || stats.windows < retryAt) {
+        if (reader.done() || pending.valid() || stats.windows < retryAt) {
             return;
         }
         requested = heavy.top();
@@ -196,7 +213,7 @@ private:
         if (requested == activeSubset() ||
             coverage(batch, requested) < policy.tau ||
             (policy.neural && active == profile.tables.size() &&
-             heavy.coveredBy(dynamicSubset, policy.tau))) {
+             heavy.coveredBy(dynamicSubset, batch, policy.tau))) {
             return;
         }
         pending = std::async(std::launch::async, [this] {
@@ -207,7 +224,7 @@ private:
         });
     }
 
-    void complete(bool wanted)
+    void complete(bool wanted, const Batch &batch)
     {
         auto result = pending.get();
         costNs = result.ns;
@@ -218,7 +235,7 @@ private:
             return;
         }
         // Keep serving cached phases while backing off stale solves.
-        if (!wanted || !heavy.coveredBy(requested, policy.tau)) {
+        if (!wanted || !heavy.coveredBy(requested, batch, policy.tau)) {
             ++stats.stale;
             retryAt = stats.windows + delay;
             delay = std::min(2u * delay, 64u);

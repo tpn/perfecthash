@@ -37,6 +37,16 @@ try {
     require(router.valid(4, window) && !router.valid(3, window) &&
             !router.valid(4, window / 2), "model metadata mismatch");
     auto copy = router;
+    auto slow = router;
+    auto fast = router;
+    for (auto observation : samples) {
+        observation.callsPerSecond = 1e6;
+        auto low = slow.predict(observation);
+        observation.callsPerSecond = 1e9;
+        auto high = fast.predict(observation);
+        require(low.phase == high.phase && low.dwellCalls == high.dwellCalls,
+                "constant training rate leaked into predictions");
+    }
     unsigned correct = 0;
     uint64_t shortRun = 0, longRun = 0;
     for (size_t i = 0; i < samples.size(); ++i) {

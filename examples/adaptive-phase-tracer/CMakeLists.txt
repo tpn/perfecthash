@@ -51,6 +51,19 @@ if(BUILD_TESTING)
     add_test(NAME replay-cold COMMAND adaptive-phase-tracer
         --keys=test.keys --trace=test.bin --method=mlp --phases=6 --attempts=64)
     set_tests_properties(replay-cold PROPERTIES FIXTURES_REQUIRED data)
+    set(warm --keys=test.keys --phases=6 --attempts=64 --cache=test.phphase)
+    add_test(NAME oracle-repeat COMMAND adaptive-phase-tracer ${warm}
+        --trace=test.bin --method=oracle --repeat=2)
+    # Five switches on each pass plus the switch back to the first phase.
+    set_tests_properties(oracle-repeat PROPERTIES FIXTURES_REQUIRED data
+        PASS_REGULAR_EXPRESSION "oracle,warm,257,393438,[0-9.]+,[0-9.]+,[0-9.]+,0,0,0,11,")
+    add_test(NAME wrong-schedule COMMAND adaptive-phase-tracer ${warm}
+        --trace=other.bin --method=oracle)
+    add_test(NAME wrong-training COMMAND adaptive-phase-tracer ${warm}
+        --trace=test.bin --profile=other.bin --method=mlp)
+    set_tests_properties(wrong-schedule wrong-training PROPERTIES
+        FIXTURES_REQUIRED data WILL_FAIL TRUE)
+
     foreach(method bsearch first global subset oracle drift mlp sample atomic)
         set(cache_args "")
         if(method MATCHES "^(oracle|drift|mlp)$")

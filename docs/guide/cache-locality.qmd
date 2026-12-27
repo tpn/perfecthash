@@ -91,17 +91,20 @@ the phase with the cost of solving, compiling and switching. Reusing the
 seeds from a `.phphase` file skips the graph search on a later run.
 Reconstructing the table and compiling its native code still take time.
 
-#### What did switching cost?
+#### How did the replay methods compare?
 
 The [adaptive phase tracer measurements](https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer#measurements)
 include a counter update on every call. The replay resolves the address
 of the thread-local counters once. Static tables use a local function
 pointer. The other methods load an atomic pointer on each call.
+The first graph uses default FastRange geometry. Subset and phase
+tables use the L1 preset. The comparison includes these differences.
 
 The table shows median nanoseconds per call over three replays on
 AMD Ryzen Threadripper PRO 7975WX processors. Both builds used Release
 settings, MSVC on Windows and GCC on Linux. Best-graph searches used
-128 draws. The tracer learned four phases. Int8 used a warm cache.
+128 draws. The [measured revision](https://github.com/tpn/perfecthash/tree/ca1bc354bb558bded5d22fe0bac9b6156f308c58/examples/adaptive-phase-tracer)
+learned four phases. Int8 used a warm cache.
 
 | Entry stream | First graph | One L1 subset | Known phase schedule | Drift | Int8 |
 |---|---:|---:|---:|---:|---:|
