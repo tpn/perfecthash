@@ -33,13 +33,13 @@ if(arch MATCHES "^(x86_64|AMD64|X64|x64|amd64)$")
             endif()
         else()
             target_compile_options(batch_scatter PRIVATE
-                -mavx2 -mavx512f -mavx512cd -mavx512vpopcntdq)
+                -mavx2 -mpopcnt -mavx512f -mavx512cd -mavx512vpopcntdq)
         endif()
     elseif(BATCH_NBUF_ISA STREQUAL "AVX2")
         if(MSVC)
             target_compile_options(batch_scatter PRIVATE /arch:AVX2)
         else()
-            target_compile_options(batch_scatter PRIVATE -mavx2)
+            target_compile_options(batch_scatter PRIVATE -mavx2 -mpopcnt)
         endif()
     elseif(NOT BATCH_NBUF_ISA STREQUAL "BASE")
         message(FATAL_ERROR "Select BASE, AVX2 or AVX512")
@@ -93,18 +93,24 @@ if(BATCH_NBUF_ENABLE_CUDA)
     find_package(CUDAToolkit REQUIRED)
     get_target_property(solver_version PerfectHash::PerfectHashCuda
                         PERFECTHASH_CUDA_VERSION)
-    string(REGEX MATCH "^[0-9]+" solver_major "${solver_version}")
-    if(NOT CUDAToolkit_VERSION_MAJOR EQUAL solver_major OR
-       CUDAToolkit_VERSION VERSION_LESS solver_version)
-        message(FATAL_ERROR
-            "PerfectHashCuda requires CUDA ${solver_version} or a "
-            "newer minor version of the same CUDA major.")
+    if(solver_version)
+        string(REGEX MATCH "^[0-9]+" solver_major "${solver_version}")
+        if(NOT CUDAToolkit_VERSION_MAJOR EQUAL solver_major OR
+           CUDAToolkit_VERSION VERSION_LESS solver_version)
+            message(FATAL_ERROR
+                "PerfectHashCuda requires CUDA ${solver_version} or a "
+                "newer minor version of the same CUDA major.")
+        endif()
     endif()
     add_executable(gpu_nbuffer gpu.cu)
     set_target_properties(gpu_nbuffer PROPERTIES CUDA_STANDARD 17
         CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)
     target_link_libraries(gpu_nbuffer PRIVATE batch_table batch_scatter
         PerfectHash::PerfectHashCuda CUDA::cudart CUDA::cuda_driver)
+    if(UNIX)
+        set_property(TARGET gpu_nbuffer APPEND PROPERTY BUILD_RPATH
+                     "$<TARGET_FILE_DIR:CUDA::cudart>")
+    endif()
     if(MSVC)
         target_compile_options(gpu_nbuffer PRIVATE
             $<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=-Zc:preprocessor>)
@@ -117,13 +123,15 @@ if(BATCH_NBUF_ENABLE_CUDA)
 endif()
 
 if(WIN32)
-    # All executables share one output directory.
-    add_custom_command(TARGET batch_table POST_BUILD COMMAND ${CMAKE_COMMAND}
-        -E copy_if_different "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>"
-        "$<TARGET_FILE_DIR:batch_nbuffer>")
+    # Refresh SDK DLLs even if only the installed SDK has changed.
+    set(dlls "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>")
     if(TARGET PerfectHash::PerfectHashCuda)
-        add_custom_command(TARGET batch_table POST_BUILD COMMAND ${CMAKE_COMMAND}
-            -E copy_if_different "$<TARGET_FILE:PerfectHash::PerfectHashCuda>"
-            "$<TARGET_FILE_DIR:batch_nbuffer>")
+        list(APPEND dlls "$<TARGET_FILE:PerfectHash::PerfectHashCuda>")
     endif()
+    set(bin_dir "$<TARGET_FILE_DIR:batch_nbuffer>")
+    add_custom_target(stage_batch_runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${bin_dir}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${dlls} "${bin_dir}"
+        DEPENDS ${dlls} VERBATIM)
+    add_dependencies(batch_table stage_batch_runtime)
 endif()

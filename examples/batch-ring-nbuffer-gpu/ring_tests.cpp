@@ -86,10 +86,11 @@ static void ordered(const Table& table, const Words& keys, size_t banks) {
 
 static void stress(const Table& table, const Words& keys, size_t threads,
                    size_t count, Method method) {
-    // Every chunk covers the whole image twice in a different cyclic order.
-    // Verify *each* retired histogram even when several producers interleave.
-    const size_t chunk = keys.size() * 2;
-    const size_t chunks = threads * 31;
+    // Two passes over the image plus a producer-specific final ordinal.
+    // Check the base counts per epoch and each producer's total at drain.
+    const size_t chunk = keys.size() * 2 + 1;
+    constexpr size_t per_producer = 31;
+    const size_t chunks = threads * per_producer;
     std::vector<std::unique_ptr<Ring>> rings;
     std::vector<Ring*> inputs;
     for (size_t i = 0; i < threads; ++i) {
@@ -100,9 +101,13 @@ static void stress(const Table& table, const Words& keys, size_t threads,
     Pipeline pipeline(table, method, keys.size(), chunk, count, 7,
         [&](const Words& values, size_t events) {
             require(events == chunk * std::min<size_t>(7, chunks - epochs * 7));
-            for (auto value : values) {
-                require(value == events / keys.size());
+            const size_t base = (events / chunk) * 2;
+            size_t extra = 0;
+            for (size_t i = 0; i < values.size(); ++i) {
+                require(values[i] >= base && (i < threads || values[i] == base));
+                extra += values[i] - base;
             }
+            require(extra == events / chunk);
             ++epochs;
         });
     pipeline.start(inputs, chunks * chunk);
@@ -115,8 +120,10 @@ static void stress(const Table& table, const Words& keys, size_t threads,
         for (size_t i = 0; i < threads; ++i) {
             producers.emplace_back([&, i, go] {
                 go.wait();
-                for (size_t j = 0; j < chunk * 31; ++j) {
-                    const auto key = keys[(i + j) % keys.size()];
+                for (size_t j = 0; j < chunk * per_producer; ++j) {
+                    const size_t offset = j % chunk;
+                    const auto key = offset == chunk - 1 ? keys[i] :
+                                     keys[(i + offset) % keys.size()];
                     while (!inputs[i]->try_push(key)) {
                         if (pipeline.cancelled()) {
                             return;
@@ -138,7 +145,11 @@ static void stress(const Table& table, const Words& keys, size_t threads,
     for (auto& producer : producers) {
         producer.join();
     }
-    require(pipeline.join() == Words(keys.size(), uint32_t(chunks * 2)));
+    Words expected(keys.size(), uint32_t(chunks * 2));
+    for (size_t i = 0; i < threads; ++i) {
+        expected[i] += per_producer;
+    }
+    require(pipeline.join() == expected);
     require(epochs == (chunks + 6) / 7);
 }
 

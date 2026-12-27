@@ -393,15 +393,15 @@ int main(int argc, char** argv) try {
         return 77;
     }
     check(status);
-    check(cudaSetDevice(0));
-    // Create the primary context before loading the PTX driver module.
-    check(cudaFree(nullptr));
     int major = 0;
     check(cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, 0));
     if (major < 8) {
         std::cerr << "RawDog PTX requires compute capability 8.0 or later\n";
         return c.test ? 77 : 1;
     }
+    check(cudaSetDevice(0));
+    // Create the primary context before loading the PTX driver module.
+    check(cudaFree(nullptr));
     std::cout << "mode,keys,events_per_epoch,chunk,banks,epochs,Mevents_s,"
                  "h2d_or_kernel_us,ptx_Gevents_s,analytics_us,rebuild_ms,"
                  "compile_us,updated_epochs,cosine,l1,entropy,top_rva,method\n";

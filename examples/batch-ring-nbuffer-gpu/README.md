@@ -128,6 +128,8 @@ entire file unless `--events` limits the prefix.
   and flush costs, and exclude allocation, generating input and checking
   the full histogram against inline lookup. These single-consumer rows
   use one cumulative destination and exclude ring and analyzer costs.
+  Each scatter-only trial starts with a fresh copy of the ordinal stream
+  because sorting changes its input. This can warm the cache before timing.
 * `inline` and `ring` alternate order after a warm-up at 262,144 keys or
   the requested single size. Each simulated entry follows four dependent
   links through a random 256 KiB cycle and calls the hook for one of up to
@@ -163,6 +165,10 @@ separate stream.
   compiling RawDog and checking every ordinal, a release store publishes
   an immutable table containing both scalar and batch entries. Aggregation
   takes one snapshot per epoch. Both generations live through thread join.
+  The analyzer recycles the drift epoch's bank before rebuilding. With
+  eight banks the writer can start epoch 10 before publication, but must
+  wait for the analyzer to retire epoch 3 before starting epoch 11. This
+  is why the run requires at least 12 epochs, numbered from zero.
 * **PTX** uploads raw chunks directly to device staging. An epoch launch
   combines the `OMIT_KERNELS` function from `PhOnlineJitGetCudaPtxEx` with
   [a PTX histogram entry](gpu_ptx.hpp). A ballot handles a partial final
@@ -213,6 +219,26 @@ uses an extra core and analyzer thread. The small differences on the
 | 7950X3D | 11.65 | 10.90 | 11.33 | 0 |
 | i9-14900K | 12.54 | 11.31 | 11.62 | 6 |
 | Neoverse-V2 | 20.76 | 13.96 | 14.10 | 1 |
+
+### Repeated bank rotation
+
+With `--epoch-chunks 64` each trial retires 16 histograms. The table
+reports median **inline / ring / ring drained** in ns/event across five
+trials per configuration. Use the same processor placements and add
+`--keys 262144 --banks 2 --epoch-chunks 64` to the first
+CPU command above, then repeat with four and eight banks.
+
+| Processor | B = 2 | B = 4 | B = 8 |
+| --- | --- | --- | --- |
+| 7975WX | 15.85 / 13.17 / 13.22 | 15.78 / 13.19 / 13.25 | 15.79 / 13.16 / 13.27 |
+| 7950X3D | 12.00 / 10.92 / 11.19 | 12.00 / 10.89 / 11.21 | 11.95 / 10.89 / 11.12 |
+| i9-14900K | 12.54 / 11.67 / 11.90 | 12.32 / 11.50 / 11.74 | 12.48 / 12.17 / 12.42 |
+| Neoverse-V2 | 17.99 / 13.45 / 13.60 | 19.16 / 13.58 / 13.68 | 20.53 / 14.02 / 14.22 |
+
+The producer medians stayed below inline across this sweep. More banks
+did not consistently improve throughput. On the i9-14900K with eight
+banks, the drained time was within 1% of inline. Variation between
+inline runs, especially on ARM64, limits comparisons across bank counts.
 
 ### Batch lookup and updates
 
