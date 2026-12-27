@@ -23,18 +23,26 @@ on the second. The second multiplier `T`, when present, is `Seed4` or
 
 `rotr32` rotates right. Count bytes from the low end of `Seed3` and
 take the low five bits of each count. `MultiplyShiftR` reads `R` from
-bytes 1 and 2. The other hashes that use `R` read bytes 2 and 3.
-For example, `MultiplyShiftR` with `Seed3 = 0x0000121a` and
+bytes 1 and 2; the other hashes that use `R` read bytes 2 and 3. Under
+`FastRange`, `MultiplyShiftR` promotes its `And`-mode logical right
+shift `>> R` to `rotr32(P, R)` because range reduction
+($\lfloor U B / 2^{32} \rfloor$) depends on the high bits of `U`—a
+zero-filling right shift would clear the top `R` bits and leave
+vertices above $\lfloor B / 2^R \rfloor$ unreachable. As a side effect,
+under `FastRange`, `MultiplyShiftR` and `Mulshrolate2RX` compute the
+same `rotr32(P, R)` formula, differing only in which `Seed3` bytes hold
+the two rotate counts (`Byte1`/`Byte2` vs. `Byte2`/`Byte3`). For
+example, `MultiplyShiftR` with `Seed3 = 0x0000121a` and
 `Mulshrolate2RX` with `Seed3 = 0x00121a00` both rotate by 26 and 18
-bits. With the same multipliers and bank sizes, they give identical
+bits, and with the same multipliers and bank sizes they give identical
 `FastRange` vertices.
 
 For banks of $B_1$ and $B_2$ slots, the two vertices are
 $\lfloor U_1 B_1 / 2^{32} \rfloor$ and
 $B_1 + \lfloor U_2 B_2 / 2^{32} \rfloor$. These products use 64 bits.
 For `And`, `MultiplyShiftR` shifts each product right and masks the
-result. `Mulshrolate2RX` rotates each product and then shifts both
-words right by the count in byte 1.
+result (`((Key * S) >> R) & Mask`). `Mulshrolate2RX` rotates each
+product and then shifts both words right by the count in byte 1.
 
 ::: {.callout-tip}
 ## ALU cycles and fixed-size solve probability
