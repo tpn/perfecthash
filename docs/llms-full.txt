@@ -1319,7 +1319,11 @@ Whenever legacy `HighestScore` did produce a faster table, the speedup came indi
 
 Endpoint-true predicates (`IDs 63..78`, plus subset sector+line `LowestGpuSectorsThenCacheLines` `ID 79`) score candidate graphs directly from the `(v1(x), v2(x))` load addresses using the emitted table element width (including mixed-width FastRange solves where 32-bit solver vertex pairs emit a 16-bit `Assigned16` array). Every predicate is therefore invariant to `Assigned[v] == 0` root choice and $+t/-t$ tree color shifts. Both `Chm01` (CPU) and `Chm02` (CUDA GPU) evaluate these endpoint predicates before running `Assign()`, rejecting `>99.8%` of non-improving acyclic candidates via lock-free atomic shadow thresholds without touching `Assigned[]`.
 
-Supply `--KeysSubset=k1,k2,...` to score a profiled probe stream while still constructing and verifying the full table. The CLI accepts distinct keys in ascending order; C API callers may supply repeated or out-of-order probe traces, including non-member keys absent from the build set. (`Chm01` `GraphImpl` 1 and 2 require `--HashAllKeysFirst`.)
+Use [a probe subset](#sec-phase-subsets) to score selected keys while
+constructing and verifying the full table. The CLI and online JIT setters
+require distinct probes in ascending order. They can include nonmembers
+to model unsuccessful queries. `Chm01` `GraphImpl` 1 and 2 require
+`--HashAllKeysFirst`.
 
 | `--BestCoverageType` | Shorthand | Target probe genre | What it optimizes |
 |---|---|---|---|
@@ -1335,6 +1339,82 @@ Supply `--KeysSubset=k1,k2,...` to score a profiled probe stream while still con
 : Endpoint-true cache-locality objectives supported on `Chm01` and `Chm02`. {#tbl-endpoint-objectives}
 
 The equivalent empty-line formulation (`HighestNumberOfEndpointEmptyCacheLines`) and the eight opposite-direction counterparts (`HighestNumberOfEndpointUsedCacheLines`, `LowestNumberOfEndpointEmptyCacheLines`, `LowestNumberOfKeysWithVerticesMappingToSameCacheLine`, `HighestWindowedEndpointCacheLines`, `LowestHardwareLocalityScore`, `HighestWindowedEndpointPages`, `LowestEndpointReadConcentration`, `HighestSimulatedDtlbMisses`) complete the 16-predicate `IDs 63..78` family (`LowestGpuSectorsThenCacheLines` is `ID 79` for `--KeysSubset` sector+line tie-breaking).
+
+### Load a subset for each phase {#sec-phase-subsets}
+
+A Python script may spend startup importing modules, then run a tight
+loop in a few functions. The [adaptive phase tracer](https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer)
+counts hits per relative virtual address (RVA) in windows of 8,192 calls.
+It groups similar windows into two to six phases with cosine k-means.
+Each phase gets a list of its busiest RVAs, up to 2% of the image's
+functions, sorted by address. Replay retains the original event order.
+
+`PerfectHashCreate` accepts one of `--KeysSubset=k1,k2,...`,
+`--KeysSubset=@<path>` or `--KeysSubsetFile=<path>`. Files must be
+nonempty and smaller than 4 GiB. The `.keys` extension
+(case-insensitive) selects little-endian unsigned 32-bit integers. For other extensions,
+write unsigned 32-bit decimal or hexadecimal (`0x` or `0X`) values
+separated by commas or whitespace. A `#` starts a comment that runs to
+the end of the line.
+
+Try the file syntax with three keys from the sample DLL. Run this
+command from the repository root with `PerfectHashCreate` on your path.
+
+```bash
+printf '%s\n' '0x98000101, 0x980002b7, 0x980002bb # first three keys' > hot.txt
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out-hot" \
+  Chm01 XorShiftMultiplyRX And 1 --GraphImpl=3 --NoFileIo \
+  --FastRangeAsymmetryPreset=L1 --FindBestGraph --FixedAttempts=128 \
+  --BestCoverageType=LowestNumberOfEndpointUsedCacheLines \
+  --KeysSubset=@hot.txt
+```
+
+The CSV should report `NumberOfKeysInSubset=3` and `NumberOfKeys=31016`.
+Replace the last argument with `--KeysSubsetFile=hot.txt` for the same
+search. Omit `--NoFileIo` to generate the table. Use a separate output
+directory for each phase and the same full input file for every run.
+
+In a running tracer, [build each table online](https://perfecthash.trent.me/online-jit.html#sec-online-best-graph)
+and [switch the scalar entry](https://perfecthash.trent.me/online-jit.html#sec-online-scalar-swap) when
+the hot set changes. Compare time saved over the remaining calls in
+the phase with the cost of solving, compiling and switching. Reusing the
+seeds from a `.phphase` file skips the graph search on a later run.
+Reconstructing the table and compiling its native code still take time.
+
+#### How did the replay methods compare?
+
+The [adaptive phase tracer measurements](https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer#measurements)
+include a counter update on every call. The replay resolves the address
+of the thread-local counters once. Static tables use a local function
+pointer. The other methods load an atomic pointer on each call.
+The first graph uses default FastRange geometry. Subset and phase
+tables use the L1 preset. The comparison includes these differences.
+
+The table shows median nanoseconds per call over three replays on
+AMD Ryzen Threadripper PRO 7975WX processors. Both builds used Release
+settings, MSVC on Windows and GCC on Linux. Best-graph searches used
+128 draws. The [measured revision](https://github.com/tpn/perfecthash/tree/ca1bc354bb558bded5d22fe0bac9b6156f308c58/examples/adaptive-phase-tracer)
+learned four phases. Int8 used a warm cache.
+
+| Entry stream | First graph | One L1 subset | Known phase schedule | Drift | Int8 |
+|---|---:|---:|---:|---:|---:|
+| Windows, CPython 3.12.15 imports | 2.06 | 2.05 | 2.06 | 2.27 | 2.27 |
+| Windows, SQLite | 2.26 | 2.23 | 2.11 | 2.32 | 2.36 |
+| Windows, 31,016-function DLL | 2.26 | 2.19 | 2.10 | 2.37 | 2.35 |
+| Linux, CPython 3.12.15 imports | 2.06 | 2.07 | 2.21 | 2.31 | 2.32 |
+| Linux, SQLite | 2.05 | 2.03 | 2.05 | 2.50 | 2.53 |
+| Linux, 31,016-function DLL | 2.21 | 2.11 | 2.13 | 2.52 | 2.53 |
+
+The DLL ran four generated function banks with disjoint hot sets.
+For the known schedule, replay switched tables at the boundaries found
+while profiling that same stream. The two live controllers saw one
+sample per 1,024 calls. Neither recovered the cost of sampling on these
+runs. A stable hot set may need only one table.
+
+These lookup times exclude startup. For Windows imports, loading a
+warm `.phphase` cache and reconstructing four tables took 14.3 ms.
+Profiling, training and building from scratch took 337 ms. Include
+these costs when choosing a strategy for a short batch job.
 
 ### How sliding-window locality works (`W256`, `P256`, and why `256` keys beats `W8..W128`) {#sec-windowed-locality}
 
@@ -1656,7 +1736,7 @@ Add `--OmitCsvRowIfTableCreateFailed` or `--OmitCsvRowIfTableCreateSucceeded` wh
 
 # Online Runtime and RawDog / LLVM JIT (C & C++17) {#sec-online-jit}
 
-When your key set is discovered at runtime—from a database dimension scan, symbol table, configuration payload, or network control plane—use the **Online Runtime** to construct and JIT-compile specialized machine code in memory with zero external compiler toolchain.
+Use the online runtime when you discover keys at startup, for example by scanning a symbol table. You can build and compile a table in memory without invoking an external compiler.
 
 ## Choosing a public header
 
@@ -1670,7 +1750,7 @@ PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `in
 ## Fixed-size CHM searches
 
 Use matching ABI v3 headers and libraries. After `PhOnlineJitOpen`, set a
-positive CPU attempt limit with `PhOnlineJitSetMaxSolveAttempts(Context,
+positive first-winner CPU attempt limit with `PhOnlineJitSetMaxSolveAttempts(Context,
 MaxSolveAttempts)` (default 4,096). To supply seed overrides, use
 `PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)`. For GPU searches
 set the limit via [the CUDA options](https://perfecthash.trent.me/cuda-gpu.html). Check each return
@@ -1678,11 +1758,78 @@ value before proceeding. Exhaustion returns
 `PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED` and a null table.
 Try another hash or raise the budget and create the table again.
 
+## Score a hot subset online {#sec-online-best-graph}
+
+A tracer needs one table covering every function in the image. To pick
+a graph, count the cache lines touched by the busiest functions in
+[one phase](https://perfecthash.trent.me/cache-locality.html#sec-phase-subsets).
+
+Here `Ctx` is an open context, `Keys` holds all distinct 32-bit relative
+virtual addresses (RVAs) in ascending order and `Hot` holds the sorted,
+distinct probes for one phase. Build a new table while readers keep
+using the previous one.
+
+```c
+PH_ONLINE_JIT_TABLE *Next = NULL;
+PH_ONLINE_JIT_INDEX32_FN Fn = NULL;
+int32_t Hr = PhOnlineJitSetFastRangeOptions(
+    Ctx, 0, 0, PhOnlineJitFastRangePresetL1
+);
+if (Hr != 0) {
+    return Hr;
+}
+Hr = PhOnlineJitSetBestGraphOptions32(
+    Ctx, PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
+    128, PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS,
+    Hot, HotCount
+);
+if (Hr != 0) {
+    return Hr;
+}
+Hr = PhOnlineJitCreateTable32Ex(
+    Ctx, PhOnlineJitHashXorShiftMultiplyRX, Keys, KeyCount,
+    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS, &Next
+);
+if (Hr != 0) {
+    return Hr;
+}
+Hr = PhOnlineJitCompileTable(
+    Ctx, Next, PhOnlineJitBackendRawDogJit, 1, PhOnlineJitMaxIsaAuto
+);
+if (Hr == 0) {
+    Hr = PhOnlineJitGetScalarIndex32Function(Next, &Fn);
+}
+if (Hr != 0) {
+    PhOnlineJitReleaseTable(Next);
+    return Hr;
+}
+```
+
+The L1 preset enables FastRange. The search budget replaces the
+first-winner limit, even below 512 keys. Here the solver draws 128
+candidates. With flags set to zero it may stop early. Exhaustion
+without a solution returns `0xE0040081` and a null table. To score all
+keys with this predicate, replace `Hot, HotCount` with `NULL, 0`.
+
+For 64-bit input use `PhOnlineJitSetBestGraphOptions64` with the
+original 64-bit values. Both graph setters copy the probes. Each 64-bit creation
+projects the probes with that table's downsizing bitmap. A nonmember
+can map to a member. Duplicate projections fail with
+`PH_E_INVALID_KEYS_SUBSET`. A table that cannot downsize returns
+`PH_E_NOT_IMPLEMENTED`.
+
+Serialize option changes and table creation on each context. Invalid
+settings leave the old options intact. `PhOnlineJitClearBestGraphOptions`
+frees the probe copy and restores first-winner search for future tables.
+Existing tables and the FastRange settings stay intact. Use CHM for graph
+search. CompactPilot rejects these options and CUDA solves support
+search without CPU finalist timing.
+
 ## RawDog JIT vs. LLVM MCJIT
 
 | Backend | Dependencies | Supported tables | Architecture highlights |
 |---|---|---|---|
-| `PhOnlineJitBackendRawDogJit` *(recommended)* | **Zero** external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
+| `PhOnlineJitBackendRawDogJit` *(recommended)* | No external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
 | `PhOnlineJitBackendLlvmJit` | `PerfectHashLLVM` (LLVM libraries) | Conventional non-bipartite CHM (`And`) with 32-bit or downsized 64-bit keys | Full LLVM IR optimization pipeline and `--JitMaxIsa` target lowering |
 | `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64. CompactPilot can use portable lookup if executable pages are unavailable and the request allows fallback. |
 
@@ -1712,7 +1859,7 @@ reject a width downgrade. `JitMaxIsa` limits which instructions RawDog may use.
 
 ### CompactPilot prefetch
 
-To prefetch pilot bytes 32 keys ahead (**D32**), set the flags argument
+To prefetch pilot bytes 32 keys ahead (`D32`), set the flags argument
 in the call above to `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH`.
 D32 implies `PREFETCH_BATCH` and requires `CompactPilot`, RawDog and width
 `16` or `0` (automatic). It supports AVX2, AVX-512, NEON and SVE2.
@@ -1791,13 +1938,18 @@ PH_ONLINE_JIT_TABLE *Table = NULL;
 // while keeping default FastRange bank counts deterministic.
 int32_t Hr = PhOnlineJitCreateTable32Ex(
     Ctx,
+    PhOnlineJitHashXorShiftMultiplyRX,
     Keys,
     KeyCount,
-    PhOnlineJitHashXorShiftMultiplyRX,
     PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
     &Table
 );
 ```
+
+For `Chm01` finalist timing and the `LowestWindowedEndpointPages` and
+`LowestSimulatedDtlbMisses` searches, the default policy uses the system
+page size for scoring and skips the automatic large-page request.
+Linux may still promote the mapping.
 
 ### Platform allocation and flag constraints
 
@@ -1820,6 +1972,56 @@ On a Linux AMD Ryzen Threadripper PRO 7975WX (`32 MiB` L3 per CCD, no pre-alloca
 | `CompactPilot` `8,000,000` (`~2.6 MiB`) | `×16` | `2.541 -> 2.421` | `1.05×` | `1.05×` | `0.000241 -> 0.000221` |
 
 : Linux Transparent Huge Page (`MADV_HUGEPAGE`) lookup latency and dTLB miss reduction vs. `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`. {#tbl-thp-dtlb-results}
+
+## Switch the active scalar function {#sec-online-scalar-swap}
+
+`PhOnlineJitGetScalarIndex32Function` borrows a native
+`uint32_t (*)(uint32_t)` from a compiled 32-bit CHM table. RawDog and
+LLVM support this call. Uncompiled tables, CompactPilot and other input
+widths return `PH_E_NOT_IMPLEMENTED` and a null function pointer.
+
+Before publishing `Fn`, check `Fn(Keys[i]) == i` for every key. With the
+same sorted keys in every phase, an import function called during
+teardown still increments its usual counter. The function skips membership
+checks. If calls can come from outside the image's key set, use
+[exact lookup](https://perfecthash.trent.me/checked-lookups.html).
+
+The following C++17 operations share one atomic pointer. Initialize it
+with a verified entry before starting the readers. Keep all corresponding
+table handles alive until readers have stopped, or use the epoch protocol
+below.
+
+```cpp
+using Entry = std::atomic<PH_ONLINE_JIT_INDEX32_FN>;
+static_assert(Entry::is_always_lock_free);
+Entry ActiveFn{FirstFn};
+
+// Manager, after building another table
+ActiveFn.store(Fn, std::memory_order_release);
+
+// Reader, within a read-side critical section
+auto Index = ActiveFn.load(std::memory_order_acquire);
+++TlsCounters[Index(Rva)];
+```
+
+The [adaptive phase tracer](https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer)
+keeps cached tables alive until all readers stop. Switching between
+two cached tables takes one 8-byte store on a 64-bit target. Each
+thread keeps its counters across switches.
+
+A reader can still be executing the old code after the store. The tracer
+uses read-copy-update (RCU) to retire temporary tables safely.
+
+1. Register each reader before it starts. After replacing a temporary
+   table, the manager publishes a new epoch with a release store.
+2. After every 1,024 calls each reader loads the epoch with acquire
+   ordering and acknowledges it with a release store. At that point the
+   reader holds no old pointers. It reports progress even if its sample
+   ring is full. A reader exiting permanently marks itself finished.
+3. The manager checks acknowledgments with acquire loads. It can
+   release the old table once every reader has acknowledged the new
+   epoch or finished. A stalled reader can block this manager, delaying
+   reclamation, draining and further switches.
 
 ## Concurrency and lifecycle rules
 
@@ -2744,9 +2946,9 @@ Remote agents without Python or a browser can fetch:
 
 # CLI Flag, Header, and Error Reference {#sec-reference}
 
-This appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes. For definitions of benchmarking metrics (`K*`, `bpk`, `II = 1`), graph/MPHF terminology, and SOTA baseline structures, see **[Glossary & Notation](https://perfecthash.trent.me/glossary.html)**.
+This appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes. For definitions of benchmarking metrics (`K*`, `bpk`, `II = 1`), graph/MPHF terminology, and SOTA baseline structures, see [Glossary & Notation](https://perfecthash.trent.me/glossary.html).
 
-## High-leverage `PerfectHashCreate` / `BulkCreate` flags
+## Common `PerfectHashCreate` / `BulkCreate` flags {#high-leverage-perfecthashcreate-bulkcreate-flags}
 
 | Flag / Parameter | Category | Purpose |
 |---|---|---|
@@ -2773,6 +2975,7 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--TuneBestGraphOrder=Auto` | Search | Choose the tuning probe order. `Auto` follows the supplied subset or the primary rule. Override it with `Sorted` or `Random`. |
 | `--BestGraphShortlistCount=3` | Search | Tune with three locality rules (default) or choose `5` to include endpoint line footprint and simulated data TLB misses. |
 | `--KeysSubset=k1,k2,...` | Search | Supply one or more distinct keys in ascending order to score `Chm01` or `Chm02` lookup probes in `PerfectHashCreate` (including non-member probes absent from the build set). |
+| `--KeysSubset=@<path>` or `--KeysSubsetFile=<path>` | Search | Read [strictly increasing 32-bit probes](https://perfecthash.trent.me/cache-locality.html#sec-phase-subsets) from one file instead of listing them inline. Use little-endian binary for `.keys` and decimal or hexadecimal text otherwise. |
 | `--BestCoverageDtlbEntries=N` | Search | Set the capacity of the simulated data TLB to 16 through 256 entries (default 64). |
 | `--UseKeyDeltaPreFilter` | Search | After the first winner, screen multipliers for minimum windowed line or page searches on sorted 32-bit keys. This can skip good candidates. |
 | `--BestCoverageTargetValue=D` | Search | Early-stops `--FindBestGraph` once the target predicate threshold (e.g. `HighestRank` `0.5`) is met |
@@ -2845,6 +3048,14 @@ For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github
 : Key `PhOnlineJitCreateTable*Ex` and `PhOnlineJitCompileTableEx` flags. See [Online Runtime](https://perfecthash.trent.me/online-jit.html#sec-online-large-pages). {#tbl-online-jit-flags}
 
 Only `PhOnlineJitCreateTable128Ex` with `COMPACT_PILOT` accepts these [first attempts](https://perfecthash.trent.me/key-widths.html#sec-pilot-first-attempt). Selecting both flags returns `E_INVALIDARG`. A projected duplicate triggers one retry with the standard planner.
+
+### Online CHM graph search and scalar lookup
+
+| Function | Purpose |
+|---|---|
+| `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64` | Set the predicate, positive attempt budget, flags and optional [probe subset](https://perfecthash.trent.me/online-jit.html#sec-online-best-graph) for subsequent creations. Use the original key width. |
+| `PhOnlineJitClearBestGraphOptions` | Release the copied probes and restore first-winner search on the context. |
+| `PhOnlineJitGetScalarIndex32Function` | Borrow an unchecked `PH_ONLINE_JIT_INDEX32_FN` from a compiled 32-bit CHM table. [Wait for readers](https://perfecthash.trent.me/online-jit.html#sec-online-scalar-swap) before releasing or recompiling the table. |
 
 ## `PerfectHashBenchmarks` CPU placement and CCD steering flags
 

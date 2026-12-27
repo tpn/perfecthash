@@ -491,6 +491,7 @@ window.Quarto = {
   <li><a href="#sec-legacy-score-blind-spots" id="toc-sec-legacy-score-blind-spots" class="nav-link" data-scroll-target="#sec-legacy-score-blind-spots">Why legacy nonzero-<code>Assigned[]</code> scores fail as causal predictors</a></li>
   <li><a href="#endpoint-true-locality-objectives-chm01-and-chm02" id="toc-endpoint-true-locality-objectives-chm01-and-chm02" class="nav-link" data-scroll-target="#endpoint-true-locality-objectives-chm01-and-chm02">Endpoint-true locality objectives (<code>Chm01</code> and <code>Chm02</code>)</a>
   <ul class="collapse">
+  <li><a href="#sec-phase-subsets" id="toc-sec-phase-subsets" class="nav-link" data-scroll-target="#sec-phase-subsets">Load a subset for each phase</a></li>
   <li><a href="#sec-windowed-locality" id="toc-sec-windowed-locality" class="nav-link" data-scroll-target="#sec-windowed-locality">How sliding-window locality works (<code>W256</code>, <code>P256</code>, and why <code>256</code> keys beats <code>W8..W128</code>)</a></li>
   <li><a href="#sec-hardware-locality-score" id="toc-sec-hardware-locality-score" class="nav-link" data-scroll-target="#sec-hardware-locality-score">Composite set-balanced hardware score (<code>HighestHardwareLocalityScore</code>)</a></li>
   </ul></li>
@@ -551,7 +552,7 @@ window.Quarto = {
 <section id="endpoint-true-locality-objectives-chm01-and-chm02" class="level2">
 <h2 class="anchored" data-anchor-id="endpoint-true-locality-objectives-chm01-and-chm02">Endpoint-true locality objectives (<code>Chm01</code> and <code>Chm02</code>)</h2>
 <p>Endpoint-true predicates (<code>IDs 63..78</code>, plus subset sector+line <code>LowestGpuSectorsThenCacheLines</code> <code>ID 79</code>) score candidate graphs directly from the <code>(v1(x), v2(x))</code> load addresses using the emitted table element width (including mixed-width FastRange solves where 32-bit solver vertex pairs emit a 16-bit <code>Assigned16</code> array). Every predicate is therefore invariant to <code>Assigned[v] == 0</code> root choice and <span class="math inline">\(+t/-t\)</span> tree color shifts. Both <code>Chm01</code> (CPU) and <code>Chm02</code> (CUDA GPU) evaluate these endpoint predicates before running <code>Assign()</code>, rejecting <code>&gt;99.8%</code> of non-improving acyclic candidates via lock-free atomic shadow thresholds without touching <code>Assigned[]</code>.</p>
-<p>Supply <code>--KeysSubset=k1,k2,...</code> to score a profiled probe stream while still constructing and verifying the full table. The CLI accepts distinct keys in ascending order; C API callers may supply repeated or out-of-order probe traces, including non-member keys absent from the build set. (<code>Chm01</code> <code>GraphImpl</code> 1 and 2 require <code>--HashAllKeysFirst</code>.)</p>
+<p>Use <a href="#sec-phase-subsets">a probe subset</a> to score selected keys while constructing and verifying the full table. The CLI and online JIT setters require distinct probes in ascending order. They can include nonmembers to model unsuccessful queries. <code>Chm01</code> <code>GraphImpl</code> 1 and 2 require <code>--HashAllKeysFirst</code>.</p>
 <div id="tbl-endpoint-objectives" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-endpoint-objectives-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -628,6 +629,97 @@ Table&nbsp;1: Endpoint-true cache-locality objectives supported on <code>Chm01</
 </figure>
 </div>
 <p>The equivalent empty-line formulation (<code>HighestNumberOfEndpointEmptyCacheLines</code>) and the eight opposite-direction counterparts (<code>HighestNumberOfEndpointUsedCacheLines</code>, <code>LowestNumberOfEndpointEmptyCacheLines</code>, <code>LowestNumberOfKeysWithVerticesMappingToSameCacheLine</code>, <code>HighestWindowedEndpointCacheLines</code>, <code>LowestHardwareLocalityScore</code>, <code>HighestWindowedEndpointPages</code>, <code>LowestEndpointReadConcentration</code>, <code>HighestSimulatedDtlbMisses</code>) complete the 16-predicate <code>IDs 63..78</code> family (<code>LowestGpuSectorsThenCacheLines</code> is <code>ID 79</code> for <code>--KeysSubset</code> sector+line tie-breaking).</p>
+<section id="sec-phase-subsets" class="level3">
+<h3 class="anchored" data-anchor-id="sec-phase-subsets">Load a subset for each phase</h3>
+<p>A Python script may spend startup importing modules, then run a tight loop in a few functions. The <a href="https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer">adaptive phase tracer</a> counts hits per relative virtual address (RVA) in windows of 8,192 calls. It groups similar windows into two to six phases with cosine k-means. Each phase gets a list of its busiest RVAs, up to 2% of the image’s functions, sorted by address. Replay retains the original event order.</p>
+<p><code>PerfectHashCreate</code> accepts one of <code>--KeysSubset=k1,k2,...</code>, <code>--KeysSubset=@&lt;path&gt;</code> or <code>--KeysSubsetFile=&lt;path&gt;</code>. Files must be nonempty and smaller than 4 GiB. The <code>.keys</code> extension (case-insensitive) selects little-endian unsigned 32-bit integers. For other extensions, write unsigned 32-bit decimal or hexadecimal (<code>0x</code> or <code>0X</code>) values separated by commas or whitespace. A <code>#</code> starts a comment that runs to the end of the line.</p>
+<p>Try the file syntax with three keys from the sample DLL. Run this command from the repository root with <code>PerfectHashCreate</code> on your path.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">printf</span> <span class="st">'%s\n'</span> <span class="st">'0x98000101, 0x980002b7, 0x980002bb # first three keys'</span> <span class="op">&gt;</span> hot.txt</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-hot"</span> <span class="dt">\</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FastRangeAsymmetryPreset</span><span class="op">=</span>L1 <span class="at">--FindBestGraph</span> <span class="at">--FixedAttempts</span><span class="op">=</span>128 <span class="dt">\</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>LowestNumberOfEndpointUsedCacheLines <span class="dt">\</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--KeysSubset</span><span class="op">=</span>@hot.txt</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The CSV should report <code>NumberOfKeysInSubset=3</code> and <code>NumberOfKeys=31016</code>. Replace the last argument with <code>--KeysSubsetFile=hot.txt</code> for the same search. Omit <code>--NoFileIo</code> to generate the table. Use a separate output directory for each phase and the same full input file for every run.</p>
+<p>In a running tracer, <a href="./online-jit.html#sec-online-best-graph">build each table online</a> and <a href="./online-jit.html#sec-online-scalar-swap">switch the scalar entry</a> when the hot set changes. Compare time saved over the remaining calls in the phase with the cost of solving, compiling and switching. Reusing the seeds from a <code>.phphase</code> file skips the graph search on a later run. Reconstructing the table and compiling its native code still take time.</p>
+<section id="how-did-the-replay-methods-compare" class="level4">
+<h4 class="anchored" data-anchor-id="how-did-the-replay-methods-compare">How did the replay methods compare?</h4>
+<p>The <a href="https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer#measurements">adaptive phase tracer measurements</a> include a counter update on every call. The replay resolves the address of the thread-local counters once. Static tables use a local function pointer. The other methods load an atomic pointer on each call. The first graph uses default FastRange geometry. Subset and phase tables use the L1 preset. The comparison includes these differences.</p>
+<p>The table shows median nanoseconds per call over three replays on AMD Ryzen Threadripper PRO 7975WX processors. Both builds used Release settings, MSVC on Windows and GCC on Linux. Best-graph searches used 128 draws. The <a href="https://github.com/tpn/perfecthash/tree/ca1bc354bb558bded5d22fe0bac9b6156f308c58/examples/adaptive-phase-tracer">measured revision</a> learned four phases. Int8 used a warm cache.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 13%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+<col style="width: 17%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Entry stream</th>
+<th style="text-align: right;">First graph</th>
+<th style="text-align: right;">One L1 subset</th>
+<th style="text-align: right;">Known phase schedule</th>
+<th style="text-align: right;">Drift</th>
+<th style="text-align: right;">Int8</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Windows, CPython 3.12.15 imports</td>
+<td style="text-align: right;">2.06</td>
+<td style="text-align: right;">2.05</td>
+<td style="text-align: right;">2.06</td>
+<td style="text-align: right;">2.27</td>
+<td style="text-align: right;">2.27</td>
+</tr>
+<tr class="even">
+<td>Windows, SQLite</td>
+<td style="text-align: right;">2.26</td>
+<td style="text-align: right;">2.23</td>
+<td style="text-align: right;">2.11</td>
+<td style="text-align: right;">2.32</td>
+<td style="text-align: right;">2.36</td>
+</tr>
+<tr class="odd">
+<td>Windows, 31,016-function DLL</td>
+<td style="text-align: right;">2.26</td>
+<td style="text-align: right;">2.19</td>
+<td style="text-align: right;">2.10</td>
+<td style="text-align: right;">2.37</td>
+<td style="text-align: right;">2.35</td>
+</tr>
+<tr class="even">
+<td>Linux, CPython 3.12.15 imports</td>
+<td style="text-align: right;">2.06</td>
+<td style="text-align: right;">2.07</td>
+<td style="text-align: right;">2.21</td>
+<td style="text-align: right;">2.31</td>
+<td style="text-align: right;">2.32</td>
+</tr>
+<tr class="odd">
+<td>Linux, SQLite</td>
+<td style="text-align: right;">2.05</td>
+<td style="text-align: right;">2.03</td>
+<td style="text-align: right;">2.05</td>
+<td style="text-align: right;">2.50</td>
+<td style="text-align: right;">2.53</td>
+</tr>
+<tr class="even">
+<td>Linux, 31,016-function DLL</td>
+<td style="text-align: right;">2.21</td>
+<td style="text-align: right;">2.11</td>
+<td style="text-align: right;">2.13</td>
+<td style="text-align: right;">2.52</td>
+<td style="text-align: right;">2.53</td>
+</tr>
+</tbody>
+</table>
+<p>The DLL ran four generated function banks with disjoint hot sets. For the known schedule, replay switched tables at the boundaries found while profiling that same stream. The two live controllers saw one sample per 1,024 calls. Neither recovered the cost of sampling on these runs. A stable hot set may need only one table.</p>
+<p>These lookup times exclude startup. For Windows imports, loading a warm <code>.phphase</code> cache and reconstructing four tables took 14.3 ms. Profiling, training and building from scratch took 337 ms. Include these costs when choosing a strategy for a short batch job.</p>
+</section>
+</section>
 <section id="sec-windowed-locality" class="level3">
 <h3 class="anchored" data-anchor-id="sec-windowed-locality">How sliding-window locality works (<code>W256</code>, <code>P256</code>, and why <code>256</code> keys beats <code>W8..W128</code>)</h3>
 <p>In <code>LowestWindowedEndpointCacheLines</code> (<code>W256</code>) and <code>LowestWindowedEndpointPages</code> (<code>P256</code>), the scorer slides a window of up to <span class="math inline">\(W = 256\)</span> consecutive keys across the sorted build keys (or <code>--KeysSubset</code> sequence), advancing by <code>128</code> keys (<code>floor(W / 2)</code>) with a final full window anchored at <code>Count - W</code>.</p>
@@ -754,9 +846,9 @@ Table&nbsp;2: Workload-to-predicate selection matrix.
 <h3 class="anchored" data-anchor-id="include-the-assigned-array-score">Include the assigned-array score</h3>
 <p>Use <code>--TuneBestGraphWithScore</code> to time the distinct winners of <code>LowestWindowedEndpointCacheLines</code>, <code>HighestScore</code> and <code>LowestWindowedEndpointPages</code>. This enables <code>--TuneBestGraph</code> and <code>--FindBestGraph</code>. Keep the default primary and three slots. The ordinary tuner still uses endpoint read concentration. With <code>Auto</code> and no subset, omitting the primary mixes sorted and random probes. Explicitly naming the windowed primary selects sorted probes.</p>
 <p><code>HighestScore</code> rewards packing nonzero assigned values into fewer cache lines at the solver’s assignment width. If FastRange narrows a 32-bit solution to 16 bits, the score still uses 32-bit entries and the lookup trials use the 16-bit table. The solver must assign every successful graph to score it, even when its endpoints lose on both window metrics. Allow for that extra creation cost when choosing a search budget. To tune for random lookups with two workers, run</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftR And 2 <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--TableElements</span><span class="op">=</span>131072 <span class="dt">\</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraphWithScore</span> <span class="at">--TuneBestGraphOrder</span><span class="op">=</span>Random <span class="at">--FixedAttempts</span><span class="op">=</span>512</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftR And 2 <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--TableElements</span><span class="op">=</span>131072 <span class="dt">\</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraphWithScore</span> <span class="at">--TuneBestGraphOrder</span><span class="op">=</span>Random <span class="at">--FixedAttempts</span><span class="op">=</span>512</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </section>
 </section>
 <section id="sec-asymmetric-l3-ccd" class="level2">
@@ -859,37 +951,37 @@ Table&nbsp;3: Dual-CCD crossover on AMD Ryzen 9 7950X3D (<code>Chm01</code> 32-b
 <ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">Skewed / General CPU Hot Table</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">Target-CPU Shortlist Auto-Tuner</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-3-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-3" role="tab" aria-controls="tabset-1-3" aria-selected="false" href="">Non-Bipartite Same-Line Coalescing</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-4-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-4" role="tab" aria-controls="tabset-1-4" aria-selected="false" href="">Deterministic GPU <code>Chm02</code> Endpoint / Sector Search</a></li></ul>
 <div class="tab-content">
 <div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-hw"</span> <span class="dt">\</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestHardwareLocalityScore <span class="dt">\</span></span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-hw"</span> <span class="dt">\</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestHardwareLocalityScore <span class="dt">\</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-tune"</span> <span class="dt">\</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 4 <span class="dt">\</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraph</span> <span class="dt">\</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraphOrder</span><span class="op">=</span>Auto <span class="dt">\</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--MaxAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-tune"</span> <span class="dt">\</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  Chm01 XorShiftMultiplyRX And 4 <span class="dt">\</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraph</span> <span class="dt">\</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--TuneBestGraphOrder</span><span class="op">=</span>Auto <span class="dt">\</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--MaxAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-3" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-3-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-sameline"</span> <span class="dt">\</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftRX And 1 <span class="dt">\</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
-<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
-<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestNumberOfKeysWithVerticesMappingToSameCacheLine <span class="dt">\</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-sameline"</span> <span class="dt">\</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftRX And 1 <span class="dt">\</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestNumberOfKeysWithVerticesMappingToSameCacheLine <span class="dt">\</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>128</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 <div id="tabset-1-4" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-4-tab">
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-gpu"</span> <span class="dt">\</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>  Chm02 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--Rng</span><span class="op">=</span>Philox43210 <span class="at">--RngSeed</span><span class="op">=</span>11 <span class="dt">\</span></span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
-<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestGpuSectorScore <span class="dt">\</span></span>
-<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$keys</span><span class="st">"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out-gpu"</span> <span class="dt">\</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>  Chm02 XorShiftMultiplyRX And 1 <span class="dt">\</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>  <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">--Rng</span><span class="op">=</span>Philox43210 <span class="at">--RngSeed</span><span class="op">=</span>11 <span class="dt">\</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FindBestGraph</span> <span class="dt">\</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">--BestCoverageType</span><span class="op">=</span>HighestGpuSectorScore <span class="dt">\</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>  <span class="at">--FixedAttempts</span><span class="op">=</span>256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </div>
 </div>
 </div>

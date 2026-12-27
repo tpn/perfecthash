@@ -461,6 +461,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <ul class="collapse">
   <li><a href="#choosing-a-public-header" id="toc-choosing-a-public-header" class="nav-link" data-scroll-target="#choosing-a-public-header">Choosing a public header</a></li>
   <li><a href="#fixed-size-chm-searches" id="toc-fixed-size-chm-searches" class="nav-link" data-scroll-target="#fixed-size-chm-searches">Fixed-size CHM searches</a></li>
+  <li><a href="#sec-online-best-graph" id="toc-sec-online-best-graph" class="nav-link" data-scroll-target="#sec-online-best-graph">Score a hot subset online</a></li>
   <li><a href="#rawdog-jit-vs.-llvm-mcjit" id="toc-rawdog-jit-vs.-llvm-mcjit" class="nav-link" data-scroll-target="#rawdog-jit-vs.-llvm-mcjit">RawDog JIT vs.&nbsp;LLVM MCJIT</a></li>
   <li><a href="#vector-widths-isa-caps-and-software-prefetching" id="toc-vector-widths-isa-caps-and-software-prefetching" class="nav-link" data-scroll-target="#vector-widths-isa-caps-and-software-prefetching">Vector widths, ISA caps, and software prefetching</a>
   <ul class="collapse">
@@ -472,6 +473,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
   <li><a href="#platform-allocation-and-flag-constraints" id="toc-platform-allocation-and-flag-constraints" class="nav-link" data-scroll-target="#platform-allocation-and-flag-constraints">Platform allocation and flag constraints</a></li>
   <li><a href="#measured-linux-thp-impact-zero-reserved-hugetlb-pages" id="toc-measured-linux-thp-impact-zero-reserved-hugetlb-pages" class="nav-link" data-scroll-target="#measured-linux-thp-impact-zero-reserved-hugetlb-pages">Measured Linux THP impact (zero reserved <code>HugeTLB</code> pages)</a></li>
   </ul></li>
+  <li><a href="#sec-online-scalar-swap" id="toc-sec-online-scalar-swap" class="nav-link" data-scroll-target="#sec-online-scalar-swap">Switch the active scalar function</a></li>
   <li><a href="#concurrency-and-lifecycle-rules" id="toc-concurrency-and-lifecycle-rules" class="nav-link" data-scroll-target="#concurrency-and-lifecycle-rules">Concurrency and lifecycle rules</a></li>
   </ul></li>
   </ul>
@@ -486,7 +488,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 
 <section id="sec-online-jit" class="level1">
 <h1>Online Runtime and RawDog / LLVM JIT (C &amp; C++17)</h1>
-<p>When your key set is discovered at runtime—from a database dimension scan, symbol table, configuration payload, or network control plane—use the <strong>Online Runtime</strong> to construct and JIT-compile specialized machine code in memory with zero external compiler toolchain.</p>
+<p>Use the online runtime when you discover keys at startup, for example by scanning a symbol table. You can build and compile a table in memory without invoking an external compiler.</p>
 <section id="choosing-a-public-header" class="level2">
 <h2 class="anchored" data-anchor-id="choosing-a-public-header">Choosing a public header</h2>
 <p>PerfectHash exposes two clean, zero-Windows-macro <code>&lt;stdint.h&gt;</code> headers under <code>include/PerfectHash/</code>:</p>
@@ -519,7 +521,48 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 </section>
 <section id="fixed-size-chm-searches" class="level2">
 <h2 class="anchored" data-anchor-id="fixed-size-chm-searches">Fixed-size CHM searches</h2>
-<p>Use matching ABI v3 headers and libraries. After <code>PhOnlineJitOpen</code>, set a positive CPU attempt limit with <code>PhOnlineJitSetMaxSolveAttempts(Context, MaxSolveAttempts)</code> (default 4,096). To supply seed overrides, use <code>PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)</code>. For GPU searches set the limit via <a href="./cuda-gpu.html">the CUDA options</a>. Check each return value before proceeding. Exhaustion returns <code>PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code> and a null table. Try another hash or raise the budget and create the table again.</p>
+<p>Use matching ABI v3 headers and libraries. After <code>PhOnlineJitOpen</code>, set a positive first-winner CPU attempt limit with <code>PhOnlineJitSetMaxSolveAttempts(Context, MaxSolveAttempts)</code> (default 4,096). To supply seed overrides, use <code>PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)</code>. For GPU searches set the limit via <a href="./cuda-gpu.html">the CUDA options</a>. Check each return value before proceeding. Exhaustion returns <code>PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code> and a null table. Try another hash or raise the budget and create the table again.</p>
+</section>
+<section id="sec-online-best-graph" class="level2">
+<h2 class="anchored" data-anchor-id="sec-online-best-graph">Score a hot subset online</h2>
+<p>A tracer needs one table covering every function in the image. To pick a graph, count the cache lines touched by the busiest functions in <a href="./cache-locality.html#sec-phase-subsets">one phase</a>.</p>
+<p>Here <code>Ctx</code> is an open context, <code>Keys</code> holds all distinct 32-bit relative virtual addresses (RVAs) in ascending order and <code>Hot</code> holds the sorted, distinct probes for one phase. Build a new table while readers keep using the previous one.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Next <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_INDEX32_FN Fn <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> PhOnlineJitSetFastRangeOptions<span class="op">(</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> <span class="dv">0</span><span class="op">,</span> <span class="dv">0</span><span class="op">,</span> PhOnlineJitFastRangePresetL1</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> PhOnlineJitSetBestGraphOptions32<span class="op">(</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> PhOnlineJitBestCoverageLowestEndpointUsedCacheLines<span class="op">,</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="dv">128</span><span class="op">,</span> PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS<span class="op">,</span></span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    Hot<span class="op">,</span> HotCount</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb1-16"><a href="#cb1-16" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-17"><a href="#cb1-17" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> PhOnlineJitCreateTable32Ex<span class="op">(</span></span>
+<span id="cb1-18"><a href="#cb1-18" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> PhOnlineJitHashXorShiftMultiplyRX<span class="op">,</span> Keys<span class="op">,</span> KeyCount<span class="op">,</span></span>
+<span id="cb1-19"><a href="#cb1-19" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS<span class="op">,</span> <span class="op">&amp;</span>Next</span>
+<span id="cb1-20"><a href="#cb1-20" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-22"><a href="#cb1-22" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb1-23"><a href="#cb1-23" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-24"><a href="#cb1-24" aria-hidden="true" tabindex="-1"></a>Hr <span class="op">=</span> PhOnlineJitCompileTable<span class="op">(</span></span>
+<span id="cb1-25"><a href="#cb1-25" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span> Next<span class="op">,</span> PhOnlineJitBackendRawDogJit<span class="op">,</span> <span class="dv">1</span><span class="op">,</span> PhOnlineJitMaxIsaAuto</span>
+<span id="cb1-26"><a href="#cb1-26" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span>
+<span id="cb1-27"><a href="#cb1-27" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">==</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-28"><a href="#cb1-28" aria-hidden="true" tabindex="-1"></a>    Hr <span class="op">=</span> PhOnlineJitGetScalarIndex32Function<span class="op">(</span>Next<span class="op">,</span> <span class="op">&amp;</span>Fn<span class="op">);</span></span>
+<span id="cb1-29"><a href="#cb1-29" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb1-30"><a href="#cb1-30" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Hr <span class="op">!=</span> <span class="dv">0</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb1-31"><a href="#cb1-31" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitReleaseTable<span class="op">(</span>Next<span class="op">);</span></span>
+<span id="cb1-32"><a href="#cb1-32" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Hr<span class="op">;</span></span>
+<span id="cb1-33"><a href="#cb1-33" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The L1 preset enables FastRange. The search budget replaces the first-winner limit, even below 512 keys. Here the solver draws 128 candidates. With flags set to zero it may stop early. Exhaustion without a solution returns <code>0xE0040081</code> and a null table. To score all keys with this predicate, replace <code>Hot, HotCount</code> with <code>NULL, 0</code>.</p>
+<p>For 64-bit input use <code>PhOnlineJitSetBestGraphOptions64</code> with the original 64-bit values. Both graph setters copy the probes. Each 64-bit creation projects the probes with that table’s downsizing bitmap. A nonmember can map to a member. Duplicate projections fail with <code>PH_E_INVALID_KEYS_SUBSET</code>. A table that cannot downsize returns <code>PH_E_NOT_IMPLEMENTED</code>.</p>
+<p>Serialize option changes and table creation on each context. Invalid settings leave the old options intact. <code>PhOnlineJitClearBestGraphOptions</code> frees the probe copy and restores first-winner search for future tables. Existing tables and the FastRange settings stay intact. Use CHM for graph search. CompactPilot rejects these options and CUDA solves support search without CPU finalist timing.</p>
 </section>
 <section id="rawdog-jit-vs.-llvm-mcjit" class="level2">
 <h2 class="anchored" data-anchor-id="rawdog-jit-vs.-llvm-mcjit">RawDog JIT vs.&nbsp;LLVM MCJIT</h2>
@@ -541,7 +584,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <tbody>
 <tr class="odd">
 <td><code>PhOnlineJitBackendRawDogJit</code> <em>(recommended)</em></td>
-<td><strong>Zero</strong> external dependencies</td>
+<td>No external dependencies</td>
 <td><code>Chm01</code>/<code>Chm02</code> (<code>And</code>, <code>Bipartite</code>, <code>FastRange</code>), <code>CompactPilot</code>, 32-bit, downsized &amp; full-width 64-bit, projected 128-bit</td>
 <td>Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + <code>UBFX</code>/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring</td>
 </tr>
@@ -563,23 +606,23 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <section id="vector-widths-isa-caps-and-software-prefetching" class="level2">
 <h2 class="anchored" data-anchor-id="vector-widths-isa-caps-and-software-prefetching">Vector widths, ISA caps, and software prefetching</h2>
 <p>Call <code>PhOnlineJitCompileTableEx</code> after creating a table to install specialized scalar and batch entry points:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_BACKEND EffectiveBackend <span class="op">=</span> PhOnlineJitBackendAuto<span class="op">;</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> EffectiveWidth <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> PhOnlineJitCompileTableEx<span class="op">(</span></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    Table<span class="op">,</span></span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitBackendRawDogJit<span class="op">,</span></span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="dv">16</span><span class="op">,</span> <span class="co">// Logical batch width: 0 (auto=16), 1, 2, 4, 8, or 16</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitMaxIsaAuto<span class="op">,</span> <span class="co">// Auto, Avx, Avx2, Avx512, Neon, Sve, Sve2</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH<span class="op">,</span></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>EffectiveBackend<span class="op">,</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>EffectiveWidth</span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_BACKEND EffectiveBackend <span class="op">=</span> PhOnlineJitBackendAuto<span class="op">;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> EffectiveWidth <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> PhOnlineJitCompileTableEx<span class="op">(</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    Table<span class="op">,</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitBackendRawDogJit<span class="op">,</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    <span class="dv">16</span><span class="op">,</span> <span class="co">// Logical batch width: 0 (auto=16), 1, 2, 4, 8, or 16</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitMaxIsaAuto<span class="op">,</span> <span class="co">// Auto, Avx, Avx2, Avx512, Neon, Sve, Sve2</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH<span class="op">,</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>EffectiveBackend<span class="op">,</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>EffectiveWidth</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>VectorWidth</code> sets the logical batch width. A batch can span multiple hardware vectors. Use <code>PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH</code> to reject a width downgrade. <code>JitMaxIsa</code> limits which instructions RawDog may use.</p>
 <section id="compactpilot-prefetch" class="level3">
 <h3 class="anchored" data-anchor-id="compactpilot-prefetch">CompactPilot prefetch</h3>
-<p>To prefetch pilot bytes 32 keys ahead (<strong>D32</strong>), set the flags argument in the call above to <code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code>. D32 implies <code>PREFETCH_BATCH</code> and requires <code>CompactPilot</code>, RawDog and width <code>16</code> or <code>0</code> (automatic). It supports AVX2, AVX-512, NEON and SVE2. If RawDog cannot install D32, compilation fails and leaves the previous implementation in place.</p>
+<p>To prefetch pilot bytes 32 keys ahead (<code>D32</code>), set the flags argument in the call above to <code>PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH</code>. D32 implies <code>PREFETCH_BATCH</code> and requires <code>CompactPilot</code>, RawDog and width <code>16</code> or <code>0</code> (automatic). It supports AVX2, AVX-512, NEON and SVE2. If RawDog cannot install D32, compilation fails and leaves the previous implementation in place.</p>
 <p>On ARM64, <code>PhOnlineJitMaxIsaAuto</code> selects NEON for CompactPilot. Request <code>PhOnlineJitMaxIsaSve2</code> to enable SVE2 gathers when the CPU and OS support them. The same cap permits NEON when SVE2 is unavailable.</p>
 <p><code>PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH</code> requests prefetch for <code>PhOnlineJitIndex32Batch</code> and <code>PhOnlineJitIndex64Batch</code>. These calls also request it automatically when the pilot and remap arrays together occupy at least 256 KiB. <code>PhOnlineJitIndex32BatchPrefetch</code> and <code>PhOnlineJitIndex64BatchPrefetch</code> always request it.</p>
 <p>For index calls that request prefetch, the SDK switches to the portable loop at 64 keys per call if the installed producer lacks prefetch instructions or prefetches just one SVE2 vector ahead. Without a prefetch request, indexing keeps the installed producer.</p>
@@ -626,7 +669,7 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <h3 class="anchored" data-anchor-id="exact-lookup-with-a-compiled-table">Exact lookup with a compiled table</h3>
 <p><code>PhOnlineJitLookupExact32</code> and <code>PhOnlineJitLookupExact64</code> use the compiled CompactPilot or CHM batch producer whenever available. They generate up to 512 candidate slots at a time whether <code>PH_ONLINE_JIT_VERIFY</code> supplies packed <code>Entries</code>, split <code>Keys</code> and <code>Rows</code>, or <code>Keys</code> alone. Optional <code>Tags</code> can reject misses before loading records. A tag match still requires a <a href="./checked-lookups.html">full key comparison</a>. Tables without a compiled batch producer use the portable pipeline.</p>
 <p>After <a href="./examples-hpc-systems.html">building the sparse matrix and k-mer example</a>, run its <code>pipeline</code> command from the repository root to compare four D32 configurations on a supported CPU.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="va">PERFECT_HASH_PILOT_CUDA</span><span class="op">=</span>0 <span class="ex">./build/sparse/sparse-bench</span> pipeline 262145 8193 50</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="va">PERFECT_HASH_PILOT_CUDA</span><span class="op">=</span>0 <span class="ex">./build/sparse/sparse-bench</span> pipeline 262145 8193 50</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>Only <code>pilot-packed-2</code> calls <code>PhOnlineJitLookupExact64</code>. The other three controls call <code>PhOnlineJitIndex64Batch</code> and verify slots themselves.</p>
 </section>
 </section>
@@ -674,19 +717,20 @@ Table&nbsp;1: Online lookup table large-page policies in <code>PerfectHashOnline
 </div>
 </figure>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table <span class="op">=</span> NULL<span class="op">;</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="co">// Default automatic mode: uses 2 MiB HugeTLB/THP (Linux) or MEM_LARGE_PAGES</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co">// (Windows) when the retained table payload is &gt;= GetLargePageMinimum(),</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co">// while keeping default FastRange bank counts deterministic.</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> PhOnlineJitCreateTable32Ex<span class="op">(</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    Keys<span class="op">,</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    KeyCount<span class="op">,</span></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitHashXorShiftMultiplyRX<span class="op">,</span></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE<span class="op">,</span></span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>Table</span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="co">// Default automatic mode: uses 2 MiB HugeTLB/THP (Linux) or MEM_LARGE_PAGES</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="co">// (Windows) when the retained table payload is &gt;= GetLargePageMinimum(),</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a><span class="co">// while keeping default FastRange bank counts deterministic.</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a><span class="dt">int32_t</span> Hr <span class="op">=</span> PhOnlineJitCreateTable32Ex<span class="op">(</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    Ctx<span class="op">,</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>    PhOnlineJitHashXorShiftMultiplyRX<span class="op">,</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    Keys<span class="op">,</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    KeyCount<span class="op">,</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE<span class="op">,</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="op">&amp;</span>Table</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a><span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For <code>Chm01</code> finalist timing and the <code>LowestWindowedEndpointPages</code> and <code>LowestSimulatedDtlbMisses</code> searches, the default policy uses the system page size for scoring and skips the automatic large-page request. Linux may still promote the mapping.</p>
 <section id="platform-allocation-and-flag-constraints" class="level3">
 <h3 class="anchored" data-anchor-id="platform-allocation-and-flag-constraints">Platform allocation and flag constraints</h3>
 <p>On Linux, the allocator tries explicit <code>MAP_HUGETLB</code> pages first. When no <code>HugeTLB</code> pool is pre-reserved, it maps an over-aligned anonymous region, trims the leading and trailing <code>2 MiB</code> alignment slop, and calls <code>madvise(..., MADV_HUGEPAGE)</code> so Transparent Huge Pages can back the table without administrator setup. Because THP promotion depends on kernel compaction and memory pressure, inspect <code>AnonHugePages</code> in <code>/proc/self/smaps</code> to confirm physical <code>2 MiB</code> residency. Hosts with restrictive <code>HugeTLB</code> quotas can still fault on first touch after a mapping succeeds. On Windows, the allocator checks <code>SeLockMemoryPrivilege</code> (<code>Lock pages in memory</code>) for <code>MEM_LARGE_PAGES</code> and falls back to standard <code>VirtualAlloc</code> pages when that privilege or contiguous physical memory is unavailable.</p>
@@ -783,6 +827,29 @@ Table&nbsp;2: Linux Transparent Huge Page (<code>MADV_HUGEPAGE</code>) lookup la
 </figure>
 </div>
 </section>
+</section>
+<section id="sec-online-scalar-swap" class="level2">
+<h2 class="anchored" data-anchor-id="sec-online-scalar-swap">Switch the active scalar function</h2>
+<p><code>PhOnlineJitGetScalarIndex32Function</code> borrows a native <code>uint32_t (*)(uint32_t)</code> from a compiled 32-bit CHM table. RawDog and LLVM support this call. Uncompiled tables, CompactPilot and other input widths return <code>PH_E_NOT_IMPLEMENTED</code> and a null function pointer.</p>
+<p>Before publishing <code>Fn</code>, check <code>Fn(Keys[i]) == i</code> for every key. With the same sorted keys in every phase, an import function called during teardown still increments its usual counter. The function skips membership checks. If calls can come from outside the image’s key set, use <a href="./checked-lookups.html">exact lookup</a>.</p>
+<p>The following C++17 operations share one atomic pointer. Initialize it with a verified entry before starting the readers. Keep all corresponding table handles alive until readers have stopped, or use the epoch protocol below.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Entry <span class="op">=</span> <span class="bu">std::</span>atomic<span class="op">&lt;</span>PH_ONLINE_JIT_INDEX32_FN<span class="op">&gt;;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="kw">static_assert</span><span class="op">(</span>Entry<span class="op">::</span>is_always_lock_free<span class="op">);</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>Entry ActiveFn<span class="op">{</span>FirstFn<span class="op">};</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="co">// Manager, after building another table</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>ActiveFn<span class="op">.</span>store<span class="op">(</span>Fn<span class="op">,</span> <span class="bu">std::</span>memory_order_release<span class="op">);</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a><span class="co">// Reader, within a read-side critical section</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> Index <span class="op">=</span> ActiveFn<span class="op">.</span>load<span class="op">(</span><span class="bu">std::</span>memory_order_acquire<span class="op">);</span></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a><span class="op">++</span>TlsCounters<span class="op">[</span>Index<span class="op">(</span>Rva<span class="op">)];</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The <a href="https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer">adaptive phase tracer</a> keeps cached tables alive until all readers stop. Switching between two cached tables takes one 8-byte store on a 64-bit target. Each thread keeps its counters across switches.</p>
+<p>A reader can still be executing the old code after the store. The tracer uses read-copy-update (RCU) to retire temporary tables safely.</p>
+<ol type="1">
+<li>Register each reader before it starts. After replacing a temporary table, the manager publishes a new epoch with a release store.</li>
+<li>After every 1,024 calls each reader loads the epoch with acquire ordering and acknowledges it with a release store. At that point the reader holds no old pointers. It reports progress even if its sample ring is full. A reader exiting permanently marks itself finished.</li>
+<li>The manager checks acknowledgments with acquire loads. It can release the old table once every reader has acknowledged the new epoch or finished. A stalled reader can block this manager, delaying reclamation, draining and further switches.</li>
+</ol>
 </section>
 <section id="concurrency-and-lifecycle-rules" class="level2">
 <h2 class="anchored" data-anchor-id="concurrency-and-lifecycle-rules">Concurrency and lifecycle rules</h2>
