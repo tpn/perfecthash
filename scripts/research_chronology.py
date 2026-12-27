@@ -529,28 +529,13 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"{tip('equal-sum-4cycle', 'equal-sum 4-cycles')} unless paired with pre-multiply xorshift or post-rotate multiplication.</p>"
         ),
         "code_sample": {
-            "title": "Dietzfelbinger Multiply-Shift (2 scalar / 2 SIMD instructions)",
-            "lang_badge": "C11 · Universal Binary Word Hash",
+            "title": "Dietzfelbinger Multiply-Shift (1 scalar odd multiply + 1 right shift)",
+            "lang_badge": "C11 · Universal Binary Word Hash (~4 cycles scalar ALU latency)",
             "code": (
                 "static inline uint32_t multiply_shift_u32(uint32_t x, uint32_t odd_a, unsigned index_bits)\n"
                 "{\n"
                 "    return (x * (odd_a | 1u)) >> (32u - index_bits);\n"
                 "}"
-            ),
-        },
-        "perf": {
-            "contract_label": "C0 Hash-Only ALU Loop (100K u32 keys, zero table loads)",
-            "claimed_html": "Eliminated <code>mod p</code> prime division from Carter-Wegman universal hashing.",
-            "rerun_html": (
-                "<strong>1-leg MultiplyShift:</strong> 8-lane AVX2 SIMD batch <code>0.062 ns/key</code> "
-                "(<code>0.28 cyc</code> = 3.6 hashes/cyc, zero table loads) vs. <code>6.44 ns</code> "
-                "(<code>28.8 cyc</code>) dependent chain on Zen 4 · <code>0.107 ns</code> Xeon 8570 · "
-                "<code>0.257 ns</code> (4-lane NEON) Cortex-X925."
-            ),
-            "perfecthash_html": (
-                "<strong>2-leg MultiplyShiftRX (both vertices, hash-only):</strong> SIMD batch <code>0.137 ns/key</code> "
-                "(<code>0.62 cyc</code>) vs. <code>6.92 ns</code> chain on Zen 4 (adding 2 actual L1 table loads hits "
-                "the core load-port floor at <code>0.42-0.50 ns/key</code>)."
             ),
         },
     },
@@ -592,7 +577,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ),
         "code_sample": {
             "title": "Jenkins lookup3 final(a, b, c): 6 dependent ARX stages",
-            "lang_badge": "C11 · 7.0 cycles batched / 42.2 cycles serial on Zen 4",
+            "lang_badge": "C11 · 18 serial ARX ops in final() (~18-25 ops per 4-byte key)",
             "code": (
                 "#define rot(x,k) (((x)<<(k)) | ((x)>>(32-(k))))\n"
                 "#define final(a,b,c) { \\\n"
@@ -600,18 +585,6 @@ CHRONOLOGY: list[dict[str, Any]] = [
                 "    b ^= a; b -= rot(a,25);  c ^= b; c -= rot(b,16); \\\n"
                 "    a ^= c; a -= rot(c,4);   b ^= a; b -= rot(a,14); \\\n"
                 "    c ^= b; c -= rot(b,24); }\n"
-            ),
-        },
-        "perf": {
-            "contract_label": "C0 Raw 32-Bit Hash Arithmetic (100K u32 keys)",
-            "claimed_html": "Designed for general variable-length byte streams without hardware multiply assumptions.",
-            "rerun_html": (
-                "<strong>Jenkins lookup3:</strong> Batch <code>1.571 ns/key</code> (<code>7.0 cyc</code>) Zen 4 · "
-                "<code>1.382 ns</code> Xeon 8570 · <code>1.223 ns</code> Cortex-X925; chain <code>9.46-12.44 ns</code>."
-            ),
-            "perfecthash_html": (
-                "<strong>XorShiftMultiplyRX (both legs, equivalent solve power!):</strong> Batch <code>0.174 ns/key</code> "
-                "Zen 4 · <code>0.258 ns</code> Xeon 8570 · <code>0.235 ns</code> Cortex-X925 (<strong>5.2x-9.0x faster</strong>)."
             ),
         },
     },
@@ -954,7 +927,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ),
         "code_sample": {
             "title": "MurmurHash3 fmix32 (bijective 32-bit multiply-xorshift finalizer)",
-            "lang_badge": "C11 · 0.122 ns batched (AVX2/AVX-512) / 9.19 ns serial chain on Zen 4",
+            "lang_badge": "C11 · 2 multiplies + 3 right-xorshifts (5 scalar ALU ops)",
             "code": (
                 "static inline uint32_t fmix32(uint32_t h)\n"
                 "{\n"
@@ -1053,18 +1026,6 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"perfect hash sees the full key set first and proves zero collisions across all members before "
             f"serving a single query, saving ~25 cycles per lookup over <code>SipHash-2-4</code>.</p>"
         ),
-        "perf": {
-            "contract_label": "C0 Raw Hash Arithmetic Loop (100K 4-byte keys)",
-            "claimed_html": "Cryptographic short-input PRF security at ~25-35 cycles for 4-to-8-byte inputs.",
-            "rerun_html": (
-                "<strong>SipHash-2-4:</strong> Batch <code>5.861 ns/key</code> (<code>26.1 cyc</code>) Zen 4 · "
-                "<code>6.065 ns</code> Xeon 8570 · <code>4.399 ns</code> Cortex-X925; chain <code>13.15-17.72 ns</code>."
-            ),
-            "perfecthash_html": (
-                "<strong>PerfectHash Chm01 (complete 2-load table lookup!):</strong> <code>0.87-0.99 ns/key</code> "
-                "(<strong>5x-6x faster</strong> for the entire table lookup than computing SipHash alone)."
-            ),
-        },
     },
     {
         "id": "city_xxh_wy",
@@ -1096,23 +1057,10 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"SIMD stripe accumulators (<code>XXH3</code>), and single-cycle hardware AES rounds (<code>GxHash</code>). "
             f"Contemporary 64-bit MPHFs (<code>PTHash</code>, <code>PtrHash</code>, <code>PHastR</code>) use "
             f"<code>XXH3</code>, <code>wyhash</code>, <code>FxHash</code>, or <code>GxHash</code> to reduce "
-            f"variable-length strings or 64-bit keys down to a master 64-bit hash before bucket assignment.</p>"
+            f"variable-length strings or 64-bit keys down to a master 64-bit hash before bucket assignment, whereas "
+            f"PerfectHash <code>PhString</code> and <code>PhPrefix</code> extract discriminative head/tail SIMD byte "
+            f"slices directly without scanning interior string bytes.</p>"
         ),
-        "perf": {
-            "contract_label": "C0 Raw Hash Arithmetic Loop (100K 4-byte keys)",
-            "claimed_html": "Multi-GB/s bulk string hashing and ~2-6 cycles on short 4-to-8-byte integers.",
-            "rerun_html": (
-                "<strong>Zen 4 / Xeon 8570 / Cortex-X925 batch:</strong> "
-                "<code>FxHash</code> <code>0.11 / 0.14 / 0.26 ns</code> · "
-                "<code>GxHash</code> <code>0.50 / 0.64 / 3.50 ns</code> · "
-                "<code>wyhash</code> <code>1.09 / 0.89 / 0.84 ns</code> · "
-                "<code>XXH3</code> <code>1.39 / 1.23 / 0.86 ns</code>."
-            ),
-            "perfecthash_html": (
-                "For variable-length strings, PerfectHash <code>PhString</code> / <code>PhPrefix</code> extracts "
-                "discriminative head/tail SIMD bytes in O(1) without scanning interior bytes."
-            ),
-        },
     },
     {
         "id": "peeling14",
@@ -1475,7 +1423,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ),
         "code_sample": {
             "title": "Lemire FastRange32 (replaces hash % M with 1 widening multiply)",
-            "lang_badge": "C11 · 0.079 ns batched on Zen 4 / 0.106 ns Xeon 8570 / 0.129 ns Cortex-X925",
+            "lang_badge": "C11 · 1 widening 32x32->64 multiply + 32-bit shift (zero division)",
             "code": (
                 "static inline uint32_t fastrange32(uint32_t word, uint32_t p)\n"
                 "{\n"
