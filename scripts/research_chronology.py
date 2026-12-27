@@ -539,15 +539,18 @@ CHRONOLOGY: list[dict[str, Any]] = [
             ),
         },
         "perf": {
-            "contract_label": "C0 Raw Hash Arithmetic Loop (100K u32 keys)",
+            "contract_label": "C0 Hash-Only ALU Loop (100K u32 keys, zero table loads)",
             "claimed_html": "Eliminated <code>mod p</code> prime division from Carter-Wegman universal hashing.",
             "rerun_html": (
-                "<strong>1-leg MultiplyShift:</strong> Batch <code>0.062 ns/key</code> (<code>0.27 cyc</code>, AVX-512/AVX2) Zen 4 · "
-                "<code>0.107 ns</code> Xeon 8570 · <code>0.257 ns</code> Cortex-X925."
+                "<strong>1-leg MultiplyShift:</strong> 8-lane AVX2 SIMD batch <code>0.062 ns/key</code> "
+                "(<code>0.28 cyc</code> = 3.6 hashes/cyc, zero table loads) vs. <code>6.44 ns</code> "
+                "(<code>28.8 cyc</code>) dependent chain on Zen 4 · <code>0.107 ns</code> Xeon 8570 · "
+                "<code>0.257 ns</code> (4-lane NEON) Cortex-X925."
             ),
             "perfecthash_html": (
-                "<strong>2-leg MultiplyShiftRX (both vertices!):</strong> Batch <code>0.137 ns/key</code> (<code>0.61 cyc</code>) Zen 4 · "
-                "<code>0.207 ns</code> Xeon 8570 · <code>0.174 ns</code> Cortex-X925."
+                "<strong>2-leg MultiplyShiftRX (both vertices, hash-only):</strong> SIMD batch <code>0.137 ns/key</code> "
+                "(<code>0.62 cyc</code>) vs. <code>6.92 ns</code> chain on Zen 4 (adding 2 actual L1 table loads hits "
+                "the core load-port floor at <code>0.42-0.50 ns/key</code>)."
             ),
         },
     },
@@ -780,7 +783,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"<code>BMZ</code>, <code>BRZ</code>, <code>BDZ</code>, <code>FCH</code>, and later <code>CHD</code> "
             f"into <strong>CMPH</strong>, for years the best-known C MPHF library.</p>"
             f"<p><strong>Why CMPH disappointed in practice:</strong> Inspecting <code>cmph-2.0</code> in May 2018 "
-            f"({exh('cmph-modulus-autopsy', 'open forensic code exhibit')}) revealed hard-coded 20-iteration "
+            f"({exh('cmph-modulus-autopsy', 'open forensic code exhibit', 'Code Exhibit · CMPH 2.0 Modulus Autopsy')}) revealed hard-coded 20-iteration "
             f"abandonment caps, heap/pointer churn, byte-at-a-time Jenkins hashing, and a glaring arithmetic bug "
             f"in <code>chm_traverse()</code> where <code>g[neighbor] = edge_id - g[v]</code> omitted <code>mod m</code> "
             f"(wrapping across <code>2^32</code> even as the next line's <code>DEBUGP</code> printed "
@@ -896,7 +899,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"<code>mi_vector_hash</code> plus <code>% V</code> modulus, and the standalone integer fork "
             f"(<code>rurban/nbperf -Ip</code>) emits a signed <code>int32_t</code> helper that sign-extends high-bit "
             f"32-bit keys and returns wrong slots on 40.5% of uniform <code>uint32_t</code> inputs until patched "
-            f"({exh('nbperf-xor-and-int32-autopsy', 'see witness proof')}).</p>"
+            f"({exh('nbperf-xor-and-int32-autopsy', 'see witness proof', 'Code Exhibit · nbperf XOR Trick & int32_t Bug')}).</p>"
         ),
         "perf": {
             "contract_label": "C2 Caller-Prescribed ID (100K u32 keys, patched uint32_t helper)",
