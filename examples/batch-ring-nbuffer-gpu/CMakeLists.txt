@@ -25,7 +25,12 @@ if(arch MATCHES "^(x86_64|AMD64|X64|x64|amd64)$")
     if(BATCH_NBUF_ISA STREQUAL "AVX512")
         if(MSVC)
             target_compile_options(batch_scatter PRIVATE /arch:AVX512)
-            target_compile_definitions(batch_scatter PRIVATE NBUF_VPOPCNTDQ=1)
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+                target_compile_options(batch_scatter PRIVATE
+                    /clang:-mavx512vpopcntdq)
+            else()
+                target_compile_definitions(batch_scatter PRIVATE NBUF_VPOPCNTDQ=1)
+            endif()
         else()
             target_compile_options(batch_scatter PRIVATE
                 -mavx2 -mavx512f -mavx512cd -mavx512vpopcntdq)
@@ -55,8 +60,12 @@ if(BUILD_TESTING)
     add_test(NAME batch_scatter_parity_tests COMMAND batch_scatter_parity_tests)
     add_test(NAME batch_nbuffer_smoke COMMAND batch_nbuffer --keys 8063
              --events 16393 --chunk 257 --epoch-chunks 7 --repeats 1)
+    add_test(NAME batch_nbuffer_replay COMMAND ${CMAKE_COMMAND}
+             -DPROGRAM=$<TARGET_FILE:batch_nbuffer>
+             -P "${CMAKE_CURRENT_SOURCE_DIR}/ReplayTest.cmake")
     set_tests_properties(ring_nbuffer_tests batch_scatter_parity_tests
-                         batch_nbuffer_smoke PROPERTIES TIMEOUT 180)
+                         batch_nbuffer_smoke batch_nbuffer_replay
+                         PROPERTIES TIMEOUT 180)
 endif()
 
 # Auto-detect only with a CUDA SDK. OFF also works on a CPU-only build host.
@@ -82,6 +91,15 @@ if(BATCH_NBUF_ENABLE_CUDA)
     endif()
     enable_language(CUDA)
     find_package(CUDAToolkit REQUIRED)
+    get_target_property(solver_version PerfectHash::PerfectHashCuda
+                        PERFECTHASH_CUDA_VERSION)
+    string(REGEX MATCH "^[0-9]+" solver_major "${solver_version}")
+    if(NOT CUDAToolkit_VERSION_MAJOR EQUAL solver_major OR
+       CUDAToolkit_VERSION VERSION_LESS solver_version)
+        message(FATAL_ERROR
+            "PerfectHashCuda requires CUDA ${solver_version} or a "
+            "newer minor version of the same CUDA major.")
+    endif()
     add_executable(gpu_nbuffer gpu.cu)
     set_target_properties(gpu_nbuffer PROPERTIES CUDA_STANDARD 17
         CUDA_STANDARD_REQUIRED YES CUDA_RUNTIME_LIBRARY Shared)

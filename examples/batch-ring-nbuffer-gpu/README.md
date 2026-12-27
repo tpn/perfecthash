@@ -10,7 +10,9 @@ the RVAs themselves. Both paths count every event.
 ## Build and run
 
 From the repository root, install the online SDK and build the standalone
-consumer. The CPU path requires CMake 3.20+, threads and x86-64 or ARM64.
+consumer. The CPU path requires CMake 3.20+, threads and either ARM64 or
+x86-64 with AVX2 or AVX-512F. This x86 requirement comes from the width-16
+RawDog JIT even when the scatter implementation uses only SSE2.
 
 ```sh
 cmake -S . -B build/sdk -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
@@ -34,9 +36,11 @@ on a compatible host. The separate RawDog JIT uses auto ISA selection and
 strict logical width 16. Each table construction checks scalar and batch
 ordinals for every member.
 
-For CUDA use a matching SDK and toolkit with CUB and a GPU of compute
-capability 8.0 or newer. These commands use CMake 3.24+ for `native`. A
-numeric target also works. With a CUDA SDK the example checks for a CUDA
+Use a CUDA toolkit with CUB, the same major version as the SDK and at
+least its minor version. Use a GPU of compute capability 8.0 or newer
+as device zero. Set `CUDA_VISIBLE_DEVICES` to select it.
+These commands use CMake 3.24+ for `native`. A numeric target also works.
+With a CUDA SDK the example checks for a CUDA
 compiler by default. Either `-DBATCH_NBUF_ENABLE_CUDA=OFF` or
 `-DENABLE_CUDA=OFF` in a fresh build selects CPU only.
 
@@ -110,8 +114,11 @@ bench=build/batch/batch_nbuffer
 The default sweep uses 8,063, 31,016, 131,072 and 262,144 synthetic
 16-byte-spaced RVAs. Each distribution has 1,048,576 events by default.
 Uniform draws, Zipf exponents 1.1 and 1.4, and runs of 32 identical
-draws share a fixed seed. Random distributions and shuffles may differ
-between C++ standard libraries. A replay instead reads sorted little-endian
+draws share a fixed seed. Zipf rank equals ordinal, so the hottest counters
+are adjacent. Scattered hot functions can have worse locality. Distributions
+and shuffles may differ between C++ standard libraries.
+
+A replay reads sorted little-endian
 32-bit `image.keys` and packed `trace.bin` records (32-bit RVA followed by
 16-bit window). It keeps capture order, ignores the window and uses the
 entire file unless `--events` limits the prefix.
@@ -178,9 +185,12 @@ separate stream.
 
 These are per-machine medians from one experiment. Each synthetic trial
 processed 1,048,576 events with 1,024-entry chunks. The application used
-four slots, four banks and scalar-unrolled updates on the consumer. Logical
-CPU selections were verified on the test systems. Check local topology
-before reusing them.
+four slots, four banks and scalar-unrolled updates on the consumer.
+At 1,024 chunks per epoch each trial fills just one bank. The drain includes
+one histogram merge. For multiple rotations try `--epoch-chunks 64`.
+Only the producer and consumer were pinned. The analyzer yields while it
+waits and can share a physical core with either thread, adding variance.
+Check local topology before reusing the logical CPU selections below.
 
 | Processor | Producer → consumer | System | Synthetic trials |
 | --- | --- | --- | --- |
@@ -219,8 +229,8 @@ All six methods in ns/event, including lookup. The four synthetic traces
 here use 262,144 keys. The last two rows per processor use three full
 replays. CPython startup and imports were captured on Windows with
 8,063 keys and 23,967,878 entries. The DLL case uses 262,144 synthetic
-Zipf events across four phases on 31,016 HologramWorld keys. The last column converts the fastest median to millions of
-events per second.
+Zipf events across four phases on 31,016 HologramWorld keys. The last column
+converts the fastest median to millions of events per second.
 
 | Processor | Trace | Scalar | Gather | Dedup | Banks | Radix | Sort | Best Mevents/s |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -309,10 +319,14 @@ used CUDA 13.5 on the RTX 5080 and RTX 5090, and 12.6 on the RTX 4090.
 * `batch_scatter_parity_tests` checks all 65,536 binary duplicate masks
   for 16 lanes, arbitrary tails, bucket flushes and unsigned wraparound.
   `batch_nbuffer_smoke` compares each measured histogram with inline lookup.
+  `batch_nbuffer_replay` covers packed records, prefix limits and rejection
+  of truncated records and nonmember RVAs.
 * `gpu_nbuffer_tests` checks every histogram bin, exact top 16 and integer
   metrics, floating-point metrics within 1e-8, publication and reuse.
   Two sizes exercise partial warps and both Assigned widths. The test
-  skips with code 77 when no usable CUDA device or driver is present.
+  returns skip code 77 for no visible device, an insufficient driver or
+  device zero below compute capability 8.0. The driver library must be
+  installed for the executable to load.
 * CPU CTest passed with GCC and Clang on x86-64 and ARM64 and with MSVC
   on x64. Linux x86-64 also passed ASan + UBSan and separate TSan runs on
   the example linked to a Release SDK. For sanitizer builds use a fresh
@@ -325,5 +339,5 @@ used CUDA 13.5 on the RTX 5080 and RTX 5090, and 12.6 on the RTX 4090.
 * GPU CTest passed on all three cards. RTX 5080 memcheck reported zero
   errors and leaks using Compute Sanitizer from CUDA 13.1 and also from
   13.5 with `--report-api-errors explicit`. With extended API reporting,
-  13.3 and 13.5 counted three fabric handle warnings from the SDK's Chm02 occupancy
-  query as errors.
+  13.3 and 13.5 counted three fabric handle warnings from the SDK's Chm02
+  occupancy query as errors.

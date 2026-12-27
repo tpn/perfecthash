@@ -51,7 +51,7 @@ Table::Table(const std::vector<uint32_t>& keys,
     check(PhOnlineJitCompileTableEx(
               ctx, raw, PhOnlineJitBackendRawDogJit, 16, PhOnlineJitMaxIsaAuto,
               PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH, nullptr, nullptr),
-          "compile RawDog x16");
+          "compile RawDog x16 (requires AVX2 or AVX-512F on x86-64)");
     compile_us_ = std::chrono::duration<double, std::micro>(
                       Clock::now() - start).count();
     check(PhOnlineJitGetScalarIndex32Function(raw, &scalar_), "scalar entry");
