@@ -1,6 +1,6 @@
 # Online Runtime and RawDog / LLVM JIT (C & C++17) {#sec-online-jit}
 
-When your key set is discovered at runtime—from a database dimension scan, symbol table, configuration payload, or network control plane—use the **Online Runtime** to construct and JIT-compile specialized machine code in memory with zero external compiler toolchain.
+Use the online runtime when you discover keys at startup, for example by scanning a symbol table. You can build and compile a table in memory without invoking an external compiler.
 
 ## Choosing a public header
 
@@ -14,7 +14,7 @@ PerfectHash exposes two clean, zero-Windows-macro `<stdint.h>` headers under `in
 ## Fixed-size CHM searches
 
 Use matching ABI v3 headers and libraries. After `PhOnlineJitOpen`, set a
-positive CPU attempt limit with `PhOnlineJitSetMaxSolveAttempts(Context,
+positive first-winner CPU attempt limit with `PhOnlineJitSetMaxSolveAttempts(Context,
 MaxSolveAttempts)` (default 4,096). To supply seed overrides, use
 `PhOnlineJitSetCreateSeeds(Context, Seeds, SeedCount)`. For GPU searches
 set the limit via [the CUDA options](cuda-gpu.qmd). Check each return
@@ -22,11 +22,78 @@ value before proceeding. Exhaustion returns
 `PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED` and a null table.
 Try another hash or raise the budget and create the table again.
 
+## Score a hot subset online {#sec-online-best-graph}
+
+A tracer needs one table covering every function in the image. To pick
+a graph, count the cache lines touched by the busiest functions in
+[one phase](cache-locality.qmd#sec-phase-subsets).
+
+Here `Ctx` is an open context, `Keys` holds all distinct 32-bit relative
+virtual addresses (RVAs) in ascending order and `Hot` holds the sorted,
+distinct probes for one phase. Build a new table while readers keep
+using the previous one.
+
+```c
+PH_ONLINE_JIT_TABLE *Next = NULL;
+PH_ONLINE_JIT_INDEX32_FN Fn = NULL;
+int32_t Hr = PhOnlineJitSetFastRangeOptions(
+    Ctx, 0, 0, PhOnlineJitFastRangePresetL1
+);
+if (Hr != 0) {
+    return Hr;
+}
+Hr = PhOnlineJitSetBestGraphOptions32(
+    Ctx, PhOnlineJitBestCoverageLowestEndpointUsedCacheLines,
+    128, PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS,
+    Hot, HotCount
+);
+if (Hr != 0) {
+    return Hr;
+}
+Hr = PhOnlineJitCreateTable32Ex(
+    Ctx, PhOnlineJitHashXorShiftMultiplyRX, Keys, KeyCount,
+    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS, &Next
+);
+if (Hr != 0) {
+    return Hr;
+}
+Hr = PhOnlineJitCompileTable(
+    Ctx, Next, PhOnlineJitBackendRawDogJit, 1, PhOnlineJitMaxIsaAuto
+);
+if (Hr == 0) {
+    Hr = PhOnlineJitGetScalarIndex32Function(Next, &Fn);
+}
+if (Hr != 0) {
+    PhOnlineJitReleaseTable(Next);
+    return Hr;
+}
+```
+
+The L1 preset enables FastRange. The search budget replaces the
+first-winner limit, even below 512 keys. Here the solver draws 128
+candidates. With flags set to zero it may stop early. Exhaustion
+without a solution returns `0xE0040081` and a null table. To score all
+keys with this predicate, replace `Hot, HotCount` with `NULL, 0`.
+
+For 64-bit input use `PhOnlineJitSetBestGraphOptions64` with the
+original 64-bit values. Both graph setters copy the probes. Each 64-bit creation
+projects the probes with that table's downsizing bitmap. A nonmember
+can map to a member. Duplicate projections fail with
+`PH_E_INVALID_KEYS_SUBSET`. A table that cannot downsize returns
+`PH_E_NOT_IMPLEMENTED`.
+
+Serialize option changes and table creation on each context. Invalid
+settings leave the old options intact. `PhOnlineJitClearBestGraphOptions`
+frees the probe copy and restores first-winner search for future tables.
+Existing tables and the FastRange settings stay intact. Use CHM for graph
+search. CompactPilot rejects these options and CUDA solves support
+search without CPU finalist timing.
+
 ## RawDog JIT vs. LLVM MCJIT
 
 | Backend | Dependencies | Supported tables | Architecture highlights |
 |---|---|---|---|
-| `PhOnlineJitBackendRawDogJit` *(recommended)* | **Zero** external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
+| `PhOnlineJitBackendRawDogJit` *(recommended)* | No external dependencies | `Chm01`/`Chm02` (`And`, `Bipartite`, `FastRange`), `CompactPilot`, 32-bit, downsized & full-width 64-bit, projected 128-bit | Direct native machine-code emitter: x86-64 AVX2/AVX-512 in-register vector gather, ARM64 NEON + `UBFX`/FastRange + opt-in SVE2, rotating executable pages, 32-key software prefetch ring |
 | `PhOnlineJitBackendLlvmJit` | `PerfectHashLLVM` (LLVM libraries) | Conventional non-bipartite CHM (`And`) with 32-bit or downsized 64-bit keys | Full LLVM IR optimization pipeline and `--JitMaxIsa` target lowering |
 | `PhOnlineJitBackendAuto` | Automatic | All `PerfectHashOnlineJit.h` tables | Prefers native RawDog JIT on x64/ARM64. CompactPilot can use portable lookup if executable pages are unavailable and the request allows fallback. |
 
@@ -56,7 +123,7 @@ reject a width downgrade. `JitMaxIsa` limits which instructions RawDog may use.
 
 ### CompactPilot prefetch
 
-To prefetch pilot bytes 32 keys ahead (**D32**), set the flags argument
+To prefetch pilot bytes 32 keys ahead (`D32`), set the flags argument
 in the call above to `PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH`.
 D32 implies `PREFETCH_BATCH` and requires `CompactPilot`, RawDog and width
 `16` or `0` (automatic). It supports AVX2, AVX-512, NEON and SVE2.
@@ -135,13 +202,18 @@ PH_ONLINE_JIT_TABLE *Table = NULL;
 // while keeping default FastRange bank counts deterministic.
 int32_t Hr = PhOnlineJitCreateTable32Ex(
     Ctx,
+    PhOnlineJitHashXorShiftMultiplyRX,
     Keys,
     KeyCount,
-    PhOnlineJitHashXorShiftMultiplyRX,
     PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE,
     &Table
 );
 ```
+
+For `Chm01` finalist timing and the `LowestWindowedEndpointPages` and
+`LowestSimulatedDtlbMisses` searches, the default policy uses the system
+page size for scoring and skips the automatic large-page request.
+Linux may still promote the mapping.
 
 ### Platform allocation and flag constraints
 
@@ -164,6 +236,56 @@ On a Linux AMD Ryzen Threadripper PRO 7975WX (`32 MiB` L3 per CCD, no pre-alloca
 | `CompactPilot` `8,000,000` (`~2.6 MiB`) | `×16` | `2.541 -> 2.421` | `1.05×` | `1.05×` | `0.000241 -> 0.000221` |
 
 : Linux Transparent Huge Page (`MADV_HUGEPAGE`) lookup latency and dTLB miss reduction vs. `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES`. {#tbl-thp-dtlb-results}
+
+## Switch the active scalar function {#sec-online-scalar-swap}
+
+`PhOnlineJitGetScalarIndex32Function` borrows a native
+`uint32_t (*)(uint32_t)` from a compiled 32-bit CHM table. RawDog and
+LLVM support this call. Uncompiled tables, CompactPilot and other input
+widths return `PH_E_NOT_IMPLEMENTED` and a null function pointer.
+
+Before publishing `Fn`, check `Fn(Keys[i]) == i` for every key. With the
+same sorted keys in every phase, an import function called during
+teardown still increments its usual counter. The function skips membership
+checks. If calls can come from outside the image's key set, use
+[exact lookup](checked-lookups.qmd).
+
+The following C++17 operations share one atomic pointer. Initialize it
+with a verified entry before starting the readers. Keep all corresponding
+table handles alive until readers have stopped, or use the epoch protocol
+below.
+
+```cpp
+using Entry = std::atomic<PH_ONLINE_JIT_INDEX32_FN>;
+static_assert(Entry::is_always_lock_free);
+Entry ActiveFn{FirstFn};
+
+// Manager, after building another table
+ActiveFn.store(Fn, std::memory_order_release);
+
+// Reader, within a read-side critical section
+auto Index = ActiveFn.load(std::memory_order_acquire);
+++TlsCounters[Index(Rva)];
+```
+
+The [adaptive phase tracer](https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer)
+keeps cached tables alive until all readers stop. Switching between
+two cached tables takes one 8-byte store on a 64-bit target. Each
+thread keeps its counters across switches.
+
+A reader can still be executing the old code after the store. The tracer
+uses read-copy-update (RCU) to retire temporary tables safely.
+
+1. Register each reader before it starts. After replacing a temporary
+   table, the manager publishes a new epoch with a release store.
+2. After every 1,024 calls each reader loads the epoch with acquire
+   ordering and acknowledges it with a release store. At that point the
+   reader holds no old pointers. It reports progress even if its sample
+   ring is full. A reader exiting permanently marks itself finished.
+3. The manager checks acknowledgments with acquire loads. It can
+   release the old table once every reader has acknowledged the new
+   epoch or finished. A stalled reader can block this manager, delaying
+   reclamation, draining and further switches.
 
 ## Concurrency and lifecycle rules
 

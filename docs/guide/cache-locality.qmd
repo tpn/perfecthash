@@ -29,7 +29,11 @@ Whenever legacy `HighestScore` did produce a faster table, the speedup came indi
 
 Endpoint-true predicates (`IDs 63..78`, plus subset sector+line `LowestGpuSectorsThenCacheLines` `ID 79`) score candidate graphs directly from the `(v1(x), v2(x))` load addresses using the emitted table element width (including mixed-width FastRange solves where 32-bit solver vertex pairs emit a 16-bit `Assigned16` array). Every predicate is therefore invariant to `Assigned[v] == 0` root choice and $+t/-t$ tree color shifts. Both `Chm01` (CPU) and `Chm02` (CUDA GPU) evaluate these endpoint predicates before running `Assign()`, rejecting `>99.8%` of non-improving acyclic candidates via lock-free atomic shadow thresholds without touching `Assigned[]`.
 
-Supply `--KeysSubset=k1,k2,...` to score a profiled probe stream while still constructing and verifying the full table. The CLI accepts distinct keys in ascending order; C API callers may supply repeated or out-of-order probe traces, including non-member keys absent from the build set. (`Chm01` `GraphImpl` 1 and 2 require `--HashAllKeysFirst`.)
+Use [a probe subset](#sec-phase-subsets) to score selected keys while
+constructing and verifying the full table. The CLI and online JIT setters
+require distinct probes in ascending order. They can include nonmembers
+to model unsuccessful queries. `Chm01` `GraphImpl` 1 and 2 require
+`--HashAllKeysFirst`.
 
 | `--BestCoverageType` | Shorthand | Target probe genre | What it optimizes |
 |---|---|---|---|
@@ -45,6 +49,82 @@ Supply `--KeysSubset=k1,k2,...` to score a profiled probe stream while still con
 : Endpoint-true cache-locality objectives supported on `Chm01` and `Chm02`. {#tbl-endpoint-objectives}
 
 The equivalent empty-line formulation (`HighestNumberOfEndpointEmptyCacheLines`) and the eight opposite-direction counterparts (`HighestNumberOfEndpointUsedCacheLines`, `LowestNumberOfEndpointEmptyCacheLines`, `LowestNumberOfKeysWithVerticesMappingToSameCacheLine`, `HighestWindowedEndpointCacheLines`, `LowestHardwareLocalityScore`, `HighestWindowedEndpointPages`, `LowestEndpointReadConcentration`, `HighestSimulatedDtlbMisses`) complete the 16-predicate `IDs 63..78` family (`LowestGpuSectorsThenCacheLines` is `ID 79` for `--KeysSubset` sector+line tie-breaking).
+
+### Load a subset for each phase {#sec-phase-subsets}
+
+A Python script may spend startup importing modules, then run a tight
+loop in a few functions. The [adaptive phase tracer](https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer)
+counts hits per relative virtual address (RVA) in windows of 8,192 calls.
+It groups similar windows into two to six phases with cosine k-means.
+Each phase gets a list of its busiest RVAs, up to 2% of the image's
+functions, sorted by address. Replay retains the original event order.
+
+`PerfectHashCreate` accepts one of `--KeysSubset=k1,k2,...`,
+`--KeysSubset=@<path>` or `--KeysSubsetFile=<path>`. Files must be
+nonempty and smaller than 4 GiB. The `.keys` extension
+(case-insensitive) selects little-endian unsigned 32-bit integers. For other extensions,
+write unsigned 32-bit decimal or hexadecimal (`0x` or `0X`) values
+separated by commas or whitespace. A `#` starts a comment that runs to
+the end of the line.
+
+Try the file syntax with three keys from the sample DLL. Run this
+command from the repository root with `PerfectHashCreate` on your path.
+
+```bash
+printf '%s\n' '0x98000101, 0x980002b7, 0x980002bb # first three keys' > hot.txt
+PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/out-hot" \
+  Chm01 XorShiftMultiplyRX And 1 --GraphImpl=3 --NoFileIo \
+  --FastRangeAsymmetryPreset=L1 --FindBestGraph --FixedAttempts=128 \
+  --BestCoverageType=LowestNumberOfEndpointUsedCacheLines \
+  --KeysSubset=@hot.txt
+```
+
+The CSV should report `NumberOfKeysInSubset=3` and `NumberOfKeys=31016`.
+Replace the last argument with `--KeysSubsetFile=hot.txt` for the same
+search. Omit `--NoFileIo` to generate the table. Use a separate output
+directory for each phase and the same full input file for every run.
+
+In a running tracer, [build each table online](online-jit.qmd#sec-online-best-graph)
+and [switch the scalar entry](online-jit.qmd#sec-online-scalar-swap) when
+the hot set changes. Compare time saved over the remaining calls in
+the phase with the cost of solving, compiling and switching. Reusing the
+seeds from a `.phphase` file skips the graph search on a later run.
+Reconstructing the table and compiling its native code still take time.
+
+#### How did the replay methods compare?
+
+The [adaptive phase tracer measurements](https://github.com/tpn/perfecthash/tree/main/examples/adaptive-phase-tracer#measurements)
+include a counter update on every call. The replay resolves the address
+of the thread-local counters once. Static tables use a local function
+pointer. The other methods load an atomic pointer on each call.
+The first graph uses default FastRange geometry. Subset and phase
+tables use the L1 preset. The comparison includes these differences.
+
+The table shows median nanoseconds per call over three replays on
+AMD Ryzen Threadripper PRO 7975WX processors. Both builds used Release
+settings, MSVC on Windows and GCC on Linux. Best-graph searches used
+128 draws. The [measured revision](https://github.com/tpn/perfecthash/tree/ca1bc354bb558bded5d22fe0bac9b6156f308c58/examples/adaptive-phase-tracer)
+learned four phases. Int8 used a warm cache.
+
+| Entry stream | First graph | One L1 subset | Known phase schedule | Drift | Int8 |
+|---|---:|---:|---:|---:|---:|
+| Windows, CPython 3.12.15 imports | 2.06 | 2.05 | 2.06 | 2.27 | 2.27 |
+| Windows, SQLite | 2.26 | 2.23 | 2.11 | 2.32 | 2.36 |
+| Windows, 31,016-function DLL | 2.26 | 2.19 | 2.10 | 2.37 | 2.35 |
+| Linux, CPython 3.12.15 imports | 2.06 | 2.07 | 2.21 | 2.31 | 2.32 |
+| Linux, SQLite | 2.05 | 2.03 | 2.05 | 2.50 | 2.53 |
+| Linux, 31,016-function DLL | 2.21 | 2.11 | 2.13 | 2.52 | 2.53 |
+
+The DLL ran four generated function banks with disjoint hot sets.
+For the known schedule, replay switched tables at the boundaries found
+while profiling that same stream. The two live controllers saw one
+sample per 1,024 calls. Neither recovered the cost of sampling on these
+runs. A stable hot set may need only one table.
+
+These lookup times exclude startup. For Windows imports, loading a
+warm `.phphase` cache and reconstructing four tables took 14.3 ms.
+Profiling, training and building from scratch took 337 ms. Include
+these costs when choosing a strategy for a short batch job.
 
 ### How sliding-window locality works (`W256`, `P256`, and why `256` keys beats `W8..W128`) {#sec-windowed-locality}
 

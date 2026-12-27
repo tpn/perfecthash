@@ -1,8 +1,8 @@
 # CLI Flag, Header, and Error Reference {#sec-reference}
 
-This appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes. For definitions of benchmarking metrics (`K*`, `bpk`, `II = 1`), graph/MPHF terminology, and SOTA baseline structures, see **[Glossary & Notation](glossary.qmd)**.
+This appendix summarizes the most frequently used PerfectHash CLI flags, public C/C++17/CUDA headers, console progress characters, and internal repository notes. For definitions of benchmarking metrics (`K*`, `bpk`, `II = 1`), graph/MPHF terminology, and SOTA baseline structures, see [Glossary & Notation](glossary.qmd).
 
-## High-leverage `PerfectHashCreate` / `BulkCreate` flags
+## Common `PerfectHashCreate` / `BulkCreate` flags {#high-leverage-perfecthashcreate-bulkcreate-flags}
 
 | Flag / Parameter | Category | Purpose |
 |---|---|---|
@@ -29,6 +29,7 @@ This appendix summarizes the most frequently used PerfectHash CLI flags, public 
 | `--TuneBestGraphOrder=Auto` | Search | Choose the tuning probe order. `Auto` follows the supplied subset or the primary rule. Override it with `Sorted` or `Random`. |
 | `--BestGraphShortlistCount=3` | Search | Tune with three locality rules (default) or choose `5` to include endpoint line footprint and simulated data TLB misses. |
 | `--KeysSubset=k1,k2,...` | Search | Supply one or more distinct keys in ascending order to score `Chm01` or `Chm02` lookup probes in `PerfectHashCreate` (including non-member probes absent from the build set). |
+| `--KeysSubset=@<path>` or `--KeysSubsetFile=<path>` | Search | Read [strictly increasing 32-bit probes](cache-locality.qmd#sec-phase-subsets) from one file instead of listing them inline. Use little-endian binary for `.keys` and decimal or hexadecimal text otherwise. |
 | `--BestCoverageDtlbEntries=N` | Search | Set the capacity of the simulated data TLB to 16 through 256 entries (default 64). |
 | `--UseKeyDeltaPreFilter` | Search | After the first winner, screen multipliers for minimum windowed line or page searches on sorted 32-bit keys. This can skip good candidates. |
 | `--BestCoverageTargetValue=D` | Search | Early-stops `--FindBestGraph` once the target predicate threshold (e.g. `HighestRank` `0.5`) is met |
@@ -101,6 +102,14 @@ For the exhaustive 1,000-line CLI flag listing, see [`USAGE.txt`](https://github
 : Key `PhOnlineJitCreateTable*Ex` and `PhOnlineJitCompileTableEx` flags. See [Online Runtime](online-jit.qmd#sec-online-large-pages). {#tbl-online-jit-flags}
 
 Only `PhOnlineJitCreateTable128Ex` with `COMPACT_PILOT` accepts these [first attempts](key-widths.qmd#sec-pilot-first-attempt). Selecting both flags returns `E_INVALIDARG`. A projected duplicate triggers one retry with the standard planner.
+
+### Online CHM graph search and scalar lookup
+
+| Function | Purpose |
+|---|---|
+| `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64` | Set the predicate, positive attempt budget, flags and optional [probe subset](online-jit.qmd#sec-online-best-graph) for subsequent creations. Use the original key width. |
+| `PhOnlineJitClearBestGraphOptions` | Release the copied probes and restore first-winner search on the context. |
+| `PhOnlineJitGetScalarIndex32Function` | Borrow an unchecked `PH_ONLINE_JIT_INDEX32_FN` from a compiled 32-bit CHM table. [Wait for readers](online-jit.qmd#sec-online-scalar-swap) before releasing or recompiling the table. |
 
 ## `PerfectHashBenchmarks` CPU placement and CCD steering flags
 
