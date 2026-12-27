@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Curated Symmetric 6-Hash Set, Odd-Seed / 0x80000000 Normalization, and c2 Histogram Sieving | PerfectHash Code Exhibit</title>
+  <link rel="stylesheet" href="../../assets/comic-mono.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f8fa;
+      --hdr: #eef2f6;
+      --fg: #1b2430;
+      --muted: #52637a;
+      --border: #d0d7de;
+      --accent: #0b7285;
+      --code-bg: #f8fafc;
+      --ln: #94a3b8;
+      --cmt: #52637a;
+      --kw: #9d174d;
+      --ty: #0b7285;
+      --fn: #1d4ed8;
+      --num: #b45309;
+      --cn: #7c2d12;
+      --pp: #be123c;
+      --str: #15803d;
+      --op: #475569;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --hdr: #1c2430;
+      --fg: #e6edf3;
+      --muted: #9fb0c3;
+      --border: #2d3848;
+      --accent: #38bdf8;
+      --code-bg: #0d1117;
+      --ln: #59677a;
+      --cmt: #7ec699;
+      --kw: #ff79c6;
+      --ty: #8be9fd;
+      --fn: #7dd3fc;
+      --num: #bd93f9;
+      --cn: #ffb86c;
+      --pp: #ffe4b5;
+      --str: #f1fa8c;
+      --op: #cbd5e1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #0f141b;
+        --panel: #161d27;
+        --hdr: #1c2430;
+        --fg: #e6edf3;
+        --muted: #9fb0c3;
+        --border: #2d3848;
+        --accent: #38bdf8;
+        --code-bg: #0d1117;
+        --ln: #59677a;
+        --cmt: #7ec699;
+        --kw: #ff79c6;
+        --ty: #8be9fd;
+        --fn: #7dd3fc;
+        --num: #bd93f9;
+        --cn: #ffb86c;
+        --pp: #ffe4b5;
+        --str: #f1fa8c;
+        --op: #cbd5e1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.15rem 1.25rem 2rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.91rem;
+      line-height: 1.58;
+    }
+    .ex-top {
+      padding-bottom: 0.9rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.01em;
+    }
+    .ex-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-top: 0.18rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.18rem;
+      line-height: 1.28;
+    }
+    .ex-repo-btn, .ex-src-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .ex-repo-btn:hover, .ex-src-link:hover { text-decoration: underline; }
+    .ex-summary {
+      margin-top: 0.55rem;
+      color: var(--fg);
+    }
+    .ex-summary p { margin: 0 0 0.5rem; }
+    .ex-summary p:last-child { margin-bottom: 0; }
+    code {
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.84em;
+      background: var(--panel);
+      padding: 0.08rem 0.3rem;
+      border-radius: 4px;
+    }
+    .ex-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.05rem;
+      background: var(--panel);
+    }
+    .ex-block-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      background: var(--hdr);
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-block-hdr h2 {
+      margin: 0;
+      font-size: 0.93rem;
+    }
+    .ex-meta {
+      display: block;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.12rem;
+    }
+    .ex-note {
+      padding: 0.65rem 0.9rem;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ex-note p { margin: 0 0 0.45rem; }
+    .ex-note p:last-child { margin-bottom: 0; }
+    .ex-note a { color: var(--accent); }
+    .ex-pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      tab-size: 4;
+    }
+    .ex-pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+      display: block;
+    }
+    .ex-line {
+      display: block;
+      white-space: pre;
+      min-height: 1.55em;
+    }
+    .ex-ln {
+      display: inline-block;
+      width: 2.5rem;
+      margin-right: 0.85rem;
+      text-align: right;
+      color: var(--ln);
+      user-select: none;
+    }
+    .t-cmt { color: var(--cmt); font-style: italic; }
+    .t-kw { color: var(--kw); font-weight: 700; }
+    .t-ty { color: var(--ty); font-weight: 700; }
+    .t-fn { color: var(--fn); }
+    .t-num { color: var(--num); }
+    .t-cn { color: var(--cn); font-weight: 700; }
+    .t-pp { color: var(--pp); font-weight: 700; }
+    .t-str { color: var(--str); }
+    .t-op { color: var(--op); }
+  </style>
+  <script>
+    (function () {
+      function syncTheme() {
+        try {
+          if (window.parent && window.parent !== window) {
+            const pDoc = window.parent.document;
+            const isDark =
+              pDoc.body.classList.contains("quarto-dark") ||
+              pDoc.documentElement.getAttribute("data-bs-theme") === "dark";
+            document.documentElement.setAttribute(
+              "data-theme",
+              isDark ? "dark" : "light"
+            );
+            return;
+          }
+        } catch (_err) {}
+        const q = new URLSearchParams(window.location.search).get("theme");
+        if (q === "dark" || q === "light") {
+          document.documentElement.setAttribute("data-theme", q);
+        }
+      }
+      syncTheme();
+      window.addEventListener("message", function (ev) {
+        if (ev.origin === window.location.origin && ev.data && ev.data.phTheme) {
+          document.documentElement.setAttribute("data-theme", ev.data.phTheme);
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <header class="ex-top">
+    <div class="ex-eyebrow">First-Party Code Exhibit · PerfectHash Hash Algebra &amp; Seed Sieving</div>
+    <div class="ex-top-row">
+      <h1>Curated Symmetric 6-Hash Set, Odd-Seed / 0x80000000 Normalization, and c2 Histogram Sieving</h1>
+      <a class="ex-repo-btn" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphAvxHash.hpp" target="_blank" rel="noopener noreferrer">tpn/perfecthash (GraphAvxHash.hpp) &nearr;</a>
+    </div>
+    <div class="ex-summary"><p>After testing 42 candidate hash functions across 13,637 Windows <code>System32</code> PE export tables between 2018 and 2026, PerfectHash retired 36 functions (including <code>GF(2)</code>-linear <code>CRC32</code> variants and asymmetric 1/3-rotate variants) and standardized on six symmetric two-leg integer mixers.</p></div>
+  </header>
+  <section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>1. All Six Curated Symmetric Vertex Mixers (Classic Power-of-Two &amp; Bipartite FastRange)</h2>
+      <span class="ex-meta">include/PerfectHash/PerfectHash.h &amp; src/PerfectHash/GraphSolver.hpp @ 14b6026a</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHash.h#L2329-L2408" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Notice why <code>XorShiftMultiplyRX</code> places <code>k ^ (k &gt;&gt; r)</code> <em>before</em> multiplying: modular multiplication carries strictly from LSB to MSB, leaving equal-sum 4-cycles (<code>k1 + k2 == k3 + k4</code>) intact on clustered RVAs until upper bits fold down into lower bits first.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">rotr32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> x<span class="t-op">,</span> <span class="t-ty">unsigned</span> r<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-op">(</span>x <span class="t-op">&gt;&gt;</span> r<span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(</span>x <span class="t-op">&lt;&lt;</span> <span class="t-op">(</span><span class="t-num">32u</span> <span class="t-op">-</span> r<span class="t-op">));</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">4</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-cmt">// 1. MultiplyShiftRX (fastest L1 ALU: 1 mul + 1 shift per leg, mask-free in Pow2)</span></span><span class="ex-line"><span class="ex-ln">6</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">leg_msrx_pow2</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> k<span class="t-op">,</span> <span class="t-ty">uint32_t</span> s<span class="t-op">,</span> <span class="t-ty">unsigned</span> shift<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-op">(</span>k <span class="t-op">*</span> s<span class="t-op">)</span> <span class="t-op">&gt;&gt;</span> shift<span class="t-op">;</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">7</span></span><span class="ex-line"><span class="ex-ln">8</span><span class="t-cmt">// 2. MultiplyShiftR (independent per-leg shift + mask in Pow2; promoted to rotr32 in FastRange)</span></span><span class="ex-line"><span class="ex-ln">9</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">leg_msr_pow2</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> k<span class="t-op">,</span> <span class="t-ty">uint32_t</span> s<span class="t-op">,</span> <span class="t-ty">unsigned</span> r<span class="t-op">,</span> <span class="t-ty">uint32_t</span> mask<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-op">((</span>k <span class="t-op">*</span> s<span class="t-op">)</span> <span class="t-op">&gt;&gt;</span> r<span class="t-op">)</span> <span class="t-op">&amp;</span> mask<span class="t-op">;</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">10</span></span><span class="ex-line"><span class="ex-ln">11</span><span class="t-cmt">// 3. Mulshrolate2RX (1 mul + 1 rotr32 per leg)</span></span><span class="ex-line"><span class="ex-ln">12</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">leg_2rx_u32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> k<span class="t-op">,</span> <span class="t-ty">uint32_t</span> s<span class="t-op">,</span> <span class="t-ty">unsigned</span> r<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-fn">rotr32</span><span class="t-op">(</span>k <span class="t-op">*</span> s<span class="t-op">,</span> r<span class="t-op">);</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">13</span></span><span class="ex-line"><span class="ex-ln">14</span><span class="t-cmt">// 4. Mulshrolate4RX (post-rotate second multiply breaks carries across bit r - 1)</span></span><span class="ex-line"><span class="ex-ln">15</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">leg_4rx_u32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> k<span class="t-op">,</span> <span class="t-ty">uint32_t</span> s1<span class="t-op">,</span> <span class="t-ty">unsigned</span> r<span class="t-op">,</span> <span class="t-ty">uint32_t</span> s2<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-fn">rotr32</span><span class="t-op">(</span>k <span class="t-op">*</span> s1<span class="t-op">,</span> r<span class="t-op">)</span> <span class="t-op">*</span> s2<span class="t-op">;</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">16</span></span><span class="ex-line"><span class="ex-ln">17</span><span class="t-cmt">// 5. XorShiftMultiplyRX (cross-ring F_2 xorshift + Z/2^32Z odd multiply; 1:1 SIMD)</span></span><span class="ex-line"><span class="ex-ln">18</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">leg_xsmrx_u32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> k<span class="t-op">,</span> <span class="t-ty">unsigned</span> r<span class="t-op">,</span> <span class="t-ty">uint32_t</span> s<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-op">(</span>k <span class="t-op">^</span> <span class="t-op">(</span>k <span class="t-op">&gt;&gt;</span> r<span class="t-op">))</span> <span class="t-op">*</span> s<span class="t-op">;</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">19</span></span><span class="ex-line"><span class="ex-ln">20</span><span class="t-cmt">// 6. MultiplyXorShiftMultiplyRX (2 multiplies sandwiching an xorshift for extreme structure)</span></span><span class="ex-line"><span class="ex-ln">21</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">leg_mxsmrx_u32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> k<span class="t-op">,</span> <span class="t-ty">uint32_t</span> s1<span class="t-op">,</span> <span class="t-ty">unsigned</span> r<span class="t-op">,</span> <span class="t-ty">uint32_t</span> s2<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">22</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">23</span>    <span class="t-ty">uint32_t</span> p <span class="t-op">=</span> k <span class="t-op">*</span> s1<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">24</span>    <span class="t-kw">return</span> <span class="t-op">(</span>p <span class="t-op">^</span> <span class="t-op">(</span>p <span class="t-op">&gt;&gt;</span> r<span class="t-op">))</span> <span class="t-op">*</span> s2<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">25</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>2. Odd-Multiplier Bijection, [1..31] Shift Clamping &amp; The 0x80000000 Fixed-Point Escape</h2>
+      <span class="ex-meta">src/PerfectHash/Graph.c @ 14b6026a</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/Graph.c" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Every odd multiplier is invertible mod <code>2^32</code>, but <code>0x80000000u * odd == 0x80000000u</code> for <em>every</em> odd 32-bit integer! On non-bipartite classic graphs containing key <code>0x80000000</code> with equal leg shifts, forcing one seed singly-even (<code>(Seed | 2u) &amp; ~1u</code>) on alternate attempts escapes the guaranteed self-loop.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">void</span> <span class="t-fn">normalize_two_leg_seeds</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">4</span>    <span class="t-ty">uint32_t</span> <span class="t-op">*</span>seed1<span class="t-op">,</span> <span class="t-ty">uint32_t</span> <span class="t-op">*</span>seed2<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">5</span>    <span class="t-ty">unsigned</span> <span class="t-op">*</span>rot1<span class="t-op">,</span>  <span class="t-ty">unsigned</span> <span class="t-op">*</span>rot2<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-ty">unsigned</span> attempt<span class="t-op">,</span> <span class="t-kw">bool</span> classic_non_bipartite<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">7</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">8</span>    <span class="t-op">*</span>seed1 <span class="t-op">|=</span> <span class="t-num">1u</span><span class="t-op">;</span>                              <span class="t-cmt">// unit in (Z / 2^32 Z)^x</span></span><span class="ex-line"><span class="ex-ln">9</span>    <span class="t-op">*</span>seed2 <span class="t-op">|=</span> <span class="t-num">1u</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">10</span>    <span class="t-op">*</span>rot1 <span class="t-op">=</span> <span class="t-op">(*</span>rot1 <span class="t-op">&amp;</span> <span class="t-num">31u</span><span class="t-op">)</span> <span class="t-op">?</span> <span class="t-op">(*</span>rot1 <span class="t-op">&amp;</span> <span class="t-num">31u</span><span class="t-op">)</span> <span class="t-op">:</span> <span class="t-num">15u</span><span class="t-op">;</span> <span class="t-cmt">// forbid r == 0 annihilation</span></span><span class="ex-line"><span class="ex-ln">11</span>    <span class="t-op">*</span>rot2 <span class="t-op">=</span> <span class="t-op">(*</span>rot2 <span class="t-op">&amp;</span> <span class="t-num">31u</span><span class="t-op">)</span> <span class="t-op">?</span> <span class="t-op">(*</span>rot2 <span class="t-op">&amp;</span> <span class="t-num">31u</span><span class="t-op">)</span> <span class="t-op">:</span> <span class="t-num">17u</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">12</span></span><span class="ex-line"><span class="ex-ln">13</span>    <span class="t-kw">if</span> <span class="t-op">(</span>classic_non_bipartite <span class="t-op">&amp;&amp;</span> <span class="t-op">(*</span>rot1 <span class="t-op">==</span> <span class="t-op">*</span>rot2<span class="t-op">)</span> <span class="t-op">&amp;&amp;</span> <span class="t-op">(</span>attempt <span class="t-op">&amp;</span> <span class="t-num">1u</span><span class="t-op">))</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">14</span>        <span class="t-cmt">// Escape 0x80000000 * odd == 0x80000000 mod 2^32 self-loop:</span></span><span class="ex-line"><span class="ex-ln">15</span>        <span class="t-op">*</span>seed2 <span class="t-op">=</span> <span class="t-op">(*</span>seed2 <span class="t-op">|</span> <span class="t-num">2u</span><span class="t-op">)</span> <span class="t-op">&amp;</span> <span class="t-op">~</span><span class="t-num">1u</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">16</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">17</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>3. Decoupled L1-Histogram c2 Pair-Collision Seed Sieving</h2>
+      <span class="ex-meta">scripts/sieve_wasm_seeds.py &amp; verified C++ exhibit · Cuts 2-graph cyclomatic number 4.4x-5.0x</span>
+    </div>
+    
+  </header>
+  <div class="ex-note"><p>Instead of testing <code>K1 x K2</code> seed pairs with full 2-graph peeling, screening single legs independently in an L1-resident bucket counter array for sub-Poisson pair collisions <code>sum(binom(cnt[b], 2))</code> runs in <code>O(K1 + K2)</code> and shrinks expected cycle count by ~4.7x.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>vector<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">3</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-ty">uint64_t</span> <span class="t-fn">SieveXorLegPairCollisions</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">5</span>    <span class="t-kw">const</span> <span class="t-ty">uint32_t</span> <span class="t-op">*</span>Keys<span class="t-op">,</span> <span class="t-ty">uint32_t</span> Count<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-ty">uint32_t</span> Seed<span class="t-op">,</span> <span class="t-ty">unsigned</span> Shift<span class="t-op">,</span> <span class="t-ty">uint32_t</span> BankSize<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">7</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">8</span>    std<span class="t-op">::</span>vector<span class="t-op">&lt;</span><span class="t-ty">uint32_t</span><span class="t-op">&gt;</span> <span class="t-fn">Counts</span><span class="t-op">(</span>BankSize<span class="t-op">,</span> <span class="t-num">0u</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">9</span>    <span class="t-ty">uint64_t</span> PairCollisions <span class="t-op">=</span> <span class="t-num">0</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">10</span>    <span class="t-kw">for</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span> Index <span class="t-op">=</span> <span class="t-num">0</span><span class="t-op">;</span> Index <span class="t-op">&lt;</span> Count<span class="t-op">;</span> <span class="t-op">++</span>Index<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">11</span>        <span class="t-kw">const</span> <span class="t-ty">uint32_t</span> Mixed <span class="t-op">=</span> <span class="t-op">(</span>Keys<span class="t-op">[</span>Index<span class="t-op">]</span> <span class="t-op">^</span> <span class="t-op">(</span>Keys<span class="t-op">[</span>Index<span class="t-op">]</span> <span class="t-op">&gt;&gt;</span> Shift<span class="t-op">))</span> <span class="t-op">*</span> <span class="t-op">(</span>Seed <span class="t-op">|</span> <span class="t-num">1u</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">12</span>        <span class="t-kw">const</span> <span class="t-ty">uint32_t</span> Bin <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span><span class="t-op">)(((</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>Mixed <span class="t-op">*</span> BankSize<span class="t-op">)</span> <span class="t-op">&gt;&gt;</span> <span class="t-num">32</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">13</span>        PairCollisions <span class="t-op">+=</span> Counts<span class="t-op">[</span>Bin<span class="t-op">]++;</span></span><span class="ex-line"><span class="ex-ln">14</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">15</span>    <span class="t-kw">return</span> PairCollisions<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">16</span><span class="t-op">}</span></span></code></pre>
+</section>
+</body>
+</html>

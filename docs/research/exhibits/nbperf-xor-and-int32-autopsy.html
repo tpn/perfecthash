@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Tracing the XOR-Edge Peeling Trick, Sux4J Lazy Gaussian Elimination, and nbperf&#x27;s int32_t Bug | PerfectHash Code Exhibit</title>
+  <link rel="stylesheet" href="../../assets/comic-mono.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f8fa;
+      --hdr: #eef2f6;
+      --fg: #1b2430;
+      --muted: #52637a;
+      --border: #d0d7de;
+      --accent: #0b7285;
+      --code-bg: #f8fafc;
+      --ln: #94a3b8;
+      --cmt: #52637a;
+      --kw: #9d174d;
+      --ty: #0b7285;
+      --fn: #1d4ed8;
+      --num: #b45309;
+      --cn: #7c2d12;
+      --pp: #be123c;
+      --str: #15803d;
+      --op: #475569;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --hdr: #1c2430;
+      --fg: #e6edf3;
+      --muted: #9fb0c3;
+      --border: #2d3848;
+      --accent: #38bdf8;
+      --code-bg: #0d1117;
+      --ln: #59677a;
+      --cmt: #7ec699;
+      --kw: #ff79c6;
+      --ty: #8be9fd;
+      --fn: #7dd3fc;
+      --num: #bd93f9;
+      --cn: #ffb86c;
+      --pp: #ffe4b5;
+      --str: #f1fa8c;
+      --op: #cbd5e1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #0f141b;
+        --panel: #161d27;
+        --hdr: #1c2430;
+        --fg: #e6edf3;
+        --muted: #9fb0c3;
+        --border: #2d3848;
+        --accent: #38bdf8;
+        --code-bg: #0d1117;
+        --ln: #59677a;
+        --cmt: #7ec699;
+        --kw: #ff79c6;
+        --ty: #8be9fd;
+        --fn: #7dd3fc;
+        --num: #bd93f9;
+        --cn: #ffb86c;
+        --pp: #ffe4b5;
+        --str: #f1fa8c;
+        --op: #cbd5e1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.15rem 1.25rem 2rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.91rem;
+      line-height: 1.58;
+    }
+    .ex-top {
+      padding-bottom: 0.9rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.01em;
+    }
+    .ex-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-top: 0.18rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.18rem;
+      line-height: 1.28;
+    }
+    .ex-repo-btn, .ex-src-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .ex-repo-btn:hover, .ex-src-link:hover { text-decoration: underline; }
+    .ex-summary {
+      margin-top: 0.55rem;
+      color: var(--fg);
+    }
+    .ex-summary p { margin: 0 0 0.5rem; }
+    .ex-summary p:last-child { margin-bottom: 0; }
+    code {
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.84em;
+      background: var(--panel);
+      padding: 0.08rem 0.3rem;
+      border-radius: 4px;
+    }
+    .ex-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.05rem;
+      background: var(--panel);
+    }
+    .ex-block-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      background: var(--hdr);
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-block-hdr h2 {
+      margin: 0;
+      font-size: 0.93rem;
+    }
+    .ex-meta {
+      display: block;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.12rem;
+    }
+    .ex-note {
+      padding: 0.65rem 0.9rem;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ex-note p { margin: 0 0 0.45rem; }
+    .ex-note p:last-child { margin-bottom: 0; }
+    .ex-note a { color: var(--accent); }
+    .ex-pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      tab-size: 4;
+    }
+    .ex-pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+      display: block;
+    }
+    .ex-line {
+      display: block;
+      white-space: pre;
+      min-height: 1.55em;
+    }
+    .ex-ln {
+      display: inline-block;
+      width: 2.5rem;
+      margin-right: 0.85rem;
+      text-align: right;
+      color: var(--ln);
+      user-select: none;
+    }
+    .t-cmt { color: var(--cmt); font-style: italic; }
+    .t-kw { color: var(--kw); font-weight: 700; }
+    .t-ty { color: var(--ty); font-weight: 700; }
+    .t-fn { color: var(--fn); }
+    .t-num { color: var(--num); }
+    .t-cn { color: var(--cn); font-weight: 700; }
+    .t-pp { color: var(--pp); font-weight: 700; }
+    .t-str { color: var(--str); }
+    .t-op { color: var(--op); }
+  </style>
+  <script>
+    (function () {
+      function syncTheme() {
+        try {
+          if (window.parent && window.parent !== window) {
+            const pDoc = window.parent.document;
+            const isDark =
+              pDoc.body.classList.contains("quarto-dark") ||
+              pDoc.documentElement.getAttribute("data-bs-theme") === "dark";
+            document.documentElement.setAttribute(
+              "data-theme",
+              isDark ? "dark" : "light"
+            );
+            return;
+          }
+        } catch (_err) {}
+        const q = new URLSearchParams(window.location.search).get("theme");
+        if (q === "dark" || q === "light") {
+          document.documentElement.setAttribute("data-theme", q);
+        }
+      }
+      syncTheme();
+      window.addEventListener("message", function (ev) {
+        if (ev.origin === window.location.origin && ev.data && ev.data.phTheme) {
+          document.documentElement.setAttribute("data-theme", ev.data.phTheme);
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <header class="ex-top">
+    <div class="ex-eyebrow">Forensic Code Autopsy · NetBSD nbperf (2009 -&gt; 2021) &amp; Sux4J (2014 / 2016)</div>
+    <div class="ex-top-row">
+      <h1>Tracing the XOR-Edge Peeling Trick, Sux4J Lazy Gaussian Elimination, and nbperf&#x27;s int32_t Bug</h1>
+      <a class="ex-repo-btn" href="https://github.com/tpn/nbperf/blob/49e004072b21/v2/graph2.c" target="_blank" rel="noopener noreferrer">tpn/nbperf (v1 vs v2) &nearr;</a>
+    </div>
+    <div class="ex-summary"><p>NetBSD's <code>nbperf</code> by Joerg Sonnenberger directly inspired two generations of PerfectHash's CPU graph solver: <code>GraphImpl2</code> (2020, clean BFS assignment from <code>v1/nbperf-chm.c</code>) and <code>GraphImpl3</code> (2021-2026, array-based XOR-edge peeling after Sonnenberger's January 7, 2021 update in <code>v2/graph2.c</code>).</p><p>When asked where the <code>v-&gt;edges ^= edge</code> trick came from, Sonnenberger recalled seeing it in a paper whose title he could not remember. In the MPHF literature, <a href="../papers/peeling14.pdf#page=4">Belazzougui, Boldi, Ottaviano, Venturini, and Vigna (2013/2014, p. 4)</a> explicitly named this representation the <em>packed incidence list</em> ("the XOR trick"), building on <a href="../papers/iblt11.pdf#page=3">Invertible Bloom Lookup Tables (2011, p. 3)</a>. Two years later, <a href="../papers/gov16.pdf#page=5">Genuzio, Ottaviano, and Vigna (2016, p. 5)</a> paired hypergraph peeling with bit-parallel <em>lazy Gaussian elimination</em> over <code>F_3</code> in Java (<code>Sux4J</code>) to solve massive dense systems beyond the peeling threshold, trading query latency (~110-210 ns) for ~2.23 bits/key space.</p></div>
+  </header>
+  <section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>1. nbperf v1 (2009/2011) vs. nbperf v2 (Jan 2021): Linked Lists Replaced by XOR Incidence</h2>
+      <span class="ex-meta">tpn/nbperf · v1/graph2.c (rev 1.4, 2011) -&gt; v2/graph2.c (rev 1.5, 2021-01-07)</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/nbperf/blob/49e004072b21/v2/graph2.c#L133-L169" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Instead of maintaining per-vertex doubly linked lists (<code>first_edge</code>, <code>prev</code>, <code>next</code> pointers), each vertex stores only <code>(degree, edges_xor)</code>. Adding or deleting an incident edge XORs its index into <code>v-&gt;edges</code>. Whenever <code>v-&gt;degree == 1</code>, all other edges have cancelled out (<code>a ^ a == 0</code>), leaving the sole remaining edge ID directly in <code>v-&gt;edges</code>.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">133</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">void</span></span><span class="ex-line"><span class="ex-ln">134</span><span class="t-cn">SIZED2</span><span class="t-op">(</span>_add_edge<span class="t-op">)(</span><span class="t-kw">struct</span> <span class="t-cn">SIZED</span><span class="t-op">(</span>graph<span class="t-op">)</span> <span class="t-op">*</span>graph<span class="t-op">,</span> <span class="t-ty">uint32_t</span> edge<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">135</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">136</span>    <span class="t-kw">struct</span> <span class="t-cn">SIZED</span><span class="t-op">(</span>edge<span class="t-op">)</span> <span class="t-op">*</span>e <span class="t-op">=</span> graph<span class="t-op">-&gt;</span>edges <span class="t-op">+</span> edge<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">137</span>    <span class="t-kw">struct</span> <span class="t-cn">SIZED</span><span class="t-op">(</span>vertex<span class="t-op">)</span> <span class="t-op">*</span>v<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">138</span>    <span class="t-ty">size_t</span> i<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">139</span></span><span class="ex-line"><span class="ex-ln">140</span>    <span class="t-kw">for</span> <span class="t-op">(</span>i <span class="t-op">=</span> <span class="t-num">0</span><span class="t-op">;</span> i <span class="t-op">&lt;</span> <span class="t-cn">GRAPH_SIZE</span><span class="t-op">;</span> <span class="t-op">++</span>i<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">141</span>        v <span class="t-op">=</span> graph<span class="t-op">-&gt;</span>verts <span class="t-op">+</span> e<span class="t-op">-&gt;</span>vertices<span class="t-op">[</span>i<span class="t-op">];</span></span><span class="ex-line"><span class="ex-ln">142</span>        v<span class="t-op">-&gt;</span>edges <span class="t-op">^=</span> edge<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">143</span>        <span class="t-op">++</span>v<span class="t-op">-&gt;</span>degree<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">144</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">145</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">146</span></span><span class="ex-line"><span class="ex-ln">147</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">void</span></span><span class="ex-line"><span class="ex-ln">148</span><span class="t-cn">SIZED2</span><span class="t-op">(</span>_remove_vertex<span class="t-op">)(</span><span class="t-kw">struct</span> <span class="t-cn">SIZED</span><span class="t-op">(</span>graph<span class="t-op">)</span> <span class="t-op">*</span>graph<span class="t-op">,</span> <span class="t-ty">uint32_t</span> vertex<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">149</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">150</span>    <span class="t-kw">struct</span> <span class="t-cn">SIZED</span><span class="t-op">(</span>vertex<span class="t-op">)</span> <span class="t-op">*</span>v <span class="t-op">=</span> graph<span class="t-op">-&gt;</span>verts <span class="t-op">+</span> vertex<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">151</span>    <span class="t-ty">uint32_t</span> e<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">152</span></span><span class="ex-line"><span class="ex-ln">153</span>    <span class="t-kw">if</span> <span class="t-op">(</span>v<span class="t-op">-&gt;</span>degree <span class="t-op">==</span> <span class="t-num">1</span><span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">154</span>        e <span class="t-op">=</span> v<span class="t-op">-&gt;</span>edges<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">155</span>        graph<span class="t-op">-&gt;</span>output_order<span class="t-op">[--</span>graph<span class="t-op">-&gt;</span>output_index<span class="t-op">]</span> <span class="t-op">=</span> e<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">156</span>        <span class="t-cn">SIZED2</span><span class="t-op">(</span>_remove_edge<span class="t-op">)(</span>graph<span class="t-op">,</span> e<span class="t-op">);</span> <span class="t-cmt">/* XORs e out of all endpoints */</span></span><span class="ex-line"><span class="ex-ln">157</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">158</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>2. Contrast: Sux4J GOV Lazy Gaussian Elimination Over F_3 (Genuzio, Ottaviano, Vigna 2016)</h2>
+      <span class="ex-meta">vigna/Sux4J · GOVMinimalPerfectHashFunction.java (broadword 2-bit F_3 row elimination)</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/vigna/Sux4J" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>When vertex density drops below the 3-hypergraph peeling threshold (<code>1.23N</code> down toward <code>1.10N</code>), peeling stalls on a non-empty 2-core. <a href="../papers/gov16.pdf#page=6">GOV16 (p. 6)</a> switches from peeling to structured lazy Gaussian elimination in Java, encoding modulo-3 coefficients across pairs of 64-bit words so row elimination runs 32 variables at a time.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-cmt">// Conceptual broadword F_3 (modulo-3) linear combination from Sux4J / GOV16:</span></span><span class="ex-line"><span class="ex-ln">2</span><span class="t-cmt">// Two parallel bit-words (lo, hi) encode each variable coefficient in {0, 1, 2}.</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-cmt">// Eliminating a pivot row across dense 64-variable limbs avoids per-element branches,</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-cmt">// but query evaluation still requires 3 random probes + rank/orientation bit-scans.</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">void</span> <span class="t-fn">f3_broadword_sub_mod3</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-ty">uint64_t</span> <span class="t-op">*</span>dst_lo<span class="t-op">,</span> <span class="t-ty">uint64_t</span> <span class="t-op">*</span>dst_hi<span class="t-op">,</span></span><span class="ex-line"><span class="ex-ln">7</span>    <span class="t-ty">uint64_t</span> src_lo<span class="t-op">,</span>  <span class="t-ty">uint64_t</span> src_hi<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">8</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">9</span>    <span class="t-kw">const</span> <span class="t-ty">uint64_t</span> a0 <span class="t-op">=</span> <span class="t-op">*</span>dst_lo<span class="t-op">,</span> a1 <span class="t-op">=</span> <span class="t-op">*</span>dst_hi<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">10</span>    <span class="t-kw">const</span> <span class="t-ty">uint64_t</span> b0 <span class="t-op">=</span> src_lo<span class="t-op">,</span>  b1 <span class="t-op">=</span> src_hi<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">11</span>    <span class="t-cmt">// Truth-table synthesis of (a - b) mod 3 across 64 parallel lanes:</span></span><span class="ex-line"><span class="ex-ln">12</span>    <span class="t-op">*</span>dst_lo <span class="t-op">=</span> <span class="t-op">(</span>a0 <span class="t-op">&amp;</span> <span class="t-op">~</span>b0 <span class="t-op">&amp;</span> <span class="t-op">~</span>b1<span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(~</span>a0 <span class="t-op">&amp;</span> <span class="t-op">~</span>a1 <span class="t-op">&amp;</span> b1<span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(</span>a1 <span class="t-op">&amp;</span> b0<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">13</span>    <span class="t-op">*</span>dst_hi <span class="t-op">=</span> <span class="t-op">(</span>a1 <span class="t-op">&amp;</span> <span class="t-op">~</span>b0 <span class="t-op">&amp;</span> <span class="t-op">~</span>b1<span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(~</span>a0 <span class="t-op">&amp;</span> <span class="t-op">~</span>a1 <span class="t-op">&amp;</span> b0<span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(</span>a0 <span class="t-op">&amp;</span> b1<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">14</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>3. Integer Codegen Sign-Extension Bug in rurban/nbperf (-Ip Flag on Keys &gt;= 2^31)</h2>
+      <span class="ex-meta">rurban/nbperf @ 4379d4d2 · Reproduces 40,517 / 100,000 wrong slots on uniform u32 keys</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/rurban/nbperf/tree/4379d4d2df363fc7b858a21d97ef10c1330c10ce" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>During our 100,000-key verification, <code>nbperf -Ip</code> accepted unsigned decimal 32-bit integers at build time (computing <code>uint64_t{key} * seed</code>), but emitted a C helper taking signed <code>int32_t k</code>. Every key with bit 31 set sign-extended to <code>0xFFFFFFFF80000000ULL</code> before the 64-bit multiply, corrupting the upper 32-bit hash leg on <code>40,517</code> of <code>100,000</code> keys until patched to <code>uint32_t</code>.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>cstdint<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-kw">constexpr</span> <span class="t-kw">bool</span> <span class="t-fn">nbperf_sign_witness</span><span class="t-op">()</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">5</span>    using U <span class="t-op">=</span> std<span class="t-op">::</span><span class="t-ty">uint64_t</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-kw">constexpr</span> std<span class="t-op">::</span><span class="t-ty">uint32_t</span> key <span class="t-op">=</span> <span class="t-num">2795742288u</span><span class="t-op">;</span> <span class="t-cmt">// 0xA6A3A9C0u (bit 31 == 1)</span></span><span class="ex-line"><span class="ex-ln">7</span>    <span class="t-kw">constexpr</span> U a <span class="t-op">=</span> <span class="t-num">0x9ddfea08eb382d69ULL</span> <span class="t-op">+</span> <span class="t-num">2582810334u</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">8</span></span><span class="ex-line"><span class="ex-ln">9</span>    <span class="t-kw">const</span> <span class="t-kw">auto</span> signed_k <span class="t-op">=</span> static_cast<span class="t-op">&lt;</span>std<span class="t-op">::</span><span class="t-ty">int32_t</span><span class="t-op">&gt;(</span>key<span class="t-op">);</span> <span class="t-cmt">// -1499225008</span></span><span class="ex-line"><span class="ex-ln">10</span>    <span class="t-kw">const</span> U emitted_bug <span class="t-op">=</span> static_cast<span class="t-op">&lt;</span>U<span class="t-op">&gt;(</span>signed_k<span class="t-op">)</span> <span class="t-op">*</span> a <span class="t-op">+</span> <span class="t-num">26u</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">11</span>    <span class="t-kw">const</span> U builder_u32 <span class="t-op">=</span> U<span class="t-op">{</span>key<span class="t-op">}</span> <span class="t-op">*</span> a <span class="t-op">+</span> <span class="t-num">26u</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">12</span></span><span class="ex-line"><span class="ex-ln">13</span>    <span class="t-kw">const</span> <span class="t-kw">auto</span> leg2 <span class="t-op">=</span> <span class="t-op">[](</span>U y<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> static_cast<span class="t-op">&lt;</span>std<span class="t-op">::</span><span class="t-ty">uint32_t</span><span class="t-op">&gt;((</span>y <span class="t-op">&gt;&gt;</span> <span class="t-num">32</span><span class="t-op">)</span> <span class="t-op">%</span> <span class="t-num">210000u</span><span class="t-op">);</span> <span class="t-op">};</span></span><span class="ex-line"><span class="ex-ln">14</span>    <span class="t-cmt">// Builder solved with leg2 == 60724 (slot 1); emitted code reads leg2 == 80285 (slot 53449)!</span></span><span class="ex-line"><span class="ex-ln">15</span>    <span class="t-kw">return</span> <span class="t-fn">leg2</span><span class="t-op">(</span>builder_u32<span class="t-op">)</span> <span class="t-op">==</span> <span class="t-num">60724u</span> <span class="t-op">&amp;&amp;</span> <span class="t-fn">leg2</span><span class="t-op">(</span>emitted_bug<span class="t-op">)</span> <span class="t-op">==</span> <span class="t-num">80285u</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">16</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">17</span></span><span class="ex-line"><span class="ex-ln">18</span><span class="t-fn">static_assert</span><span class="t-op">(</span><span class="t-fn">nbperf_sign_witness</span><span class="t-op">());</span></span></code></pre>
+</section>
+</body>
+</html>

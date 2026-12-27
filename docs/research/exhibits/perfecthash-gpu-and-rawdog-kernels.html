@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Carry-Free Packed GPU Atomics, Dual-atomicMin Cuckoo Proposals &amp; 2048-Slot RawDog JIT | PerfectHash Code Exhibit</title>
+  <link rel="stylesheet" href="../../assets/comic-mono.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f8fa;
+      --hdr: #eef2f6;
+      --fg: #1b2430;
+      --muted: #52637a;
+      --border: #d0d7de;
+      --accent: #0b7285;
+      --code-bg: #f8fafc;
+      --ln: #94a3b8;
+      --cmt: #52637a;
+      --kw: #9d174d;
+      --ty: #0b7285;
+      --fn: #1d4ed8;
+      --num: #b45309;
+      --cn: #7c2d12;
+      --pp: #be123c;
+      --str: #15803d;
+      --op: #475569;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --hdr: #1c2430;
+      --fg: #e6edf3;
+      --muted: #9fb0c3;
+      --border: #2d3848;
+      --accent: #38bdf8;
+      --code-bg: #0d1117;
+      --ln: #59677a;
+      --cmt: #7ec699;
+      --kw: #ff79c6;
+      --ty: #8be9fd;
+      --fn: #7dd3fc;
+      --num: #bd93f9;
+      --cn: #ffb86c;
+      --pp: #ffe4b5;
+      --str: #f1fa8c;
+      --op: #cbd5e1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #0f141b;
+        --panel: #161d27;
+        --hdr: #1c2430;
+        --fg: #e6edf3;
+        --muted: #9fb0c3;
+        --border: #2d3848;
+        --accent: #38bdf8;
+        --code-bg: #0d1117;
+        --ln: #59677a;
+        --cmt: #7ec699;
+        --kw: #ff79c6;
+        --ty: #8be9fd;
+        --fn: #7dd3fc;
+        --num: #bd93f9;
+        --cn: #ffb86c;
+        --pp: #ffe4b5;
+        --str: #f1fa8c;
+        --op: #cbd5e1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.15rem 1.25rem 2rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.91rem;
+      line-height: 1.58;
+    }
+    .ex-top {
+      padding-bottom: 0.9rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.01em;
+    }
+    .ex-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-top: 0.18rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.18rem;
+      line-height: 1.28;
+    }
+    .ex-repo-btn, .ex-src-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .ex-repo-btn:hover, .ex-src-link:hover { text-decoration: underline; }
+    .ex-summary {
+      margin-top: 0.55rem;
+      color: var(--fg);
+    }
+    .ex-summary p { margin: 0 0 0.5rem; }
+    .ex-summary p:last-child { margin-bottom: 0; }
+    code {
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.84em;
+      background: var(--panel);
+      padding: 0.08rem 0.3rem;
+      border-radius: 4px;
+    }
+    .ex-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.05rem;
+      background: var(--panel);
+    }
+    .ex-block-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      background: var(--hdr);
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-block-hdr h2 {
+      margin: 0;
+      font-size: 0.93rem;
+    }
+    .ex-meta {
+      display: block;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.12rem;
+    }
+    .ex-note {
+      padding: 0.65rem 0.9rem;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ex-note p { margin: 0 0 0.45rem; }
+    .ex-note p:last-child { margin-bottom: 0; }
+    .ex-note a { color: var(--accent); }
+    .ex-pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      tab-size: 4;
+    }
+    .ex-pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+      display: block;
+    }
+    .ex-line {
+      display: block;
+      white-space: pre;
+      min-height: 1.55em;
+    }
+    .ex-ln {
+      display: inline-block;
+      width: 2.5rem;
+      margin-right: 0.85rem;
+      text-align: right;
+      color: var(--ln);
+      user-select: none;
+    }
+    .t-cmt { color: var(--cmt); font-style: italic; }
+    .t-kw { color: var(--kw); font-weight: 700; }
+    .t-ty { color: var(--ty); font-weight: 700; }
+    .t-fn { color: var(--fn); }
+    .t-num { color: var(--num); }
+    .t-cn { color: var(--cn); font-weight: 700; }
+    .t-pp { color: var(--pp); font-weight: 700; }
+    .t-str { color: var(--str); }
+    .t-op { color: var(--op); }
+  </style>
+  <script>
+    (function () {
+      function syncTheme() {
+        try {
+          if (window.parent && window.parent !== window) {
+            const pDoc = window.parent.document;
+            const isDark =
+              pDoc.body.classList.contains("quarto-dark") ||
+              pDoc.documentElement.getAttribute("data-bs-theme") === "dark";
+            document.documentElement.setAttribute(
+              "data-theme",
+              isDark ? "dark" : "light"
+            );
+            return;
+          }
+        } catch (_err) {}
+        const q = new URLSearchParams(window.location.search).get("theme");
+        if (q === "dark" || q === "light") {
+          document.documentElement.setAttribute("data-theme", q);
+        }
+      }
+      syncTheme();
+      window.addEventListener("message", function (ev) {
+        if (ev.origin === window.location.origin && ev.data && ev.data.phTheme) {
+          document.documentElement.setAttribute("data-theme", ev.data.phTheme);
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <header class="ex-top">
+    <div class="ex-eyebrow">First-Party Code Exhibit · GPU Chm02, PilotMphfCuda &amp; RawDog Micro-JIT</div>
+    <div class="ex-top-row">
+      <h1>Carry-Free Packed GPU Atomics, Dual-atomicMin Cuckoo Proposals &amp; 2048-Slot RawDog JIT</h1>
+      <a class="ex-repo-btn" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Graph.cu" target="_blank" rel="noopener noreferrer">tpn/perfecthash (src/PerfectHashCuda) &nearr;</a>
+    </div>
+    <div class="ex-summary"><p>Porting hypergraph peeling or cuckoo displacement naively to GPUs runs straight into 64-bit <code>atomicCAS</code> spin-loops on high-degree hubs and torn multi-slot victim buckets during parallel eviction. PerfectHash eliminates both bottlenecks with carry-free L2 atomic arithmetic and two-phase transactional claims.</p></div>
+  </header>
+  <section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>1. Chm02 Carry-Free Packed Modular-Sum Incidence: Single atomicAdd / atomicSub</h2>
+      <span class="ex-meta">src/PerfectHashCuda/Graph.cu @ 14b6026a · 33.9x-67.6x speedup on hub contention</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Graph.cu" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Packing <code>((uint64_t)Edge &lt;&lt; 32) | 1ULL</code> lets L2 ROP hardware accumulate degree in the lower 32 bits and the modular sum of incident edge IDs in the upper 32 bits with a single <code>atomicAdd</code>. Because wrapping mod <code>2^32</code> in the upper half cannot carry below bit 32, and degree never underflows <code>0</code>, peeling uses a single <code>atomicSub</code> and reads <code>State &gt;&gt; 32</code> directly when degree hits <code>1</code>.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-kw">constexpr</span> <span class="t-ty">uint64_t</span> <span class="t-fn">GraphCuPackIncidence</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> Edge<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">5</span>    <span class="t-kw">return</span> <span class="t-op">(</span>static_cast<span class="t-op">&lt;</span><span class="t-ty">uint64_t</span><span class="t-op">&gt;(</span>Edge<span class="t-op">)</span> <span class="t-op">&lt;&lt;</span> <span class="t-num">32</span><span class="t-op">)</span> <span class="t-op">|</span> <span class="t-num">1ULL</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">6</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">7</span></span><span class="ex-line"><span class="ex-ln">8</span><span class="t-pp">#ifdef</span> __CUDACC__</span><span class="ex-line"><span class="ex-ln">9</span><span class="t-kw">__device__</span> <span class="t-kw">__forceinline__</span> <span class="t-ty">void</span> <span class="t-fn">GraphCuInsertEndpoint</span><span class="t-op">(</span><span class="t-ty">unsigned</span> <span class="t-ty">long</span> <span class="t-ty">long</span> <span class="t-op">*</span>Vertices<span class="t-op">,</span> <span class="t-ty">uint32_t</span> V<span class="t-op">,</span> <span class="t-ty">uint32_t</span> Edge<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">10</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">11</span>    <span class="t-fn">atomicAdd</span><span class="t-op">(&amp;</span>Vertices<span class="t-op">[</span>V<span class="t-op">],</span> static_cast<span class="t-op">&lt;</span><span class="t-ty">unsigned</span> <span class="t-ty">long</span> <span class="t-ty">long</span><span class="t-op">&gt;(</span><span class="t-fn">GraphCuPackIncidence</span><span class="t-op">(</span>Edge<span class="t-op">)));</span></span><span class="ex-line"><span class="ex-ln">12</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">13</span></span><span class="ex-line"><span class="ex-ln">14</span><span class="t-kw">__device__</span> <span class="t-kw">__forceinline__</span> <span class="t-kw">bool</span> <span class="t-fn">GraphCuPeelEndpoint</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">15</span>    <span class="t-ty">unsigned</span> <span class="t-ty">long</span> <span class="t-ty">long</span> <span class="t-op">*</span>Vertices<span class="t-op">,</span> <span class="t-ty">uint32_t</span> Neighbor<span class="t-op">,</span> <span class="t-ty">uint32_t</span> PeeledEdge<span class="t-op">,</span> <span class="t-ty">uint32_t</span> <span class="t-op">*</span>OutSoleEdge<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">16</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">17</span>    <span class="t-kw">const</span> <span class="t-ty">unsigned</span> <span class="t-ty">long</span> <span class="t-ty">long</span> Delta <span class="t-op">=</span> <span class="t-fn">GraphCuPackIncidence</span><span class="t-op">(</span>PeeledEdge<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">18</span>    <span class="t-kw">const</span> <span class="t-ty">unsigned</span> <span class="t-ty">long</span> <span class="t-ty">long</span> Old <span class="t-op">=</span> <span class="t-fn">atomicSub</span><span class="t-op">(&amp;</span>Vertices<span class="t-op">[</span>Neighbor<span class="t-op">],</span> Delta<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">19</span>    <span class="t-kw">const</span> <span class="t-ty">uint64_t</span> NewState <span class="t-op">=</span> static_cast<span class="t-op">&lt;</span><span class="t-ty">uint64_t</span><span class="t-op">&gt;(</span>Old<span class="t-op">)</span> <span class="t-op">-</span> static_cast<span class="t-op">&lt;</span><span class="t-ty">uint64_t</span><span class="t-op">&gt;(</span>Delta<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">20</span>    <span class="t-kw">if</span> <span class="t-op">(</span>static_cast<span class="t-op">&lt;</span><span class="t-ty">uint32_t</span><span class="t-op">&gt;(</span>NewState<span class="t-op">)</span> <span class="t-op">==</span> <span class="t-num">1u</span><span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">21</span>        <span class="t-op">*</span>OutSoleEdge <span class="t-op">=</span> static_cast<span class="t-op">&lt;</span><span class="t-ty">uint32_t</span><span class="t-op">&gt;(</span>NewState <span class="t-op">&gt;&gt;</span> <span class="t-num">32</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">22</span>        <span class="t-kw">return</span> <span class="t-kw">true</span><span class="t-op">;</span> <span class="t-cmt">// exact 2 -&gt; 1 transition linearizes to a single winning thread!</span></span><span class="ex-line"><span class="ex-ln">23</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">24</span>    <span class="t-kw">return</span> <span class="t-kw">false</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">25</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">26</span><span class="t-pp">#endif</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>2. PilotMphfCuda: Monotone Integer Quadratic Skew &amp; Dual-atomicMin Propose-Commit</h2>
+      <span class="ex-meta">src/PerfectHashCuda/PilotMphfCuda.cu @ 14b6026a · 610-948 Mkeys/s at ~2.67 bits/key</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/PilotMphfCuda.cu" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Monotone integer skew <code>Sq - (Sq &gt;&gt; 2) + (Rem &gt;&gt; 2)</code> concentrates ~60% of keys into the front ~30% heavy buckets without floating-point logs or lookup tables, preserving global sort order so one <code>DeviceRadixSort</code> builds CSR bucket ranges and checks duplicates. Unplaced buckets then propose 8-bit pilots against an immutable round snapshot, arbitrating target slots <em>and</em> whole victim buckets via dual <code>atomicMin</code> claims so two evictors can never partially tear a multi-key bucket.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-cmt">// Monotone integer quadratic skew on [0, 2^32): concentrates heavy buckets first</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">PhPilotQuadraticSkew32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> Rem<span class="t-op">,</span> <span class="t-ty">uint32_t</span> BucketsPerPart<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-kw">const</span> <span class="t-ty">uint32_t</span> Sq <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span><span class="t-op">)(((</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>Rem <span class="t-op">*</span> <span class="t-op">(</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>Rem<span class="t-op">)</span> <span class="t-op">&gt;&gt;</span> <span class="t-num">32</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">7</span>    <span class="t-kw">const</span> <span class="t-ty">uint32_t</span> Skew <span class="t-op">=</span> Sq <span class="t-op">-</span> <span class="t-op">(</span>Sq <span class="t-op">&gt;&gt;</span> <span class="t-num">2</span><span class="t-op">)</span> <span class="t-op">+</span> <span class="t-op">(</span>Rem <span class="t-op">&gt;&gt;</span> <span class="t-num">2</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">8</span>    <span class="t-kw">return</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span><span class="t-op">)(((</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>Skew <span class="t-op">*</span> <span class="t-op">(</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>BucketsPerPart<span class="t-op">)</span> <span class="t-op">&gt;&gt;</span> <span class="t-num">32</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">9</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">10</span></span><span class="ex-line"><span class="ex-ln">11</span><span class="t-cmt">// Dual-domain claim arbitration (target slots [0, Slots) + victim buckets [Slots, Slots + Buckets)):</span></span><span class="ex-line"><span class="ex-ln">12</span><span class="t-cmt">// PackClaim = (Score &lt;&lt; 20) | BucketId; a bucket commits its new 8-bit pilot iff it wins</span></span><span class="ex-line"><span class="ex-ln">13</span><span class="t-cmt">// atomicMin on EVERY target slot it occupies AND on EVERY distinct victim bucket it displaces.</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>3. RawDog Micro-JIT: Immediate Bytecode Emission &amp; 17-Page Rotating VA Arena</h2>
+      <span class="ex-meta">src/PerfectHash/ChmOnline01RawDog.c @ 14b6026a · 15-58 us JIT compile, 18.4x Cortex-X925 stall fix</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/ChmOnline01RawDog.c" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Recycling the exact same virtual page across repeated <code>mmap</code>/<code>munmap</code> JIT compiles triggered severe branch-target-buffer and I-cache invalidation stalls on Arm Cortex-X925 (<code>18.4x</code> scalar / <code>4.8x</code> SIMD slowdown). Rotating executable hint addresses across 2,048 slots spaced by 17 pages (prime to L1i/BTB/ITLB sets) eliminated the stall completely.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stddef<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">3</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">void</span> <span class="t-op">*</span><span class="t-fn">RawDogNextRotatingExecHint</span><span class="t-op">(</span><span class="t-ty">uintptr_t</span> BaseAnchor<span class="t-op">,</span> <span class="t-ty">size_t</span> PageSize<span class="t-op">,</span> <span class="t-ty">unsigned</span> <span class="t-op">*</span>SlotCounter<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-kw">const</span> <span class="t-ty">size_t</span> PrimePageStride <span class="t-op">=</span> <span class="t-num">17u</span> <span class="t-op">*</span> PageSize<span class="t-op">;</span> <span class="t-cmt">// coprime to power-of-two I-cache &amp; BTB sets</span></span><span class="ex-line"><span class="ex-ln">7</span>    <span class="t-kw">const</span> <span class="t-ty">uintptr_t</span> Slot <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">uintptr_t</span><span class="t-op">)((*</span>SlotCounter<span class="t-op">)++</span> <span class="t-op">&amp;</span> <span class="t-num">2047u</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">8</span>    <span class="t-kw">return</span> <span class="t-op">(</span><span class="t-ty">void</span> <span class="t-op">*)(</span>BaseAnchor <span class="t-op">+</span> Slot <span class="t-op">*</span> PrimePageStride<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">9</span><span class="t-op">}</span></span></code></pre>
+</section>
+</body>
+</html>

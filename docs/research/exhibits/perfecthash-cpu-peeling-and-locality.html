@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>GraphImpl3 Packed 32-Bit XOR-Chain Peeling, +33 Cache-Line uTag Skew &amp; Endpoint-True Scoring | PerfectHash Code Exhibit</title>
+  <link rel="stylesheet" href="../../assets/comic-mono.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f8fa;
+      --hdr: #eef2f6;
+      --fg: #1b2430;
+      --muted: #52637a;
+      --border: #d0d7de;
+      --accent: #0b7285;
+      --code-bg: #f8fafc;
+      --ln: #94a3b8;
+      --cmt: #52637a;
+      --kw: #9d174d;
+      --ty: #0b7285;
+      --fn: #1d4ed8;
+      --num: #b45309;
+      --cn: #7c2d12;
+      --pp: #be123c;
+      --str: #15803d;
+      --op: #475569;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --hdr: #1c2430;
+      --fg: #e6edf3;
+      --muted: #9fb0c3;
+      --border: #2d3848;
+      --accent: #38bdf8;
+      --code-bg: #0d1117;
+      --ln: #59677a;
+      --cmt: #7ec699;
+      --kw: #ff79c6;
+      --ty: #8be9fd;
+      --fn: #7dd3fc;
+      --num: #bd93f9;
+      --cn: #ffb86c;
+      --pp: #ffe4b5;
+      --str: #f1fa8c;
+      --op: #cbd5e1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #0f141b;
+        --panel: #161d27;
+        --hdr: #1c2430;
+        --fg: #e6edf3;
+        --muted: #9fb0c3;
+        --border: #2d3848;
+        --accent: #38bdf8;
+        --code-bg: #0d1117;
+        --ln: #59677a;
+        --cmt: #7ec699;
+        --kw: #ff79c6;
+        --ty: #8be9fd;
+        --fn: #7dd3fc;
+        --num: #bd93f9;
+        --cn: #ffb86c;
+        --pp: #ffe4b5;
+        --str: #f1fa8c;
+        --op: #cbd5e1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.15rem 1.25rem 2rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.91rem;
+      line-height: 1.58;
+    }
+    .ex-top {
+      padding-bottom: 0.9rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.01em;
+    }
+    .ex-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-top: 0.18rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.18rem;
+      line-height: 1.28;
+    }
+    .ex-repo-btn, .ex-src-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .ex-repo-btn:hover, .ex-src-link:hover { text-decoration: underline; }
+    .ex-summary {
+      margin-top: 0.55rem;
+      color: var(--fg);
+    }
+    .ex-summary p { margin: 0 0 0.5rem; }
+    .ex-summary p:last-child { margin-bottom: 0; }
+    code {
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.84em;
+      background: var(--panel);
+      padding: 0.08rem 0.3rem;
+      border-radius: 4px;
+    }
+    .ex-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.05rem;
+      background: var(--panel);
+    }
+    .ex-block-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      background: var(--hdr);
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-block-hdr h2 {
+      margin: 0;
+      font-size: 0.93rem;
+    }
+    .ex-meta {
+      display: block;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.12rem;
+    }
+    .ex-note {
+      padding: 0.65rem 0.9rem;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ex-note p { margin: 0 0 0.45rem; }
+    .ex-note p:last-child { margin-bottom: 0; }
+    .ex-note a { color: var(--accent); }
+    .ex-pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      tab-size: 4;
+    }
+    .ex-pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+      display: block;
+    }
+    .ex-line {
+      display: block;
+      white-space: pre;
+      min-height: 1.55em;
+    }
+    .ex-ln {
+      display: inline-block;
+      width: 2.5rem;
+      margin-right: 0.85rem;
+      text-align: right;
+      color: var(--ln);
+      user-select: none;
+    }
+    .t-cmt { color: var(--cmt); font-style: italic; }
+    .t-kw { color: var(--kw); font-weight: 700; }
+    .t-ty { color: var(--ty); font-weight: 700; }
+    .t-fn { color: var(--fn); }
+    .t-num { color: var(--num); }
+    .t-cn { color: var(--cn); font-weight: 700; }
+    .t-pp { color: var(--pp); font-weight: 700; }
+    .t-str { color: var(--str); }
+    .t-op { color: var(--op); }
+  </style>
+  <script>
+    (function () {
+      function syncTheme() {
+        try {
+          if (window.parent && window.parent !== window) {
+            const pDoc = window.parent.document;
+            const isDark =
+              pDoc.body.classList.contains("quarto-dark") ||
+              pDoc.documentElement.getAttribute("data-bs-theme") === "dark";
+            document.documentElement.setAttribute(
+              "data-theme",
+              isDark ? "dark" : "light"
+            );
+            return;
+          }
+        } catch (_err) {}
+        const q = new URLSearchParams(window.location.search).get("theme");
+        if (q === "dark" || q === "light") {
+          document.documentElement.setAttribute("data-theme", q);
+        }
+      }
+      syncTheme();
+      window.addEventListener("message", function (ev) {
+        if (ev.origin === window.location.origin && ev.data && ev.data.phTheme) {
+          document.documentElement.setAttribute("data-theme", ev.data.phTheme);
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <header class="ex-top">
+    <div class="ex-eyebrow">First-Party Code Exhibit · CPU Solver &amp; Memory-Hierarchy Co-Design</div>
+    <div class="ex-top-row">
+      <h1>GraphImpl3 Packed 32-Bit XOR-Chain Peeling, +33 Cache-Line uTag Skew &amp; Endpoint-True Scoring</h1>
+      <a class="ex-repo-btn" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphImpl3.cpp" target="_blank" rel="noopener noreferrer">tpn/perfecthash (GraphImpl3.cpp) &nearr;</a>
+    </div>
+    <div class="ex-summary"><p>Three low-level insights drive PerfectHash's CPU solver and large-table lookup speed: packing vertex degree and XOR-accumulated edge IDs into a single 32-bit word with register-carried chain peeling, skewing Bank 2 by <code>+33</code> cache lines to defeat L1d virtual-address way-predictor aliasing, and scoring true endpoint cache-line reuse before assignment.</p></div>
+  </header>
+  <section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>1. GraphImpl3: Packed (Degree8 &lt;&lt; 24) | XorEdge24 &amp; Register-Carried Chain Peeling</h2>
+      <span class="ex-meta">src/PerfectHash/GraphImpl3.cpp @ 14b6026a · 2.50x faster than linked-list GraphImpl1</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphImpl3.cpp" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>For any table with <code>&lt; 2^24</code> keys (16.7M), packing the 8-bit degree and 24-bit XOR edge sum into one <code>ULONG</code> halves <code>Vertices3</code> working memory so L2/L3 cache holds twice as many vertices. Following newly exposed degree-1 neighbors immediately in registers eliminates multi-pass queue rescans.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-pp">#define</span> <span class="t-cn">PH_PACKED_DEGREE_ONE</span>      <span class="t-num">0x01000000u</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-pp">#define</span> <span class="t-cn">PH_PACKED_DEGREE_MAX_MASK</span> <span class="t-num">0xFF000000u</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-pp">#define</span> <span class="t-cn">PH_PACKED_EDGE_MASK</span>       <span class="t-num">0x00FFFFFFu</span></span><span class="ex-line"><span class="ex-ln">6</span></span><span class="ex-line"><span class="ex-ln">7</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-kw">bool</span> <span class="t-fn">GraphTryAddPackedEdge</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> <span class="t-op">*</span>Vertices<span class="t-op">,</span> <span class="t-ty">uint32_t</span> Edge<span class="t-op">,</span> <span class="t-ty">uint32_t</span> V1<span class="t-op">,</span> <span class="t-ty">uint32_t</span> V2<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">8</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">9</span>    <span class="t-kw">if</span> <span class="t-op">(((</span>Vertices<span class="t-op">[</span>V1<span class="t-op">]</span> <span class="t-op">&amp;</span> Vertices<span class="t-op">[</span>V2<span class="t-op">])</span> <span class="t-op">&amp;</span> <span class="t-cn">PH_PACKED_DEGREE_MAX_MASK</span><span class="t-op">)</span> <span class="t-op">==</span> <span class="t-cn">PH_PACKED_DEGREE_MAX_MASK</span><span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">10</span>        <span class="t-kw">return</span> <span class="t-kw">false</span><span class="t-op">;</span> <span class="t-cmt">// promote to wide Vertices3 only if degree reaches 255</span></span><span class="ex-line"><span class="ex-ln">11</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">12</span>    Vertices<span class="t-op">[</span>V1<span class="t-op">]</span> <span class="t-op">=</span> <span class="t-op">(</span>Vertices<span class="t-op">[</span>V1<span class="t-op">]</span> <span class="t-op">+</span> <span class="t-cn">PH_PACKED_DEGREE_ONE</span><span class="t-op">)</span> <span class="t-op">^</span> Edge<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">13</span>    Vertices<span class="t-op">[</span>V2<span class="t-op">]</span> <span class="t-op">=</span> <span class="t-op">(</span>Vertices<span class="t-op">[</span>V2<span class="t-op">]</span> <span class="t-op">+</span> <span class="t-cn">PH_PACKED_DEGREE_ONE</span><span class="t-op">)</span> <span class="t-op">^</span> Edge<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">14</span>    <span class="t-kw">return</span> <span class="t-kw">true</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">15</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">16</span></span><span class="ex-line"><span class="ex-ln">17</span><span class="t-cmt">// When (Vertices[V] &gt;&gt; 24) == 1, sole incident edge is (Vertices[V] &amp; PH_PACKED_EDGE_MASK);</span></span><span class="ex-line"><span class="ex-ln">18</span><span class="t-cmt">// peeling follows Neighbor = Pair.Vertex1 ^ Pair.Vertex2 ^ V directly in a register loop.</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>2. Zero-ALU +33 Cache-Line Inter-Bank Skew (Defeating Zen 4 uTag Self-Eviction)</h2>
+      <span class="ex-meta">src/PerfectHash/Graph.c @ 14b6026a · Cuts 25.04 -&gt; 4.00 cycles/load on page-strided hits</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/Graph.c" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Processors with linear-address L1d micro-tag way predictors (such as AMD Zen 4's <code>uTag(VA) = VA[19:12] ^ (VA[24:20] &lt;&lt; 3)</code>) suffer way-aliasing evictions when Bank 1 and Bank 2 start on aligned page multiples. Rounding Bank 1 so Bank 2 begins at a <code>+33</code> cache-line (<code>2,112 B mod 4,096</code>) offset breaks set and <code>uTag</code> collisions at zero lookup-instruction cost.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint64_t</span> <span class="t-fn">PhChm01SkewBank</span><span class="t-op">(</span><span class="t-ty">uint64_t</span> Bank<span class="t-op">,</span> <span class="t-kw">bool</span> Assigned16<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">5</span>    <span class="t-kw">const</span> <span class="t-ty">uint64_t</span> PageElements   <span class="t-op">=</span> Assigned16 <span class="t-op">?</span> <span class="t-num">2048ULL</span> <span class="t-op">:</span> <span class="t-num">1024ULL</span><span class="t-op">;</span> <span class="t-cmt">// 4,096 B</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-kw">const</span> <span class="t-ty">uint64_t</span> TargetElements <span class="t-op">=</span> Assigned16 <span class="t-op">?</span> <span class="t-num">1056ULL</span> <span class="t-op">:</span> <span class="t-num">528ULL</span><span class="t-op">;</span>  <span class="t-cmt">// +33 cache lines (2,112 B)</span></span><span class="ex-line"><span class="ex-ln">7</span></span><span class="ex-line"><span class="ex-ln">8</span>    <span class="t-kw">if</span> <span class="t-op">(</span>Bank <span class="t-op">&gt;</span> <span class="t-num">8ULL</span> <span class="t-op">*</span> PageElements<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">9</span>        Bank <span class="t-op">+=</span> <span class="t-op">(</span>TargetElements <span class="t-op">-</span> Bank<span class="t-op">)</span> <span class="t-op">&amp;</span> <span class="t-op">(</span>PageElements <span class="t-op">-</span> <span class="t-num">1ULL</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">10</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">11</span>    <span class="t-kw">return</span> Bank<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">12</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>3. Endpoint-True, Tree-Color-Invariant Windowed Locality Scoring (W256 &amp; J_hw)</h2>
+      <span class="ex-meta">src/PerfectHash/GraphCoverage.cpp @ 14b6026a · Evaluated directly on VertexPairs before Assign()</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphCoverage.cpp" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Scoring nonzero values in <code>Assigned[]</code> was blind to <code>0</code>-valued tree roots (~25-31% of all loads) and shifted by up to 2.18x under no-op <code>+t/-t</code> bipartite recolorings. Epoch-stamping actual endpoint cache lines across 256-lookup windows measures true hardware cache-line working sets.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-kw">struct</span> <span class="t-cn">VERTEX_PAIR</span> <span class="t-op">{</span> <span class="t-ty">uint32_t</span> Vertex1<span class="t-op">;</span> <span class="t-ty">uint32_t</span> Vertex2<span class="t-op">;</span> <span class="t-op">};</span></span><span class="ex-line"><span class="ex-ln">4</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">GraphStampEndpointLines</span><span class="t-op">(</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-ty">uint16_t</span> <span class="t-op">*</span>LineEpochs<span class="t-op">,</span> <span class="t-ty">uint16_t</span> Epoch<span class="t-op">,</span> <span class="t-cn">VERTEX_PAIR</span> CacheLines<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">7</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">8</span>    <span class="t-ty">uint32_t</span> DistinctAdded <span class="t-op">=</span> <span class="t-op">(</span>LineEpochs<span class="t-op">[</span>CacheLines<span class="t-op">.</span>Vertex1<span class="t-op">]</span> <span class="t-op">!=</span> Epoch<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">9</span>    LineEpochs<span class="t-op">[</span>CacheLines<span class="t-op">.</span>Vertex1<span class="t-op">]</span> <span class="t-op">=</span> Epoch<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">10</span>    DistinctAdded <span class="t-op">+=</span> <span class="t-op">(</span>LineEpochs<span class="t-op">[</span>CacheLines<span class="t-op">.</span>Vertex2<span class="t-op">]</span> <span class="t-op">!=</span> Epoch<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">11</span>    LineEpochs<span class="t-op">[</span>CacheLines<span class="t-op">.</span>Vertex2<span class="t-op">]</span> <span class="t-op">=</span> Epoch<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">12</span>    <span class="t-kw">return</span> DistinctAdded<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">13</span><span class="t-op">}</span></span></code></pre>
+</section>
+</body>
+</html>

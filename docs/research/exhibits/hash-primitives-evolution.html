@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>From &#x27;Jenkins Is Good Enough&#x27; to Sub-Cycle Universal, Xorshift, and AES Mixers | PerfectHash Code Exhibit</title>
+  <link rel="stylesheet" href="../../assets/comic-mono.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f8fa;
+      --hdr: #eef2f6;
+      --fg: #1b2430;
+      --muted: #52637a;
+      --border: #d0d7de;
+      --accent: #0b7285;
+      --code-bg: #f8fafc;
+      --ln: #94a3b8;
+      --cmt: #52637a;
+      --kw: #9d174d;
+      --ty: #0b7285;
+      --fn: #1d4ed8;
+      --num: #b45309;
+      --cn: #7c2d12;
+      --pp: #be123c;
+      --str: #15803d;
+      --op: #475569;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --hdr: #1c2430;
+      --fg: #e6edf3;
+      --muted: #9fb0c3;
+      --border: #2d3848;
+      --accent: #38bdf8;
+      --code-bg: #0d1117;
+      --ln: #59677a;
+      --cmt: #7ec699;
+      --kw: #ff79c6;
+      --ty: #8be9fd;
+      --fn: #7dd3fc;
+      --num: #bd93f9;
+      --cn: #ffb86c;
+      --pp: #ffe4b5;
+      --str: #f1fa8c;
+      --op: #cbd5e1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #0f141b;
+        --panel: #161d27;
+        --hdr: #1c2430;
+        --fg: #e6edf3;
+        --muted: #9fb0c3;
+        --border: #2d3848;
+        --accent: #38bdf8;
+        --code-bg: #0d1117;
+        --ln: #59677a;
+        --cmt: #7ec699;
+        --kw: #ff79c6;
+        --ty: #8be9fd;
+        --fn: #7dd3fc;
+        --num: #bd93f9;
+        --cn: #ffb86c;
+        --pp: #ffe4b5;
+        --str: #f1fa8c;
+        --op: #cbd5e1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.15rem 1.25rem 2rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.91rem;
+      line-height: 1.58;
+    }
+    .ex-top {
+      padding-bottom: 0.9rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.01em;
+    }
+    .ex-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-top: 0.18rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.18rem;
+      line-height: 1.28;
+    }
+    .ex-repo-btn, .ex-src-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .ex-repo-btn:hover, .ex-src-link:hover { text-decoration: underline; }
+    .ex-summary {
+      margin-top: 0.55rem;
+      color: var(--fg);
+    }
+    .ex-summary p { margin: 0 0 0.5rem; }
+    .ex-summary p:last-child { margin-bottom: 0; }
+    code {
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.84em;
+      background: var(--panel);
+      padding: 0.08rem 0.3rem;
+      border-radius: 4px;
+    }
+    .ex-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.05rem;
+      background: var(--panel);
+    }
+    .ex-block-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      background: var(--hdr);
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-block-hdr h2 {
+      margin: 0;
+      font-size: 0.93rem;
+    }
+    .ex-meta {
+      display: block;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.12rem;
+    }
+    .ex-note {
+      padding: 0.65rem 0.9rem;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ex-note p { margin: 0 0 0.45rem; }
+    .ex-note p:last-child { margin-bottom: 0; }
+    .ex-note a { color: var(--accent); }
+    .ex-pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      tab-size: 4;
+    }
+    .ex-pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+      display: block;
+    }
+    .ex-line {
+      display: block;
+      white-space: pre;
+      min-height: 1.55em;
+    }
+    .ex-ln {
+      display: inline-block;
+      width: 2.5rem;
+      margin-right: 0.85rem;
+      text-align: right;
+      color: var(--ln);
+      user-select: none;
+    }
+    .t-cmt { color: var(--cmt); font-style: italic; }
+    .t-kw { color: var(--kw); font-weight: 700; }
+    .t-ty { color: var(--ty); font-weight: 700; }
+    .t-fn { color: var(--fn); }
+    .t-num { color: var(--num); }
+    .t-cn { color: var(--cn); font-weight: 700; }
+    .t-pp { color: var(--pp); font-weight: 700; }
+    .t-str { color: var(--str); }
+    .t-op { color: var(--op); }
+  </style>
+  <script>
+    (function () {
+      function syncTheme() {
+        try {
+          if (window.parent && window.parent !== window) {
+            const pDoc = window.parent.document;
+            const isDark =
+              pDoc.body.classList.contains("quarto-dark") ||
+              pDoc.documentElement.getAttribute("data-bs-theme") === "dark";
+            document.documentElement.setAttribute(
+              "data-theme",
+              isDark ? "dark" : "light"
+            );
+            return;
+          }
+        } catch (_err) {}
+        const q = new URLSearchParams(window.location.search).get("theme");
+        if (q === "dark" || q === "light") {
+          document.documentElement.setAttribute("data-theme", q);
+        }
+      }
+      syncTheme();
+      window.addEventListener("message", function (ev) {
+        if (ev.origin === window.location.origin && ev.data && ev.data.phTheme) {
+          document.documentElement.setAttribute("data-theme", ev.data.phTheme);
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <header class="ex-top">
+    <div class="ex-eyebrow">Comparative Hash Function Exhibit · 1997 to 2026</div>
+    <div class="ex-top-row">
+      <h1>From &#x27;Jenkins Is Good Enough&#x27; to Sub-Cycle Universal, Xorshift, and AES Mixers</h1>
+      <a class="ex-repo-btn" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHash.h" target="_blank" rel="noopener noreferrer">PerfectHash Hash Catalog &nearr;</a>
+    </div>
+    <div class="ex-summary"><p>For two decades after <a href="../papers/chm92.pdf#page=1">CHM92</a>, most perfect-hashing papers treated key hashing as a fixed black-box front end (typically Bob Jenkins' 1997 <code>lookup2</code> or 2006 <code>lookup3</code>). On modern out-of-order CPUs, a 25-instruction byte-mixing funnel takes <code>1.2-1.6 ns</code> batched (<code>9.5-12.4 ns</code> serial) before touching memory, slower than an entire two-load L1 perfect-hash lookup!</p><p>Comparing these primary integer mixers side by side shows why static perfect hashing can safely drop heavy cryptographic or multi-round ARX loops in favor of 2-to-5-instruction seeded arithmetic.</p></div>
+  </header>
+  <section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>1. Dietzfelbinger Multiply-Shift (1997) &amp; Lemire FastRange32 (2019)</h2>
+      <span class="ex-meta">Zen 4 batch: 0.062 ns (0.27 cyc) MultiplyShift · 0.079 ns (0.35 cyc) FastRange32</span>
+    </div>
+    
+  </header>
+  <div class="ex-note"><p><a href="../papers/multiplyshift97.pdf#page=3">Dietzfelbinger et al. (1997, p. 3)</a> proved that multiplying by a random odd integer and taking the top <code>bits</code> bits is 2-universal without a single division. <a href="../papers/fastrange19.pdf#page=2">Lemire (2019, p. 2)</a> generalized the top-word extraction to arbitrary non-power-of-two bank sizes <code>M</code> via a 64-bit widening multiply.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-cmt">// Dietzfelbinger (1997): odd multiplier -&gt; top `bits` bits in [0, 2^bits)</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">dietzfelbinger_multiply_shift</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> key<span class="t-op">,</span> <span class="t-ty">uint32_t</span> odd_seed<span class="t-op">,</span> <span class="t-ty">unsigned</span> bits<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-kw">return</span> <span class="t-op">(</span>key <span class="t-op">*</span> <span class="t-op">(</span>odd_seed <span class="t-op">|</span> <span class="t-num">1u</span><span class="t-op">))</span> <span class="t-op">&gt;&gt;</span> <span class="t-op">(</span><span class="t-num">32u</span> <span class="t-op">-</span> bits<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">7</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">8</span></span><span class="ex-line"><span class="ex-ln">9</span><span class="t-cmt">// Lemire FastRange32 (2019): maps a well-mixed 32-bit word smoothly into [0, bank_size)</span></span><span class="ex-line"><span class="ex-ln">10</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">lemire_fastrange32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> hash32<span class="t-op">,</span> <span class="t-ty">uint32_t</span> bank_size<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">11</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">12</span>    <span class="t-kw">return</span> <span class="t-op">(</span><span class="t-ty">uint32_t</span><span class="t-op">)(((</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>hash32 <span class="t-op">*</span> <span class="t-op">(</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>bank_size<span class="t-op">)</span> <span class="t-op">&gt;&gt;</span> <span class="t-num">32</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">13</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>2. Jenkins lookup3 final() (2006) vs. SipHash-2-4 SIPROUND (2012)</h2>
+      <span class="ex-meta">Zen 4 batch: 1.571 ns (7.0 cyc) Jenkins lookup3 · 5.861 ns (26.1 cyc) SipHash-2-4</span>
+    </div>
+    
+  </header>
+  <div class="ex-note"><p>Jenkins <code>lookup3</code> chains six dependent <code>xor + rotl + sub</code> stages across three 32-bit state words. <a href="../papers/siphash12.pdf#page=4">SipHash-2-4 (2012, p. 4)</a> runs four 64-bit ARX rounds at finalization to guarantee cryptographic PRF security against adversarial hash-flooding in dynamic hash tables (where an attacker chooses keys after seeing responses), a threat model that does not apply when the entire static key set is known upfront to the solver.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">rotl32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> x<span class="t-op">,</span> <span class="t-ty">unsigned</span> r<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-op">(</span>x <span class="t-op">&lt;&lt;</span> r<span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(</span>x <span class="t-op">&gt;&gt;</span> <span class="t-op">(</span><span class="t-num">32u</span> <span class="t-op">-</span> r<span class="t-op">));</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint64_t</span> <span class="t-fn">rotl64</span><span class="t-op">(</span><span class="t-ty">uint64_t</span> x<span class="t-op">,</span> <span class="t-ty">unsigned</span> r<span class="t-op">)</span> <span class="t-op">{</span> <span class="t-kw">return</span> <span class="t-op">(</span>x <span class="t-op">&lt;&lt;</span> r<span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(</span>x <span class="t-op">&gt;&gt;</span> <span class="t-op">(</span><span class="t-num">64u</span> <span class="t-op">-</span> r<span class="t-op">));</span> <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">5</span></span><span class="ex-line"><span class="ex-ln">6</span><span class="t-cmt">// Bob Jenkins lookup3 final(a, b, c): 6 serial ARX stages</span></span><span class="ex-line"><span class="ex-ln">7</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">jenkins_lookup3_u32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> k<span class="t-op">,</span> <span class="t-ty">uint32_t</span> seed<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">8</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">9</span>    <span class="t-ty">uint32_t</span> a <span class="t-op">=</span> <span class="t-num">0xdeadbeefu</span> <span class="t-op">+</span> <span class="t-num">4u</span> <span class="t-op">+</span> seed<span class="t-op">,</span> b <span class="t-op">=</span> a<span class="t-op">,</span> c <span class="t-op">=</span> a<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">10</span>    a <span class="t-op">+=</span> k<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">11</span>    c <span class="t-op">^=</span> b<span class="t-op">;</span> c <span class="t-op">-=</span> <span class="t-fn">rotl32</span><span class="t-op">(</span>b<span class="t-op">,</span> <span class="t-num">14</span><span class="t-op">);</span>  a <span class="t-op">^=</span> c<span class="t-op">;</span> a <span class="t-op">-=</span> <span class="t-fn">rotl32</span><span class="t-op">(</span>c<span class="t-op">,</span> <span class="t-num">11</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">12</span>    b <span class="t-op">^=</span> a<span class="t-op">;</span> b <span class="t-op">-=</span> <span class="t-fn">rotl32</span><span class="t-op">(</span>a<span class="t-op">,</span> <span class="t-num">25</span><span class="t-op">);</span>  c <span class="t-op">^=</span> b<span class="t-op">;</span> c <span class="t-op">-=</span> <span class="t-fn">rotl32</span><span class="t-op">(</span>b<span class="t-op">,</span> <span class="t-num">16</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">13</span>    a <span class="t-op">^=</span> c<span class="t-op">;</span> a <span class="t-op">-=</span> <span class="t-fn">rotl32</span><span class="t-op">(</span>c<span class="t-op">,</span> <span class="t-num">4</span><span class="t-op">);</span>   b <span class="t-op">^=</span> a<span class="t-op">;</span> b <span class="t-op">-=</span> <span class="t-fn">rotl32</span><span class="t-op">(</span>a<span class="t-op">,</span> <span class="t-num">14</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">14</span>    c <span class="t-op">^=</span> b<span class="t-op">;</span> c <span class="t-op">-=</span> <span class="t-fn">rotl32</span><span class="t-op">(</span>b<span class="t-op">,</span> <span class="t-num">24</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">15</span>    <span class="t-kw">return</span> c<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">16</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">17</span></span><span class="ex-line"><span class="ex-ln">18</span><span class="t-cmt">// Aumasson &amp; Bernstein (2012): single SipHash ARX round on 256-bit state</span></span><span class="ex-line"><span class="ex-ln">19</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">void</span> <span class="t-fn">sipround</span><span class="t-op">(</span><span class="t-ty">uint64_t</span> <span class="t-op">*</span>v0<span class="t-op">,</span> <span class="t-ty">uint64_t</span> <span class="t-op">*</span>v1<span class="t-op">,</span> <span class="t-ty">uint64_t</span> <span class="t-op">*</span>v2<span class="t-op">,</span> <span class="t-ty">uint64_t</span> <span class="t-op">*</span>v3<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">20</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">21</span>    <span class="t-op">*</span>v0 <span class="t-op">+=</span> <span class="t-op">*</span>v1<span class="t-op">;</span> <span class="t-op">*</span>v1 <span class="t-op">=</span> <span class="t-fn">rotl64</span><span class="t-op">(*</span>v1<span class="t-op">,</span> <span class="t-num">13</span><span class="t-op">);</span> <span class="t-op">*</span>v1 <span class="t-op">^=</span> <span class="t-op">*</span>v0<span class="t-op">;</span> <span class="t-op">*</span>v0 <span class="t-op">=</span> <span class="t-fn">rotl64</span><span class="t-op">(*</span>v0<span class="t-op">,</span> <span class="t-num">32</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">22</span>    <span class="t-op">*</span>v2 <span class="t-op">+=</span> <span class="t-op">*</span>v3<span class="t-op">;</span> <span class="t-op">*</span>v3 <span class="t-op">=</span> <span class="t-fn">rotl64</span><span class="t-op">(*</span>v3<span class="t-op">,</span> <span class="t-num">16</span><span class="t-op">);</span> <span class="t-op">*</span>v3 <span class="t-op">^=</span> <span class="t-op">*</span>v2<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">23</span>    <span class="t-op">*</span>v0 <span class="t-op">+=</span> <span class="t-op">*</span>v3<span class="t-op">;</span> <span class="t-op">*</span>v3 <span class="t-op">=</span> <span class="t-fn">rotl64</span><span class="t-op">(*</span>v3<span class="t-op">,</span> <span class="t-num">21</span><span class="t-op">);</span> <span class="t-op">*</span>v3 <span class="t-op">^=</span> <span class="t-op">*</span>v0<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">24</span>    <span class="t-op">*</span>v2 <span class="t-op">+=</span> <span class="t-op">*</span>v1<span class="t-op">;</span> <span class="t-op">*</span>v1 <span class="t-op">=</span> <span class="t-fn">rotl64</span><span class="t-op">(*</span>v1<span class="t-op">,</span> <span class="t-num">17</span><span class="t-op">);</span> <span class="t-op">*</span>v1 <span class="t-op">^=</span> <span class="t-op">*</span>v2<span class="t-op">;</span> <span class="t-op">*</span>v2 <span class="t-op">=</span> <span class="t-fn">rotl64</span><span class="t-op">(*</span>v2<span class="t-op">,</span> <span class="t-num">32</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">25</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>3. MurmurHash3 fmix32 (2010), SplitMix64 / Stafford Mix13 (2014) &amp; Philox4x32 (2011)</h2>
+      <span class="ex-meta">Zen 4 batch: 0.122 ns (0.5 cyc) fmix32 · 0.451 ns (2.0 cyc) SplitMix64</span>
+    </div>
+    
+  </header>
+  <div class="ex-note"><p>Austin Appleby's <code>MurmurHash3</code> popularized alternating xorshift (<code>x ^= x &gt;&gt; r</code>, breaking mod-<code>2^w</code> carries) with odd multiplication (breaking <code>GF(2)</code> linearity). In <a href="../papers/splitmix14.pdf#page=13">SplitMix (2014, p. 13)</a>, Steele, Lea, and Flood adopted David Stafford's <code>Mix13</code> finalizer for <code>SplitMix64</code>, which PerfectHash uses as the 64-bit bucket/pilot mixer in <code>CompactPilot</code>, while <a href="../papers/philox11.pdf#page=7">Philox (2011, p. 7)</a> powers 2D cooperative seed generation on GPUs.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-cmt">// Austin Appleby (2010): MurmurHash3 32-bit avalanche finalizer</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint32_t</span> <span class="t-fn">murmur3_fmix32</span><span class="t-op">(</span><span class="t-ty">uint32_t</span> h<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">6</span>    h <span class="t-op">^=</span> h <span class="t-op">&gt;&gt;</span> <span class="t-num">16</span><span class="t-op">;</span> h <span class="t-op">*=</span> <span class="t-num">0x85ebca6bu</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">7</span>    h <span class="t-op">^=</span> h <span class="t-op">&gt;&gt;</span> <span class="t-num">13</span><span class="t-op">;</span> h <span class="t-op">*=</span> <span class="t-num">0xc2b2ae35u</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">8</span>    h <span class="t-op">^=</span> h <span class="t-op">&gt;&gt;</span> <span class="t-num">16</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">9</span>    <span class="t-kw">return</span> h<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">10</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">11</span></span><span class="ex-line"><span class="ex-ln">12</span><span class="t-cmt">// Steele, Lea &amp; Flood (2014): SplitMix64 (Weyl golden-gamma increment + Stafford Mix13)</span></span><span class="ex-line"><span class="ex-ln">13</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint64_t</span> <span class="t-fn">splitmix64_mix</span><span class="t-op">(</span><span class="t-ty">uint64_t</span> z<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">14</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">15</span>    z <span class="t-op">=</span> <span class="t-op">(</span>z <span class="t-op">^</span> <span class="t-op">(</span>z <span class="t-op">&gt;&gt;</span> <span class="t-num">30</span><span class="t-op">))</span> <span class="t-op">*</span> <span class="t-num">0xbf58476d1ce4e5b9ULL</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">16</span>    z <span class="t-op">=</span> <span class="t-op">(</span>z <span class="t-op">^</span> <span class="t-op">(</span>z <span class="t-op">&gt;&gt;</span> <span class="t-num">27</span><span class="t-op">))</span> <span class="t-op">*</span> <span class="t-num">0x94d049bb133111ebULL</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">17</span>    <span class="t-kw">return</span> z <span class="t-op">^</span> <span class="t-op">(</span>z <span class="t-op">&gt;&gt;</span> <span class="t-num">31</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">18</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>4. Modern MPHF Front-End Hashes: FxHash, wyhash (128-bit MUM), and GxHash (AES)</h2>
+      <span class="ex-meta">Zen 4 batch: 0.107 ns FxHash · 0.496 ns GxHash · 1.093 ns wyhash · 1.389 ns XXH3</span>
+    </div>
+    
+  </header>
+  <div class="ex-note"><p>Recent 2021-2026 MPHFs (<a href="../papers/ptrhash25.pdf#page=7">PtrHash</a>, <a href="../papers/phastr26.pdf#page=10">PHastR</a>) hash 64-bit keys once up front using single-multiply <code>FxHash</code>, 64x64-&gt;128 folded multiply <code>wyhash</code>, or hardware AES-NI / ARMv8 Crypto rounds in <code>GxHash</code>.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>stdint<span class="t-op">.</span>h<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-cmt">// FxHash64: 1 rotate/xor/multiply step (fast, weak low-bit avalanche on clustered keys)</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint64_t</span> <span class="t-fn">fxhash64_word</span><span class="t-op">(</span><span class="t-ty">uint64_t</span> state<span class="t-op">,</span> <span class="t-ty">uint64_t</span> word<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">5</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-kw">const</span> <span class="t-ty">uint64_t</span> rot5 <span class="t-op">=</span> <span class="t-op">(</span>state <span class="t-op">&lt;&lt;</span> <span class="t-num">5</span><span class="t-op">)</span> <span class="t-op">|</span> <span class="t-op">(</span>state <span class="t-op">&gt;&gt;</span> <span class="t-num">59</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">7</span>    <span class="t-kw">return</span> <span class="t-op">(</span>rot5 <span class="t-op">^</span> word<span class="t-op">)</span> <span class="t-op">*</span> <span class="t-num">0x517cc1b727220a95ULL</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">8</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">9</span></span><span class="ex-line"><span class="ex-ln">10</span><span class="t-cmt">// wyhash core primitive: 64x64 -&gt; 128-bit widening product XOR-folded (non-bijective MUM)</span></span><span class="ex-line"><span class="ex-ln">11</span><span class="t-kw">static</span> <span class="t-kw">inline</span> <span class="t-ty">uint64_t</span> <span class="t-fn">wyhash_mum</span><span class="t-op">(</span><span class="t-ty">uint64_t</span> a<span class="t-op">,</span> <span class="t-ty">uint64_t</span> b<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">12</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">13</span>    <span class="t-ty">__uint128_t</span> r <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">__uint128_t</span><span class="t-op">)</span>a <span class="t-op">*</span> <span class="t-op">(</span><span class="t-ty">__uint128_t</span><span class="t-op">)</span>b<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">14</span>    <span class="t-kw">return</span> <span class="t-op">(</span><span class="t-ty">uint64_t</span><span class="t-op">)</span>r <span class="t-op">^</span> <span class="t-op">(</span><span class="t-ty">uint64_t</span><span class="t-op">)(</span>r <span class="t-op">&gt;&gt;</span> <span class="t-num">64</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">15</span><span class="t-op">}</span></span></code></pre>
+</section>
+</body>
+</html>

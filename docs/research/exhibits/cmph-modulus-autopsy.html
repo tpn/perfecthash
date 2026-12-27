@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>CMPH 2.0 CHM: Wrapping uint32_t Subtraction, Redundant % m, and 3 Hardware Divisions per Lookup | PerfectHash Code Exhibit</title>
+  <link rel="stylesheet" href="../../assets/comic-mono.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --panel: #f6f8fa;
+      --hdr: #eef2f6;
+      --fg: #1b2430;
+      --muted: #52637a;
+      --border: #d0d7de;
+      --accent: #0b7285;
+      --code-bg: #f8fafc;
+      --ln: #94a3b8;
+      --cmt: #52637a;
+      --kw: #9d174d;
+      --ty: #0b7285;
+      --fn: #1d4ed8;
+      --num: #b45309;
+      --cn: #7c2d12;
+      --pp: #be123c;
+      --str: #15803d;
+      --op: #475569;
+    }
+    html[data-theme="dark"] {
+      --bg: #0f141b;
+      --panel: #161d27;
+      --hdr: #1c2430;
+      --fg: #e6edf3;
+      --muted: #9fb0c3;
+      --border: #2d3848;
+      --accent: #38bdf8;
+      --code-bg: #0d1117;
+      --ln: #59677a;
+      --cmt: #7ec699;
+      --kw: #ff79c6;
+      --ty: #8be9fd;
+      --fn: #7dd3fc;
+      --num: #bd93f9;
+      --cn: #ffb86c;
+      --pp: #ffe4b5;
+      --str: #f1fa8c;
+      --op: #cbd5e1;
+    }
+    @media (prefers-color-scheme: dark) {
+      html:not([data-theme="light"]) {
+        --bg: #0f141b;
+        --panel: #161d27;
+        --hdr: #1c2430;
+        --fg: #e6edf3;
+        --muted: #9fb0c3;
+        --border: #2d3848;
+        --accent: #38bdf8;
+        --code-bg: #0d1117;
+        --ln: #59677a;
+        --cmt: #7ec699;
+        --kw: #ff79c6;
+        --ty: #8be9fd;
+        --fn: #7dd3fc;
+        --num: #bd93f9;
+        --cn: #ffb86c;
+        --pp: #ffe4b5;
+        --str: #f1fa8c;
+        --op: #cbd5e1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 1.15rem 1.25rem 2rem;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.91rem;
+      line-height: 1.58;
+    }
+    .ex-top {
+      padding-bottom: 0.9rem;
+      margin-bottom: 1rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-eyebrow {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.01em;
+    }
+    .ex-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.6rem;
+      margin-top: 0.18rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.18rem;
+      line-height: 1.28;
+    }
+    .ex-repo-btn, .ex-src-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .ex-repo-btn:hover, .ex-src-link:hover { text-decoration: underline; }
+    .ex-summary {
+      margin-top: 0.55rem;
+      color: var(--fg);
+    }
+    .ex-summary p { margin: 0 0 0.5rem; }
+    .ex-summary p:last-child { margin-bottom: 0; }
+    code {
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.84em;
+      background: var(--panel);
+      padding: 0.08rem 0.3rem;
+      border-radius: 4px;
+    }
+    .ex-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 1.05rem;
+      background: var(--panel);
+    }
+    .ex-block-hdr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.9rem;
+      background: var(--hdr);
+      border-bottom: 1px solid var(--border);
+    }
+    .ex-block-hdr h2 {
+      margin: 0;
+      font-size: 0.93rem;
+    }
+    .ex-meta {
+      display: block;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.12rem;
+    }
+    .ex-note {
+      padding: 0.65rem 0.9rem;
+      font-size: 0.85rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .ex-note p { margin: 0 0 0.45rem; }
+    .ex-note p:last-child { margin-bottom: 0; }
+    .ex-note a { color: var(--accent); }
+    .ex-pre {
+      margin: 0;
+      padding: 0.75rem 0.9rem;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: "Comic Mono NF", "Comic Mono", Monaco, monospace;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      tab-size: 4;
+    }
+    .ex-pre code {
+      background: transparent;
+      padding: 0;
+      font-size: inherit;
+      display: block;
+    }
+    .ex-line {
+      display: block;
+      white-space: pre;
+      min-height: 1.55em;
+    }
+    .ex-ln {
+      display: inline-block;
+      width: 2.5rem;
+      margin-right: 0.85rem;
+      text-align: right;
+      color: var(--ln);
+      user-select: none;
+    }
+    .t-cmt { color: var(--cmt); font-style: italic; }
+    .t-kw { color: var(--kw); font-weight: 700; }
+    .t-ty { color: var(--ty); font-weight: 700; }
+    .t-fn { color: var(--fn); }
+    .t-num { color: var(--num); }
+    .t-cn { color: var(--cn); font-weight: 700; }
+    .t-pp { color: var(--pp); font-weight: 700; }
+    .t-str { color: var(--str); }
+    .t-op { color: var(--op); }
+  </style>
+  <script>
+    (function () {
+      function syncTheme() {
+        try {
+          if (window.parent && window.parent !== window) {
+            const pDoc = window.parent.document;
+            const isDark =
+              pDoc.body.classList.contains("quarto-dark") ||
+              pDoc.documentElement.getAttribute("data-bs-theme") === "dark";
+            document.documentElement.setAttribute(
+              "data-theme",
+              isDark ? "dark" : "light"
+            );
+            return;
+          }
+        } catch (_err) {}
+        const q = new URLSearchParams(window.location.search).get("theme");
+        if (q === "dark" || q === "light") {
+          document.documentElement.setAttribute("data-theme", q);
+        }
+      }
+      syncTheme();
+      window.addEventListener("message", function (ev) {
+        if (ev.origin === window.location.origin && ev.data && ev.data.phTheme) {
+          document.documentElement.setAttribute("data-theme", ev.data.phTheme);
+        }
+      });
+    })();
+  </script>
+</head>
+<body>
+  <header class="ex-top">
+    <div class="ex-eyebrow">Forensic Code Autopsy · CMPH 2.0 / tpn/cmph-2.0 (May 2018)</div>
+    <div class="ex-top-row">
+      <h1>CMPH 2.0 CHM: Wrapping uint32_t Subtraction, Redundant % m, and 3 Hardware Divisions per Lookup</h1>
+      <a class="ex-repo-btn" href="https://github.com/tpn/cmph-2.0/blob/7dfd3871fd011097008558e664e46091c32edc36/src/chm.c" target="_blank" rel="noopener noreferrer">tpn/cmph-2.0 (src/chm.c) &nearr;</a>
+    </div>
+    <div class="ex-summary"><p>Before starting PerfectHash inside <code>tpn/tracer</code> on May 24, 2018, Trent spent May 19-26, 2018 inspecting and patching SourceForge <code>cmph-2.0</code> (<a href="https://github.com/tpn/cmph-2.0" target="_blank" rel="noopener"><code>tpn/cmph-2.0</code></a>). Reading <code>src/chm.c</code> uncovered both an arithmetic bug in tree assignment and a severe lookup bottleneck.</p><p>In <a href="../papers/chm92.pdf#page=3">CHM92 (p. 3)</a>, tree traversal assigns each unvisited neighbor <code>g[neighbor] = (edge_id - g[v]) mod m</code> so every stored vertex value stays bounded in <code>[0, m)</code>. In <code>CMPH 2.0</code>, the <code>DEBUGP</code> trace prints <code>"(%u - %u mod %u)"</code>, yet the actual C assignment omits <code>mod m</code> completely and subtracts in wrapping 32-bit unsigned arithmetic.</p></div>
+  </header>
+  <section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>1. Tree Assignment in cmph-2.0/src/chm.c: Missing mod m Wraps Across 2^32</h2>
+      <span class="ex-meta">tpn/cmph-2.0 @ f82e550b (upstream cmph 2.0) · src/chm.c:148-165</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/cmph-2.0/blob/f82e550b1628b6316048996d1297b9b4def74cd7/src/chm.c#L148-L165" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Whenever <code>edge_id &lt; chm-&gt;g[v]</code>, unsigned subtraction underflows modulo <code>2^32</code> (for example, <code>0u - 2u == 0xFFFFFFFEu</code>). Every underflowed entry occupies all 32 bits instead of <code>ceil(log2(m))</code> bits, making bit-width packing into 16-bit or <code>k</code>-bit arrays impossible without corrupting lookups.</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">148</span><span class="t-kw">static</span> <span class="t-ty">void</span> <span class="t-fn">chm_traverse</span><span class="t-op">(</span>chm_config_data_t <span class="t-op">*</span>chm<span class="t-op">,</span> <span class="t-ty">cmph_uint8</span> <span class="t-op">*</span>visited<span class="t-op">,</span> <span class="t-ty">cmph_uint32</span> v<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">149</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">150</span>    graph_iterator_t it <span class="t-op">=</span> <span class="t-fn">graph_neighbors_it</span><span class="t-op">(</span>chm<span class="t-op">-&gt;</span>graph<span class="t-op">,</span> v<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">151</span>    <span class="t-ty">cmph_uint32</span> neighbor <span class="t-op">=</span> <span class="t-num">0</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">152</span>    <span class="t-cn">SETBIT</span><span class="t-op">(</span>visited<span class="t-op">,</span> v<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">153</span></span><span class="ex-line"><span class="ex-ln">154</span>    <span class="t-kw">while</span> <span class="t-op">((</span>neighbor <span class="t-op">=</span> <span class="t-fn">graph_next_neighbor</span><span class="t-op">(</span>chm<span class="t-op">-&gt;</span>graph<span class="t-op">,</span> <span class="t-op">&amp;</span>it<span class="t-op">))</span> <span class="t-op">!=</span> <span class="t-cn">GRAPH_NO_NEIGHBOR</span><span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">155</span>    <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">156</span>        <span class="t-kw">if</span> <span class="t-op">(</span><span class="t-cn">GETBIT</span><span class="t-op">(</span>visited<span class="t-op">,</span> neighbor<span class="t-op">))</span> <span class="t-kw">continue</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">157</span>        <span class="t-cmt">/* BUG: DEBUGP claims 'mod chm-&gt;m', but actual code omits mod m! */</span></span><span class="ex-line"><span class="ex-ln">158</span>        chm<span class="t-op">-&gt;</span>g<span class="t-op">[</span>neighbor<span class="t-op">]</span> <span class="t-op">=</span> <span class="t-fn">graph_edge_id</span><span class="t-op">(</span>chm<span class="t-op">-&gt;</span>graph<span class="t-op">,</span> v<span class="t-op">,</span> neighbor<span class="t-op">)</span> <span class="t-op">-</span> chm<span class="t-op">-&gt;</span>g<span class="t-op">[</span>v<span class="t-op">];</span></span><span class="ex-line"><span class="ex-ln">159</span>        <span class="t-cn">DEBUGP</span><span class="t-op">(</span><span class="t-str">"g is %u (%u - %u mod %u)\n"</span><span class="t-op">,</span> chm<span class="t-op">-&gt;</span>g<span class="t-op">[</span>neighbor<span class="t-op">],</span></span><span class="ex-line"><span class="ex-ln">160</span>               <span class="t-fn">graph_edge_id</span><span class="t-op">(</span>chm<span class="t-op">-&gt;</span>graph<span class="t-op">,</span> v<span class="t-op">,</span> neighbor<span class="t-op">),</span> chm<span class="t-op">-&gt;</span>g<span class="t-op">[</span>v<span class="t-op">],</span> chm<span class="t-op">-&gt;</span>m<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">161</span>        <span class="t-fn">chm_traverse</span><span class="t-op">(</span>chm<span class="t-op">,</span> visited<span class="t-op">,</span> neighbor<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">162</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">163</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>2. Packed Lookup in cmph-2.0/src/chm.c: 2 Jenkins Byte Scans + 3 Hardware DIV Instructions</h2>
+      <span class="ex-meta">tpn/cmph-2.0 @ f82e550b · src/chm.c:309-336 (GCC -O2 emits 3x divl)</span>
+    </div>
+    <a class="ex-src-link" href="https://github.com/tpn/cmph-2.0/blob/f82e550b1628b6316048996d1297b9b4def74cd7/src/chm.c#L309-L336" target="_blank" rel="noopener noreferrer">View source &nearr;</a>
+  </header>
+  <div class="ex-note"><p>Because <code>g[v] + g[neighbor]</code> is evaluated in <code>cmph_uint32</code>, two's-complement addition wraps modulo <code>2^32</code> back to <code>edge_id</code> (which is already <code>&lt; m</code>). The trailing <code>% m</code> is therefore completely dead work on 32-bit unsigned sums, yet burns a serial ~20-cycle hardware <code>div</code> instruction on top of two runtime <code>% n</code> divisions and two full byte-stream <code>jenkins_hash</code> calls (measuring <code>16.3 ns</code> / <code>72.7 cycles</code> batched and <code>30.5 ns</code> / <code>135.9 cycles</code> dependent on Zen 4, versus <code>0.99 ns</code> / <code>4.4 cycles</code> in <code>PerfectHash Chm01</code>).</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">309</span><span class="t-ty">cmph_uint32</span> <span class="t-fn">chm_search_packed</span><span class="t-op">(</span><span class="t-ty">void</span> <span class="t-op">*</span>packed_mphf<span class="t-op">,</span> <span class="t-kw">const</span> <span class="t-ty">char</span> <span class="t-op">*</span>key<span class="t-op">,</span> <span class="t-ty">cmph_uint32</span> keylen<span class="t-op">)</span></span><span class="ex-line"><span class="ex-ln">310</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">311</span>    <span class="t-ty">cmph_uint8</span> <span class="t-op">*</span>h1_ptr <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">cmph_uint8</span> <span class="t-op">*)</span>packed_mphf<span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">312</span>    <span class="t-cn">CMPH_HASH</span> h1_type  <span class="t-op">=</span> <span class="t-op">(</span><span class="t-cn">CMPH_HASH</span><span class="t-op">)(*((</span><span class="t-ty">cmph_uint32</span> <span class="t-op">*)</span>h1_ptr<span class="t-op">));</span></span><span class="ex-line"><span class="ex-ln">313</span>    h1_ptr <span class="t-op">+=</span> <span class="t-num">4</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">314</span></span><span class="ex-line"><span class="ex-ln">315</span>    <span class="t-ty">cmph_uint8</span> <span class="t-op">*</span>h2_ptr <span class="t-op">=</span> h1_ptr <span class="t-op">+</span> <span class="t-fn">hash_state_packed_size</span><span class="t-op">(</span>h1_type<span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">316</span>    <span class="t-cn">CMPH_HASH</span> h2_type  <span class="t-op">=</span> <span class="t-op">(</span><span class="t-cn">CMPH_HASH</span><span class="t-op">)(*((</span><span class="t-ty">cmph_uint32</span> <span class="t-op">*)</span>h2_ptr<span class="t-op">));</span></span><span class="ex-line"><span class="ex-ln">317</span>    h2_ptr <span class="t-op">+=</span> <span class="t-num">4</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">318</span></span><span class="ex-line"><span class="ex-ln">319</span>    <span class="t-ty">cmph_uint32</span> <span class="t-op">*</span>g_ptr <span class="t-op">=</span> <span class="t-op">(</span><span class="t-ty">cmph_uint32</span> <span class="t-op">*)(</span>h2_ptr <span class="t-op">+</span> <span class="t-fn">hash_state_packed_size</span><span class="t-op">(</span>h2_type<span class="t-op">));</span></span><span class="ex-line"><span class="ex-ln">320</span>    <span class="t-ty">cmph_uint32</span> n <span class="t-op">=</span> <span class="t-op">*</span>g_ptr<span class="t-op">++;</span></span><span class="ex-line"><span class="ex-ln">321</span>    <span class="t-ty">cmph_uint32</span> m <span class="t-op">=</span> <span class="t-op">*</span>g_ptr<span class="t-op">++;</span></span><span class="ex-line"><span class="ex-ln">322</span></span><span class="ex-line"><span class="ex-ln">323</span>    <span class="t-ty">cmph_uint32</span> h1 <span class="t-op">=</span> <span class="t-fn">hash_packed</span><span class="t-op">(</span>h1_ptr<span class="t-op">,</span> h1_type<span class="t-op">,</span> key<span class="t-op">,</span> keylen<span class="t-op">)</span> <span class="t-op">%</span> n<span class="t-op">;</span> <span class="t-cmt">/* div #1 */</span></span><span class="ex-line"><span class="ex-ln">324</span>    <span class="t-ty">cmph_uint32</span> h2 <span class="t-op">=</span> <span class="t-fn">hash_packed</span><span class="t-op">(</span>h2_ptr<span class="t-op">,</span> h2_type<span class="t-op">,</span> key<span class="t-op">,</span> keylen<span class="t-op">)</span> <span class="t-op">%</span> n<span class="t-op">;</span> <span class="t-cmt">/* div #2 */</span></span><span class="ex-line"><span class="ex-ln">325</span>    <span class="t-kw">if</span> <span class="t-op">(</span>h1 <span class="t-op">==</span> h2 <span class="t-op">&amp;&amp;</span> <span class="t-op">++</span>h2 <span class="t-op">&gt;=</span> n<span class="t-op">)</span> <span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">326</span>        h2 <span class="t-op">=</span> <span class="t-num">0</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">327</span>    <span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">328</span>    <span class="t-kw">return</span> <span class="t-op">(</span>g_ptr<span class="t-op">[</span>h1<span class="t-op">]</span> <span class="t-op">+</span> g_ptr<span class="t-op">[</span>h2<span class="t-op">])</span> <span class="t-op">%</span> m<span class="t-op">;</span>                             <span class="t-cmt">/* div #3 */</span></span><span class="ex-line"><span class="ex-ln">329</span><span class="t-op">}</span></span></code></pre>
+</section><section class="ex-block">
+  <header class="ex-block-hdr">
+    <div>
+      <h2>3. Compile-Time Counterexample Witness (Widening or Bit-Packing Breaks % m)</h2>
+      <span class="ex-meta">Verified with clang++ -std=c++20 -Wall -Wextra -Werror</span>
+    </div>
+    
+  </header>
+  <div class="ex-note"><p>If a caller widens <code>g[h1] + g[h2]</code> to <code>uint64_t</code> to prevent overflow before <code>% m</code>, or masks <code>g[]</code> down to <code>ceil(log2(m))</code> bits before <code>% m</code>, <code>2^32</code> is not divisible by non-power-of-two <code>m</code> and lookup returns the wrong edge ID (<code>1</code> instead of <code>0</code> below).</p></div>
+  <pre class="ex-pre"><code><span class="ex-line"><span class="ex-ln">1</span><span class="t-pp">#include</span> <span class="t-op">&lt;</span>cstdint<span class="t-op">&gt;</span></span><span class="ex-line"><span class="ex-ln">2</span></span><span class="ex-line"><span class="ex-ln">3</span><span class="t-kw">constexpr</span> <span class="t-kw">bool</span> <span class="t-fn">cmph_wrap_witness</span><span class="t-op">()</span></span><span class="ex-line"><span class="ex-ln">4</span><span class="t-op">{</span></span><span class="ex-line"><span class="ex-ln">5</span>    using U <span class="t-op">=</span> std<span class="t-op">::</span><span class="t-ty">uint32_t</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">6</span>    <span class="t-kw">constexpr</span> U parent <span class="t-op">=</span> <span class="t-num">2</span><span class="t-op">,</span> edge <span class="t-op">=</span> <span class="t-num">0</span><span class="t-op">,</span> m <span class="t-op">=</span> <span class="t-num">3</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">7</span>    <span class="t-kw">constexpr</span> U child <span class="t-op">=</span> edge <span class="t-op">-</span> parent<span class="t-op">;</span>            <span class="t-cmt">// wraps mod 2^32 to 0xFFFFFFFEu</span></span><span class="ex-line"><span class="ex-ln">8</span>    <span class="t-fn">static_assert</span><span class="t-op">(</span>child <span class="t-op">==</span> <span class="t-num">0xfffffffeu</span><span class="t-op">);</span></span><span class="ex-line"><span class="ex-ln">9</span></span><span class="ex-line"><span class="ex-ln">10</span>    <span class="t-kw">const</span> U <span class="t-ty">u32</span> <span class="t-op">=</span> parent <span class="t-op">+</span> child<span class="t-op">;</span>                 <span class="t-cmt">// wraps mod 2^32 back to 0</span></span><span class="ex-line"><span class="ex-ln">11</span>    <span class="t-kw">const</span> <span class="t-kw">auto</span> wide <span class="t-op">=</span> std<span class="t-op">::</span><span class="t-ty">uint64_t</span><span class="t-op">{</span>parent<span class="t-op">}</span> <span class="t-op">+</span> child<span class="t-op">;</span> <span class="t-cmt">// 0x100000000ULL: 2^32 % 3 == 1 != 0!</span></span><span class="ex-line"><span class="ex-ln">12</span>    <span class="t-kw">const</span> U narrow <span class="t-op">=</span> <span class="t-op">(</span>parent <span class="t-op">&amp;</span> <span class="t-num">3u</span><span class="t-op">)</span> <span class="t-op">+</span> <span class="t-op">(</span>child <span class="t-op">&amp;</span> <span class="t-num">3u</span><span class="t-op">);</span>   <span class="t-cmt">// 2 + 2 == 4: 4 % 3 == 1 != 0!</span></span><span class="ex-line"><span class="ex-ln">13</span></span><span class="ex-line"><span class="ex-ln">14</span>    <span class="t-kw">return</span> <span class="t-op">(</span><span class="t-ty">u32</span> <span class="t-op">%</span> m<span class="t-op">)</span> <span class="t-op">==</span> edge <span class="t-op">&amp;&amp;</span> <span class="t-op">(</span>wide <span class="t-op">%</span> m<span class="t-op">)</span> <span class="t-op">==</span> <span class="t-num">1</span> <span class="t-op">&amp;&amp;</span> <span class="t-op">(</span>narrow <span class="t-op">%</span> m<span class="t-op">)</span> <span class="t-op">==</span> <span class="t-num">1</span><span class="t-op">;</span></span><span class="ex-line"><span class="ex-ln">15</span><span class="t-op">}</span></span><span class="ex-line"><span class="ex-ln">16</span></span><span class="ex-line"><span class="ex-ln">17</span><span class="t-fn">static_assert</span><span class="t-op">(</span><span class="t-fn">cmph_wrap_witness</span><span class="t-op">());</span></span></code></pre>
+</section>
+</body>
+</html>
