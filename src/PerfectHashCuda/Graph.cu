@@ -3694,7 +3694,7 @@ GraphCuRankSubsetV1(
         return S_FALSE;
     }
 
-    Width = min(Batch->Width, max(1u, Budget / 100));
+    Width = min(Batch->Width, max((ULONG)1, Budget / 100));
     Packet = *Batch;
     for (Base = 0; Base < Budget; Base += Width) {
         if (!Graph->Vtbl->ShouldWeContinueTryingToSolve(Graph)) {
