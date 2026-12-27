@@ -125,7 +125,8 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 //
 // On Linux and Windows, CHM01 and CompactPilot try large pages for
 // the final lookup buffer once it reaches the system large page size.
-// This leaves CHM bank sizing unchanged. LARGE_PAGES also requests
+// This leaves CHM bank sizing unchanged. CHM01 tuning and page-based
+// searches follow the best-graph policy below. LARGE_PAGES also requests
 // large pages for smaller buffers and lets FastRange size its banks
 // for large pages. Allocation is best effort, including transparent
 // huge pages on Linux. There a successful probe can lift the bank
@@ -198,7 +199,7 @@ PhOnlineJitSetMaxConcurrency(
 
 //
 // Configure a positive CPU CHM attempt limit (default 4096).
-// On exhaustion CPU and CUDA searches return a null table and
+// On exhaustion CPU and CUDA first-winner searches return a null table and
 // PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED (0xE0040082).
 //
 
@@ -253,6 +254,96 @@ PhOnlineJitSetFastRangeOptions(
     double Bank1Ratio,
     double Bank2Ratio,
     uint32_t Preset
+    );
+
+typedef enum _PH_ONLINE_JIT_BEST_COVERAGE_TYPE {
+    PhOnlineJitBestCoverageNone = 0,
+    PhOnlineJitBestCoverageHighestScore = 1,
+    PhOnlineJitBestCoverageHighestRank = 2,
+    PhOnlineJitBestCoverageLowestEndpointUsedCacheLines = 3,
+    PhOnlineJitBestCoverageHighestEndpointReadConcentration = 4,
+    PhOnlineJitBestCoverageLowestWindowedEndpointCacheLines = 5,
+    PhOnlineJitBestCoverageHighestHardwareLocalityScore = 6,
+    PhOnlineJitBestCoverageLowestWindowedEndpointPages = 7,
+    PhOnlineJitBestCoverageLowestSimulatedDtlbMisses = 8,
+    PhOnlineJitBestCoverageHighestSameCacheLineKeys = 9,
+    PhOnlineJitBestCoverageHighestGpuSectorScore = 10,
+    PhOnlineJitBestCoverageLowestGpuSectorsThenCacheLines = 11,
+    PhOnlineJitBestCoverageLowestCacheLinesForKeysSubset = 12,
+    PhOnlineJitBestCoverageLowestGpuSectorsForKeysSubset = 13
+} PH_ONLINE_JIT_BEST_COVERAGE_TYPE;
+
+#define PH_ONLINE_JIT_BEST_GRAPH_FLAG_FIXED_ATTEMPTS  (1u << 0)
+#define PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_BEST_GRAPH (1u << 1)
+#define PH_ONLINE_JIT_BEST_GRAPH_FLAG_TUNE_WITH_SCORE (1u << 2)
+#define PH_ONLINE_JIT_BEST_GRAPH_FLAG_SHORTLIST_5     (1u << 3)
+
+//
+// Configure FindBestGraph for subsequent CHM creations, even for small
+// tables. AttemptBudget must be positive and replaces the first-winner
+// limit. It caps total attempts and new best graphs. FIXED_ATTEMPTS
+// requests a fixed number of draws. Exhaustion without a solution returns
+// 0xE0040081 and a null table. COMPACT_PILOT returns E_INVALIDARG while
+// best-graph options are active.
+//
+// TUNE_BEST_GRAPH uses three shortlist slots (five with SHORTLIST_5).
+// The primary winner participates separately if distinct. CPU timing
+// runs only when more than one distinct finalist remains. TUNE_WITH_SCORE
+// implies tuning and requires LowestWindowedEndpointCacheLines with three
+// slots. CUDA_SOLVE supports search but returns PH_E_NOT_IMPLEMENTED for
+// tuning.
+//
+// CHM01 tuning, LowestWindowedEndpointPages and LowestSimulatedDtlbMisses
+// use the system page size for scoring and skip the automatic large-page
+// request unless LARGE_PAGES is set. Linux may promote ordinary mappings
+// independently. DISABLE_LARGE_PAGES advises against promotion of the
+// retained table only. Actual backing can differ during finalist timing.
+//
+// Supply strictly increasing probes in the original key width. The context
+// copies them. A nonempty subset requires a matching 32- or 64-bit create.
+// Each 64-bit creation projects probes with that table's downsize bitmap.
+// Bits outside that bitmap are discarded, so a nonmember probe may alias
+// an input key. A 64-bit table that cannot downsize returns
+// PH_E_NOT_IMPLEMENTED (0xE0040230). Unordered or duplicate probes,
+// including duplicates after projection, return PH_E_INVALID_KEYS_SUBSET
+// (0xE004034E). Other invalid settings return E_INVALIDARG and a failed
+// copy returns E_OUTOFMEMORY.
+//
+// Endpoint predicates score the subset if present.
+// LowestGpuSectorsThenCacheLines and the two ForKeysSubset predicates
+// require a subset. Table construction and key order still use all keys.
+//
+// Serialize changes with creates on this context. Invalid settings leave
+// prior options intact. None with zero flags and count, or Clear, restores
+// first-graph-wins and releases the copy. Existing tables are unaffected.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetBestGraphOptions32(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t BestCoverageType,
+    uint32_t AttemptBudget,
+    uint32_t BestGraphFlags,
+    const uint32_t *KeysSubset,
+    uint64_t KeysSubsetCount
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitSetBestGraphOptions64(
+    PH_ONLINE_JIT_CONTEXT *Context,
+    uint32_t BestCoverageType,
+    uint32_t AttemptBudget,
+    uint32_t BestGraphFlags,
+    const uint64_t *KeysSubset,
+    uint64_t KeysSubsetCount
+    );
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitClearBestGraphOptions(
+    PH_ONLINE_JIT_CONTEXT *Context
     );
 
 PH_ONLINE_JIT_API
@@ -385,7 +476,7 @@ PhFoldKey128(
 // Use CHM on 32-bit projections (bipartite to handle zero), or specify
 // COMPACT_PILOT for a 64-bit projection. CHM also accepts CUDA_SOLVE.
 // Both constructors return PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED if the
-// projection search fails before solving. CHM attempt exhaustion
+// projection search fails before solving. CHM first-winner exhaustion
 // returns PH_ONLINE_JIT_E_MAXIMUM_SOLVE_ATTEMPTS_REACHED. Other
 // unsuccessful searches can return 0xE0040081.
 // CHM assigns ascending (High, Low) ordinals by default and with SORT_KEYS.
@@ -967,6 +1058,28 @@ PhOnlineCreateRawTableWithConcurrency(
     void *TableCreateParameters,
     uint32_t MaximumConcurrency,
     void **RawPerfectHashTablePointer
+    );
+
+//
+// Borrow the native RawDog or LLVM entry for a compiled 32-bit CHM
+// table. Calls are unchecked, just like PhOnlineJitIndex32 on a member.
+// The entry is immutable until recompilation or PhOnlineJitReleaseTable.
+// Keep the table alive and wait for all readers of a retired entry before
+// recompiling or releasing it. Publishing a new pointer alone cannot
+// retire the old code or its assigned array safely.
+//
+// Returns E_INVALIDARG for null arguments and PH_E_NOT_IMPLEMENTED for
+// other key widths, CompactPilot or an uncompiled table. On failure,
+// a supplied output pointer receives NULL.
+//
+
+typedef uint32_t (*PH_ONLINE_JIT_INDEX32_FN)(uint32_t Key);
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetScalarIndex32Function(
+    const PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_INDEX32_FN *FunctionPointer
     );
 
 PH_ONLINE_JIT_API

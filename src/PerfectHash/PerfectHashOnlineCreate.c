@@ -444,6 +444,13 @@ Return Value:
         goto Error;
     }
 
+    if (KeySizeInBytes == sizeof(ULONGLONG)) {
+        Result = PhProjectOnlineJitKeysSubset(Keys, TableCreateParameters);
+        if (FAILED(Result)) {
+            goto Error;
+        }
+    }
+
     //
     // Create the table.
     //

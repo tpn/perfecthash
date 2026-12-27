@@ -55,6 +55,15 @@ extern PERFECT_HASH_ONLINE_CREATE_TABLE_FROM_KEYS
     PerfectHashOnlineCreateTableFromKeys;
 extern PERFECT_HASH_ONLINE_COMPILE_TABLE PerfectHashOnlineCompileTable;
 
+#if defined(__ELF__) || defined(__APPLE__)
+__attribute__((visibility("hidden")))
+#endif
+HRESULT
+PhProjectOnlineJitKeysSubset(
+    _In_ PPERFECT_HASH_KEYS Keys,
+    _Inout_ PPERFECT_HASH_TABLE_CREATE_PARAMETERS Base
+    );
+
 HRESULT
 PerfectHashOnlineCreateTableFromKeysWithConcurrency(
     _In_ PPERFECT_HASH_ONLINE Online,
