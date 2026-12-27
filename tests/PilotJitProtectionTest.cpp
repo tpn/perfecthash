@@ -121,6 +121,14 @@ CheckPilotDispatch(
         Recording.PilotHasPrefetch = Slot ? PH_PILOT_PREFETCH_D32 : TRUE;
         ASSERT_EQ(IndexBatch(&Recording, Keys.data(), 1, &Output), S_OK);
         EXPECT_EQ(Output, Slot);
+        if constexpr (sizeof(Key) == 4) {
+            // Index32 uses the base entry even on a D32 mapping. Select
+            // a key whose portable lookup would return the other slot.
+            Output = UINT32_MAX;
+            ASSERT_EQ(PhOnlineJitIndex32(&Recording, Entries[1].Key, &Output),
+                      S_OK);
+            EXPECT_EQ(Output, 0u);
+        }
         for (const auto &EntryValue : Entries) {
             Output = 0;
             ASSERT_EQ(Exact(&Recording, &EntryValue.Key, 1, &Verify, &Output),

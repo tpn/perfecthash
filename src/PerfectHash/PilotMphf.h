@@ -223,6 +223,16 @@ PhPilotMphfDestroy(
     _In_opt_ _Post_invalid_ PPH_PILOT_MPHF_TABLE Table
     );
 
+#if defined(__ELF__) || defined(__APPLE__)
+__attribute__((visibility("hidden")))
+#endif
+int32_t
+PhPilotMphfLookup32(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ uint32_t Key,
+    _Out_ uint32_t *Index
+    );
+
 uint32_t
 PhPilotMphfIndex32(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
