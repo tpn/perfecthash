@@ -1,8 +1,8 @@
-        title "FunctionHook _penter"
+        title "FunctionHook x64 entry and exit"
 
 ;++
 ;
-; Copyright (c) 2022-2023 Trent Nelson <trent@trent.me>
+; Copyright (c) 2022-2026 Trent Nelson <trent@trent.me>
 ;
 ; Module Name:
 ;
@@ -10,393 +10,221 @@
 ;
 ; Abstract:
 ;
-;   This module implements _penter routines that will call a configured callback
-;   routine with the appropriate RIP address.  It is used to evaluate runtime
-;   performance of compiled perfect hash tables that have been generated from
-;   PerfectHash.dll binaries compiled with /Gh (hook functions with _penter).
+;   MSVC /Gh and /GH insert five-byte direct calls.  Even volatile registers
+;   can be live across those calls, including arguments and return values.
 ;
 ;--
 
 include PerfectHash.inc
 
-;
-; Externs defined in FunctionHook.c.
-;
-
+EXTERN HookedSaveXmmRegisters:ULONG
+EXTERN EntrySlots:BYTE
+EXTERN ExitSlots:BYTE
+EXTERN EntryGeneration:ULONG
 EXTERN FunctionEntryCallback:PTR PROC
-EXTERN FunctionEntryCallbackContext:PTR PVOID
+EXTERN FunctionEntryCallbackContext:PVOID
 EXTERN HookedModuleBaseAddress:PVOID
 EXTERN HookedModuleSizeInBytes:ULONG
 EXTERN HookedModuleIgnoreRip:ULONG
 
-;
-; Locals struct.
-;
-
-Locals struct
-
-    ;
-    ; Define home parameter space.
-    ;
-
-    CalleeHomeRcx           dq      ?
-    CalleeHomeRdx           dq      ?
-    CalleeHomeR8            dq      ?
-    CalleeHomeR9            dq      ?
-
-    ;
-    ; Saved volatile registers.
-    ;
-
-    SavedRax                dq      ?
-    SavedRcx                dq      ?
-    SavedRdx                dq      ?
-    SavedR8                 dq      ?
-    SavedR9                 dq      ?
-    SavedR10                dq      ?
-    SavedR11                dq      ?
-    SavedXmm0               xmmword ?
-
-    Padding1                dq      ?
-    Padding2                dq      ?
-
-    ReturnAddress           dq      ?
-
-Locals ends
+EXTERN ExitGeneration:ULONG
+EXTERN FunctionExitCallback:PTR PROC
+EXTERN FunctionExitCallbackContext:PVOID
+EXTERN ExitModuleBaseAddress:PVOID
+EXTERN ExitModuleSizeInBytes:ULONG
+EXTERN ExitModuleIgnoreRip:ULONG
 
 ;
-; Exclude the return address onward from the frame calculation size.
+; Only the opt-in path enters this frame.  Legacy SSE leaves all upper
+; YMM/ZMM bits intact.  The callback must observe the same restriction.
+; Reserve 32 bytes of home space, six XMM slots and alignment padding.
 ;
 
-LOCALS_SIZE equ ((sizeof Locals) + (Locals.ReturnAddress - (sizeof Locals)))
-
-;++
-;
-; VOID
-; _penter_fast(
-;     VOID
-;     );
-;
-; Routine Description:
-;
-;   "Fast" implementation of _penter, which only persists volatile registers
-;   as and when needed.
-;
-;   N.B. Hooking _penter is one of the rare occasions where volatile registers
-;        need to be persisted; if we didn't do this, optimized builds would
-;        crash in weird and wonderful ways.  This is because the compiler knows
-;        everything related to register usage when calling internal routines,
-;        and will regularly rely on volatile registers having their values
-;        persist between function calls because it *knows*, for example, no
-;        function in calls from a given point is going to write to RDX.
-;
-;        _penter breaks this assumption.  Or rather, we break this assumption
-;        because we need to use volatile registers in order to carry out the
-;        _penter tasks.  So, we *always* persist any volatile register we mutate
-;        in this routine.  As an optimization, we only persist those we mutate,
-;        prior to mutating them.  This avoids unnecessary ops if no callback is
-;        configured, for example.
-;
-; Arguments:
-;
-;   None.
-;
-; Return Value:
-;
-;   None.
-;
-;--
-
-        NESTED_ENTRY _penter_fast, _TEXT$00
-        alloc_stack LOCALS_SIZE                     ; Allocate stack space.
+        NESTED_ENTRY HookWithXmm, _TEXT$00
+        alloc_stack 136
         END_PROLOGUE
 
-        mov     Locals.SavedR10[rsp], r10           ; Save r10.
+        movdqu  xmmword ptr [rsp+32], xmm0
+        movdqu  xmmword ptr [rsp+48], xmm1
+        movdqu  xmmword ptr [rsp+64], xmm2
+        movdqu  xmmword ptr [rsp+80], xmm3
+        movdqu  xmmword ptr [rsp+96], xmm4
+        movdqu  xmmword ptr [rsp+112], xmm5
 
-;
-; Check if the extern pointer HookedModuleBaseAddress has been set.  If it
-; hasn't, fast-path exit.
-;
+        call    r10
 
-        mov     r10, HookedModuleBaseAddress        ; Load module info ptr.
-        test    r10, r10                            ; Is null?
-        jz      Pe99                                ; Yes, exit.
+        movdqu  xmm0, xmmword ptr [rsp+32]
+        movdqu  xmm1, xmmword ptr [rsp+48]
+        movdqu  xmm2, xmmword ptr [rsp+64]
+        movdqu  xmm3, xmmword ptr [rsp+80]
+        movdqu  xmm4, xmmword ptr [rsp+96]
+        movdqu  xmm5, xmmword ptr [rsp+112]
 
-;
-; Save rax and rcx prior to use.  Next jump target for cleanup is Pe97.
-;
-
-        mov     Locals.SavedRax[rsp], rax           ; Save rax.
-        mov     Locals.SavedRcx[rsp], rcx           ; Save rcx.
-
-;
-; Load the RIP from the return address.
-;
-;   rcx: Return RIP
-;   r10: Base module address
-;   eax: Module size in bytes
-;   rdx: Normalized return RIP (i.e. return RIP - base module address)
-;
-
-        lea     rax, Locals.ReturnAddress[rsp]      ; Load RSP address.
-        mov     rcx, [rax]                          ; Load return RIP.
-        sub     rcx, 5                              ; Sub the call _penter len.
-
-        cmp     rcx, r10                            ; Is RIP < base address?
-        jl      Pe97                                ; Yes, out of bounds, exit.
-
-;
-; Save rdx prior to use.  Next jump target for cleanup is Pe95.
-;
-
-        mov     Locals.SavedRdx[rsp], rdx
-
-;
-; Load the RIP into rdx and then subtract the base image address.  Compare this
-; value to the image size: if it's greater than, then we're out of bounds (i.e.
-; not being called from a module we know about), so exit.
-;
-
-        xor     rax, rax                            ; Clear rax.
-        mov     eax, HookedModuleSizeInBytes        ; Load image size.
-        mov     rdx, rcx                            ; Load RIP into rdx.
-        sub     rdx, r10                            ; Sub base address.
-        cmp     rdx, rax                            ; Is RIP > base + size?
-        jge     Pe95                                ; Yes, out of bounds, exit.
-
-;
-; Save r11 prior to use.  Next jump target for cleanup is Pe93.
-;
-
-        mov     Locals.SavedR11[rsp], r11
-
-;
-; Load the HookedModuleIgnoreRip into r11, and, if it's not zero, check to see
-; if it matches our relative RIP in rdx.  If it does, then we've been asked to
-; ignore this RIP, so jump to the end.
-;
-
-        xor     r11, r11                            ; Clear r11.
-        mov     r11d, HookedModuleIgnoreRip         ; Load ignored RIP.
-        test    r11d, r11d                          ; Is 0?
-        jz      @F                                  ; Yes, skip check.
-        cmp     edx, r11d                           ; Does RIP match ignored?
-        je      Pe93                                ; Yes, exit.
-
-;
-; The normalized return RIP is in rdx.  Final step: load the callback pointer,
-; and ensure it's not null.
-;
-
-@@:     mov     r10, FunctionEntryCallback          ; Load callback ptr.
-        test    r10, r10                            ; Is null?
-        jz      Pe93                                ; Yes, exit.
-
-;
-; All of our preconditions have been satisified.  Load the normalized return
-; RIP into rcx (1st param), context into rdx (2nd param), save the remaining
-; volatile registers, then call the callback.
-;
-
-        mov     rcx, rdx                            ; Load RIP into 1st param.
-        mov     rdx, FunctionEntryCallbackContext   ; Load context ptr 2nd param.
-
-;
-; Save the remaining volatile registers prior to invoking the callback.
-;
-
-        mov     Locals.SavedR8[rsp],  r8
-        mov     Locals.SavedR9[rsp],  r9
-        vmovdqu xmmword ptr Locals.SavedXmm0[rsp], xmm0
-
-;
-; Invoke the callback.
-;
-
-        xor     r8, r8                              ; Clear r8.
-        xor     r9, r9                              ; Clear r9.
-        call    r10                                 ; Call the function callback.
-
-;
-; Restore volatile registers in the order we used them.
-;
-
-        mov     r8,  Locals.SavedR8[rsp]
-        mov     r9,  Locals.SavedR9[rsp]
-        vmovdqu xmm0, xmmword ptr Locals.SavedXmm0[rsp]
-
-Pe93:   mov     r11, Locals.SavedR11[rsp]
-
-Pe95:   mov     rdx, Locals.SavedRdx[rsp]
-
-Pe97:   mov     rax, Locals.SavedRax[rsp]
-        mov     rcx, Locals.SavedRcx[rsp]
-
-Pe99:   mov     r10, Locals.SavedR10[rsp]
-
-;
-; Begin epilogue.
-;
-
-        add     rsp, LOCALS_SIZE                    ; Deallocate stack space.
+        add     rsp, 136
         ret
-        NESTED_END _penter_fast, _TEXT$00
+        NESTED_END HookWithXmm, _TEXT$00
 
-;++
 ;
-; VOID
-; _penter_slow(
-;     VOID
-;     );
+; The fast paths skip the register spills when disabled.  The slow paths
+; retain the original 120-byte allocation and unconditional GPR spills so
+; disabled and enabled timing runs pay the same save and restore costs.
 ;
-; Routine Description:
-;
-;   "Slow" implementation of _penter, which saves all applicable volatile
-;   registers at the start of the routine, regardless of whether or not
-;   a callback function is active.
-;
-;   This routine, despite being slower than _penter_fast, can still be useful
-;   as it lowers the gap between _penter overhead when a callback is active
-;   versus not.
-;
-;   For example, using _penter fast, solving HologramWorld-31016.keys with
-;   Chm01 MultiplyShiftR And 24 (on a 24-core box), I get about 21,000 attempts
-;   per second with the Index() callback active, and ~34,000 attempts with the
-;   callback disabled.  (A non _penter build clocks in at nearly 40,000 attempts
-;   per second.)
-;
-;   A slow _penter build clocks in at about 24,000 attempts per second when
-;   no callback is active, and about 21,000 attempts per second when the Index()
-;   routine is active as a callback.  So we can see that our Index() routine is
-;   responsible for only ~3,000 attempts per second, not ~13,000 attempts per
-;   second if we use the fast routine.
-;
-; Arguments:
-;
-;   None.
-;
-; Return Value:
-;
-;   None.
-;
-;--
 
-        NESTED_ENTRY _penter_slow, _TEXT$00
-        alloc_stack LOCALS_SIZE                     ; Allocate stack space.
+HOOK macro Routine, Callback, UserData, Image, ImageSize, Ignore, Version, Slots, Fast, Gpr
+        local   FrameSize, Restore, Done, Invoke, NoIgnore
+        local   EnterSlot, EnterShared, Validate, LeaveSlot, LeaveShared
+
+        if Fast
+FrameSize = 104
+        else
+FrameSize = 120
+        endif
+
+        NESTED_ENTRY Routine, _TEXT$00
+        push    rbp
+        .pushreg rbp
+        ; A leaf prologue can compute a condition before calling the hook.
+        ; Save the flags before the first arithmetic instruction.
+        pushfq
+        .allocstack 8
+        alloc_stack FrameSize
+        mov     rbp, rsp
+        .setframe rbp, 0
         END_PROLOGUE
 
-;
-; Save all registers up front.
-;
+        if Fast
+        cmp     qword ptr Callback, 0
+        je      Done
+        endif
 
-        mov     Locals.SavedRax[rsp], rax
-        mov     Locals.SavedRcx[rsp], rcx
-        mov     Locals.SavedRdx[rsp], rdx
-        mov     Locals.SavedR8[rsp],  r8
-        mov     Locals.SavedR9[rsp],  r9
-        mov     Locals.SavedR10[rsp], r10
-        mov     Locals.SavedR11[rsp], r11
-        vmovdqu xmmword ptr Locals.SavedXmm0[rsp], xmm0
+        mov     [rbp+32], rax
+        mov     [rbp+40], rcx
+        mov     [rbp+48], rdx
+        mov     [rbp+56], r8
+        mov     [rbp+64], r9
+        mov     [rbp+72], r10
+        mov     [rbp+80], r11
 
-;
-; Check if the extern pointer HookedModuleBaseAddress has been set.  If it
-; hasn't, fast-path exit.
-;
-
-        mov     r10, HookedModuleBaseAddress        ; Load module info ptr.
-        test    r10, r10                            ; Is null?
-        jz      Ps90                                ; Yes, exit.
+        mov     r11d, Version
+        test    r11b, 1
+        jnz     Restore
+        mov     r10, Callback
+        test    r10, r10
+        jz      Restore
 
 ;
-; Load the RIP from the return address.
-;
-;   rcx: Return RIP
-;   r10: Base module address
-;   eax: Module size in bytes
-;   rdx: Normalized return RIP (i.e. return RIP - base module address)
+; Keep the subtraction and unsigned range check full width.  An address
+; below the module wraps above the zero-extended 32-bit image size.
 ;
 
-        lea     rax, Locals.ReturnAddress[rsp]      ; Load RSP address.
-        mov     rcx, [rax]                          ; Load return RIP.
-        sub     rcx, 5                              ; Sub the call _penter len.
+        mov     rax, Image
+        test    rax, rax
+        jz      Restore
+        mov     rcx, [rbp+FrameSize+16]
+        sub     rcx, 5
+        sub     rcx, rax
+        mov     eax, ImageSize
+        cmp     rcx, rax
+        jae     Restore
+        mov     eax, Ignore
+        test    eax, eax
+        jz      NoIgnore
+        cmp     ecx, eax
+        je      Restore
 
-        cmp     rcx, r10                            ; Is RIP < base address?
-        jl      Ps90                                ; Yes, out of bounds, exit.
-
+NoIgnore:
 ;
-; Load the RIP into rdx and then subtract the base image address.  Compare this
-; value to the image size: if it's greater than, then we're out of bounds (i.e.
-; not being called from a module we know about), so exit.
-;
-
-        xor     rax, rax                            ; Clear rax.
-        mov     eax, HookedModuleSizeInBytes        ; Load image size.
-        mov     rdx, rcx                            ; Load RIP into rdx.
-        sub     rdx, r10                            ; Sub base address.
-        cmp     rdx, rax                            ; Is RIP > base + size?
-        jge     Ps90                                ; Yes, out of bounds, exit.
-
-;
-; Load the HookedModuleIgnoreRip into r11, and, if it's not zero, check to see
-; if it matches our relative RIP in rdx.  If it does, then we've been asked to
-; ignore this RIP, so jump to the end.
+; Publish the active call before the last generation check. Hash the
+; TEB page number to one of 1024 cache lines. The owning thread can
+; update its nesting depth without a lock. Only a first claim or a
+; collision needs an interlocked operation. See DrainCallbacks.
 ;
 
-        xor     r11, r11                            ; Clear r11.
-        mov     r11d, HookedModuleIgnoreRip         ; Load ignored RIP.
-        test    r11d, r11d                          ; Is 0?
-        jz      @F                                  ; Yes, skip check.
-        cmp     edx, r11d                           ; Does RIP match ignored?
-        je      Ps90                                ; Yes, exit.
+        mov     r9, gs:[30h]
+        mov     r8d, r9d
+        shr     r8d, 6
+        and     r8d, 0ffc0h
+        lea     rdx, Slots
+        add     r8, rdx
+        mov     rax, [r8]
+        cmp     rax, r9
+        je      EnterSlot
+        test    rax, rax
+        jnz     EnterShared
+        lock cmpxchg qword ptr [r8], r9
+        je      EnterSlot
+        cmp     rax, r9
+        jne     EnterShared
+EnterSlot:
+        inc     dword ptr [r8+8]
+        jmp     Validate
+EnterShared:
+        lock inc dword ptr [r8+12]
+Validate:
+        mov     [rbp+88], r8
+        mov     rdx, UserData
+        cmp     r11d, Version
+        jne     LeaveSlot
 
 ;
-; The normalized return RIP is in rdx.  Final step: load the callback pointer,
-; and ensure it's not null.
+; A leaf can issue the instrumentation call with no stack adjustment.
+; Align both kinds of caller before dispatch, using the fixed RBP frame
+; for unwinding.  The first 32 bytes are reserved for callee home space.
 ;
 
-@@:     mov     r10, FunctionEntryCallback          ; Load callback ptr.
-        test    r10, r10                            ; Is null?
-        jz      Ps90                                ; Yes, exit.
+        and     rsp, -16
+        xor     r8d, r8d
+        xor     r9d, r9d
+        if Gpr EQ 0
+        cmp     HookedSaveXmmRegisters, 0
+        je      Invoke
+        call    HookWithXmm
+        jmp     LeaveSlot
+        endif
+Invoke:
+        call    r10
 
-;
-; All of our preconditions have been satisified.  Load the normalized return
-; RIP into rcx (1st param), context into rdx (2nd param), save the remaining
-; volatile registers, then call the callback.
-;
-
-        mov     rcx, rdx                            ; Load RIP into 1st param.
-        mov     rdx, FunctionEntryCallbackContext   ; Load context ptr 2nd param.
-
-;
-; Invoke the callback.
-;
-
-        xor     r8, r8                              ; Clear r8.
-        xor     r9, r9                              ; Clear r9.
-        call    r10                                 ; Call the function callback.
-
-;
-; Restore volatile registers.
-;
-
-Ps90:   mov     rax, Locals.SavedRax[rsp]
-        mov     rcx, Locals.SavedRcx[rsp]
-        mov     rdx, Locals.SavedRdx[rsp]
-        mov     r8,  Locals.SavedR8[rsp]
-        mov     r9,  Locals.SavedR9[rsp]
-        mov     r10, Locals.SavedR10[rsp]
-        mov     r11, Locals.SavedR11[rsp]
-        vmovdqu xmm0, xmmword ptr Locals.SavedXmm0[rsp]
-
-;
-; Begin epilogue.
-;
-
-        add     rsp, LOCALS_SIZE                    ; Deallocate stack space.
+LeaveSlot:
+        mov     r8, [rbp+88]
+        mov     r9, gs:[30h]
+        cmp     qword ptr [r8], r9
+        jne     LeaveShared
+        dec     dword ptr [r8+8]
+        jmp     Restore
+LeaveShared:
+        lock dec dword ptr [r8+12]
+Restore:
+        mov     rax, [rbp+32]
+        mov     rcx, [rbp+40]
+        mov     rdx, [rbp+48]
+        mov     r8,  [rbp+56]
+        mov     r9,  [rbp+64]
+        mov     r10, [rbp+72]
+        mov     r11, [rbp+80]
+Done:
+        lea     rsp, [rbp+FrameSize]
+        popfq
+        pop     rbp
         ret
-        NESTED_END _penter_slow, _TEXT$00
+        NESTED_END Routine, _TEXT$00
+        endm
 
+ENTRY_HOOK macro Routine, Fast, Gpr
+        HOOK Routine, FunctionEntryCallback, FunctionEntryCallbackContext, \
+             HookedModuleBaseAddress, HookedModuleSizeInBytes, \
+             HookedModuleIgnoreRip, EntryGeneration, EntrySlots, Fast, Gpr
+        endm
 
-; vim:set tw=80 ts=8 sw=4 sts=4 et syntax=masm fo=croql comments=\:;           :
+EXIT_HOOK macro Routine, Fast
+        HOOK Routine, FunctionExitCallback, FunctionExitCallbackContext, \
+             ExitModuleBaseAddress, ExitModuleSizeInBytes, \
+             ExitModuleIgnoreRip, ExitGeneration, ExitSlots, Fast, 0
+        endm
+
+        ENTRY_HOOK _penter_gpr,  1, 1
+        ENTRY_HOOK _penter_fast, 1, 0
+        ENTRY_HOOK _penter_slow, 0, 0
+        EXIT_HOOK  _pexit_fast,  1
+        EXIT_HOOK  _pexit_slow,  0
 
 end

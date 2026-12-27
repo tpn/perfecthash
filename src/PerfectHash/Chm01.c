@@ -1438,6 +1438,61 @@ SolverFinished:
 
 }
 
+//
+// Local file times can move backwards. The solver can also publish a
+// newer winner between sampling the clock and taking the graph snapshot.
+//
+
+static
+ULONGLONG
+ElapsedFileTimeChm01(
+    _In_ ULONGLONG Start,
+    _In_ ULONGLONG End
+    )
+{
+    return (End > Start ? End - Start : 0);
+}
+
+static
+VOID
+PrintCallbackModeChm01(
+    _In_ PPERFECT_HASH_CONTEXT Context
+    )
+{
+    static const STRING Names[FunctionHookModeCount] = {
+        RTL_CONSTANT_STRING("PerfectHash"),
+        RTL_CONSTANT_STRING("Bsearch"),
+        RTL_CONSTANT_STRING("BsearchBranchless"),
+        RTL_CONSTANT_STRING("LinearScan")
+    };
+    PCHAR Output;
+    DWORD BytesWritten;
+
+    if (!Context->State.HasFunctionHooking ||
+        !Context->ConsoleBuffer || !IsValidHandle(Context->OutputHandle)) {
+        return;
+    }
+
+    Output = Context->ConsoleBuffer;
+    OUTPUT_RAW("[m] Cycle callback mode (");
+    if (!Context->IsFunctionEntryCallbackEnabled()) {
+        OUTPUT_RAW("off");
+    } else if (Context->CallbackMode < FunctionHookModeCount) {
+        OUTPUT_STRING(&Names[Context->CallbackMode]);
+    } else {
+        OUTPUT_RAW("custom");
+    }
+    OUTPUT_RAW(")\n");
+
+    if (!WriteFile(Context->OutputHandle,
+                   Context->ConsoleBuffer,
+                   (DWORD)(Output - Context->ConsoleBuffer),
+                   &BytesWritten,
+                   NULL)) {
+        SYS_ERROR(WriteFile);
+    }
+}
+
 _Must_inspect_result_
 _Success_(return >= 0)
 HRESULT
@@ -1465,6 +1520,7 @@ Return Value:
     BOOL Success;
     PCHAR Output;
     PGRAPH Graph;
+    GRAPH Snapshot;
     PCHAR Buffer;
     HRESULT Result;
     HANDLE OutputHandle;
@@ -1475,7 +1531,7 @@ Return Value:
     LONGLONG CurrentAttempts;
     DOUBLE AttemptsPerSecond;
     DOUBLE DurationInSeconds;
-    ULONGLONG GraphSizeInBytes;
+    ULONGLONG GraphSizeInBytes = 0;
     DOUBLE CurrentAttemptsPerSecond;
     DOUBLE CurrentDurationInSeconds;
     PFILETIME64 TableFileTime;
@@ -1927,7 +1983,8 @@ Return Value:
     }
 
     TableFileTime = &Context->Table->FileTime;
-    Duration.QuadPart = FileTime.AsULongLong - TableFileTime->AsULongLong;
+    Duration.QuadPart = ElapsedFileTimeChm01(TableFileTime->AsULongLong,
+                                             FileTime.AsULongLong);
 
     Chars = GetDurationFormatEx(NULL,
                                 0,
@@ -1956,7 +2013,10 @@ Return Value:
         ((DOUBLE)1e7)
     );
 
-    AttemptsPerSecond = (((DOUBLE)Context->Attempts) / DurationInSeconds);
+    AttemptsPerSecond = (
+        DurationInSeconds > 0.0 ?
+        (DOUBLE)Context->Attempts / DurationInSeconds : 0.0
+    );
 
     //
     // Calculate "current" values.
@@ -1964,9 +2024,9 @@ Return Value:
 
     CurrentAttempts = Context->Attempts - Context->BaselineAttempts;
     if (Context->BaselineFileTime.AsULongLong > 0) {
-        Duration.QuadPart = (
-            FileTime.AsULongLong -
-            Context->BaselineFileTime.AsULongLong
+        Duration.QuadPart = ElapsedFileTimeChm01(
+            Context->BaselineFileTime.AsULongLong,
+            FileTime.AsULongLong
         );
 
         CurrentDurationInSeconds = (DOUBLE)(
@@ -1977,8 +2037,13 @@ Return Value:
         CurrentDurationInSeconds = DurationInSeconds;
     }
 
+    //
+    // A refresh may arrive in the same clock tick as a mode change.
+    //
+
     CurrentAttemptsPerSecond = (
-        ((DOUBLE)CurrentAttempts) / CurrentDurationInSeconds
+        CurrentDurationInSeconds > 0.0 ?
+        (DOUBLE)CurrentAttempts / CurrentDurationInSeconds : 0.0
     );
 
     //
@@ -1986,7 +2051,7 @@ Return Value:
     // and perform some predictions based on the current solving rate.
     //
 
-    if (Context->FinishedCount > 0) {
+    if (Context->FinishedCount > 0 && Context->Attempts > 0) {
         SolutionsFoundRatio = (DOUBLE)(
             ((DOUBLE)Context->FinishedCount) /
             ((DOUBLE)Context->Attempts)
@@ -2005,17 +2070,11 @@ Return Value:
                 ((LONGLONG)Context->MostRecentSolvedAttempt)
             )
         );
-        if (PredictedAttemptsRemaining.QuadPart > 0) {
-            SecondsUntilNextSolve = (
-                ((DOUBLE)PredictedAttemptsRemaining.QuadPart) /
-                AttemptsPerSecond
-            );
-        } else {
-            SecondsUntilNextSolve = (
-                ((DOUBLE)(PredictedAttemptsRemaining.QuadPart * -1LL)) /
-                AttemptsPerSecond
-            ) * -1;
-        }
+        SecondsUntilNextSolve = (
+            AttemptsPerSecond > 0.0 ?
+            (DOUBLE)PredictedAttemptsRemaining.QuadPart / AttemptsPerSecond :
+            0.0
+        );
 
     } else {
         PredictedAttempts = 0;
@@ -2036,24 +2095,35 @@ Return Value:
     }
 
     //
-    // If there's a best graph, construct a friendly h/m/s duration
-    // representation for when it was solved.
+    // A displaced winner returns to the worker pool immediately. Copy
+    // only the displayed statistics and seeds. A worker may still hold
+    // or release the component's SRW lock after publishing the graph.
     //
 
-    _No_competing_thread_begin_
+    EnterCriticalSection(&Context->BestGraphCriticalSection);
     Graph = Context->BestGraph;
+    if (Graph) {
+        GraphSizeInBytes = sizeof(GRAPH) + Graph->Info->AllocSize;
+        Snapshot.Attempt = Graph->Attempt;
+        Snapshot.SolutionNumber = Graph->SolutionNumber;
+        Snapshot.SolvedTime = Graph->SolvedTime;
+        Snapshot.Collisions = Graph->Collisions;
+        Snapshot.MaximumTraversalDepth = Graph->MaximumTraversalDepth;
+        Snapshot.GraphSeeds = Graph->GraphSeeds;
+        Snapshot.Flags = Graph->Flags;
+        if (IsUsingAssigned16(Graph)) {
+            Snapshot.Assigned16MemoryCoverage = Graph->Assigned16MemoryCoverage;
+        } else {
+            Snapshot.AssignedMemoryCoverage = Graph->AssignedMemoryCoverage;
+        }
+        Graph = &Snapshot;
+    }
+    LeaveCriticalSection(&Context->BestGraphCriticalSection);
+
     if (Graph != NULL) {
-
-        //
-        // Capture the size in bytes required for each graph instance.
-        //
-
-        GraphSizeInBytes = sizeof(GRAPH);
-        GraphSizeInBytes+= Graph->Info->AllocSize;
-
-        Duration.QuadPart = (
-            Graph->SolvedTime.AsULongLong -
-            TableFileTime->AsULongLong
+        Duration.QuadPart = ElapsedFileTimeChm01(
+            TableFileTime->AsULongLong,
+            Graph->SolvedTime.AsULongLong
         );
 
         Chars = GetDurationFormatEx(NULL,
@@ -2078,8 +2148,9 @@ Return Value:
         // Calculate the duration since we last found a best graph.
         //
 
-        DurationSinceLastBest.QuadPart = (
-            FileTime.AsULongLong - Graph->SolvedTime.AsULongLong
+        DurationSinceLastBest.QuadPart = ElapsedFileTimeChm01(
+            Graph->SolvedTime.AsULongLong,
+            FileTime.AsULongLong
         );
 
         Chars = GetDurationFormatEx(NULL,
@@ -2102,13 +2173,10 @@ Return Value:
             Chars * sizeof(WCHAR)
         );
     } else {
-        GraphSizeInBytes = 0;
         DurationSinceLastBestString.Buffer = NULL;
         DurationSinceLastBestString.Length = 0;
         DurationSinceLastBestString.MaximumLength = 0;
     }
-
-    _No_competing_thread_end_
 
     //
     // Final step: set the global _dtoa_Allocator.
@@ -2169,6 +2237,7 @@ Return Value:
     }
 
     PerfectHashPrintMessage(PH_MSG_PERFECT_HASH_CONSOLE_KEYS_HELP);
+    PrintCallbackModeChm01(Context);
 
     //
     // Intentional follow-on to End.
@@ -2209,6 +2278,7 @@ Return Value:
     BOOL IsVerbose;
     BOOL IsMoreHelp;
     BOOL IsToggleCallback;
+    BOOL IsCycleCallbackMode;
     BOOL HasConsoleInput;
     BOOL DoFlushOnExit;
     BOOL IsInputEvent;
@@ -2228,9 +2298,6 @@ Return Value:
     HANDLE Events[8] = { 0, };
     KEY_EVENT_RECORD *KeyEvent;
     PERFECT_HASH_TABLE_CREATE_FLAGS TableCreateFlags;
-    PSET_FUNCTION_ENTRY_CALLBACK SetFunctionEntryCallback;
-    PCLEAR_FUNCTION_ENTRY_CALLBACK ClearFunctionEntryCallback;
-    PIS_FUNCTION_ENTRY_CALLBACK_ENABLED IsFunctionEntryCallbackEnabled;
 
     //
     // Initialize aliases.
@@ -2238,9 +2305,6 @@ Return Value:
 
     InputHandle = Context->InputHandle;
     TableCreateFlags.AsULongLong = Context->Table->TableCreateFlags.AsULongLong;
-    SetFunctionEntryCallback = Context->SetFunctionEntryCallback;
-    ClearFunctionEntryCallback = Context->ClearFunctionEntryCallback;
-    IsFunctionEntryCallbackEnabled = Context->IsFunctionEntryCallbackEnabled;
     HasConsoleInput = FALSE;
     ConsoleMode = 0;
 
@@ -2340,6 +2404,7 @@ Return Value:
             IsVerbose = FALSE;
             IsMoreHelp = FALSE;
             IsToggleCallback = FALSE;
+            IsCycleCallbackMode = FALSE;
 
             //
             // As all the context's events are created as manual reset, we need
@@ -2446,6 +2511,12 @@ Return Value:
                 (KeyEvent->uChar.AsciiChar == 'C') ||
                 (KeyEvent->wVirtualKeyCode == 0x0043)
             );
+
+            IsCycleCallbackMode = (
+                (KeyEvent->uChar.AsciiChar == 'm') ||
+                (KeyEvent->uChar.AsciiChar == 'M') ||
+                (KeyEvent->wVirtualKeyCode == 0x004D)
+            );
         }
 
         if (IsFinish) {
@@ -2488,24 +2559,48 @@ Return Value:
                 );
             }
 
-        } else if (IsToggleCallback) {
+        } else if (IsToggleCallback || IsCycleCallbackMode) {
 
             if (!Context->State.HasFunctionHooking) {
                 continue;
             }
 
-            if (IsFunctionEntryCallbackEnabled()) {
-                ClearFunctionEntryCallback(&Context->CallbackFunction,
-                                           &Context->CallbackContext,
-                                           &Context->CallbackModuleBaseAddress,
-                                           &Context->CallbackModuleSizeInBytes,
-                                           &Context->CallbackModuleIgnoreRip);
+            if (IsCycleCallbackMode) {
+                ULONG Index;
+                ULONG Mode;
+
+                //
+                // Older callback DLLs may export only some of the modes.
+                // A custom callback starts at the first available mode.
+                //
+
+                Mode = Context->CallbackMode;
+                for (Index = 0; Index < FunctionHookModeCount; Index++) {
+                    Mode = (Mode >= FunctionHookModeCount - 1 ? 0 : Mode + 1);
+                    if (Context->CallbackModes[Mode]) {
+                        break;
+                    }
+                }
+
+                if (Index == FunctionHookModeCount) {
+                    continue;
+                }
+
+                Context->CallbackMode = Mode;
+                Context->CallbackFunction = Context->CallbackModes[Mode];
+            }
+
+            if (IsToggleCallback && Context->IsFunctionEntryCallbackEnabled()) {
+                Context->ClearFunctionEntryCallback(NULL, NULL, NULL, NULL,
+                                                    NULL);
             } else {
-                SetFunctionEntryCallback(Context->CallbackFunction,
-                                         Context->CallbackContext,
-                                         Context->CallbackModuleBaseAddress,
-                                         Context->CallbackModuleSizeInBytes,
-                                         Context->CallbackModuleIgnoreRip);
+                Context->SetFunctionEntryCallback(
+                    Context->CallbackFunction,
+                    Context->CallbackContext,
+                    Context->CallbackModuleBaseAddress,
+                    Context->CallbackModuleSizeInBytes,
+                    Context->CallbackModuleIgnoreRip
+                );
             }
 
             //
@@ -2520,12 +2615,14 @@ Return Value:
 
             Context->BaselineAttempts = Context->Attempts;
             Context->BaselineFileTime.AsULongLong = FileTime.AsULongLong;
+            PrintCallbackModeChm01(Context);
 
             continue;
 
         } else if (IsMoreHelp) {
 
             PerfectHashPrintMessage(PH_MSG_PERFECT_HASH_CONSOLE_KEYS_MORE_HELP);
+            PrintCallbackModeChm01(Context);
             continue;
 
         } else {

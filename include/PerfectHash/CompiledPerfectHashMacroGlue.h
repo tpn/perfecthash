@@ -320,14 +320,53 @@ BenchmarkIndexCompiledPerfectHashTable_##T(     \
 // End of routine headers.
 ////////////////////////////////////////////////////////////////////////////////
 
+//
+// Keep the generated header and source versions of the keyed routines in
+// sync without duplicating the declaration macros for every suffix.
+//
+
+#define CPH_KEYED_NAME(Table, Name) CompiledPerfectHash_##Table##_##Name
+#define CPH_KEYED_INLINE_NAME(Table, Name) \
+    CompiledPerfectHash_##Table##_##Name##Inline
+#define EXPAND_KEYED_NAME(Table, Name) CPH_KEYED_NAME(Table, Name)
+#define EXPAND_KEYED_INLINE_NAME(Table, Name) CPH_KEYED_INLINE_NAME(Table, Name)
+#define CPH_KEYED_ROUTINE(Name) EXPAND_KEYED_NAME(CPH_TABLENAME, Name)
+#define CPH_KEYED_INLINE_ROUTINE(Name) \
+    EXPAND_KEYED_INLINE_NAME(CPH_TABLENAME, Name)
+
+#undef CPH_DECLARE_KEY_COUNTERS
 #ifdef CPH_HAS_KEYS
-#define CPH_DECLARE_INDEX_BSEARCH(T)             \
-CPHAPI COMPILED_PERFECT_HASH_TABLE_INDEX         \
-    CompiledPerfectHash_##T##_IndexBsearch;
+#define CPH_DECLARE_INDEX_BSEARCH(T)                       \
+CPHAPI COMPILED_PERFECT_HASH_TABLE_INDEX                   \
+    CompiledPerfectHash_##T##_IndexBsearch,                \
+    CompiledPerfectHash_##T##_IndexBsearchBranchless,      \
+    CompiledPerfectHash_##T##_IndexLinear;
+
+#ifdef _WIN32
+#define CPH_DECLARE_THREAD_COUNTERS(T)                      \
+CPHAPI COMPILED_PERFECT_HASH_CONFIGURE_THREAD_COUNTERS      \
+    CompiledPerfectHash_##T##_ConfigureThreadCounters;
+#else
+#define CPH_DECLARE_THREAD_COUNTERS(T)
+#endif
+
+#define CPH_DECLARE_KEY_COUNTERS(T)                                      \
+CPH_DECLARE_THREAD_COUNTERS(T)                                           \
+CPHAPI COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT                  \
+    CompiledPerfectHash_##T##_InterlockedIncrementBsearch,                \
+    CompiledPerfectHash_##T##_InterlockedIncrementBsearchBranchless,      \
+    CompiledPerfectHash_##T##_InterlockedIncrementLinear;                 \
+CPHAPI COMPILED_PERFECT_HASH_TABLE_INCREMENT                              \
+    CompiledPerfectHash_##T##_Increment,                                  \
+    CompiledPerfectHash_##T##_IncrementBsearch,                           \
+    CompiledPerfectHash_##T##_IncrementBsearchBranchless,                 \
+    CompiledPerfectHash_##T##_IncrementLinear;
+
 #define CPH_INDEX_BSEARCH_ROUTINE(T) CPH_INDEX_BSEARCH_ROUTINE_NAME(T)
 #define CPH_INDEX_BSEARCH_INLINE_ROUTINE(T) CPH_INDEX_BSEARCH_INLINE_ROUTINE_NAME(T)
 #else
 #define CPH_DECLARE_INDEX_BSEARCH(T)
+#define CPH_DECLARE_KEY_COUNTERS(T)
 #endif
 
 #define CPH_DEFINE_INDEX_ROUTINES(T)                                      \
@@ -352,6 +391,7 @@ extern BENCHMARK_INDEX_COMPILED_PERFECT_HASH_TABLE   \
 #else
 #define CPH_DEFINE_TABLE_ROUTINES(T)                                           \
 CPH_DEFINE_INDEX_ROUTINES(T);                                                  \
+CPH_DECLARE_KEY_COUNTERS(T)                                                    \
 CPHAPI COMPILED_PERFECT_HASH_TABLE_LOOKUP CompiledPerfectHash_##T##_Lookup;    \
 CPHAPI COMPILED_PERFECT_HASH_TABLE_INSERT CompiledPerfectHash_##T##_Insert;    \
 CPHAPI COMPILED_PERFECT_HASH_TABLE_DELETE CompiledPerfectHash_##T##_Delete;    \
