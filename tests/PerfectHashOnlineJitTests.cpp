@@ -4913,6 +4913,18 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
   // Probe dispatch directly. Native and portable lookups normally return
   // identical slots. Override only a borrowed copy of the wrapper.
   auto recording = *raw;
+  if constexpr (sizeof(Key) == 4) {
+    recording.PilotBatch = [](const void *input, uint32_t *out, size_t n,
+                              uint64_t *scratch) {
+      ASSERT_EQ(n, 1u);
+      EXPECT_EQ(scratch, nullptr);
+      *out = *static_cast<const uint32_t *>(input);
+    };
+    uint32_t slot = 0;
+    ASSERT_EQ(PhOnlineJitIndex32(&recording, UINT32_MAX, &slot), S_OK);
+    EXPECT_EQ(slot, UINT32_MAX);
+    EXPECT_EQ(PhOnlineJitIndex32(&recording, 0, nullptr), E_INVALIDARG);
+  }
   recording.PilotBatch = [](const void *, uint32_t *out, size_t, uint64_t *) {
     out[0] = UINT32_MAX;
   };
@@ -5071,6 +5083,10 @@ static void VerifyPilotRawDog(PH_ONLINE_JIT_CONTEXT *context, size_t count,
             EXPECT_EQ(output[n], UINT32_MAX);
             n *= 2;
           }
+        } else {
+          slot = UINT32_MAX;
+          EXPECT_EQ(PhOnlineJitIndex32(raw, 0, &slot), PH_E_NOT_IMPLEMENTED);
+          EXPECT_EQ(slot, UINT32_MAX);
         }
       }
     }

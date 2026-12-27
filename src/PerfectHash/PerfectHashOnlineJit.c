@@ -4388,27 +4388,22 @@ PhOnlineJitIndex32x2(
 }
 
 //
-// Keep the addressable Pilot key in a separate frame so CHM lookups can
-// pass the key in a register and tail-call the portable index routine.
+// Only compiled Pilot needs an addressable key. Keep its frame off both
+// portable paths so they can pass the key in a register and tail-call
+// the lookup. At count one even a D32 mapping needs no scratch at its
+// base entry.
 //
 
 static
 DECLSPEC_NOINLINE
 int32_t
-PhRunPilotScalar32(
-    _In_ PH_ONLINE_JIT_TABLE *Table,
+PhRunPilotCompiledScalar32(
+    _In_ PH_PILOT_BATCH_FUNCTION Batch,
     _In_ uint32_t Key,
     _Out_ uint32_t *Index
     )
 {
-    if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
-        return PH_E_NOT_IMPLEMENTED;
-    }
-    if (Table->PilotBatch) {
-        PhRunPilotBatch(Table, &Key, Index, 1);
-    } else {
-        *Index = PhPilotMphfIndex32(Table->PilotTable, Key);
-    }
+    Batch(&Key, Index, 1, NULL);
     return S_OK;
 }
 
@@ -4464,7 +4459,13 @@ PhOnlineJitIndex32(
     }
 
     if (Table->PilotTable != NULL) {
-        return PhRunPilotScalar32(Table, Key, Index);
+        if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        if (Table->PilotBatch) {
+            return PhRunPilotCompiledScalar32(Table->PilotBatch, Key, Index);
+        }
+        return PhPilotMphfLookup32(Table->PilotTable, Key, Index);
     }
 
     if (!ARGUMENT_PRESENT(Table->Table)) {

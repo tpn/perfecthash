@@ -34,11 +34,14 @@ struct _PH_PILOT_MPHF_TABLE;
 
 //
 // The mapping base accepts the legacy scratch contract (48 qwords on
-// x64, NULL on ARM64). D32 adds a second aligned entry for callers that
-// supply all three blocks. Keep the entire routing mode in the original
-// prefetch byte so a legacy recompile replaces it along with the code.
-// FALSE and TRUE retain their original meanings. SHORT identifies the
-// one-vector lead of ordinary SVE2 prefetch.
+// x64, NULL on ARM64). For one key the base entry never reads or writes
+// scratch and accepts NULL on both architectures. D32 adds a second
+// aligned entry for callers that supply all three blocks.
+//
+// Keep the routing mode in the original prefetch byte so a legacy
+// recompile replaces it along with the code. FALSE and TRUE retain
+// their original meanings. SHORT identifies the one-vector lead of
+// ordinary SVE2 prefetch.
 //
 
 #define PH_PILOT_PREFETCH_D32 2u
