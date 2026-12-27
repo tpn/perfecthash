@@ -16,7 +16,7 @@ format:
 ---
 
 ```{=html}
-<div class="ph-research-page-wrap">
+<div class="ph-research-page-wrap column-screen">
   <div data-ph-research></div>
   <noscript>
     <div class="ph-research-noscript" style="max-width:68rem;margin:1.5rem auto;padding:1.25rem;border:1px solid rgba(128,128,128,0.3);border-radius:12px;">

@@ -11,6 +11,7 @@
       disablePreferences: true,
       defaultUrl: "",
       defaultZoomValue: "page-width",
+      sidebarViewOnLoad: 0,
       annotationEditorMode: -1,
       enableScripting: false,
       enableAltText: false,

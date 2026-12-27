@@ -114,6 +114,9 @@
       ? params.get("view")
       : "chronology";
 
+    const isMobileViewport = window.matchMedia("(max-width: 1050px)").matches;
+    const startWithPrimedReader = !isMobileViewport;
+
     const state = {
       view: initialView,
       era: params.get("era") || "all",
@@ -121,7 +124,7 @@
       contract: params.get("contract") || "all",
       sotaContract: "all",
       query: params.get("q") || "",
-      readerOpen: false,
+      readerOpen: startWithPrimedReader,
       readerWidthPct: 48,
       currentViewerSrc: "about:blank",
       currentDocKey: "",
@@ -134,8 +137,11 @@
       selectedLinkSelector: null,
     };
 
-    // Start collapsed by default per user design decision (opens on click or ?doc=/exhibit=)
-    document.body.classList.add("ph-reader-closed");
+    if (startWithPrimedReader) {
+      document.body.classList.remove("ph-reader-closed");
+    } else {
+      document.body.classList.add("ph-reader-closed");
+    }
 
     function paperHref(paperId, page = 1) {
       const p = Math.max(1, Number(page) || 1);
@@ -158,6 +164,9 @@
         const fragParams = new URLSearchParams(rawFrag);
         if (!fragParams.has("zoom")) {
           fragParams.set("zoom", "page-width");
+        }
+        if (!fragParams.has("pagemode")) {
+          fragParams.set("pagemode", "none");
         }
         let rawPdfUrl;
         let viewerUrl;
@@ -677,7 +686,9 @@
     // Build shell once so the right-hand PDF.js iframe is NEVER destroyed when
     // toggling tabs or filtering cards on the left!
     host.innerHTML = `
-      <div class="ph-research-workspace is-reader-closed" id="phr-workspace">
+      <div class="ph-research-workspace${
+        startWithPrimedReader ? "" : " is-reader-closed"
+      }" id="phr-workspace">
         <div class="ph-research-left" id="phr-left">
           <header class="ph-research-hero">
             <div class="ph-research-hero-top">
@@ -686,16 +697,15 @@
                 <h1 class="ph-research-title">Research, Lineage &amp; Novel Contributions</h1>
                 <p class="ph-research-subtitle">${catalog.hero_subtitle_html}</p>
               </div>
-              <button type="button" id="phr-reopen" class="ph-reader-reopen-btn" hidden>Show Document Reader</button>
+              <button type="button" id="phr-reopen" class="ph-reader-reopen-btn" ${
+                startWithPrimedReader ? "hidden" : ""
+              }>Show Document Reader</button>
             </div>
           </header>
 
-          <div class="ph-reader-tip-callout" role="note">
+          <div class="ph-reader-tip-callout ph-mobile-reader-tip" role="note">
             <div class="ph-reader-tip-text">
-              <strong>Inline Split-Screen Reader:</strong> Click any underlined paper title, <code>Read PDF</code> badge, page-pinned citation, or <code>Code Exhibit</code> pill to open an interactive viewer directly to the right while keeping your scroll position here. Hold <code>Ctrl</code>/<code>&#8984;</code> while clicking to open in a separate browser tab instead.
-            </div>
-            <div class="ph-reader-tip-samples">
-              ${(catalog.quick_exhibits || []).map(renderSourcePill).join("")}
+              <strong>Inline Reader Available:</strong> Tap any underlined paper title, <code>Read PDF</code> badge, page citation, or <code>Code Exhibit</code> pill to open the viewer right on this page.
             </div>
           </div>
 
@@ -742,19 +752,21 @@
           <div id="phr-view-body">${renderActiveViewHtml()}</div>
         </div>
 
-        <div id="phr-resizer" class="ph-reader-resizer" role="separator" tabindex="0" aria-label="Resize inline document reader" aria-orientation="vertical" aria-controls="ph-source-reader" aria-valuemin="30" aria-valuemax="65" aria-valuenow="48" title="Drag to resize; Left/Right arrows adjust width; Home resets to 48%"></div>
+        <div id="phr-resizer" class="ph-reader-resizer" role="separator" tabindex="0" aria-label="Resize inline document reader" aria-orientation="vertical" aria-controls="ph-source-reader" aria-valuemin="26" aria-valuemax="70" aria-valuenow="48" title="Drag to resize; Left/Right arrows adjust width; Home resets to 48%"></div>
 
-        <section id="ph-source-reader" class="ph-source-reader" role="complementary" aria-label="Inline document and source viewer" hidden>
+        <section id="ph-source-reader" class="ph-source-reader" role="complementary" aria-label="Inline document and source viewer" ${
+          startWithPrimedReader ? "" : "hidden"
+        }>
           <div class="ph-reader-toolbar">
             <div class="ph-reader-heading">
-              <span id="phr-reader-eyebrow" class="ph-reader-eyebrow">Inline Document Reader</span>
-              <span id="phr-reader-label" class="ph-reader-title" aria-live="polite">Select a paper or code exhibit</span>
+              <span id="phr-reader-eyebrow" class="ph-reader-eyebrow">Inline Paper &amp; Code Viewer</span>
+              <span id="phr-reader-label" class="ph-reader-title" aria-live="polite">Ready &middot; select a paper, page citation, or code exhibit</span>
             </div>
             <div class="ph-reader-actions">
-              <a id="phr-open-sep" class="ph-reader-link-btn" target="_blank" rel="noopener noreferrer">Open separately &nearr;</a>
+              <a id="phr-open-sep" class="ph-reader-link-btn" target="_blank" rel="noopener noreferrer" hidden>Open separately &nearr;</a>
               <a id="phr-download-pdf" class="ph-reader-link-btn" download hidden>Download PDF</a>
-              <button type="button" id="phr-copy-link" class="ph-reader-btn">Copy link</button>
-              <button type="button" id="phr-close-reader" class="ph-reader-btn ph-reader-btn-close" aria-label="Close inline document reader">Close</button>
+              <button type="button" id="phr-copy-link" class="ph-reader-btn" hidden>Copy link</button>
+              <button type="button" id="phr-close-reader" class="ph-reader-btn ph-reader-btn-close" aria-label="Hide inline document reader">Hide viewer</button>
             </div>
           </div>
           <div id="phr-status-row" class="ph-reader-status-row" hidden>
@@ -762,7 +774,35 @@
             <input id="phr-copy-fallback" class="ph-reader-copy-fallback" type="text" readonly hidden aria-label="Source link" />
           </div>
           <div class="ph-reader-frame-wrap">
-            <iframe id="phr-source-frame" class="ph-source-frame" title="Inline research document viewer" referrerpolicy="same-origin" src="about:blank"></iframe>
+            <div id="phr-empty-state" class="ph-reader-empty">
+              <div class="ph-reader-empty-card">
+                <div class="ph-reader-empty-icon" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+                    <line x1="12" y1="4" x2="12" y2="20"></line>
+                    <line x1="6.5" y1="8.5" x2="9.5" y2="8.5"></line>
+                    <line x1="6.5" y1="12" x2="9.5" y2="12"></line>
+                    <polyline points="15 10 17.5 12 15 14"></polyline>
+                  </svg>
+                </div>
+                <div class="ph-reader-empty-eyebrow">Split-Screen Viewer Primed</div>
+                <h2 class="ph-reader-empty-title">Click any paper, page citation, or code exhibit on the left</h2>
+                <div class="ph-reader-empty-body">
+                  <p>Nothing is loaded yet. Click an underlined paper title, a <code>Read PDF</code> badge, or a page-pinned citation (such as <code>p. 4</code>) to open the primary PDF right here at that exact page.</p>
+                  <p>Selecting a <code>Code Exhibit</code> pill opens syntax-highlighted source and forensic notes side by side with the timeline, keeping your left-column scroll position anchored as you browse.</p>
+                </div>
+                <div class="ph-reader-empty-samples">
+                  <span class="ph-reader-empty-samples-lbl">Or jump straight into a landmark paper or code autopsy:</span>
+                  <div class="ph-reader-empty-pill-row">
+                    ${(catalog.quick_exhibits || []).map(renderSourcePill).join("")}
+                  </div>
+                </div>
+                <div class="ph-reader-empty-hint">
+                  Drag the center divider to resize the split &middot; Click <strong>Hide viewer</strong> above for a single-column layout &middot; Hold <code>Ctrl</code> / <code>&#8984;</code> while clicking any link to open in a new tab.
+                </div>
+              </div>
+            </div>
+            <iframe id="phr-source-frame" class="ph-source-frame" title="Inline research document viewer" referrerpolicy="same-origin" src="about:blank" hidden></iframe>
           </div>
         </section>
       </div>
@@ -771,6 +811,7 @@
     const workspace = host.querySelector("#phr-workspace");
     const viewBody = host.querySelector("#phr-view-body");
     const reader = host.querySelector("#ph-source-reader");
+    const emptyState = host.querySelector("#phr-empty-state");
     const frame = host.querySelector("#phr-source-frame");
     const resizer = host.querySelector("#phr-resizer");
     const reopenBtn = host.querySelector("#phr-reopen");
@@ -787,7 +828,7 @@
     const boundFrameDocs = new WeakSet();
 
     function setReaderWidth(pct) {
-      const clamped = Math.max(30, Math.min(65, pct));
+      const clamped = Math.max(26, Math.min(70, pct));
       state.readerWidthPct = clamped;
       workspace.style.setProperty("--ph-reader-size", `${clamped}%`);
       resizer.setAttribute("aria-valuenow", String(Math.round(clamped)));
@@ -844,7 +885,7 @@
         reader.hidden = true;
         workspace.classList.add("is-reader-closed");
         document.body.classList.add("ph-reader-closed");
-        reopenBtn.hidden = !state.hasLoadedAnySource;
+        reopenBtn.hidden = false;
       };
       if (wasOpen) {
         preserveViewportAnchor(activeSourceEl, apply);
@@ -960,6 +1001,12 @@
 
       showReaderPane(activeSourceEl);
       markActiveLinks(new URL(rawHref, window.location.href).href);
+
+      if (emptyState) emptyState.hidden = true;
+      frame.hidden = false;
+      openSepLink.hidden = false;
+      copyLinkBtn.hidden = false;
+      closeBtn.textContent = "Close";
 
       readerEyebrow.textContent =
         norm.kind === "pdf" ? "Mozilla PDF.js Inline Reader" : "Forensic Code Exhibit";
