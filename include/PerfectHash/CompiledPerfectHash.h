@@ -274,7 +274,7 @@ ExtractBits64Sve2BitPerm(
 #endif
 
 #ifndef PH_UNITY
-#include <PerfectHash/no_sal2.h>
+#include "no_sal2.h"
 #endif
 #ifndef FORCEINLINE
 #define FORCEINLINE static inline __attribute__((always_inline))
@@ -504,6 +504,42 @@ Return Value:
 --*/
 typedef COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT
       *PCOMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT;
+
+//
+// With embedded keys, IndexBsearchBranchless and IndexLinear share the
+// Index signature and return (CPHINDEX)-1 on a miss. Use the original key
+// width even when Index internally downsizes its input. Search-based
+// increments return zero without writing on a miss. As with Index, the
+// perfect hash callbacks require an original key.
+//
+// Increment* has the same signature as InterlockedIncrement*. By default
+// it updates TableValues non-atomically for a single writer. On Windows
+// x64 the exported Increment* callbacks can use per-thread counters instead.
+// Their return value then reflects the local count, not the aggregate.
+//
+
+typedef COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT
+        COMPILED_PERFECT_HASH_TABLE_INCREMENT,
+       *PCOMPILED_PERFECT_HASH_TABLE_INCREMENT;
+
+#ifdef _WIN32
+//
+// Supply Count zeroed rows, each with a reserved 64-byte header followed
+// by a private copy of TableValues. Count must be a power of two. Align
+// the buffer and row stride to 64 bytes. When every row is claimed, extra
+// threads use an interlocked increment of the shared table. Configure only
+// with callbacks stopped. Pass (NULL, 0, 0) to detach, then sum the rows
+// into the shared table and release the caller-owned buffer.
+//
+
+typedef
+BOOLEAN
+(CPHCALLTYPE COMPILED_PERFECT_HASH_CONFIGURE_THREAD_COUNTERS)(
+    _In_opt_ PVOID Buffer,
+    _In_ ULONG StrideInBytes,
+    _In_ ULONG Count
+    );
+#endif
 
 //
 // Typedefs of methods for testing and benchmarking.

@@ -19,6 +19,29 @@ test("runner rejects cross-origin requests and nonlocal Host headers", async ({ 
   expect(direct.status()).toBe(403);
 });
 
+test("Create blocks copying and running an unbounded ranked search until a limit is added", async ({ page }) => {
+  await page.goto("/user/create");
+  await page.getByLabel("Keys path").fill("keys/HologramWorld-31016.keys");
+  await page.getByLabel("Max solve attempts").clear();
+  await page.getByText("Advanced options", { exact: true }).click();
+  const extra = page.getByLabel("Extra arguments");
+  const copy = page.getByRole("button", { name: "Copy command" });
+  const run = page.getByRole("button", { name: "Run locally" });
+  await expect(run).toBeEnabled();
+
+  const search = "--FindBestGraph --BestCoverageType=HighestRank " +
+    "--BestCoverageAttempts=1 --BestCoverageTargetValue=2";
+  await extra.fill(search);
+  await expect(copy).toBeDisabled();
+  await expect(run).toBeDisabled();
+
+  const bounded = search + " --MaxAttempts=64";
+  await extra.fill(bounded);
+  await expect(page.getByTestId("command-preview")).toContainText(bounded);
+  await expect(copy).toBeEnabled();
+  await expect(run).toBeEnabled();
+});
+
 for (const mode of ["create", "bulk", "tuned"]) {
   const bulk = mode === "bulk";
   const tuned = mode === "tuned";

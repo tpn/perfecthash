@@ -83,6 +83,12 @@ pub const PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE: u32 = 1 << 5;
 pub const PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT: u32 = 1 << 6;
 pub const PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS: u32 = 1 << 7;
 pub const PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE: u32 = 1 << 8;
+#[cfg(perfecthash_pilot_projection)]
+pub const PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64: u32 = 1 << 14;
+#[cfg(perfecthash_pilot_projection)]
+pub const PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD: u32 = 1 << 15;
+#[cfg(perfecthash_pilot_projection)]
+pub const PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER: u64 = 0x9e37_79b9_7f4a_7c15;
 pub const PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH: u32 = 1 << 0;
 pub const PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH: u32 = 1 << 1;
 pub const PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH: u32 = 1 << 2;

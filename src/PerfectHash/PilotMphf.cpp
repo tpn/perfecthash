@@ -2612,6 +2612,22 @@ PhPilotIndexKeys(
 
 EXTERN_C_BEGIN
 
+//
+// Match the online scalar result convention so the dispatcher can
+// tail-call the portable lookup without saving Index across a call.
+//
+
+int32_t
+PhPilotMphfLookup32(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ uint32_t Key,
+    _Out_ uint32_t *Index
+    )
+{
+    *Index = PhPilotLookupCore(Table, Key);
+    return S_OK;
+}
+
 uint32_t
 PhPilotMphfIndex32(
     _In_ const PH_PILOT_MPHF_TABLE *Table,

@@ -317,6 +317,11 @@ VerifyWide(
         if (View.Projection.project(Key) != Expected) {
             __trap();
         }
+    } else if (View.Projection.Plan.Mask.Low == UINT64_MAX) {
+        const auto Expected = Key.Low ^ (Key.High * 0x9e3779b97f4a7c15ULL);
+        if (View.Projection.project(Key) != Expected) {
+            __trap();
+        }
     }
     Slot = View.find128(Key);
     if (Slot >= Count || Rows[Slot] != Row) {
@@ -350,6 +355,7 @@ CheckWide(
         {{0xff, 1}, 0, 8, 32},
         {{0xff, 0x5555555555555554ULL}, 0, 8, 64},
         {{UINT64_MAX, 0}, 0, 64, 64},
+        {{UINT64_MAX, 0}, PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER, 64, 64},
         {{0, 0}, 42, 0, 64}
     };
     PH_DOWNSIZE_PLAN128 Collision = {{0xff, 0}, 0, 8, 32};

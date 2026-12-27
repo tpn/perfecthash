@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 from .models import BulkCreateRequest, CreateRequest
@@ -91,6 +92,15 @@ def _render(
         ("FastRangeBank1Elements", request.fast_range_bank1_elements),
         ("FastRangeBank2Elements", request.fast_range_bank2_elements),
     ):
+        # Native wstrtod counts leading zeros against its 18-digit mantissa.
+        # Use scientific notation when fixed notation would lose digits.
+        if isinstance(value, float) or (
+            name == "BestCoverageTargetValue" and isinstance(value, str)
+        ):
+            literal = str(value)
+            mantissa = literal.partition("e")[0].lstrip("-").replace(".", "")
+            if len(mantissa) > 18:
+                value = f"{Decimal(literal):e}"
         if value is not None:
             argv.append(f"--{name}={value}")
     return argv

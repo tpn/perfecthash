@@ -118,7 +118,10 @@ CoverageAttempts = Annotated[
     int | None,
     typer.Option(
         "--best-coverage-attempts",
-        help="Stop after this many improvements to the best graph.",
+        help=(
+            "Stop after this many improvements. Also set --max-attempts "
+            "or --max-solve-time-in-seconds."
+        ),
     ),
 ]
 CoverageTarget = Annotated[
@@ -127,7 +130,7 @@ CoverageTarget = Annotated[
         "--best-coverage-target-value",
         help=(
             "Stop at this numeric target. It overrides --best-coverage-attempts. "
-            "Use --max-attempts to bound the search."
+            "Also set --max-attempts, --fixed-attempts or --max-solve-time-in-seconds."
         ),
     ),
 ]
@@ -142,7 +145,10 @@ MaxTies = Annotated[
     int | None,
     typer.Option(
         "--max-number-of-equal-best-graphs",
-        help="Stop after this many ties for the best graph.",
+        help=(
+            "Stop after this many ties for the best graph. Also set "
+            "--max-attempts or --max-solve-time-in-seconds."
+        ),
     ),
 ]
 MinimumRankedKeys = Annotated[

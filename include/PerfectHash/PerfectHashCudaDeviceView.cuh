@@ -437,11 +437,16 @@ struct projection128 {
         const unsigned Total = Width + High.prepare(Plan.Mask.High);
         return (Plan.OutputBits == 32 || Plan.OutputBits == 64) &&
                Width == Plan.LowBits && Total <= Plan.OutputBits &&
-               (!Plan.Seed || !Total);
+               (!Plan.Seed || !Total ||
+                (Width == 64 &&
+                 Plan.Seed == PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER));
     }
 
     PH_VIEW_HD uint64_t project(PH_KEY128 Key) const noexcept
     {
+        if (Plan.Mask.Low == UINT64_MAX) {
+            return Plan.Seed ? Key.Low ^ (Key.High * Plan.Seed) : Key.Low;
+        }
         if (Plan.Seed) {
             const auto Value = PhFoldKey128(Key, Plan.Seed);
             return Plan.OutputBits == 32 ? uint32_t(Value) : Value;

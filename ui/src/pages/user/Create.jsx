@@ -443,7 +443,8 @@ export default function UserCreate() {
               </label>
             </div>
             <p className="flag-hint">
-              Pass additional CLI options here. Check for conflicts with the generated flags.
+              For a ranked search with a conditional stop, add --MaxAttempts or --MaxSolveTimeInSeconds.
+              Check the preview for existing limits.
             </p>
           </details>
           <button type="button" className="button ghost"

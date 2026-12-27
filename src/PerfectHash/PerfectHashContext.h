@@ -18,7 +18,9 @@ Abstract:
 
 #include "stdafx.h"
 #include <stdint.h>
-#ifndef PH_WINDOWS
+#ifdef PH_WINDOWS
+#include <PerfectHash/FunctionHook.h>
+#else
 #include "bsthreadpool.h"
 #endif
 
@@ -1352,6 +1354,19 @@ typedef struct _Struct_size_bytes_(SizeOfStruct) _PERFECT_HASH_CONTEXT {
     //
 
     volatile LONGLONG TimedCompletions;
+
+#ifdef PH_WINDOWS
+    //
+    // Keep CLI hook state after the shared solver layout and the vtbl.
+    //
+
+    PFUNCTION_ENTRY_CALLBACK CallbackModes[FunctionHookModeCount];
+    PFUNCTION_HOOK_CONFIGURE_THREAD_COUNTERS ConfigureThreadCounters;
+    PBYTE CallbackCounterBuffer;
+    PLONG CallbackReservation;
+    ULONG CallbackCounterStride;
+    ULONG CallbackMode;
+#endif
 
 } PERFECT_HASH_CONTEXT;
 typedef PERFECT_HASH_CONTEXT *PPERFECT_HASH_CONTEXT;
