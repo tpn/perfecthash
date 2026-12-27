@@ -65,7 +65,7 @@ const optionNames = new Map([
   "FastRangeBank1Ratio=", "FastRangeBank2Ratio=",
   "UseCacheSkew", "DisableCacheSkew", "DoNotTryUseHash16Impl",
   "HashAllKeysFirst", "DoNotHashAllKeysFirst", "DisableImplicitKeyDownsizing", "SkipKeysVerification",
-  "TryUseJitHashFunction", "DoNotTryUseJitHashFunction", "UseOriginalSeededHashRoutines", "BinaryOnly",
+  "TryUseJitHashFunction", "DoNotTryUseJitHashFunction", "UseOriginalSeededHashRoutines", "BinaryOnly", "NoFileIo",
   "TryInferKeySizeFromKeysFilename", "KeysSubset=", "KeysSubsetFile=", "BestCoverageType=", "BestCoverageTargetValue=",
   "TuneBestGraph", "TuneBestGraphWithScore", "TuneBestGraphOrder=", "BestGraphShortlistCount=",
   "FindBestGraph", "FirstGraphWins", "UseKeyDeltaPreFilter"
@@ -154,10 +154,6 @@ function layoutError(options, requiresSubset, tuning) {
     if (count !== undefined && !uint(count, 1)) {
       return `Enter 1 to 4294967295 whole elements for bank ${bank}.`;
     }
-    if (ratio !== undefined && (!/^\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d{1,3})?$/.test(ratio) ||
-        !(Number(ratio) > 0 && Number(ratio) <= 4294967295))) {
-      return `Enter a positive ratio up to 4294967295 for bank ${bank}.`;
-    }
   }
   if (options.has("--UseCacheSkew") && options.has("--DisableCacheSkew")) {
     return "Choose only one cache skew setting.";
@@ -200,19 +196,38 @@ function layoutError(options, requiresSubset, tuning) {
   return "";
 }
 
+// wstrtod keeps the first 18 digits (including leading zeros) and
+// scales the integer mantissa by a power of ten. Rounding the input
+// through Number can move the stopping threshold by one ULP.
+function nativeDecimal(value) {
+  const parts = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(value);
+  const number = Number(value);
+  if (!parts || !Number.isFinite(number)) return null;
+  // Some alternate spellings of the largest double overflow in wstrtod.
+  if (Math.abs(number) === Number.MAX_VALUE) return String(number);
+  const [, sign, whole, fraction = "", exponent = "0"] = parts;
+  if (!whole && !fraction) return null;
+  const digits = (whole + fraction).replace(/^0+/, "");
+  if (!digits) return "0";
+  const scale = Number(exponent) - fraction.length;
+  if (whole.length + fraction.length <= 18 && scale >= -308 &&
+      exponent.replace(/^[+-]/, "").length <= 3) return value;
+
+  // Shift past leading zeros before the native digit cutoff. Avoid
+  // overflow of the divisor even when the final double would be nonzero.
+  const power = scale + digits.length - 1;
+  let mantissa = digits.slice(0, 18);
+  if (power - mantissa.length + 1 < -308) mantissa = mantissa.replace(/0+$/, "");
+  if (power - mantissa.length + 1 < -308) return null;
+  const tail = mantissa.length > 1 ? "." + mantissa.slice(1) : "";
+  return sign + mantissa[0] + tail + "e" + power;
+}
+
 // Match the native target types without rounding 64-bit scores through Number.
 function normalizeTarget(objective, value) {
   if (/(Slope|Rank|PredictedNumberOfFilledCacheLines|HardwareLocalityScore)$/.test(objective) ||
       /WindowedEndpoint(CacheLines|Pages)$/.test(objective)) {
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return null;
-    const number = Number(value);
-    if (!Number.isFinite(number) || (number === 0 && /[1-9]/.test(value.split(/[eE]/)[0]))) return null;
-    // wstrtod keeps the first 18 digits including leading zeros, then
-    // divides by a power of ten that must fit in a double.
-    const [mantissa, exponent] = number.toExponential().split("e");
-    const decimals = mantissa.split(".")[1]?.length ?? 0;
-    if (Number(exponent) - decimals < -308) return null;
-    return String(number).replace(/[-.]/g, "").length > 18 ? number.toExponential() : String(number);
+    return nativeDecimal(value);
   }
   if (!unsignedLiteral.test(value)) return null;
   const wide = /(Score|EndpointReadConcentration|SimulatedDtlbMisses)$/.test(objective);
@@ -231,6 +246,16 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
     if (spec && !spec.takesValue && value !== undefined) return `${name} takes no value.`;
     if (value !== undefined && options.has(name)) {
       return `Specify ${name} only once.`;
+    }
+    if (name === "--BestCoverageType" && !coverageTypes.has(value)) {
+      return "Choose a valid --BestCoverageType using its exact spelling.";
+    }
+    if (name === "--FastRangeBank1Ratio" || name === "--FastRangeBank2Ratio") {
+      const normalized = nativeDecimal(value);
+      if (normalized === null || !(Number(value) > 0 && Number(value) <= 4294967295)) {
+        return "Enter a positive ratio up to 4294967295 for " + name + ".";
+      }
+      args[i] = name + "=" + normalized;
     }
     if (name === "--BestCoverageTargetValue") {
       const primary = options.get("--BestCoverageType");
@@ -252,9 +277,6 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
   const hasSubset = fromFile || subset !== undefined;
   if (fromFile && subset !== undefined) return "Specify only one keys subset source.";
   if (subset === "@") return "Supply a file path after --KeysSubset=@.";
-  if (options.has("--BestCoverageType") && !coverageTypes.has(objective)) {
-    return "Choose a valid --BestCoverageType using its exact spelling.";
-  }
   if (options.has("--KeySizeInBytes") && !["1", "2", "4", "8"].includes(options.get("--KeySizeInBytes"))) {
     return "Choose 1, 2, 4 or 8 for --KeySizeInBytes.";
   }
@@ -264,6 +286,10 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
   if (!["1", "2", "3"].includes(impl)) return "Choose 1, 2 or 3 for --GraphImpl.";
   const disableHashFirst = args.lastIndexOf("--DoNotHashAllKeysFirst");
   const hashFirst = disableHashFirst <= args.lastIndexOf("--HashAllKeysFirst");
+  // DoNotHashAllKeysFirst also clears TryUseJitHashFunction.
+  const jit = args.lastIndexOf("--TryUseJitHashFunction") >
+    Math.max(disableHashFirst, args.lastIndexOf("--DoNotTryUseJitHashFunction"));
+  const original = options.has("--UseOriginalSeededHashRoutines");
   if ((tuning || (ranked && endpoint)) && impl !== "3" && !hashFirst) {
     return "Tuning and endpoint searches require --HashAllKeysFirst with GraphImpl 1 or 2.";
   }
@@ -289,14 +315,18 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
     if (tuning || hasSubset || gpu) {
       return "Chm02, tuning and keys subsets require 32-bit solver keys. Allow downsizing or use 32-bit keys.";
     }
-    // DoNotHashAllKeysFirst also clears TryUseJitHashFunction.
-    const jit = args.lastIndexOf("--TryUseJitHashFunction") >
-      Math.max(disableHashFirst, args.lastIndexOf("--DoNotTryUseJitHashFunction"));
     if (!multiplyShiftHash || impl !== "3" || !hashFirst || jit ||
-        options.has("--BinaryOnly") || options.has("--UseOriginalSeededHashRoutines")) {
+        options.has("--BinaryOnly") || original) {
       return "Native 64-bit keys require MultiplyShiftR or MultiplyShiftRX, GraphImpl 3 and HashAllKeysFirst. " +
         "Remove BinaryOnly, JIT hashing and original seeded hash routines.";
     }
+  }
+  if (original && (tuning || hashFirst)) {
+    return "Original seeded hash routines require --DoNotHashAllKeysFirst and cannot be used with CPU tuning.";
+  }
+  if (jit && !hashFirst) return "JIT hashing requires --HashAllKeysFirst.";
+  if (options.has("--BinaryOnly") && options.has("--NoFileIo")) {
+    return "Choose either --BinaryOnly or --NoFileIo.";
   }
   if (tuning && gpu) return "Tuning requires Chm01.";
   if (!tuning && (shortlist !== undefined || order !== undefined)) {
@@ -461,8 +491,8 @@ export function createCommand(form) {
       args.push("--FixedAttempts=" + form.attempts);
     }
     if (showSubset && form.keysSubset) {
-      const probes = form.keysSubset.startsWith("@") ? form.keysSubset :
-        form.keysSubset.split(",").map((key) => key.trim()).join(",");
+      const input = form.keysSubset.trimStart();
+      const probes = input.startsWith("@") ? input : input.split(",").map((key) => key.trim()).join(",");
       args.push("--KeysSubset=" + probes);
     }
     if (showDtlb && form.dtlbEntries) args.push("--BestCoverageDtlbEntries=" + form.dtlbEntries);

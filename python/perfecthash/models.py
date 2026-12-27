@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import math
+import sys
 from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -26,7 +28,19 @@ FastRangePreset = Literal["None", "Auto", "L1", "L2", "L3"]
 
 _UINT32_MAX = 2**32 - 1
 _Count = Annotated[int, Field(strict=True, gt=0, le=_UINT32_MAX)]
-_Ratio = Annotated[float, Field(strict=True, gt=0, le=_UINT32_MAX)]
+
+
+def _check_native_scale(number: float) -> float:
+    # Native wstrtod divides the integer mantissa by a power of ten.
+    # A divisor above 1e308 overflows, even for some nonzero doubles.
+    if int(Decimal(str(number)).as_tuple().exponent) < -308:
+        raise ValueError("value would underflow in the native parser")
+    return number
+
+
+_Ratio = Annotated[
+    float, Field(strict=True, gt=0, le=_UINT32_MAX), AfterValidator(_check_native_scale)
+]
 
 # BEST_COVERAGE_TYPE_TABLE in PerfectHash.h pairs Highest and Lowest
 # except for the final lexicographic GPU rule. Keep the target widths
@@ -146,7 +160,7 @@ class _CreateOptions(BaseModel):
     @classmethod
     def validate_target(
         cls, value: int | float | str | None, info: ValidationInfo
-    ) -> int | float | None:
+    ) -> int | float | str | None:
         if value is None:
             return None
         primary = info.data.get("best_coverage_type")
@@ -169,11 +183,20 @@ class _CreateOptions(BaseModel):
             number = float(target)
             if not math.isfinite(number) or (target != 0 and number == 0):
                 raise ValueError("target is outside the range of a double")
-            # Native wstrtod divides the integer mantissa by a power of ten.
-            # A divisor above 1e308 overflows, even for some nonzero doubles.
-            if int(Decimal(str(number)).as_tuple().exponent) < -308:
-                raise ValueError("target would underflow in the native parser")
-            return number
+            # At the top of the double range, alternate spellings can
+            # overflow the native parser even if Python rounds down.
+            if not number or abs(number) == sys.float_info.max:
+                return number
+            # Native conversion rounds the mantissa before scaling. Preserve
+            # even trailing zeros if the digits fit. A shortest float spelling
+            # can move the stopping threshold.
+            _, digits, exponent = target.as_tuple()
+            if len(digits) > 18 or int(exponent) < -308:
+                return _check_native_scale(number)
+            if exponent == 0 and len(digits) <= sys.float_info.dig:
+                return number
+            literal = str(target).lower()
+            return number if literal == str(number) else literal
         limit = 2**64 - 1 if metric in _UINT64_METRICS else _UINT32_MAX
         if not 0 <= target <= limit or target != target.to_integral_value():
             raise ValueError(f"{primary} requires an integer target in 0..{limit}")

@@ -268,12 +268,27 @@ def test_native_double_targets(command: str) -> None:
         _cli(command, f"{search} {value}", valid=False)
     for value, expected in (
         ("1e-308", "1e-308"),
+        ("1.0e-308", "1e-308"),
+        ("1.1818181818181818", "1.1818181818181818"),
+        ("1.7976931348623158e308", "1.7976931348623157e+308"),
+        ("9007199254740991", "9007199254740991"),
+        ("90909090909090910e-18", "9.0909090909090910e-2"),
         ("0000000000000000000.9", "0.9"),
         ("0.0000000000000000009e18", "0.9"),
         ("0.00012345678901234567", "1.2345678901234567e-4"),
     ):
         args = _cli(command, f"{search} {value}")
         assert f"--BestCoverageTargetValue={expected}" in args
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("bank", [1, 2])
+def test_fast_range_ratios_use_native_double_limits(command: str, bank: int) -> None:
+    option = f"--fast-range-bank{bank}-ratio"
+    for value in ("1e-309", "1.1e-308"):
+        _cli(command, f"{option} {value}", valid=False)
+    args = _cli(command, f"{option} 0.00012345678901234567")
+    assert f"--FastRangeBank{bank}Ratio=1.2345678901234567e-4" in args
 
 
 @pytest.mark.parametrize("command", COMMANDS)

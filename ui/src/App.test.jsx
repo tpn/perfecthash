@@ -483,12 +483,16 @@ describe("Create command controls", () => {
     const target = (value) => createCommand({ ...form, extra: "--BestCoverageTargetValue=" + value });
     for (const value of ["0000000000000000000.9", "0.0000000000000000009e18"]) {
       expect(target(value).error).toBe("");
-      expect(target(value).args.at(-1)).toBe("--BestCoverageTargetValue=0.9");
+      expect(target(value).args.at(-1)).toBe("--BestCoverageTargetValue=9e-1");
     }
     expect(target("0.00012345678901234567").args.at(-1)).toBe("--BestCoverageTargetValue=1.2345678901234567e-4");
     for (const value of ["1e-9999", "-1e-9999", "1e-309", "1.1e-308", "1e309"]) {
       expect(target(value).error).toMatch(/TargetValue/);
     }
+    for (const value of ["1.1818181818181818", "90909090909090910e-18"]) {
+      expect(target(value).args.at(-1)).toBe("--BestCoverageTargetValue=" + value);
+    }
+    expect(target("1.7976931348623158e308").args.at(-1)).toBe("--BestCoverageTargetValue=" + Number.MAX_VALUE);
     expect(target("1e-308").error).toBe("");
     expect(target("0e-9999").args.at(-1)).toBe("--BestCoverageTargetValue=0");
   });
@@ -599,6 +603,8 @@ describe("Create command controls", () => {
     expect(createCommand({ ...form, extra: "--FastRangeAsymmetryPreset=auto" }).error).toMatch(/preset/);
     expect(createCommand({ ...form, tuning: "--TuneBestGraph", tuneOrder: "sorted" }).error).toMatch(/order/);
     expect(createCommand({ ...form, extra: "--BestCoverageType=highestscore" }).error).toMatch(/spelling/);
+    expect(createCommand({ ...form, extra: "--BestCoverageType=highestrank --BestCoverageTargetValue=0.5" }).error)
+      .toMatch(/spelling/);
     for (const flag of ["--KeysSubset", "--BestGraphShortlistCount", "--FastRangeBank1Ratio="]) {
       expect(createCommand({ ...form, extra: flag }).error).toMatch(/Supply a value/);
     }
@@ -614,6 +620,21 @@ describe("Create command controls", () => {
     for (const value of ["0", "4", "1x", "1.5", "0x100000001"]) {
       expect(command(value).error).not.toBe("");
     }
+  });
+
+  it("checks effective original and JIT hash flags and output conflicts on 32-bit inputs", () => {
+    const form = { ...defaults, keys: "sample.keys", width: "32" };
+    const error = (extra) => createCommand({ ...form, extra }).error;
+    const noPairs = "--DoNotHashAllKeysFirst";
+    const original = "--UseOriginalSeededHashRoutines";
+    expect(error(original)).toMatch(/HashAllKeysFirst/);
+    expect(error(noPairs + " " + original)).toBe("");
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph", extra: noPairs + " " + original }).error)
+      .toMatch(/tuning/);
+    expect(error(noPairs + " --TryUseJitHashFunction")).toMatch(/HashAllKeysFirst/);
+    expect(error("--TryUseJitHashFunction " + noPairs)).toBe("");
+    expect(error(noPairs + " --TryUseJitHashFunction --DoNotTryUseJitHashFunction")).toBe("");
+    expect(createCommand({ ...form, artifacts: "--NoFileIo", extra: "--binaryonly" }).error).toMatch(/BinaryOnly/);
   });
 
   it("checks native 64-bit output and hash restrictions only for confirmed full-width input", () => {
@@ -646,7 +667,9 @@ describe("Create command controls", () => {
       expect(createCommand({ ...endpoint, width: "64", extra: extra + " --DisableImplicitKeyDownsizing" }).error)
         .toMatch(/32-bit/);
     }
-    expect(createCommand({ ...endpoint, keysSubset: "@hot, cold.keys" }).args).toContain("--KeysSubset=@hot, cold.keys");
+    for (const keysSubset of ["@hot, cold.keys", " @hot, cold.keys"]) {
+      expect(createCommand({ ...endpoint, keysSubset }).args).toContain("--KeysSubset=@hot, cold.keys");
+    }
     for (const extra of ["--KeysSubset=@", "--KeysSubsetFile=", "--KeysSubset=@a.keys --KeysSubsetFile=b.csv"]) {
       expect(createCommand({ ...endpoint, extra }).error).not.toBe("");
     }
@@ -724,6 +747,11 @@ describe("Create command controls", () => {
       expect(createCommand({ ...form, bank2Size: size, bank2Unit: "Elements" }).error).toMatch(/whole/);
     }
     expect(createCommand({ ...form, bank1Unit: "Elements" }).error).toMatch(/whole/);
+    expect(createCommand({ ...form, bank1Size: "1e-309" }).error).toMatch(/ratio/);
+    expect(createCommand({ ...form, bank1Size: "9e-0001" }).args).toContain("--FastRangeBank1Ratio=9e-1");
+    expect(createCommand({ ...form, bank1Size: ".9e0000" }).args).toContain("--FastRangeBank1Ratio=9e-1");
+    const extra = "--FastRangeBank2Ratio=0000000000000000000.9";
+    expect(createCommand({ ...form, extra }).args).toContain("--FastRangeBank2Ratio=9e-1");
   });
 
   it("keeps FastRange bank and skew choices separate from fixed sizing", async () => {

@@ -67,21 +67,13 @@ def _render(
     if isinstance(request, CreateRequest) and request.keys_subset:
         argv.append(f"--KeysSubset={request.keys_subset}")
 
-    # Native wstrtod counts leading zeros against its 18-digit mantissa.
-    # Use scientific notation when fixed notation would lose digits.
-    target = request.best_coverage_target_value
-    if isinstance(target, float):
-        mantissa = str(target).partition("e")[0].lstrip("-").replace(".", "")
-        if len(mantissa) > 18:
-            target = f"{Decimal(str(target)):e}"
-
     # The native parser needs the primary before it can decode the target.
     for name, value in (
         ("GraphImpl", request.graph_impl),
         ("MaxSolveTimeInSeconds", request.max_solve_time_in_seconds),
         ("BestCoverageType", request.best_coverage_type),
         ("BestCoverageAttempts", request.best_coverage_attempts),
-        ("BestCoverageTargetValue", target),
+        ("BestCoverageTargetValue", request.best_coverage_target_value),
         ("BestCoverageDtlbEntries", request.best_coverage_dtlb_entries),
         ("MaxNumberOfEqualBestGraphs", request.max_number_of_equal_best_graphs),
         (
@@ -100,6 +92,15 @@ def _render(
         ("FastRangeBank1Elements", request.fast_range_bank1_elements),
         ("FastRangeBank2Elements", request.fast_range_bank2_elements),
     ):
+        # Native wstrtod counts leading zeros against its 18-digit mantissa.
+        # Use scientific notation when fixed notation would lose digits.
+        if isinstance(value, float) or (
+            name == "BestCoverageTargetValue" and isinstance(value, str)
+        ):
+            literal = str(value)
+            mantissa = literal.partition("e")[0].lstrip("-").replace(".", "")
+            if len(mantissa) > 18:
+                value = f"{Decimal(literal):e}"
         if value is not None:
             argv.append(f"--{name}={value}")
     return argv
