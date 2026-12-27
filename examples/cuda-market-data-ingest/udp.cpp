@@ -143,9 +143,9 @@ class Udp final : public Transport {
 
 #if defined(HAVE_RECVMMSG) || defined(HAVE_SENDMMSG)
     // A single owner alternates RX and TX. Reuse the kernel argument arrays.
-    mmsghdr messages[batch_size]{};
-    iovec vectors[batch_size];
-    sockaddr_in sources[batch_size]{};
+    mmsghdr messages[socket_batch]{};
+    iovec vectors[socket_batch];
+    sockaddr_in sources[socket_batch]{};
 
     void prepare(unsigned i, void* buffer, unsigned bytes, sockaddr_in& addr) {
         vectors[i] = {buffer, bytes};
@@ -230,7 +230,7 @@ public:
     }
 
     unsigned poll(Descriptor* desc, unsigned limit) override {
-        auto count = std::min({limit, batch_size, ring_size - head});
+        auto count = std::min({limit, socket_batch, ring_size - head});
         if (!count) return 0;
 #ifdef HAVE_RECVMMSG
         for (unsigned i = 0; i < count; ++i) {
@@ -271,7 +271,7 @@ public:
     void release(unsigned count) override { head = (head + count) % ring_size; }
 
     void send(const Slot* packets, unsigned count, unsigned bytes) override {
-        if (count > batch_size || bytes >= slot_bytes || bytes + 28 > mtu) {
+        if (count > socket_batch || bytes >= slot_bytes || bytes + 28 > mtu) {
             throw std::invalid_argument("UDP batch or datagram exceeds capacity");
         }
 #ifdef HAVE_SENDMMSG

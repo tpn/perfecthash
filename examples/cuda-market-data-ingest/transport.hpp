@@ -32,6 +32,10 @@ struct Transport {
     virtual void connect(const Address& peer) = 0;
     virtual unsigned poll(Descriptor* desc, unsigned limit) = 0;
     virtual void release(unsigned count) = 0;
+    // Retire completed sends on idle polls and wait for outstanding ones
+    // before reporting results. Synchronous transports need neither step.
+    virtual void progress() {}
+    virtual void drain() {}
     // Submit count <= batch_size equally sized packets, bytes at offset 0.
     // Source storage can be reused on return.
     virtual void send(const Slot* packets, unsigned count, unsigned bytes) = 0;

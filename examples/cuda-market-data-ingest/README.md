@@ -66,8 +66,9 @@ At 60 entries, 32,768 packets visit all 1,500,000 members.
 The device ceiling reports Mpackets/s and million lookups/s for 64 repeated
 kernel launches over the same ring after warmup. Allocation, table build,
 ring upload, result download and CPU verification are outside that interval.
-Each device launch processes the full ring. Socket and verbs runs synchronize
-after at most 64 packets per launch and include host work. Loopback uses
+Each device launch processes the full ring. Socket and verbs runs include
+host work. GPU launches process up to 64 UDP packets or 128 UD packets
+before stream synchronization. Loopback uses
 two IPv4 loopback endpoints and ephemeral UDP ports. Verbs loopback
 uses two queue pairs on an active device. Only the two-host experiment
 traverses a cable.
@@ -81,7 +82,9 @@ or missing memory pools. Other CUDA initialization failures are errors.
 The optional verbs tests also skip without a matching active device.
 If discovery fails to find a match after an open or query error, the test
 reports that error. The host test checks paced, slow and unpaced submission
-intervals and, in verbs builds, empty GID and permission error handling.
+intervals and checks repeated packet templates against the original feed.
+Verbs builds also test GID and permission errors, send bank reuse and
+rejection of stale and out-of-order completions.
 
 ## Two hosts
 
@@ -112,7 +115,17 @@ bounded trial. No listener stays running.
 Try sender targets of 10000, 100000, 500000, 1000000, 2000000 and 0 packets/s.
 Zero runs unthrottled. The sender schedules bursts of 1–64 packets against
 a monotonic clock. The first burst starts immediately. Use many bursts per
-trial, up to 250,000 packets and four seconds of requested pacing.
+trial, with up to four seconds of requested pacing. The standard limit is
+250,000 packets. For longer UD runs, pass the same nonzero `--pps` and
+`--packets` to both endpoints. For example, use `--entries 30 --pps 4500000
+--packets 18000000` for four seconds at 4.5 Mpps. UD allows up to 22 million
+paced packets and 48 million precomputed keys. With the default feed, keys
+and expected BookIds repeat every 1.6 million packets. The sender reuses
+those templates with a unique sequence per packet. It compares every
+returned BookId, including misses. Other directory and packet sizes can
+require a longer period. Reduce the packet count if the key limit is exceeded.
+Allow about 1 GiB of sender memory for the example above.
+
 The actual rate depends on send calls, completion polling and echo checks.
 A single sender may fall short of the target. Link speed alone cannot predict
 the delivered payload rate.
@@ -121,7 +134,8 @@ the delivered payload rate.
 
 - `offered_mpps` counts submitted packets over the sender interval ending
   at the last send or the end of the final pacing interval, whichever
-  comes later. Packets are generated before timing.
+  comes later. Key generation precedes timing. UD template copies and
+  sequence updates count toward the interval.
 - `received` counts unique, verified sequences after GPU routing.
   `gaps` counts missing sequences across the entire expected range,
   including both ends. Reordering can fill a gap and duplicates count once.
@@ -143,7 +157,10 @@ the delivered payload rate.
   work can bias it. There are no synchronized one-way NIC timestamps.
   Lost replies reduce the sample count without changing ingress loss.
 
-## Measured bursts
+## Earlier burst measurements
+
+The UD figures below used the original 1,024-slot rings and synchronous
+echo sends. They predate asynchronous echo and the deeper UD rings.
 
 Tables report the median of five runs for each metric. Latency columns show
 p50 / p99 / p99.9 in microseconds for verified echoes only.
@@ -236,6 +253,14 @@ host receive timestamp and ready status. The GPU fills sequence, entry count,
 status and BookIds. The caller waits for the CUDA stream before reposting
 or overwriting a slot. Linux uses `recvmmsg` and `sendmmsg` when available.
 The fallback uses `recvfrom` and `sendto`.
+
+Each UD endpoint posts 4,096 receive slots. The receiver copies verified
+BookIds into one of two registered transmit banks and posts a batch with
+a signaled tail. While the NIC sends it, the receiver can process the next
+GPU batch. A bank becomes reusable only after the matching completion
+on the ordered send queue. Idle polls advance completions and the receiver
+drains outstanding sends even on a lossy trial. The feed sender waits for
+each send batch to complete before reusing its single bank.
 
 UD first attempts to register the `cudaMalloc` receive ring and checks
 GPUDirect support and write ordering before reporting `gpudirect-device`.
