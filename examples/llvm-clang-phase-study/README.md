@@ -8,8 +8,9 @@ that matter when choosing a profiler.
 * How much wall time does collecting those events add to a real build?
 * How long would we have to wait for a new graph?
 
-The tools also run on generated input without LLVM, a GPU or a Python
-package install.
+See [the measurements and phase plots](RESULTS.md) for a 156,431-site
+Clang build, including replay on Zen 4 and Neoverse-V2. The tools also
+run on generated input without LLVM, a GPU or a Python package install.
 
 ## Build and test
 
@@ -58,7 +59,7 @@ mismatched count fails the run.
 
 ## Capture an upstream compiler
 
-Use Linux x86-64 with Clang, Ninja, binutils including gold, and the build
+Use Linux x86-64 with Bash 4.4+, Clang, Ninja, binutils including gold, and the build
 prerequisites of LLVM 19. The script checks out the public release, verifies
 its commit and builds two Release compilers. Both target X86 only. The
 instrumented build adds `-pg -mfentry` to object compilation using a compiler
@@ -84,7 +85,8 @@ Use `--cxxfilt` with an available LLVM demangler to translate any names
 GNU objdump leaves mangled, or omit the option. The extractor decodes PLT
 and GOT calls and stores **return PCs** relative to the ELF load bias.
 It uses the address after each call so the hook needs no instruction-length
-guess. PIE rebasing works across processes.
+guess. PIE rebasing works across processes. The recorder accepts up to
+1,048,576 keys.
 
 Use one compiler process with integrated cc1 and one fresh output directory
 per translation unit. Repeat with `-DSHARDS=32` for a second C++20 TU.
@@ -119,7 +121,10 @@ Avoid fork, signal-handler instrumentation, unloading and detached threads.
 The library starts during initialization and drains at shutdown. It has
 a recursion guard. The steady-state hook expects **member keys**. A perfect
 hash alone cannot detect a mismatched image. Never reuse keys after relinking.
-The Linux measurement driver checks the executable digest.
+The Linux measurement driver checks the executable digest. Run a
+`bsearch-inline` capture on a new image to catch missing interior keys
+before using RawDog. Use the correct extraction mode even if the digest
+matches. Both hooks ignore addresses outside the domain bounds.
 
 ### Where the work happens
 
@@ -195,7 +200,11 @@ It measures an offline choice with knowledge of the epoch. Live routing
 only sees the past.
 
 The benchmark creates graphs on an async worker and can load the trace
-concurrently. The two solve-only commands build K graphs sequentially on
+concurrently. Use `--solve-only` for build time and page comparisons to
+exclude interference from trace loading. The CSV reports the logical
+width returned by the SDK. The `cpu_isa` field is a capability estimate.
+Inspect the generated code to establish which instructions ran.
+The two solve-only commands build K graphs sequentially on
 that worker with Chm01 or CUDA_SOLVE Chm02. Compare `solve_ms` including
 the first device initialization separately from subsequent creations.
 The optional CUDA reducer overlaps pinned transfers with ordered kernels.
@@ -213,7 +222,10 @@ python3 "$src/measure.py" --compiler "$cc/clang++" --native "$plain/clang++" \
   --modes native instrumented bsearch-inline ph-first ring-batch-nbuf ph-phase-switched
 ```
 
-Choose CPUs and `--events` supported by the machine. Omit `--perf` for
+Choose CPUs and `--events` supported by the machine. Always pair `--cpu`
+with `--worker` on a different physical core for timing. Otherwise the
+worker inherits the single-CPU mask. The driver clears inherited `PH_*`
+settings, using 4096 prefix slots and 32 best-graph attempts. Omit `--perf` for
 wall time only. `builds.csv` records command wall time including graph
 creation and shutdown, validates object identity and reports call totals,
 switches and count digests. The driver reverses the order on alternate

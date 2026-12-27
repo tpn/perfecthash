@@ -65,7 +65,9 @@ if(BUILD_TESTING)
              --events --attempts 12)
     add_test(NAME histogram COMMAND clang_phase_bench "${data}" --plan "${plan}"
              --method ph-phase-switched --samples 0 --attempts 12)
-    set_tests_properties(replay histogram PROPERTIES FIXTURES_REQUIRED trained)
+    add_test(NAME sampled COMMAND clang_phase_bench "${data}"
+             --method hash-open-addr --samples 512)
+    set_tests_properties(replay histogram sampled PROPERTIES FIXTURES_REQUIRED trained)
 
     add_executable(producers producers.cpp profiler.cpp)
     target_link_libraries(producers PRIVATE lookup)

@@ -154,6 +154,11 @@ def main():
         parser.error("--producer-only requires --perf")
     if "native" in args.modes and not args.native:
         parser.error("native requires --native")
+    # Preserve the driver symlink name, including when passed ./clang++.
+    # A bare Path would otherwise trigger a new search through PATH.
+    args.compiler = args.compiler.absolute()
+    if args.native:
+        args.native = args.native.absolute()
     if not args.plan and set(args.modes).intersection(
         {"ph-preserve-order", "ph-whole-subset", "ph-phase-switched"}
     ):

@@ -129,6 +129,9 @@ class Profile {
         std::string method;
         if (mode == "inline-atomic-nbuf") {
             method = env("PH_METHOD", "ph-first");
+            if (method.rfind("ph-", 0) != 0 || method.rfind("ph-ring-batch", 0) == 0) {
+                fail("PH_METHOD must select an inline RawDog method");
+            }
         } else if (mode == "bsearch-inline" || ring) {
             method = ring ? "ph-ring-batch" : mode;
         } else {
@@ -192,6 +195,8 @@ class Profile {
         // that could have seen the old bank set busy before loading active.
         // After the flip either it has left or we wait for its release.
         active.store(next);
+        // Registering after this refresh takes the same registry mutex.
+        // The flip then happens before that producer's first bank load.
         refresh();
         if (ring) {
             for (auto t : readers) {

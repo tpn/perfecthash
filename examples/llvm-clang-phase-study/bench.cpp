@@ -366,7 +366,7 @@ int main(int argc, char** argv) try {
     Trace trace;
     std::cout << "kind,method,solver,keys,phase,subset,assigned_bytes,element_bytes,"
                  "attempts,solutions,seed1,seed2,seed3,solve_ms,process_thp_delta_kib,"
-                 "width,isa,stream,epochs,calls,switches,repeat,elapsed_ms,ns_per_call,checksum\n";
+                 "width,cpu_isa,stream,epochs,calls,switches,repeat,elapsed_ms,ns_per_call,checksum\n";
     if (!opt.method.empty()) {
         run(opt, opt.method, keys, trace);
     } else {

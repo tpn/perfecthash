@@ -223,6 +223,9 @@ void Table::scatter(const uint32_t* keys, size_t n, uint32_t* counts) const {
         size_t distinct = 0;
         for (size_t i = 0; i < size; ++i) {
             const uint32_t slot = indices[i];
+            if (slot >= count) {
+                throw std::runtime_error("batch index outside counter array");
+            }
             uint32_t h = (slot * 2654435769u) >> 25;
             while (sums[h] && tags[h] != slot) {
                 h = (h + 1) & 127;
