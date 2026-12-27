@@ -38,7 +38,8 @@ void CheckFrames(uint32_t Size, uint32_t Depth, bool Chm02)
     uint32_t Updates = 0;
     auto CheckUpdate = [&](const FrameAnalysis &Result) {
         if (Result.SubsetSize) {
-            Require(Chm02 && Result.SubsetSize == 32 && Result.SubsetUs > 0);
+            Require(Chm02 && Result.SubsetSize == std::min(32u, Size) &&
+                    Result.SubsetUs > 0);
             ++Updates;
         }
     };
@@ -49,7 +50,7 @@ void CheckFrames(uint32_t Size, uint32_t Depth, bool Chm02)
         Require(std::abs(Actual.Cosine - Reference.Cosine) < 1e-12);
         CheckUpdate(Actual);
         if (Chm02 && Frame == Depth) {
-            Require(Actual.Hits == 32);
+            Require(Actual.Hits == std::min(32u, Size));
         }
         if (Chm02 && Frame == Depth + 1) {
             Require(Actual.Hits == 0);
@@ -133,10 +134,11 @@ try {
     }
     Reject([] { Gpu Invalid(0, 2); });
     Reject([] { Gpu Invalid(32, 3); });
-    CheckFrames(1, 2, false);
+    const bool Chm02 = Argc == 2 && std::string(Argv[1]) == "--chm02";
+    CheckFrames(1, 2, Chm02);
     CheckFrames(17, 4, false);
     CheckFrames(131073, 2, false);
-    CheckFrames(4097, 4, Argc == 2 && std::string(Argv[1]) == "--chm02");
+    CheckFrames(4097, 4, Chm02);
     return 0;
 } catch (const std::exception &Error) {
     std::cerr << Error.what() << '\n';

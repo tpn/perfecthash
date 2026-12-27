@@ -157,8 +157,8 @@ void synthetic(Domain& data, bool packed)
     }
 }
 
-// Exercise every key, then time identical shuffled orders. Validation and
-// the final digest are outside the timed intervals.
+// Exercise every key, then time identical shuffled orders. Clear stale
+// ordinals and validate every result outside the timed intervals.
 void measure(const Domain& data, const Lookup& lookup, const Options& opt)
 {
     const auto size = static_cast<uint32_t>(data.flat.size());
@@ -182,10 +182,12 @@ void measure(const Domain& data, const Lookup& lookup, const Options& opt)
                 }
             }
         };
+        std::fill(slots.begin(), slots.end(), UINT32_MAX);
         execute();
         validate();
         std::vector<double> ns;
         for (unsigned i = 0; i < opt.repeat; ++i) {
+            std::fill(slots.begin(), slots.end(), UINT32_MAX);
             auto start = Clock::now();
             execute();
             ns.push_back(std::chrono::duration<double, std::nano>(

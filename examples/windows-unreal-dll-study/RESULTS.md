@@ -37,20 +37,21 @@ these images and one seed. DLL count alone is a poor predictor.
 ## Lookup cost
 
 Median ns per entry, **scalar / batch**, five timed shuffled full-domain
-passes after validation. Fixed row order, L1 preset, large pages requested,
-no subset in this table. The whole-array batch includes module grouping
+passes after validation. We reset the output slots before starting each
+timer. Fixed row order, L1 preset, large pages requested, no subset in
+this table. The whole-array batch includes module grouping
 or the pilot inverse permutation as applicable. The smaller batches used
 for frame counting have different costs. The lookup pass uses default OS
 placement before pinning the frame consumer.
 
 | CPU and layout | Two searches | Flat VA | RVA32 | Downsize64 | CompactPilot |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Core i9-14900K, wide 25 | 66.49 / 65.81 | 67.26 / 66.45 | 53.72 / 11.21 | declined | 22.31 / 6.15 |
-| Core i9-14900K, packed 25 | 65.12 / 63.41 | 65.90 / 69.09 | 53.16 / 10.59 | 19.39 / 5.52 | 21.93 / 6.45 |
-| Core i9-14900K, packaged | 72.46 / 73.40 | 82.21 / 82.46 | 21.11 / 6.86 | 21.75 / 7.61 | 28.92 / 6.47 |
-| Threadripper PRO 7975WX, wide 25 | 42.46 / 42.33 | 38.86 / 38.26 | 30.96 / 6.07 | declined | 11.70 / 2.43 |
-| Threadripper PRO 7975WX, packed 25 | 45.49 / 44.43 | 39.54 / 40.48 | 35.45 / 6.77 | 9.33 / 2.31 | 12.58 / 2.99 |
-| Threadripper PRO 7975WX, packaged | 46.44 / 46.38 | 52.53 / 51.74 | 20.81 / 3.70 | 18.38 / 4.32 | 13.60 / 3.00 |
+| Core i9-14900K, wide 25 | 69.05 / 73.93 | 70.80 / 67.05 | 55.52 / 11.73 | declined | 24.30 / 6.80 |
+| Core i9-14900K, packed 25 | 68.11 / 67.56 | 71.79 / 75.87 | 56.72 / 11.10 | 23.74 / 6.05 | 25.18 / 6.00 |
+| Core i9-14900K, packaged | 67.53 / 69.76 | 83.73 / 82.39 | 17.10 / 6.71 | 26.13 / 6.75 | 29.50 / 6.70 |
+| Threadripper PRO 7975WX, wide 25 | 42.54 / 41.91 | 37.31 / 36.51 | 28.44 / 6.13 | declined | 11.60 / 2.23 |
+| Threadripper PRO 7975WX, packed 25 | 43.57 / 42.60 | 36.99 / 38.34 | 28.93 / 5.94 | 10.11 / 2.83 | 11.50 / 2.25 |
+| Threadripper PRO 7975WX, packaged | 45.70 / 45.02 | 42.35 / 43.03 | 10.54 / 2.51 | 12.57 / 3.33 | 12.50 / 2.66 |
 
 On the 7975WX packed 25 case, flat keys took 6.63 MiB. The RVA32
 tables plus dispatch arrays took 11.14 MiB, unified CHM 9.51 MiB,
@@ -79,8 +80,8 @@ process snapshots between module walks.
 With the actual load maps, Downsize64 declined both VA sets (35 and
 37 critical bits in table order). The 6,388 occupied 64 KiB pages fit a
 31-bit dispatch bitmap on both. On the full shuffled entry sets, median
-batch lookup took 25.66 and 14.78 ns with per-image RVA32 tables, versus
-6.95 and 3.25 ns with CompactPilot. These times exclude sample resolution.
+batch lookup took 26.82 and 15.15 ns with per-image RVA32 tables, versus
+7.23 and 3.58 ns with CompactPilot. These times exclude sample resolution.
 
 Here the copy and analysis visit over a million counters for a handful
 of samples per bin. The largest positive deviations from the EMA were

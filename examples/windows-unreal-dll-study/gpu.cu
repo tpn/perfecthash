@@ -290,6 +290,9 @@ bool Gpu::Available()
 #if CUDART_VERSION >= 11010
         Status == cudaErrorStubLibrary ||
 #endif
+        Status == cudaErrorInitializationError ||
+        Status == cudaErrorSystemDriverMismatch ||
+        Status == cudaErrorCompatNotSupportedOnDevice ||
         Status == cudaErrorInsufficientDriver) {
         (void)cudaGetLastError();
         return false;
@@ -317,6 +320,11 @@ bool Gpu::Available()
         cudaFuncAttributes Attributes{};
         if (Usable(cudaFuncGetAttributes(&Attributes, ImageProbe))) {
             return true;
+        }
+        // This startup probe runs before any tables or streams exist.
+        // Release a rejected exclusive device before trying another GPU.
+        if (Mode == cudaComputeModeExclusiveProcess) {
+            Check(cudaDeviceReset());
         }
     }
     return false;

@@ -13,7 +13,7 @@ or run CTest.
 
 ## Build from the repository root
 
-Use a native x64 or ARM64 C++17 compiler, CMake 3.22+, Python 3.9+, Ninja
+Use a native x64 or ARM64 C++17 compiler, CMake 3.22+, CPython 3.9+, Ninja
 and an SDK from this checkout. On Windows use a matching Native Tools
 shell. The default build runs entirely on the CPU.
 
@@ -39,7 +39,8 @@ all three metadata sources, repeats ordered and gapped PC samples, checks
 compact and non-projectable layouts, and wraps two and four banks. MSVC
 x64 adds a real `/Gh` test. CUDA adds an independent top-32 and cosine
 oracle, bank-order checks and, with the CUDA solver, Chm02 refresh tests.
-Device tests select a GPU that can run the compiled image. They return
+The executable and tests try the current GPU first, then other visible
+devices. Use `CUDA_VISIBLE_DEVICES` to restrict this search. They return
 77 when there is no compatible device or driver.
 
 ## Extract private data
@@ -167,9 +168,10 @@ Default placement follows the OS.
   `producer_ns` sums producer loop times per event, including contention
   and any leaf calls.
   It excludes wake-up and the last partial chunk publication.
-  `copy_us` times H2D only. `gpu_us` covers update, sort and reduction.
-  Both exclude CPU staging, D2H and the separate solver. A concurrent
-  Chm02 solve can still affect both timings through device contention.
+  CUDA events bracket H2D (`copy_us`) and update, sort and reduction
+  (`gpu_us`) on the stream. These intervals exclude CPU staging, D2H
+  and the separate solver. They can include host submission gaps,
+  first-use latency and contention from a concurrent Chm02 solve.
 * `--hz 60` paces ticks from a steady-clock origin. `late` counts ticks
   still running at their next deadline, including input preparation and
   CPU verification. Omit pacing for throughput. These are harness costs.
