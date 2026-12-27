@@ -257,7 +257,7 @@ function normalizeTarget(objective, value) {
 
 // Validate the combined options, normalizing targets after their type
 // is known. The first six arguments are positional.
-function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash }) {
+function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash, windows }) {
   const options = new Map();
   for (let i = 6; i < args.length; i++) {
     const [name, value] = args[i].split(/=(.*)/s);
@@ -352,6 +352,7 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
       return "Vertex pair options require --HashAllKeysFirst.";
     }
   } else if (options.has("--TryLargePagesForVertexPairs")) {
+    // IsValidTableCreateFlags skips the removal check for large pages.
     if (options.has("--EnableWriteCombineForVertexPairs")) {
       return "Choose either large pages or write combining for vertex pairs.";
     }
@@ -378,11 +379,11 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
   if (entries !== undefined && (!uint(entries, 16) || Number(entries) > 256)) {
     return "Enter 16 to 256 simulated data TLB entries.";
   }
-  return compileError(options, compileJit, inputBytes, noDownsize) ||
+  return compileError(options, { compileJit, inputBytes, noDownsize, windows }) ||
     searchError(options, ranked, tuning) || layoutError(options, requiresSubset, tuning, compileJit);
 }
 
-function compileError(options, compileJit, inputBytes, noDownsize) {
+function compileError(options, { compileJit, inputBytes, noDownsize, windows }) {
   if (options.has("--BinaryOnly") && options.has("--NoFileIo")) {
     return "Choose either --BinaryOnly or --NoFileIo.";
   }
@@ -396,6 +397,9 @@ function compileError(options, compileJit, inputBytes, noDownsize) {
   if (!compileJit) {
     if (options.has("--Compile") && (options.has("--BinaryOnly") || options.has("--NoFileIo"))) {
       return "Compiling with --BinaryOnly or --NoFileIo requires --Jit or another JIT compilation option.";
+    }
+    if (options.has("--Compile") && !windows) {
+      return "On POSIX, --Compile requires --Jit or another JIT compilation option.";
     }
     return "";
   }
@@ -589,7 +593,7 @@ export function createCommand(form) {
   } else if (!extra) {
     error = "Close the quote in extra arguments.";
   } else {
-    error = validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash });
+    error = validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash, windows });
   }
 
   return {

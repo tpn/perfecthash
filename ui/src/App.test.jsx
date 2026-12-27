@@ -665,6 +665,7 @@ describe("Create command controls", () => {
     }
     expect(error(pages + " " + enable)).toMatch(/large pages/i);
     expect(error(remove)).toMatch(/EnableWriteCombine/);
+    expect(error(pages + " " + remove)).toBe("");
   });
 
   it("allows binary-only compilation only with a native JIT compile option", () => {
@@ -696,6 +697,11 @@ describe("Create command controls", () => {
   it.each(["create", "bulk"])("requires the right output for %s compilation", (mode) => {
     const form = { ...defaults, mode, keys: "sample.keys" };
     const error = (extra, change) => createCommand({ ...form, extra, ...change }).error;
+    expect(error("--Compile", { shell: "posix" })).toMatch(/POSIX.*Jit/);
+    expect(error("--Compile --TryUseJitHashFunction", { shell: "posix" })).toMatch(/POSIX.*Jit/);
+    expect(error("--Compile --Jit", { shell: "posix" })).toBe("");
+    expect(error("--Compile", { shell: "powershell" })).toBe("");
+    expect(error("", { shell: "powershell", compile: true })).toBe("");
     expect(error("--NoFileIo --Compile")).toMatch(/NoFileIo/);
     expect(error("--NoFileIo --Compile --JitRawDog")).toBe("");
     expect(error("--CreateOnly")).toMatch(/SkipTestAfterCreate/);
