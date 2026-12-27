@@ -38,7 +38,8 @@ static void generate()
     // value so a solution based on those tags would fail.
     uint16_t id = 0;
     for (uint32_t phase = 0; phase < 6; ++phase) {
-        for (unsigned i = 0; i < windowCalls * 4; ++i) {
+        unsigned count = windowCalls * 4 + (phase == 5 ? 111 : 0);
+        for (unsigned i = 0; i < count; ++i) {
             uint32_t key = (phase * 32 + i % 4) * 131 + 7;
             trace.write(reinterpret_cast<const char *>(&key), 4);
             trace.write(reinterpret_cast<const char *>(&id), 2);
@@ -47,39 +48,14 @@ static void generate()
     require(keys && trace);
 }
 
-int main()
-try {
-    generate();
-    auto keys = readKeys("test.keys");
-    auto trace = readTrace("test.bin", keys);
-    Profile cold;
-    cold.train(keys, trace, 6, 64);
-    for (size_t i = 0; i < cold.labels.size(); ++i) {
-        auto &hot = cold.subsets[cold.labels[i]];
-        require(hot.size() == 4 && hot.front() == keys[i / 4 * 32]);
-    }
-    cold.save("test.phphase", keys, 64);
-    Profile profile;
-    profile.load("test.phphase", keys, 6, 64);
-    require(cold.labels == profile.labels && cold.subsets == profile.subsets);
-    for (size_t i = 0; i < profile.tables.size(); ++i) {
-        require(profile.tables[i]->attempts == 1);
-        require(profile.tables[i]->seeds.words == cold.tables[i]->seeds.words);
-    }
-    reject([&] { Profile().load("test.phphase", keys, 2, 64); });
-    Keys wrong(keys.begin() + 1, keys.end());
-    reject([&] { Profile().load("test.phphase", wrong, 6, 64); });
-    reject([&] { readTrace("test.bin", wrong); });
-    std::ofstream("bad.phphase", std::ios::binary) << "bad checksum";
-    reject([&] { Profile().load("bad.phphase", keys, 6, 64); });
-
-    // Change to a cached regime, then to a sustained uncached one. Keep
-    // probing while the real solver runs and observe both publications.
+static void checkSwitches(const Keys &keys, Profile &profile, Policy policy)
+{
+    profile.router.reset();
     auto initial = profile.tables[profile.labels[0]]->fn;
     auto second = profile.tables[profile.labels[4]]->fn;
     Dispatch dispatch{initial};
     Reader reader(keys.size());
-    Controller manager(keys, profile, {false, 64, 0.5, 0}, dispatch, reader);
+    Controller manager(keys, profile, policy, dispatch, reader);
     std::exception_ptr failure;
     std::thread worker([&] {
         try {
@@ -100,16 +76,84 @@ try {
         } while (dispatch.active.load() == before && Clock::now() < deadline);
         return dispatch.active.load() != before;
     };
-    bool ok = run(32, initial) && dispatch.active.load() == second && run(256, second);
+    bool ok;
+    if (!policy.neural) {
+        // Cached regime first, followed by a sustained uncached regime.
+        ok = run(32, initial) && dispatch.active.load() == second && run(256, second);
+    } else {
+        // One unseen bucket. A sustained Novel prediction must not start
+        // the same solve again after publication.
+        ok = !policy.savingNs || run(256, initial);
+        for (unsigned window = 0; window < 128; ++window) {
+            for (unsigned j = 0; j < windowCalls; ++j) {
+                reader.hit(dispatch, keys.back());
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+    }
     reader.finish();
     worker.join();
     if (failure) {
         std::rethrow_exception(failure);
     }
-    require(ok && manager.stats.swaps >= 2 && manager.stats.rebuilt >= 1);
+    auto &stats = manager.stats;
+    require(ok);
+    if (!policy.neural) {
+        require(stats.swaps >= 2 && stats.rebuilt >= 1);
+    } else if (!policy.savingNs) {
+        require(stats.novel > 1 && stats.gated == stats.novel && !stats.rebuilt);
+    } else {
+        require(stats.novel > 1 && !stats.gated && stats.rebuilt == 1);
+    }
+}
+
+int main()
+try {
+    generate();
+    auto keys = readKeys("test.keys");
+    auto trace = readTrace("test.bin", keys);
+    Profile cold;
+    reject([&] { cold.train(keys, trace, 0, 64); });
+    cold.train(keys, trace, 6, 64);
+    require(cold.labels.size() == 25);
+    for (size_t i = 0; i < cold.labels.size(); ++i) {
+        auto &hot = cold.subsets[cold.labels[i]];
+        auto phase = std::min<size_t>(i / 4, 5);
+        require(hot.size() == 4 && hot.front() == keys[phase * 32]);
+    }
+    cold.save("test.phphase", keys, 64);
+    Profile profile;
+    profile.load("test.phphase", keys, 6, 64);
+    require(cold.labels == profile.labels && cold.subsets == profile.subsets);
+    for (size_t i = 0; i < profile.tables.size(); ++i) {
+        require(profile.tables[i]->attempts == 1);
+        require(profile.tables[i]->seeds.words == cold.tables[i]->seeds.words);
+    }
+    reject([&] { Profile().load("test.phphase", keys, 2, 64); });
+    Keys wrong(keys.begin() + 1, keys.end());
+    reject([&] { Profile().load("test.phphase", wrong, 6, 64); });
+    reject([&] { readTrace("test.bin", wrong); });
+    std::ofstream("bad.phphase", std::ios::binary) << "bad checksum";
+    reject([&] { Profile().load("bad.phphase", keys, 6, 64); });
+
+    // The original key can still rank first after the hot set grows.
+    HeavyHitters heavy(keys.size());
+    heavy.add(keys.front());
+    heavy.add(keys.front());
+    auto requested = heavy.top();
+    require(heavy.coveredBy(requested, 0.5));
+    for (size_t i = 1; i < 6; ++i) {
+        heavy.add(keys[i]);
+    }
+    require(!heavy.coveredBy(requested, 0.5));
+
+    checkSwitches(keys, profile, {false, 64, 0.5, 0});
+    checkSwitches(keys, profile, {true, 64, 0.5, 0});
+    checkSwitches(keys, profile, {true, 64, 0.5, 1e9});
 
     if (std::getenv("PHASE_TIME")) {
         constexpr unsigned reps = 1000000;
+        Dispatch dispatch{profile.tables.front()->fn};
         Publisher publisher(dispatch, {});
         auto start = Clock::now();
         for (unsigned i = 0; i < reps; ++i) {

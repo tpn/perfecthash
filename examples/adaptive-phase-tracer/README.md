@@ -46,9 +46,9 @@ transitions, the dwell head, real background solves, ring overflow and
 
 ## Replay an image
 
-Use the [function trace benchmark](../function-trace-bench/) to capture a
-matching pair of files. Supply strictly increasing little-endian uint32 RVAs
-in `image.keys` and packed little-endian records in `trace.bin` (uint32 RVA,
+Use the [function trace benchmark](https://github.com/tpn/perfecthash/tree/81f4d981f6f8972ccf27317c1de2203de608bb74/examples/function-trace-bench)
+to capture a matching pair of files. Supply strictly increasing
+little-endian uint32 RVAs in `image.keys` and packed little-endian records in `trace.bin` (uint32 RVA,
 uint16 capture window ID). Replay ignores the ID. The input pass rejects
 unknown RVAs. An unchecked function cannot test membership in a live hook.
 
@@ -136,20 +136,24 @@ storage, dispatcher and cached tables until all threads have joined.
   orders subsequent calls after the pointer change.
 * The manager waits for every slot to acknowledge the new epoch or
   finish before releasing the old handle. A paused reader can delay
-  retirement. No locks, migrations or reference counts enter the hook.
+  retirement and stop the manager from draining samples or switching
+  tables. No locks, migrations or reference counts enter the hook.
 
 [controller.hpp](controller.hpp) aggregates eight samples per observation.
 The drift policy uses a decaying 32-entry Space-Saving table and a
 64-bucket histogram. If the active subset covers less than `--tau=0.5`
 of the samples twice in a row, the manager looks for the cached subset
 with the highest qualifying coverage, breaking ties by sketch mass.
-Without a match it requests a new graph for recent heavy hitters.
+Without a match it considers a graph for recent heavy hitters. The
+32-entry limit also caps the number of probes for a dynamic graph,
+even on an image with hundreds of hot keys.
 
 [router.cpp](router.cpp) trains an eight-unit hidden layer with clipped
 ReLU, a next-phase softmax objective and log dwell regression using
 C++ SGD. Training uses four consecutive sketches, absolute bucket
 changes, collision entropy and a nominal 400 million calls/s. Live rate
-comes from sample times. Bucket shifts provide synthetic Novel examples.
+comes from sample times. Captures lack timestamps, so the model cannot
+learn how phase and rate covary. Bucket shifts supply Novel examples.
 The last training window predicts the start of the next batch. The
 quantized model uses 2,880 signed bytes of weights including padding,
 unsigned activations in [0,127] and floating point scales and biases.
@@ -157,25 +161,39 @@ unsigned activations in [0,127] and floating point scales and biases.
 A known prediction selects the cached phase. For Novel, the estimated
 remaining calls times `--saving-ns` must exceed the measured build time.
 The default 0.5 ns saving per lookup is a modeling assumption. Set it to
-zero to prevent neural rebuilds. Both policies allow one background
-solve at a time. The manager continues consuming samples and switching
-cached tables. It discards a result after the reader stops or if less
-than the threshold fraction of the current heavy hitters remain in the
-requested subset.
+zero to prevent neural rebuilds. The longest training run bounds the
+prediction. On the Linux imports trace this was 93 windows, or 761,856
+calls. Even at that bound, the default estimate saves under 0.4 ms.
+Building one graph averaged 11.0 ms, so no prediction could pay for a
+rebuild. The profile test also opens the gate with a deliberately high
+estimate and checks for a single solve under sustained Novel input.
+
+Both policies require the proposed subset to cover at least `--tau` of
+the latest samples. They skip identical searches for the active subset.
+The neural policy also reuses a temporary table while it covers that
+fraction of the heavy hitters. While one solve runs the manager can
+still switch cached tables. A result arriving after the reader stops
+is late. A result is stale if the requested subset no longer covers
+enough of the current heavy hitters or the router now predicts a known
+phase. After a stale result the manager waits four windows before retrying,
+doubling the delay up to 64 windows until a new build is installed.
 
 ## Measurements
 
 The CSV separates profile or cache setup from reader time in
 `ns_per_lookup` and elapsed `batch_ms` including thread startup and
-drain. All three exclude trace input and final counter validation.
+drain. All three exclude reading the replay trace and checking the final
+counters. On a cache miss, `setup_ms` includes reading a separate
+`--profile` trace if you supplied one.
 `solve_ms` overlaps reader work. `late` and `stale` count completed
 builds that missed the batch or the hot set. Check `dropped` and
 `windows` alongside timing. The manager counts leftover samples at
 shutdown without routing them.
 
 For Linux hardware events, open control and acknowledgement pipes
-on file descriptors 3 and 4. The counters include the manager and
-any concurrent solve inside the batch interval.
+on file descriptors 3 and 4. By default the counters include the manager and any concurrent solve
+inside the batch interval. Add `--no-inherit` to `perf stat` to measure
+only the reader thread.
 
 ```bash
 (
@@ -194,28 +212,30 @@ any concurrent solve inside the batch interval.
 
 Median ns per entry including the counter update, three runs in
 alternating order, four phases, 128 draws, AVX2 enabled. Each process
-had three logical CPUs available on one chiplet. The CPython 3.12.15
+had three logical CPUs available on one chiplet. On Linux these were
+three different physical cores. The reader and manager could migrate
+within this set. The CPython 3.12.15
 imports and SQLite traces came from the corresponding platform.
 The DLL column uses the same Windows capture on both platforms.
 
 | Platform and method | Imports | SQLite | DLL |
 |---|---:|---:|---:|
-| Linux, GCC 13.3, binary search | 8.49 | 9.04 | 10.71 |
-| First | 2.05 | 2.03 | 2.14 |
-| Global | 2.05 | 2.03 | 2.06 |
-| Whole-run subset | 2.06 | 2.03 | 2.06 |
-| Oracle | 2.05 | 2.04 | 2.08 |
-| Drift | 2.31 | 2.49 | 2.47 |
-| Int8 cold | 2.30 | 2.49 | 2.48 |
-| Int8 warm | 2.30 | 2.49 | 2.48 |
-| Windows, MSVC 19.52, binary search | 7.78 | 8.05 | 9.88 |
-| First | 2.02 | 2.20 | 2.20 |
-| Global | 2.02 | 2.22 | 2.19 |
-| Whole-run subset | 2.03 | 2.20 | 2.18 |
-| Oracle | 2.03 | 2.06 | 2.09 |
-| Drift | 2.28 | 2.30 | 2.42 |
-| Int8 cold | 2.27 | 2.29 | 2.31 |
-| Int8 warm | 2.32 | 2.28 | 2.46 |
+| Linux, GCC 13.3, binary search | 8.63 | 8.64 | 10.94 |
+| First | 2.06 | 2.05 | 2.21 |
+| Global | 2.06 | 2.03 | 2.08 |
+| Whole-run subset | 2.07 | 2.03 | 2.11 |
+| Oracle | 2.21 | 2.05 | 2.13 |
+| Drift | 2.31 | 2.50 | 2.52 |
+| Int8 cold | 2.34 | 2.52 | 2.52 |
+| Int8 warm | 2.32 | 2.53 | 2.53 |
+| Windows, MSVC 19.52, binary search | 7.85 | 8.80 | 9.79 |
+| First | 2.06 | 2.26 | 2.26 |
+| Global | 2.07 | 2.25 | 2.22 |
+| Whole-run subset | 2.05 | 2.23 | 2.19 |
+| Oracle | 2.06 | 2.11 | 2.10 |
+| Drift | 2.27 | 2.32 | 2.37 |
+| Int8 cold | 2.32 | 2.28 | 2.35 |
+| Int8 warm | 2.27 | 2.36 | 2.35 |
 
 Both machines used AMD Ryzen Threadripper PRO 7975WX CPUs. Each timed
 run replayed imports once, SQLite 128 times and the DLL four times. The
@@ -225,33 +245,80 @@ of 1,048,576 top-level calls. Nested calls brought the stream to
 5,052,491 events. All 31,016 RVAs appeared. This workload deliberately
 has disjoint phases. The imports trace had substantial overlap.
 
-On a Ryzen 9 7950X3D under Windows, the DLL replay took 2.27 ns for the
-first graph, 2.10 ns for the oracle and 2.38 ns for warm Int8 on the
-96 MiB chiplet. On the 32 MiB chiplet these took 2.06, 1.76 and 2.16 ns.
-A separate loop alternating cached publications took 0.95 to 1.99 ns per
+On a Ryzen 9 7950X3D under Windows, the DLL replay took 2.06 ns for the
+first graph, 1.77 ns for the oracle and 2.16 ns for warm Int8 on the
+32 MiB chiplet. On the 96 MiB chiplet these took 2.25, 2.11 and 2.36 ns.
+A separate loop alternating cached publications took 0.99 to 1.46 ns per
 store across the Windows systems. This measures writer throughput.
 Observation by another core can take longer.
 
-In the Linux import replay, a separate hardware counter pass recorded
-116,830 L1 data load misses and 991 data TLB load misses per million
-entries for the first graph. Warm Int8 recorded 477,204 and 1,042.
-Sampling and draining the ring added 0.27 ns per entry over atomic
+The three DLL runs took 2.18–2.27 ns for the first graph and
+2.09–2.11 ns for the known schedule on Windows Threadripper. On
+Linux those ranges were 2.05–2.21 and 2.12–2.23 ns. In two earlier
+Windows builds the order reversed, even though neither loop runs the
+controller. Recheck the comparison in the target application.
+
+In the Linux import replay the hardware counters covered the whole
+batch including the manager. A second pass used `--no-inherit` to
+exclude background threads. These are misses per million calls.
+
+| Configuration | L1 data load | Data TLB load |
+|---|---:|---:|
+| First, all threads | 118,046 | 991 |
+| Warm Int8, all threads | 477,412 | 1,036 |
+| First, reader | 130,787 | 995 |
+| Warm Int8, reader | 126,977 | 1,039 |
+
+Sampling and draining the ring added 0.24 ns per entry over atomic
 dispatch in this replay. The two live controllers lost to the static
 first graph even though the trained AVX2 router itself took under
 200 ns per window in isolation.
 
-### Live process check
+### Predicting the next phase
 
-In a separate Linux experiment, a launcher connected the same reader to
-`__fentry__` in a CPython 3.12.15 shared library. The import batch took
+On the training import trace, using a nominal 400 million calls/s, the
+router predicted 2,523 of 2,571 next labels correctly. Repeating the
+current label would get 2,389. The router anticipated 140 of 182 changes.
+Mean absolute error in remaining duration was about 100,100 calls.
+
+Before the stale-solve backoff change, we reused that import profile on two other
+CPython batches from the same image, compiling an AST and transforming
+data. Six replays of each batch triggered 12 drift solves, all too late.
+The dwell gate rejected all 1,603 Novel predictions. The new batches had
+no reference phase labels for measuring prediction accuracy.
+
+### Live process checks
+
+These separate experiments used [the original tracer](https://github.com/tpn/perfecthash/tree/5e0e612db5f886b6a0c7b71b04863b6ce4db0faf/examples/adaptive-phase-tracer)
+before the check for repeated searches of the active subset. On Linux,
+a launcher connected the reader to `__fentry__` in a CPython 3.12.15
+shared library. The import batch took
 102 ms with an uninstrumented interpreter, 134 ms with entry hooks
 disabled, 262 ms with the first graph and 279 ms with warm Int8. Fitting
 the profile and building the phase tables in the cold process raised
 the Int8 time to 777 ms. These are medians across six fresh processes
 per method in alternating order, including process startup and exit.
 
+To isolate sampling during imports, we kept the same first graph, atomic
+dispatch and thread-local counters. Adding the sampler and a drain thread
+cost a median 0.806 ns per call inside the interpreter. We ran 64 pairs
+in balanced order. Another 64 pairs with sampling off in both processes
+had a median difference of 0.022 ns per call. All 1,315,904 samples
+reached the drain thread.
+
 Across imports, AST compilation and ETL, the drift controller started
 14 builds in 18 runs. All 14 results were stale by completion. At the
 default savings estimate, the dwell gate rejected all 743 Novel predictions
 across 36 cold and warm runs. For short jobs, measure the cost of building
 a table before counting on a faster lookup to pay for it.
+
+In a short SQLite job on Linux, executing the SQL took 0.323 ms with
+callbacks disabled, 0.786 ms with the first graph and 0.799 ms with
+warm Int8. The warm setup alone cost 6.44 ms. These are medians from
+eight alternating runs per method.
+
+In the Windows DLL, both controllers switched three times and retained
+all 4,934 samples. The drift solve finished after the hot set had changed
+in each of six trials. The median time from setup through drain was
+90.51 ms for the first graph, 104.76 ms for drift, 104.48 ms for warm
+Int8 and 486.92 ms for cold Int8. These timings exclude process launch.

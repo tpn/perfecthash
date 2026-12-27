@@ -16,8 +16,11 @@ class HeavyHitters {
     };
     std::array<Bin, 32> bins{};
     unsigned ticks = 0;
+    size_t limit;
 
 public:
+    explicit HeavyHitters(size_t domain) : limit((domain + 49) / 50) {}
+
     void add(uint32_t key)
     {
         if (++ticks % 64 == 0) {
@@ -39,7 +42,7 @@ public:
         ++least->count;
     }
 
-    Keys top(size_t limit) const
+    Keys top() const
     {
         auto sorted = bins;
         std::sort(sorted.begin(), sorted.end(), [](auto a, auto b) {
@@ -54,6 +57,18 @@ public:
         }
         std::sort(result.begin(), result.end());
         return result;
+    }
+
+    // Measure coverage of the full current set, even if the solve started
+    // with fewer distinct keys than we have now.
+    bool coveredBy(const Keys &subset, double tau) const
+    {
+        auto now = top();
+        unsigned overlap = 0;
+        for (auto key : now) {
+            overlap += std::binary_search(subset.begin(), subset.end(), key);
+        }
+        return overlap >= tau * now.size();
     }
 };
 
@@ -73,19 +88,21 @@ struct Statistics {
 // One manager for a replay stream. The reader never waits for a solve.
 // All publishing, model state and handle ownership stay on this side.
 class Controller {
+    using Batch = std::array<uint32_t, samplesPerWindow>;
+
 public:
     Controller(const Keys &keys, Profile &profile, Policy policy,
                Dispatch &dispatch, Reader &reader)
         : keys(keys), profile(profile), policy(policy), reader(reader),
           publisher(dispatch, {&reader}), active(profile.labels.front()),
-          costNs(profile.buildNs) {}
+          costNs(profile.buildNs), heavy(keys.size()) {}
 
     void run()
     {
         Sample sample;
         auto last = Clock::now();
         Observation obs{};
-        std::array<uint32_t, samplesPerWindow> batch;
+        Batch batch;
         while (!reader.done()) {
             if (!reader.ring.pop(sample)) {
                 std::this_thread::yield();
@@ -101,19 +118,23 @@ public:
             obs.callsPerSecond = seconds > 0 ? windowCalls / seconds : 0;
             last = sample.time;
             ++stats.windows;
+            Prediction prediction{};
+            if (policy.neural) {
+                prediction = profile.router.predict(obs);
+                stats.predictedCalls += prediction.dwellCalls;
+            }
+            bool cached = policy.neural && prediction.phase < profile.tables.size();
             if (pending.valid() &&
                 pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-                complete();
+                complete(!cached);
             }
             if (policy.neural) {
-                auto prediction = profile.router.predict(obs);
-                stats.predictedCalls += prediction.dwellCalls;
-                if (prediction.phase < profile.tables.size()) {
+                if (cached) {
                     select(prediction.phase);
                 } else {
                     ++stats.novel;
                     if (prediction.dwellCalls * policy.savingNs > costNs) {
-                        rebuild();
+                        rebuild(batch);
                     } else {
                         ++stats.gated;
                     }
@@ -127,7 +148,7 @@ public:
             ++stats.samples;
         }
         if (pending.valid()) {
-            complete();
+            complete(false);
         }
     }
 
@@ -143,19 +164,41 @@ private:
         }
     }
 
-    // At most one outstanding solve. Keep consuming samples and serving
-    // cached predictions while the solver owns its private context.
     struct Result {
         std::unique_ptr<Table> table;
         double ns;
     };
 
-    void rebuild()
+    const Keys &activeSubset() const
     {
-        if (pending.valid()) {
+        return active < profile.subsets.size() ? profile.subsets[active] : dynamicSubset;
+    }
+
+    static double coverage(const Batch &batch, const Keys &subset)
+    {
+        unsigned hits = 0;
+        for (auto key : batch) {
+            hits += std::binary_search(subset.begin(), subset.end(), key);
+        }
+        return double(hits) / batch.size();
+    }
+
+    // At most one outstanding solve. Keep consuming samples and serving
+    // cached predictions while the solver owns its private context.
+    void rebuild(const Batch &batch)
+    {
+        if (pending.valid() || stats.windows < retryAt) {
             return;
         }
-        requested = heavy.top((keys.size() + 49) / 50);
+        requested = heavy.top();
+        // A sustained Novel prediction can outlive the solve. Searching
+        // again with the same subset and RNG seed would give the same table.
+        if (requested == activeSubset() ||
+            coverage(batch, requested) < policy.tau ||
+            (policy.neural && active == profile.tables.size() &&
+             heavy.coveredBy(dynamicSubset, policy.tau))) {
+            return;
+        }
         pending = std::async(std::launch::async, [this] {
             auto start = Clock::now();
             auto table = build(keys, Mode::Subset, requested, policy.attempts);
@@ -164,7 +207,7 @@ private:
         });
     }
 
-    void complete()
+    void complete(bool wanted)
     {
         auto result = pending.get();
         costNs = result.ns;
@@ -174,33 +217,24 @@ private:
             ++stats.late;
             return;
         }
-        // Discard a result if the hot set changed during construction.
-        auto now = heavy.top(requested.size());
-        unsigned overlap = 0;
-        for (auto key : now) {
-            overlap += std::binary_search(requested.begin(), requested.end(), key);
-        }
-        if (overlap < policy.tau * now.size()) {
+        // Keep serving cached phases while backing off stale solves.
+        if (!wanted || !heavy.coveredBy(requested, policy.tau)) {
             ++stats.stale;
+            retryAt = stats.windows + delay;
+            delay = std::min(2u * delay, 64u);
             return;
         }
+        delay = 4;
         publisher.replace(std::move(result.table));
         dynamicSubset = std::move(requested);
+        misses = 0;
         active = unsigned(profile.tables.size());
         ++stats.swaps;
     }
 
-    void drift(const std::array<uint32_t, samplesPerWindow> &batch, const Sketch &sketch)
+    void drift(const Batch &batch, const Sketch &sketch)
     {
-        auto coverage = [&](const Keys &subset) {
-            unsigned hits = 0;
-            for (auto key : batch) {
-                hits += std::binary_search(subset.begin(), subset.end(), key);
-            }
-            return double(hits) / batch.size();
-        };
-        auto &current = active < profile.subsets.size() ? profile.subsets[active] : dynamicSubset;
-        if (coverage(current) >= policy.tau) {
+        if (coverage(batch, activeSubset()) >= policy.tau) {
             misses = 0;
             return;
         }
@@ -213,7 +247,7 @@ private:
         for (unsigned i = 0; i < profile.subsets.size(); ++i) {
             // Exact coverage decides eligibility. Break ties with sketch mass.
             auto &hot = profile.subsets[i];
-            double covered = coverage(hot);
+            double covered = coverage(batch, hot);
             if (covered < policy.tau) {
                 continue;
             }
@@ -237,7 +271,7 @@ private:
             select(best);
         } else {
             ++stats.novel;
-            rebuild();
+            rebuild(batch);
         }
     }
 
@@ -251,6 +285,8 @@ private:
     HeavyHitters heavy;
     Keys dynamicSubset;
     unsigned misses = 0;
+    uint64_t retryAt = 0;
+    unsigned delay = 4;
     Keys requested;
     std::future<Result> pending;
 };

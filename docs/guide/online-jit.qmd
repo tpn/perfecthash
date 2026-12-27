@@ -284,7 +284,8 @@ uses read-copy-update (RCU) to retire temporary tables safely.
    ring is full. A reader exiting permanently marks itself finished.
 3. The manager checks acknowledgments with acquire loads. It can
    release the old table once every reader has acknowledged the new
-   epoch or finished. A stalled reader delays reclamation.
+   epoch or finished. A stalled reader can block this manager, delaying
+   reclamation, draining and further switches.
 
 ## Concurrency and lifecycle rules
 

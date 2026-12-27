@@ -22,15 +22,21 @@ endif()
 function(tracer_program name source)
     add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE adaptive)
-    if(WIN32)
-        add_custom_command(TARGET ${name} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>" "$<TARGET_FILE_DIR:${name}>"
-            VERBATIM)
-    endif()
 endfunction()
 
 tracer_program(adaptive-phase-tracer main.cpp)
+if(WIN32)
+    # All executables share one output directory. Stage the DLL once
+    # so parallel links cannot write the same file concurrently.
+    set(runtime_dir "$<TARGET_FILE_DIR:adaptive-phase-tracer>")
+    add_custom_target(stage-runtime
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${runtime_dir}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:PerfectHash::PerfectHashOnlineCore>" "${runtime_dir}"
+        VERBATIM)
+    add_dependencies(adaptive stage-runtime)
+endif()
+
 if(BUILD_TESTING)
     tracer_program(phase-stress stress.cpp)
     foreach(readers 16 32)
@@ -42,6 +48,9 @@ if(BUILD_TESTING)
         add_test(NAME ${test} COMMAND ${test}-test)
     endforeach()
     set_tests_properties(profile PROPERTIES FIXTURES_SETUP data)
+    add_test(NAME replay-cold COMMAND adaptive-phase-tracer
+        --keys=test.keys --trace=test.bin --method=mlp --phases=6 --attempts=64)
+    set_tests_properties(replay-cold PROPERTIES FIXTURES_REQUIRED data)
     foreach(method bsearch first global subset oracle drift mlp sample atomic)
         set(cache_args "")
         if(method MATCHES "^(oracle|drift|mlp)$")

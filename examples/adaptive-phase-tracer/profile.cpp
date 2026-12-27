@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <numeric>
 #include <stdexcept>
 #include <unordered_map>
@@ -184,6 +185,7 @@ std::vector<unsigned> cluster(const std::vector<Window> &windows, size_t size,
 
 void Profile::train(const Keys &keys, const Trace &trace, unsigned k, unsigned attempts)
 {
+    require(k >= 2 && k <= 6, "expected 2..6 phases");
     fingerprint = trace.fingerprint;
     size_t count = (trace.events.size() + windowCalls - 1) / windowCalls;
     require(count >= k, "need at least K windows to fit a profile");
