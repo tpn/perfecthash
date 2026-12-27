@@ -202,7 +202,7 @@
           "meta": "src/PerfectHash/ChmOnline01RawDog.c @ 14b6026a · 15-58 us JIT compile, 18.4x Cortex-X925 stall fix",
           "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/ChmOnline01RawDog.c",
           "start_line": 1,
-          "note_html": "<p>Recycling the exact same virtual page across repeated <code>mmap</code>/<code>munmap</code> JIT compiles triggered severe branch-target-buffer and I-cache invalidation stalls on Arm Cortex-X925 (`18.4x` scalar / `4.8x` SIMD slowdown). Rotating executable hint addresses across 2,048 slots spaced by 17 pages (prime to L1i/BTB/ITLB sets) eliminated the stall completely.</p>",
+          "note_html": "<p>Recycling the exact same virtual page across repeated <code>mmap</code>/<code>munmap</code> JIT compiles triggered severe branch-target-buffer and I-cache invalidation stalls on Arm Cortex-X925 (<code>18.4x</code> scalar / <code>4.8x</code> SIMD slowdown). Rotating executable hint addresses across 2,048 slots spaced by 17 pages (prime to L1i/BTB/ITLB sets) eliminated the stall completely.</p>",
           "code": "#include <stddef.h>\n#include <stdint.h>\n\nstatic inline void *RawDogNextRotatingExecHint(uintptr_t BaseAnchor, size_t PageSize, unsigned *SlotCounter)\n{\n    const size_t PrimePageStride = 17u * PageSize; // coprime to power-of-two I-cache & BTB sets\n    const uintptr_t Slot = (uintptr_t)((*SlotCounter)++ & 2047u);\n    return (void *)(BaseAnchor + Slot * PrimePageStride);\n}"
         }
       ]

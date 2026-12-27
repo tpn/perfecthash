@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import sys
@@ -62,7 +63,7 @@ def _build_sota_matrix() -> list[dict[str, Any]]:
             "hardware": "Zen 4 7975WX / Xeon 8570 / Cortex-X925",
             "throughput": "0.993 / 0.988 / 0.871 ns",
             "chain_or_build": "17.87 / 14.56 / 12.40 ns chain",
-            "notes_html": "Fastest C2 batch across all 3 CPU families (`3.4-4.4 cycles/key`).",
+            "notes_html": "Fastest C2 batch across all 3 CPU families (<code>3.4-4.4 cycles/key</code>).",
         },
         {
             "contract_id": "c2_id",
@@ -194,7 +195,7 @@ def _build_sota_matrix() -> list[dict[str, Any]]:
             "hardware": "Zen 4 7975WX / Xeon 8570 / Cortex-X925",
             "throughput": "3.402 / 3.407 / 2.930 ns",
             "chain_or_build": "24.71 / 24.95 / 20.54 ns chain",
-            "notes_html": "15x faster single-thread insert (`137.8` vs `9.0 Mkeys/s`); preferred when mutable or low K.",
+            "notes_html": "15x faster single-thread insert (<code>137.8</code> vs <code>9.0 Mkeys/s</code>); preferred when mutable or low K.",
         },
         {
             "contract_id": "c3_checked",
@@ -218,7 +219,7 @@ def _build_sota_matrix() -> list[dict[str, Any]]:
             "hardware": "RTX 5080 & NVIDIA B300 / GB300",
             "throughput": "46.28 Gprobes/s (GB300 join)",
             "chain_or_build": "430-948 Mkeys/s GPU build",
-            "notes_html": "5.0x faster build than Vulkan <code>PHOBIC-GPU</code> (`86.3 Mkeys/s`), 12.9x faster than <code>GpuRecSplit</code> (`33.5 Mkeys/s`), 1.54x-1.67x faster probe than <code>cuco::static_map</code>.",
+            "notes_html": "5.0x faster build than Vulkan <code>PHOBIC-GPU</code> (<code>86.3 Mkeys/s</code>), 12.9x faster than <code>GpuRecSplit</code> (<code>33.5 Mkeys/s</code>), 1.54x-1.67x faster probe than <code>cuco::static_map</code>.",
         },
         {
             "contract_id": "gpu",
@@ -230,7 +231,7 @@ def _build_sota_matrix() -> list[dict[str, Any]]:
             "hardware": "RTX 5080 / B200 / B300 / GB300",
             "throughput": "48+ Gkeys/s AOT · 888 Gkeys/s SMEM",
             "chain_or_build": "793 ms 10M solve (GB300)",
-            "notes_html": "Carry-free <code>(Edge&lt;&lt;32)|1</code> single <code>atomicAdd</code>/<code>Sub</code> (`34x-67.6x` hub speedup) + 807 GB/s 32B-sector scorer.",
+            "notes_html": "Carry-free <code>(Edge&lt;&lt;32)|1</code> single <code>atomicAdd</code>/<code>Sub</code> (<code>34x-67.6x</code> hub speedup) + 807 GB/s 32B-sector scorer.",
         },
         {
             "contract_id": "c0_hash",
@@ -305,7 +306,7 @@ def _build_foundations() -> list[dict[str, Any]]:
                 {"paper_id": "iblt11", "page": 3, "label": "IBLT 2011 (p. 3)"},
                 {"paper_id": "peeling14", "page": 4, "label": "Belazzougui et al. 2014 (p. 4 · 'The XOR Trick')"},
                 {"paper_id": "gov16", "page": 6, "label": "GOV 2016 (p. 6 · Sux4J Lazy Gaussian)"},
-                {"paper_id": "singh22" if False else "parpeel14", "page": 1, "label": "Parallel Peeling 2014 (p. 1)"},
+                {"paper_id": "parpeel14", "page": 1, "label": "Parallel Peeling 2014 (p. 1)"},
             ],
             "links": [
                 {"label": "tpn/nbperf (v1 & v2)", "href": "https://github.com/tpn/nbperf", "external": True},
@@ -314,7 +315,7 @@ def _build_foundations() -> list[dict[str, Any]]:
             "body_html": (
                 f"<p>PerfectHash's first CPU solver (<code>GraphImpl1</code>, 2018) used classic linked-list "
                 f"adjacency chains. In 2020, <code>GraphImpl2</code> adopted Joerg Sonnenberger's clean "
-                f"array-based BFS assignment from NetBSD <code>nbperf v1</code> (`3.54x` faster on <code>System32</code>). "
+                f"array-based BFS assignment from NetBSD <code>nbperf v1</code> (<code>3.54x</code> faster on <code>System32</code>). "
                 f"Then in January 2021, Sonnenberger committed <code>graph2.c</code> rev 1.5 (<code>nbperf v2</code>), "
                 f"ripping out linked lists in favor of <code>v-&gt;edges ^= edge; ++v-&gt;degree;</code>. When "
                 f"asked by email how he came up with that trick, Sonnenberger remembered reading it in a paper "
@@ -367,7 +368,7 @@ def _build_foundations() -> list[dict[str, Any]]:
                 f"{pdf('splitmix14', 13, 'SplitMix64 (2014)')}, and {pdf('philox11', 7, 'Philox (2011)')}: "
                 f"<code>CompactPilot</code> mixes 64-bit keys with <code>SplitMix64</code>, GPU <code>Chm02</code> "
                 f"generates parallel candidate seeds with <code>Philox4x32-10</code>, and 2-graph lookups use "
-                f"six curated 2-to-5-instruction symmetric integer mixers (`0.14-0.21 ns` for <em>both</em> legs "
+                f"six curated 2-to-5-instruction symmetric integer mixers (<code>0.14-0.21 ns</code> for <em>both</em> legs "
                 f"on Zen 4, up to 11x faster than a single Jenkins call).</p>"
             ),
         },
@@ -390,7 +391,7 @@ def _build_foundations() -> list[dict[str, Any]]:
                 f"up to a power of two for single-cycle <code>&amp; Mask</code> masking. Power-of-two rounding "
                 f"suffers a brutal <strong>4x memory cliff</strong> right at <code>N = 32,768</code>: vertex count "
                 f"jumps from <code>65,536</code> to <code>131,072</code> <em>and</em> element width doubles from "
-                f"<code>uint16_t</code> to <code>uint32_t</code> (`128 KiB -> 512 KiB`)!</p>"
+                f"<code>uint16_t</code> to <code>uint32_t</code> (<code>128 KiB -&gt; 512 KiB</code>)!</p>"
                 f"<p>Adopting {pdf('fastrange19', 2, 'Lemire FastRange32 (2019)')} across two disjoint "
                 f"{tip('bipartite-graph', 'bipartite')} banks (<code>[0, M1)</code> and <code>[M1, M1 + M2)</code>) "
                 f"enabled PerfectHash to retire modulus masking completely: vertex counts scale smoothly at "
@@ -414,8 +415,8 @@ def _build_foundations() -> list[dict[str, Any]]:
                 {"label": "Checked Exact Membership Guide", "href": "../checked-lookups.html", "external": False},
             ],
             "body_html": (
-                f"<p>Once key count climbs into the tens or hundreds of millions (`50M-1B` keys), a <code>67.2 bpk</code> "
-                f"2-graph exceeds L3 cache (`~400 MiB` at 50M keys), whereas a compact ~2.6-bit index fits 50M "
+                f"<p>Once key count climbs into the tens or hundreds of millions (<code>50M-1B</code> keys), a <code>67.2 bpk</code> "
+                f"2-graph exceeds L3 cache (<code>~400 MiB</code> at 50M keys), whereas a compact ~2.6-bit index fits 50M "
                 f"keys in ~16 MiB (staying inside L3 cache or GPU L2!). PerfectHash's <code>CompactPilot</code> "
                 f"tier stands directly on the shoulders of {pdf('fch90', 8, 'FCH')}, {pdf('pthash21', 4, 'PTHash')}, "
                 f"{pdf('phobic24', 5, 'PHOBIC')}, and especially {pdf('ptrhash25', 4, 'PtrHash (SEA 2025)')}: "
@@ -670,7 +671,7 @@ def _build_novel() -> list[dict[str, Any]]:
                 "contract_label": "50M 64-Bit MPHF Construction (~2.67 bits/key)",
                 "claimed_html": "Published GPU MPHFs: <code>GpuRecSplit</code> ~33.5-70 Mkeys/s; <code>PHOBIC-GPU</code> ~35.7-86.3 Mkeys/s.",
                 "rerun_html": "Same-host RTX 5080 50M u64 build: <code>PilotMphfCuda</code> <code>116.2 ms</code> vs. <code>PHOBIC-GPU</code> <code>579.4 ms</code> vs. <code>GpuRecSplit</code> <code>1,493.2 ms</code>.",
-                "perfecthash_html": "<strong>5.0x-12.9x faster</strong> host-to-host build on RTX 5080, reaching <strong>610-948 Mkeys/s</strong> (`52.5 ms` @ 50M on B300) + native <code>46.3 Gprobes/s</code> GPU joins.",
+                "perfecthash_html": "<strong>5.0x-12.9x faster</strong> host-to-host build on RTX 5080, reaching <strong>610-948 Mkeys/s</strong> (<code>52.5 ms</code> @ 50M on B300) + native <code>46.3 Gprobes/s</code> GPU joins.",
             },
         },
         {
@@ -710,7 +711,7 @@ def _build_novel() -> list[dict[str, Any]]:
                 f"behind the hot Bank-1 L1/L2 hit.</li>"
                 f"<li><strong>{tip('3d-vcache', 'Asymmetric 3D V-Cache CCD Steering')} &amp; Large Pages:</strong> "
                 f"Automatically steers L1/L2-hot tables (&lt;1 MiB) to high-clocked frequency CCDs and 2M-10M "
-                f"(`16-80 MiB`) tables to 96 MiB 3D V-Cache CCDs (`2.50x` speedup).</li>"
+                f"(<code>16-80 MiB</code>) tables to 96 MiB 3D V-Cache CCDs (<code>2.50x</code> speedup).</li>"
                 f"</ul>"
             ),
             "impact": {
@@ -803,7 +804,7 @@ def _build_novel() -> list[dict[str, Any]]:
             "impact": {
                 "contract_label": "20-Profile CPU Fleet, Browser WASM & CUDA Runtime",
                 "claimed_html": "LLVM MCJIT/OrcJIT takes ~2-15 ms; CUDA NVRTC takes ~31-90 ms; browser W^X blocks raw <code>PROT_EXEC</code>.",
-                "rerun_html": "<code>RawDog</code> compiles in <strong>15.4-58 &mu;s</strong> (`24x-154x` faster than LLVM) and leads or ties AOT C++ <code>-O3</code> on <strong>16 of 20</strong> CPU profiles.",
+                "rerun_html": "<code>RawDog</code> compiles in <strong>15.4-58 &mu;s</strong> (<code>24x-154x</code> faster than LLVM) and leads or ties AOT C++ <code>-O3</code> on <strong>16 of 20</strong> CPU profiles.",
                 "perfecthash_html": "Hits <code>0.417 ns/key</code> (Zen 5), <code>0.472 ns/key</code> (Apple M1), <code>0.83 ns/key</code> (<code>RawDog-WASM SIMD128</code>), and <code>0.12 ms</code> warm PTX load.",
             },
         },
@@ -832,7 +833,7 @@ def _build_novel() -> list[dict[str, Any]]:
                 f"mixes keys and prefetches pilot/vertex lines; Stage 2 (<code>i + 16</code>) resolves slots and "
                 f"prefetches <code>OrderedKeys[slot]</code> (or filters misses via {tip('tag8-filter', '1-byte Tag8')} "
                 f"without touching DRAM keys!); Stage 3 (<code>i</code>) compares keys in L1 cache, with native "
-                f"checked <code>Chm01</code> omitting redundant identity <code>Rows[]</code> arrays (`200 MB` saved at 50M).</li>"
+                f"checked <code>Chm01</code> omitting redundant identity <code>Rows[]</code> arrays (<code>200 MB</code> saved at 50M).</li>"
                 f"<li><strong>Cross-ISA Constant-Time {tip('crit-bit', '64/128-Bit Injective Downsizing')}:</strong> "
                 f"Combines x86-64 {tip('pext-bext', 'BMI2 PEXT')}, 4-vector unrolled Armv9 <code>FEAT_SVE_BitPerm</code> "
                 f"(<code>svbext_u64 + svuzp1_u32</code>, <code>13.8x-18.6x</code> batch speedup on Grace), "
@@ -843,8 +844,8 @@ def _build_novel() -> list[dict[str, Any]]:
             ),
             "impact": {
                 "contract_label": "50M-500M 64-Bit Exact Checked Lookups & Wide-Key Projection",
-                "claimed_html": "Unfused MPHF + key verification stalls on cold DRAM <code>Keys[slot]</code> loads (`20-32 ns/key`).",
-                "rerun_html": "50M Zen 4 checked lookup drops <code>20.10 -&gt; 10.20-11.01 ns/key</code> (`2.5x-3.1x` over <code>absl::flat_hash_map</code>); <code>Tag8</code> cuts 95%-miss latency <code>-36% to -40%</code>.",
+                "claimed_html": "Unfused MPHF + key verification stalls on cold DRAM <code>Keys[slot]</code> loads (<code>20-32 ns/key</code>).",
+                "rerun_html": "50M Zen 4 checked lookup drops <code>20.10 -&gt; 10.20-11.01 ns/key</code> (<code>2.5x-3.1x</code> over <code>absl::flat_hash_map</code>); <code>Tag8</code> cuts 95%-miss latency <code>-36% to -40%</code>.",
                 "perfecthash_html": "Armv9 SVE2 Cortex-X925 checked 50M hits <strong>8.96-9.21 ns/key</strong> (beating stock <code>PtrHash</code> by <strong>1.86x-1.92x</strong>); beats <code>PtrHash</code> <code>624 vs 567 Mq/s</code> at 500M keys.",
             },
         },
@@ -1000,6 +1001,19 @@ def _validate_catalog(
     if "\u2014" in serialized or "&mdash;" in serialized:
         raise ValueError("Em-dash found in research catalog prose; keep prose em-dash-free.")
 
+    def check_no_raw_backticks(node: Any, path: str = "catalog") -> None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                check_no_raw_backticks(v, f"{path}.{k}")
+        elif isinstance(node, list):
+            for idx, v in enumerate(node):
+                check_no_raw_backticks(v, f"{path}[{idx}]")
+        elif isinstance(node, str) and (path.endswith("_html") or path.endswith(".html")):
+            if "`" in node:
+                raise ValueError(f"Raw Markdown backtick in HTML field {path}; use <code>...</code>.")
+
+    check_no_raw_backticks(catalog)
+
     # 2. Tooltip key completeness
     tip_keys_used = set(re.findall(r'data-ph-tip="([^"]+)"', serialized))
     missing_tips = tip_keys_used - set(RESEARCH_TOOLTIPS.keys())
@@ -1087,21 +1101,7 @@ def render_research_markdown_for_llms(base_url: str) -> str:
     tag_re = re.compile(r"<[^>]+>")
 
     def strip_html(s: str) -> str:
-        txt = tag_re.sub("", s)
-        return (
-            txt.replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", '"')
-            .replace("&approx;", "~")
-            .replace("&ge;", ">=")
-            .replace("&le;", "<=")
-            .replace("&times;", "x")
-            .replace("&mu;", "u")
-            .replace("&nearr;", "")
-            .replace("&rarr;", "->")
-            .strip()
-        )
+        return html.unescape(tag_re.sub("", s)).strip()
 
     lines = [
         f"Interactive split-pane research hub: {base_url}/research/",

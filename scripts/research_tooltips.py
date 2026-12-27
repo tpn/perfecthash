@@ -713,7 +713,7 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
         "html": (
             "<p>Dual-chiplet AMD X3D processors pair a <strong>96 MiB 3D-stacked L3</strong> chiplet (CCD0) with "
             "a higher-clocked <strong>32 MiB L3</strong> frequency chiplet (CCD1). Tables under ~1 MiB run "
-            "faster on the higher-frequency CCD1, whereas 2M to 10M-key <code>Chm01</code> tables (`16-80 MiB`) "
+            "faster on the higher-frequency CCD1, whereas 2M to 10M-key <code>Chm01</code> tables (<code>16-80 MiB</code>) "
             "run up to <strong>2.5x faster</strong> when steered onto CCD0's 96 MiB L3 cache instead of spilling "
             "to DRAM.</p>"
         ),

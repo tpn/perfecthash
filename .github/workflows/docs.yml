@@ -205,7 +205,7 @@ jobs:
       pages: write
       id-token: write
     concurrency:
-      group: perfecthash-gh-pages-publish
+      group: perfecthash-github-pages-deploy
       cancel-in-progress: false
     environment:
       name: github-pages

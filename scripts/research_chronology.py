@@ -1134,7 +1134,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "repos": [
             {"label": "vigna/Sux4J", "url": "https://github.com/vigna/Sux4J"},
         ],
-        "builds_upon": ["mwhc96", "bdz07" if False else "cmph_bmz05", "iblt11"],
+        "builds_upon": ["mwhc96", "cmph_bmz05", "iblt11"],
         "perfecthash_links": [
             {"label": "XOR Peeling Detective Story & GraphImpl3", "href": "#foundation-xor-peeling-mystery", "jump_view": "foundations", "target_id": "xor-peeling-mystery"},
         ],
@@ -1279,7 +1279,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"<p>Thorup synthesized two decades of theoretical fast hashing (prove-strong multiply-add-shift "
             f"and cache-resident character tabulation for high-independence bounds), while Lemire and Kaser "
             f"exploited x86 <code>PCLMULQDQ</code> {tip('clmul', 'carry-less polynomial multiplication')} in "
-            f"<code>CLHash</code> (`0.84-1.19 ns` batched across Xeon 8570, Zen 4, and Cortex-X925).</p>"
+            f"<code>CLHash</code> (<code>0.84-1.19 ns</code> batched across Xeon 8570, Zen 4, and Cortex-X925).</p>"
         ),
     },
     {
@@ -1317,7 +1317,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"<code>O(N^3)</code> wall by sharding keys into moderate chunks and running {tip('broadword-swar', 'broadword bit-parallel')} "
             f"{tip('lazy-gaussian', 'lazy Gaussian elimination')} inside <code>Sux4J</code>.</p>"
             f"<p><strong>The practical engineering tradeoff:</strong> While <code>GOV</code> was a major space-and-theory "
-            f"milestone, its multi-layer Java framework (`dsiutils` / `Sux4J`) prioritized succinct space over "
+            f"milestone, its multi-layer Java framework (<code>dsiutils</code> / <code>Sux4J</code>) prioritized succinct space over "
             f"low-latency native queries: each lookup hashes into a shard, evaluates 3 random bitfield probes, "
             f"and executes rank popcounts (~110 to 210 ns/key in published benchmarks, ~50x to 200x slower than "
             f"L2-resident <code>Chm01</code> or streamed <code>CompactPilot</code>).</p>"
@@ -1396,7 +1396,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             f"<p>Applied {tip('bipartite-graph', 'bipartite')} acyclic 2-graphs to FIB/SDN packet forwarding, "
             f"combining the two vertex tables with bitwise <code>XOR</code> (<code>A[h1(k)] ^ B[h2(k)]</code>) "
             f"instead of <code>CHM92</code>'s modular addition.</p>"
-            f"<p>In our controlled Zen 4 comparison (`P4` benchmark, identical banks and seeds), scalar <code>+</code> "
+            f"<p>In our controlled Zen 4 comparison (<code>P4</code> benchmark, identical banks and seeds), scalar <code>+</code> "
             f"and <code>^</code> tied within 0.4% to 2%, while PerfectHash's immediate-specialized "
             f"{tip('rawdog-jit', 'RawDog SIMD')} emitter beat the runtime C++ Othello control by 1.4x to 1.9x "
             f"(<code>1.05</code> vs. <code>2.04 ns/key</code> at 100K; <code>120.6</code> vs. <code>142.6 ns/step</code> "
@@ -1427,7 +1427,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
         ],
         "builds_upon": ["cuckoo01"],
         "summary_html": (
-            f"<p><code>SlabHash</code> introduced warp-cooperative 128-byte linked slabs (`__ballot_sync`) for "
+            f"<p><code>SlabHash</code> introduced warp-cooperative 128-byte linked slabs (<code>__ballot_sync</code>) for "
             f"concurrent dynamic GPU inserts and deletes. In parallel on CPUs, Kraska et al. (2018) asked whether "
             f"{tip('learned-spline', 'CDF spline models')} could replace hash functions; Sabek et al.'s 2022 "
             f"VLDB evaluation found classical multiply-shift hash tables remained faster for point probes unless "
@@ -1755,8 +1755,8 @@ CHRONOLOGY: list[dict[str, Any]] = [
         "builds_upon": ["cuckoo01", "slabhash18", "warpcore20"],
         "summary_html": (
             f"<p>Proved that 3-choice cache-line-aligned bucketed cuckoo tables (<code>BCHT</code>) outperform "
-            f"Robin Hood and linear probing on static GPU key-value workloads (`1.39` average hit probes, up to "
-            f"~0.99 load factor in Hegeman et al. 2024), while still storing full keys inside buckets (`~100-200+ bpk`) "
+            f"Robin Hood and linear probing on static GPU key-value workloads (<code>1.39</code> average hit probes, up to "
+            f"~0.99 load factor in Hegeman et al. 2024), while still storing full keys inside buckets (<code>~100-200+ bpk</code>) "
             f"and inspecting up to 3 separate buckets on negative queries.</p>"
         ),
     },
@@ -2005,7 +2005,7 @@ CHRONOLOGY: list[dict[str, Any]] = [
             {"label": "stefanfred/engineering-k-perfect-hashing", "url": "https://github.com/stefanfred/engineering-k-perfect-hashing"},
             {"label": "RagnarGrootKoerkamp/static-hash-sets", "url": "https://github.com/RagnarGrootKoerkamp/static-hash-sets"},
         ],
-        "builds_upon": ["pachash23" if False else "sichash_pachash23", "ptrhash25"],
+        "builds_upon": ["sichash_pachash23", "ptrhash25"],
         "summary_html": (
             f"<p>Revived {tip('k-perfect', 'k-perfect hashing')}: instead of spending ~2.5 bits/key to isolate every "
             f"key into its own 1-element slot before fetching a cache line anyway, map <code>N</code> keys via a "

@@ -91,6 +91,7 @@ def test_papers_manifest_digests_and_page_bounds() -> None:
 @pytest.mark.skipif(not HAS_REPO_TREE, reason="Requires full repository docs tree")
 def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from build_research_catalog import (
         FORBIDDEN_PUBLIC_TERMS,
@@ -99,6 +100,7 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
         EXHIBITS_MANIFEST_PATH,
         _highlight_code_html,
         _transform_pdfjs_viewer_html,
+        restore_gh_pages_archive,
         split_gh_pages_archive,
         stage_code_exhibits,
     )
@@ -168,8 +170,30 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     assert not (gh_docs / "pdf-viewer").exists()
 
     archive_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    pdf_sha = hashlib.sha256(pdf_bytes).hexdigest()
+    viewer_sha = hashlib.sha256(viewer_bytes).hexdigest()
     assert archive_data["schema"] == 1
     assert archive_data["files"] == {
-        "pdf-viewer/web/viewer.html": hashlib.sha256(viewer_bytes).hexdigest(),
-        "research/papers/chm92.pdf": hashlib.sha256(pdf_bytes).hexdigest(),
+        "pdf-viewer/web/viewer.html": viewer_sha,
+        "research/papers/chm92.pdf": pdf_sha,
     }
+
+    # Verify restore_gh_pages_archive restores directly by content-addressed digest
+    cache_dir = tmp_path / "blob-cache"
+    cache_dir.mkdir(parents=True)
+    (cache_dir / f"sha256-{pdf_sha}").write_bytes(pdf_bytes)
+    (cache_dir / f"sha256-{viewer_sha}").write_bytes(viewer_bytes)
+    monkeypatch.setenv("PERFECTHASH_RESEARCH_CACHE", str(cache_dir))
+
+    restored_site = tmp_path / "restored-site"
+    restore_gh_pages_archive(gh_docs, restored_site)
+    assert not (restored_site / "research-assets.json").exists()
+    assert (restored_site / "research" / "index.html").read_text(
+        encoding="utf-8"
+    ) == "<html>ok</html>"
+    assert (restored_site / "research" / "papers" / "chm92.pdf").read_bytes() == (
+        pdf_bytes
+    )
+    assert (restored_site / "pdf-viewer" / "web" / "viewer.html").read_bytes() == (
+        viewer_bytes
+    )

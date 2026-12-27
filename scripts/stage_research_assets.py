@@ -152,6 +152,7 @@ def get_blob(
     ]
     all_urls = [*release_urls, *(fallback_urls or [])]
 
+    mismatch_errors: list[str] = []
     with tempfile.TemporaryDirectory(dir=destination.parent) as scratch:
         incoming = Path(scratch) / "incoming"
         for url in all_urls:
@@ -161,9 +162,8 @@ def get_blob(
                 actual = digest_file(incoming)
                 if actual != digest:
                     incoming.unlink(missing_ok=True)
-                    raise ValueError(
-                        f"SHA-256 mismatch for {url}: expected {digest}, got {actual}"
-                    )
+                    mismatch_errors.append(f"{url} (expected {digest}, got {actual})")
+                    continue
                 with tempfile.NamedTemporaryFile(dir=cache_dir, delete=False) as ctmp:
                     ctmp_path = Path(ctmp.name)
                 shutil.copyfile(incoming, ctmp_path)
@@ -171,6 +171,10 @@ def get_blob(
                 incoming.replace(destination)
                 return
 
+    if mismatch_errors:
+        raise ValueError(
+            f"SHA-256 mismatch across sources for {name}: {mismatch_errors}"
+        )
     raise FileNotFoundError(
         f"Unable to resolve verified research asset {name} from cache or {all_urls}"
     )
@@ -856,9 +860,28 @@ def restore_gh_pages_archive(gh_pages_docs: Path, output_site: Path) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, dest)
 
-    papers_manifest = load_papers_manifest()
-    stage_pdfjs_viewer(out_abs, papers_manifest)
-    stage_research_pdfs(out_abs, papers_manifest)
+    unresolved: list[str] = []
+    for rel, expected_digest in sorted(expected_files.items()):
+        if ".." in Path(rel).parts:
+            raise ValueError(
+                f"Unsafe relative path in {RESEARCH_ARCHIVE_MANIFEST}: {rel}"
+            )
+        restored = (out_abs / rel).resolve()
+        if not restored.is_relative_to(out_abs):
+            raise ValueError(
+                f"Escaped destination path in {RESEARCH_ARCHIVE_MANIFEST}: {rel}"
+            )
+        try:
+            get_blob(expected_digest, restored)
+        except FileNotFoundError:
+            unresolved.append(rel)
+
+    if unresolved:
+        papers_manifest = load_papers_manifest()
+        if any(r.startswith("pdf-viewer/") for r in unresolved):
+            stage_pdfjs_viewer(out_abs, papers_manifest)
+        if any(r.startswith("research/papers/") for r in unresolved):
+            stage_research_pdfs(out_abs, papers_manifest)
 
     for rel, expected_digest in sorted(expected_files.items()):
         restored = (out_abs / rel).resolve()
