@@ -233,30 +233,6 @@ def _build_sota_matrix() -> list[dict[str, Any]]:
             "chain_or_build": "793 ms 10M solve (GB300)",
             "notes_html": "Carry-free <code>(Edge&lt;&lt;32)|1</code> single <code>atomicAdd</code>/<code>Sub</code> (<code>34x-67.6x</code> hub speedup) + 807 GB/s 32B-sector scorer.",
         },
-        {
-            "contract_id": "c0_hash",
-            "is_perfecthash": True,
-            "system_html": "2-Leg <code>MultiplyShiftRX</code> / <code>XorShiftMultiplyRX</code>",
-            "contract": "C0 · Both Vertex Legs Computed",
-            "workload": "100,000 u32",
-            "bpk": "0",
-            "hardware": "Zen 4 7975WX / Xeon 8570 / Cortex-X925",
-            "throughput": "0.137-0.174 / 0.207-0.258 / 0.174-0.235 ns",
-            "chain_or_build": "6.91-7.35 ns dependent chain",
-            "notes_html": "Computes TWO independent vertex indices faster than 1 call to general byte-stream hashes.",
-        },
-        {
-            "contract_id": "c0_hash",
-            "is_perfecthash": False,
-            "system_html": "<code>SplitMix64</code> / <code>GxHash</code> / <code>wyhash</code> / <code>XXH3</code>",
-            "contract": "C0 · 64-Bit Single Hash",
-            "workload": "100,000 u32",
-            "bpk": "0",
-            "hardware": "Zen 4 7975WX / Xeon 8570 / Cortex-X925",
-            "throughput": "0.45 / 0.50 / 1.09 / 1.39 ns (Zen 4)",
-            "chain_or_build": "8.85-13.81 ns dependent chain",
-            "notes_html": "<code>SplitMix64</code> powers <code>CompactPilot</code>; <code>Jenkins lookup3</code> takes <code>1.57 ns</code> and <code>SipHash-2-4</code> takes <code>5.86 ns</code>.",
-        },
     ]
 
 
@@ -368,8 +344,8 @@ def _build_foundations() -> list[dict[str, Any]]:
                 f"{pdf('splitmix14', 13, 'SplitMix64 (2014)')}, and {pdf('philox11', 7, 'Philox (2011)')}: "
                 f"<code>CompactPilot</code> mixes 64-bit keys with <code>SplitMix64</code>, GPU <code>Chm02</code> "
                 f"generates parallel candidate seeds with <code>Philox4x32-10</code>, and 2-graph lookups use "
-                f"six curated 2-to-5-instruction symmetric integer mixers (<code>0.14-0.21 ns</code> for <em>both</em> legs "
-                f"on Zen 4, up to 11x faster than a single Jenkins call).</p>"
+                f"six curated 2-to-5-instruction symmetric integer mixers (replacing ~22-op scalar Jenkins loops "
+                f"and 20-cycle divisions, and lowering 1-to-1 into our first-party <code>RawDog</code> SIMD emitters).</p>"
             ),
         },
         {
