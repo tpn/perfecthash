@@ -39,7 +39,7 @@ Table::Table(const std::vector<uint32_t>& keys, const std::string& method,
          std::adjacent_find(keys.begin(), keys.end()) != keys.end()))) {
         throw std::invalid_argument("Invalid key domain");
     }
-    if (weighted == subset.empty() ||
+    if (weighted == subset.empty() || !std::is_sorted(subset.begin(), subset.end()) ||
         (weighted && !std::includes(keys.begin(), keys.end(), subset.begin(), subset.end()))) {
         throw std::invalid_argument("Expected a sorted, nonempty subset for subset searches only");
     }

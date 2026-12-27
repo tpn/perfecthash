@@ -4,9 +4,11 @@ The ring worker gave the lowest observed compile times among the live
 profilers. Across four alternating-order runs of the smaller C++20
 translation unit, median compile time fell from
 7.25 seconds with inline counting to 5.80 seconds with a ring worker.
-Switching among five phase-specific graphs took 7.84 seconds. The plain
-compiler took 1.97 seconds. In a tight replay loop with no compilation work
-to overlap, the ring cost more per entry than the inline lookup.
+Building and using five phase-specific graphs took 7.84 seconds. Most of
+the difference from inline counting fell outside the recording interval.
+The plain compiler took 1.97 seconds. In a tight replay loop without
+compilation work to overlap, the ring cost more per entry than inline
+lookup. The [CPU measurements](#cpu-time) show the cost of the extra core.
 
 ## Working set
 
@@ -76,8 +78,8 @@ then included **all** calls in that epoch when comparing groups.
 
 Jaccard uses the hottest 1% of the image (up to 1,565 observed sites per
 group). Cosine uses counts over all sites. The front end and optimizer
-shared very few hot functions, yet switching among five subset-optimized
-graphs usually cost more than the first graph.
+shared very few hot functions. That separation alone did not predict
+an end-to-end benefit from preparing and using five graphs per process.
 
 The following times mark the end of the epoch containing each family's
 median entry, in seconds from recorder start. These give a sense of the
@@ -98,12 +100,28 @@ the ring scatter to reject out-of-range indices from a mismatched domain.
 The repeated live measurements and the final ring replays below include
 that check. All runs used matching input files.
 
+These runs read the clock when the worker decided to retire the epoch.
+The final recorder reads it immediately after the bank flip or cursor
+snapshots, reducing the effect of scheduling delays before the cut.
+We checked the change with a further single pass in reverse treatment
+order on each input. Objects matched again. Across these nine captures,
+the 99th percentile of epoch length was at most 10.012 ms at a 10 ms
+period and 25.016 ms at a 25 ms period, rounded to the nearest microsecond.
+
+| Input | Ring | Phase-switched | First |
+| --- | ---: | ---: | ---: |
+| TU16 | 5.74 s | 7.34 s | 7.08 s |
+| TU32 | 10.21 s | 13.81 s | 11.98 s |
+| C | 36.88 s | 46.87 s | 46.26 s |
+
 ## Same-event replay
 
 Median ns per entry across three processes with three replays each.
 Each process tested methods in the listed order. The producer and worker
-used separate physical cores. Zen is a Ryzen Threadripper PRO 7975WX.
-Arm is a Neoverse-V2 running Linux under WSL2. Both replayed the same
+used separate physical cores on a Ryzen Threadripper PRO 7975WX.
+Arm is a Neoverse-V2 running Linux under WSL2. We pinned threads to
+different virtual CPUs there. Physical placement was outside our control.
+Both replayed the same
 x86-64 RVAs. A debugger trace through the batch API on each system
 confirmed AVX-512 and NEON vector arithmetic with indexed scalar loads.
 The benchmark verified all counters per key and the stream checksums
@@ -211,6 +229,51 @@ All 20 objects had the same digest as the first TU16 build.
 | ph-phase-switched | 7.90 | 7.92 | 7.77 | 7.63 | 7.84 |
 | ring-batch-nbuf | 5.81 | 5.91 | 5.70 | 5.79 | 5.80 |
 
+### Where the time went
+
+The recorder starts **after** graph creation and permutation checks.
+We used the last epoch end time to measure the recording interval for
+each build. Subtracting that interval from wall time leaves process
+launch, graph preparation, final drain, teardown and measurement overhead.
+The table reports independent medians in seconds from the four repeats
+above. They need not add exactly.
+
+| TU16 method | Wall | Recording interval | Outside interval |
+| --- | ---: | ---: | ---: |
+| ph-first | 7.248 | 7.206 | 0.043 |
+| ph-phase-switched | 7.838 | 7.296 | 0.542 |
+| ring-batch-nbuf | 5.800 | 5.758 | 0.043 |
+
+The five-graph build added 0.590 s in median wall time. The difference
+in median recording intervals was just 0.090 s, smaller than the spread
+within either treatment. These builds give little evidence for a
+steady-state gain or penalty from switching. The process-wide perf
+counters include the solver too, so they cannot isolate routing costs.
+
+### CPU time
+
+We added `task-clock` to the perf event list and repeated TU16 once in
+the order below and once in reverse with the revised epoch timestamps.
+The table gives arithmetic means in seconds. CPU time sums scheduled
+time across threads over the entire command. The ring worker polls while
+the compiler runs. That saved 1.44 s of wall time relative to ph-first
+and used 3.97 more CPU-seconds.
+
+| Method | Wall | CPU | Recording interval | Outside interval |
+| --- | ---: | ---: | ---: | ---: |
+| native | 1.943 | 1.907 | — | — |
+| instrumented | 2.985 | 2.969 | — | — |
+| ph-first | 7.137 | 7.356 | 7.095 | 0.042 |
+| ph-phase-switched | 7.495 | 7.711 | 6.963 | 0.532 |
+| ring-batch-nbuf | 5.696 | 11.330 | 5.653 | 0.043 |
+| ph-global-best | 7.343 | 7.555 | 7.208 | 0.135 |
+| ph-whole-subset | 7.287 | 7.484 | 7.136 | 0.151 |
+
+Here the five-graph recording interval was slightly shorter than the
+first graph's, reversing the small difference in the previous table.
+Preparing five graphs for each new compiler process still raised total
+wall time. Reusing graphs across processes remains unmeasured.
+
 ### TU32, two banks at 25 ms
 
 | Treatment | Seconds | L1D misses | L2 misses | dTLB misses | Branch misses |
@@ -233,9 +296,10 @@ All 20 objects had the same digest as the first TU16 build.
 | bsearch-inline | 115.18 | 5601.17 | 1653.65 | 67.75 | 911.68 |
 
 The live worker changed graphs 17, 13 and 1,219 times on TU16, TU32 and
-C respectively. Frequent changes on C coincide with higher combined L2
-misses than ph-first. The workload and scheduling can also affect these
-counters. We also linked the two C++20 objects with `ld -r`. All five treatments
+C respectively. On C, the recording intervals for ph-first and
+ph-phase-switched were 43.423 s and 43.581 s. On TU32 they were
+12.272 s and 12.533 s. We also linked the C++20 objects with `ld -r`.
+All five treatments
 common to both translation units produced the same combined object.
 
 We repeated the three profiler builds below with the bounds check

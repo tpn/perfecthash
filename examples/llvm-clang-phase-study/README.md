@@ -32,15 +32,18 @@ ctest --test-dir study --output-on-failure
 On Windows use an x64 developer shell and Ninja, or omit `-G Ninja`,
 select `-A x64`, build with `--config Release` and use `ctest -C Release`.
 The replay benchmark, analyzer and three-producer rotation tests run on
-Windows, Linux and macOS. Unix also exercises compiler instrumentation,
+Windows, Linux and macOS. Linux and macOS also build the shared entry
+profiler and exercise compiler instrumentation,
 including a variadic call with eight floating-point arguments. Linux x86-64
-uses GNU objdump and `-pg -mfentry`. Other Unix builds and
+uses GNU objdump and `-pg -mfentry`. Linux ARM64, macOS and
 `-DPH_PHASE_PORTABLE=ON` use `-finstrument-functions` and nm.
 
 To exercise the GPU paths add `-DPERFECTHASH_USE_CUDA=ON` to the SDK,
 `-DPH_PHASE_CUDA=ON` to the example and select the target with
 `-DCMAKE_CUDA_ARCHITECTURES=120` on both for an RTX 5080.
 CUDA is optional even for replay of a trace captured on such a machine.
+Enabling `PH_PHASE_CUDA` adds two CTests for the reducer and Chm02.
+Running them requires a compatible GPU and a CUDA-enabled SDK.
 
 ## Start with a fixture
 
@@ -144,6 +147,8 @@ cursor, drains through the snapshot and merges its private counters.
 It calls `PhOnlineJitIndex32Batch` and coalesces repeated indices in a
 128-slot scratch table before scattering. The producer touches neither
 the Assigned array nor the value banks on its steady-state path.
+The recorder reads the clock just after the inline bank flip or the
+last ring snapshot. With several producers those snapshots are sequential.
 The worker shares the timer duty, so a slow drain can extend an epoch.
 Use the recorded end times when interpreting the plot. Registration,
 scheduling and blocked producers can affect wall time.
@@ -192,7 +197,8 @@ Use `--method NAME` for one treatment and `--epochs N` for a prefix.
 `--events` preserves each recorded prefix in producer-registration order.
 This is one contiguous prefix per nonempty epoch for single-threaded Clang.
 Default histogram replay takes up to 4096 systematic samples per epoch
-and shuffles them deterministically. `--samples 0` expands every count,
+and shuffles them using a fixed seed. The exact order depends on the C++
+standard library. `--samples 0` expands every count,
 which can require many GiB. Replay keeps the selected stream in memory
 and uses 32-bit counters. Replay time includes increments and ring drain,
 excludes graph setup, and uses fitted routes on the training trace.
@@ -226,9 +232,20 @@ Choose CPUs and `--events` supported by the machine. Always pair `--cpu`
 with `--worker` on a different physical core for timing. Otherwise the
 worker inherits the single-CPU mask. The driver clears inherited `PH_*`
 settings, using 4096 prefix slots and 32 best-graph attempts. Omit `--perf` for
-wall time only. `builds.csv` records command wall time including graph
-creation and shutdown, validates object identity and reports call totals,
-switches and count digests. The driver reverses the order on alternate
+wall time only. Both compiler options accept a path or an executable
+name on PATH. Use `./clang++` for a driver in the current directory.
+The driver validates object identity. Its `builds.csv` includes call totals,
+switches, count digests and three timing columns.
+
+* `wall_ns` covers the entire command, including perf if enabled.
+* `capture_ns` runs from recorder start after graph construction through
+  the final epoch boundary. It includes worker startup and runtime costs.
+* `outside_capture_ns` is the difference. It includes graph construction,
+  process launch and final drain and teardown. Use the separate solve-only
+  benchmark for graph construction in isolation.
+
+The last two columns are blank for builds without the recorder.
+The driver reverses the order on alternate
 trials. Native uses the plain compiler. Instrumented uses the instrumented
 compiler with the system hook. Each treatment retains its own capture and
 raw perf output. Counters normally include the worker. Use

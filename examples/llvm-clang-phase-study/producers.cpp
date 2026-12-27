@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <fstream>
+#include <string_view>
 #include <thread>
 #include <vector>
 #ifdef __linux__
@@ -16,7 +17,7 @@ extern "C" void __cyg_profile_func_enter(void*, void*);
 
 int main(int argc, char** argv) {
     uint32_t keys[65536];
-    if (argc != 2 || !std::ifstream(argv[1], std::ios::binary).read(
+    if ((argc != 2 && argc != 3) || !std::ifstream(argv[1], std::ios::binary).read(
             reinterpret_cast<char*>(keys), sizeof(keys))) {
         return 1;
     }
@@ -29,6 +30,17 @@ int main(int argc, char** argv) {
 #elif defined(__APPLE__)
     bias = reinterpret_cast<uintptr_t>(_dyld_get_image_header(0));
 #endif
+    if (argc == 3) {
+        if (std::string_view(argv[2]) != "sequence") {
+            return 1;
+        }
+        // Run through two complete ring capacities and a partial chunk.
+        for (size_t i = 0; i < 8201; ++i) {
+            auto key = keys[(i * 17) % 65536];
+            __cyg_profile_func_enter(reinterpret_cast<void*>(bias + key), nullptr);
+        }
+        return 0;
+    }
     std::vector<std::thread> workers;
     for (int id = 0; id < 3; ++id) {
         workers.emplace_back([&, id] {

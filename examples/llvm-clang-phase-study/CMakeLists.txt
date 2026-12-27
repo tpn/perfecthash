@@ -9,7 +9,7 @@ find_package(Threads REQUIRED)
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 find_package(PerfectHash CONFIG REQUIRED)
 set(runtime PerfectHash::PerfectHashOnlineCore)
-option(PH_PHASE_CUDA "Build the CUDA epoch reducer" OFF)
+option(PH_PHASE_CUDA "Build the CUDA reducer and enable GPU tests" OFF)
 option(PH_PHASE_PORTABLE "Use compiler callbacks on Linux x86-64" OFF)
 
 set(arch "${CMAKE_SYSTEM_PROCESSOR}")
@@ -32,9 +32,10 @@ set_target_properties(lookup PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(lookup PUBLIC ${runtime} Threads::Threads)
 add_executable(clang_phase_bench bench.cpp)
 target_link_libraries(clang_phase_bench PRIVATE lookup)
-add_library(ph_fentry_profiler SHARED profiler.cpp ${stub})
-target_link_libraries(ph_fentry_profiler PRIVATE lookup)
-set_target_properties(ph_fentry_profiler PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
+    add_library(ph_fentry_profiler SHARED profiler.cpp ${stub})
+    target_link_libraries(ph_fentry_profiler PRIVATE lookup)
+endif()
 if(WIN32)
     add_custom_target(stage ALL
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:clang_phase_bench>"
@@ -67,6 +68,8 @@ if(BUILD_TESTING)
              --method ph-phase-switched --samples 0 --attempts 12)
     add_test(NAME sampled COMMAND clang_phase_bench "${data}"
              --method hash-open-addr --samples 512)
+    set_tests_properties(sampled PROPERTIES PASS_REGULAR_EXPRESSION
+        "replay,hash-open-addr,.*histogram,25,12288,")
     set_tests_properties(replay histogram sampled PROPERTIES FIXTURES_REQUIRED trained)
 
     add_executable(producers producers.cpp profiler.cpp)
@@ -74,7 +77,13 @@ if(BUILD_TESTING)
     add_test(NAME rotations COMMAND Python3::Interpreter -B "${src}/test.py"
         "${data}" "$<TARGET_FILE:producers>" "$<TARGET_FILE:clang_phase_bench>")
     set_tests_properties(rotations PROPERTIES FIXTURES_REQUIRED trained)
-    if(UNIX)
+    if(PH_PHASE_CUDA)
+        add_test(NAME reduce COMMAND phase_reduce "${data}")
+        add_test(NAME gpu COMMAND clang_phase_bench "${data}"
+                 --plan "${plan}" --events --gpu)
+        set_tests_properties(reduce gpu PROPERTIES FIXTURES_REQUIRED trained RUN_SERIAL TRUE)
+    endif()
+    if(TARGET ph_fentry_profiler)
         add_executable(entry_probe probe.cpp)
         if(stub)
             target_compile_options(entry_probe PRIVATE -pg -mfentry

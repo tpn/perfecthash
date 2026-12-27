@@ -188,13 +188,14 @@ class Profile {
         } while (closing);
     }
 
-    void cut(Clock::time_point now) {
+    Clock::time_point cut() {
         auto old = active.load();
         auto next = (old + 1) % banks;
         // Publish the already prepared graph and bank together. A writer
         // that could have seen the old bank set busy before loading active.
         // After the flip either it has left or we wait for its release.
         active.store(next);
+        auto now = Clock::now();
         // Registering after this refresh takes the same registry mutex.
         // The flip then happens before that producer's first bank load.
         refresh();
@@ -202,6 +203,7 @@ class Profile {
             for (auto t : readers) {
                 t->boundary = t->queue.snapshot();
             }
+            now = Clock::now();
         }
         const auto& graph = *graphs[route[old]];
         events.clear();
@@ -260,6 +262,7 @@ class Profile {
         prefixes.write(reinterpret_cast<const char*>(events.data()), events.size() * 4);
         log << ns << ',' << calls << ',' << used << ',' << readers.size()
             << ',' << graph.table.width() << '\n';
+        return now;
     }
 
     void run() {
@@ -287,16 +290,15 @@ class Profile {
                 std::unique_lock<std::mutex> lock(registry);
                 wake.wait_until(lock, end, [&] { return done.load(); });
             }
-            auto now = Clock::now();
-            if (now >= end) {
-                cut(now);
+            if (Clock::now() >= end) {
+                auto now = cut();
                 end += delta;
                 if (end <= now) {
                     end = now + delta;
                 }
             }
         }
-        cut(Clock::now());
+        cut();
         uint64_t expected = 0;
         for (auto t : readers) {
             expected += t->calls;

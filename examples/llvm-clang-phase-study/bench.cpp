@@ -43,6 +43,7 @@ struct Options {
                 "[--events | --samples N] [--epochs N] [--attempts N] "
                 "[--repeat N] [--worker CPU] [--gpu] [--solve-only]");
         dir = plan = argv[1];
+        bool sampled = false;
         for (int i = 2; i < argc; ++i) {
             std::string flag = argv[i];
             if (flag == "--gpu") gpu = true;
@@ -58,8 +59,10 @@ struct Options {
                     auto end = value.data() + value.size();
                     auto result = std::from_chars(value.data(), end, n);
                     require(result.ec == std::errc{} && result.ptr == end, "Invalid " + flag);
-                    if (flag == "--samples") samples = n;
-                    else if (flag == "--epochs") epochs = n;
+                    if (flag == "--samples") {
+                        sampled = true;
+                        samples = n;
+                    } else if (flag == "--epochs") epochs = n;
                     else if (flag == "--attempts") attempts = n;
                     else if (flag == "--repeat") repeat = n;
                     else if (flag == "--worker") worker = n;
@@ -67,6 +70,7 @@ struct Options {
                 }
             }
         }
+        require(!ordered || !sampled, "Choose either --events or --samples");
         require(attempts && epochs && repeat, "Expected positive attempts, epochs and repeat");
         if (method.empty() && (gpu || solveOnly)) method = "ph-phase-switched";
         require(!gpu || method == "ph-phase-switched", "Use --gpu for phase solves");
@@ -140,7 +144,9 @@ struct Trace {
                 }
                 require(events.good(), "Truncated events");
                 for (uint32_t rva : row) {
-                    auto i = ordinal.at(rva);
+                    auto entry = ordinal.find(rva);
+                    require(entry != ordinal.end(), "Unknown event RVA");
+                    auto i = entry->second;
                     require(remaining[i] && counts[i] < UINT32_MAX,
                             "Event disagrees with histogram or overflows counter");
                     --remaining[i];

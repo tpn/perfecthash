@@ -8,6 +8,7 @@ import argparse
 import csv
 import hashlib
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -94,7 +95,12 @@ def compile_one(args, trial, name):
         epochs, ends, ms = read_epochs(folder / "epochs.bin", n)
         with (folder / "live.csv").open() as stream:
             routes = list(csv.DictReader(stream))
-        if not ends or ms != args.ms or len(epochs) != len(routes):
+        if (
+            not ends
+            or ends[-1] > elapsed
+            or ms != args.ms
+            or len(epochs) != len(routes)
+        ):
             raise ValueError("inconsistent capture")
         counts = [0] * n
         for i, epoch in enumerate(epochs):
@@ -108,6 +114,8 @@ def compile_one(args, trial, name):
         if not any(counts):
             raise ValueError("no recorded entries")
         row.update(
+            capture_ns=ends[-1],
+            outside_capture_ns=elapsed - ends[-1],
             calls=sum(counts),
             epochs=len(ends),
             period_ms=ms,
@@ -123,11 +131,21 @@ def compile_one(args, trial, name):
     return row
 
 
+def driver(value):
+    # Keep ./clang++ distinct from a PATH search and keep the symlink name
+    # for C++ driver selection. Check and execute the same absolute path.
+    path = shutil.which(value)
+    if not path:
+        raise argparse.ArgumentTypeError(f"cannot find executable {value}")
+    return Path(path).absolute()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in ("compiler", "source", "domain", "library", "out"):
+    parser.add_argument("--compiler", type=driver, required=True)
+    parser.add_argument("--native", type=driver, help="matching plain compiler")
+    for field in ("source", "domain", "library", "out"):
         parser.add_argument("--" + field, type=Path, required=True)
-    parser.add_argument("--native", type=Path, help="matching plain compiler")
     parser.add_argument("--plan", type=Path)
     parser.add_argument(
         "--flag", action="append", default=[], help="e.g. --flag=-std=c++20"
@@ -154,11 +172,6 @@ def main():
         parser.error("--producer-only requires --perf")
     if "native" in args.modes and not args.native:
         parser.error("native requires --native")
-    # Preserve the driver symlink name, including when passed ./clang++.
-    # A bare Path would otherwise trigger a new search through PATH.
-    args.compiler = args.compiler.absolute()
-    if args.native:
-        args.native = args.native.absolute()
     if not args.plan and set(args.modes).intersection(
         {"ph-preserve-order", "ph-whole-subset", "ph-phase-switched"}
     ):
@@ -169,8 +182,8 @@ def main():
         parser.error("re-extract keys for this exact executable")
     args.out.mkdir(parents=True)
     fields = (
-        "trial method wall_ns object_sha256 calls epochs period_ms "
-        "banks switches width threads counts_sha256"
+        "trial method wall_ns capture_ns outside_capture_ns object_sha256 "
+        "calls epochs period_ms banks switches width threads counts_sha256"
     )
     with (args.out / "builds.csv").open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields.split())
