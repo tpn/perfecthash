@@ -62,6 +62,7 @@ def test_all_native_predicates_and_target_types() -> None:
             "find_best_graph": True,
             "best_coverage_type": name,
             "best_coverage_target_value": target,
+            "max_attempts": 4096,
         }
         if name in subsets:
             with pytest.raises(ValidationError):
@@ -84,12 +85,14 @@ def test_all_native_predicates_and_target_types() -> None:
         )
 
 
-def _cli(command: str, options: str, *, valid: bool = True) -> list[str]:
+def _cli(
+    command: str, options: str, *, source: str = "keys", valid: bool = True
+) -> list[str]:
     result = RUNNER.invoke(
         app,
         [
             command,
-            "keys",
+            source,
             "out",
             "--hash-function",
             "MultiplyShiftR",
@@ -128,9 +131,9 @@ def _cli(command: str, options: str, *, valid: bool = True) -> list[str]:
         ),
         (
             "--find-best-graph --best-coverage-type HighestEndpointReadConcentration "
-            "--best-coverage-target-value 9007199254740993",
+            "--best-coverage-target-value 9007199254740993 --max-attempts 4096",
             "--FindBestGraph --BestCoverageType=HighestEndpointReadConcentration "
-            "--BestCoverageTargetValue=9007199254740993",
+            "--BestCoverageTargetValue=9007199254740993 --MaxAttempts=4096",
         ),
         (
             "--tune-best-graph --tune-best-graph-order Random "
@@ -233,18 +236,99 @@ def test_subset_is_create_only() -> None:
 
 
 @pytest.mark.parametrize("command", COMMANDS)
-def test_target_takes_precedence_over_improvements(command: str) -> None:
-    options = (
-        "--find-best-graph --best-coverage-type HighestRank "
-        "--best-coverage-target-value 2 --best-coverage-attempts 1"
+@pytest.mark.parametrize("mode", ["--find-best-graph", "--tune-best-graph"])
+@pytest.mark.parametrize(
+    "stop",
+    [
+        "--best-coverage-target-value 2",
+        "--best-coverage-target-value 0",
+        "--best-coverage-attempts 1",
+        "--max-number-of-equal-best-graphs 1",
+    ],
+)
+def test_conditional_stops_need_independent_bounds(
+    command: str, mode: str, stop: str
+) -> None:
+    search = f"{mode} --best-coverage-type HighestRank {stop}"
+    _cli(command, search, valid=False)
+    if mode == "--find-best-graph" and stop.startswith("--max-number-of-equal"):
+        # A tie limit alone does not meet the native ranked prerequisites.
+        _cli(command, f"{search} --max-attempts 10", valid=False)
+        search += " --best-coverage-attempts 1"
+    assert "--MaxAttempts=10" in _cli(command, f"{search} --max-attempts 10")
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_native_double_targets(command: str) -> None:
+    search = (
+        "--tune-best-graph --best-coverage-type HighestRank --max-attempts 10 "
+        "--best-coverage-target-value"
     )
-    _cli(command, options, valid=False)
-    for limit in (
-        "--max-attempts 10",
-        "--fixed-attempts 10",
-        "--max-solve-time-in-seconds 1",
+    for value in ("1e-9999", "1e-309", "1.1e-308"):
+        _cli(command, f"{search} {value}", valid=False)
+    for value, expected in (
+        ("1e-308", "1e-308"),
+        ("1.0e-308", "1e-308"),
+        ("1.1818181818181818", "1.1818181818181818"),
+        ("1.7976931348623158e308", "1.7976931348623157e+308"),
+        ("9007199254740991", "9007199254740991"),
+        ("90909090909090910e-18", "9.0909090909090910e-2"),
+        ("0000000000000000000.9", "0.9"),
+        ("0.0000000000000000009e18", "0.9"),
+        ("0.00012345678901234567", "1.2345678901234567e-4"),
     ):
+        args = _cli(command, f"{search} {value}")
+        assert f"--BestCoverageTargetValue={expected}" in args
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("bank", [1, 2])
+def test_fast_range_ratios_use_native_double_limits(command: str, bank: int) -> None:
+    option = f"--fast-range-bank{bank}-ratio"
+    for value in ("1e-309", "1.1e-308"):
+        _cli(command, f"{option} {value}", valid=False)
+    args = _cli(command, f"{option} 0.00012345678901234567")
+    assert f"--FastRangeBank{bank}Ratio=1.2345678901234567e-4" in args
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_target_takes_precedence_over_improvements(command: str) -> None:
+    target = (
+        "--find-best-graph --best-coverage-type HighestRank "
+        "--best-coverage-target-value 2"
+    )
+    options = f"{target} --best-coverage-attempts 1"
+    _cli(command, options, valid=False)
+    _cli(command, f"{options} --fixed-attempts 10", valid=False)
+    for limit in ("--max-attempts 10", "--max-solve-time-in-seconds 1"):
         assert "--BestCoverageTargetValue=2.0" in _cli(command, f"{options} {limit}")
+    args = _cli(command, f"{target} --fixed-attempts 10")
+    assert "--BestCoverageTargetValue=2.0" in args
+    assert "--FixedAttempts=10" in args
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("search", ["--find-best-graph", "--tune-best-graph"])
+def test_fixed_attempts_override_improvement_and_tie_limits(
+    command: str, search: str
+) -> None:
+    options = f"{search} --best-coverage-type HighestScore --fixed-attempts 4096"
+    _cli(command, f"{options} --best-coverage-attempts 1", valid=False)
+    _cli(command, f"{options} --max-number-of-equal-best-graphs 1", valid=False)
+
+
+@pytest.mark.parametrize(
+    "command,source,flags",
+    [("create", "keys.TxT", ""), ("bulk-create", "keys", "--text-keys")],
+)
+def test_key_delta_filter_needs_explicit_text_width(
+    command: str, source: str, flags: str
+) -> None:
+    options = f"{flags} --tune-best-graph --use-key-delta-pre-filter"
+    _cli(command, options, source=source, valid=False)
+    args = _cli(command, f"{options} --key-size-bytes 4", source=source)
+    assert "--UseKeyDeltaPreFilter" in args
+    assert "--KeySizeInBytes=4" in args
 
 
 @pytest.mark.parametrize("command", COMMANDS)
@@ -276,12 +360,31 @@ def test_hot_probes_must_affect_ranking_or_timing() -> None:
     assert "--KeysSubset=1,2" in _cli("create", f"--tune-best-graph {options}")
 
 
+def test_subset_alignment_depends_on_minimum_ranking_keys() -> None:
+    options = (
+        "--fast-range --table-elements 96 --keys-subset 1,2 "
+        "--best-coverage-type LowestGpuSectorsThenCacheLines --fixed-attempts 10"
+    )
+    ranked = f"--find-best-graph {options}"
+    tuned = f"--tune-best-graph {options}"
+    minimum = "--min-number-of-keys-for-find-best-graph"
+    _cli("create", ranked, valid=False)
+    _cli("create", f"{tuned} {minimum} 96", valid=False)
+    for valid in (
+        f"{ranked} {minimum} 1",
+        f"{ranked} {minimum} 95",
+        f"{ranked} --do-not-try-use-hash16-impl",
+        tuned,
+    ):
+        assert "--TableElements=96" in _cli("create", valid)
+
+
 def test_subset_layout_and_target_normalization() -> None:
     args = _cli(
         "create",
         "--find-best-graph --keys-subset '0, 42' --fast-range --table-elements 65120 "
         "--best-coverage-type LowestNumberOfPagesUsedByKeysSubset "
-        "--best-coverage-target-value 0.0",
+        "--best-coverage-target-value 0.0 --max-attempts 128",
     )
     assert "--KeysSubset=0,42" in args
     assert "--BestCoverageTargetValue=0" in args
@@ -300,17 +403,15 @@ def test_subset_layout_and_target_normalization() -> None:
         "--find-best-graph --best-coverage-type HighestScore "
         "--best-coverage-attempts 0",
         "--find-best-graph --best-coverage-type HighestScore "
-        "--best-coverage-target-value 1.1",
+        "--best-coverage-target-value 1.1 --max-attempts 10",
         "--tune-best-graph --best-coverage-type HighestRank "
-        "--best-coverage-target-value nan",
-        "--tune-best-graph --best-coverage-type HighestRank "
-        "--best-coverage-target-value 1e-9999",
+        "--best-coverage-target-value nan --max-attempts 10",
         "--tune-best-graph --best-coverage-type HighestScore "
-        "--best-coverage-target-value 1__2",
+        "--best-coverage-target-value 1__2 --max-attempts 10",
         "--tune-best-graph --best-coverage-type HighestScore "
-        "--best-coverage-target-value 18446744073709551616",
+        "--best-coverage-target-value 18446744073709551616 --max-attempts 10",
         "--tune-best-graph --best-coverage-type HighestNumberOfUsedPages "
-        "--best-coverage-target-value 4294967296",
+        "--best-coverage-target-value 4294967296 --max-attempts 10",
         "--tune-best-graph --best-coverage-dtlb-entries 15",
         "--tune-best-graph --best-coverage-dtlb-entries 257",
         "--tune-best-graph --max-number-of-equal-best-graphs 0",
@@ -333,6 +434,8 @@ def test_subset_layout_and_target_normalization() -> None:
         "--max-solve-attempts 1 --max-attempts 2",
         "--fixed-attempts 1 --max-attempts 2",
         "--max-solve-attempts 4294967296",
+        "--max-solve-time-in-seconds 0",
+        "--max-solve-time-in-seconds 4294967296",
         "--max-attempts 0",
         "--fixed-attempts 0",
         "--table-elements 0",

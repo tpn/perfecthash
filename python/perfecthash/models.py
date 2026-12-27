@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import math
+import sys
 from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -26,7 +28,19 @@ FastRangePreset = Literal["None", "Auto", "L1", "L2", "L3"]
 
 _UINT32_MAX = 2**32 - 1
 _Count = Annotated[int, Field(strict=True, gt=0, le=_UINT32_MAX)]
-_Ratio = Annotated[float, Field(strict=True, gt=0, le=_UINT32_MAX)]
+
+
+def _check_native_scale(number: float) -> float:
+    # Native wstrtod divides the integer mantissa by a power of ten.
+    # A divisor above 1e308 overflows, even for some nonzero doubles.
+    if int(Decimal(str(number)).as_tuple().exponent) < -308:
+        raise ValueError("value would underflow in the native parser")
+    return number
+
+
+_Ratio = Annotated[
+    float, Field(strict=True, gt=0, le=_UINT32_MAX), AfterValidator(_check_native_scale)
+]
 
 # BEST_COVERAGE_TYPE_TABLE in PerfectHash.h pairs Highest and Lowest
 # except for the final lexicographic GPU rule. Keep the target widths
@@ -146,7 +160,7 @@ class _CreateOptions(BaseModel):
     @classmethod
     def validate_target(
         cls, value: int | float | str | None, info: ValidationInfo
-    ) -> int | float | None:
+    ) -> int | float | str | None:
         if value is None:
             return None
         primary = info.data.get("best_coverage_type")
@@ -169,7 +183,20 @@ class _CreateOptions(BaseModel):
             number = float(target)
             if not math.isfinite(number) or (target != 0 and number == 0):
                 raise ValueError("target is outside the range of a double")
-            return number
+            # At the top of the double range, alternate spellings can
+            # overflow the native parser even if Python rounds down.
+            if not number or abs(number) == sys.float_info.max:
+                return number
+            # Native conversion rounds the mantissa before scaling. Preserve
+            # even trailing zeros if the digits fit. A shortest float spelling
+            # can move the stopping threshold.
+            _, digits, exponent = target.as_tuple()
+            if len(digits) > 18 or int(exponent) < -308:
+                return _check_native_scale(number)
+            if exponent == 0 and len(digits) <= sys.float_info.dig:
+                return number
+            literal = str(target).lower()
+            return number if literal == str(number) else literal
         limit = 2**64 - 1 if metric in _UINT64_METRICS else _UINT32_MAX
         if not 0 <= target <= limit or target != target.to_integral_value():
             raise ValueError(f"{primary} requires an integer target in 0..{limit}")
@@ -191,6 +218,15 @@ class _CreateOptions(BaseModel):
         ranking = self.find_best_graph or tuning
         if self.fixed_attempts and self.max_attempts:
             raise ValueError("--fixed-attempts cannot be combined with --max-attempts")
+        # Native ranking clears improvement and tie stops for fixed runs,
+        # then evaluates the target value independently.
+        if self.fixed_attempts and (
+            self.best_coverage_attempts or self.max_number_of_equal_best_graphs
+        ):
+            raise ValueError(
+                "--fixed-attempts overrides --best-coverage-attempts and "
+                "--max-number-of-equal-best-graphs. Omit improvement and tie limits."
+            )
         if self.max_solve_attempts and (
             ranking or self.fixed_attempts or self.max_attempts
         ):
@@ -211,10 +247,15 @@ class _CreateOptions(BaseModel):
             raise ValueError("--tune-best-graph requires Chm01")
         # GraphInitializeKeyDeltas uses the original input width, even when
         # the solver can downsize keys. Text input may infer it at load time.
+        text_keys = (
+            isinstance(self, CreateRequest)
+            and self.keys_path.name.lower().endswith(".txt")
+        ) or (isinstance(self, BulkCreateRequest) and self.text_keys)
         if self.use_key_delta_pre_filter and (
             not ranking
             or self.algorithm != "Chm01"
             or self.key_size_bytes not in (None, 4)
+            or (text_keys and self.key_size_bytes is None)
             or self.hash_function
             not in (GoodHashFunction.MultiplyShiftR, GoodHashFunction.MultiplyShiftRX)
             or (self.best_coverage_type or "LowestWindowedEndpointCacheLines")
@@ -223,21 +264,8 @@ class _CreateOptions(BaseModel):
             raise ValueError(
                 "--use-key-delta-pre-filter requires Chm01 ranking on sorted "
                 "32-bit inputs with MultiplyShiftR or MultiplyShiftRX and "
-                "LowestWindowedEndpointCacheLines or LowestWindowedEndpointPages"
-            )
-        if (
-            self.best_coverage_attempts
-            and self.best_coverage_target_value is not None
-            and not (
-                self.fixed_attempts
-                or self.max_attempts
-                or self.max_solve_time_in_seconds
-            )
-        ):
-            raise ValueError(
-                "--best-coverage-target-value overrides --best-coverage-attempts. "
-                "Remove the improvement count or supply an independent attempt "
-                "or time limit."
+                "LowestWindowedEndpointCacheLines or LowestWindowedEndpointPages. "
+                "Set --key-size-bytes 4 for text keys."
             )
         if self.tune_best_graph_with_score and (
             self.best_graph_shortlist_count == 5
@@ -304,6 +332,19 @@ class _CreateOptions(BaseModel):
             or self.min_number_of_keys_for_find_best_graph
         ):
             raise ValueError("coverage options require --find-best-graph or tuning")
+        # A target, improvement or tie may never occur. Any of them also
+        # suppresses the tuner's default budget of 256 attempts.
+        if (
+            self.best_coverage_attempts
+            or self.max_number_of_equal_best_graphs
+            or self.best_coverage_target_value is not None
+        ) and not (
+            self.fixed_attempts or self.max_attempts or self.max_solve_time_in_seconds
+        ):
+            raise ValueError(
+                "This search could run indefinitely. Add --max-attempts or "
+                "--max-solve-time-in-seconds."
+            )
         return self
 
     @model_validator(mode="after")
@@ -342,10 +383,17 @@ class _CreateOptions(BaseModel):
                     "--table-elements conflicts with bank sizes, presets and skew"
                 )
             if self.use_fast_range:
-                # Below this bound, a valid table must also have <= 65536 keys.
-                # Larger tables depend on the key count, checked by the solver.
+                # FastRange needs fewer keys than vertices. If even the
+                # largest possible input misses the ranking threshold, the
+                # subset rule cannot force 32-bit assignments. Leave cases
+                # that depend on the actual key count to the solver.
+                tuning = self.tune_best_graph or self.tune_best_graph_with_score
+                minimum = self.min_number_of_keys_for_find_best_graph or (
+                    1 if tuning else 512
+                )
+                subset_may_rank = self._requires_subset and size > minimum
                 use16 = size <= 65536 and not (
-                    self.do_not_try_use_hash16_impl or self._requires_subset
+                    self.do_not_try_use_hash16_impl or subset_may_rank
                 )
                 alignment = 64 if use16 else 32
                 if size % alignment:
