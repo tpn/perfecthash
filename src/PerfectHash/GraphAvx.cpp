@@ -327,7 +327,7 @@ typedef struct _AVX512_OPS {
         return And(Value, Broadcast(Bits));
     }
 
-    template<bool AfterXorMultiply = false>
+    template<bool UseXmmCount = false>
     PH_INLINE_AVX512
     Vector
     Shift(
@@ -335,12 +335,7 @@ typedef struct _AVX512_OPS {
         _In_ ULONG Count
         )
     {
-        //
-        // XorShiftMultiplyRX already uses two variable vector shifts.
-        // Use an XMM count for its last shift on AVX-512.
-        //
-
-        if constexpr (AfterXorMultiply) {
+        if constexpr (UseXmmCount) {
             return _mm512_srl_epi32(Value, _mm_cvtsi32_si128((int)Count));
         }
         return _mm512_srlv_epi32(Value, _mm512_set1_epi32((int)Count));
@@ -436,19 +431,32 @@ typedef struct _AVX512_OPS {
                             _mm512_unpackhi_epi32(First, Second));
     }
 
+    //
+    // Select eight consecutive pairs from two vectors of 16 vertices.
+    //
+
+    template<int Start>
+    PH_INLINE_AVX512
+    Vector
+    PairIndices()
+    {
+        return _mm512_setr_epi32(
+            Start, Start + 16, Start + 1, Start + 17,
+            Start + 2, Start + 18, Start + 3, Start + 19,
+            Start + 4, Start + 20, Start + 5, Start + 21,
+            Start + 6, Start + 22, Start + 7, Start + 23);
+    }
+
     PH_INLINE_AVX512
     VOID
     StoreWideRange(
         _Out_writes_(Lanes) PVERTEX_PAIR Pairs,
         _In_ Vector First,
-        _In_ Vector Second
+        _In_ Vector Second,
+        _In_ Vector Low = PairIndices<0>(),
+        _In_ Vector High = PairIndices<8>()
         )
     {
-        const auto Low = _mm512_setr_epi32(0, 16, 1, 17, 2, 18, 3, 19,
-                                           4, 20, 5, 21, 6, 22, 7, 23);
-        const auto High = _mm512_setr_epi32(8, 24, 9, 25, 10, 26, 11, 27,
-                                            12, 28, 13, 29, 14, 30, 15, 31);
-
         _mm512_storeu_si512(Pairs,
                             _mm512_permutex2var_epi32(First, Low, Second));
         _mm512_storeu_si512(Pairs + 8,
