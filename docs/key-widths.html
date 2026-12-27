@@ -492,7 +492,10 @@ window.Quarto = {
   <li><a href="#automatic-64-bit-to-32-bit-downsizing" id="toc-automatic-64-bit-to-32-bit-downsizing" class="nav-link" data-scroll-target="#automatic-64-bit-to-32-bit-downsizing">Automatic 64-bit to 32-bit downsizing</a></li>
   <li><a href="#sec-native-offline" id="toc-sec-native-offline" class="nav-link" data-scroll-target="#sec-native-offline">Native 64-bit offline C</a></li>
   <li><a href="#full-width-64-bit-keys-with-compactpilot" id="toc-full-width-64-bit-keys-with-compactpilot" class="nav-link" data-scroll-target="#full-width-64-bit-keys-with-compactpilot">Full-width 64-bit keys with <code>CompactPilot</code></a></li>
-  <li><a href="#bit-wide-keys-ph_key128-and-phdownsizekeys128" id="toc-bit-wide-keys-ph_key128-and-phdownsizekeys128" class="nav-link" data-scroll-target="#bit-wide-keys-ph_key128-and-phdownsizekeys128">128-bit wide keys (<code>PH_KEY128</code> and <code>PhDownsizeKeys128</code>)</a></li>
+  <li><a href="#bit-wide-keys-ph_key128-and-phdownsizekeys128" id="toc-bit-wide-keys-ph_key128-and-phdownsizekeys128" class="nav-link" data-scroll-target="#bit-wide-keys-ph_key128-and-phdownsizekeys128">128-bit wide keys (<code>PH_KEY128</code> and <code>PhDownsizeKeys128</code>)</a>
+  <ul class="collapse">
+  <li><a href="#sec-pilot-first-attempt" id="toc-sec-pilot-first-attempt" class="nav-link" data-scroll-target="#sec-pilot-first-attempt">Skipping the initial sort for CompactPilot</a></li>
+  </ul></li>
   </ul></li>
   </ul>
 <div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
@@ -642,8 +645,36 @@ Note
 <li><strong>Verified seeded 64-bit fold (<code>Plan.Seed != 0</code>)</strong>: When masks exceed the bit budget, tests seeded <code>PhFoldKey128(Key, Seed)</code> mixes (<code>__host__ __device__</code> identical arithmetic on CPU and CUDA) and verifies zero collisions across all <code>Count</code> build keys before returning success.</li>
 </ol>
 <p>On GPU, <code>PhOnlineJitCreateTableFromDeviceKeys128Ex</code> accepts the resulting <code>PH_DOWNSIZE_PLAN128</code>, rejects any device duplicate/collision, and populates <code>OrderedKeys</code> (16 bytes/key) for exact 128-bit device verification (<code>examples/downsize-64-128</code>, <code>examples/networking-ipv6-xdp</code>, <code>examples/game-engine-lookups</code>).</p>
+<section id="sec-pilot-first-attempt" class="level3">
+<h3 class="anchored" data-anchor-id="sec-pilot-first-attempt">Skipping the initial sort for CompactPilot</h3>
+<p>For unsorted keys such as random UUIDv4s, <code>PhOnlineJitCreateTable128Ex</code> can try a 64-bit projection directly. Combine <code>PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT</code> with at most one of the following flags.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>First attempt</th>
+<th>Projected word</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64</code></td>
+<td><code>Key.Low</code></td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD</code></td>
+<td><code>Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)</code> in unsigned 64-bit arithmetic</td>
+</tr>
+</tbody>
+</table>
+<p>CompactPilot checks for duplicate projected words while building. If it finds one, the constructor retries once with the standard planner on the original keys. Distinct keys can then receive different projected words. Repeated original keys still return <code>PH_E_DUPLICATE_KEYS_DETECTED</code>. Other failures propagate directly. The default planner remains useful for already sorted input and for structured keys likely to collide on the first attempt.</p>
+<p>Use <code>PhOnlineJitFind128</code> or <code>PhOnlineJitFind128Batch</code> for exact membership. To reuse a projection, get the <strong>actual</strong> plan with <code>PhOnlineJitGetDownsizePlan128</code>. Both first attempts use <code>Mask.Low == UINT64_MAX</code>, <code>Mask.High == 0</code> and <code>LowBits == OutputBits == 64</code>. The low-word plan has <code>Seed == 0</code>. The multiply-XOR plan stores the multiplier in <code>Seed</code>. A nonzero seed with <strong>zero masks</strong> still selects <code>PhFoldKey128</code>. Pass the returned plan unchanged to the matching CUDA device builder.</p>
 
 
+</section>
 </section>
 </section>
 

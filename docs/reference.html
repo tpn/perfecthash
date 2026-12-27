@@ -680,6 +680,16 @@ Table&nbsp;1: Key <code>PhOnlineJitCreateTable*Ex</code> and <code>PhOnlineJitCo
 <td>Forces ordinary base pages (<code>MADV_NOHUGEPAGE</code> on Linux); mutually exclusive with <code>LARGE_PAGES</code>, <code>CUDA_SOLVE</code>, and projected 128-bit <code>CompactPilot</code></td>
 </tr>
 <tr class="odd">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64</code></td>
+<td><code>1u &lt;&lt; 14</code></td>
+<td>Tries <code>Key.Low</code> before planning a 128-bit CompactPilot table</td>
+</tr>
+<tr class="even">
+<td><code>PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD</code></td>
+<td><code>1u &lt;&lt; 15</code></td>
+<td>Tries <code>Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)</code> before planning a 128-bit CompactPilot table</td>
+</tr>
+<tr class="odd">
 <td><code>PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH</code></td>
 <td><code>1u &lt;&lt; 0</code></td>
 <td>Fails compilation instead of downgrading <code>VectorWidth</code> if the target ISA cannot satisfy it</td>
@@ -699,6 +709,7 @@ Table&nbsp;1: Key <code>PhOnlineJitCreateTable*Ex</code> and <code>PhOnlineJitCo
 </div>
 </figure>
 </div>
+<p>Only <code>PhOnlineJitCreateTable128Ex</code> with <code>COMPACT_PILOT</code> accepts these <a href="./key-widths.html#sec-pilot-first-attempt">first attempts</a>. Selecting both flags returns <code>E_INVALIDARG</code>. A projected duplicate triggers one retry with the standard planner.</p>
 </section>
 <section id="perfecthashbenchmarks-cpu-placement-and-ccd-steering-flags" class="level2">
 <h2 class="anchored" data-anchor-id="perfecthashbenchmarks-cpu-placement-and-ccd-steering-flags"><code>PerfectHashBenchmarks</code> CPU placement and CCD steering flags</h2>
