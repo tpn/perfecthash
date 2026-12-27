@@ -59,13 +59,27 @@ const integerOptions = new Set([
   ...searchCounts, "MaxSolveAttempts", "TableElements", "GraphImpl", "KeySizeInBytes",
   "FastRangeBank1Elements", "FastRangeBank2Elements", "BestCoverageDtlbEntries"
 ]);
+// TryExtractArgTableCompileFlags sets Jit for each of these options.
+// The solver flag TryUseJitHashFunction is independent of table compilation.
+const jitCompileFlags = [
+  "Jit", "JitRawDog", "JitIndex64", "JitIndex32x16",
+  ...[2, 4, 8].flatMap((n) => [
+    "JitIndex" + n, "JitVectorIndex" + n, "JitIndex32x" + n, "JitVectorIndex32x" + n
+  ]),
+  ...["HashEx", "Hash16Ex"].flatMap((hash) => [
+    "Jit" + hash,
+    ...[4, 8, 16].flatMap((n) => ["Jit" + hash + "32x" + n, "JitVector" + hash + "32x" + n])
+  ])
+];
+const hashMethods = ["Jit", "Avx2", "Avx512"];
 const optionNames = new Map([
   ...Array.from(integerOptions, (name) => name + "="),
   "TextKeys", "UseFastRange", "FastRange", "UseBipartiteGraph", "Bipartite", "FastRangeAsymmetryPreset=",
   "FastRangeBank1Ratio=", "FastRangeBank2Ratio=",
   "UseCacheSkew", "DisableCacheSkew", "DoNotTryUseHash16Impl",
   "HashAllKeysFirst", "DoNotHashAllKeysFirst", "DisableImplicitKeyDownsizing", "SkipKeysVerification",
-  "TryUseJitHashFunction", "DoNotTryUseJitHashFunction", "UseOriginalSeededHashRoutines", "BinaryOnly", "NoFileIo",
+  ...hashMethods.flatMap((method) => ["TryUse" + method + "HashFunction", "DoNotTryUse" + method + "HashFunction"]),
+  "UseOriginalSeededHashRoutines", "BinaryOnly", "NoFileIo", "Compile", ...jitCompileFlags, "JitMaxIsa=",
   "TryInferKeySizeFromKeysFilename", "KeysSubset=", "KeysSubsetFile=", "BestCoverageType=", "BestCoverageTargetValue=",
   "TuneBestGraph", "TuneBestGraphWithScore", "TuneBestGraphOrder=", "BestGraphShortlistCount=",
   "FindBestGraph", "FirstGraphWins", "UseKeyDeltaPreFilter"
@@ -286,9 +300,10 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
   if (!["1", "2", "3"].includes(impl)) return "Choose 1, 2 or 3 for --GraphImpl.";
   const disableHashFirst = args.lastIndexOf("--DoNotHashAllKeysFirst");
   const hashFirst = disableHashFirst <= args.lastIndexOf("--HashAllKeysFirst");
-  // DoNotHashAllKeysFirst also clears TryUseJitHashFunction.
-  const jit = args.lastIndexOf("--TryUseJitHashFunction") >
-    Math.max(disableHashFirst, args.lastIndexOf("--DoNotTryUseJitHashFunction"));
+  // DoNotHashAllKeysFirst clears all three methods. Only a later
+  // enable can conflict with it, unless subsequently disabled.
+  const hashEnabled = (method) => args.lastIndexOf("--TryUse" + method + "HashFunction") >
+    Math.max(disableHashFirst, args.lastIndexOf("--DoNotTryUse" + method + "HashFunction"));
   const original = options.has("--UseOriginalSeededHashRoutines");
   if ((tuning || (ranked && endpoint)) && impl !== "3" && !hashFirst) {
     return "Tuning and endpoint searches require --HashAllKeysFirst with GraphImpl 1 or 2.";
@@ -315,18 +330,29 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
     if (tuning || hasSubset || gpu) {
       return "Chm02, tuning and keys subsets require 32-bit solver keys. Allow downsizing or use 32-bit keys.";
     }
-    if (!multiplyShiftHash || impl !== "3" || !hashFirst || jit ||
+    if (!multiplyShiftHash || impl !== "3" || !hashFirst || hashEnabled("Jit") ||
         options.has("--BinaryOnly") || original) {
       return "Native 64-bit keys require MultiplyShiftR or MultiplyShiftRX, GraphImpl 3 and HashAllKeysFirst. " +
         "Remove BinaryOnly, JIT hashing and original seeded hash routines.";
     }
   }
-  if (original && (tuning || hashFirst)) {
-    return "Original seeded hash routines require --DoNotHashAllKeysFirst and cannot be used with CPU tuning.";
+  if (original && (impl !== "1" || tuning || hashFirst)) {
+    return "Original seeded hash routines require --GraphImpl=1 and --DoNotHashAllKeysFirst without CPU tuning.";
   }
-  if (jit && !hashFirst) return "JIT hashing requires --HashAllKeysFirst.";
+  if (!hashFirst) {
+    const method = hashMethods.find(hashEnabled);
+    if (method) return "--TryUse" + method + "HashFunction requires --HashAllKeysFirst.";
+  }
   if (options.has("--BinaryOnly") && options.has("--NoFileIo")) {
     return "Choose either --BinaryOnly or --NoFileIo.";
+  }
+  const isa = options.get("--JitMaxIsa");
+  if (isa !== undefined && !["Auto", "Avx", "Avx2", "Avx512", "Neon", "Sve", "Sve2"].includes(isa)) {
+    return "Choose Auto, Avx, Avx2, Avx512, Neon, Sve or Sve2 for --JitMaxIsa.";
+  }
+  if (options.has("--BinaryOnly") && options.has("--Compile") && !isa &&
+      !jitCompileFlags.some((flag) => options.has("--" + flag))) {
+    return "Compiling with --BinaryOnly requires --Jit or another JIT compilation option.";
   }
   if (tuning && gpu) return "Tuning requires Chm01.";
   if (!tuning && (shortlist !== undefined || order !== undefined)) {

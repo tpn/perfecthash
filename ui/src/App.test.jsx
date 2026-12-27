@@ -622,19 +622,58 @@ describe("Create command controls", () => {
     }
   });
 
-  it("checks effective original and JIT hash flags and output conflicts on 32-bit inputs", () => {
-    const form = { ...defaults, keys: "sample.keys", width: "32" };
-    const error = (extra) => createCommand({ ...form, extra }).error;
-    const noPairs = "--DoNotHashAllKeysFirst";
-    const original = "--UseOriginalSeededHashRoutines";
-    expect(error(original)).toMatch(/HashAllKeysFirst/);
-    expect(error(noPairs + " " + original)).toBe("");
-    expect(createCommand({ ...form, tuning: "--TuneBestGraph", extra: noPairs + " " + original }).error)
-      .toMatch(/tuning/);
-    expect(error(noPairs + " --TryUseJitHashFunction")).toMatch(/HashAllKeysFirst/);
-    expect(error("--TryUseJitHashFunction " + noPairs)).toBe("");
-    expect(error(noPairs + " --TryUseJitHashFunction --DoNotTryUseJitHashFunction")).toBe("");
-    expect(createCommand({ ...form, artifacts: "--NoFileIo", extra: "--binaryonly" }).error).toMatch(/BinaryOnly/);
+  it("requires graph implementation 1 for the original seeded hash routines", () => {
+    const original = "--DoNotHashAllKeysFirst --UseOriginalSeededHashRoutines";
+    for (const mode of ["create", "bulk"]) {
+      const form = { ...defaults, keys: "sample.keys", mode };
+      const error = (extra) => createCommand({ ...form, extra }).error;
+      for (const impl of ["", " --GraphImpl=2", " --GraphImpl=3"]) {
+        expect(error(original + impl)).toMatch(/GraphImpl=1/);
+      }
+      expect(error(original + " --GraphImpl=1")).toBe("");
+      expect(error("--GraphImpl=0x1 " + original)).toBe("");
+      expect(error(original + " --GraphImpl=1 --HashAllKeysFirst")).toMatch(/HashAllKeysFirst/);
+      expect(createCommand({ ...form, tuning: "--TuneBestGraph", extra: original }).error).toMatch(/tuning/);
+    }
+  });
+
+  it.each(["Avx2", "Avx512", "Jit"])("respects %s hash flag order", (method) => {
+    const error = (extra) => createCommand({ ...defaults, keys: "sample.keys", extra }).error;
+    const clear = "--DoNotHashAllKeysFirst";
+    const enable = "--TryUse" + method + "HashFunction";
+    const disable = "--DoNotTryUse" + method + "HashFunction";
+    expect(error(clear)).toBe("");
+    expect(error(clear + " " + enable.toLowerCase())).toMatch(/HashAllKeysFirst/);
+    expect(error(enable + " " + clear)).toBe("");
+    expect(error(clear + " " + enable + " " + disable)).toBe("");
+    expect(error(clear + " " + disable + " " + enable)).toMatch(/HashAllKeysFirst/);
+    expect(error(clear + " " + enable + " --HashAllKeysFirst")).toBe("");
+    expect(error(clear + " " + enable + " " + clear)).toBe("");
+  });
+
+  it("allows binary-only compilation only with a native JIT compile option", () => {
+    const form = { ...defaults, keys: "sample.keys", artifacts: "--BinaryOnly" };
+    const parser = readFileSync("../src/PerfectHash/ExtractArg.c", "utf8");
+    const jit = Array.from(parser.matchAll(/\bDECL_ARG\((Jit\w*)\)/g), ([, name]) => name);
+    expect(jit).toContain("Jit");
+    for (const mode of ["create", "bulk"]) {
+      const error = (extra) => createCommand({ ...form, mode, extra }).error;
+      expect(error("")).toBe("");
+      expect(error("--compile")).toMatch(/BinaryOnly/);
+      expect(error("--Compile --TryUseJitHashFunction")).toMatch(/BinaryOnly/);
+      expect(error("--JitVectorIndex32x16 --Compile")).toMatch(/BinaryOnly/);
+      for (const name of jit) {
+        const flag = "--" + name + (name === "JitMaxIsa" ? "=Auto" : "");
+        expect(error(flag + " --Compile"), flag).toBe("");
+      }
+      expect(error("--Compile --jitmaxisa=Avx2")).toBe("");
+      expect(error("--Compile --JitMaxIsa=invalid")).toMatch(/JitMaxIsa/);
+      expect(error("--Compile --Jit=false")).toMatch(/takes no value/);
+      expect(error("--Compile --Jit --NoFileIo")).toMatch(/NoFileIo/);
+    }
+    const windows = { ...form, artifacts: "", shell: "powershell", compile: true, extra: "--binaryonly" };
+    expect(createCommand(windows).error).toMatch(/BinaryOnly/);
+    expect(createCommand({ ...windows, extra: "--BinaryOnly --JitRawDog" }).error).toBe("");
   });
 
   it("checks native 64-bit output and hash restrictions only for confirmed full-width input", () => {
