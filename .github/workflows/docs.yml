@@ -110,6 +110,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      pages: read
     concurrency:
       group: perfecthash-gh-pages-publish
       cancel-in-progress: false
@@ -119,7 +120,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mode="$(gh api repos/tpn/perfecthash/pages --jq .build_type)"
+          if ! mode="$(gh api repos/tpn/perfecthash/pages --jq .build_type 2>&1)"; then
+            echo "::error::Failed to query GitHub Pages configuration via gh api: $mode"
+            exit 1
+          fi
           if [ "$mode" != "workflow" ]; then
             echo "::error::GitHub Pages build_type is '$mode' (legacy branch deploy). Switch Pages source to GitHub Actions first so externalized PDFs and PDF.js are served from the Pages artifact: gh api -X PUT repos/tpn/perfecthash/pages -f build_type=workflow -f cname=perfecthash.trent.me"
             exit 1
