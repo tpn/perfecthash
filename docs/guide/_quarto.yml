@@ -31,6 +31,8 @@ website:
         href: advisor.qmd
       - text: "Benchmark"
         href: benchmark/index.qmd
+      - text: "Research"
+        href: research/index.qmd
       - text: "Examples"
         href: playbooks.qmd
       - text: "Reference"
@@ -121,6 +123,8 @@ website:
         href: advisor.qmd
       - text: "WASM Benchmark"
         href: benchmark/index.qmd
+      - text: "Research Hub"
+        href: research/index.qmd
       - text: "advisor-schema.json"
         href: advisor-schema.json
       - text: "llms.txt"
