@@ -44,6 +44,12 @@ Abstract:
 #define PH_JIT_PREFETCH_L1(Addr) ((void)(Addr))
 #endif
 
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__)
+#define PH_JIT_UNLIKELY(Expr) __builtin_expect(!!(Expr), 0)
+#else
+#define PH_JIT_UNLIKELY(Expr) (Expr)
+#endif
+
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 
 typedef
@@ -4458,11 +4464,17 @@ PhOnlineJitIndex32(
         return E_INVALIDARG;
     }
 
-    if (Table->PilotTable != NULL) {
+    //
+    // Keep CHM on the fall-through path in GCC's x64 scalar dispatcher.
+    // Within CompactPilot, let the portable lookup fall through to its
+    // tail call so it avoids a second taken conditional branch.
+    //
+
+    if (PH_JIT_UNLIKELY(Table->PilotTable != NULL)) {
         if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
             return PH_E_NOT_IMPLEMENTED;
         }
-        if (Table->PilotBatch) {
+        if (PH_JIT_UNLIKELY(Table->PilotBatch != NULL)) {
             return PhRunPilotCompiledScalar32(Table->PilotBatch, Key, Index);
         }
         return PhPilotMphfLookup32(Table->PilotTable, Key, Index);
