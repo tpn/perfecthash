@@ -65,8 +65,6 @@ jobs:
         with:
           path: ~/.cache/perfecthash/research-assets
           key: research-assets-v1-${{ hashFiles('docs/guide/research/papers.json') }}
-          restore-keys: |
-            research-assets-v1-
 
       - name: Install Python package and test tools
         run: env -u PYTHONPATH uv sync --locked --python 3.12
@@ -101,8 +99,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  deploy:
-    name: publish to gh-pages and Pages artifact
+  archive:
+    name: archive slim docs to gh-pages and stage Pages artifact
     needs: build
     if: >-
       github.repository == 'tpn/perfecthash' &&
@@ -112,12 +110,21 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
-      pages: write
-      id-token: write
     concurrency:
       group: perfecthash-gh-pages-publish
       cancel-in-progress: false
     steps:
+      - name: Require GitHub Actions Pages build_type before splitting archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mode="$(gh api repos/tpn/perfecthash/pages --jq .build_type)"
+          if [ "$mode" != "workflow" ]; then
+            echo "::error::GitHub Pages build_type is '$mode' (legacy branch deploy). Switch Pages source to GitHub Actions first so externalized PDFs and PDF.js are served from the Pages artifact: gh api -X PUT repos/tpn/perfecthash/pages -f build_type=workflow -f cname=perfecthash.trent.me"
+            exit 1
+          fi
+
       - name: Checkout main scripts
         uses: actions/checkout@v4
         with:
@@ -179,29 +186,30 @@ jobs:
           git commit -m "Publish PerfectHash User Guide archive from ${{ github.sha }}"
           git push origin HEAD:gh-pages
 
-      - name: Check GitHub Pages build_type
-        id: pages_mode
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mode="$(gh api repos/tpn/perfecthash/pages --jq .build_type 2>/dev/null || echo unknown)"
-          echo "build_type=$mode" >> "$GITHUB_OUTPUT"
-          if [ "$mode" != "workflow" ]; then
-            echo "::warning::GitHub Pages build_type is '$mode' (serving gh-pages:/docs without externalized research PDFs). Switch Pages source to GitHub Actions once with: gh api -X PUT repos/tpn/perfecthash/pages -f build_type=workflow -f cname=perfecthash.trent.me"
-          fi
-
-      - name: Configure GitHub Pages
-        if: steps.pages_mode.outputs.build_type == 'workflow'
-        uses: actions/configure-pages@v5
-
       - name: Upload complete assembled Pages artifact
-        if: steps.pages_mode.outputs.build_type == 'workflow'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/pages-site
 
+  deploy:
+    name: deploy complete site to GitHub Pages
+    needs: archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: perfecthash-gh-pages-publish
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
       - name: Deploy complete site to GitHub Pages
-        if: steps.pages_mode.outputs.build_type == 'workflow'
         id: deployment
         uses: actions/deploy-pages@v4

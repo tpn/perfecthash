@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 import sys
@@ -95,6 +96,8 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
         FORBIDDEN_PUBLIC_TERMS,
     )
     from stage_research_assets import (
+        EXHIBITS_MANIFEST_PATH,
+        _highlight_code_html,
         _transform_pdfjs_viewer_html,
         split_gh_pages_archive,
         stage_code_exhibits,
@@ -115,13 +118,29 @@ def test_pdfjs_viewer_html_hardening_and_code_exhibit_staging(
     assert 'content="noindex,nofollow,noarchive"' in patched
     assert patched.index('src="local-config.js"') < patched.index('src="viewer.mjs"')
 
+    expected_exhibits = json.loads(
+        EXHIBITS_MANIFEST_PATH.read_text(encoding="utf-8")
+    ).get("exhibits", [])
     exhibits = stage_code_exhibits(tmp_path)
-    assert len(exhibits) == 6
+    assert len(exhibits) == len(expected_exhibits)
     for ex_path in exhibits:
         html_text = ex_path.read_text(encoding="utf-8")
         assert "site-analytics.js" not in html_text
         assert "\u2014" not in html_text
         assert FORBIDDEN_PUBLIC_TERMS.search(html_text) is None
+
+    # Verify _highlight_code_html preserves every input character losslessly
+    tricky_code = (
+        "#define PH_MIX(x) \\\n"
+        "    (((x) ^ ((x) >> 15)) * 0x85ebca6bu) /* @tag $var `tick` */\n"
+    )
+    highlighted = _highlight_code_html(tricky_code.rstrip("\n"), start_line=10)
+    without_ln = re.sub(r'<span class="ex-ln">\d+</span>', "", highlighted)
+    reconstructed_lines = [
+        html.unescape(re.sub(r"<[^>]+>", "", line_chunk))
+        for line_chunk in without_ln.split('<span class="ex-line">')[1:]
+    ]
+    assert "\n".join(reconstructed_lines) == tricky_code.rstrip("\n")
 
     # Verify split_gh_pages_archive keeps PDFs and pdf-viewer binaries out of gh-pages
     rendered = tmp_path / "rendered"

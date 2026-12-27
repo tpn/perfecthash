@@ -37,7 +37,7 @@
 
   function highlightCodeHtml(code) {
     const re =
-      /\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[a-zA-Z_]\w*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b0x[0-9a-fA-F]+(?:u|U|ull|ULL|ul|UL)?\b|\b\d+(?:\.\d+)?(?:u|U|ull|ULL|ul|UL)?\b|\b[A-Za-z_]\w*\b|[+\-*/%&|^~!<>=?:;,.()[\]{}]+|\s+/g;
+      /\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[a-zA-Z_]\w*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b0x[0-9a-fA-F]+(?:u|U|ull|ULL|ul|UL)?\b|\b\d+(?:\.\d+)?(?:u|U|ull|ULL|ul|UL)?\b|\b[A-Za-z_]\w*\b|[+\-*/%&|^~!<>=?:;,.()[\]{}]+|\s+|./g;
     const lines = [""];
     let match;
     while ((match = re.exec(code)) !== null) {
