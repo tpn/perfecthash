@@ -10,11 +10,11 @@ from a protected source tree. This samples wall time, including waiting threads.
 import argparse
 import ctypes as ct
 import json
-import math
 import os
 import subprocess
 import sys
 import sysconfig
+import threading
 import time
 from bisect import bisect_right
 from ctypes import byref, c_uint16, c_uint32, c_void_p, sizeof
@@ -218,6 +218,31 @@ def capture(api, child, args, bases, output, reference):
     }
 
 
+def supervise(api, child, args, bases, output, reference):
+    # A synchronous stream write can block past the capture deadline.
+    timed_out = False
+
+    def stop():
+        nonlocal timed_out
+        if child.poll() is None:
+            child.terminate()
+            timed_out = True
+
+    watchdog = threading.Timer(args.seconds, stop)
+    try:
+        watchdog.start()
+        result = capture(api, child, args, bases, output, reference)
+    finally:
+        watchdog.cancel()
+        if watchdog.ident is not None:
+            watchdog.join()
+        if not timed_out:
+            stop()
+        child.wait(timeout=5)
+    result.update(seconds=args.seconds, exit_code=child.returncode, timed_out=timed_out)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
@@ -237,8 +262,8 @@ def main():
         parser.error("requires Windows x64 Python")
     if not args.command or args.command.pop(0) != "--" or not args.command:
         parser.error("expected -- followed by a staged executable and arguments")
-    if not math.isfinite(args.seconds * 1e9) or args.seconds <= 0:
-        parser.error("expected a finite positive duration")
+    if not 0 < args.seconds < threading.TIMEOUT_MAX:
+        parser.error("expected a positive duration within the system timer range")
     if not 1 <= args.burst <= 64:
         parser.error("expected 1 to 64 snapshots per burst")
     if args.reference_bases and not args.stream:
@@ -263,14 +288,7 @@ def main():
             stdout=log,
             stderr=subprocess.STDOUT,
         )
-        try:
-            result = capture(api, child, args, bases, output, reference)
-        finally:
-            timed_out = child.poll() is None
-            if timed_out:
-                child.terminate()
-            child.wait(timeout=5)
-    result.update(exit_code=child.returncode, timed_out=timed_out)
+        result = supervise(api, child, args, bases, output, reference)
     summary = json.dumps(result)
     (root / "summary.json").write_text(summary + "\n", encoding="ascii")
     print(summary, file=sys.stderr)

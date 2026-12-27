@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -245,6 +246,38 @@ class WorkspaceTests(unittest.TestCase):
             sampler.publish({100: dll}, {200: dll}, bases)
         with self.assertRaises(ValueError):
             sampler.publish({100: dll}, {108: exe}, bases)
+
+    def test_blocked_stream_deadline(self):
+        args = SimpleNamespace(
+            command=[self.second], seconds=0.25, prefix="", stream=True, burst=1
+        )
+        # A stalled consumer releases stdout only once the child is gone.
+        stream = Mock()
+        with (
+            subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(15)"]
+            ) as child,
+            patch.object(sampler, "snapshot", return_value=[(1, 101)]),
+            patch.object(sampler, "modules", return_value={100: (16, self.first)}),
+            contextlib.redirect_stdout(stream),
+        ):
+            stream.flush.side_effect = lambda: child.wait(timeout=5)
+            stats = sampler.supervise(
+                None, child, args, io.StringIO(), io.StringIO(), None
+            )
+        stream.flush.assert_called_once()
+        self.assertTrue(stats["timed_out"])
+        self.assertEqual(stats["seconds"], args.seconds)
+        self.assertNotEqual(stats["exit_code"], 0)
+
+    def test_early_exit(self):
+        child = Mock(returncode=0)
+        child.poll.return_value = 0
+        args = SimpleNamespace(seconds=8, burst=1)
+        stats = sampler.supervise(None, child, args, None, None, None)
+        self.assertFalse(stats["timed_out"])
+        self.assertEqual(stats["exit_code"], 0)
+        child.terminate.assert_not_called()
 
     def test_layouts(self):
         images = self.root / "list"

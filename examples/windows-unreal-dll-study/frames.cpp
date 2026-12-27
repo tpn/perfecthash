@@ -116,25 +116,26 @@ struct Ring {
 
     // The producer owns the next chunk until release. Backpressure only
     // occurs on a full ring. There is one final marker even for idle threads.
-    void publish(bool last, const std::atomic<bool>& stop)
+    bool publish(bool last, const std::atomic<bool>& stop)
     {
         auto& chunk = chunks[head++ % chunks.size()];
         chunk.last = last;
         chunk.ready.store(true, std::memory_order_release);
-        if (last) return;
+        if (last) return true;
         auto& next = chunks[head % chunks.size()];
         while (next.ready.load(std::memory_order_acquire)) {
-            if (stop.load()) throw std::runtime_error("consumer cancelled");
+            if (stop.load()) return false;
             ++stalls;
             std::this_thread::yield();
         }
+        return true;
     }
 
-    void push(uint64_t site, const std::atomic<bool>& stop)
+    bool push(uint64_t site, const std::atomic<bool>& stop)
     {
         auto& chunk = chunks[head % chunks.size()];
         chunk.sites[chunk.used++] = site;
-        if (chunk.used == capacity) publish(false, stop);
+        return chunk.used < capacity || publish(false, stop);
     }
 };
 
@@ -142,9 +143,10 @@ struct Ring {
 thread_local Ring* Target;
 thread_local std::atomic<bool>* Cancel;
 
-void on_site(uint64_t site)
+void on_site(uint64_t site) noexcept
 {
-    Target->push(site, *Cancel);
+    // Return through the instrumented leaf before exiting the producer.
+    if (!Target->push(site, *Cancel)) Target = nullptr;
 }
 #endif
 
@@ -213,11 +215,16 @@ class Producers {
             auto start = Clock::now();
 #ifdef STUDY_HOOKS
             if (opt.hooks) {
-                for (auto leaf : sites[id]) invoke(static_cast<unsigned>(leaf), on_site);
+                for (auto leaf : sites[id]) {
+                    invoke(static_cast<unsigned>(leaf), on_site);
+                    if (!Target) return;
+                }
             } else
 #endif
             {
-                for (auto site : sites[id]) ring.push(site, stop);
+                for (auto site : sites[id]) {
+                    if (!ring.push(site, stop)) return;
+                }
             }
             ring.push_ns += std::chrono::duration<double, std::nano>(
                 Clock::now() - start).count();

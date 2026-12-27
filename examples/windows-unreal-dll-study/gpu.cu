@@ -28,6 +28,23 @@ void Check(cudaError_t Status)
     }
 }
 
+// Probe this translation unit's image independently of the analysis kernels.
+// A missing specialization in an otherwise runnable build must fail the test.
+__global__ void ImageProbe() {}
+
+bool Usable(cudaError_t Status)
+{
+    if (Status == cudaErrorDevicesUnavailable ||
+        Status == cudaErrorDeviceAlreadyInUse ||
+        Status == cudaErrorNoKernelImageForDevice ||
+        Status == cudaErrorInvalidDeviceFunction) {
+        (void)cudaGetLastError();
+        return false;
+    }
+    Check(Status);
+    return true;
+}
+
 void CheckPh(int32_t Status)
 {
     if (Status) {
@@ -268,12 +285,41 @@ struct Gpu::State {
 bool Gpu::Available()
 {
     int Devices = 0;
-    auto Status = cudaGetDeviceCount(&Devices);
-    if (Status == cudaErrorNoDevice || Status == cudaErrorInsufficientDriver) {
+    const auto Status = cudaGetDeviceCount(&Devices);
+    if (Status == cudaErrorNoDevice ||
+#if CUDART_VERSION >= 11010
+        Status == cudaErrorStubLibrary ||
+#endif
+        Status == cudaErrorInsufficientDriver) {
+        (void)cudaGetLastError();
         return false;
     }
-    Check(Status);
-    return Devices > 0;
+    if (!Usable(Status) || !Devices) {
+        return false;
+    }
+
+    // Prefer the caller's device. Leave the selected device current for
+    // stream creation and for the ordinal passed to the Chm02 worker.
+    int Preferred = 0;
+    if (!Usable(cudaGetDevice(&Preferred))) {
+        Preferred = 0;
+    }
+    for (int Offset = 0; Offset < Devices; ++Offset) {
+        const int Device = (Preferred + Offset) % Devices;
+        int Mode = 0;
+        if (!Usable(cudaDeviceGetAttribute(&Mode, cudaDevAttrComputeMode,
+                                           Device)) ||
+            (Mode != cudaComputeModeDefault &&
+             Mode != cudaComputeModeExclusiveProcess) ||
+            !Usable(cudaSetDevice(Device))) {
+            continue;
+        }
+        cudaFuncAttributes Attributes{};
+        if (Usable(cudaFuncGetAttributes(&Attributes, ImageProbe))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 Gpu::Gpu(uint32_t KeyCount, uint32_t Banks, bool Chm02)

@@ -76,6 +76,12 @@ process snapshots between module walks.
 | Core i9-14900K / RTX 5090 | 1,437,717 | 1,356 / 94 | 534 / 53 | 109 | 185.95 / 254.08 | 2 |
 | Threadripper PRO 7975WX / RTX 5070 | 1,437,720 | 1,175 / 50 | 937 / 49 | 134 | 156.93 / 474.83 | 3 |
 
+With the actual load maps, Downsize64 declined both VA sets (35 and
+37 critical bits in table order). The 6,388 occupied 64 KiB pages fit a
+31-bit dispatch bitmap on both. On the full shuffled entry sets, median
+batch lookup took 25.66 and 14.78 ns with per-image RVA32 tables, versus
+6.95 and 3.25 ns with CompactPilot. These times exclude sample resolution.
+
 Here the copy and analysis visit over a million counters for a handful
 of samples per bin. The largest positive deviations from the EMA were
 16.0 and 17.9 samples respectively. Cosine fell below 0.5 between
@@ -89,27 +95,41 @@ Each available route verified 1,064,960 events over 65 ticks at a target
 event respectively, including leaf dispatch and instrumentation. These
 measurements do **not** establish sub-nanosecond hook overhead.
 
+After updating sampler timeouts and producer cancellation, we repeated
+the stream and hook tests. The two streams resolved 603 and 1,055
+samples with median GPU analysis times of 231.25 and 484.48 µs. The
+hook producer loops took 72.33 and 49.31 ns per event. The short runs
+show considerable variability.
+
 ## Moving the frame consumer
 
 CompactPilot, four banks, 11 producers, 16,384 events per tick, 66 ticks
 at a target 60 Hz, GPU analysis and Chm02 enabled. CPU utilization was
 below 15% at the start of each run. Each number is a run's mean drain
 time in microseconds. AB then BA reverses order. AA repeats placement A.
+We repeated the series after changing producer cancellation to avoid
+throwing across the hook bridge.
 
 | Processor and data | A / B | AB | BA | AA |
 | --- | --- | ---: | ---: | ---: |
 | Core i9-14900K, packed 25, RTX 5090 | P / E | 289 / 869 | 823 / 309 | 303 / 283 |
+| Core i9-14900K, repeat | P / E | 330 / 759 | 1,021 / 360 | 359 / 363 |
 | Ryzen 9 7950X3D, synthetic packed 50, RTX 4090 | 32 / 96 MiB L3 | 165 / 162 | 173 / 164 | 160 / 160 |
+| Ryzen 9 7950X3D, repeat | 32 / 96 MiB L3 | 179 / 146 | 167 / 171 | 166 / 165 |
+
+In the first pair, the Core i9 processed 56.78 and 18.86 million events
+per second of drain time. The Ryzen 9 processed 99.47 and 101.18 million.
+These rates exclude frame pacing and the GPU work after publication.
 
 The E-core spared a performance logical processor but took longer to
-drain. The two CCD comparisons disagreed on direction for 131,072
-synthetic entries. No consistent V-Cache advantage emerged. Affinity
-also changes producer eligibility. This is a placement comparison with
-short trials, not a cache-only effect.
+drain. For 131,072 synthetic entries the two CCD comparisons disagreed
+on direction in the initial series. Both repeats favored the larger
+cache, by 33 and 4 µs. Affinity also changes producer eligibility.
+These short placement trials cannot isolate the effect of V-Cache.
 
 Both controls detected the synthetic phase boundaries at ticks 17, 33
 and 50 and the recovery at 51. The injected burst at tick 50 produced
 a peak deviation of about 5,462 events. Each run published two subset
 tables. Mean drain time alone misses scheduling tails and checking costs.
-The Intel AB runs finished 11 and 21 ticks late, respectively, including
-CPU verification. Neither placement guarantees a frame budget.
+The first Intel AB runs finished 11 and 21 ticks late respectively,
+including CPU verification. Neither placement guarantees a frame budget.

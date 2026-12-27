@@ -39,7 +39,8 @@ all three metadata sources, repeats ordered and gapped PC samples, checks
 compact and non-projectable layouts, and wraps two and four banks. MSVC
 x64 adds a real `/Gh` test. CUDA adds an independent top-32 and cosine
 oracle, bank-order checks and, with the CUDA solver, Chm02 refresh tests.
-Device tests return 77 when there is no usable device or driver.
+Device tests select a GPU that can run the compiled image. They return
+77 when there is no compatible device or driver.
 
 ## Extract private data
 
@@ -157,14 +158,18 @@ Default placement follows the OS.
   Cosine is zero for an empty vector. The CPU independently checks the
   device output. `--chm02` also builds an asynchronous GPU-solved table
   of up to 32 spike ordinals, optimizing the hottest eight. Refreshes
-  start at least 60 frames apart. The collector verifies a finished
-  table before using it to count recurring spikes.
+  start at least 60 frames apart. The updater verifies every key
+  before publishing. The collector checks each hit against the stored
+  ordinal before counting a recurring spike.
 * `drain_us` includes producer wake-up, streaming, backpressure, indexing
-  and scatter. `Mevents_s` uses total drain time. `producer_ns` sums
-  producer loop times per event, including contention and any leaf calls.
+  and scatter. The reader resolves sampled PCs before any producer
+  timing or drain timing starts. `Mevents_s` uses total drain time.
+  `producer_ns` sums producer loop times per event, including contention
+  and any leaf calls.
   It excludes wake-up and the last partial chunk publication.
   `copy_us` times H2D only. `gpu_us` covers update, sort and reduction.
-  Both exclude CPU staging, D2H and the separate solver.
+  Both exclude CPU staging, D2H and the separate solver. A concurrent
+  Chm02 solve can still affect both timings through device contention.
 * `--hz 60` paces ticks from a steady-clock origin. `late` counts ticks
   still running at their next deadline, including input preparation and
   CPU verification. Omit pacing for throughput. These are harness costs.
@@ -194,7 +199,9 @@ perturb the application. Two surrounding module walks must agree for
 each retained address. Only matching images beside the child executable
 are eligible. The sampler assumes stable mappings between walks. It
 rejects detected base reuse and rebasing within a capture. The default
-eight-second limit terminates the direct child if still running.
+eight-second limit applies to the direct child. A watchdog can stop
+the child even while a pipe blocks the sampler. The sampler itself can
+still wait for the reader before writing the summary.
 
 `bases.txt` contains a base and image path per line. `samples.txt` holds
 decimal 60 Hz time bin, thread ID and RIP. Replay uses the actual load map.
