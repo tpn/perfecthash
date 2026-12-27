@@ -15,6 +15,7 @@
       --muted: #52637a;
       --border: #d0d7de;
       --accent: #0b7285;
+      --accent-hover: #075969;
       --code-bg: #f8fafc;
       --ln: #94a3b8;
       --cmt: #52637a;
@@ -35,6 +36,7 @@
       --muted: #9fb0c3;
       --border: #2d3848;
       --accent: #38bdf8;
+      --accent-hover: #7dd3fc;
       --code-bg: #0d1117;
       --ln: #59677a;
       --cmt: #7ec699;
@@ -103,13 +105,24 @@
       font-size: 1.18rem;
       line-height: 1.28;
     }
+    a, a:visited {
+      color: var(--accent);
+      text-decoration-thickness: 1.5px;
+      text-underline-offset: 0.16em;
+    }
+    a:hover, a:focus-visible {
+      color: var(--accent-hover);
+    }
     .ex-repo-btn, .ex-src-link {
       color: var(--accent);
       text-decoration: none;
       font-size: 0.8rem;
       font-weight: 650;
     }
-    .ex-repo-btn:hover, .ex-src-link:hover { text-decoration: underline; }
+    .ex-repo-btn:hover, .ex-src-link:hover {
+      color: var(--accent-hover);
+      text-decoration: underline;
+    }
     .ex-summary {
       margin-top: 0.55rem;
       color: var(--fg);
