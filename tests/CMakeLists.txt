@@ -1,5 +1,6 @@
 perfecthash_add_sdk_subdirectory(PhString)
 perfecthash_add_sdk_subdirectory(PhDict)
+perfecthash_add_sdk_subdirectory(PhTelemetry)
 
 include(FetchContent)
 

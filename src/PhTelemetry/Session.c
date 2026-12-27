@@ -1,0 +1,596 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    Session.c
+
+Abstract:
+
+    Per-producer SPSC rings, synchronous draining and sparse epoch history.
+
+--*/
+
+#ifdef _WIN32
+#include <windows.h>
+#include <malloc.h>
+#else
+#include <pthread.h>
+#include <stdatomic.h>
+#endif
+#include "PhTelemetryInternal.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define PH_RING_SIZE 2048
+#ifdef _WIN32
+typedef volatile LONG PH_CURSOR;
+#define PH_ALIGNED __declspec(align(64))
+#define PH_LOCK(Session) AcquireSRWLockExclusive(&(Session)->Lock)
+#define PH_UNLOCK(Session) ReleaseSRWLockExclusive(&(Session)->Lock)
+#define PH_READ(Cursor) ((uint32_t)InterlockedCompareExchange(&(Cursor), 0, 0))
+#define PH_PUBLISH(Cursor, Value) InterlockedExchange(&(Cursor), (LONG)(Value))
+#else
+typedef _Atomic uint32_t PH_CURSOR;
+#define PH_ALIGNED _Alignas(64)
+#define PH_LOCK(Session) pthread_mutex_lock(&(Session)->Lock)
+#define PH_UNLOCK(Session) pthread_mutex_unlock(&(Session)->Lock)
+#define PH_READ(Cursor) atomic_load_explicit(&(Cursor), memory_order_acquire)
+#define PH_PUBLISH(Cursor, Value) \
+    atomic_store_explicit(&(Cursor), (Value), memory_order_release)
+#endif
+
+typedef struct _PH_RING {
+    PH_ALIGNED PH_CURSOR Head;
+    PH_ALIGNED PH_CURSOR Tail;
+    struct _PH_RING *Next;
+    PH_ALIGNED uint64_t Vas[PH_RING_SIZE];
+} PH_RING, *PPH_RING;
+
+struct _PH_TELEMETRY_SESSION {
+#ifdef _WIN32
+    SRWLOCK Lock;
+    DWORD Key;
+#else
+    pthread_mutex_t Lock;
+    pthread_key_t Key;
+#endif
+    PPH_RING Rings;
+    PPH_TELEMETRY_INDEX Index;
+    PH_SCOPE_HEADER Header;
+    uint32_t Buffers;
+    uint32_t Current;
+    uint32_t *Counts[8];
+    uint32_t *Previous;
+    double *Ema;
+    double *Deltas;
+    PPH_RETIRED_EPOCH History;
+    size_t Capacity;
+};
+
+PPH_TELEMETRY_INDEX
+PhTelemetrySessionIndex(
+    _In_ PPH_TELEMETRY_SESSION Session
+    )
+{
+    return Session->Index;
+}
+
+uint64_t
+PhTelemetrySessionPeriod(
+    _In_ PPH_TELEMETRY_SESSION Session
+    )
+{
+    return Session->Header.EpochPeriodNs;
+}
+
+void
+PhTelemetrySessionSetFlags(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint32_t Flags
+    )
+{
+    PH_LOCK(Session);
+    Session->Header.Flags |= Flags;
+    PH_UNLOCK(Session);
+}
+
+void
+PhTelemetrySessionClose(
+    _In_opt_ PPH_TELEMETRY_SESSION Session
+    )
+{
+    uint32_t Index;
+    PPH_RING Ring;
+
+    if (!Session) {
+        return;
+    }
+#ifdef _WIN32
+    TlsFree(Session->Key);
+#else
+    pthread_key_delete(Session->Key);
+    pthread_mutex_destroy(&Session->Lock);
+#endif
+    while (Session->Rings) {
+        Ring = Session->Rings;
+        Session->Rings = Ring->Next;
+#ifdef _WIN32
+        _aligned_free(Ring);
+#else
+        free(Ring);
+#endif
+    }
+    for (Index = 0; Index < Session->Header.NumberOfEpochs; Index++) {
+        free(Session->History[Index].Pairs);
+        free(Session->History[Index].Deltas);
+    }
+    for (Index = 0; Index < Session->Buffers; Index++) {
+        free(Session->Counts[Index]);
+    }
+    free(Session->History);
+    free(Session->Ema);
+    free(Session->Deltas);
+    free(Session);
+}
+
+int32_t
+PhTelemetrySessionCreate(
+    _In_ PPH_TELEMETRY_INDEX Index,
+    _In_ uint32_t Buffers,
+    _In_ uint64_t EpochPeriodNs,
+    _In_ uint32_t Flags,
+    _Out_ PPH_TELEMETRY_SESSION *Output
+    )
+{
+    PPH_TELEMETRY_SESSION Session;
+    uint32_t Buffer;
+    uint32_t Count;
+
+    if (!Output) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    *Output = NULL;
+    if (!Index || Buffers < 2 || Buffers > 8) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    Session = calloc(1, sizeof(*Session));
+    if (!Session) {
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+#ifdef _WIN32
+    InitializeSRWLock(&Session->Lock);
+    Session->Key = TlsAlloc();
+    if (Session->Key == TLS_OUT_OF_INDEXES) {
+        free(Session);
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+#else
+    if (pthread_mutex_init(&Session->Lock, NULL)) {
+        free(Session);
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+    if (pthread_key_create(&Session->Key, NULL)) {
+        pthread_mutex_destroy(&Session->Lock);
+        free(Session);
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+#endif
+    Count = Index->NumberOfFunctions;
+    Session->Index = Index;
+    Session->Buffers = Buffers;
+    Session->Header.NumberOfFunctions = Count;
+    Session->Header.NumberOfModules = Index->NumberOfModules;
+    Session->Header.StringsSize = Index->StringsSize;
+    Session->Header.EpochPeriodNs = EpochPeriodNs;
+    Session->Header.Flags = Flags;
+    if (Index->NumberOfModules > 1) {
+        Session->Header.Flags |= PH_SCOPE_FLAG_MULTI_MODULE_64;
+    }
+#if defined(__x86_64__) || defined(_M_X64)
+    Session->Header.TargetArch = 1;
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    Session->Header.TargetArch = 2;
+#endif
+    for (Buffer = 0; Buffer < Buffers; Buffer++) {
+        Session->Counts[Buffer] = calloc(Count, sizeof(uint32_t));
+        if (!Session->Counts[Buffer]) {
+            goto Error;
+        }
+    }
+    Session->Ema = calloc(Count, sizeof(double));
+    Session->Deltas = calloc(Count, sizeof(double));
+    if (!Session->Ema || !Session->Deltas) {
+        goto Error;
+    }
+    *Output = Session;
+    return PH_TELEMETRY_SUCCESS;
+
+Error:
+    PhTelemetrySessionClose(Session);
+    return PH_TELEMETRY_NO_MEMORY;
+}
+
+//
+// Each producer registers once per session. The session owns its ring
+// even after thread exit so the consumer can observe the last partial
+// chunk. Only registration, synchronous full-ring drains and consumer
+// operations acquire the session lock.
+//
+
+static
+PPH_RING
+PhProducer(
+    _Inout_ PPH_TELEMETRY_SESSION Session
+    )
+{
+    PPH_RING Ring;
+
+#ifdef _WIN32
+    Ring = TlsGetValue(Session->Key);
+    if (Ring) {
+        return Ring;
+    }
+    Ring = _aligned_malloc(sizeof(*Ring), 64);
+    if (!Ring || !TlsSetValue(Session->Key, Ring)) {
+        _aligned_free(Ring);
+        return NULL;
+    }
+    Ring->Head = Ring->Tail = 0;
+#else
+    Ring = pthread_getspecific(Session->Key);
+    if (Ring) {
+        return Ring;
+    }
+    Ring = aligned_alloc(64, sizeof(*Ring));
+    if (!Ring || pthread_setspecific(Session->Key, Ring)) {
+        free(Ring);
+        return NULL;
+    }
+    atomic_init(&Ring->Head, 0);
+    atomic_init(&Ring->Tail, 0);
+#endif
+    PH_LOCK(Session);
+    Ring->Next = Session->Rings;
+    Session->Rings = Ring;
+    PH_UNLOCK(Session);
+    return Ring;
+}
+
+static inline
+int
+PhIncrement(
+    _Inout_ uint32_t *Counts,
+    _In_ uint32_t Ordinal
+    )
+{
+    if (Ordinal != PH_TELEMETRY_INVALID_ORDINAL) {
+        if (Counts[Ordinal] == UINT32_MAX) {
+            return 0;
+        }
+        Counts[Ordinal]++;
+    }
+    return 1;
+}
+
+static
+int32_t
+PhDrain(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _Inout_ PPH_RING Ring
+    )
+{
+    uint32_t Ordinals[PH_RING_SIZE];
+    uint32_t Tail = PH_READ(Ring->Tail);
+    uint32_t Head = PH_READ(Ring->Head);
+    uint32_t *Counts = Session->Counts[Session->Current];
+    uint32_t Offset;
+    uint32_t Count;
+    uint32_t Lane;
+    int32_t Status;
+
+    while (Tail != Head) {
+        Offset = Tail % PH_RING_SIZE;
+        Count = Head - Tail;
+        if (Count > PH_RING_SIZE - Offset) {
+            Count = PH_RING_SIZE - Offset;
+        }
+        Status = PhTelemetryLookupBatch64(
+            Session->Index, Ring->Vas + Offset, Count, Ordinals
+        );
+        if (Status) {
+            return Status;
+        }
+        //
+        // Increment each lane separately. Consecutive lanes can alias.
+        //
+        Lane = 0;
+        while (Lane + 4 <= Count) {
+            if (!PhIncrement(Counts, Ordinals[Lane++]) ||
+                !PhIncrement(Counts, Ordinals[Lane++]) ||
+                !PhIncrement(Counts, Ordinals[Lane++]) ||
+                !PhIncrement(Counts, Ordinals[Lane++])) {
+                goto Overflow;
+            }
+        }
+        while (Lane < Count) {
+            if (!PhIncrement(Counts, Ordinals[Lane++])) {
+                goto Overflow;
+            }
+        }
+        Tail += Count;
+        PH_PUBLISH(Ring->Tail, Tail);
+    }
+    return PH_TELEMETRY_SUCCESS;
+
+Overflow:
+    PH_PUBLISH(Ring->Tail, Tail + Lane - 1);
+    return PH_TELEMETRY_OVERFLOW;
+}
+
+int32_t
+PhTelemetrySessionPushBatch64(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_reads_(Count) const uint64_t *Vas,
+    _In_ size_t Count
+    )
+{
+    PPH_RING Ring;
+    uint32_t Head;
+    uint32_t Free;
+    uint32_t Offset;
+    uint32_t Length;
+    int32_t Status;
+
+    if (!Session || (Count && !Vas)) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    if (!Count) {
+        return PH_TELEMETRY_SUCCESS;
+    }
+    Ring = PhProducer(Session);
+    if (!Ring) {
+        return PH_TELEMETRY_NO_MEMORY;
+    }
+    Head = PH_READ(Ring->Head);
+    while (Count) {
+        Free = PH_RING_SIZE - (Head - PH_READ(Ring->Tail));
+        if (!Free) {
+            PH_LOCK(Session);
+            Status = PhDrain(Session, Ring);
+            PH_UNLOCK(Session);
+            if (Status) {
+                return Status;
+            }
+            continue;
+        }
+        Offset = Head % PH_RING_SIZE;
+        Length = Count < Free ? (uint32_t)Count : Free;
+        if (Length > PH_RING_SIZE - Offset) {
+            Length = PH_RING_SIZE - Offset;
+        }
+        memcpy(Ring->Vas + Offset, Vas, Length * sizeof(*Vas));
+        Head += Length;
+        PH_PUBLISH(Ring->Head, Head);
+        Count -= Length;
+        Vas += Length;
+    }
+    return PH_TELEMETRY_SUCCESS;
+}
+
+int32_t
+PhTelemetrySessionPushVa64(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint64_t Va
+    )
+{
+    return PhTelemetrySessionPushBatch64(Session, &Va, 1);
+}
+
+static
+int32_t
+PhRetire(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint64_t StartNs,
+    _In_ uint64_t DurationNs,
+    _In_ uint32_t PhaseId
+    )
+{
+    PH_RETIRED_EPOCH Epoch = {0};
+    PPH_RETIRED_EPOCH History;
+    uint32_t Number = Session->Header.NumberOfEpochs;
+    uint32_t Count = Session->Index->NumberOfFunctions;
+    uint32_t *Counts = Session->Counts[Session->Current];
+    uint32_t Active = 0;
+    uint32_t Index;
+    size_t Capacity;
+    int32_t Status;
+    PPH_RING Ring;
+
+    if (Number == UINT32_MAX) {
+        return PH_TELEMETRY_OVERFLOW;
+    }
+    if (Number == Session->Capacity) {
+        Capacity = Number ? (size_t)Number * 2 : 16;
+        if (Capacity > SIZE_MAX / sizeof(*History)) {
+            return PH_TELEMETRY_OVERFLOW;
+        }
+        History = realloc(Session->History, Capacity * sizeof(*History));
+        if (!History) {
+            return PH_TELEMETRY_NO_MEMORY;
+        }
+        Session->History = History;
+        Session->Capacity = Capacity;
+    }
+    for (Ring = Session->Rings; Ring; Ring = Ring->Next) {
+        Status = PhDrain(Session, Ring);
+        if (Status) {
+            return Status;
+        }
+    }
+    for (Index = 0; Index < Count; Index++) {
+        Active += Counts[Index] != 0;
+    }
+    if (Active) {
+        Epoch.Pairs = calloc(Active, 2 * sizeof(uint32_t));
+        Epoch.Deltas = calloc(Active, sizeof(double));
+        if (!Epoch.Pairs || !Epoch.Deltas) {
+            Status = PH_TELEMETRY_NO_MEMORY;
+            goto Error;
+        }
+    }
+    Epoch.Meta.StartNs = StartNs;
+    Epoch.Meta.DurationNs = DurationNs;
+    Epoch.Meta.PhaseId = PhaseId;
+    Epoch.Meta.RecordCount = Count;
+    Status = PhComputeEpoch(Session->Index->Functions, Count, Counts,
+                            Session->Previous, Session->Ema, Session->Deltas,
+                            &Epoch.Meta);
+    if (Status) {
+        goto Error;
+    }
+    if (Active) {
+        uint32_t *Pair = Epoch.Pairs;
+        double *Delta = Epoch.Deltas;
+
+        for (Index = 0; Index < Count; Index++) {
+            if (Counts[Index]) {
+                *Pair++ = Index;
+                *Pair++ = Counts[Index];
+                *Delta++ = Session->Deltas[Index];
+            }
+        }
+        Session->Previous = Counts;
+        Session->Current = (Session->Current + 1) % Session->Buffers;
+        memset(Session->Counts[Session->Current], 0, Count * sizeof(*Counts));
+    }
+    Session->History[Number] = Epoch;
+    Session->Header.NumberOfEpochs++;
+    return PH_TELEMETRY_SUCCESS;
+
+Error:
+    free(Epoch.Pairs);
+    free(Epoch.Deltas);
+    return Status;
+}
+
+int32_t
+PhTelemetrySessionRotateEpoch(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint64_t StartNs,
+    _In_ uint64_t DurationNs,
+    _In_ uint32_t PhaseId
+    )
+{
+    int32_t Status;
+
+    if (!Session) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    PH_LOCK(Session);
+    Status = PhRetire(Session, StartNs, DurationNs, PhaseId);
+    PH_UNLOCK(Session);
+    return Status;
+}
+
+int32_t
+PhTelemetrySessionPollEpoch(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint32_t Epoch,
+    _Out_ PPH_SCOPE_EPOCH_META Meta,
+    _Out_writes_(Capacity) uint32_t *Counts,
+    _In_ size_t Capacity
+    )
+{
+    uint32_t Index;
+    const uint32_t *Pair;
+
+    if (!Session || !Meta || !Counts ||
+        Capacity < Session->Index->NumberOfFunctions) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    PH_LOCK(Session);
+    if (Epoch >= Session->Header.NumberOfEpochs) {
+        PH_UNLOCK(Session);
+        return PH_TELEMETRY_NO_EPOCH;
+    }
+    *Meta = Session->History[Epoch].Meta;
+    Pair = Session->History[Epoch].Pairs;
+    PH_UNLOCK(Session);
+    memset(Counts, 0, Session->Index->NumberOfFunctions * sizeof(*Counts));
+    for (Index = 0; Index < Meta->ActiveFunctions; Index++, Pair += 2) {
+        Counts[*Pair] = Pair[1];
+    }
+    return PH_TELEMETRY_SUCCESS;
+}
+
+int32_t
+PhTelemetryGetEpochTopSpikes(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_ uint32_t Epoch,
+    _Out_writes_(Capacity) PPH_TELEMETRY_SPIKE Spikes,
+    _In_ uint32_t Capacity,
+    _Out_ uint32_t *Written
+    )
+{
+    PH_RETIRED_EPOCH Snapshot;
+    uint32_t Index;
+    uint32_t Position;
+    uint32_t Count = 0;
+    float Delta;
+
+    if (!Session || !Written || (Capacity && !Spikes)) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    *Written = 0;
+    PH_LOCK(Session);
+    if (Epoch >= Session->Header.NumberOfEpochs) {
+        PH_UNLOCK(Session);
+        return PH_TELEMETRY_NO_EPOCH;
+    }
+    Snapshot = Session->History[Epoch];
+    PH_UNLOCK(Session);
+    for (Index = 0; Index < Snapshot.Meta.ActiveFunctions; Index++) {
+        Delta = (float)Snapshot.Deltas[Index];
+        if (Delta <= 0) {
+            continue;
+        }
+        Position = Count;
+        while (Position && Spikes[Position - 1].Delta < Delta) {
+            if (Position < Capacity) {
+                Spikes[Position] = Spikes[Position - 1];
+            }
+            Position--;
+        }
+        if (Position < Capacity) {
+            Spikes[Position].Ordinal = Snapshot.Pairs[2 * (size_t)Index];
+            Spikes[Position].Delta = Delta;
+            Count += Count < Capacity;
+        }
+    }
+    *Written = Count;
+    return PH_TELEMETRY_SUCCESS;
+}
+
+int32_t
+PhTelemetrySessionWriteScopeFile(
+    _Inout_ PPH_TELEMETRY_SESSION Session,
+    _In_z_ const char *Path,
+    _In_ uint32_t Encoding
+    )
+{
+    PH_SCOPE_HEADER Header;
+    int32_t Status;
+
+    if (!Session || !Path || Encoding > 1) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    PH_LOCK(Session);
+    Header = Session->Header;
+    Header.EpochEncoding = Encoding;
+    Status = PhWriteRetired(Path, &Header, Session->Index, Session->History);
+    PH_UNLOCK(Session);
+    return Status;
+}

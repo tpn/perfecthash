@@ -1,0 +1,200 @@
+/*++
+
+Copyright (c) 2026 Trent Nelson
+SPDX-License-Identifier: Apache-2.0
+
+Module Name:
+
+    PerfTests.c
+
+Abstract:
+
+    Exercise Linux perf.data decoding without hardware or perf privileges.
+
+--*/
+
+#include <PerfectHash/PhTelemetry.h>
+#include <linux/perf_event.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifndef PERF_SAMPLE_BRANCH_HW_INDEX
+#define PERF_SAMPLE_BRANCH_HW_INDEX (1ULL << 17)
+#endif
+
+#define CHECK(Expression)                                 \
+    do {                                                  \
+        if (!(Expression)) {                              \
+            fprintf(stderr, "Failed line %d\n", __LINE__); \
+            return 1;                                     \
+        }                                                 \
+    } while (0)
+
+#define PH_TEST_FILE "PhTelemetryTest.data"
+
+typedef struct _PH_TEST_MMAP {
+    struct perf_event_header Header;
+    uint32_t Pid;
+    uint32_t Tid;
+    uint64_t Address;
+    uint64_t Length;
+    uint64_t FileOffset;
+    uint64_t Extra[4];
+    char Filename[16];
+    uint64_t TidPair;
+    uint64_t Time;
+    uint64_t Id;
+} PH_TEST_MMAP, *PPH_TEST_MMAP;
+
+typedef struct _PH_TEST_SAMPLE {
+    struct perf_event_header Header;
+    uint64_t Id;
+    uint64_t Ip;
+    uint32_t Pid;
+    uint32_t Tid;
+    uint64_t Time;
+    uint64_t ChainLength;
+    uint64_t Caller;
+    uint32_t RawSize;
+    uint32_t Raw;
+    uint64_t Count;
+    uint64_t HardwareIndex;
+    uint64_t Branches[3][3];
+} PH_TEST_SAMPLE, *PPH_TEST_SAMPLE;
+
+//
+// Record a later sample first, as can happen with per-CPU buffers. Split
+// the same edge across workers. Map another process at the same address.
+//
+
+static
+int
+WriteCapture(
+    _In_ int Branches,
+    _In_ int Malformed
+    )
+{
+    FILE *File;
+    struct perf_event_attr Attr = { 0 };
+    uint64_t Ids[2] = { 0 };
+    uint64_t Header[13] = { 0 };
+    PH_TEST_MMAP Map = { 0 };
+    PH_TEST_SAMPLE Sample = { 0 };
+    uint32_t Index;
+
+    Attr.size = sizeof(Attr);
+    Attr.sample_id_all = 1;
+    Attr.sample_type = PERF_SAMPLE_IDENTIFIER | PERF_SAMPLE_IP |
+                       PERF_SAMPLE_TID | PERF_SAMPLE_TIME;
+    Sample.Header.type = PERF_RECORD_SAMPLE;
+    Sample.Header.size = offsetof(PH_TEST_SAMPLE, ChainLength);
+    Sample.Pid = 42;
+    Sample.Ip = 0x70000001;
+    if (Branches) {
+        Attr.sample_type |= PERF_SAMPLE_BRANCH_STACK | PERF_SAMPLE_CALLCHAIN |
+                            PERF_SAMPLE_RAW;
+        Attr.branch_sample_type = PERF_SAMPLE_BRANCH_HW_INDEX;
+        Sample.Header.size = sizeof(Sample);
+        Sample.ChainLength = 1;
+        Sample.RawSize = 4;
+        Sample.Branches[0][0] = 0x70000003;
+        Sample.Branches[0][1] = 0x70000042;
+        Sample.Branches[0][2] = 1;
+        Sample.Branches[1][0] = 0x70000003;
+        Sample.Branches[1][1] = 0x70000042;
+        Sample.Branches[2][0] = 0x80000000;
+        Sample.Branches[2][1] = 0x70000000;
+    }
+    Map.Header.type = PERF_RECORD_MMAP2;
+    Map.Header.size = sizeof(Map);
+    Map.Pid = 42;
+    Map.Time = 1;
+    Map.Address = 0x70000000;
+    Map.Length = 0x1000;
+    Map.FileOffset = 0x1000;
+    memcpy(Map.Filename, "/test/image", sizeof("/test/image"));
+
+    memcpy(Header, "PERFILE2", 8);
+    Header[1] = sizeof(Header);
+    Header[2] = sizeof(Attr) + sizeof(Ids);
+    Header[3] = sizeof(Header);
+    Header[4] = Header[2];
+    Header[5] = Header[3] + Header[4];
+    Header[6] = 2 * sizeof(Map) + 400 * Sample.Header.size;
+    File = fopen(PH_TEST_FILE, "wb");
+    CHECK(File);
+    CHECK(fwrite(Header, sizeof(Header), 1, File) == 1);
+    CHECK(fwrite(&Attr, sizeof(Attr), 1, File) == 1);
+    CHECK(fwrite(Ids, sizeof(Ids), 1, File) == 1);
+    for (Index = 0; Index < 400; Index++) {
+        Sample.Time = Index % 2 ? 10 : 210;
+        Sample.Count = Index % 2 ? 1 : 3;
+        if (Malformed && Index == 399) {
+            Sample.Count = UINT64_MAX;
+        }
+        CHECK(fwrite(&Sample, Sample.Header.size, 1, File) == 1);
+    }
+    // Earlier mapping events arrived via another CPU buffer.
+    CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
+    Map.Pid = 43;
+    Map.FileOffset = 0x2000;
+    CHECK(fwrite(&Map, sizeof(Map), 1, File) == 1);
+    CHECK(fclose(File) == 0);
+    return 0;
+}
+
+int
+main(
+    void
+    )
+{
+    PH_TELEMETRY_SYMBOLS Symbols = { 0 };
+    PH_TELEMETRY_INDEX *Index;
+    PH_TELEMETRY_SESSION *Session;
+    PH_TELEMETRY_EDGE *Edges;
+    PH_TELEMETRY_CAPTURE *Capture;
+    PH_SCOPE_EPOCH_META Meta;
+    uint64_t Count;
+    uint64_t Vas[] = { 0x1000, 0x1040, 0x1080 };
+    uint32_t Counts[3];
+    uint32_t Flags;
+
+    Symbols.NumberOfFunctions = 3;
+    Symbols.NumberOfModules = 1;
+    CHECK(!PhTelemetryCreateIndex64(Vas, &Symbols, &Index));
+    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, 0, &Session));
+    CHECK(PhTelemetryStartLinuxPerfCapture(Session, -1, 0, 0,
+                                           &Capture, &Flags) ==
+          PH_TELEMETRY_INVALID_ARGUMENT);
+    CHECK(!WriteCapture(1, 1));
+    CHECK(PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 4,
+                                         &Edges, &Count) ==
+          PH_TELEMETRY_INVALID_IMAGE);
+    CHECK(!Edges && !Count);
+    CHECK(!WriteCapture(1, 0));
+    CHECK(!PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 4,
+                                          &Edges, &Count));
+    CHECK(Count == 1);
+    CHECK(Edges->SrcFuncOrdinal == 0 && Edges->SrcOffset == 3);
+    CHECK(Edges->DstFuncOrdinal == 1 && Edges->DstOffset == 2);
+    CHECK(Edges->Count == 600 && Edges->Mispredicts == 400);
+    PhTelemetryFreeEdges(Edges);
+    CHECK(!PhTelemetrySessionPollEpoch(Session, 0, &Meta, Counts, 3));
+    CHECK(Meta.StartNs == 0 && Meta.TotalEvents == 200 && Counts[1] == 200);
+    CHECK(!PhTelemetrySessionPollEpoch(Session, 1, &Meta, Counts, 3));
+    CHECK(Meta.StartNs == 200 && Meta.TotalEvents == 600);
+    CHECK(Counts[0] == 200 && Counts[1] == 400);
+    PhTelemetrySessionClose(Session);
+
+    CHECK(!PhTelemetrySessionCreate(Index, 2, 100, 0, &Session));
+    CHECK(!WriteCapture(0, 0));
+    CHECK(!PhTelemetryIngestPerfDataFile(Session, PH_TEST_FILE, "image", 1,
+                                          &Edges, &Count));
+    CHECK(!Edges && !Count);
+    CHECK(!PhTelemetrySessionPollEpoch(Session, 0, &Meta, Counts, 3));
+    CHECK(Meta.StartNs == 0 && Meta.TotalEvents == 200 && Counts[0] == 200);
+    PhTelemetrySessionClose(Session);
+    PhTelemetryCloseIndex(Index);
+    CHECK(!remove(PH_TEST_FILE));
+    return 0;
+}

@@ -1,0 +1,53 @@
+# Copyright (c) 2026 Trent Nelson
+# SPDX-License-Identifier: Apache-2.0
+
+if(NOT MSVC AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-Werror=declaration-after-statement)
+endif()
+
+add_executable(PhTelemetryTests Test.c)
+target_link_libraries(PhTelemetryTests PRIVATE PerfectHash::PhTelemetry Threads::Threads)
+add_test(NAME PhTelemetryTests COMMAND PhTelemetryTests)
+set_tests_properties(PhTelemetryTests PROPERTIES
+    ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0" LABELS fast)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(PhTelemetryPerfTests PerfTests.c)
+    target_link_libraries(PhTelemetryPerfTests PRIVATE PerfectHashTelemetry)
+    add_test(NAME PhTelemetryPerfTests COMMAND PhTelemetryPerfTests)
+    set_tests_properties(PhTelemetryPerfTests PROPERTIES
+        ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=0")
+
+    add_executable(PhTelemetryHookTests HookTests.c)
+    target_compile_options(PhTelemetryHookTests PRIVATE -finstrument-functions)
+    target_include_directories(PhTelemetryHookTests PRIVATE "${PERFECTHASH_ROOT_DIR}/include")
+    target_link_libraries(PhTelemetryHookTests PRIVATE PerfectHashHookShim Threads::Threads)
+    add_executable(PhTelemetryHookCheck HookCheck.c)
+    target_link_libraries(PhTelemetryHookCheck PRIVATE PhTelemetry)
+    set(scope_file "${CMAKE_CURRENT_BINARY_DIR}/hook.phscope")
+    add_test(NAME PhTelemetryHookTests COMMAND PhTelemetryHookTests)
+    set_tests_properties(PhTelemetryHookTests PROPERTIES
+        ENVIRONMENT "PERFECTHASH_SCOPE_OUT=${scope_file}" FIXTURES_SETUP hook)
+    add_test(NAME PhTelemetryHookCheck COMMAND PhTelemetryHookCheck "${scope_file}")
+    set_tests_properties(PhTelemetryHookCheck PROPERTIES FIXTURES_REQUIRED hook)
+
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        if(CMAKE_C_FLAGS MATCHES "-fsanitize=([a-z,]+)")
+            set(sanitizer "--sanitize=${CMAKE_MATCH_1}")
+        endif()
+        add_test(NAME PhTelemetryIcallTests
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/IcallTest.py"
+                "$<TARGET_FILE:PerfectHashIcallPgo>" ${sanitizer})
+        set_tests_properties(PhTelemetryIcallTests PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+endif()
+
+# The instrumented C++ core needs the UBSan vptr runtime at final link.
+if(CMAKE_C_FLAGS MATCHES "fsanitize=[^ ]*undefined")
+    foreach(client IN ITEMS PhTelemetryTests PhTelemetryPerfTests PhTelemetryHookCheck)
+        if(TARGET ${client})
+            set_property(TARGET ${client} PROPERTY LINKER_LANGUAGE CXX)
+        endif()
+    endforeach()
+endif()
