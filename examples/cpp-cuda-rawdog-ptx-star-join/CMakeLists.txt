@@ -26,16 +26,23 @@ if(CUCO_ROOT)
 endif()
 
 if(BUILD_TESTING)
-    set(hit_trial first)
-    set(half_trial warm)
-    set(filter_trial profile)
+    function(add_star_join_test name facts size mode trial)
+        add_test(NAME ${name} COMMAND star-join ${facts} ${size} ${mode} 2 ${trial})
+        set_tests_properties(${name} PROPERTIES
+            ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1"
+            LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
+    endfunction()
+
     foreach(size 4096 2097152)
-        foreach(mode hit half filter)
-            add_test(NAME star_${size}_${mode}
-                COMMAND star-join 1000003 ${size} ${mode} 2 ${${mode}_trial})
-            set_tests_properties(star_${size}_${mode} PROPERTIES
-                ENVIRONMENT "PERFECT_HASH_PILOT_CUDA=1"
-                LABELS cuda RESOURCE_LOCK cuda_gpu SKIP_RETURN_CODE 77)
-        endforeach()
+        add_star_join_test(star_${size}_hit 1000003 ${size} hit first)
+        add_star_join_test(star_${size}_half 1000003 ${size} half warm)
+        add_star_join_test(star_${size}_filter 1000003 ${size} filter profile)
     endforeach()
+
+    # Compact payloads start at 2^22 facts for 4096-key dimensions.
+    add_star_join_test(star_4096_below_compact_half 4194303 4096 half warm)
+    add_star_join_test(star_4096_compact_hit 4194304 4096 hit first)
+    add_star_join_test(star_4096_compact_half 4194304 4096 half warm)
+    add_star_join_test(star_4096_compact_filter 4194304 4096 filter profile)
+    add_star_join_test(star_4096_compact_half_tail 4194305 4096 half warm)
 endif()
