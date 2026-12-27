@@ -3,8 +3,38 @@ name: rust
 on:
   push:
     branches: [main]
+    paths:
+      - ".github/workflows/rust.yml"
+      - "rust/**"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "include/**"
+      - "!include/PerfectHash/PerfectHashWasm.h"
+      - "src/**"
+      - "!src/PerfectHashWasm/**"
+      - "!src/PerfectHashCuda/**"
+      - "!src/PerfectHashR11/**"
+      - "LICENSE"
+      - "THIRD-PARTY-NOTICES.md"
   pull_request:
+    paths:
+      - ".github/workflows/rust.yml"
+      - "rust/**"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "include/**"
+      - "!include/PerfectHash/PerfectHashWasm.h"
+      - "src/**"
+      - "!src/PerfectHashWasm/**"
+      - "!src/PerfectHashCuda/**"
+      - "!src/PerfectHashR11/**"
+      - "LICENSE"
+      - "THIRD-PARTY-NOTICES.md"
   workflow_dispatch:
+
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

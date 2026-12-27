@@ -2,10 +2,75 @@ name: Windows
 
 on:
   push:
-    branches:
-      - main
-      - master
+    branches: [main]
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!agents/**"
+      - "!skills/**"
+      - "!notebooks/**"
+      - "!dgml/**"
+      - "!ui/**"
+      - "!wasm/**"
+      - "!src/PerfectHashWasm/**"
+      - "!include/PerfectHash/PerfectHashWasm.h"
+      - "!rust/**"
+      - "!conda/**"
+      - "!ci/**"
+      - "!CITATION.cff"
+      - "!.roborev.toml"
+      - "!appveyor.yml"
+      - "!scripts/build_docs.py"
+      - "!scripts/build_wasm.py"
+      - "!scripts/build_research_catalog.py"
+      - "!scripts/research_chronology.py"
+      - "!scripts/research_tooltips.py"
+      - "!scripts/stage_research_assets.py"
+      - "!scripts/bootstrap-roborev-local.sh"
+      - "!scripts/roborev-matrix-review.sh"
+      - "!.github/workflows/**"
+      - ".github/workflows/windows.yml"
+      - "THIRD-PARTY-NOTICES.md"
+      - "README-python.md"
+      - "rust/perfecthash-sys/tests/Philox.c"
   pull_request:
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!agents/**"
+      - "!skills/**"
+      - "!notebooks/**"
+      - "!dgml/**"
+      - "!ui/**"
+      - "!wasm/**"
+      - "!src/PerfectHashWasm/**"
+      - "!include/PerfectHash/PerfectHashWasm.h"
+      - "!rust/**"
+      - "!conda/**"
+      - "!ci/**"
+      - "!CITATION.cff"
+      - "!.roborev.toml"
+      - "!appveyor.yml"
+      - "!scripts/build_docs.py"
+      - "!scripts/build_wasm.py"
+      - "!scripts/build_research_catalog.py"
+      - "!scripts/research_chronology.py"
+      - "!scripts/research_tooltips.py"
+      - "!scripts/stage_research_assets.py"
+      - "!scripts/bootstrap-roborev-local.sh"
+      - "!scripts/roborev-matrix-review.sh"
+      - "!.github/workflows/**"
+      - ".github/workflows/windows.yml"
+      - "THIRD-PARTY-NOTICES.md"
+      - "README-python.md"
+      - "rust/perfecthash-sys/tests/Philox.c"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-test:

@@ -9,14 +9,21 @@ on:
     paths:
       - ".github/workflows/docs.yml"
       - "docs/guide/**"
+      - "include/PerfectHash/PerfectHashWasm.h"
+      - "src/PerfectHashWasm/**"
+      - "wasm/**"
       - "python/perfecthash/**"
       - "python/tests/test_advisor.py"
       - "python/tests/test_research_docs.py"
+      - "python/tests/test_wasm.py"
       - "scripts/build_docs.py"
+      - "scripts/build_wasm.py"
       - "scripts/build_research_catalog.py"
       - "scripts/research_chronology.py"
       - "scripts/research_tooltips.py"
       - "scripts/stage_research_assets.py"
+      - "keys/HologramWorld-31016.keys"
+      - "data/mshtml-37209.keys"
       - "pyproject.toml"
       - "uv.lock"
   push:
@@ -24,14 +31,21 @@ on:
     paths:
       - ".github/workflows/docs.yml"
       - "docs/guide/**"
+      - "include/PerfectHash/PerfectHashWasm.h"
+      - "src/PerfectHashWasm/**"
+      - "wasm/**"
       - "python/perfecthash/**"
       - "python/tests/test_advisor.py"
       - "python/tests/test_research_docs.py"
+      - "python/tests/test_wasm.py"
       - "scripts/build_docs.py"
+      - "scripts/build_wasm.py"
       - "scripts/build_research_catalog.py"
       - "scripts/research_chronology.py"
       - "scripts/research_tooltips.py"
       - "scripts/stage_research_assets.py"
+      - "keys/HologramWorld-31016.keys"
+      - "data/mshtml-37209.keys"
       - "pyproject.toml"
       - "uv.lock"
   workflow_dispatch:
@@ -89,6 +103,9 @@ jobs:
         run: >-
           env -u PYTHONPATH uv run python scripts/build_docs.py
           --output "$RUNNER_TEMP/perfecthash-site"
+
+      - name: Verify WASM bundle packer and CLI against built core
+        run: env -u PYTHONPATH uv run pytest python/tests/test_wasm.py
 
       - name: Upload rendered site artifact
         uses: actions/upload-artifact@v4
