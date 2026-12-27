@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import shlex
+from decimal import localcontext
 from pathlib import Path
 
 import pytest
@@ -264,7 +265,7 @@ def test_native_double_targets(command: str) -> None:
         "--tune-best-graph --best-coverage-type HighestRank --max-attempts 10 "
         "--best-coverage-target-value"
     )
-    for value in ("1e-9999", "1e-309", "1.1e-308"):
+    for value in ("1e-9999", "1e-309", "1.1e-308", "1.000000000000000100e-308"):
         _cli(command, f"{search} {value}", valid=False)
     for value, expected in (
         ("1e-308", "1e-308"),
@@ -279,6 +280,29 @@ def test_native_double_targets(command: str) -> None:
     ):
         args = _cli(command, f"{search} {value}")
         assert f"--BestCoverageTargetValue={expected}" in args
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("1.000000000000000100", "1.00000000000000010"),
+        ("1.000000000000000110", "1.00000000000000011"),
+        ("-12345678901234567899e-5", "-123456789012345.678"),
+        ("0.00012345678901234567899", "1.23456789012345678e-4"),
+        ("1.000000000000000009e-308", "1e-308"),
+    ],
+)
+def test_long_targets_keep_native_mantissa(
+    command: str, value: str, expected: str
+) -> None:
+    with localcontext(prec=6):
+        args = _cli(
+            command,
+            "--find-best-graph --best-coverage-type HighestWindowedEndpointPages "
+            f"--max-attempts 10 --best-coverage-target-value {value}",
+        )
+    assert f"--BestCoverageTargetValue={expected}" in args
 
 
 @pytest.mark.parametrize("command", COMMANDS)

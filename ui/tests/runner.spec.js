@@ -42,6 +42,28 @@ test("Create blocks copying and running an unbounded ranked search until a limit
   await expect(run).toBeEnabled();
 });
 
+test("Create checks hash flag order and binary compilation before copy or run", async ({ page }) => {
+  await page.goto("/user/create");
+  await page.getByLabel("Keys path").fill("keys/HologramWorld-31016.keys");
+  await page.getByText("Advanced options", { exact: true }).click();
+  const check = async (flags, enabled) => {
+    await page.getByLabel("Extra arguments").fill(flags);
+    await expect(page.getByRole("button", { name: "Copy command" })).toBeEnabled({ enabled });
+    await expect(page.getByRole("button", { name: "Run locally" })).toBeEnabled({ enabled });
+  };
+
+  await check("", true);
+  const original = "--DoNotHashAllKeysFirst --UseOriginalSeededHashRoutines";
+  await check(original, false);
+  await check(original + " --GraphImpl=1", true);
+  await check("--DoNotHashAllKeysFirst --TryUseAvx2HashFunction", false);
+  await check("--TryUseAvx2HashFunction --DoNotHashAllKeysFirst", true);
+
+  await page.getByLabel("Artifacts").selectOption("--BinaryOnly");
+  await check("--Compile", false);
+  await check("--Compile --Jit", true);
+});
+
 for (const mode of ["create", "bulk", "tuned"]) {
   const bulk = mode === "bulk";
   const tuned = mode === "tuned";

@@ -622,19 +622,116 @@ describe("Create command controls", () => {
     }
   });
 
-  it("checks effective original and JIT hash flags and output conflicts on 32-bit inputs", () => {
-    const form = { ...defaults, keys: "sample.keys", width: "32" };
-    const error = (extra) => createCommand({ ...form, extra }).error;
-    const noPairs = "--DoNotHashAllKeysFirst";
-    const original = "--UseOriginalSeededHashRoutines";
-    expect(error(original)).toMatch(/HashAllKeysFirst/);
-    expect(error(noPairs + " " + original)).toBe("");
-    expect(createCommand({ ...form, tuning: "--TuneBestGraph", extra: noPairs + " " + original }).error)
-      .toMatch(/tuning/);
-    expect(error(noPairs + " --TryUseJitHashFunction")).toMatch(/HashAllKeysFirst/);
-    expect(error("--TryUseJitHashFunction " + noPairs)).toBe("");
-    expect(error(noPairs + " --TryUseJitHashFunction --DoNotTryUseJitHashFunction")).toBe("");
-    expect(createCommand({ ...form, artifacts: "--NoFileIo", extra: "--binaryonly" }).error).toMatch(/BinaryOnly/);
+  it("requires graph implementation 1 for the original seeded hash routines", () => {
+    const original = "--DoNotHashAllKeysFirst --UseOriginalSeededHashRoutines";
+    for (const mode of ["create", "bulk"]) {
+      const form = { ...defaults, keys: "sample.keys", mode };
+      const error = (extra) => createCommand({ ...form, extra }).error;
+      for (const impl of ["", " --GraphImpl=2", " --GraphImpl=3"]) {
+        expect(error(original + impl)).toMatch(/GraphImpl=1/);
+      }
+      expect(error(original + " --GraphImpl=1")).toBe("");
+      expect(error("--GraphImpl=0x1 " + original)).toBe("");
+      expect(error(original + " --GraphImpl=1 --HashAllKeysFirst")).toMatch(/HashAllKeysFirst/);
+      expect(createCommand({ ...form, tuning: "--TuneBestGraph", extra: original }).error).toMatch(/tuning/);
+    }
+  });
+
+  it.each(["Avx2", "Avx512", "Jit"])("respects %s hash flag order", (method) => {
+    const error = (extra) => createCommand({ ...defaults, keys: "sample.keys", extra }).error;
+    const clear = "--DoNotHashAllKeysFirst";
+    const enable = "--TryUse" + method + "HashFunction";
+    const disable = "--DoNotTryUse" + method + "HashFunction";
+    expect(error(clear)).toBe("");
+    expect(error(clear + " " + enable.toLowerCase())).toMatch(/HashAllKeysFirst/);
+    expect(error(enable + " " + clear)).toBe("");
+    expect(error(clear + " " + enable + " " + disable)).toBe("");
+    expect(error(clear + " " + disable + " " + enable)).toMatch(/HashAllKeysFirst/);
+    expect(error(clear + " " + enable + " --HashAllKeysFirst")).toBe("");
+    expect(error(clear + " " + enable + " " + clear)).toBe("");
+  });
+
+  it("checks vertex pair options against the final hash mode", () => {
+    const error = (extra) => createCommand({ ...defaults, keys: "sample.keys", extra }).error;
+    const clear = "--DoNotHashAllKeysFirst";
+    const pages = "--TryLargePagesForVertexPairs";
+    const enable = "--EnableWriteCombineForVertexPairs";
+    const remove = "--RemoveWriteCombineAfterSuccessfulHashKeys";
+    for (const flag of [pages, enable, remove]) {
+      expect(error(clear + " " + flag.toLowerCase())).toMatch(/HashAllKeysFirst/);
+      expect(error(flag + " " + clear)).toMatch(/HashAllKeysFirst/);
+      const valid = flag === remove ? enable + " " + flag : flag;
+      expect(error(valid + " " + clear + " --HashAllKeysFirst")).toBe("");
+    }
+    expect(error(pages + " " + enable)).toMatch(/large pages/i);
+    expect(error(remove)).toMatch(/EnableWriteCombine/);
+    expect(error(pages + " " + remove)).toBe("");
+  });
+
+  it("allows binary-only compilation only with a native JIT compile option", () => {
+    const form = { ...defaults, keys: "sample.keys", artifacts: "--BinaryOnly" };
+    const parser = readFileSync("../src/PerfectHash/ExtractArg.c", "utf8");
+    const jit = Array.from(parser.matchAll(/\bDECL_ARG\((Jit\w*)\)/g), ([, name]) => name);
+    expect(jit).toContain("Jit");
+    for (const mode of ["create", "bulk"]) {
+      const error = (extra) => createCommand({ ...form, mode, extra }).error;
+      expect(error("")).toBe("");
+      expect(error("--compile")).toMatch(/BinaryOnly/);
+      expect(error("--Compile --TryUseJitHashFunction")).toMatch(/BinaryOnly/);
+      expect(error("--JitVectorIndex32x16 --Compile")).toMatch(/BinaryOnly/);
+      for (const name of jit) {
+        const flag = "--" + name + (name === "JitMaxIsa" ? "=Auto" : "");
+        const width = name === "JitIndex64" ? "64" : "32";
+        expect(createCommand({ ...form, mode, width, extra: flag + " --Compile" }).error, flag).toBe("");
+      }
+      expect(error("--Compile --jitmaxisa=Avx2")).toBe("");
+      expect(error("--Compile --JitMaxIsa=invalid")).toMatch(/JitMaxIsa/);
+      expect(error("--Compile --Jit=false")).toMatch(/takes no value/);
+      expect(error("--Compile --Jit --NoFileIo")).toMatch(/NoFileIo/);
+    }
+    const windows = { ...form, artifacts: "", shell: "powershell", compile: true, extra: "--binaryonly" };
+    expect(createCommand(windows).error).toMatch(/BinaryOnly/);
+    expect(createCommand({ ...windows, extra: "--BinaryOnly --JitRawDog" }).error).toBe("");
+  });
+
+  it.each(["create", "bulk"])("requires the right output for %s compilation", (mode) => {
+    const form = { ...defaults, mode, keys: "sample.keys" };
+    const error = (extra, change) => createCommand({ ...form, extra, ...change }).error;
+    expect(error("--Compile", { shell: "posix" })).toMatch(/POSIX.*Jit/);
+    expect(error("--Compile --TryUseJitHashFunction", { shell: "posix" })).toMatch(/POSIX.*Jit/);
+    expect(error("--Compile --Jit", { shell: "posix" })).toBe("");
+    expect(error("--Compile", { shell: "powershell" })).toBe("");
+    expect(error("", { shell: "powershell", compile: true })).toBe("");
+    expect(error("--NoFileIo --Compile")).toMatch(/NoFileIo/);
+    expect(error("--NoFileIo --Compile --JitRawDog")).toBe("");
+    expect(error("--CreateOnly")).toMatch(/SkipTestAfterCreate/);
+    const skip = { artifacts: "--BinaryOnly", skipTest: true };
+    expect(error("--CreateOnly --Jit", skip)).toBe("");
+    expect(error("--CreateOnly --Compile --JitIndex4", skip)).toMatch(/CreateOnly/);
+    expect(error("--Compile --Jit", skip)).toBe("");
+  });
+
+  it("checks JIT layout and key restrictions only during compilation", () => {
+    const form = { ...defaults, keys: "sample.keys" };
+    const error = (extra, change) => createCommand({ ...form, extra, ...change }).error;
+    const compile = "--Compile --JitIndex64";
+    for (const width of ["auto", "8", "16", "32"]) {
+      expect(error(compile, { width })).toMatch(/JitIndex64/);
+    }
+    expect(error(compile, { keys: "sample.txt" })).toBe("");
+    expect(error(compile + " --DisableImplicitKeyDownsizing", { keys: "sample.txt" })).toMatch(/JitIndex64/);
+    expect(error(compile + " --JitRawDog", { width: "64" })).toMatch(/JitIndex64/);
+    for (const backend of ["--Jit", "--JitRawDog"]) {
+      expect(error("--DisableImplicitKeyDownsizing --Compile " + backend, { width: "64" })).toMatch(/32-bit/);
+    }
+    for (const flag of ["--JitIndex2", "--JitIndex32x2", "--JitVectorIndex2", "--JitVectorIndex32x2"]) {
+      expect(error("--JitRawDog --Compile " + flag)).toMatch(/JitRawDog/);
+    }
+    for (const flag of ["--Bipartite", "--UseFastRange", "--FastRangeAsymmetryPreset=L2", "--FastRangeBank1Ratio=1"]) {
+      expect(error(flag + " --Compile --JitMaxIsa=Auto")).toMatch(/JitRawDog/);
+      expect(error(flag + " --Compile --JitRawDog")).toBe("");
+      expect(error(flag + " --JitIndex64")).toBe("");
+    }
   });
 
   it("checks native 64-bit output and hash restrictions only for confirmed full-width input", () => {

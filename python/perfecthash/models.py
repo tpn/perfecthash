@@ -187,15 +187,21 @@ class _CreateOptions(BaseModel):
             # overflow the native parser even if Python rounds down.
             if not number or abs(number) == sys.float_info.max:
                 return number
-            # Native conversion rounds the mantissa before scaling. Preserve
-            # even trailing zeros if the digits fit. A shortest float spelling
-            # can move the stopping threshold.
-            _, digits, exponent = target.as_tuple()
-            if len(digits) > 18 or int(exponent) < -308:
-                return _check_native_scale(number)
+            # Native wstrtod keeps 18 digits before it scales the mantissa.
+            # Truncate without rounding through float or the Decimal context.
+            sign, digits, _ = target.as_tuple()
+            digits = digits[:18]
+            exponent = target.adjusted() + 1 - len(digits)
+            if exponent < -308:
+                # Preserve trailing zeros unless the divisor would overflow.
+                while digits[-1] == 0:
+                    digits = digits[:-1]
+                    exponent += 1
+                if exponent < -308:
+                    raise ValueError("value would underflow in the native parser")
             if exponent == 0 and len(digits) <= sys.float_info.dig:
                 return number
-            literal = str(target).lower()
+            literal = str(Decimal((sign, digits, exponent))).lower()
             return number if literal == str(number) else literal
         limit = 2**64 - 1 if metric in _UINT64_METRICS else _UINT32_MAX
         if not 0 <= target <= limit or target != target.to_integral_value():

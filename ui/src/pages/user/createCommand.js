@@ -59,13 +59,30 @@ const integerOptions = new Set([
   ...searchCounts, "MaxSolveAttempts", "TableElements", "GraphImpl", "KeySizeInBytes",
   "FastRangeBank1Elements", "FastRangeBank2Elements", "BestCoverageDtlbEntries"
 ]);
+// TryExtractArgTableCompileFlags sets Jit for each of these options.
+// The solver flag TryUseJitHashFunction is independent of table compilation.
+const jitCompileFlags = [
+  "Jit", "JitRawDog", "JitIndex64", "JitIndex32x16",
+  ...[2, 4, 8].flatMap((n) => [
+    "JitIndex" + n, "JitVectorIndex" + n, "JitIndex32x" + n, "JitVectorIndex32x" + n
+  ]),
+  ...["HashEx", "Hash16Ex"].flatMap((hash) => [
+    "Jit" + hash,
+    ...[4, 8, 16].flatMap((n) => ["Jit" + hash + "32x" + n, "JitVector" + hash + "32x" + n])
+  ])
+];
+const hashMethods = ["Jit", "Avx2", "Avx512"];
+const vertexFlags = ["TryLargePagesForVertexPairs", "EnableWriteCombineForVertexPairs",
+                     "RemoveWriteCombineAfterSuccessfulHashKeys"];
 const optionNames = new Map([
   ...Array.from(integerOptions, (name) => name + "="),
   "TextKeys", "UseFastRange", "FastRange", "UseBipartiteGraph", "Bipartite", "FastRangeAsymmetryPreset=",
   "FastRangeBank1Ratio=", "FastRangeBank2Ratio=",
   "UseCacheSkew", "DisableCacheSkew", "DoNotTryUseHash16Impl",
   "HashAllKeysFirst", "DoNotHashAllKeysFirst", "DisableImplicitKeyDownsizing", "SkipKeysVerification",
-  "TryUseJitHashFunction", "DoNotTryUseJitHashFunction", "UseOriginalSeededHashRoutines", "BinaryOnly", "NoFileIo",
+  ...hashMethods.flatMap((method) => ["TryUse" + method + "HashFunction", "DoNotTryUse" + method + "HashFunction"]),
+  ...vertexFlags, "UseOriginalSeededHashRoutines", "BinaryOnly", "NoFileIo", "CreateOnly", "SkipTestAfterCreate",
+  "Compile", ...jitCompileFlags, "JitMaxIsa=",
   "TryInferKeySizeFromKeysFilename", "KeysSubset=", "KeysSubsetFile=", "BestCoverageType=", "BestCoverageTargetValue=",
   "TuneBestGraph", "TuneBestGraphWithScore", "TuneBestGraphOrder=", "BestGraphShortlistCount=",
   "FindBestGraph", "FirstGraphWins", "UseKeyDeltaPreFilter"
@@ -137,7 +154,7 @@ function buildDirectory(windows) {
 const uint = (value, min) =>
   /^\d+$/.test(value) && Number(value) >= min && Number(value) <= 4294967295;
 
-function layoutError(options, requiresSubset, tuning) {
+function layoutError(options, requiresSubset, tuning, compileJit) {
   const preset = options.get("--FastRangeAsymmetryPreset");
   if (options.has("--FastRangeAsymmetryPreset") && !presets.includes(preset)) {
     return "Choose a valid FastRange asymmetry preset.";
@@ -190,6 +207,9 @@ function layoutError(options, requiresSubset, tuning) {
   if (bipartite && options.has("--GraphImpl") && Number(options.get("--GraphImpl")) !== 3) {
     return "Bipartite and FastRange layouts require --GraphImpl=3.";
   }
+  if (bipartite && compileJit && !options.has("--JitRawDog")) {
+    return "JIT compilation of bipartite and FastRange layouts requires --JitRawDog.";
+  }
   if (options.has("--UseCacheSkew") && !fastRange) {
     return "Enable FastRange to use cache skew.";
   }
@@ -237,7 +257,7 @@ function normalizeTarget(objective, value) {
 
 // Validate the combined options, normalizing targets after their type
 // is known. The first six arguments are positional.
-function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash }) {
+function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash, windows }) {
   const options = new Map();
   for (let i = 6; i < args.length; i++) {
     const [name, value] = args[i].split(/=(.*)/s);
@@ -286,9 +306,10 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
   if (!["1", "2", "3"].includes(impl)) return "Choose 1, 2 or 3 for --GraphImpl.";
   const disableHashFirst = args.lastIndexOf("--DoNotHashAllKeysFirst");
   const hashFirst = disableHashFirst <= args.lastIndexOf("--HashAllKeysFirst");
-  // DoNotHashAllKeysFirst also clears TryUseJitHashFunction.
-  const jit = args.lastIndexOf("--TryUseJitHashFunction") >
-    Math.max(disableHashFirst, args.lastIndexOf("--DoNotTryUseJitHashFunction"));
+  // DoNotHashAllKeysFirst clears all three methods. Only a later
+  // enable can conflict with it, unless subsequently disabled.
+  const hashEnabled = (method) => args.lastIndexOf("--TryUse" + method + "HashFunction") >
+    Math.max(disableHashFirst, args.lastIndexOf("--DoNotTryUse" + method + "HashFunction"));
   const original = options.has("--UseOriginalSeededHashRoutines");
   if ((tuning || (ranked && endpoint)) && impl !== "3" && !hashFirst) {
     return "Tuning and endpoint searches require --HashAllKeysFirst with GraphImpl 1 or 2.";
@@ -310,24 +331,37 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
     uint(key, 0) && (!i || Number(key) > Number(keys[i - 1])))) {
     return "Enter distinct unsigned 32-bit keys in ascending order, separated by commas.";
   }
-  if (inputBytes === 8 &&
-      (options.has("--DisableImplicitKeyDownsizing") || (!text && options.has("--SkipKeysVerification")))) {
+  const noDownsize = options.has("--DisableImplicitKeyDownsizing") || (!text && options.has("--SkipKeysVerification"));
+  if (inputBytes === 8 && noDownsize) {
     if (tuning || hasSubset || gpu) {
       return "Chm02, tuning and keys subsets require 32-bit solver keys. Allow downsizing or use 32-bit keys.";
     }
-    if (!multiplyShiftHash || impl !== "3" || !hashFirst || jit ||
+    if (!multiplyShiftHash || impl !== "3" || !hashFirst || hashEnabled("Jit") ||
         options.has("--BinaryOnly") || original) {
       return "Native 64-bit keys require MultiplyShiftR or MultiplyShiftRX, GraphImpl 3 and HashAllKeysFirst. " +
         "Remove BinaryOnly, JIT hashing and original seeded hash routines.";
     }
   }
-  if (original && (tuning || hashFirst)) {
-    return "Original seeded hash routines require --DoNotHashAllKeysFirst and cannot be used with CPU tuning.";
+  if (original && (impl !== "1" || tuning || hashFirst)) {
+    return "Original seeded hash routines require --GraphImpl=1 and --DoNotHashAllKeysFirst without CPU tuning.";
   }
-  if (jit && !hashFirst) return "JIT hashing requires --HashAllKeysFirst.";
-  if (options.has("--BinaryOnly") && options.has("--NoFileIo")) {
-    return "Choose either --BinaryOnly or --NoFileIo.";
+  if (!hashFirst) {
+    const method = hashMethods.find(hashEnabled);
+    if (method) return "--TryUse" + method + "HashFunction requires --HashAllKeysFirst.";
+    if (vertexFlags.some((flag) => options.has("--" + flag))) {
+      return "Vertex pair options require --HashAllKeysFirst.";
+    }
+  } else if (options.has("--TryLargePagesForVertexPairs")) {
+    // IsValidTableCreateFlags skips the removal check for large pages.
+    if (options.has("--EnableWriteCombineForVertexPairs")) {
+      return "Choose either large pages or write combining for vertex pairs.";
+    }
+  } else if (options.has("--RemoveWriteCombineAfterSuccessfulHashKeys") &&
+             !options.has("--EnableWriteCombineForVertexPairs")) {
+    return "Removing write combining requires --EnableWriteCombineForVertexPairs.";
   }
+  const compileJit = options.has("--Compile") && (options.has("--JitMaxIsa") ||
+    jitCompileFlags.some((flag) => options.has("--" + flag)));
   if (tuning && gpu) return "Tuning requires Chm01.";
   if (!tuning && (shortlist !== undefined || order !== undefined)) {
     return "Enable CPU tuning to set the shortlist or probe order.";
@@ -345,7 +379,41 @@ function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash 
   if (entries !== undefined && (!uint(entries, 16) || Number(entries) > 256)) {
     return "Enter 16 to 256 simulated data TLB entries.";
   }
-  return searchError(options, ranked, tuning) || layoutError(options, requiresSubset, tuning);
+  return compileError(options, { compileJit, inputBytes, noDownsize, windows }) ||
+    searchError(options, ranked, tuning) || layoutError(options, requiresSubset, tuning, compileJit);
+}
+
+function compileError(options, { compileJit, inputBytes, noDownsize, windows }) {
+  if (options.has("--BinaryOnly") && options.has("--NoFileIo")) {
+    return "Choose either --BinaryOnly or --NoFileIo.";
+  }
+  const isa = options.get("--JitMaxIsa");
+  if (isa !== undefined && !["Auto", "Avx", "Avx2", "Avx512", "Neon", "Sve", "Sve2"].includes(isa)) {
+    return "Choose Auto, Avx, Avx2, Avx512, Neon, Sve or Sve2 for --JitMaxIsa.";
+  }
+  if (options.has("--CreateOnly") && (!options.has("--SkipTestAfterCreate") || compileJit)) {
+    return "--CreateOnly requires --SkipTestAfterCreate without JIT compilation.";
+  }
+  if (!compileJit) {
+    if (options.has("--Compile") && (options.has("--BinaryOnly") || options.has("--NoFileIo"))) {
+      return "Compiling with --BinaryOnly or --NoFileIo requires --Jit or another JIT compilation option.";
+    }
+    if (options.has("--Compile") && !windows) {
+      return "On POSIX, --Compile requires --Jit or another JIT compilation option.";
+    }
+    return "";
+  }
+  if (inputBytes === 8 && noDownsize) return "JIT compilation requires 32-bit solver keys.";
+  const rawDog = options.has("--JitRawDog");
+  // Let the loader decide whether 64-bit keys can actually be downsized.
+  if (options.has("--JitIndex64") && (rawDog || noDownsize || (inputBytes !== undefined && inputBytes !== 8))) {
+    return "--JitIndex64 requires LLVM and 64-bit keys downsized to 32 bits.";
+  }
+  if (rawDog && ["--JitIndex2", "--JitIndex32x2", "--JitVectorIndex2", "--JitVectorIndex32x2"]
+    .some((flag) => options.has(flag))) {
+    return "--JitRawDog does not support two-lane index functions.";
+  }
+  return "";
 }
 
 function searchError(options, ranked, tuning) {
@@ -525,7 +593,7 @@ export function createCommand(form) {
   } else if (!extra) {
     error = "Close the quote in extra arguments.";
   } else {
-    error = validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash });
+    error = validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash, windows });
   }
 
   return {
