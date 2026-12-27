@@ -532,7 +532,6 @@
         { id: "c1_slot", label: "Minimal Slot [0, N)" },
         { id: "c3_checked", label: "Checked Exact Map" },
         { id: "gpu", label: "GPU Build & Device Probe" },
-        { id: "c0_hash", label: "Hash Primitive Floor" },
       ]
         .map(
           (t) =>
@@ -564,7 +563,7 @@
       return `
         <section class="ph-sota-matrix-wrap" id="sota-cross-hardware-matrix">
           <div class="ph-sota-matrix-hdr">
-            <h3 class="ph-sota-matrix-title">Cross-Hardware Apples-to-Apples SOTA &amp; Hash-Primitive Leaderboard</h3>
+            <h3 class="ph-sota-matrix-title">Cross-Hardware Apples-to-Apples SOTA Lookup &amp; Construction Leaderboard</h3>
             <div class="ph-filter-row">${tabs}</div>
           </div>
           <div class="ph-sota-table-scroll">

@@ -1417,30 +1417,6 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "throughput": "48+ Gkeys/s AOT · 888 Gkeys/s SMEM",
       "chain_or_build": "793 ms 10M solve (GB300)",
       "notes_html": "Carry-free <code>(Edge&lt;&lt;32)|1</code> single <code>atomicAdd</code>/<code>Sub</code> (<code>34x-67.6x</code> hub speedup) + 807 GB/s 32B-sector scorer."
-    },
-    {
-      "contract_id": "c0_hash",
-      "is_perfecthash": true,
-      "system_html": "2-Leg <code>MultiplyShiftRX</code> / <code>XorShiftMultiplyRX</code>",
-      "contract": "C0 · Both Vertex Legs Computed",
-      "workload": "100,000 u32",
-      "bpk": "0",
-      "hardware": "Zen 4 7975WX / Xeon 8570 / Cortex-X925",
-      "throughput": "0.137-0.174 / 0.207-0.258 / 0.174-0.235 ns",
-      "chain_or_build": "6.91-7.35 ns dependent chain",
-      "notes_html": "Computes TWO independent vertex indices faster than 1 call to general byte-stream hashes."
-    },
-    {
-      "contract_id": "c0_hash",
-      "is_perfecthash": false,
-      "system_html": "<code>SplitMix64</code> / <code>GxHash</code> / <code>wyhash</code> / <code>XXH3</code>",
-      "contract": "C0 · 64-Bit Single Hash",
-      "workload": "100,000 u32",
-      "bpk": "0",
-      "hardware": "Zen 4 7975WX / Xeon 8570 / Cortex-X925",
-      "throughput": "0.45 / 0.50 / 1.09 / 1.39 ns (Zen 4)",
-      "chain_or_build": "8.85-13.81 ns dependent chain",
-      "notes_html": "<code>SplitMix64</code> powers <code>CompactPilot</code>; <code>Jenkins lookup3</code> takes <code>1.57 ns</code> and <code>SipHash-2-4</code> takes <code>5.86 ns</code>."
     }
   ],
   "chronology": [
@@ -1969,15 +1945,9 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       ],
       "summary_html": "<p>Proved one of the most consequential lemmas in practical hashing: on a <code>w</code>-bit binary CPU, multiplying an integer key <code>x</code> by a uniformly random <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"odd-multiplier\" aria-expanded=\"false\">odd w-bit seed</span> <code>a</code> modulo <code>2^w</code> and right-shifting by <code>w - l</code> bits maps into <code>[0, 2^l)</code> with provable <code>2 / 2^l</code> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"universal-hashing\" aria-expanded=\"false\">near-universal</span> collision probability and <strong>zero integer divisions</strong>.</p><p>This 2-instruction primitive directly underpins PerfectHash's <code>MultiplyShiftRX</code> (the fastest L1 hash in our 6-hash family), though on tightly clustered keys with high <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"additive-energy\" aria-expanded=\"false\">additive energy</span> a single modular multiply preserves <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"equal-sum-4cycle\" aria-expanded=\"false\">equal-sum 4-cycles</span> unless paired with pre-multiply xorshift or post-rotate multiplication.</p>",
       "code_sample": {
-        "title": "Dietzfelbinger Multiply-Shift (2 scalar / 2 SIMD instructions)",
-        "lang_badge": "C11 · Universal Binary Word Hash",
+        "title": "Dietzfelbinger Multiply-Shift (1 scalar odd multiply + 1 right shift)",
+        "lang_badge": "C11 · Universal Binary Word Hash (~4 cycles scalar ALU latency)",
         "code": "static inline uint32_t multiply_shift_u32(uint32_t x, uint32_t odd_a, unsigned index_bits)\n{\n    return (x * (odd_a | 1u)) >> (32u - index_bits);\n}"
-      },
-      "perf": {
-        "contract_label": "C0 Hash-Only ALU Loop (100K u32 keys, zero table loads)",
-        "claimed_html": "Eliminated <code>mod p</code> prime division from Carter-Wegman universal hashing.",
-        "rerun_html": "<strong>1-leg MultiplyShift:</strong> 8-lane AVX2 SIMD batch <code>0.062 ns/key</code> (<code>0.28 cyc</code> = 3.6 hashes/cyc, zero table loads) vs. <code>6.44 ns</code> (<code>28.8 cyc</code>) dependent chain on Zen 4 · <code>0.107 ns</code> Xeon 8570 · <code>0.257 ns</code> (4-lane NEON) Cortex-X925.",
-        "perfecthash_html": "<strong>2-leg MultiplyShiftRX (both vertices, hash-only):</strong> SIMD batch <code>0.137 ns/key</code> (<code>0.62 cyc</code>) vs. <code>6.92 ns</code> chain on Zen 4 (adding 2 actual L1 table loads hits the core load-port floor at <code>0.42-0.50 ns/key</code>)."
       },
       "built_upon_by": [
         "murmur3_10",
@@ -2029,14 +1999,8 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "summary_html": "<p>Bob Jenkins designed <code>lookup2</code> and <code>lookup3</code> as general-purpose variable-length byte-string hashes using multi-stage <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"arx\" aria-expanded=\"false\">ARX</span> mixing across three 32-bit words (<code>a, b, c</code>) to achieve full <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"avalanche\" aria-expanded=\"false\">avalanche</span> on arbitrary text. Because one <code>lookup2/3</code> call conveniently emits three 32-bit state words, <code>CMPH</code>, <code>nbperf</code> (via NetBSD's <code>mi_vector_hash</code>), and nearly two decades of MPHF papers adopted Jenkins unconditionally even for 4-byte integer keys.</p><p>Surveying the literature in 2018 made this stand out immediately: executing 18 to 25 serial shifts, rotates, XORs, and subtractions just to hash a fixed 32-bit integer costs 4x to 11x more CPU time than the actual table loads!</p>",
       "code_sample": {
         "title": "Jenkins lookup3 final(a, b, c): 6 dependent ARX stages",
-        "lang_badge": "C11 · 7.0 cycles batched / 42.2 cycles serial on Zen 4",
+        "lang_badge": "C11 · 18 serial ARX ops in final() (~18-25 ops per 4-byte key)",
         "code": "#define rot(x,k) (((x)<<(k)) | ((x)>>(32-(k))))\n#define final(a,b,c) { \\\n    c ^= b; c -= rot(b,14);  a ^= c; a -= rot(c,11); \\\n    b ^= a; b -= rot(a,25);  c ^= b; c -= rot(b,16); \\\n    a ^= c; a -= rot(c,4);   b ^= a; b -= rot(a,14); \\\n    c ^= b; c -= rot(b,24); }\n"
-      },
-      "perf": {
-        "contract_label": "C0 Raw 32-Bit Hash Arithmetic (100K u32 keys)",
-        "claimed_html": "Designed for general variable-length byte streams without hardware multiply assumptions.",
-        "rerun_html": "<strong>Jenkins lookup3:</strong> Batch <code>1.571 ns/key</code> (<code>7.0 cyc</code>) Zen 4 · <code>1.382 ns</code> Xeon 8570 · <code>1.223 ns</code> Cortex-X925; chain <code>9.46-12.44 ns</code>.",
-        "perfecthash_html": "<strong>XorShiftMultiplyRX (both legs, equivalent solve power!):</strong> Batch <code>0.174 ns/key</code> Zen 4 · <code>0.258 ns</code> Xeon 8570 · <code>0.235 ns</code> Cortex-X925 (<strong>5.2x-9.0x faster</strong>)."
       },
       "built_upon_by": [
         "cmph_bmz05",
@@ -2458,7 +2422,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "summary_html": "<p>Appleby's <code>SMHasher</code> test suite and <code>MurmurHash3</code> transformed practical non-cryptographic hashing by proving that alternating right <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"cross-ring-mixing\" aria-expanded=\"false\">xorshifts with odd integer multiplications</span> (<code>h ^= h &gt;&gt; 16; h *= 0x85ebca6b; ...</code>) achieves near-ideal bit <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"avalanche\" aria-expanded=\"false\">avalanche</span> in a fraction of Jenkins' instruction count. David Stafford (2011) ran an evolutionary search over 64-bit shift/multiplier constants to produce <code>Mix13</code>, later standardized inside <code>SplitMix64</code>.</p><p>Notice that <code>fmix32</code> uses <em>fixed</em> unseeded constants: it scrambles a single set well, whereas an acyclic 2-graph solver needs a large space of <em>independent seeded</em> functions, leading directly to PerfectHash's seeded <code>XorShiftMultiplyRX</code> and <code>MultiplyXorShiftMultiplyRX</code>.</p>",
       "code_sample": {
         "title": "MurmurHash3 fmix32 (bijective 32-bit multiply-xorshift finalizer)",
-        "lang_badge": "C11 · 0.122 ns batched (AVX2/AVX-512) / 9.19 ns serial chain on Zen 4",
+        "lang_badge": "C11 · 2 multiplies + 3 right-xorshifts (5 scalar ALU ops)",
         "code": "static inline uint32_t fmix32(uint32_t h)\n{\n    h ^= h >> 16; h *= 0x85ebca6bu;\n    h ^= h >> 13; h *= 0xc2b2ae35u;\n    return h ^ (h >> 16);\n}"
       },
       "built_upon_by": [
@@ -2577,12 +2541,6 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "jenkins97"
       ],
       "summary_html": "<p>After 2011 hash-flooding advisories showed attackers could stall web servers by feeding thousands of precomputed MurmurHash/CityHash collisions into dynamic hash tables, Aumasson and Bernstein designed <code>SipHash-2-4</code>: a 128-bit keyed <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"arx\" aria-expanded=\"false\">64-bit ARX</span> <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prf\" aria-expanded=\"false\">pseudorandom function</span> adopted as the default hash in Rust, Python, Ruby, and Linux.</p><p><strong>Why static perfect hashing does not need SipHash on lookup:</strong> Hash flooding attacks exploit <em>fixed</em> or guessable seeds in mutable tables accepting untrusted inserts. A static perfect hash sees the full key set first and proves zero collisions across all members before serving a single query, saving ~25 cycles per lookup over <code>SipHash-2-4</code>.</p>",
-      "perf": {
-        "contract_label": "C0 Raw Hash Arithmetic Loop (100K 4-byte keys)",
-        "claimed_html": "Cryptographic short-input PRF security at ~25-35 cycles for 4-to-8-byte inputs.",
-        "rerun_html": "<strong>SipHash-2-4:</strong> Batch <code>5.861 ns/key</code> (<code>26.1 cyc</code>) Zen 4 · <code>6.065 ns</code> Xeon 8570 · <code>4.399 ns</code> Cortex-X925; chain <code>13.15-17.72 ns</code>.",
-        "perfecthash_html": "<strong>PerfectHash Chm01 (complete 2-load table lookup!):</strong> <code>0.87-0.99 ns/key</code> (<strong>5x-6x faster</strong> for the entire table lookup than computing SipHash alone)."
-      },
       "built_upon_by": []
     },
     {
@@ -2633,13 +2591,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
         "multiplyshift97",
         "murmur3_10"
       ],
-      "summary_html": "<p>Replaced byte-by-byte loops with 64x64-&gt;128-bit folded multiplies (<code>wyhash</code>), SIMD stripe accumulators (<code>XXH3</code>), and single-cycle hardware AES rounds (<code>GxHash</code>). Contemporary 64-bit MPHFs (<code>PTHash</code>, <code>PtrHash</code>, <code>PHastR</code>) use <code>XXH3</code>, <code>wyhash</code>, <code>FxHash</code>, or <code>GxHash</code> to reduce variable-length strings or 64-bit keys down to a master 64-bit hash before bucket assignment.</p>",
-      "perf": {
-        "contract_label": "C0 Raw Hash Arithmetic Loop (100K 4-byte keys)",
-        "claimed_html": "Multi-GB/s bulk string hashing and ~2-6 cycles on short 4-to-8-byte integers.",
-        "rerun_html": "<strong>Zen 4 / Xeon 8570 / Cortex-X925 batch:</strong> <code>FxHash</code> <code>0.11 / 0.14 / 0.26 ns</code> · <code>GxHash</code> <code>0.50 / 0.64 / 3.50 ns</code> · <code>wyhash</code> <code>1.09 / 0.89 / 0.84 ns</code> · <code>XXH3</code> <code>1.39 / 1.23 / 0.86 ns</code>.",
-        "perfecthash_html": "For variable-length strings, PerfectHash <code>PhString</code> / <code>PhPrefix</code> extracts discriminative head/tail SIMD bytes in O(1) without scanning interior bytes."
-      },
+      "summary_html": "<p>Replaced byte-by-byte loops with 64x64-&gt;128-bit folded multiplies (<code>wyhash</code>), SIMD stripe accumulators (<code>XXH3</code>), and single-cycle hardware AES rounds (<code>GxHash</code>). Contemporary 64-bit MPHFs (<code>PTHash</code>, <code>PtrHash</code>, <code>PHastR</code>) use <code>XXH3</code>, <code>wyhash</code>, <code>FxHash</code>, or <code>GxHash</code> to reduce variable-length strings or 64-bit keys down to a master 64-bit hash before bucket assignment, whereas PerfectHash <code>PhString</code> and <code>PhPrefix</code> extract discriminative head/tail SIMD byte slices directly without scanning interior string bytes.</p>",
       "built_upon_by": []
     },
     {
@@ -3118,7 +3070,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
       "summary_html": "<p>Killed the painful false dichotomy between slow <code>hash % M</code> modulus (~20 cycles) and wasteful power-of-two bitmasks (<code>hash &amp; (2^k - 1)</code>, which jump 4x in memory when both slot count and element width double past 32,768 keys!). Treating a 32-bit hash <code>u</code> as a binary fraction in <code>[0, 1)</code> and taking the upper 32 bits of <code>uint64_t(u) * M</code> (<span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"fastrange\" aria-expanded=\"false\">FastRange32</span>) maps into any arbitrary bank size <code>M</code> in a single widening multiply.</p><p>In PerfectHash, combining <code>FastRange32</code> with two <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"bipartite-graph\" aria-expanded=\"false\">bipartite</span> banks keeps <code>Chm01</code>/<code>Chm02</code> smoothly sized at <code>~2.10N</code>, admits literal key <code>0</code> safely, and extends compact 16-bit <code>Assigned16</code> tables all the way to <code>65,536</code> keys.</p>",
       "code_sample": {
         "title": "Lemire FastRange32 (replaces hash % M with 1 widening multiply)",
-        "lang_badge": "C11 · 0.079 ns batched on Zen 4 / 0.106 ns Xeon 8570 / 0.129 ns Cortex-X925",
+        "lang_badge": "C11 · 1 widening 32x32->64 multiply + 32-bit shift (zero division)",
         "code": "static inline uint32_t fastrange32(uint32_t word, uint32_t p)\n{\n    return (uint32_t)(((uint64_t)word * (uint64_t)p) >> 32);\n}"
       },
       "built_upon_by": [
@@ -4080,7 +4032,7 @@ globalThis.PERFECTHASH_RESEARCH_DATA = {
           "external": false
         }
       ],
-      "body_html": "<p>Classic MPHF implementations (<code>CMPH</code>, <code>nbperf</code>, early <code>CHD</code>/<code>BDZ</code>) burned 18 to 25 serial <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"arx\" aria-expanded=\"false\">ARX</span> instructions in Bob Jenkins' <code>lookup2</code>/<code>lookup3</code> on every integer lookup, while dynamic hash maps adopted 26-cycle <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prf\" aria-expanded=\"false\">keyed SipHash-2-4</span> to defend against adversarial hash-flooding inserts. Static perfect hashing operates under a fundamentally friendlier threat model: the entire key set is known and verified collision-free before the table is ever queried!</p><p>PerfectHash draws directly from <a href=\"papers/multiplyshift97.pdf#page=3\" data-source=\"1\" data-source-id=\"multiplyshift97\" data-page=\"3\" data-source-label=\"multiplyshift97 (p. 3) · Dietzfelbinger Multiply-Shift (1997)\">Dietzfelbinger Multiply-Shift (1997)</a>, <a href=\"papers/marsaglia03.pdf#page=1\" data-source=\"1\" data-source-id=\"marsaglia03\" data-page=\"1\" data-source-label=\"marsaglia03 (p. 1) · Marsaglia Xorshift (2003)\">Marsaglia Xorshift (2003)</a>, <code>MurmurHash3</code> / <a href=\"papers/splitmix14.pdf#page=13\" data-source=\"1\" data-source-id=\"splitmix14\" data-page=\"13\" data-source-label=\"splitmix14 (p. 13) · SplitMix64 (2014)\">SplitMix64 (2014)</a>, and <a href=\"papers/philox11.pdf#page=7\" data-source=\"1\" data-source-id=\"philox11\" data-page=\"7\" data-source-label=\"philox11 (p. 7) · Philox (2011)\">Philox (2011)</a>: <code>CompactPilot</code> mixes 64-bit keys with <code>SplitMix64</code>, GPU <code>Chm02</code> generates parallel candidate seeds with <code>Philox4x32-10</code>, and 2-graph lookups use six curated 2-to-5-instruction symmetric integer mixers (<code>0.14-0.21 ns</code> for <em>both</em> legs on Zen 4, up to 11x faster than a single Jenkins call).</p>"
+      "body_html": "<p>Classic MPHF implementations (<code>CMPH</code>, <code>nbperf</code>, early <code>CHD</code>/<code>BDZ</code>) burned 18 to 25 serial <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"arx\" aria-expanded=\"false\">ARX</span> instructions in Bob Jenkins' <code>lookup2</code>/<code>lookup3</code> on every integer lookup, while dynamic hash maps adopted 26-cycle <span role=\"button\" tabindex=\"0\" class=\"ph-term-tip\" data-ph-tip=\"prf\" aria-expanded=\"false\">keyed SipHash-2-4</span> to defend against adversarial hash-flooding inserts. Static perfect hashing operates under a fundamentally friendlier threat model: the entire key set is known and verified collision-free before the table is ever queried!</p><p>PerfectHash draws directly from <a href=\"papers/multiplyshift97.pdf#page=3\" data-source=\"1\" data-source-id=\"multiplyshift97\" data-page=\"3\" data-source-label=\"multiplyshift97 (p. 3) · Dietzfelbinger Multiply-Shift (1997)\">Dietzfelbinger Multiply-Shift (1997)</a>, <a href=\"papers/marsaglia03.pdf#page=1\" data-source=\"1\" data-source-id=\"marsaglia03\" data-page=\"1\" data-source-label=\"marsaglia03 (p. 1) · Marsaglia Xorshift (2003)\">Marsaglia Xorshift (2003)</a>, <code>MurmurHash3</code> / <a href=\"papers/splitmix14.pdf#page=13\" data-source=\"1\" data-source-id=\"splitmix14\" data-page=\"13\" data-source-label=\"splitmix14 (p. 13) · SplitMix64 (2014)\">SplitMix64 (2014)</a>, and <a href=\"papers/philox11.pdf#page=7\" data-source=\"1\" data-source-id=\"philox11\" data-page=\"7\" data-source-label=\"philox11 (p. 7) · Philox (2011)\">Philox (2011)</a>: <code>CompactPilot</code> mixes 64-bit keys with <code>SplitMix64</code>, GPU <code>Chm02</code> generates parallel candidate seeds with <code>Philox4x32-10</code>, and 2-graph lookups use six curated 2-to-5-instruction symmetric integer mixers (replacing ~22-op scalar Jenkins loops and 20-cycle divisions, and lowering 1-to-1 into our first-party <code>RawDog</code> SIMD emitters).</p>"
     },
     {
       "id": "fastrange-vs-modulus",

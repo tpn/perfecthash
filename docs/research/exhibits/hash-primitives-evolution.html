@@ -249,13 +249,13 @@
       <h1>From &#x27;Jenkins Is Good Enough&#x27; to Sub-Cycle Universal, Xorshift, and AES Mixers</h1>
       <a class="ex-repo-btn" href="https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHash.h" target="_blank" rel="noopener noreferrer">PerfectHash Hash Catalog &nearr;</a>
     </div>
-    <div class="ex-summary"><p>For two decades after <a href="../papers/chm92.pdf#page=1">CHM92</a>, most perfect-hashing papers treated key hashing as a fixed black-box front end (typically Bob Jenkins' 1997 <code>lookup2</code> or 2006 <code>lookup3</code>). On modern out-of-order CPUs, a 25-instruction byte-mixing funnel takes <code>1.2-1.6 ns</code> batched (<code>9.5-12.4 ns</code> serial) before touching memory, slower than an entire two-load L1 perfect-hash lookup!</p><p>Comparing these primary integer mixers side by side shows why static perfect hashing can safely drop heavy cryptographic or multi-round ARX loops in favor of 2-to-5-instruction seeded arithmetic.</p></div>
+    <div class="ex-summary"><p>For two decades after <a href="../papers/chm92.pdf#page=1">CHM92</a>, most perfect-hashing papers treated key hashing as a fixed black-box front end (typically Bob Jenkins' 1997 <code>lookup2</code> or 2006 <code>lookup3</code>). On a fixed 32-bit integer key, executing ~22 serial ARX instructions before touching memory burns more CPU cycles than an entire two-load L1 perfect-hash lookup.</p><p>Comparing these primary integer mixers side by side shows why static perfect hashing can safely drop heavy cryptographic or multi-round ARX loops in favor of 2-to-5-instruction seeded arithmetic.</p></div>
   </header>
   <section class="ex-block">
   <header class="ex-block-hdr">
     <div>
       <h2>1. Dietzfelbinger Multiply-Shift (1997) &amp; Lemire FastRange32 (2019)</h2>
-      <span class="ex-meta">Zen 4 batch: 0.062 ns (0.27 cyc) MultiplyShift · 0.079 ns (0.35 cyc) FastRange32</span>
+      <span class="ex-meta">Multiply-Shift: 1 odd mul + 1 shift · FastRange32: 1 widening 32x32-&gt;64 mul + shift (zero division)</span>
     </div>
     
   </header>
@@ -265,7 +265,7 @@
   <header class="ex-block-hdr">
     <div>
       <h2>2. Jenkins lookup3 final() (2006) vs. SipHash-2-4 SIPROUND (2012)</h2>
-      <span class="ex-meta">Zen 4 batch: 1.571 ns (7.0 cyc) Jenkins lookup3 · 5.861 ns (26.1 cyc) SipHash-2-4</span>
+      <span class="ex-meta">Jenkins final(): 18 serial 32-bit ARX ops · SipHash-2-4: 4 x 64-bit ARX rounds (~25-30 scalar cycles)</span>
     </div>
     
   </header>
@@ -275,7 +275,7 @@
   <header class="ex-block-hdr">
     <div>
       <h2>3. MurmurHash3 fmix32 (2010), SplitMix64 / Stafford Mix13 (2014) &amp; Philox4x32 (2011)</h2>
-      <span class="ex-meta">Zen 4 batch: 0.122 ns (0.5 cyc) fmix32 · 0.451 ns (2.0 cyc) SplitMix64</span>
+      <span class="ex-meta">fmix32: 2 multiplies + 3 xorshifts · SplitMix64: 2 x 64-bit multiplies + 3 xorshifts</span>
     </div>
     
   </header>
@@ -285,7 +285,7 @@
   <header class="ex-block-hdr">
     <div>
       <h2>4. Modern MPHF Front-End Hashes: FxHash, wyhash (128-bit MUM), and GxHash (AES)</h2>
-      <span class="ex-meta">Zen 4 batch: 0.107 ns FxHash · 0.496 ns GxHash · 1.093 ns wyhash · 1.389 ns XXH3</span>
+      <span class="ex-meta">FxHash: 1 rotate/xor/mul · wyhash: 64x64-&gt;128 folded MUM · GxHash: hardware AES-NI / ARMv8 AES rounds</span>
     </div>
     
   </header>
