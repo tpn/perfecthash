@@ -1,0 +1,128 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Trent Nelson
+     SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scope · PerfectHash</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/scope.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>
+      <svg viewBox="0 0 36 24" aria-hidden="true"><path d="M1 13h6l4-8 5 17 5-20 4 14 3-3h7"/></svg>
+      PerfectHash <i>/</i> <strong>Scope</strong>
+    </h1>
+    <span id="runtime"></span>
+    <div class="spacer"></div>
+    <span id="fps">— FPS</span>
+    <button id="pause" hidden></button>
+    <div class="buttons" role="group" aria-label="Export">
+      <button data-format="lld" title="Download LLD symbol order">LLD Order</button>
+      <button data-format="msvc" title="Download MSVC symbol order">MSVC /ORDER</button>
+      <button data-format="fdata" title="Download BOLT profile">BOLT .fdata</button>
+    </div>
+    <button id="theme" aria-label="Toggle light and dark theme">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+      </svg>
+    </button>
+  </header>
+  <nav aria-label="Display settings">
+    <label>Group
+      <select id="grouping">
+        <option value="cluster">Module / cluster</option>
+        <option value="hot">Top hot functions</option>
+      </select>
+    </label>
+    <label>Map
+      <select id="palette">
+        <option>Turbo</option><option>Inferno</option><option>Viridis</option><option>Plasma</option>
+      </select>
+    </label>
+    <label>Scale
+      <select id="scale"><option value="log">Log1p</option><option value="linear">Linear</option></select>
+    </label>
+    <label>Exposure
+      <input id="exposure" type="range" min=".1" max="4" step=".05" value="1">
+      <output for="exposure">1.00×</output>
+    </label>
+    <label title="Hide counts below the column mean plus this many standard deviations">Threshold
+      <input id="sigma" type="range" min="0" max="6" step=".1" value="0">
+      <output for="sigma">Off</output>
+    </label>
+  </nav>
+  <div id="notice" role="status"></div>
+  <section id="comparison" hidden aria-label="Comparison">
+    <div><label>Wall duration</label><strong id="duration"></strong><small id="duration-pair"></small></div>
+    <div><label>Mean active 4 KiB pages</label><strong id="pages"></strong><small id="pages-pair"></small></div>
+    <div><label>Mean scatter ratio</label><strong id="ratio"></strong><small id="ratio-pair"></small></div>
+  </section>
+  <main>
+    <article>
+      <div class="titlebar">
+        <h2>Execution waterfall</h2>
+        <span id="mode"></span>
+        <div class="spacer"></div>
+        <span id="range"></span>
+        <button id="reset">Fit trace</button>
+      </div>
+      <div id="panes"></div>
+      <footer>
+        <span id="readout">Click to inspect · Drag to zoom · Shift + drag to pan</span>
+        <span id="engine"></span>
+      </footer>
+    </article>
+    <aside id="inspector">
+      <div class="titlebar">
+        <h2>Hitch inspector</h2>
+        <div class="spacer"></div>
+        <button id="peak" title="Find the largest delta in view">Peak</button>
+        <div class="buttons">
+          <button id="prev" aria-label="Previous epoch">←</button>
+          <button id="next" aria-label="Next epoch">→</button>
+        </div>
+      </div>
+      <div class="facts">
+        <div id="epoch">Select an epoch</div>
+        <span id="phase"></span>
+        <div id="entropy"></div>
+      </div>
+      <div class="head">
+        <span>Function</span><span>Count / EMA</span><span>+Δ</span>
+      </div>
+      <ol id="spikes"></ol>
+    </aside>
+  </main>
+  <template id="pane">
+    <section class="pane">
+      <div class="chartTitle">
+        <b class="side"></b><span class="bands"></span>
+        <span class="boundary">Phase change</span>
+        <span class="spacer"></span>
+        <small>0</small><span class="ramp"></span><small class="max"></small>
+      </div>
+      <div class="plot">
+        <canvas class="waterfall" aria-label="Function activity by epoch"></canvas>
+        <div class="brush" hidden></div>
+      </div>
+      <div class="chartTitle">
+        <b>Event rate</b><span class="rate"></span>
+        <span class="spacer"></span>
+        <b>Hitch Δ</b><span class="hitch"></span>
+      </div>
+      <canvas class="events" aria-label="Event rate and highest spike per epoch"></canvas>
+      <div class="chartTitle">
+        <b>iTLB scatter</b><strong class="multiple"></strong>
+        <span class="spacer"></span>
+        <span class="active"></span><span class="ideal"></span>
+      </div>
+      <canvas class="scatter" aria-label="Active and ideal packed code pages"></canvas>
+      <div class="axis"></div>
+    </section>
+  </template>
+</body>
+</html>
