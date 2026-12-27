@@ -953,7 +953,7 @@ def build_catalog() -> dict[str, Any]:
             "(integer <code>%</code> divisions, byte-at-a-time Jenkins hashing, linked-list pointer chasing, "
             "and multi-millisecond compiler passes), and adapts the representation to modern superscalar SIMD "
             "pipelines, CPU cache/TLB hierarchies, and Hopper/Blackwell GPUs. The interactive table below summarizes "
-            "our apples-to-apples re-benchmarks grouped strictly by <strong>Lookup Contract</strong>, followed by "
+            "our apples-to-apples re-benchmarks grouped strictly by <strong>Lookup Contract</strong>, "
             "followed by the seven core pillars we stand upon.</p>"
             "</div></div>"
         ),
