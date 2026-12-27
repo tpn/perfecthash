@@ -81,14 +81,15 @@ def test_tui_controls_and_diffs() -> None:
     runner.start()
     try:
         assert "#139" in screen.patch()
-        runner.send_key("p")
+        runner.send_key("DKp")
         pause = screen.patch()
         assert "PAUSED" in pause and "▀" not in pause
         trace.append_epoch({0: 123})
         runner.send_key("\x1b[Dsc")
         older = screen.patch()
         assert "#138" in older and "By total" in older and "inferno" in older
-        runner.send_key("l")
+        runner.send_key("\xe0")
+        runner.send_key("M")
         assert "#139" in screen.patch()
         runner.send_key("pe")
         resumed = screen.patch()

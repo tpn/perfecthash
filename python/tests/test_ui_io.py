@@ -298,3 +298,27 @@ def test_diff_unnamed_ordinal_and_added_symbol() -> None:
     assert report.matched_functions == 1
     assert report.before_matrix == ((1, 2, 0),)
     assert report.after_matrix == ((0, 4, 3),)
+
+
+def test_exact_spike_history_when_scrubbing(tmp_path: Path) -> None:
+    # The old hitch has a small but nonzero influence even after 256 epochs.
+    trace = _trace()
+    trace.append_epoch([900_000, 0, 3])
+    for i in range(400):
+        trace.append_epoch([25, i % 3, 0])
+    dense = tmp_path / "dense.phscope"
+    trace.write(dense, DENSE_U32)
+    sparse = tmp_path / "sparse.phscope"
+    trace.write(sparse)
+    with (
+        ScopeArtifact.open(dense) as reference,
+        ScopeArtifact.open(sparse) as replay,
+        ThreadPoolExecutor(4) as readers,
+    ):
+        indices = [129, 239, 256, 388, 290, 100, 130, 399]
+        expected = [reference.spikes(i) for i in indices]
+        assert list(readers.map(trace.spikes, indices)) == expected
+        assert list(readers.map(replay.spikes, indices)) == expected
+        assert trace.layout(2, "hot", end=130) is trace.layout(2, "hot", end=130)
+        assert trace.layout(2, "hot") == replay.layout(2, "hot")
+        assert trace.layout(1, "hot", end=10) == reference.layout(1, "hot", end=10)

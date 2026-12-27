@@ -101,6 +101,7 @@ function connect() {
     return;
   }
   let pending = [];
+  let refreshAt = Infinity, awaitingActivity = false;
   const ws = socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?grouping=${$("#grouping").value}`);
   ws.binaryType = "arraybuffer";
   function append(buffer) {
@@ -123,7 +124,10 @@ function connect() {
     if (id !== generation) return;
     if (typeof data !== "string") {
       document.body.dataset.frames = String(+document.body.dataset.frames + 1);
-      return pending ? pending.push(data) : append(data);
+      if (pending) return pending.push(data);
+      append(data);
+      if (end >= refreshAt || (awaitingActivity && panes[0].columns.at(-1)?.meta.total_events)) connect();
+      return;
     }
     const control = JSON.parse(data);
     if (control.type !== "hello") return;
@@ -132,6 +136,14 @@ function connect() {
       if (id !== generation) return;
       for (const buffer of pending) append(buffer);
       pending = null;
+      if ($("#grouping").value === "hot") {
+        // Re-rank the entire visible history together. Updating only the newest
+        // column would mix different function identities in the same row.
+        refreshAt = end + 512;
+        const first = panes[0].columns.find(c => c.meta.total_events);
+        awaitingActivity = !first;
+        if (first && first.idx >= control.anchor) connect();
+      }
     } catch (error) {
       notice(error);
       ws.close();
@@ -195,7 +207,7 @@ async function inspect(pane, idx) {
       add("small", `${s.module} · VA ${s.entry_va} · ${s.byte_size} B\nPage ${page} · ${s.pages_4k} × 4 KiB · ${s.sigma.toFixed(2)}σ`);
       $("#spikes").append(li);
     }
-    if (!spikes.length) set($("#spikes"), "No positive deltas in this epoch.");
+    if (!spikes.length) set($("#spikes"), "No active functions in this epoch.");
   } catch (error) {
     if (selection === current) notice(error);
   }

@@ -445,7 +445,11 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/" or path.startswith("/assets/"):
             name = "index.html" if path == "/" else path.removeprefix("/assets/")
             if name in _ASSETS:
-                data = (Path(__file__).with_name("assets") / name).read_bytes()
+                try:
+                    data = (Path(__file__).with_name("assets") / name).read_bytes()
+                except OSError:
+                    self.send_error(500, "viewer asset unavailable")
+                    return
                 self._reply(data, _ASSETS[name] + "; charset=utf-8")
                 return
         elif path in ("/api/health", "/api/meta"):

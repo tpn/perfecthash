@@ -289,9 +289,12 @@ def _bands(
         raise ValueError("rows must be positive")
     labels = [""] * rows
     if totals is not None:
-        hot = heapq.nsmallest(
-            rows, range(len(functions)), key=lambda o: (-totals.get(o, 0), o)
-        )
+        hot = heapq.nsmallest(rows, totals, key=lambda o: (-totals[o], o))
+        for ordinal in range(len(functions)):
+            if len(hot) == rows:
+                break
+            if ordinal not in totals:
+                hot.append(ordinal)
         for row, o in enumerate(hot):
             labels[row] = functions[o].symbol
         return BandLayout(
@@ -315,8 +318,11 @@ def _bands(
     return BandLayout(tuple(labels), tuple(bands))
 
 
-def _totals(epochs: Sequence[_Epoch]) -> dict[int, int]:
-    totals: dict[int, int] = {}
+def _totals(
+    epochs: Sequence[_Epoch], totals: dict[int, int] | None = None
+) -> dict[int, int]:
+    if totals is None:
+        totals = {}
     for frame in epochs:
         for ordinal, count in frame.items():
             totals[ordinal] = totals.get(ordinal, 0) + count
@@ -371,6 +377,14 @@ class ScopeArtifact:
         self._previous: Mapping[int, int] = {}
         self._lock = threading.RLock()
         self._writer = threading.Lock()
+        self._inspector = threading.Lock()
+        self._checkpoint: dict[int, _Moments] = {}
+        self._checkpoint_end = 0
+        self._recent: dict[int, tuple[Spike, ...]] = {}
+        self._ranking = threading.Lock()
+        self._hot: dict[tuple[int, int], BandLayout] = {}
+        self._hot_totals: dict[int, int] = {}
+        self._hot_end = 0
         self._closed = False
         self._mapping: mmap.mmap | None = None
         self._cluster: BandLayout | None = None
@@ -437,10 +451,15 @@ class ScopeArtifact:
                     data_rel_offset=prior.data_rel_offset
                     + prior.record_count * _PAIR.size,
                 )
+            # Save the inspector's top 25 for the live texture window while
+            # the exact prior moments are available. No replay on a live click.
+            recent = self._rank(index, 25, active, self._state)
             _advance(self._state, index, active.items())
             if active:
                 self._previous = active
             with self._lock:
+                self._recent[index] = recent
+                self._recent.pop(index - 2048, None)
                 self._epochs.append(_Epoch(meta, data, self.encoding))
             return index
 
@@ -452,12 +471,33 @@ class ScopeArtifact:
         """
         if index < 0:
             raise IndexError("negative epoch")
-        history = self._snapshot(0, index + 1)
-        active = dict(history[-1].items())
+        with self._lock:
+            if 0 < top <= 25 and index in self._recent:
+                return self._recent[index][:top]
+        (frame,) = self._snapshot(index, index + 1)
+        active = dict(frame.items())
         if not active or top < 1:
             return ()
         state: dict[int, _Moments] = {}
-        for i, frame in enumerate(history[:-1]):
+        start = 0
+        if frame.encoding == SPARSE_ORD_COUNT_U32 and index >= 128:
+            # Retain one exact EMA checkpoint for nearby scrubs. Never truncate
+            # the exponential tail or hold the live producer lock during a scan.
+            start = index // 128 * 128
+            with self._inspector:
+                if self._closed:
+                    raise ValueError("artifact closed")
+                if self._checkpoint_end > start:
+                    self._checkpoint.clear()
+                    self._checkpoint_end = 0
+                prefix = self._snapshot(self._checkpoint_end, start)
+                for i, past in enumerate(prefix, self._checkpoint_end):
+                    _advance(self._checkpoint, i, past.items())
+                self._checkpoint_end = start
+                state = {
+                    o: self._checkpoint[o] for o in active if o in self._checkpoint
+                }
+        for i, frame in enumerate(self._snapshot(start, index), start):
             if frame.encoding == DENSE_U32:
                 # Inspect only the selected epoch's active ordinals.
                 _advance(
@@ -468,37 +508,64 @@ class ScopeArtifact:
             else:
                 _advance(state, i, ((o, c) for o, c in frame.items() if o in active))
 
-        def scores() -> Iterator[Spike]:
-            for o, count in active.items():
-                mean, square = _prior(state, o, index)
-                delta = count - mean
-                deviation = math.sqrt(max(0.0, square - mean**2))
-                fn = self.functions[o]
-                start, stop = _pages(fn)
-                yield Spike(
+        return self._rank(index, top, active, state)
+
+    def _rank(
+        self,
+        index: int,
+        top: int,
+        active: Mapping[int, int],
+        state: Mapping[int, _Moments],
+    ) -> tuple[Spike, ...]:
+        def priority(o: int) -> tuple[float, int]:
+            return _prior(state, o, index)[0] - active[o], o
+
+        result = []
+        for o in heapq.nsmallest(top, active, key=priority):
+            mean, square = _prior(state, o, index)
+            delta = active[o] - mean
+            deviation = math.sqrt(max(0.0, square - mean**2))
+            fn = self.functions[o]
+            start, stop = _pages(fn)
+            result.append(
+                Spike(
                     fn.symbol,
                     self.modules[fn.module_index].name,
                     fn.entry_va,
                     fn.byte_size,
-                    count,
+                    active[o],
                     mean,
                     delta,
                     delta / (deviation or 1.0),
                     stop - start,
                     o,
                 )
-
-        return tuple(
-            heapq.nsmallest(top, scores(), key=lambda s: (-s.delta, s.ordinal))
-        )
+            )
+        return tuple(result)
 
     def layout(
         self, rows: int, grouping: str = "cluster", *, end: int | None = None
     ) -> BandLayout:
         if grouping == "hot":
-            return _bands(
-                self.modules, self.functions, rows, _totals(self._snapshot(end=end))
-            )
+            # A subscription and its bulk GET share an anchor. Advance counts
+            # only over new epochs when refreshing the ranking.
+            with self._ranking:
+                stop = len(self) if end is None else end
+                key = (rows, stop)
+                if key in self._hot:
+                    return self._hot[key]
+                if stop >= self._hot_end:
+                    totals = _totals(
+                        self._snapshot(self._hot_end, stop), self._hot_totals
+                    )
+                    self._hot_end = stop
+                else:
+                    totals = _totals(self._snapshot(end=stop))
+                layout = _bands(self.modules, self.functions, rows, totals)
+                if len(self._hot) == 8:
+                    del self._hot[next(iter(self._hot))]
+                self._hot[key] = layout
+                return layout
         if grouping != "cluster":
             raise ValueError("grouping must be cluster or hot")
         with self._lock:
@@ -529,7 +596,14 @@ class ScopeArtifact:
             raise ValueError("mismatched layout height")
         if executor is None:
             return tuple(map(layout.column, frames))
-        return tuple(executor.map(layout.column, frames))
+        # Bound the number of futures even for long high-frequency captures.
+        size = max(1, math.ceil(len(frames) / (executor.workers * 4)))
+
+        def chunk(offset: int) -> Matrix:
+            return tuple(map(layout.column, frames[offset : offset + size]))
+
+        chunks = executor.map(chunk, range(0, len(frames), size))
+        return tuple(column for part in chunks for column in part)
 
     def write(self, path: str | Path, encoding: int = SPARSE_ORD_COUNT_U32) -> None:
         _write(Path(path), self, self._snapshot(), encoding)
@@ -538,11 +612,19 @@ class ScopeArtifact:
     def open(cls, path: str | Path) -> ScopeArtifact:
         with Path(path).open("rb") as stream:
             mapping = mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ)
-        return _read(mapping)
+        try:
+            return _read(mapping)
+        except ValueError:
+            mapping.close()
+            raise
 
     def close(self) -> None:
-        with self._writer, self._lock:
+        with self._writer, self._inspector, self._ranking, self._lock:
             self._closed = True
+            self._recent.clear()
+            self._hot.clear()
+            self._hot_totals.clear()
+            self._checkpoint.clear()
             self._epochs.clear()
             self._state.clear()
             self._previous = {}
@@ -589,12 +671,14 @@ def _read(data: mmap.mmap) -> ScopeArtifact:
     if encoding not in (DENSE_U32, SPARSE_ORD_COUNT_U32):
         raise ValueError("unknown epoch encoding")
     end = PH_SCOPE_HEADER.size
-    for offset, size in (
-        (mo, m * PH_SCOPE_MODULE_RECORD.size),
-        (fo, n * PH_SCOPE_FUNCTION_RECORD.size),
-        (eo, e * PH_SCOPE_EPOCH_META.size),
-        (po, ps),
-        (so, ss),
+    for offset, size in sorted(
+        (
+            (mo, m * PH_SCOPE_MODULE_RECORD.size),
+            (fo, n * PH_SCOPE_FUNCTION_RECORD.size),
+            (eo, e * PH_SCOPE_EPOCH_META.size),
+            (po, ps),
+            (so, ss),
+        )
     ):
         if offset % 64 or offset < end or offset + size > len(data):
             raise ValueError("misaligned, overlapping or truncated section")
@@ -632,12 +716,15 @@ def _read(data: mmap.mmap) -> ScopeArtifact:
         raise ValueError("module range mismatch")
     artifact._mapping = data
     artifact.encoding = encoding
-    view = memoryview(data)
+    # Validate all records before exporting views so a malformed file can
+    # be closed immediately, even while a caller retains the exception.
+    metadata = []
+    stride = _U32.size if encoding == DENSE_U32 else _PAIR.size
     for i in range(e):
         meta = EpochMeta(
             *PH_SCOPE_EPOCH_META.unpack_from(data, eo + i * PH_SCOPE_EPOCH_META.size)
         )
-        size = meta.record_count * (_U32.size if encoding == DENSE_U32 else _PAIR.size)
+        size = meta.record_count * stride
         if (
             meta.data_rel_offset + size > ps
             or not meta.active_functions <= meta.record_count <= n
@@ -650,13 +737,18 @@ def _read(data: mmap.mmap) -> ScopeArtifact:
         ):
             raise ValueError("invalid epoch metadata")
         start = po + meta.data_rel_offset
-        payload = view[start : start + size]
         if encoding == SPARSE_ORD_COUNT_U32:
             prior = -1
-            for o, _ in _PAIR.iter_unpack(payload):
+            for offset in range(start, start + size, stride):
+                o, _ = _PAIR.unpack_from(data, offset)
                 if not prior < o < n:
                     raise ValueError("invalid sparse ordinal")
                 prior = o
+        metadata.append(meta)
+    view = memoryview(data)
+    for meta in metadata:
+        start = po + meta.data_rel_offset
+        payload = view[start : start + meta.record_count * stride]
         artifact._epochs.append(_Epoch(meta, payload, encoding))
     return artifact
 

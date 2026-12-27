@@ -293,6 +293,16 @@ class ScopeTuiRunner(threading.Thread):
         epoch: int | None = None
         sort = palette = 0
         status = ""
+        # A terminal may split an escape sequence across polling intervals.
+        arrows = {
+            "\x1b[D": "h",
+            "\x1b[C": "l",
+            "\x00K": "h",
+            "\x00M": "l",
+            "\xe0K": "h",
+            "\xe0M": "l",
+        }
+        prefix = ""
         deadline = time.monotonic()
         while not self._quit.is_set():
             keys = poll()
@@ -302,15 +312,21 @@ class ScopeTuiRunner(threading.Thread):
                 except Empty:
                     break
             for key in keys:
+                sequence = prefix + key
+                if sequence in arrows:
+                    key = arrows[sequence]
+                elif any(arrow.startswith(sequence) for arrow in arrows):
+                    prefix = sequence
+                    continue
+                prefix = ""
                 last = len(self._trace) - 1
-                # Arrow suffixes are D/C on POSIX and K/M on Windows.
                 if key == "q":
                     return
                 if key == "p":
                     epoch = last if epoch is None else None
-                elif key in "hlDCKM":
+                elif key in "hl":
                     current = last if epoch is None else epoch
-                    step = -1 if key in "hDK" else 1
+                    step = -1 if key == "h" else 1
                     epoch = min(last, max(0, current + step))
                 elif key == "s":
                     sort = (sort + 1) % len(_SORTS)
