@@ -56,11 +56,14 @@ driver or a stub driver, or if the selected GPU predates SM 8.0.
 The half-hit tests also exercise unloading and reloading each module.
 The filter tests exercise the profiler start and stop calls.
 
-The six CTest cases use 1,000,003 facts. Run this additional regression
-check on a supported GPU to cover the small grids, the last count below
-the compact threshold and the first two counts that enable it. Every
-method checks its hit count and sum against the CPU result. The loop
-stops on the first error.
+Six CTest cases cover both dimension sizes and all three modes at
+1,000,003 facts. Five more use 4,096-key dimensions. They run all three
+modes at the compact threshold of 4,194,304 facts and repeat the warm
+half-hit test one fact below and above it.
+
+The loop below also covers small grids and runs every mode on both sides
+of the threshold. Each method checks its hit count and sum against the
+CPU result. The loop stops on the first error.
 
 ```sh
 (
