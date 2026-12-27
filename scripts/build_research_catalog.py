@@ -576,15 +576,15 @@ def _build_novel() -> list[dict[str, Any]]:
             ),
             "code_sample": {
                 "title": "Linearizable single-atomic GPU degree + edge sum (zero CAS loops)",
-                "lang_badge": "CUDA C++17 · Hopper / Blackwell L2 ROP",
+                "lang_badge": "CUDA C++17 · cuda::atomic_ref<uint64_t> L2 ROP",
                 "code": (
                     "__device__ __forceinline__ uint64_t PackEdgeIncidence(uint32_t Edge)\n"
                     "{\n"
                     "    return (static_cast<uint64_t>(Edge) << 32) | 1ULL;\n"
                     "}\n"
-                    "// Insert: atomicAdd(&V[u], PackEdgeIncidence(e));\n"
-                    "// Peel:   Old = atomicSub(&V[n], PackEdgeIncidence(e));\n"
-                    "//         New = Old - PackEdgeIncidence(e);\n"
+                    "// using Ref64 = cuda::atomic_ref<uint64_t, cuda::thread_scope_device>;\n"
+                    "// Insert: Ref64(V[u]).fetch_add(Delta, cuda::memory_order_relaxed);\n"
+                    "// Peel:   New = Ref64(V[n]).fetch_sub(Delta, cuda::memory_order_relaxed) - Delta;\n"
                     "//         if (uint32_t(New) == 1u) NextLeafEdge = uint32_t(New >> 32);"
                 ),
             },
