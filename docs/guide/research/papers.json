@@ -1,0 +1,653 @@
+{
+  "schema_version": 1,
+  "pdfs_repository": "tpn/pdfs",
+  "pdfs_commit": "b2cfe13ae301bb7ce14ff65edccc73cb2e513675",
+  "pdfjs": {
+    "version": "6.4.299",
+    "url": "https://github.com/mozilla/pdf.js/releases/download/v6.4.299/pdfjs-6.4.299-dist.zip",
+    "sha256": "f2245eb7ef3f674c872fe568a177bfec15874f5c034613e55d8e307f93ebd86d",
+    "bytes": 6331451
+  },
+  "papers": {
+    "erdos60": {
+      "id": "erdos60",
+      "year": 1960,
+      "pdfs_repo_path": "Perfect Hashing/1960 - On the Evolution of Random Graphs (1960-10).pdf",
+      "sha256": "afa15483d8e9d25698ebdcd19d4ef07fe06cefd59dcb31981015e7f380fa5032",
+      "bytes": 19591933,
+      "pages": 45
+    },
+    "bloom70": {
+      "id": "bloom70",
+      "year": 1970,
+      "pdfs_repo_path": "Perfect Hashing/1970 - Space-Time Trade-offs in Hash Coding with Allowable Errors (p422-bloom).pdf",
+      "sha256": "62aab4b336dfda911ba456685bd83d83a4cb914dd9d4e11f0fd96b570f63062f",
+      "bytes": 531933,
+      "pages": 5
+    },
+    "carter79": {
+      "id": "carter79",
+      "year": 1979,
+      "pdfs_repo_path": "Perfect Hashing/1979 - Universal Classes of Hash Functions (carter-wegman-1979).pdf",
+      "sha256": "fef30938670cd480f994f842592f58ddc27e77e4588006a1d1befca4b30e594d",
+      "bytes": 871401,
+      "pages": 12
+    },
+    "cichelli80": {
+      "id": "cichelli80",
+      "year": 1980,
+      "pdfs_repo_path": "Perfect Hashing/1980 - Minimal Perfect Hash Functions Made Simple (p17-cichelli).pdf",
+      "sha256": "0d95f2aebbf56c28c3e869ddcc04a946336c603e45d509f011b1872dcd77e93b",
+      "bytes": 274275,
+      "pages": 3
+    },
+    "fks84": {
+      "id": "fks84",
+      "year": 1984,
+      "pdfs_repo_path": "Perfect Hashing/1984 - Storing a Sparse Table with O(1) Worst Case Access Time (fks-perfecthash).pdf",
+      "sha256": "a0f0e4304626d2420220ddb558ad8756d6e4d771cee5546e3a2d7f8f239fd26b",
+      "bytes": 356389,
+      "pages": 7
+    },
+    "sebesta86": {
+      "id": "sebesta86",
+      "year": 1986,
+      "pdfs_repo_path": "Perfect Hashing/1986 - Finding Minimal Perfect Hash Functions (10.1.1.144.9650).pdf",
+      "sha256": "283fefe75b48539994097d7be57034719e216bce4151243426a48ab195a3df9b",
+      "bytes": 284772,
+      "pages": 3
+    },
+    "ebert87": {
+      "id": "ebert87",
+      "year": 1987,
+      "pdfs_repo_path": "Perfect Hashing/1987 - A Versatile Graph Structure for Edge-Oriented Graph Algorithms (Ebert1987AVD).pdf",
+      "sha256": "74818ebd00a57a6504010dd70e16a459a60f950a5a8e7becdd4c7f6963e7f1dc",
+      "bytes": 626573,
+      "pages": 7
+    },
+    "informal89": {
+      "id": "informal89",
+      "year": 1989,
+      "pdfs_repo_path": "Perfect Hashing/1989 - An Informal Analysis of Perfect Hash Function Search.pdf",
+      "sha256": "440079349d42928736df6adb00f3042720d67b287b2bfd074bc99f3304c2f29a",
+      "bytes": 522480,
+      "pages": 5
+    },
+    "gperf90": {
+      "id": "gperf90",
+      "year": 1990,
+      "pdfs_repo_path": "Perfect Hashing/1990 - GPERF - A Perfect Hash Function Generator.pdf",
+      "sha256": "97eca3b35218f473aa91881d6ea4159d136a66cb3c22105fbd023113743ff2ef",
+      "bytes": 131227,
+      "pages": 13
+    },
+    "fch90": {
+      "id": "fch90",
+      "year": 1990,
+      "pdfs_repo_path": "Perfect Hashing/1990 - Practical Minimal Perfect Hashing Functions for Large Databases (TR-90-41).pdf",
+      "sha256": "c21cf958298f8563aafcc14f85e36a8d36728b25391831f3070ddeb30b555085",
+      "bytes": 1609002,
+      "pages": 33
+    },
+    "chm92": {
+      "id": "chm92",
+      "year": 1992,
+      "pdfs_repo_path": "Perfect Hashing/1992 - An Optimal Algorithm for Generating Minimal Perfect Hash Functions (CHM92) (10.1.1.51.5566).pdf",
+      "sha256": "d75e5bd2d24333281beea0e450aa1a6d2afb2adc508c0eb702893821a8ee4514",
+      "bytes": 175027,
+      "pages": 12
+    },
+    "hm93": {
+      "id": "hm93",
+      "year": 1994,
+      "pdfs_repo_path": "Perfect Hashing/1994 - Graph Theoretic Obstacles to Perfect Hashing (TR0257).pdf",
+      "sha256": "584dd90a2ca308ee05fdd95832892788daf3bab67843f889b92bffa81bbdc857",
+      "bytes": 157158,
+      "pages": 12
+    },
+    "hmwc94": {
+      "id": "hmwc94",
+      "year": 1994,
+      "pdfs_repo_path": "Perfect Hashing/1994 - Graphs, Hypergraphs and Hashing.pdf",
+      "sha256": "b0e191201bcc04986843c2353d6b8383ba35b7a8adc6ae37956ff90f732b40bf",
+      "bytes": 153792,
+      "pages": 13
+    },
+    "mwhc96": {
+      "id": "mwhc96",
+      "year": 1996,
+      "pdfs_repo_path": "Perfect Hashing/1996 - A Family of Perfect Hashing Methods (TR0242).pdf",
+      "sha256": "6707b6c40f0e898a0b94b63797f93e6bad0265ad55aacda03d9f9158bf396cff",
+      "bytes": 175517,
+      "pages": 14
+    },
+    "vcode96": {
+      "id": "vcode96",
+      "year": 1996,
+      "pdfs_repo_path": "VCODE - A Retargetable, Extensible, Very Fast Dynamic Code Generation System - 1996 (pldi96-vcode).pdf",
+      "sha256": "ce2923932a0f5447327dbeaf4162fb9babb38a840be3606c90331f9c983cfa3a",
+      "bytes": 156392,
+      "pages": 11
+    },
+    "chm97": {
+      "id": "chm97",
+      "year": 1997,
+      "pdfs_repo_path": "Perfect Hashing/1997 - Perfect Hashing (chm).pdf",
+      "sha256": "80f654de9426bb6899000bcf5e7d87b0b7e17363308b8b6352c424c86b37b510",
+      "bytes": 6283213,
+      "pages": 143
+    },
+    "multiplyshift97": {
+      "id": "multiplyshift97",
+      "year": 1997,
+      "pdfs_repo_path": "A Reliable Randomized Algorithm for the Closest-Pair Problem - 1997 (CP-11.4.1997).pdf",
+      "sha256": "b07ee4b673c656df1abc9fdf371ccf0b795c500a3c7b0dc784100abd1ee2086d",
+      "bytes": 308196,
+      "pages": 33
+    },
+    "pagh99": {
+      "id": "pagh99",
+      "year": 1999,
+      "pdfs_repo_path": "Perfect Hashing/1999 - Hash and Displace - Efficient Evaluation of Minimum Perfect Hash Functions (10.1.1.148.7694).pdf",
+      "sha256": "8751880a3e4c097d785191af3c888a513a4710ba299c052222b4d03979b52447",
+      "bytes": 237775,
+      "pages": 10
+    },
+    "cuckoo01": {
+      "id": "cuckoo01",
+      "year": 2001,
+      "pdfs_repo_path": "Perfect Hashing/2001 - Cuckoo Hashing (cuckoo).pdf",
+      "sha256": "d23bfdef1040b23a7991523d3884a9496002aab5afd25de5e0cc2bfe95372be9",
+      "bytes": 278615,
+      "pages": 12
+    },
+    "marsaglia03": {
+      "id": "marsaglia03",
+      "year": 2003,
+      "pdfs_repo_path": "Xorshift RNGs - George Marsaglia (2003).pdf",
+      "sha256": "01cd101cad36e42db3f7ee89afcd1cc436aa4b2d02dabe0b2294df112d159a86",
+      "bytes": 51898,
+      "pages": 6
+    },
+    "cuckoo04": {
+      "id": "cuckoo04",
+      "year": 2004,
+      "pdfs_repo_path": "Perfect Hashing/2004 - Cuckoo Hashing (cuckoo-jour).pdf",
+      "sha256": "0cf134009c3e5f75eba72330b405a88cca33ed56c8cce06c41b3e0d5abbe3cd9",
+      "bytes": 254056,
+      "pages": 27
+    },
+    "bloomier04": {
+      "id": "bloomier04",
+      "year": 2004,
+      "pdfs_repo_path": "Perfect Hashing/2004 - The Bloomier Filter - An Efficient Data Structure for Static Support Lookup Tables (soda-rev04).pdf",
+      "sha256": "542d91c3a69d093e10437545b4701d28cb0ab5b018fa11c18802f7b294ae3ced",
+      "bytes": 191228,
+      "pages": 10
+    },
+    "bmz05": {
+      "id": "bmz05",
+      "year": 2005,
+      "pdfs_repo_path": "Perfect Hashing/2005 - A Practical Minimal Perfect Hashing Method.pdf",
+      "sha256": "16d0063f4cba7b57913edee1eb6193f77a4b04a86dc84953fd68366271fd2880",
+      "bytes": 213497,
+      "pages": 13
+    },
+    "spatial06": {
+      "id": "spatial06",
+      "year": 2006,
+      "pdfs_repo_path": "Perfect Spatial Hashing (2006).pdf",
+      "sha256": "195563d9de36b2ee85ffaae9545380f9e0fa15c5ef9a334e1e567d57f41efe7c",
+      "bytes": 2752666,
+      "pages": 10
+    },
+    "brz06": {
+      "id": "brz06",
+      "year": 2006,
+      "pdfs_repo_path": "Perfect Hashing/2006 - An Approach for Minimal Perfect Hash Functions for Very Large Databases (tr06).pdf",
+      "sha256": "11718dcedafdb6212388a8033638112f4dda7c8cca49517ddf3c4687c37c5519",
+      "bytes": 255485,
+      "pages": 8
+    },
+    "bdz07": {
+      "id": "bdz07",
+      "year": 2007,
+      "pdfs_repo_path": "Perfect Hashing/2007 - Simple and Space-Efficient Minimal Perfect Hash Functions (WADS07).pdf",
+      "sha256": "a886f1e6023ab7500f8fd872c408c8a87d9f33c0f65c9a480e7588c9beaa8164",
+      "bytes": 169593,
+      "pages": 13
+    },
+    "chd09": {
+      "id": "chd09",
+      "year": 2009,
+      "pdfs_repo_path": "Perfect Hashing/2009 - Hash, Displace, and Compress (esa09).pdf",
+      "sha256": "8622b7090be64601758038f74024661e18361a0e61ba489b19645df7041fce2b",
+      "bytes": 221894,
+      "pages": 17
+    },
+    "iblt11": {
+      "id": "iblt11",
+      "year": 2011,
+      "pdfs_repo_path": "Perfect Hashing/2011 - Invertible Bloom Lookup Tables (1101.2245).pdf",
+      "sha256": "5c6859d71a5f2ad3261e12697dc0c1092b2b95cbad557bd1afd97f8ba82f8707",
+      "bytes": 328659,
+      "pages": 24
+    },
+    "philox11": {
+      "id": "philox11",
+      "year": 2011,
+      "pdfs_repo_path": "Parallel Random Numbers - As Easy as 1, 2, 3 (2011).pdf",
+      "sha256": "157b3756cf4cf38cb66d36cef0409ece8b52a7cec4bd23ce253c2ab8963ce095",
+      "bytes": 309830,
+      "pages": 12
+    },
+    "siphash12": {
+      "id": "siphash12",
+      "year": 2012,
+      "pdfs_repo_path": "SipHash - A Fast, Short-Input PRF - 18th Sept 2012 (2117_siphash).pdf",
+      "sha256": "104616227184567d1f671d581c18d3a794acf2eacadaa247825b78e0efe9ed6d",
+      "bytes": 365541,
+      "pages": 20
+    },
+    "cityhash12": {
+      "id": "cityhash12",
+      "year": 2012,
+      "pdfs_repo_path": "CityHash - Fast Hash Functions for Strings - Slides - 2012 (121017-slides).pdf",
+      "sha256": "b246371bda0145f425520adb592ade880f39c7d630cc0094e05aa491a39481ac",
+      "bytes": 497679,
+      "pages": 91
+    },
+    "peeling14": {
+      "id": "peeling14",
+      "year": 2013,
+      "pdfs_repo_path": "Perfect Hashing/2013 - Cache-Oblivious Peeling of Random Hypergraphs - 2nd Dec 2013 (1312.0526).pdf",
+      "sha256": "c7c202c4fa8556277495ffbf28eed4fd80c0bdb808fe887972012d2d4ff50b8b",
+      "bytes": 795313,
+      "pages": 11
+    },
+    "mmph14": {
+      "id": "mmph14",
+      "year": 2014,
+      "pdfs_repo_path": "Perfect Hashing/2014 - Monotone Minimal Perfect Hashing - Searching a Sorted Table with O(1) Accesses.pdf",
+      "sha256": "72b3578ad0f5cc0e31d61269c944224725797ce61341b4e4959a2a7291b55514",
+      "bytes": 159053,
+      "pages": 10
+    },
+    "parpeel14": {
+      "id": "parpeel14",
+      "year": 2014,
+      "pdfs_repo_path": "Perfect Hashing/2014 - Parallel Peeling Algorithms (1302.7014).pdf",
+      "sha256": "09269bda8840594975b39ac4e02ae05e12376bacbc1e8183a6f0191e671e8292",
+      "bytes": 465349,
+      "pages": 27
+    },
+    "stringhash14": {
+      "id": "stringhash14",
+      "year": 2014,
+      "pdfs_repo_path": "Strongly Universal String Hashing is Fast - 15 May 2014 (1202.4961).pdf",
+      "sha256": "d419079401e3863bf05f30cb8aceae538808ad7869149a691cbb7dc3b0923ba8",
+      "bytes": 516825,
+      "pages": 15
+    },
+    "splitmix14": {
+      "id": "splitmix14",
+      "year": 2014,
+      "pdfs_repo_path": "Fast Splittable Pseudorandom Number Generators - 2014 (oopsla14).pdf",
+      "sha256": "b649fa7c2462ef14ac4647d1b50481400ea622fe58e23fae7a0651d36338bdc1",
+      "bytes": 766493,
+      "pages": 20
+    },
+    "cuckoofilter14": {
+      "id": "cuckoofilter14",
+      "year": 2014,
+      "pdfs_repo_path": "Cuckoo Filter - Practically Better Than Bloom (2014).pdf",
+      "sha256": "50aa1246c084a83339c20d198bff2bfd88cf143fc82d142701ef01fa66c4055f",
+      "bytes": 350605,
+      "pages": 13
+    },
+    "thorup15": {
+      "id": "thorup15",
+      "year": 2015,
+      "pdfs_repo_path": "High Speed Hashing for Integers and Strings - 2022 (1504.06804).pdf",
+      "sha256": "1280e39c9b68b78d5cad4acb00ed075b85468abd34d1b0d6ed81519784cdb3c7",
+      "bytes": 249589,
+      "pages": 22
+    },
+    "clhash16": {
+      "id": "clhash16",
+      "year": 2016,
+      "pdfs_repo_path": "Faster 64-bit Universal Hashing using Carry-less Multiplication - 2015 (1503.03465).pdf",
+      "sha256": "e49fb4c0d76b6269abfce3f6da4a10ab7e8339918fd0fda47d6680071b308115",
+      "bytes": 489256,
+      "pages": 15
+    },
+    "vigna_xorshift16": {
+      "id": "vigna_xorshift16",
+      "year": 2016,
+      "pdfs_repo_path": "An Experimental Exploration of Marsaglia's Xorshift Generators, Scrambled - 13 Oct 2016 (1402.6246).pdf",
+      "sha256": "e19d549efe0197a1bd0baab8a6534fd9623f6a65d76bb947b93cc528690bd0a5",
+      "bytes": 1183800,
+      "pages": 23
+    },
+    "gov16": {
+      "id": "gov16",
+      "year": 2016,
+      "pdfs_repo_path": "Perfect Hashing/2016 - Fast Scalable Construction of (Minimal Perfect Hash) Functions - 22 Mar 2016, v2 (1603.04330).pdf",
+      "sha256": "122055147b420d0084fa81de0525d16f91bcb604589b5f53e687d2e79a2faa1f",
+      "bytes": 636189,
+      "pages": 12
+    },
+    "horton16": {
+      "id": "horton16",
+      "year": 2016,
+      "pdfs_repo_path": "Perfect Hashing/2016 - Horton Tables - Fast Hash Tables for In-Memory Data-Intensive Computing (atc16_paper-breslow).pdf",
+      "sha256": "6f0d3502c945a13eb0ebd2d77f58e7fb71f85bc6bbd535eeebe5468d8cf1eba7",
+      "bytes": 594647,
+      "pages": 15
+    },
+    "bbhash17": {
+      "id": "bbhash17",
+      "year": 2017,
+      "pdfs_repo_path": "Perfect Hashing/2017 - Fast and Scalable Minimal Perfect Hashing for Massive Key Sets (1702.03154).pdf",
+      "sha256": "fcccb5013c761f1c0b4ed61783d31615a69183ea72ef617ea437dbef1be59862",
+      "bytes": 777484,
+      "pages": 16
+    },
+    "othello17": {
+      "id": "othello17",
+      "year": 2017,
+      "pdfs_repo_path": "Perfect Hashing/2017 - Memory-Efficient and Ultra-Fast Network Lookup and Forwarding using Othello Hashing (icnp17-othello).pdf",
+      "sha256": "2fc24cdb1566512437cb416bf55df2afdaf59dd6eb99ee27f833fb0cf641c86d",
+      "bytes": 1673099,
+      "pages": 10
+    },
+    "slabhash18": {
+      "id": "slabhash18",
+      "year": 2018,
+      "pdfs_repo_path": "Perfect Hashing/2018 - A Dynamic Hash Table for the GPU (1710.11246v2).pdf",
+      "sha256": "e66c9b5dc7185773e65f436a10883570909d4c7bf6686db40e6962481fe3d438",
+      "bytes": 586103,
+      "pages": 11
+    },
+    "learned18": {
+      "id": "learned18",
+      "year": 2018,
+      "pdfs_repo_path": "The Case for Learned Index Structures - 2018 (1712.01208).pdf",
+      "sha256": "392f604ddcdf26dc4905fc7649dc6e68aa843d50cddcc4fcb5f1b0eed23679a0",
+      "bytes": 1114498,
+      "pages": 30
+    },
+    "fastrange19": {
+      "id": "fastrange19",
+      "year": 2019,
+      "pdfs_repo_path": "Perfect Hashing/2019 - Fast Random Integer Generation in an Interval (1805.10941).pdf",
+      "sha256": "b2d53d3502737c0ea41d642d5d5e703d6fc7e6bab7e1a3f4b1b2ffd66f37bab7",
+      "bytes": 722707,
+      "pages": 13
+    },
+    "recsplit20": {
+      "id": "recsplit20",
+      "year": 2020,
+      "pdfs_repo_path": "Perfect Hashing/2019 - RecSplit - Minimal Perfect Hashing via Recursive Splitting (1910.06416).pdf",
+      "sha256": "5e8620f444dae736973e0ffa2e224e03a3602588c466a2e03ee5fee8e9d3a7ee",
+      "bytes": 500873,
+      "pages": 11
+    },
+    "xorfilter20": {
+      "id": "xorfilter20",
+      "year": 2020,
+      "pdfs_repo_path": "Perfect Hashing/2020 - Xor Filters - Faster and Smaller Than Bloom and Cuckoo Filters (1912.08258).pdf",
+      "sha256": "f83162ea736fb6d39741fbbf4532400a82af36b9ada924638446de7225cdda70",
+      "bytes": 767042,
+      "pages": 16
+    },
+    "warpcore20": {
+      "id": "warpcore20",
+      "year": 2020,
+      "pdfs_repo_path": "WarpCore - A Library for fast Hash Tables on GPUs (2009.07914).pdf",
+      "sha256": "bbd9accfa6211d831c1a03abfcdae023db85aa9a7e20d7f73038095b66042def",
+      "bytes": 1057669,
+      "pages": 10
+    },
+    "pthash21": {
+      "id": "pthash21",
+      "year": 2021,
+      "pdfs_repo_path": "Perfect Hashing/2021 - PTHash - Revisiting FCH Minimal Perfect Hashing (2104.10402).pdf",
+      "sha256": "abdd067a9f759c03af9da8e48c4c2c330b69af3b486a4aa9ed7d651070b6a89f",
+      "bytes": 3787105,
+      "pages": 10
+    },
+    "pthash_hem21": {
+      "id": "pthash_hem21",
+      "year": 2021,
+      "pdfs_repo_path": "Parallel and External-Memory Construction of Minimal Perfect Hash Functions with PTHash - 4 Jun 2021 (2106.02350).pdf",
+      "sha256": "15e4cc2640866a4999f854e730d9080e679019738806f6a4605962b2869d668a",
+      "bytes": 1470511,
+      "pages": 12
+    },
+    "ribbon21": {
+      "id": "ribbon21",
+      "year": 2021,
+      "pdfs_repo_path": "Perfect Hashing/2021 - Ribbon Filter - Practically Smaller Than Bloom and Xor (2103.02515v2).pdf",
+      "sha256": "fd2d270d1ba520708e1888b506abcdcfc8f0fde3c89917fb3df079acef616e51",
+      "bytes": 822797,
+      "pages": 14
+    },
+    "binaryfuse22": {
+      "id": "binaryfuse22",
+      "year": 2022,
+      "pdfs_repo_path": "Perfect Hashing/2022 - Binary Fuse Filters - Fast and Smaller Than Xor Filters (2201.01174).pdf",
+      "sha256": "cad450437b5cd2cf18d87441a5e4d71dd50c40a8adffcd5fe4a2904d21e87e14",
+      "bytes": 642639,
+      "pages": 15
+    },
+    "burr22": {
+      "id": "burr22",
+      "year": 2022,
+      "pdfs_repo_path": "Perfect Hashing/2022 - Fast Succinct Retrieval and Approximate Membership Using Ribbon (LIPIcs.SEA.2022.4).pdf",
+      "sha256": "318cec53f847444e01c3c0003bad05f69f54fdd643f44481f77e20ae06d39a50",
+      "bytes": 1464338,
+      "pages": 20
+    },
+    "onesweep22": {
+      "id": "onesweep22",
+      "year": 2022,
+      "pdfs_repo_path": "Perfect Hashing/2022 - Onesweep - A Faster Least Significant Digit Radix Sort for GPUs (2206.01784).pdf",
+      "sha256": "b213bc8e5ad68cc087103d6636aa873c6c603314b80264734fc287b1d4f57a1f",
+      "bytes": 4171600,
+      "pages": 12
+    },
+    "gpurecsplit22": {
+      "id": "gpurecsplit22",
+      "year": 2022,
+      "pdfs_repo_path": "Perfect Hashing/2022 - Perfect Hash Function Generation on the GPU with RecSplit.pdf",
+      "sha256": "6f0cfda10cf85687e5646cb56814026288d1d9f1953bffa5e13d56946a66cbfc",
+      "bytes": 1320099,
+      "pages": 102
+    },
+    "learned_hash22": {
+      "id": "learned_hash22",
+      "year": 2022,
+      "pdfs_repo_path": "Perfect Hashing/2022 - Can Learned Models Replace Hash Functions (p532-sabek)",
+      "sha256": "44043bba707e55391857e31b240bf9a37e4e790b37c2381b46c01fcfb74fb1d4",
+      "bytes": 1447502,
+      "pages": 14
+    },
+    "sichash23": {
+      "id": "sichash23",
+      "year": 2023,
+      "pdfs_repo_path": "SicHash - Small Irregular Cuckoo Tables for Perfect Hashing - 22 Nov 2022 (2210.01560).pdf",
+      "sha256": "155fb62d34d87a958b6c6c09cec4eb6a4e1b2ad57ad7bd86c24821285a5e1125",
+      "bytes": 938772,
+      "pages": 16
+    },
+    "pachash23": {
+      "id": "pachash23",
+      "year": 2023,
+      "pdfs_repo_path": "Perfect Hashing/2023 - PaCHash - Packed and Compressed Hash Tables (2208.07560).pdf",
+      "sha256": "a523cc50bc9fa82a7d56e896002fd11343ce0629b210dbd1c3a9fba1f9bcd624",
+      "bytes": 458144,
+      "pages": 39
+    },
+    "bght23": {
+      "id": "bght23",
+      "year": 2023,
+      "pdfs_repo_path": "Perfect Hashing/2023 - Analyzing and Implementing GPU Hash Tables (10397858).pdf",
+      "sha256": "7a82f0c512675053b94b77a23c6fcbc9cb1c4870860fff26e6edeb2be3326e5b",
+      "bytes": 615616,
+      "pages": 18
+    },
+    "simdrecsplit23": {
+      "id": "simdrecsplit23",
+      "year": 2023,
+      "pdfs_repo_path": "Perfect Hashing/2023 - High Performance Construction of RecSplit Based Minimal Perfect Hash Functions (LIPIcs.ESA.2023.19).pdf",
+      "sha256": "b26f609d4523cb67af85a34b4429d02a49294181743660214465cb9c96e10bed",
+      "bytes": 936163,
+      "pages": 16
+    },
+    "lemonhash23": {
+      "id": "lemonhash23",
+      "year": 2023,
+      "pdfs_repo_path": "Perfect Hashing/2023 - Learned Monotone Minimal Perfect Hashing (LIPIcs.ESA.2023.46).pdf",
+      "sha256": "0f3780277bc357678987337ec2341306862318c6d00ef83ff01c369edfb92ddd",
+      "bytes": 1012816,
+      "pages": 17
+    },
+    "shockhash24": {
+      "id": "shockhash24",
+      "year": 2024,
+      "pdfs_repo_path": "Perfect Hashing/2024 - ShockHash - Towards Optimal-Space Minimal Perfect Hashing Beyond Brute-Force (2308.09561v2).pdf",
+      "sha256": "89577301a10266c37a88148afc9fc5e715d110d925623086048a21e5250b3f54",
+      "bytes": 988879,
+      "pages": 16
+    },
+    "bip_shockhash24": {
+      "id": "bip_shockhash24",
+      "year": 2024,
+      "pdfs_repo_path": "Perfect Hashing/2024 - ShockHash - Near Optimal-Space Minimal Perfect Hashing Beyond Brute Force (2310.14959v2).pdf",
+      "sha256": "edd95c910ebfdd3be774a273213b49081f3f1939e4648a2706a64552e3e80d8c",
+      "bytes": 1828667,
+      "pages": 43
+    },
+    "phobic24": {
+      "id": "phobic24",
+      "year": 2024,
+      "pdfs_repo_path": "Perfect Hashing/2024 - PHOBIC - Perfect Hashing With Optimized Bucket Sizes and Interleaved Coding (LIPIcs.ESA.2024.69).pdf",
+      "sha256": "30b77c414a8f63429a7bc24db517560bcd43a8020dc384deca45b4bc2ac270e1",
+      "bytes": 1160898,
+      "pages": 17
+    },
+    "compact_gpu24": {
+      "id": "compact_gpu24",
+      "year": 2024,
+      "pdfs_repo_path": "Perfect Hashing/2024 - Compact Parallel Hash Tables on the GPU (compacthashtables-europar24).pdf",
+      "sha256": "5003d3cab90dece75d50663880d1b8f7db89d852cb4df1c40fcf6be16ebe6d26",
+      "bytes": 451481,
+      "pages": 16
+    },
+    "lehmann_phd24": {
+      "id": "lehmann_phd24",
+      "year": 2024,
+      "pdfs_repo_path": "Perfect Hashing/2024 - Fast and Space-Efficient Perfect Hashing (KIT-1000176432).pdf",
+      "sha256": "683065db77c7b6b8d73d4b24accb5ee9daf6c64113ae420296a89fdda1cdf784",
+      "bytes": 3907107,
+      "pages": 173
+    },
+    "ptrhash25": {
+      "id": "ptrhash25",
+      "year": 2025,
+      "pdfs_repo_path": "Perfect Hashing/2025 - PtrHash - Minimal Perfect Hashing at RAM Throughput (LIPIcs.SEA.2025.21).pdf",
+      "sha256": "d16da324a6358e9060a26658b4d479c29464eef5a08d3685c0e3c62dee50e665",
+      "bytes": 1250532,
+      "pages": 21
+    },
+    "phast25": {
+      "id": "phast25",
+      "year": 2025,
+      "pdfs_repo_path": "Perfect Hashing/2025 - PHast - Perfect Hashing made fast (2504.17918).pdf",
+      "sha256": "a983677c992afe14ce2dcc3f1ee8d19408cd1c31cbbb333b99fd0e0be6f11dd5",
+      "bytes": 735426,
+      "pages": 18
+    },
+    "consensus25": {
+      "id": "consensus25",
+      "year": 2025,
+      "pdfs_repo_path": "Perfect Hashing/2025 - Combined Search and Encoding for Seeds with an Application to Minimal Perfect Hashing (2502.05613).pdf",
+      "sha256": "db303dc29d41e4ad37052f81bac4fbb74c26af1f50729b2e3b084d0e249a5fc5",
+      "bytes": 1174139,
+      "pages": 21
+    },
+    "min_kphf25": {
+      "id": "min_kphf25",
+      "year": 2025,
+      "pdfs_repo_path": "Perfect Hashing/2025 - Engineering Minimal k-Perfect Hash Functions (2504.20001).pdf",
+      "sha256": "90d8fa0bcbfb8e96be57fe139cbdfa5b5b3862b24eb649f476de2627482ef955",
+      "bytes": 1106762,
+      "pages": 21
+    },
+    "mphf_survey26": {
+      "id": "mphf_survey26",
+      "year": 2026,
+      "pdfs_repo_path": "Perfect Hashing/2026 - Modern Minimal Perfect Hashing - A Survey (3797036).pdf",
+      "sha256": "4730759749395164d29cd3fff81953aec0b886856e7a658bec311c6caf5db44e",
+      "bytes": 1181870,
+      "pages": 36
+    },
+    "vfunc26": {
+      "id": "vfunc26",
+      "year": 2026,
+      "pdfs_repo_path": "Perfect Hashing/2026 - Epsilon-Cost Sharding - Scaling Hypergraph-Based Data Structures to Trillions of Keys (2503.18397).pdf",
+      "sha256": "bdc22b52b75e550818221c06aaf911a0f5ff376cff0a62538c479dae0f1a03e1",
+      "bytes": 1317100,
+      "pages": 42
+    },
+    "phastr26": {
+      "id": "phastr26",
+      "year": 2026,
+      "pdfs_repo_path": "Perfect Hashing/2026 - PHastR - Faster Minimal Perfect Hashing with Rotated Layouts (2610.17833).pdf",
+      "sha256": "035bc106fdbfd160e2f5f6906bf16ac53e612cd38d6b8281c4a3bd3b9ddd0fef",
+      "bytes": 579603,
+      "pages": 25
+    },
+    "nonmin_kphf26": {
+      "id": "nonmin_kphf26",
+      "year": 2026,
+      "pdfs_repo_path": "Perfect Hashing/2026 - Non-Minimal k-Perfect Hashing - Tight Lower Bounds and an Application to Fast Static Hash Tables (2607.07257).pdf",
+      "sha256": "d4c73ccc08c4b43ebe047478c9e1180c09ae1d36ed6996c740c51d5d8430d202",
+      "bytes": 1319012,
+      "pages": 26
+    },
+    "learned_sf26": {
+      "id": "learned_sf26",
+      "year": 2026,
+      "pdfs_repo_path": "Perfect Hashing/2026 - Learned Static Function Data Structures (2510.27588).pdf",
+      "sha256": "20c9dea6ff16800f9af11f57343fab2c745824f8b971def49056ebe4061dd159",
+      "bytes": 1413402,
+      "pages": 14
+    },
+    "warpspeed26": {
+      "id": "warpspeed26",
+      "year": 2026,
+      "pdfs_repo_path": "Perfect Hashing/2026 - WarpSpeed - A High-Performance Library for Concurrent GPU Hash Tables (2509.16407v2).pdf",
+      "sha256": "342285a390b37c78245ef296f30b0fef54b0eac6b26d2b83d6893e14ff4ed182",
+      "bytes": 911842,
+      "pages": 16
+    },
+    "cuckoogpu26": {
+      "id": "cuckoogpu26",
+      "year": 2026,
+      "pdfs_repo_path": "Cuckoo-GPU - Accelerating Cuckoo Filters on Modern GPUs (2603.15486v1).pdf",
+      "sha256": "cd8e63b59b5f7a5bcbd9eba3ec4ca9051d642df344d7195d140fd17679c581cf",
+      "bytes": 895261,
+      "pages": 10
+    },
+    "tpde26": {
+      "id": "tpde26",
+      "year": 2026,
+      "pdfs_repo_path": "TPDE - A Fast Adaptable Compiler Back-End Framework - 2026 (2602-cgo1).pdf",
+      "sha256": "ec549d29668568d94277c1b42dabcdef155bfd8be0722b86468856d3f0aa6dbe",
+      "bytes": 422166,
+      "pages": 13
+    }
+  }
+}

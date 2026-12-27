@@ -1,0 +1,211 @@
+{
+  "schema_version": 1,
+  "exhibits": [
+    {
+      "id": "cmph-modulus-autopsy",
+      "eyebrow": "Forensic Code Autopsy · CMPH 2.0 / tpn/cmph-2.0 (May 2018)",
+      "title": "CMPH 2.0 CHM: Wrapping uint32_t Subtraction, Redundant % m, and 3 Hardware Divisions per Lookup",
+      "repo_url": "https://github.com/tpn/cmph-2.0/blob/7dfd3871fd011097008558e664e46091c32edc36/src/chm.c",
+      "repo_label": "tpn/cmph-2.0 (src/chm.c)",
+      "summary_html": "<p>Before starting PerfectHash inside <code>tpn/tracer</code> on May 24, 2018, Trent spent May 19-26, 2018 inspecting and patching SourceForge <code>cmph-2.0</code> (<a href=\"https://github.com/tpn/cmph-2.0\" target=\"_blank\" rel=\"noopener\"><code>tpn/cmph-2.0</code></a>). Reading <code>src/chm.c</code> uncovered both an arithmetic bug in tree assignment and a severe lookup bottleneck.</p><p>In <a href=\"../papers/chm92.pdf#page=3\">CHM92 (p. 3)</a>, tree traversal assigns each unvisited neighbor <code>g[neighbor] = (edge_id - g[v]) mod m</code> so every stored vertex value stays bounded in <code>[0, m)</code>. In <code>CMPH 2.0</code>, the <code>DEBUGP</code> trace prints <code>\"(%u - %u mod %u)\"</code>, yet the actual C assignment omits <code>mod m</code> completely and subtracts in wrapping 32-bit unsigned arithmetic.</p>",
+      "blocks": [
+        {
+          "title": "1. Tree Assignment in cmph-2.0/src/chm.c: Missing mod m Wraps Across 2^32",
+          "meta": "tpn/cmph-2.0 @ f82e550b (upstream cmph 2.0) · src/chm.c:148-165",
+          "source_url": "https://github.com/tpn/cmph-2.0/blob/f82e550b1628b6316048996d1297b9b4def74cd7/src/chm.c#L148-L165",
+          "start_line": 148,
+          "note_html": "<p>Whenever <code>edge_id &lt; chm-&gt;g[v]</code>, unsigned subtraction underflows modulo <code>2^32</code> (for example, <code>0u - 2u == 0xFFFFFFFEu</code>). Every underflowed entry occupies all 32 bits instead of <code>ceil(log2(m))</code> bits, making bit-width packing into 16-bit or <code>k</code>-bit arrays impossible without corrupting lookups.</p>",
+          "code": "static void chm_traverse(chm_config_data_t *chm, cmph_uint8 *visited, cmph_uint32 v)\n{\n    graph_iterator_t it = graph_neighbors_it(chm->graph, v);\n    cmph_uint32 neighbor = 0;\n    SETBIT(visited, v);\n\n    while ((neighbor = graph_next_neighbor(chm->graph, &it)) != GRAPH_NO_NEIGHBOR)\n    {\n        if (GETBIT(visited, neighbor)) continue;\n        /* BUG: DEBUGP claims 'mod chm->m', but actual code omits mod m! */\n        chm->g[neighbor] = graph_edge_id(chm->graph, v, neighbor) - chm->g[v];\n        DEBUGP(\"g is %u (%u - %u mod %u)\\n\", chm->g[neighbor],\n               graph_edge_id(chm->graph, v, neighbor), chm->g[v], chm->m);\n        chm_traverse(chm, visited, neighbor);\n    }\n}"
+        },
+        {
+          "title": "2. Packed Lookup in cmph-2.0/src/chm.c: 2 Jenkins Byte Scans + 3 Hardware DIV Instructions",
+          "meta": "tpn/cmph-2.0 @ f82e550b · src/chm.c:309-336 (GCC -O2 emits 3x divl)",
+          "source_url": "https://github.com/tpn/cmph-2.0/blob/f82e550b1628b6316048996d1297b9b4def74cd7/src/chm.c#L309-L336",
+          "start_line": 309,
+          "note_html": "<p>Because <code>g[v] + g[neighbor]</code> is evaluated in <code>cmph_uint32</code>, two's-complement addition wraps modulo <code>2^32</code> back to <code>edge_id</code> (which is already <code>&lt; m</code>). The trailing <code>% m</code> is therefore completely dead work on 32-bit unsigned sums, yet burns a serial ~20-cycle hardware <code>div</code> instruction on top of two runtime <code>% n</code> divisions and two full byte-stream <code>jenkins_hash</code> calls (measuring <code>16.3 ns</code> / <code>72.7 cycles</code> batched and <code>30.5 ns</code> / <code>135.9 cycles</code> dependent on Zen 4, versus <code>0.99 ns</code> / <code>4.4 cycles</code> in <code>PerfectHash Chm01</code>).</p>",
+          "code": "cmph_uint32 chm_search_packed(void *packed_mphf, const char *key, cmph_uint32 keylen)\n{\n    cmph_uint8 *h1_ptr = (cmph_uint8 *)packed_mphf;\n    CMPH_HASH h1_type  = (CMPH_HASH)(*((cmph_uint32 *)h1_ptr));\n    h1_ptr += 4;\n\n    cmph_uint8 *h2_ptr = h1_ptr + hash_state_packed_size(h1_type);\n    CMPH_HASH h2_type  = (CMPH_HASH)(*((cmph_uint32 *)h2_ptr));\n    h2_ptr += 4;\n\n    cmph_uint32 *g_ptr = (cmph_uint32 *)(h2_ptr + hash_state_packed_size(h2_type));\n    cmph_uint32 n = *g_ptr++;\n    cmph_uint32 m = *g_ptr++;\n\n    cmph_uint32 h1 = hash_packed(h1_ptr, h1_type, key, keylen) % n; /* div #1 */\n    cmph_uint32 h2 = hash_packed(h2_ptr, h2_type, key, keylen) % n; /* div #2 */\n    if (h1 == h2 && ++h2 >= n) {\n        h2 = 0;\n    }\n    return (g_ptr[h1] + g_ptr[h2]) % m;                             /* div #3 */\n}"
+        },
+        {
+          "title": "3. Compile-Time Counterexample Witness (Widening or Bit-Packing Breaks % m)",
+          "meta": "Verified with clang++ -std=c++20 -Wall -Wextra -Werror",
+          "start_line": 1,
+          "note_html": "<p>If a caller widens <code>g[h1] + g[h2]</code> to <code>uint64_t</code> to prevent overflow before <code>% m</code>, or masks <code>g[]</code> down to <code>ceil(log2(m))</code> bits before <code>% m</code>, <code>2^32</code> is not divisible by non-power-of-two <code>m</code> and lookup returns the wrong edge ID (<code>1</code> instead of <code>0</code> below).</p>",
+          "code": "#include <cstdint>\n\nconstexpr bool cmph_wrap_witness()\n{\n    using U = std::uint32_t;\n    constexpr U parent = 2, edge = 0, m = 3;\n    constexpr U child = edge - parent;            // wraps mod 2^32 to 0xFFFFFFFEu\n    static_assert(child == 0xfffffffeu);\n\n    const U u32 = parent + child;                 // wraps mod 2^32 back to 0\n    const auto wide = std::uint64_t{parent} + child; // 0x100000000ULL: 2^32 % 3 == 1 != 0!\n    const U narrow = (parent & 3u) + (child & 3u);   // 2 + 2 == 4: 4 % 3 == 1 != 0!\n\n    return (u32 % m) == edge && (wide % m) == 1 && (narrow % m) == 1;\n}\n\nstatic_assert(cmph_wrap_witness());"
+        }
+      ]
+    },
+    {
+      "id": "nbperf-xor-and-int32-autopsy",
+      "eyebrow": "Forensic Code Autopsy · NetBSD nbperf (2009 -> 2021) & Sux4J (2014 / 2016)",
+      "title": "Tracing the XOR-Edge Peeling Trick, Sux4J Lazy Gaussian Elimination, and nbperf's int32_t Bug",
+      "repo_url": "https://github.com/tpn/nbperf/blob/49e004072b21/v2/graph2.c",
+      "repo_label": "tpn/nbperf (v1 vs v2)",
+      "summary_html": "<p>NetBSD's <code>nbperf</code> by Joerg Sonnenberger directly inspired two generations of PerfectHash's CPU graph solver: <code>GraphImpl2</code> (2020, clean BFS assignment from <code>v1/nbperf-chm.c</code>) and <code>GraphImpl3</code> (2021-2026, array-based XOR-edge peeling after Sonnenberger's January 7, 2021 update in <code>v2/graph2.c</code>).</p><p>When asked where the <code>v-&gt;edges ^= edge</code> trick came from, Sonnenberger recalled seeing it in a paper whose title he could not remember. In the MPHF literature, <a href=\"../papers/peeling14.pdf#page=4\">Belazzougui, Boldi, Ottaviano, Venturini, and Vigna (2013/2014, p. 4)</a> explicitly named this representation the <em>packed incidence list</em> (\"the XOR trick\"), building on <a href=\"../papers/iblt11.pdf#page=3\">Invertible Bloom Lookup Tables (2011, p. 3)</a>. Two years later, <a href=\"../papers/gov16.pdf#page=5\">Genuzio, Ottaviano, and Vigna (2016, p. 5)</a> paired hypergraph peeling with bit-parallel <em>lazy Gaussian elimination</em> over <code>F_3</code> in Java (<code>Sux4J</code>) to solve massive dense systems beyond the peeling threshold, trading query latency (~110-210 ns) for ~2.23 bits/key space.</p>",
+      "blocks": [
+        {
+          "title": "1. nbperf v1 (2009/2011) vs. nbperf v2 (Jan 2021): Linked Lists Replaced by XOR Incidence",
+          "meta": "tpn/nbperf · v1/graph2.c (rev 1.4, 2011) -> v2/graph2.c (rev 1.5, 2021-01-07)",
+          "source_url": "https://github.com/tpn/nbperf/blob/49e004072b21/v2/graph2.c#L133-L169",
+          "start_line": 133,
+          "note_html": "<p>Instead of maintaining per-vertex doubly linked lists (<code>first_edge</code>, <code>prev</code>, <code>next</code> pointers), each vertex stores only <code>(degree, edges_xor)</code>. Adding or deleting an incident edge XORs its index into <code>v-&gt;edges</code>. Whenever <code>v-&gt;degree == 1</code>, all other edges have cancelled out (<code>a ^ a == 0</code>), leaving the sole remaining edge ID directly in <code>v-&gt;edges</code>.</p>",
+          "code": "static inline void\nSIZED2(_add_edge)(struct SIZED(graph) *graph, uint32_t edge)\n{\n    struct SIZED(edge) *e = graph->edges + edge;\n    struct SIZED(vertex) *v;\n    size_t i;\n\n    for (i = 0; i < GRAPH_SIZE; ++i) {\n        v = graph->verts + e->vertices[i];\n        v->edges ^= edge;\n        ++v->degree;\n    }\n}\n\nstatic inline void\nSIZED2(_remove_vertex)(struct SIZED(graph) *graph, uint32_t vertex)\n{\n    struct SIZED(vertex) *v = graph->verts + vertex;\n    uint32_t e;\n\n    if (v->degree == 1) {\n        e = v->edges;\n        graph->output_order[--graph->output_index] = e;\n        SIZED2(_remove_edge)(graph, e); /* XORs e out of all endpoints */\n    }\n}"
+        },
+        {
+          "title": "2. Contrast: Sux4J GOV Lazy Gaussian Elimination Over F_3 (Genuzio, Ottaviano, Vigna 2016)",
+          "meta": "vigna/Sux4J · GOVMinimalPerfectHashFunction.java (broadword 2-bit F_3 row elimination)",
+          "source_url": "https://github.com/vigna/Sux4J",
+          "start_line": 1,
+          "note_html": "<p>When vertex density drops below the 3-hypergraph peeling threshold (<code>1.23N</code> down toward <code>1.10N</code>), peeling stalls on a non-empty 2-core. <a href=\"../papers/gov16.pdf#page=6\">GOV16 (p. 6)</a> switches from peeling to structured lazy Gaussian elimination in Java, encoding modulo-3 coefficients across pairs of 64-bit words so row elimination runs 32 variables at a time.</p>",
+          "code": "// Conceptual broadword F_3 (modulo-3) linear combination from Sux4J / GOV16:\n// Two parallel bit-words (lo, hi) encode each variable coefficient in {0, 1, 2}.\n// Eliminating a pivot row across dense 64-variable limbs avoids per-element branches,\n// but query evaluation still requires 3 random probes + rank/orientation bit-scans.\nstatic inline void f3_broadword_sub_mod3(\n    uint64_t *dst_lo, uint64_t *dst_hi,\n    uint64_t src_lo,  uint64_t src_hi)\n{\n    const uint64_t a0 = *dst_lo, a1 = *dst_hi;\n    const uint64_t b0 = src_lo,  b1 = src_hi;\n    // Truth-table synthesis of (a - b) mod 3 across 64 parallel lanes:\n    *dst_lo = (a0 & ~b0 & ~b1) | (~a0 & ~a1 & b1) | (a1 & b0);\n    *dst_hi = (a1 & ~b0 & ~b1) | (~a0 & ~a1 & b0) | (a0 & b1);\n}"
+        },
+        {
+          "title": "3. Integer Codegen Sign-Extension Bug in rurban/nbperf (-Ip Flag on Keys >= 2^31)",
+          "meta": "rurban/nbperf @ 4379d4d2 · Reproduces 40,517 / 100,000 wrong slots on uniform u32 keys",
+          "source_url": "https://github.com/rurban/nbperf/tree/4379d4d2df363fc7b858a21d97ef10c1330c10ce",
+          "start_line": 1,
+          "note_html": "<p>During our 100,000-key verification, <code>nbperf -Ip</code> accepted unsigned decimal 32-bit integers at build time (computing <code>uint64_t{key} * seed</code>), but emitted a C helper taking signed <code>int32_t k</code>. Every key with bit 31 set sign-extended to <code>0xFFFFFFFF80000000ULL</code> before the 64-bit multiply, corrupting the upper 32-bit hash leg on <code>40,517</code> of <code>100,000</code> keys until patched to <code>uint32_t</code>.</p>",
+          "code": "#include <cstdint>\n\nconstexpr bool nbperf_sign_witness()\n{\n    using U = std::uint64_t;\n    constexpr std::uint32_t key = 2795742288u; // 0xA6A3A9C0u (bit 31 == 1)\n    constexpr U a = 0x9ddfea08eb382d69ULL + 2582810334u;\n\n    const auto signed_k = static_cast<std::int32_t>(key); // -1499225008\n    const U emitted_bug = static_cast<U>(signed_k) * a + 26u;\n    const U builder_u32 = U{key} * a + 26u;\n\n    const auto leg2 = [](U y) { return static_cast<std::uint32_t>((y >> 32) % 210000u); };\n    // Builder solved with leg2 == 60724 (slot 1); emitted code reads leg2 == 80285 (slot 53449)!\n    return leg2(builder_u32) == 60724u && leg2(emitted_bug) == 80285u;\n}\n\nstatic_assert(nbperf_sign_witness());"
+        }
+      ]
+    },
+    {
+      "id": "hash-primitives-evolution",
+      "eyebrow": "Comparative Hash Function Exhibit · 1997 to 2026",
+      "title": "From 'Jenkins Is Good Enough' to Sub-Cycle Universal, Xorshift, and AES Mixers",
+      "repo_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHash.h",
+      "repo_label": "PerfectHash Hash Catalog",
+      "summary_html": "<p>For two decades after <a href=\"../papers/chm92.pdf#page=1\">CHM92</a>, most perfect-hashing papers treated key hashing as a fixed black-box front end (typically Bob Jenkins' 1997 <code>lookup2</code> or 2006 <code>lookup3</code>). On modern out-of-order CPUs, a 25-instruction byte-mixing funnel takes <code>1.2-1.6 ns</code> batched (<code>9.5-12.4 ns</code> serial) before touching memory, slower than an entire two-load L1 perfect-hash lookup!</p><p>Comparing these primary integer mixers side by side shows why static perfect hashing can safely drop heavy cryptographic or multi-round ARX loops in favor of 2-to-5-instruction seeded arithmetic.</p>",
+      "blocks": [
+        {
+          "title": "1. Dietzfelbinger Multiply-Shift (1997) & Lemire FastRange32 (2019)",
+          "meta": "Zen 4 batch: 0.062 ns (0.27 cyc) MultiplyShift · 0.079 ns (0.35 cyc) FastRange32",
+          "start_line": 1,
+          "note_html": "<p><a href=\"../papers/multiplyshift97.pdf#page=3\">Dietzfelbinger et al. (1997, p. 3)</a> proved that multiplying by a random odd integer and taking the top <code>bits</code> bits is 2-universal without a single division. <a href=\"../papers/fastrange19.pdf#page=2\">Lemire (2019, p. 2)</a> generalized the top-word extraction to arbitrary non-power-of-two bank sizes <code>M</code> via a 64-bit widening multiply.</p>",
+          "code": "#include <stdint.h>\n\n// Dietzfelbinger (1997): odd multiplier -> top `bits` bits in [0, 2^bits)\nstatic inline uint32_t dietzfelbinger_multiply_shift(uint32_t key, uint32_t odd_seed, unsigned bits)\n{\n    return (key * (odd_seed | 1u)) >> (32u - bits);\n}\n\n// Lemire FastRange32 (2019): maps a well-mixed 32-bit word smoothly into [0, bank_size)\nstatic inline uint32_t lemire_fastrange32(uint32_t hash32, uint32_t bank_size)\n{\n    return (uint32_t)(((uint64_t)hash32 * (uint64_t)bank_size) >> 32);\n}"
+        },
+        {
+          "title": "2. Jenkins lookup3 final() (2006) vs. SipHash-2-4 SIPROUND (2012)",
+          "meta": "Zen 4 batch: 1.571 ns (7.0 cyc) Jenkins lookup3 · 5.861 ns (26.1 cyc) SipHash-2-4",
+          "start_line": 1,
+          "note_html": "<p>Jenkins <code>lookup3</code> chains six dependent <code>xor + rotl + sub</code> stages across three 32-bit state words. <a href=\"../papers/siphash12.pdf#page=4\">SipHash-2-4 (2012, p. 4)</a> runs four 64-bit ARX rounds at finalization to guarantee cryptographic PRF security against adversarial hash-flooding in dynamic hash tables (where an attacker chooses keys after seeing responses), a threat model that does not apply when the entire static key set is known upfront to the solver.</p>",
+          "code": "#include <stdint.h>\n\nstatic inline uint32_t rotl32(uint32_t x, unsigned r) { return (x << r) | (x >> (32u - r)); }\nstatic inline uint64_t rotl64(uint64_t x, unsigned r) { return (x << r) | (x >> (64u - r)); }\n\n// Bob Jenkins lookup3 final(a, b, c): 6 serial ARX stages\nstatic inline uint32_t jenkins_lookup3_u32(uint32_t k, uint32_t seed)\n{\n    uint32_t a = 0xdeadbeefu + 4u + seed, b = a, c = a;\n    a += k;\n    c ^= b; c -= rotl32(b, 14);  a ^= c; a -= rotl32(c, 11);\n    b ^= a; b -= rotl32(a, 25);  c ^= b; c -= rotl32(b, 16);\n    a ^= c; a -= rotl32(c, 4);   b ^= a; b -= rotl32(a, 14);\n    c ^= b; c -= rotl32(b, 24);\n    return c;\n}\n\n// Aumasson & Bernstein (2012): single SipHash ARX round on 256-bit state\nstatic inline void sipround(uint64_t *v0, uint64_t *v1, uint64_t *v2, uint64_t *v3)\n{\n    *v0 += *v1; *v1 = rotl64(*v1, 13); *v1 ^= *v0; *v0 = rotl64(*v0, 32);\n    *v2 += *v3; *v3 = rotl64(*v3, 16); *v3 ^= *v2;\n    *v0 += *v3; *v3 = rotl64(*v3, 21); *v3 ^= *v0;\n    *v2 += *v1; *v1 = rotl64(*v1, 17); *v1 ^= *v2; *v2 = rotl64(*v2, 32);\n}"
+        },
+        {
+          "title": "3. MurmurHash3 fmix32 (2010), SplitMix64 / Stafford Mix13 (2014) & Philox4x32 (2011)",
+          "meta": "Zen 4 batch: 0.122 ns (0.5 cyc) fmix32 · 0.451 ns (2.0 cyc) SplitMix64",
+          "start_line": 1,
+          "note_html": "<p>Austin Appleby's <code>MurmurHash3</code> popularized alternating xorshift (<code>x ^= x &gt;&gt; r</code>, breaking mod-<code>2^w</code> carries) with odd multiplication (breaking <code>GF(2)</code> linearity). In <a href=\"../papers/splitmix14.pdf#page=13\">SplitMix (2014, p. 13)</a>, Steele, Lea, and Flood adopted David Stafford's <code>Mix13</code> finalizer for <code>SplitMix64</code>, which PerfectHash uses as the 64-bit bucket/pilot mixer in <code>CompactPilot</code>, while <a href=\"../papers/philox11.pdf#page=7\">Philox (2011, p. 7)</a> powers 2D cooperative seed generation on GPUs.</p>",
+          "code": "#include <stdint.h>\n\n// Austin Appleby (2010): MurmurHash3 32-bit avalanche finalizer\nstatic inline uint32_t murmur3_fmix32(uint32_t h)\n{\n    h ^= h >> 16; h *= 0x85ebca6bu;\n    h ^= h >> 13; h *= 0xc2b2ae35u;\n    h ^= h >> 16;\n    return h;\n}\n\n// Steele, Lea & Flood (2014): SplitMix64 (Weyl golden-gamma increment + Stafford Mix13)\nstatic inline uint64_t splitmix64_mix(uint64_t z)\n{\n    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;\n    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;\n    return z ^ (z >> 31);\n}"
+        },
+        {
+          "title": "4. Modern MPHF Front-End Hashes: FxHash, wyhash (128-bit MUM), and GxHash (AES)",
+          "meta": "Zen 4 batch: 0.107 ns FxHash · 0.496 ns GxHash · 1.093 ns wyhash · 1.389 ns XXH3",
+          "start_line": 1,
+          "note_html": "<p>Recent 2021-2026 MPHFs (<a href=\"../papers/ptrhash25.pdf#page=7\">PtrHash</a>, <a href=\"../papers/phastr26.pdf#page=10\">PHastR</a>) hash 64-bit keys once up front using single-multiply <code>FxHash</code>, 64x64-&gt;128 folded multiply <code>wyhash</code>, or hardware AES-NI / ARMv8 Crypto rounds in <code>GxHash</code>.</p>",
+          "code": "#include <stdint.h>\n\n// FxHash64: 1 rotate/xor/multiply step (fast, weak low-bit avalanche on clustered keys)\nstatic inline uint64_t fxhash64_word(uint64_t state, uint64_t word)\n{\n    const uint64_t rot5 = (state << 5) | (state >> 59);\n    return (rot5 ^ word) * 0x517cc1b727220a95ULL;\n}\n\n// wyhash core primitive: 64x64 -> 128-bit widening product XOR-folded (non-bijective MUM)\nstatic inline uint64_t wyhash_mum(uint64_t a, uint64_t b)\n{\n    __uint128_t r = (__uint128_t)a * (__uint128_t)b;\n    return (uint64_t)r ^ (uint64_t)(r >> 64);\n}"
+        }
+      ]
+    },
+    {
+      "id": "perfecthash-curated-6hash",
+      "eyebrow": "First-Party Code Exhibit · PerfectHash Hash Algebra & Seed Sieving",
+      "title": "Curated Symmetric 6-Hash Set, Odd-Seed / 0x80000000 Normalization, and c2 Histogram Sieving",
+      "repo_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphAvxHash.hpp",
+      "repo_label": "tpn/perfecthash (GraphAvxHash.hpp)",
+      "summary_html": "<p>After testing 42 candidate hash functions across 13,637 Windows <code>System32</code> PE export tables between 2018 and 2026, PerfectHash retired 36 functions (including <code>GF(2)</code>-linear <code>CRC32</code> variants and asymmetric 1/3-rotate variants) and standardized on six symmetric two-leg integer mixers.</p>",
+      "blocks": [
+        {
+          "title": "1. All Six Curated Symmetric Vertex Mixers (Classic Power-of-Two & Bipartite FastRange)",
+          "meta": "include/PerfectHash/PerfectHash.h & src/PerfectHash/GraphSolver.hpp @ 14b6026a",
+          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/include/PerfectHash/PerfectHash.h#L2329-L2408",
+          "start_line": 1,
+          "note_html": "<p>Notice why <code>XorShiftMultiplyRX</code> places <code>k ^ (k &gt;&gt; r)</code> <em>before</em> multiplying: modular multiplication carries strictly from LSB to MSB, leaving equal-sum 4-cycles (<code>k1 + k2 == k3 + k4</code>) intact on clustered RVAs until upper bits fold down into lower bits first.</p>",
+          "code": "#include <stdint.h>\n\nstatic inline uint32_t rotr32(uint32_t x, unsigned r) { return (x >> r) | (x << (32u - r)); }\n\n// 1. MultiplyShiftRX (fastest L1 ALU: 1 mul + 1 shift per leg, mask-free in Pow2)\nstatic inline uint32_t leg_msrx_pow2(uint32_t k, uint32_t s, unsigned shift) { return (k * s) >> shift; }\n\n// 2. MultiplyShiftR (independent per-leg shift + mask in Pow2; promoted to rotr32 in FastRange)\nstatic inline uint32_t leg_msr_pow2(uint32_t k, uint32_t s, unsigned r, uint32_t mask) { return ((k * s) >> r) & mask; }\n\n// 3. Mulshrolate2RX (1 mul + 1 rotr32 per leg)\nstatic inline uint32_t leg_2rx_u32(uint32_t k, uint32_t s, unsigned r) { return rotr32(k * s, r); }\n\n// 4. Mulshrolate4RX (post-rotate second multiply breaks carries across bit r - 1)\nstatic inline uint32_t leg_4rx_u32(uint32_t k, uint32_t s1, unsigned r, uint32_t s2) { return rotr32(k * s1, r) * s2; }\n\n// 5. XorShiftMultiplyRX (cross-ring F_2 xorshift + Z/2^32Z odd multiply; 1:1 SIMD)\nstatic inline uint32_t leg_xsmrx_u32(uint32_t k, unsigned r, uint32_t s) { return (k ^ (k >> r)) * s; }\n\n// 6. MultiplyXorShiftMultiplyRX (2 multiplies sandwiching an xorshift for extreme structure)\nstatic inline uint32_t leg_mxsmrx_u32(uint32_t k, uint32_t s1, unsigned r, uint32_t s2)\n{\n    uint32_t p = k * s1;\n    return (p ^ (p >> r)) * s2;\n}"
+        },
+        {
+          "title": "2. Odd-Multiplier Bijection, [1..31] Shift Clamping & The 0x80000000 Fixed-Point Escape",
+          "meta": "src/PerfectHash/Graph.c @ 14b6026a",
+          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/Graph.c",
+          "start_line": 1,
+          "note_html": "<p>Every odd multiplier is invertible mod <code>2^32</code>, but <code>0x80000000u * odd == 0x80000000u</code> for <em>every</em> odd 32-bit integer! On non-bipartite classic graphs containing key <code>0x80000000</code> with equal leg shifts, forcing one seed singly-even (<code>(Seed | 2u) &amp; ~1u</code>) on alternate attempts escapes the guaranteed self-loop.</p>",
+          "code": "#include <stdint.h>\n\nstatic inline void normalize_two_leg_seeds(\n    uint32_t *seed1, uint32_t *seed2,\n    unsigned *rot1,  unsigned *rot2,\n    unsigned attempt, bool classic_non_bipartite)\n{\n    *seed1 |= 1u;                              // unit in (Z / 2^32 Z)^x\n    *seed2 |= 1u;\n    *rot1 = (*rot1 & 31u) ? (*rot1 & 31u) : 15u; // forbid r == 0 annihilation\n    *rot2 = (*rot2 & 31u) ? (*rot2 & 31u) : 17u;\n\n    if (classic_non_bipartite && (*rot1 == *rot2) && (attempt & 1u)) {\n        // Escape 0x80000000 * odd == 0x80000000 mod 2^32 self-loop:\n        *seed2 = (*seed2 | 2u) & ~1u;\n    }\n}"
+        },
+        {
+          "title": "3. Decoupled L1-Histogram c2 Pair-Collision Seed Sieving",
+          "meta": "scripts/sieve_wasm_seeds.py & verified C++ exhibit · Cuts 2-graph cyclomatic number 4.4x-5.0x",
+          "start_line": 1,
+          "note_html": "<p>Instead of testing <code>K1 x K2</code> seed pairs with full 2-graph peeling, screening single legs independently in an L1-resident bucket counter array for sub-Poisson pair collisions <code>sum(binom(cnt[b], 2))</code> runs in <code>O(K1 + K2)</code> and shrinks expected cycle count by ~4.7x.</p>",
+          "code": "#include <stdint.h>\n#include <vector>\n\nuint64_t SieveXorLegPairCollisions(\n    const uint32_t *Keys, uint32_t Count,\n    uint32_t Seed, unsigned Shift, uint32_t BankSize)\n{\n    std::vector<uint32_t> Counts(BankSize, 0u);\n    uint64_t PairCollisions = 0;\n    for (uint32_t Index = 0; Index < Count; ++Index) {\n        const uint32_t Mixed = (Keys[Index] ^ (Keys[Index] >> Shift)) * (Seed | 1u);\n        const uint32_t Bin = (uint32_t)(((uint64_t)Mixed * BankSize) >> 32);\n        PairCollisions += Counts[Bin]++;\n    }\n    return PairCollisions;\n}"
+        }
+      ]
+    },
+    {
+      "id": "perfecthash-cpu-peeling-and-locality",
+      "eyebrow": "First-Party Code Exhibit · CPU Solver & Memory-Hierarchy Co-Design",
+      "title": "GraphImpl3 Packed 32-Bit XOR-Chain Peeling, +33 Cache-Line uTag Skew & Endpoint-True Scoring",
+      "repo_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphImpl3.cpp",
+      "repo_label": "tpn/perfecthash (GraphImpl3.cpp)",
+      "summary_html": "<p>Three low-level insights drive PerfectHash's CPU solver and large-table lookup speed: packing vertex degree and XOR-accumulated edge IDs into a single 32-bit word with register-carried chain peeling, skewing Bank 2 by <code>+33</code> cache lines to defeat L1d virtual-address way-predictor aliasing, and scoring true endpoint cache-line reuse before assignment.</p>",
+      "blocks": [
+        {
+          "title": "1. GraphImpl3: Packed (Degree8 << 24) | XorEdge24 & Register-Carried Chain Peeling",
+          "meta": "src/PerfectHash/GraphImpl3.cpp @ 14b6026a · 2.50x faster than linked-list GraphImpl1",
+          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphImpl3.cpp",
+          "start_line": 1,
+          "note_html": "<p>For any table with <code>&lt; 2^24</code> keys (16.7M), packing the 8-bit degree and 24-bit XOR edge sum into one <code>ULONG</code> halves <code>Vertices3</code> working memory so L2/L3 cache holds twice as many vertices. Following newly exposed degree-1 neighbors immediately in registers eliminates multi-pass queue rescans.</p>",
+          "code": "#include <stdint.h>\n\n#define PH_PACKED_DEGREE_ONE      0x01000000u\n#define PH_PACKED_DEGREE_MAX_MASK 0xFF000000u\n#define PH_PACKED_EDGE_MASK       0x00FFFFFFu\n\nstatic inline bool GraphTryAddPackedEdge(uint32_t *Vertices, uint32_t Edge, uint32_t V1, uint32_t V2)\n{\n    if (((Vertices[V1] & Vertices[V2]) & PH_PACKED_DEGREE_MAX_MASK) == PH_PACKED_DEGREE_MAX_MASK) {\n        return false; // promote to wide Vertices3 only if degree reaches 255\n    }\n    Vertices[V1] = (Vertices[V1] + PH_PACKED_DEGREE_ONE) ^ Edge;\n    Vertices[V2] = (Vertices[V2] + PH_PACKED_DEGREE_ONE) ^ Edge;\n    return true;\n}\n\n// When (Vertices[V] >> 24) == 1, sole incident edge is (Vertices[V] & PH_PACKED_EDGE_MASK);\n// peeling follows Neighbor = Pair.Vertex1 ^ Pair.Vertex2 ^ V directly in a register loop."
+        },
+        {
+          "title": "2. Zero-ALU +33 Cache-Line Inter-Bank Skew (Defeating Zen 4 uTag Self-Eviction)",
+          "meta": "src/PerfectHash/Graph.c @ 14b6026a · Cuts 25.04 -> 4.00 cycles/load on page-strided hits",
+          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/Graph.c",
+          "start_line": 1,
+          "note_html": "<p>Processors with linear-address L1d micro-tag way predictors (such as AMD Zen 4's <code>uTag(VA) = VA[19:12] ^ (VA[24:20] &lt;&lt; 3)</code>) suffer way-aliasing evictions when Bank 1 and Bank 2 start on aligned page multiples. Rounding Bank 1 so Bank 2 begins at a <code>+33</code> cache-line (<code>2,112 B mod 4,096</code>) offset breaks set and <code>uTag</code> collisions at zero lookup-instruction cost.</p>",
+          "code": "#include <stdint.h>\n\nstatic inline uint64_t PhChm01SkewBank(uint64_t Bank, bool Assigned16)\n{\n    const uint64_t PageElements   = Assigned16 ? 2048ULL : 1024ULL; // 4,096 B\n    const uint64_t TargetElements = Assigned16 ? 1056ULL : 528ULL;  // +33 cache lines (2,112 B)\n\n    if (Bank > 8ULL * PageElements) {\n        Bank += (TargetElements - Bank) & (PageElements - 1ULL);\n    }\n    return Bank;\n}"
+        },
+        {
+          "title": "3. Endpoint-True, Tree-Color-Invariant Windowed Locality Scoring (W256 & J_hw)",
+          "meta": "src/PerfectHash/GraphCoverage.cpp @ 14b6026a · Evaluated directly on VertexPairs before Assign()",
+          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/GraphCoverage.cpp",
+          "start_line": 1,
+          "note_html": "<p>Scoring nonzero values in <code>Assigned[]</code> was blind to <code>0</code>-valued tree roots (~25-31% of all loads) and shifted by up to 2.18x under no-op <code>+t/-t</code> bipartite recolorings. Epoch-stamping actual endpoint cache lines across 256-lookup windows measures true hardware cache-line working sets.</p>",
+          "code": "#include <stdint.h>\n\nstruct VERTEX_PAIR { uint32_t Vertex1; uint32_t Vertex2; };\n\nstatic inline uint32_t GraphStampEndpointLines(\n    uint16_t *LineEpochs, uint16_t Epoch, VERTEX_PAIR CacheLines)\n{\n    uint32_t DistinctAdded = (LineEpochs[CacheLines.Vertex1] != Epoch);\n    LineEpochs[CacheLines.Vertex1] = Epoch;\n    DistinctAdded += (LineEpochs[CacheLines.Vertex2] != Epoch);\n    LineEpochs[CacheLines.Vertex2] = Epoch;\n    return DistinctAdded;\n}"
+        }
+      ]
+    },
+    {
+      "id": "perfecthash-gpu-and-rawdog-kernels",
+      "eyebrow": "First-Party Code Exhibit · GPU Chm02, PilotMphfCuda & RawDog Micro-JIT",
+      "title": "Carry-Free Packed GPU Atomics, Dual-atomicMin Cuckoo Proposals & 2048-Slot RawDog JIT",
+      "repo_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Graph.cu",
+      "repo_label": "tpn/perfecthash (src/PerfectHashCuda)",
+      "summary_html": "<p>Porting hypergraph peeling or cuckoo displacement naively to GPUs runs straight into 64-bit <code>atomicCAS</code> spin-loops on high-degree hubs and torn multi-slot victim buckets during parallel eviction. PerfectHash eliminates both bottlenecks with carry-free L2 atomic arithmetic and two-phase transactional claims.</p>",
+      "blocks": [
+        {
+          "title": "1. Chm02 Carry-Free Packed Modular-Sum Incidence: Single atomicAdd / atomicSub",
+          "meta": "src/PerfectHashCuda/Graph.cu @ 14b6026a · 33.9x-67.6x speedup on hub contention",
+          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/Graph.cu",
+          "start_line": 1,
+          "note_html": "<p>Packing <code>((uint64_t)Edge &lt;&lt; 32) | 1ULL</code> lets L2 ROP hardware accumulate degree in the lower 32 bits and the modular sum of incident edge IDs in the upper 32 bits with a single <code>atomicAdd</code>. Because wrapping mod <code>2^32</code> in the upper half cannot carry below bit 32, and degree never underflows <code>0</code>, peeling uses a single <code>atomicSub</code> and reads <code>State &gt;&gt; 32</code> directly when degree hits <code>1</code>.</p>",
+          "code": "#include <stdint.h>\n\nstatic inline constexpr uint64_t GraphCuPackIncidence(uint32_t Edge)\n{\n    return (static_cast<uint64_t>(Edge) << 32) | 1ULL;\n}\n\n#ifdef __CUDACC__\n__device__ __forceinline__ void GraphCuInsertEndpoint(unsigned long long *Vertices, uint32_t V, uint32_t Edge)\n{\n    atomicAdd(&Vertices[V], static_cast<unsigned long long>(GraphCuPackIncidence(Edge)));\n}\n\n__device__ __forceinline__ bool GraphCuPeelEndpoint(\n    unsigned long long *Vertices, uint32_t Neighbor, uint32_t PeeledEdge, uint32_t *OutSoleEdge)\n{\n    const unsigned long long Delta = GraphCuPackIncidence(PeeledEdge);\n    const unsigned long long Old = atomicSub(&Vertices[Neighbor], Delta);\n    const uint64_t NewState = static_cast<uint64_t>(Old) - static_cast<uint64_t>(Delta);\n    if (static_cast<uint32_t>(NewState) == 1u) {\n        *OutSoleEdge = static_cast<uint32_t>(NewState >> 32);\n        return true; // exact 2 -> 1 transition linearizes to a single winning thread!\n    }\n    return false;\n}\n#endif"
+        },
+        {
+          "title": "2. PilotMphfCuda: Monotone Integer Quadratic Skew & Dual-atomicMin Propose-Commit",
+          "meta": "src/PerfectHashCuda/PilotMphfCuda.cu @ 14b6026a · 610-948 Mkeys/s at ~2.67 bits/key",
+          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHashCuda/PilotMphfCuda.cu",
+          "start_line": 1,
+          "note_html": "<p>Monotone integer skew <code>Sq - (Sq &gt;&gt; 2) + (Rem &gt;&gt; 2)</code> concentrates ~60% of keys into the front ~30% heavy buckets without floating-point logs or lookup tables, preserving global sort order so one <code>DeviceRadixSort</code> builds CSR bucket ranges and checks duplicates. Unplaced buckets then propose 8-bit pilots against an immutable round snapshot, arbitrating target slots <em>and</em> whole victim buckets via dual <code>atomicMin</code> claims so two evictors can never partially tear a multi-key bucket.</p>",
+          "code": "#include <stdint.h>\n\n// Monotone integer quadratic skew on [0, 2^32): concentrates heavy buckets first\nstatic inline uint32_t PhPilotQuadraticSkew32(uint32_t Rem, uint32_t BucketsPerPart)\n{\n    const uint32_t Sq = (uint32_t)(((uint64_t)Rem * (uint64_t)Rem) >> 32);\n    const uint32_t Skew = Sq - (Sq >> 2) + (Rem >> 2);\n    return (uint32_t)(((uint64_t)Skew * (uint64_t)BucketsPerPart) >> 32);\n}\n\n// Dual-domain claim arbitration (target slots [0, Slots) + victim buckets [Slots, Slots + Buckets)):\n// PackClaim = (Score << 20) | BucketId; a bucket commits its new 8-bit pilot iff it wins\n// atomicMin on EVERY target slot it occupies AND on EVERY distinct victim bucket it displaces."
+        },
+        {
+          "title": "3. RawDog Micro-JIT: Immediate Bytecode Emission & 17-Page Rotating VA Arena",
+          "meta": "src/PerfectHash/ChmOnline01RawDog.c @ 14b6026a · 15-58 us JIT compile, 18.4x Cortex-X925 stall fix",
+          "source_url": "https://github.com/tpn/perfecthash/blob/14b6026a77c61b477f65637d2c67c8e4b9468ace/src/PerfectHash/ChmOnline01RawDog.c",
+          "start_line": 1,
+          "note_html": "<p>Recycling the exact same virtual page across repeated <code>mmap</code>/<code>munmap</code> JIT compiles triggered severe branch-target-buffer and I-cache invalidation stalls on Arm Cortex-X925 (`18.4x` scalar / `4.8x` SIMD slowdown). Rotating executable hint addresses across 2,048 slots spaced by 17 pages (prime to L1i/BTB/ITLB sets) eliminated the stall completely.</p>",
+          "code": "#include <stddef.h>\n#include <stdint.h>\n\nstatic inline void *RawDogNextRotatingExecHint(uintptr_t BaseAnchor, size_t PageSize, unsigned *SlotCounter)\n{\n    const size_t PrimePageStride = 17u * PageSize; // coprime to power-of-two I-cache & BTB sets\n    const uintptr_t Slot = (uintptr_t)((*SlotCounter)++ & 2047u);\n    return (void *)(BaseAnchor + Slot * PrimePageStride);\n}"
+        }
+      ]
+    }
+  ]
+}

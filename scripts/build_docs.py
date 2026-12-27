@@ -25,7 +25,17 @@ if str(PYTHON_SRC) not in sys.path:
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from build_research_catalog import (  # noqa: E402
+    FORBIDDEN_PUBLIC_TERMS,
+    render_research_markdown_for_llms,
+    sync_research_catalog_files,
+)
 from build_wasm import build_wasm_assets  # noqa: E402
+from stage_research_assets import (  # noqa: E402
+    EXHIBITS_MANIFEST_PATH,
+    load_papers_manifest,
+    stage_all_research_assets,
+)
 
 from perfecthash.advisor import (  # noqa: E402
     advise_configuration,
@@ -92,6 +102,11 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             "benchmark/",
             "Interactive Mobile & WebAssembly Benchmark Lab",
             GUIDE_DIR / "benchmark" / "index.qmd",
+        ),
+        (
+            "research/",
+            "Research, Lineage & Novel Contributions Hub (1960-2026)",
+            GUIDE_DIR / "research" / "index.qmd",
         ),
         (
             "when-to-use.html",
@@ -276,6 +291,12 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             "CompactPilot, RawDog JIT, and SOTA baselines: "
             f"[Glossary & Notation]({base}/glossary.html)"
         ),
+        (
+            "- 1960-2026 perfect hashing & fast hash function literature, "
+            "80 primary PDFs, CMPH/nbperf code autopsies, SOTA benchmarks, "
+            "and 8 novel PerfectHash contributions: "
+            f"[Research, Lineage & Novel Contributions]({base}/research/)"
+        ),
         "",
         "## Guide Chapters",
     ]
@@ -294,6 +315,10 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
     full_lines = [*llms_lines, "", "---", ""]
     for href, title, qmd_path in chapters:
         if href == "index.html":
+            continue
+        if href == "research/":
+            body = render_research_markdown_for_llms(base)
+            full_lines.extend([f"# {title} ({base}/{href})", "", body, "", "---", ""])
             continue
         if qmd_path.is_file():
             body = _clean_qmd_for_llm(qmd_path.read_text(encoding="utf-8"), base)
@@ -358,6 +383,7 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     output_abs = output_dir.resolve()
     _validate_safe_output_dir(output_abs)
     sync_advisor_assets()
+    sync_research_catalog_files()
     wasm_dir = GUIDE_DIR / "assets" / "wasm"
     build_wasm_assets(wasm_dir, verify=True)
     quarto_bin = shutil.which("quarto")
@@ -428,15 +454,25 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         "benchmark/",
         "Mobile & WebAssembly Benchmark",
     )
+    _write_redirect_stub(
+        output_abs / "research.html",
+        "research/",
+        "Research, Lineage & Novel Contributions",
+    )
 
-    bench_index = output_abs / "benchmark" / "index.html"
-    if bench_index.is_file():
-        bench_html = bench_index.read_text(encoding="utf-8")
-        bench_html = bench_html.replace(
-            'src="assets/site-analytics.js"',
-            'src="../assets/site-analytics.js"',
-        )
-        bench_index.write_text(bench_html, encoding="utf-8")
+    for sub_index in (
+        output_abs / "benchmark" / "index.html",
+        output_abs / "research" / "index.html",
+    ):
+        if sub_index.is_file():
+            sub_html = sub_index.read_text(encoding="utf-8")
+            sub_html = sub_html.replace(
+                'src="assets/site-analytics.js"',
+                'src="../assets/site-analytics.js"',
+            )
+            sub_index.write_text(sub_html, encoding="utf-8")
+
+    stage_all_research_assets(output_abs)
 
 
 def check_site(output_dir: Path) -> None:
@@ -449,6 +485,8 @@ def check_site(output_dir: Path) -> None:
         "advisor.html",
         "benchmark/index.html",
         "benchmark.html",
+        "research/index.html",
+        "research.html",
         "when-to-use.html",
         "when-not-to-use.html",
         "algorithms.html",
@@ -485,6 +523,15 @@ def check_site(output_dir: Path) -> None:
         "assets/ph-advisor.css",
         "assets/ph-benchmark.js",
         "assets/ph-benchmark.css",
+        "assets/ph-tooltips.css",
+        "assets/ph-tooltips.js",
+        "assets/ph-research.css",
+        "assets/ph-research.js",
+        "assets/research-data.js",
+        "pdf-viewer/web/viewer.html",
+        "pdf-viewer/web/local-config.js",
+        "pdf-viewer/build/pdf.mjs",
+        "pdf-viewer/build/pdf.worker.mjs",
         "assets/wasm/perfecthash-core.wasm",
         "assets/wasm/perfecthash-aot-fixtures.wasm",
         "assets/wasm/perfecthash-wasm.mjs",
@@ -524,14 +571,54 @@ def check_site(output_dir: Path) -> None:
         raise RuntimeError(
             "benchmark/index.html is missing data-ph-benchmark mount container."
         )
+    research_page_html = (output_abs / "research" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    if "data-ph-research" not in research_page_html:
+        raise RuntimeError(
+            "research/index.html is missing data-ph-research mount container."
+        )
+
+    # Validate hardened PDF.js viewer overlay, staged primary PDFs, and code exhibits
+    viewer_html = (output_abs / "pdf-viewer" / "web" / "viewer.html").read_text(
+        encoding="utf-8"
+    )
+    if 'src="local-config.js"' not in viewer_html:
+        raise RuntimeError("pdf-viewer/web/viewer.html is missing local-config.js.")
+    if "connect-src 'self' blob: data:;" not in viewer_html:
+        raise RuntimeError(
+            "pdf-viewer/web/viewer.html is missing self-only connect-src CSP."
+        )
+
+    papers_manifest = load_papers_manifest()
+    for paper_id in sorted(papers_manifest.get("papers", {})):
+        pdf_file = output_abs / "research" / "papers" / f"{paper_id}.pdf"
+        if not pdf_file.is_file() or not pdf_file.read_bytes()[:5].startswith(b"%PDF-"):
+            raise RuntimeError(f"Missing or invalid staged research PDF: {pdf_file}")
+
+    exhibits_raw = json.loads(EXHIBITS_MANIFEST_PATH.read_text(encoding="utf-8"))
+    exhibit_files: list[Path] = []
+    for ex in exhibits_raw.get("exhibits", []):
+        ex_file = output_abs / "research" / "exhibits" / f"{ex['id']}.html"
+        if not ex_file.is_file():
+            raise RuntimeError(f"Missing staged research code exhibit: {ex_file}")
+        exhibit_files.append(ex_file)
 
     # Verify GA4 loader is included once on every guide page and omitted on redirects
     analytics_pattern = re.compile(
         r"""<script\b[^>]*\ssrc=["']([^"']*site-analytics\.js)["']"""
     )
+    for ex_file in exhibit_files:
+        if analytics_pattern.findall(ex_file.read_text(encoding="utf-8")):
+            rel_ex = ex_file.relative_to(output_abs)
+            raise RuntimeError(
+                f"Standalone iframe exhibit {rel_ex} must not load tracker."
+            )
+
     redirect_files = {
         (output_abs / "when-not-to-use.html").resolve(),
         (output_abs / "benchmark.html").resolve(),
+        (output_abs / "research.html").resolve(),
         (output_abs / "documentation" / "index.html").resolve(),
         (output_abs / "functions" / "index.html").resolve(),
     }
@@ -551,6 +638,7 @@ def check_site(output_dir: Path) -> None:
     all_html_files = [
         *sorted(output_abs.glob("*.html")),
         output_abs / "benchmark" / "index.html",
+        output_abs / "research" / "index.html",
     ]
     for html_file in all_html_files:
         text = html_file.read_text(encoding="utf-8")
@@ -621,6 +709,22 @@ def check_site(output_dir: Path) -> None:
             f"Broken relative links in rendered site ({len(broken)}): {sample}"
         )
 
+    # Public confidentiality firewall across rendered research artifacts and LLM bundles
+    public_scan_targets = [
+        output_abs / "research" / "index.html",
+        output_abs / "assets" / "research-data.js",
+        output_abs / "llms.txt",
+        output_abs / "llms-full.txt",
+        *exhibit_files,
+    ]
+    for scan_path in public_scan_targets:
+        bad = FORBIDDEN_PUBLIC_TERMS.search(scan_path.read_text(encoding="utf-8"))
+        if bad:
+            rel_scan = scan_path.relative_to(output_abs)
+            raise RuntimeError(
+                f"Forbidden confidential term {bad.group(0)!r} in {rel_scan}"
+            )
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -654,7 +758,12 @@ def main() -> int:
 
     if args.sync_only:
         target = sync_advisor_assets()
-        print(f"Synced {target.relative_to(REPO_ROOT)}")
+        cat_path, js_path = sync_research_catalog_files()
+        print(
+            f"Synced {target.relative_to(REPO_ROOT)}, "
+            f"{cat_path.relative_to(REPO_ROOT)}, and "
+            f"{js_path.relative_to(REPO_ROOT)}"
+        )
         return 0
 
     try:

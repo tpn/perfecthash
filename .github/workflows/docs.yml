@@ -11,7 +11,12 @@ on:
       - "docs/guide/**"
       - "python/perfecthash/**"
       - "python/tests/test_advisor.py"
+      - "python/tests/test_research_docs.py"
       - "scripts/build_docs.py"
+      - "scripts/build_research_catalog.py"
+      - "scripts/research_chronology.py"
+      - "scripts/research_tooltips.py"
+      - "scripts/stage_research_assets.py"
       - "pyproject.toml"
       - "uv.lock"
   push:
@@ -21,7 +26,12 @@ on:
       - "docs/guide/**"
       - "python/perfecthash/**"
       - "python/tests/test_advisor.py"
+      - "python/tests/test_research_docs.py"
       - "scripts/build_docs.py"
+      - "scripts/build_research_catalog.py"
+      - "scripts/research_chronology.py"
+      - "scripts/research_tooltips.py"
+      - "scripts/stage_research_assets.py"
       - "pyproject.toml"
       - "uv.lock"
   workflow_dispatch:
@@ -37,7 +47,7 @@ jobs:
   build:
     name: render and check user guide
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,6 +59,14 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+
+      - name: Cache content-addressed research PDFs and Mozilla PDF.js
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/perfecthash/research-assets
+          key: research-assets-v1-${{ hashFiles('docs/guide/research/papers.json') }}
+          restore-keys: |
+            research-assets-v1-
 
       - name: Install Python package and test tools
         run: env -u PYTHONPATH uv sync --locked --python 3.12
@@ -63,8 +81,11 @@ jobs:
             "$RUNNER_TEMP/quarto.deb" | sha256sum --check
           sudo dpkg --install "$RUNNER_TEMP/quarto.deb"
 
-      - name: Verify advisor schema, CLI, and JS parity
-        run: env -u PYTHONPATH uv run pytest python/tests/test_advisor.py
+      - name: Verify advisor and research catalog schemas
+        run: >-
+          env -u PYTHONPATH uv run pytest
+          python/tests/test_advisor.py
+          python/tests/test_research_docs.py
 
       - name: Render and verify Quarto user guide
         run: >-
@@ -81,7 +102,7 @@ jobs:
           retention-days: 14
 
   deploy:
-    name: publish to gh-pages
+    name: publish to gh-pages and Pages artifact
     needs: build
     if: >-
       github.repository == 'tpn/perfecthash' &&
@@ -91,10 +112,20 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      pages: write
+      id-token: write
     concurrency:
       group: perfecthash-gh-pages-publish
       cancel-in-progress: false
     steps:
+      - name: Checkout main scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          path: repo
+
       - name: Checkout gh-pages branch
         uses: actions/checkout@v4
         with:
@@ -108,26 +139,33 @@ jobs:
           name: perfecthash-user-guide
           path: rendered-site
 
-      - name: Stage rendered user guide into gh-pages/docs
+      - name: Assemble complete Pages tree and bloat-free gh-pages archive
         run: |
           set -euo pipefail
-          stage_create="$RUNNER_TEMP/preserved-create"
+          pages_site="$RUNNER_TEMP/pages-site"
+          rm -rf "$pages_site"
+          mkdir -p "$pages_site"
+          cp -a rendered-site/. "$pages_site/"
           if [ -d gh-pages/docs/create ]; then
-            cp -a gh-pages/docs/create "$stage_create"
+            rm -rf "$pages_site/create"
+            cp -a gh-pages/docs/create "$pages_site/create"
           fi
+          printf 'perfecthash.trent.me\n' > "$pages_site/CNAME"
+          : > "$pages_site/.nojekyll"
+
+          # Keep PDFs and Mozilla PDF.js out of gh-pages Git history while
+          # recording their verified SHA-256 digests in research-assets.json
+          # (matching cuPhoton's externalized notebook asset store).
           rm -rf gh-pages/docs
           mkdir -p gh-pages/docs
-          cp -a rendered-site/. gh-pages/docs/
-          if [ -d "$stage_create" ]; then
-            rm -rf gh-pages/docs/create
-            cp -a "$stage_create" gh-pages/docs/create
-          fi
+          python3 repo/scripts/stage_research_assets.py \
+            --split-archive "$pages_site" gh-pages/docs
           printf 'perfecthash.trent.me\n' > gh-pages/CNAME
           printf 'perfecthash.trent.me\n' > gh-pages/docs/CNAME
           : > gh-pages/.nojekyll
           : > gh-pages/docs/.nojekyll
 
-      - name: Commit and push gh-pages update
+      - name: Commit and push slim gh-pages archive
         working-directory: gh-pages
         run: |
           set -euo pipefail
@@ -135,8 +173,35 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then
-            echo "No documentation changes to publish."
+            echo "No gh-pages archive changes to commit."
             exit 0
           fi
-          git commit -m "Publish PerfectHash User Guide from ${{ github.sha }}"
+          git commit -m "Publish PerfectHash User Guide archive from ${{ github.sha }}"
           git push origin HEAD:gh-pages
+
+      - name: Check GitHub Pages build_type
+        id: pages_mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mode="$(gh api repos/tpn/perfecthash/pages --jq .build_type 2>/dev/null || echo unknown)"
+          echo "build_type=$mode" >> "$GITHUB_OUTPUT"
+          if [ "$mode" != "workflow" ]; then
+            echo "::warning::GitHub Pages build_type is '$mode' (serving gh-pages:/docs without externalized research PDFs). Switch Pages source to GitHub Actions once with: gh api -X PUT repos/tpn/perfecthash/pages -f build_type=workflow -f cname=perfecthash.trent.me"
+          fi
+
+      - name: Configure GitHub Pages
+        if: steps.pages_mode.outputs.build_type == 'workflow'
+        uses: actions/configure-pages@v5
+
+      - name: Upload complete assembled Pages artifact
+        if: steps.pages_mode.outputs.build_type == 'workflow'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/pages-site
+
+      - name: Deploy complete site to GitHub Pages
+        if: steps.pages_mode.outputs.build_type == 'workflow'
+        id: deployment
+        uses: actions/deploy-pages@v4
