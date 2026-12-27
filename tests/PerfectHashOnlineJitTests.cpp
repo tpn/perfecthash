@@ -1652,11 +1652,11 @@ TEST(PerfectHashOnlineJitTests, WidePilotSpeculativeProjection) {
             }
           }
         };
-        verify();
+        ASSERT_NO_FATAL_FAILURE(verify());
 #ifdef PH_HAS_RAWDOG_JIT
         ASSERT_EQ(PhOnlineJitCompileTable(raw, created,
             PhOnlineJitBackendRawDogJit, 1, PhOnlineJitMaxIsaAuto), S_OK);
-        verify();
+        ASSERT_NO_FATAL_FAILURE(verify());
 #endif
       }
     }
@@ -1665,6 +1665,43 @@ TEST(PerfectHashOnlineJitTests, WidePilotSpeculativeProjection) {
     EXPECT_EQ(PhOnlineJitCreateTable128Ex(raw, hash, keys.data(), keys.size(),
         flags, &out), PH_E_DUPLICATE_KEYS_DETECTED);
     EXPECT_EQ(out, nullptr);
+  }
+}
+
+TEST(PerfectHashOnlineJitTests, WidePilotRepeatedLowWords) {
+  PH_ONLINE_JIT_CONTEXT *raw = nullptr;
+  ASSERT_EQ(PhOnlineJitOpen(&raw), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
+      context(raw, &PhOnlineJitClose);
+  ASSERT_EQ(PhOnlineJitSetMaxConcurrency(raw, 4), S_OK);
+
+  // All first-attempt words land in one part. Pilot must still report
+  // duplicates so the wrapper can retry using the varying high words.
+  std::vector<PH_KEY128> keys(100000);
+  for (size_t i = 0; i < keys.size(); ++i) {
+    keys[i] = {7, i};
+  }
+  constexpr auto flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                         PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64;
+  PH_ONLINE_JIT_TABLE *created = nullptr;
+  ASSERT_EQ(PhOnlineJitCreateTable128Ex(raw, PhOnlineJitHashMultiplyShiftRX,
+      keys.data(), keys.size(), flags, &created), S_OK);
+  std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
+      table(created, &PhOnlineJitReleaseTable);
+  PH_DOWNSIZE_PLAN128 plan{};
+  ASSERT_EQ(PhOnlineJitGetDownsizePlan128(created, &plan), S_OK);
+  EXPECT_EQ(plan.Mask.Low, 0u);
+  EXPECT_NE(plan.Mask.High, 0u);
+  EXPECT_EQ(plan.Seed, 0u);
+
+  std::vector<uint32_t> slots(keys.size());
+  ASSERT_EQ(PhOnlineJitFind128Batch(created, keys.data(), keys.size(),
+                                   slots.data()), S_OK);
+  std::vector<bool> seen(keys.size());
+  for (auto slot : slots) {
+    ASSERT_LT(slot, keys.size());
+    ASSERT_FALSE(seen[slot]);
+    seen[slot] = true;
   }
 }
 

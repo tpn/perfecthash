@@ -298,6 +298,7 @@ impl Libraries {
         // A direct rustc invocation does not get Cargo's test and
         // build-script cfg declarations, even with --check-cfg in RUSTFLAGS.
         rustc.arg("--check-cfg=cfg(test,perfecthash_bundled,perfecthash_pilot_import)");
+        rustc.arg("--check-cfg=cfg(perfecthash_pilot_projection)");
         if pilot_import {
             rustc.arg("--cfg=perfecthash_pilot_import");
         }
@@ -878,6 +879,15 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(perfecthash_pilot_import)");
     if pilot_import {
         println!("cargo:rustc-cfg=perfecthash_pilot_import");
+    }
+    // These flags add no symbols. Older ABI 3 SDKs can still link.
+    println!("cargo:rustc-check-cfg=cfg(perfecthash_pilot_projection)");
+    if !external
+        || (declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64")
+            && declarations.contains("PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD")
+            && declarations.contains("PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER"))
+    {
+        println!("cargo:rustc-cfg=perfecthash_pilot_projection");
     }
     println!(
         "cargo:rustc-env=PERFECTHASH_HEADER_DIR={}",

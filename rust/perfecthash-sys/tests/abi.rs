@@ -162,8 +162,6 @@ fn header_matches_bindings() {
         PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
         PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS,
         PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE,
-        PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64,
-        PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD,
         PH_ONLINE_JIT_COMPILE_FLAG_STRICT_VECTOR_WIDTH,
         PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH,
         PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH,
@@ -187,10 +185,17 @@ fn header_matches_bindings() {
         PH_ONLINE_JIT_CUDA_DOWNSIZE_WIDE,
     );
 
-    check!(
-        "PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER",
-        format_args!("{PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER}ULL")
-    );
+    #[cfg(perfecthash_pilot_projection)]
+    {
+        constants!(
+            PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64,
+            PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD,
+        );
+        check!(
+            "PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER",
+            format_args!("{PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER}ULL")
+        );
+    }
     check!(
         "PH_ONLINE_JIT_TAG8(UINT64_MAX)",
         PH_ONLINE_JIT_TAG8(u64::MAX)

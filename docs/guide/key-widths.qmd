@@ -74,7 +74,7 @@ How `PhDownsizeKeys128` chooses a plan:
 
 On GPU, `PhOnlineJitCreateTableFromDeviceKeys128Ex` accepts the resulting `PH_DOWNSIZE_PLAN128`, rejects any device duplicate/collision, and populates `OrderedKeys` (16 bytes/key) for exact 128-bit device verification (`examples/downsize-64-128`, `examples/networking-ipv6-xdp`, `examples/game-engine-lookups`).
 
-### Skipping the initial sort for CompactPilot
+### Skipping the initial sort for CompactPilot {#sec-pilot-first-attempt}
 
 For unsorted keys such as random UUIDv4s, `PhOnlineJitCreateTable128Ex` can try a 64-bit projection directly. Combine `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` with at most one of the following flags.
 
