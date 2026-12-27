@@ -90,8 +90,11 @@ one bank to derive its size. Active presets and custom banks enable skew
 by default. Leave these options at their defaults for a fixed vertex count.
 
 For **Create**, enter a comma-separated **Keys subset** in ascending order
-to score endpoint reads for selected probes. The GPU sectors then cache
-lines objective requires a subset. The solver still builds the whole table.
+to score endpoint reads for selected probes. To load the subset from a file,
+enter `@probes.keys` in this field or use `--KeysSubsetFile=probes.keys` in
+**Extra arguments**. The CLI reads and validates the file when you run the
+command. The GPU sectors then cache lines objective requires a subset.
+The solver still builds the whole table.
 
 On Chm01, **CPU tuning** replaces fixed attempts with a maximum and times
 shortlisted graphs on the current CPU. The solver needs 32-bit keys after

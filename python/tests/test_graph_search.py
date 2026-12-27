@@ -62,6 +62,7 @@ def test_all_native_predicates_and_target_types() -> None:
             "find_best_graph": True,
             "best_coverage_type": name,
             "best_coverage_target_value": target,
+            "max_attempts": 4096,
         }
         if name in subsets:
             with pytest.raises(ValidationError):
@@ -130,9 +131,9 @@ def _cli(
         ),
         (
             "--find-best-graph --best-coverage-type HighestEndpointReadConcentration "
-            "--best-coverage-target-value 9007199254740993",
+            "--best-coverage-target-value 9007199254740993 --max-attempts 4096",
             "--FindBestGraph --BestCoverageType=HighestEndpointReadConcentration "
-            "--BestCoverageTargetValue=9007199254740993",
+            "--BestCoverageTargetValue=9007199254740993 --MaxAttempts=4096",
         ),
         (
             "--tune-best-graph --tune-best-graph-order Random "
@@ -235,6 +236,47 @@ def test_subset_is_create_only() -> None:
 
 
 @pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("mode", ["--find-best-graph", "--tune-best-graph"])
+@pytest.mark.parametrize(
+    "stop",
+    [
+        "--best-coverage-target-value 2",
+        "--best-coverage-target-value 0",
+        "--best-coverage-attempts 1",
+        "--max-number-of-equal-best-graphs 1",
+    ],
+)
+def test_conditional_stops_need_independent_bounds(
+    command: str, mode: str, stop: str
+) -> None:
+    search = f"{mode} --best-coverage-type HighestRank {stop}"
+    _cli(command, search, valid=False)
+    if mode == "--find-best-graph" and stop.startswith("--max-number-of-equal"):
+        # A tie limit alone does not meet the native ranked prerequisites.
+        _cli(command, f"{search} --max-attempts 10", valid=False)
+        search += " --best-coverage-attempts 1"
+    assert "--MaxAttempts=10" in _cli(command, f"{search} --max-attempts 10")
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+def test_native_double_targets(command: str) -> None:
+    search = (
+        "--tune-best-graph --best-coverage-type HighestRank --max-attempts 10 "
+        "--best-coverage-target-value"
+    )
+    for value in ("1e-9999", "1e-309", "1.1e-308"):
+        _cli(command, f"{search} {value}", valid=False)
+    for value, expected in (
+        ("1e-308", "1e-308"),
+        ("0000000000000000000.9", "0.9"),
+        ("0.0000000000000000009e18", "0.9"),
+        ("0.00012345678901234567", "1.2345678901234567e-4"),
+    ):
+        args = _cli(command, f"{search} {value}")
+        assert f"--BestCoverageTargetValue={expected}" in args
+
+
+@pytest.mark.parametrize("command", COMMANDS)
 def test_target_takes_precedence_over_improvements(command: str) -> None:
     target = (
         "--find-best-graph --best-coverage-type HighestRank "
@@ -327,7 +369,7 @@ def test_subset_layout_and_target_normalization() -> None:
         "create",
         "--find-best-graph --keys-subset '0, 42' --fast-range --table-elements 65120 "
         "--best-coverage-type LowestNumberOfPagesUsedByKeysSubset "
-        "--best-coverage-target-value 0.0",
+        "--best-coverage-target-value 0.0 --max-attempts 128",
     )
     assert "--KeysSubset=0,42" in args
     assert "--BestCoverageTargetValue=0" in args
@@ -346,17 +388,15 @@ def test_subset_layout_and_target_normalization() -> None:
         "--find-best-graph --best-coverage-type HighestScore "
         "--best-coverage-attempts 0",
         "--find-best-graph --best-coverage-type HighestScore "
-        "--best-coverage-target-value 1.1",
+        "--best-coverage-target-value 1.1 --max-attempts 10",
         "--tune-best-graph --best-coverage-type HighestRank "
-        "--best-coverage-target-value nan",
-        "--tune-best-graph --best-coverage-type HighestRank "
-        "--best-coverage-target-value 1e-9999",
+        "--best-coverage-target-value nan --max-attempts 10",
         "--tune-best-graph --best-coverage-type HighestScore "
-        "--best-coverage-target-value 1__2",
+        "--best-coverage-target-value 1__2 --max-attempts 10",
         "--tune-best-graph --best-coverage-type HighestScore "
-        "--best-coverage-target-value 18446744073709551616",
+        "--best-coverage-target-value 18446744073709551616 --max-attempts 10",
         "--tune-best-graph --best-coverage-type HighestNumberOfUsedPages "
-        "--best-coverage-target-value 4294967296",
+        "--best-coverage-target-value 4294967296 --max-attempts 10",
         "--tune-best-graph --best-coverage-dtlb-entries 15",
         "--tune-best-graph --best-coverage-dtlb-entries 257",
         "--tune-best-graph --max-number-of-equal-best-graphs 0",

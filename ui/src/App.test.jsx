@@ -467,12 +467,30 @@ describe("Create command controls", () => {
     for (const value of ["", "1.5", "-1", "18446744073709551616"]) {
       expect(createCommand({ ...form, extra: "--BestCoverageTargetValue=" + value }).error).toMatch(/TargetValue/);
     }
+    const large = createCommand({ ...form, extra: "--BestCoverageTargetValue=+0X20000000000001" });
+    expect(large.error).toBe("");
+    expect(large.args.at(-1)).toBe("--BestCoverageTargetValue=9007199254740993");
     const narrow = { ...form, objective: "HighestNumberOfEmptyCacheLines" };
     expect(createCommand({ ...narrow, extra: "--BestCoverageTargetValue=0xffffffff" }).error).toBe("");
     expect(createCommand({ ...narrow, extra: "--BestCoverageTargetValue=0x100000000" }).error).toMatch(/TargetValue/);
     expect(createCommand({ ...form, objective: "HighestRank", extra: "--BestCoverageTargetValue=0.5" }).error).toBe("");
     expect(createCommand({ ...form, objective: "HighestRank", extra: "--BestCoverageTargetValue=NaN" }).error)
       .toMatch(/TargetValue/);
+  });
+
+  it("normalizes decimal targets for the native 18-digit parser and rejects underflow", () => {
+    const form = { ...defaults, keys: "sample.keys", objective: "HighestRank" };
+    const target = (value) => createCommand({ ...form, extra: "--BestCoverageTargetValue=" + value });
+    for (const value of ["0000000000000000000.9", "0.0000000000000000009e18"]) {
+      expect(target(value).error).toBe("");
+      expect(target(value).args.at(-1)).toBe("--BestCoverageTargetValue=0.9");
+    }
+    expect(target("0.00012345678901234567").args.at(-1)).toBe("--BestCoverageTargetValue=1.2345678901234567e-4");
+    for (const value of ["1e-9999", "-1e-9999", "1e-309", "1.1e-308", "1e309"]) {
+      expect(target(value).error).toMatch(/TargetValue/);
+    }
+    expect(target("1e-308").error).toBe("");
+    expect(target("0e-9999").args.at(-1)).toBe("--BestCoverageTargetValue=0");
   });
 
   it("validates native integer literals before comparing limits and table alignment", () => {
@@ -585,6 +603,53 @@ describe("Create command controls", () => {
       expect(createCommand({ ...form, extra: flag }).error).toMatch(/Supply a value/);
     }
     expect(createCommand({ ...form, extra: "--TuneBestGraph=false" }).error).toMatch(/takes no value/);
+  });
+
+  it("accepts only complete GraphImpl literals for implementations 1 through 3", () => {
+    const command = (value) => createCommand({ ...defaults, keys: "K32.keys", extra: "--GraphImpl=" + value });
+    for (const [literal, impl] of [["0x1", 1], ["0b10", 2], ["0o3", 3]]) {
+      expect(command(literal).error).toBe("");
+      expect(command(literal).args).toContain("--GraphImpl=" + impl);
+    }
+    for (const value of ["0", "4", "1x", "1.5", "0x100000001"]) {
+      expect(command(value).error).not.toBe("");
+    }
+  });
+
+  it("checks native 64-bit output and hash restrictions only for confirmed full-width input", () => {
+    const form = { ...defaults, keys: "K64.keys", width: "infer", extra: "--DisableImplicitKeyDownsizing" };
+    expect(createCommand(form).error).toBe("");
+    for (const change of [{ artifacts: "--BinaryOnly" }, { hash: "XorShiftMultiplyRX" }, { jit: true }]) {
+      expect(createCommand({ ...form, ...change }).error).toMatch(/64-bit/);
+    }
+    const error = (flags) => createCommand({ ...form, extra: form.extra + " " + flags }).error;
+    for (const flags of ["--GraphImpl=1", "--GraphImpl=2", "--TryUseJitHashFunction",
+                         "--UseOriginalSeededHashRoutines", "--HashAllKeysFirst --DoNotHashAllKeysFirst"]) {
+      expect(error(flags)).toMatch(/64-bit/);
+    }
+    expect(error("--GraphImpl=3 --DoNotHashAllKeysFirst --HashAllKeysFirst")).toBe("");
+    for (const change of [{ keys: "sample.txt" }, { mode: "bulk" }, { extra: "" }]) {
+      expect(createCommand({ ...form, artifacts: "--BinaryOnly", ...change }).error).toBe("");
+    }
+  });
+
+  it("treats both file spellings as one Create-only probe subset", () => {
+    const form = { ...defaults, keys: "K32.keys", maxSolveAttempts: "" };
+    const search = "--FindBestGraph --BestCoverageType=LowestNumberOfCacheLinesUsedByKeysSubset --FixedAttempts=8 ";
+    const endpoint = { ...form, objective: "HighestEndpointReadConcentration" };
+    for (const extra of ["--KeysSubset=@probes.keys", "--KeysSubsetFile=probes.csv"]) {
+      const command = createCommand({ ...form, extra: search + extra });
+      expect(command.error).toBe("");
+      expect(command.args).toContain(extra);
+      expect(createCommand({ ...endpoint, extra, mode: "bulk" }).error).not.toBe("");
+      expect(createCommand({ ...endpoint, extra, keysSubset: "1,2" }).error).not.toBe("");
+      expect(createCommand({ ...endpoint, width: "64", extra: extra + " --DisableImplicitKeyDownsizing" }).error)
+        .toMatch(/32-bit/);
+    }
+    expect(createCommand({ ...endpoint, keysSubset: "@hot, cold.keys" }).args).toContain("--KeysSubset=@hot, cold.keys");
+    for (const extra of ["--KeysSubset=@", "--KeysSubsetFile=", "--KeysSubset=@a.keys --KeysSubsetFile=b.csv"]) {
+      expect(createCommand({ ...endpoint, extra }).error).not.toBe("");
+    }
   });
 
   it("requires host vertex pairs when tuning or ranking endpoints with older GraphImpls", () => {

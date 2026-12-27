@@ -169,6 +169,10 @@ class _CreateOptions(BaseModel):
             number = float(target)
             if not math.isfinite(number) or (target != 0 and number == 0):
                 raise ValueError("target is outside the range of a double")
+            # Native wstrtod divides the integer mantissa by a power of ten.
+            # A divisor above 1e308 overflows, even for some nonzero doubles.
+            if int(Decimal(str(number)).as_tuple().exponent) < -308:
+                raise ValueError("target would underflow in the native parser")
             return number
         limit = 2**64 - 1 if metric in _UINT64_METRICS else _UINT32_MAX
         if not 0 <= target <= limit or target != target.to_integral_value():
@@ -240,16 +244,6 @@ class _CreateOptions(BaseModel):
                 "LowestWindowedEndpointCacheLines or LowestWindowedEndpointPages. "
                 "Set --key-size-bytes 4 for text keys."
             )
-        if (
-            self.best_coverage_attempts
-            and self.best_coverage_target_value is not None
-            and not (self.max_attempts or self.max_solve_time_in_seconds)
-        ):
-            raise ValueError(
-                "--best-coverage-target-value overrides --best-coverage-attempts. "
-                "Remove the improvement count or supply an independent attempt "
-                "or time limit."
-            )
         if self.tune_best_graph_with_score and (
             self.best_graph_shortlist_count == 5
             or self.best_coverage_type not in (None, "LowestWindowedEndpointCacheLines")
@@ -315,6 +309,19 @@ class _CreateOptions(BaseModel):
             or self.min_number_of_keys_for_find_best_graph
         ):
             raise ValueError("coverage options require --find-best-graph or tuning")
+        # A target, improvement or tie may never occur. Any of them also
+        # suppresses the tuner's default budget of 256 attempts.
+        if (
+            self.best_coverage_attempts
+            or self.max_number_of_equal_best_graphs
+            or self.best_coverage_target_value is not None
+        ) and not (
+            self.fixed_attempts or self.max_attempts or self.max_solve_time_in_seconds
+        ):
+            raise ValueError(
+                "This search could run indefinitely. Add --max-attempts or "
+                "--max-solve-time-in-seconds."
+            )
         return self
 
     @model_validator(mode="after")

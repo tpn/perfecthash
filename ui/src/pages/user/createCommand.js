@@ -65,7 +65,8 @@ const optionNames = new Map([
   "FastRangeBank1Ratio=", "FastRangeBank2Ratio=",
   "UseCacheSkew", "DisableCacheSkew", "DoNotTryUseHash16Impl",
   "HashAllKeysFirst", "DoNotHashAllKeysFirst", "DisableImplicitKeyDownsizing", "SkipKeysVerification",
-  "TryInferKeySizeFromKeysFilename", "KeysSubset=", "BestCoverageType=", "BestCoverageTargetValue=",
+  "TryUseJitHashFunction", "DoNotTryUseJitHashFunction", "UseOriginalSeededHashRoutines", "BinaryOnly",
+  "TryInferKeySizeFromKeysFilename", "KeysSubset=", "KeysSubsetFile=", "BestCoverageType=", "BestCoverageTargetValue=",
   "TuneBestGraph", "TuneBestGraphWithScore", "TuneBestGraphOrder=", "BestGraphShortlistCount=",
   "FindBestGraph", "FirstGraphWins", "UseKeyDeltaPreFilter"
 ].map((spec) => {
@@ -199,31 +200,44 @@ function layoutError(options, requiresSubset, tuning) {
   return "";
 }
 
-// Match DoesBestCoverageTypeUseDouble and DoesBestCoverageTypeUseULongLong.
-// Scores can exceed Number.MAX_SAFE_INTEGER. Preserve the original argument.
-function validTarget(objective, value) {
+// Match the native target types without rounding 64-bit scores through Number.
+function normalizeTarget(objective, value) {
   if (/(Slope|Rank|PredictedNumberOfFilledCacheLines|HardwareLocalityScore)$/.test(objective) ||
       /WindowedEndpoint(CacheLines|Pages)$/.test(objective)) {
-    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) && Number.isFinite(Number(value));
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value)) return null;
+    const number = Number(value);
+    if (!Number.isFinite(number) || (number === 0 && /[1-9]/.test(value.split(/[eE]/)[0]))) return null;
+    // wstrtod keeps the first 18 digits including leading zeros, then
+    // divides by a power of ten that must fit in a double.
+    const [mantissa, exponent] = number.toExponential().split("e");
+    const decimals = mantissa.split(".")[1]?.length ?? 0;
+    if (Number(exponent) - decimals < -308) return null;
+    return String(number).replace(/[-.]/g, "").length > 18 ? number.toExponential() : String(number);
   }
-  if (!unsignedLiteral.test(value)) return false;
+  if (!unsignedLiteral.test(value)) return null;
   const wide = /(Score|EndpointReadConcentration|SimulatedDtlbMisses)$/.test(objective);
-  return BigInt(value.replace(/^\+/, "")) <= (wide ? 0xffffffffffffffffn : 0xffffffffn);
+  const integer = BigInt(value.replace(/^\+/, ""));
+  return integer <= (wide ? 0xffffffffffffffffn : 0xffffffffn) ? integer.toString() : null;
 }
 
-// Include Extra arguments when checking search and layout constraints.
-function optionsError(args, { bulk, gpu, inputBytes, text, filterHash }) {
+// Validate the combined options, normalizing targets after their type
+// is known. The first six arguments are positional.
+function validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash }) {
   const options = new Map();
-  for (const arg of args) {
-    const [name, value] = arg.split(/=(.*)/s);
+  for (let i = 6; i < args.length; i++) {
+    const [name, value] = args[i].split(/=(.*)/s);
     const spec = optionNames.get(name.toLowerCase());
     if (spec?.takesValue && !value) return `Supply a value with ${name}=...`;
     if (spec && !spec.takesValue && value !== undefined) return `${name} takes no value.`;
     if (value !== undefined && options.has(name)) {
       return `Specify ${name} only once.`;
     }
-    if (name === "--BestCoverageTargetValue" && !options.has("--BestCoverageType")) {
-      return "Specify --BestCoverageType before --BestCoverageTargetValue.";
+    if (name === "--BestCoverageTargetValue") {
+      const primary = options.get("--BestCoverageType");
+      if (!primary) return "Specify --BestCoverageType before --BestCoverageTargetValue.";
+      const normalized = normalizeTarget(primary, value);
+      if (normalized === null) return "Enter a valid --BestCoverageTargetValue for " + primary + ".";
+      args[i] = name + "=" + normalized;
     }
     options.set(name, value);
   }
@@ -234,6 +248,10 @@ function optionsError(args, { bulk, gpu, inputBytes, text, filterHash }) {
   const shortlist = options.get("--BestGraphShortlistCount");
   const order = options.get("--TuneBestGraphOrder");
   const subset = options.get("--KeysSubset");
+  const fromFile = options.has("--KeysSubsetFile");
+  const hasSubset = fromFile || subset !== undefined;
+  if (fromFile && subset !== undefined) return "Specify only one keys subset source.";
+  if (subset === "@") return "Supply a file path after --KeysSubset=@.";
   if (options.has("--BestCoverageType") && !coverageTypes.has(objective)) {
     return "Choose a valid --BestCoverageType using its exact spelling.";
   }
@@ -242,30 +260,43 @@ function optionsError(args, { bulk, gpu, inputBytes, text, filterHash }) {
   }
   const endpoint = endpointObjectives.some(([value]) => value === objective);
   const requiresSubset = objective === subsetObjective || objective?.endsWith("KeysSubset");
-  if ((tuning || (ranked && endpoint)) && [1, 2].includes(Number(options.get("--GraphImpl"))) &&
-      args.lastIndexOf("--DoNotHashAllKeysFirst") > args.lastIndexOf("--HashAllKeysFirst")) {
+  const impl = options.get("--GraphImpl") ?? "3";
+  if (!["1", "2", "3"].includes(impl)) return "Choose 1, 2 or 3 for --GraphImpl.";
+  const disableHashFirst = args.lastIndexOf("--DoNotHashAllKeysFirst");
+  const hashFirst = disableHashFirst <= args.lastIndexOf("--HashAllKeysFirst");
+  if ((tuning || (ranked && endpoint)) && impl !== "3" && !hashFirst) {
     return "Tuning and endpoint searches require --HashAllKeysFirst with GraphImpl 1 or 2.";
   }
-  if (options.has("--UseKeyDeltaPreFilter") && (!ranked || gpu || !filterHash ||
+  if (options.has("--UseKeyDeltaPreFilter") && (!ranked || gpu || !multiplyShiftHash ||
       inputBytes !== 4 ||
       !filterObjectives.includes(objective ?? (tuning ? tuningDefault : "")))) {
     return "Key delta screening requires 32-bit input, Chm01, MultiplyShiftR or MultiplyShiftRX " +
       "and the fewest windowed cache lines or pages. Set the width explicitly for automatic text or bulk input.";
   }
-  if (bulk && (requiresSubset || subset !== undefined)) {
+  if (bulk && (requiresSubset || hasSubset)) {
     return "Keys subset is available only for Create.";
   }
-  if (requiresSubset && !subset) return "Enter a keys subset for this objective.";
-  if (subset && !tuning && (!ranked || (!requiresSubset && !endpoint))) {
+  if (requiresSubset && !hasSubset) return "Enter a keys subset for this objective.";
+  if (hasSubset && !tuning && (!ranked || (!requiresSubset && !endpoint))) {
     return "Choose an endpoint or subset objective or enable CPU tuning to use a keys subset.";
   }
-  if (subset !== undefined && !subset.split(",").every((key, i, keys) =>
+  if (subset && !subset.startsWith("@") && !subset.split(",").every((key, i, keys) =>
     uint(key, 0) && (!i || Number(key) > Number(keys[i - 1])))) {
     return "Enter distinct unsigned 32-bit keys in ascending order, separated by commas.";
   }
-  if ((tuning || subset || gpu) && inputBytes === 8 &&
+  if (inputBytes === 8 &&
       (options.has("--DisableImplicitKeyDownsizing") || (!text && options.has("--SkipKeysVerification")))) {
-    return "Chm02, tuning and keys subsets require 32-bit solver keys. Allow downsizing or use 32-bit keys.";
+    if (tuning || hasSubset || gpu) {
+      return "Chm02, tuning and keys subsets require 32-bit solver keys. Allow downsizing or use 32-bit keys.";
+    }
+    // DoNotHashAllKeysFirst also clears TryUseJitHashFunction.
+    const jit = args.lastIndexOf("--TryUseJitHashFunction") >
+      Math.max(disableHashFirst, args.lastIndexOf("--DoNotTryUseJitHashFunction"));
+    if (!multiplyShiftHash || impl !== "3" || !hashFirst || jit ||
+        options.has("--BinaryOnly") || options.has("--UseOriginalSeededHashRoutines")) {
+      return "Native 64-bit keys require MultiplyShiftR or MultiplyShiftRX, GraphImpl 3 and HashAllKeysFirst. " +
+        "Remove BinaryOnly, JIT hashing and original seeded hash routines.";
+    }
   }
   if (tuning && gpu) return "Tuning requires Chm01.";
   if (!tuning && (shortlist !== undefined || order !== undefined)) {
@@ -327,9 +358,6 @@ function searchError(options, ranked, tuning) {
     }
     return "";
   }
-  if (target !== undefined && !validTarget(objective, target)) {
-    return "Enter a valid --BestCoverageTargetValue for " + objective + ".";
-  }
   const fixed = options.has("--FixedAttempts");
   if (!tuning) {
     if (!objective) return "--FindBestGraph requires --BestCoverageType.";
@@ -383,8 +411,8 @@ export function createCommand(form) {
   const infer = !text && (width === "infer" || extra?.includes("--TryInferKeySizeFromKeysFilename"));
   const inputBytes = inputSize(form.keys, { bulk, text, infer, width, extra });
   const defaultHash = infer || inputBytes === 8 || inputBytes === undefined ? "MultiplyShiftRX" : "XorShiftMultiplyRX";
-  const filterHash = ["MultiplyShiftR", "MultiplyShiftRX"].includes(form.hash || defaultHash);
-  const canFilter = ranked && !gpu && filterHash && inputBytes === 4 &&
+  const multiplyShiftHash = ["MultiplyShiftR", "MultiplyShiftRX"].includes(form.hash || defaultHash);
+  const canFilter = ranked && !gpu && multiplyShiftHash && inputBytes === 4 &&
     filterObjectives.includes(form.objective || tuningDefault);
   const canSkipVerification = !text && !infer && inputBytes === 4;
   // The POSIX parser searches for a separator after the first character.
@@ -433,7 +461,9 @@ export function createCommand(form) {
       args.push("--FixedAttempts=" + form.attempts);
     }
     if (showSubset && form.keysSubset) {
-      args.push("--KeysSubset=" + form.keysSubset.split(",").map((key) => key.trim()).join(","));
+      const probes = form.keysSubset.startsWith("@") ? form.keysSubset :
+        form.keysSubset.split(",").map((key) => key.trim()).join(",");
+      args.push("--KeysSubset=" + probes);
     }
     if (showDtlb && form.dtlbEntries) args.push("--BestCoverageDtlbEntries=" + form.dtlbEntries);
     if (canFilter && form.keyDelta) args.push("--UseKeyDeltaPreFilter");
@@ -465,7 +495,7 @@ export function createCommand(form) {
   } else if (!extra) {
     error = "Close the quote in extra arguments.";
   } else {
-    error = optionsError(args.slice(6), { bulk, gpu, inputBytes, text, filterHash });
+    error = validateOptions(args, { bulk, gpu, inputBytes, text, multiplyShiftHash });
   }
 
   return {
