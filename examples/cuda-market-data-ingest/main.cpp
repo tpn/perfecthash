@@ -10,6 +10,7 @@
 #include <future>
 #include <iomanip>
 #include <iostream>
+#include <numeric>
 #include <sstream>
 
 namespace ingest {
@@ -24,8 +25,15 @@ void require(bool condition, const char* message) {
 struct Trial {
     std::string mode, role = "loop", local = "127.0.0.1", peer = "127.0.0.1";
     Feed feed{30, 1500};
-    unsigned packets = 32768, rate = 0, burst = batch_size, port = 0;
+    unsigned packets = 32768, rate = 0, burst = socket_batch, port = 0;
     bool test = false;
+
+    // After 32 directory passes the hit permutation advances by 31
+    // passes and the miss probes by one. Align this cycle to packets.
+    unsigned templates() const {
+        const unsigned cycle = 32000 * feed.roots;
+        return std::min(sequences(), cycle / std::gcd(cycle, feed.entries));
+    }
 
     // Test deliberately drops sequence 17 even on a perfect link.
     unsigned sequences() const { return packets + unsigned(test); }
@@ -73,14 +81,18 @@ Trial parse(int argc, char** argv) {
                 "Specify send/receive, distinct IPv4 addresses and a high port");
     }
     if (t.test) {
-        t.packets = ring_size + 7;
+        t.packets = (t.mode == "ibverbs-ud" ? ud_ring_size : ring_size) + 7;
         t.burst = 7; // Cross the ring boundary within a burst.
         t.rate = 0;
     }
     require(t.feed.entries && t.feed.entries <= max_entries &&
             t.feed.roots && t.feed.roots <= 1500 &&
-            t.burst && t.burst <= batch_size && t.packets && t.packets <= 250000 &&
+            t.burst && t.burst <= socket_batch && t.packets &&
+            (t.packets <= 250000 || (t.mode == "ibverbs-ud" &&
+             t.packets <= 22000000 && t.rate)) &&
             (!t.rate || t.packets <= 4ull * t.rate), "Out of bounds or trial exceeds 4 s");
+    require(size_t(t.templates()) * t.feed.entries <= 48000000,
+            "Too many keys to precompute for this feed");
     return t;
 }
 
@@ -160,11 +172,27 @@ uint64_t send_interval(uint64_t completion_ns, unsigned packets, unsigned rate) 
 // returns every BookId, including misses, only after stream completion.
 std::string send_trial(Trial t, Link& link, const Address& control_peer) {
     auto& tx = *link.data;
-    std::vector<Slot> packets(t.packets);
-    std::vector<uint64_t> sent(t.sequences()), rtt;
-    rtt.reserve(t.packets);
+    const bool ud = t.mode == "ibverbs-ud";
+    const auto bytes = payload_bytes(t.feed.entries);
+    const unsigned period = t.templates();
+    std::vector<Slot> packets(ud ? t.burst : t.packets);
+    std::vector<uint8_t> pattern(ud ? size_t(period) * bytes : 0);
+    std::vector<uint32_t> expected(ud ? size_t(period) * t.feed.entries : 0);
+    std::vector<uint64_t> sent(t.sequences()), rtt(t.packets);
+    rtt.clear();
     Sequence replies(t.sequences());
-    for (unsigned i = 0; i < t.packets; ++i) t.feed.write(packets[i], t.seq(i));
+    if (ud) {
+        for (unsigned seq = 0; seq < period; ++seq) {
+            Slot slot;
+            t.feed.write(slot, seq);
+            std::memcpy(pattern.data() + size_t(seq) * bytes, &slot, bytes);
+            for (unsigned j = 0; j < t.feed.entries; ++j) {
+                expected[size_t(seq) * t.feed.entries + j] = t.feed.book(seq, j);
+            }
+        }
+    } else {
+        for (unsigned i = 0; i < t.packets; ++i) t.feed.write(packets[i], t.seq(i));
+    }
     link.start(t, control_peer);
 
     const auto start = now_ns();
@@ -178,8 +206,16 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
         if (offered < t.packets && (!t.test || replies.unique == offered) &&
             (!t.rate || now - start >= second * offered / t.rate)) {
             const auto count = std::min(t.burst, t.packets - offered);
-            for (unsigned i = 0; i < count; ++i) sent[t.seq(offered + i)] = now;
-            tx.send(packets.data() + offered, count, payload_bytes(t.feed.entries));
+            for (unsigned i = 0; i < count; ++i) {
+                const uint32_t seq = t.seq(offered + i);
+                sent[seq] = now;
+                if (ud) {
+                    const auto offset = size_t(seq % period) * bytes;
+                    std::memcpy(&packets[i], pattern.data() + offset, bytes);
+                    std::memcpy(packets[i].bytes, &seq, sizeof(seq));
+                }
+            }
+            tx.send(packets.data() + (ud ? 0 : offered), count, bytes);
             offered += count;
             if (offered == t.packets) {
                 elapsed = send_interval(now_ns() - start, offered, t.rate);
@@ -200,9 +236,15 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
             std::memcpy(&h, p, sizeof(h));
             require(h.signature == magic && h.entry_count == t.feed.entries &&
                     h.seq_num < sent.size() && sent[h.seq_num], "Bad echo header");
-            uint32_t books[max_entries];
-            std::memcpy(books, p + sizeof(h), h.entry_count * sizeof(uint32_t));
-            t.feed.verify(h.seq_num, books);
+            if (ud) {
+                const auto* want = expected.data() + size_t(h.seq_num % period) * h.entry_count;
+                require(!std::memcmp(want, p + sizeof(h), h.entry_count * sizeof(uint32_t)),
+                        "Returned BookId mismatch");
+            } else {
+                uint32_t books[max_entries];
+                std::memcpy(books, p + sizeof(h), h.entry_count * sizeof(uint32_t));
+                t.feed.verify(h.seq_num, books);
+            }
             if (replies.record(h.seq_num)) {
                 rtt.push_back(desc[i].rx_timestamp_ns - sent[h.seq_num]);
             }
@@ -215,7 +257,6 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
     }
     require(!rtt.empty(), "No verified echoes");
     if (t.test) require(replies.gaps() == 1 && !replies.duplicates, "Echo gap check");
-    std::sort(rtt.begin(), rtt.end());
     std::ostringstream out;
     out << std::fixed << std::setprecision(6)
         << "sent=" << offered << " target_pps=" << t.rate
@@ -223,7 +264,10 @@ std::string send_trial(Trial t, Link& link, const Address& control_peer) {
         << " offered_mpps=" << mpps(offered, double(elapsed))
         << " echoes=" << replies.unique << " echo_duplicates=" << replies.duplicates;
     for (const auto p : {500u, 990u, 999u}) {
-        const double us = rtt[(p * rtt.size() + 999) / 1000 - 1] / 1000.0;
+        const auto rank = (p * uint64_t(rtt.size()) + 999) / 1000 - 1;
+        auto nth = rtt.begin() + size_t(rank);
+        std::nth_element(rtt.begin(), nth, rtt.end());
+        const double us = *nth / 1000.0;
         const char* label = p == 500 ? "50" : p == 990 ? "99" : "99.9";
         out << " rtt_p" << label << "_us=" << us
             << " half_rtt_p" << label << "_us=" << us / 2;
@@ -239,6 +283,26 @@ void host_test() {
 #ifdef PH_INGEST_WITH_IBVERBS
     test_discovery();
 #endif
+    // Check an unaligned packet cycle against literal generation, including
+    // the last entries before wrap and both hit and miss probes after it.
+    Trial trial;
+    trial.feed = {30, 1};
+    trial.packets = 10000;
+    require(trial.templates() == 3200, "Template period");
+    for (uint32_t seq = 0; seq < trial.packets; ++seq) {
+        Slot a, b;
+        const uint32_t index = seq % trial.templates();
+        trial.feed.write(a, index);
+        std::memcpy(a.bytes, &seq, sizeof(uint32_t));
+        trial.feed.write(b, seq);
+        require(!std::memcmp(&a, &b, payload_bytes(trial.feed.entries)),
+                "Template key mismatch");
+        uint32_t books[max_entries];
+        for (unsigned j = 0; j < trial.feed.entries; ++j) {
+            books[j] = trial.feed.book(index, j);
+        }
+        trial.feed.verify(seq, books);
+    }
     Sequence ids(6);
     for (unsigned id : {3, 2, 0, 4, 2}) ids.record(id);
     require(ids.gaps() == 2 && ids.duplicates == 1, "Sequence tracking");
@@ -327,7 +391,7 @@ void receive_trial(const Trial& t, Router& router, Link& link, const Address& pe
     Sequence seen(t.sequences());
     Descriptor desc[batch_size];
     Result out[batch_size];
-    Slot echo[batch_size];
+    Slot echo[batch_size]{};
     link.start(t, peer);
     const auto deadline = now_ns() + 5 * second;
     uint64_t first = 0, last = 0, elapsed = 0, stop = deadline;
@@ -336,6 +400,7 @@ void receive_trial(const Trial& t, Router& router, Link& link, const Address& pe
         require(now < deadline, "Receive trial timeout");
         const auto n = rx.poll(desc, batch_size);
         if (!n) {
+            rx.progress();
             // Read the sender duration only when the data queue is empty.
             // Allow the control datagram to overtake the last data burst.
             if (!elapsed && control_poll(*link.control, elapsed)) {
@@ -363,6 +428,8 @@ void receive_trial(const Trial& t, Router& router, Link& link, const Address& pe
         if (elapsed) stop = now_ns() + second / 10;
     }
 
+    // Also retire the last bank when missing packets end the trial on idle.
+    rx.drain();
     if (t.test) require(seen.gaps() == 1 && !seen.duplicates, "Receive gap check");
     const unsigned lost = t.packets - seen.unique;
     const double rate = mpps(seen.unique, double(std::max(elapsed, last - first)));

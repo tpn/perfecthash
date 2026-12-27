@@ -12,7 +12,9 @@ namespace ingest {
 
 constexpr unsigned slot_bytes = 2048;
 constexpr unsigned max_entries = 60;
-constexpr unsigned batch_size = 64;
+constexpr unsigned socket_batch = 64;
+constexpr unsigned batch_size = 128;
+constexpr unsigned ud_ring_size = 4096;
 constexpr unsigned ring_size = 1024;
 constexpr uint32_t book_miss = UINT32_MAX;
 constexpr uint16_t magic = 0x5048;

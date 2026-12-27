@@ -64,6 +64,26 @@ struct Discovery {
     }
 };
 
+// A signaled tail retires its batch on this ordered send queue. Tickets
+// advance across bank wraps so a stale completion cannot free a live bank.
+struct SendWindow {
+    static constexpr unsigned echo_banks = 2;
+    uint64_t posted = 0, retired = 0;
+
+    unsigned pending() const { return unsigned(posted - retired); }
+    unsigned bank() const {
+        if (pending() >= echo_banks) throw std::runtime_error("UD TX banks busy");
+        return unsigned(posted % echo_banks);
+    }
+    void complete(const ibv_wc& wc, uint32_t qp_num) {
+        if (!pending() || wc.opcode != IBV_WC_SEND || wc.qp_num != qp_num ||
+            wc.wr_id != retired + 1) {
+            throw std::runtime_error("Unexpected UD send completion");
+        }
+        ++retired;
+    }
+};
+
 class Ud final : public Transport {
     // Reverse destruction order stops the QP before retiring registrations
     // and frees storage only after deregistration.
@@ -73,7 +93,7 @@ class Ud final : public Transport {
     Handle<Slot, cudaFree> direct;
     Handle<Slot, cudaFreeHost> mapped;
     std::unique_ptr<Slot[]> echoes;
-    Slot staging[batch_size];
+    std::unique_ptr<Slot[]> staging;
     Handle<ibv_mr, ibv_dereg_mr> receive_mr, send_mr;
     Handle<ibv_ah, ibv_destroy_ah> ah;
     Handle<ibv_qp, ibv_destroy_qp> qp;
@@ -81,6 +101,19 @@ class Ud final : public Transport {
     uint32_t peer_qp = 0;
     uint32_t peer_mtu = 0;
     bool flush = false;
+    const bool async_echo;
+    SendWindow sends;
+
+    void wait_until(unsigned limit) {
+        if (sends.pending() <= limit) return;
+        progress();
+        if (sends.pending() <= limit) return;
+        const auto deadline = now_ns() + 500'000'000;
+        while (sends.pending() > limit) {
+            if (now_ns() >= deadline) throw std::runtime_error("UD TX timeout");
+            progress();
+        }
+    }
 
     void open(const std::string& local) {
         in_addr ip{};
@@ -133,7 +166,7 @@ class Ud final : public Transport {
     }
 
     void register_ring(bool gpu_rx) {
-        constexpr size_t bytes = ring_size * slot_bytes;
+        constexpr size_t bytes = ud_ring_size * slot_bytes;
         Slot* ptr = nullptr;
         if (gpu_rx) {
             check_cuda(cudaMalloc(&ptr, bytes));
@@ -171,7 +204,7 @@ class Ud final : public Transport {
             device = alias;
             mem_mode = "pinned-mapped";
         } else {
-            echoes.reset(new Slot[ring_size]);
+            echoes.reset(new Slot[ud_ring_size]);
             host = ptr = echoes.get();
         }
         receive_mr.reset(ibv_reg_mr(pd.get(), ptr, bytes, IBV_ACCESS_LOCAL_WRITE));
@@ -191,15 +224,22 @@ class Ud final : public Transport {
     }
 
 public:
-    Ud(const std::string& local, bool gpu_rx) {
+    Ud(const std::string& local, bool gpu_rx) : async_echo(gpu_rx) {
         open(local);
         pd.reset(ibv_alloc_pd(ctx.get()));
         if (!pd) check(errno ? errno : EIO, "ibv_alloc_pd");
         register_ring(gpu_rx);
-        send_mr.reset(ibv_reg_mr(pd.get(), staging, sizeof(staging), 0));
+        const unsigned tx_slots = batch_size * (async_echo ? SendWindow::echo_banks : 1);
+        staging.reset(new Slot[tx_slots]);
+        // Fault in every bank before the first timed burst.
+        for (unsigned i = 0; i < tx_slots; ++i) {
+            *static_cast<volatile uint8_t*>(staging[i].bytes) = 0;
+        }
+        send_mr.reset(ibv_reg_mr(pd.get(), staging.get(),
+                                tx_slots * sizeof(Slot), 0));
         if (!send_mr) check(errno ? errno : EIO, "ibv_reg_mr TX");
-        rx.reset(ibv_create_cq(ctx.get(), ring_size, nullptr, nullptr, 0));
-        tx.reset(ibv_create_cq(ctx.get(), batch_size, nullptr, nullptr, 0));
+        rx.reset(ibv_create_cq(ctx.get(), ud_ring_size, nullptr, nullptr, 0));
+        tx.reset(ibv_create_cq(ctx.get(), tx_slots, nullptr, nullptr, 0));
         if (!rx || !tx) throw std::runtime_error("ibv_create_cq failed");
 
         // Prevent the provider from copying inline CQE data through a CPU
@@ -208,7 +248,7 @@ public:
         init.send_cq = tx.get();
         init.recv_cq = rx.get();
         init.qp_type = IBV_QPT_UD;
-        init.cap = {batch_size, ring_size, 1, 1, 0};
+        init.cap = {tx_slots, ud_ring_size, 1, 1, 0};
         init.comp_mask = IBV_QP_INIT_ATTR_PD;
         init.pd = pd.get();
         mlx5dv_qp_init_attr mlx{};
@@ -227,8 +267,8 @@ public:
         check(ibv_modify_qp(qp.get(), &attr, IBV_QP_STATE), "UD RTR");
         attr.qp_state = IBV_QPS_RTS;
         check(ibv_modify_qp(qp.get(), &attr, IBV_QP_STATE | IBV_QP_SQ_PSN), "UD RTS");
-        for (unsigned i = 0; i < ring_size; i += batch_size) {
-            post(i, std::min(batch_size, ring_size - i));
+        for (unsigned i = 0; i < ud_ring_size; i += batch_size) {
+            post(i, std::min(batch_size, ud_ring_size - i));
         }
     }
 
@@ -257,7 +297,7 @@ public:
 
     unsigned poll(Descriptor* desc, unsigned limit) override {
         ibv_wc wc[batch_size];
-        limit = std::min({limit, batch_size, ring_size - head});
+        limit = std::min({limit, batch_size, ud_ring_size - head});
         if (!limit) return 0;
         const int n = completions(rx.get(), limit, wc);
         if (!n) return 0;
@@ -281,9 +321,18 @@ public:
     void release(unsigned count) override {
         if (count) {
             post(head, count);
-            head = (head + count) % ring_size;
+            head = (head + count) % ud_ring_size;
         }
     }
+
+    void progress() override {
+        if (!sends.pending()) return;
+        ibv_wc wc[SendWindow::echo_banks];
+        const int n = completions(tx.get(), sends.pending(), wc);
+        for (int i = 0; i < n; ++i) sends.complete(wc[i], qp->qp_num);
+    }
+
+    void drain() override { wait_until(0); }
 
     void send(const Slot* packets, unsigned count, unsigned bytes) override {
         if (!count) return;
@@ -291,11 +340,13 @@ public:
             bytes + grh > std::min(mtu, peer_mtu)) {
             throw std::invalid_argument("UD batch exceeds capacity or active MTU");
         }
+        wait_until(SendWindow::echo_banks - 1);
+        auto* bank = staging.get() + (async_echo ? sends.bank() * batch_size : 0);
         ibv_sge sge[batch_size];
         ibv_send_wr wr[batch_size], *bad = nullptr;
         for (unsigned i = 0; i < count; ++i) {
-            std::memcpy(&staging[i], &packets[i], bytes);
-            sge[i] = {reinterpret_cast<uintptr_t>(&staging[i]), bytes, send_mr->lkey};
+            std::memcpy(&bank[i], &packets[i], bytes);
+            sge[i] = {reinterpret_cast<uintptr_t>(&bank[i]), bytes, send_mr->lkey};
             wr[i] = {};
             wr[i].sg_list = &sge[i];
             wr[i].num_sge = 1;
@@ -305,18 +356,41 @@ public:
         }
         // A single completion retires the entire ordered send batch.
         wr[count - 1].send_flags = IBV_SEND_SIGNALED;
+        wr[count - 1].wr_id = sends.posted + 1;
         check(ibv_post_send(qp.get(), wr, &bad), "ibv_post_send");
-        ibv_wc wc;
-        const auto deadline = now_ns() + 500000000;
-        while (!completions(tx.get(), 1, &wc)) {
-            if (now_ns() >= deadline) throw std::runtime_error("UD TX timeout");
-        }
+        ++sends.posted;
+        if (!async_echo) drain();
     }
 };
 
 } // namespace
 
 void test_discovery() {
+    SendWindow sends;
+    ibv_wc wc{};
+    wc.opcode = IBV_WC_SEND;
+    wc.qp_num = 7;
+    auto rejects = [](auto fn) {
+        try { fn(); } catch (const std::runtime_error&) { return; }
+        throw std::runtime_error("Invalid UD TX ownership accepted");
+    };
+    for (unsigned i = 0; i < 1024; ++i) {
+        if (sends.pending() == SendWindow::echo_banks) {
+            rejects([&] { sends.bank(); });
+            wc.wr_id = sends.retired + 2;
+            rejects([&] { sends.complete(wc, 7); });
+            --wc.wr_id;
+            sends.complete(wc, 7);
+            rejects([&] { sends.complete(wc, 7); });
+        }
+        if (sends.bank() != i % 2) throw std::runtime_error("Wrong UD TX bank");
+        ++sends.posted;
+    }
+    while (sends.pending()) {
+        wc.wr_id = sends.retired + 1;
+        sends.complete(wc, 7);
+    }
+
     Discovery search;
     if (!search.failed(ENODATA, "ibv_query_gid_ex", ENODATA)) {
         throw std::runtime_error("Empty GID accepted");
