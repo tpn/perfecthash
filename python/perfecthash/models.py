@@ -191,6 +191,15 @@ class _CreateOptions(BaseModel):
         ranking = self.find_best_graph or tuning
         if self.fixed_attempts and self.max_attempts:
             raise ValueError("--fixed-attempts cannot be combined with --max-attempts")
+        # Native ranking clears improvement and tie stops for fixed runs,
+        # then evaluates the target value independently.
+        if self.fixed_attempts and (
+            self.best_coverage_attempts or self.max_number_of_equal_best_graphs
+        ):
+            raise ValueError(
+                "--fixed-attempts overrides --best-coverage-attempts and "
+                "--max-number-of-equal-best-graphs. Omit improvement and tie limits."
+            )
         if self.max_solve_attempts and (
             ranking or self.fixed_attempts or self.max_attempts
         ):
@@ -211,10 +220,15 @@ class _CreateOptions(BaseModel):
             raise ValueError("--tune-best-graph requires Chm01")
         # GraphInitializeKeyDeltas uses the original input width, even when
         # the solver can downsize keys. Text input may infer it at load time.
+        text_keys = (
+            isinstance(self, CreateRequest)
+            and self.keys_path.name.lower().endswith(".txt")
+        ) or (isinstance(self, BulkCreateRequest) and self.text_keys)
         if self.use_key_delta_pre_filter and (
             not ranking
             or self.algorithm != "Chm01"
             or self.key_size_bytes not in (None, 4)
+            or (text_keys and self.key_size_bytes is None)
             or self.hash_function
             not in (GoodHashFunction.MultiplyShiftR, GoodHashFunction.MultiplyShiftRX)
             or (self.best_coverage_type or "LowestWindowedEndpointCacheLines")
@@ -223,16 +237,13 @@ class _CreateOptions(BaseModel):
             raise ValueError(
                 "--use-key-delta-pre-filter requires Chm01 ranking on sorted "
                 "32-bit inputs with MultiplyShiftR or MultiplyShiftRX and "
-                "LowestWindowedEndpointCacheLines or LowestWindowedEndpointPages"
+                "LowestWindowedEndpointCacheLines or LowestWindowedEndpointPages. "
+                "Set --key-size-bytes 4 for text keys."
             )
         if (
             self.best_coverage_attempts
             and self.best_coverage_target_value is not None
-            and not (
-                self.fixed_attempts
-                or self.max_attempts
-                or self.max_solve_time_in_seconds
-            )
+            and not (self.max_attempts or self.max_solve_time_in_seconds)
         ):
             raise ValueError(
                 "--best-coverage-target-value overrides --best-coverage-attempts. "
@@ -342,10 +353,17 @@ class _CreateOptions(BaseModel):
                     "--table-elements conflicts with bank sizes, presets and skew"
                 )
             if self.use_fast_range:
-                # Below this bound, a valid table must also have <= 65536 keys.
-                # Larger tables depend on the key count, checked by the solver.
+                # FastRange needs fewer keys than vertices. If even the
+                # largest possible input misses the ranking threshold, the
+                # subset rule cannot force 32-bit assignments. Leave cases
+                # that depend on the actual key count to the solver.
+                tuning = self.tune_best_graph or self.tune_best_graph_with_score
+                minimum = self.min_number_of_keys_for_find_best_graph or (
+                    1 if tuning else 512
+                )
+                subset_may_rank = self._requires_subset and size > minimum
                 use16 = size <= 65536 and not (
-                    self.do_not_try_use_hash16_impl or self._requires_subset
+                    self.do_not_try_use_hash16_impl or subset_may_rank
                 )
                 alignment = 64 if use16 else 32
                 if size % alignment:

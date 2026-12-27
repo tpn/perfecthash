@@ -417,6 +417,120 @@ describe("Create command controls", () => {
     expect(preview).toHaveTextContent("--FixedAttempts=128");
   });
 
+  it("requires a complete ranking request in Extra arguments", () => {
+    const form = { ...defaults, keys: "sample.keys", maxSolveAttempts: "" };
+    const error = (extra) => createCommand({ ...form, extra }).error;
+    for (const option of ["--BestCoverageType=HighestRank", "--BestCoverageAttempts=1",
+                          "--BestCoverageDtlbEntries=16", "--MaxNumberOfEqualBestGraphs=1",
+                          "--MinNumberOfKeysForFindBestGraph=1"]) {
+      expect(error(option)).toMatch(/FindBestGraph/);
+    }
+    const search = "--FindBestGraph --BestCoverageType=HighestRank";
+    expect(error("--FindBestGraph --FixedAttempts=8")).toMatch(/BestCoverageType/);
+    for (const limit of ["", " --MaxAttempts=10", " --MaxSolveTimeInSeconds=1"]) {
+      expect(error(search + limit)).toMatch(/FixedAttempts/);
+    }
+    expect(error("--BestCoverageTargetValue=0 " + search + " --FixedAttempts=8")).toMatch(/before/);
+    expect(error(search + " --FixedAttempts=8 --BestCoverageTargetValue=0")).toBe("");
+    expect(error(search + " --BestCoverageAttempts=1 --MaxAttempts=10")).toBe("");
+    expect(error("--TuneBestGraph")).toBe("");
+    expect(error("--TuneBestGraphWithScore")).toBe("");
+  });
+
+  it("requires an independent bound when a ranked search can stall", () => {
+    const form = { ...defaults, keys: "sample.keys", maxSolveAttempts: "" };
+    const search = "--findbestgraph --bestcoveragetype=HighestRank";
+    const target = search + " --bestcoverageattempts=1 --bestcoveragetargetvalue=2";
+    for (const mode of ["create", "bulk"]) {
+      const error = (extra) => createCommand({ ...form, mode, extra }).error;
+      for (const extra of [target, search + " --BestCoverageTargetValue=2", search + " --BestCoverageAttempts=2",
+                           "--TuneBestGraph --TargetNumberOfSolutions=1", "--TuneBestGraph --MaxNumberOfEqualBestGraphs=2",
+                           "--TuneBestGraphWithScore --BestCoverageAttempts=1"]) {
+        expect(error(extra)).toMatch(/MaxAttempts/);
+        expect(error(extra + " --MaxAttempts=64")).toBe("");
+        expect(error(extra + " --MaxSolveTimeInSeconds=1")).toBe("");
+      }
+      for (const limit of ["--MaxSolveTimeInSeconds=0", "--MaxSolveTimeInSeconds=4294967296",
+                           "--MaxAttempts=0x100000000", "--MaxAttempts=1.5", "--MaxAttempts=1x",
+                           "--MaxAttempts=5 --maxattempts=6"]) {
+        expect(error(target + " " + limit)).not.toBe("");
+      }
+    }
+  });
+
+  it("rejects stops overridden by fixed ranked attempts and preserves target values", () => {
+    const form = { ...defaults, keys: "sample.keys", objective: "HighestScore" };
+    for (const extra of ["--BestCoverageAttempts=1", "--MaxNumberOfEqualBestGraphs=2", "--TargetNumberOfSolutions=1"]) {
+      expect(createCommand({ ...form, extra }).error).toMatch(/FixedAttempts/);
+    }
+    expect(createCommand({ ...form, extra: "--BestCoverageTargetValue=18446744073709551615" }).error).toBe("");
+    for (const value of ["", "1.5", "-1", "18446744073709551616"]) {
+      expect(createCommand({ ...form, extra: "--BestCoverageTargetValue=" + value }).error).toMatch(/TargetValue/);
+    }
+    const narrow = { ...form, objective: "HighestNumberOfEmptyCacheLines" };
+    expect(createCommand({ ...narrow, extra: "--BestCoverageTargetValue=0xffffffff" }).error).toBe("");
+    expect(createCommand({ ...narrow, extra: "--BestCoverageTargetValue=0x100000000" }).error).toMatch(/TargetValue/);
+    expect(createCommand({ ...form, objective: "HighestRank", extra: "--BestCoverageTargetValue=0.5" }).error).toBe("");
+    expect(createCommand({ ...form, objective: "HighestRank", extra: "--BestCoverageTargetValue=NaN" }).error)
+      .toMatch(/TargetValue/);
+  });
+
+  it("validates native integer literals before comparing limits and table alignment", () => {
+    const form = { ...defaults, keys: "sample.keys", maxSolveAttempts: "" };
+    const extra = "--TableElements=0x10000 --MinAttempts=0b11 --MaxAttempts=+0o10";
+    const command = createCommand({ ...form, extra });
+    expect(command.error).toBe("");
+    expect(command.args.slice(-3)).toEqual(["--TableElements=65536", "--MinAttempts=3", "--MaxAttempts=8"]);
+    for (const invalid of ["--MaxAttempts=0x", "--MaxAttempts=0b2", "--MaxAttempts=0o9",
+                           "--MaxAttempts=0x0", "--MinAttempts=0x10 --MaxAttempts=15",
+                           "--TableElements=0x10001", "--TableElements=0x100000000"]) {
+      expect(createCommand({ ...form, extra: invalid }).error).not.toBe("");
+    }
+  });
+
+  it("accounts for the minimum key count when a subset rule affects FastRange alignment", () => {
+    const form = { ...defaults, keys: "small.keys", graph: "--UseFastRange", tableElements: "96",
+      objective: "LowestGpuSectorsThenCacheLines", keysSubset: "1,2" };
+    const minimum = "--MinNumberOfKeysForFindBestGraph=";
+    expect(createCommand(form).error).toMatch(/multiple of 64/);
+    expect(createCommand({ ...form, extra: minimum + "96" }).error).toMatch(/multiple of 64/);
+    expect(createCommand({ ...form, extra: minimum + "1" }).error).toBe("");
+    expect(createCommand({ ...form, extra: "--DoNotTryUseHash16Impl" }).error).toBe("");
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph" }).error).toBe("");
+    expect(createCommand({ ...form, tuning: "--TuneBestGraph", extra: minimum + "512" }).error).toMatch(/64/);
+  });
+
+  it("distinguishes confirmed 64-bit keys from unresolved widths when downsizing is disabled", () => {
+    const form = { ...defaults, keys: "HologramWorld-31016.keys", width: "infer", tuning: "--TuneBestGraph",
+      extra: "--DisableImplicitKeyDownsizing" };
+    for (const keys of [form.keys, "K32.keys", "K8.keys", "sample.txt"]) {
+      expect(createCommand({ ...form, keys }).error).toBe("");
+    }
+    expect(createCommand({ ...form, mode: "bulk" }).error).toBe("");
+    expect(createCommand({ ...form, keys: "K64.keys" }).error).toMatch(/32-bit/);
+    expect(createCommand({ ...form, keys: "K64.keys", extra: "--SkipKeysVerification" }).error).toMatch(/32-bit/);
+    const extra = form.extra + " --TryInferKeySizeFromKeysFilename";
+    expect(createCommand({ ...form, keys: "K64.keys", width: "32", extra }).error).toMatch(/32-bit/);
+    expect(createCommand({ ...form, keys: "K32.keys", width: "64", extra }).error).toBe("");
+    expect(createCommand({ ...form, width: "auto", extra: form.extra + " --KeySizeInBytes=0x8" }).error)
+      .toMatch(/32-bit/);
+  });
+
+  it("uses the original input width for key delta screening in both controls and Extra arguments", () => {
+    const form = { ...defaults, keys: "K64.keys", hash: "MultiplyShiftRX", objective: "LowestWindowedEndpointPages" };
+    for (const change of [{ width: "infer" }, { extra: "--TryInferKeySizeFromKeysFilename" }, { keys: "K.txt" },
+                          { mode: "bulk", width: "infer" }, { mode: "bulk", extra: "--TextKeys" },
+                          { extra: "--KeySizeInBytes=2" }, { width: "infer", keys: "K8.keys" }]) {
+      expect(createCommand({ ...form, ...change }).canFilter).toBe(false);
+      const extra = (change.extra || "") + " --UseKeyDeltaPreFilter";
+      expect(createCommand({ ...form, ...change, extra }).error).toMatch(/Key delta/);
+    }
+    const extra = "--KeySizeInBytes=4 --UseKeyDeltaPreFilter";
+    expect(createCommand({ ...form, keys: "K.txt", extra }).error).toBe("");
+    expect(createCommand({ ...form, keys: "K32.keys", width: "infer", keyDelta: true }).args)
+      .toContain("--UseKeyDeltaPreFilter");
+  });
+
   it("validates native search constraints even with extra arguments", () => {
     const form = { ...defaults, keys: "sample.keys", objective: "LowestGpuSectorsThenCacheLines" };
     for (const keysSubset of ["", "1,0", "1,1", "1,,2", "1,", "-1", "1.2", "4294967296"]) {

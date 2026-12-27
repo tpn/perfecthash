@@ -84,12 +84,14 @@ def test_all_native_predicates_and_target_types() -> None:
         )
 
 
-def _cli(command: str, options: str, *, valid: bool = True) -> list[str]:
+def _cli(
+    command: str, options: str, *, source: str = "keys", valid: bool = True
+) -> list[str]:
     result = RUNNER.invoke(
         app,
         [
             command,
-            "keys",
+            source,
             "out",
             "--hash-function",
             "MultiplyShiftR",
@@ -234,17 +236,42 @@ def test_subset_is_create_only() -> None:
 
 @pytest.mark.parametrize("command", COMMANDS)
 def test_target_takes_precedence_over_improvements(command: str) -> None:
-    options = (
+    target = (
         "--find-best-graph --best-coverage-type HighestRank "
-        "--best-coverage-target-value 2 --best-coverage-attempts 1"
+        "--best-coverage-target-value 2"
     )
+    options = f"{target} --best-coverage-attempts 1"
     _cli(command, options, valid=False)
-    for limit in (
-        "--max-attempts 10",
-        "--fixed-attempts 10",
-        "--max-solve-time-in-seconds 1",
-    ):
+    _cli(command, f"{options} --fixed-attempts 10", valid=False)
+    for limit in ("--max-attempts 10", "--max-solve-time-in-seconds 1"):
         assert "--BestCoverageTargetValue=2.0" in _cli(command, f"{options} {limit}")
+    args = _cli(command, f"{target} --fixed-attempts 10")
+    assert "--BestCoverageTargetValue=2.0" in args
+    assert "--FixedAttempts=10" in args
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("search", ["--find-best-graph", "--tune-best-graph"])
+def test_fixed_attempts_override_improvement_and_tie_limits(
+    command: str, search: str
+) -> None:
+    options = f"{search} --best-coverage-type HighestScore --fixed-attempts 4096"
+    _cli(command, f"{options} --best-coverage-attempts 1", valid=False)
+    _cli(command, f"{options} --max-number-of-equal-best-graphs 1", valid=False)
+
+
+@pytest.mark.parametrize(
+    "command,source,flags",
+    [("create", "keys.TxT", ""), ("bulk-create", "keys", "--text-keys")],
+)
+def test_key_delta_filter_needs_explicit_text_width(
+    command: str, source: str, flags: str
+) -> None:
+    options = f"{flags} --tune-best-graph --use-key-delta-pre-filter"
+    _cli(command, options, source=source, valid=False)
+    args = _cli(command, f"{options} --key-size-bytes 4", source=source)
+    assert "--UseKeyDeltaPreFilter" in args
+    assert "--KeySizeInBytes=4" in args
 
 
 @pytest.mark.parametrize("command", COMMANDS)
@@ -274,6 +301,25 @@ def test_hot_probes_must_affect_ranking_or_timing() -> None:
     options = "--best-coverage-type HighestGpuSectorScore --keys-subset 1,2"
     _cli("create", f"--find-best-graph --fixed-attempts 10 {options}", valid=False)
     assert "--KeysSubset=1,2" in _cli("create", f"--tune-best-graph {options}")
+
+
+def test_subset_alignment_depends_on_minimum_ranking_keys() -> None:
+    options = (
+        "--fast-range --table-elements 96 --keys-subset 1,2 "
+        "--best-coverage-type LowestGpuSectorsThenCacheLines --fixed-attempts 10"
+    )
+    ranked = f"--find-best-graph {options}"
+    tuned = f"--tune-best-graph {options}"
+    minimum = "--min-number-of-keys-for-find-best-graph"
+    _cli("create", ranked, valid=False)
+    _cli("create", f"{tuned} {minimum} 96", valid=False)
+    for valid in (
+        f"{ranked} {minimum} 1",
+        f"{ranked} {minimum} 95",
+        f"{ranked} --do-not-try-use-hash16-impl",
+        tuned,
+    ):
+        assert "--TableElements=96" in _cli("create", valid)
 
 
 def test_subset_layout_and_target_normalization() -> None:
@@ -333,6 +379,8 @@ def test_subset_layout_and_target_normalization() -> None:
         "--max-solve-attempts 1 --max-attempts 2",
         "--fixed-attempts 1 --max-attempts 2",
         "--max-solve-attempts 4294967296",
+        "--max-solve-time-in-seconds 0",
+        "--max-solve-time-in-seconds 4294967296",
         "--max-attempts 0",
         "--fixed-attempts 0",
         "--table-elements 0",

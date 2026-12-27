@@ -110,6 +110,16 @@ while `HologramWorld-31016.keys` falls back to 32 bits.
 See [CLI options](../USAGE.txt) for extra arguments. The UI splits these
 on whitespace outside single or double quotes and preserves backslashes.
 The UI checks for conflicts with the search and layout controls.
+If you supply the whole ranked search here, clear **Max solve attempts**
+first. For example, use
+`--FindBestGraph --BestCoverageType=HighestRank --BestCoverageTargetValue=0.9 --MaxAttempts=4096`.
+A target can be unreachable and takes precedence over an improvement
+count. The UI requires an independent attempt or time limit for ranked
+searches with conditional stops. Fixed attempts allow a target value but
+override improvement, tie and solution counts. Use `--MaxAttempts` or
+`--MaxSolveTimeInSeconds` to keep those counts effective. Tuning alone
+uses the CLI default of 256 attempts.
+
 Check other combinations against the CLI options before running.
 The analysis pages offer examples and guidance. They do not upload or
 parse local files. Online lookup features such as CompactPilot, checked
