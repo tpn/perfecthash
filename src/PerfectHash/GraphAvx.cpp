@@ -100,12 +100,31 @@ typedef struct _AVX2_OPS {
 
     PH_INLINE_AVX2
     Vector
+    Broadcast(
+        _In_ ULONG Bits
+        )
+    {
+        return _mm256_set1_epi32((int)Bits);
+    }
+
+    PH_INLINE_AVX2
+    Vector
+    And(
+        _In_ Vector Value,
+        _In_ Vector Bits
+        )
+    {
+        return _mm256_and_si256(Value, Bits);
+    }
+
+    PH_INLINE_AVX2
+    Vector
     Mask(
         _In_ Vector Value,
         _In_ ULONG Bits
         )
     {
-        return _mm256_and_si256(Value, _mm256_set1_epi32((int)Bits));
+        return And(Value, Broadcast(Bits));
     }
 
     //
@@ -189,6 +208,7 @@ typedef struct _AVX2_OPS {
         return _mm256_movemask_epi8(_mm256_cmpeq_epi32(First, Second)) != 0;
     }
 
+    template<bool LowWordOnly>
     PH_INLINE_AVX2
     VOID
     Store(
@@ -198,7 +218,9 @@ typedef struct _AVX2_OPS {
         )
     {
         const auto High = _mm256_slli_epi32(Second, 16);
-        const auto Packed = _mm256_blend_epi16(First, High, 0xAA);
+        const auto Packed = LowWordOnly ?
+                            _mm256_or_si256(First, High) :
+                            _mm256_blend_epi16(First, High, 0xAA);
 
         _mm256_storeu_si256((Vector *)Pairs, Packed);
     }
@@ -278,12 +300,31 @@ typedef struct _AVX512_OPS {
 
     PH_INLINE_AVX512
     Vector
+    Broadcast(
+        _In_ ULONG Bits
+        )
+    {
+        return _mm512_set1_epi32((int)Bits);
+    }
+
+    PH_INLINE_AVX512
+    Vector
+    And(
+        _In_ Vector Value,
+        _In_ Vector Bits
+        )
+    {
+        return _mm512_and_si512(Value, Bits);
+    }
+
+    PH_INLINE_AVX512
+    Vector
     Mask(
         _In_ Vector Value,
         _In_ ULONG Bits
         )
     {
-        return _mm512_and_si512(Value, _mm512_set1_epi32((int)Bits));
+        return And(Value, Broadcast(Bits));
     }
 
     template<bool AfterXorMultiply = false>
@@ -364,6 +405,7 @@ typedef struct _AVX512_OPS {
         return _mm512_cmpeq_epi32_mask(First, Second) != 0;
     }
 
+    template<bool LowWordOnly>
     PH_INLINE_AVX512
     VOID
     Store(
@@ -373,7 +415,8 @@ typedef struct _AVX512_OPS {
         )
     {
         const auto High = _mm512_slli_epi32(Second, 16);
-        const auto Packed = _mm512_or_si512(Mask(First, 0xFFFFu), High);
+        const auto Low = LowWordOnly ? First : Mask(First, 0xFFFFu);
+        const auto Packed = _mm512_or_si512(Low, High);
 
         _mm512_storeu_si512(Pairs, Packed);
     }

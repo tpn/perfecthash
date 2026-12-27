@@ -30,6 +30,12 @@ HashKeys(
     constexpr bool XorFirst =
         HashId == PerfectHashHashXorShiftMultiplyRXFunctionId;
     constexpr bool FastRange = Layout == LayoutKind::FastRange;
+#if defined(_MSC_VER) && !defined(__clang__)
+    constexpr bool NarrowMask =
+        Assigned16 && ShiftR && Layout == LayoutKind::ClassicPow2;
+#else
+    constexpr bool NarrowMask = false;
+#endif
     constexpr bool ExtraSeeds =
         HashId == PerfectHashHashMulshrolate4RXFunctionId ||
         HashId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
@@ -39,7 +45,18 @@ HashKeys(
     const ULONG Shift2 = Seeds.Seed3Bytes.Byte2 & 31u;
     const ULONG Shift3 = Seeds.Seed3Bytes.Byte3 & 31u;
     const ULONG Limit = NumberOfKeys & ~(Ops::Lanes - 1u);
+    Ops::Vector VertexMask;
     SIZE_T Edge = 0;
+
+    //
+    // MSVC otherwise rebuilds the mask inside the vector loop.  Truncate
+    // it to the stored width so the collision test can compare dwords
+    // and the store can pack the pair without masking a second time.
+    //
+
+    if constexpr (NarrowMask) {
+        VertexMask = Ops::Broadcast((USHORT)Hash.VertexMask);
+    }
 
     if constexpr (ExtraSeeds) {
         if (Seeds.NumberOfSeeds < 4) {
@@ -91,6 +108,9 @@ HashKeys(
         if constexpr (FastRange) {
             First = Ops::FastRange(First, Hash.Bank1Vertices);
             Second = Ops::FastRange(Second, Hash.Bank2Vertices);
+        } else if constexpr (NarrowMask) {
+            First = Ops::And(Ops::Shift(First, Shift1), VertexMask);
+            Second = Ops::And(Ops::Shift(Second, Shift2), VertexMask);
         } else if constexpr (ShiftR) {
             First = Ops::Mask(Ops::Shift(First, Shift1), Hash.VertexMask);
             Second = Ops::Mask(Ops::Shift(Second, Shift2), Hash.VertexMask);
@@ -100,7 +120,7 @@ HashKeys(
         }
 
         if constexpr (Layout == LayoutKind::ClassicPow2) {
-            if (Ops::Collision<Assigned16>(First, Second)) {
+            if (Ops::Collision<Assigned16 && !NarrowMask>(First, Second)) {
                 //
                 // Replay from this vector before storing any of its lanes.
                 // The scalar loop commits exactly the collision-free prefix.
@@ -118,7 +138,9 @@ HashKeys(
         } else {
             Second = Ops::Add(Second, Hash.Bank1Vertices);
         }
-        if constexpr (FastRange && !Assigned16) {
+        if constexpr (Assigned16) {
+            Ops::Store<NarrowMask>(Pairs + Edge, First, Second);
+        } else if constexpr (FastRange) {
             Ops::StoreWideRange(Pairs + Edge, First, Second);
         } else {
             Ops::Store(Pairs + Edge, First, Second);
