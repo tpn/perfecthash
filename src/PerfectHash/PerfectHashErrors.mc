@@ -1087,10 +1087,18 @@ Table Create Parameters:
         a Rank of 0.5 or greater within a few seconds to a few minutes.
 
     --KeysSubset=N[,N+1,...] (e.g. --KeysSubset=10,50,123,600,670)
+    --KeysSubset=@<Path>
+    --KeysSubsetFile=<Path>
 
         Supply one or more distinct keys in ascending order. Endpoint
         predicates score these probes in order, including keys absent
         from the input. Construction still uses the entire key set.
+
+        Use only one form. Supply a nonempty file smaller than 4 GiB.
+        Files with a .keys extension (case-insensitive) contain little-endian
+        unsigned 32-bit integers. Other files contain unsigned 32-bit decimal
+        or 0x/0X hexadecimal integers separated by whitespace or commas.
+        A # starts a comment to the end of the line.
 
         N.B. Only applies to PerfectHashCreate.exe.
 

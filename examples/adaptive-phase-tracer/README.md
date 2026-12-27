@@ -1,0 +1,257 @@
+# Adaptive phase tracer
+
+When a program moves from startup through parsing to steady work, different
+functions get hot. Can we pick a cheaper graph for each part of a run and
+still keep one set of counters? This example trains on function entry
+traces, then replays them through native RawDog scalar functions. It checks
+every compiled entry against **every** key before publication and checks the
+final counter for each key against an independent histogram.
+
+## Build and try it
+
+Use CMake 3.20+, a C++17 compiler and an installed PerfectHash SDK with
+RawDog on x86-64 or ARM64. From the repository root on Linux, run
+
+```sh
+cmake -S . -B sdk-build -DCMAKE_BUILD_TYPE=Release \
+    -DPERFECTHASH_BUILD_PROFILE=online-rawdog-jit \
+    -DPERFECTHASH_ENABLE_TESTS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/sdk"
+cmake --build sdk-build --target install -j 4
+
+cmake -S examples/adaptive-phase-tracer -B tracer -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PREFIX_PATH="$PWD/sdk"
+cmake --build tracer -j 4
+ctest --test-dir tracer --output-on-failure
+cd tracer
+./adaptive-phase-tracer --keys=test.keys --trace=test.bin --phases=6 \
+    --attempts=64 --method=oracle --cache=test.phphase
+```
+
+On x86-64 with AVX2, add `-DADAPTIVE_AVX2=ON` to the tracer configure
+command to enable byte dot products. The default is portable scalar code.
+On Windows, use a Visual Studio x64 developer shell with Ninja and the same
+SDK profile. With the SDK installed in `sdk`, run these commands in PowerShell.
+
+```powershell
+cmake -G Ninja -S examples/adaptive-phase-tracer -B tracer -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$PWD/sdk"
+cmake --build tracer
+ctest --test-dir tracer -C Release --output-on-failure
+tracer/adaptive-phase-tracer.exe --keys=tracer/test.keys --trace=tracer/test.bin --method=drift
+```
+
+The `profile` test creates the small, six-phase fixture in the build
+directory. Other tests exercise seed reconstruction, bad inputs, learned
+transitions, the dwell head, real background solves, ring overflow and
+105 replacements and retirements with both 16 and 32 readers.
+
+## Replay an image
+
+Use the [function trace benchmark](../function-trace-bench/) to capture a
+matching pair of files. Supply strictly increasing little-endian uint32 RVAs
+in `image.keys` and packed little-endian records in `trace.bin` (uint32 RVA,
+uint16 capture window ID). Replay ignores the ID. The input pass rejects
+unknown RVAs. An unchecked function cannot test membership in a live hook.
+
+From the tracer build directory with those files, choose a new cache name.
+The first command fits the profile and populates the cache. The remaining
+invocations reuse it.
+
+```sh
+for method in mlp oracle drift mlp; do
+    ./adaptive-phase-tracer --keys=image.keys --trace=trace.bin \
+        --method="$method" --phases=4 --attempts=128 --cache=batch.phphase
+done
+for method in bsearch first global subset atomic sample; do
+    ./adaptive-phase-tracer --keys=image.keys --trace=trace.bin --method="$method"
+done
+```
+
+Use `--repeat=N` to replay the events N times in one continuous session.
+The tick, sketch history and counters carry across repetitions. Short
+streams that end between sample points will therefore expose the router
+to different samples on the next pass.
+
+| Method | What the replay measures |
+|---|---|
+| `bsearch` | Binary search with a data-dependent select (GCC x64 emits `cmov`) |
+| `first` | First successful FastRange graph |
+| `global` | Highest hardware locality score over the whole domain |
+| `subset` | One L1 graph scored on the busiest RVAs across the run |
+| `oracle` | Switch by the known sequence of fitted labels for this trace |
+| `drift` | React after two consecutive low-coverage windows |
+| `mlp` | Predict the next phase and remaining calls from sampled traffic |
+| `atomic`, `sample` | Same first graph, with atomic dispatch alone or with sampling and a ring consumer |
+
+### Profile and cache
+
+[profile.cpp](profile.cpp) partitions the stream into 8,192-call windows,
+including any final partial window. Spherical k-means groups sparse
+per-RVA histograms by cosine similarity. Choose `--phases=2` through
+`--phases=6` (default 4) with at least that many windows. Ties can produce
+identical subsets. Each cluster supplies its busiest keys, up to 2% of the
+domain rounded up. The solver receives them sorted by RVA.
+
+[tables.cpp](tables.cpp) uses `XorShiftMultiplyRX`, one worker and the same
+sorted full key set in every call to `PhOnlineJitCreateTable32Ex`.
+`PhOnlineJitSetBestGraphOptions32` scores just the subset with
+`PhOnlineJitBestCoverageLowestEndpointUsedCacheLines` and the asymmetric
+L1 preset. The default search budget is 128 draws. The equivalent CLI
+inputs are `--KeysSubset=@hot.keys` and `--KeysSubsetFile=hot.keys`.
+A key outside the hot set still maps to the same ordinal in every table.
+
+By default, the profiling pass sees the stream being measured. For a
+held-out replay, use `--profile=training.bin --trace=other.bin` with
+`drift` or `mlp` on the same image. Training only runs on a cache miss.
+`oracle` requires the original event stream. Its schedule is an offline
+comparison, with no guarantee that any graph minimizes elapsed time.
+
+The optional `.phphase` file is local to the same build and architecture.
+It stores the exact keys, settings, subsets, schedule, trained router,
+estimated solve cost, graph seeds and geometry. On a hit, each table
+gets one pinned reconstruction and a fresh compilation. The process
+never loads executable bytes from disk. An incompatible or damaged file
+fails the run. Use a new path to retrain or change the settings. Treat
+these files as private inputs from a trusted local producer.
+
+### Inside the hook
+
+A thread keeps a [Reader](runtime.hpp) with its own counter array, tick
+and single-producer/single-consumer ring. Each entry loads one atomic
+function pointer, calls it and increments the counter. Every 1,024th entry
+reports a quiescent state and offers a timestamped RVA to the ring. A
+full ring drops the sample and counts the drop. The counter update
+always happens. Avoid recursive instrumentation of the hook itself.
+
+The example replays a single ordered stream with a separate manager
+thread. A publisher may also serve multiple readers as in
+[stress.cpp](stress.cpp). Register every slot before starting. Each slot
+has one owner and `finish()` permanently unregisters it. Retain the slot
+storage, dispatcher and cached tables until all threads have joined.
+
+* Between cached phases the manager publishes one 8-byte release store.
+  The table owns both the function and its assigned array.
+* To retire a temporary graph, the publisher stores its replacement
+  first, then advances the epoch. The next reader acknowledgement
+  follows its last use of the old code. Acquiring that epoch also
+  orders subsequent calls after the pointer change.
+* The manager waits for every slot to acknowledge the new epoch or
+  finish before releasing the old handle. A paused reader can delay
+  retirement. No locks, migrations or reference counts enter the hook.
+
+[controller.hpp](controller.hpp) aggregates eight samples per observation.
+The drift policy uses a decaying 32-entry Space-Saving table and a
+64-bucket histogram. If the active subset covers less than `--tau=0.5`
+of the samples twice in a row, the manager looks for the cached subset
+with the highest qualifying coverage, breaking ties by sketch mass.
+Without a match it requests a new graph for recent heavy hitters.
+
+[router.cpp](router.cpp) trains an eight-unit hidden layer with clipped
+ReLU, a next-phase softmax objective and log dwell regression using
+C++ SGD. Training uses four consecutive sketches, absolute bucket
+changes, collision entropy and a nominal 400 million calls/s. Live rate
+comes from sample times. Bucket shifts provide synthetic Novel examples.
+The last training window predicts the start of the next batch. The
+quantized model uses 2,880 signed bytes of weights including padding,
+unsigned activations in [0,127] and floating point scales and biases.
+
+A known prediction selects the cached phase. For Novel, the estimated
+remaining calls times `--saving-ns` must exceed the measured build time.
+The default 0.5 ns saving per lookup is a modeling assumption. Set it to
+zero to prevent neural rebuilds. Both policies allow one background
+solve at a time. The manager continues consuming samples and switching
+cached tables. It discards a result after the reader stops or if less
+than the threshold fraction of the current heavy hitters remain in the
+requested subset.
+
+## Measurements
+
+The CSV separates profile or cache setup from reader time in
+`ns_per_lookup` and elapsed `batch_ms` including thread startup and
+drain. All three exclude trace input and final counter validation.
+`solve_ms` overlaps reader work. `late` and `stale` count completed
+builds that missed the batch or the hot set. Check `dropped` and
+`windows` alongside timing. The manager counts leftover samples at
+shutdown without routing them.
+
+For Linux hardware events, open control and acknowledgement pipes
+on file descriptors 3 and 4. The counters include the manager and
+any concurrent solve inside the batch interval.
+
+```bash
+(
+    tmp=$(mktemp -d)
+    mkfifo "$tmp/ctl" "$tmp/ack"
+    exec 3<>"$tmp/ctl" 4<>"$tmp/ack"
+    rm "$tmp/ctl" "$tmp/ack"
+    rmdir "$tmp"
+    perf stat -D -1 --control=fd:3,4 -e cycles,instructions,L1-dcache-load-misses,dTLB-load-misses \
+        -- ./adaptive-phase-tracer --perf --method=mlp --cache=batch.phphase \
+        --keys=image.keys --trace=trace.bin
+)
+```
+
+### Replay results
+
+Median ns per entry including the counter update, three runs in
+alternating order, four phases, 128 draws, AVX2 enabled. Each process
+had three logical CPUs available on one chiplet. The CPython 3.12.15
+imports and SQLite traces came from the corresponding platform.
+The DLL column uses the same Windows capture on both platforms.
+
+| Platform and method | Imports | SQLite | DLL |
+|---|---:|---:|---:|
+| Linux, GCC 13.3, binary search | 8.49 | 9.04 | 10.71 |
+| First | 2.05 | 2.03 | 2.14 |
+| Global | 2.05 | 2.03 | 2.06 |
+| Whole-run subset | 2.06 | 2.03 | 2.06 |
+| Oracle | 2.05 | 2.04 | 2.08 |
+| Drift | 2.31 | 2.49 | 2.47 |
+| Int8 cold | 2.30 | 2.49 | 2.48 |
+| Int8 warm | 2.30 | 2.49 | 2.48 |
+| Windows, MSVC 19.52, binary search | 7.78 | 8.05 | 9.88 |
+| First | 2.02 | 2.20 | 2.20 |
+| Global | 2.02 | 2.22 | 2.19 |
+| Whole-run subset | 2.03 | 2.20 | 2.18 |
+| Oracle | 2.03 | 2.06 | 2.09 |
+| Drift | 2.28 | 2.30 | 2.42 |
+| Int8 cold | 2.27 | 2.29 | 2.31 |
+| Int8 warm | 2.32 | 2.28 | 2.46 |
+
+Both machines used AMD Ryzen Threadripper PRO 7975WX CPUs. Each timed
+run replayed imports once, SQLite 128 times and the DLL four times. The
+DLL used four generated banks of 7,754 functions each with MSVC `/Gh`.
+Each phase swept its bank once, then favored low ranks for the remainder
+of 1,048,576 top-level calls. Nested calls brought the stream to
+5,052,491 events. All 31,016 RVAs appeared. This workload deliberately
+has disjoint phases. The imports trace had substantial overlap.
+
+On a Ryzen 9 7950X3D under Windows, the DLL replay took 2.27 ns for the
+first graph, 2.10 ns for the oracle and 2.38 ns for warm Int8 on the
+96 MiB chiplet. On the 32 MiB chiplet these took 2.06, 1.76 and 2.16 ns.
+A separate loop alternating cached publications took 0.95 to 1.99 ns per
+store across the Windows systems. This measures writer throughput.
+Observation by another core can take longer.
+
+In the Linux import replay, a separate hardware counter pass recorded
+116,830 L1 data load misses and 991 data TLB load misses per million
+entries for the first graph. Warm Int8 recorded 477,204 and 1,042.
+Sampling and draining the ring added 0.27 ns per entry over atomic
+dispatch in this replay. The two live controllers lost to the static
+first graph even though the trained AVX2 router itself took under
+200 ns per window in isolation.
+
+### Live process check
+
+In a separate Linux experiment, a launcher connected the same reader to
+`__fentry__` in a CPython 3.12.15 shared library. The import batch took
+102 ms with an uninstrumented interpreter, 134 ms with entry hooks
+disabled, 262 ms with the first graph and 279 ms with warm Int8. Fitting
+the profile and building the phase tables in the cold process raised
+the Int8 time to 777 ms. These are medians across six fresh processes
+per method in alternating order, including process startup and exit.
+
+Across imports, AST compilation and ETL, the drift controller started
+14 builds in 18 runs. All 14 results were stale by completion. At the
+default savings estimate, the dwell gate rejected all 743 Novel predictions
+across 36 cold and warm runs. For short jobs, measure the cost of building
+a table before counting on a faster lookup to pay for it.
