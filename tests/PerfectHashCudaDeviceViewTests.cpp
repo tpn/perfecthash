@@ -33,6 +33,25 @@ static_assert(std::is_trivially_copyable_v<Split>);
 static_assert(std::is_trivially_copyable_v<Packed>);
 static_assert(sizeof(Packed::Entry) == 16 && alignof(Packed::Entry) == 16);
 
+TEST(CudaDeviceView, WidePilotProjections)
+{
+    constexpr uint64_t Factor = PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER;
+    PH_KEY128 Key128{123, 456};
+    Ph::projection128 Projection{};
+
+    ASSERT_TRUE(Projection.prepare({{UINT64_MAX, 0}, 0, 64, 64}));
+    EXPECT_EQ(Projection.project(Key128), Key128.Low);
+    ASSERT_TRUE(Projection.prepare({{UINT64_MAX, 0}, Factor, 64, 64}));
+    EXPECT_EQ(Projection.project(Key128), Key128.Low ^ (Key128.High * Factor));
+    ASSERT_TRUE(Projection.prepare({{0, 0}, Factor, 0, 64}));
+    EXPECT_EQ(Projection.project(Key128), PhFoldKey128(Key128, Factor));
+
+    EXPECT_FALSE(Projection.prepare({{UINT64_MAX, 0}, 42, 64, 64}));
+    EXPECT_FALSE(Projection.prepare({{1, 0}, Factor, 1, 64}));
+    EXPECT_FALSE(Projection.prepare({{0, UINT64_MAX}, Factor, 0, 64}));
+    EXPECT_FALSE(Projection.prepare({{UINT64_MAX, 0}, Factor, 64, 32}));
+}
+
 TEST(CudaDeviceView, ValidateBorrowedBuffers)
 {
     PH_ONLINE_JIT_CUDA_DEVICE_TABLE Table{};
