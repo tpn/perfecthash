@@ -12,6 +12,7 @@ Every interface produces the same kind of object: a function that maps each key 
 | C, full | `PerfectHashOnlineJit.h` | 32, 64 and 128 bits | Run time | Unchecked, or exact with `PhOnlineJitLookupExact32`, `PhOnlineJitFind64`, `PhOnlineJitFind128` | `PerfectHashOnlineCore` (LLVM and CUDA optional) | [OnlineJit](c-online-jit.qmd#sec-api-c-online-jit) |
 | C and C++17 dictionary | `PhDict.h`, `PhDict.hpp` | `uint32_t`, `uint64_t` | Run time, then persisted and memory-mapped | Exact: `UINT32_MAX` | `PerfectHash::PhDict` | [C](c-dict-and-string.qmd#sec-phdict), [C++17](cpp-and-cuda.qmd#sec-cpp-phdict) |
 | C and C++17 strings | `PhString.h`, `PhString.hpp` | Byte strings, exact and prefix | Run time | Exact: `UINT32_MAX` | `PerfectHash::PhString` | [C](c-dict-and-string.qmd#sec-phstring), [C++17](cpp-and-cuda.qmd#sec-cpp-phstring) |
+| C and Python telemetry | `PhTelemetry.h`, `perfecthash._telemetry`, `perfecthash.ui` | `uint32_t`, `uint64_t` entry VAs | Run time (64-bit cached by Build-ID `.phtbl`) | Exact: `PH_TELEMETRY_INVALID_ORDINAL` (`UINT32_MAX`) | `PerfectHash::PhTelemetry` | [PhTelemetry](c-telemetry.qmd#sec-api-c-telemetry) |
 | CUDA C++17 views | `PerfectHashCudaDeviceView.cuh` (`static_mphf_ref`, `device_view`) | 32, 64 and 128 bits | On the host or on the device | Unchecked `lookup`, exact `find` | CUDA toolkit. `PerfectHashCuda` for device builds | [CUDA views](cpp-and-cuda.qmd#sec-api-cuda-device-view) |
 | CUDA C++17 runtime | `PerfectHashOnlineJitCudaRuntime.cuh` (`Prepare`, `Launch`) | 32 and 64 bits | On the host | Unchecked, or exact with ordered keys | CUDA runtime | [CUDA runtime](cpp-and-cuda.qmd#sec-cuda-runtime) |
 | Generated C, C++17, Rust, SystemVerilog | `PerfectHashCreate` output, `CompiledPerfectHash.h` | 32 and 64 bits | Build time | Unchecked `Index`, checked `IndexBsearch` | Nothing | [Generated tables](c-compiled-and-com.qmd#sec-compiled) |
@@ -253,6 +254,8 @@ The language bindings apply the same rule for you where they can. A Rust `Table`
 | Verification arrays for exact lookup | Caller | Keep them alive and unchanged while lookups run. |
 | `PH_DICT` | Caller | `PhDictClose`. A borrowed buffer must outlive it. |
 | `PH_STRING_TABLE` | Caller | `PhStringDestroy` |
+| `PH_TELEMETRY_CAPTURE`, `PH_TELEMETRY_SESSION`, `PH_TELEMETRY_INDEX` | Caller | Close in `PhTelemetryStopLinuxPerfCapture`, `PhTelemetrySessionClose`, `PhTelemetryCloseIndex` order. |
+| `PH_SCOPE_VIEW`, `PH_TELEMETRY_EDGE` | Caller | `PhTelemetryCloseScopeFile` (unmaps `.phscope`), `PhTelemetryFreeEdges` |
 
 : Ownership across the C interfaces. {#tbl-api-ownership}
 
@@ -266,6 +269,7 @@ The native library reports every failure as a negative `int32_t` [HRESULT]{.ph-t
 |---|---|---|---|
 | C (`OnlineJit`, `Rawdog`) | `0` | Negative `int32_t` | The return value. |
 | C (`PhDict`) | `PH_DICT_SUCCESS` | `PH_DICT_*`, -1 through -6 | The return value. These are not HRESULT values. |
+| C (`PhTelemetry`) | `PH_TELEMETRY_SUCCESS` | `PH_TELEMETRY_*`, -1 through -8 | The return value. Not HRESULT values. |
 | C (`PhString`) | Non-null table | `NULL` from `PhStringCreate` | Not reported. |
 | C++17 | Normal return | `PhDict::Error` (a `std::runtime_error`). `PhString` throws `std::invalid_argument`, `std::length_error` or `std::runtime_error`. | `PhDict::Error::Status` holds the `PH_DICT_*` code. |
 | CUDA runtime | `cudaSuccess` | `cudaError_t` | The return value. Device builds return the `PH_ONLINE_JIT_CUDA_E_*` values. |

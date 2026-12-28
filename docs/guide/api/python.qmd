@@ -9,7 +9,10 @@ The `perfecthash` package builds perfect hash tables inside a Python process, re
 | Get a configuration for a described workload | [`advise_configuration`](#sec-python-advise), [`load_advisor_catalog`](#sec-python-catalog) |
 | Write or read a `.phwasm1` bundle | [`pack_wasm_bundle`](#sec-python-pack), [`inspect_wasm_bundle`](#sec-python-inspect) |
 | Generate C, C++ or Rust source from a key file | [`CreateRequest`, `BulkCreateRequest`](#sec-python-offline) |
-| Work from a shell | [`ph`](#sec-python-cli) |
+| Inspect free-threaded (`3.14t`/`3.15t`) state and run ordered parallel pools | [`perfecthash._freethreading`](#sec-python-freethreading) |
+| Read, stream or diff `.phscope` v1 traces in WebGL2 or a 60 Hz TUI | [`perfecthash.ui`](#sec-python-ui) |
+| Index function VAs, collect epoch rings or ingest `perf.data` natively | [`perfecthash._telemetry`](#sec-python-telemetry) |
+| Work from a shell (`create`, `advise`, `wasm`, `scope`, `bolt`, `dev`, `docs`) | [`ph`](#sec-python-cli) |
 
 : Python entry points by task. {#tbl-python-tasks}
 
@@ -735,6 +738,70 @@ Requires `keys_dir`, `output_dir` and `hash_function`.
 
 Each field corresponds to a native option described in the [CLI Flags Guide](cli-flags.qmd).
 
+## Free-threaded runtime, `.phscope` UI and telemetry {#sec-python-scope-telemetry}
+
+These modules back [`ph scope` and `ph bolt`](../scope-and-bolt.qmd#sec-scope-and-bolt). Import them by their full module paths.
+
+### `perfecthash._freethreading` {#sec-python-freethreading}
+
+Probes whether the active Python interpreter was built with `Py_GIL_DISABLED=1` (`3.14t`/`3.15t`), checks `sys._is_gil_enabled()`, and runs ordered chunk reductions across OS threads.
+
+| Symbol | Signature / fields | Behavior |
+|:---|:---|:---|
+| `is_free_threaded_build` | `() -> bool` | `True` when `Py_GIL_DISABLED` is `1`. |
+| `is_gil_enabled` | `() -> bool` | `False` when `sys._is_gil_enabled()` reports the GIL disabled at run time. |
+| `require_free_threading` | `(context: str = "perfecthash server") -> None` | Raises `RuntimeError` unless `is_free_threaded_build()` is `True` and `is_gil_enabled()` is `False`. |
+| `default_worker_threads` | <code>(requested: int &#124; None = None) -&gt; int</code> | Returns `requested` when set (`>= 1`), `1` when the GIL is enabled, or `min(available_cores, 16)` without the GIL. |
+| `RuntimeThreadingInfo` | <code>.current(workers: int &#124; None = None) -&gt; RuntimeThreadingInfo</code> | Frozen Pydantic model with `python_version`, `abiflags`, `free_threaded_build`, `gil_enabled`, `worker_threads` and `badge_text`. |
+| `ParallelChunkExecutor` | <code>(workers: int &#124; None = None)</code> | Context-managed `ThreadPoolExecutor` wrapper whose `.map(fn, chunks)` returns results in input order. |
+
+: `perfecthash._freethreading` exports. {#tbl-python-freethreading}
+
+### `perfecthash.ui` (`phscope_io`, `server`, `tui`) {#sec-python-ui}
+
+Reads and writes zero-copy `.phscope` v1 containers (matching [`PhTelemetry.h`](c-telemetry.qmd#sec-phscope-v1-format) byte-for-byte, with 64-byte section alignment and 72-byte `EpochMeta` records) and serves dependency-free WebGL2 (`#version 300 es`) and 60 Hz ANSI/Braille displays.
+
+| Module & symbol | Purpose |
+|:---|:---|
+| `phscope_io.ScopeArtifact(modules, functions, *, epoch_period_ns=10_000_000, flags=0, target_arch=0)` | Append-only in-memory capture or `ScopeArtifact.open(path)` read-only `mmap` context manager. Methods: `.append_epoch(counts, *, phase_id=0, start_ns=None, duration_ns=None, executor=None)`, `.meta(index) -> EpochMeta`, `.counts(index)`, `.spikes(index, top=25) -> tuple[Spike, ...]`, `.waterfall(rows=256, start=0, end=None, grouping="cluster", executor=None)` (`"cluster"` or `"hot"`), `.write(path, encoding=SPARSE_ORD_COUNT_U32)`, `.close()`. |
+| `phscope_io.ModuleRecord`, `FunctionRecord`, `EpochMeta`, `Spike` | Frozen dataclasses mirroring `PH_SCOPE_MODULE_RECORD` (`32` bytes), `PH_SCOPE_FUNCTION_RECORD` (`24` bytes), `PH_SCOPE_EPOCH_META` (`72` bytes, with `.scatter_ratio`), and 60-epoch EMA spike rankings (`count`, `prior_ema`, `delta`, `sigma`, `pages_4k`). |
+| `phscope_io.compute_epoch_metrics`, `diff_phscope`, `generate_synthetic_phscope` | Standalone epoch metric calculator, two-trace `(module, symbol)` aligner returning `ScopeDiffReport`, and deterministic 5-phase synthetic compiler trace generator. |
+| `server.ScopeLiveServer(artifact, *, after=None, mode="live", host="127.0.0.1", port=0, rows=256, workers=None, require_nogil=False, export_callback=None)` | Context-managed `ThreadingHTTPServer` + RFC 6455 `/ws` streamer. Exposes `.url`, `.client_count`, `.push_epoch(counts, *, phase_id=0, ...)`, and `.export(fmt, *, module_index=None)` (`"lld"`, `"msvc"`, `"fdata"`). Stop viewers before closing `artifact`. |
+| `tui.ScopeTuiRunner(artifact, *, output=None, interactive=None, export_callback=None, width=None, height=None)` | 60 Hz daemon `Thread` rendering truecolor half-block heatmaps and Braille sparklines (`.start()`, `.send_key(key)`, `.stop()`, `.join()`). `tui.render_tui_frame(snapshot: ScopeArtifact, ...)` renders a single deterministic ANSI frame string. |
+
+: `perfecthash.ui` classes and functions. {#tbl-python-ui}
+
+```python
+from perfecthash.ui.phscope_io import diff_phscope, generate_synthetic_phscope
+from perfecthash.ui.tui import render_tui_frame
+
+before = generate_synthetic_phscope(packed=False, epochs=60, functions=128)
+after = generate_synthetic_phscope(packed=True, epochs=60, functions=128)
+
+report = diff_phscope(before, after, rows=32)
+print(report.matched_functions)                             # 128
+print(round(report.before.mean_scatter_ratio, 2))           # 26.17
+print(round(report.after.mean_scatter_ratio, 2))            # 1.5
+print(before.spikes(36, top=1)[0].symbol)                   # Hitch_0077
+print(len(render_tui_frame(before, width=80, height=18).splitlines()))  # 18
+before.close()
+after.close()
+```
+
+### `perfecthash._telemetry` {#sec-python-telemetry}
+
+GIL-releasing `ctypes` wrapper around `PerfectHashTelemetry` (`libPerfectHashTelemetry.so`, `.dylib`, or `.dll`). Close dependent handles in `LinuxPerfCapture` $\to$ `TelemetrySession` $\to$ `TelemetryIndex` order.
+
+| Symbol | Purpose |
+|:---|:---|
+| `TelemetryIndex(entry_vas, *, byte_sizes=None, module_indices=None, symbols=None, module_names=None, build_ids=None, build_id=None, cache_dir=None)` | Builds or loads a Build-ID-cached `.phtbl` `CompactPilot` index over strictly ascending 64-bit VAs (`.function_count`, `.cache_hit`, `.lookup(va)`, `.lookup_batch(vas)`, `.resolve_containing_function(pc)`). Unknown addresses return `INVALID_ORDINAL` (`0xFFFFFFFF`). |
+| `TelemetrySession(index, *, buffers=4, epoch_period_ns=0, flags=0)` | Concurrent per-producer 2,048-entry SPSC ring collector (`buffers` in `2..8`). Methods: `.push_va(va)`, `.push_batch(vas)`, `.rotate_epoch(start_ns, duration_ns, phase_id=0)`, <code>.poll_epoch(epoch=0) -&gt; RetiredEpochView &#124; None</code>, `.top_spikes(epoch, k=10)`, `.write_scope_file(path, *, sparse=False)`. |
+| `start_linux_perf_capture(session, pid=0, *, sample_period=100_000, inherit=True)` | Opens Linux `perf_event_open` LBR or PMU cycle rings returning `LinuxPerfCapture` (`.flags`, `.poll() -> int`, `.close()`). |
+| `ingest_perf_data(session, path, *, module_path=None, workers=1)` | Parses seekable uncompressed `PERFILE2` `perf.data` with `1..64` C worker threads and returns a `PerfDataEdgeBatch` yielding `PerfDataEdge(src_func_ordinal, src_offset, dst_func_ordinal, dst_offset, count, mispredicts)`. |
+| `find_telemetry_library_path`, `find_hook_shim_path`, `find_icall_pgo_library_path`, `find_icall_pgo_adapter_path` | Locate `PerfectHashTelemetry`, `libPerfectHashHookShim.so`, `libPerfectHashIcallPgo.so` and `IcallPgoAdapter.c` across installed prefixes and `build*` trees. |
+
+: `perfecthash._telemetry` exports. Full C contract: [`PhTelemetry.h`](c-telemetry.qmd#sec-api-c-telemetry). {#tbl-python-telemetry}
+
 ## The `ph` command {#sec-python-cli}
 
 Installing the package adds `ph`. Run `ph COMMAND --help` for the options of any command.
@@ -766,6 +833,31 @@ ph create keys/input.keys out --hash-function MultiplyShiftRX --graph-impl 3
 
 : WebAssembly commands. {#tbl-python-cli-wasm}
 
+### Execution waterfalls (`ph scope`) {#sec-python-cli-scope}
+
+| Command | Purpose |
+|:---|:---|
+| `ph scope run [OPTIONS] -- COMMAND [ARG ...]` | Launch a target under Linux LBR/PMU, `-finstrument-functions` `--mode hook`, or Windows x64 thread snapshots, streaming to `--tui`, `--web`, `--both` and `--save`. |
+| `ph scope attach --pid PID [OPTIONS]` | Sample a running process until exit, `Ctrl-C`, TUI `q` or `--duration-s`, leaving the process running. |
+| `ph scope view PATH [OPTIONS]` | Replay a `.phscope` v1 capture in the WebGL2 waterfall (`--web`, default) or 60 Hz terminal UI (`--tui`, `--both`). |
+| `ph scope diff BEFORE AFTER [OPTIONS]` | Print Markdown or JSON duration, `4 KiB` page and `ScatterRatio` deltas, and optionally open synchronized comparison (`--web`, `--tui`, `--both`). |
+| `ph scope summary PATH [--format {markdown,json}] [--top 20]` | Report phase spans, lowest adjacent-cosine transitions and top positive 60-epoch EMA hitch spikes. |
+
+: `ph scope` commands. Full walkthrough: [Live Execution Waterfalls & Temporal Code Layout](../scope-and-bolt.qmd#sec-scope-workflows). {#tbl-python-cli-scope}
+
+### Code layout and indirect-call training (`ph bolt`) {#sec-python-cli-bolt}
+
+| Command | Purpose |
+|:---|:---|
+| `ph bolt fdata [INPUT] --binary ELF -o OUT` | Convert uncompressed `perf.data` (`PERFILE2`) or `.phscope` to LLVM BOLT `.fdata` text across `--workers 1..64`. |
+| `ph bolt order SOURCE --binary BIN -o OUT` | Emit `--strategy temporal-phase` (default) or `frequency` linker ordering for `--format lld`, `msvc` or `gold`. |
+| `ph bolt optimize BINARY -o OUT` | Convert `--perf-data` or `--scope` (or record LBR with `--run`), run `llvm-bolt` (`-infer-fall-throughs` on LBR), and optionally run `--verify`. |
+| `ph bolt verify BEFORE AFTER` | Run paired `A/B/B/A` executable timings (`perf stat` `iTLB-load-misses:u` and `L1-icache-load-misses:u` on Linux) or compare two `.phscope` page footprints. |
+| `ph bolt icall-ldflags` | Print shell-quoted Clang link inputs (`IcallPgoAdapter.c`, `--wrap=__llvm_profile_instrument_target`, `libPerfectHashIcallPgo.so`). |
+| `ph bolt icall-run -- PROGRAM [ARG ...]` | Preload `libPerfectHashIcallPgo.so` (link static `compiler-rt` binaries with `icall-ldflags` first), run a `-fprofile-generate` workload and summarize updated `.profraw` indirect-call totals. |
+
+: `ph bolt` commands. Benchmarks and caveats: [Live Execution Waterfalls & Temporal Code Layout](../scope-and-bolt.qmd#sec-bolt-workflows). {#tbl-python-cli-bolt}
+
 ### Contributor commands {#sec-python-cli-dev}
 
 These commands work on a source checkout. The [Developer Guide](../dev/testing-and-release.qmd) explains when to run them.
@@ -794,6 +886,7 @@ These commands work on a source checkout. The [Developer Guide](../dev/testing-a
 ## See also {#sec-python-see-also}
 
 - [Python guide](../python-guide.qmd#sec-python-guide) for installation and first steps
+- [Live Execution Waterfalls & Temporal Code Layout](../scope-and-bolt.qmd#sec-scope-and-bolt) and [`PhTelemetry.h`](c-telemetry.qmd#sec-api-c-telemetry) for `ph scope`, `ph bolt`, `.phscope` v1 and free-threaded `3.14t`/`3.15t` telemetry
 - [Online Runtime](../online-jit.qmd#sec-online-jit) and the [C online API](c-online-jit.qmd) for the library behind `build_table`
 - [WebAssembly Runtime](wasm.qmd) for bundle lookups in JavaScript and other hosts
 - [CLI Flags Guide](cli-flags.qmd) for native command line options

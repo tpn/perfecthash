@@ -1,0 +1,583 @@
+# Live Execution Waterfalls & Temporal Code Layout (`ph scope` & `ph bolt`) {#sec-scope-and-bolt}
+
+Flat cumulative profiles sum every sample into one lifelong total per function. That single histogram hides three effects that govern interactive latency and instruction-fetch efficiency in large binaries:
+
+| Blind spot in flat profiles | What actually happens at run time | How `ph scope` and `ph bolt` expose and fix it |
+|:---|:---|:---|
+| Temporal phases vanish | Startup initialization, steady-state request loops, garbage collection, and checkpoint bursts collapse into one mixed ranking. | Fixed-period (`10 ms` default) epochs track adjacent cosine similarity and Shannon entropy so phase boundaries stand out immediately. |
+| Short hitches wash out | A `20 ms` lock-contention or allocator stall inside a `30 s` capture changes cumulative function share by less than `0.1%`. | Every retired epoch ranks active functions against a 60-epoch exponential moving average ($\alpha = 2/61$) and records `Count - PriorEma` spikes. |
+| `4 KiB` code-page scatter | Global frequency sorting packs hot functions from unrelated phases onto shared pages while spreading co-active phase handlers across dozens of virtual pages. | Each epoch measures `ActivePages4K` against `IdealPackedPages4K` (`ScatterRatio`), and `ph bolt order --strategy temporal-phase` packs co-active functions contiguously. |
+
+: Why time-ordered epoch histograms outperform flat cumulative profiles for hitch diagnosis and code layout. {#tbl-scope-flat-vs-temporal}
+
+Recording raw timestamped branch traces avoids losing time order, yet a multi-minute `perf.data` Last Branch Record (LBR) capture easily reaches hundreds of megabytes or several gigabytes and requires expensive offline disassembly before layout tools can act on it.
+
+PerfectHash eliminates raw trace bloat by treating a process's loaded function table as a static key set. At capture startup, `PhTelemetry` indexes sorted function entry addresses into a [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"} minimal perfect hash (~2.66 [bits per key]{.ph-term-tip data-ph-tip="bpk"}), compiles a [RawDog JIT]{.ph-term-tip data-ph-tip="rawdog-jit"} batch probe, and caches the verified bijection by module Build-ID (`.phtbl`). Producer threads write observed virtual addresses into 64-byte-aligned 2,048-entry single-producer/single-consumer (SPSC) rings. Every `10 ms`, epoch rotation drains each producer cursor through batched `CompactPilot` lookups into $N$-buffered (`2..8` banks) count arrays and retires sparse `{Ordinal, Count}` pairs plus a 72-byte `PH_SCOPE_EPOCH_META` record into a zero-copy `.phscope` v1 [memory-mapped]{.ph-term-tip data-ph-tip="mmap-sidecar"} container.
+
+## End-to-end architecture and temporal phase packing {#sec-scope-architecture}
+
+The diagram below traces how hardware branch samples, compiler entry hooks, and thread snapshots flow through `PhTelemetry` into `.phscope` v1 files, live browser and terminal waterfalls, and downstream linker or binary optimizers, alongside the `4 KiB` virtual page packing effect measured by `ScatterRatio`.
+
+```{=html}
+<div class="ph-diagram-wrap" data-ph-diagram="scope-bolt-pipeline">
+  <figure class="ph-diagram-figure">
+    <div class="ph-diagram-desktop">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 828" role="img" aria-labelledby="scope-bolt-desktop-title scope-bolt-desktop-desc">
+  <title id="scope-bolt-desktop-title">ph scope and ph bolt end-to-end telemetry and temporal code-layout architecture</title>
+  <desc id="scope-bolt-desktop-desc">Flow from Linux LBR, compiler entry hooks, and Windows x64 thread snapshots through PhTelemetry CompactPilot Build-ID caches and N-buffered 10 ms epoch rings into the .phscope v1 mmap container, branching to ph scope WebGL2/TUI inspection and ph bolt LLVM BOLT, LLD/MSVC symbol ordering, and Clang indirect-call PGO, followed by a comparison of scattered vs temporal-phase-packed 4 KiB code pages.</desc>
+  <rect width="1040" height="828" rx="12" fill="var(--ph-diag-canvas, #0b1017)" stroke="var(--ph-diag-frame, #273446)" stroke-width="1.2"/>
+  <style>
+    .ph-sb-mono { font-family: "Comic Mono NF", "Comic Mono", ui-monospace, monospace; font-weight: 700; }
+    .ph-sb-card { fill: var(--ph-diag-card-bg, #131b26); stroke-width: 1.35; }
+    .ph-sb-page { fill: var(--ph-diag-card-bg, #131b26); stroke: var(--ph-diag-amber-border, #f59e0b); stroke-width: 1.2; }
+    .ph-sb-cold { fill: var(--ph-diag-divider, #1d2938); }
+    .ph-sb-hot { fill: var(--ph-diag-amber-bar, #fbbf24); }
+    .ph-sb-pack { fill: var(--ph-diag-green-bar, #4ade80); }
+    .ph-sb-arrow { stroke: var(--ph-diag-arrow, #93a8be); stroke-width: 1.55; }
+    .ph-sb-prose { font-size: 12.4px; fill: var(--ph-diag-prose, #b3c1d1); }
+  </style>
+  <g font-family="&#x27;IBM Plex Sans&#x27;, -apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, Roboto, &#x27;Helvetica Neue&#x27;, Arial, sans-serif">
+    <g data-node="1. Target Process Capture Sources">
+      <rect x="24" y="20" width="992" height="92" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.35"/>
+      <path d="M 30.8 20.6 H 29.5 Q 24.6 20.6 24.6 26.4 V 105.6 Q 24.6 111.4 29.5 111.4 H 30.8 Z" fill="var(--ph-diag-blue-bar, #38bdf8)"/>
+      <rect x="866" y="30" width="135" height="20" rx="10" fill="var(--ph-diag-blue-badge-bg, #122b42)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="0.95"/>
+      <text x="933.5" y="43.8" text-anchor="middle" font-size="11.2px" font-weight="700" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">Target Process</text>
+      <text x="43" y="45" font-size="14.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">1. Hardware branch sampling, exact compiler hooks, or native thread snapshots</text>
+      <text x="43" y="65" class="ph-sb-mono" font-size="12px" fill="var(--ph-diag-blue-code, #7dd3fc)">Linux perf_event_open (LBR / PMU IP)  |  libPerfectHashHookShim.so  |  Windows x64 Thread Contexts</text>
+      <text x="43" y="86" font-size="12.5px" fill="var(--ph-diag-prose, #b3c1d1)">Sample unmodified ELF/PE64 binaries before exec or by PID, or count exact -finstrument-functions entries.</text>
+    </g>
+    <line x1="520" y1="112" x2="520" y2="126" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
+    <polygon points="515.5,126 524.5,126 520,133" fill="var(--ph-diag-arrow, #93a8be)"/>
+
+    <g data-node="2. PhTelemetry Native Runtime">
+      <rect x="24" y="133" width="992" height="96" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.35"/>
+      <path d="M 30.8 133.6 H 29.5 Q 24.6 133.6 24.6 139.4 V 222.6 Q 24.6 228.4 29.5 228.4 H 30.8 Z" fill="var(--ph-diag-green-bar, #4ade80)"/>
+      <rect x="850" y="143" width="151" height="20" rx="10" fill="var(--ph-diag-green-badge-bg, #132f22)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="0.95"/>
+      <text x="925.5" y="156.8" text-anchor="middle" font-size="11.2px" font-weight="700" fill="var(--ph-diag-green-badge-ink, #86efac)">PhTelemetry C ABI</text>
+      <text x="43" y="158" font-size="14.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">2. CompactPilot VA index (.phtbl Build-ID cache) + N-buffered 10 ms epoch rings</text>
+      <text x="43" y="178" class="ph-sb-mono" font-size="12px" fill="var(--ph-diag-green-code, #86efac)">PhTelemetryOpenOrCreateCachedIndex64()  -&gt;  PhTelemetryLookupBatch64()  -&gt;  SessionRotateEpoch()</text>
+      <text x="43" y="199" font-size="12.5px" fill="var(--ph-diag-prose, #b3c1d1)">2,048-entry per-thread SPSC rings drain into 2..8 count banks; 64 KiB page directory resolves interior PCs.</text>
+    </g>
+    <line x1="520" y1="229" x2="520" y2="243" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
+    <polygon points="515.5,243 524.5,243 520,250" fill="var(--ph-diag-arrow, #93a8be)"/>
+
+    <g data-node="3. .phscope v1 Mmap Container">
+      <rect x="24" y="250" width="992" height="92" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-teal-border, #2dd4bf)" stroke-width="1.35"/>
+      <path d="M 30.8 250.6 H 29.5 Q 24.6 250.6 24.6 256.4 V 335.6 Q 24.6 341.4 29.5 341.4 H 30.8 Z" fill="var(--ph-diag-teal-bar, #2dd4bf)"/>
+      <rect x="854" y="260" width="147" height="20" rx="10" fill="var(--ph-diag-teal-badge-bg, #133135)" stroke="var(--ph-diag-teal-border, #2dd4bf)" stroke-width="0.95"/>
+      <text x="927.5" y="273.8" text-anchor="middle" font-size="11.2px" font-weight="700" fill="var(--ph-diag-teal-badge-ink, #5eead4)">PHSCOPE1 Binary</text>
+      <text x="43" y="275" font-size="14.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">3. Zero-copy .phscope v1 mmap container (64-byte aligned sections, 72-byte EpochMeta)</text>
+      <text x="43" y="295" class="ph-sb-mono" font-size="12px" fill="var(--ph-diag-teal-code, #5eead4)">PH_SCOPE_HEADER (128B) | Modules (32B) | Functions (24B) | EpochMeta (72B) | Sparse {Ord, Count}</text>
+      <text x="43" y="316" font-size="12.5px" fill="var(--ph-diag-prose, #b3c1d1)">Stores ActivePages4K, IdealPackedPages4K, PhaseId, AdjacentCosine, EntropyBits + 60-epoch EMA spikes.</text>
+    </g>
+
+    <path d="M 520 342 V 356 Q 520 363 513 363 H 272 Q 265 363 265 370 V 381" fill="none" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
+    <polygon points="260.5,381 269.5,381 265,388" fill="var(--ph-diag-arrow, #93a8be)"/>
+    <rect x="302" y="352" width="180" height="22" rx="11" fill="var(--ph-diag-pill-bg, #182332)" stroke="var(--ph-diag-pill-border, #3a4d66)" stroke-width="1"/>
+    <text x="392" y="366.8" text-anchor="middle" font-size="11.4px" font-weight="700" fill="var(--ph-diag-pill-ink, #e5edf6)">Free-Threaded 3.14t / 3.15t</text>
+
+    <path d="M 520 342 V 356 Q 520 363 527 363 H 768 Q 775 363 775 370 V 381" fill="none" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
+    <polygon points="770.5,381 779.5,381 775,388" fill="var(--ph-diag-arrow, #93a8be)"/>
+    <rect x="558" y="352" width="182" height="22" rx="11" fill="var(--ph-diag-pill-bg, #182332)" stroke="var(--ph-diag-pill-border, #3a4d66)" stroke-width="1"/>
+    <text x="649" y="366.8" text-anchor="middle" font-size="11.4px" font-weight="700" fill="var(--ph-diag-pill-ink, #e5edf6)">.phscope + PERFILE2 perf.data</text>
+
+    <g data-node="4a. ph scope &amp; perfecthash.ui">
+      <rect x="24" y="388" width="482" height="164" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="1.35"/>
+      <path d="M 30.8 388.6 H 29.5 Q 24.6 388.6 24.6 394.4 V 545.6 Q 24.6 551.4 29.5 551.4 H 30.8 Z" fill="var(--ph-diag-violet-bar, #a78bfa)"/>
+      <rect x="404" y="398" width="87" height="20" rx="10" fill="var(--ph-diag-violet-badge-bg, #271e3f)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="0.95"/>
+      <text x="447.5" y="411.8" text-anchor="middle" font-size="11.2px" font-weight="700" fill="var(--ph-diag-violet-badge-ink, #d8b4fe)">ph scope</text>
+      <text x="43" y="413" font-size="14.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">4a. Live &amp; replay execution waterfalls</text>
+      <text x="43" y="433" class="ph-sb-mono" font-size="11.8px" fill="var(--ph-diag-violet-code, #d8b4fe)">run | attach | view | diff | summary</text>
+      <text x="43" y="456" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; WebGL2 #version 300 es 60 FPS waterfall &amp; RFC 6455 WS</text>
+      <text x="43" y="476" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; Click-any-spike Hitch Inspector (Count - PriorEma, sigma)</text>
+      <text x="43" y="496" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; 4 KiB iTLB ScatterRatio gauge &amp; synchronized Before/After</text>
+      <text x="43" y="516" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; Simultaneous --both 60 Hz ANSI/Braille TUI + browser</text>
+      <text x="43" y="536" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; Per-image LLD / MSVC symbol order &amp; no_lbr .fdata export</text>
+    </g>
+
+    <g data-node="4b. ph bolt Code Layout &amp; ICP">
+      <rect x="534" y="388" width="482" height="164" rx="8" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.35"/>
+      <path d="M 540.8 388.6 H 539.5 Q 534.6 388.6 534.6 394.4 V 545.6 Q 534.6 551.4 539.5 551.4 H 540.8 Z" fill="var(--ph-diag-amber-bar, #fbbf24)"/>
+      <rect x="920" y="398" width="81" height="20" rx="10" fill="var(--ph-diag-amber-badge-bg, #2f2511)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="0.95"/>
+      <text x="960.5" y="411.8" text-anchor="middle" font-size="11.2px" font-weight="700" fill="var(--ph-diag-amber-badge-ink, #fde047)">ph bolt</text>
+      <text x="553" y="413" font-size="14.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">4b. Binary layout, linker order &amp; Clang ICP</text>
+      <text x="553" y="433" class="ph-sb-mono" font-size="11.8px" fill="var(--ph-diag-amber-code, #fde68a)">fdata | order | optimize | verify | icall-run</text>
+      <text x="553" y="456" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; fdata: parallel LBR edge folding (7.1x vs perf2bolt)</text>
+      <text x="553" y="476" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; optimize: llvm-bolt ext-tsp + cdsort + fall-throughs</text>
+      <text x="553" y="496" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; order: temporal-phase clusters -&gt; ld.lld / gold / MSVC</text>
+      <text x="553" y="516" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; verify: paired ABBA perf stat or .phscope scatter delta</text>
+      <text x="553" y="536" font-size="12.4px" fill="var(--ph-diag-prose, #b3c1d1)">&#x2022; icall-ldflags / icall-run: TLS stripe folding -&gt; Clang ICP</text>
+    </g>
+
+    <line x1="34" y1="574" x2="1006" y2="574" stroke="var(--ph-diag-milestone-border, #3a526e)" stroke-width="1.2" stroke-dasharray="6 4"/>
+    <rect x="275" y="562" width="490" height="24" rx="12" fill="var(--ph-diag-milestone-bg, #14202f)" stroke="var(--ph-diag-milestone-border, #3a526e)" stroke-width="1"/>
+    <text x="520" y="578" text-anchor="middle" font-size="11.8px" font-weight="700" fill="var(--ph-diag-milestone-ink, #cde0f4)">4 KiB Virtual Code-Page Footprint Within One 10 ms Execution Phase</text>
+
+    <g data-node="5a. Unordered or Flat Frequency Layout">
+      <rect x="24" y="600" width="482" height="206" rx="8" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.2"/>
+      <text x="42" y="625" font-size="13.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Unordered / Flat Frequency Layout (High iTLB Scatter)</text>
+      <text x="42" y="645" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">Phase-A active functions (accent) share 4 KiB pages with cold phases:</text>
+      <g transform="translate(42, 660)">
+        <rect class="ph-sb-page" x="0" y="0" width="96" height="54" rx="5"/>
+        <path class="ph-sb-hot" d="M8,8 h22 v24 h-22 z"/>
+        <path class="ph-sb-cold" d="M36,8 h24 v24 h-24 z M66,8 h22 v24 h-22 z"/>
+        <text x="48" y="46" text-anchor="middle" font-size="10.5px" fill="var(--ph-diag-kicker, #8699ae)">Page 0x401</text>
+
+        <rect class="ph-sb-page" x="108" y="0" width="96" height="54" rx="5"/>
+        <path class="ph-sb-cold" d="M116,8 h24 v24 h-24 z M174,8 h22 v24 h-22 z"/>
+        <path class="ph-sb-hot" d="M146,8 h22 v24 h-22 z"/>
+        <text x="156" y="46" text-anchor="middle" font-size="10.5px" fill="var(--ph-diag-kicker, #8699ae)">Page 0x419</text>
+
+        <rect class="ph-sb-page" x="216" y="0" width="96" height="54" rx="5"/>
+        <path class="ph-sb-cold" d="M224,8 h24 v24 h-24 z M254,8 h24 v24 h-24 z"/>
+        <path class="ph-sb-hot" d="M284,8 h20 v24 h-20 z"/>
+        <text x="264" y="46" text-anchor="middle" font-size="10.5px" fill="var(--ph-diag-kicker, #8699ae)">Page 0x442</text>
+
+        <rect class="ph-sb-page" x="324" y="0" width="118" height="54" rx="5"/>
+        <path class="ph-sb-hot" d="M332,8 h22 v24 h-22 z M410,8 h24 v24 h-24 z"/>
+        <path class="ph-sb-cold" d="M360,8 h44 v24 h-44 z"/>
+        <text x="383" y="46" text-anchor="middle" font-size="10.5px" fill="var(--ph-diag-kicker, #8699ae)">Pages 0x480..0x51F</text>
+      </g>
+      <text x="42" y="744" class="ph-sb-mono" font-size="11.6px" fill="var(--ph-diag-amber-code, #fde68a)">64K-handler Linux: 171.8 ActivePages4K / 7.7 Ideal = 22.26x Scatter</text>
+      <text x="42" y="766" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">29.17M user iTLB load misses and 94.82M L1i misses across 7 x 2 MiB</text>
+      <text x="42" y="784" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">regions; frequency sort still touches 173.0 pages/epoch (21.76x).</text>
+    </g>
+
+    <g data-node="5b. Temporal-Phase Packed Layout">
+      <rect x="534" y="600" width="482" height="206" rx="8" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.35"/>
+      <text x="552" y="625" font-size="13.6px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">ph bolt order --strategy temporal-phase (Co-Active Packing)</text>
+      <text x="552" y="645" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">Representative cosine clustering + intra-phase call chains pack densely:</text>
+      <g transform="translate(552, 660)">
+        <rect x="0" y="0" width="136" height="54" rx="5" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.35"/>
+        <path class="ph-sb-pack" d="M8,8 h22 v24 h-22 z M34,8 h22 v24 h-22 z M60,8 h22 v24 h-22 z M86,8 h20 v24 h-20 z M110,8 h18 v24 h-18 z"/>
+        <text x="68" y="46" text-anchor="middle" font-size="10.5px" font-weight="700" fill="var(--ph-diag-green-badge-ink, #86efac)">Phase 0 Packed Pages</text>
+
+        <rect x="150" y="0" width="136" height="54" rx="5" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"/>
+        <path class="ph-sb-cold" d="M158,8 h120 v24 h-120 z"/>
+        <text x="218" y="46" text-anchor="middle" font-size="10.5px" fill="var(--ph-diag-kicker, #8699ae)">Phase 1 Cluster (idle)</text>
+
+        <rect x="300" y="0" width="144" height="54" rx="5" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-subcard-border, #263447)" stroke-width="1.1"/>
+        <path class="ph-sb-cold" d="M308,8 h128 v24 h-128 z"/>
+        <text x="372" y="46" text-anchor="middle" font-size="10.5px" fill="var(--ph-diag-kicker, #8699ae)">Phases 2..N &amp; Cold Tail</text>
+      </g>
+      <text x="552" y="744" class="ph-sb-mono" font-size="11.6px" fill="var(--ph-diag-green-code, #86efac)">64K-handler Linux: 9.2 ActivePages4K / 8.0 Ideal = 1.14x Scatter</text>
+      <text x="552" y="766" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">4,258 user iTLB load misses (-99.985%) and 16.31M L1i misses (-82.8%),</text>
+      <text x="552" y="784" font-size="12px" fill="var(--ph-diag-prose, #b3c1d1)">fitting each phase inside 1.02 aligned 2 MiB regions (1.26x speedup).</text>
+    </g>
+  </g>
+</svg>
+    </div>
+    <div class="ph-diagram-mobile">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 880" role="img" aria-labelledby="scope-bolt-mobile-title scope-bolt-mobile-desc">
+  <title id="scope-bolt-mobile-title">ph scope and ph bolt architecture (mobile)</title>
+  <desc id="scope-bolt-mobile-desc">Vertical summary of Target Process capture, PhTelemetry CompactPilot epoch rings, .phscope v1 mmap storage, ph scope waterfall viewers, and ph bolt code-layout optimization.</desc>
+  <rect width="360" height="880" rx="12" fill="var(--ph-diag-canvas, #0b1017)" stroke="var(--ph-diag-frame, #273446)" stroke-width="1.2"/>
+  <style>.ph-sbm-mono { font-family: "Comic Mono NF", "Comic Mono", ui-monospace, monospace; font-size: 10.8px; font-weight: 700; }</style>
+  <g font-family="&#x27;IBM Plex Sans&#x27;, -apple-system, BlinkMacSystemFont, &#x27;Segoe UI&#x27;, Roboto, &#x27;Helvetica Neue&#x27;, Arial, sans-serif">
+    <rect x="14" y="16" width="332" height="118" rx="7" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-blue-border, #38bdf8)" stroke-width="1.35"/>
+    <text x="28" y="36" font-size="11px" font-weight="700" fill="var(--ph-diag-blue-badge-ink, #7dd3fc)">1. Target Process</text>
+    <text x="28" y="56" font-size="13.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">LBR, Entry Hook, or x64 Sampler</text>
+    <text x="28" y="76" class="ph-sbm-mono" fill="var(--ph-diag-blue-code, #7dd3fc)">perf_event_open | HookShim | Win64</text>
+    <text x="28" y="96" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">Sample unmodified ELF/PE64 binaries</text>
+    <text x="28" y="114" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">or exact -finstrument-functions calls.</text>
+
+    <line x1="180" y1="134" x2="180" y2="152" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
+    <polygon points="175.5,152 184.5,152 180,159" fill="var(--ph-diag-arrow, #93a8be)"/>
+
+    <rect x="14" y="159" width="332" height="122" rx="7" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.35"/>
+    <text x="28" y="179" font-size="11px" font-weight="700" fill="var(--ph-diag-green-badge-ink, #86efac)">2. PhTelemetry C ABI</text>
+    <text x="28" y="199" font-size="13.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">CompactPilot (.phtbl) + 10 ms Rings</text>
+    <text x="28" y="219" class="ph-sbm-mono" fill="var(--ph-diag-green-code, #86efac)">PhTelemetryLookupBatch64()</text>
+    <text x="28" y="239" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">2,048-entry TLS SPSC rings drain into</text>
+    <text x="28" y="257" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">2..8 count banks every 10 ms epoch.</text>
+
+    <line x1="180" y1="281" x2="180" y2="299" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
+    <polygon points="175.5,299 184.5,299 180,306" fill="var(--ph-diag-arrow, #93a8be)"/>
+
+    <rect x="14" y="306" width="332" height="118" rx="7" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-teal-border, #2dd4bf)" stroke-width="1.35"/>
+    <text x="28" y="326" font-size="11px" font-weight="700" fill="var(--ph-diag-teal-badge-ink, #5eead4)">3. .phscope v1 Mmap Container</text>
+    <text x="28" y="346" font-size="13.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">72-Byte EpochMeta + Sparse Pairs</text>
+    <text x="28" y="366" class="ph-sbm-mono" fill="var(--ph-diag-teal-code, #5eead4)">PHSCOPE1 (64-byte aligned sections)</text>
+    <text x="28" y="386" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">Records ActivePages4K, ScatterRatio,</text>
+    <text x="28" y="404" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">AdjacentCosine + 60-epoch EMA spikes.</text>
+
+    <line x1="180" y1="424" x2="180" y2="442" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
+    <polygon points="175.5,442 184.5,442 180,449" fill="var(--ph-diag-arrow, #93a8be)"/>
+
+    <rect x="14" y="449" width="332" height="132" rx="7" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-violet-border, #a78bfa)" stroke-width="1.35"/>
+    <text x="28" y="469" font-size="11px" font-weight="700" fill="var(--ph-diag-violet-badge-ink, #d8b4fe)">4a. ph scope (3.14t / 3.15t)</text>
+    <text x="28" y="489" font-size="13.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">WebGL2 Waterfall &amp; 60 Hz TUI</text>
+    <text x="28" y="509" class="ph-sbm-mono" fill="var(--ph-diag-violet-code, #d8b4fe)">run | attach | view | diff | summary</text>
+    <text x="28" y="529" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">Click-any-spike Hitch Inspector, 4 KiB</text>
+    <text x="28" y="547" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">scatter gauge, Before/After diff, and</text>
+    <text x="28" y="565" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">simultaneous --both TUI + WebSocket.</text>
+
+    <line x1="180" y1="581" x2="180" y2="599" stroke="var(--ph-diag-arrow, #93a8be)" stroke-width="1.55"/>
+    <polygon points="175.5,599 184.5,599 180,606" fill="var(--ph-diag-arrow, #93a8be)"/>
+
+    <rect x="14" y="606" width="332" height="132" rx="7" fill="var(--ph-diag-card-bg, #131b26)" stroke="var(--ph-diag-amber-border, #f59e0b)" stroke-width="1.35"/>
+    <text x="28" y="626" font-size="11px" font-weight="700" fill="var(--ph-diag-amber-badge-ink, #fde047)">4b. ph bolt (3.14t / 3.15t)</text>
+    <text x="28" y="646" font-size="13.2px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">BOLT, Linker Order &amp; Clang ICP</text>
+    <text x="28" y="666" class="ph-sbm-mono" fill="var(--ph-diag-amber-code, #fde68a)">fdata | order | optimize | icall-run</text>
+    <text x="28" y="686" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">7.1x faster .fdata conversion, temporal</text>
+    <text x="28" y="704" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">symbol packing for LLD/MSVC, and TLS</text>
+    <text x="28" y="722" font-size="11.6px" fill="var(--ph-diag-prose, #b3c1d1)">stripe folding for Clang value PGO.</text>
+
+    <rect x="14" y="754" width="332" height="110" rx="7" fill="var(--ph-diag-subcard-bg, #0f1620)" stroke="var(--ph-diag-green-border, #4ade80)" stroke-width="1.25"/>
+    <text x="28" y="776" font-size="12.4px" font-weight="700" fill="var(--ph-diag-ink, #f0f6fc)">Temporal Phase-Packing Impact (64K)</text>
+    <text x="28" y="798" class="ph-sbm-mono" fill="var(--ph-diag-amber-code, #fde68a)">Unordered: 171.8 pages (22.26x scatter)</text>
+    <text x="28" y="818" class="ph-sbm-mono" fill="var(--ph-diag-green-code, #86efac)">Temporal:    9.2 pages  (1.14x scatter)</text>
+    <text x="28" y="842" font-size="11.4px" fill="var(--ph-diag-prose, #b3c1d1)">iTLB misses drop from 29.17M to 4,258.</text>
+  </g>
+</svg>
+    </div>
+    <figcaption class="ph-diagram-caption">Closed-set CompactPilot indexing retires 10 ms sparse epochs into a zero-copy .phscope v1 mmap file that feeds both live 60 FPS waterfall inspection (ph scope) and phase-aware code layout (ph bolt).</figcaption>
+  </figure>
+</div>
+```
+
+## Free-threaded Python `3.14t` and `3.15t` execution model {#sec-scope-freethreading}
+
+`perfecthash.ui`, `perfecthash.scope`, and `perfecthash.bolt` run on standard CPython `3.12+`, and scale across CPU cores when launched under a free-threaded CPython `3.14t` or `3.15t` build (`Py_GIL_DISABLED=1`) with `-X gil=0`.
+
+`perfecthash._freethreading` inspects the active interpreter and sizes worker pools automatically:
+
+| Helper | Behavior |
+|:---|:---|
+| `is_free_threaded_build()` | Checks `sysconfig.get_config_var("Py_GIL_DISABLED") in (1, "1")`. |
+| `is_gil_enabled()` | Probes `sys._is_gil_enabled()` (`True` on standard builds or when the GIL was re-enabled at import). |
+| `default_worker_threads(requested)` | Honors an explicit positive `--workers` value. When `requested` is `None`, selects `1` worker if the GIL is enabled and `min(available_cores, 16)` when the GIL is disabled. |
+| `require_free_threading(context)` | Implements `--require-nogil`: raises `RuntimeError` unless `is_free_threaded_build()` is `True` and `is_gil_enabled()` is `False`. |
+| `RuntimeThreadingInfo.current(workers)` | Frozen Pydantic snapshot exposing `python_version`, `abiflags`, `free_threaded_build`, `gil_enabled`, `worker_threads`, and `badge_text` (rendered in the TUI header and browser status bar, such as `CPython 3.14.7t · NOGIL · 16T`). |
+| `ParallelChunkExecutor(workers)` | Context-managed `ThreadPoolExecutor` (`ph-chunk` worker prefix) whose `.map(fn, chunks)` preserves input chunk order across parallel epoch reductions, waterfall band projections, and `.fdata` text formatting. |
+
+: Free-threaded runtime helpers in `perfecthash._freethreading`. {#tbl-scope-freethreading}
+
+Server and collector concurrency never depend on the GIL for shared dictionary or list safety:
+
+1. `ScopeArtifact` serializes epoch appends under a writer lock, stores immutable packed payloads (`bytes` or read-only `mmap` `memoryview` slices) alongside top-25 prior EMA moments, and executes `waterfall()` and `spikes()` queries over frozen `_snapshot()` tuples outside the writer lock.
+2. `ScopeLiveServer` subclasses `ThreadingHTTPServer`, guards connected WebSocket subscriber registries with explicit `RLock` instances, pushes pre-framed RFC 6455 binary messages onto bounded 256-slot per-client sender threads, and drains in-flight HTTP/WebSocket sockets on shutdown before releasing `ParallelChunkExecutor`.
+3. Passing `--both` shares one live `ScopeArtifact` between `ScopeLiveServer` and the 60 Hz `ScopeTuiRunner` thread while `ctypes.CDLL(..., use_errno=True)` invokes `PhTelemetry` batch lookups concurrently across immutable `TelemetryIndex` handles.
+
+```bash
+# Run any ph scope or ph bolt command on free-threaded Python with strict verification
+python3.14t -X gil=0 -m perfecthash scope view capture.phscope --both --require-nogil
+# Or disable the GIL via PYTHON_GIL=0 when invoking an installed free-threaded ph script
+PYTHON_GIL=0 ph bolt fdata perf.data \
+  --binary ./app -o app.fdata --workers 16 --require-nogil
+```
+
+## Capturing and inspecting waterfalls with `ph scope` {#sec-scope-workflows}
+
+`ph scope` provides five subcommands for live process launch, live PID attach, offline replay, two-trace comparison, and deterministic Markdown/JSON reporting.
+
+### Live capture and replay subcommands {#sec-scope-commands}
+
+::: {.panel-tabset}
+
+### `run` & `attach`
+
+```bash
+# Launch an unmodified executable under Linux LBR (or Windows x64 snapshots),
+# stream both the 60 Hz terminal TUI and WebGL2 viewer, and save a .phscope trace
+python3.14t -X gil=0 -m perfecthash scope run \
+  --mode auto --epoch-ms 10 --banks 4 --workers 16 --require-nogil \
+  --both --port 8765 --save before.phscope -- ./my_engine --bench
+
+# Attach interactively to a running process for 15 seconds (leaves target running)
+PYTHON_GIL=0 ph scope attach \
+  --pid 42190 --mode lbr --tui --duration-s 15 --save live-attach.phscope
+
+# Exact entry counts for a Linux binary compiled with -finstrument-functions
+ph scope run --mode hook --save exact.phscope -- ./instrumented_app
+```
+
+### `view`
+
+```bash
+# Replay a saved .phscope capture in the WebGL2 waterfall viewer (default UI for view)
+ph scope view before.phscope --port 8765 --open-browser
+
+# Replay in the 60 Hz ANSI/Braille terminal UI, or run an automated CI health check
+ph scope view before.phscope --tui
+ph scope view before.phscope --web --headless-check
+```
+
+### `diff` & `summary`
+
+```bash
+# Rank runtime phases, strongest cosine transitions, and top 20 EMA hitch spikes
+ph scope summary before.phscope --top 20 --format markdown
+ph scope summary before.phscope --top 50 --format json > summary.json
+
+# Compare wall duration, 4 KiB active pages, and ScatterRatio before and after relinking,
+# and open the synchronized split-screen WebGL2 Before/After comparison view
+ph scope diff before.phscope after.phscope --web --port 8765
+ph scope diff before.phscope after.phscope --format json -o layout-delta.json
+```
+
+:::
+
+| Subcommand | Key options | Purpose |
+|:---|:---|:---|
+| `ph scope run [--mode {auto,lbr,hook,pmu}] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC] -- CMD...` | `--tui`, `--web`, `--both`, `--ui`, `--host`, `--port`, `--open-browser`, `--workers`, `--require-nogil` | Arm sampling before `exec` (or preload `libPerfectHashHookShim.so` in `hook` mode), stream ordered epochs, and checkpoint to `--save`. |
+| `ph scope attach --pid PID [--mode {auto,lbr,pmu}] [UI] [--epoch-ms 10] [--banks 4] [--save PATH] [--duration-s SEC]` | Same display and worker flags as `run` (`hook` mode is `run`-only) | Sample an existing process until target exit, `Ctrl-C`, TUI `q`, or `--duration-s`, leaving the target process running. |
+| `ph scope view PATH [UI] [--headless-check]` | Defaults to `--web` on `127.0.0.1:8765` | Memory-map a `.phscope` v1 file for interactive browser/TUI scrubbing, spike inspection, and per-image order/`.fdata` downloads. |
+| `ph scope diff BEFORE AFTER [UI] [--format {markdown,json}] [-o PATH] [--headless-check]` | Defaults to `--ui none` (prints report; add `--web`, `--tui`, or `--both` for visual replay) | Align functions across two traces by `(module, symbol)` identity, print duration/page/scatter deltas, and optionally open split comparison. |
+| `ph scope summary PATH [--format {markdown,json}] [--top 20]` | `--top >= 1` | Emit phase durations, lowest adjacent-cosine transitions, and highest positive `Count - PriorEma` hitch spikes across all epochs. |
+
+: `ph scope` CLI subcommands and options. {#tbl-scope-cli}
+
+### Browser waterfall and 60 Hz TUI controls {#sec-scope-controls}
+
+In the WebGL2 (`#version 300 es`, automatic RGBA8 and Canvas2D fallbacks) browser view:
+
+- Columns advance with retired epochs while 256 (up to 1,024) horizontal rows group functions by `(module_index, cluster_id, entry_va)` (`cluster` mode) or cumulative execution count (`hot` mode).
+- Clicking any column or event-strip spike queries `/api/epoch/<id>/spikes` and populates the Hitch Inspector with exact symbol, module, entry VA, byte size, raw count, 60-epoch prior EMA, positive `Count - PriorEma` delta, moving standard deviation multiple (`sigma`), and spanned `4 KiB` pages.
+- The `iTLB 4 KiB` gauge tracks `ActivePages4K / IdealPackedPages4K` (`ScatterRatio`), and the export menu downloads per-module `ld.lld` (`symbols.order`), MSVC (`symbols.txt`), or `no_lbr` BOLT (`scope.fdata`) profiles.
+
+In interactive terminal sessions (`ph scope attach` and `ph scope view --tui`), each character cell renders two vertical execution bands via ANSI truecolor half-blocks (`▀`) above Braille sparklines (`total`, `spike`, `scatter`), controlled by `[p]` pause/live, `[h]`/`[l]` (or Left/Right arrows) single-epoch scrub, `[s]` sort (`spike`, `total`, `scatter`), `[c]` palette (`turbo`, `inferno`, `viridis`, `plasma`), `[e]` export order file for the busiest named module, and `[q]` quit.
+
+::: {.callout-important}
+## Operational boundaries and measurement semantics for `ph scope`
+
+| Constraint | Runtime behavior |
+|:---|:---|
+| Startup image table | Sampling starts ahead of symbol resolution and covers one process plus the images mapped at launch (`run`) or attach (`attach`). Libraries opened later via `dlopen` / `LoadLibrary`, or rapid Windows image replacements at a reused base address, sit outside the v1 function table. |
+| OS sampling backends | Linux `auto`, `lbr` and `pmu` modes require `perf_event_open` access (`kernel.perf_event_paranoid`) and `libatomic.so.1` for acquire/release ring cursor loads and stores (`auto` tries user `ANY_CALL` LBR, all user branches, then PMU cycle IPs). Windows x64 uses `--mode auto` to collect native thread context snapshots, including waiting threads. |
+| Thread polling & LBR weights | Thread discovery polls `/proc/<pid>/task` (or Windows threads) and can miss brief worker lifetimes. Unresolved PCs and kernel `PERF_RECORD_LOST` records print separately on `stderr`. LBR counts represent sampled branch weights after trimming consecutive per-thread stack overlaps while retaining ambiguous periodic loops. |
+| Terminal `stdin` ownership | Under `ph scope run`, the child process retains `stdin`, so `--tui` acts as a non-interactive monitor. Use `ph scope attach` or `ph scope view` for keyboard scrubbing. |
+| Exact `--mode hook` rules | Launch a Linux ELF built with `-finstrument-functions` directly without shell wrappers or child processes, keep signal handlers uninstrumented, join every thread, and allow normal process exit before `--duration-s` so `libPerfectHashHookShim.so` writes its single exact epoch via `atexit`. |
+| Virtual page model | `ActivePages4K` and `ScatterRatio` count distinct `4 KiB` virtual pages (`va >> 12`) touched by active `[EntryVa, EntryVa + max(ByteSize, 1) - 1]` spans. Pair with `ph bolt verify` when measuring hardware `iTLB-load-misses`. |
+
+:::
+
+## Code layout and indirect-call optimization with `ph bolt` {#sec-bolt-workflows}
+
+`ph bolt` turns `perf.data` (`PERFILE2`) recordings and `.phscope` v1 traces into three concrete compiler and linker optimizations: LLVM BOLT binary rewriting, phase-clustered linker symbol ordering for ELF and PE64, and thread-local indirect-call value-profile folding for Clang Profile-Guided Optimization (PGO).
+
+### CLI workflows {#sec-bolt-commands}
+
+::: {.panel-tabset}
+
+### `fdata` & `optimize`
+
+```bash
+# Build an unstripped ELF with relocations preserved for LLVM BOLT
+clang++ -O2 -ffunction-sections -fPIE -pie -Wl,--emit-relocs,--build-id \
+  interpreter.cpp -o interpreter
+
+# Record user-space LBR branches with Linux perf
+perf record -e cycles:u -c 25000 -j any,u -o perf.data -- ./interpreter --bench
+
+# Convert perf.data (or .phscope) to BOLT text .fdata in parallel
+PYTHON_GIL=0 ph bolt fdata perf.data \
+  --binary ./interpreter -o interpreter.fdata --workers 16 --require-nogil
+
+# Or run the one-command profile -> convert -> llvm-bolt -> paired ABBA verify loop
+PYTHON_GIL=0 ph bolt optimize ./interpreter \
+  -o ./interpreter.bolt --perf-data perf.data \
+  --run "{binary} --bench" --verify --rounds 3 --workers 16
+```
+
+### `order` & `verify`
+
+```bash
+# Generate a temporal-phase symbol ordering file from .phscope or timed perf.data
+PYTHON_GIL=0 ph bolt order before.phscope \
+  --binary ./interpreter -o symbols.order \
+  --format lld --workers 16 --require-nogil
+
+# Relink ELF with ld.lld (or GNU gold: --format gold + -Wl,--section-ordering-file=...)
+clang++ -O2 -ffunction-sections -fuse-ld=lld \
+  -Wl,--symbol-ordering-file=symbols.order interpreter.o -o interpreter.ordered
+
+# Relink Windows PE64 with MSVC (/Gy function-level linking + /ORDER:@file)
+ph bolt order win-before.phscope --binary app.exe -o symbols.txt \
+  --strategy temporal-phase --format msvc
+# cl /O2 /Gy /c app.cpp && link /OPT:REF /OPT:ICF=3 /ORDER:@symbols.txt app.obj /OUT:app.ordered.exe
+
+# Verify paired ABBA wall speedup + user iTLB/L1i counters (or compare two .phscope files)
+ph bolt verify ./interpreter ./interpreter.ordered --run "{binary} --bench" --rounds 3
+ph bolt verify before.phscope after.phscope
+```
+
+### `icall-ldflags` & `icall-run`
+
+```bash
+# 1. Compile C++ sources with -std=c++17 -c, then link with icall-ldflags.
+#    IcallPgoAdapter.c carries extern "C" guards so clang++ compiles it as C++
+#    (-Wno-deprecated silences clang++'s C-filename notice; C builds use clang).
+clang++ -O2 -std=c++17 -pthread -fprofile-generate \
+  -mllvm -vp-counters-per-site=80 -c query.cpp -o query.o
+ICALL_FLAGS="$(ph bolt icall-ldflags)"
+eval "clang++ -O2 -pthread -Wno-deprecated -fprofile-generate query.o -o query.pgo.gen $ICALL_FLAGS"
+
+# 2. Execute training under ph bolt icall-run and inspect folded call totals on stderr
+LLVM_VP_MAX_NUM_VALS_PER_SITE=80 \
+  ph bolt icall-run --env LLVM_PROFILE_FILE=query_%p.profraw -- ./query.pgo.gen 32 8192
+
+# 3. Merge raw profiles and recompile with indirect-call promotion remarks enabled
+llvm-profdata merge -o query.profdata query_*.profraw
+clang++ -O2 -std=c++17 -pthread -fprofile-use=query.profdata \
+  -Rpass=pgo-icall-prom query.cpp -o query.pgo.opt
+```
+
+:::
+
+| Subcommand | Inputs & flags | What it produces and requires |
+|:---|:---|:---|
+| `ph bolt fdata [INPUT] --binary ELF -o OUT [--perf-data PATH] [--workers 1..64] [--require-nogil]` | Uncompressed `PERFILE2` `perf.data` or `.phscope` + matching unstripped ELF | Deterministic LLVM BOLT `.fdata` text profile. LBR inputs emit observed in-image branch edges; `.phscope` and IP-only `perf.data` emit `no_lbr` entry weights (`1 sym 0 count`). |
+| `ph bolt order SOURCE --binary BIN -o OUT [--format {lld,msvc,gold}] [--strategy {temporal-phase,frequency}] [--strip-leading-underscore] [--workers 1..64] [--require-nogil]` | `.phscope` or `perf.data`; ELF binary or PE64 binary (PE64 requires `.phscope` with recorded symbols) | Linker ordering list. `gold` prefixes `.text.`. `--strip-leading-underscore` is opt-in for `--format msvc` x86 C decoration only; x64 PE preserves exact names (`C`, `_C`, `?Decorated@@...`). |
+| `ph bolt optimize BINARY -o OUT [--perf-data PATH] [--scope PATH] [--run ARGS] [--verify] [--rounds N] [--llvm-bolt BIN] [--perf-bin BIN] [--no-pmu] [--workers 1..64] [--require-nogil]` | Unstripped ELF linked with `--emit-relocs`; LLVM BOLT 19+. Pass one of `--perf-data`, `--scope`, or `--run` (or combine `--perf-data` / `--scope` with `--run` when `--verify` is set). | Converts profile (or records `cycles:u -j any,u` when given `--run` alone), runs `llvm-bolt` (`-reorder-functions=cdsort`, plus `-infer-fall-throughs -reorder-blocks=ext-tsp -split-functions` on LBR profiles), stages atomically beside `OUT`, and prints JSON. |
+| `ph bolt verify BEFORE AFTER [--run ARGS] [--rounds 1] [--perf-bin BIN] [--no-pmu]` | Two executables or two `.phscope` v1 files | Executables: runs `rounds` paired `A/B/B/A` trials and prints JSON median paired speedup plus `duration_time`, `iTLB-load-misses:u`, and `L1-icache-load-misses:u` deltas. Traces: prints mean and p95 `ActivePages4K` and `ScatterRatio` deltas. |
+| `ph bolt icall-ldflags [--library PATH] [--adapter PATH]` | Linux Clang `-fprofile-generate` build | Shell-quoted link inputs: `<path>/IcallPgoAdapter.c -Wl,--wrap=__llvm_profile_instrument_target <path>/libPerfectHashIcallPgo.so -Xlinker -rpath -Xlinker <dir>`. |
+| `ph bolt icall-run [--library PATH] [--env KEY=VAL] -- PROGRAM [ARGS...]` | Linux `-fprofile-generate` executable (standard static `compiler-rt` binaries must first be linked with `ph bolt icall-ldflags`) | Preloads `libPerfectHashIcallPgo.so`, defaults `LLVM_PROFILE_FILE` to `default_%m.profraw` unless set, runs the target, and summarizes updated `.profraw` sites, site-targets, and indirect-call totals via `llvm-profdata`. |
+
+: `ph bolt` CLI subcommands and options. {#tbl-bolt-cli}
+
+### How temporal-phase symbol ordering clusters epochs {#sec-bolt-temporal-algorithm}
+
+Rather than chaining adjacent epoch similarities across gradual transitions, the default `temporal-phase` strategy in `ph bolt order` clusters epochs against representative anchors in four deterministic stages:
+
+| Stage | Ordering rule |
+|:---|:---|
+| 1. Representative cosine clustering | Each non-empty epoch selects up to four highest-count anchor functions and compares its sparse count vector against the phases most recently led by those anchors (plus the preceding phase), joining an existing phase when cosine similarity exceeds `0.8` and opening a new phase otherwise. |
+| 2. Dominant-phase co-activation rank | Parallel `ParallelChunkExecutor` workers assign each active function to the phase where it accumulated the most hits (placing first-epoch-only startup routines ahead in phase `-1`), breaking ties by descending total hits, descending co-activation volume $\sum_{e \in \text{phase}} c_{f,e} (V_e - c_{f,e})$, ascending temporal center-of-mass $\sum e \cdot c_{f,e} / \sum c_{f,e}$, and first-seen epoch. |
+| 3. Intra-phase LBR call-chain walk | When `perf.data` branch edges are present, greedy chain construction starts at the highest-ranked remaining function in a phase and follows its heaviest observed caller/callee edge within that same phase, never merging chains across phase boundaries. |
+| 4. Cold-tail delegation | Unobserved functions are omitted from the ordering file so the linker places them in the cold tail after all profiled phases. |
+
+: Stages of `ph bolt order --strategy temporal-phase`. {#tbl-bolt-temporal-stages}
+
+## Empirical evaluation and methodological boundaries {#sec-scope-benchmarks}
+
+All measurements below come from reproducible C++17 evaluation workloads with paired checksum verification. Every number reflects a specific binary structure and hardware counter setup; inspect the methodological notes below each table before extrapolating to other binaries.
+
+### 1. `ph bolt fdata` vs. LLVM 19.1.7 `perf2bolt` {#sec-bench-fdata}
+
+Workload: generated C++17 bytecode interpreter with `8,192` independently compiled operators and `32` phase dispatchers, compiled on Linux x86-64 (`AMD Ryzen Threadripper PRO 7975WX`, 32 cores / 64 threads) with Clang 18 (`-O2 -ffunction-sections -fPIE`) and `ld.lld` 19.1.7 (`-pie --emit-relocs --build-id`). Input recording: `178.7 MiB` uncompressed `perf.data` (`cycles:u -c 25000 -j any,u`, `417,602` samples, `6,681,606` branch entries). Converter timings are medians across four alternating forward/reverse passes pinned to 16 logical CPUs, including CLI startup, file writes, and process teardown.
+
+| Converter | Workers | Median wall (`s`) | Min-max (`s`) | Median peak RSS (`KiB`) | Speedup vs. `perf2bolt` |
+|:---|---:|---:|---:|---:|---:|
+| LLVM 19.1.7 `perf2bolt` | default | 3.5494 | 3.5394-3.5759 | 557,398 | 1.00x |
+| `ph` `3.14t` (`fdata`, 1T) | 1 | 0.8472 | 0.8414-0.8588 | 276,018 | 4.19x |
+| `ph` `3.14t` (`fdata`, 2T) | 2 | 0.6650 | 0.6521-0.6694 | 286,466 | 5.34x |
+| `ph` `3.14t` (`fdata`, 4T) | 4 | 0.5658 | 0.5542-0.5717 | 274,346 | 6.27x |
+| `ph` `3.14t` (`fdata`, 8T) | 8 | 0.5154 | 0.5138-0.5173 | 282,170 | 6.89x |
+| `ph` `3.14t` (`fdata`, 16T) | 16 | 0.4984 | 0.4793-0.5076 | 272,182 | 7.12x |
+| `ph` `3.15t` (`fdata`, 16T) | 16 | 0.4957 | 0.4940-0.4993 | 274,054 | 7.16x |
+
+: `perf.data` to `.fdata` conversion throughput and peak resident memory (`ru_maxrss`). Scaling from 1 to 16 free-threaded `3.14t` workers reaches `1.70x` end-to-end (`7.12x-7.16x` faster and `2.05x` lower peak RSS than `perf2bolt`), with identical output SHA-256 across all worker counts. {#tbl-bench-fdata-speed}
+
+| Rewritten binary source (`llvm-bolt 19.1.7`) | ABBA rounds | Before (`s`) | After (`s`) | Paired speedup | `L1-icache-load-misses` delta |
+|:---|---:|---:|---:|---:|---:|
+| Baseline A/A noise control | 3 | 0.7128 | 0.7264 | 1.002x | +3.08% |
+| `ph bolt fdata` (long LBR + `-infer-fall-throughs`) | 3 | 0.7520 | 0.5539 | 1.379x | -96.09% |
+| Upstream `perf2bolt` (long LBR) | 3 | 0.7435 | 0.5516 | 1.369x | -96.95% |
+| `ph bolt fdata` (short LBR + `-infer-fall-throughs`) | 3 | 0.7524 | 0.5645 | 1.360x | -97.21% |
+| Upstream `perf2bolt` (short LBR) | 3 | 0.7181 | 0.5269 | 1.369x | -93.21% |
+| `ph bolt fdata` (PMU IP-only `no_lbr`, `cdsort` only) | 3 | 0.6663 | 0.5640 | 1.181x | -89.98% |
+| `ph bolt optimize --run` (automatic capture + rewrite) | 2 | 0.6641 | 0.5016 | 1.323x | -82.35% |
+
+: Paired `A/B/B/A` execution timings of the `llvm-bolt`-rewritten binaries (`-infer-fall-throughs -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions` for `ph` LBR profiles; `-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions` for `perf2bolt` CFG profiles; `-reorder-functions=cdsort` alone for `no_lbr`). `Before` and `After` report separate arm medians across trials, whereas `Paired speedup` is the median of the per-pair `A / B` ratios within each `A/B/B/A` round. {#tbl-bench-fdata-exec}
+
+::: {.callout-note}
+## Why `ph bolt fdata` is 7.1x faster and why `-infer-fall-throughs` is required
+
+`perf2bolt` disassembles the entire ELF image to reconstruct basic-block control-flow graphs and fall-through paths during profile conversion. `ph bolt fdata` skips disassembly altogether: `PhTelemetryIngestPerfDataFile` maps taken LBR source and target addresses to canonical function ordinals and byte offsets via `CompactPilot` + 64 KiB page-directory containment in parallel C worker threads, matching `8,240 / 8,240` common branch records and misprediction counts identically while omitting cross-DSO branches and unrecorded fall-throughs. Because LBR hardware only records taken branches, always pass `-infer-fall-throughs` to `llvm-bolt` (which `ph bolt optimize` adds automatically on LBR profiles) before block reordering or hot/cold splitting, and restrict `no_lbr` (`.phscope` or IP-only) profiles to `-reorder-functions=cdsort` without `-split-functions`.
+:::
+
+### 2. Temporal-phase vs. flat-frequency linker ordering {#sec-bench-order}
+
+Workload: relinking unchanged object files of phase-dispatched C++17 integer bytecode evaluators at `8,192` handlers (`32` phases × `256` commands; timed at `4,000,000` steps/bank, traced at `10,000,000` steps/bank), `16,384` handlers (`32` phases × `512` commands, Windows sensitivity run; same timed and traced step counts), and `65,536` handlers (`512` phases × `128` longer commands spanning over `2 MiB` of code; timed at `250,000` steps/bank, traced at `1,500,000` steps/bank). Median wall times cover all six permutations of `(unordered, frequency, temporal-phase)` pinned to one logical core, while `.phscope` epoch counts and `ScatterRatio` come from the separate `10 ms`-cadence instrumented trace runs.
+
+| Handlers (`ld.lld`) | Linker layout | Median (`s`) | `iTLB-load-misses` | `L1-icache-load-misses` | Mean `ActivePages4K` | Mean `ScatterRatio` | Aligned `2 MiB` regions |
+|:---|:---|---:|---:|---:|---:|---:|---:|
+| `8,192` (`32 x 256`) | `unordered` | 1.3401 | 2,858 | 35,705,649 | 96.69 | 30.74x | 1.00 |
+| `8,192` (`32 x 256`) | `frequency` | 0.9584 | 1,884 | 2,339,647 | 91.62 | 28.48x | 1.00 |
+| `8,192` (`32 x 256`) | `temporal-phase` | 0.8788 | 369 | 23,906 | 4.42 | 1.31x | 1.00 |
+| `65,536` (`512 x 128`) | `unordered` | 3.1243 | 29,167,769 | 94,819,202 | 171.77 | 22.26x | 7.00 |
+| `65,536` (`512 x 128`) | `frequency` | 2.7026 | 556,839 | 30,876,118 | 173.02 | 21.76x | 7.00 |
+| `65,536` (`512 x 128`) | `temporal-phase` | 2.4739 | 4,258 | 16,305,317 | 9.15 | 1.14x | 1.02 |
+
+: Linux x86-64 relink benchmarks (`AMD Ryzen Threadripper PRO 7975WX`, Clang 18 `-O2 -ffunction-sections` + `ld.lld 19.1.7 --symbol-ordering-file`, user-mode `perf stat` counters). {#tbl-bench-order-relink}
+
+| Handlers (`MSVC /ORDER`) | Linker layout | Median (`s`) | Non-empty `10 ms` epochs | Mean `ActivePages4K` | Mean `ScatterRatio` | Aligned `2 MiB` regions |
+|:---|:---|---:|---:|---:|---:|---:|
+| `8,192` (`32 x 256`) | `unordered` | 0.8562 | 210 | 67.78 | 20.85x | 1.00 |
+| `8,192` (`32 x 256`) | `frequency` | 0.9069 | 228 | 102.99 | 31.82x | 1.00 |
+| `8,192` (`32 x 256`) | `temporal-phase` | 0.8252 | 206 | 4.98 | 1.46x | 1.00 |
+| `16,384` (`32 x 512`) | `unordered` | 0.9631 | 242 | 71.57 | 11.10x | 1.00 |
+| `16,384` (`32 x 512`) | `frequency` | 1.1220 | 276 | 204.98 | 32.09x | 1.00 |
+| `16,384` (`32 x 512`) | `temporal-phase` | 0.8733 | 217 | 8.96 | 1.32x | 1.00 |
+| `65,536` (`512 x 128`) | `unordered` | 2.1554 | 1,235 | 16.12 | 1.47x | 4.85 |
+| `65,536` (`512 x 128`) | `frequency` | 2.3396 | 1,328 | 178.23 | 16.55x | 8.00 |
+| `65,536` (`512 x 128`) | `temporal-phase` | 2.1706 | 1,211 | 11.56 | 1.06x | 1.02 |
+
+: Windows 11 x64 relink wall times (`4M` or `250K` timed steps/bank) and `.phscope` virtual-page scatter (`10M` or `1.5M` traced steps/bank, `MSVC 19.52 /Gy` + `link 14.52 /ORDER`, within-host paired comparisons). Hardware instruction-fetch PMU counters for these identical PE64 binaries appear in @tbl-bench-win-pmu. {#tbl-bench-order-win}
+
+To inspect hardware instruction-fetch counters on Windows 11 x64, the identical SHA-verified MSVC executables above were replayed on an `Intel Core i9-14900K` performance core at shorter strict-WPR step counts (`1,000,000` steps/bank for `8,192`, `800,000` for `16,384`, and `40,000` for `65,536`) using Windows Performance Recorder (`WPR` / [xperf]{.ph-term-tip data-ph-tip="xperf"}) context-switch PMU collection across 54 scored launches:
+
+| Handlers | MSVC `/ORDER` layout | `ITLB_MISSES.WALK_COMPLETED` | `L2_RQSTS.ALL_CODE_RD` | `ITLB_MISSES.STLB_HIT` | `ICACHE_DATA.STALLS` | On-CPU (`ms`) |
+|:---|:---|---:|---:|---:|---:|---:|
+| `8,192` | `unordered` | 8,698 | 738,137 | 2,062 | 2,667,582 | 219.02 |
+| `8,192` | `frequency` | 15,165 | 4,259,144 | 3,598 | 36,976,482 | 226.46 |
+| `8,192` | `temporal-phase` | 7,570 | 649,452 | 1,251 | 2,343,478 | 217.13 |
+| `16,384` | `unordered` | 14,236 | 9,026,665 | 2,051 | 75,062,610 | 209.41 |
+| `16,384` | `frequency` | 23,021 | 16,975,008 | 4,864 | 130,647,182 | 221.96 |
+| `16,384` | `temporal-phase` | 7,267 | 726,034 | 1,549 | 3,400,796 | 194.70 |
+| `65,536` | `unordered` | 29,036 | 3,506,110 | 7,661 | 18,929,863 | 322.02 |
+| `65,536` | `frequency` | 76,082 | 22,260,222 | 264,174 | 113,414,609 | 338.27 |
+| `65,536` | `temporal-phase` | 30,491 | 3,302,688 | 5,285 | 16,435,780 | 321.54 |
+
+: Windows 11 x64 hardware PMU counters on `Intel Core i9-14900K` (P-core affinity, strict `WPR`/`xperf` thread switch-in/switch-out deltas). {#tbl-bench-win-pmu}
+
+Key observations and caveats from @tbl-bench-order-relink, @tbl-bench-order-win, and @tbl-bench-win-pmu:
+
+- On Linux `65,536`, `temporal-phase` shrinks mean active `4 KiB` pages per `10 ms` epoch from `171.77` (`22.26x` scatter) to `9.15` (`1.14x` scatter), cutting user-mode `iTLB-load-misses` from `29.17M` to `4,258` (`1.26x` faster than `unordered` and `1.09x` faster than `frequency`).
+- On Windows x64, flat `frequency` sorting actively *hurts* performance across all three sizes because interleaving equal-frequency handlers from different banks destroys object-declaration locality (`ScatterRatio` jumps from `1.47x` to `16.55x` on `65,536`, multiplying STLB hits by `34x`). `temporal-phase` beats `frequency` on every PMU counter at every size and cuts `L2` code reads by `92.0%` (`9.03M` to `726K`, `1.10x` wall speedup over `unordered` and `1.28x` over `frequency`) on `16,384`, whereas on the `65,536` Windows case `unordered` already starts at `1.47x` scatter so `unordered` and `temporal-phase` wall times tie within `A/A` run spread.
+- Linker symbol files request section placement order only; `2 MiB` region counts measure aligned link-address spans rather than guaranteed OS huge-page backing.
+
+### 3. Multi-threaded Clang indirect-call value-profile training (`ph bolt icall-run`) {#sec-bench-icall}
+
+Workload: C++17 query batch interpreter compiled with Clang 18 (`-O2 -std=c++17 -pthread -fprofile-generate -mllvm -vp-counters-per-site=80`, `LLVM_VP_MAX_NUM_VALS_PER_SITE=80`) on `AMD Ryzen Threadripper PRO 7975WX (Linux x86-64)`. Each worker thread runs a distinct schema loop visiting 64 virtual targets (`62` cold targets first, followed by two hot payload operators receiving `1,861` and `125` calls per `2,048`-op block; `16,777,216` virtual calls per thread, `536,870,912` calls at 32 threads).
+
+| Counter update setting | Threads | Stock `compiler-rt` (`ms`) | `ph bolt icall-run` CLI (`ms`) | Direct linked shim (`ms`) | CLI speedup | Direct speedup | Post-PGO `-fprofile-use` promotions |
+|:---|---:|---:|---:|---:|---:|---:|---:|
+| Flag omitted (non-atomic) | 1 | 1,091.6 | 604.4 | 196.1 | 1.81x | 5.57x | 2 / 2 (byte-identical ELF) |
+| Flag omitted (non-atomic) | 8 | 1,168.0 | 594.3 | 205.5 | 1.97x | 5.68x | 16 / 16 (byte-identical ELF) |
+| Flag omitted (non-atomic) | 16 | 1,201.8 | 619.6 | 207.2 | 1.94x | 5.80x | 32 / 32 (byte-identical ELF) |
+| Flag omitted (non-atomic) | 32 | 1,273.7 | 657.6 | 250.3 | 1.94x | 5.09x | 64 / 64 (byte-identical ELF) |
+| `-fprofile-update=atomic` | 1 | 1,090.0 | 577.6 | 189.3 | 1.89x | 5.76x | 2 / 2 (byte-identical ELF) |
+| `-fprofile-update=atomic` | 8 | 1,268.4 | 834.4 | 437.2 | 1.52x | 2.90x | 16 / 16 (byte-identical ELF) |
+| `-fprofile-update=atomic` | 16 | 1,905.6 | 851.5 | 460.2 | 2.24x | 4.14x | 32 / 32 (byte-identical ELF) |
+| `-fprofile-update=atomic` | 32 | 2,305.4 | 863.1 | 477.4 | 2.67x | 4.83x | 64 / 64 (byte-identical ELF) |
+
+: Indirect-call value-profile training wall times (medians of six `ABC/CBA/...` permutations) and downstream `-fprofile-use -Rpass=pgo-icall-prom` parity. On a `4x` longer `32,768`-block default-mode batch (`2.15B` calls across 32 threads), `ph bolt icall-run` finishes in `1,415.7 ms` vs. `9,906.1 ms` stock (`7.00x` faster). {#tbl-bench-icall}
+
+::: {.callout-tip}
+## When `libPerfectHashIcallPgo` accelerates `-fprofile-generate` (and when it does not)
+
+`libPerfectHashIcallPgo` folds `(Data, ValueIndex, TargetValue)` triples in thread-local open-addressed hash stripes and calls `__llvm_profile_instrument_target_value` once per distinct triple at thread exit (`2,048` weighted updates across 32 threads instead of `536.9M` per-call list walks), yielding byte-identical `-fprofile-use` binaries that run `2.58x-3.51x` faster than plain `-O2`.
+
+That training gain depends on target arrival order and call-site cardinality. In a reverse-order control on the same 32-thread workload where the two hot targets enter `compiler-rt`'s per-site linked list *first* (sit at the list head), stock `compiler-rt` completes in `164.7 ms` (`default`) and `538.1 ms` (`atomic`) compared with `252.2 ms` and `446.5 ms` for the direct shim (`658.9 ms` and `884.5 ms` including the Python CLI driver). Use `icall-ldflags` and `icall-run` for polymorphic dispatch tables where warmup or schema registration populates cold targets ahead of hot payload handlers, rather than monomorphic call sites.
+:::
+
+## Troubleshooting common capture and layout diagnostics {#sec-scope-troubleshooting}
+
+| Diagnostic or symptom | Root cause | Fix |
+|:---|:---|:---|
+| `perf_event_open (...): Permission denied` | Kernel `perf_event_paranoid` blocks unprivileged user-space PMU/LBR events (commonly `> 2` on hardened Linux distributions). | Grant `CAP_PERFMON` (or `CAP_SYS_ADMIN`) to the collector environment, lower `sysctl kernel.perf_event_paranoid=1` on authorized dev machines, or use `--mode hook` on an instrumented build. |
+| `install libatomic.so.1 for Linux perf capture` | `ph scope` uses 64-bit `__atomic_load_8` / `__atomic_store_8` from `libatomic.so.1` to synchronize `perf_event_mmap_page` cursors with the kernel. | Install the distribution's `libatomic1` runtime package (`apt install libatomic1` or `dnf install libatomic`). |
+| `cannot determine a consistent ELF load bias for capture` | The ELF passed to `--binary` was stripped or rebuilt after the capture, or a partial address-only capture has multiple candidate page offsets without a unique symbol anchor. | Pass the exact unstripped ELF binary recorded during capture at its original filesystem path. |
+| `llvm-bolt` refuses function reordering or cold splitting | Target executable was linked without relocation sections, or an entry-only `no_lbr` profile was passed with block-splitting flags. | Link with `-Wl,--emit-relocs` for `llvm-bolt`. Let `ph bolt optimize` pick flags automatically (`-reorder-functions=cdsort` alone for `no_lbr`; `-infer-fall-throughs -reorder-blocks=ext-tsp -split-functions` for LBR). |
+| `No updated profile found` after `ph bolt icall-run` | Target binary linked Clang's static `compiler-rt` without `IcallPgoAdapter.c`, exited via a signal, or wrote to an unexpanded template directory. | Link with the output of `ph bolt icall-ldflags`, join threads before `main` returns, and pass `--env LLVM_PROFILE_FILE=run_%p.profraw`. |
+
+: Common operational diagnostics in `ph scope` and `ph bolt`. {#tbl-scope-troubleshooting}
+
+## Programmatic embedding {#sec-scope-programmatic}
+
+To build custom telemetry pipelines in C or Python, or embed `.phscope` v1 streaming inside your own tools:
+
+- [`PhTelemetry.h` C API and `.phscope` v1 binary specification](api/c-telemetry.qmd#sec-api-c-telemetry) covers `PhTelemetryOpenOrCreateCachedIndex64`, `PhTelemetrySessionCreate`, `PhTelemetryStartLinuxPerfCapture`, `PhTelemetryIngestPerfDataFile`, the 128/32/24/72-byte wire records, and both Linux ELF shims.
+- [Python API and `ph` CLI Reference](api/python.qmd#sec-python-scope-telemetry) covers `ScopeArtifact`, `ScopeLiveServer`, `ScopeTuiRunner`, `diff_phscope`, `perfecthash._freethreading`, and `perfecthash._telemetry`.
