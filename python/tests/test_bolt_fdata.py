@@ -115,9 +115,13 @@ def test_pe_order(tmp_path: Path) -> None:
     binary.write_bytes(b"MZ" + bytes(58) + struct.pack("<I4s20xH", 64, b"PE", 0x20B))
     scope = ScopeArtifact(
         [ModuleRecord(0, 512, r"C:\bin\APP.EXE")],
-        [FunctionRecord(128, 20, 0, "?Run@@YAXXZ"), FunctionRecord(160, 16, 0, "_C")],
+        [
+            FunctionRecord(128, 20, 0, "?Run@@YAXXZ"),
+            FunctionRecord(160, 16, 0, "_C"),
+            FunctionRecord(184, 16, 0, "C"),
+        ],
     )
-    scope.append_epoch([10, 1])
+    scope.append_epoch([10, 2, 1])
     scope.write(trace)
     result = CliRunner().invoke(
         app,
@@ -129,6 +133,23 @@ def test_pe_order(tmp_path: Path) -> None:
             str(binary),
             "--format",
             "msvc",
+            "-o",
+            str(output),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert output.read_text().splitlines() == ["?Run@@YAXXZ", "_C", "C"]
+    result = CliRunner().invoke(
+        app,
+        [
+            "bolt",
+            "order",
+            str(trace),
+            "--binary",
+            str(binary),
+            "--format",
+            "msvc",
+            "--strip-leading-underscore",
             "-o",
             str(output),
         ],
@@ -165,3 +186,53 @@ def test_perf_mmap(tmp_path: Path, base: int, lbr: bool) -> None:
         assert output.read_bytes() == (
             b"1 local/1 f 1 main 0 2 2\n" if lbr else b"no_lbr\n1 main 0 2\n"
         )
+
+
+def test_native_first_entry_is_not_image_base(tmp_path: Path) -> None:
+    binary, trace, output = (tmp_path / n for n in ("demo", "capture", "out"))
+    _elf(binary, 0)
+    first = 0x70000000 + 128
+    # Native BaseVa points to the first indexed function. The second
+    # relocated address minus BaseVa collides with a real link address.
+    data = bytearray(binary.read_bytes())
+    struct.pack_into("<Q", data, 320 + 32, 256)
+    struct.pack_into("<Q", data, 536 + 8, 256)
+    binary.write_bytes(data)
+    functions = [FunctionRecord(first + delta, 32, 0, "") for delta in (0, 64, 128)]
+    scope = ScopeArtifact([ModuleRecord(first, 160, "demo")], functions)
+    scope.append_epoch([1, 2, 3])
+    scope.write(trace)
+    assert convert(trace, binary, output, 1) == 3
+    assert output.read_bytes() == b"no_lbr\n1 local/1 0 1\n1 main 0 2\n1 local/2 0 3\n"
+
+    subset = ScopeArtifact(scope.modules, functions[::2])
+    subset.append_epoch([1, 3])
+    subset.write(trace)
+    with pytest.raises(ValueError, match="load bias"):
+        convert(trace, binary, output, 1)
+
+
+def test_recorded_elf_alias(tmp_path: Path) -> None:
+    binary, trace, output = (tmp_path / n for n in ("demo", "trace", "out"))
+    _elf(binary, 0)
+    data = bytearray(binary.read_bytes())
+    # Fold the global main into the second local function.
+    struct.pack_into("<Q", data, 512 + 3 * 24 + 8, 160)
+    binary.write_bytes(data)
+    scope = ScopeArtifact(
+        [ModuleRecord(0, 1024, "demo")], [FunctionRecord(160, 32, 0, "main")]
+    )
+    scope.append_epoch([13])
+    scope.write(trace)
+    assert convert(trace, binary, output, 1) == 1
+    assert output.read_bytes() == b"no_lbr\n1 local/2 0 13\n"
+
+
+def test_local_object_consumes_bolt_number(tmp_path: Path) -> None:
+    binary = tmp_path / "demo"
+    _elf(binary, 0)
+    data = bytearray(binary.read_bytes())
+    # Replace main with a lower-addressed local object of the same name.
+    struct.pack_into("<IBBHQQ", data, 512 + 3 * 24, 1, 1, 0, 1, 96, 8)
+    binary.write_bytes(data)
+    assert [s.bolt_name for s in read_symbols(binary)] == ["local/2", "local/3"]

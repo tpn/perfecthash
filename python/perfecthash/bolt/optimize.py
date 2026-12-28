@@ -73,6 +73,13 @@ def optimize(
             check_output(output, binary, source)
         fdata = Path(directory) / "profile.fdata"
         records = convert(source, binary, fdata, default_worker_threads(workers))
+        # Function weights carry no block-level evidence. Splitting on
+        # offset-zero samples can move the entire hot loop into cold text.
+        with fdata.open("rb") as stream:
+            weights_only = stream.readline() == b"no_lbr\n"
+        layout = ["-reorder-functions=cdsort"]
+        if not weights_only:
+            layout.extend(["-reorder-blocks=ext-tsp", "-split-functions"])
         # Stage beside the destination so $ORIGIN dependencies still resolve.
         with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as handle:
             staged = Path(handle.name)
@@ -82,9 +89,7 @@ def optimize(
                     llvm_bolt,
                     str(binary.absolute()),
                     f"-data={fdata}",
-                    "-reorder-blocks=ext-tsp",
-                    "-reorder-functions=cdsort",
-                    "-split-functions",
+                    *layout,
                     "-o",
                     str(staged),
                 ],

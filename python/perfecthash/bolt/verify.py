@@ -31,20 +31,23 @@ Run = Annotated[
 ]
 Rounds = Annotated[int, typer.Option("--rounds", min=1, help="A/B/B/A repetitions.")]
 PerfBin = Annotated[
-    Path | None, typer.Option("--perf-bin", help="Linux perf path or command name.")
+    str | None, typer.Option("--perf-bin", help="Linux perf path or command name.")
 ]
 NoPmu = Annotated[bool, typer.Option("--no-pmu", help="Time without perf stat.")]
 
 
-def find_perf(explicit: Path | None) -> str | None:
+def find_perf(explicit: str | None) -> str | None:
     """Probe the executable, since a distribution wrapper can exist but fail."""
     if explicit is not None:
-        candidates = [shutil.which(str(explicit)) or str(explicit.absolute())]
+        # Preserve "./perf" as a path. Only bare names use PATH.
+        candidates = [
+            explicit if os.path.dirname(explicit) else shutil.which(explicit) or ""
+        ]
     elif sys.platform == "linux":
         candidates = [os.getenv("PERF_BIN", ""), shutil.which("perf") or ""]
     else:
         return None
-    if sys.platform == "linux" and (explicit is None or explicit == Path("perf")):
+    if sys.platform == "linux" and (explicit is None or explicit == "perf"):
         candidates.extend(
             sorted(map(str, Path("/usr/lib").glob("linux-tools-*/perf")), reverse=True)
         )
@@ -63,8 +66,8 @@ def find_perf(explicit: Path | None) -> str | None:
 def workload(binary: Path, run: str | None, baseline: Path) -> list[str]:
     command = shlex.split(run or "")
     executable = str(binary.absolute())
-    if "{binary}" in command:
-        return [executable if word == "{binary}" else word for word in command]
+    if any("{binary}" in word for word in command):
+        return [word.replace("{binary}", executable) for word in command]
     if command and (
         command[0] == baseline.name or Path(command[0]).resolve() == baseline.resolve()
     ):
@@ -81,14 +84,17 @@ def _stat(perf: str, log: Path) -> list[str]:
 
 
 def _counters(log: Path) -> dict[str, float]:
-    result = {}
+    result: dict[str, float] = {}
     for line in log.read_text().splitlines():
         fields = line.split(";")
         if len(fields) < 3 or fields[0].startswith("<"):
             continue
         event = fields[2].removesuffix(":u")
+        # Hybrid CPUs report the core and atom PMUs separately.
+        if event.startswith(("cpu_core/", "cpu_atom/")):
+            event = event.split("/")[1]
         if event in _EVENTS:
-            result[event] = float(fields[0])
+            result[event] = result.get(event, 0.0) + float(fields[0])
         elif event == "duration_time" and fields[1] == "ns":
             result["wall_seconds"] = float(fields[0]) * 1e-9
     return result
@@ -103,7 +109,7 @@ def compare(
     after: Path,
     run: str | None,
     rounds: int,
-    perf_bin: Path | None,
+    perf_bin: str | None,
     no_pmu: bool,
 ) -> dict[str, object]:
     """Collect paired speedups and compare medians without mixing timing sources."""
@@ -115,7 +121,9 @@ def compare(
         prefix = _stat(perf, log) if perf else []
         if prefix:
             # Probe once. A failed workload must never trigger an automatic retry.
-            probe = subprocess.run([*prefix, "/bin/true"], capture_output=True)
+            probe = subprocess.run(
+                [*prefix, shutil.which("true") or "/bin/true"], capture_output=True
+            )
             if probe.returncode or "wall_seconds" not in _counters(log):
                 if perf_bin is not None:
                     raise RuntimeError(

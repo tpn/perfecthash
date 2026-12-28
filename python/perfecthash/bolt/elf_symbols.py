@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import mmap
 import struct
-from collections import Counter
-from dataclasses import dataclass
+from bisect import bisect_left
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 _SECTION = struct.Struct("<IIQQQQIIQQ")
@@ -20,6 +21,7 @@ class Symbol:
     va: int
     size: int
     bolt_name: str
+    aliases: tuple[str, ...] = ()
 
 
 def read_symbols(binary: Path) -> tuple[Symbol, ...]:
@@ -60,42 +62,59 @@ def _functions(image: mmap.mmap) -> tuple[Symbol, ...]:
     ):
         raise ValueError("invalid ELF symbol or string table")
     entries: list[tuple[int, str, int, bool, int]] = []
+    other_locals: dict[str, list[int]] = defaultdict(list)
     for at in range(pos, pos + size, _SYMBOL.size):
         index, info, _, section, va, size = _SYMBOL.unpack_from(image, at)
-        if (
-            info & 15 not in (2, 10)
-            or not index
-            or not 0 < section < count
-            or sections[section][2] & 6 != 6
-        ):
+        if not index or not va or info & 15 == 4:  # STT_FILE
+            continue
+        flags = sections[section][2] if 0 < section < count else 0
+        if not (flags & 2 or section == 0xFFF1):  # SHF_ALLOC or SHN_ABS
+            continue
+        function = info & 15 in (2, 10) and flags & 4
+        local = info >> 4 == 0
+        if not function and not local:
             continue
         stop = image.find(b"\0", start + index, end)
         if stop < 0:
             raise ValueError("invalid ELF symbol name")
         name = image[start + index : stop].decode()
+        if not function:
+            other_locals[name].append(va)
+            continue
         if not name or "\n" in name or "\r" in name:
             raise ValueError("invalid ELF function name")
         section_end = sections[section][3] + sections[section][5]
         if sections[section][3] <= va < section_end:
-            entries.append((va, name, size, info >> 4 == 0, section_end))
+            entries.append((va, name, size, local, section_end))
 
     # BOLT numbers every local in address order starting at one, even
-    # when the name is unique. Count aliases before selecting one per VA.
+    # when the name is unique. Local objects with lower addresses also
+    # consume numbers. Functions precede objects at the same address.
+    for addresses in other_locals.values():
+        addresses.sort()
     entries.sort(key=lambda entry: entry[0])
     serial: Counter[str] = Counter()
     functions: dict[int, Symbol] = {}
     for i, (va, name, size, local, end) in enumerate(entries):
-        unique = name
+        unique = "PG" + name if name.startswith(".L") else name
         if local:
-            serial[name] += 1
-            unique = f"{name}/{serial[name]}"
+            serial[unique] += 1
+            prior = bisect_left(other_locals.get(name, []), va)
+            unique = f"{unique}/{serial[unique] + prior}"
         if not size:
             if i + 1 < len(entries):
                 end = min(end, entries[i + 1][0])
             size = max(1, end - va)
         previous = functions.get(va)
-        if previous is None or previous.size < size:
+        if previous is None:
             functions[va] = Symbol(name, va, size, unique)
+        else:
+            # ICF and weak aliases can expose several spellings of one VA.
+            functions[va] = replace(
+                previous,
+                size=max(size, previous.size),
+                aliases=(*previous.aliases, name, unique),
+            )
     if not functions:
         raise ValueError("no ELF function symbols found, use an unstripped binary")
     return tuple(functions.values())

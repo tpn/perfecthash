@@ -62,6 +62,13 @@ def order(
     strategy: Annotated[
         Literal["temporal-phase", "frequency"], typer.Option()
     ] = "temporal-phase",
+    strip_leading_underscore: Annotated[
+        bool,
+        typer.Option(
+            "--strip-leading-underscore",
+            help="Remove x86 C decoration for MSVC. PE64 normally uses exact names.",
+        ),
+    ] = False,
     workers: Workers = None,
     require_nogil: NoGil = False,
 ) -> None:
@@ -77,7 +84,13 @@ def order(
         check_output(output, source, binary)
         threads = default_worker_threads(workers)
         profile = load_profile(source, binary, threads)
-        lines = order_symbols(profile, strategy, format, threads)
+        lines = order_symbols(
+            profile,
+            strategy,
+            format,
+            threads,
+            strip_leading_underscore=strip_leading_underscore,
+        )
         output.write_text("\n".join(lines) + "\n", encoding="utf-8")
         typer.echo(f"Wrote {len(lines)} entries to {output}")
 

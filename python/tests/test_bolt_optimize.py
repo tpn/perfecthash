@@ -50,10 +50,22 @@ def test_perf_discovery_skips_broken_wrappers(monkeypatch: pytest.MonkeyPatch) -
     assert verify.find_perf(None) == str(tool)
     assert attempts == ["stale", "wrapper", str(tool)]
     attempts.clear()
-    assert verify.find_perf(Path("perf")) == str(tool)
+    assert verify.find_perf("perf") == str(tool)
     assert attempts == ["wrapper", str(tool)]
     monkeypatch.setattr(shutil, "which", lambda cmd: str(tool))
-    assert verify.find_perf(Path("perf-custom")) == str(tool)
+    assert verify.find_perf("perf-custom") == str(tool)
+    assert verify.find_perf("./perf") == "./perf"
+
+
+def test_workload_substitutes_after_splitting(tmp_path: Path) -> None:
+    baseline, candidate = tmp_path / "old image", tmp_path / "new image"
+    run = 'driver "--option={binary}" "space {binary}"'
+    for image in (baseline, candidate):
+        assert verify.workload(image, run, baseline) == [
+            "driver",
+            f"--option={image}",
+            f"space {image}",
+        ]
 
 
 def test_capture_and_verify(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -68,12 +80,13 @@ def test_capture_and_verify(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         return 7
 
     def fake(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        assert cmd[0] in ("./perf", "optimizer")
         if cmd[0] == "optimizer":
             assert cmd[1] == str(binary)
             assert Path(cmd[2].removeprefix("-data=")).read_bytes() == b"profile"
             assert cmd[3:6] == [
-                "-reorder-blocks=ext-tsp",
                 "-reorder-functions=cdsort",
+                "-reorder-blocks=ext-tsp",
                 "-split-functions",
             ]
             Path(cmd[-1]).write_bytes(b"candidate")
@@ -84,7 +97,7 @@ def test_capture_and_verify(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         elif cmd[1] == "stat":
             trial = cmd[cmd.index("--") + 1 :]
             scale = 2 if trial[0] == str(binary) else 1
-            if trial != ["/bin/true"]:
+            if trial != [shutil.which("true") or "/bin/true"]:
                 assert trial[1:] == ["one argument"]
                 trials.append(Path(trial[0]).read_bytes())
                 assert kwargs["check"] is True
@@ -110,7 +123,7 @@ def test_capture_and_verify(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             "--run",
             'a "one argument"',
             "--perf-bin",
-            str(tmp_path / "perf"),
+            "./perf",
             "--llvm-bolt",
             "optimizer",
             "--workers",
@@ -147,7 +160,11 @@ def test_failed_verification_preserves_output(
             raise subprocess.CalledProcessError(11, cmd)
         return subprocess.CompletedProcess(cmd, 0, b"")
 
-    monkeypatch.setattr(optimize, "convert", lambda *args: 1)
+    def weights(source: Path, image: Path, dest: Path, workers: int) -> int:
+        dest.write_bytes(b"no_lbr\n1 main 0 33\n")
+        return 1
+
+    monkeypatch.setattr(optimize, "convert", weights)
     monkeypatch.setattr(subprocess, "run", fake)
     args = [
         "optimize",
@@ -166,6 +183,7 @@ def test_failed_verification_preserves_output(
         result = runner.invoke(app, [*args, str(path)])
         assert result.exit_code == 2, result.output
     assert len(commands) == 3
+    assert commands[0][3:-2] == ["-reorder-functions=cdsort"]
     assert commands[1] == [str(binary), "input"]
     assert commands[2] == [commands[0][-1], "input"]
     assert not Path(commands[0][-1]).exists()
@@ -248,3 +266,14 @@ main(
     assert output.read_bytes() != binary.read_bytes()
     if native:
         subprocess.run([output], check=True)
+
+
+def test_hybrid_counters(tmp_path: Path) -> None:
+    log = tmp_path / "stat"
+    log.write_text(
+        "31;;cpu_core/iTLB-load-misses/u;123;100.00;;\n"
+        "12;;cpu_atom/iTLB-load-misses/u;123;100.00;;\n"
+        "8;;cpu_core/L1-icache-load-misses/:u;123;100.00;;\n"
+        "<not counted>;;cpu_atom/L1-icache-load-misses/u;0;0.00;;\n"
+    )
+    assert verify._counters(log) == {"iTLB-load-misses": 43, "L1-icache-load-misses": 8}

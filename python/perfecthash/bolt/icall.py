@@ -105,7 +105,11 @@ def icall_run(
     """Preload the shim and report updated profile totals on stderr.
 
     Static compiler-rt requires linking with icall-ldflags first. Join workers
-    before exit. Set LLVM_PROFILE_FILE to a fresh path for per-run totals.
+    before exit. The child defaults to LLVM_PROFILE_FILE=default_%m.profraw
+    even if Clang embedded another directory. Set LLVM_PROFILE_FILE in the
+    environment or with --env to select a fresh file for per-run totals.
+    Statistics discovery supports literal paths and %p, %m or %Nm in the
+    filename. Other Clang templates are passed through to the program.
     """
     with command_errors():
         child = os.environ.copy()
@@ -116,7 +120,7 @@ def icall_run(
             child[key] = value
         shim = _library(library)
         child["LD_PRELOAD"] = f"{shim} {child.get('LD_PRELOAD', '')}".rstrip()
-        pattern = child.get("LLVM_PROFILE_FILE", "default_%m.profraw")
+        pattern = child.setdefault("LLVM_PROFILE_FILE", "default_%m.profraw")
         before = _profiles(pattern)
         code = subprocess.run(command, env=child).returncode
     if code:

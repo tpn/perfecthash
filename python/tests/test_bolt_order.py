@@ -36,6 +36,11 @@ def test_recurring_phase_and_cold_code(workers: int) -> None:
     assert order_symbols(profile, "frequency", "lld", workers) == list("ABDCS")
 
 
+def test_recurring_phase_with_background_hits() -> None:
+    profile = _profile("AB", {0: 100, 1: 1}, {0: 1, 1: 100}, {}, {0: 200, 1: 2})
+    assert order_symbols(profile, "temporal-phase", "lld", 2) == ["A", "B"]
+
+
 def test_startup_and_center_of_mass() -> None:
     profile = _profile("ABC", {0: 20, 2: 1}, {0: 20})
     assert order_symbols(profile, "temporal-phase", "lld", 4) == ["C", "A"]
@@ -55,14 +60,19 @@ def test_coactivation_and_lbr_chains() -> None:
 
 
 def test_linker_syntax() -> None:
-    names = ["_C", "?Decorated@@YAXXZ", "@Fast@4", "__special", "_C"]
+    names = ["_C", "?Decorated@@YAXXZ", "@Fast@4", "__special", "C", "_C"]
     profile = Profile(
         tuple(Symbol(n, i * 16, 16, n) for i, n in enumerate(names)),
-        (dict.fromkeys(range(5), 1),),
+        (dict.fromkeys(range(len(names)), 1),),
         b"",
     )
     assert order_symbols(profile, "frequency", "lld", 1) == names[:-1]
-    assert order_symbols(profile, "frequency", "msvc", 1) == ["C", *names[1:-1]]
+    assert order_symbols(profile, "frequency", "msvc", 1) == names[:-1]
+    assert order_symbols(
+        profile, "frequency", "msvc", 1, strip_leading_underscore=True
+    ) == ["C", *names[1:-2]]
+    with pytest.raises(ValueError, match="requires --format msvc"):
+        order_symbols(profile, "frequency", "lld", 1, strip_leading_underscore=True)
     assert order_symbols(profile, "frequency", "gold", 1) == [
         ".text." + n for n in names[:-1]
     ]

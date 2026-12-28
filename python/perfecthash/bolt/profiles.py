@@ -12,7 +12,7 @@ from types import MappingProxyType
 
 from perfecthash import _telemetry as native
 from perfecthash._freethreading import ParallelChunkExecutor
-from perfecthash.ui.phscope_io import ScopeArtifact
+from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord, ScopeArtifact
 
 from .elf_symbols import Symbol as Symbol
 from .elf_symbols import read_symbols
@@ -82,6 +82,55 @@ def _module(scope: ScopeArtifact, binary: Path, pe: bool) -> int:
     return candidates[0]
 
 
+def _elf_translation(
+    module: ModuleRecord,
+    functions: tuple[FunctionRecord, ...],
+    symbols: tuple[Symbol, ...],
+) -> dict[int, int]:
+    """Establish one load bias for the module, including duplicate local names."""
+    address = {s.va: i for i, s in enumerate(symbols)}
+    names: dict[str, int] = {}
+    for i, symbol in enumerate(symbols):
+        for name in (symbol.name, symbol.bolt_name, *symbol.aliases):
+            if names.setdefault(name, i) != i:
+                names[name] = -1
+
+    # Unique names anchor relocated subsets. In their absence, BaseVa may
+    # be the loader base OR the first indexed function (native captures).
+    # Only infer the latter from a complete matching address sequence.
+    biases = {
+        f.entry_va - symbols[i].va
+        for f in functions
+        if (i := names.get(f.symbol, -1)) >= 0
+    }
+    if not biases and functions:
+        first = min(f.entry_va for f in functions)
+        biases.add(0)
+        if module.base_va < first:
+            biases.add(module.base_va)
+        elif module.base_va == first and len(functions) == len(symbols):
+            biases.add(first - symbols[0].va)
+        biases = {
+            b for b in biases if all(f.entry_va - b in address for f in functions)
+        }
+    if len(biases) != 1:
+        raise ValueError("cannot determine a consistent ELF load bias for capture")
+    bias = biases.pop()
+    translation = {}
+    for row, fn in enumerate(functions, module.first_func_ordinal):
+        ordinal = address.get(fn.entry_va - bias)
+        if ordinal is None:
+            continue
+        symbol = symbols[ordinal]
+        if not fn.symbol or fn.symbol in (
+            symbol.name,
+            symbol.bolt_name,
+            *symbol.aliases,
+        ):
+            translation[row] = ordinal
+    return translation
+
+
 def _scope(source: Path, binary: Path, workers: int, temporal: bool) -> Profile:
     pe = _pe64(binary)
     if pe and not temporal:
@@ -100,26 +149,7 @@ def _scope(source: Path, binary: Path, workers: int, temporal: bool) -> Profile:
             translation = {start + i: i for i, s in enumerate(symbols) if s.name}
         else:
             symbols = read_symbols(binary)
-            address = {s.va: i for i, s in enumerate(symbols)}
-            names = Counter(s.name for s in symbols)
-            by_name = {s.name: i for i, s in enumerate(symbols) if names[s.name] == 1}
-            by_name.update((s.bolt_name, i) for i, s in enumerate(symbols))
-            translation = {}
-            for i, fn in enumerate(functions, start):
-                # Accept both link VAs and relocated PIEs. For native traces
-                # base_va can also denote the first indexed entry.
-                for va in (fn.entry_va, fn.entry_va - record.base_va):
-                    ordinal = address.get(va)
-                    if ordinal is not None and fn.symbol in (
-                        "",
-                        symbols[ordinal].name,
-                        symbols[ordinal].bolt_name,
-                    ):
-                        translation[i] = ordinal
-                        break
-                else:
-                    if fn.symbol in by_name:
-                        translation[i] = by_name[fn.symbol]
+            translation = _elf_translation(record, functions, symbols)
 
         def translate(epoch: int) -> Mapping[int, int]:
             row: Counter[int] = Counter()

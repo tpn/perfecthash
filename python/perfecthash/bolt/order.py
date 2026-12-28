@@ -24,11 +24,14 @@ def _phases(rows: tuple[Mapping[int, int], ...]) -> tuple[int, ...]:
     # recurring phase rejoin its original cluster without all-pairs scans.
     phases: list[int] = []
     recent: dict[int, int] = {}
+    previous: int | None = None
     norms = [sqrt(sum(c * c for c in row.values())) for row in rows]
     for index, row in enumerate(rows):
         best, phase = 0.8, index
         anchors = nlargest(4, (i for i in row if row[i]), key=lambda i: (row[i], -i))
         candidates = {recent[i] for i in anchors if i in recent}
+        if anchors and previous is not None:
+            candidates.add(previous)
         for prior in sorted(candidates):
             exemplar = rows[prior]
             dot = sum(c * exemplar.get(i, 0) for i, c in row.items())
@@ -36,9 +39,11 @@ def _phases(rows: tuple[Mapping[int, int], ...]) -> tuple[int, ...]:
             if similarity > best:
                 best, phase = similarity, prior
         phases.append(phase)
-        for i in row:
-            if row[i]:
-                recent[i] = phase
+        if anchors:
+            # A background hit must not displace a function's dominant
+            # representative. Also retain the last phase for flat histograms
+            # whose busiest functions change on every sample.
+            recent[anchors[0]] = previous = phase
     return tuple(phases)
 
 
@@ -118,11 +123,18 @@ def _temporal(profile: Profile, workers: int) -> list[int]:
 
 
 def order_symbols(
-    profile: Profile, strategy: str, format: str, workers: int
+    profile: Profile,
+    strategy: str,
+    format: str,
+    workers: int,
+    *,
+    strip_leading_underscore: bool = False,
 ) -> list[str]:
     """Return linker lines. Leave unobserved sections to the linker's tail."""
     if format not in ("lld", "msvc", "gold"):
         raise ValueError(f"unknown order format: {format}")
+    if strip_leading_underscore and format != "msvc":
+        raise ValueError("--strip-leading-underscore requires --format msvc")
     if not 1 <= workers <= 64:
         raise ValueError("expected 1 to 64 workers")
     if strategy == "frequency":
@@ -139,7 +151,9 @@ def order_symbols(
     lines: dict[str, None] = {}
     for i in order:
         name = profile.symbols[i].name
-        if format == "msvc" and not name.startswith("__"):
+        # x64 COMDATs named C and _C are distinct. Only remove legacy
+        # C decoration if the capture explicitly needs it.
+        if strip_leading_underscore and not name.startswith("__"):
             name = name.removeprefix("_")
         if not name or any(ch.isspace() for ch in name) or "\0" in name:
             raise ValueError(f"invalid order symbol: {name!r}")

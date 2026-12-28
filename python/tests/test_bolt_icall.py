@@ -42,13 +42,20 @@ def test_static_flags(tmp_path: Path) -> None:
     ]
 
 
-def test_run_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("inherited", [False, True])
+def test_run_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, inherited: bool
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("LD_PRELOAD", "other.so")
-    monkeypatch.setenv("LLVM_PROFILE_FILE", "default_%m.profraw")
+    prefix = "inherited" if inherited else "default"
+    if inherited:
+        monkeypatch.setenv("LLVM_PROFILE_FILE", "inherited_%m.profraw")
+    else:
+        monkeypatch.delenv("LLVM_PROFILE_FILE", raising=False)
     monkeypatch.setenv("LLVM_PROFDATA", "llvm-profdata")
-    Path("default_99_0.profraw").touch()
-    profile = Path("default_123_0.profraw")
+    Path(f"{prefix}_99_0.profraw").touch()
+    profile = Path(f"{prefix}_123_0.profraw")
 
     def invoke(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if args[0] == "program":
@@ -94,7 +101,9 @@ def test_run_command(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert child["LD_PRELOAD"] == "shim.so other.so"
     assert os.environ["LD_PRELOAD"] == "other.so"
     assert "sites=1 site-targets=2 indirect-calls=250" in result.output
-    assert "default_99" not in result.output
+    assert f"{prefix}_99" not in result.output
+    assert child["LLVM_PROFILE_FILE"] == f"{prefix}_%m.profraw"
+    assert ("LLVM_PROFILE_FILE" in os.environ) == inherited
 
 
 @pytest.mark.parametrize(("code", "expected"), [(7, 7), (-9, 137)])
@@ -134,7 +143,7 @@ def test_clang_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     subprocess.run(
         [
             clang,
-            "-fprofile-generate",
+            f"-fprofile-generate={tmp_path / 'embedded'}",
             "-fprofile-update=atomic",
             "-pthread",
             "-O2",
@@ -147,9 +156,18 @@ def test_clang_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ],
         check=True,
     )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("LLVM_PROFILE_FILE", raising=False)
+    default = runner.invoke(app, ["icall-run", "--", str(target)])
+    assert default.exit_code == 0 and "indirect-calls=80000" in default.output
+    assert len(list(tmp_path.glob("default_*.profraw"))) == 1
+    assert "LLVM_PROFILE_FILE" not in os.environ
+
+    monkeypatch.setenv("LLVM_PROFILE_FILE", "inherited.profraw")
     profile = tmp_path / "result.profraw"
     run = runner.invoke(
         app,
         ["icall-run", "--env", f"LLVM_PROFILE_FILE={profile}", "--", str(target)],
     )
     assert run.exit_code == 0 and "indirect-calls=80000" in run.output
+    assert profile.is_file() and not Path("inherited.profraw").exists()
