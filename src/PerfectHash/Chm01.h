@@ -134,9 +134,9 @@ PrintCurrentContextStatsChm01(
 // Helper macro for adding a 4-space indent to the output stream.
 //
 
-#define INDENT() do {        \
-    memset(Output, ' ', 4);  \
-    Output += 4;             \
+#define INDENT() do {       \
+    memset(Output, ' ', 4); \
+    Output += 4;            \
 } while (0)
 
 //
