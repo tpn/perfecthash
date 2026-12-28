@@ -28,7 +28,9 @@ def _order_file(trace: ScopeArtifact) -> None:
     counts: Counter[int] = Counter()
     for i in range(len(trace)):
         for ordinal, count in trace.counts(i).items():
-            counts[trace.functions[ordinal].module_index] += count
+            fn = trace.functions[ordinal]
+            if fn.symbol and "\n" not in fn.symbol and "\r" not in fn.symbol:
+                counts[fn.module_index] += count
     if not counts:
         return
     module = counts.most_common(1)[0][0]
@@ -121,6 +123,8 @@ class Display:
         headless_check: bool = False,
     ) -> None:
         if self.ui == "none":
+            if headless_check:
+                raise ValueError("a viewer is required for --headless-check")
             return
         with self.open(trace, after=after) as views:
             if headless_check or (

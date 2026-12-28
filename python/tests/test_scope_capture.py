@@ -151,6 +151,19 @@ def test_hook_shim_parity(tmp_path: Path) -> None:
         values = {trace.functions[o].symbol: n for o, n in trace.counts(0).items()}
         assert values["HookTarget"] == 40001
 
+    # A descendant inherits the shim path even when the launcher bypasses
+    # its own exit callbacks. Its file cannot stand in for the launcher.
+    script = (
+        "import os, subprocess, sys; "
+        "subprocess.check_call(sys.argv[1:]); os._exit(0)"
+    )
+    with pytest.raises(ValueError, match="launched executable"):
+        capture.capture(
+            Options("hook"),
+            Display(),
+            command=[sys.executable, "-IS", "-c", script, str(program)],
+        )
+
 
 def test_executable_mappings_outlive_target() -> None:
     reader = object.__new__(perf.Perf)
@@ -186,3 +199,61 @@ def test_short_native_child(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         assert len(trace) > 0
         assert any(m.name == Path("/bin/sh").resolve().name for m in trace.modules)
         assert trace.flags & (native.LBR_SAMPLED | native.PMU_IP_SAMPLED)
+
+
+@pytest.mark.parametrize("options", [Options(period_ns=0), Options(banks=1)])
+def test_invalid_capture_schedule(options: Options) -> None:
+    with pytest.raises(ValueError, match=r"epoch period|banks"):
+        capture.capture(options, Display(), pid=1)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux perf ring")
+def test_partial_coverage_and_address_reuse(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import errno
+
+    # A late DSO replaces the old image at the same address. Its IP can
+    # no longer be attributed to the function in the original table.
+    name = b"/late.so"
+    record = struct.pack("=IHHIIQQQ", 1, 2, 40 + len(name), 32, 32, 0x7000, 4096, 0)
+    data = record + name + struct.pack("=IHHQQ", 9, 0, 24, 0x7800, 100)
+    data += struct.pack("=IHHQQ", 9, 0, 24, 0x8000, 101)
+    with mmap.mmap(-1, mmap.PAGESIZE + perf._CAPACITY) as ring:
+        acquire = Mock(side_effect=[ring, OSError(errno.ENOMEM, "mmap")])
+        monkeypatch.setattr(perf, "_open", acquire)
+        reader = perf.Perf(32, "pmu")
+        monkeypatch.setattr(os, "listdir", lambda tasks: ["32", "33"])
+        monkeypatch.setattr(reader, "_read", Mock(side_effect=[data, b""]))
+        assert list(reader.poll()) == [(100, (0,)), (101, (0x8000,))]
+        assert not list(reader.poll())
+        assert acquire.call_count == 2
+        errors = capsys.readouterr().err
+        assert "TID 33" in errors and "mappings changed" in errors
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux launcher")
+def test_launcher_restores_sigpipe() -> None:
+    import signal
+    import socket
+
+    parent, peer = socket.socketpair()
+    with parent, peer:
+        fd = peer.fileno()
+        with subprocess.Popen(
+            [
+                sys.executable,
+                "-IS",
+                "-c",
+                capture._LAUNCHER,
+                str(fd),
+                "/bin/sh",
+                "-c",
+                "kill -PIPE $$; exit 7",
+            ],
+            pass_fds=(fd,),
+        ) as child:
+            peer.close()
+            assert parent.recv(1) == b"1"
+            parent.sendall(b"1")
+            assert child.wait(5) == -signal.SIGPIPE

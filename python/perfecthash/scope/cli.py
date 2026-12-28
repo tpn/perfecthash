@@ -121,7 +121,8 @@ def run(
     """Launch a command. Auto tries LBR calls, all branches, then IP sampling.
 
     Windows uses thread snapshots. Hook requires -finstrument-functions and
-    publishes one exact epoch at normal exit. A time limit stops the child.
+    publishes one exact epoch at normal exit. Use hook only with a single
+    process and joined threads. A time limit stops the child.
     """
     with _errors():
         display = _display(
@@ -230,6 +231,7 @@ def diff(
             open_browser and not headless_check,
             workers,
             require_nogil,
+            UI.web if headless_check else UI.none,
         )
         result = report.diff(left, right, format)
         if output:

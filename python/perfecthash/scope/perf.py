@@ -16,6 +16,7 @@ import os
 import struct
 import sys
 import time
+from bisect import bisect_right
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -58,9 +59,9 @@ def _open(
     if number is None:
         raise NotImplementedError("perf capture requires Linux x86-64 or arm64")
     branch = _FILTERS[source]
-    flags = _EXCLUDE_KERNEL_HV | _USE_CLOCKID | int(disabled)
+    flags = _EXCLUDE_KERNEL_HV | _USE_CLOCKID | (1 << 8) | int(disabled)  # mmap
     if on_exec:
-        flags |= 1 | (1 << 8) | (1 << 12)  # disabled, mmap, enable_on_exec
+        flags |= 1 | (1 << 12)  # disabled, enable_on_exec
     attr = _ATTR.pack(
         0,
         _ATTR.size,
@@ -115,11 +116,39 @@ class Perf:
         self._store.argtypes = [ct.c_void_p, ct.c_uint64, ct.c_int]
         self._tasks = Path(f"/proc/{pid}/task")
         self.lost = 0
+        self._skipped: set[int] = set()
+        self._excluded: tuple[int, ...] = ()
+        self.last_mapping_ns = 0
         self.source = source
         self.start_ns = time.monotonic_ns()
         self._rings = {pid: _open(pid, source, on_exec=on_exec)}
         self._startup: list[Mapping] | None = [] if on_exec else None
         self.flags = PMU_IP_SAMPLED if source == "pmu" else LBR_SAMPLED
+
+    def ready(self, now: int) -> bool:
+        # Wait for exec and a quiet loader, with a bound for plugin-heavy apps.
+        return bool(self._startup) and (
+            now - self.last_mapping_ns >= 10_000_000
+            or now - self.start_ns >= 100_000_000
+        )
+
+    def _exclude(self, start: int, end: int) -> None:
+        # A v1 stream has one immutable function table. A new mapping may
+        # reuse a previous address, so discard PCs in changed ranges. Store
+        # the union as alternating inclusive starts and exclusive ends.
+        bounds = self._excluded
+        if not bounds:
+            print(
+                "Executable mappings changed. Later mappings are excluded.",
+                file=sys.stderr,
+            )
+        i, j = bisect_right(bounds, start), bisect_right(bounds, end)
+        self._excluded = (
+            bounds[:i]
+            + (() if i % 2 else (start,))
+            + (() if j % 2 else (end,))
+            + bounds[j:]
+        )
 
     def images(self) -> tuple[Mapping, ...]:
         images = tuple(self._startup or ())
@@ -159,10 +188,13 @@ class Perf:
             if size < _HEADER.size or end > len(data):
                 raise ValueError("invalid perf record size")
             body = data[offset + _HEADER.size : end]
-            if kind == 1 and self._startup is not None:  # PERF_RECORD_MMAP
+            if kind == 1:  # PERF_RECORD_MMAP
                 name = body[32:].split(b"\0", 1)[0]
-                if name.startswith(b"/"):
-                    start, _, file_offset = struct.unpack_from("=QQQ", body, 8)
+                start, length, file_offset = struct.unpack_from("=QQQ", body, 8)
+                if self._startup is None:
+                    self._exclude(start, start + length)
+                elif name.startswith(b"/"):
+                    self.last_mapping_ns = time.monotonic_ns()
                     self._startup.append(
                         Mapping(Path(os.fsdecode(name)), start, file_offset)
                     )
@@ -188,14 +220,38 @@ class Perf:
             tids = set() if exited else {int(name) for name in os.listdir(self._tasks)}
         except FileNotFoundError:
             tids = set()
-        for tid in tids - self._rings.keys():
+        self._skipped.intersection_update(tids)
+        for tid in tids - self._rings.keys() - self._skipped:
             try:
                 self._rings[tid] = _open(tid, self.source)
             except OSError as exc:
-                if exc.errno != errno.ESRCH:
+                if exc.errno == errno.ESRCH:
+                    continue
+                if exc.errno not in (
+                    errno.EPERM,
+                    errno.ENOMEM,
+                    errno.EMFILE,
+                    errno.ENFILE,
+                    errno.EACCES,
+                ):
                     raise
+                if not self._skipped:
+                    print(
+                        f"Partial thread coverage. Cannot sample TID {tid}: {exc}",
+                        file=sys.stderr,
+                    )
+                self._skipped.add(tid)
+        samples: list[tuple[int, tuple[int, ...]]] = []
         for tid, ring in tuple(self._rings.items()):
-            yield from self.decode(self._read(ring))
+            samples.extend(self.decode(self._read(ring)))
             if tid not in tids:
                 del self._rings[tid]
                 ring.close()
+        # Account for remaps reported by any thread during this poll.
+        for stamp, addresses in samples:
+            if self._excluded:
+                addresses = tuple(
+                    0 if bisect_right(self._excluded, pc) % 2 else pc
+                    for pc in addresses
+                )
+            yield stamp, addresses

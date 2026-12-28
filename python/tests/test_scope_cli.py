@@ -6,12 +6,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from unittest.mock import Mock
+from urllib.request import urlopen
 
 import pytest
 from typer.testing import CliRunner
 
 from perfecthash.cli import app
-from perfecthash.scope import cli
+from perfecthash.scope import capture, cli, live
 from perfecthash.scope.capture import Options
 from perfecthash.scope.live import Display
 from perfecthash.ui.phscope_io import generate_synthetic_phscope
@@ -116,6 +117,35 @@ def test_saved_replay_and_split_diff(tmp_path: Path) -> None:
     data = paths[0].read_bytes()
     assert runner.invoke(app, [*args, before]).exit_code != 0
     assert paths[0].read_bytes() == data
+
+
+def test_headless_diff_defaults_to_web(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "saved.phscope"
+    with generate_synthetic_phscope(epochs=4, functions=16) as trace:
+        trace.write(path)
+    probe = Mock(wraps=urlopen)
+    monkeypatch.setattr(live, "urlopen", probe)
+    result = runner.invoke(
+        app, ["scope", "diff", str(path), str(path), "--headless-check", "--port", "0"]
+    )
+    assert result.exit_code == 0, result.output
+    assert any("/api/diff?" in call.args[0] for call in probe.call_args_list)
+    assert "PH / SCOPE" not in result.output
+
+
+def test_run_protects_unrelated_output_before_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "notes.phscope"
+    path.write_bytes(b"unrelated content")
+    launch = Mock(side_effect=AssertionError("unexpected launch"))
+    monkeypatch.setattr(capture, "_child", launch)
+    result = runner.invoke(app, ["scope", "run", "--save", str(path), "--", "compiler"])
+    assert result.exit_code == 1 and "non-capture" in result.output
+    launch.assert_not_called()
+    assert path.read_bytes() == b"unrelated content"
 
 
 def test_invalid_capture_is_a_cli_error(tmp_path: Path) -> None:

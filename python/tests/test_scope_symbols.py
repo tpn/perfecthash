@@ -56,7 +56,7 @@ def test_pe_unwind_and_exports(tmp_path: Path) -> None:
     ]
 
 
-def _elf(path: Path, *, stripped: bool) -> Path:
+def _elf(path: Path, *, stripped: bool, hidden_size: int = 24) -> Path:
     data = bytearray(0x800)
     struct.pack_into("<6s10xHH12xQQ", data, 0, b"\x7fELF\x02\x01", 3, 62, 64, 0x400)
     struct.pack_into("<4H", data, 54, 56, 3, 64, 4 if stripped else 5)
@@ -73,7 +73,8 @@ def _elf(path: Path, *, stripped: bool) -> Path:
     for i, (tag, name, addr) in enumerate([(11, 1, 0x400100), (2, 8, 0x400140)]):
         table = 0x340 + i * 48
         struct.pack_into("<4xI16xQQI12xQ", data, 0x4C0 + i * 64, tag, table, 48, 2, 24)
-        struct.pack_into("<IBxHQQ", data, table + 24, name, 2, 1, addr, 24)
+        size = hidden_size if tag == 2 else 24
+        struct.pack_into("<IBxHQQ", data, table + 24, name, 2, 1, addr, size)
     path.write_bytes(data)
     return path
 
@@ -90,6 +91,19 @@ def test_elf_tables_and_stripped_unwind(tmp_path: Path, stripped: bool) -> None:
     loaded = resolve((Mapping(path, 0x70000000), Mapping(path, 0x70010000, 1)))
     assert len(loaded.modules) == 1
     assert loaded.functions[0].entry_va == 0x70000100
+
+
+@pytest.mark.parametrize(("symbol_size", "expected"), [(0, 24), (20, 20)])
+def test_elf_unwind_fills_only_missing_symbol_size(
+    tmp_path: Path, symbol_size: int, expected: int
+) -> None:
+    path = _elf(tmp_path / "program", stripped=False, hidden_size=symbol_size)
+    _, hidden = extract(path).functions
+    assert (hidden.entry_va, hidden.symbol, hidden.byte_size) == (
+        0x400140,
+        "Hidden",
+        expected,
+    )
 
 
 def test_aslr_stable_ordinals_and_cache(

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import math
 import os
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -18,7 +20,8 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from queue import SimpleQueue
-from threading import Event
+from threading import Event, current_thread, main_thread
+from types import FrameType
 
 from .. import _telemetry as native
 from .._freethreading import ParallelChunkExecutor
@@ -103,6 +106,7 @@ def _consume(
     flags: int,
     options: Options,
     display: Display,
+    windows_pid: int | None = None,
 ) -> int:
     start = time.monotonic()
     table = symbols.resolve(mappings, display.workers)
@@ -136,12 +140,38 @@ def _consume(
             else stack.enter_context(ParallelChunkExecutor(display.workers))
         )
 
+        # Windows has no perf MMAP records. Detect unloaded modules by
+        # comparing Toolhelp snapshots while retiring live batches.
+        next_check = 0.0
+        excluded: set[int] = set()
+
         def count(window: Window) -> Counter[int]:
-            return _resolve(table, index, window)
+            counts = _resolve(table, index, window)
+            if excluded:
+                for ordinal in list(counts):
+                    if table.functions[ordinal].module_index in excluded:
+                        del counts[ordinal]
+            return counts
 
         phases = Phases()
         total = 0
         for batch in _batches(stream, options.banks):
+            if windows_pid and time.monotonic() >= next_check:
+                next_check = time.monotonic() + 0.1
+                try:
+                    current = set(symbols.snapshot(windows_pid))
+                except OSError:
+                    current = set()  # Target may have exited.
+                if current and current != set(mappings):
+                    removed = {m.start for m in mappings if m not in current}
+                    excluded.update(
+                        i for i, m in enumerate(table.modules) if m.base_va in removed
+                    )
+                    print(
+                        "Loaded modules changed. Only initial images are indexed.",
+                        file=sys.stderr,
+                    )
+                    mappings = tuple(current)
             for window, counts in zip(batch, executor.map(count, batch), strict=True):
                 total += counts.total()
                 phase = phases.observe(counts)
@@ -236,7 +266,7 @@ def _sample(
             # Run Toolhelp concurrently with the first thread snapshots.
             def retire() -> int:
                 images = _windows_images(pid, child is not None)
-                return _consume(stream, stop, images, flags, options, display)
+                return _consume(stream, stop, images, flags, options, display, pid)
 
             worker = pool.submit(retire)
         elif gate is None:
@@ -246,6 +276,18 @@ def _sample(
         cursor = 0
         observed = 0
         interrupted = False
+
+        # Do not interrupt a ring read after advancing its tail. Set the
+        # cutoff and let the next poll drain samples through that time.
+        def interrupt(signum: int, frame: FrameType | None) -> None:
+            nonlocal interrupted, limit
+            interrupted = True
+            now = time.monotonic_ns()
+            limit = min(limit, now) if limit else now
+
+        if current_thread() is main_thread():
+            previous = signal.signal(signal.SIGINT, interrupt)
+            stack.callback(signal.signal, signal.SIGINT, previous)
         end = start
         try:
             while True:
@@ -271,12 +313,20 @@ def _sample(
                 if (
                     worker is None
                     and perf is not None
-                    and (finished or now - start >= 10_000_000)
+                    and (finished or perf.ready(now))
                 ):
                     # The kernel records executable mappings as they load.
                     # Even a target that has already exited can be symbolized.
                     images = perf.images()
-                    if not images and child is not None and (code := child.poll()):
+                    if (
+                        not images
+                        and child is not None
+                        and (code := child.poll()) is not None
+                    ):
+                        print(
+                            "Child exited before executable mappings were recorded.",
+                            file=sys.stderr,
+                        )
                         return code
                     worker = pool.submit(
                         _consume,
@@ -304,10 +354,8 @@ def _sample(
                 delay = min(period, 2_000_000, start + (cursor + 1) * period - now)
                 if limit:
                     delay = min(delay, limit - now)
-                time.sleep(delay / 1e9)
-        except KeyboardInterrupt:
-            interrupted = True
-            end = time.monotonic_ns()
+                if delay > 0:
+                    time.sleep(delay / 1e9)
         finally:
             try:
                 remaining = end - start - cursor * period
@@ -331,9 +379,15 @@ def _sample(
         total = worker.result()
         lost = perf.lost if perf else 0
         print(
-            f"{source} · {observed:,} observed addresses · {lost:,} lost samples",
+            f"{source} · {observed:,} observed addresses · "
+            f"{observed-total:,} unresolved · {lost:,} lost samples",
             file=sys.stderr,
         )
+        if perf:
+            print(
+                "Thread discovery is polled. Short-lived threads may be missed.",
+                file=sys.stderr,
+            )
         if not total:
             print(
                 "No indexed samples. Check workload duration and symbols.",
@@ -383,7 +437,8 @@ def _hook(command: list[str], options: Options, display: Display) -> int:
                 raise RuntimeError(
                     "hook capture needs a normal exit before the deadline"
                 ) from exc
-        if not output.exists() and code:
+        if code < 0 or (code and not output.exists()):
+            # A signal bypasses the process exit handler.
             return code
         # The shim publishes one exact epoch via atexit. Preserve its measured
         # duration instead of spreading totals across invented windows.
@@ -392,6 +447,11 @@ def _hook(command: list[str], options: Options, display: Display) -> int:
                 raise ValueError(
                     "no hook entries. Use a -finstrument-functions executable."
                 )
+            # The shim's output path is inherited. Do not present a
+            # descendant's independent executable as the requested target.
+            executable = Path(shutil.which(command[0]) or command[0]).resolve()
+            if not any(Path(m.name) == executable for m in trace.modules):
+                raise ValueError("no hook entries from the launched executable")
             if options.save:
                 trace.write(options.save)
             print(
@@ -404,12 +464,15 @@ def _hook(command: list[str], options: Options, display: Display) -> int:
 # Wait for enable_on_exec without preexec_fn (unsafe in threaded parents).
 # The socket is closed before exec and target argv never goes through a shell.
 _LAUNCHER = """
-import os, sys
+import os, signal, sys
 fd = int(sys.argv[1])
 os.write(fd, b"1")
 if not os.read(fd, 1):
     sys.exit(1)
 os.close(fd)
+for name in ("SIGPIPE", "SIGXFZ", "SIGXFSZ"):
+    if hasattr(signal, name):
+        signal.signal(getattr(signal, name), signal.SIG_DFL)
 try:
     os.execvp(sys.argv[2], sys.argv[2:])
 except OSError as error:
@@ -425,6 +488,18 @@ def capture(
     command: list[str] | None = None,
     pid: int | None = None,
 ) -> int:
+    if not 1_000_000 <= options.period_ns <= 1_000_000_000:
+        raise ValueError("epoch period must be between 1 and 1000 ms")
+    if not 2 <= options.banks <= 8:
+        raise ValueError("expected between 2 and 8 banks")
+    if options.save is not None and options.save.exists():
+        # Permit a fresh empty destination or replacement of an old trace,
+        # never a workload executable, shared library or unrelated document.
+        if not options.save.is_file():
+            raise ValueError("expected a regular capture file")
+        with options.save.open("rb") as existing:
+            if existing.read(8) not in (b"", b"PHSCOPE1"):
+                raise ValueError("cannot overwrite a non-capture file")
     if options.duration_s is not None and not 0 < options.duration_s < math.inf:
         raise ValueError("duration must be positive and finite")
     if options.mode == "hook":
