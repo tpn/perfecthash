@@ -31,11 +31,16 @@ HashKeys(
         HashId == PerfectHashHashXorShiftMultiplyRXFunctionId;
     constexpr bool FastRange = Layout == LayoutKind::FastRange;
 #if defined(_MSC_VER) && !defined(__clang__)
+    constexpr bool WideXor =
+        !Assigned16 && XorFirst && Ops::Lanes == AVX512_OPS::Lanes &&
+        Layout == LayoutKind::ClassicPow2;
     constexpr bool NarrowMask =
         Assigned16 && ShiftR && Layout == LayoutKind::ClassicPow2;
 #else
+    constexpr bool WideXor = false;
     constexpr bool NarrowMask = false;
 #endif
+    constexpr bool Reorder = !Assigned16 && !FastRange && !WideXor;
     constexpr bool ExtraSeeds =
         HashId == PerfectHashHashMulshrolate4RXFunctionId ||
         HashId == PerfectHashHashMultiplyXorShiftMultiplyRXFunctionId;
@@ -45,6 +50,8 @@ HashKeys(
     const ULONG Shift2 = Seeds.Seed3Bytes.Byte2 & 31u;
     const ULONG Shift3 = Seeds.Seed3Bytes.Byte3 & 31u;
     const ULONG Limit = NumberOfKeys & ~(Ops::Lanes - 1u);
+    AVX512_OPS::Vector Low;
+    AVX512_OPS::Vector High;
     Ops::Vector VertexMask;
     SIZE_T Edge = 0;
 
@@ -56,6 +63,18 @@ HashKeys(
 
     if constexpr (NarrowMask) {
         VertexMask = Ops::Broadcast((USHORT)Hash.VertexMask);
+    }
+
+    //
+    // On MSVC the wide AVX-512 XorShiftMultiplyRX loop is faster with
+    // a plain load and vector counts for all shifts.  Interleave after
+    // hashing and hoist both index vectors to avoid reloading them for
+    // each pair of stores.
+    //
+
+    if constexpr (WideXor) {
+        Low = AVX512_OPS::PairIndices<0>();
+        High = AVX512_OPS::PairIndices<8>();
     }
 
     if constexpr (ExtraSeeds) {
@@ -73,12 +92,11 @@ HashKeys(
 #endif
     for (; Edge < Limit; Edge += Ops::Lanes) {
         //
-        // For wide Pow2 pairs, interleave the input halves so lane-local
-        // unpacks produce consecutive pairs. FastRange is faster with the
-        // permutation after its multiply-high reduction.
+        // For wide pairs, either reorder the input for lane-local
+        // unpacks or interleave the vertices at the store.
         //
 
-        auto First = Ops::Load<!Assigned16 && !FastRange>(Keys + Edge);
+        auto First = Ops::Load<Reorder>(Keys + Edge);
         auto Second = First;
 
         if constexpr (XorFirst) {
@@ -115,8 +133,8 @@ HashKeys(
             First = Ops::Mask(Ops::Shift(First, Shift1), Hash.VertexMask);
             Second = Ops::Mask(Ops::Shift(Second, Shift2), Hash.VertexMask);
         } else {
-            First = Ops::Shift<XorFirst>(First, Shift1);
-            Second = Ops::Shift<XorFirst>(Second, Shift1);
+            First = Ops::Shift<XorFirst && !WideXor>(First, Shift1);
+            Second = Ops::Shift<XorFirst && !WideXor>(Second, Shift1);
         }
 
         if constexpr (Layout == LayoutKind::ClassicPow2) {
@@ -140,6 +158,9 @@ HashKeys(
         }
         if constexpr (Assigned16) {
             Ops::Store<NarrowMask>(Pairs + Edge, First, Second);
+        } else if constexpr (WideXor) {
+            AVX512_OPS::StoreWideRange(
+                Pairs + Edge, First, Second, Low, High);
         } else if constexpr (FastRange) {
             Ops::StoreWideRange(Pairs + Edge, First, Second);
         } else {
