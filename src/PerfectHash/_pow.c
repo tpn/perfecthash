@@ -99,8 +99,10 @@ double fabs(double);
             }
             for(i=0;(ix0&0x00100000)==0;i++) ix0<<=1;
             m -= i-1;
-            ix0 |= (ix1>>(32-i));
-            ix1 <<= i;
+            if (i) {
+                ix0 |= ix1 >> (32 - i);
+                ix1 <<= i;
+            }
         }
         m -= 1023;      /* unbias exponent */
         ix0 = (ix0&0x000fffff)|0x00100000;
@@ -161,7 +163,7 @@ double fabs(double);
         ix0 = (q>>1)+0x3fe00000;
         ix1 =  q1>>1;
         if ((q&1)==1) ix1 |= sign;
-        ix0 += (m <<20);
+        ix0 += m * 0x00100000;
         __HI(z) = ix0;
         __LO(z) = ix1;
         return z;
@@ -651,7 +653,9 @@ ivln2_l  =  1.92596299112661746887e-08; /* 0x3E54AE0B, 0xF85DDF44 =1/ln2 tail*/
                 k = (iy>>20)-0x3ff;        /* exponent */
                 if(k>20) {
                     j = ly>>(52-k);
-                    if((unsigned)(j<<(52-k))==ly) yisint = 2-(j&1);
+                    if (((unsigned)j << (52 - k)) == ly) {
+                        yisint = 2 - (j & 1);
+                    }
                 } else if(ly==0) {
                     j = iy>>(20-k);
                     if((j<<(20-k))==iy) yisint = 2-(j&1);
@@ -817,9 +821,17 @@ ivln2_l  =  1.92596299112661746887e-08; /* 0x3E54AE0B, 0xF85DDF44 =1/ln2 tail*/
         t1  = z - t*(P1+t*(P2+t*(P3+t*(P4+t*P5))));
         r  = (z*t1)/(t1-two)-(w+z*w);
         z  = one-(r-z);
-        j  = __HI(z);
-        j += (n<<20);
-        if((j>>20)<=0) z = scalbn(z,n); /* subnormal output */
-        else __HI(z) += (n<<20);
+        //
+        // The exponent adjustment is bounded by the range checks above.
+        // It fits a signed word but can be negative, so multiply by the
+        // exponent bit weight instead of shifting.
+        //
+
+        j = __HI(z) + n * 0x00100000;
+        if (j < 0x00100000) {
+            z = scalbn(z, n);
+        } else {
+            __HI(z) = j;
+        }
         return s*z;
 }
