@@ -81,6 +81,11 @@ if(PERFECTHASH_BUILD_EXES)
         PerfectHashLut6/Split.cpp
     )
     target_include_directories(PerfectHashLut6 PRIVATE "${PERFECTHASH_ROOT_DIR}/include")
+    if(APPLE)
+        # Conda-forge libc++ rejects the floating-point declarations in
+        # <charconv> on macOS 14 even though we only parse integer seeds.
+        target_compile_definitions(PerfectHashLut6 PRIVATE _LIBCPP_DISABLE_AVAILABILITY)
+    endif()
 endif()
 
 if(PERFECTHASH_HAS_CUDA)
