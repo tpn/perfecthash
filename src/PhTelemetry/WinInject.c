@@ -108,7 +108,7 @@ static
 LPTHREAD_START_ROUTINE
 PhRemoteProcedure(
     _In_ DWORD Pid,
-    _In_ FARPROC Procedure
+    _In_ PCWSTR Procedure
     )
 {
     WCHAR Path[MAX_PATH];
@@ -118,7 +118,7 @@ PhRemoteProcedure(
 
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            (PCWSTR)Procedure, &Module)) {
+                            Procedure, &Module)) {
         return NULL;
     }
     Length = GetModuleFileNameW(Module, Path, MAX_PATH);
@@ -181,13 +181,28 @@ PhInjectAgent(
                              Input, MAX_PATH)) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
+    //
+    // Use one spelling for the loader and Toolhelp. The latter reports
+    // long drive paths without the extended-length prefix.
+    //
+
     Length = GetFullPathNameW(Input, MAX_PATH, Path, NULL);
+    if (!Length || Length >= MAX_PATH) {
+        return PH_TELEMETRY_INVALID_ARGUMENT;
+    }
+    if (!wcsncmp(Path, L"\\\\?\\", 4)) {
+        if (Length < 7 || Path[5] != L':') {
+            return PH_TELEMETRY_INVALID_ARGUMENT;
+        }
+        memmove(Path, Path + 4, (Length - 3) * sizeof(WCHAR));
+    }
+    Length = GetLongPathNameW(Path, Path, MAX_PATH);
     if (!Length || Length >= MAX_PATH || PhRemoteModule(Pid, Path)) {
         return PH_TELEMETRY_INVALID_ARGUMENT;
     }
 
-    Load = PhRemoteProcedure(Pid, (FARPROC)LoadLibraryW);
-    Unload = PhRemoteProcedure(Pid, (FARPROC)FreeLibrary);
+    Load = PhRemoteProcedure(Pid, (PCWSTR)LoadLibraryW);
+    Unload = PhRemoteProcedure(Pid, (PCWSTR)FreeLibrary);
     if (!Load || !Unload) {
         return Result;
     }

@@ -278,6 +278,7 @@ class _WinHookStatus(ct.Structure):
         ("qpc_frequency", ct.c_uint64),
         ("tsc_frequency", ct.c_uint64),
         ("saturated_functions", ct.c_uint32),
+        ("registration_drops", ct.c_uint64),
     ]
 
 
@@ -938,7 +939,8 @@ class WinHookStatus:
 
     Each per-ordinal count saturates at 2**32 - 1. saturated_functions
     reports how many counts overflowed this window. The 64-bit total_events
-    retains the full count, excluding events reported separately in ring_drops.
+    retains the full count, excluding ring_drops. registration_drops counts
+    entries lost before a producer could join an epoch.
     """
 
     counter_mode: int
@@ -955,6 +957,7 @@ class WinHookStatus:
     qpc_frequency: int
     tsc_frequency: int
     saturated_functions: int
+    registration_drops: int
     counts: tuple[int, ...]
 
 
@@ -1057,7 +1060,9 @@ class WinLiveHookCapture:
 
         If stop() or context manager exit raises OSError, retain this object
         exclusively for another stop() attempt. Keep target modules loaded.
-        The finalizer makes at most three attempts if the handle is abandoned.
+        Let pending exception continuations and threads converted to fibers
+        mid-call resume on the original stack before retrying. The finalizer
+        makes at most three attempts if the handle is abandoned.
         """
         with self._lock:
             if self._handle is not None:
@@ -1110,6 +1115,7 @@ class WinLiveHookCapture:
             status.qpc_frequency,
             status.tsc_frequency,
             status.saturated_functions,
+            status.registration_drops,
             tuple(counts),
         )
 

@@ -44,7 +44,12 @@ PhBranch ENDP
 PhBranchEnd:
 
 ALIGN 16
-        db      16 dup (0cch)
+        db      10 dup (0)
+PhBeforePad PROC FRAME
+        .endprolog
+        ret
+PhBeforePad ENDP
+        db      5 dup (0cch)
 PhHot PROC
         db      66h, 90h
         lea     eax, [rcx+23]
@@ -83,5 +88,26 @@ PhHandled PROC FRAME:PhContinue
         add     eax, 1
         ret
 PhHandled ENDP
+
+PUBLIC PhDataLabel, PhAdjacent, PhNeighbor, PhResume
+ALIGN 16
+PhDataLabel DWORD 123
+PhNeighbor PROC FRAME
+        .endprolog
+        ; The last 90h is the displacement of a short jump.
+        db      0ebh, 90h
+PhNeighbor ENDP
+        db      4 dup (0cch)
+PhAdjacent PROC
+        xor     eax, eax
+        ret
+PhAdjacent ENDP
+
+PhResume PROC FRAME
+        .endprolog
+        mov     eax, dword ptr [rcx]
+        add     eax, 1
+        ret
+PhResume ENDP
 
 END

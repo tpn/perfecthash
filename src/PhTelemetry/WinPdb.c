@@ -593,13 +593,15 @@ PhTelemetryInspectPeDebugInfo(
 //
 // Sort by entry RVA, then take the first size and first name. This keeps
 // unwind bounds and prefers decorated link names over export aliases.
+// Keep unclassified publics last so they can only annotate known RVAs.
 //
 
 typedef enum _PH_SYMBOL_SOURCE {
     PhUnwindRange,
     PhPdbLinkName,
     PhPdbFunctionName,
-    PhExportName
+    PhExportName,
+    PhPdbPublicAlias
 } PH_SYMBOL_SOURCE;
 
 typedef struct _PH_CANDIDATE {
@@ -697,16 +699,24 @@ PhMergeSymbols(
     qsort(Table->Candidates, Table->Count, sizeof(PH_CANDIDATE),
           PhCompareCandidates);
     for (Index = 0; Index < Table->Count; Index++) {
-        PPH_WIN_RESOLVED_SYMBOL Item = &Table->Candidates[Index].Symbol;
+        PPH_CANDIDATE Candidate = &Table->Candidates[Index];
+        PPH_WIN_RESOLVED_SYMBOL Item = &Candidate->Symbol;
+        BOOL Alias = Candidate->Source == PhPdbPublicAlias;
 
         if (!Current || Current->Rva != Item->Rva) {
+            if (Alias) {
+                continue;
+            }
             Current = &Result->Symbols[Result->NumberOfSymbols++];
             Current->Rva = Item->Rva;
         }
         if (!Current->ByteSize) {
             Current->ByteSize = Item->ByteSize;
         }
-        if (!Current->SymbolName) {
+        if (!Current->SymbolName ||
+            (Alias && Item->SymbolName[0] == '?' &&
+             Current->SymbolName[0] != '?')) {
+            free(Current->SymbolName);
             Current->SymbolName = Item->SymbolName;
             Item->SymbolName = NULL;
         }
@@ -860,18 +870,18 @@ PhCollectSymbol(
     PPH_SYMBOL_TABLE Table = Context;
     PSTR Name;
     PH_SYMBOL_SOURCE Source;
+    BOOL Function;
 
     //
     // SymTagFunction and SymTagPublicSymbol are 5 and 10 respectively.
-    // Keep private functions and public code symbols, discarding data
-    // and labels. PhAddCandidate also checks execute permission.
+    // Executable sections can contain public data and end labels. A
+    // public CODE flag alone supplies neither function entry nor size.
     //
 
+    Function = Symbol->Tag == 5 || (Symbol->Flags & SYMFLAG_FUNCTION);
     if (Symbol->Address < Table->BaseVa ||
         Symbol->Address - Table->BaseVa >= Table->Pe->Info->SizeOfImage ||
-        !Symbol->NameLen ||
-        (!(Symbol->Flags & (SYMFLAG_FUNCTION | SYMFLAG_PUBLIC_CODE)) &&
-         Symbol->Tag != 5 && Symbol->Tag != 10)) {
+        !Symbol->NameLen || (!Function && Symbol->Tag != 10)) {
         return TRUE;
     }
     Name = PhUtf8(Symbol->Name);
@@ -879,11 +889,16 @@ PhCollectSymbol(
         Table->Error = PH_TELEMETRY_NO_MEMORY;
         return FALSE;
     }
-    Source = Name[0] == '?' ? PhPdbLinkName : PhPdbFunctionName;
+    if (Function) {
+        Source = Name[0] == '?' ? PhPdbLinkName : PhPdbFunctionName;
+        Size = Symbol->Size ? Symbol->Size : Size;
+    } else {
+        Source = PhPdbPublicAlias;
+        Size = 0;
+    }
     Table->Error = PhAddCandidate(Table,
                                   (ULONG)(Symbol->Address - Table->BaseVa),
-                                  Symbol->Size ? Symbol->Size : Size,
-                                  Source, Name);
+                                  Size, Source, Name);
     return Table->Error == 0;
 }
 

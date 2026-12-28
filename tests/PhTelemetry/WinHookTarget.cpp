@@ -25,6 +25,9 @@ extern "C" {
     ULONG PhBranch(ULONG Value);
     ULONG PhHot(ULONG Value);
     ULONG PhTiny(VOID);
+    ULONG PhResume(const ULONG *Address);
+    extern BYTE PhAdjacent, PhNeighbor[];
+    extern ULONG PhDataLabel;
     ULONG PhHandled(const ULONG *Address);
     ULONG PhHold(volatile LONG *Gate);
     extern BYTE PhRipEnd, PhBranchEnd, PhHotEnd, PhTinyEnd, PhHoldEnd;
@@ -126,6 +129,36 @@ typedef struct alignas(64) _WORKER {
 static WORKER Workers[8];
 static std::atomic<bool> Running{false};
 static volatile LONG Gate;
+static volatile LONG Blocked;
+
+static
+LONG
+CALLBACK
+ContinueAfterStop(
+    _Inout_ PEXCEPTION_POINTERS Exception
+    )
+{
+    if (Exception->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION ||
+        InterlockedCompareExchange(&Blocked, 1, 0) != 0) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    while (InterlockedCompareExchange(&Blocked, 1, 1) == 1) {
+        Sleep(1);
+    }
+    Exception->ContextRecord->Rcx = (ULONG64)&PhDataLabel;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
+static
+void
+ResumeAfterFault(
+    void
+    )
+{
+    if (PhResume(nullptr) != 124) {
+        ExitProcess(5);
+    }
+}
 
 static
 void
@@ -229,6 +262,8 @@ main(
     )
 {
     std::thread Held;
+    PVOID Handler = nullptr;
+    PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY Policy = { 0 };
     char Command[32];
     const char *Reply;
 
@@ -261,6 +296,35 @@ main(
         } else if (!strcmp(Command, "total") && !Running) {
             printf("%llu\n", Iterations());
             Reply = nullptr;
+        } else if (!strcmp(Command, "cet")) {
+            GetProcessMitigationPolicy(GetCurrentProcess(),
+                                       ProcessUserShadowStackPolicy,
+                                       &Policy, sizeof(Policy));
+            Reply = Policy.EnableUserShadowStack ? "1" : "0";
+        } else if (!strcmp(Command, "label")) {
+            printf("%llx\n", (ULONG_PTR)&PhDataLabel);
+            Reply = nullptr;
+        } else if (!strcmp(Command, "adjacent")) {
+            printf("%llx 3\n", (ULONG_PTR)&PhAdjacent);
+            Reply = nullptr;
+        } else if (!strcmp(Command, "neighbor")) {
+            Reply = PhNeighbor[1] == 0x90 ? "intact" : "changed";
+        } else if (!strcmp(Command, "resume-site")) {
+            ReportFunction((ULONG_PTR)PhResume, 0);
+            putchar('\n');
+            Reply = nullptr;
+        } else if (!strcmp(Command, "block")) {
+            Handler = AddVectoredExceptionHandler(0, ContinueAfterStop);
+            Held = std::thread(ResumeAfterFault);
+            while (!InterlockedCompareExchange(&Blocked, 1, 1)) {
+                Sleep(1);
+            }
+            Reply = "blocked";
+        } else if (!strcmp(Command, "unblock")) {
+            InterlockedExchange(&Blocked, 2);
+            Held.join();
+            RemoveVectoredExceptionHandler(Handler);
+            Reply = "resumed";
         } else if (!strcmp(Command, "handler")) {
             ReportFunction((ULONG_PTR)PhHandled, 0);
             putchar('\n');
@@ -293,6 +357,7 @@ main(
 
     PauseWorkers();
     if (Held.joinable()) {
+        InterlockedExchange(&Blocked, 2);
         InterlockedExchange(&Gate, 2);
         Held.join();
     }

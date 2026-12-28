@@ -39,6 +39,8 @@ main(
     Bank.Reduced[1] = UINT32_MAX;
     Bank.Histogram[1] = 1;
     Bank.Pending = 1;
+    Bank.Drained = 11;
+    Bank.Drops = 7;
     Bank.Stripes[2] = UINT32_MAX;
     Bank.Stripes[16 + 2] = 1;
     Counts[3] = UINT32_MAX;
@@ -50,7 +52,8 @@ main(
     PhFoldCounters(&Bank, 9, 16, &Status);
     Expected = (5ull << 32) - 1 + 10;
     if (Status.TotalEvents != Expected || Status.SaturatedFunctions != 4 ||
-        Counts[8] != 10 || Bank.Pending) {
+        Counts[8] != 10 || Bank.Pending || Bank.Drained || Bank.Drops ||
+        Status.EventsDrained != 11 || Status.RingDrops != 7) {
         return 1;
     }
     for (Index = 0; Index < 5; Index++) {
@@ -60,5 +63,6 @@ main(
     }
     ZeroMemory(Counts, sizeof(Counts));
     PhFoldCounters(&Bank, 9, 16, &Status);
-    return Status.TotalEvents != Expected || Status.SaturatedFunctions != 0;
+    return Status.TotalEvents != Expected || Status.SaturatedFunctions != 0 ||
+           Status.EventsDrained != 11 || Status.RingDrops != 7;
 }

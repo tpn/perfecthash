@@ -39,7 +39,7 @@ typedef struct _PH_WIN_THREAD {
     volatile ULONG Depth;
     volatile ULONG InHook;
     volatile ULONG HasRing;
-    ULONG64 Drops;
+    ULONG64 Drops[2];
     PNT_TIB Tib;
     PVOID StackBase;
     PH_SHADOW_FRAME Frames[PH_SHADOW_SIZE];
@@ -61,6 +61,8 @@ typedef struct _PH_WIN_BANK {
     PULONG Reduced;
     PULONG Wraps;
     ULONG Pending;
+    ULONG64 Drained;
+    ULONG64 Drops;
     PPH_WIN_TICKS Ticks;
 } PH_WIN_BANK, *PPH_WIN_BANK;
 

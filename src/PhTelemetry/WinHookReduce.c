@@ -102,6 +102,10 @@ PhFoldCounters(
         }
         _mm256_store_si256((__m256i *)(Bank->Reduced + Index), Sum);
     }
+    Status->EventsDrained += Bank->Drained;
+    Status->RingDrops += Bank->Drops;
+    Bank->Drained = 0;
+    Bank->Drops = 0;
     Status->SaturatedFunctions = 0;
     for (Index = 0; Index < Count; Index++) {
         Total = ((ULONG64)Bank->Wraps[Index] << 32) + Bank->Reduced[Index] +

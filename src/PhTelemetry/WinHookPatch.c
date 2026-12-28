@@ -50,6 +50,7 @@ typedef struct _PH_SUSPENDED {
     HANDLE Handle;
     DWORD Id;
     ULONG64 Rip;
+    ULONG64 Rsp;
 } PH_SUSPENDED, *PPH_SUSPENDED;
 
 typedef
@@ -224,6 +225,47 @@ PhUnwindPrefix(
     return TRUE;
 }
 
+//
+// A neighboring instruction can end in 90h or CCh. Require a known
+// function end before the five free bytes. Allow additional unclaimed
+// INT3 padding up to the usual 16-byte alignment boundary. Never infer
+// ownership from a run of padding bytes alone.
+//
+
+static
+ULONG
+PhHotpatchPad(
+    _In_ PBYTE Entry,
+    _In_ const MEMORY_BASIC_INFORMATION *Region
+    )
+{
+    ULONG64 Base;
+    PRUNTIME_FUNCTION Previous;
+    ULONG Distance;
+    ULONG_PTR Available;
+    PBYTE Cursor;
+
+    Available = (ULONG_PTR)Entry - (ULONG_PTR)Region->BaseAddress;
+    for (Distance = 1; Distance <= 16 && Distance <= Available; Distance++) {
+        Cursor = Entry - Distance;
+        if (Distance <= 5 && *Cursor != 0xcc && *Cursor != 0x90) {
+            break;
+        }
+        Previous = RtlLookupFunctionEntry((ULONG64)Cursor, &Base, NULL);
+        if (Previous) {
+            if (Distance > 5 && Base == (ULONG64)Region->AllocationBase &&
+                Base + Previous->EndAddress == (ULONG64)Cursor + 1) {
+                return 5;
+            }
+            break;
+        }
+        if (Distance > 5 && *Cursor != 0xcc) {
+            break;
+        }
+    }
+    return 0;
+}
+
 static
 ULONG
 PhPreparePatch(
@@ -262,7 +304,7 @@ PhPreparePatch(
         (ULONG_PTR)Region.BaseAddress + Region.RegionSize - (ULONG_PTR)Entry) {
         return PH_HOOK_SKIP_TOO_SMALL;
     }
-    Pad = Entry >= (PBYTE)Region.BaseAddress + 5 ? 5 : 0;
+    Pad = PhHotpatchPad(Entry, &Region);
     Slab = PhNearSlab((ULONG_PTR)Entry);
     if (!Slab) {
         return PH_HOOK_SKIP_NO_SLAB;
@@ -399,6 +441,7 @@ PhSuspend(
                 return FALSE;
             }
             State->Rip = Context.Rip;
+            State->Rsp = Context.Rsp;
         }
     } while (Before != PhSuspendedCount);
     return TRUE;
@@ -416,6 +459,53 @@ PhHasRip(
     for (Index = 0; Index < PhSuspendedCount; Index++) {
         if (PhSuspended[Index].Rip - (ULONG64)Start < Length) {
             return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+//
+// During exception dispatch the current RIP may be in a user handler
+// while the saved machine context still resumes inside a slab or thunk.
+// Inspect aligned x64 CONTEXT records on each suspended stack before
+// unloading. A possible continuation delays detach until a later retry.
+//
+
+static
+BOOL
+PhPendingContinuation(
+    VOID
+    )
+{
+    ULONG Index;
+    ULONG_PTR Cursor;
+    ULONG_PTR End;
+    MEMORY_BASIC_INFORMATION Region;
+    PCONTEXT Saved;
+    PPH_SLAB Slab;
+
+    for (Index = 0; Index < PhSuspendedCount; Index++) {
+        Cursor = PhSuspended[Index].Rsp;
+        if (!VirtualQuery((PVOID)Cursor, &Region, sizeof(Region)) ||
+            Region.State != MEM_COMMIT || Region.Protect != PAGE_READWRITE) {
+            return TRUE;
+        }
+        End = (ULONG_PTR)Region.BaseAddress + Region.RegionSize;
+        Cursor = (Cursor + 15) & ~(ULONG_PTR)15;
+        for (; Cursor + sizeof(CONTEXT) <= End; Cursor += 16) {
+            Saved = (PCONTEXT)Cursor;
+            if ((Saved->ContextFlags & CONTEXT_CONTROL) != CONTEXT_CONTROL ||
+                Saved->Rsp < Cursor || Saved->Rsp > End) {
+                continue;
+            }
+            if (Saved->Rip - (ULONG64)PhAgentModule < PhAgentSize) {
+                return TRUE;
+            }
+            for (Slab = PhSlabs; Slab; Slab = Slab->Next) {
+                if (Saved->Rip - (ULONG64)Slab < sizeof(*Slab)) {
+                    return TRUE;
+                }
+            }
         }
     }
     return FALSE;
@@ -599,7 +689,7 @@ PhRemovePatches(
                 }
             }
             if (Safe) {
-                Safe = PhRestoreThreads();
+                Safe = !PhPendingContinuation() && PhRestoreThreads();
             }
             PhResume();
             if (Safe) {

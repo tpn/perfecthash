@@ -311,8 +311,8 @@ def test_capture_finalizer_retry(
 
 def test_capture_count_saturation(monkeypatch: pytest.MonkeyPatch) -> None:
     # Independently encode TotalEvents at byte 56 and SaturatedFunctions
-    # immediately following TscFrequency at the end of the C status record.
-    image = bytes(56) + pack("@Q32xQI", 1 << 32, 3_000_000_000, 1)
+    # after TscFrequency, followed by the aligned RegistrationDrops field.
+    image = bytes(56) + pack("@Q32xQIQ", 1 << 32, 3_000_000_000, 1, 7)
     assert len(image) <= ct.sizeof(native._WinHookStatus)
 
     def poll(
@@ -337,7 +337,7 @@ def test_capture_count_saturation(monkeypatch: pytest.MonkeyPatch) -> None:
         result = capture.poll()
     assert result.counts == (0xFFFFFFFF,)
     assert result.total_events == 1 << 32 and result.saturated_functions == 1
-    assert result.tsc_frequency == 3_000_000_000
+    assert result.tsc_frequency == 3_000_000_000 and result.registration_drops == 7
 
 
 def _check_symbols(
@@ -437,12 +437,19 @@ def _exercise_live_modes(
         native.WIN_COUNTER_TEB_STRIPED,
         native.WIN_COUNTER_RING_SIMD,
     )
+    policy = request("cet")
+    assert policy in ("0", "1")
+    cet = policy == "1"
     once = (1, 1, 1, 0, 0, 0, 0)
     for index, mode in enumerate(modes, start=1):
         capture.set_config(counter_mode=mode)
         assert request("once") == "ok"
         status = capture.poll()
-        assert status.candidate_functions == 7 and status.hooked_functions == 6, status
+        # CET can exclude a throw helper whose prefix contains a direct CALL.
+        skipped = status.skipped_counts[native.HOOK_SKIP_UNSUPPORTED_INSN] if cet else 0
+        assert (
+            status.candidate_functions == 7 and status.hooked_functions == 6 - skipped
+        ), status
         assert status.hotpatched_functions >= 1
         assert status.skipped_counts[native.HOOK_SKIP_TOO_SMALL] == 1
         assert status.counter_mode == mode and status.granularity == 0
@@ -463,9 +470,10 @@ def _exercise_live_modes(
             status = capture.poll()
             assert rate > 0 and status.counter_mode == mode
             assert min(status.counts[:3]) > 0 and not any(status.counts[3:])
-            assert not status.saturated_functions
+            assert not status.saturated_functions and not status.registration_drops
             assert status.total_events - before.total_events == sum(status.counts)
             drained = status.events_drained - before.events_drained
+            assert 0 <= drained <= sum(status.counts)
             if mode == native.WIN_COUNTER_RING_SIMD:
                 assert status.active_threads_rings >= 8 and drained > 0
             rates[mode].append(rate)
@@ -489,6 +497,19 @@ def _exercise_live_modes(
             f"mode={mode} median={median(samples)} ratio={median(samples)/baseline:.3f}"
         )
 
+    # Force rapid epoch switches with ring producers writing on both
+    # sides. Drained must always describe exactly the retired window.
+    capture.set_config(counter_mode=native.WIN_COUNTER_RING_SIMD)
+    previous = capture.poll()
+    assert request("run") == "ok"
+    for _ in range(32):
+        current = capture.poll()
+        assert current.events_drained - previous.events_drained == sum(current.counts)
+        previous = current
+    assert request("pause") == "ok"
+    end = capture.poll()
+    assert end.events_drained - previous.events_drained == sum(end.counts)
+
     # Fresh workers cross a live granularity change. Every iteration must
     # yield one count per hook, including entries between poll and toggle.
     capture.set_config(counter_mode=native.WIN_COUNTER_INTERLOCKED)
@@ -496,7 +517,11 @@ def _exercise_live_modes(
     assert int(request("sample")) > 0
     untimed = capture.poll()
     assert min(untimed.counts[:3]) > 0 and not capture.read_durations()
-    capture.set_config(granularity=native.WIN_GRANULARITY_ENTRY_EXIT)
+    if cet:
+        with pytest.raises(NotImplementedError):
+            capture.set_config(granularity=native.WIN_GRANULARITY_ENTRY_EXIT)
+    else:
+        capture.set_config(granularity=native.WIN_GRANULARITY_ENTRY_EXIT)
     assert int(request("sample")) > 0
     assert request("pause") == "ok"
     iterations = int(request("total"))
@@ -505,16 +530,20 @@ def _exercise_live_modes(
     assert status.total_events - end.total_events == 3 * iterations
     for index, hits in enumerate(once):
         assert untimed.counts[index] + status.counts[index] == hits * iterations
-    assert status.granularity == native.WIN_GRANULARITY_ENTRY_EXIT
+    assert status.granularity == (
+        native.WIN_GRANULARITY_ENTRY_ONLY if cet else native.WIN_GRANULARITY_ENTRY_EXIT
+    )
     assert status.qpc_frequency > 0 and status.tsc_frequency > 0
     durations = capture.read_durations()
-    assert set(durations) == {0, 1, 2}
+    assert set(durations) == (set() if cet else {0, 1, 2})
     for ordinal, stat in durations.items():
         assert 0 < stat.call_count <= status.counts[ordinal] < iterations
         assert 0 < stat.max_ns <= stat.total_ns
 
     assert request("throw") == "caught"
-    assert capture.poll().counts == (0, 0, 0, 0, 1, 1, 0)
+    thrown = capture.poll().counts
+    assert not any(thrown[:4]) and not thrown[6]
+    assert max(thrown[4:6]) <= 1 and sum(thrown[4:6]) == 2 - skipped
     assert capture.read_durations() == durations
     assert request("once") == "ok"
     assert capture.poll().counts == once
@@ -534,10 +563,11 @@ def _exercise_live_modes(
         == once
     )
     assert capture.read_durations() == after
-    capture.set_config(granularity=native.WIN_GRANULARITY_ENTRY_EXIT)
+    if not cet:
+        capture.set_config(granularity=native.WIN_GRANULARITY_ENTRY_EXIT)
 
-    # A live return slot and workers executing patched entries must all
-    # survive detach. The held thread returns only after the DLL is gone.
+    # The held thread returns only after the DLL is gone. When timing is
+    # enabled, detach must restore its live return slot as well.
     assert request("hold") == "held"
     assert capture.poll().counts[6] == 1
     assert request("run") == "ok"

@@ -34,7 +34,7 @@ static PVOID volatile PhOwners[PH_STRIPES];
 static __declspec(thread) PPH_WIN_THREAD PhCurrent;
 static __declspec(thread) BOOL PhBusy;
 static volatile LONG PhAttached;
-static ULONG64 PhRetiredDrops;
+static volatile LONG64 PhRegistrationDrops;
 
 //
 // A bare RDTSC can execute ahead of the instrumented instructions. Order
@@ -139,6 +139,7 @@ PhWinHookEnter(
     if (!Thread) {
         Thread = PhRegisterThread();
         if (!Thread) {
+            InterlockedIncrement64(&PhRegistrationDrops);
             PhBusy = FALSE;
             return;
         }
@@ -156,7 +157,7 @@ PhWinHookEnter(
                 _WriteBarrier();
                 Thread->Head = Head + 1;
             } else {
-                Thread->Drops++;
+                Thread->Drops[Epoch]++;
             }
             break;
 
@@ -398,6 +399,7 @@ PhAccumulate(
             Row[(Tail & 3) * PhStride + (Event & INT32_MAX)]++;
             Batch = 1;
         }
+        Bank->Drained += Batch;
         Bank->Pending += Batch;
         if (Bank->Pending >= max(4096, PhStride * 4)) {
             PhMergeBatch(Bank, PhStride);
@@ -421,7 +423,6 @@ PhDrain(
     BOOL Reap;
     ULONG64 Drained;
     ULONG Rings;
-    ULONG64 Drops;
     BOOL Dead;
     LARGE_INTEGER Start;
     LARGE_INTEGER End;
@@ -434,7 +435,6 @@ PhDrain(
     if (Reap) {
         PhReapAt = Now + 100;
     }
-    Drops = PhRetiredDrops;
     Rings = 0;
     Drained = 0;
     Link = &PhThreads;
@@ -445,14 +445,12 @@ PhDrain(
             Dead = WaitForSingleObject(Thread->Handle, 0) == WAIT_OBJECT_0;
             while (Retiring && !Dead && Thread->Writing == Retiring) {
                 if (GetTickCount64() - Now >= 250) {
-                    Status->EventsDrained += Drained;
                     return -1;
                 }
                 YieldProcessor();
                 Dead = WaitForSingleObject(Thread->Handle, 0) == WAIT_OBJECT_0;
             }
         }
-        Drops += Thread->Drops;
         if (Thread->HasRing) {
             Rings += !Dead;
             Tail = Thread->Tail;
@@ -465,18 +463,28 @@ PhDrain(
                 Thread->Tail = Head;
             }
         }
+        //
+        // A drain may see both generations. Retire only the inactive
+        // producer counter. A dead thread can publish both before release.
+        //
+
+        if (Dead || Retiring == 1) {
+            PhBanks[0].Drops += Thread->Drops[0];
+            Thread->Drops[0] = 0;
+        }
+        if (Dead || Retiring == 2) {
+            PhBanks[1].Drops += Thread->Drops[1];
+            Thread->Drops[1] = 0;
+        }
         if (Dead) {
-            PhRetiredDrops += Thread->Drops;
             *Link = Thread->Link.Next;
             PhReleaseThread(Thread);
         } else {
             Link = &Thread->Link.Next;
         }
     }
-    Status->RingDrops = Drops;
     Status->ActiveThreadsRings = Rings;
     if (Drained) {
-        Status->EventsDrained += Drained;
         QueryPerformanceCounter(&End);
         Status->LastDrainDurationNs = PhNanoseconds(
             End.QuadPart - Start.QuadPart, Status->QpcFrequency
@@ -519,6 +527,9 @@ PhRotate(
     PhRetiring = 0;
     Bank = &PhBanks[Retired];
     PhFoldCounters(Bank, PhCount, PhStride, Status);
+    Status->RegistrationDrops = InterlockedCompareExchange64(
+        &PhRegistrationDrops, 0, 0
+    );
     for (Index = 0; Index < PhCount; Index++) {
         Ticks = &Bank->Ticks[Index];
         if (Ticks->CallCount) {
@@ -714,6 +725,12 @@ PhWinHookAgentAttach(
             }
         } else {
             InterlockedExchange(&PhHooksEnabled, FALSE);
+            //
+            // A thread may have exited between stop attempts. Release
+            // signaled thread handles before enumerating for suspension.
+            //
+            PhReapAt = 0;
+            PhDrain(0);
             Result = PhRemovePatches() ? PH_TELEMETRY_SUCCESS :
                                           PH_TELEMETRY_IO_ERROR;
         }
