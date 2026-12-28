@@ -219,6 +219,7 @@ def _api(
     *,
     expected: int = 200,
     origin: str | None = None,
+    session: int | None = None,
 ) -> dict[str, Any]:
     data = None
     if body is not None:
@@ -228,6 +229,8 @@ def _api(
         data=data,
         headers={"Content-Type": "application/json", "Origin": origin or server.url},
     )
+    if session is not None:
+        request.add_header("X-Scope-Session", str(session))
     if expected == 200:
         with urlopen(request, timeout=10) as response:
             assert response.status == expected
@@ -474,6 +477,55 @@ def test_stream_toggle_detach_and_reattach() -> None:
         _api(server, "capture/stop", b"")
 
 
+def test_stale_viewer_and_server_shutdown() -> None:
+    controller = _Controller()
+    with ScopeLiveServer(ScopeArtifact([], []), controller=controller) as server:
+        _api(server, "capture/start", {"pid": 101})
+        session = _api(server, "meta")["session_id"]
+        _api(server, "capture/stop", {}, session=session)
+        assert server.mode == "replay" and not len(server.artifact)
+        with pytest.raises(RuntimeError):
+            server.push_epoch({})
+
+        _api(server, "capture/start", {"pid": 202})
+        _api(
+            server,
+            "capture/config",
+            {"granularity": "entry_exit"},
+            session=session,
+            expected=409,
+        )
+        _api(server, "capture/stop", {}, session=session, expected=409)
+        status = controller.capture_status()
+        assert status.active and status.pid == 202 and status.granularity == "entry"
+    assert not controller.capture_status().active
+
+
+def test_pause_during_snapshot(browser: Any) -> None:
+    controller = _Controller()
+    server = ScopeLiveServer(ScopeArtifact([], []), controller=controller, rows=32)
+    controller.start_capture(CaptureConfigRequest(202), server)
+    with _viewer(browser, server) as page:
+        page.locator("#spikes li", has_text="Function7").wait_for()
+        frozen = page.inner_text("#range")
+        pending: list[Any] = []
+        page.route("**/api/waterfall?*", pending.append, times=1)
+        with page.expect_request("**/api/waterfall?*"):
+            page.select_option("#grouping", "hot")
+        page.click("#pause")
+        controller.publish(server, 1)
+        with page.expect_response("**/api/waterfall?*"):
+            pending[0].continue_()
+        page.evaluate(
+            "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+        assert page.inner_text("#range") == frozen
+        page.click("#pause")
+        page.get_by_text("2 epochs", exact=True).wait_for()
+        _api(server, "capture/stop", {})
+        page.locator('body[data-mode="replay"]').wait_for()
+
+
 def test_live_controls_in_chromium(browser: Any, tmp_path: Path) -> None:
     controller = _Controller()
     server = ScopeLiveServer(ScopeArtifact([], []), controller=controller, rows=32)
@@ -505,8 +557,9 @@ def test_live_controls_in_chromium(browser: Any, tmp_path: Path) -> None:
             ("granularity", "entry_exit"),
         ):
             button = f'[data-{field.replace("_", "-")}="{value}"]'
-            with page.expect_response("**/api/capture/config"):
+            with page.expect_response("**/api/capture/config") as response:
                 page.click(button)
+            assert response.value.request.headers["x-scope-session"] == "1"
             page.locator(button + '[aria-pressed="true"]:enabled').wait_for()
             assert getattr(controller.capture_status(), field) == value
             controller.publish(server, 64)

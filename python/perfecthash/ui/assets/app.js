@@ -30,9 +30,9 @@ async function request(url, options) {
   return response;
 }
 
-async function api(url, body) {
+async function api(url, body, headers) {
   const response = await request(url, body && {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+    method: "POST", headers: {"Content-Type": "application/json", ...headers}, body: JSON.stringify(body),
   });
   return response.json();
 }
@@ -79,7 +79,7 @@ async function load(id, hello) {
   }
   const response = await request("/api/" + (diff ? "diff" : "waterfall") + "?" + params);
   const buffer = await response.arrayBuffer();
-  if (id !== generation) return;
+  if (id !== generation || (hello && paused)) return;
   const {meta, data} = unpack(buffer);
   labels = meta.row_labels;
   if (diff) compare(meta);
@@ -142,7 +142,11 @@ function connect() {
       return;
     }
     const control = JSON.parse(data);
-    if (control.type === "capture_status") return receiveStatus(control.status);
+    if (control.type === "capture_status") {
+      // A stop may overtake the new target's initial live metadata.
+      if (!control.status.active && pending) return connect();
+      return receiveStatus(control.status);
+    }
     if (control.type === "reset") {
       id = ++generation;
       pending = [];
@@ -152,7 +156,7 @@ function connect() {
     } else if (control.type !== "hello") return;
     const token = id;
     try {
-      if (capabilities || control.type === "reset") {
+      if (capabilities || control.type === "reset" || control.session_id !== sessionId) {
         // A reset may have happened while disconnected, or while loading a
         // previous snapshot. Never replay pending columns across sessions.
         const revision = ++statusRevision;
@@ -270,7 +274,7 @@ async function inspect(pane, idx) {
     set($("#phase"), "Phase " + epoch.phase_id);
     set($("#entropy"), `${ms(epoch.start_ns)} · ${epoch.entropy_bits.toFixed(2)} bits · ${epoch.total_events.toLocaleString("en")} events`);
     spikes = result.spikes;
-    if (result.top_durations?.length) durations = result.top_durations;
+    if (Array.isArray(result.top_durations)) durations = result.top_durations;
     renderInspector(showDurations);
   } catch (error) {
     if (selection === current) notice(error);
@@ -646,7 +650,7 @@ function queryProcesses(delay = 0) {
 
 function renderStatus(status) {
   const hook = status.capture_backend === "hook";
-  $("#live-controls").hidden = !status.active && !status.pid;
+  $("#live-controls").hidden = sessionId == null || (!status.active && !status.pid);
   set($("#target-status"), `${status.active ? "PID" : "Detached · PID"} ${status.pid ?? "—"} / ${status.target_name}`);
   $("#target-status").title = status.message;
   set($("#hook-status"), hook ? `Hooked ${status.hooked_functions} (${status.skipped_functions} skipped)` :
@@ -679,9 +683,10 @@ function receiveStatus(status, stats) {
   capture = status;
   statusRevision++;
   renderStatus(status);
-  if (stats?.length) {
+  if (Array.isArray(stats)) {
+    const hadRankings = durations.length > 0;
     durations = stats;
-    if (showDurations || $("#inspector-tabs").hidden) renderInspector(showDurations);
+    if (showDurations || hadRankings !== (stats.length > 0)) renderInspector(showDurations);
   }
   if (detached) connect(); // Fetch the entire replay, including epochs outside the live ring.
 }
@@ -707,9 +712,10 @@ async function command(action, body = {}) {
   notice("");
   renderStatus(action === "config" ? {...capture, ...body} : capture);
   try {
-    const {status} = await api("/api/capture/" + action, body);
-    if (revision === statusRevision) receiveStatus(status);
+    const headers = action === "start" ? {} : {"X-Scope-Session": String(sessionId)};
+    const {status} = await api("/api/capture/" + action, body, headers);
     if (action === "start") dialog.close();
+    else if (revision === statusRevision) receiveStatus(status);
   } catch (error) {
     notice(error);
   } finally {
@@ -721,7 +727,8 @@ async function command(action, body = {}) {
 function setupController(meta) {
   capabilities = meta.capabilities;
   dialog.classList.toggle("no-pdb", !capabilities.supports_pdb);
-  for (const backend of capabilities.backends) $("#backend").add(new Option(backends[backend] ?? backend, backend));
+  for (const backend of capabilities.backends ?? []) $("#backend").add(new Option(backends[backend] ?? backend, backend));
+  if (!$("#backend").length) $("#backend").add(new Option("No capture backends available", ""));
   for (const button of document.querySelectorAll("#live-controls .buttons button")) {
     const counter = button.dataset.counterMode;
     const options = counter ? capabilities.counter_modes : capabilities.granularities;
@@ -752,9 +759,11 @@ function setupController(meta) {
     event.preventDefault();
     if ($("#capture-start").disabled) return;
     const selected = document.querySelectorAll("#modules .include:checked");
+    const backend = $("#backend").value;
     command("start", {
-      pid: target.pid, capture_backend: $("#backend").value,
-      counter_mode: $("#counter-mode").value || "ring_simd", granularity: $("#granularity").value || "entry",
+      pid: target.pid, capture_backend: backend,
+      counter_mode: backend === "hook" ? $("#counter-mode").value || undefined : undefined,
+      granularity: backend === "hook" ? $("#granularity").value || undefined : undefined,
       module_paths: Array.from(selected, box => box.value),
       symbol_filter: $("#symbol-filter").value,
       max_functions: $("#max-functions").valueAsNumber, epoch_ms: $("#epoch-ms").valueAsNumber,
@@ -768,6 +777,7 @@ function setupController(meta) {
 }
 
 function clearSession() {
+  sessionId = null;
   rateSample = view = selection = hover = drag = null;
   paused = false;
   origin = end = 0;

@@ -14,6 +14,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
 from itertools import chain
 from pathlib import Path
 from types import TracebackType
@@ -165,6 +166,8 @@ class ScopeLiveServer(ThreadingHTTPServer):
         # A controller can start or join a producer. Never call it while
         # holding _publish or _registry, which the producer also needs.
         self._control = threading.RLock()
+        self._owns_capture = False
+        self._closing = False
         self._session_id = 0
         self._clients: set[_Subscriber] = set()
         self._registry = threading.RLock()
@@ -202,19 +205,28 @@ class ScopeLiveServer(ThreadingHTTPServer):
         with self._lifecycle:
             if self._closed:
                 return
-            if self._thread is not None:
-                self.shutdown()
-                self._thread.join()
-            with self._publish, self._registry:
-                self._closed = True
-                requests = tuple(self._requests)
-            self.server_close()
-            for connection in requests:
-                with contextlib.suppress(OSError):
-                    connection.shutdown(socket.SHUT_RDWR)
-            with self._drained:
-                self._drained.wait_for(lambda: not self._requests)
-            self.executor.shutdown()
+            try:
+                with self._control:
+                    self._closing = True
+                    if self._owns_capture and self.controller is not None:
+                        self.controller.stop_capture()
+            finally:
+                self._shutdown()
+
+    def _shutdown(self) -> None:
+        if self._thread is not None:
+            self.shutdown()
+            self._thread.join()
+        with self._publish, self._registry:
+            self._closed = True
+            requests = tuple(self._requests)
+        self.server_close()
+        for connection in requests:
+            with contextlib.suppress(OSError):
+                connection.shutdown(socket.SHUT_RDWR)
+        with self._drained:
+            self._drained.wait_for(lambda: not self._requests)
+        self.executor.shutdown()
 
     def __enter__(self) -> Self:
         return self.start()
@@ -325,27 +337,32 @@ class ScopeLiveServer(ThreadingHTTPServer):
             return tuple(self._ring)
 
     def subscribe(self, connection: socket.socket, grouping: str) -> _Subscriber:
-        # The hello and registration share the publish lock, so every later
-        # epoch arrives after the hello. Clients discard overlap with bulk GET.
-        with self._publish:
-            if self._closed:
-                raise ConnectionAbortedError
-            end = len(self.artifact)
-            anchor = end if grouping == "hot" else None
-            layout = self.artifact.layout(self.rows, grouping, end=end)
-            client = _Subscriber(connection, anchor, layout)
-            hello = {
-                "type": "hello",
-                "total_epochs": end,
-                "rows": self.rows,
-                "anchor": anchor if anchor is not None else end,
-            }
-            if self.controller is not None:
-                hello["session_id"] = self._session_id
-            client.enqueue(protocol.frame(protocol.TEXT, protocol.encode_json(hello)))
+        # Hot ranking can scan the entire history. Keep it off the producer
+        # path, retrying if the session changed during the scan.
+        while True:
             with self._registry:
+                trace, session = self.artifact, self._session_id
+            end = len(trace)
+            anchor = end if grouping == "hot" else None
+            layout = trace.layout(self.rows, grouping, end=end)
+            with self._publish, self._registry:
+                if self._closed:
+                    raise ConnectionAbortedError
+                if session != self._session_id:
+                    continue
+                client = _Subscriber(connection, anchor, layout)
+                hello = {
+                    "type": "hello",
+                    "total_epochs": len(trace),
+                    "rows": self.rows,
+                    "anchor": end,
+                    "session_id": session,
+                }
+                client.enqueue(
+                    protocol.frame(protocol.TEXT, protocol.encode_json(hello))
+                )
                 self._clients.add(client)
-            return client
+                return client
 
     def unsubscribe(self, client: _Subscriber) -> None:
         with self._registry:
@@ -497,9 +514,13 @@ class _Handler(BaseHTTPRequestHandler):
                 self.server.server_name.lower(),
                 local,
             }
-            if local.startswith("127."):
+            if ip_address(local).is_loopback:
                 allowed.add("localhost")
-            if len(hosts) != 1 or hosts[0].partition(":")[0].lower() not in allowed:
+            try:
+                host = urlsplit("//" + hosts[0]).hostname if len(hosts) == 1 else None
+            except ValueError:
+                host = None
+            if host not in allowed:
                 self.send_error(403)
                 return False
         return True
@@ -539,6 +560,13 @@ class _Handler(BaseHTTPRequestHandler):
         with self._api_errors():
             data = self._read_control()
             with self.server._control:
+                if self.server._closing:
+                    raise RuntimeError("server shutting down")
+                # The browser pins commands to the session on screen. A
+                # delayed toggle or detach must never reach a second target.
+                session = self.headers.get("X-Scope-Session")
+                if session is not None and session != str(self.server._session_id):
+                    raise RuntimeError("capture session changed")
                 result = self._command(controller, data, pdb[1] if pdb else None)
             self._reply(protocol.encode_json(result))
 
@@ -565,6 +593,7 @@ class _Handler(BaseHTTPRequestHandler):
             status = controller.start_capture(
                 protocol.capture_request(data), self.server
             )
+            self.server._owns_capture = status.active
             return {"status": asdict(status)}
         if self.path == "/api/capture/config":
             status = controller.update_live_config(**protocol.live_config(data))
@@ -572,9 +601,9 @@ class _Handler(BaseHTTPRequestHandler):
             if data:
                 raise ValueError("stop takes no parameters")
             status = controller.stop_capture()
+            self.server._owns_capture = False
             with self.server._publish, self.server._registry:
-                if len(self.server.artifact):
-                    self.server.mode = "replay"
+                self.server.mode = "replay"
         result = asdict(status)
         self.server.broadcast_control({"type": "capture_status", "status": result})
         return {"status": result}
@@ -733,7 +762,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Sec-WebSocket-Accept", accept)
         self.end_headers()
         self.connection.settimeout(None)
-        client = self.server.subscribe(self.connection, grouping)
+        try:
+            client = self.server.subscribe(self.connection, grouping)
+        except ConnectionAbortedError:
+            return  # Already upgraded. Do not write an HTTP error on shutdown.
         client.thread.start()
         try:
             for opcode, payload in protocol.control_replies(self.rfile):

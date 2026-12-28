@@ -96,7 +96,11 @@ class ScopeTargetController(Protocol):
     Quiesce the producer before returning from stop_capture().
     """
 
-    def capabilities(self) -> dict[str, object]: ...
+    def capabilities(self) -> dict[str, object]:
+        """Return platform, backends (hook/pss/perf), supports_pdb, and lists
+        of supported counter_modes and granularities for the hook backend.
+        """
+        ...
 
     def list_processes(self, query: str = "") -> Sequence[ProcessSummary]: ...
 
