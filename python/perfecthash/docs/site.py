@@ -709,6 +709,7 @@ def check_site(output_dir: Path) -> None:
         "assets/ph-advisor.css",
         "assets/ph-benchmark.js",
         "assets/ph-benchmark.css",
+        "assets/ph-image-lightbox.js",
         "assets/ph-tooltips.css",
         "assets/ph-tooltips.js",
         "assets/ph-research.css",

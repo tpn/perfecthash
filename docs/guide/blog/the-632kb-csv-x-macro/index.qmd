@@ -63,7 +63,7 @@ Reader: I checked. Put down your coffee.
 
 Before we walk through the source and disassembly line by line, here is what happened when we locked Carbon, Astra 6.3 Ultra, and Fable 5.2 in isolated blind rooms, forbade them from reading each other's prompts or drafts, pointed all three at [`src/PerfectHash/*Csv*.h`](https://github.com/tpn/perfecthash/blob/3ab4d96479cbac526517ff496f16ef7d74595f99/src/PerfectHash/BulkCreateBestCsv.h) and `libPerfectHash.so`, and asked each model to render the "vibe" of Trent's CSV writer using its preferred frontier image generator (locking SHA-256 digests before reveal).
 
-Without a single word of coordination, all three models independently fixated on the exact same crime in the disassembly: treating individual `0x2c` ASCII commas like priceless luxury artifacts. *(Click any illustration to open the full-resolution modal viewer and toggle `1:1 Actual Pixels` to read the placards.)*
+Without a single word of coordination, all three models independently fixated on the exact same crime in the disassembly: treating individual `0x2c` ASCII commas like priceless luxury artifacts. *(Click any illustration to open the full-resolution modal viewer and use `Zoom In` / `1:1 Actual Pixels` to inspect the placards.)*
 
 ```{=html}
 <div class="ph-blind-gallery">

@@ -237,7 +237,6 @@ format:
     css:
       - assets/comic-mono.css
       - assets/ph-tooltips.css
-      - assets/ph-blog.css
     toc: true
     toc-depth: 3
     number-sections: false
@@ -249,4 +248,4 @@ format:
       - text: <script src="assets/ph-tooltips.js" defer></script>
       - text: <script src="assets/ph-glossary-tips.js" defer></script>
       - text: <script src="assets/ph-url-state.js" defer></script>
-      - text: <script src="assets/ph-lightbox.js" defer></script>
+      - text: <script src="assets/ph-image-lightbox.js" defer></script>

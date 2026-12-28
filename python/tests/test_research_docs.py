@@ -278,7 +278,7 @@ def test_blog_syntax_tabsets_lightbox_and_permalinks() -> None:
         "syntax/objdump.xml",
         "syntax/code-dark.theme",
         "syntax/code-light.theme",
-        "assets/ph-lightbox.js",
+        "assets/ph-image-lightbox.js",
     ):
         assert required in quarto_yml
         assert (guide_dir / required).is_file()
