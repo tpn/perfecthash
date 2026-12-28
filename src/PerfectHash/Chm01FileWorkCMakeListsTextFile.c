@@ -137,6 +137,20 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_RAW("endif()\n\n");
 
     //
+    // Use the shared library's keys when available. Windows executables
+    // still need local definitions as the data declarations do not use
+    // dllimport.
+    //
+
+    OUTPUT_RAW("set(EXE_KEYS_SOURCE ${PROJECT_NAME}_Keys.c)\n");
+    if (IncludeKeys) {
+        OUTPUT_RAW("if(NOT WIN32)\n"
+                   "    set(EXE_KEYS_SOURCE \"\")\n"
+                   "endif()\n");
+    }
+    OUTPUT_RAW("\n");
+
+    //
     // Test executable.
     //
 
@@ -144,7 +158,7 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_STRING(Name);
     OUTPUT_RAW("\n");
     OUTPUT_FILE4("_Support.c");
-    OUTPUT_FILE4("_Keys.c");
+    OUTPUT_RAW("    ${EXE_KEYS_SOURCE}\n");
     OUTPUT_FILE4("_Test.c");
     OUTPUT_FILE4("_TestExe.c");
     OUTPUT_RAW(")\n\n");
@@ -162,7 +176,7 @@ PrepareCMakeListsTextFileChm01(
     OUTPUT_STRING(Name);
     OUTPUT_RAW("\n");
     OUTPUT_FILE4("_Support.c");
-    OUTPUT_FILE4("_Keys.c");
+    OUTPUT_RAW("    ${EXE_KEYS_SOURCE}\n");
     OUTPUT_FILE4("_BenchmarkIndex.c");
     OUTPUT_FILE4("_BenchmarkIndexExe.c");
     OUTPUT_RAW(")\n\n");
@@ -181,7 +195,7 @@ PrepareCMakeListsTextFileChm01(
         OUTPUT_STRING(Name);
         OUTPUT_RAW("\n");
         OUTPUT_FILE4("_Support.c");
-        OUTPUT_FILE4("_Keys.c");
+        OUTPUT_RAW("    ${EXE_KEYS_SOURCE}\n");
         OUTPUT_FILE4("_BenchmarkFull.c");
         OUTPUT_FILE4("_BenchmarkFullExe.c");
         OUTPUT_RAW(")\n\n");
