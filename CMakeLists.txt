@@ -70,6 +70,12 @@ function(perfecthash_add_namespace_alias target_name)
 endfunction()
 
 set(PERFECTHASH_EXPORT_TARGETS PhString PhDict)
+if(TARGET PhTelemetry)
+    list(APPEND PERFECTHASH_EXPORT_TARGETS PhTelemetry PerfectHashTelemetry)
+endif()
+if(TARGET PerfectHashHookShim)
+    list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashHookShim PerfectHashIcallPgo)
+endif()
 if(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-jit")
     list(APPEND PERFECTHASH_EXPORT_TARGETS PerfectHashOnlineCore)
 elseif(PERFECTHASH_BUILD_PROFILE_NORMALIZED STREQUAL "online-rawdog-and-llvm-jit" OR
@@ -163,7 +169,7 @@ if(PERFECTHASH_ENABLE_INSTALL)
             # These archives share their names with the DLL import libraries.
             string(APPEND ph_archive_dir "/static")
         endif()
-        if(MSVC AND NOT ph_install_target MATCHES "^(PhString|PhDict)$")
+        if(MSVC AND NOT ph_install_target MATCHES "^(PhString|PhDict|PhTelemetry)$")
             # Preserve the existing flat SDK for standalone find modules,
             # command-line tools and Python wheel staging. CMake consumers
             # use only the configuration-specific export below.
