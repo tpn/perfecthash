@@ -61,7 +61,7 @@ async function load(id, hello) {
   const params = new URLSearchParams({rows, grouping: $("#grouping").value});
   if (hello) {
     params.set("anchor", hello.anchor);
-    params.set("start", Math.max(0, hello.total_epochs - 1024));
+    params.set("start", Math.max(0, hello.total_epochs - CAPACITY));
   } else if (paused) {
     params.set("start", origin);
     params.set("end", end);
@@ -85,10 +85,9 @@ async function load(id, hello) {
     end = Math.max(end, origin + p.columns.length);
   }
   notice("");
-  hover = null;
   if (!paused) view = null;
   invalidate();
-  if (!paused || !selection) inspectPeak();
+  if (!selection || (!paused && (!hello || selection.idx < origin))) inspectPeak();
 }
 
 // Subscribe before the initial GET. Ignore the overlap and resync on gaps.
@@ -139,10 +138,10 @@ function connect() {
       if ($("#grouping").value === "hot") {
         // Re-rank the entire visible history together. Updating only the newest
         // column would mix different function identities in the same row.
-        refreshAt = end + 512;
+        refreshAt = control.anchor + 512;
         const first = panes[0].columns.find(c => c.meta.total_events);
         awaitingActivity = !first;
-        if (first && first.idx >= control.anchor) connect();
+        if (end >= refreshAt || (first && first.idx >= control.anchor)) connect();
       }
     } catch (error) {
       notice(error);
@@ -226,10 +225,18 @@ function prepare(p, left, length) {
     p.start = 0;
     for (let i = 0; i < raw.length; i += step) {
       const group = raw.slice(i, i + step);
-      const c = {...peak(group), counts: new Float32Array(rows)};
+      // Strip charts represent the hitch. Each waterfall row may instead
+      // peak in another epoch, so keep its source for hover and inspection.
+      const hitch = peak(group);
+      const c = {...hitch, counts: new Float32Array(rows), sources: Array(rows).fill(hitch)};
       for (const col of group) {
         c.boundary ||= col.boundary;
-        for (let r = 0; r < rows; r++) c.counts[r] = Math.max(c.counts[r], col.counts[r]);
+        for (let r = 0; r < rows; r++) {
+          if (col.counts[r] > c.counts[r]) {
+            c.counts[r] = col.counts[r];
+            c.sources[r] = col;
+          }
+        }
       }
       upload(p, p.bins.length, c);
       p.bins.push(c);
@@ -294,9 +301,14 @@ function paint() {
     prepare(p, left, length);
     for (const c of p.bins) frame.maximum = Math.max(c.maximum, frame.maximum);
   }
+  // The trace can move under a stationary cursor between pointer events.
+  if (hover && !drag) {
+    hover = pointer(hover.pane, hover);
+    readout(hover);
+  }
   for (const p of panes) {
     const {canvas, bins, width, root, renderer} = p;
-    const target = hover?.idx ?? selection?.idx ?? -1;
+    const target = hover?.column?.idx ?? hover?.idx ?? selection?.idx ?? -1;
     const selected = Math.floor((target - left) / p.step);
     const x = (selected + .5) / width * canvas.width;
     const y = hover?.row == null ? -2 : (hover.row + .5) / rows * canvas.height;
@@ -304,7 +316,7 @@ function paint() {
     strip(p.events, p, x, rate, m => m.top_spike_delta, color("sky"), color("amber"), false);
     strip(p.scatter, p, x, m => m.active_pages_4k, m => m.ideal_packed_pages_4k, color("mint"), color("sky"), true);
     const following = mode === "live" && !paused && !hover;
-    const m = (following ? bins.at(-1) : bins[selected])?.meta;
+    const m = following ? bins.at(-1)?.meta : bins[selected] && p.columns[target - origin]?.meta;
     const update = (name, text) => set(root.querySelector("." + name), text);
     update("rate", m ? compact.format(rate(m)) + "/s" : "—");
     update("hitch", m ? "+" + compact.format(m.top_spike_delta) : "—");
@@ -345,7 +357,16 @@ function pointer(p, e) {
   }
   const row = e.currentTarget === p.canvas ?
     clamp(Math.floor((e.clientY - rect.top) / rect.height * rows), 0, rows - 1) : null;
-  return {fraction, row, bin, idx: p.offset + bin * p.step};
+  const displayed = p.bins[bin];
+  const column = row === null ? displayed : displayed?.sources?.[row] ?? displayed;
+  const {clientX, clientY, currentTarget} = e;
+  return {fraction, row, column, idx: p.offset + bin * p.step, pane: p, clientX, clientY, currentTarget};
+}
+
+function readout({column: c, row}) {
+  if (!c) return set($("#readout"), "No epoch in this run");
+  const label = row === null ? "" : ` · ${labels[row] || "Row " + row} · ${c.counts[row]} counts`;
+  set($("#readout"), `Epoch ${c.idx} · ${ms(c.meta.start_ns)} · Phase ${c.meta.phase_id}${label}`);
 }
 
 function bind(p, canvas) {
@@ -359,12 +380,7 @@ function bind(p, canvas) {
   canvas.onpointermove = e => {
     if (!p.bins) return;
     hover = pointer(p, e);
-    const c = p.bins[hover.bin];
-    if (c) {
-      const {row} = hover;
-      const label = row === null ? "" : ` · ${labels[row] || "Row " + row} · ${c.counts[row]} counts`;
-      set($("#readout"), `Epoch ${c.idx} · ${ms(c.meta.start_ns)} · Phase ${c.meta.phase_id}${label}`);
-    }
+    readout(hover);
     if (drag) {
       if (drag.pan) {
         const d = Math.round((drag.fraction - hover.fraction) * drag.length);
@@ -382,8 +398,11 @@ function bind(p, canvas) {
     if (!drag) return;
     const hit = pointer(p, e);
     if (Math.abs(hit.fraction - drag.fraction) * canvas.clientWidth < 5) {
-      const c = p.bins[hit.bin];
-      if (c) inspect(p, c.idx);
+      // Keep the column visible at press even if a queued paint moves it.
+      if (drag.column) {
+        readout(drag);
+        inspect(p, drag.column.idx);
+      }
     } else if (!drag.pan) {
       view = [Math.min(hit.idx, drag.idx), Math.min(end, Math.max(hit.idx, drag.idx) + p.step)];
     }
@@ -425,9 +444,12 @@ function pane(side) {
 }
 
 async function download(button) {
+  const payload = {format: button.dataset.format};
+  const selector = $("#export-module");
+  if (selector) payload.module_index = Number(selector.value);
   const res = await request("/api/export", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({format: button.dataset.format}),
+    body: JSON.stringify(payload),
   });
   const link = document.createElement("a");
   link.download = res.headers.get("Content-Disposition").split('"')[1];
@@ -445,6 +467,13 @@ async function start() {
   set($("#mode"), mode);
   pane("before");
   if (mode === "diff") pane("after");
+  if (meta.export_modules) {
+    const selector = document.createElement("select");
+    selector.id = "export-module";
+    selector.setAttribute("aria-label", "Export module");
+    meta.modules.forEach((m, i) => selector.add(new Option(m.name, String(i))));
+    $("header .buttons").before(selector);
+  }
   for (const el of document.querySelectorAll("[data-format]")) {
     el.onclick = () => download(el).catch(notice);
   }

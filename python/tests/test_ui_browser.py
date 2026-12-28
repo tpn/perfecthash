@@ -81,13 +81,25 @@ def test_live_wrap_and_inspect(browser: Any) -> None:
     with _viewer(browser, server) as page:
         page.locator("#spikes li").first.wait_for()
         assert page.get_attribute("html", "data-theme") == "dark"
-        # The snapshot starts at 1024. The next message wraps the GPU ring to 0.
+        rect = page.locator("#waterfall").bounding_box()
+        page.mouse.move(rect["x"] + rect["width"] * 0.51, rect["y"] + 8)
+        before = int(page.inner_text("#readout").split()[1])
+        # The next message wraps the GPU ring to 0.
         server.push_epoch({**trace.counts(0), 159: 123456})
         for i in range(7):
             server.push_epoch(trace.counts(i))
-        page.get_by_text("1032 epochs", exact=True).wait_for()
+        page.locator(".max", has_text="123.5K").wait_for()
         assert page.get_attribute("body", "data-frames") == "8"
-        _click_spike(page, "#events", 1024, 1032)
+        # The cursor stayed still while the live ring scrolled eight columns.
+        assert int(page.inner_text("#readout").split()[1]) == before + 8
+        # A click can span several narrow columns. Pick the one under press.
+        rect = page.locator("#events").bounding_box()
+        x = rect["x"] + 2040.5 * rect["width"] / 2048
+        page.mouse.move(x, rect["y"] + 8)
+        page.mouse.down()
+        page.mouse.move(x - 3, rect["y"] + 8)
+        page.mouse.up()
+        page.locator("#spikes li").first.wait_for()
         assert page.inner_text("#epoch") == "Epoch 2048"
         assert page.locator("#spikes li").count() == 25
         top = page.inner_text("#spikes li:first-child")
@@ -117,9 +129,31 @@ def test_first_hot_activity(browser: Any) -> None:
         assert trace.functions[255].symbol in page.inner_text("#readout")
 
 
+def test_hot_refresh_during_bulk_load(browser: Any) -> None:
+    trace = generate_synthetic_phscope(epochs=1024, functions=64)
+    server = ScopeLiveServer(trace, rows=8)
+    with _viewer(browser, server) as page:
+        page.locator("#spikes li").first.wait_for()
+
+        def hold_snapshot(route: Any) -> None:
+            response = route.fetch()
+            for _ in range(512):
+                server.push_epoch({63: 100000})
+            route.fulfill(response=response)
+
+        page.route("**/api/waterfall?*grouping=hot*", hold_snapshot, times=1)
+        page.select_option("#grouping", "hot")
+        page.get_by_text("1536 epochs", exact=True).wait_for()
+        page.locator(".max", has_text="100K").wait_for()
+        page.locator("#waterfall").hover(position={"x": 20, "y": 4})
+        assert trace.functions[63].symbol in page.inner_text("#readout")
+
+
 def test_binned_diff(browser: Any) -> None:
     before = generate_synthetic_phscope(epochs=2080, functions=80)
     after = generate_synthetic_phscope(epochs=1600, functions=80, packed=True)
+    after.append_epoch({0: 12345})
+    after.append_epoch({79: 9999})
     with _viewer(browser, ScopeLiveServer(before, after=after, rows=64)) as page:
         page.locator("#spikes li").first.wait_for()
         page.get_by_text("2080 epochs", exact=True).wait_for()
@@ -131,6 +165,15 @@ def test_binned_diff(browser: Any) -> None:
         _click_spike(page, "#after-events", 480, 1040)
         assert page.inner_text("#epoch") == "AFTER · Epoch 960"
         assert "50000" in page.inner_text("#spikes li:first-child")
+        # In bin 800 the hitch is in 1600, but the bottom row peaks in 1601.
+        rect = page.locator("#after-waterfall").bounding_box()
+        x = rect["x"] + 800.5 * rect["width"] / 1040
+        y = rect["y"] + rect["height"] - 1
+        page.mouse.move(x, y)
+        readout = page.inner_text("#readout")
+        assert "Epoch 1601" in readout and "9999 counts" in readout
+        page.mouse.click(x, y)
+        assert page.inner_text("#epoch") == "AFTER · Epoch 1601"
 
 
 @pytest.mark.parametrize("fallback", ["RGBA8", "Canvas2D"])

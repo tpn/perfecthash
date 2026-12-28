@@ -322,3 +322,93 @@ def test_exact_spike_history_when_scrubbing(tmp_path: Path) -> None:
         assert trace.layout(2, "hot", end=130) is trace.layout(2, "hot", end=130)
         assert trace.layout(2, "hot") == replay.layout(2, "hot")
         assert trace.layout(1, "hot", end=10) == reference.layout(1, "hot", end=10)
+
+
+def test_band_label_and_empty_module(tmp_path: Path) -> None:
+    trace = _trace()
+    filtered = ScopeArtifact(trace.modules, trace.functions[:1])
+    path = tmp_path / "filtered.phscope"
+    filtered.write(path)
+    with ScopeArtifact.open(path) as mapped:
+        assert mapped.modules[1].function_count == 0
+        assert mapped.modules[1].first_func_ordinal <= len(mapped.functions)
+    trace.append_epoch({1: 21})
+    assert trace.waterfall(2) == ((21, 0),)
+    assert trace.row_labels(2)[0] == "exe · cluster 0 · 2 functions"
+    assert trace.row_labels(1) == ("exe … lib · 3 functions",)
+
+
+@pytest.mark.parametrize("encoding", [DENSE_U32, SPARSE_ORD_COUNT_U32])
+@pytest.mark.parametrize("field", [16, 24])
+def test_invalid_totals(tmp_path: Path, encoding: int, field: int) -> None:
+    trace = _trace()
+    trace.append_epoch([3, 0, 1])
+    path = tmp_path / "invalid.phscope"
+    trace.write(path, encoding)
+    data = bytearray(path.read_bytes())
+    struct.pack_into("<I", data, 320 + field, 1)
+    path.write_bytes(data)
+    with pytest.raises(ValueError, match="counts disagree"):
+        ScopeArtifact.open(path)
+
+
+def test_parallel_ranking_is_exact() -> None:
+    trace = generate_synthetic_phscope(epochs=0, functions=512)
+    with ParallelChunkExecutor(16) as pool:
+        for index in range(4):
+            trace.append_epoch([(i + index) % 40 for i in range(512)], executor=pool)
+            # Requesting >25 recomputes over the capture without using the cache.
+            assert trace.spikes(index) == trace.spikes(index, 26)[:25]
+            assert trace.spikes(index)[0].ordinal == trace.meta(index).top_spike_ordinal
+
+
+def test_close_during_inspection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from threading import Event
+
+    from perfecthash.ui.phscope_io import _Epoch
+
+    path = tmp_path / "close.phscope"
+    trace = generate_synthetic_phscope(path, epochs=132, functions=32)
+    with ScopeArtifact.open(path) as mapped, ThreadPoolExecutor(2) as pool:
+        snapshot = mapped._snapshot
+        started = Event()
+
+        def close() -> None:
+            started.set()
+            mapped.close()
+
+        def select(start: int = 0, end: int | None = None) -> tuple[_Epoch, ...]:
+            result = snapshot(start, end)
+            if start == 130:
+                # The target was selected, but its EMA history is still needed.
+                closing = pool.submit(close)
+                assert started.wait(5)
+                with pytest.raises(TimeoutError):
+                    closing.result(timeout=0.05)
+            return result
+
+        monkeypatch.setattr(mapped, "_snapshot", select)
+        assert pool.submit(mapped.spikes, 130).result(timeout=5) == trace.spikes(130)
+    with pytest.raises(ValueError, match="closed"):
+        mapped.spikes(130)
+
+
+def test_paused_click_after_ring_wrap(monkeypatch: pytest.MonkeyPatch) -> None:
+    from perfecthash.ui import phscope_io
+
+    trace = _trace()
+    for i in range(300):
+        trace.append_epoch([i, i % 5, 3])
+    expected = {i: trace.spikes(i, 26) for i in (299, 255, 127, 1)}
+    for _ in range(2049):
+        trace.append_epoch({0: 1})
+
+    def no_scan(*args: object) -> None:
+        pytest.fail("paused live inspection replayed the EMA history")
+
+    monkeypatch.setattr(phscope_io, "_advance", no_scan)
+    for index, spikes in expected.items():
+        assert trace.spikes(index) == spikes
+        assert trace.spikes(index, 1) == spikes[:1]

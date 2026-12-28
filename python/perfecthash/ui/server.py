@@ -43,14 +43,17 @@ def _epoch(trace: ScopeArtifact, index: int) -> dict[str, object]:
     return {**asdict(meta), "scatter_ratio": meta.scatter_ratio}
 
 
-def _export(trace: ScopeArtifact, fmt: str) -> bytes:
+def _export(trace: ScopeArtifact, fmt: str, module_index: int) -> bytes:
     # Group symbols by dominant phase and rank by total observations within
     # each phase. A capture has entry counts, not inferred branch edges.
     phases: dict[str, Counter[int]] = {}
     for index in range(len(trace)):
         phase = trace.meta(index).phase_id
         for ordinal, count in trace.counts(index).items():
-            symbol = trace.functions[ordinal].symbol
+            function = trace.functions[ordinal]
+            if function.module_index != module_index:
+                continue
+            symbol = function.symbol
             if symbol and "\n" not in symbol and "\r" not in symbol:
                 if symbol not in phases:
                     phases[symbol] = Counter()
@@ -202,12 +205,21 @@ class ScopeLiveServer(ThreadingHTTPServer):
     ) -> None:
         self.stop()
 
-    def export(self, fmt: str) -> bytes:
+    def export(self, fmt: str, *, module_index: int | None = None) -> bytes:
+        """Export a single image. A custom callback owns target selection."""
         if fmt not in _DOWNLOAD:
             raise ValueError("unsupported export format")
-        if self._export_callback:
+        if self._export_callback is not None:
+            if module_index is not None:
+                raise ValueError("custom exporter owns module selection")
             return self._export_callback(fmt)
-        return _export(self.artifact, fmt)
+        if module_index is None:
+            if len(self.artifact.modules) > 1:
+                raise ValueError("select a module for export")
+            module_index = 0
+        elif not 0 <= module_index < len(self.artifact.modules):
+            raise ValueError("invalid module index")
+        return _export(self.artifact, fmt, module_index)
 
     def push_epoch(
         self,
@@ -292,6 +304,7 @@ class ScopeLiveServer(ThreadingHTTPServer):
             "total_epochs": n,
             "epoch_period_ns": trace.epoch_period_ns,
             "modules": [asdict(m) for m in trace.modules],
+            "export_modules": self._export_callback is None and len(trace.modules) > 1,
             "clusters": [
                 {"module_index": m, "cluster_id": c, "functions": count}
                 for (m, c), count in clusters.items()
@@ -417,11 +430,13 @@ class _Handler(BaseHTTPRequestHandler):
             fmt = request.get("format") if isinstance(request, dict) else None
             if not isinstance(fmt, str) or fmt not in _DOWNLOAD:
                 raise ValueError
+            module = request.get("module_index")
+            if module is not None and type(module) is not int:
+                raise ValueError
+            body = self.server.export(fmt, module_index=module)
         except (ValueError, RecursionError):
             self.send_error(400, "invalid export request")
             return
-        try:
-            body = self.server.export(fmt)
         except Exception:
             self.send_error(500, "export failed")
             return

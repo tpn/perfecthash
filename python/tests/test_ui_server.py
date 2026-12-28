@@ -291,3 +291,24 @@ def test_upgrade_rejects_foreign_origin_and_bad_key() -> None:
             with pytest.raises(HTTPError) as error:
                 urlopen(request, timeout=5)
             assert error.value.code == status
+
+
+def test_export_selects_one_image() -> None:
+    from perfecthash.ui.phscope_io import FunctionRecord, ModuleRecord
+
+    trace = ScopeArtifact(
+        [ModuleRecord(0, 4096, "main"), ModuleRecord(4096, 4096, "library")],
+        [FunctionRecord(0, 16, 0, "parse"), FunctionRecord(4096, 16, 1, "parse")],
+    )
+    trace.append_epoch([11, 55])
+    with ScopeLiveServer(trace) as server:
+        assert json.loads(_get(server, "/api/meta"))["export_modules"]
+        for module, count in enumerate((11, 55)):
+            request = Request(
+                server.url + "/api/export",
+                data=json.dumps({"format": "fdata", "module_index": module}).encode(),
+            )
+            with urlopen(request, timeout=10) as response:
+                assert response.read() == f"no_lbr\n1 parse 0 {count}\n".encode()
+        with pytest.raises(HTTPError, match="400"):
+            _export(server, "lld")

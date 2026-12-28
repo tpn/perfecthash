@@ -297,6 +297,8 @@ class ScopeTuiRunner(threading.Thread):
         arrows = {
             "\x1b[D": "h",
             "\x1b[C": "l",
+            "\x1bOD": "h",
+            "\x1bOC": "l",
             "\x00K": "h",
             "\x00M": "l",
             "\xe0K": "h",
@@ -312,6 +314,9 @@ class ScopeTuiRunner(threading.Thread):
                 except Empty:
                     break
             for key in keys:
+                if key in "\x1b\x00\xe0":
+                    prefix = key
+                    continue
                 sequence = prefix + key
                 if sequence in arrows:
                     key = arrows[sequence]

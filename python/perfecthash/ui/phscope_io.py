@@ -26,6 +26,8 @@ DENSE_U32 = 0
 SPARSE_ORD_COUNT_U32 = 1
 _U32 = struct.Struct("<I")
 _PAIR = struct.Struct("<II")
+# In-memory only. Ordinal, count, prior EMA and prior second moment.
+_RANKED = struct.Struct("<IIdd")
 _MAX_U32 = 0xFFFFFFFF
 _ALPHA = 2 / 61
 
@@ -163,7 +165,7 @@ def compute_epoch_metrics(
     """Compute sparse epoch metrics given the preceding non-empty counts and EMA."""
     active = _active(counts, len(functions))
     state = {o: (-1, v, 0.0) for o, v in (prior_ema or {}).items()}
-    return _metrics(
+    meta, _ = _metrics(
         functions,
         active,
         previous or {},
@@ -174,6 +176,7 @@ def compute_epoch_metrics(
         phase_id,
         None,
     )
+    return meta
 
 
 def _metrics(
@@ -186,16 +189,16 @@ def _metrics(
     duration_ns: int,
     phase_id: int,
     executor: ParallelChunkExecutor | None,
-) -> EpochMeta:
+) -> tuple[EpochMeta, list[int]]:
     total = sum(active.values())
 
     def reduce_chunk(
         ordinals: Sequence[int],
-    ) -> tuple[int, int, int, float, list[tuple[int, int]], tuple[float, int]]:
+    ) -> tuple[int, int, int, float, list[tuple[int, int]], list[tuple[float, int]]]:
         size = dot = norm = 0
         entropy = 0.0
         pages = []
-        peak = (0.0, -_MAX_U32)
+        peaks: list[tuple[float, int]] = []
         for o in ordinals:
             fn, count = functions[o], active[o]
             size += max(16, fn.byte_size)
@@ -205,8 +208,14 @@ def _metrics(
             entropy -= p * math.log2(p)
             pages.append(_pages(fn))
             mean, _ = _prior(state, o, index)
-            peak = max(peak, (count - mean, -o))
-        return size, dot, norm, entropy, pages, peak
+            # Keep only local winners. Negate the ordinal to break ties in
+            # canonical order regardless of chunk boundaries.
+            candidate = (count - mean, -o)
+            if len(peaks) < 25:
+                heapq.heappush(peaks, candidate)
+            elif candidate > peaks[0]:
+                heapq.heapreplace(peaks, candidate)
+        return size, dot, norm, entropy, pages, peaks
 
     ordinals = tuple(active)
     if executor is not None and len(ordinals) >= 256:
@@ -222,9 +231,12 @@ def _metrics(
     norm = sum(x[2] for x in parts)
     entropy = sum(x[3] for x in parts)
     pages = _unique_pages([interval for x in parts for interval in x[4]])
-    delta, neg_ordinal = max(x[5] for x in parts)
+    winners = heapq.nlargest(25, (item for x in parts for item in x[5]))
+    delta, neg_ordinal = (
+        winners[0] if winners and winners[0][0] > 0 else (0.0, -_MAX_U32)
+    )
     denominator = math.sqrt(norm * sum(c**2 for c in previous.values())) if dot else 0
-    return EpochMeta(
+    meta = EpochMeta(
         start_ns,
         duration_ns,
         total,
@@ -239,6 +251,7 @@ def _metrics(
         -neg_ordinal,
         delta,
     )
+    return meta, [-ordinal for _, ordinal in winners]
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +259,7 @@ class _Epoch:
     meta: EpochMeta
     payload: bytes | memoryview
     encoding: int
+    ranking: bytes | None = None
 
     def items(self) -> Iterator[tuple[int, int]]:
         if self.encoding == DENSE_U32:
@@ -307,14 +321,23 @@ def _bands(
 
     n = len(functions)
     bands = [0] * n
-    for rank, o in enumerate(sorted(range(n), key=key)):
-        row = rank * min(n, rows) // n
-        bands[o] = row
-        if not labels[row]:
-            fn = functions[o]
-            labels[row] = (
-                f"{modules[fn.module_index].name} · {fn.cluster_id} · {fn.symbol}"
-            )
+    order = sorted(range(n), key=key)
+    used = min(n, rows)
+    for row in range(used):
+        lo = (row * n + used - 1) // used
+        hi = ((row + 1) * n + used - 1) // used
+        for i in range(lo, hi):
+            bands[order[i]] = row
+        first, last = functions[order[lo]], functions[order[hi - 1]]
+        label = modules[first.module_index].name
+        if first.module_index != last.module_index:
+            label += " … " + modules[last.module_index].name
+        elif first.cluster_id != last.cluster_id:
+            label += f" · clusters {first.cluster_id}-{last.cluster_id}"
+        else:
+            label += f" · cluster {first.cluster_id}"
+        members = first.symbol if hi - lo == 1 else f"{hi-lo} functions"
+        labels[row] = f"{label} · {members}"
     return BandLayout(tuple(labels), tuple(bands))
 
 
@@ -363,7 +386,9 @@ class ScopeArtifact:
         self.modules = tuple(
             replace(
                 mod,
-                first_func_ordinal=first.get(m, mod.first_func_ordinal),
+                first_func_ordinal=first.get(
+                    m, min(mod.first_func_ordinal, len(self.functions))
+                ),
                 function_count=counts[m],
             )
             for m, mod in enumerate(modules)
@@ -380,7 +405,6 @@ class ScopeArtifact:
         self._inspector = threading.Lock()
         self._checkpoint: dict[int, _Moments] = {}
         self._checkpoint_end = 0
-        self._recent: dict[int, tuple[Spike, ...]] = {}
         self._ranking = threading.Lock()
         self._hot: dict[tuple[int, int], BandLayout] = {}
         self._hot_totals: dict[int, int] = {}
@@ -434,7 +458,7 @@ class ScopeArtifact:
                 and 0 <= phase_id <= _MAX_U32
             ):
                 raise ValueError("invalid epoch timing or phase")
-            meta = _metrics(
+            meta, winners = _metrics(
                 self.functions,
                 active,
                 self._previous,
@@ -451,16 +475,18 @@ class ScopeArtifact:
                     data_rel_offset=prior.data_rel_offset
                     + prior.record_count * _PAIR.size,
                 )
-            # Save the inspector's top 25 for the live texture window while
-            # the exact prior moments are available. No replay on a live click.
-            recent = self._rank(index, 25, active, self._state)
+            # The producer keeps advancing while a viewer is paused. Keep
+            # exact prior moments for the top 25 with each live epoch, even
+            # after it leaves the display ring (at most 600 bytes per epoch).
+            ranking = b"".join(
+                _RANKED.pack(o, active[o], *_prior(self._state, o, index))
+                for o in winners
+            )
             _advance(self._state, index, active.items())
             if active:
                 self._previous = active
             with self._lock:
-                self._recent[index] = recent
-                self._recent.pop(index - 2048, None)
-                self._epochs.append(_Epoch(meta, data, self.encoding))
+                self._epochs.append(_Epoch(meta, data, self.encoding, ranking))
             return index
 
     def spikes(self, index: int, top: int = 25) -> tuple[Spike, ...]:
@@ -471,22 +497,28 @@ class ScopeArtifact:
         """
         if index < 0:
             raise IndexError("negative epoch")
-        with self._lock:
-            if 0 < top <= 25 and index in self._recent:
-                return self._recent[index][:top]
-        (frame,) = self._snapshot(index, index + 1)
-        active = dict(frame.items())
-        if not active or top < 1:
-            return ()
-        state: dict[int, _Moments] = {}
-        start = 0
-        if frame.encoding == SPARSE_ORD_COUNT_U32 and index >= 128:
-            # Retain one exact EMA checkpoint for nearby scrubs. Never truncate
-            # the exponential tail or hold the live producer lock during a scan.
-            start = index // 128 * 128
-            with self._inspector:
-                if self._closed:
-                    raise ValueError("artifact closed")
+        if 0 < top <= 25:
+            with self._lock:
+                ranking = (
+                    self._epochs[index].ranking if index < len(self._epochs) else None
+                )
+            if ranking is not None:
+                return tuple(
+                    self._spike(*record)
+                    for record in _RANKED.iter_unpack(ranking[: top * _RANKED.size])
+                )
+        # Pin the target and its history together before close can clear them.
+        with self._inspector:
+            (frame,) = self._snapshot(index, index + 1)
+            active = dict(frame.items())
+            if not active or top < 1:
+                return ()
+            state: dict[int, _Moments] = {}
+            start = 0
+            if frame.encoding == SPARSE_ORD_COUNT_U32 and index >= 128:
+                # Retain one exact EMA checkpoint for nearby scrubs. Never truncate
+                # the exponential tail or hold the live producer lock during a scan.
+                start = index // 128 * 128
                 if self._checkpoint_end > start:
                     self._checkpoint.clear()
                     self._checkpoint_end = 0
@@ -497,7 +529,8 @@ class ScopeArtifact:
                 state = {
                     o: self._checkpoint[o] for o in active if o in self._checkpoint
                 }
-        for i, frame in enumerate(self._snapshot(start, index), start):
+            history = self._snapshot(start, index)
+        for i, frame in enumerate(history, start):
             if frame.encoding == DENSE_U32:
                 # Inspect only the selected epoch's active ordinals.
                 _advance(
@@ -508,40 +541,31 @@ class ScopeArtifact:
             else:
                 _advance(state, i, ((o, c) for o, c in frame.items() if o in active))
 
-        return self._rank(index, top, active, state)
-
-    def _rank(
-        self,
-        index: int,
-        top: int,
-        active: Mapping[int, int],
-        state: Mapping[int, _Moments],
-    ) -> tuple[Spike, ...]:
         def priority(o: int) -> tuple[float, int]:
             return _prior(state, o, index)[0] - active[o], o
 
-        result = []
-        for o in heapq.nsmallest(top, active, key=priority):
-            mean, square = _prior(state, o, index)
-            delta = active[o] - mean
-            deviation = math.sqrt(max(0.0, square - mean**2))
-            fn = self.functions[o]
-            start, stop = _pages(fn)
-            result.append(
-                Spike(
-                    fn.symbol,
-                    self.modules[fn.module_index].name,
-                    fn.entry_va,
-                    fn.byte_size,
-                    active[o],
-                    mean,
-                    delta,
-                    delta / (deviation or 1.0),
-                    stop - start,
-                    o,
-                )
-            )
-        return tuple(result)
+        winners = heapq.nsmallest(top, active, key=priority)
+        return tuple(
+            self._spike(o, active[o], *_prior(state, o, index)) for o in winners
+        )
+
+    def _spike(self, ordinal: int, count: int, mean: float, square: float) -> Spike:
+        delta = count - mean
+        deviation = math.sqrt(max(0.0, square - mean**2))
+        fn = self.functions[ordinal]
+        start, stop = _pages(fn)
+        return Spike(
+            fn.symbol,
+            self.modules[fn.module_index].name,
+            fn.entry_va,
+            fn.byte_size,
+            count,
+            mean,
+            delta,
+            delta / (deviation or 1.0),
+            stop - start,
+            ordinal,
+        )
 
     def layout(
         self, rows: int, grouping: str = "cluster", *, end: int | None = None
@@ -621,7 +645,6 @@ class ScopeArtifact:
     def close(self) -> None:
         with self._writer, self._inspector, self._ranking, self._lock:
             self._closed = True
-            self._recent.clear()
             self._hot.clear()
             self._hot_totals.clear()
             self._checkpoint.clear()
@@ -737,13 +760,22 @@ def _read(data: mmap.mmap) -> ScopeArtifact:
         ):
             raise ValueError("invalid epoch metadata")
         start = po + meta.data_rel_offset
-        if encoding == SPARSE_ORD_COUNT_U32:
-            prior = -1
-            for offset in range(start, start + size, stride):
-                o, _ = _PAIR.unpack_from(data, offset)
-                if not prior < o < n:
-                    raise ValueError("invalid sparse ordinal")
-                prior = o
+        total = active = 0
+        with memoryview(data) as raw, raw[start : start + size] as payload:
+            if encoding == SPARSE_ORD_COUNT_U32:
+                prior = -1
+                for o, count in _PAIR.iter_unpack(payload):
+                    if not prior < o < n:
+                        raise ValueError("invalid sparse ordinal")
+                    prior = o
+                    total += count
+                    active += bool(count)
+            else:
+                for (count,) in _U32.iter_unpack(payload):
+                    total += count
+                    active += bool(count)
+        if active != meta.active_functions or total != meta.total_events:
+            raise ValueError("epoch counts disagree with metadata")
         metadata.append(meta)
     view = memoryview(data)
     for meta in metadata:
