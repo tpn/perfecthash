@@ -1160,6 +1160,18 @@ if(TARGET PerfectHashCreateExe AND TARGET PerfectHashBulkCreateExe)
 
     # These Python drivers execute the target programs directly.
     if(NOT CMAKE_CROSSCOMPILING)
+        if(WIN32 AND MSVC AND PERFECTHASH_ARCH_X86_64)
+            foreach(mode IN ITEMS Create BulkCreate)
+                string(TOLOWER "${mode}" name)
+                add_test(
+                    NAME perfecthash.cli.msbuild.${name}
+                    COMMAND ${Python3_EXECUTABLE}
+                        ${CMAKE_CURRENT_SOURCE_DIR}/check_cli_msbuild.py
+                        $<TARGET_FILE:PerfectHash${mode}Exe> ${TEST_KEYS_FILE} ${name}
+                )
+            endforeach()
+        endif()
+
         add_test(
             NAME perfecthash.cli.solve-exhaustion
             COMMAND ${Python3_EXECUTABLE}

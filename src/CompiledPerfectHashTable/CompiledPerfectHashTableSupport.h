@@ -257,7 +257,7 @@ Error:
     return FALSE;
 }
 
-static
+static inline
 ULONG
 CphGetL3SizeInBytes(
     _In_ const CPH_CACHE_TOPOLOGY *Topology,
@@ -326,8 +326,8 @@ CphSelectWorkerCore(
     PCPH_GET_THREAD_IDEAL_PROCESSOR_EX GetIdealProcFn = 0;
     PCPH_SET_THREAD_IDEAL_PROCESSOR_EX SetIdealProcFn = 0;
     PCPH_GET_SYSTEM_CPU_SET_INFORMATION GetCpuSetsFn = 0;
-    CPH_GROUP_AFFINITY CurrentAffinity;
-    CPH_PROCESSOR_NUMBER CurrentProc;
+    CPH_GROUP_AFFINITY CurrentAffinity = { 0, 0, { 0, 0, 0 } };
+    CPH_PROCESSOR_NUMBER CurrentProc = { 0, 0, 0 };
     CPH_PROCESSOR_NUMBER ProbeProc;
     CPH_PROCESSOR_NUMBER OrigIdeal;
     uintptr_t ProcessMask = 0;
@@ -435,9 +435,6 @@ CphSelectWorkerCore(
     }
 
     if (GetCurrentProcExFn) {
-        CurrentProc.Group = 0u;
-        CurrentProc.Number = 0u;
-        CurrentProc.Reserved = 0u;
         GetCurrentProcExFn(&CurrentProc);
         if (CurrentProc.Number < 64u) {
             HasCurrentProc = 1;
@@ -447,7 +444,6 @@ CphSelectWorkerCore(
         if (FallbackProcessor < 64u) {
             CurrentProc.Group = CurrentAffinity.Group;
             CurrentProc.Number = (BYTE)FallbackProcessor;
-            CurrentProc.Reserved = 0u;
             HasCurrentProc = 1;
         }
     }
@@ -969,6 +965,14 @@ CphCycleBenchmarkWorker(
     return Routine(Seconds);
 }
 
+//
+// Only the benchmark translation units call this shared inline helper.
+//
+
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4514)
+#endif
 static inline
 ULONG
 CphRunCycleBenchmark(
@@ -1043,6 +1047,9 @@ Unavailable:
     return Routine(Seconds);
 #endif
 }
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
 #else
 static inline
 ULONG
