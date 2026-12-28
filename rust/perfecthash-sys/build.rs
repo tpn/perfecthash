@@ -896,8 +896,7 @@ fn main() {
     if pilot_import {
         println!("cargo:rustc-cfg=perfecthash_pilot_import");
     }
-    let cpu_affinity =
-        declarations.contains("PhOnlineJitGetTableRecommendedCpuAffinity(");
+    let cpu_affinity = declarations.contains("PhOnlineJitGetTableRecommendedCpuAffinity(");
     println!("cargo:rustc-check-cfg=cfg(perfecthash_cpu_affinity)");
     if cpu_affinity {
         println!("cargo:rustc-cfg=perfecthash_cpu_affinity");
