@@ -7216,6 +7216,31 @@ TEST_F(PerfectHashOnlineTests, Chm02FixedSeed1ContractionAndTimeoutBatch) {
             }),
             PH_E_INVALID_TABLE_CREATE_FLAGS);
 
+  std::vector<ULONG> zero_keys = {0u, 1u, 3u, 5u, 7u, 11u, 13u, 17u};
+  const fs::path zero_keys_path = work_root / "zero-8.keys";
+  {
+    std::ofstream out(zero_keys_path, std::ios::binary);
+    ASSERT_TRUE(out.is_open());
+    out.write(reinterpret_cast<const char *>(zero_keys.data()),
+              static_cast<std::streamsize>(zero_keys.size() * sizeof(ULONG)));
+    ASSERT_TRUE(out.good());
+  }
+  EXPECT_EQ(run_argv({
+                "PerfectHashCreate",
+                zero_keys_path.string(),
+                out_invalid.string(),
+                "Chm02",
+                "MultiplyShiftRX",
+                "And",
+                "1",
+                "--CuConcurrency=1",
+                "--UseFixedSeed1Contraction",
+                "--NoFileIo",
+                "--Quiet",
+                "--DisableCsvOutputFile",
+            }),
+            PH_E_NOT_IMPLEMENTED);
+
   // Case 3: Chm02 with --MaxSolveTimeInSeconds retains cooperative batching.
   const fs::path out_timeout = work_root / "out_timeout";
   ASSERT_TRUE(fs::create_directories(out_timeout));

@@ -275,8 +275,8 @@ FixedSeed1ContractionKernel(
     _In_ uint32_t HashShift,
     _In_ uint32_t Seed1,
     _In_ uint32_t HasHighBitKey,
-    _In_ uint32_t StartIndex,
-    _In_ uint32_t TotalLimit,
+    _In_ uint64_t StartIndex,
+    _In_ uint64_t TotalLimit,
     _In_ uint32_t CountPerCta,
     _In_ uint32_t StartGeneration,
     _Inout_ unsigned long long * __restrict__ AllStates,
@@ -308,7 +308,7 @@ FixedSeed1ContractionKernel(
             }
         }
 
-        CandidateOffset = static_cast<uint64_t>(StartIndex) +
+        CandidateOffset = StartIndex +
                           static_cast<uint64_t>(blockIdx.x) * CountPerCta +
                           Iteration;
         if (CandidateOffset >= TotalLimit) {
@@ -1042,8 +1042,8 @@ GraphCuSearchFixedSeed1Contraction(
                             HashShift,
                             Seed1,
                             HasHighBitKey,
-                            static_cast<uint32_t>(StartIdx),
-                            static_cast<uint32_t>(EndIdx),
+                            StartIdx,
+                            EndIdx,
                             CountPerCta,
                             CurrentGen,
                             DeviceStates,

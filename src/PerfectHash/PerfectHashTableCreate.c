@@ -1081,7 +1081,8 @@ Return Value:
             TableCreateFlags.UseBipartiteGraph != FALSE ||
             TableCreateFlags.UseFastRange != FALSE ||
             TableCreateFlags.UseOriginalSeededHashRoutines != FALSE ||
-            Keys->KeySizeInBytes != sizeof(ULONG)) {
+            Keys->KeySizeInBytes != sizeof(ULONG) ||
+            Keys->Stats.KeysBitmap.Flags.HasZero != FALSE) {
             Result = PH_E_NOT_IMPLEMENTED;
             goto Error;
         }
