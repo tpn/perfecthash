@@ -689,20 +689,21 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="pp">        Size                                     </span><span class="op">\</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="pp">    </span><span class="op">)</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>ph dev tsa</code> does the alignment. By default it places each macro’s backslashes in one column, one space past that macro’s longest line, as in the example above. It touches only multiline <code>#define</code> directives. Other continued lines, including string literals, are left alone.</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev tsa src/PerfectHash/MyNewFile.h</span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev tsa <span class="at">--check</span> src/PerfectHash/MyNewFile.h</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p><code>--check</code> reports files that would change and exits <code>1</code> without writing. <code>--width 80</code> sets an optional minimum column: backslashes go to column 80, or further right when a macro has a line too long for that. The command accepts files or directory trees and handles <code>.c</code>, <code>.h</code>, <code>.cpp</code>, <code>.hpp</code>, <code>.cu</code>, <code>.cuh</code> and <code>.inc</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev tsa</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev tsa <span class="at">--check</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev tsa src/PerfectHash/MyNewFile.h</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>--check</code> reports files that would change and exits <code>1</code> without writing. When no paths are given, <code>ph dev tsa</code> walks the repository checkout while skipping build directories, worktrees and vendored third-party snapshots (<code>examples/sqlite-online-jit/sqlite/</code>). <code>--width 80</code> sets an optional minimum column: backslashes go to column 80, or further right when a macro has a line too long for that. The command accepts files or directory trees and handles <code>.c</code>, <code>.h</code>, <code>.cpp</code>, <code>.hpp</code>, <code>.cu</code>, <code>.cuh</code> and <code>.inc</code>.</p>
 <div class="callout callout-style-default callout-note callout-titled">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
 <i class="callout-icon"></i>
 </div>
 <div class="callout-title-container flex-fill">
-<span class="screen-reader-only">Note</span>The existing tree is not fully aligned
+<span class="screen-reader-only">Note</span>Tree-wide alignment is enforced by <code>ph dev lint</code>
 </div>
 </div>
 <div class="callout-body-container callout-body">
-<p>With the default tight alignment, <code>ph dev tsa --check</code> reports 52 of the 252 <code>.c</code> and <code>.h</code> files under <code>src/PerfectHash</code> and <code>include/PerfectHash</code> as of this writing. Use the tool on macros you add or edit. Do not realign a whole file inside a functional change, and do not use a tree-wide <code>--check</code> as a gate.</p>
+<p>All tracked C, C++ and CUDA sources in the repository are aligned under the default tight per-macro rule. <code>uv run ph dev lint</code> runs <code>ph dev tsa --check</code> across the tree alongside the <code>*_RawCString.h</code> template check and Python/JS/Rust formatters. Run <code>uv run ph dev install-hooks</code> once per clone so Git runs <code>ph dev pre-commit</code> on staged files before every commit; CI runs the same preflight gate before starting native builds.</p>
 </div>
 </div>
 </section>
@@ -1374,7 +1375,7 @@ Graph solved.
 </tr>
 </tbody>
 </table>
-<p>Before you commit, check its macros with <code>ph dev tsa --check</code>. Build with both a Windows toolchain and Clang or GCC when you can. The warning sets differ, and <code>-Wdeclaration-after-statement</code> only fires on the latter.</p>
+<p>Before you commit, run <code>uv run ph dev lint</code> (or install the pre-commit hook with <code>uv run ph dev install-hooks</code>). Build with both a Windows toolchain and Clang or GCC when you can. The warning sets differ, and <code>-Wdeclaration-after-statement</code> only fires on the latter.</p>
 
 
 </section>

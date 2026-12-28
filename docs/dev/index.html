@@ -1767,7 +1767,7 @@ window.Quarto = {
 <p>Start from the smallest command that exercises the path. For a solver change that is one <code>PerfectHashCreate</code> run on the HologramWorld keys with <code>--NoFileIo</code>. For a generated-output change it is the same run with file I/O and a build of the output directory. For a JIT change it is one of the online examples.</p>
 <p>Check which platform file you are in before editing a driver. <code>Chm01.c</code> and <code>Chm01Compat.c</code> are separate copies, as are <code>Chm02.c</code> and <code>Chm02Compat.c</code>. A fix in one usually belongs in the other. Shared logic goes in <code>Chm01Shared.c</code> or <code>Chm02Shared.c</code>.</p>
 <p>Keep the public header, the Windows <code>.def</code> export list, the CMake source list and the Visual Studio project in step when you add a function or a file.</p>
-<p>Follow <a href="../dev/nt-runtime-and-cnf.html">Cutler Normal Form</a> in C, C++ and CUDA sources. Run <code>ph dev tsa --check</code> on files where you touched a multi-line macro.</p>
+<p>Follow <a href="../dev/nt-runtime-and-cnf.html">Cutler Normal Form</a> in C, C++ and CUDA sources. Install the local Git hook once with <code>uv run ph dev install-hooks</code>, and run <code>uv run ph dev lint</code> (or <code>uv run ph dev lint --fix</code>) to check macro alignment, <code>*_RawCString.h</code> template parity and Python/JS/Rust formatting.</p>
 <p>Then run the checks in <a href="../dev/testing-and-release.html#sec-testing-matrix">testing and releases</a> that cover what you changed.</p>
 </section>
 <section id="sec-dev-docs-sync" class="level2">

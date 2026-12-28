@@ -2156,8 +2156,24 @@ Table&nbsp;22: Contributor commands.
 </thead>
 <tbody>
 <tr class="odd">
+<td style="text-align: left;"><code>ph dev lint</code></td>
+<td style="text-align: left;">Run fast style, <code>tsa</code>, <code>raw-c-strings</code>, Python/JS/Rust and hygiene checks (<code>--fix</code> formats in place)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph dev pre-commit</code></td>
+<td style="text-align: left;">Check staged files in the Git index before a commit</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph dev install-hooks</code></td>
+<td style="text-align: left;">Configure local Git <code>pre-commit</code> hooks for the checkout and worktrees</td>
+</tr>
+<tr class="even">
 <td style="text-align: left;"><code>ph dev tsa</code></td>
-<td style="text-align: left;">Align continued lines in C, C++ and CUDA files</td>
+<td style="text-align: left;">Align continued <code>#define</code> lines in C, C++ and CUDA files or trees</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph dev raw-c-strings</code></td>
+<td style="text-align: left;">Regenerate or verify embedded <code>src/PerfectHash/*_RawCString.h</code> template headers</td>
 </tr>
 <tr class="even">
 <td style="text-align: left;"><code>ph dev cfg-rvas</code></td>
