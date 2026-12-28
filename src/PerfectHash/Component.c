@@ -132,6 +132,16 @@ CreateGlobalComponent(
 
     AcquireGlobalComponentsLockExclusive();
 
+    //
+    // If the original factory has gone away, no one owns the cache.
+    // Give the caller the sole reference to a private instance instead.
+    //
+
+    if (!GlobalComponents.FirstComponent) {
+        ReleaseGlobalComponentsLockExclusive();
+        return CreateComponent(Id, OuterUnknown);
+    }
+
     TlsContext->Flags.GlobalComponentLockAcquired = TRUE;
 
     InitOnce = GetGlobalComponentInitOnce(Id);
@@ -139,18 +149,44 @@ CreateGlobalComponent(
     Params.Id = Id;
     Params.OuterUnknown = OuterUnknown;
 
+#ifdef PH_COMPAT
+    //
+    // The compatibility once wrapper uses process-wide callback arguments
+    // and discards failures. The cache lock already serializes this slot.
+    // Publish only a successful creation so that failures can be retried.
+    //
+
+    Component = (PCOMPONENT)InitOnce->Context;
+    Success = (Component != NULL);
+    if (!Success) {
+        Success = CreateGlobalComponentCallback(InitOnce,
+                                                &Params,
+                                                PPV(&Component));
+    }
+#else
     Success = InitOnceExecuteOnce(InitOnce,
                                   CreateGlobalComponentCallback,
                                   &Params,
                                   PPV(&Component));
+#endif
+
+    //
+    // Take the caller's reference before teardown can drop the cache's.
+    //
+
+    if (Success) {
+        ComponentAddRef(Component);
+    }
 
     ReleaseGlobalComponentsLockExclusive();
 
     TlsContext->Flags.GlobalComponentLockAcquired = FALSE;
 
     if (!Success) {
+#ifndef PH_COMPAT
         SYS_ERROR(InitOnceExecuteOnce);
         TlsContext->LastError = GetLastError();
+#endif
         if (TlsContext->LastResult == S_OK) {
             TlsContext->LastResult = PH_E_SYSTEM_CALL_FAILED;
         }
@@ -175,7 +211,6 @@ CreateComponent(
     SIZE_T AllocSize;
     HRESULT Result;
     HANDLE HeapHandle;
-    PIUNKNOWN Unknown;
     USHORT InterfaceOffset;
     SIZE_T Index;
     SIZE_T NumberOfFunctions;
@@ -253,10 +288,9 @@ CreateComponent(
     // the initializer fails.  Ditto for incrementing the component count.
     //
 
-    Unknown = &Component->Unknown;
-    ASSERT(Unknown->ReferenceCount == 0);
-    Unknown->Vtbl->AddRef(Unknown);
-    ASSERT(Unknown->ReferenceCount == 1);
+    ASSERT(Component->ReferenceCount == 0);
+    ComponentAddRef(Component);
+    ASSERT(Component->ReferenceCount == 1);
 
     if (InterlockedIncrement(&ComponentCount) == 1) {
 
@@ -298,7 +332,7 @@ CreateComponent(
             if (AcquiredGlobalLock) {
                 ReleaseGlobalComponentsLockExclusive();
             }
-            Unknown->Vtbl->Release(Unknown);
+            ComponentRelease(Component);
             Component = NULL;
         }
     }
@@ -306,8 +340,7 @@ CreateComponent(
     return Component;
 }
 
-COMPONENT_QUERY_INTERFACE ComponentQueryInterface;
-
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 HRESULT
 ComponentQueryInterface(
@@ -316,9 +349,6 @@ ComponentQueryInterface(
     PVOID *Interface
     )
 {
-    BOOLEAN Match;
-    PIUNKNOWN Unknown;
-    PCOMPONENT NewComponent;
     PERFECT_HASH_INTERFACE_ID Id;
 
     //
@@ -346,46 +376,35 @@ ComponentQueryInterface(
     }
 
     //
-    // Fast-path: return self if ID matches current component ID or the request
-    // is for IUnknown or IClassFactory (which all of our components support).
+    // The primary interface, IUnknown and IClassFactory share one address.
     //
 
-    Match = (
-        Id == Component->Id                         ||
-        Id == PerfectHashIUnknownInterfaceId        ||
-        Id == PerfectHashIClassFactoryInterfaceId
-    );
+    if (Id == Component->Id ||
+        Id == PerfectHashIUnknownInterfaceId ||
+        Id == PerfectHashIClassFactoryInterfaceId) {
+        *Interface = Component;
+    } else {
+        HRESULT Result;
+        PPERFECT_HASH_TLS_CONTEXT TlsContext;
+        PERFECT_HASH_TLS_CONTEXT LocalTlsContext;
 
-    if (Match) {
-        Unknown = &Component->Unknown;
-        *Interface = Unknown;
-        Unknown->Vtbl->AddRef(Unknown);
-        return S_OK;
+        //
+        // A caller can request another concrete interface after the
+        // factory has returned and cleared its temporary TLS context.
+        //
+
+        TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
+        *Interface = CreateComponent(Id, NULL);
+        Result = *Interface ? S_OK : TlsContext->LastResult;
+        PerfectHashTlsClearContextIfActive(&LocalTlsContext);
+        return Result;
     }
 
-    //
-    // Create a new instance of the requested interface.
-    //
-    // (Should we support this, or should we force creation of new objects
-    //  to go through CreateInstance()?)
-    //
-
-    NewComponent = CreateComponent(Id, NULL);
-    if (!NewComponent) {
-        return E_OUTOFMEMORY;
-    }
-
-    //
-    // Update the caller's pointer and return success.
-    //
-
-    *Interface = NewComponent;
-
+    ComponentAddRef(Component);
     return S_OK;
 }
 
-COMPONENT_ADD_REF ComponentAddRef;
-
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 ULONG
 ComponentAddRef(
@@ -401,8 +420,7 @@ ComponentAddRef(
     return (ULONG)Count;
 }
 
-COMPONENT_RELEASE ComponentRelease;
-
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 ULONG
 ComponentRelease(
@@ -423,10 +441,6 @@ ComponentRelease(
         return (ULONG)RefCount;
     }
 
-    NewComponentCount = InterlockedDecrement(&ComponentCount);
-
-    ASSERT(NewComponentCount >= 0);
-
     //
     // Obtain the TLS context to see if the global component lock has already
     // been acquired.
@@ -435,10 +449,17 @@ ComponentRelease(
     TlsContext = PerfectHashTlsGetContext();
 
     AcquiredGlobalLock = FALSE;
-    if (TlsContext != NULL && !TlsContext->Flags.GlobalComponentLockAcquired) {
+    if (!TlsContext || !TlsContext->Flags.GlobalComponentLockAcquired) {
         AcquireGlobalComponentsLockExclusive();
         AcquiredGlobalLock = TRUE;
     }
+
+    //
+    // Serialize the transition to zero with registration of a new owner.
+    //
+
+    NewComponentCount = InterlockedDecrement(&ComponentCount);
+    ASSERT(NewComponentCount >= 0);
 
     if (GlobalComponents.FirstComponent != Component) {
         if (AcquiredGlobalLock) {
@@ -499,8 +520,7 @@ ComponentRelease(
     return (ULONG)RefCount;
 }
 
-COMPONENT_CREATE_INSTANCE ComponentCreateInstance;
-
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 HRESULT
 ComponentCreateInstance(
@@ -510,7 +530,6 @@ ComponentCreateInstance(
     PVOID *Interface
     )
 {
-    PIUNKNOWN Unknown;
     HRESULT Result = S_OK;
     PERFECT_HASH_INTERFACE_ID Id;
     PCOMPONENT NewComponent = NULL;
@@ -558,38 +577,27 @@ ComponentCreateInstance(
 
     if (TlsContextTryCreateGlobalComponent(TlsContext, Id)) {
 
-        SHORT Offset;
-
         //
-        // Determine if there's a TLS override for this component.
+        // An override can be supplied by the caller. Use its typed vtable
+        // without assuming the private component layout.
         //
 
-        Offset = ComponentInterfaceTlsContextOffsets[Id];
-        NewComponent = *((PCOMPONENT *)RtlOffsetToPointer(TlsContext, Offset));
-
-        if (!NewComponent) {
-
-            //
-            // No TLS override was set.  Create a new global component.
-            //
-
+        if (Id == PerfectHashAllocatorInterfaceId && TlsContext->Allocator) {
+            PALLOCATOR Allocator = TlsContext->Allocator;
+            Allocator->Vtbl->AddRef(Allocator);
+            NewComponent = (PCOMPONENT)Allocator;
+        } else if (Id == PerfectHashRtlInterfaceId && TlsContext->Rtl) {
+            PRTL Rtl = TlsContext->Rtl;
+            Rtl->Vtbl->AddRef(Rtl);
+            NewComponent = (PCOMPONENT)Rtl;
+        } else {
             NewComponent = CreateGlobalComponent(Id, OuterUnknown);
-
             if (!NewComponent) {
                 Result = TlsContext->LastResult;
                 PH_ERROR(CreateGlobalComponent, Result);
                 goto Error;
             }
         }
-
-        //
-        // If we get here, a TLS component was provided, or we created a new
-        // global component.  Either way, we need to increment the reference
-        // count to reflect the new reference being obtained by the caller.
-        //
-
-        Unknown = &NewComponent->Unknown;
-        Unknown->Vtbl->AddRef(Unknown);
 
     } else {
 
@@ -638,8 +646,7 @@ End:
     return Result;
 }
 
-COMPONENT_LOCK_SERVER ComponentLockServer;
-
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 HRESULT
 ComponentLockServer(

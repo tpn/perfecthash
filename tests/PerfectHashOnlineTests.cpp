@@ -515,6 +515,11 @@ TEST_F(PerfectHashOnlineTests, SolveTimeoutDoesNotReturnAHandle) {
 }
 
 TEST_F(PerfectHashOnlineTests, CreateTableFromKeysReturnsUniqueIndexes) {
+  // A complete solve must still share one runtime across the table and its
+  // graphs when the factory no longer owns the global cache.
+  classFactory_->Vtbl->Release(classFactory_);
+  classFactory_ = nullptr;
+
   const std::vector<ULONG> keys = {
       1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53,
   };
@@ -1014,17 +1019,33 @@ TEST_F(PerfectHashOnlineTests, HeldJitInterfaceFollowsBackendRecompile) {
   flags.Jit = TRUE;
   flags.JitBackendRawDog = TRUE;
   ASSERT_GE(online_->Vtbl->CompileTable(online_, table, &flags), 0);
-  PPERFECT_HASH_TABLE_JIT_INTERFACE held = nullptr;
-  HRESULT result = shim->Vtbl->QueryInterface(
-      table,
 #ifdef PH_WINDOWS
-      IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+  const auto &jitId = IID_PERFECT_HASH_TABLE_JIT_INTERFACE;
+  const auto &unknownId = IID_PERFECT_HASH_IUNKNOWN;
 #else
-      &IID_PERFECT_HASH_TABLE_JIT_INTERFACE,
+  const auto *jitId = &IID_PERFECT_HASH_TABLE_JIT_INTERFACE;
+  const auto *unknownId = &IID_PERFECT_HASH_IUNKNOWN;
 #endif
-      reinterpret_cast<void **>(&held));
-  ASSERT_GE(result, 0);
+  PPERFECT_HASH_TABLE_JIT_INTERFACE held = nullptr;
+  ASSERT_GE(shim->Vtbl->QueryInterface(table, jitId,
+                                      reinterpret_cast<void **>(&held)), 0);
   ASSERT_NE(held, nullptr);
+
+  // Both backends replace the table's QueryInterface slot. Call it through
+  // the same IUnknown before and after recompilation.
+  PIUNKNOWN unknown = nullptr;
+  ASSERT_GE(held->Vtbl->QueryInterface(held, unknownId,
+                                      reinterpret_cast<void **>(&unknown)), 0);
+  ASSERT_EQ(static_cast<void *>(unknown), static_cast<void *>(table));
+  auto checkIdentity = [&]() {
+    PPERFECT_HASH_TABLE_JIT_INTERFACE current = nullptr;
+    ASSERT_GE(unknown->Vtbl->QueryInterface(
+                  unknown, jitId, reinterpret_cast<void **>(&current)), 0);
+    ASSERT_NE(current, nullptr);
+    EXPECT_EQ(current, held);
+    current->Vtbl->Release(current);
+  };
+  checkIdentity();
 
   flags.JitBackendRawDog = FALSE;
   flags.JitBackendLlvm = TRUE;
@@ -1034,6 +1055,8 @@ TEST_F(PerfectHashOnlineTests, HeldJitInterfaceFollowsBackendRecompile) {
   ASSERT_GE(held->Vtbl->GetInfo(held, &info), 0);
   ASSERT_TRUE(info.Flags.BackendLlvm);
   ASSERT_TRUE(info.Flags.Index32x2Compiled);
+  checkIdentity();
+  unknown->Vtbl->Release(unknown);
 
   // This table has only 32-bit keys. The failed request leaves the LLVM x2
   // binding intact. The held interface owns its reference to the table.

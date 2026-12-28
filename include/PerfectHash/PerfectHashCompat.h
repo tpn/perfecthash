@@ -25,6 +25,7 @@ extern "C" {
 #ifndef PH_WINDOWS
 #include <wchar.h>
 #include <errno.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <signal.h>
 #include <stdlib.h>
@@ -2234,9 +2235,8 @@ FindClose(
     );
 
 
-#define CONTAINING_RECORD(address, type, field) ((type *)(                           \
-                                                  (PCHAR)(address) -                 \
-                                                  (ULONG_PTR)(&((type *)0)->field)))
+#define CONTAINING_RECORD(Address, Type, Field)          \
+    ((Type *)((PCHAR)(Address) - offsetof(Type, Field)))
 
 #define PAGE_NOACCESS           0x01
 #define PAGE_READONLY           0x02

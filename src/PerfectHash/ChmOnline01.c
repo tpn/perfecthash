@@ -5033,6 +5033,7 @@ PerfectHashTableHashJitRundown(
 
 #endif
 
+PH_COMPONENT_SHARED_METHOD
 _Use_decl_annotations_
 HRESULT
 PerfectHashTableQueryInterfaceJit(

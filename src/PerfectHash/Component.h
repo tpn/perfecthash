@@ -191,6 +191,26 @@ HRESULT
     );
 typedef COMPONENT_LOCK_SERVER *PCOMPONENT_LOCK_SERVER;
 
+extern COMPONENT_QUERY_INTERFACE ComponentQueryInterface;
+extern COMPONENT_ADD_REF ComponentAddRef;
+extern COMPONENT_RELEASE ComponentRelease;
+extern COMPONENT_CREATE_INSTANCE ComponentCreateInstance;
+extern COMPONENT_LOCK_SERVER ComponentLockServer;
+
+//
+// A component exposes IUnknown and IClassFactory at its primary address.
+// These interfaces give the same five methods different receiver types.
+// Clang records a single type at each indirect call target. Omit that
+// check only for these shared methods and the two JIT QueryInterface
+// overrides. Keep the lifecycle and interface-specific methods checked.
+//
+
+#ifdef __clang__
+#define PH_COMPONENT_SHARED_METHOD __attribute__((no_sanitize("function")))
+#else
+#define PH_COMPONENT_SHARED_METHOD
+#endif
+
 typedef union _COMPONENT_VTBL {
     IUNKNOWN_VTBL UnknownVtbl;
     ICLASSFACTORY_VTBL ClassFactoryVtbl;

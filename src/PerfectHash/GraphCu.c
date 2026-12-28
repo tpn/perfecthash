@@ -192,6 +192,10 @@ Return Value:
 
     TlsContext = PerfectHashTlsEnsureContext();
     Table = TlsContext->Table;
+    if (!Table) {
+        return E_UNEXPECTED;
+    }
+
     TableCreateFlags.AsULongLong = TlsContext->TableCreateFlags.AsULongLong;
 
     Graph->Context = Table->Context;

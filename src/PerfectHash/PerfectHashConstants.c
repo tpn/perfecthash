@@ -1274,11 +1274,31 @@ const SHORT GlobalComponentsInterfaceOffsets[] = {
 };
 VERIFY_ARRAY_SIZE(GlobalComponentsInterfaceOffsets);
 
-extern COMPONENT_QUERY_INTERFACE ComponentQueryInterface;
-extern COMPONENT_ADD_REF ComponentAddRef;
-extern COMPONENT_RELEASE ComponentRelease;
-extern COMPONENT_CREATE_INSTANCE ComponentCreateInstance;
-extern COMPONENT_LOCK_SERVER ComponentLockServer;
+//
+// The lifecycle arrays take PCOMPONENT. Call each implementation directly
+// with the corresponding concrete pointer, including PGRAPH for GraphCu.
+//
+
+#define DEFINE_COMPONENT_LIFECYCLE(Name, Type) \
+static                                         \
+HRESULT                                        \
+STDAPICALLTYPE                                 \
+Name##ComponentInitialize(                     \
+    _In_ PCOMPONENT Component                  \
+    )                                          \
+{                                              \
+    return Name##Initialize((Type)Component);  \
+}                                              \
+                                               \
+static                                         \
+VOID                                           \
+STDAPICALLTYPE                                 \
+Name##ComponentRundown(                        \
+    _In_ _Post_invalid_ PCOMPONENT Component   \
+    )                                          \
+{                                              \
+    Name##Rundown((Type)Component);            \
+}
 
 //
 // Define a helper macro for catching compile-time errors where additional vtbl
@@ -1321,6 +1341,8 @@ VERIFY_VTBL_SIZE(ICLASSFACTORY, 0);
 // PerfectHashKeys
 //
 
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashKeys, PPERFECT_HASH_KEYS)
+
 const PERFECT_HASH_KEYS_VTBL PerfectHashKeysInterface = {
     (PPERFECT_HASH_KEYS_QUERY_INTERFACE)&ComponentQueryInterface,
     (PPERFECT_HASH_KEYS_ADD_REF)&ComponentAddRef,
@@ -1338,6 +1360,8 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_KEYS, 5);
 //
 // PerfectHashContext
 //
+
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashContext, PPERFECT_HASH_CONTEXT)
 
 const PERFECT_HASH_CONTEXT_VTBL PerfectHashContextInterface = {
     (PPERFECT_HASH_CONTEXT_QUERY_INTERFACE)&ComponentQueryInterface,
@@ -1368,6 +1392,8 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_CONTEXT, 12);
 //
 // PerfectHashTable
 //
+
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashTable, PPERFECT_HASH_TABLE)
 
 const PERFECT_HASH_TABLE_VTBL PerfectHashTableInterface = {
     (PPERFECT_HASH_TABLE_QUERY_INTERFACE)&ComponentQueryInterface,
@@ -1404,6 +1430,8 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_TABLE, 22);
 // Rtl
 //
 
+DEFINE_COMPONENT_LIFECYCLE(Rtl, PRTL)
+
 const RTL_VTBL RtlInterface = {
     (PRTL_QUERY_INTERFACE)&ComponentQueryInterface,
     (PRTL_ADD_REF)&ComponentAddRef,
@@ -1433,6 +1461,8 @@ VERIFY_VTBL_SIZE(RTL, 12);
 //
 // Allocator
 //
+
+DEFINE_COMPONENT_LIFECYCLE(Allocator, PALLOCATOR)
 
 const ALLOCATOR_VTBL AllocatorInterface = {
     (PALLOCATOR_QUERY_INTERFACE)&ComponentQueryInterface,
@@ -1466,6 +1496,8 @@ VERIFY_VTBL_SIZE(ALLOCATOR, 18);
 // PerfectHashFile
 //
 
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashFile, PPERFECT_HASH_FILE)
+
 const PERFECT_HASH_FILE_VTBL PerfectHashFileInterface = {
     (PPERFECT_HASH_FILE_QUERY_INTERFACE)&ComponentQueryInterface,
     (PPERFECT_HASH_FILE_ADD_REF)&ComponentAddRef,
@@ -1496,6 +1528,8 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_FILE, 12);
 // PerfectHashPath
 //
 
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashPath, PPERFECT_HASH_PATH)
+
 const PERFECT_HASH_PATH_VTBL PerfectHashPathInterface = {
     (PPERFECT_HASH_PATH_QUERY_INTERFACE)&ComponentQueryInterface,
     (PPERFECT_HASH_PATH_ADD_REF)&ComponentAddRef,
@@ -1519,6 +1553,8 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_PATH, 5 + 1);
 //
 // PerfectHashDirectory
 //
+
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashDirectory, PPERFECT_HASH_DIRECTORY)
 
 const PERFECT_HASH_DIRECTORY_VTBL PerfectHashDirectoryInterface = {
     (PPERFECT_HASH_DIRECTORY_QUERY_INTERFACE)&ComponentQueryInterface,
@@ -1547,6 +1583,8 @@ VERIFY_VTBL_SIZE(PERFECT_HASH_DIRECTORY, 4 + 5);
 //
 // GuardedList
 //
+
+DEFINE_COMPONENT_LIFECYCLE(GuardedList, PGUARDED_LIST)
 
 const GUARDED_LIST_VTBL GuardedListInterface = {
     (PGUARDED_LIST_QUERY_INTERFACE)&ComponentQueryInterface,
@@ -1604,6 +1642,8 @@ VERIFY_VTBL_SIZE(GUARDED_LIST, 10);
 // Graph
 //
 
+DEFINE_COMPONENT_LIFECYCLE(Graph, PGRAPH)
+
 GRAPH_VTBL GraphInterface = {
     (PGRAPH_QUERY_INTERFACE)&ComponentQueryInterface,
     (PGRAPH_ADD_REF)&ComponentAddRef,
@@ -1650,6 +1690,8 @@ GRAPH_IS_ACYCLIC GraphCuIsAcyclic;
 GRAPH_ASSIGN GraphCuAssign;
 GRAPH_VERIFY GraphCuVerify;
 
+DEFINE_COMPONENT_LIFECYCLE(GraphCu, PGRAPH)
+
 GRAPH_CU_VTBL GraphCuInterface = {
     (PGRAPH_QUERY_INTERFACE)&ComponentQueryInterface,
     (PGRAPH_ADD_REF)&ComponentAddRef,
@@ -1680,6 +1722,10 @@ VERIFY_VTBL_SIZE(GRAPH_CU, 15);
 // Cu
 //
 
+#ifdef PH_USE_CUDA
+DEFINE_COMPONENT_LIFECYCLE(Cu, PCU)
+#endif
+
 CU_VTBL CuInterface = {
     (PCU_QUERY_INTERFACE)&ComponentQueryInterface,
     (PCU_ADD_REF)&ComponentAddRef,
@@ -1693,6 +1739,8 @@ VERIFY_VTBL_SIZE(CU, 1);
 //
 // Rng
 //
+
+DEFINE_COMPONENT_LIFECYCLE(Rng, PRNG)
 
 RNG_VTBL RngInterface = {
     (PRNG_QUERY_INTERFACE)&ComponentQueryInterface,
@@ -1709,6 +1757,8 @@ VERIFY_VTBL_SIZE(RNG, 3);
 //
 // PerfectHashOnline
 //
+
+DEFINE_COMPONENT_LIFECYCLE(PerfectHashOnline, PPERFECT_HASH_ONLINE)
 
 const PERFECT_HASH_ONLINE_VTBL PerfectHashOnlineInterface = {
     (PPERFECT_HASH_ONLINE_QUERY_INTERFACE)&ComponentQueryInterface,
@@ -1765,31 +1815,31 @@ const PCOMPONENT_INITIALIZE ComponentInitializeRoutines[] = {
     NULL, // IUnknown
     NULL, // IClassFactory
 
-    (PCOMPONENT_INITIALIZE)&PerfectHashKeysInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashContextInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashTableInitialize,
-    (PCOMPONENT_INITIALIZE)&RtlInitialize,
-    (PCOMPONENT_INITIALIZE)&AllocatorInitialize,
+    PerfectHashKeysComponentInitialize,
+    PerfectHashContextComponentInitialize,
+    PerfectHashTableComponentInitialize,
+    RtlComponentInitialize,
+    AllocatorComponentInitialize,
 #ifdef PH_ONLINE_ONLY
     NULL,
     NULL,
     NULL,
 #else
-    (PCOMPONENT_INITIALIZE)&PerfectHashFileInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashPathInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashDirectoryInitialize,
+    PerfectHashFileComponentInitialize,
+    PerfectHashPathComponentInitialize,
+    PerfectHashDirectoryComponentInitialize,
 #endif
-    (PCOMPONENT_INITIALIZE)&GuardedListInitialize,
-    (PCOMPONENT_INITIALIZE)&GraphInitialize,
+    GuardedListComponentInitialize,
+    GraphComponentInitialize,
 #ifdef PH_USE_CUDA
-    (PCOMPONENT_INITIALIZE)&GraphCuInitialize,
-    (PCOMPONENT_INITIALIZE)&CuInitialize,
+    GraphCuComponentInitialize,
+    CuComponentInitialize,
 #else
     NULL,
     NULL,
 #endif
-    (PCOMPONENT_INITIALIZE)&RngInitialize,
-    (PCOMPONENT_INITIALIZE)&PerfectHashOnlineInitialize,
+    RngComponentInitialize,
+    PerfectHashOnlineComponentInitialize,
 
     NULL,
 };
@@ -1801,31 +1851,31 @@ const PCOMPONENT_RUNDOWN ComponentRundownRoutines[] = {
     NULL, // IUnknown
     NULL, // IClassFactory
 
-    (PCOMPONENT_RUNDOWN)&PerfectHashKeysRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashContextRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashTableRundown,
-    (PCOMPONENT_RUNDOWN)&RtlRundown,
-    (PCOMPONENT_RUNDOWN)&AllocatorRundown,
+    PerfectHashKeysComponentRundown,
+    PerfectHashContextComponentRundown,
+    PerfectHashTableComponentRundown,
+    RtlComponentRundown,
+    AllocatorComponentRundown,
 #ifdef PH_ONLINE_ONLY
     NULL,
     NULL,
     NULL,
 #else
-    (PCOMPONENT_RUNDOWN)&PerfectHashFileRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashPathRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashDirectoryRundown,
+    PerfectHashFileComponentRundown,
+    PerfectHashPathComponentRundown,
+    PerfectHashDirectoryComponentRundown,
 #endif
-    (PCOMPONENT_RUNDOWN)&GuardedListRundown,
-    (PCOMPONENT_RUNDOWN)&GraphRundown,
+    GuardedListComponentRundown,
+    GraphComponentRundown,
 #ifdef PH_USE_CUDA
-    (PCOMPONENT_RUNDOWN)&GraphCuRundown,
-    (PCOMPONENT_RUNDOWN)&CuRundown,
+    GraphCuComponentRundown,
+    CuComponentRundown,
 #else
     NULL,
     NULL,
 #endif
-    (PCOMPONENT_RUNDOWN)&RngRundown,
-    (PCOMPONENT_RUNDOWN)&PerfectHashOnlineRundown,
+    RngComponentRundown,
+    PerfectHashOnlineComponentRundown,
 
     NULL,
 };

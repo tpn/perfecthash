@@ -382,7 +382,15 @@ Return Value:
 
 #ifdef PH_WINDOWS
         ASSERT(Graph->Allocator != Table->Allocator);
-        ASSERT(Graph->Allocator->HeapHandle != Table->Allocator->HeapHandle);
+
+        //
+        // Only the built-in Calloc above requires a private HeapHandle.
+        // A caller-provided allocator exposes only the public vtable.
+        //
+
+        if (Table->Allocator->Vtbl->Calloc == AllocatorCalloc) {
+            ASSERT(Graph->Allocator->HeapHandle != Table->Allocator->HeapHandle);
+        }
 #endif
 
         //
