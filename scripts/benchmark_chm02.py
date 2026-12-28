@@ -84,8 +84,13 @@ class Case:
     @property
     def dimensions(self):
         if self.mode == "fastrange":
-            half = self.size + (self.size + 19) // 20 + 8
-            return self.size, 2 * ((half + 15) & ~15)
+            assigned16 = self.size <= 65536
+            half = max(16, (self.size + (self.size + 19) // 20 + 8 + 15) & ~15)
+            page = 2048 if assigned16 else 1024
+            target = 1056 if assigned16 else 528
+            if half > 8 * page:
+                half += (target - half) & (page - 1)
+            return self.size, 2 * half
         edges = 1 << (self.size - 1).bit_length()
         return edges, 2 * edges
 

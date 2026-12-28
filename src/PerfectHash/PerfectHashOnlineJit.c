@@ -66,24 +66,24 @@ VOID
     );
 typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
 
-#define PH_ONLINE_JIT_PAGE_FLAGS (                 \
-    PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES |        \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES  \
+#define PH_ONLINE_JIT_PAGE_FLAGS (                \
+    PH_ONLINE_JIT_CREATE_FLAG_LARGE_PAGES |       \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES \
 )
 
-#define PH_ONLINE_JIT_VALID_CREATE_FLAGS (        \
-    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |         \
-    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER |\
-    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |   \
-    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |     \
-    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |         \
-    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |         \
-    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |     \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS | \
-    PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |        \
-    PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |        \
-    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW |\
-    PH_ONLINE_JIT_PAGE_FLAGS                      \
+#define PH_ONLINE_JIT_VALID_CREATE_FLAGS (         \
+    PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |          \
+    PH_ONLINE_JIT_CREATE_FLAG_PRESERVE_KEY_ORDER | \
+    PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED |    \
+    PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 |      \
+    PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |          \
+    PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |          \
+    PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |      \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS |  \
+    PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |         \
+    PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |         \
+    PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW | \
+    PH_ONLINE_JIT_PAGE_FLAGS                       \
 )
 
 static
@@ -206,14 +206,15 @@ PhResolveOnlineJitCreateFlags(
     TableCreateFlags->DisableCacheSkew =
         !!(Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW);
 
-    if (PhOnlineJitBanks(Context)) {
-        TableCreateFlags->UseCacheSkew = !TableCreateFlags->DisableCacheSkew;
-    }
-
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE) ||
-        TableCreateFlags->UseCacheSkew || TableCreateFlags->DisableCacheSkew) {
+        PhOnlineJitBanks(Context) ||
+        TableCreateFlags->UseCacheSkew ||
+        TableCreateFlags->DisableCacheSkew) {
         TableCreateFlags->UseFastRange = TRUE;
         TableCreateFlags->UseBipartiteGraph = TRUE;
+        if (PhOnlineJitBanks(Context)) {
+            TableCreateFlags->UseCacheSkew = !TableCreateFlags->DisableCacheSkew;
+        }
     } else if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE) != 0) {
         TableCreateFlags->UseBipartiteGraph = TRUE;
     }
@@ -552,7 +553,11 @@ PhOnlineJitCheckProjectedSize(
         PERFECT_HASH_CONTEXT Solver = { 0 };
         PERFECT_HASH_KEYS Keys = { 0 };
         PH_FAST_RANGE_OPTIONS DefaultBanks = { 0 };
+        PERFECT_HASH_TABLE_CREATE_PARAMETER SeedParam = { 0 };
 
+        if (Context->SeedCount > 0) {
+            Solver.UserSeeds = &SeedParam.AsValueArray;
+        }
         Keys.NumberOfKeys.QuadPart = NumberOfKeys;
         Table.Keys = &Keys;
         Table.Context = &Solver;
@@ -946,11 +951,11 @@ PhEstimateCudaSourceBytes(
     return S_OK;
 }
 
-#define PH_ONLINE_CUDA_INDENT() do {      \
-    *Output++ = ' ';                      \
-    *Output++ = ' ';                      \
-    *Output++ = ' ';                      \
-    *Output++ = ' ';                      \
+#define PH_ONLINE_CUDA_INDENT() do { \
+    *Output++ = ' ';                 \
+    *Output++ = ' ';                 \
+    *Output++ = ' ';                 \
+    *Output++ = ' ';                 \
 } while (0)
 
 /*++
@@ -4229,6 +4234,91 @@ PhOnlineJitGetTableMetrics(
     }
 }
 
+C_ASSERT(sizeof(PH_ONLINE_JIT_CPU_AFFINITY_INFO) == 64);
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitQueryRecommendedCpuAffinityForSize(
+    uint64_t WorkingSetSizeInBytes,
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO *AffinityInfo
+    )
+{
+    RTL_RECOMMENDED_CPU_AFFINITY Affinity;
+    uint32_t Flags = 0;
+
+    if (!ARGUMENT_PRESENT(AffinityInfo)) {
+        return E_INVALIDARG;
+    }
+    if (AffinityInfo->SizeOfStruct != 0 &&
+        AffinityInfo->SizeOfStruct < sizeof(*AffinityInfo)) {
+        return E_INVALIDARG;
+    }
+
+    PhRtlQueryRecommendedCpuAffinity((ULONGLONG)WorkingSetSizeInBytes,
+                                     &Affinity);
+
+    if (Affinity.HasRecommendation) {
+        Flags |= PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION;
+    }
+    if (Affinity.AsymmetricL3) {
+        Flags |= PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3;
+    }
+    if (Affinity.PreferLargeL3) {
+        Flags |= PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3;
+    }
+
+    memset(AffinityInfo, 0, sizeof(*AffinityInfo));
+    AffinityInfo->SizeOfStruct = sizeof(*AffinityInfo);
+    AffinityInfo->Flags = Flags;
+    AffinityInfo->WorkingSetSizeInBytes = WorkingSetSizeInBytes;
+    AffinityInfo->RecommendedGroupMask = Affinity.RecommendedGroupMask;
+    AffinityInfo->RecommendedCpuId = Affinity.RecommendedCpuId;
+    AffinityInfo->RecommendedProcessorGroup = Affinity.RecommendedProcessorGroup;
+    AffinityInfo->RecommendedGroupProcessorIndex =
+        Affinity.RecommendedGroupProcessorIndex;
+    AffinityInfo->PermittedCpuCount = Affinity.PermittedCpuCount;
+    AffinityInfo->RecommendedMatchingCpuCount =
+        Affinity.RecommendedMatchingCpuCount;
+    AffinityInfo->L1DataCacheSizeInBytes =
+        Affinity.Topology.L1DataCacheSizeInBytes;
+    AffinityInfo->L2MaxCoreSizeInBytes = Affinity.Topology.L2MaxCoreSizeInBytes;
+    AffinityInfo->L3MinSliceSizeInBytes =
+        Affinity.Topology.L3MinSliceSizeInBytes;
+    AffinityInfo->L3MaxSliceSizeInBytes =
+        Affinity.Topology.L3MaxSliceSizeInBytes;
+    AffinityInfo->RecommendedL3SizeInBytes = Affinity.RecommendedL3SizeInBytes;
+
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitGetTableRecommendedCpuAffinity(
+    const PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO *AffinityInfo
+    )
+{
+    PH_ONLINE_JIT_TABLE_METRICS Metrics;
+    int32_t Result;
+
+    if (!ARGUMENT_PRESENT(Table) ||
+        !ARGUMENT_PRESENT(AffinityInfo)) {
+        return E_INVALIDARG;
+    }
+
+    memset(&Metrics, 0, sizeof(Metrics));
+    Metrics.SizeOfStruct = sizeof(Metrics);
+    Result = PhOnlineJitGetTableMetrics((PH_ONLINE_JIT_TABLE *)Table, &Metrics);
+    if (FAILED(Result)) {
+        return Result;
+    }
+
+    return PhOnlineJitQueryRecommendedCpuAffinityForSize(
+        Metrics.TableDataSizeInBytes,
+        AffinityInfo
+    );
+}
+
 static
 HRESULT
 PhDispatchOnlineJitVectorChunk(
@@ -5140,13 +5230,13 @@ PhChm01Index32BatchPrefetchInternal(
     // inlined loops keeps the hash switch out of the per-key path.
     //
 
-#define PH_PREFETCH_HASH(Name)                                            \
-    case PerfectHashHash##Name##FunctionId:                               \
-        return PhChm01Index32BatchPrefetchLoop(                           \
-            InnerTable,                                                   \
-            Keys,                                                         \
-            NumberOfKeys,                                                 \
-            Indexes,                                                      \
+#define PH_PREFETCH_HASH(Name)                  \
+    case PerfectHashHash##Name##FunctionId:     \
+        return PhChm01Index32BatchPrefetchLoop( \
+            InnerTable,                         \
+            Keys,                               \
+            NumberOfKeys,                       \
+            Indexes,                            \
             PerfectHashHash##Name##FunctionId);
 
     switch ((ULONG)InnerTable->HashFunctionId) {

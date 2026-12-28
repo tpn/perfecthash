@@ -5,6 +5,7 @@ The `perfecthash` package builds perfect hash tables inside a Python process, re
 | Task | API |
 |:---|:---|
 | Build a table in memory and query it | [`build_table`](#sec-python-build-table), [`Table`](#sec-python-table) |
+| Query recommended CPU / CCD placement | [`query_recommended_cpu_affinity`](#sec-python-cpu-affinity), [`CpuAffinityRecommendation`](#sec-python-cpu-affinity) |
 | Choose an algorithm, hash and code generator | [`TableAlgorithm`](#sec-python-algorithm), [`GoodHashFunction`](#sec-python-hash), [`TableBackend`](#sec-python-backend) |
 | Get a configuration for a described workload | [`advise_configuration`](#sec-python-advise), [`load_advisor_catalog`](#sec-python-catalog) |
 | Write or read a `.phwasm1` bundle | [`pack_wasm_bundle`](#sec-python-pack), [`inspect_wasm_bundle`](#sec-python-inspect) |
@@ -267,6 +268,21 @@ Exact entries hold the original key beside its slot. They use 8 bytes per 32-bit
 #### `close` and the context manager {#sec-python-close}
 
 A `with` block closes the table on exit. `close()` does the same and may be called more than once. Queries after that raise `RuntimeError`. Metadata such as `key_count` stays readable.
+
+#### `recommended_cpu_affinity` and `query_recommended_cpu_affinity` {#sec-python-cpu-affinity}
+
+```python
+def query_recommended_cpu_affinity(
+    working_set_bytes: int,
+    *,
+    library_path: Path | str | None = None,
+) -> CpuAffinityRecommendation: ...
+
+class Table:
+    def recommended_cpu_affinity(self) -> CpuAffinityRecommendation: ...
+```
+
+Both calls inspect cache topology and the caller's permitted CPUs without changing process or thread affinity. `Table.recommended_cpu_affinity()` evaluates `table.table_size_bytes`. On dual-CCD AMD 3D V-Cache processors, `CpuAffinityRecommendation.asymmetric_l3` is `True`; tables up to `l2_max_core_bytes` recommend the smaller higher-clocked Frequency CCD (`prefer_large_l3 == False`), while larger tables set `prefer_large_l3 == True` and recommend the larger 3D V-Cache CCD via `recommended_cpu_id` and `recommended_group_mask` (all permitted cores in `recommended_processor_group` sharing the chosen class and L3 slice capacity, counted across groups by `recommended_matching_cpu_count` out of `permitted_cpu_count`, alongside `l1_data_cache_bytes`, `l3_min_slice_bytes`, `l3_max_slice_bytes`, and `recommended_l3_bytes`). On platforms without per-CPU affinity discovery, `has_recommendation` is `False` and `recommended_cpu_id` is `None`.
 
 ### Batch buffers and NumPy {#sec-python-buffers}
 

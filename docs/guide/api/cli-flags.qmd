@@ -249,7 +249,7 @@ A downstream consumer that needs an exact element count, such as a hardware ROM 
 
 #### Cache skew
 
-Presets and explicit bank sizes already enable [`--UseCacheSkew`]{.ph-term-tip data-ph-tip="cache-skew"}. Add it to plain `--UseFastRange` when Bank 1 is larger than 32 KiB and both loads of a lookup are hot. Skew moves the start of Bank 2 to byte offset 2,112 modulo 4,096, which is 33 cache lines past a 4 KiB boundary. Two loads that would otherwise share an L1 set and a page offset then land in different sets.
+`--UseFastRange`, presets, and explicit bank sizes enable [`--UseCacheSkew`]{.ph-term-tip data-ph-tip="cache-skew"} automatically once Bank 1 exceeds 32 KiB unless `--TableElements`, `--DisableCacheSkew`, or literal `--Seeds` (without `--UseCacheSkew`) is supplied. Whenever Bank 1 exceeds 32 KiB, skew moves the start of Bank 2 to byte offset 2,112 modulo 4,096, which is 33 cache lines past a 4 KiB boundary. Two loads that would otherwise share an L1 set and a linear-address way-predictor bucket then land in different sets. Tables with Bank 1 at or below 32 KiB keep equal bank counts with zero byte overhead.
 
 #### A fixed vertex count
 
@@ -271,8 +271,9 @@ The solver never grows the table after failures. Earlier releases resized after 
 
 | Combination | Result |
 |---|---|
-| `--UseFastRange` alone | Valid. Symmetric banks, no skew. |
-| `--UseFastRange --UseCacheSkew` | Valid. Equal banks with the second one offset. |
+| `--UseFastRange` alone | Valid. Automatic `+33`-line skew once Bank 1 exceeds 32 KiB; equal banks at or below 32 KiB. |
+| `--UseFastRange --DisableCacheSkew` | Valid. Equal unskewed banks at every size. |
+| `--UseFastRange --UseCacheSkew` | Valid. Explicit skew above 32 KiB and 64-byte Bank-1 alignment at or below 32 KiB (also applies when literal `--Seeds` are supplied). |
 | A preset, or any explicit bank ratio or count, with no other layout flag | Valid. Implies FastRange, the bipartite graph and skew. |
 | A preset with `--DisableCacheSkew` | Valid. Unequal banks without the offset. |
 | One ratio for Bank 1 and one element count for Bank 2 | Valid. Each bank is sized by one method. |
@@ -1060,7 +1061,7 @@ Rows marked "C API only" are fields of the flag structures in `PerfectHash.h` th
 <tbody>
 <tr id="flag-Bipartite" data-ph-filter-item data-group="Layout" data-surface="cli" data-search="Bipartite TABLE_CREATE_FLAGS"><td><code>--Bipartite</code><a class="ph-anchor-link" href="#flag-Bipartite" aria-label="Permalink to --Bipartite">#</a></td><td>Layout and sizing</td><td>Flag</td><td>Alias of <code>--UseBipartiteGraph</code>.</td><td><a href="#sec-flags-layout">Layout and sizing</a></td></tr>
 <tr id="flag-ClampNumberOfEdges" data-ph-filter-item data-group="Layout" data-surface="cli" data-search="ClampNumberOfEdges TABLE_CREATE_FLAGS"><td><code>--ClampNumberOfEdges</code><a class="ph-anchor-link" href="#flag-ClampNumberOfEdges" aria-label="Permalink to --ClampNumberOfEdges">#</a></td><td>Layout and sizing</td><td>Flag</td><td>With <code>--TableElements</code>, keeps the edge count at the next power of two that covers the keys (minimum 8). The default is half the vertex count.</td><td><a href="#sec-flags-layout">Layout and sizing</a></td></tr>
-<tr id="flag-DisableCacheSkew" data-ph-filter-item data-group="Layout" data-surface="cli" data-search="DisableCacheSkew TABLE_CREATE_FLAGS"><td><code>--DisableCacheSkew</code><a class="ph-anchor-link" href="#flag-DisableCacheSkew" aria-label="Permalink to --DisableCacheSkew">#</a></td><td>Layout and sizing</td><td>Flag</td><td>Turns off the skew that explicit bank sizes and presets enable by default.</td><td><a href="#sec-flags-layout">Layout and sizing</a></td></tr>
+<tr id="flag-DisableCacheSkew" data-ph-filter-item data-group="Layout" data-surface="cli" data-search="DisableCacheSkew TABLE_CREATE_FLAGS"><td><code>--DisableCacheSkew</code><a class="ph-anchor-link" href="#flag-DisableCacheSkew" aria-label="Permalink to --DisableCacheSkew">#</a></td><td>Layout and sizing</td><td>Flag</td><td>Turns off automatic FastRange cache skew for unskewed A/B comparisons.</td><td><a href="#sec-flags-layout">Layout and sizing</a></td></tr>
 <tr id="flag-FastRange" data-ph-filter-item data-group="Layout" data-surface="cli" data-search="FastRange TABLE_CREATE_FLAGS"><td><code>--FastRange</code><a class="ph-anchor-link" href="#flag-FastRange" aria-label="Permalink to --FastRange">#</a></td><td>Layout and sizing</td><td>Flag</td><td>Alias of <code>--UseFastRange</code>.</td><td><a href="#sec-flags-layout">Layout and sizing</a></td></tr>
 <tr id="flag-FastRangeAsymmetryPreset" data-ph-filter-item data-group="Layout" data-surface="cli" data-search="FastRangeAsymmetryPreset TABLE_CREATE_PARAMETERS"><td><code>--FastRangeAsymmetryPreset=None|Auto|L1|L2|L3</code><a class="ph-anchor-link" href="#flag-FastRangeAsymmetryPreset" aria-label="Permalink to --FastRangeAsymmetryPreset">#</a></td><td>Layout and sizing</td><td>Parameter</td><td>Sizes unequal banks for a cache target. <code>None</code> is the default. An active preset implies FastRange and cache skew.</td><td><a href="#sec-flags-layout">Layout and sizing</a></td></tr>
 <tr id="flag-FastRangeBank1Elements" data-ph-filter-item data-group="Layout" data-surface="cli" data-search="FastRangeBank1Elements TABLE_CREATE_PARAMETERS"><td><code>--FastRangeBank1Elements=N</code><a class="ph-anchor-link" href="#flag-FastRangeBank1Elements" aria-label="Permalink to --FastRangeBank1Elements">#</a></td><td>Layout and sizing</td><td>Parameter</td><td>Sets Bank 1 to an element count from 1 to 4,294,967,295. Use either the ratio or the count for a bank.</td><td><a href="#sec-flags-layout">Layout and sizing</a></td></tr>

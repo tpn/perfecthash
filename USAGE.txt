@@ -285,11 +285,11 @@ Table Create Flags:
 
     --UseCacheSkew | --DisableCacheSkew
 
-        Explicit bank sizes and active presets enable FastRange and cache
-        skew by default. Above 32 KiB in the first bank, skew places the
-        second bank at byte offset 2112 modulo 4096. Plain --UseFastRange
-        keeps its symmetric dimensions unless skew is requested. Use only
-        one skew flag. C, C++, Rust, CUDA, Python, SystemVerilog and
+        FastRange layouts, explicit bank sizes and active presets enable
+        cache skew by default unless --TableElements is specified. Above
+        32 KiB in the first bank, skew places the second bank at byte offset
+        2112 modulo 4096. Pass --DisableCacheSkew to keep 4 KiB-aligned banks.
+        Use only one skew flag. C, C++, Rust, CUDA, Python, SystemVerilog and
         RawDog JIT support unequal banks.
 
         CUDA attempt shards use the 4 KiB preset limits so

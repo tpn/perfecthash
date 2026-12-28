@@ -202,7 +202,7 @@ On 4 KiB pages, if $1.05N$ entries fit in 8 MiB, every active preset caps the Ba
 
 ### The `+33` cache-line skew {#sec-solvers-skew}
 
-Active presets and explicit sizes enable [cache skew]{.ph-term-tip data-ph-tip="cache-skew"}. `PhChm01SkewBank` in `Chm01.h` pads Bank 1 so that Bank 2 starts 2,112 bytes past a 4,096-byte boundary:
+FastRange, active presets, and explicit bank sizes enable [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} automatically unless `--TableElements` or `--DisableCacheSkew` is supplied. `PhChm01SkewBank` in `Chm01.h` pads Bank 1 so that Bank 2 starts 2,112 bytes past a 4,096-byte boundary:
 
 ```c
 Page   = Assigned16 ? 2048 : 1024;    // elements per 4 KiB

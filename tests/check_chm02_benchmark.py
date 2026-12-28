@@ -321,7 +321,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_seed_and_size_control(self):
         fast = bench.Case("uniform", 10000000, "fastrange", 0, 4096)
-        self.assertEqual(fast.dimensions, (10000000, 21000032))
+        self.assertEqual(fast.dimensions, (10000000, 21001248))
         self.assertEqual(
             bench.winning_seeds(fast, 5),
             ([3421934605, 2855075035, 453184256, 456478241, 1624676071], 5),
@@ -366,7 +366,7 @@ class RunnerTests(unittest.TestCase):
             MaximumConcurrency="1",
             NumberOfKeys="10000000",
             NumberOfEdges="10000000",
-            NumberOfVertices="21000032",
+            NumberOfVertices="21001248",
             KeysBitmapFlagsHasZero="Y",
             NumberOfSeeds="5",
             RngStartSeed="0",
@@ -395,7 +395,7 @@ class RunnerTests(unittest.TestCase):
             TableCreateResult=bench.NO_SOLUTION,
             NumberOfKeys="1048576",
             NumberOfEdges="1048576",
-            NumberOfVertices="2202048",
+            NumberOfVertices="2202656",
             FirstGraphWins="N",
             FixedAttempts="1024",
             Attempts="1024",

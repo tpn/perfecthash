@@ -638,9 +638,10 @@ PerfectHashCreate "$PWD/keys/HologramWorld-31016.keys" "$PWD/tables" \
 - `--FastRangeAsymmetryPreset=Auto|L1|L2|L3` selects a cache target.
 - `--FastRangeBank1Ratio=0.44 --FastRangeBank2Ratio=2.50` sets each
   bank's elements per key explicitly. This bypasses the preset page limit.
-- `--UseCacheSkew` enables skew on symmetric FastRange tables. Presets
-  and explicit sizes enable it by default. Use `--DisableCacheSkew` to
-  compare the layout without skew.
+- `--UseCacheSkew` is enabled by default on FastRange tables, presets
+  and explicit bank sizes whenever Bank 1 exceeds 32 KiB (unless
+  `--TableElements` fixes an exact symmetric count). Use
+  `--DisableCacheSkew` to compare the layout without skew.
 
 See [Asymmetric bipartite sizing](docs/asymmetric-bipartite-sizing.md)
 for the sizing rules, page limits and prefetch behavior, and

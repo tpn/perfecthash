@@ -985,6 +985,7 @@ Search(
     }
     Flags.UseBipartiteGraph = (Geometry->FastRange != FALSE);
     Flags.UseFastRange = (Geometry->FastRange != FALSE);
+    Flags.DisableCacheSkew = (Geometry->FastRange != FALSE);
     Flags.DoNotTryUseHash16Impl = !Geometry->Emit16;
 
     Params[0].Id = TableCreateParameterGraphImplId;

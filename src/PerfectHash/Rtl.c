@@ -541,6 +541,12 @@ RtlRecordProcessorCache(
 #endif
 
 #ifdef PH_LINUX
+#include <errno.h>
+#include <sys/syscall.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>
+#endif
+
 static
 BOOLEAN
 RtlReadCacheAttribute(
@@ -811,7 +817,9 @@ PhRtlQueryCacheTopology(
 //
 
 #if defined(PH_WINDOWS) || defined(PH_LINUX)
+#define RTL_CACHED_PROCESSOR_LIMIT 1024u
 static RTL_CACHE_TOPOLOGY SystemCacheTopology;
+static RTL_PROCESSOR_CACHE SystemProcessorCaches[RTL_CACHED_PROCESSOR_LIMIT];
 #endif
 
 #ifdef PH_WINDOWS
@@ -830,7 +838,9 @@ RtlInitializeSystemCacheTopology(
     UNREFERENCED_PARAMETER(Parameter);
     UNREFERENCED_PARAMETER(Context);
 
-    PhRtlQueryCacheTopology(&SystemCacheTopology, NULL, 0);
+    PhRtlQueryCacheTopology(&SystemCacheTopology,
+                            SystemProcessorCaches,
+                            RTL_CACHED_PROCESSOR_LIMIT);
     return TRUE;
 }
 #elif defined(PH_LINUX)
@@ -842,14 +852,16 @@ RtlInitializeSystemCacheTopology(
     VOID
     )
 {
-    PhRtlQueryCacheTopology(&SystemCacheTopology, NULL, 0);
+    PhRtlQueryCacheTopology(&SystemCacheTopology,
+                            SystemProcessorCaches,
+                            RTL_CACHED_PROCESSOR_LIMIT);
 }
 #endif
 
 static
 VOID
-RtlInitializeCacheTopology(
-    _Inout_ PRTL_CPU_FEATURES Features
+RtlEnsureSystemCacheTopologyInitialized(
+    VOID
     )
 {
 #ifdef PH_WINDOWS
@@ -860,6 +872,15 @@ RtlInitializeCacheTopology(
 #elif defined(PH_LINUX)
     pthread_once(&CacheOnce, RtlInitializeSystemCacheTopology);
 #endif
+}
+
+static
+VOID
+RtlInitializeCacheTopology(
+    _Inout_ PRTL_CPU_FEATURES Features
+    )
+{
+    RtlEnsureSystemCacheTopologyInitialized();
 #if defined(PH_WINDOWS) || defined(PH_LINUX)
     Features->CacheTopology = SystemCacheTopology;
 #else
@@ -867,6 +888,1087 @@ RtlInitializeCacheTopology(
 #endif
     Features->Flags.HasAsymmetricL3Cache =
         RtlHasAsymmetricL3Cache(&Features->CacheTopology);
+}
+
+#ifdef PH_WINDOWS
+typedef struct _RTL_WIN_CPU_SET_ENTRY {
+    ULONG Size;
+    ULONG Type;
+    ULONG Id;
+    USHORT Group;
+    BYTE LogicalProcessorIndex;
+    BYTE CoreIndex;
+    BYTE LastLevelCacheIndex;
+    BYTE NumaNodeIndex;
+    BYTE EfficiencyClass;
+    BYTE AllFlags;
+    BYTE SchedulingClass;
+    BYTE Reserved[3];
+    ULONGLONG AllocationTag;
+} RTL_WIN_CPU_SET_ENTRY;
+
+typedef BOOL (WINAPI *PRTL_GET_PROCESS_GROUP_AFFINITY)(
+    _In_ HANDLE Process,
+    _Inout_ PUSHORT GroupCount,
+    _Out_writes_(*GroupCount) PUSHORT GroupArray
+    );
+
+typedef BOOL (WINAPI *PRTL_GET_THREAD_GROUP_AFFINITY)(
+    _In_ HANDLE Thread,
+    _Out_ PGROUP_AFFINITY GroupAffinity
+    );
+
+typedef BOOL (WINAPI *PRTL_SET_THREAD_GROUP_AFFINITY)(
+    _In_ HANDLE Thread,
+    _In_ const GROUP_AFFINITY *GroupAffinity,
+    _Out_opt_ PGROUP_AFFINITY PreviousGroupAffinity
+    );
+
+typedef BOOL (WINAPI *PRTL_GET_THREAD_SELECTED_CPU_SETS)(
+    _In_ HANDLE Thread,
+    _Out_writes_to_opt_(CpuSetIdCount, *RequiredIdCount) PULONG CpuSetIds,
+    _In_ ULONG CpuSetIdCount,
+    _Out_ PULONG RequiredIdCount
+    );
+
+typedef BOOL (WINAPI *PRTL_GET_PROCESS_DEFAULT_CPU_SETS)(
+    _In_ HANDLE Process,
+    _Out_writes_to_opt_(CpuSetIdCount, *RequiredIdCount) PULONG CpuSetIds,
+    _In_ ULONG CpuSetIdCount,
+    _Out_ PULONG RequiredIdCount
+    );
+
+typedef BOOL (WINAPI *PRTL_GET_SYSTEM_CPU_SET_INFORMATION)(
+    _Out_writes_bytes_to_opt_(BufferLength, *ReturnedLength) PVOID Information,
+    _In_ ULONG BufferLength,
+    _Out_ PULONG ReturnedLength,
+    _In_opt_ HANDLE Process,
+    _In_ ULONG Flags
+    );
+#endif
+
+#ifdef PH_LINUX
+static
+BOOLEAN
+RtlReadLinuxSysfsTextFile(
+    _In_z_ PCSTR Path,
+    _Out_writes_(Capacity) PCHAR Buffer,
+    _In_ SIZE_T Capacity
+    )
+{
+    INT File;
+    ssize_t Length;
+
+    File = open(Path, O_RDONLY | O_CLOEXEC);
+    if (File < 0) {
+        return FALSE;
+    }
+    Length = read(File, Buffer, Capacity - 1);
+    close(File);
+    if (Length <= 0) {
+        return FALSE;
+    }
+    Buffer[Length] = '\0';
+    return TRUE;
+}
+
+static
+BOOLEAN
+RtlReadLinuxSysfsULongLong(
+    _In_z_ PCSTR Path,
+    _Out_ PULONGLONG Value
+    )
+{
+    CHAR Buffer[64];
+    PCHAR End = NULL;
+    ULONGLONG Parsed;
+
+    if (!RtlReadLinuxSysfsTextFile(Path, Buffer, sizeof(Buffer))) {
+        return FALSE;
+    }
+    errno = 0;
+    Parsed = strtoull(Buffer, &End, 10);
+    if (errno != 0 || End == Buffer) {
+        return FALSE;
+    }
+    *Value = Parsed;
+    return TRUE;
+}
+
+static
+BOOLEAN
+RtlLinuxCpuListContains(
+    _In_z_ PCSTR ListText,
+    _In_ ULONG CpuNumber
+    )
+{
+    PCSTR Cursor = ListText;
+    PCHAR End;
+    ULONG First;
+    ULONG Last;
+
+    while (*Cursor != '\0' && *Cursor != '\n') {
+        while (*Cursor == ' ' || *Cursor == '\t' || *Cursor == ',') {
+            Cursor++;
+        }
+        if (*Cursor < '0' || *Cursor > '9') {
+            break;
+        }
+        First = (ULONG)strtoul(Cursor, &End, 10);
+        if (End == Cursor) {
+            break;
+        }
+        Last = First;
+        Cursor = End;
+        if (*Cursor == '-') {
+            Cursor++;
+            Last = (ULONG)strtoul(Cursor, &End, 10);
+            if (End == Cursor) {
+                break;
+            }
+            Cursor = End;
+        }
+        if (CpuNumber >= First && CpuNumber <= Last) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+#if defined(__x86_64__) || defined(__i386__)
+static
+VOID
+RtlQueryX86HybridFlags(
+    _Out_ PBOOLEAN IsAmd,
+    _Out_ PBOOLEAN KnownHybrid
+    )
+{
+    unsigned int Eax = 0;
+    unsigned int Ebx = 0;
+    unsigned int Ecx = 0;
+    unsigned int Edx = 0;
+    unsigned int Level;
+    BOOLEAN Amd = FALSE;
+    BOOLEAN Hybrid = FALSE;
+
+    if (__get_cpuid(0, &Eax, &Ebx, &Ecx, &Edx)) {
+        if (Ebx == signature_AMD_ebx &&
+            Ecx == signature_AMD_ecx &&
+            Edx == signature_AMD_edx) {
+            Amd = TRUE;
+        } else if (Eax >= 7u &&
+                   __get_cpuid_count(7, 0, &Eax, &Ebx, &Ecx, &Edx) &&
+                   (Edx & (1u << 15)) != 0u) {
+            Hybrid = TRUE;
+        }
+    }
+    if (Amd && __get_cpuid_max(0x80000000u, NULL) >= 0x80000026u) {
+        for (Level = 0; Level < 4u; Level++) {
+            __cpuid_count(0x80000026u, Level, Eax, Ebx, Ecx, Edx);
+            if ((Ebx & 0xffffu) == 0u) {
+                break;
+            }
+            if ((Eax & (1u << 30)) != 0u) {
+                Hybrid = TRUE;
+                break;
+            }
+        }
+    }
+    *IsAmd = Amd;
+    *KnownHybrid = Hybrid;
+}
+#endif
+#endif
+
+static
+VOID
+RtlFinalizeRecommendedCpuAffinity(
+    _In_ const RTL_CACHE_TOPOLOGY *Topology,
+    _In_reads_(Count) const RTL_AFFINITY_CANDIDATE *Candidates,
+    _In_ SIZE_T Count,
+    _In_ ULONGLONG WorkingSetSizeInBytes,
+    _Inout_ PRTL_RECOMMENDED_CPU_AFFINITY Affinity
+    )
+{
+    SIZE_T Index;
+    ULONG MinPermittedL3 = 0;
+    ULONG MaxPermittedL3 = 0;
+    ULONG MatchingCount = 0;
+    ULONGLONG GroupMask = 0;
+    const RTL_AFFINITY_CANDIDATE *Best;
+
+    Affinity->PermittedCpuCount = (ULONG)Count;
+    if (!Count) {
+        return;
+    }
+
+    for (Index = 0; Index < Count; Index++) {
+        ULONG L3 = Candidates[Index].L3SizeInBytes;
+
+        if (!L3) {
+            continue;
+        }
+        if (!MinPermittedL3 || L3 < MinPermittedL3) {
+            MinPermittedL3 = L3;
+        }
+        if (L3 > MaxPermittedL3) {
+            MaxPermittedL3 = L3;
+        }
+    }
+    Affinity->PermittedAsymmetricL3 =
+        (BOOLEAN)(MinPermittedL3 > 0 && MaxPermittedL3 > MinPermittedL3);
+
+    Best = RtlSelectPreferredAffinityForWorkingSet(Topology,
+                                                   Candidates,
+                                                   Count,
+                                                   WorkingSetSizeInBytes);
+    if (!Best) {
+        return;
+    }
+
+    for (Index = 0; Index < Count; Index++) {
+        const RTL_AFFINITY_CANDIDATE *Cpu = &Candidates[Index];
+
+        if (!Cpu->Permitted ||
+            Cpu->EfficiencyClass != Best->EfficiencyClass ||
+            Cpu->L3SizeInBytes != Best->L3SizeInBytes) {
+            continue;
+        }
+        MatchingCount++;
+#ifdef PH_WINDOWS
+        if (Cpu->Group == Best->Group && Cpu->Number < 64u) {
+            GroupMask |= (1ULL << Cpu->Number);
+        }
+#else
+        if ((Cpu->Number / 64u) == (Best->Number / 64u)) {
+            GroupMask |= (1ULL << (Cpu->Number % 64u));
+        }
+#endif
+    }
+
+    Affinity->HasRecommendation = TRUE;
+    Affinity->RecommendedGroupMask = GroupMask;
+    Affinity->RecommendedMatchingCpuCount = MatchingCount;
+    Affinity->RecommendedL3SizeInBytes = Best->L3SizeInBytes;
+#ifdef PH_WINDOWS
+    Affinity->RecommendedProcessorGroup = (USHORT)Best->Group;
+    Affinity->RecommendedGroupProcessorIndex = (BYTE)Best->Number;
+    Affinity->RecommendedCpuId = Best->Group * 64u + Best->Number;
+#else
+    Affinity->RecommendedProcessorGroup = (USHORT)(Best->Number / 64u);
+    Affinity->RecommendedGroupProcessorIndex = (BYTE)(Best->Number % 64u);
+    Affinity->RecommendedCpuId = Best->Number;
+#endif
+}
+
+VOID
+PhRtlQueryRecommendedCpuAffinity(
+    _In_ ULONGLONG WorkingSetSizeInBytes,
+    _Out_ PRTL_RECOMMENDED_CPU_AFFINITY Affinity
+    )
+{
+    const RTL_RECOMMENDED_CPU_AFFINITY EmptyAffinity = { 0 };
+
+    *Affinity = EmptyAffinity;
+    Affinity->WorkingSetSizeInBytes = WorkingSetSizeInBytes;
+    Affinity->RecommendedCpuId = 0xffffffffu;
+
+    RtlEnsureSystemCacheTopologyInitialized();
+#if defined(PH_WINDOWS) || defined(PH_LINUX)
+    Affinity->Topology = SystemCacheTopology;
+#else
+    PhRtlQueryCacheTopology(&Affinity->Topology, NULL, 0);
+#endif
+    Affinity->AsymmetricL3 = RtlHasAsymmetricL3Cache(&Affinity->Topology);
+    Affinity->PreferLargeL3 = (BOOLEAN)(
+        Affinity->AsymmetricL3 &&
+        WorkingSetSizeInBytes > Affinity->Topology.L2MaxCoreSizeInBytes
+    );
+
+#ifdef PH_WINDOWS
+    {
+        HANDLE Heap = GetProcessHeap();
+        HMODULE Kernel;
+        PRTL_GET_PROCESS_GROUP_AFFINITY GetProcessGroupsFn = NULL;
+        PRTL_GET_THREAD_GROUP_AFFINITY GetGroupAffinityFn = NULL;
+        PRTL_GET_THREAD_SELECTED_CPU_SETS GetThreadCpuSetsFn = NULL;
+        PRTL_GET_PROCESS_DEFAULT_CPU_SETS GetDefaultCpuSetsFn = NULL;
+        PRTL_GET_SYSTEM_CPU_SET_INFORMATION GetCpuSetsFn = NULL;
+        GROUP_AFFINITY CurrentAffinity = { 0 };
+        DWORD_PTR ProcessMask = 0;
+        DWORD_PTR SystemMask = 0;
+        KAFFINITY FullCurrentGroupMask = 0;
+        BOOLEAN HasCurrentAffinity = FALSE;
+        BOOLEAN SingleGroupRestricted = FALSE;
+        BOOLEAN ThreadGroupRestricted = FALSE;
+        USHORT StackGroups[64];
+        PUSHORT AllowedGroups = NULL;
+        USHORT AllowedGroupCount = 0;
+        USHORT RequiredGroups = 64u;
+        ULONG StackSetIds[64];
+        PULONG AllowedSetIds = NULL;
+        ULONG AllowedSetCount = 0;
+        ULONG RequiredSetIds = 0;
+        RTL_WIN_CPU_SET_ENTRY StackCpuSets[64];
+        PBYTE CpuSetBuffer = (PBYTE)StackCpuSets;
+        PVOID HeapCpuSetBuffer = NULL;
+        ULONG ReturnedLength = 0;
+        BOOLEAN CpuSetsFailed = FALSE;
+        RTL_AFFINITY_CANDIDATE StackCandidates[256];
+        PRTL_AFFINITY_CANDIDATE Candidates = StackCandidates;
+        SIZE_T CandidateCapacity = ARRAYSIZE(StackCandidates);
+        SIZE_T CandidateCount = 0;
+        PRTL_PROCESSOR_CACHE ExtraCaches = NULL;
+        SIZE_T ExtraCacheCount = 0;
+        ULONG Offset;
+        USHORT GroupIndex;
+        ULONG SetIndex;
+        ULONG BitIndex;
+
+        Kernel = GetModuleHandleW(L"kernel32.dll");
+        if (!Kernel) {
+            Kernel = GetModuleHandleW(L"KernelBase.dll");
+        }
+        if (Kernel) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+            GetProcessGroupsFn = (PRTL_GET_PROCESS_GROUP_AFFINITY)(
+                GetProcAddress(Kernel, "GetProcessGroupAffinity")
+            );
+            GetGroupAffinityFn = (PRTL_GET_THREAD_GROUP_AFFINITY)(
+                GetProcAddress(Kernel, "GetThreadGroupAffinity")
+            );
+            GetThreadCpuSetsFn = (PRTL_GET_THREAD_SELECTED_CPU_SETS)(
+                GetProcAddress(Kernel, "GetThreadSelectedCpuSets")
+            );
+            GetDefaultCpuSetsFn = (PRTL_GET_PROCESS_DEFAULT_CPU_SETS)(
+                GetProcAddress(Kernel, "GetProcessDefaultCpuSets")
+            );
+            GetCpuSetsFn = (PRTL_GET_SYSTEM_CPU_SET_INFORMATION)(
+                GetProcAddress(Kernel, "GetSystemCpuSetInformation")
+            );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+        }
+
+        if (GetGroupAffinityFn &&
+            GetGroupAffinityFn(GetCurrentThread(), &CurrentAffinity) &&
+            CurrentAffinity.Mask != 0) {
+            HasCurrentAffinity = TRUE;
+        }
+        if (GetProcessAffinityMask(GetCurrentProcess(),
+                                   &ProcessMask,
+                                   &SystemMask) &&
+            ProcessMask != 0 && ProcessMask != SystemMask) {
+            SingleGroupRestricted = TRUE;
+        }
+
+        if (GetCpuSetsFn && (!SingleGroupRestricted || HasCurrentAffinity)) {
+            if (GetProcessGroupsFn) {
+                if (GetProcessGroupsFn(GetCurrentProcess(),
+                                       &RequiredGroups,
+                                       StackGroups)) {
+                    if (RequiredGroups > 0u && RequiredGroups <= 64u) {
+                        AllowedGroups = StackGroups;
+                        AllowedGroupCount = RequiredGroups;
+                    } else if (RequiredGroups > 64u) {
+                        CpuSetsFailed = TRUE;
+                    }
+                } else if (GetLastError() == ERROR_INSUFFICIENT_BUFFER &&
+                           RequiredGroups > 64u) {
+                    AllowedGroups = (PUSHORT)HeapAlloc(
+                        Heap,
+                        0,
+                        (SIZE_T)RequiredGroups * sizeof(USHORT)
+                    );
+                    if (AllowedGroups &&
+                        GetProcessGroupsFn(GetCurrentProcess(),
+                                           &RequiredGroups,
+                                           AllowedGroups) &&
+                        RequiredGroups > 0u) {
+                        AllowedGroupCount = RequiredGroups;
+                    } else {
+                        CpuSetsFailed = TRUE;
+                    }
+                } else {
+                    CpuSetsFailed = TRUE;
+                }
+            }
+
+            if (!CpuSetsFailed && GetThreadCpuSetsFn) {
+                RequiredSetIds = 0u;
+                if (GetThreadCpuSetsFn(GetCurrentThread(),
+                                       StackSetIds,
+                                       64u,
+                                       &RequiredSetIds)) {
+                    if (RequiredSetIds > 0u && RequiredSetIds <= 64u) {
+                        AllowedSetIds = StackSetIds;
+                        AllowedSetCount = RequiredSetIds;
+                    } else if (RequiredSetIds > 64u) {
+                        CpuSetsFailed = TRUE;
+                    }
+                } else if (GetLastError() == ERROR_INSUFFICIENT_BUFFER &&
+                           RequiredSetIds > 64u) {
+                    AllowedSetIds = (PULONG)HeapAlloc(
+                        Heap,
+                        0,
+                        (SIZE_T)RequiredSetIds * sizeof(ULONG)
+                    );
+                    if (AllowedSetIds &&
+                        GetThreadCpuSetsFn(GetCurrentThread(),
+                                           AllowedSetIds,
+                                           RequiredSetIds,
+                                           &RequiredSetIds) &&
+                        RequiredSetIds > 0u) {
+                        AllowedSetCount = RequiredSetIds;
+                    } else {
+                        CpuSetsFailed = TRUE;
+                    }
+                } else {
+                    CpuSetsFailed = TRUE;
+                }
+            }
+
+            if (!CpuSetsFailed && !AllowedSetCount && GetDefaultCpuSetsFn) {
+                RequiredSetIds = 0u;
+                if (GetDefaultCpuSetsFn(GetCurrentProcess(),
+                                        StackSetIds,
+                                        64u,
+                                        &RequiredSetIds)) {
+                    if (RequiredSetIds > 0u && RequiredSetIds <= 64u) {
+                        AllowedSetIds = StackSetIds;
+                        AllowedSetCount = RequiredSetIds;
+                    } else if (RequiredSetIds > 64u) {
+                        CpuSetsFailed = TRUE;
+                    }
+                } else if (GetLastError() == ERROR_INSUFFICIENT_BUFFER &&
+                           RequiredSetIds > 64u) {
+                    AllowedSetIds = (PULONG)HeapAlloc(
+                        Heap,
+                        0,
+                        (SIZE_T)RequiredSetIds * sizeof(ULONG)
+                    );
+                    if (AllowedSetIds &&
+                        GetDefaultCpuSetsFn(GetCurrentProcess(),
+                                            AllowedSetIds,
+                                            RequiredSetIds,
+                                            &RequiredSetIds) &&
+                        RequiredSetIds > 0u) {
+                        AllowedSetCount = RequiredSetIds;
+                    } else {
+                        CpuSetsFailed = TRUE;
+                    }
+                } else {
+                    CpuSetsFailed = TRUE;
+                }
+            }
+
+            if (!CpuSetsFailed &&
+                !GetCpuSetsFn(CpuSetBuffer,
+                              (ULONG)sizeof(StackCpuSets),
+                              &ReturnedLength,
+                              GetCurrentProcess(),
+                              0u)) {
+                if (GetLastError() == ERROR_INSUFFICIENT_BUFFER &&
+                    ReturnedLength > (ULONG)sizeof(StackCpuSets)) {
+                    HeapCpuSetBuffer = HeapAlloc(Heap, 0, ReturnedLength);
+                    if (HeapCpuSetBuffer &&
+                        GetCpuSetsFn(HeapCpuSetBuffer,
+                                     ReturnedLength,
+                                     &ReturnedLength,
+                                     GetCurrentProcess(),
+                                     0u)) {
+                        CpuSetBuffer = (PBYTE)HeapCpuSetBuffer;
+                    } else {
+                        CpuSetsFailed = TRUE;
+                    }
+                } else {
+                    CpuSetsFailed = TRUE;
+                }
+            }
+
+            if (!CpuSetsFailed) {
+                USHORT MaxGroupSeen = 0;
+                SIZE_T TotalEntries = 0;
+
+                Offset = 0u;
+                while (Offset + sizeof(RTL_WIN_CPU_SET_ENTRY) <=
+                       ReturnedLength) {
+                    const RTL_WIN_CPU_SET_ENTRY *Entry =
+                        (const RTL_WIN_CPU_SET_ENTRY *)(const void *)(
+                            CpuSetBuffer + Offset
+                        );
+
+                    if (!Entry->Size || (Entry->Size & 7u) != 0u ||
+                        Offset + Entry->Size > ReturnedLength) {
+                        break;
+                    }
+                    if (Entry->Type == 0u &&
+                        Entry->LogicalProcessorIndex < 64u) {
+                        TotalEntries++;
+                        if (Entry->Group > MaxGroupSeen) {
+                            MaxGroupSeen = Entry->Group;
+                        }
+                        if (HasCurrentAffinity &&
+                            Entry->Group == CurrentAffinity.Group) {
+                            FullCurrentGroupMask |=
+                                ((KAFFINITY)1 << Entry->LogicalProcessorIndex);
+                        }
+                    }
+                    Offset += Entry->Size;
+                }
+
+                if (HasCurrentAffinity &&
+                    FullCurrentGroupMask != 0 &&
+                    (CurrentAffinity.Mask & FullCurrentGroupMask) !=
+                        FullCurrentGroupMask) {
+                    ThreadGroupRestricted = TRUE;
+                }
+
+                if (TotalEntries > CandidateCapacity) {
+                    PRTL_AFFINITY_CANDIDATE HeapCandidates =
+                        (PRTL_AFFINITY_CANDIDATE)HeapAlloc(
+                            Heap,
+                            0,
+                            TotalEntries * sizeof(*HeapCandidates)
+                        );
+                    if (HeapCandidates) {
+                        Candidates = HeapCandidates;
+                        CandidateCapacity = TotalEntries;
+                    }
+                }
+
+                if (((SIZE_T)MaxGroupSeen + 1u) * 64u >
+                    RTL_CACHED_PROCESSOR_LIMIT) {
+                    RTL_CACHE_TOPOLOGY UnusedTopology;
+
+                    ExtraCacheCount = ((SIZE_T)MaxGroupSeen + 1u) * 64u;
+                    ExtraCaches = (PRTL_PROCESSOR_CACHE)HeapAlloc(
+                        Heap,
+                        0,
+                        ExtraCacheCount * sizeof(*ExtraCaches)
+                    );
+                    if (ExtraCaches) {
+                        PhRtlQueryCacheTopology(&UnusedTopology,
+                                                ExtraCaches,
+                                                ExtraCacheCount);
+                    }
+                }
+
+                Offset = 0u;
+                while (Offset + sizeof(RTL_WIN_CPU_SET_ENTRY) <=
+                       ReturnedLength &&
+                       CandidateCount < CandidateCapacity) {
+                    const RTL_WIN_CPU_SET_ENTRY *Entry =
+                        (const RTL_WIN_CPU_SET_ENTRY *)(const void *)(
+                            CpuSetBuffer + Offset
+                        );
+
+                    if (!Entry->Size || (Entry->Size & 7u) != 0u ||
+                        Offset + Entry->Size > ReturnedLength) {
+                        break;
+                    }
+                    Offset += Entry->Size;
+                    if (Entry->Type != 0u ||
+                        Entry->LogicalProcessorIndex >= 64u ||
+                        ((Entry->AllFlags & 0x2u) != 0u &&
+                         (Entry->AllFlags & 0x4u) == 0u)) {
+                        continue;
+                    }
+                    if (SingleGroupRestricted &&
+                        (Entry->Group != CurrentAffinity.Group ||
+                         (ProcessMask &
+                          ((DWORD_PTR)1 << Entry->LogicalProcessorIndex)) ==
+                             0)) {
+                        continue;
+                    }
+                    if (ThreadGroupRestricted &&
+                        (Entry->Group != CurrentAffinity.Group ||
+                         (CurrentAffinity.Mask &
+                          ((KAFFINITY)1 << Entry->LogicalProcessorIndex)) ==
+                             0)) {
+                        continue;
+                    }
+                    if (AllowedGroupCount > 0u && AllowedGroups) {
+                        BOOLEAN InGroup = FALSE;
+
+                        for (GroupIndex = 0u;
+                             GroupIndex < AllowedGroupCount;
+                             GroupIndex++) {
+                            if (AllowedGroups[GroupIndex] == Entry->Group) {
+                                InGroup = TRUE;
+                                break;
+                            }
+                        }
+                        if (!InGroup) {
+                            continue;
+                        }
+                    }
+                    if (AllowedSetCount > 0u && AllowedSetIds) {
+                        BOOLEAN InSet = FALSE;
+
+                        for (SetIndex = 0u;
+                             SetIndex < AllowedSetCount;
+                             SetIndex++) {
+                            if (AllowedSetIds[SetIndex] == Entry->Id) {
+                                InSet = TRUE;
+                                break;
+                            }
+                        }
+                        if (!InSet) {
+                            continue;
+                        }
+                    }
+
+                    {
+                        SIZE_T Flat = (SIZE_T)Entry->Group * 64u +
+                                      Entry->LogicalProcessorIndex;
+                        ULONG L3 = 0;
+                        RTL_AFFINITY_CANDIDATE Candidate;
+
+                        if (Flat < RTL_CACHED_PROCESSOR_LIMIT) {
+                            L3 = SystemProcessorCaches[Flat].L3;
+                        } else if (ExtraCaches && Flat < ExtraCacheCount) {
+                            L3 = ExtraCaches[Flat].L3;
+                        }
+                        Candidate.EfficiencyClass = Entry->EfficiencyClass;
+                        Candidate.SchedulingClass = Entry->SchedulingClass;
+                        Candidate.Group = Entry->Group;
+                        Candidate.Number = Entry->LogicalProcessorIndex;
+                        Candidate.L3SizeInBytes = L3;
+                        Candidate.Permitted = TRUE;
+                        Candidates[CandidateCount++] = Candidate;
+                    }
+                }
+            }
+        }
+
+        if (!GetCpuSetsFn && !CandidateCount && ProcessMask != 0) {
+            for (BitIndex = 0; BitIndex < (ULONG)(sizeof(DWORD_PTR) * 8u);
+                 BitIndex++) {
+                RTL_AFFINITY_CANDIDATE Candidate;
+
+                if ((ProcessMask & ((DWORD_PTR)1 << BitIndex)) == 0) {
+                    continue;
+                }
+                if (HasCurrentAffinity &&
+                    CurrentAffinity.Group == 0 &&
+                    (CurrentAffinity.Mask & ((KAFFINITY)1 << BitIndex)) == 0) {
+                    continue;
+                }
+                Candidate.EfficiencyClass = 0;
+                Candidate.SchedulingClass = 0;
+                Candidate.Group = 0;
+                Candidate.Number = BitIndex;
+                Candidate.L3SizeInBytes =
+                    BitIndex < RTL_CACHED_PROCESSOR_LIMIT ?
+                    SystemProcessorCaches[BitIndex].L3 : 0;
+                Candidate.Permitted = TRUE;
+                if (CandidateCount < CandidateCapacity) {
+                    Candidates[CandidateCount++] = Candidate;
+                }
+            }
+        }
+
+        RtlFinalizeRecommendedCpuAffinity(&Affinity->Topology,
+                                          Candidates,
+                                          CandidateCount,
+                                          WorkingSetSizeInBytes,
+                                          Affinity);
+
+        if (ExtraCaches) {
+            HeapFree(Heap, 0, ExtraCaches);
+        }
+        if (Candidates != StackCandidates) {
+            HeapFree(Heap, 0, Candidates);
+        }
+        if (HeapCpuSetBuffer) {
+            HeapFree(Heap, 0, HeapCpuSetBuffer);
+        }
+        if (AllowedSetIds && AllowedSetIds != StackSetIds) {
+            HeapFree(Heap, 0, AllowedSetIds);
+        }
+        if (AllowedGroups && AllowedGroups != StackGroups) {
+            HeapFree(Heap, 0, AllowedGroups);
+        }
+    }
+#elif defined(PH_LINUX)
+    {
+        unsigned long StackMask[16];
+        unsigned long *Mask = StackMask;
+        SIZE_T MaskWords = ARRAYSIZE(StackMask);
+        SIZE_T MaskBytes = sizeof(StackMask);
+        long ReturnedBytes = -1;
+        SIZE_T MaxCpuBits;
+        SIZE_T WordIndex;
+        ULONG BitIndex;
+        ULONG PermittedCount = 0;
+        ULONG MaxCpuSeen = 0;
+        RTL_AFFINITY_CANDIDATE StackCandidates[256];
+        PRTL_AFFINITY_CANDIDATE Candidates = StackCandidates;
+        ULONGLONG StackCaps[256];
+        PULONGLONG Caps = StackCaps;
+        ULONGLONG StackFreqs[256];
+        PULONGLONG Freqs = StackFreqs;
+        ULONGLONG StackCppcs[256];
+        PULONGLONG Cppcs = StackCppcs;
+        PRTL_PROCESSOR_CACHE ExtraCaches = NULL;
+        SIZE_T ExtraCacheCount = 0;
+        SIZE_T CandidateCount = 0;
+        CHAR CoreList[1024];
+        CHAR AtomList[1024];
+        CHAR LowPowerList[1024];
+        BOOLEAN HaveCoreList;
+        BOOLEAN HaveAtomList;
+        BOOLEAN HaveLowPowerList;
+        BOOLEAN HavePmuTiers;
+        BOOLEAN AllCap = TRUE;
+        BOOLEAN AllFreq = TRUE;
+        BOOLEAN AllCppc = TRUE;
+        ULONGLONG MinCap = ~0ULL;
+        ULONGLONG MaxCap = 0;
+        ULONGLONG MinFreq = ~0ULL;
+        ULONGLONG MaxFreq = 0;
+        ULONGLONG MinCppc = ~0ULL;
+        ULONGLONG MaxCppc = 0;
+        BOOLEAN DistinctCap;
+        BOOLEAN DistinctFreq;
+        BOOLEAN DistinctCppc;
+        BOOLEAN IsAmd = FALSE;
+        BOOLEAN KnownHybrid = FALSE;
+        BOOLEAN UseOsTiers;
+        SIZE_T Index;
+
+        for (;;) {
+            memset(Mask, 0, MaskBytes);
+            ReturnedBytes = syscall(SYS_sched_getaffinity, 0, MaskBytes, Mask);
+            if (ReturnedBytes > 0) {
+                break;
+            }
+            if (errno != EINVAL || MaskWords >= 16384u) {
+                if (Mask != StackMask) {
+                    free(Mask);
+                }
+                return;
+            }
+            if (Mask != StackMask) {
+                free(Mask);
+            }
+            MaskWords *= 2u;
+            MaskBytes = MaskWords * sizeof(unsigned long);
+            Mask = (unsigned long *)malloc(MaskBytes);
+            if (!Mask) {
+                return;
+            }
+        }
+
+        MaxCpuBits = (SIZE_T)ReturnedBytes * 8u;
+        for (WordIndex = 0;
+             WordIndex < (SIZE_T)ReturnedBytes / sizeof(unsigned long);
+             WordIndex++) {
+            unsigned long Word = Mask[WordIndex];
+
+            while (Word != 0UL) {
+                ULONG Bit = (ULONG)__builtin_ctzl(Word);
+                ULONG Cpu = (ULONG)(WordIndex * sizeof(unsigned long) * 8u +
+                                    Bit);
+
+                PermittedCount++;
+                if (Cpu > MaxCpuSeen) {
+                    MaxCpuSeen = Cpu;
+                }
+                Word &= (Word - 1UL);
+            }
+        }
+
+        if (!PermittedCount) {
+            if (Mask != StackMask) {
+                free(Mask);
+            }
+            return;
+        }
+
+        if (PermittedCount > ARRAYSIZE(StackCandidates)) {
+            Candidates = (PRTL_AFFINITY_CANDIDATE)malloc(
+                (SIZE_T)PermittedCount * sizeof(*Candidates)
+            );
+            Caps = (PULONGLONG)malloc((SIZE_T)PermittedCount * sizeof(*Caps));
+            Freqs = (PULONGLONG)malloc((SIZE_T)PermittedCount * sizeof(*Freqs));
+            Cppcs = (PULONGLONG)malloc((SIZE_T)PermittedCount * sizeof(*Cppcs));
+            if (!Candidates || !Caps || !Freqs || !Cppcs) {
+                goto LinuxCleanup;
+            }
+        }
+
+        if ((SIZE_T)MaxCpuSeen + 1u > RTL_CACHED_PROCESSOR_LIMIT) {
+            RTL_CACHE_TOPOLOGY UnusedTopology;
+
+            ExtraCacheCount = (SIZE_T)MaxCpuSeen + 1u;
+            ExtraCaches = (PRTL_PROCESSOR_CACHE)malloc(
+                ExtraCacheCount * sizeof(*ExtraCaches)
+            );
+            if (ExtraCaches) {
+                PhRtlQueryCacheTopology(&UnusedTopology,
+                                        ExtraCaches,
+                                        ExtraCacheCount);
+            }
+        }
+
+        HaveCoreList = RtlReadLinuxSysfsTextFile("/sys/devices/cpu_core/cpus",
+                                                 CoreList,
+                                                 sizeof(CoreList));
+        HaveAtomList = RtlReadLinuxSysfsTextFile("/sys/devices/cpu_atom/cpus",
+                                                 AtomList,
+                                                 sizeof(AtomList));
+        HaveLowPowerList = RtlReadLinuxSysfsTextFile(
+            "/sys/devices/cpu_lowpower/cpus",
+            LowPowerList,
+            sizeof(LowPowerList)
+        );
+        HavePmuTiers = (BOOLEAN)(HaveCoreList || HaveAtomList ||
+                                 HaveLowPowerList);
+
+#if defined(__x86_64__) || defined(__i386__)
+        RtlQueryX86HybridFlags(&IsAmd, &KnownHybrid);
+#endif
+
+        for (WordIndex = 0;
+             WordIndex * sizeof(unsigned long) * 8u < MaxCpuBits;
+             WordIndex++) {
+            unsigned long Word = Mask[WordIndex];
+
+            for (BitIndex = 0;
+                 Word != 0UL && BitIndex < (ULONG)(sizeof(unsigned long) * 8u);
+                 BitIndex++) {
+                ULONG Cpu;
+                ULONG Tier = 0;
+                ULONG L3 = 0;
+                ULONGLONG Cap = 0;
+                ULONGLONG Freq = 0;
+                ULONGLONG Cppc = 0;
+                CHAR Path[96];
+
+                if ((Word & (1UL << BitIndex)) == 0UL) {
+                    continue;
+                }
+                Word &= ~(1UL << BitIndex);
+                Cpu = (ULONG)(WordIndex * sizeof(unsigned long) * 8u +
+                              BitIndex);
+
+                if (HavePmuTiers) {
+                    if (HaveCoreList && RtlLinuxCpuListContains(CoreList, Cpu)) {
+                        Tier = 3u;
+                    } else if (HaveAtomList &&
+                               RtlLinuxCpuListContains(AtomList, Cpu)) {
+                        Tier = 1u;
+                    } else if (HaveLowPowerList &&
+                               RtlLinuxCpuListContains(LowPowerList, Cpu)) {
+                        Tier = 0u;
+                    } else {
+                        Tier = 2u;
+                    }
+                }
+
+                snprintf(Path,
+                         sizeof(Path),
+                         "/sys/devices/system/cpu/cpu%u/cpu_capacity",
+                         (unsigned)Cpu);
+                if (RtlReadLinuxSysfsULongLong(Path, &Cap)) {
+                    if (Cap < MinCap) {
+                        MinCap = Cap;
+                    }
+                    if (Cap > MaxCap) {
+                        MaxCap = Cap;
+                    }
+                } else {
+                    AllCap = FALSE;
+                }
+
+                snprintf(Path,
+                         sizeof(Path),
+                         "/sys/devices/system/cpu/cpu%u/cpufreq/cpuinfo_max_freq",
+                         (unsigned)Cpu);
+                if (RtlReadLinuxSysfsULongLong(Path, &Freq)) {
+                    if (Freq < MinFreq) {
+                        MinFreq = Freq;
+                    }
+                    if (Freq > MaxFreq) {
+                        MaxFreq = Freq;
+                    }
+                } else {
+                    AllFreq = FALSE;
+                }
+
+                snprintf(Path,
+                         sizeof(Path),
+                         "/sys/devices/system/cpu/cpu%u/acpi_cppc/highest_perf",
+                         (unsigned)Cpu);
+                if (RtlReadLinuxSysfsULongLong(Path, &Cppc)) {
+                    if (Cppc < MinCppc) {
+                        MinCppc = Cppc;
+                    }
+                    if (Cppc > MaxCppc) {
+                        MaxCppc = Cppc;
+                    }
+                } else {
+                    AllCppc = FALSE;
+                }
+
+                if (Cpu < RTL_CACHED_PROCESSOR_LIMIT) {
+                    L3 = SystemProcessorCaches[Cpu].L3;
+                } else if (ExtraCaches && Cpu < ExtraCacheCount) {
+                    L3 = ExtraCaches[Cpu].L3;
+                }
+
+                Caps[CandidateCount] = Cap;
+                Freqs[CandidateCount] = Freq;
+                Cppcs[CandidateCount] = Cppc;
+                Candidates[CandidateCount].EfficiencyClass = Tier;
+                Candidates[CandidateCount].SchedulingClass = 0;
+                Candidates[CandidateCount].Group = 0;
+                Candidates[CandidateCount].Number = Cpu;
+                Candidates[CandidateCount].L3SizeInBytes = L3;
+                Candidates[CandidateCount].Permitted = TRUE;
+                CandidateCount++;
+            }
+        }
+
+        DistinctCap = (BOOLEAN)(AllCap && MinCap != MaxCap);
+        DistinctFreq = (BOOLEAN)(AllFreq && MinFreq != MaxFreq);
+        DistinctCppc = (BOOLEAN)(AllCppc && MinCppc != MaxCppc);
+        UseOsTiers = (BOOLEAN)(!HavePmuTiers && (!IsAmd || KnownHybrid));
+
+        for (Index = 0; Index < CandidateCount; Index++) {
+            if (Affinity->AsymmetricL3) {
+                if (UseOsTiers) {
+                    Candidates[Index].EfficiencyClass =
+                        DistinctCap  ? Caps[Index] :
+                        DistinctFreq ? Freqs[Index] :
+                        DistinctCppc ? Cppcs[Index] : 0;
+                }
+                Candidates[Index].SchedulingClass =
+                    AllCppc ? Cppcs[Index] : (AllFreq ? Freqs[Index] : 0);
+            } else {
+                if (!HavePmuTiers) {
+                    Candidates[Index].EfficiencyClass =
+                        DistinctCap ? Caps[Index] : 0;
+                }
+                Candidates[Index].SchedulingClass =
+                    DistinctFreq ? Freqs[Index] :
+                    (DistinctCppc ? Cppcs[Index] : 0);
+            }
+        }
+
+        RtlFinalizeRecommendedCpuAffinity(&Affinity->Topology,
+                                          Candidates,
+                                          CandidateCount,
+                                          WorkingSetSizeInBytes,
+                                          Affinity);
+
+LinuxCleanup:
+        if (ExtraCaches) {
+            free(ExtraCaches);
+        }
+        if (Candidates && Candidates != StackCandidates) {
+            free(Candidates);
+        }
+        if (Caps && Caps != StackCaps) {
+            free(Caps);
+        }
+        if (Freqs && Freqs != StackFreqs) {
+            free(Freqs);
+        }
+        if (Cppcs && Cppcs != StackCppcs) {
+            free(Cppcs);
+        }
+        if (Mask != StackMask) {
+            free(Mask);
+        }
+    }
+#endif
+}
+
+BOOLEAN
+PhRtlPinCurrentThreadToRecommendedCpu(
+    _In_ const RTL_RECOMMENDED_CPU_AFFINITY *Affinity
+    )
+{
+    if (!Affinity || !Affinity->HasRecommendation) {
+        return FALSE;
+    }
+
+#ifdef PH_WINDOWS
+    {
+        HMODULE Kernel;
+        PRTL_SET_THREAD_GROUP_AFFINITY SetGroupAffinityFn = NULL;
+        GROUP_AFFINITY Target = { 0 };
+
+        if (Affinity->RecommendedGroupProcessorIndex >= 64u) {
+            return FALSE;
+        }
+        Kernel = GetModuleHandleW(L"kernel32.dll");
+        if (!Kernel) {
+            Kernel = GetModuleHandleW(L"KernelBase.dll");
+        }
+        if (Kernel) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable: 4191)
+#endif
+            SetGroupAffinityFn = (PRTL_SET_THREAD_GROUP_AFFINITY)(
+                GetProcAddress(Kernel, "SetThreadGroupAffinity")
+            );
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+        }
+        Target.Group = Affinity->RecommendedProcessorGroup;
+        Target.Mask = (KAFFINITY)1 << Affinity->RecommendedGroupProcessorIndex;
+        if (SetGroupAffinityFn) {
+            return (BOOLEAN)(SetGroupAffinityFn(GetCurrentThread(),
+                                                &Target,
+                                                NULL) != FALSE);
+        }
+        if (Affinity->RecommendedProcessorGroup == 0) {
+            return (BOOLEAN)(SetThreadAffinityMask(GetCurrentThread(),
+                                                   Target.Mask) != 0);
+        }
+        return FALSE;
+    }
+#elif defined(PH_LINUX)
+    {
+        SIZE_T WordBits = sizeof(unsigned long) * 8u;
+        SIZE_T NeededWords = (SIZE_T)(Affinity->RecommendedCpuId / WordBits) +
+                             1u;
+        unsigned long StackMask[16];
+        unsigned long *Mask = StackMask;
+        SIZE_T MaskWords = NeededWords > ARRAYSIZE(StackMask) ?
+                           NeededWords : ARRAYSIZE(StackMask);
+        SIZE_T MaskBytes = MaskWords * sizeof(unsigned long);
+        long PinResult;
+
+        if (MaskWords > ARRAYSIZE(StackMask)) {
+            Mask = (unsigned long *)calloc(MaskWords, sizeof(unsigned long));
+            if (!Mask) {
+                return FALSE;
+            }
+        } else {
+            memset(StackMask, 0, sizeof(StackMask));
+        }
+        Mask[Affinity->RecommendedCpuId / WordBits] =
+            1UL << (Affinity->RecommendedCpuId % WordBits);
+        PinResult = syscall(SYS_sched_setaffinity, 0, MaskBytes, Mask);
+        if (Mask != StackMask) {
+            free(Mask);
+        }
+        return (BOOLEAN)(PinResult == 0);
+    }
+#else
+    return FALSE;
+#endif
 }
 
 #if defined(_M_AMD64) || defined(_M_X64) || defined(_M_IX86)
@@ -1072,7 +2174,7 @@ Return Value:
 #define CPUID(Func) __cpuid((PINT)&CpuInfo.AsIntArray, Func)
 #define CPUIDEX(Func, Sub) __cpuidex((PINT)&CpuInfo.AsIntArray, Func, Sub)
 #else
-#define CPUID(Func) \
+#define CPUID(Func)                                                   \
     __cpuid(Func, CpuInfo.Eax, CpuInfo.Ebx, CpuInfo.Ecx, CpuInfo.Edx)
 #define CPUIDEX(Func, Sub)                                            \
     __cpuid_count(Func, Sub,                                          \

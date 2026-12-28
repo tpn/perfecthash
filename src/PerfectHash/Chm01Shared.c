@@ -133,6 +133,7 @@ PhChm01InitializeFastRangeBanks(
     if (!Options->Preset && !Options->Elements1 && !Options->Elements2 &&
         !Ratio1 && !Ratio2) {
         ULONGLONG Requested = Table->RequestedNumberOfTableElements.QuadPart;
+        BOOLEAN Skew = (Table->TableCreateFlags.UseCacheSkew != FALSE);
 
         if (Requested) {
             First = Requested / 2;
@@ -142,8 +143,15 @@ PhChm01InitializeFastRangeBanks(
             }
         } else {
             First = PhChm01ComputeInitialFastRangeVertices(Keys) / 2;
+            if (!Skew &&
+                !Table->TableCreateFlags.DisableCacheSkew &&
+                (!Table->Context || !Table->Context->UserSeeds) &&
+                First * Bytes > 32768ULL) {
+                Skew = TRUE;
+            }
         }
-        if (Table->State.UsingCacheSkew) {
+        Table->State.UsingCacheSkew = Skew;
+        if (Skew) {
             First = PhChm01SkewBank(ALIGN_UP(First, Alignment), Assigned16);
         }
         Second = First;
@@ -186,6 +194,8 @@ PhChm01InitializeFastRangeBanks(
 
         First = PhChm01AlignBank(Count1, Alignment);
         Second = PhChm01AlignBank(Count2, Alignment);
+        Table->State.UsingCacheSkew =
+            (Table->TableCreateFlags.UseCacheSkew != FALSE);
         if (Table->State.UsingCacheSkew) {
             First = PhChm01SkewBank(First, Assigned16);
         }

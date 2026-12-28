@@ -1481,6 +1481,64 @@ def main():
         ranks = rank_linux_pcore_candidates(allowed_cpus)
         if ranks is None:
             return None
+        l3_by_cpu: dict[int, int] = {}
+        all_l3: set[int] = set()
+        for cpu in range(max(allowed_cpus) + 1):
+            cbase = f"/sys/devices/system/cpu/cpu{cpu}/cache"
+            for idx in range(8):
+                lvl = read_linux_sysfs_str(f"{cbase}/index{idx}/level")
+                if not lvl:
+                    break
+                ctype = read_linux_sysfs_str(f"{cbase}/index{idx}/type")
+                if lvl == "3" and ctype in ("Data", "Unified"):
+                    raw = read_linux_sysfs_str(f"{cbase}/index{idx}/size")
+                    mult = (
+                        1024
+                        if raw.endswith(("K", "k"))
+                        else (1048576 if raw.endswith(("M", "m")) else 1)
+                    )
+                    digits = raw.rstrip("KkMm")
+                    if digits.isdigit() and int(digits) > 0:
+                        sz = int(digits) * mult
+                        all_l3.add(sz)
+                        if cpu in allowed_cpus:
+                            l3_by_cpu[cpu] = sz
+        if len(all_l3) > 1:
+            # Asymmetric L3 (e.g. dual-CCD X3D): --keys=256 fits in L2 so
+            # RtlSelectPreferredAffinityForWorkingSet prefers the smaller L3
+            # slice within the top core tier, breaking ties by highest CPPC
+            # and lowest CPU index.
+            is_amd = False
+            try:
+                with open("/proc/cpuinfo", encoding="utf-8") as fh:
+                    is_amd = "AuthenticAMD" in fh.read()
+            except OSError:
+                pass
+            have_pmu = any(
+                parse_linux_cpu_list_file(p) is not None
+                for p in (
+                    "/sys/devices/cpu_core/cpus",
+                    "/sys/devices/cpu_atom/cpus",
+                    "/sys/devices/cpu_lowpower/cpus",
+                )
+            )
+            cppcs = {
+                c: read_linux_sysfs_u64(
+                    f"/sys/devices/system/cpu/cpu{c}/acpi_cppc/highest_perf"
+                )
+                for c in allowed_cpus
+            }
+            all_cppc = all(v is not None for v in cppcs.values())
+
+            def asym_key(c: int) -> tuple[int, int, int, int, int]:
+                t, cap, freq, cppc = ranks[c]
+                tier = t if (have_pmu or is_amd) else (cap or freq or cppc)
+                l3 = l3_by_cpu.get(c, 0)
+                has_l3 = 1 if l3 > 0 else 0
+                sched = int(cppcs[c] or 0) if all_cppc else 0
+                return (tier, has_l3, -l3 if l3 else 0, sched, -c)
+
+            return max(allowed_cpus, key=asym_key)
         return max(allowed_cpus, key=lambda c: (*ranks[c], c))
 
     def read_linux_sysfs_str(path: str) -> str:

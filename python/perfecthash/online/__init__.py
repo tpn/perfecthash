@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from .jit import (
+    CpuAffinityRecommendation,
     OnlineJitTable,
     OnlineLibraryNotFoundError,
     build_jit_table,
     find_default_jit_library_path,
+    query_recommended_cpu_affinity,
 )
 from .rawdog import (
     RawdogTable,
@@ -18,6 +20,7 @@ from .rawdog_jit import (
 )
 
 __all__ = [
+    "CpuAffinityRecommendation",
     "OnlineJitTable",
     "OnlineLibraryNotFoundError",
     "RawdogJitTable",
@@ -28,4 +31,5 @@ __all__ = [
     "find_default_jit_library_path",
     "find_default_library_path",
     "find_default_rawdog_jit_library_path",
+    "query_recommended_cpu_affinity",
 ]

@@ -255,10 +255,10 @@ def test_persistent_dense_u64_export(
         (23, 64, 192),
         (128, 256, 576),
         (129, 1024, 576),
-        (32_767, 131_072, 137_664),
-        (32_768, 131_072, 137_664),
-        (65_536, 262_144, 275_328),
-        (65_537, 1_048_576, 550_656),
+        (32_767, 131_072, 143_488),
+        (32_768, 131_072, 143_488),
+        (65_536, 262_144, 282_752),
+        (65_537, 1_048_576, 553_088),
     ],
 )
 def test_offline_native_u64_dimensions(
@@ -332,7 +332,7 @@ def test_offline_numeric_limits(domain: str, membership: str) -> None:
         assert "--UseFastRange" in rec.snippets.c_cli
         assert "--fast-range" in rec.snippets.python_cli
         assert any(fp.id == "chm-and" for fp in rec.footprints) == (count == 1 << 30)
-    assert rec.selected_footprint.index_bytes == 4_200_000_032 * 4
+    assert rec.selected_footprint.index_bytes == 4_200_000_544 * 4
 
     with pytest.raises(ValueError, match="2,000,000,000"):
         advise_configuration(answers=answers, key_count=2_000_000_001)

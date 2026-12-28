@@ -69,6 +69,11 @@ fn link_all_host_symbols() {
     ]);
     #[cfg(perfecthash_pilot_import)]
     std::hint::black_box(PhOnlineJitImportCompactPilot as *const ());
+    #[cfg(perfecthash_cpu_affinity)]
+    std::hint::black_box([
+        PhOnlineJitQueryRecommendedCpuAffinityForSize as *const (),
+        PhOnlineJitGetTableRecommendedCpuAffinity as *const (),
+    ]);
 }
 
 #[cfg(all(test, perfecthash_pilot_import))]

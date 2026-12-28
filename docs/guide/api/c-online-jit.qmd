@@ -11,7 +11,7 @@ The Python package and the Rust crates call this header. Anything they can do, a
 | [JIT compilation](#sec-jit-compile) | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
 | [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitGetScalarIndex32Function` |
 | [Exact membership](#sec-jit-exact) | `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` |
-| [Introspection and metrics](#sec-jit-introspection) | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineGetRawTableMetrics`, `PhOnlineCreateRawTableWithConcurrency` |
+| [Introspection and metrics](#sec-jit-introspection) | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity`, `PhOnlineGetRawTableMetrics`, `PhOnlineCreateRawTableWithConcurrency` |
 | [CUDA source, PTX and device tables](#sec-jit-cuda) | `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, `PhOnlineJitFreeCudaSource`, `PhOnlineJitGetCudaPtxSupportedFlags`, `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitFreeCudaTableData`, `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitCreateTableFromDeviceKeys32Ex`, `PhOnlineJitCreateTableFromDeviceKeys64Ex`, `PhOnlineJitCreateTableFromDeviceKeys128Ex`, `PhOnlineJitGetCudaDeviceTable`, `PhOnlineJitReleaseCudaTable` |
 
 : Every exported function, grouped by capability. {#tbl-jit-capabilities}
@@ -99,7 +99,7 @@ Sizes the two FastRange banks for later CHM creates, including creates over proj
 
 Supply ratios or a preset. A preset combined with a nonzero ratio returns `E_INVALIDARG`, and an invalid request leaves the previous configuration in place. Three zeros restore the defaults.
 
-Custom sizing turns on [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} unless the create passes `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW`. Active FastRange options make a `COMPACT_PILOT` create return `E_INVALIDARG`.
+FastRange (above 32 KiB in Bank 1 without literal seeds) and custom sizing turn on [cache skew]{.ph-term-tip data-ph-tip="cache-skew"} unless the create passes `PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW`; pass `PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW` explicitly when replaying pre-skewed literal seeds. Active FastRange options make a `COMPACT_PILOT` create return `E_INVALIDARG`.
 
 Unequal banks are supported by the RawDog scalar and SIMD code, CUDA source generation, the CUDA runtime, the device view, and PTX lookups.
 
@@ -248,13 +248,13 @@ CompactPilot solves with its own bucket hash. A `COMPACT_PILOT` create still val
 | `KEYS_ARE_SORTED` | 2 | Yes | Yes | Caller promises ascending input. For CompactPilot see [skipping the initial sort](../key-widths.qmd#sec-pilot-first-attempt). |
 | `NO_ASSIGNED16` | 3 | Yes | No | Force 32-bit assigned elements. |
 | `BIPARTITE` | 4 | Yes | No | Two vertex banks. Required when key `0` (or a zero projection) can appear. |
-| `FASTRANGE` | 5 | Yes | No | FastRange banks. Implies `BIPARTITE`. |
+| `FASTRANGE` | 5 | Yes | No | FastRange banks with automatic `+33`-line skew above 32 KiB. Implies `BIPARTITE`. |
 | `COMPACT_PILOT` | 6 | | Selects it | Build a CompactPilot table. Supports full-width 64-bit keys. |
 | `DISABLE_ODD_SEEDS` | 7 | Yes | No | Let the solver draw raw multipliers. |
 | `CUDA_SOLVE` | 8 | Yes | No | Solve Chm02 on the GPU. Lookup is independent of solving. |
 | (reserved) | 9 | | | Must be zero. |
-| `CACHE_SKEW` | 10 | Yes | No | Skewed FastRange banks. Implies `FASTRANGE`. |
-| `DISABLE_CACHE_SKEW` | 11 | Yes | No | Keep the symmetric FastRange layout with custom sizing. Implies `FASTRANGE`. |
+| `CACHE_SKEW` | 10 | Yes | No | Explicit FastRange bank skew. Implies `FASTRANGE`. |
+| `DISABLE_CACHE_SKEW` | 11 | Yes | No | Opt out of automatic FastRange bank skew. Implies `FASTRANGE`. |
 | `LARGE_PAGES` | 12 | Yes | 32/64-bit only | Request large pages even for small buffers. Lets FastRange size banks for large pages. |
 | `DISABLE_LARGE_PAGES` | 13 | Yes | 32/64-bit only | Request ordinary pages. |
 | `PILOT_TRY_LOW64` | 14 | No | 128-bit only | First try the low 64-bit limb as the projection. |
@@ -757,6 +757,45 @@ int32_t PhOnlineJitGetTableMetrics(PH_ONLINE_JIT_TABLE *Table,
 Reports table size and solver effort. Set `SizeOfStruct` to `sizeof(PH_ONLINE_JIT_TABLE_METRICS)` (or zero) before the call. A smaller nonzero size returns `E_INVALIDARG`. Divide `TableDataSizeInBytes * 8` by `NumberOfKeys` for bits per key.
 
 For CompactPilot tables, `AlgorithmId` is `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (`100u`), `Flags` is `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, `NumberOfSolutionsFound` is 1, and `NumberOfTableElements` is `TotalBuckets`. That last field differs from `PhOnlineJitGetTableInfo`, which reports the packed byte count.
+
+### CPU topology and worker placement {#sec-jit-cpu-affinity}
+
+```c
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION (1u << 0)
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3      (1u << 1)
+#define PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3    (1u << 2)
+
+typedef struct PH_ONLINE_JIT_CPU_AFFINITY_INFO {
+    uint32_t SizeOfStruct;
+    uint32_t Flags;
+    uint64_t WorkingSetSizeInBytes;
+    uint64_t RecommendedGroupMask;
+    uint32_t RecommendedCpuId;
+    uint16_t RecommendedProcessorGroup;
+    uint8_t RecommendedGroupProcessorIndex;
+    uint8_t Reserved;
+    uint32_t PermittedCpuCount;
+    uint32_t RecommendedMatchingCpuCount;
+    uint32_t L1DataCacheSizeInBytes;
+    uint32_t L2MaxCoreSizeInBytes;
+    uint32_t L3MinSliceSizeInBytes;
+    uint32_t L3MaxSliceSizeInBytes;
+    uint32_t RecommendedL3SizeInBytes;
+    uint32_t Reserved2;
+} PH_ONLINE_JIT_CPU_AFFINITY_INFO;
+
+int32_t PhOnlineJitQueryRecommendedCpuAffinityForSize(
+    uint64_t WorkingSetSizeInBytes,
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO *AffinityInfo);
+
+int32_t PhOnlineJitGetTableRecommendedCpuAffinity(
+    const PH_ONLINE_JIT_TABLE *Table,
+    PH_ONLINE_JIT_CPU_AFFINITY_INFO *AffinityInfo);
+```
+
+Both calls are strictly read-only and never modify process or thread affinity. Zero-initialize `AffinityInfo` and set `SizeOfStruct` to `sizeof(PH_ONLINE_JIT_CPU_AFFINITY_INFO)` (or zero). A smaller nonzero `SizeOfStruct` or a null pointer returns `E_INVALIDARG`.
+
+On Windows and Linux, the query inspects the caller's permitted CPUs (`GetSystemCpuSetInformation` / group affinity on Windows, `sched_getaffinity` and sysfs cache topology on Linux). When at least one permitted CPU is available, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_HAS_RECOMMENDATION` is set, `RecommendedCpuId` identifies the single best logical processor, and `RecommendedGroupMask` gives the 64-bit mask within `RecommendedProcessorGroup` of all permitted processors sharing the recommended performance class and L3 slice capacity. On hosts with unequal L3 slices such as dual-CCD AMD 3D V-Cache processors, `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_ASYMMETRIC_L3` is set: working sets up to `L2MaxCoreSizeInBytes` prefer the smaller higher-clocked Frequency CCD, while larger working sets set `PH_ONLINE_JIT_CPU_AFFINITY_FLAG_PREFER_LARGE_L3` and prefer the larger 3D V-Cache CCD. On platforms without per-CPU affinity discovery such as macOS, both routines return `S_OK` with `Flags == 0` and `RecommendedCpuId == UINT32_MAX`.
 
 ### Raw COM bridges {#sec-jit-raw}
 

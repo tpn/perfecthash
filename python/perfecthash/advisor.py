@@ -269,9 +269,14 @@ def _next_power_of_two(value: int) -> int:
 
 
 def _fastrange_vertices(key_count: int) -> int:
-    # PhChm01ComputeInitialFastRangeVertices aligns each bank separately.
-    half = key_count + math.ceil(key_count / 20) + 8
-    return 2 * 16 * math.ceil(half / 16)
+    # Match PhChm01InitializeFastRangeBanks across 16- and 32-bit banks.
+    assigned16 = key_count <= 65536
+    half = max(16, 16 * math.ceil((key_count + math.ceil(key_count / 20) + 8) / 16))
+    page = 2048 if assigned16 else 1024
+    target = 1056 if assigned16 else 528
+    if half > 8 * page:
+        half += (target - half) & (page - 1)
+    return 2 * half
 
 
 def _classify_cache_tier(total_bytes: int, *, is_cuda: bool) -> str:
