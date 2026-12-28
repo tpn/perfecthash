@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -27,6 +28,23 @@ pytestmark = pytest.mark.skipif(
 runner = CliRunner()
 
 
+def _assert_no_checkout_paths(node: Any, root: Path) -> None:
+    prefixes = tuple(dict.fromkeys((f"{root}{os.sep}", f"{root.as_posix()}/")))
+    exact = {str(root), root.as_posix()}
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in {"path", "routine_source", "source"} and isinstance(value, str):
+                assert not Path(value).is_absolute(), f"{key}={value!r}"
+                assert "\\" not in value, f"{key}={value!r}"
+            _assert_no_checkout_paths(value, root)
+    elif isinstance(node, list):
+        for item in node:
+            _assert_no_checkout_paths(item, root)
+    elif isinstance(node, str):
+        assert node not in exact, f"checkout root leaked: {node!r}"
+        assert not node.startswith(prefixes), f"checkout path leaked: {node!r}"
+
+
 @pytest.fixture(scope="module")
 def catalog() -> dict[str, Any]:
     result = runner.invoke(app, ["docs", "inventory"])
@@ -41,7 +59,8 @@ def catalog() -> dict[str, Any]:
         "wasm",
         "rust",
     }
-    assert str(ROOT) not in result.stdout
+    _assert_no_checkout_paths(data, ROOT)
+    _assert_no_checkout_paths(data, Path("/src"))
     return data
 
 
