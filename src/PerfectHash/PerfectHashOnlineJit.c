@@ -44,6 +44,17 @@ Abstract:
 #define PH_JIT_PREFETCH_L1(Addr) ((void)(Addr))
 #endif
 
+//
+// Limit the scalar layout hints to GCC on x86-64. The benefit varied
+// with the linked entry address in GCC 13 builds for Zen 4.
+//
+
+#if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__)
+#define PH_JIT_UNLIKELY(Expr) __builtin_expect(!!(Expr), 0)
+#else
+#define PH_JIT_UNLIKELY(Expr) (Expr)
+#endif
+
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
 
 typedef
@@ -4458,11 +4469,17 @@ PhOnlineJitIndex32(
         return E_INVALIDARG;
     }
 
-    if (Table->PilotTable != NULL) {
+    //
+    // Keep CHM on the fall-through path in GCC's x64 scalar dispatcher.
+    // Within CompactPilot, let the portable lookup fall through to its
+    // tail call so it avoids a second taken conditional branch.
+    //
+
+    if (PH_JIT_UNLIKELY(Table->PilotTable != NULL)) {
         if (Table->PilotTable->KeySizeInBytes != sizeof(uint32_t)) {
             return PH_E_NOT_IMPLEMENTED;
         }
-        if (Table->PilotBatch) {
+        if (PH_JIT_UNLIKELY(Table->PilotBatch != NULL)) {
             return PhRunPilotCompiledScalar32(Table->PilotBatch, Key, Index);
         }
         return PhPilotMphfLookup32(Table->PilotTable, Key, Index);
@@ -4482,11 +4499,13 @@ PhOnlineJitIndex32(
     // Both JIT backends bind the scalar entry on the table.  Call it
     // directly so each lookup needs only one indirect call.  Read the
     // current binding on every lookup as compilation can replace it.
+    // Test the call target before the flags so GCC can load it before
+    // branching to the compiled path. Both flags must still be set.
     //
 
     Jit = Table->Table->Jit;
-    if (Jit && Jit->Flags.Valid && Jit->Flags.Index32Compiled &&
-        Jit->Index32Function) {
+    if (Jit && Jit->Index32Function && Jit->Flags.Valid &&
+        Jit->Flags.Index32Compiled) {
         IndexFunction = (ULONG (*)(_In_ ULONG Key))Jit->Index32Function;
         *Index = IndexFunction((ULONG)Key);
         return S_OK;
