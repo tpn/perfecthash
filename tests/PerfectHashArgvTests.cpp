@@ -12,6 +12,11 @@
 #include <fstream>
 #include <random>
 
+extern "C" HRESULT TestCreateArgvW(
+    PPERFECT_HASH_CONTEXT Context, BOOL Bulk, ULONG Count, LPWSTR *Argv,
+    LPWSTR CommandLine);
+extern "C" PERFECT_HASH_CONTEXT_EXTRACT_TABLE_CREATE_ARGS_FROM_ARGVW
+    TestExtractTableCreateArgsFromArgvW;
 extern "C" ULONG TestMaxSolveAttempts(PPERFECT_HASH_CONTEXT Context);
 extern "C" BOOLEAN TestTableUsesDefaultValues(PPERFECT_HASH_TABLE Table);
 extern "C" ULONGLONG TestReserveProjectedAttempt(
@@ -97,8 +102,8 @@ protected:
       argvw.push_back(const_cast<PWSTR>(arg.c_str()));
     }
 
-    return context_->Vtbl->TableCreateArgvW(
-        context_,
+    return TestCreateArgvW(
+        context_, false,
         static_cast<ULONG>(argvw.size()),
         argvw.data(),
         const_cast<PWSTR>(command_line.c_str()));
@@ -580,8 +585,8 @@ TEST_F(PerfectHashArgvTests, BinaryPublicationCountsUtf8Bytes) {
     Argv.push_back(Arg.data());
   }
   WCHAR Command[] = L"probe";
-  EXPECT_EQ(PH_E_STRING_BUFFER_OVERFLOW, context_->Vtbl->TableCreateArgvW(
-      context_, static_cast<ULONG>(Argv.size()), Argv.data(), Command));
+  EXPECT_EQ(PH_E_STRING_BUFFER_OVERFLOW, TestCreateArgvW(
+      context_, false, static_cast<ULONG>(Argv.size()), Argv.data(), Command));
   EXPECT_TRUE(std::filesystem::is_empty(Output));
 }
 #endif
@@ -743,10 +748,8 @@ TEST_F(PerfectHashArgvTests, WideCsvFieldsUseUtf8) {
           classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_CONTEXT),
           reinterpret_cast<void **>(&Context));
       if (Result == S_OK) {
-        auto Create = Bulk ? Context->Vtbl->BulkCreateArgvW
-                           : Context->Vtbl->TableCreateArgvW;
-        Result = Create(Context, static_cast<ULONG>(Argv.size()),
-                        Argv.data(), Command.data());
+        Result = TestCreateArgvW(Context, Bulk, static_cast<ULONG>(Argv.size()),
+                                 Argv.data(), Command.data());
         Context->Vtbl->Release(Context);
       }
       return Result;
@@ -1109,7 +1112,7 @@ TEST_F(PerfectHashArgvTests, FileBackedKeysSubset) {
     ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
         classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_ALLOCATOR),
         reinterpret_cast<void **>(&Params.Allocator)));
-    const auto Result = context_->Vtbl->ExtractTableCreateArgsFromArgvW(
+    const auto Result = TestExtractTableCreateArgsFromArgvW(
         context_, static_cast<ULONG>(Argv.size()), Argv.data(), Argv[0],
         &Keys, &Output, &Algorithm, &Hash, &Mask, &Concurrency, &ContextFlags,
         &KeysFlags, &CreateFlags, &CompileFlags, &Params);
@@ -1253,7 +1256,7 @@ TEST_F(PerfectHashArgvTests, RngParametersPreserveUnsignedValues) {
   ASSERT_EQ(S_OK, classFactory_->Vtbl->CreateInstance(
       classFactory_, nullptr, PH_TEST_IID(IID_PERFECT_HASH_ALLOCATOR),
       reinterpret_cast<void **>(&params.Allocator)));
-  auto result = context_->Vtbl->ExtractTableCreateArgsFromArgvW(
+  auto result = TestExtractTableCreateArgsFromArgvW(
       context_, static_cast<ULONG>(argv.size()), argv.data(), argv[0],
       &keys, &out, &algorithm, &hash, &mask, &concurrency, &contextFlags,
       &keysFlags, &createFlags, &compileFlags, &params);
@@ -1487,7 +1490,7 @@ TEST_F(PerfectHashArgvTests, MaskNameLookupDoesNotReturnRetiredId) {
     PERFECT_HASH_TABLE_COMPILE_FLAGS CompileFlags = {};
     PERFECT_HASH_TABLE_CREATE_PARAMETERS Params = {};
     Params.SizeOfStruct = sizeof(Params);
-    return context_->Vtbl->ExtractTableCreateArgsFromArgvW(
+    return TestExtractTableCreateArgsFromArgvW(
         context_, static_cast<ULONG>(Argv.size()), Argv.data(), Argv[0],
         &Keys, &Output, &Algorithm, &Hash, &Mask, &Concurrency, &ContextFlags,
         &KeysFlags, &CreateFlags, &CompileFlags, &Params);
@@ -2034,12 +2037,8 @@ TEST_F(PerfectHashArgvTests, GpuBestCoverageCsvAnd64BitTarget) {
     for (auto &w : wideArgs) {
       argvw.push_back(const_cast<PWSTR>(w.c_str()));
     }
-    hr = bulk ? fresh->Vtbl->BulkCreateArgvW(
-                    fresh, static_cast<ULONG>(argvw.size()), argvw.data(),
-                    const_cast<PWSTR>(cmd.c_str()))
-              : fresh->Vtbl->TableCreateArgvW(
-                    fresh, static_cast<ULONG>(argvw.size()), argvw.data(),
-                    const_cast<PWSTR>(cmd.c_str()));
+    hr = TestCreateArgvW(fresh, bulk, static_cast<ULONG>(argvw.size()),
+                         argvw.data(), cmd.data());
 #else
     std::vector<char *> argva;
     for (const auto &a : args) {
@@ -2820,10 +2819,8 @@ TEST_F(PerfectHashArgvTests, DefaultOddSeedsAndDisableOddSeedsToggle) {
     for (auto &w : wideArgs) {
       argvw.push_back(const_cast<PWSTR>(w.c_str()));
     }
-    hr = fresh->Vtbl->TableCreateArgvW(fresh,
-                                       static_cast<ULONG>(argvw.size()),
-                                       argvw.data(),
-                                       const_cast<PWSTR>(cmd.c_str()));
+    hr = TestCreateArgvW(fresh, false, static_cast<ULONG>(argvw.size()),
+                         argvw.data(), cmd.data());
 #else
     std::vector<char *> argva;
     for (const auto &a : args) {

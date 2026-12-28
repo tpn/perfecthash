@@ -9,11 +9,67 @@ Module Name:
 
 Abstract:
 
-    Expose context state to the table creation tests.
+    Support the context and table creation tests.
 
 --*/
 
 #include "stdafx.h"
+
+//
+// Dispatch wide argv callbacks in C, where wchar_t is an integer typedef.
+// C++ has a distinct wchar_t type, so its function-type sanitizer expects
+// a different signature for an indirect call through the same header.
+//
+
+HRESULT
+TestCreateArgvW(
+    _In_ PPERFECT_HASH_CONTEXT Context,
+    _In_ BOOL Bulk,
+    _In_ ULONG Count,
+    _In_reads_(Count) LPWSTR *Argv,
+    _In_ LPWSTR CommandLine
+    )
+{
+    if (Bulk) {
+        return Context->Vtbl->BulkCreateArgvW(
+            Context, Count, Argv, CommandLine
+        );
+    }
+    return Context->Vtbl->TableCreateArgvW(
+        Context, Count, Argv, CommandLine
+    );
+}
+
+PERFECT_HASH_CONTEXT_EXTRACT_TABLE_CREATE_ARGS_FROM_ARGVW
+    TestExtractTableCreateArgsFromArgvW;
+
+_Use_decl_annotations_
+HRESULT
+STDAPICALLTYPE
+TestExtractTableCreateArgsFromArgvW(
+    PPERFECT_HASH_CONTEXT Context,
+    ULONG Count,
+    LPWSTR *Argv,
+    LPWSTR CommandLine,
+    PUNICODE_STRING KeysPath,
+    PUNICODE_STRING OutputDirectory,
+    PPERFECT_HASH_ALGORITHM_ID Algorithm,
+    PPERFECT_HASH_HASH_FUNCTION_ID Hash,
+    PPERFECT_HASH_MASK_FUNCTION_ID Mask,
+    PULONG Concurrency,
+    PPERFECT_HASH_CONTEXT_TABLE_CREATE_FLAGS ContextFlags,
+    PPERFECT_HASH_KEYS_LOAD_FLAGS KeysFlags,
+    PPERFECT_HASH_TABLE_CREATE_FLAGS CreateFlags,
+    PPERFECT_HASH_TABLE_COMPILE_FLAGS CompileFlags,
+    PPERFECT_HASH_TABLE_CREATE_PARAMETERS Parameters
+    )
+{
+    return Context->Vtbl->ExtractTableCreateArgsFromArgvW(
+        Context, Count, Argv, CommandLine, KeysPath, OutputDirectory,
+        Algorithm, Hash, Mask, Concurrency, ContextFlags, KeysFlags,
+        CreateFlags, CompileFlags, Parameters
+    );
+}
 
 ULONG
 TestMaxSolveAttempts(
