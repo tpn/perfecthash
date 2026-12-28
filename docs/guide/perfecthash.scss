@@ -607,3 +607,194 @@ mjx-container[display="true"],
     overflow-x: auto;
   }
 }
+
+/* ==========================================================================
+   Architecture Phase & Swimlane Diagrams (coop.cutlass visual language)
+   ========================================================================== */
+
+:root,
+body.quarto-light,
+html[data-bs-theme="light"] {
+  --ph-diag-canvas: #f7f9fc;
+  --ph-diag-frame: #bccad8;
+  --ph-diag-divider: #d5dfe9;
+  --ph-diag-card-bg: #ffffff;
+  --ph-diag-subcard-bg: #f4f8fc;
+  --ph-diag-subcard-border: #cfdbe6;
+  --ph-diag-ink: #172b3a;
+  --ph-diag-prose: #33475b;
+  --ph-diag-kicker: #526577;
+  --ph-diag-arrow: #44556b;
+  --ph-diag-pill-bg: #ffffff;
+  --ph-diag-pill-border: #b8c7d6;
+  --ph-diag-pill-ink: #243849;
+  --ph-diag-milestone-bg: #edf3f8;
+  --ph-diag-milestone-border: #9fb2c4;
+  --ph-diag-milestone-ink: #2c4257;
+
+  --ph-diag-blue-lane: #f1f7fd;
+  --ph-diag-blue-hdr: #dcebfb;
+  --ph-diag-blue-border: #6d98c4;
+  --ph-diag-blue-bar: #3b76b5;
+  --ph-diag-blue-badge-bg: #e6f1fc;
+  --ph-diag-blue-badge-ink: #1e4f82;
+  --ph-diag-blue-code: #154575;
+
+  --ph-diag-green-lane: #f3f9ed;
+  --ph-diag-green-hdr: #dfefd0;
+  --ph-diag-green-border: #73a159;
+  --ph-diag-green-bar: #4f8433;
+  --ph-diag-green-badge-bg: #e7f3dc;
+  --ph-diag-green-badge-ink: #2f5c1a;
+  --ph-diag-green-code: #254d13;
+
+  --ph-diag-amber-lane: #fefaf0;
+  --ph-diag-amber-hdr: #fcebb6;
+  --ph-diag-amber-border: #c49a38;
+  --ph-diag-amber-bar: #a67b16;
+  --ph-diag-amber-badge-bg: #fdf0c8;
+  --ph-diag-amber-badge-ink: #7a5605;
+  --ph-diag-amber-code: #6e4c03;
+
+  --ph-diag-violet-lane: #f6f3fc;
+  --ph-diag-violet-hdr: #e6dcf6;
+  --ph-diag-violet-border: #8d74b8;
+  --ph-diag-violet-bar: #694ea0;
+  --ph-diag-violet-badge-bg: #ece4f8;
+  --ph-diag-violet-badge-ink: #4c337d;
+  --ph-diag-violet-code: #432b73;
+
+  --ph-diag-teal-lane: #eefaf7;
+  --ph-diag-teal-hdr: #d2f1e9;
+  --ph-diag-teal-border: #499d8b;
+  --ph-diag-teal-bar: #1f7f6d;
+  --ph-diag-teal-badge-bg: #dcf4ed;
+  --ph-diag-teal-badge-ink: #13594c;
+  --ph-diag-teal-code: #104f43;
+}
+
+body.quarto-dark,
+html[data-bs-theme="dark"] {
+  --ph-diag-canvas: #0b1017;
+  --ph-diag-frame: #273446;
+  --ph-diag-divider: #1d2938;
+  --ph-diag-card-bg: #131b26;
+  --ph-diag-subcard-bg: #0f1620;
+  --ph-diag-subcard-border: #263447;
+  --ph-diag-ink: #f0f6fc;
+  --ph-diag-prose: #b3c1d1;
+  --ph-diag-kicker: #8699ae;
+  --ph-diag-arrow: #93a8be;
+  --ph-diag-pill-bg: #182332;
+  --ph-diag-pill-border: #3a4d66;
+  --ph-diag-pill-ink: #e5edf6;
+  --ph-diag-milestone-bg: #14202f;
+  --ph-diag-milestone-border: #3a526e;
+  --ph-diag-milestone-ink: #cde0f4;
+
+  --ph-diag-blue-lane: #0f1824;
+  --ph-diag-blue-hdr: #132539;
+  --ph-diag-blue-border: #38bdf8;
+  --ph-diag-blue-bar: #38bdf8;
+  --ph-diag-blue-badge-bg: #122b42;
+  --ph-diag-blue-badge-ink: #7dd3fc;
+  --ph-diag-blue-code: #7dd3fc;
+
+  --ph-diag-green-lane: #0f1b16;
+  --ph-diag-green-hdr: #13291f;
+  --ph-diag-green-border: #4ade80;
+  --ph-diag-green-bar: #4ade80;
+  --ph-diag-green-badge-bg: #132f22;
+  --ph-diag-green-badge-ink: #86efac;
+  --ph-diag-green-code: #86efac;
+
+  --ph-diag-amber-lane: #1a1710;
+  --ph-diag-amber-hdr: #292212;
+  --ph-diag-amber-border: #f59e0b;
+  --ph-diag-amber-bar: #fbbf24;
+  --ph-diag-amber-badge-bg: #2f2511;
+  --ph-diag-amber-badge-ink: #fde047;
+  --ph-diag-amber-code: #fde68a;
+
+  --ph-diag-violet-lane: #161322;
+  --ph-diag-violet-hdr: #221b36;
+  --ph-diag-violet-border: #a78bfa;
+  --ph-diag-violet-bar: #a78bfa;
+  --ph-diag-violet-badge-bg: #271e3f;
+  --ph-diag-violet-badge-ink: #d8b4fe;
+  --ph-diag-violet-code: #d8b4fe;
+
+  --ph-diag-teal-lane: #0e1b1d;
+  --ph-diag-teal-hdr: #122a2d;
+  --ph-diag-teal-border: #2dd4bf;
+  --ph-diag-teal-bar: #2dd4bf;
+  --ph-diag-teal-badge-bg: #133135;
+  --ph-diag-teal-badge-ink: #5eead4;
+  --ph-diag-teal-code: #5eead4;
+}
+
+.ph-diagram-wrap {
+  container-type: inline-size;
+  margin: 1.15rem 0 1.45rem;
+}
+
+.ph-diagram-figure {
+  margin: 0;
+}
+
+.ph-diagram-figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+}
+
+body.quarto-dark .ph-diagram-figure svg,
+html[data-bs-theme="dark"] .ph-diagram-figure svg {
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.34);
+}
+
+.ph-diagram-mobile {
+  display: none;
+  max-width: 390px;
+  margin-inline: auto;
+}
+
+.ph-diagram-caption {
+  margin-top: 0.55rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--ph-diag-kicker);
+  text-align: center;
+}
+
+@container (max-width: 720px) {
+  .ph-diagram-desktop {
+    display: none;
+  }
+
+  .ph-diagram-mobile {
+    display: block;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .ph-diagram-desktop {
+    display: none;
+  }
+
+  .ph-diagram-mobile {
+    display: block;
+  }
+}
+
+@media print {
+  .ph-diagram-desktop {
+    display: block !important;
+  }
+
+  .ph-diagram-mobile {
+    display: none !important;
+  }
+}

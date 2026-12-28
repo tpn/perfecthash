@@ -435,3 +435,21 @@ def test_resolve_repo_root_from_wheel_install(
     assert _repo.resolve_repo_root(ROOT / "docs" / "guide") == ROOT
     monkeypatch.setenv("PERFECTHASH_REPO_ROOT", str(ROOT))
     assert _repo.resolve_repo_root() == ROOT
+
+
+def test_generated_diagrams_in_sync_and_mermaid_free() -> None:
+    from perfecthash.docs import diagrams
+
+    rendered = diagrams.render_all_diagrams()
+    diagrams_dir = ROOT / "docs" / "guide" / "assets" / "diagrams"
+    assert set(rendered) == set(diagrams.DIAGRAM_LLM_SUMMARIES)
+    for name, expected in rendered.items():
+        path = diagrams_dir / name
+        assert path.is_file(), f"Missing diagram partial {name}; run `ph docs sync`"
+        assert (
+            path.read_text(encoding="utf-8") == expected
+        ), f"{name} is out of sync; run `ph docs sync`"
+
+    for qmd in (ROOT / "docs" / "guide").rglob("*.qmd"):
+        text = qmd.read_text(encoding="utf-8")
+        assert "```{mermaid}" not in text, f"Raw Mermaid block found in {qmd}"

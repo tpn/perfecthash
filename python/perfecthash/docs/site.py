@@ -28,6 +28,7 @@ from .build_research_catalog import (
     render_research_markdown_for_llms,
     sync_research_catalog_files,
 )
+from .diagrams import DIAGRAM_LLM_SUMMARIES, sync_diagram_assets
 from .research_tooltips import RESEARCH_TOOLTIPS
 from .stage_research_assets import (
     EXHIBITS_MANIFEST_PATH,
@@ -62,6 +63,10 @@ def sync_advisor_assets() -> Path:
 
 _RAW_HTML_BLOCK_RE = re.compile(r"```\{=html\}\n.*?\n```\n?", re.DOTALL)
 _QUARTO_DIV_RE = re.compile(r"^:::+.*$", re.MULTILINE)
+_DIAGRAM_INCLUDE_RE = re.compile(
+    r"^\{\{<\s*include\s+[^\s>]*diagrams/(_[\w-]+\.qmd)\s*>\}\}\s*$",
+    re.MULTILINE,
+)
 _REL_LINK_RE = re.compile(r"\]\(([\w./-]+)\.(?:qmd|html)([?#][^)]+)?\)")
 
 
@@ -71,6 +76,10 @@ def _clean_qmd_for_llm(text: str, base_url: str) -> str:
         if end != -1:
             text = text[end + 5 :]
     text = _RAW_HTML_BLOCK_RE.sub("", text)
+    text = _DIAGRAM_INCLUDE_RE.sub(
+        lambda m: DIAGRAM_LLM_SUMMARIES.get(m[1], ""),
+        text,
+    )
     text = _QUARTO_DIV_RE.sub("", text)
     text = _REL_LINK_RE.sub(
         lambda m: f"]({urljoin(base_url + '/', m[1] + '.html')}{m[2] or ''})",
@@ -436,6 +445,7 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     _validate_safe_output_dir(output_abs)
     sync_advisor_assets()
     sync_research_catalog_files()
+    sync_diagram_assets(GUIDE_DIR)
     wasm_dir = GUIDE_DIR / "assets" / "wasm"
     build_wasm_assets(wasm_dir, verify=True)
     quarto_bin = shutil.which("quarto")
@@ -772,10 +782,12 @@ def check_site(output_dir: Path) -> None:
 def sync_assets() -> None:
     target = sync_advisor_assets()
     cat_path, js_path = sync_research_catalog_files()
+    diagrams = sync_diagram_assets(GUIDE_DIR)
     print(
         f"Synced {target.relative_to(REPO_ROOT)}, "
-        f"{cat_path.relative_to(REPO_ROOT)}, and "
-        f"{js_path.relative_to(REPO_ROOT)}"
+        f"{cat_path.relative_to(REPO_ROOT)}, "
+        f"{js_path.relative_to(REPO_ROOT)}, and "
+        f"{len(diagrams)} diagram partials"
     )
 
 

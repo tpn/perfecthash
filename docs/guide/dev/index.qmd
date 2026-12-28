@@ -185,67 +185,33 @@ The index is [unchecked]{.ph-term-tip data-ph-tip="unchecked-index"}. A key outs
 
 ## Phases and handoffs {#sec-dev-phases}
 
-Read each figure from top to bottom. The phase map shows the steps above and where the two routes split.
+Read each figure from top to bottom. The phase map shows the shared key-loading and solving stages and the two places where routes split: CPU (`Chm01`) versus GPU (`Chm02`) during solving, and memory-mapped file output versus in-memory JIT compilation once `GraphVerify` succeeds.
 
-```{mermaid}
-flowchart TD
-    A["Parse arguments<br/>PerfectHashContextTableCreateArgvW"] --> B["Load keys and statistics<br/>PerfectHashKeysLoad"]
-    B --> C["Dispatch on algorithm<br/>PerfectHashTableCreate"]
-    C --> D["Size the graph<br/>PrepareGraphInfoChm01"]
-    D --> E["Solve in parallel<br/>GraphEnterSolvingLoop"]
-    E --> F["Verify the winner<br/>GraphVerify"]
-    F --> G{"File I/O enabled?"}
-    G -- "yes: offline CLI" --> H["Save every output<br/>FileWorkCallbackChm01"]
-    G -- "no: online API" --> I["Emit lookup code<br/>PhOnlineJitCompileTable"]
-    H --> J["Generated project, .pht1 and CSV row"]
-    I --> K["PhOnlineJitIndex32Batch"]
-    C -. "Chm02" .-> L["GPU solve<br/>SolveChm02Graph"]
-    L --> F
-```
+{{< include ../assets/diagrams/_dev-phases.qmd >}}
 
-The offline route interleaves three actors. File preparation starts before solving so that the two overlap.
+Select an execution route below to trace the actor handoffs across thread pools, memory-mapped file workers, RawDog JIT emission, and CUDA device kernels.
 
-```{mermaid}
-sequenceDiagram
-    participant M as Main thread
-    participant F as File work pool
-    participant S as Solver workers
-    M->>F: Submit one prepare item per output file
-    M->>S: Submit one work item per graph
-    loop Until a graph is solved
-        S->>S: Reset, LoadNewSeeds, AddKeys, IsAcyclic
-    end
-    S->>S: Assign
-    S-->>M: Signal SucceededEvent
-    M->>F: Submit one save item per output file
-    M->>M: Verify the winning graph
-    F-->>M: Signal every saved event
-    M->>F: Submit close items
-    F-->>M: Files closed
-    M->>M: Test table and write CSV row
-```
+::: {.panel-tabset}
 
-The online route has no file pool. The caller decides when to compile, and compilation runs on the caller's thread.
+## Offline CLI
 
-```{mermaid}
-sequenceDiagram
-    participant C as Caller
-    participant O as Online context
-    participant S as Solver workers
-    participant R as RawDog emitter
-    C->>O: PhOnlineJitCreateTable32
-    O->>S: Submit one work item per graph
-    S-->>O: Solved graph
-    O->>O: Verify, keep Assigned in memory
-    O-->>C: Table handle
-    C->>O: PhOnlineJitCompileTable
-    O->>R: Emit spec with seeds, shifts, masks, table base
-    R-->>O: Read-execute code pages
-    C->>O: PhOnlineJitIndex32Batch
-    O-->>C: Indexes
-```
+The offline route interleaves three actors. File preparation starts before solving so that kernel file creation and preamble mapping overlap with seed search.
 
-The CUDA route replaces the solver workers. `CreatePerfectHashTableImplChm02` creates one solve context per GPU worker, and `SolveChm02Graph` runs hashing, peeling, assignment and verification as device kernels. `MaterializeChm02Winner` copies the winning arrays back to the host. From there the table goes through the same file work or the same JIT compile. For device-side lookups, the online API can instead return [PTX]{.ph-term-tip data-ph-tip="ptx-emit"} or CUDA C++ source for the solved table. See [CUDA internals](cuda-internals.qmd).
+{{< include ../assets/diagrams/_dev-swimlane-offline.qmd >}}
+
+## Online JIT
+
+The online route has no file pool. The caller decides when to compile, and machine-code emission runs directly on the caller's thread.
+
+{{< include ../assets/diagrams/_dev-swimlane-online.qmd >}}
+
+## Chm02 CUDA
+
+The CUDA route replaces the CPU solver workers. `CreatePerfectHashTableImplChm02` creates one solve context per GPU worker, and `SolveChm02Graph` runs hashing, peeling, assignment and verification as device kernels. `MaterializeChm02Winner` copies the winning arrays back to the host. From there the table goes through the same file work or the same JIT compile. For device-side lookups, the online API can instead return [PTX]{.ph-term-tip data-ph-tip="ptx-emit"} or CUDA C++ source for the solved table. See [CUDA internals](cuda-internals.qmd).
+
+{{< include ../assets/diagrams/_dev-swimlane-cuda.qmd >}}
+
+:::
 
 ### What to inspect at each boundary {#sec-dev-boundaries}
 
@@ -323,7 +289,7 @@ Update the guide in the same change as the code.
 
 - Each contract is stated once, in the routine's `/*++ ... --*/` block and its SAL annotations. API chapters under `docs/guide/api/` restate it for callers. `ph docs check-api` reports public names that no API chapter mentions.
 - Flags are documented in `USAGE.txt`, which the CLI embeds. The `perfecthash.cli.usage-in-sync` test fails when the two differ.
-- A diagram in this guide names real functions. A rename needs a matching edit to the Mermaid block.
+- A diagram in this guide names real functions. A rename needs a matching update in `python/perfecthash/docs/diagrams.py` followed by `uv run ph docs sync`.
 - Run `ph docs check` after rendering. It verifies links, anchors and tooltip keys.
 
 The eleven older notes under `docs/*.md` now point here. Their content lives in these chapters.

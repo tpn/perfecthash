@@ -59,7 +59,7 @@ def register_site_commands(app: typer.Typer) -> None:
 
     @app.command("sync")
     def sync() -> None:
-        """Regenerate the advisor and research data without rendering."""
+        """Regenerate the advisor, research and diagram assets without rendering."""
         from . import site
 
         with _report_errors():
