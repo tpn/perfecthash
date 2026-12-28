@@ -607,11 +607,11 @@ inline KERNELS
 SelectHash(uint32_t Hash, bool Smem)
 {
     // All six hashes map an empty bitmap to the same vertex pair.
-#define PH_SELECT_HASH(Name)                                                \
-    case PhOnlineJitHash##Name:                                             \
-        return SelectStaging<Chm<Element, Kind,                             \
-                                 (Kind != EXTRACTION::Runs0)                \
-                                     ? PhOnlineJitHash##Name : 0,           \
+#define PH_SELECT_HASH(Name)                                      \
+    case PhOnlineJitHash##Name:                                   \
+        return SelectStaging<Chm<Element, Kind,                   \
+                                 (Kind != EXTRACTION::Runs0)      \
+                                     ? PhOnlineJitHash##Name : 0, \
                                  FastRange, Bipartite>>(Smem)
 
     switch (Hash) {
@@ -630,9 +630,9 @@ template<class Element, bool FastRange, bool Bipartite>
 inline KERNELS
 SelectChm(const DESCRIPTOR &D, bool Smem)
 {
-#define PH_SELECT_RUNS(Count)                                                \
-    case Count:                                                              \
-        return SelectHash<Element, FastRange, Bipartite,                     \
+#define PH_SELECT_RUNS(Count)                                                   \
+    case Count:                                                                 \
+        return SelectHash<Element, FastRange, Bipartite,                        \
                           EXTRACTION::Runs##Count>(D.Info.HashFunctionId, Smem)
 
     switch (D.DownsizeMode) {

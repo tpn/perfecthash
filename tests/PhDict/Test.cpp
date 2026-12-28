@@ -105,11 +105,11 @@ namespace {
 using perfect_hash::PhDict;
 using Image = std::vector<uint8_t>;
 
-#define CHECK(Condition) do {                                              \
-    if (!(Condition)) {                                                    \
+#define CHECK(Condition) do {                                                \
+    if (!(Condition)) {                                                      \
         std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #Condition); \
-        throw std::runtime_error("PhDict test failed");                     \
-    }                                                                      \
+        throw std::runtime_error("PhDict test failed");                      \
+    }                                                                        \
 } while (false)
 
 void CheckStagingCollision(const std::string &Directory)

@@ -1638,7 +1638,7 @@ BatchSupport(
     return Cooperative ? S_OK : S_FALSE;
 }
 
-#define HASH_PAIR(Name) \
+#define HASH_PAIR(Name)                                           \
     { PhOnlineJitHash##Name, PerfectHashHash##Name##FunctionId },
 static const struct {
     PH_ONLINE_JIT_HASH_FUNCTION Jit;

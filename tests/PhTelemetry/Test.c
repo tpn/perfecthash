@@ -24,13 +24,13 @@ Abstract:
 #include <stdlib.h>
 #include <string.h>
 
-#define CHECK(Expression)                                             \
-    do {                                                              \
-        if (!(Expression)) {                                          \
-            fprintf(stderr, "Line %d failed: %s\n",                    \
-                    __LINE__, #Expression);                           \
-            return 1;                                                 \
-        }                                                             \
+#define CHECK(Expression)                           \
+    do {                                            \
+        if (!(Expression)) {                        \
+            fprintf(stderr, "Line %d failed: %s\n", \
+                    __LINE__, #Expression);         \
+            return 1;                               \
+        }                                           \
     } while (0)
 
 #define PH_TEST_PATH "sample.phscope"

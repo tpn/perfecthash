@@ -57,15 +57,15 @@ GetChm02PreparePass(
             Chm02PrepareHeaders : Chm02PrepareProject);
 }
 
-#define EXPAND_AS_SUBMIT_CHM02_PREPARE(                             \
-    Verb, VUpper, Name, Upper,                                      \
-    EofType, EofValue,                                              \
-    Suffix, Extension, Stream, Base                                 \
-)                                                                   \
-    if (GetChm02PreparePass(File##Name##Id) == PreparePass) {       \
-        EXPAND_AS_SUBMIT_FILE_WORK(Verb, VUpper, Name, Upper,       \
-                                   EofType, EofValue, Suffix,       \
-                                   Extension, Stream, Base)         \
+#define EXPAND_AS_SUBMIT_CHM02_PREPARE(                       \
+    Verb, VUpper, Name, Upper,                                \
+    EofType, EofValue,                                        \
+    Suffix, Extension, Stream, Base                           \
+)                                                             \
+    if (GetChm02PreparePass(File##Name##Id) == PreparePass) { \
+        EXPAND_AS_SUBMIT_FILE_WORK(Verb, VUpper, Name, Upper, \
+                                   EofType, EofValue, Suffix, \
+                                   Extension, Stream, Base)   \
     }
 
 //

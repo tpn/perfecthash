@@ -16,7 +16,15 @@ import pytest
 from typer.testing import CliRunner
 
 from perfecthash.cli import app
-from perfecthash.dev import cfg_rvas, codegen, notices, tsa, wasm_build
+from perfecthash.dev import (
+    cfg_rvas,
+    codegen,
+    lint,
+    notices,
+    raw_cstrings,
+    tsa,
+    wasm_build,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 requires_repo = pytest.mark.skipif(
@@ -267,3 +275,175 @@ def test_notice_and_wasm_shims(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     result = runner.invoke(app, ["dev", "build-wasm", "--output-dir", str(tmp_path)])
     assert result.exit_code == 0
     assert str(tmp_path) in result.stdout
+
+
+def test_tsa_prunes_build_worktrees_and_vendored_sqlite(tmp_path: Path) -> None:
+    (tmp_path / "CMakePresets.json").write_text("{}", encoding="utf-8")
+    good = tmp_path / "src" / "good.h"
+    good.parent.mkdir(parents=True)
+    good.write_text("#define M \\\n    100 + 200\n", encoding="utf-8")
+
+    for skipped in (
+        tmp_path / "build-debug" / "gen.h",
+        tmp_path / ".worktrees" / "wt" / "wt.h",
+        tmp_path / "examples" / "sqlite-online-jit" / "sqlite" / "sqlite3.c",
+    ):
+        skipped.parent.mkdir(parents=True, exist_ok=True)
+        skipped.write_text("#define UNALIGNED   \\\n  1\n", encoding="utf-8")
+
+    checked, changed = tsa.align_files([tmp_path], check=True)
+    assert checked == 1
+    assert changed == [good]
+
+
+def test_raw_cstrings_round_trip_and_orphan_detection(tmp_path: Path) -> None:
+    comp = tmp_path / "src" / "CompiledPerfectHashTable"
+    raw_dir = tmp_path / "src" / "PerfectHash"
+    inc = tmp_path / "include" / "PerfectHash"
+    comp.mkdir(parents=True)
+    raw_dir.mkdir(parents=True)
+    inc.mkdir(parents=True)
+
+    (comp / "CMakeLists.txt").write_text("# cmake\n", encoding="utf-8")
+    (comp / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
+    (comp / "Sample.c").write_text('#define A \\\n    "hello"\n', encoding="utf-8")
+    (inc / "CompiledPerfectHash.props").write_text("<Project />\n", encoding="utf-8")
+    (inc / "no_sal2.h").write_text("#define _In_\n", encoding="utf-8")
+    (inc / "CompiledPerfectHash.h").write_text("typedef int X;\n", encoding="utf-8")
+    (inc / "CompiledPerfectHashMacroGlue.h").write_text(
+        "#define GLUE(U) U\n", encoding="utf-8"
+    )
+
+    check_fail = runner.invoke(
+        app, ["dev", "raw-c-strings", "--check", "--root", str(tmp_path)]
+    )
+    assert check_fail.exit_code == 1
+
+    sync_ok = runner.invoke(app, ["dev", "raw-c-strings", "--root", str(tmp_path)])
+    assert sync_ok.exit_code == 0
+    sample_raw = (raw_dir / "Sample_CSource_RawCString.h").read_text(encoding="utf-8")
+    assert "// Begin Sample.c.\\n" in sample_raw
+    assert '\\\\\\n"' in sample_raw
+    assert '\\"hello\\"\\n"' in sample_raw
+
+    check_ok = runner.invoke(
+        app, ["dev", "raw-c-strings", "--check", "--root", str(tmp_path)]
+    )
+    assert check_ok.exit_code == 0
+
+    (raw_dir / "Orphan_CSource_RawCString.h").write_text("// stale\n", encoding="utf-8")
+    orphan = runner.invoke(
+        app, ["dev", "raw-c-strings", "--check", "--root", str(tmp_path)]
+    )
+    assert orphan.exit_code == 2
+    assert "Orphaned RawCString header" in orphan.stderr
+
+
+@requires_repo
+def test_repo_filework_order_and_raw_cstrings_clean() -> None:
+    fw_text = (ROOT / "src/PerfectHash/PerfectHashFileWork.h").read_text(
+        encoding="utf-8"
+    )
+    assert lint.check_filework_order(fw_text) == []
+    broken_stream = fw_text.replace(
+        "&TableFileExtension,",
+        "&CHeaderFileExtension,",
+        1,
+    )
+    assert any(
+        "Stream entry" in err for err in lint.check_filework_order(broken_stream)
+    )
+
+    broken_contig = fw_text.replace("VCProjectTestExeFile,", "PythonFile,", 1)
+    assert any(
+        "VERB_VCPROJECT_FILE_WORK_TABLE" in err
+        for err in lint.check_filework_order(broken_contig)
+    )
+
+    checked, changed = raw_cstrings.sync_raw_cstrings(ROOT, check=True)
+    assert checked == 28 and changed == []
+
+
+def test_precommit_staged_index_and_hook_installer(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.email", "test@example.com"],
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.name", "Test User"],
+        check=True,
+    )
+
+    (repo / ".githooks").mkdir()
+    (repo / ".githooks" / "pre-commit").write_text(
+        "#!/usr/bin/env bash\nexit 0\n", encoding="utf-8"
+    )
+    info = lint.install_hooks(repo)
+    assert info["configured"] is True
+    assert lint.install_hooks(repo, check=True)["configured"] is True
+
+    header = repo / "src" / "macro.h"
+    header.parent.mkdir(parents=True)
+    header.write_text("#define BAD \\\n    1000 + 2000\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "src/macro.h"], check=True)
+
+    failed = lint.run_lint(repo, staged=True)
+    assert not failed.ok
+    assert any(item.name == "tsa" and not item.ok for item in failed.checks)
+
+    fixed = lint.run_lint(repo, fix=True)
+    assert fixed.ok
+    # Index still holds the unaligned version until re-staged.
+    still_unstaged = lint.run_lint(repo, staged=True)
+    assert not still_unstaged.ok
+
+    subprocess.run(["git", "-C", str(repo), "add", "src/macro.h"], check=True)
+    # Dirty the working tree with an unaligned edit while the staged index is clean.
+    header.write_text("#define BAD    \\\n  1 + 2\n", encoding="utf-8")
+    clean_index = lint.run_lint(repo, staged=True)
+    assert clean_index.ok
+
+    conflict = repo / "notes.txt"
+    conflict.write_text("<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n")
+    subprocess.run(["git", "-C", str(repo), "add", "notes.txt"], check=True)
+    conflict_report = lint.run_lint(repo, staged=True)
+    assert not conflict_report.ok
+    assert any(
+        item.name == "hygiene" and not item.ok for item in conflict_report.checks
+    )
+
+    # Explicit root path "." uses tracked/pruned expansion, ignoring .venv/.worktrees.
+    (repo / ".venv" / "bad").mkdir(parents=True)
+    (repo / ".venv" / "bad" / "unaligned.h").write_text(
+        "#define BAD \\\n    1000 + 2000\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "-C", str(repo), "rm", "-f", "notes.txt"], check=True)
+    header.write_text(
+        tsa.align_trailing_slashes("#define BAD \\\n    1000 + 2000\n"),
+        encoding="utf-8",
+    )
+    dot_report = lint.run_lint(repo, paths=[repo])
+    assert dot_report.ok
+    with pytest.raises(ValueError, match="outside repository root"):
+        lint.run_lint(repo, paths=[tmp_path])
+
+    # Custom hook overwrite check happens before mutating core.hooksPath.
+    repo2 = tmp_path / "repo2"
+    repo2.mkdir()
+    subprocess.run(["git", "init", str(repo2)], check=True, capture_output=True)
+    (repo2 / ".githooks").mkdir()
+    (repo2 / ".githooks" / "pre-commit").write_text("#!/bin/sh\n", encoding="utf-8")
+    (repo2 / ".git" / "hooks" / "pre-commit").write_text(
+        "#!/bin/sh\necho custom\n", encoding="utf-8"
+    )
+    with pytest.raises(RuntimeError, match="Refusing to overwrite"):
+        lint.install_hooks(repo2)
+    cfg = subprocess.run(
+        ["git", "-C", str(repo2), "config", "--get", "core.hooksPath"],
+        capture_output=True,
+        text=True,
+    )
+    assert cfg.returncode != 0

@@ -1,17 +1,9 @@
 repos:
   - repo: local
     hooks:
-      - id: ruff-check
-        name: ruff check
-        entry: env -u PYTHONPATH uv run --group dev ruff check --fix
+      - id: ph-dev-pre-commit
+        name: ph dev pre-commit
+        entry: env -u PYTHONPATH uv run --group dev ph dev pre-commit
         language: system
-        pass_filenames: true
-        files: ^(python_src/|python_tests/|pyproject\.toml$)
-        types_or: [python, pyi]
-      - id: black
-        name: black
-        entry: env -u PYTHONPATH uv run --group dev black
-        language: system
-        pass_filenames: true
-        files: ^(python_src/|python_tests/)
-        types_or: [python, pyi]
+        pass_filenames: false
+        always_run: true

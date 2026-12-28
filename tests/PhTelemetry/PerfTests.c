@@ -22,12 +22,12 @@ Abstract:
 #define PERF_SAMPLE_BRANCH_HW_INDEX (1ULL << 17)
 #endif
 
-#define CHECK(Expression)                                 \
-    do {                                                  \
-        if (!(Expression)) {                              \
+#define CHECK(Expression)                                  \
+    do {                                                   \
+        if (!(Expression)) {                               \
             fprintf(stderr, "Failed line %d\n", __LINE__); \
-            return 1;                                     \
-        }                                                 \
+            return 1;                                      \
+        }                                                  \
     } while (0)
 
 #define PH_TEST_FILE "PhTelemetryTest.data"

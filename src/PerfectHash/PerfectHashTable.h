@@ -584,21 +584,21 @@ typedef PERFECT_HASH_TABLE_HASH_JIT *PPERFECT_HASH_TABLE_HASH_JIT;
 
 #define NoFileIo(Table) ((Table)->TableCreateFlags.NoFileIo == TRUE)
 #define IsParanoid(Table) ((Table)->TableCreateFlags.Paranoid == TRUE)
-#define IsDisableOddSeeds(Table) \
+#define IsDisableOddSeeds(Table)                         \
     ((Table)->TableCreateFlags.DisableOddSeeds != FALSE)
-#define IsUsingFixedSeed1Contraction(Table) \
+#define IsUsingFixedSeed1Contraction(Table)                       \
     ((Table)->TableCreateFlags.UseFixedSeed1Contraction != FALSE)
 #define IsIndexOnly(Table) ((Table)->TableCreateFlags.IndexOnly != FALSE)
-#define UseRwsSectionForTableValues(Table) \
+#define UseRwsSectionForTableValues(Table)                           \
     ((Table)->TableCreateFlags.UseRwsSectionForTableValues != FALSE)
 
-#define UseNonTemporalAvx2Routines(Table) \
+#define UseNonTemporalAvx2Routines(Table)                           \
     ((Table)->TableCreateFlags.UseNonTemporalAvx2Routines != FALSE)
 
-#define WasTableInfoOnDiskHeapAllocated(Table) \
+#define WasTableInfoOnDiskHeapAllocated(Table)               \
     ((Table)->State.TableInfoOnDiskWasHeapAllocated == TRUE)
 
-#define WasTableDataHeapAllocated(Table) \
+#define WasTableDataHeapAllocated(Table)               \
     ((Table)->State.TableDataWasHeapAllocated == TRUE)
 
 #define IncludeNumberOfTableElementsInOutputPath(Table) (                  \
@@ -1138,7 +1138,7 @@ GetSeedAttempt(
 #define ReleasePerfectHashTableLockShared(Table) \
     ReleaseSRWLockShared(&Table->Lock)
 
-#define PerfectHashTableName(Table) \
+#define PerfectHashTableName(Table)    \
     &Table->TableFile->Path->BaseNameA
 
 //
@@ -1360,7 +1360,7 @@ PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_SEEDED_HASH_EX_FUNC_DECL);
 // 16-bit "Ex" versions of hash and seeded hash routines.
 //
 
-#define EXPAND_AS_SEEDED_HASH16_EX_FUNC_DECL(Name, NumberOfSeeds, SeedMasks) \
+#define EXPAND_AS_SEEDED_HASH16_EX_FUNC_DECL(Name, NumberOfSeeds, SeedMasks)  \
     PERFECT_HASH_TABLE_SEEDED_HASH16_EX PerfectHashTableSeededHash16Ex##Name;
 
 PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_SEEDED_HASH16_EX_FUNC_DECL);

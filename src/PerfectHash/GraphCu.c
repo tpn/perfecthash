@@ -1291,22 +1291,22 @@ Return Value:
         }
     }
 
-#define ALLOC_DEVICE_BYTES(Field, Bytes)                                  \
-    ASSERT(Graph->Field == NULL);                                         \
-    CuResult = AllocateChm02Buffer(                                       \
-        DeviceContext,                                                    \
-        (PCU_DEVICE_POINTER)&Graph->Field,                                \
-        (SIZE_T)(Bytes)                                                   \
-    );                                                                    \
-    if (CU_FAILED(CuResult)) {                                            \
-        Graph->Field = NULL;                                              \
-        CU_ERROR(GraphCuLoadInfo_MemAlloc_##Field##_Array, CuResult);     \
-        if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {                       \
-            Result = PH_E_CUDA_OUT_OF_MEMORY;                             \
-        } else {                                                          \
-            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                    \
-        }                                                                 \
-        goto Error;                                                       \
+#define ALLOC_DEVICE_BYTES(Field, Bytes)                              \
+    ASSERT(Graph->Field == NULL);                                     \
+    CuResult = AllocateChm02Buffer(                                   \
+        DeviceContext,                                                \
+        (PCU_DEVICE_POINTER)&Graph->Field,                            \
+        (SIZE_T)(Bytes)                                               \
+    );                                                                \
+    if (CU_FAILED(CuResult)) {                                        \
+        Graph->Field = NULL;                                          \
+        CU_ERROR(GraphCuLoadInfo_MemAlloc_##Field##_Array, CuResult); \
+        if (CuResult == CUDA_ERROR_OUT_OF_MEMORY) {                   \
+            Result = PH_E_CUDA_OUT_OF_MEMORY;                         \
+        } else {                                                      \
+            Result = PH_E_CUDA_DRIVER_API_CALL_FAILED;                \
+        }                                                             \
+        goto Error;                                                   \
     }
 
     //
@@ -1318,7 +1318,7 @@ Return Value:
     // on demand by a tracing reader.
     //
 
-#define ALLOC_PURE_DEVICE_ARRAY(Field, SizeName) \
+#define ALLOC_PURE_DEVICE_ARRAY(Field, SizeName)           \
     ALLOC_DEVICE_BYTES(Field, Info->SizeName##SizeInBytes)
 
     ALLOC_PURE_DEVICE_ARRAY(CuDeviceOrder, Order);
@@ -2666,214 +2666,214 @@ CaptureCuElapsedMicroseconds(
 // validation buffer, as the vertex pair array is optional.
 //
 
-#define DEFINE_VALIDATE_GPU_ORDER(Name,                               \
-                                  OrderType,                          \
-                                  EdgeType,                           \
-                                  Vertex3Type,                        \
-                                  Edge3Type,                          \
-                                  OrderField,                         \
-                                  VerticesField,                      \
-                                  EdgesField)                         \
-static                                                           \
-HRESULT                                                          \
-Name(                                                            \
-    _In_ PGRAPH Graph,                                           \
-    _Out_opt_ PULONG InvalidIndexPointer,                        \
-    _Out_opt_ PLONG InvalidEdgePointer,                          \
-    _Out_opt_ PULONG Degree1Pointer,                             \
-    _Out_opt_ PULONG Degree2Pointer,                             \
-    _Out_opt_ PCSTR *ReasonPointer                               \
-    )                                                            \
-{                                                                \
-    LONG SignedEdge;                                             \
-    ULONG Index;                                                 \
-    ULONG NumberOfKeys;                                          \
-    ULONG NumberOfVertices;                                      \
-    PGRAPH CpuGraph;                                             \
-    PRTL Rtl = Graph->Rtl;                                       \
-    PBYTE Seen = NULL;                                           \
-    HRESULT Result = S_OK;                                       \
-    OrderType *Order;                                            \
-    EdgeType Edge;                                               \
-    Edge3Type *Edge3 = NULL;                                     \
-    Edge3Type *Edges;                                            \
-    Vertex3Type *Vertex1 = NULL;                                 \
-    Vertex3Type *Vertex2 = NULL;                                 \
-    Vertex3Type *ScratchVertices = NULL;                         \
-                                                                 \
-    CpuGraph = Graph->CpuGraph;                                  \
-    NumberOfKeys = CpuGraph->NumberOfKeys;                       \
-    NumberOfVertices = CpuGraph->NumberOfVertices;               \
-    Order = (OrderType *)Graph->OrderField;                      \
-    Edges = (Edge3Type *)CpuGraph->EdgesField;                   \
-                                                                 \
-    if (InvalidIndexPointer) {                                   \
-        *InvalidIndexPointer = (ULONG)-1;                        \
-    }                                                            \
-    if (InvalidEdgePointer) {                                    \
-        *InvalidEdgePointer = -1;                                \
-    }                                                            \
-    if (Degree1Pointer) {                                        \
-        *Degree1Pointer = 0;                                     \
-    }                                                            \
-    if (Degree2Pointer) {                                        \
-        *Degree2Pointer = 0;                                     \
-    }                                                            \
-    if (ReasonPointer) {                                         \
-        *ReasonPointer = "unknown";                              \
-    }                                                            \
-                                                                 \
-    ScratchVertices = (Vertex3Type *)(                           \
-        calloc(NumberOfVertices, sizeof(*ScratchVertices))        \
-    );                                                           \
-    Seen = (PBYTE)calloc(NumberOfKeys, sizeof(*Seen));           \
-                                                                 \
-    if (!ScratchVertices || !Seen) {                             \
-        Result = E_OUTOFMEMORY;                                  \
-        if (ReasonPointer) {                                     \
-            *ReasonPointer = "oom";                              \
-        }                                                        \
-        goto End;                                                \
-    }                                                            \
-                                                                 \
-    if (CpuGraph->Impl != 3) {                                   \
-        for (Index = 0; Index < NumberOfKeys; Index++) {         \
-            ULONG First = CpuGraph->Edges[Index];                \
-            ULONG Second = CpuGraph->Edges[                      \
-                Index + CpuGraph->NumberOfEdges                  \
-            ];                                                   \
-                                                                 \
-            if (First >= NumberOfVertices ||                     \
-                Second >= NumberOfVertices) {                    \
-                Result = PH_E_INVARIANT_CHECK_FAILED;            \
-                goto End;                                        \
-            }                                                    \
-            ScratchVertices[First].Degree++;                     \
-            ScratchVertices[Second].Degree++;                    \
-        }                                                        \
-    } else if (CpuGraph->Flags.UsingPackedVertices3 &&            \
-        CpuGraph->Flags.AttemptPromotedVertices3 == FALSE &&     \
-        sizeof(*ScratchVertices) == sizeof(VERTEX3)) {           \
-        for (Index = 0; Index < NumberOfVertices; Index++) {     \
-            ULONG Packed = CpuGraph->PackedVertices3[Index];     \
-            ScratchVertices[Index].Degree =                      \
-                (EdgeType)(Packed >> 24);                        \
-            ScratchVertices[Index].Edges =                       \
-                (EdgeType)(Packed & 0x00FFFFFFu);                \
-        }                                                        \
-    } else {                                                     \
-        CopyMemory(ScratchVertices,                              \
-                   CpuGraph->VerticesField,                      \
-                   NumberOfVertices * sizeof(*ScratchVertices)); \
-    }                                                            \
-                                                                 \
-    for (Index = NumberOfKeys; Index > 0; Index--) {             \
-        ULONG OrderIndex;                                        \
-                                                                 \
-        Vertex1 = NULL;                                          \
-        Vertex2 = NULL;                                          \
-                                                                 \
-        OrderIndex = Index - 1;                                  \
-                                                                 \
-        SignedEdge = (LONG)Order[OrderIndex];                    \
-                                                                 \
+#define DEFINE_VALIDATE_GPU_ORDER(Name,                            \
+                                  OrderType,                       \
+                                  EdgeType,                        \
+                                  Vertex3Type,                     \
+                                  Edge3Type,                       \
+                                  OrderField,                      \
+                                  VerticesField,                   \
+                                  EdgesField)                      \
+static                                                             \
+HRESULT                                                            \
+Name(                                                              \
+    _In_ PGRAPH Graph,                                             \
+    _Out_opt_ PULONG InvalidIndexPointer,                          \
+    _Out_opt_ PLONG InvalidEdgePointer,                            \
+    _Out_opt_ PULONG Degree1Pointer,                               \
+    _Out_opt_ PULONG Degree2Pointer,                               \
+    _Out_opt_ PCSTR *ReasonPointer                                 \
+    )                                                              \
+{                                                                  \
+    LONG SignedEdge;                                               \
+    ULONG Index;                                                   \
+    ULONG NumberOfKeys;                                            \
+    ULONG NumberOfVertices;                                        \
+    PGRAPH CpuGraph;                                               \
+    PRTL Rtl = Graph->Rtl;                                         \
+    PBYTE Seen = NULL;                                             \
+    HRESULT Result = S_OK;                                         \
+    OrderType *Order;                                              \
+    EdgeType Edge;                                                 \
+    Edge3Type *Edge3 = NULL;                                       \
+    Edge3Type *Edges;                                              \
+    Vertex3Type *Vertex1 = NULL;                                   \
+    Vertex3Type *Vertex2 = NULL;                                   \
+    Vertex3Type *ScratchVertices = NULL;                           \
+                                                                   \
+    CpuGraph = Graph->CpuGraph;                                    \
+    NumberOfKeys = CpuGraph->NumberOfKeys;                         \
+    NumberOfVertices = CpuGraph->NumberOfVertices;                 \
+    Order = (OrderType *)Graph->OrderField;                        \
+    Edges = (Edge3Type *)CpuGraph->EdgesField;                     \
+                                                                   \
+    if (InvalidIndexPointer) {                                     \
+        *InvalidIndexPointer = (ULONG)-1;                          \
+    }                                                              \
+    if (InvalidEdgePointer) {                                      \
+        *InvalidEdgePointer = -1;                                  \
+    }                                                              \
+    if (Degree1Pointer) {                                          \
+        *Degree1Pointer = 0;                                       \
+    }                                                              \
+    if (Degree2Pointer) {                                          \
+        *Degree2Pointer = 0;                                       \
+    }                                                              \
+    if (ReasonPointer) {                                           \
+        *ReasonPointer = "unknown";                                \
+    }                                                              \
+                                                                   \
+    ScratchVertices = (Vertex3Type *)(                             \
+        calloc(NumberOfVertices, sizeof(*ScratchVertices))         \
+    );                                                             \
+    Seen = (PBYTE)calloc(NumberOfKeys, sizeof(*Seen));             \
+                                                                   \
+    if (!ScratchVertices || !Seen) {                               \
+        Result = E_OUTOFMEMORY;                                    \
+        if (ReasonPointer) {                                       \
+            *ReasonPointer = "oom";                                \
+        }                                                          \
+        goto End;                                                  \
+    }                                                              \
+                                                                   \
+    if (CpuGraph->Impl != 3) {                                     \
+        for (Index = 0; Index < NumberOfKeys; Index++) {           \
+            ULONG First = CpuGraph->Edges[Index];                  \
+            ULONG Second = CpuGraph->Edges[                        \
+                Index + CpuGraph->NumberOfEdges                    \
+            ];                                                     \
+                                                                   \
+            if (First >= NumberOfVertices ||                       \
+                Second >= NumberOfVertices) {                      \
+                Result = PH_E_INVARIANT_CHECK_FAILED;              \
+                goto End;                                          \
+            }                                                      \
+            ScratchVertices[First].Degree++;                       \
+            ScratchVertices[Second].Degree++;                      \
+        }                                                          \
+    } else if (CpuGraph->Flags.UsingPackedVertices3 &&             \
+        CpuGraph->Flags.AttemptPromotedVertices3 == FALSE &&       \
+        sizeof(*ScratchVertices) == sizeof(VERTEX3)) {             \
+        for (Index = 0; Index < NumberOfVertices; Index++) {       \
+            ULONG Packed = CpuGraph->PackedVertices3[Index];       \
+            ScratchVertices[Index].Degree =                        \
+                (EdgeType)(Packed >> 24);                          \
+            ScratchVertices[Index].Edges =                         \
+                (EdgeType)(Packed & 0x00FFFFFFu);                  \
+        }                                                          \
+    } else {                                                       \
+        CopyMemory(ScratchVertices,                                \
+                   CpuGraph->VerticesField,                        \
+                   NumberOfVertices * sizeof(*ScratchVertices));   \
+    }                                                              \
+                                                                   \
+    for (Index = NumberOfKeys; Index > 0; Index--) {               \
+        ULONG OrderIndex;                                          \
+                                                                   \
+        Vertex1 = NULL;                                            \
+        Vertex2 = NULL;                                            \
+                                                                   \
+        OrderIndex = Index - 1;                                    \
+                                                                   \
+        SignedEdge = (LONG)Order[OrderIndex];                      \
+                                                                   \
         if (SignedEdge < 0 || (ULONG)SignedEdge >= NumberOfKeys) { \
-            Result = PH_E_INVARIANT_CHECK_FAILED;                \
-            if (ReasonPointer) {                                 \
-                *ReasonPointer = "out_of_range";                 \
-            }                                                    \
-            goto Invalid;                                        \
-        }                                                        \
-                                                                 \
-        Edge = (EdgeType)SignedEdge;                             \
-                                                                 \
-        if (Seen[Edge]) {                                        \
-            Result = PH_E_INVARIANT_CHECK_FAILED;                \
-            if (ReasonPointer) {                                 \
-                *ReasonPointer = "duplicate_edge";               \
-            }                                                    \
-            goto Invalid;                                        \
-        }                                                        \
-                                                                 \
-        Seen[Edge] = TRUE;                                       \
-        if (CpuGraph->Impl != 3) {                               \
-            ULONG Other = Edge + CpuGraph->NumberOfEdges;        \
-                                                                 \
-            Vertex1 = &ScratchVertices[CpuGraph->Edges[Other]];  \
-            Vertex2 = &ScratchVertices[CpuGraph->Edges[Edge]];   \
-        } else {                                                 \
-            Edge3 = &Edges[Edge];                                \
-            Vertex1 = &ScratchVertices[Edge3->Vertex1];          \
-            Vertex2 = &ScratchVertices[Edge3->Vertex2];          \
-        }                                                        \
-        if (Vertex1->Degree == 0 || Vertex2->Degree == 0) {      \
-            Result = PH_E_INVARIANT_CHECK_FAILED;                \
-            if (ReasonPointer) {                                 \
-                *ReasonPointer = "edge_already_removed";         \
-            }                                                    \
-            goto Invalid;                                        \
-        }                                                        \
-                                                                 \
-        if (Vertex1->Degree != 1 && Vertex2->Degree != 1) {      \
-            Result = PH_E_INVARIANT_CHECK_FAILED;                \
-            if (ReasonPointer) {                                 \
-                *ReasonPointer = "no_degree1_endpoint";          \
-            }                                                    \
-            goto Invalid;                                        \
-        }                                                        \
-                                                                 \
-        Vertex1->Degree -= 1;                                    \
-        Vertex1->Edges ^= Edge;                                  \
-        Vertex2->Degree -= 1;                                    \
-        Vertex2->Edges ^= Edge;                                  \
-    }                                                            \
-                                                                 \
-    for (Index = 0; Index < NumberOfVertices; Index++) {         \
-        if (ScratchVertices[Index].Degree != 0) {                \
-            Result = PH_E_INVARIANT_CHECK_FAILED;                \
-            if (ReasonPointer) {                                 \
-                *ReasonPointer = "residual_degree";              \
-            }                                                    \
-            if (InvalidIndexPointer) {                           \
-                *InvalidIndexPointer = Index;                    \
-            }                                                    \
-            if (Degree1Pointer) {                                \
-                *Degree1Pointer = ScratchVertices[Index].Degree; \
-            }                                                    \
-            if (InvalidEdgePointer) {                            \
-                *InvalidEdgePointer = -1;                        \
-            }                                                    \
-            goto End;                                            \
-        }                                                        \
-    }                                                            \
-                                                                 \
-    if (ReasonPointer) {                                         \
-        *ReasonPointer = "ok";                                   \
-    }                                                            \
-    goto End;                                                    \
-                                                                 \
-Invalid:                                                         \
-    if (InvalidIndexPointer) {                                   \
-        *InvalidIndexPointer = (Index > 0 ? Index - 1 : 0);      \
-    }                                                            \
-    if (InvalidEdgePointer) {                                    \
-        *InvalidEdgePointer = SignedEdge;                        \
-    }                                                            \
-    if (Degree1Pointer) {                                        \
-        *Degree1Pointer = Vertex1 ? (ULONG)Vertex1->Degree : 0;  \
-    }                                                            \
-    if (Degree2Pointer) {                                        \
-        *Degree2Pointer = Vertex2 ? (ULONG)Vertex2->Degree : 0;  \
-    }                                                            \
-                                                                 \
-End:                                                             \
-    if (Seen) {                                                  \
-        free(Seen);                                              \
-    }                                                            \
-    if (ScratchVertices) {                                       \
-        free(ScratchVertices);                                   \
-    }                                                            \
-    return Result;                                               \
+            Result = PH_E_INVARIANT_CHECK_FAILED;                  \
+            if (ReasonPointer) {                                   \
+                *ReasonPointer = "out_of_range";                   \
+            }                                                      \
+            goto Invalid;                                          \
+        }                                                          \
+                                                                   \
+        Edge = (EdgeType)SignedEdge;                               \
+                                                                   \
+        if (Seen[Edge]) {                                          \
+            Result = PH_E_INVARIANT_CHECK_FAILED;                  \
+            if (ReasonPointer) {                                   \
+                *ReasonPointer = "duplicate_edge";                 \
+            }                                                      \
+            goto Invalid;                                          \
+        }                                                          \
+                                                                   \
+        Seen[Edge] = TRUE;                                         \
+        if (CpuGraph->Impl != 3) {                                 \
+            ULONG Other = Edge + CpuGraph->NumberOfEdges;          \
+                                                                   \
+            Vertex1 = &ScratchVertices[CpuGraph->Edges[Other]];    \
+            Vertex2 = &ScratchVertices[CpuGraph->Edges[Edge]];     \
+        } else {                                                   \
+            Edge3 = &Edges[Edge];                                  \
+            Vertex1 = &ScratchVertices[Edge3->Vertex1];            \
+            Vertex2 = &ScratchVertices[Edge3->Vertex2];            \
+        }                                                          \
+        if (Vertex1->Degree == 0 || Vertex2->Degree == 0) {        \
+            Result = PH_E_INVARIANT_CHECK_FAILED;                  \
+            if (ReasonPointer) {                                   \
+                *ReasonPointer = "edge_already_removed";           \
+            }                                                      \
+            goto Invalid;                                          \
+        }                                                          \
+                                                                   \
+        if (Vertex1->Degree != 1 && Vertex2->Degree != 1) {        \
+            Result = PH_E_INVARIANT_CHECK_FAILED;                  \
+            if (ReasonPointer) {                                   \
+                *ReasonPointer = "no_degree1_endpoint";            \
+            }                                                      \
+            goto Invalid;                                          \
+        }                                                          \
+                                                                   \
+        Vertex1->Degree -= 1;                                      \
+        Vertex1->Edges ^= Edge;                                    \
+        Vertex2->Degree -= 1;                                      \
+        Vertex2->Edges ^= Edge;                                    \
+    }                                                              \
+                                                                   \
+    for (Index = 0; Index < NumberOfVertices; Index++) {           \
+        if (ScratchVertices[Index].Degree != 0) {                  \
+            Result = PH_E_INVARIANT_CHECK_FAILED;                  \
+            if (ReasonPointer) {                                   \
+                *ReasonPointer = "residual_degree";                \
+            }                                                      \
+            if (InvalidIndexPointer) {                             \
+                *InvalidIndexPointer = Index;                      \
+            }                                                      \
+            if (Degree1Pointer) {                                  \
+                *Degree1Pointer = ScratchVertices[Index].Degree;   \
+            }                                                      \
+            if (InvalidEdgePointer) {                              \
+                *InvalidEdgePointer = -1;                          \
+            }                                                      \
+            goto End;                                              \
+        }                                                          \
+    }                                                              \
+                                                                   \
+    if (ReasonPointer) {                                           \
+        *ReasonPointer = "ok";                                     \
+    }                                                              \
+    goto End;                                                      \
+                                                                   \
+Invalid:                                                           \
+    if (InvalidIndexPointer) {                                     \
+        *InvalidIndexPointer = (Index > 0 ? Index - 1 : 0);        \
+    }                                                              \
+    if (InvalidEdgePointer) {                                      \
+        *InvalidEdgePointer = SignedEdge;                          \
+    }                                                              \
+    if (Degree1Pointer) {                                          \
+        *Degree1Pointer = Vertex1 ? (ULONG)Vertex1->Degree : 0;    \
+    }                                                              \
+    if (Degree2Pointer) {                                          \
+        *Degree2Pointer = Vertex2 ? (ULONG)Vertex2->Degree : 0;    \
+    }                                                              \
+                                                                   \
+End:                                                               \
+    if (Seen) {                                                    \
+        free(Seen);                                                \
+    }                                                              \
+    if (ScratchVertices) {                                         \
+        free(ScratchVertices);                                     \
+    }                                                              \
+    return Result;                                                 \
 }
 
 DEFINE_VALIDATE_GPU_ORDER(ValidateGpuOrder16,

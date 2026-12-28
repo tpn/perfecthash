@@ -56,25 +56,25 @@ static DECLSPEC_ALIGN(64) union {
     USHORT Narrow[MAX_BYTES / sizeof(USHORT)];
 } Input;
 
-#define CHECK(Expression)                                                   \
-    do {                                                                    \
-        if (!(Expression)) {                                                \
+#define CHECK(Expression)                                                  \
+    do {                                                                   \
+        if (!(Expression)) {                                               \
             fprintf(stderr, "%s:%d %s (vertices=%u, keys=%u, trial=%u)\n", \
-                    __FILE__, __LINE__, #Expression,                        \
-                    (unsigned)Gpu.NumberOfVertices,                          \
-                    (unsigned)Gpu.NumberOfKeys, (unsigned)Gpu.Attempt);      \
-            return 1;                                                       \
-        }                                                                   \
+                    __FILE__, __LINE__, #Expression,                       \
+                    (unsigned)Gpu.NumberOfVertices,                        \
+                    (unsigned)Gpu.NumberOfKeys, (unsigned)Gpu.Attempt);    \
+            return 1;                                                      \
+        }                                                                  \
     } while (0)
 
-#define CUDA_CHECK(Call)                                                    \
-    do {                                                                    \
-        cudaError_t Error = (Call);                                         \
-        if (Error != cudaSuccess) {                                         \
-            fprintf(stderr, "%s failed: %s\n", #Call,                       \
-                    cudaGetErrorString(Error));                              \
-            return 1;                                                       \
-        }                                                                   \
+#define CUDA_CHECK(Call)                              \
+    do {                                              \
+        cudaError_t Error = (Call);                   \
+        if (Error != cudaSuccess) {                   \
+            fprintf(stderr, "%s failed: %s\n", #Call, \
+                    cudaGetErrorString(Error));       \
+            return 1;                                 \
+        }                                             \
     } while (0)
 
 static

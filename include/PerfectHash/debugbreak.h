@@ -72,9 +72,9 @@
 
 #if !defined(PSNIP_NDEBUG) || (PSNIP_NDEBUG == 0)
 #  define psnip_dbg_assert(expr) do { \
-    if (!PSNIP_DBG_LIKELY(expr)) { \
-      psnip_trap(); \
-    } \
+    if (!PSNIP_DBG_LIKELY(expr)) {    \
+      psnip_trap();                   \
+    }                                 \
   } while (0)
 #else
 #  define psnip_dbg_assert(expr)

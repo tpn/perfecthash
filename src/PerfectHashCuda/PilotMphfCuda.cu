@@ -843,15 +843,15 @@ typedef struct _WORKSPACE {
     }
 } WORKSPACE;
 
-#define CHECK_CUDA(Call)                                      \
-    do {                                                      \
-        cudaError_t Error = (Call);                           \
-        if (Error != cudaSuccess) {                           \
-            (void)cudaGetLastError();                         \
-            return Error == cudaErrorMemoryAllocation ?       \
-                   PhPilotCudaOutOfMemory :                   \
-                   PhPilotCudaRuntimeError;                   \
-        }                                                     \
+#define CHECK_CUDA(Call)                                \
+    do {                                                \
+        cudaError_t Error = (Call);                     \
+        if (Error != cudaSuccess) {                     \
+            (void)cudaGetLastError();                   \
+            return Error == cudaErrorMemoryAllocation ? \
+                   PhPilotCudaOutOfMemory :             \
+                   PhPilotCudaRuntimeError;             \
+        }                                               \
     } while (0)
 
 constexpr size_t AllocationAlignment = 256;

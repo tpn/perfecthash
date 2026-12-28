@@ -325,7 +325,7 @@ typedef HRESULT *PHRESULT;
 #define InterlockedDecrementULongPtr(Ptr) InterlockedDecrement64((PLONG64)Ptr)
 #endif
 #ifndef InterlockedAddULongPtr
-#define InterlockedAddULongPtr(Ptr, Val) \
+#define InterlockedAddULongPtr(Ptr, Val)        \
     InterlockedAdd64((PLONG64)Ptr, (LONG64)Val)
 #endif
 
@@ -333,19 +333,19 @@ typedef HRESULT *PHRESULT;
 // Bitmap macro helpers.  (Thanks ChatGPT!)
 //
 
-#define TestBit32(Address, Bit) (                              \
+#define TestBit32(Address, Bit) (                                \
     (((((PULONG)(Address))[((Bit) >> 5)]) >> ((Bit) & 31)) & 1u) \
 )
 
-#define TestBit64(Address, Bit) (                                  \
+#define TestBit64(Address, Bit) (                                      \
     (((((PULONGLONG)(Address))[((Bit) >> 6)]) >> ((Bit) & 63)) & 1ULL) \
 )
 
-#define SetBit32(Address, Bit) (                                    \
+#define SetBit32(Address, Bit) (                                   \
     ((((PULONG)(Address))[((Bit) >> 5)] |= (1UL << ((Bit) & 31)))) \
 )
 
-#define SetBit64(Address, Bit) (                                         \
+#define SetBit64(Address, Bit) (                                        \
     ((((PULONGLONG)(Address))[((Bit) >> 6)] |= (1ULL << ((Bit) & 63)))) \
 )
 
@@ -372,7 +372,7 @@ typedef HRESULT *PHRESULT;
     ENTRY(Arm64, ARM64)                                             \
     LAST_ENTRY(Cuda, CUDA)
 
-#define PERFECT_HASH_CPU_ARCH_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_CPU_ARCH_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_CPU_ARCH_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_CPU_ARCH_ID_ENUM(Name, Upper) \
@@ -454,7 +454,7 @@ PerfectHashGetCurrentCpuArch(
 // parameters: (Name, Upper, Guid).
 //
 
-#define GUID_EX(l, w1, w2, b1, b2, b3, b4, b5, b6, b7, b8) \
+#define GUID_EX(l, w1, w2, b1, b2, b3, b4, b5, b6, b7, b8)  \
     { l, w1, w2, { b1, b2,  b3,  b4,  b5,  b6,  b7,  b8 } }
 
 #define PERFECT_HASH_INTERFACE_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
@@ -604,7 +604,7 @@ PerfectHashGetCurrentCpuArch(
         )                                                            \
     )
 
-#define PERFECT_HASH_INTERFACE_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_INTERFACE_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_INTERFACE_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_INTERFACE_ENUM_FIRST(Name, Upper, Guid)         \
@@ -683,7 +683,7 @@ typedef GUID const *PCGUID;
 DEFINE_GUID_EX(CLSID_PERFECT_HASH, 0x402045fd, 0x72f4, 0x4a05,
                0x90, 0x2e, 0xd2, 0x2b, 0x7c, 0x18, 0x77, 0xb4);
 
-#define EXPAND_AS_DEFINE_GUID_EX(Name, Upper, Guid) \
+#define EXPAND_AS_DEFINE_GUID_EX(Name, Upper, Guid)    \
     static const GUID IID_PERFECT_HASH_##Upper = Guid;
 
 PERFECT_HASH_INTERFACE_TABLE_ENTRY(EXPAND_AS_DEFINE_GUID_EX);
@@ -2218,7 +2218,7 @@ typedef PERFECT_HASH_KEYS *PPERFECT_HASH_KEYS;
     FIRST_ENTRY(Chm01, CHM01)                                        \
     LAST_ENTRY(Chm02, CHM02)
 
-#define PERFECT_HASH_ALGORITHM_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_ALGORITHM_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_ALGORITHM_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_ALGORITHM_ENUM(Name, Upper) \
@@ -2318,7 +2318,7 @@ IsValidSeedMasks(
         DECL_SEED_MASKS(0, 0, 0x1f1f1f1f, 0, 0, 0, 0, 0)                 \
     )
 
-#define PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_HASH_FUNCTION_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(ENTRY) \
@@ -2560,7 +2560,7 @@ typedef const SEED_MASK_COUNTS *PCSEED_MASK_COUNTS;
     FIRST_ENTRY(Modulus, MODULUS)                                        \
     LAST_ENTRY(And, AND)
 
-#define PERFECT_HASH_MASK_FUNCTION_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_MASK_FUNCTION_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_MASK_FUNCTION_TABLE(ENTRY, ENTRY, ENTRY)
 
 typedef enum _PERFECT_HASH_MASK_FUNCTION_ID {
@@ -3746,7 +3746,7 @@ IsValidTableCompileFlags(
     FIRST_ENTRY(System, SYSTEM)                                \
     LAST_ENTRY(Philox43210, PHILOX43210)
 
-#define PERFECT_HASH_RNG_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_RNG_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_RNG_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_RNG_ENUM(Name, Upper) \
@@ -3931,7 +3931,7 @@ typedef RNG_VTBL *PRNG_VTBL;
     ENTRY(Sobol64, SOBOL64, FALSE)                                \
     LAST_ENTRY(Scratch, SCRATCH, FALSE)
 
-#define PERFECT_HASH_CU_RNG_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_CU_RNG_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_CU_RNG_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_CU_RNG_ENUM(Name, Upper, IsImplemented) \
@@ -4069,7 +4069,7 @@ typedef enum _PERFECT_HASH_FAST_RANGE_ASYMMETRY_PRESET {
     FastRangePresetL3
 } PERFECT_HASH_FAST_RANGE_ASYMMETRY_PRESET;
 
-#define TABLE_CREATE_PARAMETER_TABLE_ENTRY(ENTRY) \
+#define TABLE_CREATE_PARAMETER_TABLE_ENTRY(ENTRY)     \
     TABLE_CREATE_PARAMETER_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_TABLE_CREATE_PARAMETER_ENUM(Name) \
@@ -4192,20 +4192,20 @@ IsValidPerfectHashTableCreateParameterId(
     ENTRY(HardwareLocalityScore, Highest, >)                          \
     ENTRY(HardwareLocalityScore, Lowest, <)
 
-#define EXTENDED_BEST_COVERAGE_TYPE_TABLE(ENTRY, LAST_ENTRY)          \
-    ENTRY(WindowedEndpointPages, Lowest, <)                           \
-    ENTRY(WindowedEndpointPages, Highest, >)                          \
-    ENTRY(EndpointReadConcentration, Highest, >)                      \
-    ENTRY(EndpointReadConcentration, Lowest, <)                       \
-    ENTRY(SimulatedDtlbMisses, Lowest, <)                             \
-    ENTRY(SimulatedDtlbMisses, Highest, >)                            \
+#define EXTENDED_BEST_COVERAGE_TYPE_TABLE(ENTRY, LAST_ENTRY) \
+    ENTRY(WindowedEndpointPages, Lowest, <)                  \
+    ENTRY(WindowedEndpointPages, Highest, >)                 \
+    ENTRY(EndpointReadConcentration, Highest, >)             \
+    ENTRY(EndpointReadConcentration, Lowest, <)              \
+    ENTRY(SimulatedDtlbMisses, Lowest, <)                    \
+    ENTRY(SimulatedDtlbMisses, Highest, >)                   \
     LAST_ENTRY(GpuSectorsThenCacheLines, Lowest, <)
 
 #define BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY, LAST_ENTRY) \
     LEGACY_BEST_COVERAGE_TYPE_TABLE(FIRST_ENTRY, ENTRY)          \
     EXTENDED_BEST_COVERAGE_TYPE_TABLE(ENTRY, LAST_ENTRY)
 
-#define BEST_COVERAGE_TYPE_TABLE_ENTRY(ENTRY) \
+#define BEST_COVERAGE_TYPE_TABLE_ENTRY(ENTRY)     \
     BEST_COVERAGE_TYPE_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_BEST_COVERAGE_TYPE_ENUM(Name, Comparison, Comparator) \
@@ -5921,7 +5921,7 @@ typedef PERFECT_HASH_PRINT_MESSAGE *PPERFECT_HASH_PRINT_MESSAGE;
     ENTRY(CuRng, CU_RNG)                                        \
     LAST_ENTRY(Rng, RNG)
 
-#define PERFECT_HASH_ENUM_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_ENUM_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_ENUM_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_ENUM_ID_ENUM(Name, Upper) \
@@ -6066,7 +6066,7 @@ ExtractBits64_C(
 //
 
 #ifndef PH_CUDA
-#define SYS_ERROR(Name) \
+#define SYS_ERROR(Name)                                              \
     PerfectHashPrintError(#Name, __FILE__, __LINE__, GetLastError())
 
 #define PH_ERROR(Name, Result)           \
@@ -6075,10 +6075,10 @@ ExtractBits64_C(
                           __LINE__,      \
                           (ULONG)Result)
 
-#define PH_MESSAGE(Result) \
+#define PH_MESSAGE(Result)                 \
     PerfectHashPrintMessage((ULONG)Result)
 
-#define PH_MESSAGE_ARGS(Result, ...) \
+#define PH_MESSAGE_ARGS(Result, ...)                    \
     PerfectHashPrintMessage((ULONG)Result, __VA_ARGS__)
 
 //

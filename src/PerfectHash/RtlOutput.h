@@ -636,15 +636,15 @@ static PCSZ Exclamation = "!";
         AppendCharBufferToCharBuffer(&Output, (String) + 32, 32); \
     }
 
-#define OUTPUT_BITMAP64_RAW(String)                               \
-    if ((String)[0] != '\0') {                                    \
-        *Output++ = '0';                                          \
-        *Output++ = 'b';                                          \
-        AppendCharBufferToCharBuffer(&Output, (String), 64);      \
+#define OUTPUT_BITMAP64_RAW(String)                          \
+    if ((String)[0] != '\0') {                               \
+        *Output++ = '0';                                     \
+        *Output++ = 'b';                                     \
+        AppendCharBufferToCharBuffer(&Output, (String), 64); \
     }
 
 #define OUTPUT_HEX(Integer) AppendIntegerToCharBufferAsHex(&Output, Integer)
-#define OUTPUT_HEX64(Integer) \
+#define OUTPUT_HEX64(Integer)                                \
     AppendLongLongIntegerToCharBufferAsHex(&Output, Integer)
 
 #define OUTPUT_HEX_RAW(Integer)                         \
@@ -661,7 +661,7 @@ static PCSZ Exclamation = "!";
 
 #define OUTPUT_STRING(String) AppendStringToCharBuffer(&Output, String)
 
-#define OUTPUT_UNICODE_STRING_FAST(String) \
+#define OUTPUT_UNICODE_STRING_FAST(String)               \
     AppendUnicodeStringToCharBufferFast(&Output, String)
 
 #define OUTPUT_CSV_STRING(Value)                                      \
@@ -675,10 +675,10 @@ static PCSZ Exclamation = "!";
         }                                                             \
     } while (0)
 
-#define OUTPUT_CSV_COMMAND_LINE(Value) \
+#define OUTPUT_CSV_COMMAND_LINE(Value)                              \
     AppendCsvFieldToCharBuffer(&Output, Value, wcslen(Value), TRUE)
 
-#define OUTPUT_ERROR_CODE_STRING(Code) \
+#define OUTPUT_ERROR_CODE_STRING(Code)                  \
     AppendErrorCodeCStrToCharBuffer(Rtl, &Output, Code)
 
 #define OUTPUT_CSTR(Str) AppendCStrToCharBuffer(&Output, Str)
@@ -690,7 +690,7 @@ static PCSZ Exclamation = "!";
 #define OUTPUT_INT(Value)                     \
     AppendIntegerToCharBuffer(&Output, Value)
 
-#define OUTPUT_SIGNED_INT(Value)                     \
+#define OUTPUT_SIGNED_INT(Value)                    \
     AppendSignedIntegerToCharBuffer(&Output, Value)
 
 #define OUTPUT_DOUBLE(Value)                 \
@@ -817,20 +817,20 @@ static PCSZ Exclamation = "!";
     }                                                       \
     WideOutput = WideOutputBuffer
 
-#define OUTPUT_BEST_GRAPH_VALUE(Info)                      \
-    do {                                                   \
-        if (DoesBestCoverageTypeUseDouble(                 \
-                Context->BestCoverageType)) {              \
-            OUTPUT_DOUBLE((Info).ValueAsDouble);           \
-        } else {                                           \
-            OUTPUT_INT((Info).Value);                      \
-        }                                                  \
+#define OUTPUT_BEST_GRAPH_VALUE(Info)            \
+    do {                                         \
+        if (DoesBestCoverageTypeUseDouble(       \
+                Context->BestCoverageType)) {    \
+            OUTPUT_DOUBLE((Info).ValueAsDouble); \
+        } else {                                 \
+            OUTPUT_INT((Info).Value);            \
+        }                                        \
     } while (0)
 
-#define COVERAGE_POST_HISTOGRAM_FIELD(Field)               \
-    ((Coverage != &EmptyCoverage &&                        \
-      Table->State.CoverageUsesAssigned16 != FALSE)        \
-         ? Table->Coverage16->Field                        \
+#define COVERAGE_POST_HISTOGRAM_FIELD(Field)        \
+    ((Coverage != &EmptyCoverage &&                 \
+      Table->State.CoverageUsesAssigned16 != FALSE) \
+         ? Table->Coverage16->Field                 \
          : Coverage->Field)
 
 // vim:set ts=8 sw=4 sts=4 tw=80 expandtab                                     :

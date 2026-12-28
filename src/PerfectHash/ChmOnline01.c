@@ -1193,12 +1193,12 @@ SetHashSeedPointers(
 
     Seeds = LLVMGetLastParam(Function);
 
-#define SEED_POINTER(Name)                                            \
-    Ctx->Name##Pointer = BuildHashSeedPointer(                        \
-        Ctx,                                                          \
-        Seeds,                                                        \
-        (ULONG)FIELD_OFFSET(PERFECT_HASH_HASH_JIT_SEEDS, Name),       \
-        #Name ".ptr"                                                  \
+#define SEED_POINTER(Name)                                      \
+    Ctx->Name##Pointer = BuildHashSeedPointer(                  \
+        Ctx,                                                    \
+        Seeds,                                                  \
+        (ULONG)FIELD_OFFSET(PERFECT_HASH_HASH_JIT_SEEDS, Name), \
+        #Name ".ptr"                                            \
     )
 
     SEED_POINTER(Seed1);
@@ -4440,15 +4440,15 @@ CompileChm01HashJit(
     // above applied to the table-wide bound seeds.
     //
 
-#define ADD_BOUND_ROUTINE(Compile, RoutineName, Field)                  \
-    if (Compile) {                                                      \
-        Routines[NumberOfRoutines].Name = RoutineName;                  \
-        Routines[NumberOfRoutines].BoundFunction = &HashJit->Field;     \
-        NumberOfRoutines++;                                             \
+#define ADD_BOUND_ROUTINE(Compile, RoutineName, Field)              \
+    if (Compile) {                                                  \
+        Routines[NumberOfRoutines].Name = RoutineName;              \
+        Routines[NumberOfRoutines].BoundFunction = &HashJit->Field; \
+        NumberOfRoutines++;                                         \
     }
 
-#define BATCH_ROUTINE_NAME(Vector, BaseName) (                          \
-    (Vector) ? BaseName "Vector" : BaseName                             \
+#define BATCH_ROUTINE_NAME(Vector, BaseName) ( \
+    (Vector) ? BaseName "Vector" : BaseName    \
 )
 
     ADD_BOUND_ROUTINE(CompileHashEx,

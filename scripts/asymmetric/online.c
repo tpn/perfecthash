@@ -121,9 +121,9 @@ BenchLoad(
         goto Error;
     }
 
-#define MAP_HASH(Name)                                \
-    case PerfectHashHash##Name##FunctionId:           \
-        Hash = PhOnlineJitHash##Name;                 \
+#define MAP_HASH(Name)                      \
+    case PerfectHashHash##Name##FunctionId: \
+        Hash = PhOnlineJitHash##Name;       \
         break;
 
     switch (Disk->HashFunctionId) {

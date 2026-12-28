@@ -27,7 +27,7 @@ static const PERFECT_HASH_LLVM_FUNCTIONS *LoadedFunctions;
 
 // Maximum length of a Win32 extended-length path including its terminator.
 #define PH_LLVM_PATH_CAPACITY 32768
-#define PH_LLVM_LOAD_FLAGS \
+#define PH_LLVM_LOAD_FLAGS                                                \
     (LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
 
 static const WCHAR PluginName[] = L"PerfectHashLLVM.dll";

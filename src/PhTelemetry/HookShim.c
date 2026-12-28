@@ -28,7 +28,7 @@ Abstract:
 #include "PhTelemetryInternal.h"
 #include "HookStripe.h"
 
-#define PH_HOOK_EXPORT \
+#define PH_HOOK_EXPORT                                             \
     __attribute__((visibility("default"), no_instrument_function))
 #define PH_RING_SIZE 2048
 

@@ -20,12 +20,12 @@ Abstract:
 
 namespace {
 
-#define REQUIRE(Condition)                                              \
-    do {                                                                \
-        if (!(Condition)) {                                             \
+#define REQUIRE(Condition)                                               \
+    do {                                                                 \
+        if (!(Condition)) {                                              \
             std::fprintf(stderr, "line %d: %s\n", __LINE__, #Condition); \
-            return false;                                               \
-        }                                                               \
+            return false;                                                \
+        }                                                                \
     } while (false)
 
 uint64_t

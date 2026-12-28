@@ -3162,9 +3162,9 @@ GraphHashKeysNeonWithMode(
         StoreMode = PhNeonStoreSt2;
     }
 
-#define PH_NEON_DISPATCH(Name)                                           \
-    case PerfectHashHash##Name##FunctionId:                              \
-        return HashKeysNeonDispatch(Graph, NumberOfKeys, Keys,           \
+#define PH_NEON_DISPATCH(Name)                                          \
+    case PerfectHashHash##Name##FunctionId:                             \
+        return HashKeysNeonDispatch(Graph, NumberOfKeys, Keys,          \
                                     PhNeon##Name, ExecMode, StoreMode);
 
     switch ((ULONG)Graph->Context->Table->HashFunctionId) {

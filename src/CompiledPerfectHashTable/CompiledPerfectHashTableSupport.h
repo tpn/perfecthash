@@ -1064,7 +1064,7 @@ CphRunCycleBenchmark(
 
 extern volatile ULONG CtrlCPressed;
 
-#define FOR_EACH_KEY \
+#define FOR_EACH_KEY                                                \
     for (Index = 0, Source = KEYS; Index < NUMBER_OF_KEYS; Index++)
 
 #ifdef _WIN32
@@ -1096,7 +1096,7 @@ main(              \
     char **argv    \
     )
 
-#define CPH_EXIT(Code)    \
+#define CPH_EXIT(Code) \
     return Code
 
 #endif

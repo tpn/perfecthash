@@ -772,7 +772,11 @@ These commands work on a source checkout. The [Developer Guide](../dev/testing-a
 
 | Command | Purpose |
 |:---|:---|
-| `ph dev tsa` | Align continued lines in C, C++ and CUDA files |
+| `ph dev lint` | Run fast style, `tsa`, `raw-c-strings`, Python/JS/Rust and hygiene checks (`--fix` formats in place) |
+| `ph dev pre-commit` | Check staged files in the Git index before a commit |
+| `ph dev install-hooks` | Configure local Git `pre-commit` hooks for the checkout and worktrees |
+| `ph dev tsa` | Align continued `#define` lines in C, C++ and CUDA files or trees |
+| `ph dev raw-c-strings` | Regenerate or verify embedded `src/PerfectHash/*_RawCString.h` template headers |
 | `ph dev cfg-rvas` | Convert the GuardCF table of a local PE image to a key set |
 | `ph dev check-notices` | Verify license notices in archives or distribution trees |
 | `ph dev build-wasm` | Build the WASM modules, fixtures and JavaScript assets, then check parity |

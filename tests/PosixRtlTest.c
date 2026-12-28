@@ -19,7 +19,7 @@ Abstract:
 #define CHECK_RTL(Expression)                                   \
     do {                                                        \
         if (!(Expression)) {                                    \
-            fprintf(stderr, "%d: %s\n", __LINE__, #Expression);  \
+            fprintf(stderr, "%d: %s\n", __LINE__, #Expression); \
             return 1;                                           \
         }                                                       \
     } while (0)

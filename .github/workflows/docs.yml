@@ -83,6 +83,11 @@ jobs:
       - name: Install Python package and test tools
         run: env -u PYTHONPATH uv sync --locked --python 3.12
 
+      - name: Run preflight lint and API coverage checks
+        run: |
+          env -u PYTHONPATH uv run ph dev lint
+          env -u PYTHONPATH uv run ph docs check-api --strict
+
       - name: Install Quarto
         run: |
           set -euo pipefail

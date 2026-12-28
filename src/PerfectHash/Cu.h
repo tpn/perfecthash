@@ -1442,7 +1442,7 @@ typedef CU_LINK_DESTROY *PCU_LINK_DESTROY;
         LaunchKernel                                               \
     )
 
-#define CU_FUNCTION_TABLE_ENTRY(ENTRY) \
+#define CU_FUNCTION_TABLE_ENTRY(ENTRY)     \
     CU_FUNCTION_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_CU_FUNCTION_STRUCT(Upper, Name) \
@@ -1546,7 +1546,7 @@ typedef CU_LINK_DESTROY *PCU_LINK_DESTROY;
         StreamDestroy                                        \
     )
 
-#define CU_FUNCTION_V2_TABLE_ENTRY(ENTRY) \
+#define CU_FUNCTION_V2_TABLE_ENTRY(ENTRY)     \
     CU_FUNCTION_V2_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_CU_FUNCTION_V2_STRUCT(Upper, Name) \
@@ -1738,7 +1738,7 @@ typedef struct _CU_ENDPOINT_STAGING {
 #define CU_ENDPOINT_STAGING_BYTES (sizeof(CU_ENDPOINT_STAGING) + \
     PH_ENDPOINT_L2_NUM_SETS * sizeof(unsigned int))
 
-#define CU_ENDPOINT_HOST(Graph) \
+#define CU_ENDPOINT_HOST(Graph)                                 \
     ((PCU_ENDPOINT_STAGING)((Graph)->CuDeviceGraphStaging + 1))
 
 typedef enum _CU_COVERAGE_OPERATION {
@@ -1765,14 +1765,14 @@ typedef enum _CU_COVERAGE_OPERATION {
 
 #define PH_CU_MAX_RANK_SUBSET_KEYS 4096u
 #define PH_CU_MAX_RANK_SUBSET_ATTEMPTS 262144u
-#define PH_CU_RANK_SUBSET_BYTES(Budget, Count) \
+#define PH_CU_RANK_SUBSET_BYTES(Budget, Count)               \
     ((Budget) * sizeof(ULONGLONG) + (Count) * sizeof(ULONG))
 
 //
 // Allow for a fixed summary even on graphs with very small frontiers.
 //
 
-#define CU_COVERAGE_SCRATCH_BYTES(Info) \
+#define CU_COVERAGE_SCRATCH_BYTES(Info)                                      \
     ALIGN_UP_XMMWORD(max((Info)->CuVertexLocksSizeInBytes, (ULONGLONG)4096))
 
 //
@@ -1811,10 +1811,10 @@ CuCoverageMapOffset(
     return Offset;
 }
 
-#define USES_CU_COVERAGE(Graph)                                          \
-    (WantsAssignedMemoryCoverage(Graph) ||                               \
-     (WantsAssignedMemoryCoverageForKeysSubset(Graph) &&                 \
-      (Graph)->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset ==     \
+#define USES_CU_COVERAGE(Graph)                                      \
+    (WantsAssignedMemoryCoverage(Graph) ||                           \
+     (WantsAssignedMemoryCoverageForKeysSubset(Graph) &&             \
+      (Graph)->Vtbl->CalculateAssignedMemoryCoverageForKeysSubset == \
           GraphCuFinalizeCoverage))
 
 typedef
@@ -1888,7 +1888,7 @@ typedef PERFECT_HASH_CUDA_COUNT_NONEMPTY
                                                                          \
     LAST_ENTRY(IS_GRAPH_ACYCLIC, IsAcyclic)
 
-#define PERFECT_HASH_CUDA_FUNCTION_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_CUDA_FUNCTION_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_CUDA_FUNCTION_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_PERFECT_HASH_CUDA_FUNCTION_STRUCT(Upper, Name) \

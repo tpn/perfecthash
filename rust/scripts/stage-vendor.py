@@ -45,9 +45,20 @@ SOURCES = [
     "src/PerfectHash/*_x64.asm",
     "src/PerfectHash/PerfectHashTableFastIndexEx_x64_01.asm",
     ":(exclude)src/PerfectHash/PerfectHashJit*.asm",
-    *[f"src/PerfectHash/*.{ext}" for ext in (
-        "c", "cpp", "h", "hpp", "cuh", "def", "mc", "man", "rc",
-    )],
+    *[
+        f"src/PerfectHash/*.{ext}"
+        for ext in (
+            "c",
+            "cpp",
+            "h",
+            "hpp",
+            "cuh",
+            "def",
+            "mc",
+            "man",
+            "rc",
+        )
+    ],
 ]
 
 
@@ -63,8 +74,17 @@ def check_package_inputs(parser):
     # Ask Cargo which ones it would ship, leaving ordinary scratch files alone.
     crate = DEFAULT.parent
     ignored = subprocess.check_output(
-        ["git", "ls-files", "--others", "--ignored", "--exclude-standard",
-         "-z", "--", ".", ":(exclude)vendor"],
+        [
+            "git",
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "-z",
+            "--",
+            ".",
+            ":(exclude)vendor",
+        ],
         cwd=crate,
     ).split(b"\0")
     if any(ignored):
@@ -81,8 +101,11 @@ def check_package_inputs(parser):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=DEFAULT)
-    parser.add_argument("--package", action="store_true",
-                        help="Stage and verify both Cargo archives in one step")
+    parser.add_argument(
+        "--package",
+        action="store_true",
+        help="Stage and verify both Cargo archives in one step",
+    )
     args = parser.parse_args()
     output = args.output
     if args.package:
@@ -97,8 +120,19 @@ def main():
         ["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, text=True
     ).strip()
     archive = subprocess.check_output(
-        ["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
-         "archive", "--format=zip", revision, "--", *SOURCES], cwd=ROOT
+        [
+            "git",
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.eol=lf",
+            "archive",
+            "--format=zip",
+            revision,
+            "--",
+            *SOURCES,
+        ],
+        cwd=ROOT,
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -107,10 +141,13 @@ def main():
             files.extractall(staged)
         cmake = staged / "src/PerfectHash/CMakeLists.txt"
         excluded = {f'"{name}"'.encode() for name in OMIT}
-        cmake.write_bytes(b"".join(
-            line for line in cmake.read_bytes().splitlines(keepends=True)
-            if line.strip() not in excluded
-        ))
+        cmake.write_bytes(
+            b"".join(
+                line
+                for line in cmake.read_bytes().splitlines(keepends=True)
+                if line.strip() not in excluded
+            )
+        )
         (staged / MARKER).write_bytes((revision + "\n").encode("ascii"))
         if output.exists():
             shutil.rmtree(output)
@@ -118,8 +155,11 @@ def main():
     print(f"Staged PerfectHash sources in {output}", flush=True)
     if args.package:
         # Cargo counts the explicitly included, ignored vendor files as dirty.
-        subprocess.run(["cargo", "package", "--workspace", "--allow-dirty"],
-                       cwd=ROOT / "rust", check=True)
+        subprocess.run(
+            ["cargo", "package", "--workspace", "--allow-dirty"],
+            cwd=ROOT / "rust",
+            check=True,
+        )
 
 
 if __name__ == "__main__":

@@ -25,11 +25,11 @@ Abstract:
 #include <cstring>
 #include "NvcompFixtures.hpp"
 
-#define CHECK(Condition) do {                                               \
-    if (!(Condition)) {                                                     \
-        std::fprintf(stderr, "line %d failed %s\n", __LINE__, #Condition);   \
-        std::exit(1);                                                       \
-    }                                                                       \
+#define CHECK(Condition) do {                                              \
+    if (!(Condition)) {                                                    \
+        std::fprintf(stderr, "line %d failed %s\n", __LINE__, #Condition); \
+        std::exit(1);                                                      \
+    }                                                                      \
 } while (0)
 
 constexpr auto Invalid = PhCudaDecompressionInvalidArgument;
@@ -146,9 +146,9 @@ TestArguments(
     CHECK(PhCudaCreateDecompressionPlan(PhCudaHardware, PhCudaLz4, Blocks,
           1, Input, 4, Output, 256, Stream, nullptr) == Invalid);
 
-#define REJECT(Codec, Count, Src, Bytes, Dst, Size, Queue)                  \
-    CHECK(PhCudaCreateDecompressionPlan(PhCudaHardware, Codec, Blocks,       \
-          Count, Src, Bytes, Dst, Size, Queue, &Plan) == Invalid &&         \
+#define REJECT(Codec, Count, Src, Bytes, Dst, Size, Queue)             \
+    CHECK(PhCudaCreateDecompressionPlan(PhCudaHardware, Codec, Blocks, \
+          Count, Src, Bytes, Dst, Size, Queue, &Plan) == Invalid &&    \
           !Plan)
 
     REJECT(PhCudaLz4, 0, Input, 4, Output, 256, Stream);

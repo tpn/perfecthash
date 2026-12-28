@@ -314,9 +314,9 @@ typedef const WCHAR *PCWCHAR;
 #endif
 
 #ifndef BYTES_TO_GPU_CACHE_LINES
-#define BYTES_TO_GPU_CACHE_LINES(Size) (               \
-    (((Size) >> GPU_CACHE_LINE_SHIFT) +                \
-     (((Size) & (GPU_CACHE_LINE_SIZE - 1)) != 0))      \
+#define BYTES_TO_GPU_CACHE_LINES(Size) (          \
+    (((Size) >> GPU_CACHE_LINE_SHIFT) +           \
+     (((Size) & (GPU_CACHE_LINE_SIZE - 1)) != 0)) \
 )
 #endif
 
@@ -1576,17 +1576,17 @@ ZeroMemoryInline(
 
 #if defined(_M_X64) && defined(PH_WINDOWS)
 
-#define ZeroStructInline(Name) \
+#define ZeroStructInline(Name)                       \
     __stosq((PDWORD64)&Name, 0, (sizeof(Name) >> 3))
 
-#define ZeroStructPointerInline(Name) \
+#define ZeroStructPointerInline(Name)                \
     __stosq((PDWORD64)Name, 0, (sizeof(*Name) >> 3))
 
 #else
-#define ZeroStructInline(Name) \
+#define ZeroStructInline(Name)               \
     memset((PDWORD64)&Name, 0, sizeof(Name))
 
-#define ZeroStructPointerInline(Name) \
+#define ZeroStructPointerInline(Name)          \
     memset((PDWORD64)Name, 0, (sizeof(*Name)))
 #endif
 
@@ -2186,7 +2186,7 @@ HRESULT
     );
 typedef RTL_PRINT_SYS_ERROR *PRTL_PRINT_SYS_ERROR;
 
-#define RTL_SYS_ERROR(Name) \
+#define RTL_SYS_ERROR(Name)                                  \
     Rtl->Vtbl->PrintSysError(Rtl, #Name, __FILE__, __LINE__)
 
 //
@@ -2386,7 +2386,7 @@ IsAligned(
 
 #define PrefaultPage(Address) (*((volatile char *)(PCHAR)(Address)))
 
-#define PrefaultNextPage(Address)                              \
+#define PrefaultNextPage(Address)                               \
     (*(volatile char *)(PCHAR)((ULONG_PTR)Address + PAGE_SIZE))
 
 #endif
@@ -3363,7 +3363,7 @@ typedef RTL_VTBL *PRTL_VTBL;
         vswprintf_s                                        \
     )
 
-#define RTL_FUNCTION_TABLE_ENTRY(ENTRY) \
+#define RTL_FUNCTION_TABLE_ENTRY(ENTRY)     \
     RTL_FUNCTION_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_RTL_FUNCTION_STRUCT(Upper, Name) \
@@ -3481,10 +3481,10 @@ typedef struct _RTL {
 } RTL;
 typedef RTL *PRTL;
 
-#define AcquireRtlSysErrorMessageBufferLock(Rtl) \
+#define AcquireRtlSysErrorMessageBufferLock(Rtl)             \
     AcquireSRWLockExclusive(&Rtl->SysErrorMessageBufferLock)
 
-#define ReleaseRtlSysErrorMessageBufferLock(Rtl) \
+#define ReleaseRtlSysErrorMessageBufferLock(Rtl)             \
     ReleaseSRWLockExclusive(&Rtl->SysErrorMessageBufferLock)
 
 #define _RTL_MODULE_NAMES_HEAD  \

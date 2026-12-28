@@ -50,18 +50,18 @@ static_assert(
     "Sixty-five bins must require two 64-bit words"
 );
 
-#define CUDA_CHECK(Call)                                                     \
-    do {                                                                     \
-        cudaError_t CudaCheckError = (Call);                                 \
-        if (CudaCheckError != cudaSuccess) {                                 \
-            fprintf(stderr,                                                   \
-                    "%s:%d: CUDA error %s: %s\n",                          \
-                    __FILE__,                                                \
-                    __LINE__,                                                \
-                    #Call,                                                   \
-                    cudaGetErrorString(CudaCheckError));                     \
-            return 1;                                                        \
-        }                                                                    \
+#define CUDA_CHECK(Call)                                 \
+    do {                                                 \
+        cudaError_t CudaCheckError = (Call);             \
+        if (CudaCheckError != cudaSuccess) {             \
+            fprintf(stderr,                              \
+                    "%s:%d: CUDA error %s: %s\n",        \
+                    __FILE__,                            \
+                    __LINE__,                            \
+                    #Call,                               \
+                    cudaGetErrorString(CudaCheckError)); \
+            return 1;                                    \
+        }                                                \
     } while (0)
 
 template <typename WordType,

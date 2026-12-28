@@ -279,7 +279,7 @@ Check which platform file you are in before editing a driver. `Chm01.c` and `Chm
 
 Keep the public header, the Windows `.def` export list, the CMake source list and the Visual Studio project in step when you add a function or a file.
 
-Follow [Cutler Normal Form](nt-runtime-and-cnf.qmd) in C, C++ and CUDA sources. Run `ph dev tsa --check` on files where you touched a multi-line macro.
+Follow [Cutler Normal Form](nt-runtime-and-cnf.qmd) in C, C++ and CUDA sources. Install the local Git hook once with `uv run ph dev install-hooks`, and run `uv run ph dev lint` (or `uv run ph dev lint --fix`) to check macro alignment, `*_RawCString.h` template parity and Python/JS/Rust formatting.
 
 Then run the checks in [testing and releases](testing-and-release.qmd#sec-testing-matrix) that cover what you changed.
 

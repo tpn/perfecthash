@@ -18,8 +18,8 @@ Abstract:
     capture function pointers, as is common in both the Rtl component and
     other Tracer components.  For example::
 
-        #define _NTDLL_FUNCTIONS_HEAD                           \
-            PRTL_SUFFIX_STRING RtlSuffixString;                 \
+        #define _NTDLL_FUNCTIONS_HEAD                          \
+            PRTL_SUFFIX_STRING RtlSuffixString;                \
             PRTL_LOOKUP_FUNCTION_ENTRY RtlLookupFunctionEntry;
 
         typedef struct _NTDLL_FUNCTIONS_HEAD {

@@ -60,10 +60,10 @@ extern PERFECT_HASH_PRINT_CU_ERROR PerfectHashPrintCuError;
     }
 
 #ifndef PH_WINDOWS
-#define CU_PRINT_JIT_ERROR_LOG_BUFFER() \
+#define CU_PRINT_JIT_ERROR_LOG_BUFFER()            \
     fprintf(stderr, "%s\n", &JitErrorLogBuffer[0])
 #else
-#define CU_PRINT_JIT_ERROR_LOG_BUFFER() \
+#define CU_PRINT_JIT_ERROR_LOG_BUFFER()   \
         PRINT_CSTR(&JitErrorLogBuffer[0])
 #endif
 
@@ -169,7 +169,7 @@ typedef PH_CU_DEVICES *PPH_CU_DEVICES;
         PERFECT_HASH_CU_WDDM_KERNEL_RUNTIME_TARGET_IN_MILLISECONDS      \
     )
 
-#define PERFECT_HASH_CUDA_KERNELS_TABLE_ENTRY(ENTRY) \
+#define PERFECT_HASH_CUDA_KERNELS_TABLE_ENTRY(ENTRY)     \
     PERFECT_HASH_CUDA_KERNELS_TABLE(ENTRY, ENTRY, ENTRY)
 
 #define EXPAND_AS_CUDA_KERNEL_ENUM(Name, BlocksPerGrid, ThreadsPerBlock, \
@@ -233,7 +233,7 @@ typedef struct _PH_CU_KERNEL {
 #define PH_CU_MAX_CANDIDATES 32u
 #define PH_CU_MAX_WIDE_CANDIDATES 128u
 #define PH_CU_MAX_WIDE_ROWS 64u
-#define PH_CU_MAX_WIDE_VERTICES \
+#define PH_CU_MAX_WIDE_VERTICES                               \
     ((16u << 20) / (PH_CU_MAX_WIDE_ROWS * sizeof(ULONGLONG)))
 #define PH_CU_WIDEN_AFTER_ATTEMPTS 1024u
 #define PH_CU_MAX_WIDE_DEVICES 8u
@@ -274,7 +274,7 @@ typedef struct _PH_CU_BATCH {
     PPH_CU_CANDIDATE Results;
 } PH_CU_BATCH, *PPH_CU_BATCH;
 
-#define PH_CU_BATCH_RESULT_BYTES \
+#define PH_CU_BATCH_RESULT_BYTES                     \
     (sizeof(PH_CU_CANDIDATE) * PH_CU_MAX_CANDIDATES)
 
 C_ASSERT(sizeof(PH_CU_CANDIDATE) == 32);

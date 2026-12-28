@@ -113,9 +113,9 @@ LaunchLegacyHelpers(
         ProbeLegacyHelpers<Key, Element, Mode, Hash, FastRange>
             <<<Blocks, 128>>>(D, View, Assigned, Input, Ordered, Out, Count);
     };
-#define PH_LAUNCH_LEGACY(Name)                                              \
-    case PhOnlineJitHash##Name:                                             \
-        Launch(std::integral_constant<unsigned, PhOnlineJitHash##Name>{});  \
+#define PH_LAUNCH_LEGACY(Name)                                             \
+    case PhOnlineJitHash##Name:                                            \
+        Launch(std::integral_constant<unsigned, PhOnlineJitHash##Name>{}); \
         return
 
     switch (D.Info.HashFunctionId) {

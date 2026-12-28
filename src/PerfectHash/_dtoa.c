@@ -308,10 +308,10 @@ typedef union { double d; ULong L[2]; } U;
  * #define Storeinc(a,b,c) (*a++ = b << 16 | c & 0xffff)
  */
 #if defined(IEEE_8087)
-#define Storeinc(a,b,c) (((unsigned short *)a)[1] = (unsigned short)b,  \
+#define Storeinc(a,b,c) (((unsigned short *)a)[1] = (unsigned short)b,      \
                          ((unsigned short *)a)[0] = (unsigned short)c, a++)
 #else
-#define Storeinc(a,b,c) (((unsigned short *)a)[0] = (unsigned short)b,  \
+#define Storeinc(a,b,c) (((unsigned short *)a)[0] = (unsigned short)b,      \
                          ((unsigned short *)a)[1] = (unsigned short)c, a++)
 #endif
 

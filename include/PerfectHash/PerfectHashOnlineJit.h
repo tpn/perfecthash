@@ -1247,7 +1247,7 @@ typedef struct _PH_ONLINE_JIT_VERIFY {
     const uint8_t *Tags;
 } PH_ONLINE_JIT_VERIFY, *PPH_ONLINE_JIT_VERIFY;
 
-#define PH_ONLINE_JIT_TAG8(Key) \
+#define PH_ONLINE_JIT_TAG8(Key)                                         \
     ((uint8_t)(((uint64_t)(Key) * UINT64_C(0x9E3779B97F4A7C15)) >> 56))
 
 //

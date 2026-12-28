@@ -66,7 +66,7 @@ static CPHVALUE TABLE_VALUES[16];
 
 DEFINE_TABLE_ROUTINES();
 #include <CompiledPerfectHashTable/CompiledPerfectHashTableRoutinesPre.c>
-#define DECLARE_INDEX_IACA_ROUTINE() \
+#define DECLARE_INDEX_IACA_ROUTINE()                \
     EXPAND_INDEX_IACA_ROUTINE_HEADER(CPH_TABLENAME)
 #include <CompiledPerfectHashTable/CompiledPerfectHashTableChm01IndexXorShiftMultiplyRXAnd.c>
 #include <CompiledPerfectHashTable/CompiledPerfectHashTableRoutines.c>
@@ -84,11 +84,11 @@ DEFINE_TABLE_ROUTINES();
 #include <stdio.h>
 #include <string.h>
 
-#define CHECK(Condition)                                          \
-    if (!(Condition)) {                                           \
-        fprintf(stderr, "Line %d: %s failed\n", __LINE__,         \
-                #Condition);                                      \
-        return FALSE;                                             \
+#define CHECK(Condition)                                  \
+    if (!(Condition)) {                                   \
+        fprintf(stderr, "Line %d: %s failed\n", __LINE__, \
+                #Condition);                              \
+        return FALSE;                                     \
     }
 
 #ifdef FUNCTION_HOOK_FIXTURE

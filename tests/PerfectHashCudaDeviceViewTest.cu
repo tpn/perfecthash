@@ -76,12 +76,12 @@ using Packed = Ph::static_perfect_map_ref<Key, Value, Ph::staging::none, true>;
 
 using Words = uint32_t[2];
 
-#define REQUIRE(Condition)                                                  \
-    do {                                                                    \
-        if (!(Condition)) {                                                 \
-            std::fprintf(stderr, "line %d: %s\n", __LINE__, #Condition);    \
-            std::exit(1);                                                   \
-        }                                                                   \
+#define REQUIRE(Condition)                                               \
+    do {                                                                 \
+        if (!(Condition)) {                                              \
+            std::fprintf(stderr, "line %d: %s\n", __LINE__, #Condition); \
+            std::exit(1);                                                \
+        }                                                                \
     } while (0)
 
 template<class Key, Ph::staging Mode>

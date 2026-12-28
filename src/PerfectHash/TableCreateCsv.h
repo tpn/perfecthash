@@ -900,7 +900,7 @@ Abstract:
 // And one for post-row writing.
 //
 
-#define TABLE_CREATE_CSV_POST_ROW() \
+#define TABLE_CREATE_CSV_POST_ROW()                                           \
     CsvFile->NumberOfBytesWritten.QuadPart = RtlPointerToOffset(Base, Output)
 
 #define EXPAND_AS_WRITE_TABLE_CREATE_ROW_NOT_LAST_COLUMN(Name,        \

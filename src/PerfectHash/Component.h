@@ -39,22 +39,22 @@ extern GLOBAL_COMPONENTS GlobalComponents;
 // in shared and exclusive mode.
 //
 
-#define TryAcquireGlobalComponentsLockExclusive() \
+#define TryAcquireGlobalComponentsLockExclusive()      \
     TryAcquireSRWLockExclusive(&GlobalComponents.Lock)
 
-#define AcquireGlobalComponentsLockExclusive() \
+#define AcquireGlobalComponentsLockExclusive()      \
     AcquireSRWLockExclusive(&GlobalComponents.Lock)
 
-#define ReleaseGlobalComponentsLockExclusive() \
+#define ReleaseGlobalComponentsLockExclusive()      \
     ReleaseSRWLockExclusive(&GlobalComponents.Lock)
 
-#define TryAcquireGlobalComponentsLockShared() \
+#define TryAcquireGlobalComponentsLockShared()      \
     TryAcquireSRWLockShared(&GlobalComponents.Lock)
 
-#define AcquireGlobalComponentsLockShared() \
+#define AcquireGlobalComponentsLockShared()      \
     AcquireSRWLockShared(&GlobalComponents.Lock)
 
-#define ReleaseGlobalComponentsLockShared() \
+#define ReleaseGlobalComponentsLockShared()      \
     ReleaseSRWLockShared(&GlobalComponents.Lock)
 
 

@@ -383,23 +383,23 @@ PerfectHashTableSeededHashMultiplyXorShiftMultiplyRX(
     return S_OK;
 }
 
-#define EXPAND_AS_HASH_ROUTINE_WRAPPER(Name, SeedCount, SeedMasks)     \
-_Use_decl_annotations_                                                 \
-HRESULT                                                                \
-PerfectHashTableHash##Name(                                            \
-    PPERFECT_HASH_TABLE Table,                                         \
-    ULONG Key,                                                         \
-    PULONGLONG Hash                                                    \
-    )                                                                  \
-{                                                                      \
-    PTABLE_INFO_ON_DISK TableInfo = Table->TableInfoOnDisk;            \
-    return PerfectHashTableSeededHash##Name(                           \
-        Table,                                                         \
-        Key,                                                           \
-        TableInfo->NumberOfSeeds,                                      \
-        &TableInfo->FirstSeed,                                         \
-        Hash                                                           \
-    );                                                                 \
+#define EXPAND_AS_HASH_ROUTINE_WRAPPER(Name, SeedCount, SeedMasks) \
+_Use_decl_annotations_                                             \
+HRESULT                                                            \
+PerfectHashTableHash##Name(                                        \
+    PPERFECT_HASH_TABLE Table,                                     \
+    ULONG Key,                                                     \
+    PULONGLONG Hash                                                \
+    )                                                              \
+{                                                                  \
+    PTABLE_INFO_ON_DISK TableInfo = Table->TableInfoOnDisk;        \
+    return PerfectHashTableSeededHash##Name(                       \
+        Table,                                                     \
+        Key,                                                       \
+        TableInfo->NumberOfSeeds,                                  \
+        &TableInfo->FirstSeed,                                     \
+        Hash                                                       \
+    );                                                             \
 }
 
 PERFECT_HASH_HASH_FUNCTION_TABLE_ENTRY(EXPAND_AS_HASH_ROUTINE_WRAPPER);

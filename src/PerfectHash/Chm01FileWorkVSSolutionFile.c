@@ -190,10 +190,10 @@ PrepareVSSolutionFileChm01(
     // Only the full benchmark requires the value routines.
     //
 
-#define MAYBE_SKIP_PROJECT_FILE()                                         \
-    if (IsIndexOnly(Table) &&                                             \
-        ProjectFile->FileId == FileVCProjectBenchmarkFullExeFileId) {     \
-        continue;                                                         \
+#define MAYBE_SKIP_PROJECT_FILE()                                     \
+    if (IsIndexOnly(Table) &&                                         \
+        ProjectFile->FileId == FileVCProjectBenchmarkFullExeFileId) { \
+        continue;                                                     \
     }
 
     //

@@ -462,14 +462,14 @@ Routine Description:
     UseDouble = DoesBestCoverageTypeUseDouble(Type);
     GraphCopyShadowBits(&BestDouble, &Bits);
 
-#define CANDIDATE_FIELD(Name) (IsUsingAssigned16(Graph) ? \
+#define CANDIDATE_FIELD(Name) (IsUsingAssigned16(Graph) ?                      \
     Graph->Assigned16MemoryCoverage.Name : Graph->AssignedMemoryCoverage.Name)
 
-#define CHECK_STRICT_LOSER(Name, Comparison, Comparator)                    \
-    case BestCoverageType##Comparison##Name##Id:                            \
-        if (UseDouble) {                                                   \
-            return (BestDouble Comparator (DOUBLE)CANDIDATE_FIELD(Name));  \
-        }                                                                  \
+#define CHECK_STRICT_LOSER(Name, Comparison, Comparator)                      \
+    case BestCoverageType##Comparison##Name##Id:                              \
+        if (UseDouble) {                                                      \
+            return (BestDouble Comparator (DOUBLE)CANDIDATE_FIELD(Name));     \
+        }                                                                     \
         return ((ULONGLONG)Bits Comparator (ULONGLONG)CANDIDATE_FIELD(Name));
 
     switch (Type) {
@@ -522,7 +522,7 @@ Routine Description:
     PPERFECT_HASH_CONTEXT Context;
 
     Context = Graph->Context;
-#define READ_METRIC(Name) (IsUsingAssigned16(Graph) ?      \
+#define READ_METRIC(Name) (IsUsingAssigned16(Graph) ?                          \
     Graph->Assigned16MemoryCoverage.Name : Graph->AssignedMemoryCoverage.Name)
 
     Lines = READ_METRIC(WindowedEndpointCacheLines);
@@ -2098,11 +2098,11 @@ Routine Description:
         return FALSE;
     }
 
-#define SET_FIELD(Name, Value)                              \
-    if (Use16) {                                            \
-        Graph->Assigned16MemoryCoverage.Name = (Value);      \
-    } else {                                                \
-        Graph->AssignedMemoryCoverage.Name = (Value);        \
+#define SET_FIELD(Name, Value)                          \
+    if (Use16) {                                        \
+        Graph->Assigned16MemoryCoverage.Name = (Value); \
+    } else {                                            \
+        Graph->AssignedMemoryCoverage.Name = (Value);   \
     }
 
     switch ((ULONG)Type) {
@@ -4021,12 +4021,12 @@ Return Value:
         // large for an exact double representation.
         //
 
-#define COMPARE_COVERAGE(Name, Comparison, Comparator)                     \
-        case BestCoverageType##Comparison##Name##Id:                       \
-            FoundBestGraph = (Coverage->Name Comparator                    \
-                              PreviousBestCoverage->Name);                 \
-            FoundEqualBestGraph = (Coverage->Name ==                       \
-                                   PreviousBestCoverage->Name);            \
+#define COMPARE_COVERAGE(Name, Comparison, Comparator)          \
+        case BestCoverageType##Comparison##Name##Id:            \
+            FoundBestGraph = (Coverage->Name Comparator         \
+                              PreviousBestCoverage->Name);      \
+            FoundEqualBestGraph = (Coverage->Name ==            \
+                                   PreviousBestCoverage->Name); \
             break;
 
         switch (CoverageType) {

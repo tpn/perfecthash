@@ -84,7 +84,7 @@ namespace cg = cooperative_groups;
     CuResult = cudaMemsetAsync(Buffer, Value, Size, Stream); \
     CU_CHECK(CuResult, cudaMemsetAsync)
 
-#define CU_ZERO(Buffer, Size, Stream) \
+#define CU_ZERO(Buffer, Size, Stream)  \
     CU_MEMSET(Buffer, 0, Size, Stream)
 
 
@@ -152,16 +152,16 @@ typedef CU_KERNEL_CONTEXT *PCU_KERNEL_CONTEXT;
                             __LINE__, \
                             CuResult)
 
-#define CUDA_CALL(Call)                                \
-    do {                                               \
-        const cudaError_t Status = (Call);             \
-        if (Status != cudaSuccess) {                   \
-            printf("Error %s at %s:%d\n",              \
-                   cudaGetErrorString(Status),         \
-                   __FILE__,                           \
-                   __LINE__);                          \
-            return PH_E_CUDA_ERROR;                    \
-        }                                              \
+#define CUDA_CALL(Call)                        \
+    do {                                       \
+        const cudaError_t Status = (Call);     \
+        if (Status != cudaSuccess) {           \
+            printf("Error %s at %s:%d\n",      \
+                   cudaGetErrorString(Status), \
+                   __FILE__,                   \
+                   __LINE__);                  \
+            return PH_E_CUDA_ERROR;            \
+        }                                      \
     } while (0)
 
 #define CUDA_CHECK()                                   \

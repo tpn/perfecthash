@@ -199,7 +199,7 @@ C_ASSERT(sizeof(PERFECT_HASH_CONTEXT_STATE) == sizeof(ULONG));
 typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 
 #define FirstSolvedGraphWins(Context) Context->State.FirstSolvedGraphWins
-#define FindBestMemoryCoverage(Context) \
+#define FindBestMemoryCoverage(Context)                  \
     (((Context)->State.FindBestMemoryCoverage) != FALSE)
 #define FindBestGraph(Context) (FindBestMemoryCoverage(Context))
 
@@ -209,16 +209,16 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 // if the first solution already satisfies the requested budget.
 //
 
-#define CHM02_NEEDS_SPARE_GRAPHS(Context) (                                 \
-    FindBestGraph(Context) ||                                               \
-    (Context)->FixedAttempts > 1 ||                                         \
-    (Context)->MinAttempts > 1 ||                                           \
-    (Context)->MaxAttempts > 1 ||                                           \
-    (Context)->TargetNumberOfSolutions > 1 ||                               \
-    ((Context)->NumberOfCpuThreads != 0 && !FirstSolvedGraphWins(Context))  \
+#define CHM02_NEEDS_SPARE_GRAPHS(Context) (                                \
+    FindBestGraph(Context) ||                                              \
+    (Context)->FixedAttempts > 1 ||                                        \
+    (Context)->MinAttempts > 1 ||                                          \
+    (Context)->MaxAttempts > 1 ||                                          \
+    (Context)->TargetNumberOfSolutions > 1 ||                              \
+    ((Context)->NumberOfCpuThreads != 0 && !FirstSolvedGraphWins(Context)) \
 )
 
-#define BestMemoryCoverageForKeysSubset(Context) \
+#define BestMemoryCoverageForKeysSubset(Context)               \
     ((Context)->State.BestMemoryCoverageForKeysSubset == TRUE)
 
 //
@@ -226,17 +226,17 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 // histograms or forcing the solver to use 32-bit vertex pairs.
 //
 
-#define ScoresKeysSubset(Context) (                                       \
-    BestMemoryCoverageForKeysSubset(Context) ||                           \
-    (FindBestMemoryCoverage(Context) && (Context)->KeysSubset &&           \
-     ((Context)->BestGraphShortlistCount ||                               \
+#define ScoresKeysSubset(Context) (                                             \
+    BestMemoryCoverageForKeysSubset(Context) ||                                 \
+    (FindBestMemoryCoverage(Context) && (Context)->KeysSubset &&                \
+     ((Context)->BestGraphShortlistCount ||                                     \
       DoesBestCoverageTypeRequireHostVertexPairs((Context)->BestCoverageType))) \
 )
 
-#define IsLookingForBestCoverageTargetValue(Context) \
+#define IsLookingForBestCoverageTargetValue(Context)       \
     ((Context)->State.HasBestCoverageTargetValue != FALSE)
 
-#define BestCoverageTargetValueIsDouble(Context) \
+#define BestCoverageTargetValueIsDouble(Context)                \
     ((Context)->State.BestCoverageTargetValueIsDouble != FALSE)
 
 #define FirstSolvedGraphWinsAndSkipMemoryCoverage(Context) (                  \
@@ -258,10 +258,10 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
     Context->State.FindBestMemoryCoverage = TRUE
 
 #ifdef PH_WINDOWS
-#define READ_CHM02_WORKER_ERROR(Context) \
+#define READ_CHM02_WORKER_ERROR(Context)                                      \
     ((HRESULT)InterlockedCompareExchange(&(Context)->Chm02WorkerError, 0, 0))
 #else
-#define READ_CHM02_WORKER_ERROR(Context) \
+#define READ_CHM02_WORKER_ERROR(Context)                                       \
     ((HRESULT)__atomic_load_n(&(Context)->Chm02WorkerError, __ATOMIC_ACQUIRE))
 #endif
 
@@ -271,7 +271,7 @@ typedef PERFECT_HASH_CONTEXT_STATE *PPERFECT_HASH_CONTEXT_STATE;
 
 #define IsContextTableCreate(Context) ((Context)->State.IsTableCreate == TRUE)
 #define SetContextTableCreate(Context) ((Context)->State.IsTableCreate = TRUE)
-#define ClearContextTableCreate(Context) \
+#define ClearContextTableCreate(Context)     \
     ((Context)->State.IsTableCreate = FALSE)
 
 #define IsSystemRngId(Id) (Id == PerfectHashRngSystemId)
@@ -1477,7 +1477,7 @@ UpdateRunningSolutionsFoundRatio(
         ListEntry                              \
     )
 
-#define ResetMainWorkList(Context) \
+#define ResetMainWorkList(Context)                            \
     Context->MainWorkList->Vtbl->Reset(Context->MainWorkList)
 
 //
@@ -1496,7 +1496,7 @@ UpdateRunningSolutionsFoundRatio(
         ListEntry                              \
     )
 
-#define ResetFileWorkList(Context) \
+#define ResetFileWorkList(Context)                            \
     Context->FileWorkList->Vtbl->Reset(Context->FileWorkList)
 
 //
@@ -1521,7 +1521,7 @@ UpdateRunningSolutionsFoundRatio(
         ListEntry                                  \
     )
 
-#define ResetFinishedWorkList(Context) \
+#define ResetFinishedWorkList(Context)                                \
     Context->FinishedWorkList->Vtbl->Reset(Context->FinishedWorkList)
 
 //
@@ -1540,8 +1540,8 @@ UpdateRunningSolutionsFoundRatio(
 #define CONTEXT_READ_CYCLES() __rdtsc()
 #endif
 
-#define CONTEXT_START_TIMERS(Name)                         \
-    QueryPerformanceCounter(&Context->Name##StartCounter); \
+#define CONTEXT_START_TIMERS(Name)                              \
+    QueryPerformanceCounter(&Context->Name##StartCounter);      \
     Context->Name##StartCycles.QuadPart = CONTEXT_READ_CYCLES()
 
 FORCEINLINE
@@ -1560,17 +1560,17 @@ PhElapsedMicroseconds(
            ((Ticks % Frequency) * 1000000ULL) / Frequency;
 }
 
-#define CONTEXT_CAPTURE_TIMERS(Name)                                  \
-    Context->Name##EndCycles.QuadPart = CONTEXT_READ_CYCLES();        \
-    QueryPerformanceCounter(&Context->Name##EndCounter);              \
-    Context->Name##ElapsedCycles.QuadPart = (                         \
-        Context->Name##EndCycles.QuadPart -                           \
-        Context->Name##StartCycles.QuadPart                           \
-    );                                                                \
+#define CONTEXT_CAPTURE_TIMERS(Name)                                     \
+    Context->Name##EndCycles.QuadPart = CONTEXT_READ_CYCLES();           \
+    QueryPerformanceCounter(&Context->Name##EndCounter);                 \
+    Context->Name##ElapsedCycles.QuadPart = (                            \
+        Context->Name##EndCycles.QuadPart -                              \
+        Context->Name##StartCycles.QuadPart                              \
+    );                                                                   \
     Context->Name##ElapsedMicroseconds.QuadPart = PhElapsedMicroseconds( \
-        (ULONGLONG)(Context->Name##EndCounter.QuadPart -              \
-                    Context->Name##StartCounter.QuadPart),            \
-        (ULONGLONG)Context->Frequency.QuadPart                        \
+        (ULONGLONG)(Context->Name##EndCounter.QuadPart -                 \
+                    Context->Name##StartCounter.QuadPart),               \
+        (ULONGLONG)Context->Frequency.QuadPart                           \
     )
 
 #define CONTEXT_END_TIMERS(Name) PerfectHashContextEnd##Name##Timers(Context)

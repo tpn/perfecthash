@@ -1,0 +1,22 @@
+name: PerfectHash preflight lint
+description: Run fast ph dev lint and API doc coverage checks before heavy builds.
+
+runs:
+  using: composite
+  steps:
+    - name: Setup uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: true
+
+    - name: Install Python package and lint tools
+      shell: bash
+      run: env -u PYTHONPATH uv sync --locked --python 3.12
+
+    - name: Run ph dev lint
+      shell: bash
+      run: env -u PYTHONPATH uv run ph dev lint
+
+    - name: Verify public API documentation coverage
+      shell: bash
+      run: env -u PYTHONPATH uv run ph docs check-api --strict

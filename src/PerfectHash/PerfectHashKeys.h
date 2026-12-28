@@ -77,16 +77,16 @@ C_ASSERT(sizeof(PERFECT_HASH_KEYS_STATE) == sizeof(ULONG));
 typedef PERFECT_HASH_KEYS_STATE *PPERFECT_HASH_KEYS_STATE;
 
 #define IsLoadedKeys(Keys) ((Keys)->State.Loaded == TRUE)
-#define SkipKeysVerification(Keys) \
+#define SkipKeysVerification(Keys)                   \
     ((Keys)->LoadFlags.SkipKeysVerification == TRUE)
 
-#define DisableImplicitKeyDownsizing(Keys) \
+#define DisableImplicitKeyDownsizing(Keys)                   \
     ((Keys)->LoadFlags.DisableImplicitKeyDownsizing == TRUE)
 
-#define KeysWereDownsized(Keys) \
+#define KeysWereDownsized(Keys)                \
     ((Keys)->Flags.DownsizingOccurred == TRUE)
 
-#define KeysKeyArrayWasHeapAllocated(Keys) \
+#define KeysKeyArrayWasHeapAllocated(Keys)          \
     ((Keys)->Flags.KeyArrayIsHeapAllocated == TRUE)
 
 //

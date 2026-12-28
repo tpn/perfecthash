@@ -1481,7 +1481,7 @@ PhPilotSolveShardsWorker(
 #ifdef PH_WINDOWS
 #define PH_PILOT_LOCK(S) AcquireSRWLockExclusive(&(S)->Lock)
 #define PH_PILOT_UNLOCK(S) ReleaseSRWLockExclusive(&(S)->Lock)
-#define PH_PILOT_WAIT(S, Cv) \
+#define PH_PILOT_WAIT(S, Cv)                                     \
     SleepConditionVariableSRW(&(S)->Cv, &(S)->Lock, INFINITE, 0)
 #define PH_PILOT_WAKE_WORKERS(S) WakeAllConditionVariable(&(S)->Work)
 #define PH_PILOT_WAKE_CALLER(S) WakeConditionVariable(&(S)->Done)
