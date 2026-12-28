@@ -14,11 +14,14 @@ import { fileURLToPath } from "node:url";
 import {
   BENCHMARK_PRESETS,
   BUNDLED_DATASETS,
+  EMPIRICAL_SOLVE_OBSERVATIONS,
   HASH_CATALOG,
   LAYOUT_CATALOG,
   PerfectHashWasmEngine,
+  attemptsForTargetConfidence,
   compileRawDogWasmJit,
   defaultMaxSolveAttemptsForHash,
+  evaluateSolveBudgetPolicy,
   formatLeaderboardCsv,
   formatMarkdownSummary,
   inspectBundleHeader,
@@ -483,46 +486,218 @@ test("Covers JIT lookup, >12-run 64-bit downsize, CacheSkew, multi-shard Compact
   }
 });
 
-test("Every bundled layout pin and all 24 mshtml hash/layout choices verify", async () => {
+test("Every bundled layout pin (all 42 across 7 datasets) and all 48 PE hash/layout choices verify", async () => {
   const { coreBytes } = loadEngineSyncParts();
   const { E, memory } = await PerfectHashWasmEngine.create({ coreWasmSource: coreBytes });
-  const outPtr = E.PhWasmAlloc(8, 8);
-  let mshtmlVerified = 0;
+  let totalPinsVerified = 0;
+  let peCellsVerified = 0;
+
+  // Reject malformed bank overrides on PhWasmBuildChm01FromSeedsEx
+  E.PhWasmResetHeap();
+  const tinyKeys = new Uint32Array([11, 22, 33, 44, 55, 66, 77, 88]);
+  const tinyPtr = E.PhWasmAlloc(tinyKeys.byteLength, 16);
+  new Uint8Array(memory.buffer, tinyPtr, tinyKeys.byteLength).set(
+    new Uint8Array(tinyKeys.buffer)
+  );
+  const tinyOut = E.PhWasmAlloc(8, 8);
+  // Undersized FastRange bank (< NumberOfKeys) -> status 1 (InvalidArg)
+  assert.equal(
+    E.PhWasmBuildChm01FromSeedsEx(tinyPtr, 8, 4, 2, 3, 4, 16, 3, 5, 0, 0, 0, tinyOut),
+    1
+  );
+  // Non-power-of-two BipartitePow2 bank -> status 1 (InvalidArg)
+  assert.equal(
+    E.PhWasmBuildChm01FromSeedsEx(tinyPtr, 8, 4, 2, 1, 24, 24, 3, 5, 28, 0, 0, tinyOut),
+    1
+  );
+
   for (const ds of BUNDLED_DATASETS) {
-    if (ds.kind !== "bundled_keys") continue;
-    const raw = fs.readFileSync(path.join(WASM_ASSETS_DIR, ds.file));
-    const kPtr = E.PhWasmAlloc(raw.length, 16);
-    new Uint8Array(memory.buffer, kPtr, raw.length).set(raw);
-    assert.equal(raw.length, ds.expectedCount * (ds.keyBits / 8));
+    if (ds.pilotOnly) continue;
+    E.PhWasmResetHeap();
+    const outPtr = E.PhWasmAlloc(8, 8);
+    const n = ds.expectedCount || ds.count;
+    const keyBytes = ds.keyBits / 8;
+    let rawBytes = null;
+    if (ds.kind === "bundled_keys") {
+      rawBytes = fs.readFileSync(path.join(WASM_ASSETS_DIR, ds.file));
+      assert.equal(rawBytes.length, n * keyBytes);
+    }
 
     let pinsVerified = 0;
     for (const layout of Object.values(LAYOUT_CATALOG)) {
+      const layoutMark = E.PhWasmGetHeapMark();
+      const kPtr = E.PhWasmAlloc(n * keyBytes, 16);
+      if (rawBytes) {
+        new Uint8Array(memory.buffer, kPtr, rawBytes.length).set(rawBytes);
+      } else if (keyBytes === 4) {
+        assert.equal(
+          E.PhWasmGenerateKeys32(ds.seed, n, layout.flags !== 0 ? 1 : 0, kPtr),
+          0
+        );
+      } else {
+        assert.equal(
+          E.PhWasmGenerateKeys64(ds.seed, n, ds.downsizeFriendly ? 1 : 0, kPtr),
+          0
+        );
+      }
+
       for (const hash of HASH_CATALOG) {
         const seeds = ds.pinnedSeedsByLayout?.[layout.flags]?.[hash.id];
-        if (!seeds && ds.id !== "mshtml-37209") continue;
+        const bankOverride =
+          ds.pinnedBankOverridesByLayout?.[layout.flags]?.[hash.id] || null;
+        if (!seeds && ds.kind !== "bundled_keys") continue;
+
         const mark = E.PhWasmGetHeapMark();
-        const args = [kPtr, ds.expectedCount, ds.keyBits / 8, hash.id, layout.flags];
+        const args = [kPtr, n, keyBytes, hash.id, layout.flags];
         const label = `${ds.id} / ${layout.id} / ${hash.name}`;
         if (seeds) assert.equal(seeds.length, 5, label);
-        // Mirror the benchmark's default RNG seed for unpinned choices.
+
         const st = seeds
-          ? E.PhWasmBuildChm01FromSeeds(...args, ...seeds, outPtr)
+          ? bankOverride
+            ? E.PhWasmBuildChm01FromSeedsEx(
+                ...args,
+                bankOverride[0],
+                bankOverride[1],
+                ...seeds,
+                outPtr
+              )
+            : E.PhWasmBuildChm01FromSeeds(...args, ...seeds, outPtr)
           : E.PhWasmSolveChm01(
-              ...args, defaultMaxSolveAttemptsForHash(hash.id), 12345n, outPtr
+              ...args,
+              defaultMaxSolveAttemptsForHash(hash.id),
+              12345n,
+              outPtr
             );
         assert.equal(st, 0, label);
         const descPtr = new DataView(memory.buffer).getUint32(outPtr, true);
-        assert.equal(E.PhWasmVerifyTable(descPtr, kPtr, ds.expectedCount), 0, label);
+        assert.equal(E.PhWasmVerifyTable(descPtr, kPtr, n), 0, label);
+        if (bankOverride) {
+          const desc = readTableDescriptor(memory.buffer, descPtr);
+          assert.equal(desc.bank1Elements, bankOverride[0], label);
+          assert.equal(desc.bank2Elements, bankOverride[1], label);
+        }
         E.PhWasmRewindHeap(mark);
-        if (seeds) pinsVerified++;
-        if (ds.id === "mshtml-37209") mshtmlVerified++;
+        if (seeds) {
+          pinsVerified++;
+          totalPinsVerified++;
+        }
+        if (ds.kind === "bundled_keys") {
+          peCellsVerified++;
+        }
       }
+      E.PhWasmRewindHeap(layoutMark);
     }
-    // Catch pins filed under a hash or layout outside the catalogs.
     const pins = Object.values(ds.pinnedSeedsByLayout || {}).flatMap(Object.values);
     assert.equal(pinsVerified, pins.length, ds.id);
   }
-  assert.equal(mshtmlVerified, 24);
+  assert.equal(totalPinsVerified, 42);
+  assert.equal(peCellsVerified, 48);
+});
+
+test("All 840 bundled (dataset, layout, hash, budget) combinations satisfy 99% solve or fixed-seed coverage", async () => {
+  const budgets = [128, 256, 512, 2048, 4096];
+  const chmDatasets = BUNDLED_DATASETS.filter((d) => !d.pilotOnly);
+  assert.equal(chmDatasets.length, 7);
+
+  let checkedCombos = 0;
+  for (const ds of chmDatasets) {
+    assert.ok(EMPIRICAL_SOLVE_OBSERVATIONS[ds.id], `Missing observations for ${ds.id}`);
+    for (const layout of Object.values(LAYOUT_CATALOG)) {
+      for (const hash of HASH_CATALOG) {
+        for (const budget of budgets) {
+          const pol = evaluateSolveBudgetPolicy({
+            datasetId: ds.id,
+            layoutId: layout.id,
+            hashFunctionId: hash.id,
+            maxSolveAttempts: budget,
+          });
+          assert.equal(pol.pilotOnly, false);
+          assert.ok(pol.pctPerTry > 0);
+          assert.equal(
+            pol.attemptsFor99,
+            attemptsForTargetConfidence(pol.pctPerTry, 0.99)
+          );
+          if (pol.unlikelyWithinBudget) {
+            assert.equal(
+              pol.useFixedSeed,
+              true,
+              `Combo ${ds.id}/${layout.id}/${hash.name}@${budget} (<99%, N99=${pol.attemptsFor99}) lacks fixed seed!`
+            );
+            assert.ok(Array.isArray(pol.pinnedSeeds));
+          } else {
+            assert.equal(pol.useFixedSeed, false);
+            assert.ok(pol.probWithinBudgetPct >= 99 - 1e-6);
+          }
+          checkedCombos++;
+        }
+      }
+    }
+  }
+  assert.equal(checkedCombos, 840);
+
+  // Verify end-to-end runtime benchmarking on HologramWorld + FastRangeSkew + MultiplyShiftRX (0.01%/try -> 46,050 attempts @99%)
+  const { coreBytes, aotBytes, manifest } = loadEngineSyncParts();
+  const engine = await PerfectHashWasmEngine.create({
+    coreWasmSource: coreBytes,
+    aotWasmSource: aotBytes,
+    aotManifest: manifest,
+  });
+  const hwDs = BUNDLED_DATASETS.find((d) => d.id === "hologram-31016");
+  const hwSkewMsrx = await engine.runBenchmarkSuite({
+    datasetId: "hologram-31016",
+    rawKeyBytes: fs.readFileSync(path.join(WASM_ASSETS_DIR, hwDs.file)),
+    keyBits: 32,
+    hashFunctionId: 2,
+    layoutId: "fastrange_skew",
+    maxSolveAttempts: 4096,
+    presetId: "quick",
+    mode: "both",
+    enableBaselines: false,
+  });
+  assert.equal(hwSkewMsrx.configuration.chmSkippedReason, null);
+  assert.equal(hwSkewMsrx.configuration.usedFixedSeed, true);
+  assert.equal(hwSkewMsrx.configuration.solvePolicy.pctPerTry, 0.01);
+  assert.equal(hwSkewMsrx.configuration.solvePolicy.attemptsFor99, 46050);
+  assert.equal(hwSkewMsrx.chmTable.resized2x, true);
+  assert.equal(hwSkewMsrx.chmTable.bank1Elements, 66592);
+  assert.equal(hwSkewMsrx.chmTable.bank2Elements, 65152);
+  assert.equal(hwSkewMsrx.chmTable.assignedElementBytes, 2);
+  assert.ok(hwSkewMsrx.results.some((r) => r.id === "rawdog_wasm_simd128" && r.usedFixedSeed));
+  assert.ok(hwSkewMsrx.results.some((r) => r.id === "rawdog_wasm_scalar" && r.usedFixedSeed));
+
+  // Verify dynamic budget crossover on synth-131k-u32 + classic + MultiplyShiftR (0.92%/try -> 499 attempts @99%)
+  const lowBudgetRep = await engine.runBenchmarkSuite({
+    datasetId: "synth-131k-u32",
+    keyBits: 32,
+    syntheticCount: 131072,
+    syntheticSeed: String(0x2026122400020000n),
+    hashFunctionId: 1,
+    layoutId: "classic",
+    maxSolveAttempts: 128,
+    presetId: "quick",
+    mode: "throughput",
+    enableBaselines: false,
+    enableCompactPilot: false,
+  });
+  assert.equal(lowBudgetRep.configuration.usedFixedSeed, true);
+  assert.equal(lowBudgetRep.configuration.solvePolicy.attemptsFor99, 499);
+  assert.equal(lowBudgetRep.chmTable.solveAttempts, 1);
+
+  const highBudgetRep = await engine.runBenchmarkSuite({
+    datasetId: "synth-131k-u32",
+    keyBits: 32,
+    syntheticCount: 131072,
+    syntheticSeed: String(0x2026122400020000n),
+    hashFunctionId: 1,
+    layoutId: "classic",
+    maxSolveAttempts: 512,
+    presetId: "quick",
+    mode: "throughput",
+    enableBaselines: false,
+    enableCompactPilot: false,
+  });
+  assert.equal(highBudgetRep.configuration.usedFixedSeed, false);
+  assert.equal(highBudgetRep.chmTable.solveAttempts, 147);
 });
 
 test("Pinned FastRange reports supply live code explorer and spec matrix metadata", async () => {

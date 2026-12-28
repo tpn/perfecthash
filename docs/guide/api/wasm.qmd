@@ -19,7 +19,7 @@ To pack tables from Python or a shell, use [`pack_wasm_bundle`](python.qmd#sec-p
 
 | File | Role |
 |:---|:---|
-| `perfecthash-core.wasm` | Solver, bundle reader and writer, lookups and benchmark loops. About 42 KB. Imports nothing and exports `memory` plus 36 functions. |
+| `perfecthash-core.wasm` | Solver, bundle reader and writer, lookups and benchmark loops. About 42 KB. Imports nothing and exports `memory` plus 37 functions. |
 | `perfecthash-wasm.mjs` | SDK: engine class, parsers, catalogs, benchmark suite and report formatters |
 | `rawdog-wasm-jit.mjs` | Writes a specialized WASM module for one solved table |
 | `benchmark-worker.mjs` | Module worker that runs the benchmark suite off the main thread |
@@ -354,6 +354,7 @@ Import everything from `perfecthash-wasm.mjs`. It re-exports the public names of
 |:---|:---|
 | Class | [`PerfectHashWasmEngine`](#sec-wasm-engine) |
 | Table functions | [`readTableDescriptor`](#sec-wasm-read-descriptor), [`compileRawDogWasmJit`](#sec-wasm-jit), [`supportsWasmSimd128`](#sec-wasm-simd-support), [`layoutFromFlags`](#sec-wasm-small-functions), [`describeWasmStatus`](#sec-wasm-small-functions), [`defaultMaxSolveAttemptsForHash`](#sec-wasm-small-functions) |
+| Solve-budget functions | [`evaluateSolveBudgetPolicy`, `attemptsForTargetConfidence`, `solveProbabilityWithinBudgetPct`, `formatSolvePctValue`, `estimateUniformSolvePct`](#sec-wasm-solve-policy) |
 | Input functions | [`parseKeysOrBundle`](#sec-wasm-parse), [`inspectBundleHeader`](#sec-wasm-inspect-header) |
 | Report functions | [`formatMarkdownSummary`, `formatLeaderboardCsv`](#sec-wasm-reports) |
 | Constants | [Catalogs and constants](#sec-wasm-constants) |
@@ -420,7 +421,8 @@ Solves or loads a table, compares tiers, times them and returns a JSON-compatibl
 | `layoutId` | `"fastrange"` | Key in `LAYOUT_CATALOG` |
 | `maxSolveAttempts` | Hash default | `Chm01` attempt limit |
 | `rngSeed` | `12345` | Solver seed |
-| `pinnedSeedsByLayout`, `pinnedClassicSeeds` | None | Known seeds that replace the search |
+| `pinnedSeedsByLayout`, `pinnedBankOverridesByLayout`, `pinnedClassicSeeds` | None | Known seeds and optional `[bank1Elements, bank2Elements]` overrides used when a solve budget falls below 99% confidence or matches a fixture |
+| `forceFixedSeed`, `forceLiveSolve` | `false` | Override the budget policy to require or bypass a pinned seed |
 | `presetId` | `"standard"` | Key in `BENCHMARK_PRESETS` |
 | `mode` | `"both"` | `"throughput"`, `"latency"` or `"both"` |
 | `enableChm01`, `enableCompactPilot`, `enableRawDogJit`, `enableAot`, `enableBaselines` | `true` | Set to `false` to omit a group of tiers |
@@ -428,7 +430,7 @@ Solves or loads a table, compares tiers, times them and returns a JSON-compatibl
 
 : `runBenchmarkSuite` configuration. {#tbl-wasm-suite-config}
 
-If the `Chm01` solve fails and CompactPilot is enabled, the run continues and records the reason in `configuration.chmSkippedReason`.
+If the `Chm01` solve fails and CompactPilot is enabled, the run continues and records the reason in `configuration.chmSkippedReason`. When `runBenchmarkSuite` builds `Chm01` from a pre-verified seed instead of searching, it sets `configuration.usedFixedSeed` and attaches the budget evaluation to `configuration.solvePolicy`.
 
 The report has `schemaVersion`, `timestampUtc`, `dataset`, `configuration`, `chmTable`, `compactPilotTable` and `results`. Either table entry can be `null`. Each entry in `results` describes one tier:
 
@@ -524,6 +526,24 @@ Key files return `{ kind: "keys", fileName, keyBits, count, rawBytes }`. Bundles
 
 : Helper functions. {#tbl-wasm-helpers}
 
+### Solve-budget policy helpers {#sec-wasm-solve-policy}
+
+```js
+evaluateSolveBudgetPolicy(options = {})
+```
+
+Evaluates whether a `(datasetId, layoutId, hashFunctionId, maxSolveAttempts)` combination is expected to reach 99% solve confidence within `maxSolveAttempts` random seed draws. When a pre-verified seed is available, `useFixedSeed` is `true` if `maxSolveAttempts` falls below `attemptsFor99`, if the combination requires a resized-bank override (`resizedBanks`), or if the caller supplied pins for a non-bundled key set. Returns `{ pilotOnly, datasetId, layoutId, layoutFlags, hashFunctionId, maxSolveAttempts, pctPerTry, perTryLabel, isUpperBound, observedTrials, probWithinBudgetPct, withinBudgetLabel, attemptsFor99, unlikelyWithinBudget, resized2x, baseZeroTrials, resizedBanks, pinnedSeeds, hasPinnedSeeds, useFixedSeed }`.
+
+| Function | Returns |
+|:---|:---|
+| `evaluateSolveBudgetPolicy(options)` | Per-attempt rate, cumulative solve probability within budget, 99% attempt threshold and fixed-seed decision |
+| `attemptsForTargetConfidence(pctPerTry, confidence = 0.99)` | Independent seed draws required to reach `confidence` given per-attempt percentage `pctPerTry` |
+| `solveProbabilityWithinBudgetPct(pctPerTry, maxAttempts)` | Cumulative solve probability (0 to 100) within `maxAttempts` draws |
+| `formatSolvePctValue(pct, isUpperBound = false)` | Compact `~X%` or `<X%` percentage string |
+| `estimateUniformSolvePct(params)` | Analytical per-attempt solve percentage for uniform random keys when empirical observations are unavailable |
+
+: Solve-budget policy functions. {#tbl-wasm-solve-policy}
+
 ### Report formatters {#sec-wasm-reports}
 
 | Function | Returns |
@@ -547,6 +567,7 @@ Key files return `{ kind: "keys", fileName, keyBits, count, rawBytes }`. Bundles
 | `STATUS_MESSAGES` | Status values mapped to messages |
 | `BENCHMARK_PRESETS` | `quick`, `standard` and `thorough` timing settings |
 | `BUNDLED_DATASETS` | Eight key sets offered by the benchmark page: two files and six generated sets |
+| `EMPIRICAL_SOLVE_OBSERVATIONS` | Observed single-attempt `Chm01` solve percentages across the seven bundled `Chm01` key sets, four layouts and six hashes |
 
 : SDK constants. {#tbl-wasm-constants}
 
@@ -610,13 +631,20 @@ uint32_t PhWasmBuildChm01FromSeeds(
     uint32_t Seed1, uint32_t Seed2, uint32_t Seed3, uint32_t Seed4,
     uint32_t Seed5, PH_WASM_TABLE_DESCRIPTOR **OutTable);
 
+uint32_t PhWasmBuildChm01FromSeedsEx(
+    const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
+    uint32_t HashFunctionId, uint32_t Flags,
+    uint32_t Bank1Elements, uint32_t Bank2Elements,
+    uint32_t Seed1, uint32_t Seed2, uint32_t Seed3, uint32_t Seed4,
+    uint32_t Seed5, PH_WASM_TABLE_DESCRIPTOR **OutTable);
+
 uint32_t PhWasmSolveCompactPilot(
     const void *Keys, uint32_t NumberOfKeys, uint32_t KeySizeInBytes,
     uint32_t MaxSolveAttempts, uint64_t BaseSeed,
     PH_WASM_TABLE_DESCRIPTOR **OutTable);
 ```
 
-| Property | `PhWasmSolveChm01` | `PhWasmBuildChm01FromSeeds` | `PhWasmSolveCompactPilot` |
+| Property | `PhWasmSolveChm01` | `PhWasmBuildChm01FromSeeds`, `PhWasmBuildChm01FromSeedsEx` | `PhWasmSolveCompactPilot` |
 |:---|:---|:---|:---|
 | Slot | Input position | Input position | Solver's own order |
 | 64-bit keys | Need a [separating mask]{.ph-term-tip data-ph-tip="downsize-bitmap"} of at most 32 bits | Same | Hashed at full width |
@@ -626,7 +654,9 @@ uint32_t PhWasmSolveCompactPilot(
 
 : Solver comparison. All accept 1 to 67,108,864 distinct keys of 4 or 8 bytes. {#tbl-wasm-solvers}
 
-Solving is deterministic for the same keys, options and seed. The key array is not needed after the call unless you verify or export with keys. `PhWasmBuildChm01FromSeeds` returns `PhWasmStatusSolveFailed` if the seeds do not give an [acyclic]{.ph-term-tip data-ph-tip="acyclic"} graph.
+Solving is deterministic for the same keys, options and seed. The key array is not needed after the call unless you verify or export with keys. `PhWasmBuildChm01FromSeeds` and `PhWasmBuildChm01FromSeedsEx` return `PhWasmStatusSolveFailed` if the seeds do not give an [acyclic]{.ph-term-tip data-ph-tip="acyclic"} graph.
+
+`PhWasmBuildChm01FromSeedsEx` accepts explicit `Bank1Elements` and `Bank2Elements` counts for seeds solved after a bank resize. Passing `0` for both counts selects the default initial bank sizes, matching `PhWasmBuildChm01FromSeeds`. Nonzero overrides must cover `NumberOfKeys`: FastRange requires `Bank1Elements >= NumberOfKeys`, `Bank2Elements >= NumberOfKeys` and `Bank1Elements + Bank2Elements <= 0x3FFFFFFF`; bipartite power-of-two layouts require equal power-of-two banks in `[max(8, NumberOfKeys), 0x40000000]`; and the classic layout requires `Bank2Elements == 0` with `Bank1Elements` a power of two in `[16, 0x80000000]` and `Bank1Elements / 2 >= NumberOfKeys`. Invalid overrides return `PhWasmStatusInvalidArg`.
 
 ### Lookup and verification {#sec-wasm-abi-lookup}
 

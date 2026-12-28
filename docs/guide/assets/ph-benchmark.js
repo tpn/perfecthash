@@ -406,6 +406,7 @@
       PerfectHashWasmEngine,
       compileRawDogWasmJit,
       defaultMaxSolveAttemptsForHash,
+      evaluateSolveBudgetPolicy,
       layoutFromFlags,
       parseKeysOrBundle,
       formatLeaderboardCsv,
@@ -729,6 +730,7 @@
           keyBits: ds.keyBits,
           pinnedClassicSeeds: ds.pinnedClassicSeeds || {},
           pinnedSeedsByLayout: ds.pinnedSeedsByLayout || {},
+          pinnedBankOverridesByLayout: ds.pinnedBankOverridesByLayout || {},
           hashFunctionId: effectiveHashId,
           layoutId: state.layoutId,
           presetId: state.presetId,
@@ -745,6 +747,9 @@
         syntheticSeed: String(ds.seed),
         downsizeFriendly: Boolean(ds.downsizeFriendly),
         pilotOnly: Boolean(ds.pilotOnly),
+        pinnedClassicSeeds: ds.pinnedClassicSeeds || {},
+        pinnedSeedsByLayout: ds.pinnedSeedsByLayout || {},
+        pinnedBankOverridesByLayout: ds.pinnedBankOverridesByLayout || {},
         hashFunctionId: effectiveHashId,
         layoutId: state.layoutId,
         presetId: state.presetId,
@@ -804,6 +809,7 @@
           const sweepRows = [];
           const budgetExhaustedHashes = [];
           const otherSkippedHashes = [];
+          const fixedSeedSweepItems = [];
           let baseReport = null;
           for (let i = 0; i < HASH_CATALOG.length; i++) {
             const h = HASH_CATALOG[i];
@@ -860,6 +866,16 @@
             if (subReport.chmTable) {
               state.sweepChmTables[h.id] = subReport.chmTable;
             }
+            if (subReport.configuration?.usedFixedSeed) {
+              fixedSeedSweepItems.push({
+                hashId: h.id,
+                hashName: h.name,
+                solvePolicy: subReport.configuration.solvePolicy || null,
+                resized2x: Boolean(subReport.chmTable?.resized2x),
+                bank1Elements: subReport.chmTable?.bank1Elements || 0,
+                bank2Elements: subReport.chmTable?.bank2Elements || 0,
+              });
+            }
             const bestChm =
               subReport.results.find((r) => r.id === "rawdog_wasm_simd128") ||
               subReport.results.find((r) => r.id === "rawdog_wasm_scalar") ||
@@ -873,6 +889,7 @@
                 label: `${h.name} (${bestChm.shortLabel})`,
                 shortLabel: `${h.name}`,
                 solveAttempts: subReport.chmTable?.solveAttempts || 1,
+                usedFixedSeed: Boolean(subReport.configuration?.usedFixedSeed),
               });
             }
           }
@@ -898,27 +915,23 @@
                 ).toFixed(2)
               );
             }
+            if (r.latency && jsMapRow?.latency) {
+              r.latency.speedupVsJsMap = Number(
+                (
+                  jsMapRow.latency.medianNsPerLookup /
+                  r.latency.medianNsPerLookup
+                ).toFixed(2)
+              );
+            }
           }
           let sweepSkipNote = baseReport.configuration.chmSkippedReason || null;
           if (budgetExhaustedHashes.length > 0 || otherSkippedHashes.length > 0) {
             const parts = [];
             if (budgetExhaustedHashes.length > 0) {
-              const tightHologram =
-                state.datasetId === "hologram-31016" && state.layoutId !== "classic";
-              const algebraWhy = tightHologram
-                ? ". HologramWorld-31016 packs 31,016 addresses into a span of 739,563 bytes. " +
-                  "Many pairs have the same sum modulo 2^32. In a small bipartite table, " +
-                  "these pairs can form four-key loops with MultiplyShiftR, MultiplyShiftRX " +
-                  "and Mulshrolate2RX. In a separate FastRange test with two equal banks of " +
-                  "32,576 slots (2.10 slots per key), MultiplyShiftRX left at least 23 " +
-                  "independent loops. At 65,536 slots per bank (4.23 per key), we got down to one. " +
-                  "Mulshrolate4RX breaks the pattern at 2.10 slots per key by multiplying " +
-                  "again after rotation. Both XorShift hashes fold high bits down with x ^ (x >> r)."
-                : ". Try increasing the solve budget or switching the graph layout.";
               parts.push(
                 `Exhausted fixed-size solve budget (${state.maxSolveAttempts.toLocaleString()} attempts) on ${budgetExhaustedHashes.join(
                   ", "
-                )}${algebraWhy}`
+                )}. Try increasing the solve budget or switching the graph layout.`
               );
             }
             if (otherSkippedHashes.length > 0) {
@@ -930,8 +943,10 @@
             ...baseReport,
             suiteMode: "hash_sweep",
             sweepExhaustedCount: budgetExhaustedHashes.length,
+            fixedSeedSweepItems,
             configuration: {
               ...baseReport.configuration,
+              usedFixedSeed: fixedSeedSweepItems.length > 0,
               chmSkippedReason: sweepSkipNote,
             },
             results: combined,
@@ -1237,10 +1252,14 @@
               : "—";
           const buildNote =
             r.jitWarmUs > 0
-              ? `JIT ${r.jitWarmUs.toFixed(0)} µs (${r.jitBytes} B)`
-              : r.solveMs > 0
-                ? `Solve ${r.solveMs.toFixed(1)} ms`
-                : "Precompiled";
+              ? `${r.usedFixedSeed ? "Fixed+JIT " : "JIT "}${r.jitWarmUs.toFixed(
+                  0
+                )} µs (${r.jitBytes} B)`
+              : r.usedFixedSeed
+                ? `Fixed seed (${r.solveMs.toFixed(1)} ms)`
+                : r.solveMs > 0
+                  ? `Solve ${r.solveMs.toFixed(1)} ms`
+                  : "Precompiled";
           const footprintText = r.estimatedFootprint
             ? `~${formatBytes(r.tableBytes)} est. (~${r.bitsPerKey.toFixed(0)} bpk)`
             : `${formatBytes(r.tableBytes)} (${r.bitsPerKey.toFixed(2)} bpk)`;
@@ -1289,7 +1308,60 @@
           </div>`
         : "";
 
+      let fixedSeedRunBanner = "";
+      if (
+        rep.suiteMode === "hash_sweep" &&
+        Array.isArray(rep.fixedSeedSweepItems) &&
+        rep.fixedSeedSweepItems.length > 0
+      ) {
+        const summaries = rep.fixedSeedSweepItems.map((item) => {
+          const sp = item.solvePolicy;
+          if (!sp) return escapeHtml(item.hashName);
+          const n99Prefix = sp.isUpperBound ? ">" : "~";
+          const resizeTag = item.resized2x ? ", 1-resize 2× banks" : "";
+          return `<code>${escapeHtml(item.hashName)}</code> (${escapeHtml(
+            sp.perTryLabel
+          )}, ${n99Prefix}${sp.attemptsFor99.toLocaleString()} tries @99%${resizeTag})`;
+        });
+        fixedSeedRunBanner = `
+          <div class="ph-bench-alert ph-bench-alert-info">
+            <div><strong>Fixed seeds used (${
+              rep.fixedSeedSweepItems.length
+            }/6 sweep hashes):</strong> ${summaries.join(
+              " · "
+            )} — pre-verified fixed seeds were used where random solving within ${rep.configuration.maxSolveAttempts.toLocaleString()} attempts falls below 99% probability, keeping the sweep focused on runtime lookup latency &amp; throughput.</div>
+          </div>`;
+      } else if (
+        rep.suiteMode !== "hash_sweep" &&
+        rep.configuration.usedFixedSeed &&
+        rep.configuration.solvePolicy
+      ) {
+        const sp = rep.configuration.solvePolicy;
+        const n99Prefix = sp.isUpperBound ? ">" : "~";
+        const resizeClause =
+          sp.resized2x && rep.chmTable
+            ? `; 0/${(
+                sp.baseZeroTrials ||
+                sp.observedTrials ||
+                4000
+              ).toLocaleString()} at initial 1× banks, 1-resize <code>${rep.chmTable.bank1Elements.toLocaleString()} + ${rep.chmTable.bank2Elements.toLocaleString()}</code> banks`
+            : "";
+        fixedSeedRunBanner = `
+          <div class="ph-bench-alert ph-bench-alert-info">
+            <div><strong>Fixed seed used (<code>${escapeHtml(
+              rep.configuration.hashFunctionName
+            )}</code> · <code>${escapeHtml(
+              rep.configuration.layoutName
+            )}</code>):</strong> Probabilistic observation gives <strong>${escapeHtml(
+              sp.perTryLabel
+            )}</strong> (${escapeHtml(
+              sp.withinBudgetLabel
+            )} chance within ${rep.configuration.maxSolveAttempts.toLocaleString()} attempts${resizeClause}), requiring <strong>${n99Prefix}${sp.attemptsFor99.toLocaleString()} attempts</strong> for a 99% solve probability — benchmarked directly from a pre-verified fixed seed.</div>
+          </div>`;
+      }
+
       return `
+        ${fixedSeedRunBanner}
         ${skippedBanner}
         <div class="ph-bench-kpis">
           <div class="ph-bench-kpi">
@@ -1469,7 +1541,9 @@
           keyBits: up.keyBits || 32,
           pilotOnly: Boolean(isPilotBundle && up.keyBits === 64),
           downsizeFriendly: false,
+          isBundleUpload: up.kind === "bundle",
           pinnedSeedsByLayout: {},
+          pinnedBankOverridesByLayout: {},
           pinnedClassicSeeds: {},
         };
       }
@@ -1483,9 +1557,40 @@
         keyBits: ds.keyBits || 32,
         pilotOnly: Boolean(ds.pilotOnly),
         downsizeFriendly: Boolean(ds.downsizeFriendly),
+        isBundleUpload: false,
         pinnedSeedsByLayout: ds.pinnedSeedsByLayout || {},
+        pinnedBankOverridesByLayout: ds.pinnedBankOverridesByLayout || {},
         pinnedClassicSeeds: ds.pinnedClassicSeeds || {},
       };
+    }
+
+    function effectiveBudgetForRow(hashId) {
+      if (
+        state.suiteMode === "hash_sweep" ||
+        state.solveCapEditedByUser ||
+        hashId === state.hashFunctionId
+      ) {
+        return state.maxSolveAttempts;
+      }
+      return defaultMaxSolveAttemptsForHash(hashId);
+    }
+
+    function evaluateUiSolvePolicy(dsInfo, layoutId, hashId, budgetOverride = null) {
+      const budget =
+        budgetOverride !== null
+          ? Number(budgetOverride)
+          : effectiveBudgetForRow(hashId);
+      return evaluateSolveBudgetPolicy({
+        datasetId: dsInfo.id,
+        layoutId,
+        hashFunctionId: hashId,
+        maxSolveAttempts: budget,
+        numberOfKeys: dsInfo.numberOfKeys,
+        pilotOnly: Boolean(dsInfo.pilotOnly),
+        pinnedSeedsByLayout: dsInfo.pinnedSeedsByLayout,
+        pinnedBankOverridesByLayout: dsInfo.pinnedBankOverridesByLayout,
+        pinnedClassicSeeds: dsInfo.pinnedClassicSeeds,
+      });
     }
 
     function getMatchingLiveReport(dsInfo) {
@@ -1526,6 +1631,15 @@
       }
 
       const n = liveChm ? liveChm.numberOfKeys : dsInfo.numberOfKeys;
+      const previewPolicy = evaluateUiSolvePolicy(
+        dsInfo,
+        layoutMeta.id,
+        hashId
+      );
+      const previewBanks =
+        !liveChm && previewPolicy.useFixedSeed && previewPolicy.resizedBanks
+          ? previewPolicy.resizedBanks
+          : null;
       let bank1;
       let bank2;
       let totalElements;
@@ -1544,6 +1658,10 @@
           bank1 = liveChm.bank1Elements;
           bank2 = liveChm.bank2Elements;
           totalElements = liveChm.numberOfTableElements;
+        } else if (previewBanks) {
+          bank1 = previewBanks[0];
+          bank2 = previewBanks[1];
+          totalElements = bank1 + bank2;
         } else {
           let half = alignUpU32(n + Math.floor((n + 19) / 20) + 8, 16);
           if (half < 16) half = 16;
@@ -1563,7 +1681,12 @@
         hashMask = 0;
         indexMask = assignedBytes === 2 ? 0x0000ffff : 0xffffffff;
       } else {
-        const edges = n < 8 ? 8 : roundUpPow2U32(n);
+        const edges =
+          previewBanks && isBipartite
+            ? previewBanks[0]
+            : n < 8
+              ? 8
+              : roundUpPow2U32(n);
         totalElements = liveChm ? liveChm.numberOfTableElements : (edges << 1) >>> 0;
         assignedBytes = liveChm
           ? liveChm.assignedElementBytes
@@ -1585,12 +1708,16 @@
       }
 
       let seeds;
+      const usedFixedSeed = liveChm
+        ? Boolean(liveChm.usedFixedSeed)
+        : Boolean(previewPolicy.useFixedSeed);
       if (liveChm && Array.isArray(liveChm.seeds)) {
         seeds = liveChm.seeds.map((v) => v >>> 0);
       } else {
         const pinned =
-          dsInfo.pinnedSeedsByLayout?.[flags]?.[hashId] ||
-          (flags === 0 ? dsInfo.pinnedClassicSeeds?.[hashId] : null);
+          previewPolicy.useFixedSeed && Array.isArray(previewPolicy.pinnedSeeds)
+            ? previewPolicy.pinnedSeeds
+            : null;
         if (pinned) {
           seeds = pinned.map((v) => v >>> 0);
         } else {
@@ -1636,6 +1763,11 @@
 
       return {
         isLive: Boolean(liveChm),
+        usedFixedSeed,
+        resized2x: liveChm
+          ? Boolean(liveChm.resized2x)
+          : Boolean(previewPolicy.useFixedSeed && previewPolicy.resized2x),
+        solvePolicy: previewPolicy,
         dsInfo,
         hashId,
         hashName: hashMeta.name,
@@ -3343,12 +3475,20 @@
         : "";
 
       const statusChipHtml = spec.isLive
-        ? `<span class="ph-bench-code-chip ph-bench-code-chip-live">Live Solved Constants${
-            tierSpec.isChm && g.solveAttempts
-              ? ` (${g.solveAttempts} ${g.solveAttempts === 1 ? "try" : "tries"})`
-              : ""
-          }</span>`
-        : `<span class="ph-bench-code-chip">Canonical Preview Constants</span>`;
+        ? tierSpec.isChm && g.usedFixedSeed
+          ? `<span class="ph-bench-code-chip ph-bench-code-chip-live">Live Fixed-Seed Constants${
+              g.resized2x ? " (1-Resize 2×)" : ""
+            }</span>`
+          : `<span class="ph-bench-code-chip ph-bench-code-chip-live">Live Solved Constants${
+              tierSpec.isChm && g.solveAttempts
+                ? ` (${g.solveAttempts} ${g.solveAttempts === 1 ? "try" : "tries"})`
+                : ""
+            }</span>`
+        : tierSpec.isChm && g.usedFixedSeed
+          ? `<span class="ph-bench-code-chip ph-bench-code-chip-fixed">Pinned Fixed Seed${
+              g.resized2x ? " (1-Resize 2×)" : " (Verified)"
+            }</span>`
+          : `<span class="ph-bench-code-chip">Canonical Preview Constants</span>`;
 
       return `
         <div class="ph-bench-code-top">
@@ -3581,73 +3721,17 @@
       },
     ];
 
-    // Single-attempt acyclicity probabilities (% / random seed draw) sampled
-    // across 400 PhWasmSolveChm01(maxAttempts=1) trials per cell on bundled PE RVAs.
-    const EMPIRICAL_PE_SOLVE_PCT = {
-      "hologram-31016": {
-        fastrange: { 1: 0.01, 2: 0.01, 3: 0.01, 4: 0.05, 5: 26.8, 6: 35.0 },
-        fastrange_skew: { 1: 0.01, 2: 0.01, 3: 0.01, 4: 0.05, 5: 27.5, 6: 37.0 },
-        classic: { 1: 0.04, 2: 0.05, 3: 0.04, 4: 1.8, 5: 22.3, 6: 23.0 },
-        bipartite: { 1: 0.01, 2: 0.01, 3: 0.01, 4: 0.08, 5: 30.8, 6: 27.8 },
-      },
-      "mshtml-37209": {
-        fastrange: { 1: 0.02, 2: 0.03, 3: 0.02, 4: 6.3, 5: 22.8, 6: 28.5 },
-        fastrange_skew: { 1: 0.03, 2: 0.04, 3: 0.03, 4: 10.3, 5: 31.0, 6: 30.8 },
-        classic: { 1: 25.8, 2: 38.0, 3: 22.8, 4: 56.8, 5: 60.0, 6: 70.5 },
-        bipartite: { 1: 4.5, 2: 9.5, 3: 3.0, 4: 56.3, 5: 74.3, 6: 79.5 },
-      },
-    };
-
     function estimateSolveProbSpec(dsInfo, geom, hashId) {
-      if (dsInfo.pilotOnly) {
+      const policy = evaluateUiSolvePolicy(dsInfo, geom.layoutId, hashId);
+      if (policy.pilotOnly) {
         return {
           label: "Pilot 64b",
           heatClass: "ph-heat-na",
           pct: null,
+          policy,
         };
       }
-      let pct =
-        EMPIRICAL_PE_SOLVE_PCT[dsInfo.id]?.[geom.layoutId]?.[hashId] ?? null;
-
-      if (pct === null) {
-        // Uniform / synthetic / custom random-graph acyclicity model calibrated
-        // against perfecthash-core.wasm trials across N = 4K .. 524K:
-        //   P(acyclic) -> sqrt(1 - (2N/V)^2) for V/N > 2.02, smoothly meeting
-        //   the critical c = 2.00 finite-size floor ~ O(N^{-1/6}).
-        const n = Math.max(8, geom.n);
-        const c = geom.totalElements / n;
-        const critFloor = Math.min(0.26, 0.92 * Math.pow(n, -1 / 6));
-        const subCrit = c > 2.0005 ? Math.sqrt(Math.max(0, 1 - Math.pow(2 / c, 2))) : 0;
-        let baseBip = Math.max(critFloor, subCrit);
-        if (!geom.isBipartite) {
-          // Single-bank Classic Pow2 allows non-bipartite odd cycles, reducing
-          // per-try random-graph acyclicity by ~25% relative to bipartite.
-          baseBip *= 0.74;
-        }
-        // Per-hash shift/rotate degree-of-freedom factor on uniform keys:
-        // MSR & Mul2RX occasionally draw small or colliding per-leg shifts.
-        const hashFactor =
-          hashId === 1
-            ? 0.42
-            : hashId === 3
-              ? 0.39
-              : hashId === 4
-                ? 0.93
-                : hashId === 6
-                  ? 0.96
-                  : 1.04;
-        pct = Math.max(0.5, Math.min(92, baseBip * hashFactor * 100));
-      }
-
-      let label;
-      if (pct < 0.1) {
-        label = "<0.1%/try";
-      } else if (pct < 10) {
-        label = `~${pct.toFixed(1)}%/try`;
-      } else {
-        label = `~${Math.round(pct)}%/try`;
-      }
-
+      const pct = policy.pctPerTry;
       let heatClass;
       if (pct >= 30) {
         heatClass = "ph-heat-5";
@@ -3660,7 +3744,120 @@
       } else {
         heatClass = "ph-heat-1";
       }
-      return { label, heatClass, pct };
+      return {
+        label: policy.perTryLabel,
+        heatClass,
+        pct,
+        policy,
+      };
+    }
+
+    function renderFixedSeedNoticeInner() {
+      const dsInfo = resolveActiveDatasetInfo();
+      if (needsLocalFile() || dsInfo.pilotOnly || dsInfo.isBundleUpload) {
+        return { hidden: true, warn: false, html: "" };
+      }
+
+      if (state.suiteMode === "hash_sweep") {
+        const policies = HASH_SPEC_MATRIX.map((row) => ({
+          row,
+          policy: evaluateUiSolvePolicy(
+            dsInfo,
+            state.layoutId,
+            row.id,
+            state.maxSolveAttempts
+          ),
+        }));
+        const fixedItems = policies.filter((item) => item.policy.useFixedSeed);
+        if (fixedItems.length === 0) {
+          return { hidden: true, warn: false, html: "" };
+        }
+        const details = fixedItems
+          .map(({ row, policy }) => {
+            const pfx = policy.isUpperBound ? "&gt;" : "~";
+            return `<code>${escapeHtml(row.name)}</code> (${escapeHtml(
+              policy.perTryLabel
+            )} &rarr; ${pfx}${policy.attemptsFor99.toLocaleString()} tries @99%)`;
+          })
+          .join(", ");
+        return {
+          hidden: false,
+          warn: false,
+          html: `<strong>Fixed seeds active (${
+            fixedItems.length
+          }/6 sweep hashes):</strong> ${details} fall below 99% solve probability within the <strong>${state.maxSolveAttempts.toLocaleString()}-attempt</strong> budget and will use pre-verified fixed seeds so all 6 hashes benchmark runtime lookup performance.`,
+        };
+      }
+
+      const pol = evaluateUiSolvePolicy(
+        dsInfo,
+        state.layoutId,
+        state.hashFunctionId,
+        state.maxSolveAttempts
+      );
+      if (pol.useFixedSeed) {
+        const n99Prefix = pol.isUpperBound ? "&gt;" : "~";
+        const trialsNote = pol.observedTrials
+          ? ` over ${pol.observedTrials.toLocaleString()} draws`
+          : "";
+        const resizeNote =
+          pol.resized2x && Array.isArray(pol.resizedBanks)
+            ? `; 0/${(
+                pol.baseZeroTrials ||
+                pol.observedTrials ||
+                4000
+              ).toLocaleString()} at 1&times; banks, using 1-resize <code>${pol.resizedBanks[0].toLocaleString()}+${pol.resizedBanks[1].toLocaleString()}</code>`
+            : "";
+        const raiseHint =
+          !pol.resized2x && pol.attemptsFor99 <= 4096
+            ? ` Raise <strong>Solve Budget</strong> &ge; ${pol.attemptsFor99.toLocaleString()} to solve live.`
+            : "";
+        return {
+          hidden: false,
+          warn: false,
+          html: `<strong>Fixed seed active:</strong> Probabilistic observation gives <strong>${escapeHtml(
+            pol.perTryLabel
+          )}</strong> (<strong>${escapeHtml(
+            pol.withinBudgetLabel
+          )}</strong> chance in ${pol.maxSolveAttempts.toLocaleString()} tries${escapeHtml(
+            trialsNote
+          )}${resizeNote}), requiring <strong>${n99Prefix}${pol.attemptsFor99.toLocaleString()} attempts</strong> for 99% solve confidence — using a pre-verified fixed seed to benchmark lookup performance.${raiseHint}`,
+        };
+      }
+
+      if (pol.unlikelyWithinBudget && !pol.hasPinnedSeeds) {
+        return {
+          hidden: false,
+          warn: true,
+          html: `<strong>Low solve budget note:</strong> Estimated solve rate is <strong>${escapeHtml(
+            pol.perTryLabel
+          )}</strong> (${escapeHtml(
+            pol.withinBudgetLabel
+          )} chance within ${pol.maxSolveAttempts.toLocaleString()} attempts; ~${pol.attemptsFor99.toLocaleString()} attempts for 99% confidence on custom keys). Increase <strong>Solve Budget</strong> if live solving exhausts.`,
+        };
+      }
+
+      return { hidden: true, warn: false, html: "" };
+    }
+
+    function formatCompactAttempts(n, isUpperBound = false) {
+      const pfx = isUpperBound ? ">" : "~";
+      if (n >= 100000) {
+        return `${pfx}${Math.round(n / 1000)}k`;
+      }
+      if (n >= 10000) {
+        return `${pfx}${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+      }
+      return `${pfx}${n.toLocaleString()}`;
+    }
+
+    function updateFixedSeedNoticeDom() {
+      const el = host.querySelector("#phb-seed-notice");
+      if (!el) return;
+      const spec = renderFixedSeedNoticeInner();
+      el.hidden = spec.hidden;
+      el.classList.toggle("ph-bench-seed-notice-warn", Boolean(spec.warn));
+      el.innerHTML = spec.html;
     }
 
     function describeWorkloadHintHtml(dsInfo) {
@@ -3798,7 +3995,13 @@
           ? `2 disjoint banks (<code>Bank1[${g.bank1.toLocaleString()}]</code> + <code>Bank2[${g.bank2.toLocaleString()}]</code>)`
           : `1 unified bank (<code>Assigned[${g.totalElements.toLocaleString()}]</code>)`;
         let deltaHtml;
-        if (g.isFastRange && classicG.tableBytes > g.tableBytes * 1.15) {
+        if (g.resized2x) {
+          deltaHtml = `<span class="ph-bench-mem-warn">1-resize 2&times; bank fixed seed (${
+            g.isBipartite
+              ? `${g.bank1.toLocaleString()} + ${g.bank2.toLocaleString()}`
+              : g.totalElements.toLocaleString()
+          } <code>${elemTag}</code> slots) — initial 1&times; banks had 0% observed solve rate due to equal-sum 4-cycles / critical load.</span>`;
+        } else if (g.isFastRange && classicG.tableBytes > g.tableBytes * 1.15) {
           const ratio = (classicG.tableBytes / g.tableBytes).toFixed(2);
           deltaHtml = `<span class="ph-bench-mem-good">vs Classic Pow2 on ${g.n.toLocaleString()} keys: <strong>${ratio}× smaller</strong> (${formatBytes(
             g.tableBytes
@@ -3855,7 +4058,35 @@
           ? row.frSimdNative
           : row.pow2SimdNative;
         const solveSpec = estimateSolveProbSpec(g.dsInfo, g, row.id);
+        const rowPol = solveSpec.policy;
+        const rowBudget = effectiveBudgetForRow(row.id);
         const prefix = isSelected ? "★ " : isSweep ? "• " : "";
+        const n99Pfx = rowPol && rowPol.isUpperBound ? ">" : "~";
+        const probTip =
+          rowPol && !rowPol.pilotOnly
+            ? `Observed ${rowPol.perTryLabel} (${rowPol.withinBudgetLabel} chance within ${rowBudget.toLocaleString()} attempts) · ${n99Pfx}${rowPol.attemptsFor99.toLocaleString()} attempts required for 99% solve probability`
+            : "";
+        let budgetCellHtml;
+        if (rowPol && rowPol.pilotOnly) {
+          budgetCellHtml = "—";
+        } else if (rowPol && rowPol.useFixedSeed) {
+          const chipTip = `Fixed seed active: ${rowPol.withinBudgetLabel} chance within ${rowBudget.toLocaleString()} attempts (${rowPol.perTryLabel}); requires ${n99Pfx}${rowPol.attemptsFor99.toLocaleString()} attempts for 99% solve probability${
+            rowPol.resized2x ? " (1-resize 2× banks)" : ""
+          }`;
+          budgetCellHtml = `<span class="ph-seed-chip" title="${escapeHtml(
+            chipTip
+          )}">Fixed ${escapeHtml(
+            formatCompactAttempts(rowPol.attemptsFor99, rowPol.isUpperBound)
+          )}</span>`;
+        } else {
+          const liveTip =
+            rowPol && rowPol.attemptsFor99
+              ? `Live solve up to ${rowBudget.toLocaleString()} attempts (${n99Pfx}${rowPol.attemptsFor99.toLocaleString()} attempts needed for 99% solve probability)`
+              : "";
+          budgetCellHtml = `<span title="${escapeHtml(
+            liveTip
+          )}">${rowBudget.toLocaleString()}</span>`;
+        }
 
         return `
           <tr class="${rowCls}" data-phb-select-hash="${row.id}">
@@ -3867,14 +4098,14 @@
             <td><span class="ph-heat-pill ${l1Class}">${escapeHtml(
               cycText
             )}</span></td>
-            <td><span class="ph-heat-pill ${solveSpec.heatClass}">${escapeHtml(
-              solveSpec.label
-            )}</span></td>
+            <td><span class="ph-heat-pill ${solveSpec.heatClass}" title="${escapeHtml(
+              probTip
+            )}">${escapeHtml(solveSpec.label)}</span></td>
             <td>${escapeHtml(memRefsCell)}</td>
             <td><span class="ph-simd-chip ${
               simdNative ? "ph-simd-native" : "ph-simd-emul"
             }">${simdNative ? "1:1 native" : "rotr=3 ops"}</span></td>
-            <td>${hashMeta.defaultSolveAttempts.toLocaleString()}</td>
+            <td>${budgetCellHtml}</td>
           </tr>
         `;
       }).join("");
@@ -3999,6 +4230,7 @@
       if (hintEl) {
         hintEl.innerHTML = describeWorkloadHintHtml(resolveActiveDatasetInfo());
       }
+      updateFixedSeedNoticeDom();
       if (document.querySelector(".ph-tip-popover")) {
         window.dispatchEvent(new Event("resize"));
       }
@@ -4007,6 +4239,7 @@
     function render() {
       const activeDsInfo = resolveActiveDatasetInfo();
       const needsFile = needsLocalFile();
+      const seedNotice = renderFixedSeedNoticeInner();
       const datasetOptionsHtml = [
         ...BUNDLED_DATASETS.map(
           (d) =>
@@ -4222,6 +4455,12 @@
                 </div>
               </div>
 
+              <div class="ph-bench-seed-notice${
+                seedNotice.warn ? " ph-bench-seed-notice-warn" : ""
+              }" id="phb-seed-notice" role="status" aria-live="polite" ${
+                seedNotice.hidden ? "hidden" : ""
+              }>${seedNotice.html}</div>
+
               <div class="ph-bench-left-footer">
                 <div class="ph-bench-left-actions">
                   <label class="ph-bench-file-btn">
@@ -4403,6 +4642,8 @@
           state.maxSolveAttempts = Number(capSel.value) || 512;
           state.solveCapEditedByUser = true;
           syncUrlQuery();
+          updateSpecPaneDom();
+          updateCodeExplorerDom();
         });
       }
 
@@ -4601,6 +4842,7 @@
         <ul>
           <li><strong>Early Exit on First Winner:</strong> The budget is a <em>ceiling</em>, not a fixed cost. If <code>XorShiftMultiplyRX</code> finds a valid seed on attempt #3 (~1.5 ms), solving finishes immediately whether the budget is <code>512</code> or <code>4,096</code>.</li>
           <li><strong>Automatic Per-Hash Defaults:</strong> Defaults to <code>512</code> attempts for fast-converging <code>XorShift</code> hashes and <code>4,096</code> attempts for pure multiply/rotate hashes (and 6-hash sweeps), which need more draws on tightly spaced keys.</li>
+          <li><strong>Automatic Fixed-Seed Fallback (&lt;99% Solve Probability):</strong> Whenever probabilistic observation shows a combo has &lt;99% chance of solving within the active budget (for example, <code>~0.01%/try</code> requiring <code>~46,050</code> attempts for 99% confidence), the benchmark automatically uses a pre-verified fixed seed so runtime lookup latency and throughput can be measured immediately.</li>
         </ul>
       `,
     },
@@ -4705,13 +4947,13 @@
       eyebrow: "Build Reliability Heatmap · Higher % = Easier Solve (Greener)",
       title: "Solve Prob (Per-Attempt Success Rate)",
       html: `
-        <p>Approximate chance that <strong>one random seed draw</strong> produces a completely loop-free (acyclic) 2-graph for the currently selected <strong>Key Set</strong> and <strong>Graph Layout</strong> (sampled across 400 <code>perfecthash-core.wasm</code> trials per cell on bundled PE RVAs and estimated from the random 2-graph acyclicity curve <code>&radic;(1 &minus; (2N/V)&sup2;)</code> on uniform/custom sets):</p>
+        <p>Empirically observed probability that <strong>one random seed draw</strong> produces a loop-free (acyclic) 2-graph for the active <strong>Key Set</strong> and <strong>Graph Layout</strong> (measured across <code>4,000–500,000</code> <code>perfecthash-core</code> Monte Carlo trials per cell across all 7 bundled Chm01 workloads, and modeled from <code>&radic;(1 &minus; (2N/V)&sup2;)</code> on custom uploads):</p>
         <ul>
-          <li><strong>How <code>Chm01</code> Solving Works:</strong> Each key draws an edge between its two candidate vertices <code>(v1, v2)</code>. As long as the graph has <strong>no closed loops (cycles)</strong>, the solver can assign vertex weights in a single linear pass.</li>
-          <li><strong>Green (<code>~20%–80% / try</code>):</strong> Solves in just <strong>1–5 random tries</strong> (&lt;2 ms in WebAssembly). Notice how <code>XorShiftMultiplyRX</code> and <code>MultiplyXorShiftMultiplyRX</code> stay bright green even on dense Windows PE function offsets!</li>
-          <li><strong>Coral Red (<code>&lt;0.1% / try</code>):</strong> On tightly spaced keys (like <code>+2/+4</code> byte function offsets at <code>2.10N</code>), single-multiply hashes preserve <code>A + B = C + D</code> spacing patterns that create small 4-key loops on almost every random draw—requiring thousands of attempts, offline seed sieving, or switching to an <code>XorShift</code> hash.</li>
+          <li><strong>How <code>Chm01</code> Solving Works:</strong> Each key draws an edge between its two candidate vertices <code>(v1, v2)</code>. As long as the graph has <strong>no closed loops (cycles)</strong>, the solver assigns vertex weights in a single linear pass.</li>
+          <li><strong>Green (<code>~20%–82% / try</code>):</strong> Solves live in <strong>1–5 random tries</strong> (&lt;2 ms in WebAssembly). Notice how <code>XorShiftMultiplyRX</code> and <code>MultiplyXorShiftMultiplyRX</code> stay bright green even on dense Windows PE function offsets!</li>
+          <li><strong>Coral Red (<code>~0.001%–0.9% / try</code>):</strong> On strided or critical-load key sets, single-multiply hashes would require thousands to hundreds of thousands of random attempts for 99% solve confidence (<code>&lceil;ln(0.01) / ln(1 &minus; p)&rceil;</code>)—so the benchmark automatically switches to a pre-verified fixed seed.</li>
         </ul>
-        <p><em>Try switching Key Set between <code>HologramWorld-31016</code> and <code>Synthetic 32,768</code> (or switching <code>mshtml-37209</code> between <code>FastRange</code> and <code>Classic Pow2</code>) to watch the heatmap shift live!</em></p>
+        <p><em>Hover any pill or switch Key Set, Graph Layout, and Solve Budget to inspect the exact 99%-confidence attempt count live!</em></p>
       `,
     },
     "col-mem": {
@@ -4737,13 +4979,13 @@
       `,
     },
     "col-budget": {
-      eyebrow: "Solver Cap · Default Attempts per Hash",
-      title: "Budget (Default Solve Cap)",
+      eyebrow: "Solver Cap or Verified Fixed Seed · 99% Threshold",
+      title: "Budget / Seed (Live Cap vs. Fixed Seed)",
       html: `
-        <p>The recommended maximum seed trials automatically selected when you pick each hash function:</p>
+        <p>Shows either the active live random-solve attempt cap or <strong><code>Fixed &middot; ~nn,nnn</code></strong> when a pre-verified fixed seed will be used:</p>
         <ul>
-          <li><strong><code>512</code> attempts:</strong> Default for <code>XorShiftMultiplyRX</code> and <code>MultiplyXorShiftMultiplyRX</code>, which typically succeed in 1–5 tries even on clustered keys.</li>
-          <li><strong><code>4,096</code> attempts:</strong> Default for <code>MultiplyShiftRX</code>, <code>MultiplyShiftR</code>, <code>Mulshrolate2RX</code>, and <code>Mulshrolate4RX</code> (as well as 6-hash sweeps) to give low-ALU hashes plenty of room on harder key distributions.</li>
+          <li><strong>Live Solve (<code>128..4,096</code>):</strong> Used whenever the combo's cumulative solve probability within the budget is at least <strong>99%</strong> (<code>budget &ge; &lceil;ln(0.01) / ln(1 &minus; p)&rceil;</code>).</li>
+          <li><strong><code>Fixed &middot; ~nn,nnn</code>:</strong> Shown whenever solving within the active budget falls below 99%, displaying the estimated attempts required to reach a 99% solve probability alongside the pre-verified fixed seed used to benchmark runtime lookup latency and throughput directly.</li>
         </ul>
       `,
     },
