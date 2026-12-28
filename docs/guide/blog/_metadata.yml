@@ -1,0 +1,11 @@
+# Copyright (c) 2026 Trent Nelson <trent@trent.me>
+# SPDX-License-Identifier: Apache-2.0
+
+title-block-banner: true
+date-format: "MMMM D, YYYY"
+toc: true
+toc-depth: 3
+toc-location: right
+toc-title: "On this page"
+page-layout: article
+freeze: false

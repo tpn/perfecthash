@@ -1,0 +1,26 @@
+---
+title: "PerfectHash Blog"
+subtitle: "Engineering dispatches, solver autopsies, multi-agent war stories, and preprocessor archaeology."
+listing:
+  id: blog-listings
+  contents: "*/index.qmd"
+  sort: "date desc"
+  type: grid
+  grid-columns: 2
+  image-height: 240px
+  categories: true
+  sort-ui: [date, title]
+  filter-ui: [title, date]
+  fields: [image, date, title, subtitle, author, reading-time, description, categories]
+  feed:
+    title: "PerfectHash Engineering Blog"
+    description: "Engineering dispatches, benchmark autopsies, and preprocessor archaeology from PerfectHash."
+    items: 20
+    type: partial
+page-layout: full
+toc: false
+title-block-banner: true
+---
+
+::: {#blog-listings}
+:::

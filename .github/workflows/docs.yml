@@ -78,7 +78,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/perfecthash/research-assets
-          key: research-assets-v1-${{ hashFiles('docs/guide/research/papers.json') }}
+          key: research-assets-v1-${{ hashFiles('docs/guide/research/papers.json', 'docs/guide/blog/media.json') }}
+          restore-keys: |
+            research-assets-v1-
 
       - name: Install Python package and test tools
         run: env -u PYTHONPATH uv sync --locked --python 3.12

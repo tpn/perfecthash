@@ -33,8 +33,11 @@ from .diagrams import DIAGRAM_LLM_SUMMARIES, sync_diagram_assets
 from .research_tooltips import RESEARCH_TOOLTIPS
 from .stage_research_assets import (
     EXHIBITS_MANIFEST_PATH,
+    digest_file,
+    load_blog_media_manifest,
     load_papers_manifest,
     stage_all_research_assets,
+    stage_blog_media,
 )
 
 REPO_ROOT = resolve_repo_root()
@@ -98,6 +101,7 @@ _CURATED_TITLES = {
     "advisor.qmd": "Interactive Configuration Advisor",
     "benchmark/index.qmd": "Interactive Mobile & WebAssembly Benchmark Lab",
     "research/index.qmd": "Research, Lineage & Novel Contributions Hub (1960-2026)",
+    "blog/index.qmd": "PerfectHash Engineering Blog",
     "when-to-use.qmd": "When & When Not to Use PerfectHash (SOTA Wins & Alternatives)",
     "algorithms.qmd": (
         "Algorithms and Table Layouts (CHM01, CHM02, FastRange, CompactPilot)"
@@ -259,6 +263,11 @@ def _build_llms_txt(site_url: str) -> tuple[str, str]:
             "autopsies, heat-mapped SOTA benchmarks, 15 novel PerfectHash "
             "contributions, and candid SOTA engineering boundaries: "
             f"[Research, Lineage & Novel Contributions]({base}/research/)"
+        ),
+        (
+            "- Engineering dispatches, deep-dive autopsies, and multi-agent "
+            "retrospectives: "
+            f"[PerfectHash Engineering Blog]({base}/blog/)"
         ),
         "",
         "## Guide Chapters",
@@ -498,6 +507,7 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
     sync_advisor_assets()
     sync_research_catalog_files()
     sync_diagram_assets(GUIDE_DIR)
+    stage_blog_media(GUIDE_DIR)
     wasm_dir = GUIDE_DIR / "assets" / "wasm"
     build_wasm_assets(wasm_dir, verify=True)
     quarto_bin = shutil.which("quarto")
@@ -592,6 +602,11 @@ def build_site(output_dir: Path, *, site_url: str, cname: str | None) -> None:
         output_abs / "research.html",
         "research/",
         "Research, Lineage & Novel Contributions",
+    )
+    _write_redirect_stub(
+        output_abs / "blog.html",
+        "blog/",
+        "PerfectHash Engineering Blog",
     )
 
     for page in sorted(output_abs.rglob("*.html")):
@@ -700,6 +715,14 @@ def check_site(output_dir: Path) -> None:
         if not pdf_file.is_file() or not pdf_file.read_bytes()[:5].startswith(b"%PDF-"):
             raise RuntimeError(f"Missing or invalid staged research PDF: {pdf_file}")
 
+    blog_manifest = load_blog_media_manifest()
+    for rel_media, rec in sorted(blog_manifest.get("files", {}).items()):
+        media_file = output_abs / rel_media
+        if not media_file.is_file() or digest_file(media_file) != rec["sha256"]:
+            raise RuntimeError(
+                f"Missing or SHA-256 mismatched staged blog media: {media_file}"
+            )
+
     exhibits_raw = json.loads(EXHIBITS_MANIFEST_PATH.read_text(encoding="utf-8"))
     exhibit_files: list[Path] = []
     for ex in exhibits_raw.get("exhibits", []):
@@ -723,6 +746,7 @@ def check_site(output_dir: Path) -> None:
         (output_abs / "when-not-to-use.html").resolve(),
         (output_abs / "benchmark.html").resolve(),
         (output_abs / "research.html").resolve(),
+        (output_abs / "blog.html").resolve(),
         (output_abs / "documentation" / "index.html").resolve(),
         (output_abs / "functions" / "index.html").resolve(),
     }
@@ -855,11 +879,13 @@ def sync_assets() -> None:
     target = sync_advisor_assets()
     cat_path, js_path = sync_research_catalog_files()
     diagrams = sync_diagram_assets(GUIDE_DIR)
+    staged_blog = stage_blog_media(GUIDE_DIR)
     print(
         f"Synced {target.relative_to(REPO_ROOT)}, "
         f"{cat_path.relative_to(REPO_ROOT)}, "
-        f"{js_path.relative_to(REPO_ROOT)}, and "
-        f"{len(diagrams)} diagram partials"
+        f"{js_path.relative_to(REPO_ROOT)}, "
+        f"{len(diagrams)} diagram partials, and "
+        f"{len(staged_blog)} blog media files"
     )
 
 
