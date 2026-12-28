@@ -21,7 +21,7 @@ Author x64 NASM RawDog JIT Index() blobs, wire them into the RawDog backend, and
    - Ensure each sentinel appears exactly once in the data block; load once into a register and reuse if needed.
 
 3. Generate the embedded header
-   - Add a CMake `add_custom_command()` to run `nasm` -> `objcopy` -> `scripts/generate_rawdog_jit_header.py`.
+   - Add a CMake `add_custom_command()` to run `nasm` -> `objcopy` -> `"${PERFECTHASH_CODEGEN_PY}" gen-rawdog-header` (equivalent to `ph dev gen-rawdog-header`).
    - Append the generated header to `Private_Header_Files` in `src/PerfectHash/CMakeLists.txt`.
 
 4. Wire the backend

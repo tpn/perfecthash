@@ -334,7 +334,7 @@ Informational codes have bit 31 clear, so `SUCCEEDED` is true and `FAILED` is fa
 
 On Windows, each build runs `mc.exe` over the message file and the ETW manifest together. See [ETW build wiring](windows-etw.qmd#sec-etw-build) for the exact command. `mc.exe` writes `PerfectHashErrors.h`, which the build copies to `include/PerfectHash/`, and the binary message table `PerfectHashErrors_English.bin`. The resource compiler embeds that table in `PerfectHash.dll`, and `PerfectHashPrintError` looks text up with `FormatMessage`.
 
-`mc.exe` exists only on Windows, so the header and the `.bin` are checked in. Linux and macOS builds with `PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON` (the default) convert the `.bin` to a C byte array at build time. CMake calls `scripts/generate_message_table.py`, which is a shim over the same code as:
+`mc.exe` exists only on Windows, so the header and the `.bin` are checked in. Linux and macOS builds with `PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS=ON` (the default) convert the `.bin` to a C byte array at build time. CMake invokes `python/perfecthash/dev/codegen.py` directly with the same standard-library generator as:
 
 ```sh
 uv run ph dev gen-message-table \
