@@ -440,6 +440,7 @@ typedef struct _PH_CU_LINK64_RETRY {
     ULONG Seed4;
     HRESULT Verdict;
     BOOLEAN LinkIsClear;
+    BYTE Padding[3];
     LARGE_INTEGER ElapsedMicroseconds;
 } PH_CU_LINK64_RETRY, *PPH_CU_LINK64_RETRY;
 
@@ -652,6 +653,7 @@ typedef struct _PH_CU_DEVICE_CONTEXT {
     SIZE_T StagedBytes;
     BOOLEAN KeysRegistered;
     BOOLEAN KeysInPlace;
+    BYTE Padding[6];
 
 } PH_CU_DEVICE_CONTEXT;
 typedef PH_CU_DEVICE_CONTEXT *PPH_CU_DEVICE_CONTEXT;
