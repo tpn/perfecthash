@@ -56,8 +56,8 @@ class Process:
     _kernel: ct.CDLL
     _handle: int
 
-    def alive(self) -> bool:
-        status = self._kernel.WaitForSingleObject(self._handle, 0)
+    def alive(self, timeout_ms: int = 0) -> bool:
+        status = self._kernel.WaitForSingleObject(self._handle, timeout_ms)
         if status == 258:  # WAIT_TIMEOUT
             return True
         if status != 0:

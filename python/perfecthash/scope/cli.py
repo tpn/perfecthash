@@ -120,9 +120,18 @@ def run(
 ) -> None:
     """Launch a command. Auto tries LBR calls, all branches, then IP sampling.
 
-    Windows uses thread snapshots. Hook requires -finstrument-functions and
-    publishes one exact epoch at normal exit. Use hook only with a single
-    process and joined threads. A time limit stops the child.
+    Sampling covers one process and its initial images. Linux requires
+    perf access and libatomic.so.1. Windows uses thread snapshots.
+    The child keeps terminal input during sampling. The TUI is display-only.
+    Use attach for interactive controls.
+
+    When a time limit or viewer stop ends sampling, run requests child
+    termination and normally returns 0. If the child handles termination and
+    exits with a positive status, run returns that status. Ctrl-C returns 130.
+
+    For hook mode, launch a -finstrument-functions executable directly,
+    without wrappers or child processes. Join all threads and exit normally
+    before any deadline to publish one exact epoch.
     """
     with _errors():
         display = _display(
@@ -151,7 +160,11 @@ def attach(
     save: Save = None,
     duration_s: Duration = None,
 ) -> None:
-    """Sample a live process until exit, Ctrl-C, q or the time limit."""
+    """Sample one process until exit, Ctrl-C, q or the time limit.
+
+    Linux requires perf access and libatomic.so.1. The function table
+    describes images loaded at attach time.
+    """
     with _errors():
         display = _display(
             ui, tui, web, both, host, port, open_browser, workers, require_nogil
@@ -233,6 +246,8 @@ def diff(
             require_nogil,
             UI.web if headless_check else UI.none,
         )
+        if headless_check and display.ui == "none":
+            raise typer.BadParameter("--headless-check requires a viewer")
         result = report.diff(left, right, format)
         if output:
             if output.exists() and (output.samefile(before) or output.samefile(after)):

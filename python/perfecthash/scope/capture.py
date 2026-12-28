@@ -17,7 +17,7 @@ from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Event, current_thread, main_thread
@@ -45,6 +45,7 @@ class Window:
     start_ns: int
     duration_ns: int
     addresses: tuple[int, ...]
+    removed: frozenset[int] = frozenset()
 
 
 class Phases:
@@ -78,6 +79,10 @@ def _resolve(
         if ordinal == native.INVALID_ORDINAL:
             ordinal = index.resolve_containing_function(key)
         if ordinal != native.INVALID_ORDINAL:
+            if window.removed:
+                image = table.modules[table.functions[ordinal].module_index]
+                if image.base_va in window.removed:
+                    continue
             counts[ordinal] += pcs[key]
     return counts
 
@@ -106,7 +111,6 @@ def _consume(
     flags: int,
     options: Options,
     display: Display,
-    windows_pid: int | None = None,
 ) -> int:
     start = time.monotonic()
     table = symbols.resolve(mappings, display.workers)
@@ -140,38 +144,12 @@ def _consume(
             else stack.enter_context(ParallelChunkExecutor(display.workers))
         )
 
-        # Windows has no perf MMAP records. Detect unloaded modules by
-        # comparing Toolhelp snapshots while retiring live batches.
-        next_check = 0.0
-        excluded: set[int] = set()
-
         def count(window: Window) -> Counter[int]:
-            counts = _resolve(table, index, window)
-            if excluded:
-                for ordinal in list(counts):
-                    if table.functions[ordinal].module_index in excluded:
-                        del counts[ordinal]
-            return counts
+            return _resolve(table, index, window)
 
         phases = Phases()
         total = 0
         for batch in _batches(stream, options.banks):
-            if windows_pid and time.monotonic() >= next_check:
-                next_check = time.monotonic() + 0.1
-                try:
-                    current = set(symbols.snapshot(windows_pid))
-                except OSError:
-                    current = set()  # Target may have exited.
-                if current and current != set(mappings):
-                    removed = {m.start for m in mappings if m not in current}
-                    excluded.update(
-                        i for i, m in enumerate(table.modules) if m.base_va in removed
-                    )
-                    print(
-                        "Loaded modules changed. Only initial images are indexed.",
-                        file=sys.stderr,
-                    )
-                    mappings = tuple(current)
             for window, counts in zip(batch, executor.map(count, batch), strict=True):
                 total += counts.total()
                 phase = phases.observe(counts)
@@ -198,24 +176,33 @@ def _consume(
         return total
 
 
-def _windows_images(pid: int, launched: bool) -> tuple[symbols.Mapping, ...]:
-    # The child can still be in its loader when Popen returns. Take a
-    # second snapshot after startup, keeping the first if it already exited.
-    initial: tuple[symbols.Mapping, ...] = ()
-    deadline = time.monotonic() + 0.05
-    while True:
+class WindowsImages:
+    """Check loaded images at acquisition, independent of worker lag."""
+
+    def __init__(self) -> None:
+        self.current: frozenset[symbols.Mapping] = frozenset()
+        self.removed: frozenset[int] = frozenset()
+
+    def images(self) -> tuple[symbols.Mapping, ...]:
+        # A base reused during startup is ambiguous in queued windows.
+        return tuple(m for m in self.current if m.start not in self.removed)
+
+    def refresh(self, pid: int, *, startup: bool) -> None:
         try:
-            current = symbols.snapshot(pid)
-            if current:
-                initial = current
+            loaded = frozenset(symbols.snapshot(pid))
         except OSError:
-            if initial:
-                return initial
-            if not launched or time.monotonic() >= deadline:
-                raise
-        if not launched or time.monotonic() >= deadline:
-            return initial
-        time.sleep(0.002)
+            # The loader can be busy at startup or the last thread gone.
+            if startup:
+                return
+            raise
+        if loaded and loaded != self.current:
+            if not startup:
+                print(
+                    "Loaded modules changed. Only initial images are indexed.",
+                    file=sys.stderr,
+                )
+            self.removed = self.removed.union(m.start for m in self.current - loaded)
+            self.current = loaded
 
 
 def _sample(
@@ -227,7 +214,10 @@ def _sample(
     gate: socket.socket | None = None,
 ) -> int:
     with ExitStack() as stack:
-        attaching = time.monotonic_ns()
+        # Linux timestamps must match the perf clock. On Windows use
+        # QueryPerformanceCounter even on Python versions before 3.13.
+        clock = time.monotonic_ns if sys.platform == "linux" else time.perf_counter_ns
+        attaching = clock()
         perf: Perf | None = None
         target: windows.Process | None = None
         period = options.period_ns
@@ -245,13 +235,13 @@ def _sample(
             flags = perf.flags
             start = perf.start_ns
             if gate is not None:
-                start = time.monotonic_ns()
+                start = clock()
                 gate.sendall(b"1")
         else:
             target = stack.enter_context(windows.open_process(pid))
             flags = 0
-            start = time.monotonic_ns()
-        elapsed = (time.monotonic_ns() - attaching) / 1e6
+            start = clock()
+        elapsed = (clock() - attaching) / 1e6
         print(
             f"{source} · PID {pid} · attached in {elapsed:.3f} ms",
             file=sys.stderr,
@@ -262,17 +252,7 @@ def _sample(
         stop = Event()
         pool = stack.enter_context(ThreadPoolExecutor(1, "scope-retire"))
         worker: Future[int] | None = None
-        if target is not None:
-            # Run Toolhelp concurrently with the first thread snapshots.
-            def retire() -> int:
-                images = _windows_images(pid, child is not None)
-                return _consume(stream, stop, images, flags, options, display, pid)
-
-            worker = pool.submit(retire)
-        elif gate is None:
-            worker = pool.submit(
-                _consume, stream, stop, symbols.snapshot(pid), flags, options, display
-            )
+        modules = WindowsImages()
         cursor = 0
         observed = 0
         interrupted = False
@@ -282,16 +262,27 @@ def _sample(
         def interrupt(signum: int, frame: FrameType | None) -> None:
             nonlocal interrupted, limit
             interrupted = True
-            now = time.monotonic_ns()
+            now = clock()
             limit = min(limit, now) if limit else now
 
-        if current_thread() is main_thread():
-            previous = signal.signal(signal.SIGINT, interrupt)
-            stack.callback(signal.signal, signal.SIGINT, previous)
         end = start
+        main = current_thread() is main_thread()
+        previous = signal.getsignal(signal.SIGINT)
         try:
+            if main and previous is not None:
+                signal.signal(signal.SIGINT, interrupt)
+            if perf is not None and gate is None:
+                worker = pool.submit(
+                    _consume,
+                    stream,
+                    stop,
+                    symbols.snapshot(pid),
+                    flags,
+                    options,
+                    display,
+                )
             while True:
-                now = time.monotonic_ns()
+                now = clock()
                 if target is not None:
                     alive = target.alive()
                     if alive and (limit is None or now < limit):
@@ -311,45 +302,64 @@ def _sample(
                     not alive or stop.is_set() or (limit is not None and now >= limit)
                 )
                 if (
-                    worker is None
-                    and perf is not None
-                    and (finished or perf.ready(now))
+                    target is not None
+                    and alive
+                    and (
+                        worker is None
+                        or finished
+                        or now >= start + (cursor + 1) * period
+                    )
                 ):
-                    # The kernel records executable mappings as they load.
-                    # Even a target that has already exited can be symbolized.
-                    images = perf.images()
-                    if (
-                        not images
-                        and child is not None
-                        and (code := child.poll()) is not None
-                    ):
-                        print(
-                            "Child exited before executable mappings were recorded.",
-                            file=sys.stderr,
-                        )
-                        return code
+                    try:
+                        modules.refresh(pid, startup=worker is None)
+                    except OSError:
+                        # Toolhelp can fail with ERROR_PARTIAL_COPY while
+                        # the loader is tearing down, just before the
+                        # process handle signals. Retry only a live target.
+                        if target.alive(timeout_ms=50):
+                            modules.refresh(pid, startup=False)
+                        else:
+                            finished = True
+                if worker is None and (
+                    finished
+                    or (perf is not None and perf.ready(now))
+                    or (
+                        target is not None
+                        and (child is None or now - start >= 50_000_000)
+                    )
+                ):
+                    # The kernel records mappings as the loader runs. Even
+                    # an exited process can have enough data for a trace.
+                    images = perf.images() if perf else modules.images()
+                    if not images:
+                        if child is not None and (code := child.poll()) is not None:
+                            print(
+                                "Child exited without usable image mappings.",
+                                file=sys.stderr,
+                            )
+                            return code
+                        raise ValueError("no usable executable mappings recorded")
                     worker = pool.submit(
-                        _consume,
-                        stream,
-                        stop,
-                        images or symbols.snapshot(pid),
-                        flags,
-                        options,
-                        display,
+                        _consume, stream, stop, images, flags, options, display
                     )
                 if worker is not None and worker.done():
                     worker.result()
                 end = min(now, limit) if limit else now
                 while start + (cursor + 1) * period <= end:
                     stream.put(
-                        Window(cursor * period, period, tuple(buckets.pop(cursor, ())))
+                        Window(
+                            cursor * period,
+                            period,
+                            tuple(buckets.pop(cursor, ())),
+                            modules.removed,
+                        )
                     )
                     cursor += 1
                 if finished:
                     break
-                # Never let raw PCs accumulate indefinitely behind a slow
-                # consumer. Keep at least a second for initial discovery.
-                if stream.qsize() > max(1024, 1_000_000_000 // period):
+                # Bound the backlog while allowing at least five seconds
+                # to index large binaries even at the shortest period.
+                if stream.qsize() > max(1024, 5_000_000_000 // period):
                     raise RuntimeError("capture backlog exceeded, increase --epoch-ms")
                 delay = min(period, 2_000_000, start + (cursor + 1) * period - now)
                 if limit:
@@ -365,13 +375,18 @@ def _sample(
                             cursor * period,
                             max(1, remaining),
                             tuple(va for values in buckets.values() for va in values),
+                            modules.removed,
                         )
                     )
             finally:
                 stream.put(None)
+                if main and previous is not None:
+                    signal.signal(signal.SIGINT, previous)
         if child is not None and child.poll() is None:
             _terminate(child)
-            result = 0
+            # TerminateProcess uses status 1. A positive POSIX status
+            # comes from the workload's own termination handler.
+            result = 0 if target else max(0, child.returncode)
         else:
             result = child.returncode if child is not None else 0
         if worker is None:
@@ -384,6 +399,11 @@ def _sample(
             file=sys.stderr,
         )
         if perf:
+            if source.startswith("lbr"):
+                print(
+                    f"LBR sample weights · {perf.overlap:,} overlaps removed",
+                    file=sys.stderr,
+                )
             print(
                 "Thread discovery is polled. Short-lived threads may be missed.",
                 file=sys.stderr,
@@ -440,6 +460,8 @@ def _hook(command: list[str], options: Options, display: Display) -> int:
         if code < 0 or (code and not output.exists()):
             # A signal bypasses the process exit handler.
             return code
+        if not output.exists():
+            raise ValueError("no hook data. Use a -finstrument-functions executable.")
         # The shim publishes one exact epoch via atexit. Preserve its measured
         # duration instead of spreading totals across invented windows.
         with ScopeArtifact.open(output) as trace:
@@ -470,11 +492,15 @@ os.write(fd, b"1")
 if not os.read(fd, 1):
     sys.exit(1)
 os.close(fd)
-for name in ("SIGPIPE", "SIGXFZ", "SIGXFSZ"):
+for name in ("SIGPIPE", "SIGXFSZ"):
     if hasattr(signal, name):
         signal.signal(getattr(signal, name), signal.SIG_DFL)
+if sys.argv[2]:
+    os.environ["LC_CTYPE"] = sys.argv[2][1:]
+else:
+    os.environ.pop("LC_CTYPE", None)
 try:
-    os.execvp(sys.argv[2], sys.argv[2:])
+    os.execvp(sys.argv[3], sys.argv[3:])
 except OSError as error:
     print(error, file=sys.stderr)
     sys.exit(127 if isinstance(error, FileNotFoundError) else 126)
@@ -526,11 +552,24 @@ def capture(
             return _sample(pid, None, source, options, display)
         if not command:
             raise ValueError("expected a command after --")
+        # Do not let the terminal reader compete with the child's stdin.
+        display = replace(display, interactive=False)
         if sys.platform == "linux":
             parent, peer = socket.socketpair()
             with parent, peer:
                 fd = peer.fileno()
-                launch = [sys.executable, "-IS", "-c", _LAUNCHER, str(fd), *command]
+                # Restore LC_CTYPE after CPython's startup locale coercion.
+                locale = os.environ.get("LC_CTYPE")
+                arg = "" if locale is None else "=" + locale
+                launch = [
+                    sys.executable,
+                    "-IS",
+                    "-c",
+                    _LAUNCHER,
+                    str(fd),
+                    arg,
+                    *command,
+                ]
                 with _child(launch, pass_fds=(fd,)) as child:
                     peer.close()
                     if not parent.recv(1):

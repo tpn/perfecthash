@@ -128,18 +128,14 @@ class ElfImage:
 
         if not self.build_id:
             self.build_id = hashlib.sha256(data).hexdigest()
-        if (
-            not self.functions
-            or not any(header[0] == 2 for header in headers)
-            or any(not size for size, _ in self.functions.values())
-        ):
-            for pc, size in _frames(path, data, *unwind):
-                if 0 < size < 1 << 32 and any(
-                    va <= pc and pc + size <= va + n for _, va, n in self._code
-                ):
-                    rva = pc - self.base
-                    old_size, name = self.functions.get(rva, (0, ""))
-                    self.functions[rva] = old_size or size, name
+        # Even a populated .symtab can omit local functions after stripping.
+        for pc, size in _frames(path, data, *unwind):
+            if 0 < size < 1 << 32 and any(
+                va <= pc and pc + size <= va + n for _, va, n in self._code
+            ):
+                rva = pc - self.base
+                old_size, name = self.functions.get(rva, (0, ""))
+                self.functions[rva] = old_size or size, name
 
     def load_base(self, start: int, offset: int) -> int | None:
         # A map gives the file offset of a page, not its link-time VA.

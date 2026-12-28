@@ -135,6 +135,18 @@ def test_headless_diff_defaults_to_web(
     assert "PH / SCOPE" not in result.output
 
 
+def test_headless_diff_rejects_no_viewer_before_writing(tmp_path: Path) -> None:
+    path = tmp_path / "saved.phscope"
+    with generate_synthetic_phscope(epochs=4, functions=16) as trace:
+        trace.write(path)
+    report = tmp_path / "report.md"
+    report.write_bytes(b"previous report")
+    args = ["scope", "diff", str(path), str(path), "--headless-check", "--ui", "none"]
+    result = runner.invoke(app, [*args, "-o", str(report)])
+    assert result.exit_code == 2 and "requires a viewer" in result.output
+    assert report.read_bytes() == b"previous report"
+
+
 def test_run_protects_unrelated_output_before_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

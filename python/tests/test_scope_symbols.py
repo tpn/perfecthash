@@ -56,7 +56,9 @@ def test_pe_unwind_and_exports(tmp_path: Path) -> None:
     ]
 
 
-def _elf(path: Path, *, stripped: bool, hidden_size: int = 24) -> Path:
+def _elf(
+    path: Path, *, stripped: bool, hidden_size: int = 24, hidden_addr: int = 0x400140
+) -> Path:
     data = bytearray(0x800)
     struct.pack_into("<6s10xHH12xQQ", data, 0, b"\x7fELF\x02\x01", 3, 62, 64, 0x400)
     struct.pack_into("<4H", data, 54, 56, 3, 64, 4 if stripped else 5)
@@ -70,7 +72,7 @@ def _elf(path: Path, *, stripped: bool, hidden_size: int = 24) -> Path:
     struct.pack_into("<4xIQ", data, 0x440, 1, 6)
     struct.pack_into("<4xI16xQQ", data, 0x480, 3, 0x300, 16)
     struct.pack_into("<15s", data, 0x300, b"\0Public\0Hidden\0")
-    for i, (tag, name, addr) in enumerate([(11, 1, 0x400100), (2, 8, 0x400140)]):
+    for i, (tag, name, addr) in enumerate([(11, 1, 0x400100), (2, 8, hidden_addr)]):
         table = 0x340 + i * 48
         struct.pack_into("<4xI16xQQI12xQ", data, 0x4C0 + i * 64, tag, table, 48, 2, 24)
         size = hidden_size if tag == 2 else 24
@@ -91,6 +93,17 @@ def test_elf_tables_and_stripped_unwind(tmp_path: Path, stripped: bool) -> None:
     loaded = resolve((Mapping(path, 0x70000000), Mapping(path, 0x70010000, 1)))
     assert len(loaded.modules) == 1
     assert loaded.functions[0].entry_va == 0x70000100
+
+
+def test_elf_partial_static_table_keeps_unwind_only_entries(tmp_path: Path) -> None:
+    path = _elf(
+        tmp_path / "program", stripped=False, hidden_size=20, hidden_addr=0x400180
+    )
+    assert [(f.entry_va, f.byte_size, f.symbol) for f in extract(path).functions] == [
+        (0x400100, 24, "Public"),
+        (0x400140, 24, ""),
+        (0x400180, 20, "Hidden"),
+    ]
 
 
 @pytest.mark.parametrize(("symbol_size", "expected"), [(0, 24), (20, 20)])

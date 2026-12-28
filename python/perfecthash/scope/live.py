@@ -23,17 +23,22 @@ from ..ui.tui import ScopeTuiRunner
 from .export import export
 
 
-def _order_file(trace: ScopeArtifact) -> None:
-    # A terminal has no module chooser. Select the busiest image.
+def _busiest(trace: ScopeArtifact) -> int | None:
+    # A terminal has no module chooser. Select the busiest named image.
     counts: Counter[int] = Counter()
     for i in range(len(trace)):
         for ordinal, count in trace.counts(i).items():
             fn = trace.functions[ordinal]
             if fn.symbol and "\n" not in fn.symbol and "\r" not in fn.symbol:
                 counts[fn.module_index] += count
-    if not counts:
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def _order_file(trace: ScopeArtifact) -> None:
+    module = _busiest(trace)
+    if module is None:
+        print("No sampled symbols to export.", file=sys.stderr)
         return
-    module = counts.most_common(1)[0][0]
     fmt = "msvc" if sys.platform == "win32" else "lld"
     with NamedTemporaryFile(
         dir=".", prefix=f"scope-{module}-", suffix=".order", delete=False
@@ -78,6 +83,7 @@ class Display:
     port: int = 8765
     open_browser: bool = False
     workers: int | None = None
+    interactive: bool | None = None
 
     @contextmanager
     def open(
@@ -109,7 +115,12 @@ class Display:
                 tui = ScopeTuiRunner(
                     target,
                     output=sys.stderr,
-                    export_callback=lambda: _order_file(target),
+                    interactive=self.interactive,
+                    export_callback=(
+                        (lambda: _order_file(target))
+                        if live or _busiest(target) is not None
+                        else None
+                    ),
                 )
                 tui.start()
                 stack.callback(tui.stop)
