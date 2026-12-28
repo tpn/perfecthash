@@ -1,0 +1,1875 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>cuda-internals – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../dev/windows-etw.html" rel="next">
+<link href="../dev/codegen-and-rawdog.html" rel="prev">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8dc85951e03282b60b658fd97de6db31.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-4a15c773cd7d4a7266ca440162cb45d2.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script src="../assets/site-analytics.js" defer=""></script>
+<script src="../assets/ph-tooltips.js" defer=""></script>
+<script src="../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../assets/ph-url-state.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/dev/cuda-internals.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../when-to-use.html"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../playbooks.html"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../dev/index.html" aria-current="page"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../faqs.html"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../advisor.html"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html"> 
+<span class="menu-text">Benchmark</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../research/index.html"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../glossary.html"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../dev/nt-runtime-and-cnf.html">Core Internals</a></li><li class="breadcrumb-item"><a href="../dev/cuda-internals.html">CUDA (Chm02) &amp; Device Runtime</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Architecture &amp; End-to-End Trace</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Core Internals</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/nt-runtime-and-cnf.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cutler Normal Form &amp; NT Runtime</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/solvers-and-locality.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solvers, Seeds &amp; Locality</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/codegen-and-rawdog.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FileWork Codegen &amp; RawDog JIT</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/cuda-internals.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">CUDA (Chm02) &amp; Device Runtime</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Diagnostics &amp; Release Workflow</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/windows-etw.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Windows ETW (xperf, logman &amp; WPA)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/debugger-walkthrough.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Debugger &amp; Profiling Walkthrough</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/testing-and-release.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Devtools (ph dev/docs), Testing &amp; Releases</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-dev-cuda" id="toc-sec-dev-cuda" class="nav-link active" data-scroll-target="#sec-dev-cuda">CUDA Solver (Chm02) and Device Runtime Internals</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-chm02" id="toc-sec-cuda-chm02" class="nav-link" data-scroll-target="#sec-cuda-chm02">Chm02 architecture</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-host" id="toc-sec-cuda-host" class="nav-link" data-scroll-target="#sec-cuda-host">Host side</a></li>
+  <li><a href="#sec-cuda-kernels" id="toc-sec-cuda-kernels" class="nav-link" data-scroll-target="#sec-cuda-kernels">Kernels</a></li>
+  <li><a href="#sec-cuda-vertex" id="toc-sec-cuda-vertex" class="nav-link" data-scroll-target="#sec-cuda-vertex">Vertex state on the device</a></li>
+  <li><a href="#sec-cuda-philox" id="toc-sec-cuda-philox" class="nav-link" data-scroll-target="#sec-cuda-philox">Random numbers</a></li>
+  <li><a href="#sec-cuda-batch" id="toc-sec-cuda-batch" class="nav-link" data-scroll-target="#sec-cuda-batch">Batched screening</a></li>
+  <li><a href="#sec-cuda-compare" id="toc-sec-cuda-compare" class="nav-link" data-scroll-target="#sec-cuda-compare">Checking the GPU against the CPU</a></li>
+  </ul></li>
+  <li><a href="#sec-cuda-shard" id="toc-sec-cuda-shard" class="nav-link" data-scroll-target="#sec-cuda-shard">Splitting one search across processes</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-bulk-shard" id="toc-sec-cuda-bulk-shard" class="nav-link" data-scroll-target="#sec-cuda-bulk-shard">Bulk creation with a shared winning bound</a></li>
+  </ul></li>
+  <li><a href="#sec-cuda-benchmark" id="toc-sec-cuda-benchmark" class="nav-link" data-scroll-target="#sec-cuda-benchmark">Fixed-size benchmarks</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-benchmark-setup" id="toc-sec-cuda-benchmark-setup" class="nav-link" data-scroll-target="#sec-cuda-benchmark-setup">Before you time anything</a></li>
+  <li><a href="#sec-cuda-benchmark-workloads" id="toc-sec-cuda-benchmark-workloads" class="nav-link" data-scroll-target="#sec-cuda-benchmark-workloads">Workloads</a></li>
+  <li><a href="#sec-cuda-benchmark-paired" id="toc-sec-cuda-benchmark-paired" class="nav-link" data-scroll-target="#sec-cuda-benchmark-paired">Paired comparisons and sharded runs</a></li>
+  <li><a href="#sec-cuda-benchmark-results" id="toc-sec-cuda-benchmark-results" class="nav-link" data-scroll-target="#sec-cuda-benchmark-results">Reading results</a></li>
+  </ul></li>
+  <li><a href="#sec-cuda-locality" id="toc-sec-cuda-locality" class="nav-link" data-scroll-target="#sec-cuda-locality">Locality search on the device</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-sectors" id="toc-sec-cuda-sectors" class="nav-link" data-scroll-target="#sec-cuda-sectors">Sectors</a></li>
+  <li><a href="#sec-cuda-score-kernels" id="toc-sec-cuda-score-kernels" class="nav-link" data-scroll-target="#sec-cuda-score-kernels">What runs where</a></li>
+  <li><a href="#sec-cuda-attempt12" id="toc-sec-cuda-attempt12" class="nav-link" data-scroll-target="#sec-cuda-attempt12">A reproducible placement win</a></li>
+  </ul></li>
+  <li><a href="#sec-cuda-pilot" id="toc-sec-cuda-pilot" class="nav-link" data-scroll-target="#sec-cuda-pilot">CompactPilot on the GPU</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-dual-atomicmin" id="toc-sec-cuda-dual-atomicmin" class="nav-link" data-scroll-target="#sec-cuda-dual-atomicmin">Two atomic minimums per proposal</a></li>
+  </ul></li>
+  <li><a href="#sec-cuda-device-runtime" id="toc-sec-cuda-device-runtime" class="nav-link" data-scroll-target="#sec-cuda-device-runtime">Device lookup runtime</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-device-view" id="toc-sec-cuda-device-view" class="nav-link" data-scroll-target="#sec-cuda-device-view">The device view</a></li>
+  <li><a href="#sec-cuda-descriptors" id="toc-sec-cuda-descriptors" class="nav-link" data-scroll-target="#sec-cuda-descriptors">Descriptors</a></li>
+  <li><a href="#sec-cuda-runtime-plan" id="toc-sec-cuda-runtime-plan" class="nav-link" data-scroll-target="#sec-cuda-runtime-plan">Runtime plans</a></li>
+  </ul></li>
+  <li><a href="#sec-cuda-decompression" id="toc-sec-cuda-decompression" class="nav-link" data-scroll-target="#sec-cuda-decompression">Loading compressed sections</a>
+  <ul class="collapse">
+  <li><a href="#sec-cuda-decompression-backends" id="toc-sec-cuda-decompression-backends" class="nav-link" data-scroll-target="#sec-cuda-decompression-backends">Backends</a></li>
+  <li><a href="#sec-cuda-decompression-upload" id="toc-sec-cuda-decompression-upload" class="nav-link" data-scroll-target="#sec-cuda-decompression-upload">Uploading a section</a></li>
+  <li><a href="#sec-cuda-decompression-when" id="toc-sec-cuda-decompression-when" class="nav-link" data-scroll-target="#sec-cuda-decompression-when">When it helps</a></li>
+  </ul></li>
+  <li><a href="#sec-cuda-tests" id="toc-sec-cuda-tests" class="nav-link" data-scroll-target="#sec-cuda-tests">Tests</a></li>
+  <li><a href="#sec-cuda-poc" id="toc-sec-cuda-poc" class="nav-link" data-scroll-target="#sec-cuda-poc">The standalone batched-peeling prototype</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../dev/nt-runtime-and-cnf.html">Core Internals</a></li><li class="breadcrumb-item"><a href="../dev/cuda-internals.html">CUDA (Chm02) &amp; Device Runtime</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/dev/cuda-internals.qmd">raw Quarto source</a> or read <a href="../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-dev-cuda" class="level1">
+<h1>CUDA Solver (Chm02) and Device Runtime Internals</h1>
+<p>PerfectHash uses GPUs in four separate ways:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Use</th>
+<th>Code</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Chm02 solving</td>
+<td><code>src/PerfectHashCuda/Graph.cu</code>, <code>Chm02*.c</code>, <code>GraphCu.c</code></td>
+<td>Build and peel CHM graphs on the device.</td>
+</tr>
+<tr class="even">
+<td>CompactPilot solving</td>
+<td><code>src/PerfectHashCuda/PilotMphfCuda.cu</code></td>
+<td>Place pilot buckets on the device.</td>
+</tr>
+<tr class="odd">
+<td>Device lookups</td>
+<td><code>PerfectHashCudaDeviceView.cuh</code>, <code>PerfectHashOnlineJitCudaRuntime.cuh</code>, PTX</td>
+<td>Query a solved table from a kernel.</td>
+</tr>
+<tr class="even">
+<td>Section decompression</td>
+<td><code>src/PerfectHashCuda/Decompression.cu</code></td>
+<td>Upload compressed table sections and decode them in device memory.</td>
+</tr>
+</tbody>
+</table>
+<p>This chapter describes how each is built. For usage, see <a href="../cuda-gpu.html">CUDA GPU Solving and Device Lookups</a>. Build with the <code>ninja-multi-cuda</code> preset, which sets <code>PERFECTHASH_USE_CUDA=ON</code> and builds into <code>build-cuda/</code>.</p>
+<section id="sec-cuda-chm02" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-chm02">Chm02 architecture</h2>
+<p><span class="ph-term-tip" data-ph-tip="chm02">Chm02</span> solves the same problem as Chm01 and produces the same table format. A table solved by either algorithm loads, compiles and generates code the same way. The difference is where hashing, peeling, assignment and verification run.</p>
+<section id="sec-cuda-host" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-host">Host side</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Piece</th>
+<th>Location</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CreatePerfectHashTableImplChm02</code></td>
+<td><code>Chm02.c</code> (Windows), <code>Chm02Compat.c</code> (Linux)</td>
+<td>Entry from <code>CreationRoutines[]</code>.</td>
+</tr>
+<tr class="even">
+<td><code>InitializeCudaAndGraphsChm02</code>, <code>SolveChm02Graph</code>, <code>MaterializeChm02Winner</code>, <code>FinishChm02Solve</code></td>
+<td><code>Chm02Shared.c</code></td>
+<td>Device setup, the solve loop, copying the winner back, and handoff to file work.</td>
+</tr>
+<tr class="odd">
+<td><code>GraphCuInterface</code></td>
+<td><code>GraphCu.c</code></td>
+<td>A <code>GRAPH</code> vtbl whose methods launch kernels: <code>GraphCuAddKeys</code>, <code>GraphCuIsAcyclic</code>, <code>GraphCuAssign</code>, <code>GraphCuVerify</code>, <code>GraphCuLoadInfo</code>, <code>GraphCuReset</code>, <code>GraphCuLoadNewSeeds</code>.</td>
+</tr>
+<tr class="even">
+<td><code>CU</code> component</td>
+<td><code>Cu.c</code>, <code>Cu.h</code></td>
+<td>Driver handles, device list, module loading.</td>
+</tr>
+<tr class="odd">
+<td><code>PH_CU_DEVICE</code>, <code>PH_CU_RUNTIME_CONTEXT</code>, <code>PH_CU_SOLVE_CONTEXT</code></td>
+<td><code>PerfectHashCu.h</code></td>
+<td>Per-device state, per-context state, and one solve context per GPU solver thread.</td>
+</tr>
+</tbody>
+</table>
+<p>A CUDA graph is a <code>GRAPH</code> with <code>Flags.IsCuGraph</code> set. Because it shares the struct and the vtbl layout, <code>GraphEnterSolvingLoop</code>, <code>RegisterSolved</code> and the file work pipeline run unchanged.</p>
+<p><code>--CuConcurrency=N</code> is mandatory for Chm02. Omitting it returns <code>PH_E_CU_CONCURRENCY_MANDATORY_FOR_SELECTED_ALGORITHM</code>. <code>--CuDevices</code> selects device ordinals.</p>
+</section>
+<section id="sec-cuda-kernels" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-kernels">Kernels</h3>
+<p>All kernels are in <code>Graph.cu</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Phase</th>
+<th>Kernels</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Hash and add</td>
+<td><code>GraphCuHashKeysKernel</code>, <code>GraphCuAddHashedKeysKernel</code></td>
+</tr>
+<tr class="even">
+<td>Peel</td>
+<td><code>GraphCuIsAcyclicPhase1Kernel</code>, <code>GraphCuIsAcyclicCoopKernel</code>, <code>GraphCuIsAcyclicSingleBlockKernel</code>, and the multi-launch set <code>GraphCuPeelInitKernel</code>, <code>GraphCuPeelScanAllKernel</code>, <code>GraphCuPeelScanFrontierKernel</code>, <code>GraphCuPeelApplyKernel</code></td>
+</tr>
+<tr class="odd">
+<td>Assign</td>
+<td><code>GraphCuAssignCoopKernel</code>, <code>GraphCuAssignSingleBlockKernel</code>, <code>GraphCuAssignLevelKernel</code>, <code>GraphCuAssignWaveDeviceKernel</code></td>
+</tr>
+<tr class="even">
+<td>Verify</td>
+<td><code>GraphCuVerifyKernel</code></td>
+</tr>
+<tr class="odd">
+<td>Batched screening</td>
+<td><code>GraphCuBatchKernel</code>, launched by <code>GraphCuLaunchBatch</code></td>
+</tr>
+</tbody>
+</table>
+<p>The single-block peel handles graphs of up to 262,144 vertices (<code>PH_CU_SINGLE_BLOCK_MAX_VERTICES</code>) with one 512-thread block. Larger graphs use a <span class="ph-term-tip" data-ph-tip="cooperative-grid">cooperative grid</span> kernel when the device supports it, and the multi-launch set otherwise.</p>
+<p>There is no separate kernel that orders peeled edges. <code>GraphCuClaimOrderSlot</code> reserves positions with <code>atomicSub(OrderIndexAddress, Group.size())</code> as each group of threads peels, so the order array fills from the tail during the peel itself.</p>
+</section>
+<section id="sec-cuda-vertex" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-vertex">Vertex state on the device</h3>
+<p>The CPU solver keeps a degree and an XOR of incident edges per vertex. The device packs both into one word and uses a <span class="ph-term-tip" data-ph-tip="modular-sum-incidence">modular sum</span> in place of XOR:</p>
+<ul>
+<li><code>GraphCuIncidence</code> forms <code>(Edge &lt;&lt; bits) | 1</code>: the edge number in the high field and a count of one in the low field.</li>
+<li><code>GraphCuAddEdge</code> applies it with one <code>atomicAdd</code>.</li>
+<li><code>GraphCuRemoveIncidentEdge</code> adds <code>0 - Delta</code>.</li>
+</ul>
+<p>A sum lets one atomic add update both fields, and no carry or borrow crosses the boundary between them. With XOR, the degree and the edge field would need two operations and could be observed half-updated. When the count field is one, the high field is the remaining edge, as on the CPU.</p>
+<p>The packed word limits the key count. Assigned16 graphs take at most <code>UINT16_MAX</code> keys and wider graphs at most <code>INT32_MAX</code>. Beyond that the solver returns <code>PH_E_TOO_MANY_KEYS</code>.</p>
+</section>
+<section id="sec-cuda-philox" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-philox">Random numbers</h3>
+<p>The device generates its own seeds with <span class="ph-term-tip" data-ph-tip="philox">Philox</span> from <code>curand_kernel.h</code>. <code>GraphCuGenerateCandidate</code> calls <code>curand_init(Batch.Seed, Subsequence, Batch.Offset, &amp;State)</code> on a <code>curandStatePhilox4_32_10_t</code>. Chm02 does not load the host cuRAND library.</p>
+<p>The subsequence is the global attempt number, so attempt <code>k</code> draws the same seeds on any device, in any batch, in any process. That property is what makes a GPU solve deterministic and what makes sharding possible.</p>
+</section>
+<section id="sec-cuda-batch" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-batch">Batched screening</h3>
+<p>Launching one graph per attempt wastes the device on small graphs. For deterministic GPU-only solves, eligible batches screen many candidates in one launch and send only a winner on to assignment and verification.</p>
+<p>The screen peels with <code>GraphCuWalkLeaves</code>, using <code>cuda::atomic_ref</code> with device scope. A thread claims a leaf by compare-and-swap to zero and then subtracts the leaf from its neighbor with <code>fetch_sub</code>. Subtracting keeps concurrent removals at a high-degree vertex from retrying the same compare-and-swap loop.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 30%">
+<col style="width: 40%">
+<col style="width: 30%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Constant</th>
+<th style="text-align: right;">Value</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PH_CU_MAX_CANDIDATES</code></td>
+<td style="text-align: right;">32</td>
+<td>Candidates per batch before widening.</td>
+</tr>
+<tr class="even">
+<td><code>PH_CU_WIDEN_AFTER_ATTEMPTS</code></td>
+<td style="text-align: right;">1,024</td>
+<td>Failed attempts before a FastRange first-winner solve widens.</td>
+</tr>
+<tr class="odd">
+<td><code>PH_CU_MAX_WIDE_VERTICES</code></td>
+<td style="text-align: right;">32,768</td>
+<td>Largest graph that can widen.</td>
+</tr>
+<tr class="even">
+<td><code>PH_CU_MAX_WIDE_CANDIDATES</code></td>
+<td style="text-align: right;">128</td>
+<td>Candidates per device per wave after widening.</td>
+</tr>
+<tr class="odd">
+<td><code>PH_CU_MAX_WIDE_ROWS</code></td>
+<td style="text-align: right;">64</td>
+<td>Resident rows per device, which is 16 MiB of vertex scratch.</td>
+</tr>
+<tr class="even">
+<td><code>PH_CU_MAX_WIDE_DEVICES</code></td>
+<td style="text-align: right;">8</td>
+<td>Devices one process can drive at full width.</td>
+</tr>
+</tbody>
+</table>
+<p>Widening applies to FastRange first-winner solves that skip memory coverage. When the solver grows its scratch, it keeps the original allocation until the new one succeeds, and continues with the smaller one if memory is short. The original allocation is 32 rows of 32,768 eight-byte vertices, or 8 MiB. That figure follows from the constants. The source has no named constant for it.</p>
+<p>The host consumes results in attempt order and caps each wave at the remaining attempt budget. A screened row counts as an attempt only when the solver admits it, so <code>Attempts</code> in the CSV means the same thing as for a serial solve.</p>
+</section>
+<section id="sec-cuda-compare" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-compare">Checking the GPU against the CPU</h3>
+<p>Winning graphs are verified on the GPU unless the caller disables verification. CPU replay runs only in debug, paranoid and explicit comparison modes.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Control</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>--CompareGpuAndCpuGraphs</code></td>
+<td>Validates the GPU peel order and runs the CPU acyclicity check for each accepted graph. Different valid peel orders are allowed. A CPU-only collision, a CPU cycle or an invalid GPU order stops the solve with <code>PH_E_INVARIANT_CHECK_FAILED</code>.</td>
+</tr>
+<tr class="even">
+<td><code>PH_VERIFY_CUDA_BATCH=1</code></td>
+<td>Replays committed screening decisions with the scalar CUDA solver.</td>
+</tr>
+<tr class="odd">
+<td><code>PH_DEBUG_CUDA_CHM02</code></td>
+<td>Logs to stderr and makes order validation diagnostic. On Linux, any value enables it, including <code>0</code>.</td>
+</tr>
+<tr class="even">
+<td><code>PH_FORCE_CUDA_MULTI_LAUNCH_FALLBACK</code>, <code>PH_FORCE_CUDA_HOST_WAVE_LOOP</code>, <code>PH_FORCE_CUDA_TAIL_LAUNCH_PEEL</code></td>
+<td>Force a specific kernel path, to test the fallbacks on hardware that would not choose them.</td>
+</tr>
+</tbody>
+</table>
+<p>With <code>PH_DEBUG_CUDA_CHM02</code> set, the solver prints three tokens that the regression tests match: <code>PH_CHM02_CUDA_ORDER_OK</code>, <code>PH_CHM02_CUDA_ASSIGN_OK</code> and <code>PH_CHM02_CUDA_VERIFY_OK</code>. They are a test contract and not a stable user interface.</p>
+<p>The CSV records comparison counters per table: <code>GpuAndCpuAddKeysSuccess</code>, <code>GpuAndCpuIsAcyclicSuccess</code> and <code>GpuIsAcyclicButCpuIsCyclicFailures</code>. The last two stay zero unless the CPU acyclicity check runs. If comparison scratch cannot be allocated, the solve returns <code>PH_I_OUT_OF_MEMORY</code> and saves no table.</p>
+<p>Four timing columns cover the device phases: <code>CuAddKeysMicroseconds</code>, <code>CuIsAcyclicMicroseconds</code>, <code>CuAssignMicroseconds</code> and <code>CuVerifyMicroseconds</code>. Each is a synchronized wall time around the host wrapper for that phase. They are not kernel-only device times.</p>
+<p>A cyclic graph is a normal non-success result and is not an internal error. A build without CUDA compiles none of these paths.</p>
+</section>
+</section>
+<section id="sec-cuda-shard" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-shard">Splitting one search across processes</h2>
+<p>One deterministic GPU-only solve already divides each batch among its devices. To use separate processes, give each one a disjoint slice of the attempt sequence with <code>--CuAttemptShard=R,W</code>. <code>W</code> is the shard count and <code>R</code> is this process’s rank, from 0 to <code>W - 1</code>.</p>
+<p>Local attempt <code>L</code> starts at 1 and maps to a global attempt:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>GlobalAttempt <span class="op">=</span> <span class="dv">1</span> <span class="op">+</span> R <span class="op">+</span> <span class="op">(</span>L <span class="op">-</span> <span class="dv">1</span><span class="op">)</span> <span class="op">*</span> W<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>GetSeedAttempt</code> computes this. Both Philox and seed normalization use the global attempt, so every process draws exactly what a single process would have drawn at that position. Changing only the starting subsequence would restart the normalization schedule in each worker and change the results.</p>
+<p>Rank 3 of 8 visits attempts 4, 12, 20 and so on:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="va">CUDA_VISIBLE_DEVICES</span><span class="op">=</span>3 <span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out3"</span> Chm02 Mulshrolate2RX And 1 <span class="dt">\</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="at">--UseFastRange</span> <span class="at">--NoFileIo</span> <span class="dt">\</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--Rng</span><span class="op">=</span>Philox43210 <span class="at">--RngSeed</span><span class="op">=</span>12345 <span class="at">--CuAttemptShard</span><span class="op">=</span>3,8 <span class="dt">\</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--SkipMemoryCoverageInFirstGraphWinsMode</span> <span class="at">--MaxSolveAttempts</span><span class="op">=</span>125000</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Rules:</p>
+<ul>
+<li>All ranks use identical keys, graph settings, Philox seed and base subsequence. Each rank has its own output directory.</li>
+<li>Sharding requires a deterministic GPU-only Chm02 search in first-winner mode with memory coverage skipped.</li>
+<li>The positional maximum concurrency and <code>--CuConcurrency</code> must be the same positive value.</li>
+<li><code>--MaxSolveAttempts</code> is local to the rank, from 1 to 4,294,967,295. To cover a global prefix of length <code>N</code>, give each rank <code>floor(N / W)</code> attempts plus one for ranks below <code>N % W</code>.</li>
+<li>RNG offsets and <code>--CuRngSubsequence</code> must be zero. <code>--CuRngSeed</code>, if given, must equal <code>--RngSeed</code>. Random or pinned seeds, deadlines and alternate stopping rules are rejected.</li>
+<li>Each shard uses the 4 KiB page rule for FastRange sizing, so all shards compute the same dimensions.</li>
+</ul>
+<p>The CSV reports local <code>Attempts</code> and <code>AttemptThatFoundBestGraph</code>. On success, <code>RngWinningSubsequence</code> is the common <code>--RngSubsequence</code> plus the global attempt.</p>
+<p>Throughput differs by rank. With eight shards and default normalization, ranks 3 and 7 own every fourth global position and so use only raw draws after attempt 64. This preserves the single-process sequence.</p>
+<p>A winner is the earliest in the global sequence only once every earlier position has been checked. Each process stops at its own first winner or limit.</p>
+<p>When a shard cannot batch, one solver checks the same positions in order with scalar CUDA. This covers older CUDA libraries and runs with <code>--CompareGpuAndCpuGraphs</code>.</p>
+<section id="sec-cuda-bulk-shard" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-bulk-shard">Bulk creation with a shared winning bound</h3>
+<p>On Linux, <code>scripts/bulk_create_sharded.py</code> starts one <code>PerfectHashBulkCreate</code> process per GPU. Every process handles every input file, so CUDA setup is paid once per rank. Each file has its own winning bound in shared memory (<code>PH_BULK_BOUND { Winner; Wave; Stop; Width; }</code>). When a rank verifies a solution it lowers the bound. Peers finish work in flight and stop once their next position cannot beat it.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> sample-keys</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span> <span class="at">-c</span> 49152 keys/HologramWorld-31016.keys <span class="op">&gt;</span> sample-keys/Long.keys</span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span> <span class="at">-c</span> 4096 keys/HologramWorld-31016.keys <span class="op">&gt;</span> sample-keys/Short.keys</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/bulk_create_sharded.py <span class="at">--exe</span> build/bin/PerfectHashBulkCreate <span class="dt">\</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">--gpus</span> 0,1 <span class="at">--seed</span> 12345 <span class="at">--attempts</span> 2409991 sample-keys results/shared</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/bulk_create_sharded.py <span class="at">--exe</span> build/bin/PerfectHashBulkCreate <span class="dt">\</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">--gpus</span> 0,1 <span class="at">--seed</span> 12345 <span class="at">--attempts</span> 2409991 <span class="at">--no-cancel</span> sample-keys results/independent</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>For <code>Long.keys</code>, both commands report winner 2,409,991 on rank 0.</p>
+<ul>
+<li>Use one to eight whole GPUs. Ordinals index the inherited <code>CUDA_VISIBLE_DEVICES</code> list when set. Full <code>GPU-</code> UUIDs are accepted. Use one naming scheme for all devices, because the launcher does not resolve aliases.</li>
+<li>The output directory must be new. Input names must be ASCII, end in <code>.keys</code>, and start with a letter or underscore.</li>
+<li>The search is <code>Chm02 Mulshrolate2RX And</code> with fixed FastRange sizing and <code>--NoFileIo</code>. GPU verification stays on. The Philox seed defaults to 12345 and the global cap per file to 1,000,000.</li>
+<li><code>--no-cancel</code> runs each rank to its own first hit or limit.</li>
+<li><code>--timeout N</code> requires all workers to exit within <code>N</code> seconds.</li>
+<li>The launcher needs Python 3.10 or later, <code>scripts/benchmark_chm02.py</code> beside it, and a build with embedded error strings. Pass <code>--lib-dir</code> when <code>libPerfectHash.so</code> and <code>libPerfectHashCuda.so</code> are outside <code>lib</code> or <code>lib64</code>.</li>
+</ul>
+<p>Read the tabular output or <code>summary.json</code> after a successful exit. <code>winner</code> is the earliest global position, and <code>attempts</code> sums committed work across ranks. A fully exhausted file has a null winner. Each numbered directory keeps that rank’s command, stdout, stderr and CSV.</p>
+<p>To search several directories with one CUDA initialization per rank, list them all before the output directory. <code>inputs.json</code> then maps the short names in the CSVs to a directory index and file name.</p>
+<p>The launcher sets <code>PH_BULK_BOUND_FD</code> for its shared-memory descriptor. Leave that variable unset when you call <code>PerfectHashBulkCreate</code> yourself.</p>
+</section>
+</section>
+<section id="sec-cuda-benchmark" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-benchmark">Fixed-size benchmarks</h2>
+<p><code>scripts/benchmark_chm02.py</code> times a fresh <code>PerfectHashCreate</code> process per trial on Linux and checks the graph size and result of every process. Each trial holds the vertex count fixed. It passes <code>--NoFileIo</code> and <code>--SkipTestAfterCreate</code> to exclude project generation and the CPU post-create test. GPU verification runs for every winning graph.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/benchmark_chm02.py <span class="at">--exe</span> build/bin/PerfectHashCreate <span class="dt">\</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--modes</span> fastrange,bipartite <span class="at">--devices</span> 0 <span class="at">--repeats</span> 5 <span class="at">--output</span> runs/sizes</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/benchmark_chm02.py <span class="at">--exe</span> build-cuda/bin/Release/PerfectHashCreate <span class="dt">\</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">--long-solve</span> <span class="at">--devices</span> 0 <span class="at">--output</span> runs/first-winner</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<section id="sec-cuda-benchmark-setup" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-benchmark-setup">Before you time anything</h3>
+<ul>
+<li>Use a fresh install prefix per build with <code>bin/PerfectHashCreate</code> and one matching pair of <code>libPerfectHash.so</code> and <code>libPerfectHashCuda.so</code>. The runner checks <code>lib</code> before <code>lib64</code>, so a stale library under <code>lib</code> overrides a newer one under <code>lib64</code>. Check the paths and hashes in <code>plan.json</code>.</li>
+<li>Build with embedded error strings, so the CSV names the negative-control statuses.</li>
+<li>Unset <code>LD_PRELOAD</code>, <code>LD_AUDIT</code>, <code>LD_DEBUG</code>, <code>PH_DEBUG_CUDA_CHM02</code>, <code>PH_VERIFY_CUDA_BATCH</code>, <code>CUDA_LAUNCH_BLOCKING</code> and the <code>PH_FORCE_CUDA_*</code> overrides.</li>
+<li>Use Python 3.10 or later. Generating uniform inputs needs NumPy. A staged run on a prepared directory needs only the standard library.</li>
+<li>Keep commas, line breaks and double quotes out of paths. The CLI does not quote them in its CSV.</li>
+</ul>
+</section>
+<section id="sec-cuda-benchmark-workloads" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-benchmark-workloads">Workloads</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Workload</th>
+<th>Keys</th>
+<th>Configuration</th>
+<th>What must happen</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Uniform (default)</td>
+<td>1,000,000 and 10,000,000 sorted 32-bit keys including zero</td>
+<td><code>MultiplyXorShiftMultiplyRX</code>, FastRange. At 10M: 21,000,032 vertices, or 33,554,432 for the optional <code>bipartite</code> control.</td>
+<td>First winner within 4,096 attempts.</td>
+</tr>
+<tr class="even">
+<td>Rejection control</td>
+<td>The 31,016 Hologram keys repeated with offsets of 2<sup>20</sup> to 1,048,576 keys</td>
+<td>FastRange, <code>Mulshrolate2RX</code>, seed 12345</td>
+<td>All 1,024 attempts fail with cycles. Measure attempted graphs per second.</td>
+</tr>
+<tr class="odd">
+<td><code>--long-solve</code></td>
+<td>The first 12,288 Hologram keys, 25,824 vertices</td>
+<td>FastRange, <code>Mulshrolate2RX</code>, seed 12345</td>
+<td>With a limit of 2,409,990: <code>PH_I_MAXIMUM_SOLVE_ATTEMPTS_REACHED</code> after 1,863 collisions and 2,408,127 cycles. With 2,409,991: one verified solution with seeds 1826357255, 1890374585 and 286396928.</td>
+</tr>
+</tbody>
+</table>
+<p>The default seeds are 0 and 2315137215790911525. The second is the decimal value of <code>0x2021050819811025</code>. An older command passed the hex literal to the CLI’s decimal parser and timed seed 0. Running both keeps that control.</p>
+</section>
+<section id="sec-cuda-benchmark-paired" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-benchmark-paired">Paired comparisons and sharded runs</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> scripts/benchmark_chm02.py <span class="at">--prepare-only</span> <span class="at">--output</span> inputs</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> benchmark_chm02.py <span class="at">--keys-dir</span> inputs <span class="at">--devices</span> 0,1,2,3 <span class="dt">\</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--exe</span> candidate/bin/PerfectHashCreate <span class="dt">\</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">--baseline-exe</span> baseline/bin/PerfectHashCreate <span class="dt">\</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">--repeats</span> 6 <span class="at">--output</span> paired</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The runner alternates build order across repetitions, so use an even repeat count. It tries device-list prefixes of length 1, 2, 4 and so on, plus the full list. Above 1,048,576 keys the solver cannot use ordered screening, and only the first ordinal is requested.</p>
+<p><code>--long-solve --shard</code> launches one process per GPU with <code>--CuAttemptShard</code> at widths 1, 2 and 4. At width 8, rank 6 finds attempt 2,409,991 at local attempt 301,249, and rank 7 stops at 301,248. The runner checks each rank’s rejection counts and deletion maximum against a serial peel. If the first trial exits with code 94 (<code>PH_E_INVALID_COMMANDLINE_ARG</code>), the build does not recognize the option.</p>
+</section>
+<section id="sec-cuda-benchmark-results" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-benchmark-results">Reading results</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Covers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>wall_us</code></td>
+<td>The whole process, including startup and teardown. For a sharded trial, from the first launch to the last child exit.</td>
+</tr>
+<tr class="even">
+<td><code>solve_us</code></td>
+<td>The CLI solve timer. For a winner it ends after assignment and before verification. An exhausted prefix reports zero.</td>
+</tr>
+<tr class="odd">
+<td><code>verify_us</code></td>
+<td>GPU verification.</td>
+</tr>
+</tbody>
+</table>
+<p>A successful run exits zero and writes <code>summary.json</code>. The runner writes that file only after every planned cell and the final artifact checks pass. A complete-looking <code>trials.jsonl</code> can belong to a failed run.</p>
+<p>Report verified tables per second separately from failed attempts per second. Compare at the same mode, size, seed and device count. Record the machine, driver versions and source revisions with the results, and run on idle devices.</p>
+</section>
+</section>
+<section id="sec-cuda-locality" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-locality">Locality search on the device</h2>
+<p>Chm02 supports <code>--FindBestGraph</code> with the endpoint objectives from <a href="../dev/solvers-and-locality.html#sec-solvers-endpoint">the solver chapter</a> and adds GPU-specific ones.</p>
+<section id="sec-cuda-sectors" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-sectors">Sectors</h3>
+<p>GPU memory traffic is counted in 32-byte <span class="ph-term-tip" data-ph-tip="gpu-sectors">sectors</span> (<code>GPU_SECTOR_SHIFT</code> 5, <code>GPU_SECTOR_SIZE</code> 32). Two lookups that read the same sector cost one sector of DRAM traffic. The sector objectives minimize distinct sectors or maximize the sum of squared per-sector counts. <code>LowestGpuSectorsThenCacheLines</code> requires <code>--KeysSubset</code> and breaks sector ties with distinct 64-byte lines.</p>
+</section>
+<section id="sec-cuda-score-kernels" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-score-kernels">What runs where</h3>
+<p><code>GraphCuScoreEndpoints</code> in <code>Cu.c</code> scores candidates from device vertex pairs after peeling:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Metric</th>
+<th>Kernel</th>
+<th>Method</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Windowed lines and pages</td>
+<td><code>GraphCuEndpointWindowsKernel</code></td>
+<td>One block per window runs <code>cub::BlockRadixSort</code> with 256 threads and two items per thread, sorting up to 512 line indices. The sorted run gives distinct line and page counts.</td>
+</tr>
+<tr class="even">
+<td>Simulated DTLB</td>
+<td><code>GraphCuEndpointDtlbKernel</code></td>
+<td>One warp holds the most-recently-used list in stripes of 32 registers and replays the key stream.</td>
+</tr>
+<tr class="odd">
+<td>Hardware locality score</td>
+<td><code>GraphCuScoreHardwareLocality</code></td>
+<td>The device fills at most 2,048 set counters (<code>PH_ENDPOINT_L2_NUM_SETS</code>). The host evaluates the floating-point penalty in set order.</td>
+</tr>
+<tr class="even">
+<td>Subset sectors</td>
+<td><code>GraphCuRecordSector</code>, <code>GraphCuScoreSubset</code></td>
+<td>Maps probes to device edges once per graph load and keeps their order and multiplicity.</td>
+</tr>
+</tbody>
+</table>
+<p>The solver transfers summaries during ranking and runs assignment and full coverage only on promotions. A DTLB search runs the replay during ranking. Other endpoint searches defer it to the selected winner unless tracing needs every metric.</p>
+<p>With <code>--KeysSubset</code>, if any probe is not in the key set, the host hashes the probe stream with each candidate’s seeds and uploads the pairs.</p>
+</section>
+<section id="sec-cuda-attempt12" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-attempt12">A reproducible placement win</h3>
+<p>The test <code>perfecthash.cuda.chm02.best-graph</code> shows a search improving on the first solution:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python3</span> tests/check_cuda_chm02_best_graph.py <span class="dt">\</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--exe</span> build-cuda/bin/Release/PerfectHashCreate <span class="at">--output</span> /tmp/ph-coverage</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>On Linux, if another build is on <code>LD_LIBRARY_PATH</code>, add <code>--library-dir build-cuda/lib/Release</code>.</p>
+<p>The script generates keys 1 through 31,016 as 32-bit integers and runs Chm02 with one GPU worker, <code>MultiplyShiftR</code>, Philox seed 11, FastRange, 65,152 vertices and 32-bit assignments. For each objective it runs <code>--FindBestGraph</code> with three <code>--FixedAttempts</code> budgets. At 11 attempts there are seven solutions. At 12 there are eight, and the eighth wins with seeds 37031609, 1296881941 and 1310. At 256 there are 122 and the winner is unchanged.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: right;">Attempt</th>
+<th style="text-align: right;"><code>HighestScore</code>, 64 B</th>
+<th style="text-align: right;"><code>HighestGpuSectorScore</code>, 32 B</th>
+<th style="text-align: right;">Used 64 B lines</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">247,061</td>
+<td style="text-align: right;">131,759</td>
+<td style="text-align: right;">4,072</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">324,488</td>
+<td style="text-align: right;">166,716</td>
+<td style="text-align: right;">4,061</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">404,303</td>
+<td style="text-align: right;">203,619</td>
+<td style="text-align: right;">3,555</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">409,785</td>
+<td style="text-align: right;">207,599</td>
+<td style="text-align: right;">3,568</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">461,728</td>
+<td style="text-align: right;">232,004</td>
+<td style="text-align: right;">2,343</td>
+</tr>
+</tbody>
+</table>
+<p>Each score sums the squares of nonzero assignment counts per line or sector. Concentrating assignments raises the score. It can also raise the number of used lines, as on attempt 10. The winning layout leaves 1,729 of 4,072 lines empty, but a lookup can still read a zero entry, so measure cache misses and throughput separately.</p>
+<p>Seed 11 was chosen by screening seeds from zero for a clear early improvement. The fixture is a deterministic demonstration and does not estimate the usual time to a good graph. <code>BestGraph5_ElapsedMilliseconds</code> gives the time to the winning record and <code>BestGraph1_ElapsedMilliseconds</code> the time to the first solution. CUDA startup can dominate a process this small.</p>
+<p>To bound a ranked search by attempts and solutions, replace <code>--FixedAttempts=4096</code> with <code>--MaxAttempts=4096 --TargetNumberOfSolutions=128 --BestCoverageAttempts=4096</code>. Without <code>--FixedAttempts</code>, supply <code>--BestCoverageAttempts</code> or <code>--BestCoverageTargetValue</code>.</p>
+<p>When you compare FastRange layouts, rank candidates within each layout and compare the winners on identical lookup streams. Bank sizing changes the addresses a seed pair produces. See <a href="../dev/solvers-and-locality.html#sec-solvers-fastrange">bank sizing</a>.</p>
+</section>
+</section>
+<section id="sec-cuda-pilot" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-pilot">CompactPilot on the GPU</h2>
+<p><code>PilotMphfCuda.cu</code> builds CompactPilot tables on the device. Set <code>PERFECT_HASH_PILOT_CUDA=1</code> to enable it in the online path. <code>PhCudaBuildPilotMphf</code> is the entry point and reports a <code>PH_PILOT_CUDA_STATUS</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Kernel</th>
+<th>Work</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>HashKeys</code>, <code>FindRanges</code>, <code>CheckLoads</code>, <code>GroupBuckets</code></td>
+<td>Hash, sort keys into buckets, reject overfull buckets, group buckets by size.</td>
+</tr>
+<tr class="even">
+<td><code>StartGroups</code>, <code>Propose</code>, <code>Commit</code></td>
+<td>The placement loop.</td>
+</tr>
+<tr class="odd">
+<td><code>CountSlots</code>, <code>CompactSlots</code>, <code>MapOrdinals</code></td>
+<td>Build the remap for slots at or above <code>N</code>.</td>
+</tr>
+<tr class="even">
+<td><code>ReportControl</code></td>
+<td>Return status.</td>
+</tr>
+</tbody>
+</table>
+<section id="sec-cuda-dual-atomicmin" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-dual-atomicmin">Two atomic minimums per proposal</h3>
+<p>Placement is parallel across buckets, one warp per bucket. Every proposal in a round sees the same occupancy snapshot. A bucket that finds a pilot must claim every slot its keys land on. A bucket that finds no free pilot searches again with eviction allowed, and the buckets that own its target slots become its victims. Two buckets may propose overlapping sets in the same round, and the kernel must pick winners without locks.</p>
+<p><code>Propose</code> encodes a priority and the bucket identity in one word and takes a <span class="ph-term-tip" data-ph-tip="dual-atomicmin">minimum twice</span>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a>Claim <span class="op">=</span> <span class="op">((</span>RoundLimit <span class="op">-</span> Round<span class="op">)</span> <span class="op">&lt;&lt;</span> <span class="dv">18</span><span class="op">)</span> <span class="op">|</span> <span class="op">(</span>Bucket <span class="op">-</span> First<span class="op">);</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>atomicMin<span class="op">(</span>Solver<span class="op">.</span>Claims <span class="op">+</span> Slot<span class="op">,</span> Claim<span class="op">);</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>atomicMin<span class="op">(</span>Solver<span class="op">.</span>Claims <span class="op">+</span> Solver<span class="op">.</span>TotalSlots <span class="op">+</span> Victim<span class="op">,</span> Claim<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The first minimum claims a target slot. The second, taken only when evicting, claims the bucket that owns that slot. The claim table has one entry per slot followed by one per bucket. <code>Commit</code> then lets a bucket proceed only if its claim is still the value stored on every slot it needs and on every victim. A victim can hold several slots, so claiming the victim bucket as well as the slots makes complete victim sets disjoint across winners. No other winner can target a slot that an eviction frees. Losers and displaced buckets go back on the queue for the next round.</p>
+<p>Later rounds get smaller claim values, so a new claim supersedes an old one and the kernel never clears the claim table device-wide. Conflicts can occur only within one part.</p>
+<p><code>PhCudaBuildR11PilotMphf</code> compiles the same body under <code>PH_R11_EXPORT</code> for the R11 exporter described in <a href="../dev/codegen-and-rawdog.html#sec-codegen-sv-r11">the codegen chapter</a>.</p>
+</section>
+</section>
+<section id="sec-cuda-device-runtime" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-device-runtime">Device lookup runtime</h2>
+<p>A solved table can be queried from a kernel in three ways. They differ in when the lookup code is compiled.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Path</th>
+<th>Header or API</th>
+<th>Compiled</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Header-only view</td>
+<td><code>PerfectHashCudaDeviceView.cuh</code></td>
+<td>With your kernel, by <code>nvcc</code>.</td>
+</tr>
+<tr class="even">
+<td>Precompiled runtime plan</td>
+<td><code>PerfectHashOnlineJitCudaRuntime.cuh</code></td>
+<td>With your kernel. The table is a run-time descriptor.</td>
+</tr>
+<tr class="odd">
+<td>Per-table PTX or source</td>
+<td><code>PhOnlineJitGetCudaPtxEx</code>, <code>PhOnlineJitGetCudaSourceEx</code></td>
+<td>At run time, by the driver or NVRTC.</td>
+</tr>
+</tbody>
+</table>
+<section id="sec-cuda-device-view" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-device-view">The device view</h3>
+<p><code>PerfectHashCudaDeviceView.cuh</code> defines, in namespace <code>perfecthash::cuda</code>:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Type</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><span class="ph-term-tip" data-ph-tip="device-view"><code>device_view</code></span></td>
+<td>A trivially copyable view of a CompactPilot table in device memory. Methods: <code>make</code>, <code>shared_bytes</code>, <code>load_to_smem</code>, <code>make_smem_view</code>, <code>lookup_tile</code>, <code>lookup</code>, <code>find</code>.</td>
+</tr>
+<tr class="even">
+<td><span class="ph-term-tip" data-ph-tip="static-mphf-ref"><code>static_mphf_ref&lt;Key, staging, SinglePart&gt;</code></span></td>
+<td>A reference type with the staging policy fixed at compile time.</td>
+</tr>
+<tr class="odd">
+<td><code>enum class staging { none, pilots, table }</code></td>
+<td>What <code>load_to_smem</code> copies into shared memory: nothing, the pilot bytes, or the whole table.</td>
+</tr>
+<tr class="even">
+<td><code>fast_range_device_view&lt;Key, Element, Hash&gt;</code></td>
+<td>A view of a CHM FastRange table.</td>
+</tr>
+<tr class="odd">
+<td><code>device_view128</code>, <code>projection128</code></td>
+<td>128-bit keys through a projection.</td>
+</tr>
+<tr class="even">
+<td><code>static_perfect_map_ref</code></td>
+<td>A key-to-value map built on the index.</td>
+</tr>
+</tbody>
+</table>
+<p><span class="ph-term-tip" data-ph-tip="smem-staging">Shared-memory staging</span> copies the pilots or the table into each block’s shared memory once, and lookups then read shared memory. It pays off when a block performs many lookups against a table small enough to fit.</p>
+</section>
+<section id="sec-cuda-descriptors" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-descriptors">Descriptors</h3>
+<p>The host fills a plain struct that a kernel takes by value:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>API</th>
+<th>Returns</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PhOnlineJitGetCudaTableData</code></td>
+<td>The table bytes to copy to the device.</td>
+</tr>
+<tr class="even">
+<td><code>PhOnlineJitGetCudaTableDescriptor</code></td>
+<td><code>PH_ONLINE_JIT_CUDA_TABLE_DESCRIPTOR</code>: seeds, shifts, masks and sizes.</td>
+</tr>
+<tr class="odd">
+<td><code>PhOnlineJitGetCudaDeviceTable</code></td>
+<td><code>PH_ONLINE_JIT_CUDA_DEVICE_TABLE</code>: the descriptor paired with a device pointer.</td>
+</tr>
+</tbody>
+</table>
+<p>For FastRange tables, <code>SecondOffset</code> holds the Bank 1 element count and <code>Info.HashMask</code> holds the Bank 2 element count. A kernel compiled before asymmetric banks existed reads one range for both legs. Rebuild consumers of the runtime header and regenerate cached PTX before using unequal banks.</p>
+</section>
+<section id="sec-cuda-runtime-plan" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-runtime-plan">Runtime plans</h3>
+<p><code>PerfectHashOnlineJitCudaRuntime.cuh</code> provides <code>PLAN</code>, <code>Prepare</code> and <code>Launch</code> for detached online tables. Call <code>Prepare</code> in a CUDA translation unit to build a <code>PLAN</code> for a table. Call <code>Launch</code> from that unit or from any host C++17 caller linked to the same CUDA runtime. No source generation or driver module management is needed, which makes this the path with the least run-time machinery. It gives up the constant folding that per-table PTX gets. Rebuild the CUDA and host translation units together when the header changes.</p>
+<p>The PTX emitter is described in <a href="../dev/codegen-and-rawdog.html#sec-rawdog-ptx">the codegen chapter</a>.</p>
+</section>
+</section>
+<section id="sec-cuda-decompression" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-decompression">Loading compressed sections</h2>
+<p>A CUDA consumer can upload a compressed array and reconstruct it in device memory. Candidates are the assigned values of a CHM table, a key column, or the ordered keys of a PhDict. The caller selects one section and its codec. Existing loaders and file formats are unchanged.</p>
+<div class="callout callout-style-default callout-warning callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Warning</span>Trusted, prevalidated blocks only
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>CUDA treats the expected output size as a scheduling hint. A corrupt, truncated or misidentified block can overwrite adjacent memory or lose the context before any length check reports an error. Before you accept an artifact, verify the compressor, format, metadata, exact input bytes and exact decoded length of every block. Round-tripping each block at production time and comparing it with the original is one way. An untrusted file needs a separate safe reader.</p>
+</div>
+</div>
+<p>The library defines no container or checkpoint format for compressed sections. The API takes caller-described chunks. <code>examples/cpp-cuda-section-checkpoint/</code> has a file layout, and its header states that the layout is local to the example.</p>
+<section id="sec-cuda-decompression-backends" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-decompression-backends">Backends</h3>
+<p>Build with <code>-DPERFECTHASH_USE_CUDA=ON</code>, include <code>&lt;PerfectHash/PerfectHashCudaDecompression.h&gt;</code>, and link <code>PerfectHash::PerfectHashCuda</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Backend</th>
+<th>Block formats</th>
+<th>Size limits</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PhCudaHardware</code></td>
+<td><code>PhCudaDeflate</code> (raw RFC 1951), <code>PhCudaLz4</code> (block), <code>PhCudaSnappy</code> (raw block with the length prefix)</td>
+<td>Both lengths at most the driver limit and 4 MiB (<code>PH_MAX_DE_CHUNK</code>).</td>
+</tr>
+<tr class="even">
+<td><code>PhCudaNvcomp</code></td>
+<td><code>PhCudaAns</code>, <code>PhCudaBitcomp</code>, <code>PhCudaCascaded</code></td>
+<td>At most 64 KiB decoded (<code>PH_MAX_SM_CHUNK</code>) and 4 MiB compressed.</td>
+</tr>
+</tbody>
+</table>
+<p>The hardware backend needs CUDA 12.8 or later driver support and headers that expose the API. It resolves the functions at run time, checks the algorithm bit and maximum length, and checks eligibility of the source, destination and result allocations. A nonzero limit alone does not imply support.</p>
+<ul>
+<li>For Deflate, do not include zlib or gzip headers.</li>
+<li>For LZ4, do not include a frame header.</li>
+<li>For Snappy, save up to the first four verified bytes of each block in <code>SnappyPrefix</code> and count the prefix in the compressed size. The plan checks the length varint against the expected output size and submits only the tag stream.</li>
+</ul>
+<p>The nvCOMP backend needs <code>-DPERFECTHASH_USE_NVCOMP=ON</code> on Linux, matching headers, and <code>libnvcomp.so.5</code> at version 5.3 or later. The runtime version must match the headers and use the same CUDA major version. The first request checks the runtime and caches the result, including an unavailable library. Record the codec version, encoding options and integer widths with the blocks.</p>
+</section>
+<section id="sec-cuda-decompression-upload" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-decompression-upload">Uploading a section</h3>
+<p>Use distinct caller-owned <code>cudaMalloc</code> allocations and a dedicated non-default stream. Each <code>PH_CUDA_DECOMPRESSION_CHUNK</code> records the offset, the compressed size without padding, and the exact decoded size. Every input and output chunk starts at a 256-byte boundary. Output is contiguous, so only the last decoded block may end between boundaries.</p>
+<p>These two Deflate blocks occupy 320 and 100 bytes and decode to 65,536 and 128 bytes:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode cpp code-with-copy"><code class="sourceCode cpp"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>PH_CUDA_DECOMPRESSION_CHUNK Chunks<span class="op">[]</span> <span class="op">=</span> <span class="op">{</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span> <span class="dv">0</span><span class="op">,</span>   <span class="dv">320</span><span class="op">,</span> <span class="dv">65536</span><span class="op">,</span> <span class="op">{}</span> <span class="op">},</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span> <span class="dv">512</span><span class="op">,</span> <span class="dv">100</span><span class="op">,</span>   <span class="dv">128</span><span class="op">,</span> <span class="op">{}</span> <span class="op">}</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="op">};</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>PPH_CUDA_DECOMPRESSION_PLAN Plan <span class="op">=</span> <span class="kw">nullptr</span><span class="op">;</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> Status <span class="op">=</span> PhCudaCreateDecompressionPlan<span class="op">(</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>    PhCudaHardware<span class="op">,</span> PhCudaDeflate<span class="op">,</span> Chunks<span class="op">,</span> <span class="dv">2</span><span class="op">,</span></span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>    DeviceSource<span class="op">,</span> <span class="dv">612</span><span class="op">,</span> DeviceDestination<span class="op">,</span> <span class="dv">65664</span><span class="op">,</span> Stream<span class="op">,</span> <span class="op">&amp;</span>Plan<span class="op">);</span></span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-10"><a href="#cb8-10" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Status <span class="op">==</span> PhCudaDecompressionUnsupported<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-11"><a href="#cb8-11" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> UploadRawSection<span class="op">();</span></span>
+<span id="cb8-12"><a href="#cb8-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb8-13"><a href="#cb8-13" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Status <span class="op">!=</span> PhCudaDecompressionSuccess<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-14"><a href="#cb8-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb8-15"><a href="#cb8-15" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb8-16"><a href="#cb8-16" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>cudaMemcpyAsync<span class="op">(</span>DeviceSource<span class="op">,</span> PinnedBlocks<span class="op">,</span> <span class="dv">612</span><span class="op">,</span></span>
+<span id="cb8-17"><a href="#cb8-17" aria-hidden="true" tabindex="-1"></a>                    cudaMemcpyHostToDevice<span class="op">,</span> Stream<span class="op">)</span> <span class="op">!=</span> cudaSuccess<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-18"><a href="#cb8-18" aria-hidden="true" tabindex="-1"></a>    PhCudaDestroyDecompressionPlan<span class="op">(&amp;</span>Plan<span class="op">);</span></span>
+<span id="cb8-19"><a href="#cb8-19" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> <span class="kw">false</span><span class="op">;</span></span>
+<span id="cb8-20"><a href="#cb8-20" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb8-21"><a href="#cb8-21" aria-hidden="true" tabindex="-1"></a>Status <span class="op">=</span> PhCudaSubmitDecompression<span class="op">(</span>Plan<span class="op">);</span></span>
+<span id="cb8-22"><a href="#cb8-22" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Status <span class="op">==</span> PhCudaDecompressionSuccess<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-23"><a href="#cb8-23" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Independent work may run on another stream here.</span></span>
+<span id="cb8-24"><a href="#cb8-24" aria-hidden="true" tabindex="-1"></a>    Status <span class="op">=</span> PhCudaFinishDecompression<span class="op">(</span>Plan<span class="op">);</span></span>
+<span id="cb8-25"><a href="#cb8-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb8-26"><a href="#cb8-26" aria-hidden="true" tabindex="-1"></a><span class="kw">auto</span> Cleanup <span class="op">=</span> PhCudaDestroyDecompressionPlan<span class="op">(&amp;</span>Plan<span class="op">);</span></span>
+<span id="cb8-27"><a href="#cb8-27" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> <span class="op">(</span>Plan<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb8-28"><a href="#cb8-28" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> RetainForCleanup<span class="op">(</span>Plan<span class="op">,</span> Stream<span class="op">,</span> PinnedBlocks<span class="op">,</span></span>
+<span id="cb8-29"><a href="#cb8-29" aria-hidden="true" tabindex="-1"></a>                            DeviceSource<span class="op">,</span> DeviceDestination<span class="op">);</span></span>
+<span id="cb8-30"><a href="#cb8-30" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb8-31"><a href="#cb8-31" aria-hidden="true" tabindex="-1"></a><span class="cf">return</span> Status <span class="op">==</span> PhCudaDecompressionSuccess <span class="op">&amp;&amp;</span></span>
+<span id="cb8-32"><a href="#cb8-32" aria-hidden="true" tabindex="-1"></a>       Cleanup <span class="op">==</span> PhCudaDecompressionSuccess<span class="op">;</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>UploadRawSection</code> and <code>RetainForCleanup</code> are the caller’s. The second keeps the plan, stream, pinned source and both device buffers alive.</p>
+<ul>
+<li>Keep the pinned source unchanged until the upload completes, even if submission fails.</li>
+<li>A non-null handle after destruction means the stream may still use those addresses. Retry destruction only. Never retry the decode.</li>
+<li>Keep a plan to repeat uploads of the same verified bytes and layout.</li>
+<li>Serialize access to each plan. Stream capture is unsupported.</li>
+<li><code>PhCudaFinishDecompression</code> waits for the stream and checks every reported length and codec status. Use the result only after it succeeds.</li>
+<li><code>PhCudaDecompressionExecutionError</code> can mean the context is lost. Do not retry on that context.</li>
+</ul>
+</section>
+<section id="sec-cuda-decompression-when" class="level3">
+<h3 class="anchored" data-anchor-id="sec-cuda-decompression-when">When it helps</h3>
+<p>Measure the padded transfer, decode and completion against a pinned raw copy. Charge setup, cold library loading and teardown for a one-time load. A second device buffer and decoder workspace cost memory, and a hardware decode still competes with lookups for memory bandwidth.</p>
+<p>In the measurements for issue 260, a 128 MiB batch of repeated sparse assignments benefited on a B200. The original 512 KiB table lost with a fresh plan. High-entropy pilot bytes and random keys are poor candidates. Faster host links and systems that read mapped host memory directly favor raw input.</p>
+</section>
+</section>
+<section id="sec-cuda-tests" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-tests">Tests</h2>
+<p>CUDA tests carry the <code>cuda</code> label, hold the <code>cuda_gpu</code> resource lock so they do not run concurrently, and exit with code 77 to report a skip when no device is present.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--preset</span> ninja-multi-cuda</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-cuda <span class="at">--config</span> Release</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-cuda <span class="at">-C</span> Release <span class="at">-L</span> cuda <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Test</th>
+<th>Covers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>perfecthash.cuda.chm02.hologram.nofileio</code>, <code>.fileio</code>, <code>.nondebug</code></td>
+<td>Known-seed solves with and without file output, and without the debug tokens.</td>
+</tr>
+<tr class="even">
+<td><code>perfecthash.cuda.chm02.generated33000.nofileio</code></td>
+<td>A graph too large for Assigned16.</td>
+</tr>
+<tr class="odd">
+<td><code>perfecthash.cuda.chm02.best-graph</code></td>
+<td>The attempt-12 fixture.</td>
+</tr>
+<tr class="even">
+<td><code>perfecthash.cuda.chm02.bulk-sharded</code>, <code>.device-selection</code></td>
+<td>Sharded bulk creation and device masks.</td>
+</tr>
+<tr class="odd">
+<td><code>perfecthash.cuda.chm02.bipartite-fastrange-fixed</code>, <code>.retained-graph.*</code>, <code>.perf-surface</code></td>
+<td>Layouts, graph reuse and timing fields.</td>
+</tr>
+<tr class="even">
+<td><code>perfecthash.cuda.chm02.load-index-roundtrip</code>, <code>.key-subset-fallback</code>, <code>.subset-refill</code></td>
+<td>Loading a GPU-solved table on the CPU, and subset scoring paths.</td>
+</tr>
+<tr class="odd">
+<td><code>perfecthash.cuda.pilot_mphf</code>, <code>.pilot_device</code>, <code>.device_view</code>, <code>.online_jit_runtime</code>, <code>.ptx</code>, <code>.ptx_cubin</code>, <code>.coverage</code>, <code>.endpoint-coverage</code>, <code>.r11</code>, <code>.decompression.*</code></td>
+<td>The other device components.</td>
+</tr>
+</tbody>
+</table>
+<p>Use one GPU and a small number of concurrent CUDA processes when you run these by hand. The resource lock handles this inside CTest.</p>
+</section>
+<section id="sec-cuda-poc" class="level2">
+<h2 class="anchored" data-anchor-id="sec-cuda-poc">The standalone batched-peeling prototype</h2>
+<p>Chm02 on <code>main</code> was merged as a correctness-first path and has since gained batched screening. A separate, older prototype of a batched GPU constructor lives on the branch <code>gpu-batched-peeling-poc</code>, with its benchmark scaffolding and experiment history. It is not on <code>main</code>.</p>
+<p>Its best recorded configuration was:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Setting</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>solve-mode</code></td>
+<td><code>device-serial</code></td>
+</tr>
+<tr class="even">
+<td><code>device-serial-peel-geometry</code></td>
+<td><code>block-shared-vertex</code></td>
+</tr>
+<tr class="odd">
+<td><code>assignment-backend</code></td>
+<td><code>cpu</code></td>
+</tr>
+<tr class="even">
+<td><code>allocation-mode</code></td>
+<td><code>explicit-device</code></td>
+</tr>
+<tr class="odd">
+<td><code>hash-function</code></td>
+<td><code>Mulshrolate4RX</code></td>
+</tr>
+<tr class="even">
+<td><code>batch</code>, <code>threads</code>, <code>build-threads</code></td>
+<td>16, 1024, 1024</td>
+</tr>
+</tbody>
+</table>
+<p>On a 24,810,562-key set it took 7,343.363 ms of GPU wall time for 32 attempts, about 9.34 ns per attempted key. A pinned 10-core CPU baseline on the same budget measured 12.6 to 12.9 ns.</p>
+<p>What worked: storing only the frontier vertex and recomputing the edge in the processing phase (<code>block-shared-vertex</code>), and a 2D graph-tiled build kernel with shared staging of per-graph seeds.</p>
+<p>What was rejected:</p>
+<ul>
+<li>A fully parallel worklist peel. It was fast and did not preserve the peel semantics the solver depends on.</li>
+<li>Sequential worklist baselines. They were correct and too serial to beat <code>block-shared</code>.</li>
+<li>Several CUB and warp-aggregation changes in the peel path. Each was slower or riskier than its gain justified.</li>
+</ul>
+<p>If you resume that work, start from the branch and merge current <code>main</code> first, reconfirm the baseline above, and move to the next key-count tier (about 43.9 million) one job at a time. Prefer changes that keep the round semantics.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../dev/codegen-and-rawdog.html" class="pagination-link" aria-label="FileWork Codegen &amp; RawDog JIT">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">FileWork Codegen &amp; RawDog JIT</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../dev/windows-etw.html" class="pagination-link" aria-label="Windows ETW (xperf, logman &amp; WPA)">
+        <span class="nav-page-text">Windows ETW (xperf, logman &amp; WPA)</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../api/index.html">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../dev/index.html">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../faqs.html">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../glossary.html">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html">
+<p>WASM Benchmark</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../research/index.html">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

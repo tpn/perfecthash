@@ -1,0 +1,2132 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>windows-etw – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../dev/debugger-walkthrough.html" rel="next">
+<link href="../dev/cuda-internals.html" rel="prev">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8dc85951e03282b60b658fd97de6db31.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-4a15c773cd7d4a7266ca440162cb45d2.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script src="../assets/site-analytics.js" defer=""></script>
+<script src="../assets/ph-tooltips.js" defer=""></script>
+<script src="../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../assets/ph-url-state.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/dev/windows-etw.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../when-to-use.html"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../playbooks.html"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../dev/index.html" aria-current="page"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../faqs.html"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../advisor.html"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html"> 
+<span class="menu-text">Benchmark</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../research/index.html"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../glossary.html"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../dev/windows-etw.html">Diagnostics &amp; Release Workflow</a></li><li class="breadcrumb-item"><a href="../dev/windows-etw.html">Windows ETW (xperf, logman &amp; WPA)</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Architecture &amp; End-to-End Trace</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Core Internals</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/nt-runtime-and-cnf.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cutler Normal Form &amp; NT Runtime</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/solvers-and-locality.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solvers, Seeds &amp; Locality</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/codegen-and-rawdog.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FileWork Codegen &amp; RawDog JIT</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/cuda-internals.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CUDA (Chm02) &amp; Device Runtime</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Diagnostics &amp; Release Workflow</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/windows-etw.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Windows ETW (xperf, logman &amp; WPA)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/debugger-walkthrough.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Debugger &amp; Profiling Walkthrough</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/testing-and-release.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Devtools (ph dev/docs), Testing &amp; Releases</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-dev-etw" id="toc-sec-dev-etw" class="nav-link active" data-scroll-target="#sec-dev-etw">Windows ETW Tracing (<code>xperf</code>, <code>logman</code>, <code>wpr</code> and WPA)</a>
+  <ul class="collapse">
+  <li><a href="#sec-etw-provider" id="toc-sec-etw-provider" class="nav-link" data-scroll-target="#sec-etw-provider">Provider identity</a></li>
+  <li><a href="#sec-etw-build" id="toc-sec-etw-build" class="nav-link" data-scroll-target="#sec-etw-build">Build wiring</a>
+  <ul class="collapse">
+  <li><a href="#sec-etw-private-header" id="toc-sec-etw-private-header" class="nav-link" data-scroll-target="#sec-etw-private-header">What the wrapper header does</a></li>
+  <li><a href="#sec-etw-register" id="toc-sec-etw-register" class="nav-link" data-scroll-target="#sec-etw-register">Register the manifest</a></li>
+  </ul></li>
+  <li><a href="#sec-etw-keywords" id="toc-sec-etw-keywords" class="nav-link" data-scroll-target="#sec-etw-keywords">Keyword reference</a>
+  <ul class="collapse">
+  <li><a href="#sec-etw-volume" id="toc-sec-etw-volume" class="nav-link" data-scroll-target="#sec-etw-volume">Event volume and useful masks</a></li>
+  <li><a href="#sec-etw-modes" id="toc-sec-etw-modes" class="nav-link" data-scroll-target="#sec-etw-modes">Which mode emits what</a></li>
+  </ul></li>
+  <li><a href="#sec-etw-events" id="toc-sec-etw-events" class="nav-link" data-scroll-target="#sec-etw-events">Event and payload reference</a>
+  <ul class="collapse">
+  <li><a href="#sec-etw-activity" id="toc-sec-etw-activity" class="nav-link" data-scroll-target="#sec-etw-activity">Activity IDs</a></li>
+  <li><a href="#sec-etw-template-hash" id="toc-sec-etw-template-hash" class="nav-link" data-scroll-target="#sec-etw-template-hash">Hash and add templates</a></li>
+  <li><a href="#sec-etw-template-acyclic" id="toc-sec-etw-template-acyclic" class="nav-link" data-scroll-target="#sec-etw-template-acyclic">Acyclic and assign templates</a></li>
+  <li><a href="#sec-etw-template-found" id="toc-sec-etw-template-found" class="nav-link" data-scroll-target="#sec-etw-template-found"><code>GraphFoundTemplate</code></a></li>
+  <li><a href="#sec-etw-template-lines" id="toc-sec-etw-template-lines" class="nav-link" data-scroll-target="#sec-etw-template-lines"><code>GraphMemoryCoverageCacheLineCountsTemplate</code></a></li>
+  <li><a href="#sec-etw-template-other" id="toc-sec-etw-template-other" class="nav-link" data-scroll-target="#sec-etw-template-other">Random, function-entry and index templates</a></li>
+  </ul></li>
+  <li><a href="#sec-etw-recipe-logman" id="toc-sec-etw-recipe-logman" class="nav-link" data-scroll-target="#sec-etw-recipe-logman">Recipe 1: light <code>logman</code> capture of a best-graph search</a>
+  <ul class="collapse">
+  <li><a href="#sec-etw-tracerpt" id="toc-sec-etw-tracerpt" class="nav-link" data-scroll-target="#sec-etw-tracerpt">Decode to XML or CSV</a></li>
+  </ul></li>
+  <li><a href="#sec-etw-recipe-xperf" id="toc-sec-etw-recipe-xperf" class="nav-link" data-scroll-target="#sec-etw-recipe-xperf">Recipe 2: combined <code>xperf</code> kernel and PerfectHash trace</a>
+  <ul class="collapse">
+  <li><a href="#sec-etw-xperf-start" id="toc-sec-etw-xperf-start" class="nav-link" data-scroll-target="#sec-etw-xperf-start">Start both sessions</a></li>
+  <li><a href="#sec-etw-xperf-run" id="toc-sec-etw-xperf-run" class="nav-link" data-scroll-target="#sec-etw-xperf-run">Run the workload</a></li>
+  <li><a href="#sec-etw-xperf-stop" id="toc-sec-etw-xperf-stop" class="nav-link" data-scroll-target="#sec-etw-xperf-stop">Stop and merge</a></li>
+  <li><a href="#sec-etw-xperf-check" id="toc-sec-etw-xperf-check" class="nav-link" data-scroll-target="#sec-etw-xperf-check">Quick checks from the command line</a></li>
+  </ul></li>
+  <li><a href="#sec-etw-recipe-wpa" id="toc-sec-etw-recipe-wpa" class="nav-link" data-scroll-target="#sec-etw-recipe-wpa">Recipe 3: analysis in Windows Performance Analyzer</a>
+  <ul class="collapse">
+  <li><a href="#sec-etw-wpa-timeline" id="toc-sec-etw-wpa-timeline" class="nav-link" data-scroll-target="#sec-etw-wpa-timeline">Build the PerfectHash timeline</a></li>
+  <li><a href="#sec-etw-wpa-overlay" id="toc-sec-etw-wpa-overlay" class="nav-link" data-scroll-target="#sec-etw-wpa-overlay">Overlay kernel data</a></li>
+  <li><a href="#sec-etw-wprp" id="toc-sec-etw-wprp" class="nav-link" data-scroll-target="#sec-etw-wprp">A reusable <code>wpr</code> profile</a></li>
+  </ul></li>
+  <li><a href="#sec-etw-troubleshooting" id="toc-sec-etw-troubleshooting" class="nav-link" data-scroll-target="#sec-etw-troubleshooting">Troubleshooting</a></li>
+  <li><a href="#sec-etw-adding" id="toc-sec-etw-adding" class="nav-link" data-scroll-target="#sec-etw-adding">Adding or changing an event</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../dev/windows-etw.html">Diagnostics &amp; Release Workflow</a></li><li class="breadcrumb-item"><a href="../dev/windows-etw.html">Windows ETW (xperf, logman &amp; WPA)</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/dev/windows-etw.qmd">raw Quarto source</a> or read <a href="../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-dev-etw" class="level1">
+<h1>Windows ETW Tracing (<code>xperf</code>, <code>logman</code>, <code>wpr</code> and WPA)</h1>
+<p>On Windows, <code>PerfectHash.dll</code> registers an <span class="ph-term-tip" data-ph-tip="etw">ETW</span> provider that reports what each solver graph is doing: hashing keys, <span class="ph-term-tip" data-ph-tip="peeling">peeling</span>, assigning, and registering solutions. Reach for it when a CSV row is too coarse. A trace shows which attempt found each improvement, how long each phase took on which thread, and what the kernel was doing at the same instant.</p>
+<p>The provider exists only in Windows builds. Linux, macOS and WebAssembly builds compile every event macro to nothing. For those platforms use the <a href="../dev/debugger-walkthrough.html">debugger and profiling walkthrough</a>.</p>
+<p>This chapter covers the provider’s identity and build wiring, all 10 keywords, all 15 events and their payloads, and three capture recipes: a light <code>logman</code> session, a combined <span class="ph-term-tip" data-ph-tip="xperf">xperf</span> kernel and user trace, and analysis in <span class="ph-term-tip" data-ph-tip="wpa">WPA</span> with a reusable <code>wpr</code> profile.</p>
+<section id="sec-etw-provider" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-provider">Provider identity</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Property</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Provider name</td>
+<td><code>PerfectHash</code></td>
+</tr>
+<tr class="even">
+<td>Provider GUID</td>
+<td><code>{D0B3028E-70A7-410F-AF7E-4D495B4A3C8B}</code></td>
+</tr>
+<tr class="odd">
+<td>Manifest symbol</td>
+<td><code>PerfectHashEvents</code></td>
+</tr>
+<tr class="even">
+<td>Manifest</td>
+<td><code>src/PerfectHash/PerfectHashEvents.man</code></td>
+</tr>
+<tr class="odd">
+<td>Channel</td>
+<td><code>PerfectHash/Analytic</code> (type <code>Analytic</code>, disabled by default)</td>
+</tr>
+<tr class="even">
+<td>Level</td>
+<td>Every event is <code>win:Informational</code> (level <code>4</code>)</td>
+</tr>
+<tr class="odd">
+<td>Events</td>
+<td>15 (IDs <code>0</code> to <code>14</code>) across 12 tasks and 12 templates</td>
+</tr>
+<tr class="even">
+<td>Keywords</td>
+<td>10 (bits <code>0x1</code> to <code>0x200</code>)</td>
+</tr>
+<tr class="odd">
+<td>Registration</td>
+<td><code>EventRegisterPerfectHash()</code> in <code>DllMain</code> on <code>DLL_PROCESS_ATTACH</code></td>
+</tr>
+<tr class="even">
+<td>Resource and message file</td>
+<td><code>PerfectHash.dll</code></td>
+</tr>
+</tbody>
+</table>
+<p>Use level <code>4</code> or higher in every session. A session at level <code>3</code> records nothing, because no event is more severe than informational.</p>
+<p>The <code>Analytic</code> channel matters only to Event Viewer. <code>logman</code>, <code>xperf</code> and <code>wpr</code> enable the provider by GUID and never need the channel turned on.</p>
+</section>
+<section id="sec-etw-build" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-build">Build wiring</h2>
+<p>The Windows build runs the message compiler once over the manifest and the status-code file:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>mc.exe <span class="at">-v</span> <span class="at">-o</span> <span class="at">-c</span> <span class="at">-b</span> <span class="at">-h</span> <span class="st">"&lt;build&gt;\src\PerfectHash\mc"</span> <span class="at">-x</span> . <span class="at">-km</span> PerfectHashEvents.man PerfectHashErrors.mc</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>src/PerfectHash/CMakeLists.txt</code> runs this from <code>src/PerfectHash</code> as a custom command that depends on both inputs. <code>-km</code> selects kernel-mode-compatible logging macros, which avoids a dependency on user-mode helper libraries. <code>-h</code> sends the generated headers to the private <code>mc</code> directory under the build tree.</p>
+<p>The command produces:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Output</th>
+<th>Location</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PerfectHashEvents.h</code></td>
+<td><code>&lt;build&gt;/src/PerfectHash/mc/</code></td>
+<td><code>EventWrite*</code>, <code>EventEnabled*</code>, <code>EventRegisterPerfectHash</code> and <code>EventUnregisterPerfectHash</code> macros. Private to the library.</td>
+</tr>
+<tr class="even">
+<td><code>PerfectHashErrors.h</code></td>
+<td>Copied to <code>include/PerfectHash/</code></td>
+<td>Public status codes. See <a href="../dev/nt-runtime-and-cnf.html#sec-cnf-errors">the error pipeline</a>.</td>
+</tr>
+<tr class="odd">
+<td><code>PerfectHashErrors.rc</code></td>
+<td><code>src/PerfectHash/</code></td>
+<td>Names both binary resources below.</td>
+</tr>
+<tr class="even">
+<td><code>PerfectHashErrors_English.bin</code></td>
+<td><code>src/PerfectHash/</code></td>
+<td>Message table (<code>RT_MESSAGETABLE</code>, resource type <code>11</code>).</td>
+</tr>
+<tr class="odd">
+<td><code>PerfectHashErrorsTEMP.BIN</code></td>
+<td><code>src/PerfectHash/</code></td>
+<td><code>WEVT_TEMPLATE</code> resource: the binary form of the event manifest.</td>
+</tr>
+</tbody>
+</table>
+<p><code>PerfectHash.rc</code> includes <code>PerfectHashErrors.rc</code>, so <code>rc.exe</code> embeds the message table and the <code>WEVT_TEMPLATE</code> in <code>PerfectHash.dll</code>. Decoders such as WPA and <code>tracerpt</code> read event names and field layouts from that resource. The CMake rule marks <code>PerfectHash.rc</code> as depending on the generated resource inputs, so a manifest edit relinks the DLL in the same build.</p>
+<p>The Visual Studio project runs an equivalent <code>GeneratePerfectHashEvents</code> target before <code>ClCompile</code>. <code>src/PerfectHash/run-mc.bat</code> runs the same command by hand and refreshes the public error header.</p>
+<section id="sec-etw-private-header" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-private-header">What the wrapper header does</h3>
+<p>Solver code never calls <code>EventWrite*</code> directly. It uses the macros in <code>src/PerfectHash/PerfectHashEventsPrivate.h</code>:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Macro</th>
+<th>Event written</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>EVENT_WRITE_GRAPH(AddKeys)</code>, <code>EVENT_WRITE_GRAPH(HashKeys)</code></td>
+<td><code>GraphAddKeysEvent</code>, <code>GraphHashKeysEvent</code></td>
+</tr>
+<tr class="even">
+<td><code>EVENT_WRITE_GRAPH_ADD_HASHED_KEYS()</code></td>
+<td><code>GraphAddHashedKeysEvent</code></td>
+</tr>
+<tr class="odd">
+<td><code>EVENT_WRITE_GRAPH_IS_ACYCLIC()</code></td>
+<td><code>GraphIsAcyclicEvent</code></td>
+</tr>
+<tr class="even">
+<td><code>EVENT_WRITE_GRAPH_ASSIGN_START()</code>, <code>_STOP()</code>, <code>_RESULT()</code></td>
+<td><code>GraphAssignStartEvent</code>, <code>GraphAssignStopEvent</code>, <code>GraphAssignResultEvent</code></td>
+</tr>
+<tr class="odd">
+<td><code>EVENT_WRITE_GRAPH_FOUND(Found)</code>, <code>(FoundNewBest)</code>, <code>(FoundEqualBest)</code></td>
+<td><code>GraphFoundEvent</code>, <code>GraphFoundNewBestEvent</code>, <code>GraphFoundEqualBestEvent</code></td>
+</tr>
+<tr class="even">
+<td><code>EVENT_WRITE_GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS()</code></td>
+<td><code>GraphMemoryCoverageCacheLineCountsEvent</code></td>
+</tr>
+<tr class="odd">
+<td><code>EVENT_WRITE_RTL_RANDOM_BYTES_START(Size)</code>, <code>_STOP(Size, Result)</code></td>
+<td><code>RtlGenerateRandomBytesStartEvent</code>, <code>RtlGenerateRandomBytesStopEvent</code></td>
+</tr>
+</tbody>
+</table>
+<p>Under <code>PH_WINDOWS</code> the header includes the generated <code>PerfectHashEvents.h</code> and each macro expands to one <code>EventWrite*</code> call. The macros read locals by name (<code>Graph</code>, <code>Edge</code>, <code>Key</code>, <code>Result</code>, <code>Cycles</code>, <code>Microseconds</code>, <code>Coverage</code>), so a call site must have those in scope.</p>
+<p>On every other platform the same macros expand to nothing, and <code>EventEnabledGraphMemoryCoverageCacheLineCountsEvent()</code> is the constant <code>0</code>. <code>Graph.c</code> and <code>GraphCoverage.cpp</code> define <code>EventEnabledGraphFoundEvent()</code> and <code>EventEnabledGraphFoundEqualBestEvent()</code> as <code>0</code> the same way. The compiler removes the guarded code, so a non-Windows build carries no tracing cost.</p>
+<p>On Windows, a disabled event costs one test of the provider’s enable mask. The generated <code>EventWrite*</code> macro checks that mask before it marshals any argument.</p>
+</section>
+<section id="sec-etw-register" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-register">Register the manifest</h3>
+<p>Decoding needs the manifest registered on the machine that reads the trace. Capture works without it, but the events then appear as raw GUIDs and byte blobs.</p>
+<p>The manifest’s <code>resourceFileName</code> and <code>messageFileName</code> attributes carry a fixed development path. Override both with the real location of the DLL. Run from an elevated prompt in <code>src\PerfectHash</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>wevtutil um PerfectHashEvents.man</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>wevtutil im PerfectHashEvents.man ^</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    /rf:<span class="st">"C:\full\path\to\PerfectHash.dll"</span> ^</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    /mf:<span class="st">"C:\full\path\to\PerfectHash.dll"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>um</code> first removes any older registration. <code>im</code> fails if the provider is already installed. Use absolute paths: the Event Log service resolves them, and it does not share your working directory. The service account must be able to read the DLL.</p>
+<p>Confirm the registration:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>wevtutil gp PerfectHash <span class="at">/ge:</span>true <span class="at">/gm:</span>true</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>logman query providers PerfectHash</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The first command lists every event and its message. The second lists the keyword names and masks from the table below.</p>
+<p>Re-register after rebuilding with a changed manifest, and after moving the DLL. Remove the registration when you are done with a test machine:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>wevtutil um PerfectHashEvents.man</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>src/PerfectHash/run-wevtutil.bat</code> runs <code>um</code> then <code>im</code> without the <code>/rf</code> and <code>/mf</code> overrides. It works only when the DLL sits at the path written in the manifest.</p>
+</section>
+</section>
+<section id="sec-etw-keywords" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-keywords">Keyword reference</h2>
+<p>A session’s keyword mask selects which events the provider writes. Combine bits with OR.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+<col style="width: 20%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mask</th>
+<th>Keyword</th>
+<th>Symbol</th>
+<th>Events</th>
+<th>Fires</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>0x1</code></td>
+<td><code>GRAPH_HASH</code></td>
+<td><code>PH_ETW_GRAPH_HASH</code></td>
+<td><code>0</code>, <code>1</code>, <code>2</code></td>
+<td>Per solver attempt, per worker. One or two events each.</td>
+</tr>
+<tr class="even">
+<td><code>0x2</code></td>
+<td><code>GRAPH_FOUND_BEST</code></td>
+<td><code>PH_ETW_GRAPH_FOUND_BEST</code></td>
+<td><code>3</code></td>
+<td>Once per new best graph.</td>
+</tr>
+<tr class="odd">
+<td><code>0x4</code></td>
+<td><code>GRAPH_FOUND_EQUAL_BEST</code></td>
+<td><code>PH_ETW_GRAPH_FOUND_EQUAL_BEST</code></td>
+<td><code>4</code></td>
+<td>Once per graph that ties the current best.</td>
+</tr>
+<tr class="even">
+<td><code>0x8</code></td>
+<td><code>GRAPH_FOUND</code></td>
+<td><code>PH_ETW_GRAPH_FOUND</code></td>
+<td><code>5</code></td>
+<td>Once per registered solved graph. Changes solver behavior. See below.</td>
+</tr>
+<tr class="odd">
+<td><code>0x10</code></td>
+<td><code>GRAPH_ASSIGN</code></td>
+<td><code>PH_ETW_GRAPH_ASSIGN</code></td>
+<td><code>6</code>, <code>7</code>, <code>10</code></td>
+<td>Three events per assignment.</td>
+</tr>
+<tr class="even">
+<td><code>0x20</code></td>
+<td><code>RTL_RANDOM</code></td>
+<td><code>PH_ETW_RTL_RANDOM</code></td>
+<td><code>8</code>, <code>9</code></td>
+<td>Two events per <code>GenerateRandomBytes</code> call.</td>
+</tr>
+<tr class="odd">
+<td><code>0x40</code></td>
+<td><code>GRAPH_IS_ACYCLIC</code></td>
+<td><code>PH_ETW_GRAPH_IS_ACYCLIC</code></td>
+<td><code>11</code></td>
+<td>Once per attempt on <code>--GraphImpl=3</code> graphs.</td>
+</tr>
+<tr class="even">
+<td><code>0x80</code></td>
+<td><code>GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS</code></td>
+<td><code>PH_ETW_GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS</code></td>
+<td><code>12</code></td>
+<td>One event per 4 KiB page of the table, for each best or equal-best graph.</td>
+</tr>
+<tr class="odd">
+<td><code>0x100</code></td>
+<td><code>FUNCTION_ENTRY</code></td>
+<td><code>PH_ETW_FUNCTION_ENTRY</code></td>
+<td><code>13</code></td>
+<td>Not written by the current tree.</td>
+</tr>
+<tr class="even">
+<td><code>0x200</code></td>
+<td><code>PERFECT_HASH_INDEX32</code></td>
+<td><code>PH_ETW_INDEX32</code></td>
+<td><code>14</code></td>
+<td>Not written by the current tree.</td>
+</tr>
+</tbody>
+</table>
+<section id="sec-etw-volume" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-volume">Event volume and useful masks</h3>
+<p>Volume differs by five or more orders of magnitude between keywords. Pick the mask from the question you are asking.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mask</th>
+<th>Keywords</th>
+<th>Volume</th>
+<th>Use it for</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>0x6</code></td>
+<td><code>FOUND_BEST</code>, <code>FOUND_EQUAL_BEST</code></td>
+<td>Tens of events per table</td>
+<td><span class="ph-term-tip" data-ph-tip="find-best-graph"><code>--FindBestGraph</code></span> convergence with no change to solver behavior.</td>
+</tr>
+<tr class="even">
+<td><code>0xE</code></td>
+<td><code>0x6</code> plus <code>GRAPH_FOUND</code></td>
+<td>One event per solved graph</td>
+<td>Convergence plus the distribution of every solution’s score.</td>
+</tr>
+<tr class="odd">
+<td><code>0x8E</code></td>
+<td><code>0xE</code> plus cache-line counts</td>
+<td>Adds one event per table page per improvement</td>
+<td>Per-page occupancy heat maps of each winning table.</td>
+</tr>
+<tr class="even">
+<td><code>0x41</code></td>
+<td><code>GRAPH_HASH</code>, <code>GRAPH_IS_ACYCLIC</code></td>
+<td>Two or three events per attempt</td>
+<td>Phase timing of failed attempts. Hard key sets run millions of attempts.</td>
+</tr>
+<tr class="odd">
+<td><code>0x5F</code></td>
+<td>All graph keywords except random and page counts</td>
+<td>The sum of the rows above</td>
+<td>Full solver timeline for one table.</td>
+</tr>
+<tr class="even">
+<td><code>0x20</code></td>
+<td><code>RTL_RANDOM</code></td>
+<td>One pair per graph created, plus a pair per seed draw under the system RNG</td>
+<td>Entropy-source latency.</td>
+</tr>
+<tr class="odd">
+<td><code>0x300</code></td>
+<td><code>FUNCTION_ENTRY</code>, <code>PERFECT_HASH_INDEX32</code></td>
+<td>Per call and per lookup, if a build writes them</td>
+<td>Reserved. See the note below.</td>
+</tr>
+</tbody>
+</table>
+<p>Size buffers for the per-attempt masks. <code>0x41</code> on a solve that needs two million attempts writes four to six million events. Use at least 1 MiB buffers, raise the maximum buffer count, and keep the run short. Lost events appear in the trace header and in WPA’s status bar.</p>
+<div class="callout callout-style-default callout-important callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Important</span><code>GRAPH_FOUND</code> changes what the solver does
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>The solver checks <code>EventEnabledGraphFoundEvent()</code> and disables several shortcuts while a session has <code>0x8</code> enabled:</p>
+<ul>
+<li>In <code>--FindBestGraph</code> searches that score endpoint pairs, the CPU and CUDA paths normally reject a non-improving graph before assignment. With <code>0x8</code> on, every solved graph is assigned and fully scored so the event carries real coverage numbers.</li>
+<li>The windowed cache-line and simulated <span class="ph-term-tip" data-ph-tip="dtlb">DTLB</span> scorers normally stop early once a candidate cannot beat the best. With <code>0x8</code> on they run to completion.</li>
+<li>The lock-free shadow threshold that lets a worker skip registration is bypassed.</li>
+<li>Every solved graph samples its solve time.</li>
+</ul>
+<p>Solutions and winners are unchanged. Throughput in solved graphs per second drops, sometimes by a large factor, because the fast rejection path is the reason endpoint searches are cheap. Use <code>0x6</code> when you only need the improvements. <code>0x4</code> and <code>0x80</code> have a smaller version of the same effect: they force preparation of graphs that tie the best.</p>
+<p>The decision is made once per candidate. A session that attaches mid-solve starts seeing complete events from the next candidate.</p>
+</div>
+</div>
+<div class="callout callout-style-default callout-note callout-titled">
+<div class="callout-header d-flex align-content-center">
+<div class="callout-icon-container">
+<i class="callout-icon"></i>
+</div>
+<div class="callout-title-container flex-fill">
+<span class="screen-reader-only">Note</span><code>0x100</code> and <code>0x200</code> have no writers
+</div>
+</div>
+<div class="callout-body-container callout-body">
+<p>The manifest defines <code>FunctionEntryEvent</code> and <code>PerfectHashIndex32Event</code>, and <code>mc.exe</code> generates <code>EventWriteFunctionEntryEvent</code> and <code>EventWritePerfectHashIndex32Event</code>. No source file in the current tree calls either one. Enabling <code>0x300</code> records nothing.</p>
+<p>They exist for instrumented builds. <code>FunctionEntryEvent</code> matches the register set that the <span class="ph-term-tip" data-ph-tip="function-hook"><code>_penter</code> hook</span> in <code>src/FunctionHook/</code> passes to a callback (<code>ReturnAddress</code>, <code>FunctionAddress</code>, <code>Rcx</code>, <code>Rdx</code>, <code>R8</code>, <code>R9</code>). A callback DLL loaded with <code>--FunctionHookCallbackDllPath</code> can write it. <code>PerfectHashIndex32Event</code> carries one <code>Key</code> and its <code>Index</code>.</p>
+<p>If you add a writer, treat both as per-call firehoses. A lookup costs a few nanoseconds and an ETW write costs hundreds. Enable them only for short bursts with large buffers, and never while measuring lookup speed.</p>
+</div>
+</div>
+</section>
+<section id="sec-etw-modes" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-modes">Which mode emits what</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Mode</th>
+<th>Events you can expect</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>First graph wins (the default)</td>
+<td><code>GRAPH_HASH</code>, <code>GRAPH_IS_ACYCLIC</code>, <code>GRAPH_ASSIGN</code>, <code>RTL_RANDOM</code>. No <code>GraphFound*</code> events: the winner returns before registration.</td>
+</tr>
+<tr class="even">
+<td><code>--FindBestGraph</code></td>
+<td>All of the above plus <code>GraphFoundEvent</code>, <code>GraphFoundNewBestEvent</code>, <code>GraphFoundEqualBestEvent</code> and page counts.</td>
+</tr>
+<tr class="odd">
+<td><code>--FixedAttempts</code> or <code>--TargetNumberOfSolutions</code> without <code>--FindBestGraph</code></td>
+<td><code>GraphFoundEvent</code> for each solved graph. No best or equal-best events.</td>
+</tr>
+<tr class="even">
+<td><code>--GraphImpl=1</code> or <code>2</code></td>
+<td>No <code>GraphIsAcyclicEvent</code>. The write in <code>GraphImpl1.c</code> is commented out and implementation 2 reuses that routine.</td>
+</tr>
+<tr class="odd">
+<td><code>Chm02</code> (CUDA)</td>
+<td><code>GraphFound*</code> events from the shared registration code. The device phases do not write hash, acyclic or assign events. Use the <code>Cu*Microseconds</code> CSV fields for those.</td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="sec-etw-events" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-events">Event and payload reference</h2>
+<p>All 15 events use the <code>PerfectHash/Analytic</code> channel and level <code>win:Informational</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 17%">
+<col style="width: 13%">
+<col style="width: 13%">
+<col style="width: 13%">
+<col style="width: 13%">
+<col style="width: 13%">
+<col style="width: 17%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: right;">ID</th>
+<th>Event symbol</th>
+<th>Task (value)</th>
+<th>Opcode</th>
+<th>Keyword</th>
+<th>Template</th>
+<th style="text-align: right;">Version</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">0</td>
+<td><code>GraphAddKeysEvent</code></td>
+<td><code>AddKeys</code> (1)</td>
+<td>Info</td>
+<td><code>GRAPH_HASH</code></td>
+<td><code>GraphAddKeysTemplate</code></td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">1</td>
+<td><code>GraphHashKeysEvent</code></td>
+<td><code>HashKeys</code> (2)</td>
+<td>Info</td>
+<td><code>GRAPH_HASH</code></td>
+<td><code>GraphAddKeysTemplate</code></td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">2</td>
+<td><code>GraphAddHashedKeysEvent</code></td>
+<td><code>AddHashedKeys</code> (3)</td>
+<td>Info</td>
+<td><code>GRAPH_HASH</code></td>
+<td><code>GraphAddHashedKeysTemplate</code></td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">3</td>
+<td><code>GraphFoundNewBestEvent</code></td>
+<td><code>FoundNewBestGraph</code> (4)</td>
+<td>Info</td>
+<td><code>GRAPH_FOUND_BEST</code></td>
+<td><code>GraphFoundTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">4</td>
+<td><code>GraphFoundEqualBestEvent</code></td>
+<td><code>FoundEqualBestGraph</code> (5)</td>
+<td>Info</td>
+<td><code>GRAPH_FOUND_EQUAL_BEST</code></td>
+<td><code>GraphFoundTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">5</td>
+<td><code>GraphFoundEvent</code></td>
+<td><code>FoundGraph</code> (6)</td>
+<td>Info</td>
+<td><code>GRAPH_FOUND</code></td>
+<td><code>GraphFoundTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">6</td>
+<td><code>GraphAssignStartEvent</code></td>
+<td><code>Assign</code> (7)</td>
+<td>Start</td>
+<td><code>GRAPH_ASSIGN</code></td>
+<td><code>GraphAssignStartTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">7</td>
+<td><code>GraphAssignStopEvent</code></td>
+<td><code>Assign</code> (7)</td>
+<td>Stop</td>
+<td><code>GRAPH_ASSIGN</code></td>
+<td><code>GraphAssignStopTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">8</td>
+<td><code>RtlGenerateRandomBytesStartEvent</code></td>
+<td><code>GenerateRandomBytes</code> (8)</td>
+<td>Start</td>
+<td><code>RTL_RANDOM</code></td>
+<td><code>GenerateRandomBytesStartTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">9</td>
+<td><code>RtlGenerateRandomBytesStopEvent</code></td>
+<td><code>GenerateRandomBytes</code> (8)</td>
+<td>Stop</td>
+<td><code>RTL_RANDOM</code></td>
+<td><code>GenerateRandomBytesStopTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">10</td>
+<td><code>GraphAssignResultEvent</code></td>
+<td><code>Assign</code> (7)</td>
+<td>Info</td>
+<td><code>GRAPH_ASSIGN</code></td>
+<td><code>GraphAssignResultTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">11</td>
+<td><code>GraphIsAcyclicEvent</code></td>
+<td><code>IsAcyclic</code> (9)</td>
+<td>Info</td>
+<td><code>GRAPH_IS_ACYCLIC</code></td>
+<td><code>GraphIsAcyclicTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">12</td>
+<td><code>GraphMemoryCoverageCacheLineCountsEvent</code></td>
+<td><code>MemoryCoverageCacheLineCounts</code> (10)</td>
+<td>Info</td>
+<td><code>GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS</code></td>
+<td><code>GraphMemoryCoverageCacheLineCountsTemplate</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">13</td>
+<td><code>FunctionEntryEvent</code></td>
+<td><code>FunctionEntry</code> (11)</td>
+<td>Info</td>
+<td><code>FUNCTION_ENTRY</code></td>
+<td><code>FunctionEntryTemplate_x64</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">14</td>
+<td><code>PerfectHashIndex32Event</code></td>
+<td><code>PerfectHashIndex32</code> (12)</td>
+<td>Info</td>
+<td><code>PERFECT_HASH_INDEX32</code></td>
+<td><code>PerfectHashIndex32Template</code></td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<p>The <code>Assign</code> and <code>GenerateRandomBytes</code> tasks use <code>win:Start</code> and <code>win:Stop</code> opcodes. WPA pairs them into regions when you add the Regions of Interest graph or group by task and opcode.</p>
+<section id="sec-etw-activity" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-activity">Activity IDs</h3>
+<p>Every graph event passes <code>&amp;Graph-&gt;Activity</code> as its <span class="ph-term-tip" data-ph-tip="activity-guid">activity ID</span>. <code>GraphInitialize</code> fills that 16-byte <code>GUID</code> with random bytes when the graph instance is created, and <code>GraphCu.c</code> does the same for CUDA graphs.</p>
+<p>A solver worker owns one graph instance for the whole table build and reuses it across attempts. So one activity ID covers every attempt, peel and assignment that one worker performed. To follow one attempt, filter on the activity ID and then on the <code>Attempt</code> field.</p>
+<p>In a <code>--FindBestGraph</code> search a worker that finds a new best swaps its graph for the spare. From that point its events carry the spare graph’s activity ID. The <code>Attempt</code> and <code>SolutionNumber</code> fields stay continuous across the swap.</p>
+<p>The two <code>RTL_RANDOM</code> events pass a null activity ID. Correlate them by thread ID and time.</p>
+</section>
+<section id="sec-etw-template-hash" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-template-hash">Hash and add templates</h3>
+<p><code>GraphAddKeysTemplate</code> (events <code>0</code> and <code>1</code>, 15 fields):</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KeysFileName</code></td>
+<td>Unicode string</td>
+<td>File name of the key set, or <code>&lt;memory&gt;</code> for keys loaded from an array.</td>
+</tr>
+<tr class="even">
+<td><code>KeysProcessed</code></td>
+<td><code>UInt32</code></td>
+<td>Number of keys hashed before the routine returned. Less than <code>NumberOfKeys</code> when a collision ended the attempt early.</td>
+</tr>
+<tr class="odd">
+<td><code>NumberOfKeys</code></td>
+<td><code>UInt32</code></td>
+<td>Keys in the set.</td>
+</tr>
+<tr class="even">
+<td><code>LastKey</code></td>
+<td><code>UInt32</code></td>
+<td>The last key processed. On a failed attempt this is the key that collided.</td>
+</tr>
+<tr class="odd">
+<td><code>Result</code></td>
+<td><code>UInt32</code></td>
+<td>The routine’s <span class="ph-term-tip" data-ph-tip="hresult">HRESULT</span>. <code>0</code> is <code>S_OK</code>.</td>
+</tr>
+<tr class="even">
+<td><code>Cycles</code></td>
+<td><code>Int64</code></td>
+<td>Elapsed timestamp-counter cycles.</td>
+</tr>
+<tr class="odd">
+<td><code>Microseconds</code></td>
+<td><code>Int64</code></td>
+<td>Elapsed wall time.</td>
+</tr>
+<tr class="even">
+<td><code>Seed1</code> to <code>Seed8</code></td>
+<td><code>UInt32</code> each</td>
+<td>The attempt’s seeds. Unused seeds are zero.</td>
+</tr>
+</tbody>
+</table>
+<p><code>GraphAddHashedKeysTemplate</code> (event <code>2</code>, 4 fields): <code>KeysFileName</code>, <code>NumberOfKeys</code>, <code>Cycles</code>, <code>Microseconds</code>.</p>
+<p>With the default <code>--HashAllKeysFirst</code>, each attempt writes <code>GraphHashKeysEvent</code> and then <code>GraphAddHashedKeysEvent</code>. With <code>--DoNotHashAllKeysFirst</code>, each attempt writes one <code>GraphAddKeysEvent</code>.</p>
+</section>
+<section id="sec-etw-template-acyclic" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-template-acyclic">Acyclic and assign templates</h3>
+<p><code>GraphIsAcyclicTemplate</code> (event <code>11</code>, 8 fields):</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>KeysFileName</code></td>
+<td>Unicode string</td>
+<td>Key set file name.</td>
+</tr>
+<tr class="even">
+<td><code>Attempt</code></td>
+<td><code>Int64</code></td>
+<td>The graph’s attempt number.</td>
+</tr>
+<tr class="odd">
+<td><code>FunctionVersion</code></td>
+<td><code>UInt32</code></td>
+<td><code>Graph-&gt;Impl</code>. Always <code>3</code> for this event.</td>
+</tr>
+<tr class="even">
+<td><code>Cycles</code>, <code>Microseconds</code></td>
+<td><code>Int64</code></td>
+<td>Duration of the peel.</td>
+</tr>
+<tr class="odd">
+<td><code>NumberOfKeys</code>, <code>NumberOfVertices</code></td>
+<td><code>UInt32</code></td>
+<td>Graph dimensions.</td>
+</tr>
+<tr class="even">
+<td><code>IsAcyclic</code></td>
+<td>Boolean</td>
+<td><code>true</code> when every edge peeled.</td>
+</tr>
+</tbody>
+</table>
+<p><code>GraphAssignStartTemplate</code> (event <code>6</code>): <code>KeysFileName</code>, <code>Attempt</code>, <code>NumberOfKeys</code>, <code>NumberOfVertices</code>.</p>
+<p><code>GraphAssignStopTemplate</code> (event <code>7</code>) adds <code>NumberOfEmptyVertices</code>, <code>MaxTraversalDepth</code> and <code>TotalTraversals</code>. The traversal fields are meaningful for the recursive walk in implementation 1. Implementation 3 assigns in reverse peel order without recursion.</p>
+<p><code>GraphAssignResultTemplate</code> (event <code>10</code>): <code>KeysFileName</code>, <code>Attempt</code>, <code>FunctionVersion</code>, <code>Cycles</code>, <code>Microseconds</code>, <code>NumberOfKeys</code>, <code>NumberOfVertices</code>.</p>
+</section>
+<section id="sec-etw-template-found" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-template-found"><code>GraphFoundTemplate</code></h3>
+<p>Events <code>3</code>, <code>4</code> and <code>5</code> share one 63-field template. The values come from the graph’s <code>ASSIGNED_MEMORY_COVERAGE</code> structure (or the 16-bit variant) at registration time.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Group</th>
+<th>Fields</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Identity</td>
+<td><code>KeysFileName</code>, <code>Attempt</code>, <code>SolutionNumber</code>, <code>ElapsedMilliseconds</code></td>
+<td><code>SolutionNumber</code> counts solved graphs. <code>ElapsedMilliseconds</code> is measured from the start of the solve by <code>GetTickCount64</code>.</td>
+</tr>
+<tr class="even">
+<td>Objective</td>
+<td><code>CoverageType</code>, <code>CoverageValue</code>, <code>CoverageValueAsDouble</code>, <code>IsCoverageValueDouble</code></td>
+<td><code>CoverageType</code> is the numeric <code>--BestCoverageType</code> ID. <code>CoverageValue</code> saturates at <code>0xFFFFFFFF</code>. When the real value is a double or exceeds 32 bits, <code>IsCoverageValueDouble</code> is <code>true</code> and <code>CoverageValueAsDouble</code> holds it.</td>
+</tr>
+<tr class="odd">
+<td>Decision</td>
+<td><code>StopGraphSolving</code>, <code>IsBest</code>, <code>IsEqual</code>, <code>EqualCount</code></td>
+<td>Whether this graph ended the search, became the best, or tied it. <code>EqualCount</code> is the running count of ties with the current best.</td>
+</tr>
+<tr class="even">
+<td>Totals</td>
+<td><code>TotalNumberOfPages</code>, <code>TotalNumberOfLargePages</code>, <code>TotalNumberOfCacheLines</code>, <code>TotalNumberOfAssigned</code></td>
+<td>Size of the assigned array in 4 KiB pages, 2 MiB pages and 64-byte lines, and the count of nonzero entries.</td>
+</tr>
+<tr class="odd">
+<td>Used and empty</td>
+<td><code>NumberOfUsedPages</code>, <code>NumberOfUsedLargePages</code>, <code>NumberOfUsedCacheLines</code>, <code>NumberOfEmptyPages</code>, <code>NumberOfEmptyLargePages</code>, <code>NumberOfEmptyCacheLines</code></td>
+<td>Units that hold at least one nonzero entry, and units that hold none.</td>
+</tr>
+<tr class="even">
+<td>Extent</td>
+<td><code>FirstPageUsed</code>, <code>FirstLargePageUsed</code>, <code>FirstCacheLineUsed</code>, <code>LastPageUsed</code>, <code>LastLargePageUsed</code>, <code>LastCacheLineUsed</code></td>
+<td>Index of the first and last used unit.</td>
+</tr>
+<tr class="odd">
+<td>Same-unit keys</td>
+<td><code>NumberOfKeysWithVerticesMappingToSamePage</code>, <code>...SameLargePage</code>, <code>...SameCacheLine</code></td>
+<td>Keys whose two vertices share a page, large page or cache line.</td>
+</tr>
+<tr class="even">
+<td>Traversal</td>
+<td><code>MaxGraphTraversalDepth</code>, <code>TotalGraphTraversals</code></td>
+<td>Assignment walk statistics.</td>
+</tr>
+<tr class="odd">
+<td>Seeds</td>
+<td><code>Seed1</code> to <code>Seed8</code></td>
+<td>The seeds that produced this graph. Feed them to <code>--Seeds</code> to replay it.</td>
+</tr>
+<tr class="even">
+<td>Line histogram</td>
+<td><code>NumberOfAssignedPerCacheLineCounts_0</code> to <code>_16</code></td>
+<td>Bucket <code>k</code> counts cache lines holding exactly <code>k</code> nonzero entries. A line of 32-bit entries holds 16, so the 17 buckets are complete. A line of 16-bit entries holds 32, and buckets 17 to 32 are not in the event.</td>
+</tr>
+<tr class="odd">
+<td>Regression</td>
+<td><code>Slope</code>, <code>Intercept</code>, <code>CorrelationCoefficient</code></td>
+<td>Linear fit across the line histogram.</td>
+</tr>
+<tr class="even">
+<td>Score</td>
+<td><code>Score</code>, <code>Rank</code></td>
+<td>The legacy nonzero-occupancy score and its normalized rank.</td>
+</tr>
+</tbody>
+</table>
+<p>The page, line and histogram fields describe nonzero <code>Assigned</code> entries. They do not describe which addresses a lookup reads. The <a href="../cache-locality.html#sec-legacy-score-blind-spots">cache-locality chapter</a> explains why that distinction matters. For endpoint objectives, read <code>CoverageValue</code> together with <code>CoverageType</code>.</p>
+</section>
+<section id="sec-etw-template-lines" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-template-lines"><code>GraphMemoryCoverageCacheLineCountsTemplate</code></h3>
+<p>Event <code>12</code> has 68 fields: <code>KeysFileName</code>, <code>Attempt</code>, <code>PageIndex</code>, <code>TotalNumberOfPages</code>, then <code>CacheLine_01</code> to <code>CacheLine_64</code> as <code>UInt8</code>.</p>
+<p>When a graph becomes the best or ties it, <code>GraphCalculateMemoryCoverageCacheLineCounts</code> walks the assigned array one 64-byte line at a time. It fills the 64-entry <code>CacheLineCountsPerPage</code> array with the count of nonzero entries in each line and writes one event per 4 KiB page. <code>PageIndex</code> is one-based. The final event can describe a partial page, with trailing lines zero.</p>
+<p>A 10-million-key table with 32-bit entries spans about 20,500 pages, so each improvement writes that many events. The routine returns immediately when the keyword is off. On CUDA graphs it first copies the assigned array back from the device.</p>
+</section>
+<section id="sec-etw-template-other" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-template-other">Random, function-entry and index templates</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Template</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>GenerateRandomBytesStartTemplate</code></td>
+<td><code>BytesRequested</code> (<code>UInt32</code>)</td>
+</tr>
+<tr class="even">
+<td><code>GenerateRandomBytesStopTemplate</code></td>
+<td><code>BytesRequested</code>, <code>Result</code> (HRESULT as <code>UInt32</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>FunctionEntryTemplate_x64</code></td>
+<td><code>ReturnAddress</code>, <code>FunctionAddress</code> (pointers), <code>Rcx</code>, <code>Rdx</code>, <code>R8</code>, <code>R9</code> (<code>UInt64</code>)</td>
+</tr>
+<tr class="even">
+<td><code>PerfectHashIndex32Template</code></td>
+<td><code>Key</code>, <code>Index</code> (<code>UInt32</code>)</td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="sec-etw-recipe-logman" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-recipe-logman">Recipe 1: light <code>logman</code> capture of a best-graph search</h2>
+<p>This records every improvement in a <code>--FindBestGraph</code> search, each solved graph, and the per-page occupancy of each winner. Mask <code>0x8E</code> is <code>GRAPH_FOUND_BEST | GRAPH_FOUND_EQUAL_BEST | GRAPH_FOUND | GRAPH_MEMORY_COVERAGE_CACHE_LINE_COUNTS</code>. Drop to <code>0x6</code> if you want the search to run at full speed.</p>
+<p>Run from an elevated prompt:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>logman start PerfectHashTrace ^</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    -p <span class="st">"{D0B3028E-70A7-410F-AF7E-4D495B4A3C8B}"</span> 0x8E 0x4 ^</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>    -o C:\Traces\PerfectHashBest.etl ^</span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    -bs 1024 <span class="at">-nb</span> 64 256 <span class="at">-ets</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>PerfectHashCreate.exe C:\Keys\HologramWorld-31016.keys C:\Out ^</span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    Chm01 MultiplyShiftR And 0 ^</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    --FindBestGraph -<span class="at">-BestCoverageType</span>=HighestHardwareLocalityScore ^</span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a>    --BestCoverageAttempts=20000</span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>logman stop PerfectHashTrace <span class="at">-ets</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>-p</code> takes the provider, the keyword mask and the level. <code>-bs</code> is the buffer size in KiB and <code>-nb</code> the minimum and maximum buffer counts. <code>-ets</code> talks to the trace session directly without creating a saved data collector set.</p>
+<p>In PowerShell, quote the GUID as shown. Unquoted braces start a script block.</p>
+<p>Check a running session with <code>logman query PerfectHashTrace -ets</code>.</p>
+<section id="sec-etw-tracerpt" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-tracerpt">Decode to XML or CSV</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>tracerpt C:\Traces\PerfectHashBest.etl ^</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    -o C:\Traces\PerfectHashBest.xml <span class="at">-of</span> XML ^</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>    -summary C:\Traces\PerfectHashBest.summary.txt <span class="at">-y</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>tracerpt C:\Traces\PerfectHashBest.etl ^</span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    -o C:\Traces\PerfectHashBest.csv <span class="at">-of</span> CSV <span class="at">-y</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The summary lists event counts by ID, which is a quick check that the mask did what you expected. Each XML <code>&lt;Event&gt;</code> has a <code>&lt;System&gt;</code> block with the event ID, timestamp, thread and <code>Correlation ActivityID</code>, and an <code>&lt;EventData&gt;</code> block with one named <code>&lt;Data&gt;</code> element per template field.</p>
+<p>A convergence table comes straight from the XML. This PowerShell prints one row per new best:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode powershell code-with-copy"><code class="sourceCode powershell"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>xml<span class="op">]</span><span class="va">$Trace</span> <span class="op">=</span> <span class="fu">Get-Content</span> C<span class="op">:</span>\Traces\PerfectHashBest<span class="op">.</span><span class="fu">xml</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="va">$Trace</span><span class="op">.</span><span class="fu">Events</span><span class="op">.</span><span class="fu">Event</span> <span class="op">|</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Where-Object</span> <span class="op">{</span> <span class="va">$_</span><span class="op">.</span><span class="fu">System</span><span class="op">.</span><span class="fu">EventID</span><span class="op">.</span><span class="st">'#text'</span> <span class="op">-eq</span> <span class="st">'3'</span> <span class="op">-or</span> <span class="va">$_</span><span class="op">.</span><span class="fu">System</span><span class="op">.</span><span class="fu">EventID</span> <span class="op">-eq</span> <span class="st">'3'</span> <span class="op">}</span> <span class="op">|</span></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    <span class="fu">ForEach-Object</span> <span class="op">{</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>        <span class="va">$Row</span> <span class="op">=</span> <span class="op">[</span>ordered<span class="op">]</span>@<span class="op">{}</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>        <span class="cf">foreach</span> <span class="op">(</span><span class="va">$Field</span> <span class="kw">in</span> <span class="va">$_</span><span class="op">.</span><span class="fu">EventData</span><span class="op">.</span><span class="fu">Data</span><span class="op">)</span> <span class="op">{</span> <span class="va">$Row</span><span class="op">[</span><span class="va">$Field</span><span class="op">.</span><span class="fu">Name</span><span class="op">]</span> <span class="op">=</span> <span class="va">$Field</span><span class="op">.</span><span class="st">'#text'</span> <span class="op">}</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">[</span>pscustomobject<span class="op">]</span><span class="va">$Row</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span> <span class="op">|</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Select-Object</span> Attempt<span class="op">,</span> SolutionNumber<span class="op">,</span> ElapsedMilliseconds<span class="op">,</span> CoverageValue<span class="op">,</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>                  CoverageValueAsDouble<span class="op">,</span> NumberOfUsedCacheLines<span class="op">,</span> Seed1<span class="op">,</span> Seed2<span class="op">,</span> Seed3 <span class="op">|</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>    <span class="fu">Format-Table</span> <span class="op">-</span>AutoSize</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>If <code>tracerpt</code> prints field names such as <code>Data</code> with no <code>Name</code> attribute, the manifest is not registered on this machine. See <a href="#sec-etw-register">registration</a>.</p>
+</section>
+</section>
+<section id="sec-etw-recipe-xperf" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-recipe-xperf">Recipe 2: combined <code>xperf</code> kernel and PerfectHash trace</h2>
+<p>This answers questions that need both sides at once. Which solver threads were descheduled during a slow attempt? Did a table allocation fault in small pages? Where did CPU samples land between two <code>GraphFound</code> events?</p>
+<p>It runs two sessions: the NT Kernel Logger for system events, and a user session named <code>PerfectHashSession</code> for the provider. Stopping both with <code>-d</code> merges them into one file and adds the image and symbol identity records that WPA needs.</p>
+<p><code>xperf</code> ships with the Windows Performance Toolkit in the Windows ADK. Run from an elevated prompt.</p>
+<section id="sec-etw-xperf-start" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-xperf-start">Start both sessions</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="bu">set</span> <span class="va">_NT_SYMBOL_PATH</span>=C:\src\perfecthash\build\bin\Release;srv*C:\Symbols*https://msdl.microsoft.com/download/symbols</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>xperf <span class="at">-on</span> PROC_THREAD+LOADER+PROFILE+CSWITCH+DISPATCHER+HARD_FAULTS+MEMINFO+VAMAP+VIRT_ALLOC ^</span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>      -stackwalk Profile+CSwitch+ReadyThread+VirtualAlloc ^</span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>      -BufferSize 1024 <span class="at">-MinBuffers</span> 256 <span class="at">-MaxBuffers</span> 1024</span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>xperf <span class="at">-start</span> PerfectHashSession ^</span>
+<span id="cb8-8"><a href="#cb8-8" aria-hidden="true" tabindex="-1"></a>      -on D0B3028E<span class="at">-70A7-410F-AF7E-4D495B4A3C8B:</span>0x5F:4 ^</span>
+<span id="cb8-9"><a href="#cb8-9" aria-hidden="true" tabindex="-1"></a>      -BufferSize 1024 <span class="at">-MinBuffers</span> 64 <span class="at">-MaxBuffers</span> 256</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Kernel flag</th>
+<th>What it adds</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PROC_THREAD</code>, <code>LOADER</code></td>
+<td>Process, thread and image load events. Required for any symbol resolution.</td>
+</tr>
+<tr class="even">
+<td><code>PROFILE</code></td>
+<td>The sampling profiler, 1 kHz by default.</td>
+</tr>
+<tr class="odd">
+<td><code>CSWITCH</code>, <code>DISPATCHER</code></td>
+<td>Context switches and ready-thread events.</td>
+</tr>
+<tr class="even">
+<td><code>HARD_FAULTS</code></td>
+<td>Page faults that needed disk I/O.</td>
+</tr>
+<tr class="odd">
+<td><code>MEMINFO</code>, <code>VAMAP</code></td>
+<td>System memory lists and section map and unmap events.</td>
+</tr>
+<tr class="even">
+<td><code>VIRT_ALLOC</code></td>
+<td><code>VirtualAlloc</code> and <code>VirtualFree</code> events. Needed for WPA’s VirtualAlloc graphs. Omit it if you do not need them.</td>
+</tr>
+</tbody>
+</table>
+<p>The user-session provider is written without braces as <code>GUID:Keywords:Level</code>. <code>0x5F</code> selects every graph keyword except <code>RTL_RANDOM</code> and the per-page counts. Level <code>4</code> matches the provider’s events. Because the manifest is registered you can also write <code>-on PerfectHash:0x5F:4</code>.</p>
+<p><code>_NT_SYMBOL_PATH</code> must include the directory that holds <code>PerfectHash.pdb</code>. Set it before capture so the merge step can record matching symbol identities, and set it again in the environment that launches WPA.</p>
+</section>
+<section id="sec-etw-xperf-run" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-xperf-run">Run the workload</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a>PerfectHashCreate.exe C:\Keys\HologramWorld-31016.keys C:\Out ^</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>    Chm01 MultiplyShiftR And 0 ^</span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a>    --FindBestGraph -<span class="at">-BestCoverageType</span>=LowestWindowedEndpointCacheLines ^</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    --BestCoverageAttempts=20000 -<span class="at">-TryLargePagesForTableData</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>PerfectHashBulkCreate.exe</code> works the same way with a key directory. Each table’s events carry its own <code>KeysFileName</code>.</p>
+<p>Keep the run short. With <code>0x5F</code> and stack walking on, a minute of solving on 16 cores produces a trace of several gigabytes.</p>
+</section>
+<section id="sec-etw-xperf-stop" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-xperf-stop">Stop and merge</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a>xperf <span class="at">-stop</span> PerfectHashSession <span class="at">-stop</span> <span class="at">-d</span> C:\Traces\PerfectHashCombined.etl</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The first <code>-stop</code> names the user session. The second, with no name, stops the NT Kernel Logger. <code>-d</code> merges both into one file and runs the kernel rundown that records loaded images and their PDB signatures.</p>
+<p>If a session is left running after a failed command, clear it with <code>xperf -stop PerfectHashSession</code> and <code>xperf -stop</code>.</p>
+</section>
+<section id="sec-etw-xperf-check" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-xperf-check">Quick checks from the command line</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a>xperf <span class="at">-i</span> C:\Traces\PerfectHashCombined.etl <span class="at">-a</span> tracestats</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a>xperf <span class="at">-i</span> C:\Traces\PerfectHashCombined.etl <span class="at">-o</span> C:\Traces\dump.txt <span class="at">-a</span> dumper</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>tracestats</code> reports event counts per provider and any lost events or buffers. <code>dumper</code> writes a text line per event. Search it for <code>PerfectHash/</code> to see decoded payloads.</p>
+</section>
+</section>
+<section id="sec-etw-recipe-wpa" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-recipe-wpa">Recipe 3: analysis in Windows Performance Analyzer</h2>
+<p>Open the merged trace with <code>wpa C:\Traces\PerfectHashCombined.etl</code>, then choose <code>Trace &gt; Load Symbols</code>.</p>
+<section id="sec-etw-wpa-timeline" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-wpa-timeline">Build the PerfectHash timeline</h3>
+<ol type="1">
+<li>In Graph Explorer expand <code>System Activity</code> and drag <code>Generic Events</code> into the analysis view.</li>
+<li>Open the view editor. Put <code>Provider Name</code>, <code>ActivityId</code>, <code>Task Name</code> and <code>Opcode Name</code> to the left of the gold bar, in that order.</li>
+<li>Filter <code>Provider Name</code> to <code>PerfectHash</code>.</li>
+</ol>
+<p>Each activity ID is now one row: one solver graph. Expanding a row shows its tasks as marks on the timeline. <code>FoundNewBestGraph</code> marks are the improvements.</p>
+<p>To read payloads, add the <code>Field 1</code>, <code>Field 2</code> and later columns to the table. WPA names them by position. Field order matches the template tables above, so on a <code>GraphFoundTemplate</code> event <code>Field 2</code> is <code>Attempt</code> and <code>Field 6</code> is <code>CoverageValue</code>. Save the arrangement with <code>Profiles &gt; Export</code> so you only build it once.</p>
+</section>
+<section id="sec-etw-wpa-overlay" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-wpa-overlay">Overlay kernel data</h3>
+<p>Add these graphs under the Generic Events graph. Selecting a time range in one highlights the same range in all of them.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Graph</th>
+<th>Question it answers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CPU Usage (Sampled)</code>, grouped by Process, Thread ID, Stack</td>
+<td>Where solver threads spend cycles. Expect <code>GraphPeel</code>, the hash routines and the scoring kernels at the top for <code>PerfectHash.dll</code>.</td>
+</tr>
+<tr class="even">
+<td><code>CPU Usage (Precise)</code>, grouped by New Process, New Thread ID</td>
+<td>Context switches. Long <code>Waits (us)</code> or <code>Ready (us)</code> on a solver thread means it was blocked or starved. Compare against the gap between <code>Assign</code> start and stop marks.</td>
+</tr>
+<tr class="odd">
+<td><code>Hard Faults</code></td>
+<td>Disk-backed page faults. A cluster at the start of each table is the memory-mapped key file being read.</td>
+</tr>
+<tr class="even">
+<td><code>VirtualAlloc Commit Lifetimes</code>, grouped by Process, Commit Stack</td>
+<td>Table and graph allocations. With <code>--TryLargePagesForTableData</code> a successful large-page allocation appears as one 2 MiB-aligned commit from <code>RtlLargePages.c</code>. A fallback appears as an ordinary 4 KiB-granular commit of the same size.</td>
+</tr>
+</tbody>
+</table>
+<p>A common workflow: select the span between two consecutive <code>FoundNewBestGraph</code> marks on one activity row, then read the CPU Usage (Sampled) table for that selection. The sampled stacks show which scoring routine dominated the candidates between those two improvements.</p>
+<p>To measure one phase, select from an <code>Assign</code> start mark to its stop mark on a single activity row and read <code>CPU Usage (Precise)</code> for the thread. The difference between the selection width and the thread’s CPU time is time the thread spent off-core.</p>
+</section>
+<section id="sec-etw-wprp" class="level3">
+<h3 class="anchored" data-anchor-id="sec-etw-wprp">A reusable <code>wpr</code> profile</h3>
+<p>Windows Performance Recorder runs the same two collectors from one XML file. Save this as <code>PerfectHash.wprp</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode xml code-with-copy"><code class="sourceCode xml"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="fu">&lt;?xml</span> <span class="ot">version=</span><span class="st">"1.0"</span> <span class="ot">encoding=</span><span class="st">"utf-8"</span><span class="fu">?&gt;</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">WindowsPerformanceRecorder</span> <span class="ot">Version=</span><span class="st">"1.0"</span> <span class="ot">Author=</span><span class="st">"PerfectHash"</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>                            <span class="ot">Comments=</span><span class="st">"PerfectHash solver events with kernel CPU and memory"</span>&gt;</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>  &lt;<span class="kw">Profiles</span>&gt;</span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">SystemCollector</span> <span class="ot">Id=</span><span class="st">"PhSystemCollector"</span> <span class="ot">Name=</span><span class="st">"NT Kernel Logger"</span>&gt;</span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>      &lt;<span class="kw">BufferSize</span> <span class="ot">Value=</span><span class="st">"1024"</span>/&gt;</span>
+<span id="cb12-7"><a href="#cb12-7" aria-hidden="true" tabindex="-1"></a>      &lt;<span class="kw">Buffers</span> <span class="ot">Value=</span><span class="st">"256"</span>/&gt;</span>
+<span id="cb12-8"><a href="#cb12-8" aria-hidden="true" tabindex="-1"></a>    &lt;/<span class="kw">SystemCollector</span>&gt;</span>
+<span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">EventCollector</span> <span class="ot">Id=</span><span class="st">"PhEventCollector"</span> <span class="ot">Name=</span><span class="st">"PerfectHash Event Collector"</span>&gt;</span>
+<span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>      &lt;<span class="kw">BufferSize</span> <span class="ot">Value=</span><span class="st">"1024"</span>/&gt;</span>
+<span id="cb12-12"><a href="#cb12-12" aria-hidden="true" tabindex="-1"></a>      &lt;<span class="kw">Buffers</span> <span class="ot">Value=</span><span class="st">"256"</span>/&gt;</span>
+<span id="cb12-13"><a href="#cb12-13" aria-hidden="true" tabindex="-1"></a>    &lt;/<span class="kw">EventCollector</span>&gt;</span>
+<span id="cb12-14"><a href="#cb12-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-15"><a href="#cb12-15" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">SystemProvider</span> <span class="ot">Id=</span><span class="st">"PhSystemProvider"</span>&gt;</span>
+<span id="cb12-16"><a href="#cb12-16" aria-hidden="true" tabindex="-1"></a>      &lt;<span class="kw">Keywords</span>&gt;</span>
+<span id="cb12-17"><a href="#cb12-17" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"ProcessThread"</span>/&gt;</span>
+<span id="cb12-18"><a href="#cb12-18" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"Loader"</span>/&gt;</span>
+<span id="cb12-19"><a href="#cb12-19" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"SampledProfile"</span>/&gt;</span>
+<span id="cb12-20"><a href="#cb12-20" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"CSwitch"</span>/&gt;</span>
+<span id="cb12-21"><a href="#cb12-21" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"ReadyThread"</span>/&gt;</span>
+<span id="cb12-22"><a href="#cb12-22" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"HardFaults"</span>/&gt;</span>
+<span id="cb12-23"><a href="#cb12-23" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"MemoryInfo"</span>/&gt;</span>
+<span id="cb12-24"><a href="#cb12-24" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"VAMap"</span>/&gt;</span>
+<span id="cb12-25"><a href="#cb12-25" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"VirtualAllocation"</span>/&gt;</span>
+<span id="cb12-26"><a href="#cb12-26" aria-hidden="true" tabindex="-1"></a>      &lt;/<span class="kw">Keywords</span>&gt;</span>
+<span id="cb12-27"><a href="#cb12-27" aria-hidden="true" tabindex="-1"></a>      &lt;<span class="kw">Stacks</span>&gt;</span>
+<span id="cb12-28"><a href="#cb12-28" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Stack</span> <span class="ot">Value=</span><span class="st">"SampledProfile"</span>/&gt;</span>
+<span id="cb12-29"><a href="#cb12-29" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Stack</span> <span class="ot">Value=</span><span class="st">"CSwitch"</span>/&gt;</span>
+<span id="cb12-30"><a href="#cb12-30" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Stack</span> <span class="ot">Value=</span><span class="st">"ReadyThread"</span>/&gt;</span>
+<span id="cb12-31"><a href="#cb12-31" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Stack</span> <span class="ot">Value=</span><span class="st">"VirtualAllocation"</span>/&gt;</span>
+<span id="cb12-32"><a href="#cb12-32" aria-hidden="true" tabindex="-1"></a>      &lt;/<span class="kw">Stacks</span>&gt;</span>
+<span id="cb12-33"><a href="#cb12-33" aria-hidden="true" tabindex="-1"></a>    &lt;/<span class="kw">SystemProvider</span>&gt;</span>
+<span id="cb12-34"><a href="#cb12-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-35"><a href="#cb12-35" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">EventProvider</span> <span class="ot">Id=</span><span class="st">"PhEventProvider"</span></span>
+<span id="cb12-36"><a href="#cb12-36" aria-hidden="true" tabindex="-1"></a>                   <span class="ot">Name=</span><span class="st">"D0B3028E-70A7-410F-AF7E-4D495B4A3C8B"</span> <span class="ot">Level=</span><span class="st">"4"</span>&gt;</span>
+<span id="cb12-37"><a href="#cb12-37" aria-hidden="true" tabindex="-1"></a>      &lt;<span class="kw">Keywords</span>&gt;</span>
+<span id="cb12-38"><a href="#cb12-38" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">Keyword</span> <span class="ot">Value=</span><span class="st">"0x5F"</span>/&gt;</span>
+<span id="cb12-39"><a href="#cb12-39" aria-hidden="true" tabindex="-1"></a>      &lt;/<span class="kw">Keywords</span>&gt;</span>
+<span id="cb12-40"><a href="#cb12-40" aria-hidden="true" tabindex="-1"></a>    &lt;/<span class="kw">EventProvider</span>&gt;</span>
+<span id="cb12-41"><a href="#cb12-41" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-42"><a href="#cb12-42" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">Profile</span> <span class="ot">Id=</span><span class="st">"PerfectHash.Verbose.File"</span> <span class="ot">Name=</span><span class="st">"PerfectHash"</span></span>
+<span id="cb12-43"><a href="#cb12-43" aria-hidden="true" tabindex="-1"></a>             <span class="ot">Description=</span><span class="st">"PerfectHash solver timeline with kernel CPU and memory"</span></span>
+<span id="cb12-44"><a href="#cb12-44" aria-hidden="true" tabindex="-1"></a>             <span class="ot">LoggingMode=</span><span class="st">"File"</span> <span class="ot">DetailLevel=</span><span class="st">"Verbose"</span>&gt;</span>
+<span id="cb12-45"><a href="#cb12-45" aria-hidden="true" tabindex="-1"></a>      &lt;<span class="kw">Collectors</span>&gt;</span>
+<span id="cb12-46"><a href="#cb12-46" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">SystemCollectorId</span> <span class="ot">Value=</span><span class="st">"PhSystemCollector"</span>&gt;</span>
+<span id="cb12-47"><a href="#cb12-47" aria-hidden="true" tabindex="-1"></a>          &lt;<span class="kw">SystemProviderId</span> <span class="ot">Value=</span><span class="st">"PhSystemProvider"</span>/&gt;</span>
+<span id="cb12-48"><a href="#cb12-48" aria-hidden="true" tabindex="-1"></a>        &lt;/<span class="kw">SystemCollectorId</span>&gt;</span>
+<span id="cb12-49"><a href="#cb12-49" aria-hidden="true" tabindex="-1"></a>        &lt;<span class="kw">EventCollectorId</span> <span class="ot">Value=</span><span class="st">"PhEventCollector"</span>&gt;</span>
+<span id="cb12-50"><a href="#cb12-50" aria-hidden="true" tabindex="-1"></a>          &lt;<span class="kw">EventProviders</span>&gt;</span>
+<span id="cb12-51"><a href="#cb12-51" aria-hidden="true" tabindex="-1"></a>            &lt;<span class="kw">EventProviderId</span> <span class="ot">Value=</span><span class="st">"PhEventProvider"</span>/&gt;</span>
+<span id="cb12-52"><a href="#cb12-52" aria-hidden="true" tabindex="-1"></a>          &lt;/<span class="kw">EventProviders</span>&gt;</span>
+<span id="cb12-53"><a href="#cb12-53" aria-hidden="true" tabindex="-1"></a>        &lt;/<span class="kw">EventCollectorId</span>&gt;</span>
+<span id="cb12-54"><a href="#cb12-54" aria-hidden="true" tabindex="-1"></a>      &lt;/<span class="kw">Collectors</span>&gt;</span>
+<span id="cb12-55"><a href="#cb12-55" aria-hidden="true" tabindex="-1"></a>    &lt;/<span class="kw">Profile</span>&gt;</span>
+<span id="cb12-56"><a href="#cb12-56" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb12-57"><a href="#cb12-57" aria-hidden="true" tabindex="-1"></a>    &lt;<span class="kw">Profile</span> <span class="ot">Id=</span><span class="st">"PerfectHash.Verbose.Memory"</span> <span class="ot">Name=</span><span class="st">"PerfectHash"</span></span>
+<span id="cb12-58"><a href="#cb12-58" aria-hidden="true" tabindex="-1"></a>             <span class="ot">Description=</span><span class="st">"PerfectHash solver timeline with kernel CPU and memory"</span></span>
+<span id="cb12-59"><a href="#cb12-59" aria-hidden="true" tabindex="-1"></a>             <span class="ot">Base=</span><span class="st">"PerfectHash.Verbose.File"</span></span>
+<span id="cb12-60"><a href="#cb12-60" aria-hidden="true" tabindex="-1"></a>             <span class="ot">LoggingMode=</span><span class="st">"Memory"</span> <span class="ot">DetailLevel=</span><span class="st">"Verbose"</span>/&gt;</span>
+<span id="cb12-61"><a href="#cb12-61" aria-hidden="true" tabindex="-1"></a>  &lt;/<span class="kw">Profiles</span>&gt;</span>
+<span id="cb12-62"><a href="#cb12-62" aria-hidden="true" tabindex="-1"></a>&lt;/<span class="kw">WindowsPerformanceRecorder</span>&gt;</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A profile’s <code>Id</code> must be <code>Name.DetailLevel.LoggingMode</code>. Change the keyword mask in <code>PhEventProvider</code> to any value from the <a href="#sec-etw-volume">mask table</a>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode bat code-with-copy"><code class="sourceCode dosbat"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a>wpr <span class="at">-profiles</span> PerfectHash.wprp</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a>wpr <span class="at">-start</span> PerfectHash.wprp!PerfectHash <span class="at">-filemode</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>PerfectHashCreate.exe ...</span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>wpr <span class="at">-stop</span> C:\Traces\PerfectHashWpr.etl</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>wpr -profiles</code> lists the profiles in the file and reports schema errors before you start. <code>-filemode</code> writes to disk as the trace runs. Without it <code>wpr</code> uses the <code>Memory</code> profile, a circular buffer that keeps only the most recent events. <code>wpr -stop</code> merges and adds symbol identities, as <code>xperf -d</code> does. <code>wpr -cancel</code> discards a running trace.</p>
+</section>
+</section>
+<section id="sec-etw-troubleshooting" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-troubleshooting">Troubleshooting</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Symptom</th>
+<th>Cause and fix</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>No PerfectHash events in the trace</td>
+<td>The session level is below <code>4</code>, the keyword mask is <code>0</code>, or the process loaded a static online build. The provider registers in <code>DllMain</code>, which static-library builds (<code>PH_WINDOWS_STATIC_ONLINE</code>) do not compile.</td>
+</tr>
+<tr class="even">
+<td>Events appear with numeric IDs and no field names</td>
+<td>The manifest is not registered on the decoding machine, or it points at a DLL that moved. Re-run <code>wevtutil im</code> with <code>/rf</code> and <code>/mf</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>wevtutil im</code> reports the provider already exists</td>
+<td>Run <code>wevtutil um PerfectHashEvents.man</code> first.</td>
+</tr>
+<tr class="even">
+<td><code>GraphFound*</code> events are missing</td>
+<td>The run used first-graph-wins mode. Add <code>--FindBestGraph</code>, or a fixed attempt or solution budget.</td>
+</tr>
+<tr class="odd">
+<td><code>GraphIsAcyclicEvent</code> is missing</td>
+<td>The table used <code>--GraphImpl=1</code> or <code>2</code>.</td>
+</tr>
+<tr class="even">
+<td>A search runs much slower while tracing</td>
+<td><code>GRAPH_FOUND</code> (<code>0x8</code>) is on. Use <code>0x6</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>tracestats</code> reports lost events</td>
+<td>Raise <code>-BufferSize</code> and <code>-MaxBuffers</code>, narrow the mask, or shorten the run.</td>
+</tr>
+<tr class="even">
+<td>WPA shows addresses in place of function names</td>
+<td><code>_NT_SYMBOL_PATH</code> did not include the PDB directory at capture or at analysis time, or the trace was not merged with <code>-d</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>xperf -on</code> fails with “already exists”</td>
+<td>A previous kernel session is still running. Run <code>xperf -stop</code>.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="sec-etw-adding" class="level2">
+<h2 class="anchored" data-anchor-id="sec-etw-adding">Adding or changing an event</h2>
+<ol type="1">
+<li>Edit <code>src/PerfectHash/PerfectHashEvents.man</code>. Add a <code>&lt;template&gt;</code> for a new payload, a <code>&lt;task&gt;</code>, and an <code>&lt;event&gt;</code> with the next free <code>value</code>. Add a <code>&lt;keyword&gt;</code> with the next free bit when the event’s volume differs from existing keywords. Add its message under <code>&lt;stringTable&gt;</code>.</li>
+<li>Changing the fields of an existing event changes its binary layout. Increment that event’s <code>version</code>. Decoders match on ID and version.</li>
+<li>Add a wrapper macro to <code>PerfectHashEventsPrivate.h</code> in both branches: the <code>PH_WINDOWS</code> branch that calls the generated <code>EventWrite*</code> macro, and the fallback branch that expands to nothing. A missing fallback breaks the Linux and macOS builds.</li>
+<li>If code should run only when a session is listening, guard it with the generated <code>EventEnabled&lt;Symbol&gt;()</code> macro and add a <code>0</code> fallback for other platforms, as <code>Graph.c</code> does for <code>EventEnabledGraphFoundEvent</code>.</li>
+<li>Rebuild on Windows. <code>mc.exe</code> regenerates <code>PerfectHashEvents.h</code> and the <code>WEVT_TEMPLATE</code>. Then <a href="#sec-etw-register">re-register</a> the manifest. After the rebuild, refresh the documentation inventory and this chapter:</li>
+</ol>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph docs inventory <span class="at">--surface</span> etw <span class="at">--out</span> etw.json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The inventory reader parses the manifest and the wrapper header, so its event, keyword, task, template and wrapper counts are a quick check that both files agree.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../dev/cuda-internals.html" class="pagination-link" aria-label="CUDA (Chm02) &amp; Device Runtime">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">CUDA (Chm02) &amp; Device Runtime</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../dev/debugger-walkthrough.html" class="pagination-link" aria-label="Debugger &amp; Profiling Walkthrough">
+        <span class="nav-page-text">Debugger &amp; Profiling Walkthrough</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../api/index.html">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../dev/index.html">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../faqs.html">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../glossary.html">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html">
+<p>WASM Benchmark</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../research/index.html">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

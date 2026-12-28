@@ -1,0 +1,1563 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>index – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../dev/nt-runtime-and-cnf.html" rel="next">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8dc85951e03282b60b658fd97de6db31.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-4a15c773cd7d4a7266ca440162cb45d2.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script src="../site_libs/quarto-diagram/mermaid.min.js"></script>
+<script src="../site_libs/quarto-diagram/mermaid-init.js"></script>
+<link href="../site_libs/quarto-diagram/mermaid.css" rel="stylesheet">
+<script src="../assets/site-analytics.js" defer=""></script>
+<script src="../assets/ph-tooltips.js" defer=""></script>
+<script src="../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../assets/ph-url-state.js" defer=""></script>
+
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
+
+<link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/dev/index.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../when-to-use.html"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../playbooks.html"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../dev/index.html" aria-current="page"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../faqs.html"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../advisor.html"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html"> 
+<span class="menu-text">Benchmark</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../research/index.html"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../glossary.html"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../dev/index.html">Architecture &amp; End-to-End Trace</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/index.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Architecture &amp; End-to-End Trace</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Core Internals</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/nt-runtime-and-cnf.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cutler Normal Form &amp; NT Runtime</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/solvers-and-locality.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solvers, Seeds &amp; Locality</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/codegen-and-rawdog.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FileWork Codegen &amp; RawDog JIT</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/cuda-internals.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CUDA (Chm02) &amp; Device Runtime</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Diagnostics &amp; Release Workflow</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/windows-etw.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Windows ETW (xperf, logman &amp; WPA)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/debugger-walkthrough.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Debugger &amp; Profiling Walkthrough</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/testing-and-release.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Devtools (ph dev/docs), Testing &amp; Releases</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-dev-guide" id="toc-sec-dev-guide" class="nav-link active" data-scroll-target="#sec-dev-guide">Developer Guide: Architecture and an End-to-End Table Build</a>
+  <ul class="collapse">
+  <li><a href="#sec-dev-trace" id="toc-sec-dev-trace" class="nav-link" data-scroll-target="#sec-dev-trace">Following a 32-bit key set from <code>.keys</code> to a sub-nanosecond lookup</a>
+  <ul class="collapse">
+  <li><a href="#sec-dev-trace-entry" id="toc-sec-dev-trace-entry" class="nav-link" data-scroll-target="#sec-dev-trace-entry">1. Entry and the component bootstrap</a></li>
+  <li><a href="#sec-dev-trace-keys" id="toc-sec-dev-trace-keys" class="nav-link" data-scroll-target="#sec-dev-trace-keys">2. Load keys and gather statistics</a></li>
+  <li><a href="#sec-dev-trace-create" id="toc-sec-dev-trace-create" class="nav-link" data-scroll-target="#sec-dev-trace-create">3. Create the table and choose a creation routine</a></li>
+  <li><a href="#sec-dev-trace-size" id="toc-sec-dev-trace-size" class="nav-link" data-scroll-target="#sec-dev-trace-size">4. Size the graph</a></li>
+  <li><a href="#sec-dev-trace-workers" id="toc-sec-dev-trace-workers" class="nav-link" data-scroll-target="#sec-dev-trace-workers">5. Start the solver workers</a></li>
+  <li><a href="#sec-dev-trace-attempt" id="toc-sec-dev-trace-attempt" class="nav-link" data-scroll-target="#sec-dev-trace-attempt">6. One attempt</a></li>
+  <li><a href="#sec-dev-trace-register" id="toc-sec-dev-trace-register" class="nav-link" data-scroll-target="#sec-dev-trace-register">7. Register the solution and stop</a></li>
+  <li><a href="#sec-dev-trace-filework" id="toc-sec-dev-trace-filework" class="nav-link" data-scroll-target="#sec-dev-trace-filework">8a. Offline: save the generated files</a></li>
+  <li><a href="#sec-dev-trace-jit" id="toc-sec-dev-trace-jit" class="nav-link" data-scroll-target="#sec-dev-trace-jit">8b. Online: emit machine code</a></li>
+  </ul></li>
+  <li><a href="#sec-dev-phases" id="toc-sec-dev-phases" class="nav-link" data-scroll-target="#sec-dev-phases">Phases and handoffs</a>
+  <ul class="collapse">
+  <li><a href="#sec-dev-boundaries" id="toc-sec-dev-boundaries" class="nav-link" data-scroll-target="#sec-dev-boundaries">What to inspect at each boundary</a></li>
+  </ul></li>
+  <li><a href="#sec-dev-source-map" id="toc-sec-dev-source-map" class="nav-link" data-scroll-target="#sec-dev-source-map">Finding the implementation</a></li>
+  <li><a href="#sec-dev-working" id="toc-sec-dev-working" class="nav-link" data-scroll-target="#sec-dev-working">Working on a change</a></li>
+  <li><a href="#sec-dev-docs-sync" id="toc-sec-dev-docs-sync" class="nav-link" data-scroll-target="#sec-dev-docs-sync">Keeping documentation in step</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/dev/index.qmd">raw Quarto source</a> or read <a href="../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-dev-guide" class="level1">
+<h1>Developer Guide: Architecture and an End-to-End Table Build</h1>
+<p>PerfectHash turns a fixed set of integer keys into a lookup function with no collisions. The <span class="ph-term-tip" data-ph-tip="chm01">Chm01</span> solver hashes each key to two vertices of a random graph, checks that the graph is <span class="ph-term-tip" data-ph-tip="acyclic">acyclic</span>, and assigns one integer per vertex so that the two integers for a key add up to that key’s index. A lookup is two multiplies, two table reads and one add.</p>
+<p>The implementation calls one seed draw plus one graph build an <em>attempt</em>. A <em>graph</em> is the per-worker scratch object that runs attempts. <code>Assigned</code> is the solved array of per-vertex integers, and it is the only table data a lookup reads. <em>File work</em> is the pipeline that writes a solved table as source code and binary files. <em>RawDog</em> is the in-memory code generator that writes a lookup routine with the table’s constants baked in.</p>
+<p>This guide is for contributors. The <a href="../when-to-use.html">user guide</a> covers when to use the library, and the <a href="../algorithms.html">algorithms chapter</a> covers the theory. Here the HologramWorld key set shows how a build moves through the source and where to look when changing it.</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Chapter</th>
+<th>Read it when you are changing</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="../dev/nt-runtime-and-cnf.html">Cutler Normal Form and the NT runtime</a></td>
+<td>Any C source. Coding style, the component model, the portability layer and error codes.</td>
+</tr>
+<tr class="even">
+<td><a href="../dev/solvers-and-locality.html">Solvers, seeds and locality</a></td>
+<td>Graph implementations, seed rules, bank sizing, best-graph scoring, CompactPilot.</td>
+</tr>
+<tr class="odd">
+<td><a href="../dev/codegen-and-rawdog.html">Codegen, file work and RawDog</a></td>
+<td>Generated outputs, the JIT, hash function registration, PhDict, SystemVerilog.</td>
+</tr>
+<tr class="even">
+<td><a href="../dev/cuda-internals.html">CUDA internals</a></td>
+<td>The <code>Chm02</code> GPU solver, GPU CompactPilot, device lookups, decompression.</td>
+</tr>
+<tr class="odd">
+<td><a href="../dev/windows-etw.html">Windows ETW tracing</a></td>
+<td>Solver events, capture recipes and trace analysis.</td>
+</tr>
+<tr class="even">
+<td><a href="../dev/debugger-walkthrough.html">Debugger and profiling walkthrough</a></td>
+<td>A guided session through one build under a debugger, then hardware counters.</td>
+</tr>
+<tr class="odd">
+<td><a href="../dev/testing-and-release.html">Devtools, testing and releases</a></td>
+<td><code>ph dev</code>, <code>ph docs</code>, the test matrix, reviews, packaging and release cutting.</td>
+</tr>
+</tbody>
+</table>
+<section id="sec-dev-trace" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dev-trace">Following a 32-bit key set from <code>.keys</code> to a sub-nanosecond lookup</h2>
+<p><code>keys/HologramWorld-31016.keys</code> holds 31,016 sorted 32-bit keys as a headerless little-endian array. The two commands below build the same kind of table by two routes.</p>
+<div class="tabset-margin-container"></div><div class="panel-tabset">
+<ul class="nav nav-tabs" role="tablist"><li class="nav-item" role="presentation"><a class="nav-link active" id="tabset-1-1-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-1" role="tab" aria-controls="tabset-1-1" aria-selected="true" href="">CLI</a></li><li class="nav-item" role="presentation"><a class="nav-link" id="tabset-1-2-tab" data-bs-toggle="tab" data-bs-target="#tabset-1-2" role="tab" aria-controls="tabset-1-2" aria-selected="false" href="">C</a></li></ul>
+<div class="tab-content">
+<div id="tabset-1-1" class="tab-pane active" role="tabpanel" aria-labelledby="tabset-1-1-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> out</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/keys/HologramWorld-31016.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    Chm01 MultiplyShiftR And 0 <span class="at">--UseFastRange</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The positional arguments are the key file, the output directory, the algorithm, the hash function, the mask function and the maximum concurrency. <code>0</code> uses every processor. The command writes a generated project under <code>out/</code> and appends a row to a CSV file.</p>
+</div>
+<div id="tabset-1-2" class="tab-pane" role="tabpanel" aria-labelledby="tabset-1-2-tab">
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHashOnlineJit.h&gt;</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_CONTEXT <span class="op">*</span>Context<span class="op">;</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>PH_ONLINE_JIT_TABLE <span class="op">*</span>Table<span class="op">;</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span> Indexes<span class="op">[</span><span class="dv">4</span><span class="op">];</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>PhOnlineJitOpen<span class="op">(&amp;</span>Context<span class="op">);</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>PhOnlineJitCreateTable32<span class="op">(</span>Context<span class="op">,</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>                         PhOnlineJitHashMultiplyShiftR<span class="op">,</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>                         Keys<span class="op">,</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>                         NumberOfKeys<span class="op">,</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>                         <span class="op">&amp;</span>Table<span class="op">);</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>PhOnlineJitCompileTable<span class="op">(</span>Context<span class="op">,</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>                        Table<span class="op">,</span></span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>                        PhOnlineJitBackendAuto<span class="op">,</span></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>                        <span class="dv">16</span><span class="op">,</span></span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>                        PhOnlineJitMaxIsaAuto<span class="op">);</span></span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>PhOnlineJitIndex32Batch<span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">,</span> <span class="dv">4</span><span class="op">,</span> Indexes<span class="op">);</span></span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>PhOnlineJitClose<span class="op">(</span>Context<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Error checks are omitted. See the <a href="../api/c-online-jit.html">C OnlineJit API</a> for the full contracts. Nothing is written to disk.</p>
+</div>
+</div>
+</div>
+<p>Both routes share every step up to verification. They differ in what happens to the solved table.</p>
+<section id="sec-dev-trace-entry" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-entry">1. Entry and the component bootstrap</h3>
+<p><code>src/PerfectHashCreateExe/PerfectHashCreateExe.c</code> defines <code>mainCRTStartup</code> for Windows and <code>main</code> elsewhere. It calls <code>PerfectHashBootstrap</code> to load the library and obtain a class factory, then creates one <code>PERFECT_HASH_CONTEXT</code>. It then calls <code>Context-&gt;Vtbl-&gt;TableCreateArgvW</code> (Windows) or <code>TableCreateArgvA</code>.</p>
+<p><code>PerfectHashContextTableCreateArgvW</code> in <code>PerfectHashContextTableCreate.c</code> parses the command line. <code>PerfectHashContextExtractTableCreateArgsFromArgvW</code> handles the positional arguments, and <code>ExtractArg.c</code> matches each <code>--Flag</code> and <code>--Parameter=Value</code>. Control then reaches <code>PerfectHashContextTableCreate</code>, which owns the rest of the run.</p>
+<p>Every object here is a <span class="ph-term-tip" data-ph-tip="com-vtbl">COM-style component</span>: a struct whose first field is a <code>Vtbl</code> pointer. The <a href="../dev/nt-runtime-and-cnf.html#sec-cnf-components">runtime chapter</a> explains the pattern.</p>
+</section>
+<section id="sec-dev-trace-keys" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-keys">2. Load keys and gather statistics</h3>
+<p><code>PerfectHashContextTableCreate</code> creates a <code>PERFECT_HASH_KEYS</code> instance and calls <code>Keys-&gt;Vtbl-&gt;Load</code>, which is <code>PerfectHashKeysLoad</code> in <code>PerfectHashKeysLoad.c</code>.</p>
+<p>The loader memory-maps the file through a <code>PERFECT_HASH_FILE</code> component. <code>DecodeKeysFile</code> accepts the binary array, and <code>ParseTextKeys</code> accepts a text file of decimal or hexadecimal values.</p>
+<p><code>PerfectHashKeysLoadStats32</code> then makes one pass over the keys. It rejects duplicates with <code>PH_E_DUPLICATE_KEYS_DETECTED</code> and fills <code>Keys-&gt;Stats</code>:</p>
+<ul>
+<li><code>MinValue</code> and <code>MaxValue</code>.</li>
+<li><code>KeysBitmap.Bitmap</code>: the OR of every key, with its leading zeros, trailing zeros and population count.</li>
+<li><code>BitCount[]</code> and <code>PopCount[]</code> histograms.</li>
+<li>Whether zero is a key, and whether the keys form one contiguous range.</li>
+</ul>
+<p>For this file the keys are already sorted, so the loader takes the batched sorted path and reads the minimum and maximum from the ends of the array.</p>
+<p>64-bit keys go through <code>PerfectHashKeysLoadStats64</code> instead. When the bits that differ across the set fit in 32, it computes a projection mask, extracts those bits from every key with <code>PhDownsizeKeys64To32</code>, and stores the mask in <code>Keys-&gt;DownsizeBitmap</code>. The solver then sees 32-bit keys. <code>Downsize64.h</code> dispatches the extraction to BMI2 <code>PEXT</code>, SVE2 <code>BEXT</code> or portable C. The <a href="../key-widths.html">key widths chapter</a> covers the <span class="ph-term-tip" data-ph-tip="downsize-bitmap">downsize bitmap</span> rules. A 32-bit key set such as this one skips the step.</p>
+</section>
+<section id="sec-dev-trace-create" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-create">3. Create the table and choose a creation routine</h3>
+<p><code>PerfectHashContextTableCreate</code> creates a <code>PERFECT_HASH_TABLE</code> and calls <code>Table-&gt;Vtbl-&gt;Create</code>, which is <code>PerfectHashTableCreate</code> in <code>PerfectHashTableCreate.c</code>.</p>
+<p>That routine validates the flag combination in <code>PerfectHashTableValidateCreateParameters</code>, applies defaults (graph implementation 3, the first-graph-wins stopping rule), and dispatches on the algorithm:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> CreationRoutines<span class="op">[</span>AlgorithmId<span class="op">](</span>Table<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>CreationRoutines</code> in <code>PerfectHashConstants.c</code> is generated from <code>PERFECT_HASH_ALGORITHM_TABLE_ENTRY</code>. For <code>Chm01</code> the entry is <code>CreatePerfectHashTableImplChm01</code>. Windows compiles the version in <code>Chm01.c</code>. Linux and macOS compile the version in <code>Chm01Compat.c</code>. Both follow the same steps and share <code>Chm01Shared.c</code>.</p>
+</section>
+<section id="sec-dev-trace-size" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-size">4. Size the graph</h3>
+<p><code>PrepareGraphInfoChm01</code> in <code>Chm01Shared.c</code> fills a <code>GRAPH_INFO</code> structure: the number of vertices, the hash and index masks, and every allocation size a graph needs.</p>
+<p>With <code>--UseFastRange</code> the vertices split into two banks of about <span class="math inline">\(1.05N\)</span> entries each, and <span class="ph-term-tip" data-ph-tip="fastrange">FastRange</span> maps a 32-bit hash into a bank with the high half of a multiply. <code>PhChm01InitializeFastRangeBanks</code> computes the bank sizes. For 31,016 keys the total is 65,152 vertices.</p>
+<p>The same routine decides the element width. The 16-bit solver applies with graph implementation 3 when the graph has at most 65,536 vertices and the set has at most 32,767 keys. This table qualifies, so the solver uses the 16-bit graph routines and the saved table stores <code>USHORT</code> values. <code>--DoNotTryUseHash16Impl</code> forces 32-bit entries.</p>
+</section>
+<section id="sec-dev-trace-workers" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-workers">5. Start the solver workers</h3>
+<p><code>CreatePerfectHashTableImplChm01</code> creates one <code>GRAPH</code> component per worker with <code>Table-&gt;Vtbl-&gt;CreateInstance(..., &amp;IID_PERFECT_HASH_GRAPH, ...)</code>. In a best-graph search it creates one more as the spare. Each graph gets the shared <code>GRAPH_INFO</code> through <code>Graph-&gt;Vtbl-&gt;SetInfo</code>, and each non-spare graph’s <code>ListEntry</code> goes on the context’s main work list.</p>
+<p>The two platforms then release the workers differently.</p>
+<p>On Windows, the context owns a native thread pool. <code>GetMainThreadpoolConcurrency</code> returns <code>MaximumConcurrency + 2</code>, and that value sets the pool’s thread limits. The extra two threads serve the solve-timeout timer and the console callback, which would otherwise never run while every pool thread is solving. The creation routine calls <code>SubmitThreadpoolWork(Context-&gt;MainWork)</code> once per graph. Each submission runs <code>MainWorkCallback</code> in <code>PerfectHashContext.c</code>, which removes one entry from the guarded main work list and calls the registered <code>Context-&gt;MainWorkCallback</code>. For this algorithm that is <code>ProcessGraphCallbackChm01</code>.</p>
+<p>On Linux and macOS, <code>Chm01Compat.c</code> creates a <code>bsthreadpool</code> pool with <code>ThreadpoolInit(Concurrency)</code> and queues one <code>GraphCallbackChm01Compat</code> task per graph with <code>ThreadpoolTryAddWork</code>.</p>
+<p>Both callbacks recover the graph with <code>CONTAINING_RECORD(ListEntry, GRAPH, ListEntry)</code> and call <code>Graph-&gt;Vtbl-&gt;EnterSolvingLoop</code>.</p>
+</section>
+<section id="sec-dev-trace-attempt" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-attempt">6. One attempt</h3>
+<p><code>GraphEnterSolvingLoop</code> in <code>Graph.c</code> loads the graph info once, which allocates the graph’s arrays, and then loops while <code>GraphShouldWeContinueTryingToSolve</code> holds:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> Graph<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Reset<span class="op">(</span>Graph<span class="op">);</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> Graph<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>LoadNewSeeds<span class="op">(</span>Graph<span class="op">);</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> Graph<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Solve<span class="op">(</span>Graph<span class="op">,</span> <span class="op">&amp;</span>NewGraph<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>GraphLoadNewSeeds</code> draws random seed words and normalizes them. The <a href="../dev/solvers-and-locality.html#sec-solvers-seeds">solver chapter</a> covers the rules.</p>
+<p><code>GraphSolve</code> runs the attempt in three calls through the graph’s vtbl:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Call</th>
+<th>Routine for this table</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>AddKeys</code></td>
+<td><code>GraphHashKeysThenAdd16</code></td>
+<td>Hashes every key to a vertex pair, then adds each edge. Two keys that hash to the same pair end the attempt.</td>
+</tr>
+<tr class="even">
+<td><code>IsAcyclic</code></td>
+<td><code>GraphIsAcyclic16</code></td>
+<td>Peels degree-one vertices until no edge remains or no degree-one vertex is left.</td>
+</tr>
+<tr class="odd">
+<td><code>Assign</code></td>
+<td><code>GraphAssign16</code></td>
+<td>Walks the peel order in reverse and writes one <code>Assigned</code> value per vertex.</td>
+</tr>
+</tbody>
+</table>
+<p>For tables too large for 16-bit entries the routines are <code>GraphHashKeysThenAdd3</code>, <code>GraphIsAcyclic3</code> and <code>GraphAssign3</code>. All six are thin wrappers in <code>GraphImpl3.cpp</code> over three templates: <code>GraphPeel</code>, <code>GraphIsAcyclicImpl</code> and <code>GraphAssignImpl</code>.</p>
+<p><span class="ph-term-tip" data-ph-tip="graphimpl3">Graph implementation 3</span> keeps one small record per vertex: its degree and the XOR of the IDs of its incident edges. When a vertex has degree one, that XOR <em>is</em> the remaining edge. <code>GraphPeel</code> takes such a vertex, records the edge in the <code>Order</code> array, and removes the edge from the vertex at its other end with one decrement and one XOR. If that neighbor now has degree one, the loop continues with it directly. The graph is acyclic exactly when every edge was recorded.</p>
+<p><code>GraphAssignLoop</code> then visits the recorded edges in reverse. Each edge has one endpoint that no later edge touches. The loop sets that endpoint’s value so that the two endpoints sum to the edge’s key index, modulo the table size.</p>
+<p>Failed attempts are normal. A random graph of this size is acyclic only some of the time, and clustered keys lower the odds further. A failed attempt returns a success-class status such as <code>PH_S_GRAPH_NOT_SOLVED</code>, the loop draws new seeds, and no error is raised.</p>
+</section>
+<section id="sec-dev-trace-register" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-register">7. Register the solution and stop</h3>
+<p>In first-graph-wins mode the first worker to finish assignment sets the stop flag and pushes its graph on the finished list. Other workers see the flag at their next loop check and return. When the last worker leaves its loop, the callback signals <code>Context-&gt;SucceededEvent</code> if any graph finished and <code>Context-&gt;FailedEvent</code> otherwise.</p>
+<p>In a <span class="ph-term-tip" data-ph-tip="find-best-graph">best-graph search</span> the worker calls <code>Graph-&gt;Vtbl-&gt;RegisterSolved</code> instead. <code>GraphRegisterSolved</code> in <code>GraphCoverage.cpp</code> scores the graph, compares it to the current best under a critical section, and swaps in the spare graph when the new one wins. The search ends on its attempt, solution or time budget.</p>
+<p>The main thread has been blocked in <code>WaitForMultipleObjects</code> on five events: succeeded, completed, shutdown, failed and low memory. It wakes, takes the winning graph, and calls <code>Graph-&gt;Vtbl-&gt;Verify</code>. <code>GraphVerify</code> recomputes every key’s index from the finished <code>Assigned</code> array and sets one bit per index in a bitmap. A bit that is already set is a collision. The table passes when no collision occurred and the number of set bits equals the number of keys.</p>
+</section>
+<section id="sec-dev-trace-filework" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-filework">8a. Offline: save the generated files</h3>
+<p>When file I/O is enabled, the creation routine uses a second pool for <span class="ph-term-tip" data-ph-tip="file-work-table">file work</span>. It submits a <em>prepare</em> item for every output file before the solver starts, so directories, file handles and mappings are ready while solving runs. After a graph wins it submits a <em>save</em> item for every file, verifies the table on the main thread while those run, waits for all save events, and then submits <em>close</em> items.</p>
+<p><code>FileWorkCallbackChm01</code> in <code>Chm01FileWork.c</code> handles every item. It looks up the routine for the item’s <code>FILE_WORK_ID</code> in a callback table and calls, for example, <code>SaveCHeaderFileChm01</code> or <code>SaveTableFileChm01</code>. One X-macro, <code>VERB_FILE_WORK_TABLE</code> in <code>PerfectHashFileWork.h</code>, defines every file, its extension and its stage functions.</p>
+<p>The save stage writes the <code>Assigned</code> array to a <code>.pht1</code> file and the table’s metadata to its <code>:Info</code> stream as a <code>TABLE_INFO_ON_DISK</code> structure. It also writes C, C++, Rust, Python, CUDA and SystemVerilog sources, and project files for CMake, Make and Visual Studio. The <a href="../dev/codegen-and-rawdog.html#sec-codegen-filework">codegen chapter</a> lists them.</p>
+<p><code>PerfectHashContextTableCreate</code> then runs <code>Table-&gt;Vtbl-&gt;Test</code> unless <code>--SkipTestAfterCreate</code> is set, optionally compiles the generated project, and writes the CSV row.</p>
+</section>
+<section id="sec-dev-trace-jit" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-trace-jit">8b. Online: emit machine code</h3>
+<p><code>PhOnlineJitCreateTable32</code> reaches the same <code>PerfectHashTableCreate</code> through <code>PerfectHashOnlineCreateTableFromKeysWithConcurrency</code>, which sets <code>TableCreateFlags.NoFileIo</code> and loads keys with <code>PerfectHashKeysLoadFromArray</code>. No file work runs. The solved <code>Assigned</code> array stays in memory.</p>
+<p><code>PhOnlineJitCompileTable</code> then builds the lookup routine:</p>
+<ol type="1">
+<li><code>PhOnlineJitCompileTableEx</code> tries the <span class="ph-term-tip" data-ph-tip="rawdog-jit">RawDog JIT</span> backend first and LLVM second.</li>
+<li><code>PerfectHashOnlineCompileTable</code> calls <code>Table-&gt;Vtbl-&gt;Compile</code>, which reaches <code>PerfectHashTableCompileJitRawDog</code> in <code>ChmOnline01RawDog.c</code>.</li>
+<li><code>RawDogBuildEmitSpecFromTable</code> copies the table’s constants into a <code>RAWDOG_EMIT_SPEC</code>: the seeds, the shift counts from the bytes of <code>Seed3</code>, the masks or bank sizes, and the address of <code>Assigned</code>.</li>
+<li><code>RawDogEmitScalarIndex32</code> in <code>ChmOnline01RawDogEmit.c</code> writes the instruction bytes for one lookup. <code>RawDogEmitIndex32BatchEx</code> writes a loop over an array of keys. Vector kernels come from the same emitter or from prebuilt assembly templates.</li>
+<li><code>RawDogFinalizeExecutableCode</code> copies the bytes into fresh pages, switches the pages from read-write to read-execute, and flushes the instruction cache.</li>
+</ol>
+<p>The emitted routine has no table lookups for its own parameters. Each seed is an immediate operand of a multiply. Each shift count is an immediate. The table base is a 64-bit immediate loaded into a register.</p>
+<p><code>PhOnlineJitIndex32Batch</code> calls the emitted batch function through <code>Table-&gt;Jit-&gt;Index32BatchFunction</code>. With the prefetch flag set it runs the portable 32-key-ahead prefetch loop instead. <a href="../when-to-use.html">Measured throughput</a> for L1 to L3 resident tables is below one nanosecond per key.</p>
+<p>The index is <span class="ph-term-tip" data-ph-tip="unchecked-index">unchecked</span>. A key outside the build set returns some in-range value. Use the exact-lookup entry points when queries can miss.</p>
+</section>
+</section>
+<section id="sec-dev-phases" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dev-phases">Phases and handoffs</h2>
+<p>Read each figure from top to bottom. The phase map shows the steps above and where the two routes split.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+<pre class="mermaid mermaid-js">flowchart TD
+    A["Parse arguments&lt;br/&gt;PerfectHashContextTableCreateArgvW"] --&gt; B["Load keys and statistics&lt;br/&gt;PerfectHashKeysLoad"]
+    B --&gt; C["Dispatch on algorithm&lt;br/&gt;PerfectHashTableCreate"]
+    C --&gt; D["Size the graph&lt;br/&gt;PrepareGraphInfoChm01"]
+    D --&gt; E["Solve in parallel&lt;br/&gt;GraphEnterSolvingLoop"]
+    E --&gt; F["Verify the winner&lt;br/&gt;GraphVerify"]
+    F --&gt; G{"File I/O enabled?"}
+    G -- "yes: offline CLI" --&gt; H["Save every output&lt;br/&gt;FileWorkCallbackChm01"]
+    G -- "no: online API" --&gt; I["Emit lookup code&lt;br/&gt;PhOnlineJitCompileTable"]
+    H --&gt; J["Generated project, .pht1 and CSV row"]
+    I --&gt; K["PhOnlineJitIndex32Batch"]
+    C -. "Chm02" .-&gt; L["GPU solve&lt;br/&gt;SolveChm02Graph"]
+    L --&gt; F
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>The offline route interleaves three actors. File preparation starts before solving so that the two overlap.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+<pre class="mermaid mermaid-js">sequenceDiagram
+    participant M as Main thread
+    participant F as File work pool
+    participant S as Solver workers
+    M-&gt;&gt;F: Submit one prepare item per output file
+    M-&gt;&gt;S: Submit one work item per graph
+    loop Until a graph is solved
+        S-&gt;&gt;S: Reset, LoadNewSeeds, AddKeys, IsAcyclic
+    end
+    S-&gt;&gt;S: Assign
+    S--&gt;&gt;M: Signal SucceededEvent
+    M-&gt;&gt;F: Submit one save item per output file
+    M-&gt;&gt;M: Verify the winning graph
+    F--&gt;&gt;M: Signal every saved event
+    M-&gt;&gt;F: Submit close items
+    F--&gt;&gt;M: Files closed
+    M-&gt;&gt;M: Test table and write CSV row
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>The online route has no file pool. The caller decides when to compile, and compilation runs on the caller’s thread.</p>
+<div class="cell" data-layout-align="default">
+<div class="cell-output-display">
+<div>
+<p></p><figure class="figure"><p></p>
+<div>
+<pre class="mermaid mermaid-js">sequenceDiagram
+    participant C as Caller
+    participant O as Online context
+    participant S as Solver workers
+    participant R as RawDog emitter
+    C-&gt;&gt;O: PhOnlineJitCreateTable32
+    O-&gt;&gt;S: Submit one work item per graph
+    S--&gt;&gt;O: Solved graph
+    O-&gt;&gt;O: Verify, keep Assigned in memory
+    O--&gt;&gt;C: Table handle
+    C-&gt;&gt;O: PhOnlineJitCompileTable
+    O-&gt;&gt;R: Emit spec with seeds, shifts, masks, table base
+    R--&gt;&gt;O: Read-execute code pages
+    C-&gt;&gt;O: PhOnlineJitIndex32Batch
+    O--&gt;&gt;C: Indexes
+</pre>
+</div>
+<p></p></figure><p></p>
+</div>
+</div>
+</div>
+<p>The CUDA route replaces the solver workers. <code>CreatePerfectHashTableImplChm02</code> creates one solve context per GPU worker, and <code>SolveChm02Graph</code> runs hashing, peeling, assignment and verification as device kernels. <code>MaterializeChm02Winner</code> copies the winning arrays back to the host. From there the table goes through the same file work or the same JIT compile. For device-side lookups, the online API can instead return <span class="ph-term-tip" data-ph-tip="ptx-emit">PTX</span> or CUDA C++ source for the solved table. See <a href="../dev/cuda-internals.html">CUDA internals</a>.</p>
+<section id="sec-dev-boundaries" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-boundaries">What to inspect at each boundary</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Object</th>
+<th>Defined in</th>
+<th>What it tells you</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PERFECT_HASH_KEYS</code></td>
+<td><code>PerfectHashKeys.h</code></td>
+<td>Key array address and width, <code>Stats</code>, <code>DownsizeBitmap</code>, load flags.</td>
+</tr>
+<tr class="even">
+<td><code>GRAPH_INFO</code></td>
+<td><code>Graph.h</code></td>
+<td>Vertex and edge counts, masks, and every allocation size. Shared by all graphs of one table.</td>
+</tr>
+<tr class="odd">
+<td><code>GRAPH</code></td>
+<td><code>Graph.h</code></td>
+<td>One worker’s state: <code>Seeds</code>, <code>Attempt</code>, <code>Order</code>, <code>Assigned</code> or <code>Assigned16</code>, the vertex arrays, and its coverage record.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECT_HASH_CONTEXT</code></td>
+<td><code>PerfectHashContext.h</code></td>
+<td>Thread pools, work lists, events, attempt counters, best-graph state.</td>
+</tr>
+<tr class="odd">
+<td><code>TABLE_INFO_ON_DISK</code></td>
+<td><code>PerfectHashPrivate.h</code></td>
+<td>The solved table’s identity: algorithm, hash and mask IDs, key width, element counts, masks, seeds, attempt counts and timings.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECT_HASH_TABLE_JIT</code></td>
+<td><code>PerfectHashTable.h</code></td>
+<td>Pointers to the emitted scalar, vector and batch functions, and which backend produced them.</td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="sec-dev-source-map" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dev-source-map">Finding the implementation</h2>
+<p>Paths are relative to the repository root. The first table maps directories. The second maps responsibilities inside <code>src/PerfectHash/</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Directory</th>
+<th>Responsibility</th>
+<th>Start with</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>include/PerfectHash/</code></td>
+<td>Public headers.</td>
+<td><code>PerfectHash.h</code> (core COM-style API), <code>PerfectHashOnlineJit.h</code> (C online API), <code>PerfectHashCompat.h</code> (non-Windows types), <code>PhDict.h</code>, <code>PerfectHashCudaDeviceView.cuh</code>, <code>PerfectHashOnlineJitCudaRuntime.cuh</code>, <code>PerfectHashWasm.h</code>.</td>
+</tr>
+<tr class="even">
+<td><code>src/PerfectHash/</code></td>
+<td>The core library: keys, solvers, file work, JIT, runtime.</td>
+<td>See the next table.</td>
+</tr>
+<tr class="odd">
+<td><code>src/PerfectHashCuda/</code></td>
+<td>CUDA kernels and GPU builders.</td>
+<td><code>Graph.cu</code> (Chm02 kernels), <code>Coverage.cuh</code> (locality scoring), <code>PilotMphfCuda.cu</code> (GPU CompactPilot), <code>Decompression.cu</code>.</td>
+</tr>
+<tr class="even">
+<td><code>src/CompiledPerfectHashTable/</code></td>
+<td>The C templates that generated projects compile.</td>
+<td><code>CompiledPerfectHashTableChm01Index&lt;Hash&gt;And.c</code> (one index routine per hash), <code>CompiledPerfectHashTableRoutines.c</code>, the benchmark and test templates.</td>
+</tr>
+<tr class="odd">
+<td><code>src/PerfectHashWasm/</code></td>
+<td>The freestanding WebAssembly core.</td>
+<td><code>PerfectHashWasmCore.c</code>.</td>
+</tr>
+<tr class="even">
+<td><code>src/FunctionHook/</code></td>
+<td>The optional <code>_penter</code> function-entry hook for instrumented Windows builds.</td>
+<td><code>_penter_x64.asm</code>, <code>FunctionHook.c</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>src/PerfectHashCreateExe/</code>, <code>src/PerfectHashBulkCreateExe/</code></td>
+<td>The two CLI executables.</td>
+<td><code>PerfectHashCreateExe.c</code>.</td>
+</tr>
+<tr class="even">
+<td><code>src/PhDict/</code>, <code>src/PhString/</code></td>
+<td>The persistent integer dictionary and the string front end.</td>
+<td><code>PhDict.c</code>, <code>Lookup.c</code>, <code>File.c</code>, <code>PhString.cpp</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>src/PerfectHashLut6/</code>, <code>src/PerfectHashR11/</code></td>
+<td>Standalone FPGA index generators.</td>
+<td><code>Main.cpp</code> in each.</td>
+</tr>
+<tr class="even">
+<td><code>python/perfecthash/</code></td>
+<td>The <code>ph</code> CLI and the <code>ctypes</code> bindings.</td>
+<td><code>cli.py</code> (command tree), <code>c_argv.py</code> (CLI to native argv), <code>table.py</code> and <code>online/</code> (bindings), <code>discovery.py</code> (finding native binaries), <code>dev/</code> and <code>docs/</code> (developer tools).</td>
+</tr>
+<tr class="odd">
+<td><code>wasm/js/</code></td>
+<td>The browser SDK and WebAssembly JIT.</td>
+<td><code>perfecthash-wasm.mjs</code>, <code>rawdog-wasm-jit.mjs</code>, <code>benchmark-worker.mjs</code>.</td>
+</tr>
+<tr class="even">
+<td><code>rust/</code></td>
+<td>The Rust crates.</td>
+<td><code>perfecthash-sys/</code> (FFI and vendored native build), <code>perfecthash/src/lib.rs</code> (safe wrappers), <code>scripts/stage-vendor.py</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>tests/</code></td>
+<td>CTest suites, GoogleTest sources, CLI check scripts, the benchmark executable.</td>
+<td><code>CMakeLists.txt</code>, <code>run_cli_codegen_test.cmake</code>, <code>PerfectHashBenchmarks.cpp</code>.</td>
+</tr>
+<tr class="even">
+<td><code>examples/</code></td>
+<td>Complete consumer programs.</td>
+<td><code>cpp-console-online-rawdog-jit/</code>, <code>cmake-fetchcontent-consumer/</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>docs/guide/</code></td>
+<td>This site’s Quarto sources.</td>
+<td><code>_quarto.yml</code>.</td>
+</tr>
+</tbody>
+</table>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Responsibility in <code>src/PerfectHash/</code></th>
+<th>Files to edit</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Command-line parsing</td>
+<td><code>ExtractArg.c</code>, <code>PerfectHashContextTableCreate.c</code>, <code>PerfectHashContextBulkCreate.c</code>. Update <code>USAGE.txt</code>.</td>
+</tr>
+<tr class="even">
+<td>Key loading, statistics, downsizing</td>
+<td><code>PerfectHashKeysLoad.c</code>, <code>PerfectHashKeys.c</code>, <code>Downsize64.c</code>, <code>Downsize64Sve2.c</code>, <code>Downsize128.c</code>.</td>
+</tr>
+<tr class="odd">
+<td>Table lifecycle and parameter validation</td>
+<td><code>PerfectHashTableCreate.c</code>, <code>PerfectHashTableLoad.c</code>, <code>PerfectHashTableTest.c</code>, <code>PerfectHashTable.h</code>.</td>
+</tr>
+<tr class="even">
+<td>Chm01 driver</td>
+<td><code>Chm01.c</code> (Windows), <code>Chm01Compat.c</code> (Linux, macOS), <code>Chm01Shared.c</code>, <code>Chm01.h</code> (bank sizing).</td>
+</tr>
+<tr class="odd">
+<td>Chm02 driver</td>
+<td><code>Chm02.c</code>, <code>Chm02Compat.c</code>, <code>Chm02Shared.c</code>, <code>GraphCu.c</code>, <code>PerfectHashCu.c</code>, <code>Cu.c</code>.</td>
+</tr>
+<tr class="even">
+<td>Solving loop, seeds, vtbl routing</td>
+<td><code>Graph.c</code>, <code>Graph.h</code>.</td>
+</tr>
+<tr class="odd">
+<td>Graph implementations</td>
+<td><code>GraphImpl1.c</code>, <code>GraphImpl2.c</code>, <code>GraphImpl3.cpp</code>.</td>
+</tr>
+<tr class="even">
+<td>Vectorized key hashing</td>
+<td><code>GraphAvx.cpp</code>, <code>GraphAvxHash.hpp</code>, <code>GraphNeon.cpp</code>.</td>
+</tr>
+<tr class="odd">
+<td>Best-graph scoring and tuning</td>
+<td><code>GraphCoverage.cpp</code>, <code>GraphKeyDelta.h</code>, <code>GraphTune.h</code>.</td>
+</tr>
+<tr class="even">
+<td>CompactPilot</td>
+<td><code>PilotMphf.cpp</code>, <code>PilotMphf.h</code>, <code>PilotMphfHash.h</code>.</td>
+</tr>
+<tr class="odd">
+<td>Hash functions</td>
+<td><code>PerfectHashTableHashEx.c</code>, <code>PerfectHashTableHash16Ex.c</code>, <code>PerfectHashTableHashExCpp.hpp</code>, plus the table in <code>include/PerfectHash/PerfectHash.h</code>.</td>
+</tr>
+<tr class="even">
+<td>Generated outputs</td>
+<td><code>PerfectHashFileWork.h</code>, <code>Chm01FileWork.c</code>, one <code>Chm01FileWork&lt;Name&gt;.c</code> per output.</td>
+</tr>
+<tr class="odd">
+<td>Online API</td>
+<td><code>PerfectHashOnlineJit.c</code>, <code>PerfectHashOnlineCreate.c</code>, <code>PerfectHashOnlineCompile.c</code>.</td>
+</tr>
+<tr class="even">
+<td>RawDog JIT</td>
+<td><code>ChmOnline01RawDog.c</code>, <code>ChmOnline01RawDogEmit.c</code>, the <code>PerfectHashJitIndex*</code> assembly templates.</td>
+</tr>
+<tr class="odd">
+<td>LLVM JIT</td>
+<td><code>ChmOnline01.c</code>, <code>PerfectHashLLVMLoader.c</code>.</td>
+</tr>
+<tr class="even">
+<td>PTX and CUDA source emission</td>
+<td><code>PerfectHashCudaPtxEmit.c</code>, <code>PerfectHashCudaSourceEmit.h</code>.</td>
+</tr>
+<tr class="odd">
+<td>Components, memory, files, paths</td>
+<td><code>Component.c</code>, <code>PerfectHashAllocator.c</code>, <code>PerfectHashFile.c</code>, <code>PerfectHashPath.c</code>, <code>PerfectHashDirectory.c</code>, <code>GuardedList.c</code>.</td>
+</tr>
+<tr class="even">
+<td>Runtime library</td>
+<td><code>Rtl.c</code>, <code>RtlMemory.c</code>, <code>RtlLargePages.c</code>, <code>RtlRandom.c</code>, <code>RtlOutput.c</code>.</td>
+</tr>
+<tr class="odd">
+<td>Portability layer</td>
+<td><code>PerfectHashCompat.c</code>, <code>bsthreadpool.cpp</code>, and <code>include/PerfectHash/PerfectHashCompat.h</code>.</td>
+</tr>
+<tr class="even">
+<td>Status codes and messages</td>
+<td><code>PerfectHashErrors.mc</code>, <code>PerfectHashErrorHandling.c</code>.</td>
+</tr>
+<tr class="odd">
+<td>ETW events</td>
+<td><code>PerfectHashEvents.man</code>, <code>PerfectHashEventsPrivate.h</code>.</td>
+</tr>
+<tr class="even">
+<td>Random number generators</td>
+<td><code>Rng.c</code>, <code>RngPhilox4x32.c</code>.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="sec-dev-working" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dev-working">Working on a change</h2>
+<p>Start from the smallest command that exercises the path. For a solver change that is one <code>PerfectHashCreate</code> run on the HologramWorld keys with <code>--NoFileIo</code>. For a generated-output change it is the same run with file I/O and a build of the output directory. For a JIT change it is one of the online examples.</p>
+<p>Check which platform file you are in before editing a driver. <code>Chm01.c</code> and <code>Chm01Compat.c</code> are separate copies, as are <code>Chm02.c</code> and <code>Chm02Compat.c</code>. A fix in one usually belongs in the other. Shared logic goes in <code>Chm01Shared.c</code> or <code>Chm02Shared.c</code>.</p>
+<p>Keep the public header, the Windows <code>.def</code> export list, the CMake source list and the Visual Studio project in step when you add a function or a file.</p>
+<p>Follow <a href="../dev/nt-runtime-and-cnf.html">Cutler Normal Form</a> in C, C++ and CUDA sources. Run <code>ph dev tsa --check</code> on files where you touched a multi-line macro.</p>
+<p>Then run the checks in <a href="../dev/testing-and-release.html#sec-testing-matrix">testing and releases</a> that cover what you changed.</p>
+</section>
+<section id="sec-dev-docs-sync" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dev-docs-sync">Keeping documentation in step</h2>
+<p>Update the guide in the same change as the code.</p>
+<ul>
+<li>Each contract is stated once, in the routine’s <code>/*++ ... --*/</code> block and its SAL annotations. API chapters under <code>docs/guide/api/</code> restate it for callers. <code>ph docs check-api</code> reports public names that no API chapter mentions.</li>
+<li>Flags are documented in <code>USAGE.txt</code>, which the CLI embeds. The <code>perfecthash.cli.usage-in-sync</code> test fails when the two differ.</li>
+<li>A diagram in this guide names real functions. A rename needs a matching edit to the Mermaid block.</li>
+<li>Run <code>ph docs check</code> after rendering. It verifies links, anchors and tooltip keys.</li>
+</ul>
+<p>The eleven older notes under <code>docs/*.md</code> now point here. Their content lives in these chapters.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../dev/nt-runtime-and-cnf.html" class="pagination-link" aria-label="Cutler Normal Form &amp; NT Runtime">
+        <span class="nav-page-text">Cutler Normal Form &amp; NT Runtime</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../api/index.html">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../dev/index.html">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../faqs.html">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../glossary.html">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html">
+<p>WASM Benchmark</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../research/index.html">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

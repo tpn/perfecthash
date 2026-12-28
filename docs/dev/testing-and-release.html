@@ -1,0 +1,1790 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>testing-and-release – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../dev/debugger-walkthrough.html" rel="prev">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8dc85951e03282b60b658fd97de6db31.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-4a15c773cd7d4a7266ca440162cb45d2.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script src="../assets/site-analytics.js" defer=""></script>
+<script src="../assets/ph-tooltips.js" defer=""></script>
+<script src="../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../assets/ph-url-state.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/dev/testing-and-release.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../when-to-use.html"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../playbooks.html"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../api/index.html"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../dev/index.html" aria-current="page"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../faqs.html"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../advisor.html"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html"> 
+<span class="menu-text">Benchmark</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../research/index.html"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../glossary.html"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../dev/windows-etw.html">Diagnostics &amp; Release Workflow</a></li><li class="breadcrumb-item"><a href="../dev/testing-and-release.html">Devtools (ph dev/docs), Testing &amp; Releases</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Architecture &amp; End-to-End Trace</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">Core Internals</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/nt-runtime-and-cnf.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Cutler Normal Form &amp; NT Runtime</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/solvers-and-locality.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Solvers, Seeds &amp; Locality</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/codegen-and-rawdog.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">FileWork Codegen &amp; RawDog JIT</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/cuda-internals.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CUDA (Chm02) &amp; Device Runtime</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">Diagnostics &amp; Release Workflow</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/windows-etw.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Windows ETW (xperf, logman &amp; WPA)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/debugger-walkthrough.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Debugger &amp; Profiling Walkthrough</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../dev/testing-and-release.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Devtools (ph dev/docs), Testing &amp; Releases</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-dev-testing-and-release" id="toc-sec-dev-testing-and-release" class="nav-link active" data-scroll-target="#sec-dev-testing-and-release">Devtools, Verification &amp; Release Engineering</a>
+  <ul class="collapse">
+  <li><a href="#sec-dev-ph-dev" id="toc-sec-dev-ph-dev" class="nav-link" data-scroll-target="#sec-dev-ph-dev"><code>ph dev</code>: source and build tools</a>
+  <ul class="collapse">
+  <li><a href="#sec-dev-tsa" id="toc-sec-dev-tsa" class="nav-link" data-scroll-target="#sec-dev-tsa"><code>ph dev tsa</code></a></li>
+  <li><a href="#sec-dev-cfg-rvas" id="toc-sec-dev-cfg-rvas" class="nav-link" data-scroll-target="#sec-dev-cfg-rvas"><code>ph dev cfg-rvas</code></a></li>
+  <li><a href="#sec-dev-check-notices" id="toc-sec-dev-check-notices" class="nav-link" data-scroll-target="#sec-dev-check-notices"><code>ph dev check-notices</code></a></li>
+  <li><a href="#sec-dev-build-wasm" id="toc-sec-dev-build-wasm" class="nav-link" data-scroll-target="#sec-dev-build-wasm"><code>ph dev build-wasm</code></a></li>
+  <li><a href="#sec-dev-gen" id="toc-sec-dev-gen" class="nav-link" data-scroll-target="#sec-dev-gen"><code>ph dev gen-message-table</code> and <code>gen-rawdog-header</code></a></li>
+  <li><a href="#sec-dev-shims" id="toc-sec-dev-shims" class="nav-link" data-scroll-target="#sec-dev-shims">Legacy script names</a></li>
+  </ul></li>
+  <li><a href="#sec-dev-ph-docs" id="toc-sec-dev-ph-docs" class="nav-link" data-scroll-target="#sec-dev-ph-docs"><code>ph docs</code>: documentation tools</a></li>
+  <li><a href="#sec-testing-matrix" id="toc-sec-testing-matrix" class="nav-link" data-scroll-target="#sec-testing-matrix">Build and test matrix</a>
+  <ul class="collapse">
+  <li><a href="#sec-testing-build" id="toc-sec-testing-build" class="nav-link" data-scroll-target="#sec-testing-build">Configure and build</a></li>
+  <li><a href="#sec-testing-suites" id="toc-sec-testing-suites" class="nav-link" data-scroll-target="#sec-testing-suites">Test suites</a></li>
+  <li><a href="#sec-testing-python" id="toc-sec-testing-python" class="nav-link" data-scroll-target="#sec-testing-python">Python</a></li>
+  <li><a href="#sec-testing-python-cli" id="toc-sec-testing-python-cli" class="nav-link" data-scroll-target="#sec-testing-python-cli">How the Python CLI maps to the native CLI</a></li>
+  <li><a href="#sec-testing-rust" id="toc-sec-testing-rust" class="nav-link" data-scroll-target="#sec-testing-rust">Rust</a></li>
+  <li><a href="#sec-testing-gaps" id="toc-sec-testing-gaps" class="nav-link" data-scroll-target="#sec-testing-gaps">What is not covered</a></li>
+  <li><a href="#sec-testing-env" id="toc-sec-testing-env" class="nav-link" data-scroll-target="#sec-testing-env">Environment variables</a></li>
+  </ul></li>
+  <li><a href="#sec-testing-review" id="toc-sec-testing-review" class="nav-link" data-scroll-target="#sec-testing-review">Review loop</a>
+  <ul class="collapse">
+  <li><a href="#sec-testing-review-cap" id="toc-sec-testing-review-cap" class="nav-link" data-scroll-target="#sec-testing-review-cap">Convergence: three rounds</a></li>
+  <li><a href="#sec-testing-threat-model" id="toc-sec-testing-threat-model" class="nav-link" data-scroll-target="#sec-testing-threat-model">Threat model</a></li>
+  </ul></li>
+  <li><a href="#sec-testing-packaging" id="toc-sec-testing-packaging" class="nav-link" data-scroll-target="#sec-testing-packaging">Packaging</a>
+  <ul class="collapse">
+  <li><a href="#sec-testing-profiles" id="toc-sec-testing-profiles" class="nav-link" data-scroll-target="#sec-testing-profiles">Build profiles</a></li>
+  <li><a href="#sec-testing-conda" id="toc-sec-testing-conda" class="nav-link" data-scroll-target="#sec-testing-conda">Conda packages</a></li>
+  <li><a href="#sec-testing-wheels" id="toc-sec-testing-wheels" class="nav-link" data-scroll-target="#sec-testing-wheels">Wheels</a></li>
+  <li><a href="#sec-testing-pypi" id="toc-sec-testing-pypi" class="nav-link" data-scroll-target="#sec-testing-pypi">PyPI and TestPyPI</a></li>
+  </ul></li>
+  <li><a href="#sec-testing-release" id="toc-sec-testing-release" class="nav-link" data-scroll-target="#sec-testing-release">Cutting a release</a>
+  <ul class="collapse">
+  <li><a href="#sec-testing-versions" id="toc-sec-testing-versions" class="nav-link" data-scroll-target="#sec-testing-versions">Versions</a></li>
+  <li><a href="#sec-testing-release-steps" id="toc-sec-testing-release-steps" class="nav-link" data-scroll-target="#sec-testing-release-steps">Steps</a></li>
+  <li><a href="#sec-testing-pgo" id="toc-sec-testing-pgo" class="nav-link" data-scroll-target="#sec-testing-pgo">Profile-guided builds</a></li>
+  <li><a href="#sec-testing-docs-release" id="toc-sec-testing-docs-release" class="nav-link" data-scroll-target="#sec-testing-docs-release">Documentation site and research assets</a></li>
+  </ul></li>
+  <li><a href="#sec-testing-checklist" id="toc-sec-testing-checklist" class="nav-link" data-scroll-target="#sec-testing-checklist">Before you push</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../dev/windows-etw.html">Diagnostics &amp; Release Workflow</a></li><li class="breadcrumb-item"><a href="../dev/testing-and-release.html">Devtools (ph dev/docs), Testing &amp; Releases</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/dev/testing-and-release.qmd">raw Quarto source</a> or read <a href="../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-dev-testing-and-release" class="level1">
+<h1>Devtools, Verification &amp; Release Engineering</h1>
+<p>This chapter covers the developer commands under <code>ph dev</code> and <code>ph docs</code>, the build and test matrix, the review loop, and how packages and releases are produced.</p>
+<section id="sec-dev-ph-dev" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dev-ph-dev"><code>ph dev</code>: source and build tools</h2>
+<p><code>ph dev</code> groups the maintenance tools that used to be loose scripts. Run them from a checkout with <code>uv run ph dev &lt;command&gt;</code>. The implementation is in <code>python/perfecthash/dev/</code>.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>tsa</code></td>
+<td>Align macro continuation backslashes.</td>
+</tr>
+<tr class="even">
+<td><code>cfg-rvas dump</code>, <code>cfg-rvas scan</code></td>
+<td>Extract Control Flow Guard function tables from Windows images as key files.</td>
+</tr>
+<tr class="odd">
+<td><code>check-notices</code></td>
+<td>Verify license files inside built packages.</td>
+</tr>
+<tr class="even">
+<td><code>build-wasm</code></td>
+<td>Build and verify the WebAssembly runtime and SDK assets.</td>
+</tr>
+<tr class="odd">
+<td><code>gen-message-table</code></td>
+<td>Embed the binary message table in C for non-Windows builds.</td>
+</tr>
+<tr class="even">
+<td><code>gen-rawdog-header</code></td>
+<td>Embed an assembled RawDog blob in a C header.</td>
+</tr>
+</tbody>
+</table>
+<section id="sec-dev-tsa" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-tsa"><code>ph dev tsa</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev tsa PATHS... [--width N] <span class="pp">[--</span><span class="ss">check</span><span class="pp">]</span> [--format text<span class="kw">|</span><span class="ex">json]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Aligns the continuation backslashes of multiline <code>#define</code> directives in C, C++ and CUDA files or directory trees. It handles <code>.c</code>, <code>.h</code>, <code>.cpp</code>, <code>.hpp</code>, <code>.cu</code>, <code>.cuh</code> and <code>.inc</code>. By default each macro is aligned tightly, with its backslashes one space past its own longest line. Other continued lines, including string literals, are left alone. <code>--width N</code> sets an optional minimum for the 1-based backslash column. A macro with a longer line still goes past it.</p>
+<p><code>--check</code> writes nothing and exits <code>1</code> when a file would change. Run it on the files you added or edited. The tree as a whole does not pass, because some older macros keep their backslashes in a different column. See <a href="../dev/nt-runtime-and-cnf.html#sec-cnf-tsa">the style rules</a>.</p>
+</section>
+<section id="sec-dev-cfg-rvas" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-cfg-rvas"><code>ph dev cfg-rvas</code></h3>
+<p>Windows images built with <span class="ph-term-tip" data-ph-tip="guardcf">Control Flow Guard</span> carry a table of every valid indirect-call target as a relative virtual address (<span class="ph-term-tip" data-ph-tip="rva">RVA</span>). Those tables are real-world sets of sorted, clustered 32-bit keys, and they are a standing source of test inputs.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev cfg-rvas dump PE_PATH [--format hex<span class="kw">|</span><span class="ex">dec</span><span class="kw">|</span><span class="ex">keys</span><span class="kw">|</span><span class="ex">json]</span> [--out FILE]</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev cfg-rvas scan INPUT_DIR <span class="at">--output-dir</span> DIR</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>dump</code> reads one PE32 or PE32+ image. It finds the load configuration directory (data directory entry 10), requires the <code>IMAGE_GUARD_CF_INSTRUMENTED</code> flag, and reads <code>GuardCFFunctionTable</code>. Each entry is a 4-byte RVA followed by extra bytes whose count is encoded in the guard flags: <code>4 + ((flags &amp; 0xF0000000) &gt;&gt; 28)</code>. The output is the sorted, unique RVAs. The <code>keys</code> format writes packed little-endian <code>uint32</code> values that <code>PerfectHashCreate</code> reads directly.</p>
+<p><code>scan</code> walks a directory recursively, converts every <code>.dll</code>, <code>.exe</code> and <code>.sys</code> it can parse to <code>&lt;stem&gt;-&lt;count&gt;.keys</code>, and prints a JSON summary. The parser is pure Python and runs on any platform.</p>
+</section>
+<section id="sec-dev-check-notices" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-check-notices"><code>ph dev check-notices</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev check-notices DIST_PATHS... <span class="pp">[--</span><span class="ss">conda</span><span class="pp">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Opens each wheel, source distribution or conda package and checks that <code>LICENSE</code> and <code>THIRD-PARTY-NOTICES.md</code> are present and byte-identical to the repository’s copies. The release workflow runs it on every artifact.</p>
+</section>
+<section id="sec-dev-build-wasm" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-build-wasm"><code>ph dev build-wasm</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev build-wasm [--output-dir DIR] <span class="pp">[--</span><span class="ss">skip</span><span class="pp">-</span><span class="ss">verify</span><span class="pp">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Compiles <code>src/PerfectHashWasm/PerfectHashWasmCore.c</code> to <code>perfecthash-core.wasm</code>, generates and compiles the ahead-of-time fixture module, copies the JavaScript SDK, and writes everything to <code>docs/guide/assets/wasm</code> by default. Then it runs the parity check and the SDK tests unless <code>--skip-verify</code> is given.</p>
+<p>The build needs <code>clang</code> with the <code>wasm32</code> target, <code>wasm-ld</code> and <code>node</code>. Override discovery with <code>PH_WASM_CLANG</code>, <code>PH_WASM_LD</code> and <code>PH_WASM_NODE</code>. The flags are fixed in <code>python/perfecthash/dev/wasm_build.py</code>: <code>--target=wasm32-unknown-unknown -O3 -nostdlib</code>, linked with <code>--no-entry --export-dynamic</code>. The core is built without <code>-msimd128</code>, so it loads in engines without SIMD. <span class="ph-term-tip" data-ph-tip="wasm-simd128">SIMD</span> lives in the code the JavaScript JIT emits.</p>
+</section>
+<section id="sec-dev-gen" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-gen"><code>ph dev gen-message-table</code> and <code>gen-rawdog-header</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev gen-message-table INPUT_DBG OUTPUT_C [--output-h FILE] [--symbol NAME]</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph dev gen-rawdog-header INPUT_BIN OUTPUT_H <span class="at">--symbol</span> NAME</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Both turn a binary file into a C byte array. For the first, <code>INPUT_DBG</code> is the binary message table, <code>PerfectHashErrors_English.bin</code>, and the header path defaults to <code>OUTPUT_C</code> with a <code>.h</code> suffix. It is part of <a href="../dev/nt-runtime-and-cnf.html#sec-cnf-mc-build">the error pipeline</a>. The second command is part of <a href="../dev/codegen-and-rawdog.html#sec-rawdog-sources">the RawDog blob build</a>. CMake calls them through the shims below, so you rarely run them by hand.</p>
+</section>
+<section id="sec-dev-shims" class="level3">
+<h3 class="anchored" data-anchor-id="sec-dev-shims">Legacy script names</h3>
+<p>The old entry points remain as thin wrappers so existing build rules and habits keep working:</p>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Script</th>
+<th>Forwards to</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>scripts/generate_message_table.py</code></td>
+<td><code>ph dev gen-message-table</code></td>
+</tr>
+<tr class="even">
+<td><code>scripts/generate_rawdog_jit_header.py</code></td>
+<td><code>ph dev gen-rawdog-header</code></td>
+</tr>
+<tr class="odd">
+<td><code>scripts/build_wasm.py</code></td>
+<td><code>ph dev build-wasm</code></td>
+</tr>
+<tr class="even">
+<td><code>scripts/check-package-notices.py</code></td>
+<td><code>ph dev check-notices</code></td>
+</tr>
+<tr class="odd">
+<td><code>bin/tsa.bat</code></td>
+<td><code>ph dev tsa</code>, through <code>bin/ph.py</code></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="sec-dev-ph-docs" class="level2">
+<h2 class="anchored" data-anchor-id="sec-dev-ph-docs"><code>ph docs</code>: documentation tools</h2>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>ph docs inventory [--surface S] [--out FILE]</code></td>
+<td>Emit a JSON inventory of a public surface. <code>S</code> is <code>all</code>, <code>c_headers</code>, <code>errors</code>, <code>flags</code>, <code>etw</code>, <code>python</code>, <code>wasm</code> or <code>rust</code>.</td>
+</tr>
+<tr class="even">
+<td><code>ph docs check-api [--guide-dir DIR] [--strict]</code></td>
+<td>Fail when a public symbol from the inventory is not mentioned in <code>docs/guide/api/</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>ph docs build [--output DIR] [--site-url URL] [--cname NAME]</code></td>
+<td>Build the WebAssembly assets, render the guide with Quarto, and run <code>check</code>.</td>
+</tr>
+<tr class="even">
+<td><code>ph docs check [--output DIR]</code></td>
+<td>Verify a rendered site.</td>
+</tr>
+<tr class="odd">
+<td><code>ph docs sync</code></td>
+<td>Regenerate the advisor and research data without rendering.</td>
+</tr>
+<tr class="even">
+<td><code>ph docs stage-assets</code></td>
+<td>Stage, split, restore or upload research PDFs and exhibits.</td>
+</tr>
+</tbody>
+</table>
+<p><code>ph docs build</code> needs <code>quarto</code>, <code>clang</code>, <code>wasm-ld</code> and <code>node</code>. The default output is <code>docs/guide/_site</code>.</p>
+<p><code>ph docs check</code> is the gate for guide changes. It verifies required artifacts and the advisor schema, and it checks every <code>data-ph-tip</code> key against the glossary tooltip table. In the rendered HTML it looks for unresolved cross-references (<code>?@sec-...</code>), and it follows relative links and their fragments. It also rejects a list of terms that must not appear in public documentation, and it checks API symbol coverage.</p>
+<p>The inventories are parsed from source: C headers with their SAL annotations and comment blocks, <code>PerfectHashErrors.mc</code>, the ETW manifest, Python signatures, the WebAssembly exports and the Rust crates. When you add a public symbol, run <code>ph docs inventory</code> for its surface and document it in the matching <code>docs/guide/api/</code> page. <code>skills/api-docs/SKILL.md</code> describes the workflow.</p>
+</section>
+<section id="sec-testing-matrix" class="level2">
+<h2 class="anchored" data-anchor-id="sec-testing-matrix">Build and test matrix</h2>
+<section id="sec-testing-build" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-build">Configure and build</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Configure preset</th>
+<th>Build directory</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>ninja-multi</code></td>
+<td><code>build/</code></td>
+<td>Default: full profile, RawDog and LLVM, tests.</td>
+</tr>
+<tr class="even">
+<td><code>ninja-multi-cuda</code></td>
+<td><code>build-cuda/</code></td>
+<td>Adds CUDA (<code>USE_CUDA=ON</code>).</td>
+</tr>
+<tr class="odd">
+<td><code>ninja-multi-full</code></td>
+<td><code>build-full/</code></td>
+<td>The <code>full</code> release profile, set explicitly.</td>
+</tr>
+<tr class="even">
+<td><code>ninja-multi-online-rawdog-jit</code></td>
+<td><code>build-online-rawdog-jit/</code></td>
+<td>Online library with RawDog only.</td>
+</tr>
+<tr class="odd">
+<td><code>ninja-multi-online-rawdog-and-llvm-jit</code></td>
+<td><code>build-online-rawdog-and-llvm-jit/</code></td>
+<td>Online library with both backends.</td>
+</tr>
+<tr class="even">
+<td><code>ninja-multi-online-llvm-jit</code></td>
+<td><code>build-online-llvm-jit/</code></td>
+<td>Online library with LLVM only.</td>
+</tr>
+<tr class="odd">
+<td><code>ninja-multi-macos-x86_64</code></td>
+<td><code>build-macos-x86_64/</code></td>
+<td>Cross-build for Intel macOS.</td>
+</tr>
+</tbody>
+</table>
+<p>Build presets pair a configure preset with a configuration: <code>ninja-debug</code>, <code>ninja-release</code>, <code>ninja-full-release</code>, and one <code>-release</code> preset per online profile.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--preset</span> ninja-multi</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> <span class="at">--preset</span> ninja-release</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--preset</span> ctest-fast-release</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A single-configuration build without presets works as well. This is the CPU workflow from <code>CONTRIBUTING.md</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">-S</span> . <span class="at">-B</span> build-cpu <span class="at">-G</span> Ninja <span class="at">-DCMAKE_BUILD_TYPE</span><span class="op">=</span>Release <span class="dt">\</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">-DCMAKE_INSTALL_LIBDIR</span><span class="op">=</span>lib <span class="at">-DPERFECTHASH_ENABLE_LLVM</span><span class="op">=</span>OFF <span class="dt">\</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-DPERFECTHASH_ENABLE_TESTS</span><span class="op">=</span>ON <span class="at">-DBUILD_TESTING</span><span class="op">=</span>ON</span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--build</span> build-cpu <span class="at">--parallel</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctest</span> <span class="at">--test-dir</span> build-cpu <span class="at">--no-tests</span><span class="op">=</span>error <span class="at">--output-on-failure</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>CMake option</th>
+<th>Default</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PERFECTHASH_BUILD_PROFILE</code></td>
+<td><code>full</code></td>
+<td><code>full</code>, <code>online-rawdog-jit</code>, <code>online-rawdog-and-llvm-jit</code> or <code>online-llvm-jit</code>.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECTHASH_USE_CUDA</code></td>
+<td><code>OFF</code></td>
+<td>Build the CUDA library and tests. <code>PERFECTHASH_ENABLE_CUDA</code> is not an option and is ignored.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECTHASH_ENABLE_LLVM</code></td>
+<td><code>ON</code></td>
+<td>Build the LLVM JIT plugin. Needs LLVM 15 or later.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECTHASH_ENABLE_RAWDOG_JIT</code>, <code>PERFECTHASH_ENABLE_RAWDOG_JIT_BLOBS</code></td>
+<td><code>ON</code></td>
+<td>RawDog and its assembly blobs.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECTHASH_ENABLE_NATIVE_ARCH</code></td>
+<td><code>ON</code></td>
+<td>Compile with <code>-march=native</code>. Packaging builds turn it off.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECTHASH_ENABLE_EMBEDDED_ERROR_STRINGS</code></td>
+<td><code>ON</code></td>
+<td>Embed the message table on non-Windows builds.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECTHASH_ENABLE_TESTS</code>, <code>PERFECTHASH_BUILD_EXES</code></td>
+<td><code>ON</code> at top level</td>
+<td>Tests and CLI executables.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECTHASH_ENABLE_GBENCH</code></td>
+<td><code>OFF</code></td>
+<td>Google Benchmark mode for <code>perfecthash_benchmarks</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECTHASH_ENABLE_PGO_GENERATE</code>, <code>PERFECTHASH_ENABLE_PGO_USE</code>, <code>PERFECTHASH_PGO_DIR</code></td>
+<td><code>OFF</code></td>
+<td>Profile-guided optimization.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECTHASH_ENABLE_PENTER</code></td>
+<td><code>OFF</code></td>
+<td>Function-entry hooks for the ETW function-entry events on Windows.</td>
+</tr>
+</tbody>
+</table>
+<p>To build without CUDA on a machine that has the toolkit installed, set <code>CMAKE_CUDA_COMPILER=NOTFOUND</code> and <code>CMAKE_DISABLE_FIND_PACKAGE_CUDAToolkit=ON</code> in the cache, and keep them set through CTest so nested builds inherit them.</p>
+</section>
+<section id="sec-testing-suites" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-suites">Test suites</h3>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Suite</th>
+<th>Runner</th>
+<th>Command</th>
+<th>Covers</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Fast unit tests</td>
+<td>CTest label <code>fast</code></td>
+<td><code>ctest --preset ctest-fast-release</code></td>
+<td>GoogleTest binary <code>perfecthash_unit_tests</code> and other quick checks. Run this on every change.</td>
+</tr>
+<tr class="even">
+<td>CLI tests</td>
+<td>CTest <code>perfecthash.cli.*</code></td>
+<td><code>ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]'</code></td>
+<td>Exit codes, <code>--NoFileIo</code>, regeneration, usage text in sync with the message file, the hash JIT.</td>
+</tr>
+<tr class="odd">
+<td>Code generation</td>
+<td>CTest <code>perfecthash.cli.codegen*</code></td>
+<td><code>ctest --test-dir build -C Release -R '^perfecthash[.]cli[.]codegen'</code></td>
+<td>Creates tables, then configures, builds and runs the generated C, C++, Rust, Python and SystemVerilog projects. Needs <code>cargo</code>. SystemVerilog checks need Verilator.</td>
+</tr>
+<tr class="even">
+<td>Everything</td>
+<td>CTest</td>
+<td><code>ctest --test-dir build -C Release --output-on-failure --timeout 300</code></td>
+<td>All of the above plus solver, parity and benchmark smoke tests.</td>
+</tr>
+<tr class="odd">
+<td>CUDA</td>
+<td>CTest label <code>cuda</code></td>
+<td><code>ctest --test-dir build-cuda -C Release -L cuda</code></td>
+<td>See <a href="../dev/cuda-internals.html#sec-cuda-tests">CUDA tests</a>. Tests hold a resource lock and skip with exit code 77 when no device is present.</td>
+</tr>
+<tr class="even">
+<td>Python</td>
+<td>pytest</td>
+<td><code>env -u PYTHONPATH uv run pytest -q python/tests</code></td>
+<td>The CLI wrappers, <code>build_table</code>, online bindings, advisor, docs tools.</td>
+</tr>
+<tr class="odd">
+<td>WebAssembly</td>
+<td>Node test runner</td>
+<td><code>uv run ph dev build-wasm</code></td>
+<td>Parity across the three WebAssembly lookup paths, then <code>wasm/tests/wasm-sdk.test.mjs</code>.</td>
+</tr>
+<tr class="even">
+<td>Rust</td>
+<td>Cargo</td>
+<td><code>cargo +stable test --workspace</code> in <code>rust/</code></td>
+<td><code>perfecthash-sys</code> and <code>perfecthash</code>. CI also runs <code>fmt --check</code>, <code>clippy -D warnings</code> and <code>doc</code>.</td>
+</tr>
+<tr class="odd">
+<td>UI</td>
+<td>Playwright</td>
+<td><code>npm run test:e2e</code> in <code>ui/</code></td>
+<td>The table-creation web UI.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="sec-testing-python" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-python">Python</h3>
+<p>Python tests need the native library. Install a CPU build into a local prefix and use an editable install:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="bu">export</span> <span class="va">PERFECTHASH_PREFIX</span><span class="op">=</span><span class="st">"</span><span class="va">$PWD</span><span class="st">/build-cpu/python-prefix"</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="fu">cmake</span> <span class="at">--install</span> build-cpu <span class="at">--prefix</span> <span class="st">"</span><span class="va">$PERFECTHASH_PREFIX</span><span class="st">"</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pip install <span class="at">-e</span> <span class="st">".[dev]"</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span> <span class="at">-rs</span> python/tests</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>scripts/install-python-native-prefix.sh</code> does the build and install into <code>.perfecthash-prefix</code> in one step. With <code>uv</code>, run <code>env -u PYTHONPATH uv sync</code> after setting <code>PERFECTHASH_PREFIX</code>.</p>
+<p>Keep <code>PYTHONPATH</code> unset. A stale path makes tests import a different copy of the package than the one you edited. Read the skip reasons (<code>-rs</code>): a test that cannot find the native library skips, and a run with many skips has not tested much.</p>
+<p>On Windows, some CLI test fixtures assume POSIX paths. Run the binding tests there: <code>python/tests/test_table.py</code> and <code>python/tests/test_online_rawdog.py</code>.</p>
+<p>The package finds its native binaries and libraries in this order:</p>
+<ol type="1">
+<li>Explicit binary and library environment variables.</li>
+<li>Bundled directories under <code>perfecthash/_native/</code> (wheels).</li>
+<li>An install prefix from <code>PERFECTHASH_PREFIX</code>.</li>
+<li>The active Python or conda prefix (<code>sys.prefix</code>, <code>CONDA_PREFIX</code>).</li>
+<li>Build directories in the source tree.</li>
+</ol>
+<p>An installed package therefore never picks up a stray development build unless you point it at one.</p>
+</section>
+<section id="sec-testing-python-cli" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-python-cli">How the Python CLI maps to the native CLI</h3>
+<p><code>ph create</code> and <code>ph bulk-create</code> are translators. Each parses Python-style options, builds the positional and <code>--Flag</code> argument vector that <code>PerfectHashCreate</code> or <code>PerfectHashBulkCreate</code> expects, and executes the native binary. No solving happens in Python.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph create keys/HologramWorld-31016.keys out <span class="dt">\</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash-function</span> MultiplyShiftR <span class="at">--graph-impl</span> 3 <span class="at">--emit-c-argv</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ph create keys/HologramWorld-31016.keys out <span class="dt">\</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--hash-function</span> MultiplyShiftR <span class="at">--dry-run</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>--emit-c-argv</code> prints the native argument vector. <code>--dry-run</code> resolves the binary and prints the command without running it. <code>--create-binary</code> selects a specific executable. Use these when a Python option does not do what you expect: the printed vector shows exactly what the native CLI received.</p>
+<p>Not every native flag has a Python option. When you add one, add it to the translator and to its test in <code>python/tests/</code>, and add the flag to <code>docs/guide/api/cli-flags.qmd</code>.</p>
+<p><code>build_table()</code> is the in-process path. It calls the online C API through <code>ctypes</code>, so one wheel works on every Python 3.12 or later without a compiled extension. Hash function names are spelled exactly as in C.</p>
+</section>
+<section id="sec-testing-rust" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-rust">Rust</h3>
+<p>The workspace in <code>rust/</code> has two crates. <span class="ph-term-tip" data-ph-tip="perfecthash-sys"><code>perfecthash-sys</code></span> builds the native sources and declares the C API. <span class="ph-term-tip" data-ph-tip="rust-perfecthash"><code>perfecthash</code></span> is the safe wrapper.</p>
+<p><code>perfecthash-sys</code> vendors the native sources so it can build from crates.io. <code>rust/scripts/stage-vendor.py</code> copies them from Git <code>HEAD</code> into <code>rust/perfecthash-sys/vendor</code>. Run <code>python3 scripts/stage-vendor.py --package</code> from <code>rust/</code> before publishing. Uncommitted native changes are not staged, because the script reads from Git.</p>
+</section>
+<section id="sec-testing-gaps" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-gaps">What is not covered</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Area</th>
+<th>Current state</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Free-threaded Python</td>
+<td>No test or CI job runs a free-threaded interpreter. The package requires Python 3.12 or later and makes no claim about <code>3.13t</code>.</td>
+</tr>
+<tr class="even">
+<td>The documentation front end</td>
+<td><code>wasm/tests/url-state-and-tooltips.test.mjs</code> tests the tab-state and tooltip scripts, and no runner invokes it yet. Run it by hand with <code>node --test</code>. Playwright is an optional <code>docs</code> extra in <code>pyproject.toml</code>, and the only Playwright suite today is the UI’s.</td>
+</tr>
+<tr class="odd">
+<td>Windows commands in this guide</td>
+<td>The ETW recipes and WinDbg commands are documented from the manifest, the build rules and the tools’ documented behavior. Verify them on your Windows version.</td>
+</tr>
+<tr class="even">
+<td>GPU hardware variety</td>
+<td>CUDA tests run on whatever device the machine has. Fallback kernel paths are exercised only when you set the <code>PH_FORCE_CUDA_*</code> variables.</td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="sec-testing-env" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-env">Environment variables</h3>
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Variable</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>PERFECT_HASH_ONLINE_MAX_CONCURRENCY</code></td>
+<td>Caps solver threads for online table creation.</td>
+</tr>
+<tr class="even">
+<td><code>PH_RAWDOG_VECTOR_VERSION</code></td>
+<td>Selects the RawDog vector kernel generation: 2, 3 or 4. Default 3.</td>
+</tr>
+<tr class="odd">
+<td><code>PH_RAWDOG_TRACE_CPU</code></td>
+<td>Logs RawDog’s CPU feature decisions.</td>
+</tr>
+<tr class="even">
+<td><code>PH_JIT_DUMP=&lt;prefix&gt;</code></td>
+<td>Writes LLVM IR and assembly for each compile.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECT_HASH_DISABLE_SVE2_BITPERM</code></td>
+<td>Disables the SVE2 bit-extract path for 64-bit key downsizing.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECT_HASH_PILOT_CUDA=1</code></td>
+<td>Enables GPU CompactPilot builds in the online path.</td>
+</tr>
+<tr class="odd">
+<td><code>PH_DEBUG_CUDA_CHM02</code>, <code>PH_VERIFY_CUDA_BATCH</code>, <code>PH_FORCE_CUDA_*</code></td>
+<td>CUDA diagnostics. See <a href="../dev/cuda-internals.html#sec-cuda-compare">CUDA internals</a>.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECT_HASH_KEEP_OS_QOS</code></td>
+<td>Same as <code>--keep-os-qos</code> for the benchmark.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECTHASH_PREFIX</code></td>
+<td>Install prefix for Python’s native discovery.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECTHASH_RESEARCH_CACHE</code>, <code>PERFECTHASH_PDFS_DIR</code></td>
+<td>Locations for research assets used by the docs build.</td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="sec-testing-review" class="level2">
+<h2 class="anchored" data-anchor-id="sec-testing-review">Review loop</h2>
+<p>The project uses Roborev for automated review. Two layers run:</p>
+<ul>
+<li>A queued review after every commit. It is cheap and automatic.</li>
+<li>A two-agent matrix review before a push, or whenever a contained change needs a synchronous gate.</li>
+</ul>
+<p>For each contained piece of work:</p>
+<ol type="1">
+<li><p>Read <code>ROBOREV-CONTEXT.md</code> and <code>AGENTS.md</code>.</p></li>
+<li><p>Implement the change and run targeted validation.</p></li>
+<li><p>Commit locally.</p></li>
+<li><p>Wait for the automatic review and read it:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">roborev</span> wait</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="ex">roborev</span> show HEAD</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div></li>
+<li><p>If the change is substantial, user-facing or about to be pushed, run the matrix gate:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">scripts/roborev-matrix-review.sh</span> HEAD^..HEAD</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div></li>
+<li><p>Read the synthesized summary in <code>.roborev/last-review.md</code>.</p></li>
+<li><p>Fix concrete in-scope defects in correctness, ABI, memory safety, build or documentation. Rerun validation and commit.</p></li>
+</ol>
+<p>Before a push or pull request update, run the branch-level gate with no arguments. It reviews the full diff from the merge base with the default branch.</p>
+<p>The matrix defaults are reviewers <code>codex</code> and <code>claude-code</code>, synthesis by <code>claude-code</code>, thorough reasoning, and minimum severity <code>medium</code>. Override them with <code>ROBOREV_AGENTS</code>, <code>ROBOREV_SYNTHESIS_AGENT</code>, <code>ROBOREV_REASONING</code>, <code>ROBOREV_MIN_SEVERITY</code> or <code>ROBOREV_GATE_TIMEOUT</code>.</p>
+<section id="sec-testing-review-cap" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-review-cap">Convergence: three rounds</h3>
+<p>Automated reviewers do not converge on zero findings by themselves. Each fix gives them new code to comment on. The project therefore allows at most three review-and-fix rounds per feature or pull request, counting Roborev and any other agent reviewers together.</p>
+<p>After round three, change code only for high-severity defects: wrong results, crashes, undefined behavior, ABI breaks, build failures or CI failures. Record a one or two sentence disposition for each remaining item in the pull request description.</p>
+<p>If a defensive fix grows larger than the code it protects, or starts attracting findings of its own, revert to the simple version and document the boundary.</p>
+</section>
+<section id="sec-testing-threat-model" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-threat-model">Threat model</h3>
+<p>Single-user CLIs, offline code generators, CMake and build scripts, benchmark drivers, Python helpers and everything under <code>examples/</code> assume a trusted local developer and a trusted local filesystem.</p>
+<p>Reviewers should not request, and authors should not add, defenses against an adversary who races the filesystem underneath a developer tool. That excludes rollback state machines built on atomic exchange renames, symlink or reparse-point pinning, ACL preservation logic, file leases and Unicode case-folding tables. Normal error returns and bounded retries are the expected level.</p>
+<p>Code that parses untrusted bytes at run time is a different case. The <span class="ph-term-tip" data-ph-tip="phdict">PhDict</span> image reader, the table loader and the CUDA decompression plan each state what they validate and what they leave to the caller. Findings there are in scope.</p>
+</section>
+</section>
+<section id="sec-testing-packaging" class="level2">
+<h2 class="anchored" data-anchor-id="sec-testing-packaging">Packaging</h2>
+<section id="sec-testing-profiles" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-profiles">Build profiles</h3>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Profile</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>full</code></td>
+<td>CLI executables and the full online and JIT set.</td>
+</tr>
+<tr class="even">
+<td><code>online-rawdog-jit</code></td>
+<td>The online library with RawDog.</td>
+</tr>
+<tr class="odd">
+<td><code>online-rawdog-and-llvm-jit</code></td>
+<td>The online library with RawDog and LLVM.</td>
+</tr>
+<tr class="even">
+<td><code>online-llvm-jit</code></td>
+<td>The online library with LLVM and no RawDog.</td>
+</tr>
+</tbody>
+</table>
+<p>Artifact names include the profile, for example <code>perfecthash-0.63.0-online-rawdog-jit-linux-x86_64.tar.gz</code>. Python packaging targets the <code>full</code> profile only.</p>
+</section>
+<section id="sec-testing-conda" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-conda">Conda packages</h3>
+<p><code>conda/recipe/</code> builds six outputs on Linux:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Package</th>
+<th>Contents</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>perfecthash</code></td>
+<td>Meta package: <code>perfecthash-full</code> plus <code>perfecthash-python</code>.</td>
+</tr>
+<tr class="even">
+<td><code>perfecthash-full</code></td>
+<td>RawDog, LLVM and the CLI tools.</td>
+</tr>
+<tr class="odd">
+<td><code>perfecthash-python</code></td>
+<td>The Python package and <code>ph</code>, pinned to the exact native build. No second copy of the native runtime.</td>
+</tr>
+<tr class="even">
+<td><code>perfecthash-online-rawdog-jit</code></td>
+<td>RawDog only.</td>
+</tr>
+<tr class="odd">
+<td><code>perfecthash-online-rawdog-and-llvm-jit</code></td>
+<td>RawDog and LLVM.</td>
+</tr>
+<tr class="even">
+<td><code>perfecthash-online-llvm-jit</code></td>
+<td>LLVM only.</td>
+</tr>
+</tbody>
+</table>
+<p>The four native outputs share header, library and CMake configuration paths. Install one per environment. Each native output uses the conda toolchain’s <code>CMAKE_ARGS</code>, disables <code>-march=native</code> and builds in its own directory. Only LLVM-backed outputs need <code>llvmdev</code> and <code>llvm</code>.</p>
+<p>Local checks, from the repository root in an environment with <code>conda-build</code> and <code>conda-index</code>:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">conda</span> build conda/recipe <span class="at">--output</span></span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="ex">conda</span> build conda/staged-recipes/recipes/perfecthash <span class="dt">\</span></span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">-m</span> conda/recipe/conda_build_config.yaml <span class="at">--output</span></span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a><span class="ex">skills/perfecthash-conda-packaging/scripts/conda-cycle.sh</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The cycle script builds all outputs, indexes <code>conda/out</code>, and smoke-tests an install from that local channel. It does not upload unless you opt in.</p>
+<p><code>.github/workflows/conda-package.yml</code> runs on packaging pull requests, manual dispatch and <code>v*</code> tag pushes. Tag pushes fetch the GitHub archive for the tag and pass its URL and SHA-256 to the recipe, so the build matches what a feedstock would see. Only tag pushes can upload to Anaconda.org, using <code>ANACONDA_API_TOKEN</code>. The target is <code>--user perfecthash --label main --skip-existing</code>, and the Actions variable <code>ANACONDA_UPLOAD_USER</code> changes the channel.</p>
+<section id="sec-testing-conda-forge" class="level4">
+<h4 class="anchored" data-anchor-id="sec-testing-conda-forge">conda-forge submission</h4>
+<p><code>conda/staged-recipes/recipes/perfecthash/</code> is a self-contained snapshot for the conda-forge staged-recipes submission. It targets the released <code>v0.74.0</code> archive. That archive uses AVX2 and CRC intrinsics without guards, so the staged Linux x86-64 recipe selects <code>x86_64-microarch-level 3</code>. Remove that requirement when the snapshot moves to a release with a generic x86-64 build. Before updating the submission, refresh the version and SHA-256, build the staged recipe with the same variant file, and keep the six output names and the <code>perfecthash</code> feedstock name stable. After the feedstock exists, releases arrive as bot pull requests there, and feedstock CI publishes independently of the Anaconda.org token.</p>
+</section>
+</section>
+<section id="sec-testing-wheels" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-wheels">Wheels</h3>
+<p>The <code>full</code> profile ships wheels for the distribution <code>tpn-perfecthash</code>. The import name is <code>perfecthash</code>. Native libraries and CLI executables are bundled under <code>perfecthash/_native/</code>. The binding uses <code>ctypes</code>, so the wheel tag is <code>py3-none</code> and one wheel per platform serves every supported interpreter.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Target</th>
+<th>Wheel platform</th>
+<th>Repair tool</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Linux x86-64 and Arm64</td>
+<td><code>manylinux_2_28_x86_64</code>, <code>manylinux_2_28_aarch64</code></td>
+<td>auditwheel</td>
+</tr>
+<tr class="even">
+<td>macOS 14 or later, Intel and Apple Silicon</td>
+<td><code>macosx_14_0_x86_64</code>, <code>macosx_14_0_arm64</code></td>
+<td>delocate</td>
+</tr>
+<tr class="odd">
+<td>Windows x64</td>
+<td><code>win_amd64</code></td>
+<td>delvewheel</td>
+</tr>
+</tbody>
+</table>
+<p>Linux wheels are built in the matching PyPA container. To reproduce on a Linux Docker host:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="va">version</span><span class="op">=</span><span class="st">"</span><span class="va">$(</span><span class="fu">git</span> describe <span class="at">--tags</span> <span class="at">--abbrev</span><span class="op">=</span>0 <span class="at">--match</span> <span class="st">'v[0-9]*'</span><span class="va">)</span><span class="st">"</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="va">output</span><span class="op">=</span><span class="st">"</span><span class="va">$(</span><span class="fu">mktemp</span> <span class="at">-d</span><span class="va">)</span><span class="st">"</span></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a><span class="ex">docker</span> run <span class="at">--rm</span> <span class="at">-v</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">:/src:ro"</span> <span class="at">-w</span> /src <span class="at">-v</span> <span class="st">"</span><span class="va">$output</span><span class="st">:/work"</span> <span class="dt">\</span></span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    <span class="st">"quay.io/pypa/manylinux_2_28_</span><span class="va">$(</span><span class="fu">uname</span> <span class="at">-m</span><span class="va">)</span><span class="st">"</span> <span class="dt">\</span></span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    ci/build-manylinux-wheel.sh <span class="st">"</span><span class="va">$version</span><span class="st">"</span> /work</span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a><span class="fu">ls</span> <span class="st">"</span><span class="va">$output</span><span class="st">/dist"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The script compiles with host CPU tuning off, runs <code>auditwheel show</code> before and after repair, and tests the installed wheel with pytest.</p>
+<p>On macOS, set <code>MACOSX_DEPLOYMENT_TARGET=14.0</code> before compiling. On macOS and Windows, build the wheel from an installed native prefix:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> scripts/build-python-release.py <span class="at">--version</span> X.Y.Z <span class="at">--native-root</span> PREFIX <span class="dt">\</span></span>
+<span id="cb14-2"><a href="#cb14-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--dist-dir</span> dist <span class="at">--repair-wheel</span> <span class="at">--smoke-test-wheel</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Every platform verifies the file name and internal tag, installs into a fresh environment, runs <code>ph --help</code> and <code>ph create --dry-run</code>, launches the bundled native CLI, and tests native batch lookups. Linux and macOS wheels must include the LLVM plugin. Windows includes it when the toolchain provides it.</p>
+<p>Linux x86-64 also produces a source distribution as a GitHub release asset. It needs a separately installed native runtime, so it is not published to the Python indexes.</p>
+</section>
+<section id="sec-testing-pypi" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-pypi">PyPI and TestPyPI</h3>
+<p>Publication uses Trusted Publishing through GitHub OIDC. No API tokens are stored.</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Job</th>
+<th>Runs on</th>
+<th>Environment</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>publish_testpypi</code></td>
+<td>Release tag pushes, and manual dispatch of the <code>full</code> profile</td>
+<td><code>testpypi</code></td>
+</tr>
+<tr class="even">
+<td><code>publish_pypi</code></td>
+<td>Release tag pushes only, after TestPyPI succeeds</td>
+<td><code>pypi</code>, with required manual approval</td>
+</tr>
+</tbody>
+</table>
+<p>Both publish bundled wheels only. A manual dispatch needs an explicit version, and TestPyPI needs one it has not seen before.</p>
+<p>One-time setup for a maintainer: create the <code>testpypi</code> and <code>pypi</code> environments in the repository settings, add an approval rule to <code>pypi</code>, and register the trusted publisher on each index with owner <code>tpn</code>, repository <code>perfecthash</code>, workflow <code>.github/workflows/release.yml</code>, and the matching environment name. The two indexes are separate services with separate accounts.</p>
+</section>
+</section>
+<section id="sec-testing-release" class="level2">
+<h2 class="anchored" data-anchor-id="sec-testing-release">Cutting a release</h2>
+<p>Releases are tag-driven. The tag is created first, and everything else builds from it.</p>
+<section id="sec-testing-versions" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-versions">Versions</h3>
+<ul>
+<li>Tags have a <code>v</code> prefix and two to four numeric components: <code>v1.2.3</code>. Do not use leading zeros in a component. Python version normalization would change the wheel’s version, and the tag helper and workflows reject them.</li>
+<li>Use a patch bump for release-engineering fixes that do not change behavior. Use a minor or major bump for anything users can observe.</li>
+<li>CMake resolves the version from <code>PERFECTHASH_VERSION_OVERRIDE</code>, then an exact tag on <code>HEAD</code>, then the latest reachable <code>v*</code> tag, then a fallback in CMake.</li>
+<li>The Python package resolves it from <code>PERFECTHASH_PYTHON_VERSION</code>, <code>PERFECTHASH_VERSION_OVERRIDE</code>, <code>PERFECTHASH_CONDA_VERSION</code>, an exact tag, the latest reachable tag, and last the fallback in <code>python/perfecthash/_version.py</code>.</li>
+<li>Release scripts pass <code>PERFECTHASH_VERSION_OVERRIDE</code>, so native artifacts, wheels and the source distribution report the same version.</li>
+</ul>
+</section>
+<section id="sec-testing-release-steps" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-release-steps">Steps</h3>
+<ol type="1">
+<li><p>Update the <code>Unreleased</code> section of <code>RELEASE-NOTES.md</code>.</p></li>
+<li><p>Check the result locally without pushing:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ci/cut-release.sh</span> <span class="at">--version</span> X.Y.Z <span class="at">--dry-run</span></span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ci/generate-release-notes.sh</span> <span class="at">--version</span> X.Y.Z <span class="at">--output</span> /tmp/notes.md</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div></li>
+<li><p>Create and push the annotated tag:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode sh code-with-copy"><code class="sourceCode bash"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ci/cut-release.sh</span> <span class="at">--version</span> X.Y.Z <span class="at">--push</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The helper refuses a dirty tree unless you pass <code>--allow-dirty</code>. <code>--remote</code> selects the remote.</p></li>
+<li><p>Wait for <code>release.yml</code> to build Linux, macOS and Windows native artifacts for each profile. For the <code>full</code> profile it also builds the wheels and the Linux source distribution. Check that the Linux wheels are tagged <code>manylinux_2_28</code> on both architectures.</p></li>
+<li><p>The workflow publishes wheels to TestPyPI. Approve the <code>pypi</code> environment to publish to PyPI.</p></li>
+</ol>
+<p>The workflow then creates the GitHub release with the artifacts and generated notes. <code>conda-package.yml</code> builds the conda outputs from the tag archive.</p>
+<p><code>ci/generate-release-notes.sh</code> merges the curated notes with the commit history since the previous tag. Its output is the GitHub release body.</p>
+<p>Use manual workflow dispatch to smoke-test a profile before tagging. Treat the wheel and source distribution as part of release validation and not as a follow-up.</p>
+</section>
+<section id="sec-testing-pgo" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-pgo">Profile-guided builds</h3>
+<p><code>scripts/build-pgo.py</code> drives a three-step PGO build with the CMake options <code>PERFECTHASH_ENABLE_PGO_GENERATE</code>, <code>PERFECTHASH_ENABLE_PGO_USE</code> and <code>PERFECTHASH_PGO_DIR</code>:</p>
+<ol type="1">
+<li>An instrumented build.</li>
+<li>A training run of about 35 seconds across all six curated hash functions: Chm01 classic, bipartite and FastRange solves, CompactPilot, scalar, batch and prefetch lookups, JIT compilation, and the <code>PerfectHashCreate</code> CLI when built.</li>
+<li>A profile merge and an optimized build.</li>
+</ol>
+<p>It supports MSVC (<code>/GENPROFILE</code>, <code>pgomgr /merge</code>, <code>/USEPROFILE</code>), GCC (<code>-fprofile-generate</code>, <code>-fprofile-use</code>) and Clang (<code>-fprofile-instr-generate</code>, <code>llvm-profdata merge</code>, <code>-fprofile-instr-use</code>).</p>
+<p>Every release keeps its baseline non-PGO artifacts. PGO artifacts are published beside them with a <code>-pgo</code> suffix.</p>
+</section>
+<section id="sec-testing-docs-release" class="level3">
+<h3 class="anchored" data-anchor-id="sec-testing-docs-release">Documentation site and research assets</h3>
+<p>The <code>docs</code> workflow installs Quarto 1.9.36, runs <code>uv run ph docs build</code>, and publishes to GitHub Pages at <code>https://perfecthash.trent.me/</code>.</p>
+<p>The guide cites research papers and exhibits that are too large for the Pages branch. They are stored as release assets:</p>
+<ul>
+<li>The release tag <code>docs-research-assets</code> on <code>tpn/perfecthash</code> holds each file as a blob named <code>sha256-&lt;digest&gt;</code>.</li>
+<li><code>docs/guide/research/papers.json</code> and <code>exhibits.json</code> list the files and their digests.</li>
+<li>The Pages branch carries a manifest, <code>research-assets.json</code>, that maps site paths to digests.</li>
+<li><code>ph docs stage-assets</code> downloads blobs into a local cache (<code>~/.cache/perfecthash/research-assets</code> by default, or <code>PERFECTHASH_RESEARCH_CACHE</code>) and places them in the rendered site. <code>--split-archive</code> and <code>--restore-archive</code> convert between a full site and the slim Pages form. <code>--upload-release</code> uploads blobs the release is missing, through <code>gh release upload</code>.</li>
+</ul>
+<p>Content addressing means a file is uploaded once and never changes. To add a paper, add its entry and digest to <code>papers.json</code>, run <code>ph docs stage-assets --upload-release</code> with a GitHub token that can write releases, and commit the JSON.</p>
+</section>
+</section>
+<section id="sec-testing-checklist" class="level2">
+<h2 class="anchored" data-anchor-id="sec-testing-checklist">Before you push</h2>
+<p>Run the checks that match your change:</p>
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Change</th>
+<th>Check</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Any change</td>
+<td><code>ctest --preset ctest-fast-release</code> passes.</td>
+</tr>
+<tr class="even">
+<td>New source files</td>
+<td><code>ph dev tsa --check</code> reports no drift on them.</td>
+</tr>
+<tr class="odd">
+<td>A specific component</td>
+<td>Its own suite passes: CLI codegen for file work, <code>-L cuda</code> for CUDA, pytest for Python, <code>ph dev build-wasm</code> for WebAssembly, Cargo for Rust.</td>
+</tr>
+<tr class="even">
+<td>New status codes</td>
+<td>They are regenerated on Windows and committed with the <code>.mc</code> change.</td>
+</tr>
+<tr class="odd">
+<td>New public symbols</td>
+<td>They are documented, and <code>ph docs check-api</code> passes.</td>
+</tr>
+<tr class="even">
+<td>Guide pages</td>
+<td><code>ph docs build</code> passes.</td>
+</tr>
+</tbody>
+</table>
+<p>Finish with the Roborev matrix gate, within the three-round cap.</p>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../dev/debugger-walkthrough.html" class="pagination-link" aria-label="Debugger &amp; Profiling Walkthrough">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">Debugger &amp; Profiling Walkthrough</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../api/index.html">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../dev/index.html">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../faqs.html">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../glossary.html">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html">
+<p>WASM Benchmark</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../research/index.html">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

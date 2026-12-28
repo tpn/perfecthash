@@ -1,0 +1,2716 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>python – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../api/wasm.html" rel="next">
+<link href="../api/cpp-and-cuda.html" rel="prev">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8dc85951e03282b60b658fd97de6db31.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-4a15c773cd7d4a7266ca440162cb45d2.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script src="../assets/site-analytics.js" defer=""></script>
+<script src="../assets/ph-tooltips.js" defer=""></script>
+<script src="../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../assets/ph-url-state.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/api/python.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../when-to-use.html"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../playbooks.html"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../api/index.html" aria-current="page"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../dev/index.html"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../faqs.html"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../advisor.html"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html"> 
+<span class="menu-text">Benchmark</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../research/index.html"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../glossary.html"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../api/python.html">Language SDKs</a></li><li class="breadcrumb-item"><a href="../api/python.html">Python API &amp; ph CLI</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Overview &amp; Language Matrix</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">C &amp; Native Runtime</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/c-online-rawdog.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Online RawDog (C)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/c-online-jit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Online Runtime &amp; JIT (C)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/c-dict-and-string.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">PhDict &amp; PhString (C)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/c-compiled-and-com.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Compiled Tables &amp; Core COM</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">C++17 &amp; CUDA</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/cpp-and-cuda.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">C++17 Wrappers &amp; CUDA Views</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="true">
+ <span class="menu-text">Language SDKs</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-3" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/python.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Python API &amp; ph CLI</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/wasm.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">WebAssembly &amp; JS SDK</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/rust.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Rust Crates</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="true">
+ <span class="menu-text">Flags, Automation &amp; Errors</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-4" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/cli-flags.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CLI &amp; Create Flags Guide</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/errors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">PH_(E|S|I)_* Error Codes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../reference.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Quick Reference Summary</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../agent-guide.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Agent &amp; JSON Automation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="https://perfecthash.trent.me/create/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CLI Flag Builder</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-api-python" id="toc-sec-api-python" class="nav-link active" data-scroll-target="#sec-api-python">Python API and <code>ph</code> CLI Reference</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-online" id="toc-sec-python-online" class="nav-link" data-scroll-target="#sec-python-online">In-process online tables</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-algorithm" id="toc-sec-python-algorithm" class="nav-link" data-scroll-target="#sec-python-algorithm">Choose an algorithm</a></li>
+  <li><a href="#sec-python-backend" id="toc-sec-python-backend" class="nav-link" data-scroll-target="#sec-python-backend">Choose a backend</a></li>
+  <li><a href="#sec-python-hash" id="toc-sec-python-hash" class="nav-link" data-scroll-target="#sec-python-hash">Choose a hash function</a></li>
+  <li><a href="#sec-python-build-table" id="toc-sec-python-build-table" class="nav-link" data-scroll-target="#sec-python-build-table"><code>build_table</code></a></li>
+  <li><a href="#sec-python-fastrange" id="toc-sec-python-fastrange" class="nav-link" data-scroll-target="#sec-python-fastrange">FastRange banks and cache skew</a></li>
+  <li><a href="#sec-python-table" id="toc-sec-python-table" class="nav-link" data-scroll-target="#sec-python-table"><code>Table</code></a></li>
+  <li><a href="#sec-python-buffers" id="toc-sec-python-buffers" class="nav-link" data-scroll-target="#sec-python-buffers">Batch buffers and NumPy</a></li>
+  <li><a href="#sec-python-threads" id="toc-sec-python-threads" class="nav-link" data-scroll-target="#sec-python-threads">Threads and free-threaded Python</a></li>
+  <li><a href="#sec-python-library" id="toc-sec-python-library" class="nav-link" data-scroll-target="#sec-python-library">Native library discovery</a></li>
+  </ul></li>
+  <li><a href="#sec-python-advisor" id="toc-sec-python-advisor" class="nav-link" data-scroll-target="#sec-python-advisor">Configuration advisor</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-advise" id="toc-sec-python-advise" class="nav-link" data-scroll-target="#sec-python-advise"><code>advise_configuration</code></a></li>
+  <li><a href="#sec-python-exit-ramps" id="toc-sec-python-exit-ramps" class="nav-link" data-scroll-target="#sec-python-exit-ramps">Exit ramps</a></li>
+  <li><a href="#sec-python-recommendation" id="toc-sec-python-recommendation" class="nav-link" data-scroll-target="#sec-python-recommendation"><code>AdvisorRecommendation</code></a></li>
+  <li><a href="#sec-python-catalog" id="toc-sec-python-catalog" class="nav-link" data-scroll-target="#sec-python-catalog">Catalog</a></li>
+  <li><a href="#sec-python-questions" id="toc-sec-python-questions" class="nav-link" data-scroll-target="#sec-python-questions">Questions and answers</a></li>
+  <li><a href="#sec-python-advisor-json" id="toc-sec-python-advisor-json" class="nav-link" data-scroll-target="#sec-python-advisor-json">Automation and JSON</a></li>
+  </ul></li>
+  <li><a href="#sec-python-wasm" id="toc-sec-python-wasm" class="nav-link" data-scroll-target="#sec-python-wasm">WebAssembly bundles</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-pack" id="toc-sec-python-pack" class="nav-link" data-scroll-target="#sec-python-pack"><code>pack_wasm_bundle</code></a></li>
+  <li><a href="#sec-python-pack-header" id="toc-sec-python-pack-header" class="nav-link" data-scroll-target="#sec-python-pack-header"><code>pack_wasm_bundle_from_cpp_header</code></a></li>
+  <li><a href="#sec-python-inspect" id="toc-sec-python-inspect" class="nav-link" data-scroll-target="#sec-python-inspect"><code>inspect_wasm_bundle</code> and <code>WasmBundleMetadata</code></a></li>
+  <li><a href="#sec-python-wasm-ci" id="toc-sec-python-wasm-ci" class="nav-link" data-scroll-target="#sec-python-wasm-ci">Pack a table in CI and load it</a></li>
+  </ul></li>
+  <li><a href="#sec-python-offline" id="toc-sec-python-offline" class="nav-link" data-scroll-target="#sec-python-offline">Offline requests</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-create-request" id="toc-sec-python-create-request" class="nav-link" data-scroll-target="#sec-python-create-request"><code>CreateRequest</code></a></li>
+  <li><a href="#sec-python-bulk-create-request" id="toc-sec-python-bulk-create-request" class="nav-link" data-scroll-target="#sec-python-bulk-create-request"><code>BulkCreateRequest</code></a></li>
+  <li><a href="#sec-python-create-fields" id="toc-sec-python-create-fields" class="nav-link" data-scroll-target="#sec-python-create-fields">Shared fields</a></li>
+  </ul></li>
+  <li><a href="#sec-python-cli" id="toc-sec-python-cli" class="nav-link" data-scroll-target="#sec-python-cli">The <code>ph</code> command</a>
+  <ul class="collapse">
+  <li><a href="#sec-python-cli-core" id="toc-sec-python-cli-core" class="nav-link" data-scroll-target="#sec-python-cli-core">Tables and advice</a></li>
+  <li><a href="#sec-python-cli-wasm" id="toc-sec-python-cli-wasm" class="nav-link" data-scroll-target="#sec-python-cli-wasm">WebAssembly</a></li>
+  <li><a href="#sec-python-cli-dev" id="toc-sec-python-cli-dev" class="nav-link" data-scroll-target="#sec-python-cli-dev">Contributor commands</a></li>
+  </ul></li>
+  <li><a href="#sec-python-see-also" id="toc-sec-python-see-also" class="nav-link" data-scroll-target="#sec-python-see-also">See also</a></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../api/python.html">Language SDKs</a></li><li class="breadcrumb-item"><a href="../api/python.html">Python API &amp; ph CLI</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/api/python.qmd">raw Quarto source</a> or read <a href="../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-api-python" class="level1">
+<h1>Python API and <code>ph</code> CLI Reference</h1>
+<p>The <code>perfecthash</code> package builds perfect hash tables inside a Python process, recommends configurations, packs tables for WebAssembly and drives the native command line tools. Every name on this page is imported from <code>perfecthash</code> unless the text gives another module.</p>
+<div id="tbl-python-tasks" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-tasks-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: Python entry points by task.
+</figcaption>
+<div aria-describedby="tbl-python-tasks-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Task</th>
+<th style="text-align: left;">API</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Build a table in memory and query it</td>
+<td style="text-align: left;"><a href="#sec-python-build-table"><code>build_table</code></a>, <a href="#sec-python-table"><code>Table</code></a></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Choose an algorithm, hash and code generator</td>
+<td style="text-align: left;"><a href="#sec-python-algorithm"><code>TableAlgorithm</code></a>, <a href="#sec-python-hash"><code>GoodHashFunction</code></a>, <a href="#sec-python-backend"><code>TableBackend</code></a></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Get a configuration for a described workload</td>
+<td style="text-align: left;"><a href="#sec-python-advise"><code>advise_configuration</code></a>, <a href="#sec-python-catalog"><code>load_advisor_catalog</code></a></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Write or read a <code>.phwasm1</code> bundle</td>
+<td style="text-align: left;"><a href="#sec-python-pack"><code>pack_wasm_bundle</code></a>, <a href="#sec-python-inspect"><code>inspect_wasm_bundle</code></a></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Generate C, C++ or Rust source from a key file</td>
+<td style="text-align: left;"><a href="#sec-python-offline"><code>CreateRequest</code>, <code>BulkCreateRequest</code></a></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Work from a shell</td>
+<td style="text-align: left;"><a href="#sec-python-cli"><code>ph</code></a></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>__version__</code> holds the installed package version as a string. The package ships type information (<code>py.typed</code>).</p>
+<section id="sec-python-online" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-online">In-process online tables</h2>
+<p><a href="#sec-python-build-table"><code>build_table</code></a> takes distinct unsigned integers, solves a table in native code and compiles a lookup function for it. No C compiler runs. For installation and a guided tour, start with the <a href="../python-guide.html#sec-python-guide">Python guide</a>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> array <span class="im">import</span> array</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table([<span class="dv">30</span>, <span class="dv">10</span>, <span class="dv">50</span>, <span class="dv">20</span>, <span class="dv">40</span>]) <span class="im">as</span> table:</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(table.index(<span class="dv">30</span>))                      <span class="co"># 2, the sorted rank</span></span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(table.index_many([<span class="dv">10</span>, <span class="dv">20</span>, <span class="dv">30</span>]))       <span class="co"># [0, 1, 2]</span></span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(table.lookup_exact_many([<span class="dv">10</span>, <span class="dv">11</span>]))    <span class="co"># [0, 4294967295]</span></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>    slots <span class="op">=</span> array(<span class="st">"I"</span>, [<span class="dv">0</span>]) <span class="op">*</span> <span class="dv">2</span></span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>    count <span class="op">=</span> table.index_into(array(<span class="st">"I"</span>, [<span class="dv">40</span>, <span class="dv">50</span>]), slots)</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(count, slots.tolist())                <span class="co"># 2 [3, 4]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>There are two kinds of lookup. The <span class="ph-term-tip" data-ph-tip="unchecked-index">unchecked</span> calls <code>index</code>, <code>index_many</code> and <code>index_into</code> require every key to be in the build set. A key outside the set still returns some integer, which says nothing about membership. The <span class="ph-term-tip" data-ph-tip="checked-lookup">checked</span> call <code>lookup_exact_many</code> compares the full original key and returns <code>0xFFFFFFFF</code> for each absent key.</p>
+<section id="sec-python-algorithm" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-algorithm">Choose an algorithm</h3>
+<p><code>TableAlgorithm</code> is a string enumeration, so each argument that accepts a member also accepts its value.</p>
+<div id="tbl-python-algorithms" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-algorithms-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: Algorithms accepted by <code>build_table</code>. Index sizes come from <code>Table.bits_per_key</code> and exclude exact lookup entries.
+</figcaption>
+<div aria-describedby="tbl-python-algorithms-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Property</th>
+<th style="text-align: left;"><code>TableAlgorithm.Chm01</code></th>
+<th style="text-align: left;"><code>TableAlgorithm.PilotMphf</code></th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Value</td>
+<td style="text-align: left;"><code>"chm01"</code></td>
+<td style="text-align: left;"><code>"pilot_mphf"</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Aliases</td>
+<td style="text-align: left;"><code>chm</code></td>
+<td style="text-align: left;"><code>pilot</code>, <code>ptrhash</code>, <code>pilot-mphf</code>, <code>pilotmphf</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Structure</td>
+<td style="text-align: left;"><span class="ph-term-tip" data-ph-tip="chm01">Acyclic graph</span> with two table reads per lookup</td>
+<td style="text-align: left;"><span class="ph-term-tip" data-ph-tip="compact-pilot">CompactPilot</span>, one pilot byte per bucket plus a remap array</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Slot meaning</td>
+<td style="text-align: left;">Sorted rank of the key, or its input position with <code>preserve_order=True</code></td>
+<td style="text-align: left;">A distinct slot in <code>range(key_count)</code> in an order chosen by the solver</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Index size, 300,000 32-bit keys</td>
+<td style="text-align: left;">111.85 <span class="ph-term-tip" data-ph-tip="bpk">bits per key</span>, or 67.20 with <code>fast_range=True</code></td>
+<td style="text-align: left;">2.66 bits per key</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Literal key <code>0</code></td>
+<td style="text-align: left;">Needs <code>bipartite=True</code> or <code>fast_range=True</code></td>
+<td style="text-align: left;">Accepted</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">64-bit keys</td>
+<td style="text-align: left;">A mask of at most 32 bits must separate the whole set</td>
+<td style="text-align: left;">Hashed at full width</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Unchecked nonmember</td>
+<td style="text-align: left;">Can return a value of <code>key_count</code> or more</td>
+<td style="text-align: left;">Returns some slot in <code>range(key_count)</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Layout options</td>
+<td style="text-align: left;"><code>bipartite</code>, <code>fast_range</code>, bank sizes, skew, <code>disable_odd_seeds</code></td>
+<td style="text-align: left;">None of these</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Hash selection</td>
+<td style="text-align: left;"><code>hash_function</code></td>
+<td style="text-align: left;">Fixed mixer. <code>hash_function</code> has no effect.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Backends</td>
+<td style="text-align: left;">RawDog. LLVM for the classic layout only.</td>
+<td style="text-align: left;">RawDog</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Start with <code>Chm01</code> for sets that fit in cache. Choose <code>PilotMphf</code> when index size matters or when 64-bit keys carry more than 32 bits of distinguishing information. See <a href="../algorithms.html#sec-algorithms">Algorithms and Table Layouts</a> and <a href="../key-widths.html#sec-key-widths">Key Widths and Injective Downsizing</a>.</p>
+</section>
+<section id="sec-python-backend" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-backend">Choose a backend</h3>
+<p><code>TableBackend</code> selects the code generator for scalar and batch lookups.</p>
+<div id="tbl-python-backends" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-backends-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: <code>TableBackend</code> members.
+</figcaption>
+<div aria-describedby="tbl-python-backends-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Member</th>
+<th style="text-align: left;">Value</th>
+<th style="text-align: left;">Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>Auto</code></td>
+<td style="text-align: left;"><code>"auto"</code></td>
+<td style="text-align: left;">Tries RawDog. If compilation is unavailable, the table uses portable lookup code and still answers queries.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>RawdogJit</code></td>
+<td style="text-align: left;"><code>"rawdog_jit"</code></td>
+<td style="text-align: left;">Uses prebuilt machine code patched for this table (<span class="ph-term-tip" data-ph-tip="rawdog-jit">RawDog JIT</span>). <code>build_table</code> raises if it cannot compile.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>LlvmJit</code></td>
+<td style="text-align: left;"><code>"llvm_jit"</code></td>
+<td style="text-align: left;">Uses LLVM. The native library must include LLVM support, and the table must be classic <code>Chm01</code>. Otherwise <code>build_table</code> raises.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Read <code>Table.backend</code> after construction. <code>TableBackend.Auto</code> in that attribute means the table fell back to portable code.</p>
+</section>
+<section id="sec-python-hash" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-hash">Choose a hash function</h3>
+<p><code>GoodHashFunction</code> lists the six curated <code>Chm01</code> hashes. <code>GOOD_HASH_FUNCTIONS</code> is a tuple of all six members in native ID order. The default for <code>build_table</code> is <code>MultiplyShiftR</code>.</p>
+<div id="tbl-python-hashes" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-hashes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;4: <code>GoodHashFunction</code> members.
+</figcaption>
+<div aria-describedby="tbl-python-hashes-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Member</th>
+<th style="text-align: left;">Multiplies per vertex</th>
+<th style="text-align: left;">Mixing</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>MultiplyShiftR</code></td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">Shift and mask, or rotate under FastRange</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>MultiplyShiftRX</code></td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">Shift only, or none under FastRange</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>Mulshrolate2RX</code></td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">Rotate after the multiply</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>Mulshrolate4RX</code></td>
+<td style="text-align: left;">2</td>
+<td style="text-align: left;">Rotate between the multiplies</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>XorShiftMultiplyRX</code></td>
+<td style="text-align: left;">1</td>
+<td style="text-align: left;">XOR shift before the multiply</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>MultiplyXorShiftMultiplyRX</code></td>
+<td style="text-align: left;">2</td>
+<td style="text-align: left;">XOR shift between the multiplies</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>If construction runs out of attempts on clustered or regularly spaced keys, try <code>XorShiftMultiplyRX</code>. <a href="../hash-functions.html#sec-hash-functions">Curated Hash Functions</a> gives the formulas and seed rules.</p>
+</section>
+<section id="sec-python-build-table" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-build-table"><code>build_table</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> build_table(</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>    keys: Sequence[<span class="bu">int</span>] <span class="op">|</span> Iterable[<span class="bu">int</span>] <span class="op">|</span> Buffer,</span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">*</span>,</span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>    algorithm: TableAlgorithm <span class="op">|</span> <span class="bu">str</span> <span class="op">=</span> TableAlgorithm.Chm01,</span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>    hash_function: GoodHashFunction <span class="op">|</span> <span class="bu">str</span> <span class="op">=</span> GoodHashFunction.MultiplyShiftR,</span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a>    backend: TableBackend <span class="op">|</span> <span class="bu">str</span> <span class="op">=</span> TableBackend.Auto,</span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>    preserve_order: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>    keys_are_sorted: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>    bipartite: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>    fast_range: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>    bank1_ratio: <span class="bu">float</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>    bank2_ratio: <span class="bu">float</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>    asymmetry_preset: <span class="bu">str</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>    cache_skew: <span class="bu">bool</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>    disable_odd_seeds: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a>    prefetch: <span class="bu">bool</span> <span class="op">=</span> <span class="va">False</span>,</span>
+<span id="cb2-17"><a href="#cb2-17" aria-hidden="true" tabindex="-1"></a>    deep_prefetch_batch: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
+<span id="cb2-18"><a href="#cb2-18" aria-hidden="true" tabindex="-1"></a>    exact: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
+<span id="cb2-19"><a href="#cb2-19" aria-hidden="true" tabindex="-1"></a>    vector_width: <span class="bu">int</span> <span class="op">=</span> <span class="dv">16</span>,</span>
+<span id="cb2-20"><a href="#cb2-20" aria-hidden="true" tabindex="-1"></a>    key_size_bytes: Literal[<span class="dv">4</span>, <span class="dv">8</span>] <span class="op">=</span> <span class="dv">4</span>,</span>
+<span id="cb2-21"><a href="#cb2-21" aria-hidden="true" tabindex="-1"></a>    library_path: <span class="bu">str</span> <span class="op">|</span> Path <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb2-22"><a href="#cb2-22" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> Table: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Solves a table for <code>keys</code>, compiles its lookup code and returns an open <a href="#sec-python-table"><code>Table</code></a>.</p>
+<div id="tbl-python-build-table" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-build-table-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;5: <code>build_table</code> parameters.
+</figcaption>
+<div aria-describedby="tbl-python-build-table-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">At least one key. Keys must be distinct and unsigned. Accepts a <a href="#sec-python-buffers">native buffer</a> or an iterable of integers.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>algorithm</code></td>
+<td style="text-align: left;"><a href="#sec-python-algorithm"><code>TableAlgorithm</code></a> member, value or alias.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>hash_function</code></td>
+<td style="text-align: left;"><a href="#sec-python-hash"><code>GoodHashFunction</code></a> member or name. Applies to <code>Chm01</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>backend</code></td>
+<td style="text-align: left;"><a href="#sec-python-backend"><code>TableBackend</code></a> member or value.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>preserve_order</code></td>
+<td style="text-align: left;">Return each key’s input position. <code>Chm01</code> only. Cannot be combined with <code>keys_are_sorted</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>keys_are_sorted</code></td>
+<td style="text-align: left;">Skip the initial sort. The keys must already ascend.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>bipartite</code></td>
+<td style="text-align: left;">Give the two hashes separate <span class="ph-term-tip" data-ph-tip="bipartite">vertex banks</span>. This also permits key <code>0</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>fast_range</code></td>
+<td style="text-align: left;">Size the banks without rounding to a power of two. Implies <code>bipartite</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>bank1_ratio</code>, <code>bank2_ratio</code></td>
+<td style="text-align: left;">Elements per key in each FastRange bank. The solver derives a missing ratio from the other.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>asymmetry_preset</code></td>
+<td style="text-align: left;"><code>"Auto"</code>, <code>"L1"</code>, <code>"L2"</code> or <code>"L3"</code> bank sizing. Cannot be combined with a ratio.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>cache_skew</code></td>
+<td style="text-align: left;">Offset the second bank to reduce cache set conflicts. <code>None</code> enables skew only with a ratio or preset.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>disable_odd_seeds</code></td>
+<td style="text-align: left;">Draw raw random <code>Chm01</code> multipliers. The default forces them odd.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>prefetch</code></td>
+<td style="text-align: left;">Request software prefetch in batch index calls.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>deep_prefetch_batch</code></td>
+<td style="text-align: left;">Try a 32-key lookahead for CompactPilot batches when <code>vector_width</code> is 0 or 16.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>exact</code></td>
+<td style="text-align: left;">Store the entries needed by <code>lookup_exact_many</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>vector_width</code></td>
+<td style="text-align: left;">Logical batch width: 0 (automatic), 1, 2, 4, 8 or 16.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>key_size_bytes</code></td>
+<td style="text-align: left;">Key width, 4 or 8.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>library_path</code></td>
+<td style="text-align: left;">Native library to load instead of the <a href="#sec-python-library">default search</a>.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Any value for <code>bank1_ratio</code>, <code>bank2_ratio</code>, <code>asymmetry_preset</code> or <code>cache_skew</code> turns on FastRange, including <code>cache_skew=False</code>.</p>
+<p>The solver stops after 4,096 <code>Chm01</code> attempts. To change that limit, call <code>perfecthash.online.jit.build_jit_table</code> with <code>max_solve_attempts</code>.</p>
+<div id="tbl-python-build-errors" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-build-errors-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;6: Exceptions raised by <code>build_table</code>.
+</figcaption>
+<div aria-describedby="tbl-python-build-errors-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Exception</th>
+<th style="text-align: left;">Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>ValueError</code></td>
+<td style="text-align: left;">Empty input, a key outside the selected width, an unsuitable buffer, an unknown name or an invalid option combination</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>TypeError</code></td>
+<td style="text-align: left;">A key that is not an integer. <code>bool</code> keys are rejected.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>NotImplementedError</code></td>
+<td style="text-align: left;">The loaded native library lacks a requested feature</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>RuntimeError</code></td>
+<td style="text-align: left;">The native library was not found, or construction or compilation failed. Native failures include the <span class="ph-term-tip" data-ph-tip="hresult">HRESULT</span>.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Three native failures are common:</p>
+<div id="tbl-python-hresults" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-hresults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;7: Frequent construction failures. <a href="../api/errors.html">Error Codes</a> lists every code.
+</figcaption>
+<div aria-describedby="tbl-python-hresults-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Code</th>
+<th style="text-align: left;">Name</th>
+<th style="text-align: left;">Action</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>0xE0040211</code></td>
+<td style="text-align: left;"><code>PH_E_DUPLICATE_KEYS_DETECTED</code></td>
+<td style="text-align: left;">Remove duplicate keys.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>0xE0040218</code></td>
+<td style="text-align: left;"><code>PH_E_KEYS_NOT_SORTED</code></td>
+<td style="text-align: left;">Sort the input or drop <code>keys_are_sorted</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>0xE004038F</code></td>
+<td style="text-align: left;"><code>PH_E_GRAPH_VERTEX_COLLISION_FAILURE</code></td>
+<td style="text-align: left;">If the input contains key <code>0</code>, pass <code>bipartite=True</code> or <code>fast_range=True</code>.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<section id="sec-python-build-options" class="level4">
+<h4 class="anchored" data-anchor-id="sec-python-build-options"><code>BuildTableOptions</code></h4>
+<p><code>BuildTableOptions</code> is a frozen Pydantic model whose fields, types and defaults match the keyword arguments of <code>build_table</code>. Use it to store a configuration as JSON. Expand it with <code>model_dump()</code> when you build:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> BuildTableOptions, build_table</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>options <span class="op">=</span> BuildTableOptions(algorithm<span class="op">=</span><span class="st">"pilot_mphf"</span>, key_size_bytes<span class="op">=</span><span class="dv">8</span>)</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>saved <span class="op">=</span> options.model_dump_json()</span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>restored <span class="op">=</span> BuildTableOptions.model_validate_json(saved)</span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table([<span class="dv">1</span> <span class="op">&lt;&lt;</span> <span class="dv">40</span>, <span class="dv">5</span>, <span class="dv">0</span>], <span class="op">**</span>restored.model_dump()) <span class="im">as</span> table:</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="bu">sorted</span>(table.index_many([<span class="dv">0</span>, <span class="dv">5</span>, <span class="dv">1</span> <span class="op">&lt;&lt;</span> <span class="dv">40</span>])))    <span class="co"># [0, 1, 2]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The model checks each field alone. <code>build_table</code> checks combinations such as <code>preserve_order</code> with CompactPilot.</p>
+</section>
+</section>
+<section id="sec-python-fastrange" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-fastrange">FastRange banks and cache skew</h3>
+<p>Classic <code>Chm01</code> rounds its table up to a power of two. <span class="ph-term-tip" data-ph-tip="fastrange">FastRange</span> maps each hash into a bank of any size with one widening multiply. The default is two equal banks holding about 2.10 elements per key in total. <span class="ph-term-tip" data-ph-tip="asymmetric-fastrange">Asymmetric banks</span> make the first bank small enough to stay in a nearer cache and enlarge the second to keep the graph solvable.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>keys <span class="op">=</span> np.random.default_rng(<span class="dv">7</span>).choice(<span class="dv">2</span><span class="op">**</span><span class="dv">31</span>, size<span class="op">=</span><span class="dv">300_000</span>, replace<span class="op">=</span><span class="va">False</span>)</span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>keys <span class="op">=</span> keys.astype(np.uint32)</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>layouts <span class="op">=</span> {</span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="st">"classic"</span>: {},</span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    <span class="st">"fast_range"</span>: {<span class="st">"fast_range"</span>: <span class="va">True</span>},</span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="st">"preset L2"</span>: {<span class="st">"asymmetry_preset"</span>: <span class="st">"L2"</span>},</span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="st">"bank1_ratio"</span>: {<span class="st">"bank1_ratio"</span>: <span class="fl">0.5</span>},</span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="st">"pilot_mphf"</span>: {<span class="st">"algorithm"</span>: <span class="st">"pilot_mphf"</span>},</span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> name, options <span class="kw">in</span> layouts.items():</span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> build_table(</span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>        keys, hash_function<span class="op">=</span><span class="st">"XorShiftMultiplyRX"</span>, exact<span class="op">=</span><span class="va">False</span>, <span class="op">**</span>options</span>
+<span id="cb4-18"><a href="#cb4-18" aria-hidden="true" tabindex="-1"></a>    ) <span class="im">as</span> table:</span>
+<span id="cb4-19"><a href="#cb4-19" aria-hidden="true" tabindex="-1"></a>        <span class="bu">print</span>(<span class="ss">f"</span><span class="sc">{</span>name<span class="sc">:12}</span><span class="ss"> </span><span class="sc">{</span>table<span class="sc">.</span>bits_per_key<span class="sc">:7.2f}</span><span class="ss"> bits/key"</span>)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<pre class="text"><code>classic       111.85 bits/key
+fast_range     67.20 bits/key
+preset L2      94.80 bits/key
+bank1_ratio    86.40 bits/key
+pilot_mphf      2.66 bits/key</code></pre>
+<p>Asymmetric banks cost memory. They can pay off when a symmetric table misses the L2 cache, so measure on the target machine. <a href="../algorithms.html#sec-asymmetric-fastrange">Asymmetric FastRange</a> explains the presets and the 33-line skew.</p>
+</section>
+<section id="sec-python-table" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-table"><code>Table</code></h3>
+<p><code>Table</code> owns the native context, the solved data and the compiled code. Create it with <code>build_table</code>.</p>
+<div id="tbl-python-table" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-table-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;8: <code>Table</code> attributes and properties.
+</figcaption>
+<div aria-describedby="tbl-python-table-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Member</th>
+<th style="text-align: left;">Type</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>algorithm</code></td>
+<td style="text-align: left;"><code>TableAlgorithm</code></td>
+<td style="text-align: left;">Construction algorithm</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>backend</code></td>
+<td style="text-align: left;"><code>TableBackend</code></td>
+<td style="text-align: left;">Backend in use. <code>Auto</code> means portable lookup code.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>hash_function</code></td>
+<td style="text-align: left;"><code>GoodHashFunction</code></td>
+<td style="text-align: left;">Requested hash. CompactPilot does not use it.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>key_count</code></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;">Number of build keys</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>table_size_bytes</code></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;">Index size, excluding exact lookup entries and code</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>bits_per_key</code></td>
+<td style="text-align: left;"><code>float</code></td>
+<td style="text-align: left;"><code>8 * table_size_bytes / key_count</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>preserve_order</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;">Whether slots follow input order</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>bipartite</code>, <code>fast_range</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;">Effective layout</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>disable_odd_seeds</code>, <code>prefetch</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;">Requested options</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>vector_width</code></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;">Effective logical batch width. A 16-wide batch can use narrower hardware vectors.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>library_path</code></td>
+<td style="text-align: left;"><code>Path</code></td>
+<td style="text-align: left;">Native library that built the table</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<section id="sec-python-index" class="level4">
+<h4 class="anchored" data-anchor-id="sec-python-index"><code>index</code></h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> index(<span class="va">self</span>, key: <span class="bu">int</span>) <span class="op">-&gt;</span> <span class="bu">int</span>: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Returns the slot for one build key. Each call crosses from Python into native code, so prefer a batch call for more than a few keys.</p>
+</section>
+<section id="sec-python-index-many" class="level4">
+<h4 class="anchored" data-anchor-id="sec-python-index-many"><code>index_many</code> and <code>index_into</code></h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> index_many(<span class="va">self</span>, keys, <span class="op">*</span>, out: Buffer <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>) <span class="op">-&gt;</span> <span class="bu">list</span>[<span class="bu">int</span>] <span class="op">|</span> Buffer: ...</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> index_into(<span class="va">self</span>, keys, out: Buffer) <span class="op">-&gt;</span> <span class="bu">int</span>: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Both write one unchecked slot per key in input order. <code>index_many</code> returns a list, or the <code>out</code> object itself if you supply one. <code>index_into</code> always writes to <code>out</code> and returns the number of keys. Elements of <code>out</code> past that count keep their old values.</p>
+</section>
+<section id="sec-python-lookup-exact" class="level4">
+<h4 class="anchored" data-anchor-id="sec-python-lookup-exact"><code>lookup_exact_many</code></h4>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> lookup_exact_many(<span class="va">self</span>, keys, <span class="op">*</span>, out: Buffer <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>) <span class="op">-&gt;</span> <span class="bu">list</span>[<span class="bu">int</span>] <span class="op">|</span> Buffer: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Returns the slot for each member and <code>0xFFFFFFFF</code> for each absent key. Slots equal the result of <code>index_many</code> for members. The table must have been built with <code>exact=True</code>, the default. Otherwise the call raises <code>NotImplementedError</code>.</p>
+<p>Exact entries hold the original key beside its slot. They use 8 bytes per 32-bit key or 16 bytes per 64-bit key. For CompactPilot that is most of the total: 2.66 bits per key for the index and 64 bits for exact entries of 32-bit keys. Pass <code>exact=False</code> if every query is a known member. <a href="../checked-lookups.html#sec-checked-lookups">Pure Perfect Hash vs.&nbsp;Exact Membership</a> covers other ways to store keys.</p>
+</section>
+<section id="sec-python-close" class="level4">
+<h4 class="anchored" data-anchor-id="sec-python-close"><code>close</code> and the context manager</h4>
+<p>A <code>with</code> block closes the table on exit. <code>close()</code> does the same and may be called more than once. Queries after that raise <code>RuntimeError</code>. Metadata such as <code>key_count</code> stays readable.</p>
+</section>
+</section>
+<section id="sec-python-buffers" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-buffers">Batch buffers and NumPy</h3>
+<p>Batch calls read keys and write slots in place when both sides are native buffers. NumPy arrays, <code>array.array</code> and <code>memoryview</code> objects qualify.</p>
+<div id="tbl-python-buffers" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-buffers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;9: Buffer requirements.
+</figcaption>
+<div aria-describedby="tbl-python-buffers-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Buffer</th>
+<th style="text-align: left;">Requirements</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>keys</code></td>
+<td style="text-align: left;">Native-endian unsigned integers of the table’s width: <code>uint32</code> or <code>array('I')</code> for 4 bytes, <code>uint64</code> for 8 bytes. One-dimensional, contiguous and aligned.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>out</code></td>
+<td style="text-align: left;">Writable <code>uint32</code>, at least as long as <code>keys</code>, with no overlap</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>A signed, strided, two-dimensional or wrong-width array raises <code>ValueError</code>. Convert it once with <code>np.ascontiguousarray(values, dtype=np.uint32)</code>. Check the range first, since that conversion can wrap negative or large values. A list or other iterable is packed into a temporary buffer.</p>
+<p>This join attaches a price to each order without a Python loop:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb9"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a>MISS <span class="op">=</span> <span class="bn">0xFFFFFFFF</span></span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>item_ids <span class="op">=</span> np.array([<span class="dv">9001</span>, <span class="dv">17</span>, <span class="dv">420</span>, <span class="dv">77</span>], dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>prices <span class="op">=</span> np.array([<span class="fl">4.50</span>, <span class="fl">1.25</span>, <span class="fl">9.99</span>, <span class="fl">3.00</span>])</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>orders <span class="op">=</span> np.array([<span class="dv">420</span>, <span class="dv">17</span>, <span class="dv">555</span>, <span class="dv">9001</span>, <span class="dv">420</span>], dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(item_ids, preserve_order<span class="op">=</span><span class="va">True</span>, bipartite<span class="op">=</span><span class="va">True</span>) <span class="im">as</span> table:</span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>    rows <span class="op">=</span> np.empty(orders.size, dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>    table.lookup_exact_many(orders, out<span class="op">=</span>rows)</span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a>hit <span class="op">=</span> rows <span class="op">!=</span> MISS</span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a>total <span class="op">=</span> prices[rows[hit]].<span class="bu">sum</span>()</span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(rows.tolist())            <span class="co"># [2, 1, 4294967295, 0, 2]</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="bu">round</span>(<span class="bu">float</span>(total), <span class="dv">2</span>))   <span class="co"># 25.73</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>preserve_order=True</code> makes each slot the row number in <code>item_ids</code>. Without it, or with CompactPilot, build a slot-to-row array once:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb10"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a>keys <span class="op">=</span> np.array([<span class="dv">2</span><span class="op">**</span><span class="dv">63</span>, <span class="dv">5</span>, <span class="dv">2</span><span class="op">**</span><span class="dv">40</span>, <span class="dv">0</span>], dtype<span class="op">=</span>np.uint64)</span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(keys, algorithm<span class="op">=</span><span class="st">"pilot_mphf"</span>, key_size_bytes<span class="op">=</span><span class="dv">8</span>) <span class="im">as</span> table:</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a>    slot_to_row <span class="op">=</span> np.empty(keys.size, dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a>    slot_to_row[table.index_many(keys)] <span class="op">=</span> np.arange(keys.size, dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a>    slots <span class="op">=</span> np.empty(<span class="dv">2</span>, dtype<span class="op">=</span>np.uint32)</span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a>    table.index_many(np.array([<span class="dv">2</span><span class="op">**</span><span class="dv">40</span>, <span class="dv">2</span><span class="op">**</span><span class="dv">63</span>], dtype<span class="op">=</span>np.uint64), out<span class="op">=</span>slots)</span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(slot_to_row[slots].tolist())      <span class="co"># [2, 0]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="sec-python-threads" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-threads">Threads and free-threaded Python</h3>
+<p>A finished table is immutable. Several threads may query it at once if each thread writes to its own output buffer. Native calls release the GIL on standard CPython builds. The same rule holds on free-threaded builds. Do not modify the key buffer during a call. Join every query before you call <code>close()</code> or leave the <code>with</code> block, because closing frees the code and data.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb11"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> concurrent.futures <span class="im">import</span> ThreadPoolExecutor</span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> build_table</span>
+<span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a>keys <span class="op">=</span> np.arange(<span class="dv">1</span>, <span class="dv">200_001</span>, dtype<span class="op">=</span>np.uint32) <span class="op">*</span> <span class="dv">7</span></span>
+<span id="cb11-8"><a href="#cb11-8" aria-hidden="true" tabindex="-1"></a>slots <span class="op">=</span> np.empty_like(keys)</span>
+<span id="cb11-9"><a href="#cb11-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-10"><a href="#cb11-10" aria-hidden="true" tabindex="-1"></a><span class="cf">with</span> build_table(keys, fast_range<span class="op">=</span><span class="va">True</span>) <span class="im">as</span> table:</span>
+<span id="cb11-11"><a href="#cb11-11" aria-hidden="true" tabindex="-1"></a>    chunks <span class="op">=</span> np.array_split(np.arange(keys.size), <span class="dv">4</span>)</span>
+<span id="cb11-12"><a href="#cb11-12" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> ThreadPoolExecutor(max_workers<span class="op">=</span><span class="dv">4</span>) <span class="im">as</span> pool:</span>
+<span id="cb11-13"><a href="#cb11-13" aria-hidden="true" tabindex="-1"></a>        jobs <span class="op">=</span> [</span>
+<span id="cb11-14"><a href="#cb11-14" aria-hidden="true" tabindex="-1"></a>            pool.submit(</span>
+<span id="cb11-15"><a href="#cb11-15" aria-hidden="true" tabindex="-1"></a>                table.index_into, keys[c[<span class="dv">0</span>] : c[<span class="op">-</span><span class="dv">1</span>] <span class="op">+</span> <span class="dv">1</span>], slots[c[<span class="dv">0</span>] : c[<span class="op">-</span><span class="dv">1</span>] <span class="op">+</span> <span class="dv">1</span>]</span>
+<span id="cb11-16"><a href="#cb11-16" aria-hidden="true" tabindex="-1"></a>            )</span>
+<span id="cb11-17"><a href="#cb11-17" aria-hidden="true" tabindex="-1"></a>            <span class="cf">for</span> c <span class="kw">in</span> chunks</span>
+<span id="cb11-18"><a href="#cb11-18" aria-hidden="true" tabindex="-1"></a>        ]</span>
+<span id="cb11-19"><a href="#cb11-19" aria-hidden="true" tabindex="-1"></a>        <span class="bu">print</span>(<span class="bu">sum</span>(job.result() <span class="cf">for</span> job <span class="kw">in</span> jobs))    <span class="co"># 200000</span></span>
+<span id="cb11-20"><a href="#cb11-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb11-21"><a href="#cb11-21" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(np.array_equal(slots, np.arange(keys.size)))  <span class="co"># True</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The inner pool finishes before the table closes. <code>slots</code> equals the sorted rank because the keys ascend.</p>
+</section>
+<section id="sec-python-library" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-library">Native library discovery</h3>
+<p><code>build_table</code> loads the online runtime from the first location that has it:</p>
+<ol type="1">
+<li>The <code>library_path</code> argument.</li>
+<li><code>PERFECTHASH_LIBRARY_PATH</code> or <code>PERFECTHASH_LIB_PATH</code>.</li>
+<li>The library bundled in a wheel.</li>
+<li>The install prefixes <code>PERFECTHASH_PREFIX</code>, <code>PERFECTHASH_INSTALL_PREFIX</code>, <code>CONDA_PREFIX</code> and <code>sys.prefix</code>.</li>
+<li><code>build*/lib</code> directories in a source checkout.</li>
+</ol>
+<p>A failed search raises <code>OnlineLibraryNotFoundError</code>, a subclass of <code>RuntimeError</code>. The advisor and the WASM functions do not need this library.</p>
+</section>
+</section>
+<section id="sec-python-advisor" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-advisor">Configuration advisor</h2>
+<p>The advisor maps a workload description to an algorithm, layout, hash function, size estimate and code snippets. It applies fixed rules to a packaged catalog. It reads no keys and runs no benchmark, so treat its choice as a starting point. The <a href="../advisor.html">interactive advisor</a> uses the same catalog.</p>
+<section id="sec-python-advise" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-advise"><code>advise_configuration</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb12"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> advise_configuration(</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">*</span>,</span>
+<span id="cb12-3"><a href="#cb12-3" aria-hidden="true" tabindex="-1"></a>    preset: <span class="bu">str</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb12-4"><a href="#cb12-4" aria-hidden="true" tabindex="-1"></a>    answers: <span class="bu">dict</span>[<span class="bu">str</span>, <span class="bu">str</span>] <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb12-5"><a href="#cb12-5" aria-hidden="true" tabindex="-1"></a>    key_count: <span class="bu">int</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb12-6"><a href="#cb12-6" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> AdvisorRecommendation: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div id="tbl-python-advise" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-advise-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;10: <code>advise_configuration</code> parameters.
+</figcaption>
+<div aria-describedby="tbl-python-advise-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>preset</code></td>
+<td style="text-align: left;">ID of a named workload from the <a href="#sec-python-catalog">catalog</a>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>answers</code></td>
+<td style="text-align: left;"><a href="#sec-python-questions">Question IDs</a> mapped to choice values. These override the preset.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>key_count</code></td>
+<td style="text-align: left;">Expected number of distinct keys, 1 to 4,294,967,295. Also sets <code>key_count_band</code> unless <code>answers</code> supplies it.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Catalog defaults fill anything left out, and <code>next_questions</code> in the result names the questions they answered. An unknown preset, question or value raises <code>ValueError</code>. So does a key count above the limit of the selected CHM layout.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb13"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> advise_configuration, build_table</span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>rec <span class="op">=</span> advise_configuration(</span>
+<span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>    answers<span class="op">=</span>{</span>
+<span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>        <span class="st">"lifecycle"</span>: <span class="st">"online-jit"</span>,</span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>        <span class="st">"membership"</span>: <span class="st">"checked-exact"</span>,</span>
+<span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>        <span class="st">"key_domain"</span>: <span class="st">"u64-dense"</span>,</span>
+<span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>        <span class="st">"priority"</span>: <span class="st">"memory-footprint"</span>,</span>
+<span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>        <span class="st">"host_language"</span>: <span class="st">"python"</span>,</span>
+<span id="cb13-10"><a href="#cb13-10" aria-hidden="true" tabindex="-1"></a>    },</span>
+<span id="cb13-11"><a href="#cb13-11" aria-hidden="true" tabindex="-1"></a>    key_count<span class="op">=</span><span class="dv">250_000</span>,</span>
+<span id="cb13-12"><a href="#cb13-12" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb13-13"><a href="#cb13-13" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(rec.algorithm, rec.fit_verdict)   <span class="co"># CompactPilot caution</span></span>
+<span id="cb13-14"><a href="#cb13-14" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(rec.next_questions)               <span class="co"># ['workload_fit', 'platform', 'probe_pattern']</span></span>
+<span id="cb13-15"><a href="#cb13-15" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> alternative <span class="kw">in</span> rec.better_alternatives:</span>
+<span id="cb13-16"><a href="#cb13-16" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(alternative.name, <span class="st">"|"</span>, alternative.when_to_prefer)</span>
+<span id="cb13-17"><a href="#cb13-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> rec.fit_verdict <span class="op">!=</span> <span class="st">"prefer-alternative"</span> <span class="kw">and</span> rec.algorithm <span class="kw">in</span> {<span class="st">"Chm01"</span>, <span class="st">"CompactPilot"</span>}:</span>
+<span id="cb13-19"><a href="#cb13-19" aria-hidden="true" tabindex="-1"></a>    keys <span class="op">=</span> [(i <span class="op">*</span> <span class="bn">0x9E3779B97F4A7C15</span>) <span class="op">%</span> <span class="dv">2</span><span class="op">**</span><span class="dv">64</span> <span class="cf">for</span> i <span class="kw">in</span> <span class="bu">range</span>(<span class="dv">1000</span>)]</span>
+<span id="cb13-20"><a href="#cb13-20" aria-hidden="true" tabindex="-1"></a>    <span class="cf">with</span> build_table(</span>
+<span id="cb13-21"><a href="#cb13-21" aria-hidden="true" tabindex="-1"></a>        keys,</span>
+<span id="cb13-22"><a href="#cb13-22" aria-hidden="true" tabindex="-1"></a>        algorithm<span class="op">=</span><span class="st">"pilot_mphf"</span> <span class="cf">if</span> rec.compact_pilot <span class="cf">else</span> <span class="st">"chm01"</span>,</span>
+<span id="cb13-23"><a href="#cb13-23" aria-hidden="true" tabindex="-1"></a>        hash_function<span class="op">=</span>rec.hash_function,</span>
+<span id="cb13-24"><a href="#cb13-24" aria-hidden="true" tabindex="-1"></a>        bipartite<span class="op">=</span>rec.bipartite,</span>
+<span id="cb13-25"><a href="#cb13-25" aria-hidden="true" tabindex="-1"></a>        fast_range<span class="op">=</span>rec.fast_range,</span>
+<span id="cb13-26"><a href="#cb13-26" aria-hidden="true" tabindex="-1"></a>        exact<span class="op">=</span>rec.checked_membership,</span>
+<span id="cb13-27"><a href="#cb13-27" aria-hidden="true" tabindex="-1"></a>        key_size_bytes<span class="op">=</span><span class="dv">8</span>,</span>
+<span id="cb13-28"><a href="#cb13-28" aria-hidden="true" tabindex="-1"></a>    ) <span class="im">as</span> table:</span>
+<span id="cb13-29"><a href="#cb13-29" aria-hidden="true" tabindex="-1"></a>        <span class="bu">print</span>(table.key_count)          <span class="co"># 1000</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A recommendation can also name <code>Chm02</code>, <code>PhString</code> or <code>PhPrefix</code>. <code>build_table</code> implements none of them. Use the generated C or CUDA snippets for those.</p>
+</section>
+<section id="sec-python-exit-ramps" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-exit-ramps">Exit ramps</h3>
+<p>A static perfect hash is the wrong tool for some workloads. The <code>workload_fit</code> answer covers those cases first. If the answer matches an <code>ExitRampRule</code>, the result has <code>fit_verdict == "prefer-alternative"</code> and names another data structure in <code>better_alternatives</code>. The remaining fields then describe a fallback.</p>
+<div id="tbl-python-exit-ramps" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-exit-ramps-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;11: Exit ramps in the packaged catalog.
+</figcaption>
+<div aria-describedby="tbl-python-exit-ramps-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;"><code>workload_fit</code></th>
+<th style="text-align: left;">Preferred alternative</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>static-reused</code></td>
+<td style="text-align: left;">None. This is the default and the supported case.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>mutable-dynamic</code></td>
+<td style="text-align: left;">SwissTable, <code>ankerl::unordered_dense</code> or <code>cuco::dynamic_map</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>dense-contiguous</code></td>
+<td style="text-align: left;">Direct array indexing</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ephemeral-oneshot</code></td>
+<td style="text-align: left;">Vectorized open-addressed hash table, or <code>cuco::static_map</code> on a GPU</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>boolean-filter-only</code></td>
+<td style="text-align: left;">Binary fuse, XOR or ribbon filter</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>cidr-hierarchical-lpm</code></td>
+<td style="text-align: left;">Multibit trie or DIR-24-8</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>spatial-3d-grid</code></td>
+<td style="text-align: left;">NanoVDB, OpenVDB or a sparse brick octree</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>range-ordered-scan</code></td>
+<td style="text-align: left;">Sorted array, B-tree, ART or LeMonHash</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><a href="../when-to-use.html#sec-when-not-to-use">When Not to Use PerfectHash</a> explains each case. A <code>caution</code> verdict means the configuration fits, but an alternative in <code>better_alternatives</code> may win under the stated condition.</p>
+</section>
+<section id="sec-python-recommendation" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-recommendation"><code>AdvisorRecommendation</code></h3>
+<div id="tbl-python-recommendation" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-recommendation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;12: <code>AdvisorRecommendation</code> fields.
+</figcaption>
+<div aria-describedby="tbl-python-recommendation-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Field</th>
+<th style="text-align: left;">Type</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>schema_version</code></td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;">Catalog schema version</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>preset_id</code></td>
+<td style="text-align: left;"><code>str \| None</code></td>
+<td style="text-align: left;">Preset used</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>fit_verdict</code></td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;"><code>recommended</code>, <code>caution</code> or <code>prefer-alternative</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>better_alternatives</code></td>
+<td style="text-align: left;"><code>list[AlternativeApproach]</code></td>
+<td style="text-align: left;">Other data structures to consider</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>headline</code>, <code>summary</code></td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;">Text for people</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>answers</code></td>
+<td style="text-align: left;"><code>dict[str, str]</code></td>
+<td style="text-align: left;">Resolved answer to every question</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>answered_questions</code>, <code>next_questions</code></td>
+<td style="text-align: left;"><code>list[str]</code></td>
+<td style="text-align: left;">Questions you or the preset answered, and questions left at defaults</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>key_count</code></td>
+<td style="text-align: left;"><code>int</code></td>
+<td style="text-align: left;">Count used for sizing</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>algorithm</code>, <code>layout</code>, <code>hash_function</code>, <code>mask_function</code></td>
+<td style="text-align: left;"><code>str</code></td>
+<td style="text-align: left;">Selected configuration</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>bipartite</code>, <code>fast_range</code>, <code>compact_pilot</code>, <code>checked_membership</code></td>
+<td style="text-align: left;"><code>bool</code></td>
+<td style="text-align: left;">The same selection as flags</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>find_best_graph</code>, <code>best_coverage_type</code></td>
+<td style="text-align: left;"><code>bool</code>, <code>str \| None</code></td>
+<td style="text-align: left;">Offline graph ranking and its scoring rule</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>tune_best_graph</code>, <code>tune_best_graph_order</code></td>
+<td style="text-align: left;"><code>bool</code>, <code>str \| None</code></td>
+<td style="text-align: left;">Offline timing of finalists and its probe order</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>cmake_build_profile</code>, <code>use_cuda</code>, <code>primary_header</code></td>
+<td style="text-align: left;"><code>str</code>, <code>bool</code>, <code>str</code></td>
+<td style="text-align: left;">Build settings</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>active_pipeline</code></td>
+<td style="text-align: left;"><code>dict[str, str]</code></td>
+<td style="text-align: left;">Selected component for each pipeline stage</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>rationale</code></td>
+<td style="text-align: left;"><code>list[str]</code></td>
+<td style="text-align: left;">Reasons for the choice</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>notes</code></td>
+<td style="text-align: left;"><code>list[AdvisorNote]</code></td>
+<td style="text-align: left;">Messages with <code>severity</code>, <code>code</code> and <code>message</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>footprints</code>, <code>selected_footprint</code></td>
+<td style="text-align: left;"><code>list[FootprintVariant]</code>, <code>FootprintVariant</code></td>
+<td style="text-align: left;">Estimated index, key and total bytes per layout</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>relevant_docs</code>, <code>relevant_examples</code></td>
+<td style="text-align: left;"><code>list[str]</code></td>
+<td style="text-align: left;">Guide pages and example directories</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>snippets</code></td>
+<td style="text-align: left;"><code>AdvisorSnippets</code></td>
+<td style="text-align: left;">Text for <code>c_cli</code>, <code>python_cli</code>, <code>cmake</code>, <code>c_cpp</code>, <code>python_api</code> and <code>cuda_cpp</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>AlternativeApproach</code> has three string fields: <code>name</code>, <code>when_to_prefer</code> and <code>reason</code>. All advisor models are frozen Pydantic models.</p>
+</section>
+<section id="sec-python-catalog" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-catalog">Catalog</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb14"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> load_advisor_catalog() <span class="op">-&gt;</span> AdvisorCatalog: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Returns the packaged catalog. The result is cached for the process, so treat its lists and dictionaries as read-only.</p>
+<div id="tbl-python-catalog" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-catalog-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;13: Catalog models.
+</figcaption>
+<div aria-describedby="tbl-python-catalog-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Class</th>
+<th style="text-align: left;">Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>AdvisorCatalog</code></td>
+<td style="text-align: left;"><code>schema_version</code>, <code>title</code>, <code>summary</code>, <code>pipeline_stages</code>, <code>exit_ramps</code>, <code>caution_rules</code>, <code>questions</code>, <code>presets</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>AdvisorQuestion</code></td>
+<td style="text-align: left;"><code>id</code>, <code>step</code>, <code>title</code>, <code>prompt</code>, <code>default</code>, <code>choices</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>AdvisorPreset</code></td>
+<td style="text-align: left;"><code>id</code>, <code>title</code>, <code>category</code>, <code>summary</code>, <code>example_path</code>, <code>doc_path</code>, <code>key_count</code>, <code>answers</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ExitRampRule</code></td>
+<td style="text-align: left;"><code>headline_prefix</code>, <code>alternative_name</code>, <code>when_to_prefer</code>, <code>reason</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb15"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> load_advisor_catalog</span>
+<span id="cb15-2"><a href="#cb15-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-3"><a href="#cb15-3" aria-hidden="true" tabindex="-1"></a>catalog <span class="op">=</span> load_advisor_catalog()</span>
+<span id="cb15-4"><a href="#cb15-4" aria-hidden="true" tabindex="-1"></a><span class="cf">for</span> preset <span class="kw">in</span> catalog.presets:</span>
+<span id="cb15-5"><a href="#cb15-5" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(preset.<span class="bu">id</span>, preset.key_count)</span>
+<span id="cb15-6"><a href="#cb15-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb15-7"><a href="#cb15-7" aria-hidden="true" tabindex="-1"></a>membership <span class="op">=</span> <span class="bu">next</span>(q <span class="cf">for</span> q <span class="kw">in</span> catalog.questions <span class="cf">if</span> q.<span class="bu">id</span> <span class="op">==</span> <span class="st">"membership"</span>)</span>
+<span id="cb15-8"><a href="#cb15-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(membership.default, [choice.value <span class="cf">for</span> choice <span class="kw">in</span> membership.choices])</span>
+<span id="cb15-9"><a href="#cb15-9" aria-hidden="true" tabindex="-1"></a><span class="co"># guaranteed-member ['guaranteed-member', 'checked-exact']</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The catalog has 12 presets: <code>compiler-keywords</code>, <code>sqlite-dimension-join</code>, <code>gpu-columnar-join</code>, <code>llm-bpe-tokenizer</code>, <code>llm-inference-routing</code>, <code>ipv6-xdp-routing</code>, <code>hft-ticker-routing</code>, <code>fpga-verilog-router</code>, <code>hpc-kmer-sparse</code>, <code>game-engine-cook</code>, <code>persistent-columnar-elf</code> and <code>cache-optimal-offline</code>.</p>
+</section>
+<section id="sec-python-questions" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-questions">Questions and answers</h3>
+<div id="tbl-python-questions" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-questions-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;14: Advisor questions.
+</figcaption>
+<div aria-describedby="tbl-python-questions-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Question ID</th>
+<th style="text-align: left;">Values, default first</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>workload_fit</code></td>
+<td style="text-align: left;"><code>static-reused</code>, then the values in <a href="#tbl-python-exit-ramps" class="quarto-xref">Table&nbsp;11</a></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>lifecycle</code></td>
+<td style="text-align: left;"><code>online-jit</code>, <code>offline-codegen</code>, <code>persistent-mmap</code>, <code>gpu-device</code>, <code>hardware-rtl</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>membership</code></td>
+<td style="text-align: left;"><code>guaranteed-member</code>, <code>checked-exact</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>key_domain</code></td>
+<td style="text-align: left;"><code>u32-nonzero</code>, <code>u32-with-zero</code>, <code>u32-clustered</code>, <code>u64-sparse</code>, <code>u64-dense</code>, <code>u128-wide</code>, <code>byte-strings</code>, <code>string-prefixes</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>key_count_band</code></td>
+<td style="text-align: left;"><code>small</code>, <code>tiny</code>, <code>medium</code>, <code>large</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>priority</code></td>
+<td style="text-align: left;"><code>scalar-latency</code>, <code>memory-footprint</code>, <code>batch-throughput</code>, <code>cache-locality</code>, <code>fast-build</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>platform</code></td>
+<td style="text-align: left;"><code>x86_64</code>, <code>arm64</code>, <code>cuda</code>, <code>portable</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>probe_pattern</code></td>
+<td style="text-align: left;"><code>single-random</code>, <code>skewed-hotset</code>, <code>sequential-window</code>, <code>vector-batch</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>host_language</code></td>
+<td style="text-align: left;"><code>c-cpp</code>, <code>python</code>, <code>cuda-cpp</code>, <code>rust</code>, <code>cli-only</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-python-advisor-json" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-advisor-json">Automation and JSON</h3>
+<p><code>model_dump_json()</code> serializes a recommendation. <code>model_validate_json()</code> reads it back. A script can store the result beside a build and reject workloads that need another structure:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb16-2"><a href="#cb16-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-3"><a href="#cb16-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> AdvisorRecommendation, advise_configuration</span>
+<span id="cb16-4"><a href="#cb16-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-5"><a href="#cb16-5" aria-hidden="true" tabindex="-1"></a>rec <span class="op">=</span> advise_configuration(answers<span class="op">=</span>{<span class="st">"workload_fit"</span>: <span class="st">"mutable-dynamic"</span>})</span>
+<span id="cb16-6"><a href="#cb16-6" aria-hidden="true" tabindex="-1"></a>Path(<span class="st">"advisor.json"</span>).write_text(rec.model_dump_json(indent<span class="op">=</span><span class="dv">2</span>), encoding<span class="op">=</span><span class="st">"utf-8"</span>)</span>
+<span id="cb16-7"><a href="#cb16-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb16-8"><a href="#cb16-8" aria-hidden="true" tabindex="-1"></a>loaded <span class="op">=</span> AdvisorRecommendation.model_validate_json(Path(<span class="st">"advisor.json"</span>).read_bytes())</span>
+<span id="cb16-9"><a href="#cb16-9" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> loaded.fit_verdict <span class="op">==</span> <span class="st">"prefer-alternative"</span>:</span>
+<span id="cb16-10"><a href="#cb16-10" aria-hidden="true" tabindex="-1"></a>    <span class="bu">print</span>(<span class="st">"Use instead:"</span>, loaded.better_alternatives[<span class="dv">0</span>].name)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>From a shell, <code>ph advise --format json</code> writes the same fields and <code>ph advise --schema</code> writes the catalog. <a href="../agent-guide.html#sec-agent-guide">Agent and Automation Integration</a> shows how to call it from tools.</p>
+</section>
+</section>
+<section id="sec-python-wasm" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-wasm">WebAssembly bundles</h2>
+<p>A <span class="ph-term-tip" data-ph-tip="phwasm1"><code>.phwasm1</code> bundle</span> is one little-endian file that holds a solved table and, by default, its keys. Python can create and check a bundle. Lookups run in the <a href="../api/wasm.html">WebAssembly runtime</a>. The format uses the magic bytes <code>PHW1</code>. File names usually end in <code>.phwasm</code>, and <code>.phwasm1</code> is accepted too.</p>
+<section id="sec-python-pack" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-pack"><code>pack_wasm_bundle</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb17"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> pack_wasm_bundle(</span>
+<span id="cb17-2"><a href="#cb17-2" aria-hidden="true" tabindex="-1"></a>    input_path: Path,</span>
+<span id="cb17-3"><a href="#cb17-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">*</span>,</span>
+<span id="cb17-4"><a href="#cb17-4" aria-hidden="true" tabindex="-1"></a>    algorithm: Literal[<span class="st">"chm01"</span>, <span class="st">"compact_pilot"</span>] <span class="op">=</span> <span class="st">"chm01"</span>,</span>
+<span id="cb17-5"><a href="#cb17-5" aria-hidden="true" tabindex="-1"></a>    hash_function: GoodHashFunction <span class="op">=</span> GoodHashFunction.XorShiftMultiplyRX,</span>
+<span id="cb17-6"><a href="#cb17-6" aria-hidden="true" tabindex="-1"></a>    layout: Literal[<span class="st">"fastrange"</span>, <span class="st">"fastrange_skew"</span>, <span class="st">"classic"</span>, <span class="st">"bipartite"</span>] <span class="op">=</span> <span class="st">"fastrange"</span>,</span>
+<span id="cb17-7"><a href="#cb17-7" aria-hidden="true" tabindex="-1"></a>    key_size_bytes: Literal[<span class="dv">4</span>, <span class="dv">8</span>] <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb17-8"><a href="#cb17-8" aria-hidden="true" tabindex="-1"></a>    include_keys: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span>,</span>
+<span id="cb17-9"><a href="#cb17-9" aria-hidden="true" tabindex="-1"></a>    max_solve_attempts: <span class="bu">int</span> <span class="op">|</span> <span class="va">None</span> <span class="op">=</span> <span class="va">None</span>,</span>
+<span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>    rng_seed: <span class="bu">int</span> <span class="op">=</span> <span class="dv">12345</span>,</span>
+<span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> <span class="bu">bytes</span>: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Solves the keys in a file and returns the bundle as <code>bytes</code>.</p>
+<div id="tbl-python-pack" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-pack-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;15: <code>pack_wasm_bundle</code> parameters.
+</figcaption>
+<div aria-describedby="tbl-python-pack-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Parameter</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>input_path</code></td>
+<td style="text-align: left;">A <code>.keys</code>, <code>.txt</code> or <code>.csv</code> key file, a generated <code>*_CppHeaderOnly.hpp</code> file, a <code>PerfectHashCreate</code> output directory or an existing bundle. Pass a <code>Path</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>algorithm</code></td>
+<td style="text-align: left;"><code>chm01</code> or <code>compact_pilot</code>. This spelling differs from <code>TableAlgorithm.PilotMphf</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>hash_function</code></td>
+<td style="text-align: left;"><code>Chm01</code> hash as a <code>GoodHashFunction</code> member.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>layout</code></td>
+<td style="text-align: left;"><code>Chm01</code> layout. <code>classic</code> rejects key <code>0</code>.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>key_size_bytes</code></td>
+<td style="text-align: left;">Input width. <code>None</code> infers it from text values or from a binary name ending in <code>64.keys</code>.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>include_keys</code></td>
+<td style="text-align: left;">Embed the original keys. Readers need them for exact membership.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>max_solve_attempts</code></td>
+<td style="text-align: left;">Attempt limit. <code>None</code> means 512 for the two XOR shift hashes and 4,096 for the others.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>rng_seed</code></td>
+<td style="text-align: left;">Starting seed. The same input, options and solver give the same table.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>algorithm</code>, <code>hash_function</code>, <code>layout</code>, <code>max_solve_attempts</code> and <code>rng_seed</code> apply only when the input is a key file.</p>
+<p>Raw keys are solved by <code>perfecthash-core.wasm</code> under Node.js. Set <code>PH_WASM_CORE_PATH</code> to the module and <code>PH_WASM_NODE</code> to the Node executable if they are not found automatically. If either is missing, a slower Python solver handles 32-bit <code>chm01</code> input. CompactPilot and 64-bit keys then raise <code>RuntimeError</code>.</p>
+<p><code>Chm01</code> slots in these bundles are input positions. That differs from <code>build_table</code>, which returns sorted ranks by default.</p>
+</section>
+<section id="sec-python-pack-header" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-pack-header"><code>pack_wasm_bundle_from_cpp_header</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb18"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> pack_wasm_bundle_from_cpp_header(</span>
+<span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    header_path: Path, <span class="op">*</span>, include_keys: <span class="bu">bool</span> <span class="op">=</span> <span class="va">True</span></span>
+<span id="cb18-3"><a href="#cb18-3" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> <span class="bu">bytes</span>: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Copies the seeds and table from a C++ header that <code>PerfectHashCreate</code> generated. It does not solve again, so slots match the generated C++ code. It raises <code>ValueError</code> if the header is incomplete or uses an unsupported algorithm, mask or hash. When the header contains keys and both Node.js and the core module are available, it also checks that every key gets a distinct slot.</p>
+</section>
+<section id="sec-python-inspect" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-inspect"><code>inspect_wasm_bundle</code> and <code>WasmBundleMetadata</code></h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb19"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb19-1"><a href="#cb19-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> inspect_wasm_bundle(</span>
+<span id="cb19-2"><a href="#cb19-2" aria-hidden="true" tabindex="-1"></a>    source: Path <span class="op">|</span> <span class="bu">bytes</span> <span class="op">|</span> <span class="bu">bytearray</span> <span class="op">|</span> <span class="bu">memoryview</span>,</span>
+<span id="cb19-3"><a href="#cb19-3" aria-hidden="true" tabindex="-1"></a>) <span class="op">-&gt;</span> WasmBundleMetadata: ...</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Validates the header and payload sizes and returns the decoded fields. It raises <code>ValueError</code> for a truncated or inconsistent bundle. It performs no lookups, so it cannot detect altered table contents. String paths are not accepted.</p>
+<div id="tbl-python-wasm-metadata" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-wasm-metadata-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;16: <code>WasmBundleMetadata</code> fields.
+</figcaption>
+<div aria-describedby="tbl-python-wasm-metadata-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Fields</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>version</code>, <code>flags</code></td>
+<td style="text-align: left;">Format version and raw flag bits</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>algorithm_id</code>, <code>algorithm_name</code></td>
+<td style="text-align: left;"><code>1</code> and <code>Chm01</code>, or <code>2</code> and <code>CompactPilot</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>hash_function_id</code>, <code>hash_function_name</code></td>
+<td style="text-align: left;">Hash in use</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>using_bipartite</code>, <code>using_fast_range</code>, <code>using_assigned16</code>, <code>using_cache_skew</code></td>
+<td style="text-align: left;">Decoded layout flags</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>has_embedded_keys</code>, <code>keys_64bit</code>, <code>keys_downsized</code></td>
+<td style="text-align: left;">Decoded key flags</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>key_size_bytes</code>, <code>original_key_size_bytes</code></td>
+<td style="text-align: left;">Width used by the table and width of the caller’s keys</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>assigned_element_size_bytes</code></td>
+<td style="text-align: left;">Size of one table element</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>number_of_keys</code>, <code>number_of_table_elements</code></td>
+<td style="text-align: left;">Counts</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>bank1_elements</code>, <code>bank2_elements</code>, <code>hash_mask</code>, <code>index_mask</code>, <code>seeds</code></td>
+<td style="text-align: left;"><code>Chm01</code> geometry</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>solve_attempts</code>, <code>downsize_bitmap</code></td>
+<td style="text-align: left;">Attempts used and the 64-bit to 32-bit key mask</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>global_seed</code>, <code>num_parts</code>, <code>buckets_per_part</code>, <code>slots_per_part</code>, <code>remap_count</code></td>
+<td style="text-align: left;">CompactPilot geometry</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>table_bytes</code>, <code>bits_per_key</code></td>
+<td style="text-align: left;">Index size without padding or keys</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>table_payload_bytes</code>, <code>keys_payload_bytes</code>, <code>total_bundle_bytes</code></td>
+<td style="text-align: left;">Sizes of the payloads and the input</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-python-wasm-ci" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-wasm-ci">Pack a table in CI and load it</h3>
+<p>This script packs a key file, enforces a size limit and writes the bundle. Run it in the build job that publishes your site:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb20"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb20-1"><a href="#cb20-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb20-2"><a href="#cb20-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-3"><a href="#cb20-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash <span class="im">import</span> inspect_wasm_bundle, pack_wasm_bundle</span>
+<span id="cb20-4"><a href="#cb20-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-5"><a href="#cb20-5" aria-hidden="true" tabindex="-1"></a>Path(<span class="st">"routes.txt"</span>).write_text(<span class="st">"30</span><span class="ch">\n</span><span class="st">10</span><span class="ch">\n</span><span class="st">50</span><span class="ch">\n</span><span class="st">20</span><span class="ch">\n</span><span class="st">40</span><span class="ch">\n</span><span class="st">"</span>, encoding<span class="op">=</span><span class="st">"utf-8"</span>)</span>
+<span id="cb20-6"><a href="#cb20-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-7"><a href="#cb20-7" aria-hidden="true" tabindex="-1"></a>bundle <span class="op">=</span> pack_wasm_bundle(Path(<span class="st">"routes.txt"</span>))</span>
+<span id="cb20-8"><a href="#cb20-8" aria-hidden="true" tabindex="-1"></a>meta <span class="op">=</span> inspect_wasm_bundle(bundle)</span>
+<span id="cb20-9"><a href="#cb20-9" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> meta.total_bundle_bytes <span class="op">&gt;</span> <span class="dv">64</span> <span class="op">*</span> <span class="dv">1024</span>:</span>
+<span id="cb20-10"><a href="#cb20-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">raise</span> <span class="pp">SystemExit</span>(<span class="ss">f"Bundle is too large: </span><span class="sc">{</span>meta<span class="sc">.</span>total_bundle_bytes<span class="sc">}</span><span class="ss"> bytes"</span>)</span>
+<span id="cb20-11"><a href="#cb20-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb20-12"><a href="#cb20-12" aria-hidden="true" tabindex="-1"></a>Path(<span class="st">"routes.phwasm"</span>).write_bytes(bundle)</span>
+<span id="cb20-13"><a href="#cb20-13" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(meta.algorithm_name, meta.number_of_keys, meta.has_embedded_keys)</span>
+<span id="cb20-14"><a href="#cb20-14" aria-hidden="true" tabindex="-1"></a><span class="co"># Chm01 5 True</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>The same step from a shell:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb21"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> wasm pack routes.txt <span class="at">-o</span> routes.phwasm <span class="at">--emit-mjs</span></span>
+<span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> wasm inspect routes.phwasm <span class="at">--format</span> json</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>--emit-mjs</code> also writes <code>routes.mjs</code>, an ES module with a <code>loadPackedTable()</code> function for pages and module workers. By default it imports the SDK and core from the project website. Pass <code>sdkUrl</code> and <code>coreWasmUrl</code> to use copies on your own origin.</p>
+<p>In Node.js, read the files yourself. Copy the SDK modules and <code>perfecthash-core.wasm</code> beside this script:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb22"><pre class="sourceCode js code-with-copy"><code class="sourceCode javascript"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { readFile } <span class="im">from</span> <span class="st">"node:fs/promises"</span><span class="op">;</span></span>
+<span id="cb22-2"><a href="#cb22-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { PerfectHashWasmEngine } <span class="im">from</span> <span class="st">"./perfecthash-wasm.mjs"</span><span class="op">;</span></span>
+<span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> engine <span class="op">=</span> <span class="cf">await</span> PerfectHashWasmEngine<span class="op">.</span><span class="fu">create</span>({</span>
+<span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a>  <span class="dt">coreWasmSource</span><span class="op">:</span> <span class="cf">await</span> <span class="fu">readFile</span>(<span class="st">"perfecthash-core.wasm"</span>)<span class="op">,</span></span>
+<span id="cb22-6"><a href="#cb22-6" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span>
+<span id="cb22-7"><a href="#cb22-7" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> { <span class="cn">E</span><span class="op">,</span> memory } <span class="op">=</span> engine<span class="op">;</span></span>
+<span id="cb22-8"><a href="#cb22-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-9"><a href="#cb22-9" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> bundle <span class="op">=</span> <span class="cf">await</span> <span class="fu">readFile</span>(<span class="st">"routes.phwasm"</span>)<span class="op">;</span></span>
+<span id="cb22-10"><a href="#cb22-10" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> bundlePtr <span class="op">=</span> <span class="cn">E</span><span class="op">.</span><span class="fu">PhWasmAlloc</span>(bundle<span class="op">.</span><span class="at">byteLength</span><span class="op">,</span> <span class="dv">16</span>)<span class="op">;</span></span>
+<span id="cb22-11"><a href="#cb22-11" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> outPtr <span class="op">=</span> <span class="cn">E</span><span class="op">.</span><span class="fu">PhWasmAlloc</span>(<span class="dv">4</span><span class="op">,</span> <span class="dv">8</span>)<span class="op">;</span></span>
+<span id="cb22-12"><a href="#cb22-12" aria-hidden="true" tabindex="-1"></a><span class="kw">new</span> <span class="bu">Uint8Array</span>(memory<span class="op">.</span><span class="at">buffer</span><span class="op">,</span> bundlePtr<span class="op">,</span> bundle<span class="op">.</span><span class="at">byteLength</span>)<span class="op">.</span><span class="fu">set</span>(bundle)<span class="op">;</span></span>
+<span id="cb22-13"><a href="#cb22-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb22-14"><a href="#cb22-14" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> status <span class="op">=</span> <span class="cn">E</span><span class="op">.</span><span class="fu">PhWasmLoadBundle</span>(bundlePtr<span class="op">,</span> bundle<span class="op">.</span><span class="at">byteLength</span><span class="op">,</span> outPtr<span class="op">,</span> <span class="dv">0</span>)<span class="op">;</span></span>
+<span id="cb22-15"><a href="#cb22-15" aria-hidden="true" tabindex="-1"></a><span class="cf">if</span> (status <span class="op">!==</span> <span class="dv">0</span>) <span class="cf">throw</span> <span class="kw">new</span> <span class="bu">Error</span>(<span class="vs">`PhWasmLoadBundle returned </span><span class="sc">${</span>status<span class="sc">}</span><span class="vs">`</span>)<span class="op">;</span></span>
+<span id="cb22-16"><a href="#cb22-16" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> table <span class="op">=</span> <span class="kw">new</span> <span class="bu">DataView</span>(memory<span class="op">.</span><span class="at">buffer</span>)<span class="op">.</span><span class="fu">getUint32</span>(outPtr<span class="op">,</span> <span class="kw">true</span>)<span class="op">;</span></span>
+<span id="cb22-17"><a href="#cb22-17" aria-hidden="true" tabindex="-1"></a><span class="bu">console</span><span class="op">.</span><span class="fu">log</span>(<span class="cn">E</span><span class="op">.</span><span class="fu">PhWasmLookup32</span>(table<span class="op">,</span> <span class="dv">50</span>) <span class="op">&gt;&gt;&gt;</span> <span class="dv">0</span>)<span class="op">;</span> <span class="co">// 2</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This lookup is unchecked. The <a href="../api/wasm.html#sec-wasm-example-bundle">bundle loading example</a> adds <code>fetch()</code> and exact membership.</p>
+</section>
+</section>
+<section id="sec-python-offline" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-offline">Offline requests</h2>
+<p><code>CreateRequest</code> and <code>BulkCreateRequest</code> in <code>perfecthash.models</code> describe a run of the native <code>PerfectHashCreate</code> and <code>PerfectHashBulkCreate</code> programs. Both are frozen Pydantic models that reject unknown fields and conflicting options before any process starts. <code>ph create</code> and <code>ph bulk-create</code> use the same models.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb23-1"><a href="#cb23-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> pathlib <span class="im">import</span> Path</span>
+<span id="cb23-2"><a href="#cb23-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-3"><a href="#cb23-3" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.c_cli <span class="im">import</span> format_command, render_create_command</span>
+<span id="cb23-4"><a href="#cb23-4" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> perfecthash.models <span class="im">import</span> CreateRequest</span>
+<span id="cb23-5"><a href="#cb23-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>request <span class="op">=</span> CreateRequest(</span>
+<span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a>    keys_path<span class="op">=</span>Path(<span class="st">"keys/input.keys"</span>),</span>
+<span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a>    output_dir<span class="op">=</span>Path(<span class="st">"out"</span>),</span>
+<span id="cb23-9"><a href="#cb23-9" aria-hidden="true" tabindex="-1"></a>    hash_function<span class="op">=</span><span class="st">"MultiplyShiftRX"</span>,</span>
+<span id="cb23-10"><a href="#cb23-10" aria-hidden="true" tabindex="-1"></a>    graph_impl<span class="op">=</span><span class="dv">3</span>,</span>
+<span id="cb23-11"><a href="#cb23-11" aria-hidden="true" tabindex="-1"></a>    max_solve_attempts<span class="op">=</span><span class="dv">4096</span>,</span>
+<span id="cb23-12"><a href="#cb23-12" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb23-13"><a href="#cb23-13" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(format_command(render_create_command(request)))</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>This prints the command line without running it. Rendering first locates the native program and raises <code>CliBinaryNotFoundError</code> if it is not installed. <code>perfecthash.c_cli</code> provides the functions that act on a request:</p>
+<div id="tbl-python-c-cli" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-c-cli-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;17: Request helpers in <code>perfecthash.c_cli</code>.
+</figcaption>
+<div aria-describedby="tbl-python-c-cli-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Function</th>
+<th style="text-align: left;">Result</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>render_create_command(request, create_binary=None)</code></td>
+<td style="text-align: left;">Argument list, without running it</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>run_create_command(request)</code></td>
+<td style="text-align: left;">Runs <code>PerfectHashCreate</code> and returns the completed process. Call <code>check_returncode()</code> to raise on failure.</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>render_bulk_create_command(request, bulk_create_binary=None)</code></td>
+<td style="text-align: left;">Argument list for a directory of key files</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>run_bulk_create_command(request)</code></td>
+<td style="text-align: left;">Runs <code>PerfectHashBulkCreate</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>format_command(command)</code></td>
+<td style="text-align: left;">Shell-quoted text for logs</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>To choose the programs, pass <code>create_binary</code> or <code>bulk_create_binary</code>, or set <code>PERFECTHASH_CREATE_BINARY</code> and <code>PERFECTHASH_BULK_CREATE_BINARY</code>.</p>
+<section id="sec-python-create-request" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-create-request"><code>CreateRequest</code></h3>
+<p>Requires <code>keys_path</code>, <code>output_dir</code> and <code>hash_function</code>. It adds <code>keys_subset</code>, a list or comma-separated string of distinct ascending 32-bit keys used to score hot probes. The remaining fields are shared with <code>BulkCreateRequest</code> and listed in <a href="#tbl-python-create-fields" class="quarto-xref">Table&nbsp;19</a>.</p>
+</section>
+<section id="sec-python-bulk-create-request" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-bulk-create-request"><code>BulkCreateRequest</code></h3>
+<p>Requires <code>keys_dir</code>, <code>output_dir</code> and <code>hash_function</code>.</p>
+<div id="tbl-python-bulk-fields" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-bulk-fields-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;18: Fields found only on <code>BulkCreateRequest</code>.
+</figcaption>
+<div aria-describedby="tbl-python-bulk-fields-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Field</th>
+<th style="text-align: left;">Default</th>
+<th style="text-align: left;">Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>text_keys</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Process text key files</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>quiet</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Reduce console output</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>omit_csv_row_if_table_create_failed</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Leave failed tables out of the CSV</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>omit_csv_row_if_table_create_succeeded</code></td>
+<td style="text-align: left;"><code>False</code></td>
+<td style="text-align: left;">Leave successful tables out of the CSV</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-python-create-fields" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-create-fields">Shared fields</h3>
+<div id="tbl-python-create-fields" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-create-fields-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;19: Fields shared by both request models.
+</figcaption>
+<div aria-describedby="tbl-python-create-fields-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Group</th>
+<th style="text-align: left;">Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;">Algorithm</td>
+<td style="text-align: left;"><code>algorithm</code> (<code>"Chm01"</code> or <code>"Chm02"</code>), <code>mask_function</code> (<code>"And"</code>), <code>maximum_concurrency</code>, <code>graph_impl</code> (1 to 3)</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Keys</td>
+<td style="text-align: left;"><code>key_size_bytes</code> (1, 2, 4 or 8), <code>disable_implicit_key_downsizing</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Output</td>
+<td style="text-align: left;"><code>compile</code>, <code>binary_only</code>, <code>index_only</code>, <code>skip_test_after_create</code>, <code>disable_csv_output_file</code>, <code>do_not_try_use_hash16_impl</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Layout</td>
+<td style="text-align: left;"><code>use_bipartite_graph</code>, <code>use_fast_range</code>, <code>disable_odd_seeds</code>, <code>table_elements</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">FastRange banks</td>
+<td style="text-align: left;"><code>fast_range_asymmetry_preset</code>, <code>fast_range_bank1_ratio</code>, <code>fast_range_bank2_ratio</code>, <code>fast_range_bank1_elements</code>, <code>fast_range_bank2_elements</code>, <code>use_cache_skew</code>, <code>disable_cache_skew</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Budget</td>
+<td style="text-align: left;"><code>fixed_attempts</code>, <code>max_attempts</code>, <code>max_solve_attempts</code>, <code>max_solve_time_in_seconds</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;">Graph ranking</td>
+<td style="text-align: left;"><code>find_best_graph</code>, <code>best_coverage_type</code>, <code>best_coverage_attempts</code>, <code>best_coverage_target_value</code>, <code>best_coverage_dtlb_entries</code>, <code>max_number_of_equal_best_graphs</code>, <code>min_number_of_keys_for_find_best_graph</code>, <code>use_key_delta_pre_filter</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;">Tuning</td>
+<td style="text-align: left;"><code>tune_best_graph</code>, <code>tune_best_graph_with_score</code>, <code>tune_best_graph_order</code>, <code>best_graph_shortlist_count</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Each field corresponds to a native option described in the <a href="../api/cli-flags.html">CLI Flags Guide</a>.</p>
+</section>
+</section>
+<section id="sec-python-cli" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-cli">The <code>ph</code> command</h2>
+<p>Installing the package adds <code>ph</code>. Run <code>ph COMMAND --help</code> for the options of any command.</p>
+<section id="sec-python-cli-core" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-cli-core">Tables and advice</h3>
+<div id="tbl-python-cli-core" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-cli-core-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;20: Core commands.
+</figcaption>
+<div aria-describedby="tbl-python-cli-core-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Command</th>
+<th style="text-align: left;">Purpose</th>
+<th style="text-align: left;">Needs</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>ph create KEYS_PATH OUTPUT_DIR --hash-function NAME</code></td>
+<td style="text-align: left;">Generate source and table files for one key file</td>
+<td style="text-align: left;"><code>PerfectHashCreate</code></td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph bulk-create KEYS_DIR OUTPUT_DIR --hash-function NAME</code></td>
+<td style="text-align: left;">Generate tables for every key file in a directory</td>
+<td style="text-align: left;"><code>PerfectHashBulkCreate</code></td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph build-online KEYS_PATH</code></td>
+<td style="text-align: left;">Build and verify an online table from a binary key file</td>
+<td style="text-align: left;">Online runtime library</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph advise</code></td>
+<td style="text-align: left;">Print a recommendation as Markdown or JSON</td>
+<td style="text-align: left;">Nothing else</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb24"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb24-1"><a href="#cb24-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--preset</span> sqlite-dimension-join</span>
+<span id="cb24-2"><a href="#cb24-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> advise <span class="at">--key-domain</span> u64-dense <span class="at">--key-count</span> 250000 <span class="at">--format</span> json</span>
+<span id="cb24-3"><a href="#cb24-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> build-online keys/input.keys <span class="at">--algorithm</span> pilot_mphf</span>
+<span id="cb24-4"><a href="#cb24-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ph</span> create keys/input.keys out <span class="at">--hash-function</span> MultiplyShiftRX <span class="at">--graph-impl</span> 3</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="sec-python-cli-wasm" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-cli-wasm">WebAssembly</h3>
+<div id="tbl-python-cli-wasm" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-cli-wasm-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;21: WebAssembly commands.
+</figcaption>
+<div aria-describedby="tbl-python-cli-wasm-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Command</th>
+<th style="text-align: left;">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>ph wasm pack INPUT_PATH -o OUTPUT</code></td>
+<td style="text-align: left;">Write a bundle from keys, a generated header or an output directory. <code>--emit-mjs</code> adds a loader module.</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph wasm inspect BUNDLE_PATH</code></td>
+<td style="text-align: left;">Print bundle metadata as Markdown or JSON</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-python-cli-dev" class="level3">
+<h3 class="anchored" data-anchor-id="sec-python-cli-dev">Contributor commands</h3>
+<p>These commands work on a source checkout. The <a href="../dev/testing-and-release.html">Developer Guide</a> explains when to run them.</p>
+<div id="tbl-python-cli-dev" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-python-cli-dev-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;22: Contributor commands.
+</figcaption>
+<div aria-describedby="tbl-python-cli-dev-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th style="text-align: left;">Command</th>
+<th style="text-align: left;">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: left;"><code>ph dev tsa</code></td>
+<td style="text-align: left;">Align continued lines in C, C++ and CUDA files</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph dev cfg-rvas</code></td>
+<td style="text-align: left;">Convert the GuardCF table of a local PE image to a key set</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph dev check-notices</code></td>
+<td style="text-align: left;">Verify license notices in archives or distribution trees</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph dev build-wasm</code></td>
+<td style="text-align: left;">Build the WASM modules, fixtures and JavaScript assets, then check parity</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph dev gen-message-table</code></td>
+<td style="text-align: left;">Embed a binary message table in C source</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph dev gen-rawdog-header</code></td>
+<td style="text-align: left;">Embed a RawDog machine code blob in a C header</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph docs build</code></td>
+<td style="text-align: left;">Sync assets, render the guide and check the result</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph docs check</code></td>
+<td style="text-align: left;">Check links, tooltips and API coverage in a rendered site</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph docs sync</code></td>
+<td style="text-align: left;">Regenerate advisor and research data without rendering</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph docs stage-assets</code></td>
+<td style="text-align: left;">Stage research PDFs, the PDF viewer and code exhibits</td>
+</tr>
+<tr class="odd">
+<td style="text-align: left;"><code>ph docs inventory</code></td>
+<td style="text-align: left;">List public declarations found in the source</td>
+</tr>
+<tr class="even">
+<td style="text-align: left;"><code>ph docs check-api</code></td>
+<td style="text-align: left;">Report public symbols missing from the API chapters</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+</section>
+<section id="sec-python-see-also" class="level2">
+<h2 class="anchored" data-anchor-id="sec-python-see-also">See also</h2>
+<ul>
+<li><a href="../python-guide.html#sec-python-guide">Python guide</a> for installation and first steps</li>
+<li><a href="../online-jit.html#sec-online-jit">Online Runtime</a> and the <a href="../api/c-online-jit.html">C online API</a> for the library behind <code>build_table</code></li>
+<li><a href="../api/wasm.html">WebAssembly Runtime</a> for bundle lookups in JavaScript and other hosts</li>
+<li><a href="../api/cli-flags.html">CLI Flags Guide</a> for native command line options</li>
+</ul>
+
+
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../api/cpp-and-cuda.html" class="pagination-link" aria-label="C++17 Wrappers &amp; CUDA Views">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">C++17 Wrappers &amp; CUDA Views</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../api/wasm.html" class="pagination-link" aria-label="WebAssembly &amp; JS SDK">
+        <span class="nav-page-text">WebAssembly &amp; JS SDK</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../api/index.html">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../dev/index.html">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../faqs.html">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../glossary.html">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html">
+<p>WASM Benchmark</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../research/index.html">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

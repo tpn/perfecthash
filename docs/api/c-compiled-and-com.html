@@ -1,0 +1,2099 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="en" xml:lang="en"><head>
+
+<meta charset="utf-8">
+<meta name="generator" content="quarto-1.9.36">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+
+
+<title>c-compiled-and-com – PerfectHash</title>
+<style>
+/* Default styles provided by pandoc.
+** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+*/
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+div.columns{display: flex; gap: min(4vw, 1.5em);}
+div.column{flex: auto; overflow-x: auto;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+ul.task-list li input[type="checkbox"] {
+  width: 0.8em;
+  margin: 0 0.8em 0.2em -1em; /* quarto-specific, see https://github.com/quarto-dev/quarto-cli/issues/4556 */ 
+  vertical-align: middle;
+}
+/* CSS for syntax highlighting */
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+  { counter-reset: source-line 0; }
+pre.numberSource code > span
+  { position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+  { content: counter(source-line);
+    position: relative; left: -1em; text-align: right; vertical-align: baseline;
+    border: none; display: inline-block;
+    -webkit-touch-callout: none; -webkit-user-select: none;
+    -khtml-user-select: none; -moz-user-select: none;
+    -ms-user-select: none; user-select: none;
+    padding: 0 4px; width: 4em;
+  }
+pre.numberSource { margin-left: 3em;  padding-left: 4px; }
+div.sourceCode
+  {   }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+</style>
+
+
+<script src="../site_libs/quarto-nav/quarto-nav.js"></script>
+<script src="../site_libs/clipboard/clipboard.min.js"></script>
+<script src="../site_libs/quarto-search/autocomplete.umd.js"></script>
+<script src="../site_libs/quarto-search/fuse.min.js"></script>
+<script src="../site_libs/quarto-search/quarto-search.js"></script>
+<meta name="quarto:offset" content="../">
+<link href="../api/cpp-and-cuda.html" rel="next">
+<link href="../api/c-dict-and-string.html" rel="prev">
+<link href="../assets/favicon.svg" rel="icon" type="image/svg+xml">
+<script src="../site_libs/quarto-html/quarto.js" type="module"></script>
+<script src="../site_libs/quarto-html/tabsets/tabsets.js" type="module"></script>
+<script src="../site_libs/quarto-html/popper.min.js"></script>
+<script src="../site_libs/quarto-html/tippy.umd.min.js"></script>
+<script src="../site_libs/quarto-html/anchor.min.js"></script>
+<link href="../site_libs/quarto-html/tippy.css" rel="stylesheet">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-b4f3dc9ff8517d86ac2e3fe0c5fbb3bf.css" rel="stylesheet" class="quarto-color-scheme" id="quarto-text-highlighting-styles">
+<link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
+<script src="../site_libs/bootstrap/bootstrap.min.js"></script>
+<link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
+<link href="../site_libs/bootstrap/bootstrap-8dc85951e03282b60b658fd97de6db31.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-4a15c773cd7d4a7266ca440162cb45d2.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<script id="quarto-search-options" type="application/json">{
+  "location": "navbar",
+  "copy-button": false,
+  "collapse-after": 3,
+  "panel-placement": "end",
+  "type": "overlay",
+  "limit": 50,
+  "keyboard-shortcut": [
+    "f",
+    "/",
+    "s"
+  ],
+  "show-item-context": true,
+  "language": {
+    "search-no-results-text": "No results",
+    "search-matching-documents-text": "matching documents",
+    "search-copy-link-title": "Copy link to search",
+    "search-hide-matches-text": "Hide additional matches",
+    "search-more-match-text": "more match in this document",
+    "search-more-matches-text": "more matches in this document",
+    "search-clear-button-title": "Clear",
+    "search-text-placeholder": "",
+    "search-detached-cancel-button-title": "Cancel",
+    "search-submit-button-title": "Submit",
+    "search-label": "Search"
+  }
+}</script>
+<script src="../assets/site-analytics.js" defer=""></script>
+<script src="../assets/ph-tooltips.js" defer=""></script>
+<script src="../assets/ph-glossary-tips.js" defer=""></script>
+<script src="../assets/ph-url-state.js" defer=""></script>
+
+
+<link rel="stylesheet" href="../assets/comic-mono.css">
+<link rel="stylesheet" href="../assets/ph-tooltips.css">
+<link rel="alternate" type="text/markdown" title="Raw Quarto Markdown Source" href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/api/c-compiled-and-com.qmd" />
+<link rel="llms-txt" type="text/plain" title="PerfectHash LLM Index" href="https://perfecthash.trent.me/llms.txt" />
+<link rel="llms-full-txt" type="text/plain" title="PerfectHash Full Documentation Corpus" href="https://perfecthash.trent.me/llms-full.txt" />
+</head>
+
+<body class="nav-sidebar docked nav-fixed quarto-dark"><script id="quarto-html-before-body" type="application/javascript">
+    const toggleBodyColorMode = (bsSheetEl) => {
+      const mode = bsSheetEl.getAttribute("data-mode");
+      const bodyEl = window.document.querySelector("body");
+      if (mode === "dark") {
+        bodyEl.classList.add("quarto-dark");
+        bodyEl.classList.remove("quarto-light");
+      } else {
+        bodyEl.classList.add("quarto-light");
+        bodyEl.classList.remove("quarto-dark");
+      }
+    }
+    const toggleBodyColorPrimary = () => {
+      const bsSheetEl = window.document.querySelector("link#quarto-bootstrap:not([rel=disabled-stylesheet])");
+      if (bsSheetEl) {
+        toggleBodyColorMode(bsSheetEl);
+      }
+    }
+    const setColorSchemeToggle = (alternate) => {
+      const toggles = window.document.querySelectorAll('.quarto-color-scheme-toggle');
+      for (let i=0; i < toggles.length; i++) {
+        const toggle = toggles[i];
+        if (toggle) {
+          if (alternate) {
+            toggle.classList.add("alternate");
+          } else {
+            toggle.classList.remove("alternate");
+          }
+        }
+      }
+    };
+    const toggleColorMode = (alternate) => {
+      // Switch the stylesheets
+      const primaryStylesheets = window.document.querySelectorAll('link.quarto-color-scheme:not(.quarto-color-alternate)');
+      const alternateStylesheets = window.document.querySelectorAll('link.quarto-color-scheme.quarto-color-alternate');
+      manageTransitions('#quarto-margin-sidebar .nav-link', false);
+      if (alternate) {
+        // note: dark is layered on light, we don't disable primary!
+        enableStylesheet(alternateStylesheets);
+        for (const sheetNode of alternateStylesheets) {
+          if (sheetNode.id === "quarto-bootstrap") {
+            toggleBodyColorMode(sheetNode);
+          }
+        }
+      } else {
+        disableStylesheet(alternateStylesheets);
+        enableStylesheet(primaryStylesheets)
+        toggleBodyColorPrimary();
+      }
+      manageTransitions('#quarto-margin-sidebar .nav-link', true);
+      // Switch the toggles
+      setColorSchemeToggle(alternate)
+      // Hack to workaround the fact that safari doesn't
+      // properly recolor the scrollbar when toggling (#1455)
+      if (navigator.userAgent.indexOf('Safari') > 0 && navigator.userAgent.indexOf('Chrome') == -1) {
+        manageTransitions("body", false);
+        window.scrollTo(0, 1);
+        setTimeout(() => {
+          window.scrollTo(0, 0);
+          manageTransitions("body", true);
+        }, 40);
+      }
+    }
+    const disableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        stylesheet.rel = 'disabled-stylesheet';
+      }
+    }
+    const enableStylesheet = (stylesheets) => {
+      for (let i=0; i < stylesheets.length; i++) {
+        const stylesheet = stylesheets[i];
+        if(stylesheet.rel !== 'stylesheet') { // for Chrome, which will still FOUC without this check
+          stylesheet.rel = 'stylesheet';
+        }
+      }
+    }
+    const manageTransitions = (selector, allowTransitions) => {
+      const els = window.document.querySelectorAll(selector);
+      for (let i=0; i < els.length; i++) {
+        const el = els[i];
+        if (allowTransitions) {
+          el.classList.remove('notransition');
+        } else {
+          el.classList.add('notransition');
+        }
+      }
+    }
+    const isFileUrl = () => {
+      return window.location.protocol === 'file:';
+    }
+    const hasAlternateSentinel = () => {
+      let styleSentinel = getColorSchemeSentinel();
+      if (styleSentinel !== null) {
+        return styleSentinel === "alternate";
+      } else {
+        return false;
+      }
+    }
+    const setStyleSentinel = (alternate) => {
+      const value = alternate ? "alternate" : "default";
+      if (!isFileUrl()) {
+        window.localStorage.setItem("quarto-color-scheme", value);
+      } else {
+        localAlternateSentinel = value;
+      }
+    }
+    const getColorSchemeSentinel = () => {
+      if (!isFileUrl()) {
+        const storageValue = window.localStorage.getItem("quarto-color-scheme");
+        return storageValue != null ? storageValue : localAlternateSentinel;
+      } else {
+        return localAlternateSentinel;
+      }
+    }
+    const toggleGiscusIfUsed = (isAlternate, darkModeDefault) => {
+      const baseTheme = document.querySelector('#giscus-base-theme')?.value ?? 'light';
+      const alternateTheme = document.querySelector('#giscus-alt-theme')?.value ?? 'dark';
+      let newTheme = '';
+      if(authorPrefersDark) {
+        newTheme = isAlternate ? baseTheme : alternateTheme;
+      } else {
+        newTheme = isAlternate ? alternateTheme : baseTheme;
+      }
+      const changeGiscusTheme = () => {
+        // From: https://github.com/giscus/giscus/issues/336
+        const sendMessage = (message) => {
+          const iframe = document.querySelector('iframe.giscus-frame');
+          if (!iframe) return;
+          iframe.contentWindow.postMessage({ giscus: message }, 'https://giscus.app');
+        }
+        sendMessage({
+          setConfig: {
+            theme: newTheme
+          }
+        });
+      }
+      const isGiscussLoaded = window.document.querySelector('iframe.giscus-frame') !== null;
+      if (isGiscussLoaded) {
+        changeGiscusTheme();
+      }
+    };
+    const authorPrefersDark = true;
+    const darkModeDefault = authorPrefersDark;
+    let localAlternateSentinel = darkModeDefault ? 'alternate' : 'default';
+    // Dark / light mode switch
+    window.quartoToggleColorScheme = () => {
+      // Read the current dark / light value
+      let toAlternate = !hasAlternateSentinel();
+      toggleColorMode(toAlternate);
+      setStyleSentinel(toAlternate);
+      toggleGiscusIfUsed(toAlternate, darkModeDefault);
+      window.dispatchEvent(new Event('resize'));
+    };
+    // Switch to dark mode if need be
+    if (hasAlternateSentinel()) {
+      toggleColorMode(true);
+    } else {
+      toggleColorMode(false);
+    }
+  </script>
+
+<div id="quarto-search-results"></div>
+  <header id="quarto-header" class="headroom fixed-top">
+    <nav class="navbar navbar-expand-lg " data-bs-theme="dark">
+      <div class="navbar-container container-fluid">
+      <div class="navbar-brand-container mx-auto">
+    <a class="navbar-brand" href="../index.html">
+    <span class="navbar-title">PerfectHash</span>
+    </a>
+  </div>
+            <div id="quarto-search" class="" title="Search"></div>
+          <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarCollapse" aria-controls="navbarCollapse" role="menu" aria-expanded="false" aria-label="Toggle navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+  <span class="navbar-toggler-icon"></span>
+</button>
+          <div class="collapse navbar-collapse" id="navbarCollapse">
+            <ul class="navbar-nav navbar-nav-scroll me-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="../install.html"> 
+<span class="menu-text">Get Started</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../when-to-use.html"> 
+<span class="menu-text">User Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../playbooks.html"> 
+<span class="menu-text">Examples</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link active" href="../api/index.html" aria-current="page"> 
+<span class="menu-text">API</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../dev/index.html"> 
+<span class="menu-text">Developer Guide</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../faqs.html"> 
+<span class="menu-text">FAQs</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../advisor.html"> 
+<span class="menu-text">Advisor</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html"> 
+<span class="menu-text">Benchmark</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../research/index.html"> 
+<span class="menu-text">Research</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../glossary.html"> 
+<span class="menu-text">Glossary</span></a>
+  </li>  
+</ul>
+            <ul class="navbar-nav navbar-nav-scroll ms-auto">
+  <li class="nav-item">
+    <a class="nav-link" href="https://perfecthash.trent.me/create/"> 
+<span class="menu-text">CLI Builder</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="../llms.txt"> 
+<span class="menu-text">llms.txt</span></a>
+  </li>  
+  <li class="nav-item compact">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash"> <i class="bi bi-github" role="img" aria-label="PerfectHash on GitHub">
+</i> 
+<span class="menu-text"></span></a>
+  </li>  
+</ul>
+          </div> <!-- /navcollapse -->
+            <div class="quarto-navbar-tools">
+  <a href="" class="quarto-color-scheme-toggle quarto-navigation-tool  px-1" onclick="window.quartoToggleColorScheme(); return false;" title="Toggle dark mode"><i class="bi"></i></a>
+</div>
+      </div> <!-- /container-fluid -->
+    </nav>
+  <nav class="quarto-secondary-nav">
+    <div class="container-fluid d-flex">
+      <button type="button" class="quarto-btn-toggle btn" data-bs-toggle="collapse" role="button" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">
+        <i class="bi bi-layout-text-sidebar-reverse"></i>
+      </button>
+        <nav class="quarto-page-breadcrumbs" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../api/c-online-rawdog.html">C &amp; Native Runtime</a></li><li class="breadcrumb-item"><a href="../api/c-compiled-and-com.html">Compiled Tables &amp; Core COM</a></li></ol></nav>
+        <a class="flex-grow-1" role="navigation" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item" aria-controls="quarto-sidebar" aria-expanded="false" aria-label="Toggle sidebar navigation" onclick="if (window.quartoToggleHeadroom) { window.quartoToggleHeadroom(); }">      
+        </a>
+    </div>
+  </nav>
+</header>
+<!-- content -->
+<div id="quarto-content" class="quarto-container page-columns page-rows-contents page-layout-article page-navbar">
+<!-- sidebar -->
+  <nav id="quarto-sidebar" class="sidebar collapse collapse-horizontal quarto-sidebar-collapse-item sidebar-navigation docked overflow-auto">
+    <div class="sidebar-menu-container"> 
+    <ul class="list-unstyled mt-1">
+        <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/index.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Overview &amp; Language Matrix</span></a>
+  </div>
+</li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true">
+ <span class="menu-text">C &amp; Native Runtime</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-1" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-1" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/c-online-rawdog.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Online RawDog (C)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/c-online-jit.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Online Runtime &amp; JIT (C)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/c-dict-and-string.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">PhDict &amp; PhString (C)</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/c-compiled-and-com.html" class="sidebar-item-text sidebar-link active">
+ <span class="menu-text">Compiled Tables &amp; Core COM</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true">
+ <span class="menu-text">C++17 &amp; CUDA</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-2" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-2" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/cpp-and-cuda.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">C++17 Wrappers &amp; CUDA Views</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="true">
+ <span class="menu-text">Language SDKs</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-3" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-3" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/python.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Python API &amp; ph CLI</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/wasm.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">WebAssembly &amp; JS SDK</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/rust.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Rust Crates</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+        <li class="sidebar-item sidebar-item-section">
+      <div class="sidebar-item-container"> 
+            <a class="sidebar-item-text sidebar-link text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="true">
+ <span class="menu-text">Flags, Automation &amp; Errors</span></a>
+          <a class="sidebar-item-toggle text-start" data-bs-toggle="collapse" data-bs-target="#quarto-sidebar-section-4" role="navigation" aria-expanded="true" aria-label="Toggle section">
+            <i class="bi bi-chevron-right ms-2"></i>
+          </a> 
+      </div>
+      <ul id="quarto-sidebar-section-4" class="collapse list-unstyled sidebar-section depth1 show">  
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/cli-flags.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CLI &amp; Create Flags Guide</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../api/errors.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">PH_(E|S|I)_* Error Codes</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../reference.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Quick Reference Summary</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="../agent-guide.html" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">Agent &amp; JSON Automation</span></a>
+  </div>
+</li>
+          <li class="sidebar-item">
+  <div class="sidebar-item-container"> 
+  <a href="https://perfecthash.trent.me/create/" class="sidebar-item-text sidebar-link">
+ <span class="menu-text">CLI Flag Builder</span></a>
+  </div>
+</li>
+      </ul>
+  </li>
+    </ul>
+    </div>
+</nav>
+<div id="quarto-sidebar-glass" class="quarto-sidebar-collapse-item" data-bs-toggle="collapse" data-bs-target=".quarto-sidebar-collapse-item"></div>
+<!-- margin-sidebar -->
+    <div id="quarto-margin-sidebar" class="sidebar margin-sidebar">
+        <nav id="TOC" role="doc-toc" class="toc-active">
+    <h2 id="toc-title">On this page</h2>
+   
+  <ul>
+  <li><a href="#sec-api-c-compiled-and-com" id="toc-sec-api-c-compiled-and-com" class="nav-link active" data-scroll-target="#sec-api-c-compiled-and-com">C API: Generated Tables and the Core COM ABI</a>
+  <ul class="collapse">
+  <li><a href="#sec-compiled" id="toc-sec-compiled" class="nav-link" data-scroll-target="#sec-compiled">Generated C tables</a>
+  <ul class="collapse">
+  <li><a href="#sec-compiled-types" id="toc-sec-compiled-types" class="nav-link" data-scroll-target="#sec-compiled-types">Types</a></li>
+  <li><a href="#sec-compiled-routines" id="toc-sec-compiled-routines" class="nav-link" data-scroll-target="#sec-compiled-routines">Routines</a></li>
+  <li><a href="#sec-compiled-data" id="toc-sec-compiled-data" class="nav-link" data-scroll-target="#sec-compiled-data">Data and constants</a></li>
+  <li><a href="#sec-compiled-macros" id="toc-sec-compiled-macros" class="nav-link" data-scroll-target="#sec-compiled-macros">Configuration macros</a></li>
+  <li><a href="#sec-compiled-intrinsics" id="toc-sec-compiled-intrinsics" class="nav-link" data-scroll-target="#sec-compiled-intrinsics">Portable intrinsics</a></li>
+  <li><a href="#sec-compiled-limits" id="toc-sec-compiled-limits" class="nav-link" data-scroll-target="#sec-compiled-limits">Limits</a></li>
+  <li><a href="#sec-compiled-example" id="toc-sec-compiled-example" class="nav-link" data-scroll-target="#sec-compiled-example">Example: call a generated table</a></li>
+  </ul></li>
+  <li><a href="#sec-com" id="toc-sec-com" class="nav-link" data-scroll-target="#sec-com">Core COM ABI</a>
+  <ul class="collapse">
+  <li><a href="#sec-com-model" id="toc-sec-com-model" class="nav-link" data-scroll-target="#sec-com-model">Object model</a></li>
+  <li><a href="#sec-com-bootstrap" id="toc-sec-com-bootstrap" class="nav-link" data-scroll-target="#sec-com-bootstrap">Bootstrap</a></li>
+  <li><a href="#sec-com-interfaces" id="toc-sec-com-interfaces" class="nav-link" data-scroll-target="#sec-com-interfaces">Interfaces</a></li>
+  <li><a href="#sec-com-example" id="toc-sec-com-example" class="nav-link" data-scroll-target="#sec-com-example">Example: bootstrap, create and query through vtables</a></li>
+  </ul></li>
+  </ul></li>
+  </ul>
+<div class="toc-actions"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></nav>
+    </div>
+<!-- main -->
+<main class="content" id="quarto-document-content"><header id="title-block-header" class="quarto-title-block"><nav class="quarto-page-breadcrumbs quarto-title-breadcrumbs d-none d-lg-block" aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="../api/c-online-rawdog.html">C &amp; Native Runtime</a></li><li class="breadcrumb-item"><a href="../api/c-compiled-and-com.html">Compiled Tables &amp; Core COM</a></li></ol></nav></header>
+<div class="ph-agent-source-callout" role="note" aria-label="Agent plain-text source">
+  <strong>Agents:</strong> For a more token-efficient plain-text version of this page, fetch the <a href="https://raw.githubusercontent.com/tpn/perfecthash/main/docs/guide/api/c-compiled-and-com.qmd">raw Quarto source</a> or read <a href="../llms.txt"><code>llms.txt</code></a>.
+</div>
+
+
+
+
+
+
+<section id="sec-api-c-compiled-and-com" class="level1">
+<h1>C API: Generated Tables and the Core COM ABI</h1>
+<p>This chapter covers the two oldest C surfaces in the project. They sit at opposite ends of a table’s life.</p>
+<div id="tbl-compiled-com-overview" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-compiled-com-overview-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;1: The two surfaces in this chapter.
+</figcaption>
+<div aria-describedby="tbl-compiled-com-overview-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<thead>
+<tr class="header">
+<th>Surface</th>
+<th>Header</th>
+<th>What it is</th>
+<th>Reach for it when</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><a href="#sec-compiled">Generated C table</a></td>
+<td><code>CompiledPerfectHash.h</code>, <code>CompiledPerfectHashMacroGlue.h</code></td>
+<td>The contract that every offline-generated C table implements. The table is plain C with its data baked in.</td>
+<td>The key set is known at build time and the shipped binary must not depend on the PerfectHash library.</td>
+</tr>
+<tr class="even">
+<td><a href="#sec-com">Core COM ABI</a></td>
+<td><code>PerfectHash.h</code></td>
+<td>The component interfaces the library itself is built from: class factory, context, keys, table, online, JIT.</td>
+<td>You are writing a tool, a binding or a test that needs something the opaque-handle headers do not expose.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Application code that builds tables at run time should start with <a href="../api/c-online-jit.html#sec-api-c-online-jit"><code>PerfectHashOnlineJit.h</code></a>. It wraps the COM ABI behind stable opaque handles and <code>&lt;stdint.h&gt;</code> types.</p>
+<section id="sec-compiled" class="level2">
+<h2 class="anchored" data-anchor-id="sec-compiled">Generated C tables</h2>
+<p><code>PerfectHashCreate</code> and <code>PerfectHashBulkCreate</code> solve a key file and write a C library for it: a header, an index routine specialized to the winning hash function, and the table data as constant arrays. <a href="../offline-codegen.html#sec-offline-codegen">Offline CLI and generated artifacts</a> covers the command line and the file list. This section covers what the generated code promises to callers.</p>
+<p>Each generated <code>&lt;Base&gt;.h</code> includes <code>CompiledPerfectHash.h</code>, which declares the function shapes, and <code>CompiledPerfectHashMacroGlue.h</code>, which pastes the table name into every symbol. <code>&lt;Base&gt;</code> is the table name, for example <code>Widgets_31016_Chm01_MultiplyShiftRX_And</code>.</p>
+<section id="sec-compiled-types" class="level3">
+<h3 class="anchored" data-anchor-id="sec-compiled-types">Types</h3>
+<p>The generated types header defines five scalar types before it includes the shared headers. They vary per table.</p>
+<div id="tbl-compiled-types" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-compiled-types-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;2: Per-table scalar types. <code>CPHKEY32</code>, <code>CPHKEY64</code> and their siblings are fixed-width aliases.
+</figcaption>
+<div aria-describedby="tbl-compiled-types-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CPHKEY</code></td>
+<td>The original key type, as the caller supplies it.</td>
+</tr>
+<tr class="even">
+<td><code>CPHDKEY</code></td>
+<td>The working key type after downsizing. Equal to <code>CPHKEY</code> when no downsizing occurred.</td>
+</tr>
+<tr class="odd">
+<td><code>CPHVALUE</code></td>
+<td>The element type of the values array.</td>
+</tr>
+<tr class="even">
+<td><code>CPHINDEX</code></td>
+<td>The index type that <code>Index</code> returns.</td>
+</tr>
+<tr class="odd">
+<td><code>CPHSEED</code></td>
+<td>The seed type.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-compiled-routines" class="level3">
+<h3 class="anchored" data-anchor-id="sec-compiled-routines">Routines</h3>
+<p><code>CompiledPerfectHash.h</code> declares one function type per routine. The generated library defines a function of each type, named <code>CompiledPerfectHash_&lt;Base&gt;_&lt;Routine&gt;</code>.</p>
+<div id="tbl-compiled-routines" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-compiled-routines-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;3: Generated routines. Each also has a pointer typedef with a <code>P</code> prefix.
+</figcaption>
+<div aria-describedby="tbl-compiled-routines-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Function type</th>
+<th>Generated name suffix</th>
+<th>Signature</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>COMPILED_PERFECT_HASH_TABLE_INDEX</code></td>
+<td><code>_Index</code></td>
+<td><code>CPHINDEX (CPHKEY Key)</code></td>
+<td>Returns the unique index of a member. The result is undefined for a key that was not in the build set.</td>
+</tr>
+<tr class="even">
+<td><code>COMPILED_PERFECT_HASH_TABLE_LOOKUP</code></td>
+<td><code>_Lookup</code></td>
+<td><code>CPHVALUE (CPHKEY Key)</code></td>
+<td>Returns <code>TableValues[Index(Key)]</code>. Zero if nothing was inserted.</td>
+</tr>
+<tr class="odd">
+<td><code>COMPILED_PERFECT_HASH_TABLE_INSERT</code></td>
+<td><code>_Insert</code></td>
+<td><code>CPHVALUE (CPHKEY Key, CPHVALUE Value)</code></td>
+<td>Stores <code>Value</code> and returns the previous value.</td>
+</tr>
+<tr class="even">
+<td><code>COMPILED_PERFECT_HASH_TABLE_DELETE</code></td>
+<td><code>_Delete</code></td>
+<td><code>CPHVALUE (CPHKEY Key)</code></td>
+<td>Stores zero and returns the previous value.</td>
+</tr>
+<tr class="odd">
+<td><code>COMPILED_PERFECT_HASH_TABLE_INTERLOCKED_INCREMENT</code></td>
+<td><code>_InterlockedIncrement</code></td>
+<td><code>CPHVALUE (CPHKEY Key)</code></td>
+<td>Atomically adds one to the value and returns the new value.</td>
+</tr>
+<tr class="even">
+<td>(same type)</td>
+<td><code>_Increment</code></td>
+<td><code>CPHVALUE (CPHKEY Key)</code></td>
+<td>Adds one without atomicity. One writer only.</td>
+</tr>
+<tr class="odd">
+<td><code>TEST_COMPILED_PERFECT_HASH_TABLE</code></td>
+<td><code>TestCompiledPerfectHashTable_&lt;Base&gt;</code></td>
+<td><code>ULONG (BOOLEAN DebugBreakOnFailure)</code></td>
+<td>Runs the table’s self test over its keys. Returns the number of failed checks.</td>
+</tr>
+<tr class="even">
+<td><code>BENCHMARK_FULL_COMPILED_PERFECT_HASH_TABLE</code></td>
+<td><code>BenchmarkFullCompiledPerfectHashTable_&lt;Base&gt;</code></td>
+<td><code>ULONG (ULONG Seconds)</code></td>
+<td>Benchmarks insert, lookup and delete over all keys. Returns a cycle count.</td>
+</tr>
+<tr class="odd">
+<td><code>BENCHMARK_INDEX_COMPILED_PERFECT_HASH_TABLE</code></td>
+<td><code>BenchmarkIndexCompiledPerfectHashTable_&lt;Base&gt;</code></td>
+<td><code>ULONG (ULONG Seconds)</code></td>
+<td>Benchmarks <code>Index</code> alone. Returns a cycle count.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>Lookup</code>, <code>Insert</code>, <code>Delete</code> and the increments are unchecked, like <code>Index</code>. Called with a nonmember, they read or write the slot of whichever member that key aliases. The table has one values array, shared by every caller in the process. <code>Insert</code>, <code>Delete</code> and <code>Increment</code> are not synchronized.</p>
+<p>When the keys are compiled in (<code>CPH_HAS_KEYS</code>), three checked routines share the <code>Index</code> signature:</p>
+<div id="tbl-compiled-checked" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-compiled-checked-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;4: Checked routines available with embedded keys. They double as baselines for benchmarks.
+</figcaption>
+<div aria-describedby="tbl-compiled-checked-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Suffix</th>
+<th>Method</th>
+<th>Miss</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>_IndexBsearch</code></td>
+<td>Binary search over the sorted keys. When the key order was not verified, it computes <code>Index</code> and compares the stored key.</td>
+<td><code>(CPHINDEX)-1</code></td>
+</tr>
+<tr class="even">
+<td><code>_IndexBsearchBranchless</code></td>
+<td>Branch-free binary search.</td>
+<td><code>(CPHINDEX)-1</code></td>
+</tr>
+<tr class="odd">
+<td><code>_IndexLinear</code></td>
+<td>Linear scan.</td>
+<td><code>(CPHINDEX)-1</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Search-based increment routines return zero and write nothing on a miss.</p>
+<p>On Windows x64 the non-atomic increment can use per-thread counter blocks. <code>COMPILED_PERFECT_HASH_CONFIGURE_THREAD_COUNTERS</code> takes <code>(Buffer, StrideInBytes, Count)</code>. <code>Count</code> must be a power of two and the buffer 64-byte aligned. <code>(NULL, 0, 0)</code> detaches the counters.</p>
+</section>
+<section id="sec-compiled-data" class="level3">
+<h3 class="anchored" data-anchor-id="sec-compiled-data">Data and constants</h3>
+<p>The glue header derives every data symbol from two macros that the generated header sets: <code>CPH_TABLENAME</code> (<code>&lt;Base&gt;</code>) and <code>CPH_TABLENAME_UPPER</code> (the same name in upper case, written <code>&lt;UPPER&gt;</code> below).</p>
+<div id="tbl-compiled-data" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-compiled-data-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;5: Generated data and constants.
+</figcaption>
+<div aria-describedby="tbl-compiled-data-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Symbol</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>&lt;Base&gt;_TableData</code></td>
+<td>The assigned array that <code>Index</code> reads.</td>
+</tr>
+<tr class="even">
+<td><code>&lt;Base&gt;_TableValues</code></td>
+<td>The values array. Absent with <code>--IndexOnly</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>&lt;Base&gt;_Keys</code></td>
+<td>The original keys. Absent with <code>--DoNotIncludeKeysInCompiledDll</code>.</td>
+</tr>
+<tr class="even">
+<td><code>&lt;Base&gt;_Seeds</code>, <code>&lt;Base&gt;_NumberOfSeeds</code>, <code>&lt;Base&gt;_HashMask</code>, <code>&lt;Base&gt;_IndexMask</code></td>
+<td>Seeds and masks as <code>extern const</code> data.</td>
+</tr>
+<tr class="odd">
+<td><code>&lt;UPPER&gt;_SEED1</code> through <code>&lt;UPPER&gt;_SEED8</code></td>
+<td>Seeds as compile-time constants. Byte and word slices such as <code>&lt;UPPER&gt;_SEED3_BYTE1</code> hold shift counts.</td>
+</tr>
+<tr class="even">
+<td><code>&lt;UPPER&gt;_HASH_MASK</code>, <code>&lt;UPPER&gt;_INDEX_MASK</code></td>
+<td>Masks as compile-time constants.</td>
+</tr>
+<tr class="odd">
+<td><code>&lt;UPPER&gt;_BANK1_ELEMENTS</code>, <code>&lt;UPPER&gt;_BANK2_ELEMENTS</code></td>
+<td>FastRange bank sizes.</td>
+</tr>
+<tr class="even">
+<td><code>&lt;UPPER&gt;_NUMBER_OF_KEYS</code></td>
+<td>Key count.</td>
+</tr>
+<tr class="odd">
+<td><code>&lt;UPPER&gt;_DOWNSIZE_KEY(Key)</code></td>
+<td>Bit extraction for downsized 64-bit keys. Identity otherwise.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Inside the generated sources, short aliases (<code>SEED1</code>, <code>HASH_MASK</code>, <code>INDEX_MASK</code>, <code>TABLE_DATA</code>, <code>TABLE_VALUES</code>, <code>KEYS</code>, <code>NUMBER_OF_KEYS</code>, <code>DOWNSIZE_KEY</code>) expand to the table’s own symbols. That is how one index routine source serves every table that uses the same hash function. A <code>MultiplyShiftR</code> index is five lines:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb1"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a>DownsizedKey <span class="op">=</span> DOWNSIZE_KEY<span class="op">(</span>Key<span class="op">);</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>Vertex1 <span class="op">=</span> <span class="op">(</span>DownsizedKey <span class="op">*</span> SEED1<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE1<span class="op">;</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>Vertex2 <span class="op">=</span> <span class="op">(</span>DownsizedKey <span class="op">*</span> SEED2<span class="op">)</span> <span class="op">&gt;&gt;</span> SEED3_BYTE2<span class="op">;</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>Index <span class="op">=</span> <span class="op">(</span>CPHINDEX<span class="op">)((</span>TABLE_DATA<span class="op">[</span>Vertex1 <span class="op">&amp;</span> HASH_MASK<span class="op">]</span> <span class="op">+</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>                    TABLE_DATA<span class="op">[</span>Vertex2 <span class="op">&amp;</span> HASH_MASK<span class="op">])</span> <span class="op">&amp;</span> INDEX_MASK<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="sec-compiled-macros" class="level3">
+<h3 class="anchored" data-anchor-id="sec-compiled-macros">Configuration macros</h3>
+<div id="tbl-compiled-macros" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-compiled-macros-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;6: Configuration macros.
+</figcaption>
+<div aria-describedby="tbl-compiled-macros-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Macro</th>
+<th>Who sets it</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CPH_INDEX_ONLY</code></td>
+<td>Caller, or the generator in <span class="ph-term-tip" data-ph-tip="index-only">index-only mode</span> (<code>--IndexOnly</code>)</td>
+<td>Declare only the <code>Index</code> routines, the self test and the index benchmark. No values array.</td>
+</tr>
+<tr class="even">
+<td><code>CPH_HAS_KEYS</code></td>
+<td>Generator</td>
+<td>Keys are compiled in. Enables the checked routines.</td>
+</tr>
+<tr class="odd">
+<td><code>CPH_INLINE_ROUTINES</code></td>
+<td>Generated inline and unity sources</td>
+<td>Define the routines as <code>FORCEINLINE</code> with an <code>Inline</code> suffix (<code>_IndexInline</code>) so a hot loop pays no call.</td>
+</tr>
+<tr class="even">
+<td><code>COMPILED_PERFECT_HASH_DLL_BUILD</code>, <code>COMPILED_PERFECT_HASH_EXE_BUILD</code></td>
+<td>Build system</td>
+<td>Select <code>__declspec(dllexport)</code>, <code>dllimport</code> or nothing for <code>CPHAPI</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>CPHCALLTYPE</code></td>
+<td>Header</td>
+<td><code>__stdcall</code> on Windows, empty elsewhere.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-compiled-intrinsics" class="level3">
+<h3 class="anchored" data-anchor-id="sec-compiled-intrinsics">Portable intrinsics</h3>
+<p><code>CompiledPerfectHash.h</code> maps a small set of bit operations to the best instruction the target has, with C fallbacks. Generated index routines use only these names.</p>
+<div id="tbl-compiled-intrinsics" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-compiled-intrinsics-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;7: Intrinsic mapping.
+</figcaption>
+<div aria-describedby="tbl-compiled-intrinsics-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+<col style="width: 25%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Macro</th>
+<th>x86-64</th>
+<th>ARM64</th>
+<th>Fallback</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>RotateRight32</code>, <code>RotateLeft32</code>, <code>RotateRight64</code>, <code>RotateLeft64</code></td>
+<td><code>_rotr</code>, <code>_rotl</code>, <code>_rotr64</code>, <code>_rotl64</code></td>
+<td>The same intrinsics with MSVC</td>
+<td><code>RotateRight32_C</code>, <code>RotateLeft32_C</code>, <code>RotateRight64_C</code>, <code>RotateLeft64_C</code></td>
+</tr>
+<tr class="even">
+<td><code>ExtractBits64</code></td>
+<td><code>_pext_u64</code> (needs BMI2 on Linux and macOS builds)</td>
+<td><code>svbext_n_u64</code> when SVE2 BitPerm is enabled</td>
+<td><code>ExtractBits64_C</code></td>
+</tr>
+<tr class="odd">
+<td><code>Crc32u32</code></td>
+<td><code>_mm_crc32_u32</code> (needs SSE4.2 on Linux and macOS builds)</td>
+<td><code>__crc32cw</code></td>
+<td><code>Crc32u32_C</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Downsized 64-bit tables call <code>ExtractBits64</code> on every lookup. Compile them with BMI2 enabled (<code>-mbmi2</code> or a matching <code>-march</code>) on x86-64. The C fallback is correct and much slower. See <span class="ph-term-tip" data-ph-tip="pext">PEXT</span>.</p>
+</section>
+<section id="sec-compiled-limits" class="level3">
+<h3 class="anchored" data-anchor-id="sec-compiled-limits">Limits</h3>
+<p>A generated table is fixed. Changing one key means generating again. <code>Index</code> gives no membership answer. Use <code>IndexBsearch</code>, or keep the keys in index order and compare, when nonmembers can arrive.</p>
+<p>The values array is one mutable global per table. For read-only payloads, prefer <code>--IndexOnly</code> and index your own <code>const</code> array.</p>
+<p>The header-only C++17, Rust and SystemVerilog outputs are separate generated files with their own contracts. See <a href="../offline-codegen.html#sec-offline-codegen">consuming generated language targets</a> and the <a href="../api/rust.html#sec-rust-offline">Rust reference</a>.</p>
+</section>
+<section id="sec-compiled-example" class="level3">
+<h3 class="anchored" data-anchor-id="sec-compiled-example">Example: call a generated table</h3>
+<p>Generate an index-only table, then compile its sources with your own. The generated directory also contains a CMake project that builds the same sources as a library.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/widgets.keys"</span> <span class="st">"</span><span class="va">$PWD</span><span class="st">/out"</span> <span class="dt">\</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>  Chm01 MultiplyShiftRX And 1 <span class="at">--IndexOnly</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdint.h&gt;</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdio.h&gt;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">"Widgets_31016_Chm01_MultiplyShiftRX_And.h"</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="co">//</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="co">// One payload per key, in index order.  Filled at startup or generated.</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="co">//</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="dt">static</span> <span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span>WidgetNames<span class="op">[</span>WIDGETS_31016_CHM01_MULTIPLYSHIFTRX_AND_NUMBER_OF_KEYS<span class="op">];</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="dt">const</span> <span class="dt">char</span> <span class="op">*</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>WidgetName<span class="op">(</span><span class="dt">uint32_t</span> Key<span class="op">)</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    CPHINDEX Index<span class="op">;</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Checked: (CPHINDEX)-1 for a key that is not in the table.</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    Index <span class="op">=</span> CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_IndexBsearch<span class="op">(</span>Key<span class="op">);</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Index <span class="op">==</span> <span class="op">(</span>CPHINDEX<span class="op">)-</span><span class="dv">1</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> NULL<span class="op">;</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> WidgetNames<span class="op">[</span>Index<span class="op">];</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a><span class="dt">uint32_t</span></span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>WidgetSlot<span class="op">(</span><span class="dt">uint32_t</span> Key<span class="op">)</span></span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Unchecked: valid only when Key is known to be a member.</span></span>
+<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> CompiledPerfectHash_Widgets_31016_Chm01_MultiplyShiftRX_And_Index<span class="op">(</span>Key<span class="op">);</span></span>
+<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
+<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
+<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>    <span class="co">// The generated self test walks every key and returns the number</span></span>
+<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>    <span class="co">// of failures.</span></span>
+<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a>    <span class="dt">unsigned</span> <span class="dt">long</span> Failures <span class="op">=</span></span>
+<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a>        TestCompiledPerfectHashTable_Widgets_31016_Chm01_MultiplyShiftRX_And<span class="op">(</span><span class="dv">0</span><span class="op">);</span></span>
+<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"</span><span class="sc">%lu</span><span class="st"> failures</span><span class="sc">\n</span><span class="st">"</span><span class="op">,</span> Failures<span class="op">);</span></span>
+<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Failures <span class="op">!=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Compile <code>&lt;Base&gt;.c</code>, <code>&lt;Base&gt;_TableData.c</code> and <code>&lt;Base&gt;_Keys.c</code> with this file, and add the table directory and its parent to the include path. The table name embeds the key count, so the symbol names above change when the key file does. Wrap them in one translation unit, as <code>WidgetName</code> and <code>WidgetSlot</code> do, so the rest of the program does not see them.</p>
+</section>
+</section>
+<section id="sec-com" class="level2">
+<h2 class="anchored" data-anchor-id="sec-com">Core COM ABI</h2>
+<p><code>PerfectHash.h</code> declares the library’s native interface: reference-counted components reached through tables of function pointers. Every other surface in this guide is built on it. The style follows <span class="ph-term-tip" data-ph-tip="cutler-normal-form">Cutler Normal Form</span> with Windows types (<code>ULONG</code>, <code>HRESULT</code>, <code>PVOID</code>) and full <span class="ph-term-tip" data-ph-tip="sal-annotations">SAL annotations</span>. On Linux and macOS, the <span class="ph-term-tip" data-ph-tip="perfecthash-compat">compatibility layer</span> supplies those types.</p>
+<p>Use it with these costs in mind:</p>
+<ul>
+<li>The header is large and pulls Windows-style names into your translation unit.</li>
+<li>Structures and vtable layouts track the library source. The header carries no ABI version constant comparable to <code>PH_ONLINE_JIT_HASH_ABI_VERSION</code>. Build the caller and the library from the same revision.</li>
+<li><code>PERFECT_HASH_TABLE</code> and several other components are incomplete types to external code. You can hold pointers to them. To call a method you need the vtable pointer, which is the first field of every component.</li>
+</ul>
+<section id="sec-com-model" class="level3">
+<h3 class="anchored" data-anchor-id="sec-com-model">Object model</h3>
+<p>Each component is a struct whose first member is <code>Vtbl</code>, a pointer to its <span class="ph-term-tip" data-ph-tip="com-vtbl">vtable</span>. Call a method by passing the object as the first argument:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> Object<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Method<span class="op">(</span>Object<span class="op">,</span> <span class="op">...);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Every vtable begins with the same five entries:</p>
+<div id="tbl-com-header" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-com-header-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;8: The common vtable header.
+</figcaption>
+<div aria-describedby="tbl-com-header-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Slot</th>
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0</td>
+<td><code>QueryInterface(Object, REFIID, PVOID *Interface)</code></td>
+<td>Ask the object for another interface. A success adds a reference.</td>
+</tr>
+<tr class="even">
+<td>1</td>
+<td><code>AddRef(Object)</code></td>
+<td>Add a reference. Returns the new count.</td>
+</tr>
+<tr class="odd">
+<td>2</td>
+<td><code>Release(Object)</code></td>
+<td>Drop a reference. The object is destroyed at zero.</td>
+</tr>
+<tr class="even">
+<td>3</td>
+<td><code>CreateInstance(Object, UnknownOuter, REFIID, PVOID *Interface)</code></td>
+<td>Create another component. Any component can act as a factory.</td>
+</tr>
+<tr class="odd">
+<td>4</td>
+<td><code>LockServer(Object, BOOL Lock)</code></td>
+<td>Class-factory lock count.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>Every pointer returned by <code>CreateInstance</code>, <code>QueryInterface</code> or an out-parameter such as <code>CreateTableFromKeys(..., &amp;Table)</code> owns one reference. Call <code>Release</code> exactly once for each. Each interface has an <code>IID_PERFECT_HASH_&lt;NAME&gt;</code> constant. <code>REFIID</code> is a pointer in C (<code>&amp;IID_PERFECT_HASH_ONLINE</code>) and a reference in C++ on Windows.</p>
+<p>Methods return <code>HRESULT</code>. Test with <code>FAILED(Result)</code> and <code>SUCCEEDED(Result)</code>. This ABI returns informational <code>PH_I_*</code> codes unchanged, and those are positive. The online headers promote them to failures. Here the caller decides. <a href="../api/errors.html#sec-errors-hresult-layout">Status and error codes</a> explains the <span class="ph-term-tip" data-ph-tip="facility-itf">facility</span> and severity bits.</p>
+<p>A table’s read methods (<code>Index</code>, <code>Lookup</code>, the hash methods) can run concurrently on a stable table. <code>Create</code> and <code>Compile</code> take the table’s lock without waiting and return <code>PH_E_TABLE_LOCKED</code> (<code>0xE0040223</code>) when it is held. Serialize <code>Create</code>, <code>Load</code> and <code>Compile</code> on one table object, and finish lookups before a compile. <code>Insert</code> and <code>Delete</code> are not synchronized.</p>
+</section>
+<section id="sec-com-bootstrap" class="level3">
+<h3 class="anchored" data-anchor-id="sec-com-bootstrap">Bootstrap</h3>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb5"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a>FORCEINLINE</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>HRESULT</span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a>PerfectHashBootstrap<span class="op">(</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    _Out_ PICLASSFACTORY <span class="op">*</span>ClassFactoryPointer<span class="op">,</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    _Out_ PPERFECT_HASH_PRINT_ERROR <span class="op">*</span>PrintErrorPointer<span class="op">,</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    _Out_ PPERFECT_HASH_PRINT_MESSAGE <span class="op">*</span>PrintMessagePointer<span class="op">,</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a>    _Out_ HMODULE <span class="op">*</span>ModulePointer</span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    <span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>PerfectHashBootstrap</code> is an inline helper that returns the class factory, the one object from which every other component is created.</p>
+<div id="tbl-com-bootstrap" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-com-bootstrap-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;9: Bootstrap behavior.
+</figcaption>
+<div aria-describedby="tbl-com-bootstrap-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Platform</th>
+<th>What it does</th>
+<th>Cleanup</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Windows</td>
+<td>Loads <code>PerfectHash.dll</code> with <code>LoadLibraryA</code> and resolves <code>PerfectHashDllGetClassObject</code>, <code>PerfectHashPrintError</code> and <code>PerfectHashPrintMessage</code>. Returns <code>E_FAIL</code> when the load fails and <code>E_UNEXPECTED</code> when a symbol is missing.</td>
+<td>Release the factory, then <code>FreeLibrary(*ModulePointer)</code>.</td>
+</tr>
+<tr class="even">
+<td>Linux, macOS</td>
+<td>Calls the linked <code>PerfectHashDllGetClassObject</code> directly. <code>*ModulePointer</code> is <code>NULL</code>.</td>
+<td>Release the factory.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>The class ID is <code>CLSID_PERFECT_HASH</code> (<code>402045FD-72F4-4A05-902E-D22B7C1877B4</code>). The exported entry point has the standard shape <code>PerfectHashDllGetClassObject(REFCLSID, REFIID, LPVOID *)</code>. The two print pointers format an <code>HRESULT</code> to the console. The <code>PH_ERROR(Name, Result)</code> macro wraps the first with the current function, file and line.</p>
+<p>Create a component from the factory:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb6"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a>Result <span class="op">=</span> ClassFactory<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>CreateInstance<span class="op">(</span>ClassFactory<span class="op">,</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>                                            NULL<span class="op">,</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>                                            <span class="op">&amp;</span>IID_PERFECT_HASH_CONTEXT<span class="op">,</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>                                            <span class="op">(</span>PVOID <span class="op">*)&amp;</span>Context<span class="op">);</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+</section>
+<section id="sec-com-interfaces" class="level3">
+<h3 class="anchored" data-anchor-id="sec-com-interfaces">Interfaces</h3>
+<div id="tbl-com-interfaces" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-com-interfaces-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;10: Principal interfaces. <code>PERFECT_HASH_INTERFACE_ID</code> enumerates all of them.
+</figcaption>
+<div aria-describedby="tbl-com-interfaces-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 33%">
+<col style="width: 33%">
+<col style="width: 33%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Interface</th>
+<th>IID</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>ICLASSFACTORY</code></td>
+<td><code>IID_PERFECT_HASH_ICLASSFACTORY</code></td>
+<td>Creates every other component.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECT_HASH_CONTEXT</code></td>
+<td><code>IID_PERFECT_HASH_CONTEXT</code></td>
+<td>Solver thread pools and the file-based create pipelines.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECT_HASH_KEYS</code></td>
+<td><code>IID_PERFECT_HASH_KEYS</code></td>
+<td>A loaded, memory-mapped key file.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECT_HASH_TABLE</code></td>
+<td><code>IID_PERFECT_HASH_TABLE</code></td>
+<td>A created or loaded table.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECT_HASH_ONLINE</code></td>
+<td><code>IID_PERFECT_HASH_ONLINE</code></td>
+<td>Builds and compiles tables from keys in memory, with no file I/O.</td>
+</tr>
+<tr class="even">
+<td><code>PERFECT_HASH_TABLE_JIT_INTERFACE</code></td>
+<td><code>IID_PERFECT_HASH_TABLE_JIT_INTERFACE</code></td>
+<td>Native index entry points of a compiled table.</td>
+</tr>
+<tr class="odd">
+<td><code>PERFECT_HASH_TABLE_HASH_JIT_INTERFACE</code></td>
+<td><code>IID_PERFECT_HASH_TABLE_HASH_JIT_INTERFACE</code></td>
+<td>Native hash routines bound to caller-supplied seeds.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<section id="sec-com-context" class="level4">
+<h4 class="anchored" data-anchor-id="sec-com-context"><code>PERFECT_HASH_CONTEXT</code></h4>
+<p>The context drives the offline pipeline. The command-line programs are thin shells over it.</p>
+<div id="tbl-com-context" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-com-context-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;11: Context methods. Paths are <code>PCUNICODE_STRING</code>.
+</figcaption>
+<div aria-describedby="tbl-com-context-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>SetMaximumConcurrency(Context, ULONG)</code>, <code>GetMaximumConcurrency(Context, PULONG)</code></td>
+<td>Solver thread count.</td>
+</tr>
+<tr class="even">
+<td><code>SetBaseOutputDirectory</code>, <code>GetBaseOutputDirectory</code></td>
+<td>Where generated files go.</td>
+</tr>
+<tr class="odd">
+<td><code>TableCreate(Context, KeysPath, BaseOutputDirectory, AlgorithmId, HashFunctionId, MaskFunctionId, ContextTableCreateFlags, KeysLoadFlags, TableCreateFlags, TableCompileFlags, TableCreateParameters)</code></td>
+<td>Solve one key file and write its outputs.</td>
+</tr>
+<tr class="even">
+<td><code>BulkCreate(Context, KeysDirectory, BaseOutputDirectory, ...)</code></td>
+<td>The same for every key file in a directory.</td>
+</tr>
+<tr class="odd">
+<td><code>TableCreateArgvW</code>, <code>BulkCreateArgvW</code></td>
+<td>Parse a wide-character command line and run it.</td>
+</tr>
+<tr class="even">
+<td><code>TableCreateArgvA</code>, <code>BulkCreateArgvA</code></td>
+<td>The same for <code>char</code> arguments. Present on Linux and macOS only.</td>
+</tr>
+<tr class="odd">
+<td><code>ExtractTableCreateArgsFromArgvW</code>, <code>ExtractBulkCreateArgsFromArgvW</code></td>
+<td>Parse a command line into the typed arguments without running it.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>PerfectHashCreate</code> is this sequence: bootstrap, create a context, call <code>TableCreateArgvA</code> (or <code>TableCreateArgvW</code> on Windows), print usage with <code>PH_USAGE()</code> on <code>PH_E_CONTEXT_TABLE_CREATE_INVALID_NUM_ARGS</code>, release.</p>
+</section>
+<section id="sec-com-keys" class="level4">
+<h4 class="anchored" data-anchor-id="sec-com-keys"><code>PERFECT_HASH_KEYS</code></h4>
+<div id="tbl-com-keys" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-com-keys-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;12: Keys methods.
+</figcaption>
+<div aria-describedby="tbl-com-keys-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Load(Keys, LoadFlags, Path, KeySizeInBytes)</code></td>
+<td>Map a key file. <code>LoadFlags</code> is optional.</td>
+</tr>
+<tr class="even">
+<td><code>GetFlags(Keys, SizeOfFlags, Flags)</code></td>
+<td>Report <code>PERFECT_HASH_KEYS_FLAGS</code>: <code>KeysDataUsesLargePages</code>, <code>Linear</code>, <code>DownsizingOccurred</code>, <code>KeyArrayIsHeapAllocated</code>.</td>
+</tr>
+<tr class="odd">
+<td><code>GetAddress(Keys, PVOID *BaseAddress, PULARGE_INTEGER NumberOfElements)</code></td>
+<td>Borrow the mapped key array.</td>
+</tr>
+<tr class="even">
+<td><code>GetBitmap</code>, <code>GetFile</code></td>
+<td>Key bitmap statistics and the backing file object.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+</section>
+<section id="sec-com-table" class="level4">
+<h4 class="anchored" data-anchor-id="sec-com-table"><code>PERFECT_HASH_TABLE</code></h4>
+<div id="tbl-com-table" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-com-table-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;13: Table methods.
+</figcaption>
+<div aria-describedby="tbl-com-table-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Create(Table, Context, AlgorithmId, HashFunctionId, MaskFunctionId, Keys, TableCreateFlags, TableCreateParameters)</code></td>
+<td>Solve <code>Keys</code> into this table. The last two arguments are optional.</td>
+</tr>
+<tr class="even">
+<td><code>Load(Table, LoadFlags, Path, Keys)</code></td>
+<td>Map a table file written earlier, with its info stream. Keep both files unchanged until every reader releases the table.</td>
+</tr>
+<tr class="odd">
+<td><code>Compile(Table, CompileFlags, CpuArchId)</code></td>
+<td>Compile the table for <code>CpuArchId</code>. With <code>CompileFlags.Jit</code> set, generate native lookup code in memory. <code>CompileFlags</code> is optional.</td>
+</tr>
+<tr class="even">
+<td><code>Test(Table, Keys, DebugBreakOnFailure)</code></td>
+<td>Verify that every key maps to a unique index.</td>
+</tr>
+<tr class="odd">
+<td><code>Index(Table, ULONG Key, PULONG Index)</code></td>
+<td>Unchecked index.</td>
+</tr>
+<tr class="even">
+<td><code>Lookup(Table, Key, PULONG Value)</code>, <code>Insert(Table, Key, Value, PULONG PreviousValue)</code>, <code>Delete(Table, Key, PULONG PreviousValue)</code></td>
+<td>The table’s values array, indexed by <code>Index(Key)</code>. <code>PreviousValue</code> is optional.</td>
+</tr>
+<tr class="odd">
+<td><code>Hash</code>, <code>MaskHash</code>, <code>MaskIndex</code>, <code>SeededHash</code>, <code>HashEx</code>, <code>SeededHashEx</code>, <code>SeededHash16Ex</code></td>
+<td>The stages of <code>Index</code>, exposed individually.</td>
+</tr>
+<tr class="even">
+<td><code>FastIndex</code>, <code>SlowIndex</code></td>
+<td>The specialized and the generic index routine.</td>
+</tr>
+<tr class="odd">
+<td><code>GetFlags(Table, SizeOfFlags, Flags)</code></td>
+<td>Report <code>PERFECT_HASH_TABLE_FLAGS</code>.</td>
+</tr>
+<tr class="even">
+<td><code>GetAlgorithmName</code>, <code>GetHashFunctionName</code>, <code>GetMaskFunctionName</code>, <code>GetFile</code></td>
+<td>Names and the backing file object.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>PERFECT_HASH_TABLE_FLAGS</code> is where page residency and code-path facts are reported: <code>Created</code>, <code>Loaded</code>, <code>TableDataUsesLargePages</code>, <code>ValuesArrayUsesLargePages</code>, <code>VertexPairsArrayUsesLargePages</code>, <code>UsedAvx2HashFunction</code>, <code>UsedAvx512HashFunction</code>, <code>UsedAvx2MemoryCoverageFunction</code>, <code>UsedNeonHashFunction</code>, <code>UsedJitHashFunction</code>, <code>JitEnabled</code> and the <code>AssignedElementSizeInBits</code> field. On Linux, <code>TableDataUsesLargePages</code> can report accepted transparent-huge-page advice. Confirm residency in <code>/proc/self/smaps</code>.</p>
+<p>Algorithm, hash and mask arguments use the <code>PERFECT_HASH_ALGORITHM_ID</code>, <code>PERFECT_HASH_HASH_FUNCTION_ID</code> and <code>PERFECT_HASH_MASK_FUNCTION_ID</code> enums, for example <code>PerfectHashChm01AlgorithmId</code>, <code>PerfectHashHashMultiplyShiftRFunctionId</code> and <code>PerfectHashAndMaskFunctionId</code>. These numberings differ from <code>PH_ONLINE_JIT_HASH_FUNCTION</code>.</p>
+</section>
+<section id="sec-com-online" class="level4">
+<h4 class="anchored" data-anchor-id="sec-com-online"><code>PERFECT_HASH_ONLINE</code></h4>
+<div id="tbl-com-online" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-com-online-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;14: Online methods. The inline helpers <code>PerfectHashOnlineCreateTableFromSortedKeys</code> and <code>PerfectHashOnlineCreateTableFromUnsortedKeys</code> fill in the key-order flag.
+</figcaption>
+<div aria-describedby="tbl-com-online-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>CreateTableFromKeys(Online, AlgorithmId, HashFunctionId, MaskFunctionId, KeySizeInBytes, NumberOfKeys, Keys, KeysLoadFlags, TableCreateFlags, TableCreateParameters, &amp;Table)</code></td>
+<td>Build a table from an in-memory key array. The three flag and parameter pointers are optional.</td>
+</tr>
+<tr class="even">
+<td><code>CompileTable(Online, Table, CompileFlags)</code></td>
+<td>JIT the table.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p><code>PerfectHashOnlineJit.h</code> is a wrapper over this interface. Its <code>PhOnlineCreateRawTableWithConcurrency</code> and <code>PhOnlineGetRawTableMetrics</code> accept these raw pointers.</p>
+</section>
+<section id="sec-com-jit" class="level4">
+<h4 class="anchored" data-anchor-id="sec-com-jit">JIT interfaces</h4>
+<p>After a successful JIT compile, query the table for <code>IID_PERFECT_HASH_TABLE_JIT_INTERFACE</code>:</p>
+<div id="tbl-com-jit" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-com-jit-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;15: JIT interface methods. <code>GetInfo</code> reports which entry points the last compile produced.
+</figcaption>
+<div aria-describedby="tbl-com-jit-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<table class="caption-top table">
+<colgroup>
+<col style="width: 50%">
+<col style="width: 50%">
+</colgroup>
+<thead>
+<tr class="header">
+<th>Method</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>Index32(Jit, Key, &amp;Index)</code>, <code>Index64(Jit, Key, &amp;Index)</code></td>
+<td>Scalar native index.</td>
+</tr>
+<tr class="even">
+<td><code>Index32x2</code>, <code>Index32x4</code>, <code>Index32x8</code>, <code>Index32x16</code>, <code>Index64x2</code>, <code>Index64x4</code>, <code>Index64x8</code>, <code>Index64x16</code></td>
+<td>Fixed groups with one argument per key and one output pointer per index.</td>
+</tr>
+<tr class="odd">
+<td><code>Index32x4Ptr</code>, <code>Index32x8Ptr</code>, <code>Index32x16Ptr</code></td>
+<td>Fixed groups over arrays.</td>
+</tr>
+<tr class="even">
+<td><code>Index32Batch(Jit, Keys, Outputs, Count)</code></td>
+<td>Arbitrary-length batch.</td>
+</tr>
+<tr class="odd">
+<td><code>GetInfo(Jit, PPERFECT_HASH_TABLE_JIT_INFO)</code></td>
+<td>Backend, ISA cap, target CPU and feature strings, and which entry points were compiled.</td>
+</tr>
+</tbody>
+</table>
+</div>
+</figure>
+</div>
+<p>A held JIT interface owns a reference to its table and follows recompiles: after the table is compiled again with another backend, the same interface pointer calls the new code.</p>
+<p><code>IID_PERFECT_HASH_TABLE_HASH_JIT_INTERFACE</code> exposes <code>BindHashEx</code>, <code>BindHashEx32x4</code>, <code>BindHashEx32x8</code>, <code>BindHashEx32x16</code>, <code>BindHash16Ex</code> and its three vector forms. Each binds the table’s hash function to caller-supplied seeds (up to <code>MAX_NUMBER_OF_SEEDS</code>, 8) and a mask, and returns a native routine. A table keeps one set of bound seeds. Every bind call replaces it, so the bound routines serve one caller at a time. The solver does not use them.</p>
+</section>
+</section>
+<section id="sec-com-example" class="level3">
+<h3 class="anchored" data-anchor-id="sec-com-example">Example: bootstrap, create and query through vtables</h3>
+<p>This C program builds a table over 16 keys in memory, queries it through the table vtable, compiles it with RawDog, and queries it again through the JIT interface. It follows <code>tests/PerfectHashOnlineTests.cpp</code>.</p>
+<p>Link <code>PerfectHash::PerfectHashOnlineCore</code>. The CMake target supplies the compile definitions that <code>PerfectHash.h</code> requires (<code>PERFECT_HASH_CMAKE</code> and <code>PERFECT_HASH_BUILD_CONFIG</code>).</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode c code-with-copy"><code class="sourceCode c"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;stdio.h&gt;</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="pp">#include </span><span class="im">&lt;PerfectHash/PerfectHash.h&gt;</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a><span class="co">//</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a><span class="co">// PERFECT_HASH_TABLE is an incomplete type outside the library.  Every</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a><span class="co">// component starts with its vtable pointer, so this shim is enough to</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a><span class="co">// call table methods.</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a><span class="co">//</span></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a><span class="kw">typedef</span> <span class="kw">struct</span> _TABLE_OBJECT <span class="op">{</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_TABLE_VTBL Vtbl<span class="op">;</span></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span> TABLE_OBJECT<span class="op">;</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a><span class="dt">int</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>main<span class="op">(</span><span class="dt">void</span><span class="op">)</span></span>
+<span id="cb7-16"><a href="#cb7-16" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb7-17"><a href="#cb7-17" aria-hidden="true" tabindex="-1"></a>    ULONG Keys<span class="op">[</span><span class="dv">16</span><span class="op">]</span> <span class="op">=</span> <span class="op">{</span></span>
+<span id="cb7-18"><a href="#cb7-18" aria-hidden="true" tabindex="-1"></a>        <span class="dv">1</span><span class="op">,</span> <span class="dv">3</span><span class="op">,</span> <span class="dv">5</span><span class="op">,</span> <span class="dv">7</span><span class="op">,</span> <span class="dv">11</span><span class="op">,</span> <span class="dv">13</span><span class="op">,</span> <span class="dv">17</span><span class="op">,</span> <span class="dv">19</span><span class="op">,</span> <span class="dv">23</span><span class="op">,</span> <span class="dv">29</span><span class="op">,</span> <span class="dv">31</span><span class="op">,</span> <span class="dv">37</span><span class="op">,</span> <span class="dv">41</span><span class="op">,</span> <span class="dv">43</span><span class="op">,</span> <span class="dv">47</span><span class="op">,</span> <span class="dv">53</span><span class="op">,</span></span>
+<span id="cb7-19"><a href="#cb7-19" aria-hidden="true" tabindex="-1"></a>    <span class="op">};</span></span>
+<span id="cb7-20"><a href="#cb7-20" aria-hidden="true" tabindex="-1"></a>    PICLASSFACTORY ClassFactory <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb7-21"><a href="#cb7-21" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_PRINT_ERROR PrintError <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb7-22"><a href="#cb7-22" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_PRINT_MESSAGE PrintMessage <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb7-23"><a href="#cb7-23" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_ONLINE Online <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb7-24"><a href="#cb7-24" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_TABLE Table <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb7-25"><a href="#cb7-25" aria-hidden="true" tabindex="-1"></a>    PPERFECT_HASH_TABLE_JIT_INTERFACE Jit <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb7-26"><a href="#cb7-26" aria-hidden="true" tabindex="-1"></a>    PERFECT_HASH_KEYS_LOAD_FLAGS KeysFlags <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb7-27"><a href="#cb7-27" aria-hidden="true" tabindex="-1"></a>    PERFECT_HASH_TABLE_CREATE_FLAGS TableFlags <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb7-28"><a href="#cb7-28" aria-hidden="true" tabindex="-1"></a>    PERFECT_HASH_TABLE_COMPILE_FLAGS CompileFlags <span class="op">=</span> <span class="op">{</span> <span class="dv">0</span> <span class="op">};</span></span>
+<span id="cb7-29"><a href="#cb7-29" aria-hidden="true" tabindex="-1"></a>    TABLE_OBJECT <span class="op">*</span>Object <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb7-30"><a href="#cb7-30" aria-hidden="true" tabindex="-1"></a>    HMODULE Module <span class="op">=</span> NULL<span class="op">;</span></span>
+<span id="cb7-31"><a href="#cb7-31" aria-hidden="true" tabindex="-1"></a>    ULONG Seen <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb7-32"><a href="#cb7-32" aria-hidden="true" tabindex="-1"></a>    ULONG Portable <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb7-33"><a href="#cb7-33" aria-hidden="true" tabindex="-1"></a>    ULONG Native <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb7-34"><a href="#cb7-34" aria-hidden="true" tabindex="-1"></a>    HRESULT Result<span class="op">;</span></span>
+<span id="cb7-35"><a href="#cb7-35" aria-hidden="true" tabindex="-1"></a>    <span class="dt">int</span> Failed <span class="op">=</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb7-36"><a href="#cb7-36" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-37"><a href="#cb7-37" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-38"><a href="#cb7-38" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 1. Get the class factory.</span></span>
+<span id="cb7-39"><a href="#cb7-39" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-40"><a href="#cb7-40" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-41"><a href="#cb7-41" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> PerfectHashBootstrap<span class="op">(&amp;</span>ClassFactory<span class="op">,</span></span>
+<span id="cb7-42"><a href="#cb7-42" aria-hidden="true" tabindex="-1"></a>                                  <span class="op">&amp;</span>PrintError<span class="op">,</span></span>
+<span id="cb7-43"><a href="#cb7-43" aria-hidden="true" tabindex="-1"></a>                                  <span class="op">&amp;</span>PrintMessage<span class="op">,</span></span>
+<span id="cb7-44"><a href="#cb7-44" aria-hidden="true" tabindex="-1"></a>                                  <span class="op">&amp;</span>Module<span class="op">);</span></span>
+<span id="cb7-45"><a href="#cb7-45" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>FAILED<span class="op">(</span>Result<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb7-46"><a href="#cb7-46" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="dv">1</span><span class="op">;</span></span>
+<span id="cb7-47"><a href="#cb7-47" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-48"><a href="#cb7-48" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-49"><a href="#cb7-49" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-50"><a href="#cb7-50" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 2. Create the online component.</span></span>
+<span id="cb7-51"><a href="#cb7-51" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-52"><a href="#cb7-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-53"><a href="#cb7-53" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> ClassFactory<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>CreateInstance<span class="op">(</span>ClassFactory<span class="op">,</span></span>
+<span id="cb7-54"><a href="#cb7-54" aria-hidden="true" tabindex="-1"></a>                                                NULL<span class="op">,</span></span>
+<span id="cb7-55"><a href="#cb7-55" aria-hidden="true" tabindex="-1"></a>                                                <span class="op">&amp;</span>IID_PERFECT_HASH_ONLINE<span class="op">,</span></span>
+<span id="cb7-56"><a href="#cb7-56" aria-hidden="true" tabindex="-1"></a>                                                <span class="op">(</span>PVOID <span class="op">*)&amp;</span>Online<span class="op">);</span></span>
+<span id="cb7-57"><a href="#cb7-57" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>FAILED<span class="op">(</span>Result<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb7-58"><a href="#cb7-58" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb7-59"><a href="#cb7-59" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-60"><a href="#cb7-60" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-61"><a href="#cb7-61" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-62"><a href="#cb7-62" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 3. Build a table from the in-memory keys.  No files, no console.</span></span>
+<span id="cb7-63"><a href="#cb7-63" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-64"><a href="#cb7-64" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-65"><a href="#cb7-65" aria-hidden="true" tabindex="-1"></a>    TableFlags<span class="op">.</span>NoFileIo <span class="op">=</span> TRUE<span class="op">;</span></span>
+<span id="cb7-66"><a href="#cb7-66" aria-hidden="true" tabindex="-1"></a>    TableFlags<span class="op">.</span>Quiet <span class="op">=</span> TRUE<span class="op">;</span></span>
+<span id="cb7-67"><a href="#cb7-67" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-68"><a href="#cb7-68" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> Online<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>CreateTableFromKeys<span class="op">(</span></span>
+<span id="cb7-69"><a href="#cb7-69" aria-hidden="true" tabindex="-1"></a>        Online<span class="op">,</span></span>
+<span id="cb7-70"><a href="#cb7-70" aria-hidden="true" tabindex="-1"></a>        PerfectHashChm01AlgorithmId<span class="op">,</span></span>
+<span id="cb7-71"><a href="#cb7-71" aria-hidden="true" tabindex="-1"></a>        PerfectHashHashMultiplyShiftRFunctionId<span class="op">,</span></span>
+<span id="cb7-72"><a href="#cb7-72" aria-hidden="true" tabindex="-1"></a>        PerfectHashAndMaskFunctionId<span class="op">,</span></span>
+<span id="cb7-73"><a href="#cb7-73" aria-hidden="true" tabindex="-1"></a>        <span class="kw">sizeof</span><span class="op">(</span>ULONG<span class="op">),</span></span>
+<span id="cb7-74"><a href="#cb7-74" aria-hidden="true" tabindex="-1"></a>        <span class="dv">16</span><span class="op">,</span></span>
+<span id="cb7-75"><a href="#cb7-75" aria-hidden="true" tabindex="-1"></a>        Keys<span class="op">,</span></span>
+<span id="cb7-76"><a href="#cb7-76" aria-hidden="true" tabindex="-1"></a>        <span class="op">&amp;</span>KeysFlags<span class="op">,</span></span>
+<span id="cb7-77"><a href="#cb7-77" aria-hidden="true" tabindex="-1"></a>        <span class="op">&amp;</span>TableFlags<span class="op">,</span></span>
+<span id="cb7-78"><a href="#cb7-78" aria-hidden="true" tabindex="-1"></a>        NULL<span class="op">,</span></span>
+<span id="cb7-79"><a href="#cb7-79" aria-hidden="true" tabindex="-1"></a>        <span class="op">&amp;</span>Table<span class="op">);</span></span>
+<span id="cb7-80"><a href="#cb7-80" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>FAILED<span class="op">(</span>Result<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb7-81"><a href="#cb7-81" aria-hidden="true" tabindex="-1"></a>        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">"create failed: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
+<span id="cb7-82"><a href="#cb7-82" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb7-83"><a href="#cb7-83" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-84"><a href="#cb7-84" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-85"><a href="#cb7-85" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-86"><a href="#cb7-86" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 4. Query through the table vtable.</span></span>
+<span id="cb7-87"><a href="#cb7-87" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-88"><a href="#cb7-88" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-89"><a href="#cb7-89" aria-hidden="true" tabindex="-1"></a>    Object <span class="op">=</span> <span class="op">(</span>TABLE_OBJECT <span class="op">*)</span>Table<span class="op">;</span></span>
+<span id="cb7-90"><a href="#cb7-90" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-91"><a href="#cb7-91" aria-hidden="true" tabindex="-1"></a>    <span class="cf">for</span> <span class="op">(</span>ULONG i <span class="op">=</span> <span class="dv">0</span><span class="op">;</span> i <span class="op">&lt;</span> <span class="dv">16</span><span class="op">;</span> i<span class="op">++)</span> <span class="op">{</span></span>
+<span id="cb7-92"><a href="#cb7-92" aria-hidden="true" tabindex="-1"></a>        ULONG Index <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb7-93"><a href="#cb7-93" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-94"><a href="#cb7-94" aria-hidden="true" tabindex="-1"></a>        Result <span class="op">=</span> Object<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Index<span class="op">(</span>Table<span class="op">,</span> Keys<span class="op">[</span>i<span class="op">],</span> <span class="op">&amp;</span>Index<span class="op">);</span></span>
+<span id="cb7-95"><a href="#cb7-95" aria-hidden="true" tabindex="-1"></a>        <span class="cf">if</span> <span class="op">(</span>FAILED<span class="op">(</span>Result<span class="op">)</span> <span class="op">||</span> Index <span class="op">&gt;=</span> <span class="dv">16</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-96"><a href="#cb7-96" aria-hidden="true" tabindex="-1"></a>            <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb7-97"><a href="#cb7-97" aria-hidden="true" tabindex="-1"></a>        <span class="op">}</span></span>
+<span id="cb7-98"><a href="#cb7-98" aria-hidden="true" tabindex="-1"></a>        Seen <span class="op">|=</span> <span class="dv">1</span><span class="bu">u</span> <span class="op">&lt;&lt;</span> Index<span class="op">;</span></span>
+<span id="cb7-99"><a href="#cb7-99" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-100"><a href="#cb7-100" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Seen <span class="op">!=</span> <span class="bn">0xFFFF</span><span class="bu">u</span><span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-101"><a href="#cb7-101" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb7-102"><a href="#cb7-102" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-103"><a href="#cb7-103" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-104"><a href="#cb7-104" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-105"><a href="#cb7-105" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 5. Compile, then query through the JIT interface.</span></span>
+<span id="cb7-106"><a href="#cb7-106" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-107"><a href="#cb7-107" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-108"><a href="#cb7-108" aria-hidden="true" tabindex="-1"></a>    CompileFlags<span class="op">.</span>Jit <span class="op">=</span> TRUE<span class="op">;</span></span>
+<span id="cb7-109"><a href="#cb7-109" aria-hidden="true" tabindex="-1"></a>    CompileFlags<span class="op">.</span>JitBackendRawDog <span class="op">=</span> TRUE<span class="op">;</span></span>
+<span id="cb7-110"><a href="#cb7-110" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-111"><a href="#cb7-111" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> Online<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>CompileTable<span class="op">(</span>Online<span class="op">,</span> Table<span class="op">,</span> <span class="op">&amp;</span>CompileFlags<span class="op">);</span></span>
+<span id="cb7-112"><a href="#cb7-112" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>SUCCEEDED<span class="op">(</span>Result<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb7-113"><a href="#cb7-113" aria-hidden="true" tabindex="-1"></a>        Result <span class="op">=</span> Object<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>QueryInterface<span class="op">(</span></span>
+<span id="cb7-114"><a href="#cb7-114" aria-hidden="true" tabindex="-1"></a>            Table<span class="op">,</span></span>
+<span id="cb7-115"><a href="#cb7-115" aria-hidden="true" tabindex="-1"></a>            <span class="op">&amp;</span>IID_PERFECT_HASH_TABLE_JIT_INTERFACE<span class="op">,</span></span>
+<span id="cb7-116"><a href="#cb7-116" aria-hidden="true" tabindex="-1"></a>            <span class="op">(</span>PVOID <span class="op">*)&amp;</span>Jit<span class="op">);</span></span>
+<span id="cb7-117"><a href="#cb7-117" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-118"><a href="#cb7-118" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>FAILED<span class="op">(</span>Result<span class="op">))</span> <span class="op">{</span></span>
+<span id="cb7-119"><a href="#cb7-119" aria-hidden="true" tabindex="-1"></a>        fprintf<span class="op">(</span>stderr<span class="op">,</span> <span class="st">"no native code: 0x</span><span class="sc">%08x\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Result<span class="op">);</span></span>
+<span id="cb7-120"><a href="#cb7-120" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb7-121"><a href="#cb7-121" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-122"><a href="#cb7-122" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-123"><a href="#cb7-123" aria-hidden="true" tabindex="-1"></a>    Result <span class="op">=</span> Jit<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Index32<span class="op">(</span>Jit<span class="op">,</span> <span class="dv">53</span><span class="op">,</span> <span class="op">&amp;</span>Native<span class="op">);</span></span>
+<span id="cb7-124"><a href="#cb7-124" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>FAILED<span class="op">(</span>Result<span class="op">)</span> <span class="op">||</span></span>
+<span id="cb7-125"><a href="#cb7-125" aria-hidden="true" tabindex="-1"></a>        FAILED<span class="op">(</span>Object<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Index<span class="op">(</span>Table<span class="op">,</span> <span class="dv">53</span><span class="op">,</span> <span class="op">&amp;</span>Portable<span class="op">))</span> <span class="op">||</span></span>
+<span id="cb7-126"><a href="#cb7-126" aria-hidden="true" tabindex="-1"></a>        Native <span class="op">!=</span> Portable<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-127"><a href="#cb7-127" aria-hidden="true" tabindex="-1"></a>        <span class="cf">goto</span> End<span class="op">;</span></span>
+<span id="cb7-128"><a href="#cb7-128" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-129"><a href="#cb7-129" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-130"><a href="#cb7-130" aria-hidden="true" tabindex="-1"></a>    printf<span class="op">(</span><span class="st">"16 unique indexes, 53 -&gt; </span><span class="sc">%u\n</span><span class="st">"</span><span class="op">,</span> <span class="op">(</span><span class="dt">unsigned</span><span class="op">)</span>Native<span class="op">);</span></span>
+<span id="cb7-131"><a href="#cb7-131" aria-hidden="true" tabindex="-1"></a>    Failed <span class="op">=</span> <span class="dv">0</span><span class="op">;</span></span>
+<span id="cb7-132"><a href="#cb7-132" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-133"><a href="#cb7-133" aria-hidden="true" tabindex="-1"></a>End<span class="op">:</span></span>
+<span id="cb7-134"><a href="#cb7-134" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-135"><a href="#cb7-135" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-136"><a href="#cb7-136" aria-hidden="true" tabindex="-1"></a>    <span class="co">// 6. One Release per reference, newest first.</span></span>
+<span id="cb7-137"><a href="#cb7-137" aria-hidden="true" tabindex="-1"></a>    <span class="co">//</span></span>
+<span id="cb7-138"><a href="#cb7-138" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-139"><a href="#cb7-139" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Jit <span class="op">!=</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-140"><a href="#cb7-140" aria-hidden="true" tabindex="-1"></a>        Jit<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Release<span class="op">(</span>Jit<span class="op">);</span></span>
+<span id="cb7-141"><a href="#cb7-141" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-142"><a href="#cb7-142" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Table <span class="op">!=</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-143"><a href="#cb7-143" aria-hidden="true" tabindex="-1"></a>        <span class="op">((</span>TABLE_OBJECT <span class="op">*)</span>Table<span class="op">)-&gt;</span>Vtbl<span class="op">-&gt;</span>Release<span class="op">(</span>Table<span class="op">);</span></span>
+<span id="cb7-144"><a href="#cb7-144" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-145"><a href="#cb7-145" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Online <span class="op">!=</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-146"><a href="#cb7-146" aria-hidden="true" tabindex="-1"></a>        Online<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Release<span class="op">(</span>Online<span class="op">);</span></span>
+<span id="cb7-147"><a href="#cb7-147" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-148"><a href="#cb7-148" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>ClassFactory <span class="op">!=</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-149"><a href="#cb7-149" aria-hidden="true" tabindex="-1"></a>        ClassFactory<span class="op">-&gt;</span>Vtbl<span class="op">-&gt;</span>Release<span class="op">(</span>ClassFactory<span class="op">);</span></span>
+<span id="cb7-150"><a href="#cb7-150" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-151"><a href="#cb7-151" aria-hidden="true" tabindex="-1"></a><span class="pp">#ifdef PH_WINDOWS</span></span>
+<span id="cb7-152"><a href="#cb7-152" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> <span class="op">(</span>Module <span class="op">!=</span> NULL<span class="op">)</span> <span class="op">{</span></span>
+<span id="cb7-153"><a href="#cb7-153" aria-hidden="true" tabindex="-1"></a>        FreeLibrary<span class="op">(</span>Module<span class="op">);</span></span>
+<span id="cb7-154"><a href="#cb7-154" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
+<span id="cb7-155"><a href="#cb7-155" aria-hidden="true" tabindex="-1"></a><span class="pp">#endif</span></span>
+<span id="cb7-156"><a href="#cb7-156" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> Failed<span class="op">;</span></span>
+<span id="cb7-157"><a href="#cb7-157" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Output: <code>16 unique indexes, 53 -&gt; 15</code>. The keys are ascending and the default order sorts them, so 53 is rank 15.</p>
+<p>The same program through the opaque-handle header is the <a href="../api/c-online-rawdog.html#sec-rawdog-example-scalar">scalar Rawdog example</a>: four calls, no vtables, no shim struct, no reference counts. Prefer it unless you need a method that only this ABI has.</p>
+
+
+</section>
+</section>
+</section>
+
+</main> <!-- /main -->
+<script id="quarto-html-after-body" type="application/javascript">
+  window.document.addEventListener("DOMContentLoaded", function (event) {
+    // Ensure there is a toggle, if there isn't float one in the top right
+    if (window.document.querySelector('.quarto-color-scheme-toggle') === null) {
+      const a = window.document.createElement('a');
+      a.classList.add('top-right');
+      a.classList.add('quarto-color-scheme-toggle');
+      a.href = "";
+      a.onclick = function() { try { window.quartoToggleColorScheme(); } catch {} return false; };
+      const i = window.document.createElement("i");
+      i.classList.add('bi');
+      a.appendChild(i);
+      window.document.body.appendChild(a);
+    }
+    setColorSchemeToggle(hasAlternateSentinel())
+    const icon = "";
+    const anchorJS = new window.AnchorJS();
+    anchorJS.options = {
+      placement: 'right',
+      icon: icon
+    };
+    anchorJS.add('.anchored');
+    const isCodeAnnotation = (el) => {
+      for (const clz of el.classList) {
+        if (clz.startsWith('code-annotation-')) {                     
+          return true;
+        }
+      }
+      return false;
+    }
+    const onCopySuccess = function(e) {
+      // button target
+      const button = e.trigger;
+      // don't keep focus
+      button.blur();
+      // flash "checked"
+      button.classList.add('code-copy-button-checked');
+      var currentTitle = button.getAttribute("title");
+      button.setAttribute("title", "Copied!");
+      let tooltip;
+      if (window.bootstrap) {
+        button.setAttribute("data-bs-toggle", "tooltip");
+        button.setAttribute("data-bs-placement", "left");
+        button.setAttribute("data-bs-title", "Copied!");
+        tooltip = new bootstrap.Tooltip(button, 
+          { trigger: "manual", 
+            customClass: "code-copy-button-tooltip",
+            offset: [0, -8]});
+        tooltip.show();    
+      }
+      setTimeout(function() {
+        if (tooltip) {
+          tooltip.hide();
+          button.removeAttribute("data-bs-title");
+          button.removeAttribute("data-bs-toggle");
+          button.removeAttribute("data-bs-placement");
+        }
+        button.setAttribute("title", currentTitle);
+        button.classList.remove('code-copy-button-checked');
+      }, 1000);
+      // clear code selection
+      e.clearSelection();
+    }
+    const getTextToCopy = function(trigger) {
+      const outerScaffold = trigger.parentElement.cloneNode(true);
+      const codeEl = outerScaffold.querySelector('code');
+      for (const childEl of codeEl.children) {
+        if (isCodeAnnotation(childEl)) {
+          childEl.remove();
+        }
+      }
+      return codeEl.innerText;
+    }
+    const clipboard = new window.ClipboardJS('.code-copy-button:not([data-in-quarto-modal])', {
+      text: getTextToCopy
+    });
+    clipboard.on('success', onCopySuccess);
+    if (window.document.getElementById('quarto-embedded-source-code-modal')) {
+      const clipboardModal = new window.ClipboardJS('.code-copy-button[data-in-quarto-modal]', {
+        text: getTextToCopy,
+        container: window.document.getElementById('quarto-embedded-source-code-modal')
+      });
+      clipboardModal.on('success', onCopySuccess);
+    }
+      var localhostRegex = new RegExp(/^(?:http|https):\/\/localhost\:?[0-9]*\//);
+      var mailtoRegex = new RegExp(/^mailto:/);
+        var filterRegex = new RegExp("https:\/\/perfecthash\.trent\.me\/");
+      var isInternal = (href) => {
+          return filterRegex.test(href) || localhostRegex.test(href) || mailtoRegex.test(href);
+      }
+      // Inspect non-navigation links and adorn them if external
+     var links = window.document.querySelectorAll('a[href]:not(.nav-link):not(.navbar-brand):not(.toc-action):not(.sidebar-link):not(.sidebar-item-toggle):not(.pagination-link):not(.no-external):not([aria-hidden]):not(.dropdown-item):not(.quarto-navigation-tool):not(.about-link)');
+      for (var i=0; i<links.length; i++) {
+        const link = links[i];
+        if (!isInternal(link.href)) {
+          // undo the damage that might have been done by quarto-nav.js in the case of
+          // links that we want to consider external
+          if (link.dataset.originalHref !== undefined) {
+            link.href = link.dataset.originalHref;
+          }
+        }
+      }
+    function tippyHover(el, contentFn, onTriggerFn, onUntriggerFn) {
+      const config = {
+        allowHTML: true,
+        maxWidth: 500,
+        delay: 100,
+        arrow: false,
+        appendTo: function(el) {
+            return el.parentElement;
+        },
+        interactive: true,
+        interactiveBorder: 10,
+        theme: 'quarto',
+        placement: 'bottom-start',
+      };
+      if (contentFn) {
+        config.content = contentFn;
+      }
+      if (onTriggerFn) {
+        config.onTrigger = onTriggerFn;
+      }
+      if (onUntriggerFn) {
+        config.onUntrigger = onUntriggerFn;
+      }
+      window.tippy(el, config); 
+    }
+    const noterefs = window.document.querySelectorAll('a[role="doc-noteref"]');
+    for (var i=0; i<noterefs.length; i++) {
+      const ref = noterefs[i];
+      tippyHover(ref, function() {
+        // use id or data attribute instead here
+        let href = ref.getAttribute('data-footnote-href') || ref.getAttribute('href');
+        try { href = new URL(href).hash; } catch {}
+        const id = href.replace(/^#\/?/, "");
+        const note = window.document.getElementById(id);
+        if (note) {
+          return note.innerHTML;
+        } else {
+          return "";
+        }
+      });
+    }
+    const xrefs = window.document.querySelectorAll('a.quarto-xref');
+    const processXRef = (id, note) => {
+      // Strip column container classes
+      const stripColumnClz = (el) => {
+        el.classList.remove("page-full", "page-columns");
+        if (el.children) {
+          for (const child of el.children) {
+            stripColumnClz(child);
+          }
+        }
+      }
+      stripColumnClz(note)
+      if (id === null || id.startsWith('sec-')) {
+        // Special case sections, only their first couple elements
+        const container = document.createElement("div");
+        if (note.children && note.children.length > 2) {
+          container.appendChild(note.children[0].cloneNode(true));
+          for (let i = 1; i < note.children.length; i++) {
+            const child = note.children[i];
+            if (child.tagName === "P" && child.innerText === "") {
+              continue;
+            } else {
+              container.appendChild(child.cloneNode(true));
+              break;
+            }
+          }
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(container);
+          }
+          return container.innerHTML
+        } else {
+          if (window.Quarto?.typesetMath) {
+            window.Quarto.typesetMath(note);
+          }
+          return note.innerHTML;
+        }
+      } else {
+        // Remove any anchor links if they are present
+        const anchorLink = note.querySelector('a.anchorjs-link');
+        if (anchorLink) {
+          anchorLink.remove();
+        }
+        if (window.Quarto?.typesetMath) {
+          window.Quarto.typesetMath(note);
+        }
+        if (note.classList.contains("callout")) {
+          return note.outerHTML;
+        } else {
+          return note.innerHTML;
+        }
+      }
+    }
+    for (var i=0; i<xrefs.length; i++) {
+      const xref = xrefs[i];
+      tippyHover(xref, undefined, function(instance) {
+        instance.disable();
+        let url = xref.getAttribute('href');
+        let hash = undefined; 
+        if (url.startsWith('#')) {
+          hash = url;
+        } else {
+          try { hash = new URL(url).hash; } catch {}
+        }
+        if (hash) {
+          const id = hash.replace(/^#\/?/, "");
+          const note = window.document.getElementById(id);
+          if (note !== null) {
+            try {
+              const html = processXRef(id, note.cloneNode(true));
+              instance.setContent(html);
+            } finally {
+              instance.enable();
+              instance.show();
+            }
+          } else {
+            // See if we can fetch this
+            fetch(url.split('#')[0])
+            .then(res => res.text())
+            .then(html => {
+              const parser = new DOMParser();
+              const htmlDoc = parser.parseFromString(html, "text/html");
+              const note = htmlDoc.getElementById(id);
+              if (note !== null) {
+                const html = processXRef(id, note);
+                instance.setContent(html);
+              } 
+            }).finally(() => {
+              instance.enable();
+              instance.show();
+            });
+          }
+        } else {
+          // See if we can fetch a full url (with no hash to target)
+          // This is a special case and we should probably do some content thinning / targeting
+          fetch(url)
+          .then(res => res.text())
+          .then(html => {
+            const parser = new DOMParser();
+            const htmlDoc = parser.parseFromString(html, "text/html");
+            const note = htmlDoc.querySelector('main.content');
+            if (note !== null) {
+              // This should only happen for chapter cross references
+              // (since there is no id in the URL)
+              // remove the first header
+              if (note.children.length > 0 && note.children[0].tagName === "HEADER") {
+                note.children[0].remove();
+              }
+              const html = processXRef(null, note);
+              instance.setContent(html);
+            } 
+          }).finally(() => {
+            instance.enable();
+            instance.show();
+          });
+        }
+      }, function(instance) {
+      });
+    }
+        let selectedAnnoteEl;
+        const selectorForAnnotation = ( cell, annotation) => {
+          let cellAttr = 'data-code-cell="' + cell + '"';
+          let lineAttr = 'data-code-annotation="' +  annotation + '"';
+          const selector = 'span[' + cellAttr + '][' + lineAttr + ']';
+          return selector;
+        }
+        const selectCodeLines = (annoteEl) => {
+          const doc = window.document;
+          const targetCell = annoteEl.getAttribute("data-target-cell");
+          const targetAnnotation = annoteEl.getAttribute("data-target-annotation");
+          const annoteSpan = window.document.querySelector(selectorForAnnotation(targetCell, targetAnnotation));
+          const lines = annoteSpan.getAttribute("data-code-lines").split(",");
+          const lineIds = lines.map((line) => {
+            return targetCell + "-" + line;
+          })
+          let top = null;
+          let height = null;
+          let parent = null;
+          if (lineIds.length > 0) {
+              //compute the position of the single el (top and bottom and make a div)
+              const el = window.document.getElementById(lineIds[0]);
+              top = el.offsetTop;
+              height = el.offsetHeight;
+              parent = el.parentElement.parentElement;
+            if (lineIds.length > 1) {
+              const lastEl = window.document.getElementById(lineIds[lineIds.length - 1]);
+              const bottom = lastEl.offsetTop + lastEl.offsetHeight;
+              height = bottom - top;
+            }
+            if (top !== null && height !== null && parent !== null) {
+              // cook up a div (if necessary) and position it 
+              let div = window.document.getElementById("code-annotation-line-highlight");
+              if (div === null) {
+                div = window.document.createElement("div");
+                div.setAttribute("id", "code-annotation-line-highlight");
+                div.style.position = 'absolute';
+                parent.appendChild(div);
+              }
+              div.style.top = top - 2 + "px";
+              div.style.height = height + 4 + "px";
+              div.style.left = 0;
+              let gutterDiv = window.document.getElementById("code-annotation-line-highlight-gutter");
+              if (gutterDiv === null) {
+                gutterDiv = window.document.createElement("div");
+                gutterDiv.setAttribute("id", "code-annotation-line-highlight-gutter");
+                gutterDiv.style.position = 'absolute';
+                const codeCell = window.document.getElementById(targetCell);
+                const gutter = codeCell.querySelector('.code-annotation-gutter');
+                gutter.appendChild(gutterDiv);
+              }
+              gutterDiv.style.top = top - 2 + "px";
+              gutterDiv.style.height = height + 4 + "px";
+            }
+            selectedAnnoteEl = annoteEl;
+          }
+        };
+        const unselectCodeLines = () => {
+          const elementsIds = ["code-annotation-line-highlight", "code-annotation-line-highlight-gutter"];
+          elementsIds.forEach((elId) => {
+            const div = window.document.getElementById(elId);
+            if (div) {
+              div.remove();
+            }
+          });
+          selectedAnnoteEl = undefined;
+        };
+          // Handle positioning of the toggle
+      window.addEventListener(
+        "resize",
+        throttle(() => {
+          elRect = undefined;
+          if (selectedAnnoteEl) {
+            selectCodeLines(selectedAnnoteEl);
+          }
+        }, 10)
+      );
+      function throttle(fn, ms) {
+      let throttle = false;
+      let timer;
+        return (...args) => {
+          if(!throttle) { // first call gets through
+              fn.apply(this, args);
+              throttle = true;
+          } else { // all the others get throttled
+              if(timer) clearTimeout(timer); // cancel #2
+              timer = setTimeout(() => {
+                fn.apply(this, args);
+                timer = throttle = false;
+              }, ms);
+          }
+        };
+      }
+        // Attach click handler to the DT
+        const annoteDls = window.document.querySelectorAll('dt[data-target-cell]');
+        for (const annoteDlNode of annoteDls) {
+          annoteDlNode.addEventListener('click', (event) => {
+            const clickedEl = event.target;
+            if (clickedEl !== selectedAnnoteEl) {
+              unselectCodeLines();
+              const activeEl = window.document.querySelector('dt[data-target-cell].code-annotation-active');
+              if (activeEl) {
+                activeEl.classList.remove('code-annotation-active');
+              }
+              selectCodeLines(clickedEl);
+              clickedEl.classList.add('code-annotation-active');
+            } else {
+              // Unselect the line
+              unselectCodeLines();
+              clickedEl.classList.remove('code-annotation-active');
+            }
+          });
+        }
+    const findCites = (el) => {
+      const parentEl = el.parentElement;
+      if (parentEl) {
+        const cites = parentEl.dataset.cites;
+        if (cites) {
+          return {
+            el,
+            cites: cites.split(' ')
+          };
+        } else {
+          return findCites(el.parentElement)
+        }
+      } else {
+        return undefined;
+      }
+    };
+    var bibliorefs = window.document.querySelectorAll('a[role="doc-biblioref"]');
+    for (var i=0; i<bibliorefs.length; i++) {
+      const ref = bibliorefs[i];
+      const citeInfo = findCites(ref);
+      if (citeInfo) {
+        tippyHover(citeInfo.el, function() {
+          var popup = window.document.createElement('div');
+          citeInfo.cites.forEach(function(cite) {
+            var citeDiv = window.document.createElement('div');
+            citeDiv.classList.add('hanging-indent');
+            citeDiv.classList.add('csl-entry');
+            var biblioDiv = window.document.getElementById('ref-' + cite);
+            if (biblioDiv) {
+              citeDiv.innerHTML = biblioDiv.innerHTML;
+            }
+            popup.appendChild(citeDiv);
+          });
+          return popup.innerHTML;
+        });
+      }
+    }
+  });
+  </script>
+<nav class="page-navigation">
+  <div class="nav-page nav-page-previous">
+      <a href="../api/c-dict-and-string.html" class="pagination-link" aria-label="PhDict &amp; PhString (C)">
+        <i class="bi bi-arrow-left-short"></i> <span class="nav-page-text">PhDict &amp; PhString (C)</span>
+      </a>          
+  </div>
+  <div class="nav-page nav-page-next">
+      <a href="../api/cpp-and-cuda.html" class="pagination-link" aria-label="C++17 Wrappers &amp; CUDA Views">
+        <span class="nav-page-text">C++17 Wrappers &amp; CUDA Views</span> <i class="bi bi-arrow-right-short"></i>
+      </a>
+  </div>
+</nav>
+</div> <!-- /content -->
+<footer class="footer">
+  <div class="nav-footer">
+    <div class="nav-footer-left">
+<p>Copyright (c) 2018-2026 Trent Nelson · Apache-2.0</p>
+</div>   
+    <div class="nav-footer-center">
+      &nbsp;
+    <div class="toc-actions d-sm-block d-md-none"><ul><li><a href="https://github.com/tpn/perfecthash/issues/new/choose" class="toc-action"><i class="bi bi-github"></i>Report an issue</a></li></ul></div></div>
+    <div class="nav-footer-right">
+      <ul class="footer-items list-unstyled">
+    <li class="nav-item">
+    <a class="nav-link" href="../api/index.html">
+<p>API</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../dev/index.html">
+<p>Developer Guide</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../faqs.html">
+<p>FAQs</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../glossary.html">
+<p>Glossary</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../advisor.html">
+<p>Configuration Advisor</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../benchmark/index.html">
+<p>WASM Benchmark</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../research/index.html">
+<p>Research Hub</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="../llms.txt">
+<p>llms.txt</p>
+</a>
+  </li>  
+    <li class="nav-item">
+    <a class="nav-link" href="https://github.com/tpn/perfecthash">
+<p>GitHub</p>
+</a>
+  </li>  
+</ul>
+    </div>
+  </div>
+</footer>
+
+
+
+
+</body></html>

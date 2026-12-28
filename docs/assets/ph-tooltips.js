@@ -7,6 +7,9 @@
 (function () {
   "use strict";
 
+  // Research pages can include this controller alongside the site header.
+  if (globalThis.PerfectHashTooltips?.hydrate) return;
+
   const registry = Object.create(null);
   let initialized = false;
   let popover = null;
@@ -137,6 +140,26 @@
     });
   }
 
+  function hydrate(root = document) {
+    function upgrade(trigger) {
+      if (!registry[trigger.getAttribute("data-ph-tip")]) return;
+      trigger.classList.add("ph-term-tip");
+      trigger.setAttribute("role", "button");
+      trigger.setAttribute("tabindex", "0");
+      trigger.setAttribute("aria-expanded", String(trigger === activeTrigger));
+    }
+
+    if (root.matches?.("[data-ph-tip]")) upgrade(root);
+    root.querySelectorAll("[data-ph-tip]").forEach(upgrade);
+  }
+
+  function triggerFor(target) {
+    // Keep native link navigation and keyboard behavior inside explanations.
+    if (popover?.contains(target)) return null;
+    const trigger = target.closest?.("[data-ph-tip]");
+    return trigger && registry[trigger.getAttribute("data-ph-tip")] ? trigger : null;
+  }
+
   function ensureListeners() {
     if (initialized) return;
     initialized = true;
@@ -144,10 +167,7 @@
     document.addEventListener(
       "touchstart",
       (ev) => {
-        const trigger =
-          ev.target && ev.target.closest
-            ? ev.target.closest("[data-ph-tip]")
-            : null;
+        const trigger = triggerFor(ev.target);
         if (trigger) {
           lastTouchTs = Date.now();
         }
@@ -157,10 +177,7 @@
 
     document.addEventListener("mouseover", (ev) => {
       if (Date.now() - lastTouchTs < 600) return;
-      const trigger =
-        ev.target && ev.target.closest
-          ? ev.target.closest("[data-ph-tip]")
-          : null;
+      const trigger = triggerFor(ev.target);
       if (!trigger) return;
       if (
         activeTrigger &&
@@ -174,10 +191,7 @@
 
     document.addEventListener("mouseout", (ev) => {
       if (Date.now() - lastTouchTs < 600) return;
-      const trigger =
-        ev.target && ev.target.closest
-          ? ev.target.closest("[data-ph-tip]")
-          : null;
+      const trigger = triggerFor(ev.target);
       if (!trigger || trigger !== activeTrigger) return;
       if (ev.relatedTarget && trigger.contains(ev.relatedTarget)) return;
       if (popover && ev.relatedTarget && popover.contains(ev.relatedTarget)) {
@@ -190,19 +204,13 @@
 
     document.addEventListener("focusin", (ev) => {
       if (Date.now() - lastTouchTs < 600) return;
-      const trigger =
-        ev.target && ev.target.closest
-          ? ev.target.closest("[data-ph-tip]")
-          : null;
+      const trigger = triggerFor(ev.target);
       if (!trigger) return;
       openPopover(trigger);
     });
 
     document.addEventListener("focusout", (ev) => {
-      const trigger =
-        ev.target && ev.target.closest
-          ? ev.target.closest("[data-ph-tip]")
-          : null;
+      const trigger = triggerFor(ev.target);
       if (!trigger || trigger !== activeTrigger) return;
       if (trigger.dataset.phPinned === "1") return;
       if (popover && ev.relatedTarget && popover.contains(ev.relatedTarget)) {
@@ -212,10 +220,7 @@
     });
 
     document.addEventListener("click", (ev) => {
-      const trigger =
-        ev.target && ev.target.closest
-          ? ev.target.closest("[data-ph-tip]")
-          : null;
+      const trigger = triggerFor(ev.target);
       if (trigger) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -245,10 +250,7 @@
         closePopover();
         return;
       }
-      const trigger =
-        ev.target && ev.target.closest
-          ? ev.target.closest("[data-ph-tip]")
-          : null;
+      const trigger = triggerFor(ev.target);
       if (trigger && (ev.key === "Enter" || ev.key === " ")) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -285,7 +287,9 @@
         registry[key] = spec;
       }
     }
+    if (typeof document === "undefined") return;
     ensureListeners();
+    if (document.readyState !== "loading") hydrate();
   }
 
   function renderTipSpan(tipKey, label, extraClass = "") {
@@ -299,8 +303,15 @@
 
   globalThis.PerfectHashTooltips = {
     register,
+    hydrate,
     renderTipSpan,
     close: closePopover,
     getRegistry: () => ({ ...registry }),
   };
+
+  if (typeof document !== "undefined" && document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => hydrate(), { once: true });
+  } else if (globalThis.PERFECTHASH_GLOSSARY_TOOLTIPS) {
+    register(globalThis.PERFECTHASH_GLOSSARY_TOOLTIPS);
+  }
 })();

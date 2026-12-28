@@ -28,9 +28,18 @@ export {
   supportsWasmSimd128,
 };
 
+/**
+ * Little-endian u32 magic at the start of a bundle, the ASCII bytes `PHW1`.
+ */
 export const PH_BUNDLE_MAGIC = 0x31574850;
+/**
+ * Size of the fixed .phwasm1 header in bytes.
+ */
 export const PH_BUNDLE_HEADER_BYTES = 136;
 
+/**
+ * IDs, display names, seed counts and default attempt limits for all six hashes.
+ */
 export const HASH_CATALOG = Object.freeze([
   {
     id: 1,
@@ -82,19 +91,35 @@ export const HASH_CATALOG = Object.freeze([
   },
 ]);
 
+/**
+ * Return the default Chm01 attempt limit for a hash ID, or 512 for an unknown ID.
+ * @param {number|string} hashId
+ * @returns {number}
+ */
 export function defaultMaxSolveAttemptsForHash(hashId) {
   const found = HASH_CATALOG.find((h) => h.id === Number(hashId));
   return found ? found.defaultSolveAttempts : 512;
 }
 
+/**
+ * Hash IDs mapped to names.
+ * @type {Readonly<Record<number, string>>}
+ */
 export const HASH_NAME_BY_ID = Object.freeze(
   Object.fromEntries(HASH_CATALOG.map((h) => [h.id, h.name]))
 );
 
+/**
+ * Hash names mapped to IDs.
+ * @type {Readonly<Record<string, number>>}
+ */
 export const HASH_ID_BY_NAME = Object.freeze(
   Object.fromEntries(HASH_CATALOG.map((h) => [h.name, h.id]))
 );
 
+/**
+ * Chm01 layouts keyed by ID. Pass an entry's `flags` to `PhWasmSolveChm01`.
+ */
 export const LAYOUT_CATALOG = Object.freeze({
   fastrange: {
     id: "fastrange",
@@ -125,6 +150,9 @@ export const LAYOUT_CATALOG = Object.freeze({
   },
 });
 
+/**
+ * Sample counts, time targets and query ring sizes for `runBenchmarkSuite`.
+ */
 export const BENCHMARK_PRESETS = Object.freeze({
   quick: {
     id: "quick",
@@ -158,6 +186,9 @@ export const BENCHMARK_PRESETS = Object.freeze({
   },
 });
 
+/**
+ * Key files and synthetic key sets offered by the benchmark page.
+ */
 export const BUNDLED_DATASETS = Object.freeze([
   {
     id: "hologram-31016",
@@ -284,6 +315,9 @@ export const BUNDLED_DATASETS = Object.freeze([
   },
 ]);
 
+/**
+ * Messages keyed by `PH_WASM_STATUS` value.
+ */
 export const STATUS_MESSAGES = Object.freeze({
   0: "OK",
   1: "Invalid argument",
@@ -297,6 +331,11 @@ export const STATUS_MESSAGES = Object.freeze({
   9: "Unsupported hash function ID",
 });
 
+/**
+ * Return the `LAYOUT_CATALOG` entry described by a table's flags.
+ * @param {number} flags
+ * @returns {object}
+ */
 export function layoutFromFlags(flags) {
   if ((flags & PH_WASM_FLAGS.CacheSkew) !== 0) {
     return LAYOUT_CATALOG.fastrange_skew;
@@ -310,10 +349,25 @@ export function layoutFromFlags(flags) {
   return LAYOUT_CATALOG.classic;
 }
 
+/**
+ * Return a message for a `PH_WASM_STATUS` value.
+ * @param {number} code
+ * @returns {string}
+ */
 export function describeWasmStatus(code) {
   return STATUS_MESSAGES[code] || `WASM error code ${code}`;
 }
 
+/**
+ * Copy the 120-byte table descriptor at `ptr` into a plain object.
+ *
+ * `downsizeBitmap` and `globalSeed` are BigInts. The byte offsets stay valid
+ * until the table's memory is rewound or reset.
+ *
+ * @param {ArrayBuffer} memoryBuffer Current buffer of the engine memory.
+ * @param {number} ptr Descriptor byte offset.
+ * @returns {object}
+ */
 export function readTableDescriptor(memoryBuffer, ptr) {
   const dv = new DataView(memoryBuffer, ptr, 120);
   return {
@@ -351,6 +405,15 @@ export function readTableDescriptor(memoryBuffer, ptr) {
   };
 }
 
+/**
+ * Decode a bundle header and check its version, key width and payload lengths.
+ *
+ * `PhWasmLoadBundle` also validates the table geometry before a lookup.
+ *
+ * @param {Uint8Array} uint8Bytes Complete bundle.
+ * @returns {object}
+ * @throws {Error} The bundle is too short, unsupported or inconsistent.
+ */
 export function inspectBundleHeader(uint8Bytes) {
   if (!(uint8Bytes instanceof Uint8Array) || uint8Bytes.byteLength < PH_BUNDLE_HEADER_BYTES) {
     throw new Error("Buffer is too small to be a .phwasm1 bundle.");
@@ -455,8 +518,17 @@ export function inspectBundleHeader(uint8Bytes) {
 }
 
 /**
- * Parse an uploaded file or ArrayBuffer (.phwasm1 bundle, binary .keys, or
- * newline/whitespace/comma-separated .txt/.csv decimal or hex keys).
+ * Parse a .phwasm1 bundle or a binary, text, CSV or JSON key file.
+ *
+ * Bundles are recognized by their magic. JSON is an array of integers or an
+ * object with a `keys` array. Integers above 2^53 - 1 lose precision in JSON,
+ * so use text or binary input for those keys.
+ *
+ * @param {ArrayBuffer|Uint8Array} inputBuffer
+ * @param {{fileName?: string, keyBits?: 32|64, format?: "text"}} [options]
+ *   `fileName` selects the format. `keyBits` overrides width detection.
+ * @returns {object} A record with `kind` set to `"bundle"` or `"keys"`.
+ * @throws {Error} The input is empty, malformed or too wide.
  */
 export function parseKeysOrBundle(inputBuffer, options = {}) {
   const bytes =
@@ -683,7 +755,16 @@ function benchJsMapLatency(map, queriesTyped, queryMask, steps) {
   return state >>> 0;
 }
 
+/**
+ * Owner of one `perfecthash-core.wasm` instance and its linear memory.
+ *
+ * Call the C ABI through `E`. Allocation can grow `memory` and detach existing
+ * typed arrays, so create views again after calling an export that allocates.
+ */
 export class PerfectHashWasmEngine {
+  /**
+   * Wrap existing instances. Use `PerfectHashWasmEngine.create` to load modules.
+   */
   constructor({ coreInstance, aotInstance = null, aotManifest = null }) {
     this.coreInstance = coreInstance;
     this.E = coreInstance.exports;
@@ -695,6 +776,17 @@ export class PerfectHashWasmEngine {
     this._aborted = false;
   }
 
+  /**
+   * Compile and instantiate the core and, if supplied, the AOT fixture module.
+   *
+   * A string source is fetched as a URL. Failure to load the optional AOT module
+   * leaves `aotInstance` null.
+   *
+   * @param {{coreWasmSource: string|Response|ArrayBuffer|Uint8Array|WebAssembly.Module,
+   *   aotWasmSource?: string|Response|ArrayBuffer|Uint8Array|WebAssembly.Module|null,
+   *   aotManifest?: object|null}} options
+   * @returns {Promise<PerfectHashWasmEngine>}
+   */
   static async create({
     coreWasmSource,
     aotWasmSource = null,
@@ -747,10 +839,16 @@ export class PerfectHashWasmEngine {
     throw new Error("Unsupported WASM module source.");
   }
 
+  /**
+   * Request cancellation. The active suite throws at its next phase or pass.
+   */
   abort() {
     this._aborted = true;
   }
 
+  /**
+   * Discard every allocation in both arenas and clear the abort request.
+   */
   reset() {
     this._aborted = false;
     this.E.PhWasmResetHeap();
@@ -759,6 +857,13 @@ export class PerfectHashWasmEngine {
     }
   }
 
+  /**
+   * Find the AOT fixture for a dataset, hash and layout.
+   * @param {string} datasetId
+   * @param {number} hashId
+   * @param {number} flags
+   * @returns {object|null}
+   */
   findMatchingAotEntry(datasetId, hashId, flags) {
     if (!this.aotExports || !this.aotManifest || !Array.isArray(this.aotManifest.tables)) {
       return null;
@@ -775,8 +880,17 @@ export class PerfectHashWasmEngine {
   }
 
   /**
-   * Execute a full mobile-calibrated benchmark suite on the configured dataset,
-   * hash function, layout, and enabled comparison tiers.
+   * Solve or load a table, compare each tier's checksum and time all tiers.
+   *
+   * Resets the arena first, which invalidates earlier tables and pointers. Tier
+   * order reverses on alternate passes. Run it in a worker to keep the page
+   * responsive.
+   *
+   * @param {object} config Key source, table choices and enabled tiers.
+   * @param {(progress: {phase: string, percent: number, detail: string}) => void}
+   *   [onProgress]
+   * @returns {Promise<object>} JSON-compatible report.
+   * @throws {Error} Input, solving or verification fails, or the run is aborted.
    */
   async runBenchmarkSuite(config, onProgress = () => {}) {
     this.reset();
@@ -1717,8 +1831,10 @@ function calibrateBudget(fn, initialUnit, targetMs, maxBudget) {
 }
 
 /**
- * Format a completed benchmark report into tpn/perfecthash-benchmarks CSV rows
- * (exact 19-column schema validated by validate_submission.py).
+ * Format a benchmark report as 19-column CSV with one row per tier and contract.
+ * @param {object} report Result of `runBenchmarkSuite`.
+ * @param {{deviceName?: string, cpu?: string, os?: string}} [deviceMeta]
+ * @returns {string}
  */
 export function formatLeaderboardCsv(report, deviceMeta = {}) {
   const cols = [
@@ -1807,7 +1923,10 @@ export function formatLeaderboardCsv(report, deviceMeta = {}) {
 }
 
 /**
- * Format a concise Markdown summary suitable for iOS Share Sheet / GitHub / Slack.
+ * Format a benchmark report as a Markdown table.
+ * @param {object} report Result of `runBenchmarkSuite`.
+ * @param {{deviceName?: string, browserEngine?: string}} [deviceMeta]
+ * @returns {string}
  */
 export function formatMarkdownSummary(report, deviceMeta = {}) {
   const dev = deviceMeta.deviceName || "Mobile / Browser WASM";

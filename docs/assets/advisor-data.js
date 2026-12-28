@@ -1,5 +1,5 @@
-// Auto-generated from advisor_data.json by scripts/build_docs.py.
-// Run `python3 scripts/build_docs.py --sync-only` after updates.
+// Auto-generated from advisor_data.json by perfecthash.docs.site.
+// Run `ph docs sync` after updates.
 globalThis.PERFECTHASH_ADVISOR_CATALOG = {
   "schema_version": "1.1.0",
   "title": "PerfectHash Configuration Advisor",
