@@ -749,7 +749,8 @@ typedef union _PH_CU_RUNTIME_FLAGS {
         ULONG WantsRandomHostSeeds:1;
         ULONG SawCuRngSeed:1;
         ULONG SawCuConcurrency:1;
-        ULONG Unused:28;
+        ULONG HasLink64Context:1;
+        ULONG Unused:27;
     };
     ULONG AsULong;
 } PH_CU_RUNTIME_FLAGS, *PPH_CU_RUNTIME_FLAGS;

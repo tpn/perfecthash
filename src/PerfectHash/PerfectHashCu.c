@@ -525,6 +525,7 @@ CreateCuRuntimeContext(
     //
 
     CuRuntimeContext->Cu = Cu;
+    CuRuntimeContext->Flags.HasLink64Context = TRUE;
     Cu->Vtbl->AddRef(Cu);
 
     //

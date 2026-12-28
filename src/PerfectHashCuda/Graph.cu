@@ -2770,8 +2770,15 @@ GraphCuUseLink64(
         return FALSE;
     }
 
+    //
+    // Older V3 hosts zero this reserved bit. Check it before accessing
+    // the new retry and domain fields in the device context.
+    // A wide graph on an older host can pass all the size checks.
+    //
+
     Runtime = Graph->Context ? Graph->Context->CuRuntimeContext : NULL;
-    if (Runtime && Runtime->ValidateBatch) {
+    if (!Runtime || !Runtime->Flags.HasLink64Context ||
+        Runtime->ValidateBatch) {
         return FALSE;
     }
 

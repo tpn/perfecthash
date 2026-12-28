@@ -954,6 +954,18 @@ if(PERFECTHASH_HAS_CUDA)
         set_tests_properties(perfecthash.cuda.coverage PROPERTIES
             LABELS "cuda" RESOURCE_LOCK "cuda_gpu" SKIP_RETURN_CODE 77)
 
+        add_executable(perfecthash_cuda_link64_context CudaLink64ContextTest.c)
+        target_link_libraries(perfecthash_cuda_link64_context PRIVATE
+            PerfectHashOnlineCoreStatic PerfectHashCuda)
+        target_compile_definitions(perfecthash_cuda_link64_context PRIVATE
+            _PERFECT_HASH_INTERNAL_BUILD)
+        target_include_directories(perfecthash_cuda_link64_context PRIVATE
+            "${PERFECTHASH_SRC_DIR}/PerfectHash")
+        add_test(NAME perfecthash.cuda.link64.context
+            COMMAND perfecthash_cuda_link64_context)
+        set_tests_properties(perfecthash.cuda.link64.context PROPERTIES
+            LABELS "cuda" ENVIRONMENT "PH_CUDA_LINK64=1")
+
         add_executable(perfecthash_cuda_link64_test CudaLink64Test.c)
         target_link_libraries(perfecthash_cuda_link64_test PRIVATE
             PerfectHashCuda CUDA::cudart)
