@@ -175,6 +175,28 @@ That is the same formula `Mulshrolate2RX` uses. The two IDs differ only in which
 
 ::::
 
+:::: {data-ph-filter-item="" data-group="solver" data-search="AES hardware AESENC VAES AESE AESMC Scratch pre-whitening PILOT_AES PH_STRING_CREATE_FLAG_AES SplitMix64 rotr64"}
+
+### Why did the old AES hash fail graph solving while `PILOT_AES` succeeds? {#faq-why-prewhitened-aes-works}
+
+Because the retired CHM `Scratch` hash XORed the seed *after* a single AES round without pre-whitening, whereas [`PILOT_AES`]{.ph-term-tip data-ph-tip="pilot-aes"} XORs a derived 128-bit key *before* two AES rounds and spreads narrow keys across both 64-bit halves.
+
+One x86 `AESENC(State, RoundKey)` instruction applies `SubBytes`, `ShiftRows`, and `MixColumns` to `State` first, and only XORs `RoundKey` at the end:
+
+```text
+Legacy Scratch:  AESENC(Key, Seed)  =  MixColumns(ShiftRows(SubBytes(Key))) ^ Seed
+PILOT_AES:       S0 = Block ^ K0;  S1 = Round(S0, K1);  S2 = Round(S1, K2)
+```
+
+Without `Block ^ K0` ahead of the S-box, drawing a new `Seed` merely post-XORed a constant into a fixed nonlinear permutation of `Key`, leaving retry graphs nearly isomorphic. Fixing pre-whitening exposed two subtler requirements during cross-platform testing:
+
+1. **Two rounds**: A single pre-whitened round does not diffuse a one-byte difference across all 16 state bytes, leaving thousands of excess collisions on structured 16-byte routes and 108-byte file paths. Two rounds eliminated those collisions and solved all 336 `CompactPilot` fleet builds on the first attempt.
+2. **Rotated high limb for 32/64-bit inputs**: Zero-extending a 64-bit key into the upper half of the 128-bit block failed at 50 million 4 KiB-strided virtual addresses (`0x7e0000000000 + 4096 * i`). Placing `rotr64(K, 32)` in the high 64-bit word solved the same 50M-key set on attempt 1.
+
+x86 `AESENC` / `VAESENC` (post-round XOR) and ARM64 `AESE + AESMC` plus final `EOR` (pre-round XOR) produce identical bits to the portable `PhAesHashSoftware` fallback. 32-bit `Chm01` stays on the curated multiplicative hashes (`0.42–0.67 ns/key` across CPU, CUDA, SystemVerilog RTL, eBPF/XDP, and WASM), while `PILOT_AES` and `PH_STRING_CREATE_FLAG_AES` are opt-in CPU modes ([Online Runtime & JIT](online-jit.qmd#sec-online-pilot-aes)).
+
+::::
+
 :::: {data-ph-filter-item="" data-group="solver" data-search="non-member unknown key miss out of bounds unchecked Index C1 C2 C3 exact membership"}
 
 ### What happens if I pass a non-build key to `Index()`? {#faq-non-member-unchecked-index}
@@ -633,6 +655,25 @@ struct Factories {
 - When `live` reaches zero, the parked handle is closed.
 
 Each `Table` holds an `Arc` to its context, so `let table = Context::new()?.builder().compile(&keys)?;` is sound even though the context looks like a temporary. A mutex covers construction and teardown. Lookups never take it. See the [Rust API](api/rust.qmd).
+
+::::
+
+:::: {data-ph-filter-item="" data-group="runtime" data-search="RawDog mmap virtual address ring 17 pages BTB VIPT icache page color RLIMIT_AS POSIX"}
+
+### Why does RawDog step executable pages by 17 pages on POSIX? {#faq-rawdog-17-page-va-ring}
+
+To cycle consecutive JIT compiles through all 16 virtual page colors of common instruction-cache and branch-target-buffer windows instead of hammering one recycled address.
+
+When an application repeatedly compiles and releases short-lived tables in a loop, the kernel's `mmap` allocator often returns the exact page that `munmap` just freed. Putting freshly emitted lookup code at the same virtual address disturbs branch-target-buffer predictions and concentrates code lines into one set of a virtually indexed instruction cache.
+
+On Linux and macOS, RawDog maps CHM kernels, sentinel-patched template blobs, and `CompactPilot` kernels smaller than 17 runtime OS pages using non-fixed address hints across a shared [2,048-slot ring]{.ph-term-tip data-ph-tip="va-hint-ring"} (clamped to 64 slots under restrictive `RLIMIT_AS` caps) with a stride of 17 pages:
+
+```text
+gcd(17, 16) == 1  ->  visits all 16 page colors before repeating
+  4 KiB pages:  64 KiB window    16 KiB pages: 256 KiB window    64 KiB pages: 1 MiB window
+```
+
+The hint never sets `MAP_FIXED`. If another mapping occupies the hinted range, the kernel chooses a free address and RawDog atomically reprobes a fresh ring base. Kernels of 17 or more pages omit the hint. See [Codegen & RawDog](dev/codegen-and-rawdog.qmd#sec-rawdog-memory).
 
 ::::
 

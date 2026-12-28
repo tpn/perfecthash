@@ -362,6 +362,23 @@ The counter-based random number generator Philox 4x32 with 10 rounds. The name p
 
 ::::
 
+:::: {data-ph-filter-item="" data-group="keys"}
+
+### Pre-Whitened 2-Round Hardware AES (`PILOT_AES`, `PH_STRING_CREATE_FLAG_AES`) {#sec-glossary-pilot-aes}
+
+An opt-in CPU-only non-cryptographic mapping used by `CompactPilot` (`PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `pilot_aes=True` in Python) and `PhString` (`PhStringCreateEx` with `PH_STRING_CREATE_FLAG_AES` for length groups of 16 bytes or longer).
+
+Block layout
+:   A 128-bit `PH_KEY128` fills the state directly. A 32-bit or 64-bit integer key $K$ places $K$ in the low 64 bits and $\operatorname{rotr}_{64}(K, 32)$ in the high 64 bits.
+
+Round schedule
+:   Six `SplitMix64` words derived from the attempt seed form three 128-bit round keys $(K_0, K_1, K_2)$: pre-whiten with $K_0$, run two AES rounds with $K_1$ and $K_2$, and XOR the resulting 64-bit halves. x86 `AESENC` / `VAESENC`, ARM64 `AESE + AESMC` plus final `EOR`, and the portable C fallback `PhAesHashSoftware` produce identical bits.
+
+Arithmetic pilot mixing
+:   `PILOT_AES` replaces the 256-entry `PhPilotCoeff64` lookup table with `((Pilot + 1) * 0x9E3779B97F4A7C15ULL) | 1ULL`. Keep the default `SplitMix64` mapping when exporting to CUDA, `.phwasm1`, or `PhDict`. See [why pre-whitening and two rounds matter](faqs.qmd#faq-why-prewhitened-aes-works).
+
+::::
+
 ## Cache, TLB & Processor Locality {#sec-glossary-cache-locality}
 
 :::: {data-ph-filter-item="" data-group="cache"}
@@ -415,6 +432,14 @@ $$
 $$
 
 The `+33` line skew (`--UseCacheSkew`) avoids the aligned case with no extra instructions.
+
+::::
+
+:::: {data-ph-filter-item="" data-group="cache"}
+
+### 17-Page Co-Prime JIT Virtual-Address Ring {#sec-glossary-va-ring}
+
+RawDog's POSIX executable-memory hint ring for CHM emitters, sentinel-patched blobs, and `CompactPilot` kernels under 17 OS pages. Stepping non-fixed `mmap` hints by 17 runtime pages across up to 2,048 slots (clamped to 64 slots under tight `RLIMIT_AS` limits) visits all 16 page colors of a 16-page branch-target-buffer and instruction-cache window ($\gcd(17, 16) = 1$). See [why 17 pages](faqs.qmd#faq-rawdog-17-page-va-ring).
 
 ::::
 
