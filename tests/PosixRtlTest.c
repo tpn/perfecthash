@@ -30,13 +30,19 @@ CheckInlineCopies(
     void
     )
 {
+    _Alignas(ULONG) CHAR Line[] = ".xxxx.";
+    PCHAR Output = Line + 1;
     BYTE Input[40];
-    BYTE Output[40];
+    BYTE Buffer[40];
     BYTE Expected[40];
     SIZE_T Source;
     SIZE_T Dest;
     SIZE_T Length;
     SIZE_T Index;
+
+    INDENT();
+    CHECK_RTL(Output == Line + 5);
+    CHECK_RTL(!memcmp(Line, ".    .", sizeof(Line)));
 
     for (Index = 0; Index < sizeof(Input); Index++) {
         Input[Index] = (BYTE)(Index + 1);
@@ -50,11 +56,11 @@ CheckInlineCopies(
     for (Source = 0; Source < 8; Source++) {
         for (Dest = 0; Dest < 8; Dest++) {
             for (Length = 0; Length <= 33; Length++) {
-                memset(Output, 0, sizeof(Output));
+                memset(Buffer, 0, sizeof(Buffer));
                 memset(Expected, 0, sizeof(Expected));
                 memcpy(Expected + Dest, Input + Source, Length);
-                CopyInline(Output + Dest, Input + Source, Length);
-                CHECK_RTL(!memcmp(Output, Expected, sizeof(Output)));
+                CopyInline(Buffer + Dest, Input + Source, Length);
+                CHECK_RTL(!memcmp(Buffer, Expected, sizeof(Buffer)));
             }
         }
     }

@@ -85,7 +85,6 @@ PrepareCppSourceUnityFileChm01(
     PCHAR Base;
     PCHAR Output;
     ULONG Count;
-    PULONG Long;
     ULONG NumberOfSeeds;
     ULONGLONG Index;
     ULONGLONG NumberOfKeys;
@@ -99,7 +98,6 @@ PrepareCppSourceUnityFileChm01(
     ULONGLONG NumberOfElements;
     ULONGLONG TotalNumberOfElements;
     HRESULT Result = S_OK;
-    const ULONG Indent = 0x20202020;
 
     //
     // Initialize aliases.
@@ -405,7 +403,6 @@ SaveCppSourceUnityFileChm01(
     PCHAR Base;
     PCHAR Output;
     ULONG Count;
-    PULONG Long;
     PULONG Seeds;
     PGRAPH Graph;
     ULONG Value;
@@ -425,7 +422,6 @@ SaveCppSourceUnityFileChm01(
     PTABLE_INFO_ON_DISK TableInfo;
     ULONGLONG SplitIndex;
     ULONGLONG TotalNumberOfElements;
-    const ULONG Indent = 0x20202020;
 
     //
     // Initialize aliases.

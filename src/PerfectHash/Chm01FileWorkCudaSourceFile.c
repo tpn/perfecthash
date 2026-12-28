@@ -97,7 +97,6 @@ SaveCudaSourceFileChm01(
     PCHAR Base;
     PCHAR Output;
     ULONG Count;
-    PULONG Long;
     ULONGLONG Index;
     PCSTRING Name;
     ULONG Seed1;
@@ -123,7 +122,6 @@ SaveCudaSourceFileChm01(
     PGRAPH Graph;
     PTABLE_INFO_ON_DISK TableInfo;
     ULONGLONG TotalNumberOfElements;
-    const ULONG Indent = 0x20202020;
 
     //
     // Initialize aliases.

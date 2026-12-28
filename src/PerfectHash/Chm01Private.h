@@ -69,17 +69,6 @@ FileWorkItemCallbackChm01(
     _In_ PFILE_WORK_ITEM Item
     );
 
-
-//
-// Helper macro for adding a 4-space indent to the output stream.
-//
-
-#define INDENT() {            \
-    Long = (PULONG)Output;    \
-    *Long = Indent;           \
-    Output += sizeof(Indent); \
-}
-
 //
 // Define helper macros for checking prepare and save file work errors.
 //

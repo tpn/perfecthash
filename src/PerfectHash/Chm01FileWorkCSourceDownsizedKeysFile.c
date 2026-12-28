@@ -30,7 +30,6 @@ PrepareCSourceDownsizedKeysFileChm01(
     PCHAR Base;
     PCHAR Output;
     ULONG Count;
-    PULONG Long;
     ULONG Key;
     PULONG SourceKeys;
     ULONGLONG Index;
@@ -41,7 +40,6 @@ PrepareCSourceDownsizedKeysFileChm01(
     PPERFECT_HASH_PATH Path;
     PPERFECT_HASH_FILE File;
     PPERFECT_HASH_TABLE Table;
-    const ULONG Indent = 0x20202020;
 
     //
     // A reused file starts with its previous length. Clear it so a
