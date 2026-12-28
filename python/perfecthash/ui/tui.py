@@ -223,6 +223,10 @@ def _keyboard(interactive: bool) -> Iterator[Callable[[], str]]:
             yield read_keys
         finally:
             termios.tcsetattr(fd, termios.TCSANOW, saved)
+            if sys.platform == "darwin" and saved[3] & termios.ICANON:
+                # Darwin sets PENDIN when re-entering canonical mode. A
+                # readiness check reprocesses queued input without flushing it.
+                select.select([fd], [], [], 0)
 
 
 class ScopeTuiRunner(threading.Thread):

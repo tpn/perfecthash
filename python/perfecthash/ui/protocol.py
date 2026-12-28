@@ -12,6 +12,8 @@ from collections.abc import Iterable, Sequence
 from email.message import Message
 from io import BufferedIOBase
 
+from .controller import CaptureConfigRequest
+
 _GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_MESSAGE = 65536
 TEXT, BINARY, CLOSE, PING, PONG = 1, 2, 8, 9, 10
@@ -149,3 +151,82 @@ def epoch_frame(index: int, metadata: object, values: Sequence[float]) -> bytes:
     return frame(
         BINARY, struct.pack("<BI", 1, index) + bulk(metadata, len(values), [values])
     )
+
+
+def _object(fields: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(fields)
+    if len(result) != len(fields):
+        raise ValueError("duplicate JSON field")
+    return result
+
+
+def decode_control(body: bytes) -> dict[str, object]:
+    request = json.loads(body.decode(), object_pairs_hook=_object)
+    if not isinstance(request, dict):
+        raise ValueError("expected a JSON object")
+    return request
+
+
+def positive_u32(value: object, name: str) -> int:
+    if type(value) is not int or not 1 <= value <= 0xFFFFFFFF:
+        raise ValueError(f"{name} must be a positive 32-bit integer")
+    return value
+
+
+def text_field(value: object, name: str, *, optional: bool = False) -> str:
+    if (
+        not isinstance(value, str)
+        or "\0" in value
+        or (not optional and not value.strip())
+    ):
+        raise ValueError(f"invalid {name}")
+    value.encode()  # Reject unpaired surrogates before crossing the native boundary.
+    return value
+
+
+def _choice(value: object, name: str, allowed: tuple[str, ...]) -> str:
+    if not isinstance(value, str) or value not in allowed:
+        raise ValueError(f"invalid {name}")
+    return value
+
+
+_COUNTERS = ("interlocked", "striped", "ring_simd")
+_GRANULARITIES = ("entry", "entry_exit")
+
+
+def capture_request(data: dict[str, object]) -> CaptureConfigRequest:
+    if data.keys() - CaptureConfigRequest.__dataclass_fields__.keys():
+        raise ValueError("unknown capture field")
+    defaults = CaptureConfigRequest(pid=positive_u32(data.get("pid"), "pid"))
+    paths = data.get("module_paths", [])
+    if not isinstance(paths, list):
+        raise ValueError("module_paths must be an array")
+    return CaptureConfigRequest(
+        pid=defaults.pid,
+        capture_backend=_choice(
+            data.get("capture_backend", defaults.capture_backend),
+            "capture_backend",
+            ("hook", "pss", "perf"),
+        ),
+        counter_mode=_choice(
+            data.get("counter_mode", defaults.counter_mode), "counter_mode", _COUNTERS
+        ),
+        granularity=_choice(
+            data.get("granularity", defaults.granularity), "granularity", _GRANULARITIES
+        ),
+        module_paths=tuple(text_field(path, "module path") for path in paths),
+        symbol_filter=text_field(
+            data.get("symbol_filter", ""), "symbol_filter", optional=True
+        ),
+        max_functions=positive_u32(
+            data.get("max_functions", defaults.max_functions), "max_functions"
+        ),
+        epoch_ms=positive_u32(data.get("epoch_ms", defaults.epoch_ms), "epoch_ms"),
+    )
+
+
+def live_config(data: dict[str, object]) -> dict[str, str]:
+    options = {"counter_mode": _COUNTERS, "granularity": _GRANULARITIES}
+    if not data or data.keys() - options.keys():
+        raise ValueError("expected counter_mode or granularity")
+    return {key: _choice(value, key, options[key]) for key, value in data.items()}
