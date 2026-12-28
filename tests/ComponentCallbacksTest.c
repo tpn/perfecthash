@@ -16,6 +16,7 @@ Abstract:
 
 #include <PerfectHash/PerfectHash.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifdef PH_WINDOWS
 extern DLL_GET_CLASS_OBJECT PerfectHashDllGetClassObject;
@@ -47,7 +48,9 @@ main(
     PPERFECT_HASH_KEYS Keys;
     PPERFECT_HASH_KEYS Same;
     PPERFECT_HASH_ONLINE Online;
-    PPERFECT_HASH_PATH Path;
+    PPERFECT_HASH_TABLE Table;
+    PPERFECT_HASH_TABLE RoundTrip;
+    PPERFECT_HASH_TABLE_VTBL Vtbl;
     PVOID Output;
 
     CHECK(PerfectHashDllCanUnloadNow() == S_OK);
@@ -94,15 +97,28 @@ main(
     CHECK(View->Vtbl->Release(View) == 0);
 
     //
-    // Create a path from an online object. A server lock must
-    // survive final release and be removable through a fresh factory.
+    // Request a different concrete interface outside the factory call.
+    // The public table is opaque, with its vtable pointer at offset zero.
     //
 
-    CHECK(Online->Vtbl->CreateInstance(Online, NULL, &IID_PERFECT_HASH_PATH,
-                                       PPV(&Path)) == S_OK);
+    CHECK(Online->Vtbl->QueryInterface(Online, &IID_PERFECT_HASH_TABLE,
+                                       PPV(&Table)) == S_OK);
     CHECK(Online->Vtbl->Release(Online) == 0);
-    CHECK(Path->Vtbl->LockServer(Path, TRUE) == S_OK);
-    CHECK(Path->Vtbl->Release(Path) == 0);
+    memcpy(&Vtbl, Table, sizeof(Vtbl));
+    CHECK(Vtbl->QueryInterface(Table, &IID_PERFECT_HASH_IUNKNOWN,
+                               PPV(&Unknown)) == S_OK);
+    CHECK(Vtbl->Release(Table) == 1);
+    CHECK(Unknown->Vtbl->QueryInterface(Unknown, &IID_PERFECT_HASH_TABLE,
+                                        PPV(&RoundTrip)) == S_OK);
+    CHECK(RoundTrip == Table);
+    CHECK(Unknown->Vtbl->Release(Unknown) == 1);
+
+    //
+    // A server lock must survive final release of the object.
+    //
+
+    CHECK(Vtbl->LockServer(RoundTrip, TRUE) == S_OK);
+    CHECK(Vtbl->Release(RoundTrip) == 0);
     CHECK(Factory->Vtbl->Release(Factory) == 0);
     CHECK(PerfectHashDllCanUnloadNow() == S_FALSE);
     CHECK(PerfectHashDllGetClassObject(&CLSID_PERFECT_HASH,

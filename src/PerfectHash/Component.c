@@ -376,7 +376,6 @@ ComponentQueryInterface(
     )
 {
     PCOMPONENT_VIEWS Views;
-    PCOMPONENT NewComponent;
     PERFECT_HASH_INTERFACE_ID Id;
 
     //
@@ -422,12 +421,20 @@ ComponentQueryInterface(
             *Interface = &Views->ClassFactory;
         }
     } else {
-        NewComponent = CreateComponent(Id, NULL);
-        if (!NewComponent) {
-            return E_OUTOFMEMORY;
-        }
-        *Interface = NewComponent;
-        return S_OK;
+        HRESULT Result;
+        PPERFECT_HASH_TLS_CONTEXT TlsContext;
+        PERFECT_HASH_TLS_CONTEXT LocalTlsContext;
+
+        //
+        // A caller can request another concrete interface after the
+        // factory has returned and cleared its temporary TLS context.
+        //
+
+        TlsContext = PerfectHashTlsGetOrSetContext(&LocalTlsContext);
+        *Interface = CreateComponent(Id, NULL);
+        Result = *Interface ? S_OK : TlsContext->LastResult;
+        PerfectHashTlsClearContextIfActive(&LocalTlsContext);
+        return Result;
     }
 
     ComponentAddRef(Component);
