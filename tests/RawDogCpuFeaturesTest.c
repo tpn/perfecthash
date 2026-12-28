@@ -114,6 +114,9 @@ InspectRawDogCompiledKernels(
     Jit = Inner->Jit;
     Out->Index32Function = Jit->Index32Function;
     Out->Index32BatchFunction = Jit->Index32BatchFunction;
+    Out->Index32x4Function = Jit->Index32x4Function;
+    Out->Index32x8Function = Jit->Index32x8Function;
+    Out->Index32x16Function = Jit->Index32x16Function;
     Out->Index32x4PtrFunction = Jit->Index32x4PtrFunction;
     Out->Index32x8PtrFunction = Jit->Index32x8PtrFunction;
     Out->Index32x16PtrFunction = Jit->Index32x16PtrFunction;

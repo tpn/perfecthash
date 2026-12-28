@@ -256,7 +256,7 @@ The emitter covers x86-64 scalar, AVX, AVX2 and AVX-512, and ARM64 scalar and NE
 3. Change protection to read-execute (`VirtualProtect` with `PAGE_EXECUTE_READ`).
 4. Flush the instruction cache (`FlushInstructionCache` or `__builtin___clear_cache`). ARM64 requires this.
 
-On POSIX, single-page kernels are mapped at rotating address hints: a 2,048-slot ring with a 17-page stride. The stride cycles the code address through all 16 page colors of a 64 KiB instruction-cache and branch-target-buffer index window, so many small tables do not all land on the same index bits. The hint is never `MAP_FIXED`. The kernel relocates a colliding mapping, and multi-page code omits the hint.
+On POSIX, CHM emitters, sentinel-patched template blobs, and CompactPilot kernels smaller than 17 runtime OS pages are mapped at rotating address hints across a shared 2,048-slot ring (clamping automatically to 64 slots under tight `RLIMIT_AS` caps) with a co-prime 17-page stride. The stride cycles the code address through all 16 page colors of a 16-page instruction-cache and branch-target-buffer index window (`64 KiB` on `4 KiB` pages, `256 KiB` on `16 KiB` pages, `1 MiB` on `64 KiB` pages), preventing recycled-VA frontend aliasing across rapid table rebuilds. The hint is never `MAP_FIXED`: the kernel relocates a colliding mapping and triggers an atomic window reprobe, while allocations of 17 or more pages omit the hint.
 
 On Windows, kernels that use stack space register unwind data with `RtlAddFunctionTable`, so a debugger or an exception can walk through JIT frames. `X64FinalizeWinExecutableCode` does this on x64 and `RegisterRawDogBatchUnwind` on ARM64. The allocation is rounded up to whole pages, and the table does not record the code's exact byte length.
 

@@ -771,12 +771,19 @@ CreateRawDogCode(
     _Out_ PBYTE *CodeOut
     )
 {
-    BOOL Success;
-    DWORD OldProtect = 0;
-    SIZE_T AllocSize;
-    PBYTE Code;
+    BYTE StackStorage[4096];
+    PBYTE PatchedCode;
+    PBYTE HeapStorage;
     ULONG EntryIndex;
     HRESULT Result;
+
+    //
+    // Materialize sentinel-patched template blobs into a temporary non-exec
+    // buffer first, then publish through RawDogFinalizeExecutableBytes so
+    // blob fallbacks share the same runtime page-size alignment, 17-page
+    // rotating VA hint ring, W^X transition, and VirtualFree teardown as
+    // programmatic RawDog emitters.
+    //
 
     if (!ARGUMENT_PRESENT(SourceCode) ||
         CodeSize == 0 ||
@@ -787,63 +794,53 @@ CreateRawDogCode(
     }
 
     *CodeOut = NULL;
-    AllocSize = ALIGN_UP(CodeSize, PAGE_SIZE);
-
-    Code = (PBYTE)VirtualAlloc(NULL,
-                               AllocSize,
-                               MEM_RESERVE | MEM_COMMIT,
-                               PAGE_READWRITE);
-    if (!Code) {
-        SYS_ERROR(VirtualAlloc);
-        return E_OUTOFMEMORY;
+    HeapStorage = NULL;
+    if (CodeSize <= sizeof(StackStorage)) {
+        PatchedCode = StackStorage;
+    } else {
+        HeapStorage = (PBYTE)malloc(CodeSize);
+        if (!HeapStorage) {
+            return E_OUTOFMEMORY;
+        }
+        PatchedCode = HeapStorage;
     }
 
-    memcpy(Code, SourceCode, CodeSize);
+    memcpy(PatchedCode, SourceCode, CodeSize);
 
     for (EntryIndex = 0; EntryIndex < EntryCount; EntryIndex++) {
-        Result = PatchRawDogSentinel(Code,
+        Result = PatchRawDogSentinel(PatchedCode,
                                      CodeSize,
                                      Entries[EntryIndex].Sentinel,
                                      Entries[EntryIndex].Value,
                                      Entries[EntryIndex].SizeInBytes,
                                      Entries[EntryIndex].Name);
         if (FAILED(Result)) {
-            VirtualFree(Code, 0, MEM_RELEASE);
+            if (HeapStorage) {
+                free(HeapStorage);
+            }
             return Result;
         }
     }
 
-    Result = PatchRawDogImm8Table(Code,
+    Result = PatchRawDogImm8Table(PatchedCode,
                                   CodeSize,
                                   Seed3Byte1,
                                   Seed3Byte2);
     if (FAILED(Result)) {
-        VirtualFree(Code, 0, MEM_RELEASE);
+        if (HeapStorage) {
+            free(HeapStorage);
+        }
         return Result;
     }
 
-    Success = VirtualProtect(Code,
-                             AllocSize,
-                             PAGE_EXECUTE_READ,
-                             &OldProtect);
-    if (!Success) {
-        SYS_ERROR(VirtualProtect);
-        VirtualFree(Code, 0, MEM_RELEASE);
-        return PH_E_SYSTEM_CALL_FAILED;
+    Result = RawDogFinalizeExecutableBytes(PatchedCode,
+                                           CodeSize,
+                                           TRUE,
+                                           CodeOut);
+    if (HeapStorage) {
+        free(HeapStorage);
     }
-
-#if defined(PH_WINDOWS)
-    if (!FlushInstructionCache(GetCurrentProcess(), Code, CodeSize)) {
-        SYS_ERROR(FlushInstructionCache);
-        VirtualFree(Code, 0, MEM_RELEASE);
-        return PH_E_SYSTEM_CALL_FAILED;
-    }
-#elif defined(__GNUC__)
-    __builtin___clear_cache((char *)Code, (char *)Code + CodeSize);
-#endif
-
-    *CodeOut = Code;
-    return S_OK;
+    return Result;
 }
 
 #if defined(PH_WINDOWS) && defined(PH_RAWDOG_ARM64)

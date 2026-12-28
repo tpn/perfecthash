@@ -23,6 +23,7 @@ Abstract:
 #if !defined(PH_WINDOWS)
 #include <errno.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 #include "ChmOnline01RawDogEmit.h"
@@ -80,9 +81,53 @@ RawDogEmitU32(
 }
 
 #if !defined(PH_WINDOWS)
+static SIZE_T RawDogRuntimePageSize = 0;
 static ULONG_PTR RawDogExecHintState = 0;
 static ULONG RawDogExecHintSlot = 0;
+#endif
 
+static
+SIZE_T
+RawDogQueryRuntimePageSize(
+    VOID
+    )
+{
+    SIZE_T PageSize;
+#if defined(PH_WINDOWS)
+    SYSTEM_INFO SystemInfo;
+
+    GetSystemInfo(&SystemInfo);
+    PageSize = (SystemInfo.dwPageSize >= PAGE_SIZE)
+        ? (SIZE_T)SystemInfo.dwPageSize
+        : (SIZE_T)PAGE_SIZE;
+#else
+    long SysPage;
+    int SavedErrno;
+
+    PageSize = __atomic_load_n(&RawDogRuntimePageSize, __ATOMIC_RELAXED);
+    if (PageSize != 0u) {
+        return PageSize;
+    }
+
+    SavedErrno = errno;
+    SysPage = sysconf(_SC_PAGESIZE);
+    errno = SavedErrno;
+    PageSize = (SysPage >= (long)PAGE_SIZE)
+        ? (SIZE_T)SysPage
+        : (SIZE_T)PAGE_SIZE;
+#endif
+
+    if ((PageSize & (PageSize - 1u)) != 0u) {
+        PageSize = (SIZE_T)PAGE_SIZE;
+    }
+
+#if !defined(PH_WINDOWS)
+    __atomic_store_n(&RawDogRuntimePageSize, PageSize, __ATOMIC_RELAXED);
+#endif
+    return PageSize;
+}
+
+#if !defined(PH_WINDOWS)
 static
 ULONG_PTR
 RawDogProbeExecHintState(
@@ -96,6 +141,7 @@ RawDogProbeExecHintState(
     PVOID Probe;
     ULONG_PTR CompactFlag = 0u;
     ULONG_PTR NewState = 0u;
+    int SavedErrno;
 
     //
     // Probe the kernel VMA allocator for a contiguous unmapped region covering
@@ -107,6 +153,7 @@ RawDogProbeExecHintState(
     // and pack the compact-ring flag into bit 0 of the page-aligned anchor.
     //
 
+    SavedErrno = errno;
     WindowBytes = (SIZE_T)2049u * Stride;
     GuardBytes = (SIZE_T)0x04000000ULL;
     ProbeBytes = WindowBytes + GuardBytes;
@@ -134,19 +181,126 @@ RawDogProbeExecHintState(
                     ~(ULONG_PTR)(RuntimePageSize - 1u)) |
                    CompactFlag;
     }
+    errno = SavedErrno;
     return NewState;
+}
+
+static
+PVOID
+RawDogAcquireExecHint(
+    _In_ SIZE_T RuntimePageSize,
+    _In_ SIZE_T AllocSize,
+    _Out_ PULONG_PTR ObservedStateOut
+    )
+{
+    SIZE_T Stride;
+    SIZE_T Offset;
+    ULONG_PTR HintState;
+    ULONG_PTR NewState;
+    ULONG_PTR Expected;
+    ULONG_PTR Anchor;
+    ULONG SlotMask;
+    ULONG Slot;
+
+    //
+    // Rotate non-fixed mmap address hints for kernels smaller than Stride
+    // (1..16 pages) across a 2048-slot (or compact 64-slot) ring using a
+    // co-prime 17-page stride, cycling PC[15:12] across all 16 page colors
+    // of a 16-page L1I/VIPT/BTB index window (64 KiB on 4 KiB pages,
+    // 256 KiB on 16 KiB pages, 1 MiB on 64 KiB pages) without overlapping
+    // adjacent slots.  Blobs >= 17 pages or offsets that would underflow
+    // Anchor - AllocSize omit the hint, and any hint colliding with an
+    // existing mapping is safely relocated by the OS (MAP_FIXED is never
+    // passed) and triggers an atomic window reprobe.
+    //
+
+    *ObservedStateOut = 0u;
+    Stride = (SIZE_T)17u * RuntimePageSize;
+    if (AllocSize >= Stride) {
+        return NULL;
+    }
+
+    HintState = __atomic_load_n(&RawDogExecHintState, __ATOMIC_RELAXED);
+    if (HintState == 0u) {
+        NewState = RawDogProbeExecHintState(RuntimePageSize, Stride);
+        if (NewState != 0u) {
+            Expected = 0u;
+            if (__atomic_compare_exchange_n(&RawDogExecHintState,
+                                            &Expected,
+                                            NewState,
+                                            FALSE,
+                                            __ATOMIC_RELAXED,
+                                            __ATOMIC_RELAXED)) {
+                HintState = NewState;
+            } else {
+                HintState = Expected;
+            }
+        }
+    }
+
+    *ObservedStateOut = HintState;
+    Anchor = HintState & ~(ULONG_PTR)1u;
+    if (Anchor == 0u) {
+        return NULL;
+    }
+
+    SlotMask = ((HintState & 1u) != 0u) ? 63u : 2047u;
+    Slot = (__atomic_fetch_add(&RawDogExecHintSlot,
+                               1u,
+                               __ATOMIC_RELAXED) &
+            SlotMask) + 1u;
+    Offset = (SIZE_T)Slot * Stride;
+    if (Anchor <= Offset + AllocSize) {
+        return NULL;
+    }
+
+    return (PVOID)(Anchor - Offset);
+}
+
+static
+VOID
+RawDogReprobeExecHintOnMismatch(
+    _In_ SIZE_T RuntimePageSize,
+    _In_opt_ PVOID HintAddress,
+    _In_ ULONG_PTR ObservedState,
+    _In_opt_ PVOID ActualAddress
+    )
+{
+    SIZE_T Stride;
+    ULONG_PTR NewState;
+    ULONG_PTR Expected;
+
+    if (HintAddress == NULL ||
+        ActualAddress == NULL ||
+        ActualAddress == HintAddress) {
+        return;
+    }
+
+    Stride = (SIZE_T)17u * RuntimePageSize;
+    NewState = RawDogProbeExecHintState(RuntimePageSize, Stride);
+    if (NewState != 0u) {
+        Expected = ObservedState;
+        if (__atomic_compare_exchange_n(&RawDogExecHintState,
+                                        &Expected,
+                                        NewState,
+                                        FALSE,
+                                        __ATOMIC_RELAXED,
+                                        __ATOMIC_RELAXED)) {
+            __atomic_store_n(&RawDogExecHintSlot, 0u, __ATOMIC_RELAXED);
+        }
+    }
 }
 #endif
 
-static
+_Use_decl_annotations_
 HRESULT
-RawDogFinalizeExecutableCodeEx(
-    _In_ const RAWDOG_EMIT_BUFFER *Buf,
-    _In_ BOOLEAN ReportErrors,
-    _Out_ PBYTE *CodeOut
+RawDogFinalizeExecutableBytes(
+    const BYTE *Bytes,
+    SIZE_T Length,
+    BOOLEAN ReportErrors,
+    PBYTE *CodeOut
     )
 {
-    SYSTEM_INFO SystemInfo;
     SIZE_T RuntimePageSize;
     SIZE_T AllocSize;
     PVOID HintAddress = NULL;
@@ -154,75 +308,31 @@ RawDogFinalizeExecutableCodeEx(
     DWORD OldProtect = 0;
     BOOL Success;
 #if !defined(PH_WINDOWS)
-    ULONG_PTR HintState = 0u;
-    ULONG_PTR Anchor;
-    ULONG_PTR Expected;
-    ULONG_PTR NewState;
-    ULONG SlotMask;
-    ULONG Slot;
-    SIZE_T Stride;
-    SIZE_T Offset;
+    ULONG_PTR ObservedState = 0u;
+    int SavedErrno = errno;
+    DWORD SavedLastError = GetLastError();
 #endif
 
-    if (!ARGUMENT_PRESENT(Buf) || !ARGUMENT_PRESENT(CodeOut)) {
+    if (!ARGUMENT_PRESENT(Bytes) || !ARGUMENT_PRESENT(CodeOut)) {
         return E_POINTER;
     }
 
     *CodeOut = NULL;
 
-    if (Buf->Overflow || Buf->Length == 0) {
+    if (Length == 0u) {
         return PH_E_INVARIANT_CHECK_FAILED;
     }
 
-    GetSystemInfo(&SystemInfo);
-    RuntimePageSize = (SystemInfo.dwPageSize >= PAGE_SIZE)
-        ? (SIZE_T)SystemInfo.dwPageSize
-        : (SIZE_T)PAGE_SIZE;
-    AllocSize = ALIGN_UP(Buf->Length, RuntimePageSize);
+    RuntimePageSize = RawDogQueryRuntimePageSize();
+    if (Length > SIZE_MAX - (RuntimePageSize - 1u)) {
+        return E_OUTOFMEMORY;
+    }
+    AllocSize = ALIGN_UP(Length, RuntimePageSize);
 
 #if !defined(PH_WINDOWS)
-    //
-    // Rotate non-fixed mmap address hints for single-page blobs across a
-    // 2048-slot (or compact 64-slot) ring using a fixed 17-page stride,
-    // cycling PC[15:12] across all 16 4-KiB page colors in a 64 KiB L1I/BTB
-    // index window when 4 KiB hints are honored.  Multi-page blobs or offsets
-    // that would underflow Anchor - PageSize omit the hint, and any hint
-    // colliding with an existing mapping is safely relocated by the OS
-    // (MAP_FIXED is never passed) and triggers an atomic window reprobe.
-    //
-
-    Stride = (SIZE_T)17u * RuntimePageSize;
-    if (AllocSize <= RuntimePageSize) {
-        HintState = __atomic_load_n(&RawDogExecHintState, __ATOMIC_RELAXED);
-        if (HintState == 0u) {
-            NewState = RawDogProbeExecHintState(RuntimePageSize, Stride);
-            if (NewState != 0u) {
-                Expected = 0u;
-                if (__atomic_compare_exchange_n(&RawDogExecHintState,
-                                                &Expected,
-                                                NewState,
-                                                FALSE,
-                                                __ATOMIC_RELAXED,
-                                                __ATOMIC_RELAXED)) {
-                    HintState = NewState;
-                } else {
-                    HintState = Expected;
-                }
-            }
-        }
-        Anchor = HintState & ~(ULONG_PTR)1u;
-        if (Anchor != 0u) {
-            SlotMask = ((HintState & 1u) != 0u) ? 63u : 2047u;
-            Slot = (__atomic_fetch_add(&RawDogExecHintSlot,
-                                       1u,
-                                       __ATOMIC_RELAXED) &
-                    SlotMask) + 1u;
-            Offset = (SIZE_T)Slot * Stride;
-            if (Anchor > Offset + RuntimePageSize) {
-                HintAddress = (PVOID)(Anchor - Offset);
-            }
-        }
-    }
+    HintAddress = RawDogAcquireExecHint(RuntimePageSize,
+                                        AllocSize,
+                                        &ObservedState);
 #endif
 
     Code = (PBYTE)VirtualAlloc(HintAddress,
@@ -235,21 +345,15 @@ RawDogFinalizeExecutableCodeEx(
                                    AllocSize,
                                    MEM_RESERVE | MEM_COMMIT,
                                    PAGE_READWRITE);
-    }
-    if (Code && HintAddress != NULL && Code != (PBYTE)HintAddress) {
-        NewState = RawDogProbeExecHintState(RuntimePageSize, Stride);
-        if (NewState != 0u) {
-            Expected = HintState;
-            if (__atomic_compare_exchange_n(&RawDogExecHintState,
-                                            &Expected,
-                                            NewState,
-                                            FALSE,
-                                            __ATOMIC_RELAXED,
-                                            __ATOMIC_RELAXED)) {
-                __atomic_store_n(&RawDogExecHintSlot, 0u, __ATOMIC_RELAXED);
-            }
+        if (Code != NULL) {
+            errno = SavedErrno;
+            SetLastError(SavedLastError);
         }
     }
+    RawDogReprobeExecHintOnMismatch(RuntimePageSize,
+                                    HintAddress,
+                                    ObservedState,
+                                    Code);
 #endif
     if (!Code) {
         if (ReportErrors) {
@@ -258,7 +362,7 @@ RawDogFinalizeExecutableCodeEx(
         return E_OUTOFMEMORY;
     }
 
-    memcpy(Code, Buf->Data, Buf->Length);
+    memcpy(Code, Bytes, Length);
 
     Success = VirtualProtect(Code,
                              AllocSize,
@@ -276,7 +380,7 @@ RawDogFinalizeExecutableCodeEx(
     }
 
 #ifdef PH_WINDOWS
-    if (!FlushInstructionCache(GetCurrentProcess(), Code, Buf->Length)) {
+    if (!FlushInstructionCache(GetCurrentProcess(), Code, Length)) {
         DWORD Error = GetLastError();
 
         if (ReportErrors) {
@@ -287,11 +391,35 @@ RawDogFinalizeExecutableCodeEx(
         return PH_E_SYSTEM_CALL_FAILED;
     }
 #elif defined(__GNUC__) || defined(__clang__)
-    __builtin___clear_cache((char *)Code, (char *)Code + Buf->Length);
+    __builtin___clear_cache((char *)Code, (char *)Code + Length);
 #endif
 
     *CodeOut = Code;
     return S_OK;
+}
+
+static
+HRESULT
+RawDogFinalizeExecutableCodeEx(
+    _In_ const RAWDOG_EMIT_BUFFER *Buf,
+    _In_ BOOLEAN ReportErrors,
+    _Out_ PBYTE *CodeOut
+    )
+{
+    if (!ARGUMENT_PRESENT(Buf) || !ARGUMENT_PRESENT(CodeOut)) {
+        return E_POINTER;
+    }
+
+    *CodeOut = NULL;
+
+    if (Buf->Overflow || Buf->Length == 0u) {
+        return PH_E_INVARIANT_CHECK_FAILED;
+    }
+
+    return RawDogFinalizeExecutableBytes(Buf->Data,
+                                         Buf->Length,
+                                         ReportErrors,
+                                         CodeOut);
 }
 
 static
@@ -420,11 +548,13 @@ RawDogBuildEmitSpecFromTable(
 }
 
 //
-// Pilot owns the mapping length. On POSIX map the code directly so that a
-// first compile need not query CPU topology or initialize the compatibility
-// layer's process-wide address-to-length index. Both mmap and munmap round
-// the same byte count to the system page size. Publish only after the
-// writable mapping has become read-only and executable.
+// Pilot owns the mapping length. On POSIX map the code directly via the
+// shared 17-page rotating VA hint ring so that rapid table rebuilds avoid
+// recycled-VA BTB/VIPT aliasing without querying CPU topology, initializing
+// the compatibility layer's per-library address-to-length index, or writing
+// diagnostics when embedding clients probe execute permission. Both mmap and
+// munmap align the same byte count to the runtime OS page size. Publish only
+// after the writable mapping has become read-only and executable.
 //
 
 static
@@ -438,43 +568,86 @@ RawDogFinalizePilotCode(
 #if defined(PH_WINDOWS)
     HRESULT Result;
 
+    if (!ARGUMENT_PRESENT(Buffer) || !ARGUMENT_PRESENT(Out)) {
+        return E_POINTER;
+    }
+
     Result = RawDogFinalizeExecutableCodeEx(Buffer, FALSE, &Out->Address);
     if (FAILED(Result)) {
         return Result;
     }
 #else
     PBYTE Code;
+    PVOID HintAddress;
     SIZE_T Size;
+    SIZE_T RuntimePageSize;
+    SIZE_T AllocSize;
+    ULONG_PTR ObservedState;
+    int SavedErrno;
+    int Error;
+
+    if (!ARGUMENT_PRESENT(Buffer) || !ARGUMENT_PRESENT(Out)) {
+        return E_POINTER;
+    }
 
     Size = Buffer->Length;
     if (Buffer->Overflow || !Size) {
         return PH_E_INVARIANT_CHECK_FAILED;
     }
 
-    Code = (PBYTE)mmap(NULL,
-                       Size,
+    RuntimePageSize = RawDogQueryRuntimePageSize();
+    if (Size > SIZE_MAX - (RuntimePageSize - 1u)) {
+        errno = ENOMEM;
+        return E_OUTOFMEMORY;
+    }
+    AllocSize = ALIGN_UP(Size, RuntimePageSize);
+    HintAddress = RawDogAcquireExecHint(RuntimePageSize,
+                                        AllocSize,
+                                        &ObservedState);
+
+    SavedErrno = errno;
+    Code = (PBYTE)mmap(HintAddress,
+                       AllocSize,
                        PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS,
                        -1,
                        0);
+    if (Code == MAP_FAILED && HintAddress != NULL) {
+        Code = (PBYTE)mmap(NULL,
+                           AllocSize,
+                           PROT_READ | PROT_WRITE,
+                           MAP_PRIVATE | MAP_ANONYMOUS,
+                           -1,
+                           0);
+        if (Code != MAP_FAILED) {
+            errno = SavedErrno;
+        }
+    }
     if (Code == MAP_FAILED) {
         return E_OUTOFMEMORY;
     }
     if (!Code) {
-        munmap(Code, Size);
+        munmap(Code, AllocSize);
         errno = ENOMEM;
         return E_OUTOFMEMORY;
     }
 
-    memcpy(Code, Buffer->Data, Size);
-    if (mprotect(Code, Size, PROT_READ | PROT_EXEC) != 0) {
-        int Error = errno;
+    RawDogReprobeExecHintOnMismatch(RuntimePageSize,
+                                    HintAddress,
+                                    ObservedState,
+                                    Code);
 
-        munmap(Code, Size);
+    memcpy(Code, Buffer->Data, Size);
+    if (mprotect(Code, AllocSize, PROT_READ | PROT_EXEC) != 0) {
+        Error = errno;
+
+        munmap(Code, AllocSize);
         errno = Error;
         return PH_E_SYSTEM_CALL_FAILED;
     }
+#if defined(__GNUC__) || defined(__clang__)
     __builtin___clear_cache((char *)Code, (char *)Code + Size);
+#endif
     Out->Address = Code;
 #endif
     Out->Size = Buffer->Length;
@@ -539,9 +712,22 @@ RawDogFreePilotCode(
 {
 #if defined(PH_WINDOWS)
     UNREFERENCED_PARAMETER(Size);
-    VirtualFree(Code, 0, MEM_RELEASE);
+    if (Code != NULL) {
+        VirtualFree(Code, 0, MEM_RELEASE);
+    }
 #else
-    munmap(Code, Size);
+    SIZE_T RuntimePageSize;
+    SIZE_T FreeSize;
+
+    if (Code == NULL || Size == 0u) {
+        return;
+    }
+
+    RuntimePageSize = RawDogQueryRuntimePageSize();
+    FreeSize = (Size <= SIZE_MAX - (RuntimePageSize - 1u))
+        ? ALIGN_UP(Size, RuntimePageSize)
+        : Size;
+    munmap(Code, FreeSize);
 #endif
 }
 
@@ -552,17 +738,17 @@ RawDogFreePilotCode(
 //
 
 #define RAWDOG_PILOT_PRODUCT(Index) (((Index) + 1ULL) * 0x9E3779B97F4A7C15ULL)
-#define RAWDOG_PILOT_COEFF(Index)                                   \
-    (((RAWDOG_PILOT_PRODUCT(Index) ^                                \
-       (RAWDOG_PILOT_PRODUCT(Index) >> 30)) *                       \
+#define RAWDOG_PILOT_COEFF(Index)             \
+    (((RAWDOG_PILOT_PRODUCT(Index) ^          \
+       (RAWDOG_PILOT_PRODUCT(Index) >> 30)) * \
       0xBF58476D1CE4E5B9ULL) | 1ULL)
 
-#define RAWDOG_PILOT_QUARTET(Index)                                 \
-    RAWDOG_PILOT_COEFF(Index), RAWDOG_PILOT_COEFF((Index) + 1),     \
+#define RAWDOG_PILOT_QUARTET(Index)                                  \
+    RAWDOG_PILOT_COEFF(Index), RAWDOG_PILOT_COEFF((Index) + 1),      \
     RAWDOG_PILOT_COEFF((Index) + 2), RAWDOG_PILOT_COEFF((Index) + 3)
 
-#define RAWDOG_PILOT_ROW(Index)                                     \
-    RAWDOG_PILOT_QUARTET(Index), RAWDOG_PILOT_QUARTET((Index) + 4), \
+#define RAWDOG_PILOT_ROW(Index)                                           \
+    RAWDOG_PILOT_QUARTET(Index), RAWDOG_PILOT_QUARTET((Index) + 4),       \
     RAWDOG_PILOT_QUARTET((Index) + 8), RAWDOG_PILOT_QUARTET((Index) + 12)
 
 static const ULONGLONG RawDogPilotLut[] = {
@@ -3160,12 +3346,12 @@ RawDogEmitIndex32BatchEx(
 // RCX = current scratch block during the vector phase, hash for scalar probes.
 //
 
-#define X64_PILOT_BYTES(...)                            \
-    do {                                                \
-        const BYTE Instruction[] = { __VA_ARGS__ };     \
-        RawDogEmitBytes(Buf,                            \
-                        Instruction,                    \
-                        sizeof(Instruction));           \
+#define X64_PILOT_BYTES(...)                        \
+    do {                                            \
+        const BYTE Instruction[] = { __VA_ARGS__ }; \
+        RawDogEmitBytes(Buf,                        \
+                        Instruction,                \
+                        sizeof(Instruction));       \
     } while (0)
 
 static
