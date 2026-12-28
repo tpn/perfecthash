@@ -324,6 +324,34 @@ def test_exact_lookup_verifier_and_rows(bits: int) -> None:
         assert list(result) == [1047, 0xFFFFFFFF, 1000]
 
 
+def test_pilot_aes_exact_and_portable() -> None:
+    from perfecthash.online.jit import build_jit_table
+
+    with pytest.raises(ValueError, match="pilot_aes"):
+        build_table([0, 1, 2], pilot_aes=True)
+
+    keys = [0x7F0000000000 + (i << 12) for i in range(4097)]
+    options = BuildTableOptions(
+        algorithm=TableAlgorithm.PilotMphf, pilot_aes=True, key_size_bytes=8
+    )
+    with (
+        build_table(keys, **options.model_dump()) as native,
+        build_jit_table(
+            keys,
+            compact_pilot=True,
+            pilot_aes=True,
+            key_size_bytes=8,
+            compile_jit=False,
+        ) as portable,
+        build_table(keys, algorithm="pilot_mphf", key_size_bytes=8) as stock,
+    ):
+        slots = native.index_many(keys)
+        assert sorted(slots) == list(range(len(keys)))
+        assert slots == portable.index_many(keys)
+        assert slots != stock.index_many(keys)
+        assert native.lookup_exact_many([*keys, keys[0] + 1]) == [*slots, 0xFFFFFFFF]
+
+
 def test_build_table_pilot_mphf_32_and_non_downsized_64_and_prefetch() -> None:
     with pytest.raises(ValueError, match="non-order-preserving"):
         build_table([0, 1, 2, 3], algorithm="pilot_mphf", preserve_order=True)

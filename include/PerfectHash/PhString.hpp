@@ -28,6 +28,7 @@ public:
     static constexpr uint32_t Miss = PH_STRING_MISS;
 
     explicit PhString(const std::vector<View> &Keys);
+    PhString(const std::vector<View> &Keys, uint32_t Flags);
     ~PhString();
 
     // All results refer to the order of Keys. Query needs no padding.

@@ -493,7 +493,7 @@ Reach for it for keyword and identifier tables, tokenizer vocabularies, URL rout
 
 | Task | Call |
 |---|---|
-| Build and destroy | [`PhStringCreate`](#sec-phstring-create), [`PhStringDestroy`](#sec-phstring-create) |
+| Build and destroy | [`PhStringCreate`](#sec-phstring-create), [`PhStringCreateEx`](#sec-phstring-create), [`PhStringDestroy`](#sec-phstring-create) |
 | Exact match | [`PhStringFind`](#sec-phstring-find), [`PhStringFindBatch`](#sec-phstring-batch) |
 | Longest stored prefix | [`PhPrefixLongest`](#sec-phstring-prefix), [`PhPrefixLongestBatch`](#sec-phstring-batch) |
 | Shortest stored prefix | [`PhPrefixShortest`](#sec-phstring-prefix), [`PhPrefixShortestBatch`](#sec-phstring-batch) |
@@ -511,6 +511,7 @@ typedef struct _PH_STRING_VIEW {
 typedef const PH_STRING_VIEW *PCPH_STRING_VIEW;
 
 #define PH_STRING_MISS UINT32_MAX
+#define PH_STRING_CREATE_FLAG_AES 0x1u
 ```
 
 A `PH_STRING_VIEW` is a pointer and a byte count. Nothing is NUL-terminated and nothing needs padding. A view with `Length == 0` is the empty string, and its `Data` may be `NULL`. A view with `Data == NULL` and a nonzero `Length` is invalid.
@@ -528,6 +529,15 @@ PhStringCreate(
     _In_ size_t Count
     );
 
+_Must_inspect_result_
+_Ret_maybenull_
+PPH_STRING_TABLE
+PhStringCreateEx(
+    _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
+    _In_ size_t Count,
+    _In_ uint32_t Flags
+    );
+
 void
 PhStringDestroy(
     _In_opt_ PPH_STRING_TABLE Table
@@ -538,13 +548,18 @@ PhStringDestroy(
 |---|---|---|---|---|
 | `Keys` | In | `Count` | Yes | Distinct byte strings. The table copies every byte, so the views and their data can be freed after the call. |
 | `Count` | In | | | Number of keys. |
+| `Flags` | In | | | In `PhStringCreateEx`, use zero for the default or `PH_STRING_CREATE_FLAG_AES` for AES windows. Other values return `NULL`. |
 | `Table` | In | 1 | Yes (no-op) | Table to destroy. |
 
 : Create and destroy parameters. {#tbl-phstring-create}
 
 A key's ID is its zero-based position in `Keys`. Empty keys and keys with embedded zero bytes are valid.
 
-`PhStringCreate` reports every failure as `NULL`. The function has no status output, so the cause is not distinguishable at the call site:
+`PhStringCreateEx(Keys, Count, 0)` and `PhStringCreate(Keys, Count)` select up to eight byte offsets per length. For long names with shared prefixes, try `PhStringCreateEx(Keys, Count, PH_STRING_CREATE_FLAG_AES)`. It keeps the same selection below 16 bytes. For longer keys, starting at 16 bytes, it samples where keys differ and reads a 16-byte window there. If the differences span more than one window, it also reads the last 16 bytes. When these windows leave sample collisions, it folds the intervening blocks into the first window.
+
+Each window uses two AES rounds with a software fallback. This is a noncryptographic projection. The table checks the original bytes on every candidate hit. Prefix probes use the stored length to locate the tail, even when the query continues past it. Benchmark both settings on your workload. A wider projection can reduce collision searches on misses and add work on hits.
+
+Both constructors report failures as `NULL`.
 
 | Cause | Condition |
 |---|-----|
@@ -554,7 +569,7 @@ A key's ID is its zero-based position in `Keys`. Empty keys and keys with embedd
 | Too many bytes | A key longer than `UINT32_MAX` bytes, or more than `UINT32_MAX` bytes of key data in total. |
 | Internal failure | Allocation failure or a solver error. |
 
-: `PhStringCreate` failure causes. {#tbl-phstring-create-failures}
+: `PhStringCreate` and `PhStringCreateEx` failure causes. {#tbl-phstring-create-failures}
 
 Destroy the table with `PhStringDestroy` after every query has returned.
 
@@ -648,7 +663,7 @@ After `PhStringCreate` returns, any number of threads can query the table withou
 
 A table cannot be extended. Build a new one and swap the pointer once readers of the old one have drained. There is no file or buffer form, so rebuild from the keys at startup. For a persistent integer index, use [PhDict](#sec-phdict).
 
-The resident size is the key arena (the sum of key lengths, at most `UINT32_MAX` bytes), one row record per key, a small selection record per distinct key length, and the index arrays. The C header has no size query. The C++ owner reports the exact number through `PhString::ResidentBytes()`, and the byte window sampled for each key length through `PhString::Offsets(Length)`. Both are described in [C++17 and CUDA](cpp-and-cuda.qmd#sec-cpp-phstring).
+The resident size is the key arena (the sum of key lengths, at most `UINT32_MAX` bytes), one row record per key, a small selection record per distinct key length, and the index arrays. The C header has no size query. The C++ owner reports the exact number through `PhString::ResidentBytes()`, and the byte offsets sampled for each key length through `PhString::Offsets(Length)`. Both are described in [C++17 and CUDA](cpp-and-cuda.qmd#sec-cpp-phstring).
 
 ### Example: exact keyword lookup, scalar and batch {#sec-phstring-example-exact}
 

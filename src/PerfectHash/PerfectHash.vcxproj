@@ -141,6 +141,7 @@
     <ClInclude Include="ChmOnline01RawDogEmit.h" />
     <ClInclude Include="PerfectHashCudaSourceEmit.h" />
     <ClInclude Include="PerfectHashCudaPtxEmit.h" />
+    <ClInclude Include="PhAes.h" />
     <ClInclude Include="PilotMphf.h" />
     <ClInclude Include="PilotMphfHash.h" />
     <ClInclude Include="PerfectHashCliQos.h" />

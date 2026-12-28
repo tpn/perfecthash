@@ -34,6 +34,7 @@ apache-2-0-files = [
     "vendor/src/PerfectHash/GraphCoverage.cpp",
     "vendor/src/PerfectHash/GraphNeon.cpp",
     "vendor/src/PerfectHash/GraphSolver.hpp",
+    "vendor/src/PerfectHash/PhAes.h",
     "vendor/src/PerfectHash/PilotMphfHash.h",
     "vendor/include/PerfectHash/PhDict.h",
     "vendor/include/PerfectHash/PhDict.hpp",

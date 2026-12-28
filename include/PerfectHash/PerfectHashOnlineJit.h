@@ -9,7 +9,7 @@ Module Name:
 Abstract:
 
     This header exposes a minimal public API for runtime creation of
-    perfect hash tables with 32-bit, 64-bit or projected 128-bit keys via
+    perfect hash tables with 32-bit, 64-bit or 128-bit keys via
     online mode. RawDog JIT supports all three widths. LLVM JIT supports
     conventional, non-bipartite CHM tables with 32-bit or downsized
     64-bit keys.
@@ -151,6 +151,15 @@ typedef enum PH_ONLINE_JIT_MAX_ISA {
 
 #define PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_LOW64   (1u << 14)
 #define PH_ONLINE_JIT_CREATE_FLAG_PILOT_TRY_FOLD    (1u << 15)
+
+//
+// COMPACT_PILOT only. Use two pre-whitened AES rounds and arithmetic
+// pilot coefficients on the CPU. Supports 32-, 64- and 128-bit keys.
+// Incompatible with either PILOT_TRY flag. CUDA export is unavailable.
+// A CPU without AES can use the same mapping without compiling a JIT.
+//
+
+#define PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES         (1u << 16)
 
 typedef enum _PH_ONLINE_JIT_FAST_RANGE_PRESET {
     PhOnlineJitFastRangePresetNone = 0,
@@ -503,7 +512,10 @@ PhFoldKey128(
 // KEYS_ARE_SORTED validates (High, Low) order and preserves the original
 // ordinals for CHM even when a projection reorders the keys. The table
 // owns the keys in slot order. CompileTable, GetTableInfo and CUDA
-// source or PTX export apply to the inner projected table. Use Find128
+// source or PTX export apply to the inner projected table. PILOT_AES
+// first hashes both limbs directly. GetDownsizePlan128 then returns
+// PH_E_NOT_IMPLEMENTED unless a collision required a projection.
+// CUDA exports return PH_E_NOT_IMPLEMENTED in either AES case. Use Find128
 // for checked probes. Misses return success with index UINT32_MAX.
 //
 
@@ -533,6 +545,21 @@ int32_t
 PhOnlineJitGetDownsizePlan128(
     PH_ONLINE_JIT_TABLE *Table,
     PH_DOWNSIZE_PLAN128 *Plan
+    );
+
+//
+// Unchecked slots for members of a 128-bit table. Use disjoint input and
+// output buffers. A zero count permits null buffers. For nonmembers the
+// slot is unspecified. Use Find128Batch when membership is unknown.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex128Batch(
+    PH_ONLINE_JIT_TABLE *Table,
+    const PH_KEY128 *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
     );
 
 PH_ONLINE_JIT_API

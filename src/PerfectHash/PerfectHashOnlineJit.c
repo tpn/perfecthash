@@ -79,6 +79,7 @@ typedef PH_ONLINE_JIT_BATCH32_FN *PPH_ONLINE_JIT_BATCH32_FN;
     PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE |          \
     PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE |          \
     PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |      \
+    PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES |          \
     PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS |  \
     PH_ONLINE_JIT_CREATE_FLAG_CUDA_SOLVE |         \
     PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW |         \
@@ -714,9 +715,15 @@ PhValidateOnlineJitCreateFlags(
         return E_INVALIDARG;
     }
 
+    if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES) &&
+        !(Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT)) {
+        return E_INVALIDARG;
+    }
+
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) &&
         (PhOnlineJitBanks(Context) || Best ||
          (Flags & ~(PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                    PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES |
                     PH_ONLINE_JIT_PAGE_FLAGS |
                     PH_ONLINE_JIT_CREATE_FLAG_SORT_KEYS |
                     PH_ONLINE_JIT_CREATE_FLAG_KEYS_ARE_SORTED)))) {
@@ -3021,7 +3028,6 @@ PhOnlineJitCreateTable32(
                                       TablePointer);
 }
 
-static
 HRESULT
 PhCreateOnlineJitTable(
     _In_ PH_ONLINE_JIT_CONTEXT *Context,
@@ -3073,6 +3079,7 @@ PhCreateOnlineJitTable(
     if ((Flags & PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT) != 0) {
         PPH_PILOT_MPHF_TABLE PilotTable = NULL;
         PH_PILOT_PAGE_POLICY Policy = PhPilotPagesAuto;
+        BOOLEAN UseAes = (Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES) != 0;
         ULONGLONG Seed;
 
         if (Flags & PH_ONLINE_JIT_CREATE_FLAG_DISABLE_LARGE_PAGES) {
@@ -3093,6 +3100,7 @@ PhCreateOnlineJitTable(
                                      Context->MaxConcurrency,
                                      Seed,
                                      Policy,
+                                     UseAes,
                                      &PilotTable);
         if (FAILED(Result)) {
             return PhNormalizeOnlineJitResult(Result);
@@ -3286,7 +3294,8 @@ PhUseNativePilotBatch(
     // Exact lookups use the installed producer independently.
     //
 
-    if (Table->PilotHasPrefetch == PH_PILOT_PREFETCH_SHORT &&
+    if (!Table->PilotTable->UseAes &&
+        Table->PilotHasPrefetch == PH_PILOT_PREFETCH_SHORT &&
         Prefetch && Count >= PH_PILOT_MIN_PREFETCH_COUNT) {
         return FALSE;
     }
@@ -3438,7 +3447,10 @@ PhOnlineJitCompileTableEx(
         } else if (DeepPrefetch || Backend != PhOnlineJitBackendAuto ||
                    Table->PilotBatch ||
                    (Result != PH_E_SYSTEM_CALL_FAILED &&
-                    Result != E_OUTOFMEMORY)) {
+                    Result != E_OUTOFMEMORY &&
+                    !(Result == PH_E_NOT_IMPLEMENTED &&
+                      Table->PilotTable->UseAes &&
+                      !Table->PilotTable->HardwareAes))) {
             //
             // Leave the mapping error in errno on POSIX. Embedding clients
             // control their own diagnostics, including on recompilation.
@@ -3608,6 +3620,9 @@ PhOnlineJitGetCudaSourceEx(
     }
 
     if (Table->PilotTable != NULL) {
+        if (Table->PilotTable->UseAes) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
         Result = PhEstimatePilotCudaSourceBytes(Table->PilotTable,
                                                 Flags,
                                                 &AllocationSize);
@@ -3763,6 +3778,9 @@ PhOnlineJitGetCudaTableData(
         ULONG RemapWord;
 
         Pilot = Table->PilotTable;
+        if (Pilot->UseAes) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
         if (!ARGUMENT_PRESENT(Pilot->Pilots) ||
             (Pilot->RemapCount > 0u && !ARGUMENT_PRESENT(Pilot->Remap))) {
             return E_POINTER;
@@ -4069,6 +4087,9 @@ PhOnlineJitGetCudaTableDescriptor(
 
     memset(Descriptor, 0, sizeof(*Descriptor));
     Descriptor->SizeOfStruct = sizeof(*Descriptor);
+    if (Table->PilotTable && Table->PilotTable->UseAes) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
     Descriptor->HashAbiVersion = PH_ONLINE_JIT_HASH_ABI_VERSION;
     Info = &Descriptor->Info;
     Result = PhOnlineJitGetTableInfo(Table, Info);
@@ -4198,6 +4219,9 @@ PhOnlineJitGetTableMetrics(
         Metrics->MaskFunctionId = 0u;
         Metrics->AssignedElementSizeInBytes = sizeof(uint8_t);
         Metrics->Flags = PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT;
+        if (Pilot->UseAes) {
+            Metrics->Flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES;
+        }
         Metrics->NumberOfKeys = Pilot->NumberOfKeys;
         Metrics->NumberOfTableElements = Pilot->TotalBuckets;
         Metrics->TableDataSizeInBytes =
@@ -4418,7 +4442,6 @@ PhRunPilotD32Batch(
     Deep(Keys, Indexes, Count, Scratch);
 }
 
-static
 VOID
 PhRunPilotBatch(
     _In_ PH_ONLINE_JIT_TABLE *Table,

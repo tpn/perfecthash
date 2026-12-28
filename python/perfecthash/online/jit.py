@@ -32,6 +32,7 @@ PH_ONLINE_JIT_CREATE_FLAG_NO_ASSIGNED16 = 1 << 3
 PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE = 1 << 4
 PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE = 1 << 5
 PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT = 1 << 6
+PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES = 1 << 16
 PH_ONLINE_JIT_CREATE_FLAG_DISABLE_ODD_SEEDS = 1 << 7
 PH_ONLINE_JIT_CREATE_FLAG_CACHE_SKEW = 1 << 10
 PH_ONLINE_JIT_CREATE_FLAG_DISABLE_CACHE_SKEW = 1 << 11
@@ -809,6 +810,7 @@ def build_jit_table(
     max_solve_attempts: int | None = None,
     disable_odd_seeds: bool = False,
     compact_pilot: bool = False,
+    pilot_aes: bool = False,
     prefetch: bool = False,
     deep_prefetch_batch: bool = True,
     exact: bool = True,
@@ -822,7 +824,10 @@ def build_jit_table(
     The solver derives a missing ratio. Set cache_skew to override the
     default, enabled for custom bank sizing and disabled otherwise.
     max_solve_attempts caps the first-winner CHM search (default 4096).
+    With compact_pilot=True, pilot_aes selects CPU-only AES hashing.
     """
+    if pilot_aes and not compact_pilot:
+        raise ValueError("pilot_aes requires CompactPilot (pilot_mphf)")
     if max_solve_attempts is not None:
         if (
             not isinstance(max_solve_attempts, int)
@@ -896,6 +901,8 @@ def build_jit_table(
 
     if compact_pilot:
         create_flags |= PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT
+        if pilot_aes:
+            create_flags |= PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES
     elif fast_range:
         create_flags |= (
             PH_ONLINE_JIT_CREATE_FLAG_FASTRANGE | PH_ONLINE_JIT_CREATE_FLAG_BIPARTITE

@@ -247,6 +247,51 @@ PhPilotExtractRelBucket(
     );
 }
 
+FORCEINLINE
+uint64_t
+PhPilotAesCoeff(
+    _In_ uint8_t Pilot
+    )
+{
+    return (((uint64_t)Pilot + 1ULL) * 0x9E3779B97F4A7C15ULL) | 1ULL;
+}
+
+template<bool Tableless>
+FORCEINLINE
+uint64_t
+PhPilotCoefficient(
+    _In_ uint8_t Pilot
+    )
+{
+    return Tableless ? PhPilotAesCoeff(Pilot) : PhPilotCoeffs.Values[Pilot];
+}
+
+FORCEINLINE
+uint64_t
+PhPilotHashKey(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ PH_KEY128 Key
+    )
+{
+    if (Table->HardwareAes) {
+        return PhAesHashHardware(&Table->AesKeys, Key.Low, Key.High);
+    }
+    return PhAesHashSoftware(&Table->AesKeys, Key.Low, Key.High);
+}
+
+FORCEINLINE
+uint64_t
+PhPilotHashKey(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ uint64_t Key
+    )
+{
+    if (Table->UseAes) {
+        return PhPilotHashKey(Table, PH_KEY128{ Key, 0 });
+    }
+    return PhPilotMix64(Key ^ Table->GlobalSeed);
+}
+
 template<bool SingleShard, typename KeyType>
 FORCEINLINE
 PH_PILOT_RING_ENTRY
@@ -255,7 +300,7 @@ PhPilotLocate(
     _In_ KeyType Key
     )
 {
-    const uint64_t Hx = PhPilotMix64(Key ^ Table->GlobalSeed);
+    const uint64_t Hx = PhPilotHashKey(Table, Key);
     uint32_t Part;
     const uint32_t Bucket = PhPilotExtractPartAndBucket<SingleShard>(
         Hx,
@@ -279,7 +324,7 @@ PhPilotResolve(
     const uint8_t Pilot = Table->Pilots[Entry->GlobalBucket];
     const uint32_t Relative = PhPilotHashSlotWithCoeff(
         Entry->Hx,
-        PhPilotCoeffs.Values[Pilot],
+        Table->UseAes ? PhPilotAesCoeff(Pilot) : PhPilotCoeffs.Values[Pilot],
         Table->SlotsPerPart
     );
     const uint64_t Slot =
@@ -433,7 +478,7 @@ typedef struct _PH_PILOT_BUILD_SHARED {
     uint32_t SlotsPerPart;
     uint32_t ThreadCount;
     size_t RowStride;
-    uint64_t GlobalSeed;
+    const PH_PILOT_MPHF_TABLE *Table;
     uint32_t *ThreadPartCounts;
     uint32_t *ThreadPartOffsets;
     uint32_t *PartOffsets;
@@ -767,7 +812,7 @@ PhPilotClaimSlot(
 // checking both the occupancy bitmap and collisions within this bucket.
 //
 
-template<uint32_t FixedSz>
+template<uint32_t FixedSz, bool Tableless>
 FORCEINLINE
 BOOLEAN
 PhPilotTryPlaceFixedBucket(
@@ -785,7 +830,7 @@ PhPilotTryPlaceFixedBucket(
 
     for (Step = 0; Step < 256u; Step++) {
         const uint8_t Pilot = (uint8_t)(Probe->StartPilot + Step);
-        const uint64_t Coeff = PhPilotCoeffs.Values[Pilot];
+        const uint64_t Coeff = PhPilotCoefficient<Tableless>(Pilot);
         const uint32_t Slot0 = PhPilotHashSlotWithCoeff(Hx0, Coeff, Slots);
         uint32_t Slot1;
         uint32_t Slot2;
@@ -835,6 +880,7 @@ PhPilotTryPlaceFixedBucket(
 // Keep the caller's eviction state out of the probe loop's register set.
 //
 
+template<bool Tableless>
 static
 PH_PILOT_NOINLINE
 BOOLEAN
@@ -851,18 +897,18 @@ PhPilotTryPlaceBucket(
 
     switch (Size) {
         case 1:
-            return PhPilotTryPlaceFixedBucket<1>(Probe, PlacedPilot);
+            return PhPilotTryPlaceFixedBucket<1, Tableless>(Probe, PlacedPilot);
         case 2:
-            return PhPilotTryPlaceFixedBucket<2>(Probe, PlacedPilot);
+            return PhPilotTryPlaceFixedBucket<2, Tableless>(Probe, PlacedPilot);
         case 3:
-            return PhPilotTryPlaceFixedBucket<3>(Probe, PlacedPilot);
+            return PhPilotTryPlaceFixedBucket<3, Tableless>(Probe, PlacedPilot);
         case 4:
-            return PhPilotTryPlaceFixedBucket<4>(Probe, PlacedPilot);
+            return PhPilotTryPlaceFixedBucket<4, Tableless>(Probe, PlacedPilot);
     }
 
     for (Step = 0; Step < 256u; Step++) {
         const uint8_t Pilot = (uint8_t)(Probe->StartPilot + Step);
-        const uint64_t Coeff = PhPilotCoeffs.Values[Pilot];
+        const uint64_t Coeff = PhPilotCoefficient<Tableless>(Pilot);
 
         for (Index = 0; Index < Size; Index++) {
             const uint32_t Slot = PhPilotHashSlotWithCoeff(
@@ -900,6 +946,7 @@ PhPilotTryPlaceBucket(
 // Keep the placement and eviction search shared by both shard layouts.
 //
 
+template<bool Tableless>
 static
 HRESULT
 PhPilotPlaceBuckets(
@@ -914,7 +961,7 @@ PhPilotPlaceBuckets(
     PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
     const uint32_t BucketsPerPart = Shared->BucketsPerPart;
     const uint32_t SlotsPerPart = Shared->SlotsPerPart;
-    const uint64_t GlobalSeed = Shared->GlobalSeed;
+    const uint64_t GlobalSeed = Shared->Table->GlobalSeed;
     const uint32_t *BucketOffsets = Task->BucketOffsets;
     uint64_t *SortedHx = Task->SortedHx;
     uint32_t *SortedBuckets = Task->SortedBuckets;
@@ -942,8 +989,8 @@ PhPilotPlaceBuckets(
     uint32_t OrderIdx;
 
     //
-    // PhPilotMix64 is bijective.  Check for exact duplicates even when
-    // a bucket is too large to place, then order buckets by size.
+    // Equal hashes are duplicates under SplitMix64. The AES caller
+    // checks the original keys before reporting duplicate input.
     //
 
     memset(SizeHist, 0, sizeof(SizeHist));
@@ -1043,7 +1090,7 @@ PhPilotPlaceBuckets(
                        1442695040888963407ULL;
             Probe = { BHx, PartOccupiedWords, SlotOwner, SlotsPerPart,
                       Bucket, Sz, (uint8_t)(RngState >> 56) };
-            if (PhPilotTryPlaceBucket(&Probe, &PartPilots[Bucket])) {
+            if (PhPilotTryPlaceBucket<Tableless>(&Probe, &PartPilots[Bucket])) {
                 goto Placed;
             }
 
@@ -1077,7 +1124,7 @@ PhPilotPlaceBuckets(
 
             for (Step = 0; Step < 256u; Step++) {
                 const uint8_t Pilot = (uint8_t)(EvictStartPilot + Step);
-                const uint64_t Coeff = PhPilotCoeffs.Values[Pilot];
+                const uint64_t Coeff = PhPilotCoefficient<Tableless>(Pilot);
                 uint32_t CandSlots[PH_PILOT_MAX_BUCKET_KEYS];
                 uint32_t SeenOwners[PH_PILOT_MAX_BUCKET_KEYS];
                 uint32_t Cost = 0u;
@@ -1150,7 +1197,7 @@ PhPilotPlaceBuckets(
                     continue;
                 }
 
-                VictimCoeff = PhPilotCoeffs.Values[PartPilots[Victim]];
+                VictimCoeff = PhPilotCoefficient<Tableless>(PartPilots[Victim]);
                 VStart = BucketOffsets[Victim];
                 VEnd = BucketOffsets[Victim + 1u];
                 for (VictimKeyIndex = VStart;
@@ -1282,11 +1329,18 @@ PhPilotSolvePart(
         SortedHx[BucketCursor[RelBucket]++] = Hx;
     }
 
-    return PhPilotPlaceBuckets(Task,
-                               PartIndex,
-                               MaxBucketSize,
-                               PartPilots,
-                               PartOccupiedWords);
+    if (Shared->Table->UseAes) {
+        return PhPilotPlaceBuckets<true>(Task,
+                                         PartIndex,
+                                         MaxBucketSize,
+                                         PartPilots,
+                                         PartOccupiedWords);
+    }
+    return PhPilotPlaceBuckets<false>(Task,
+                                      PartIndex,
+                                      MaxBucketSize,
+                                      PartPilots,
+                                      PartOccupiedWords);
 }
 
 FORCEINLINE
@@ -1383,7 +1437,7 @@ PhPilotPartitionWorker(
     PPH_PILOT_BUILD_SHARED Shared = Task->Shared;
     const KeyType *Keys = (const KeyType *)Shared->Keys;
     const uint32_t NumParts = Shared->NumParts;
-    const uint64_t GlobalSeed = Shared->GlobalSeed;
+    const PH_PILOT_MPHF_TABLE *Table = Shared->Table;
     uint64_t *const AllPartHx = Shared->AllPartHx;
     const size_t Row = Task->ThreadIndex * Shared->RowStride;
     uint32_t *Entries = Scatter ? Shared->ThreadPartOffsets + Row :
@@ -1396,7 +1450,7 @@ PhPilotPartitionWorker(
     PhPilotRecordWorkerProcessorGroup(Shared);
 
     for (Index = Task->KeyBegin; Index < Task->KeyEnd; Index++) {
-        const uint64_t Hx = PhPilotMix64(Keys[Index] ^ GlobalSeed);
+        const uint64_t Hx = PhPilotHashKey(Table, Keys[Index]);
         const uint32_t Part =
             (uint32_t)(PhPilotPartProduct<false>(Hx, NumParts) >> 32);
 
@@ -2167,6 +2221,7 @@ PhPilotMphfCreateInternal(
     _In_ uint32_t MaximumConcurrency,
     _In_ uint64_t BaseSeed,
     _In_ PH_PILOT_PAGE_POLICY PagePolicy,
+    _In_ BOOLEAN UseAes,
     _Outptr_ PPH_PILOT_MPHF_TABLE *TablePointer
     )
 {
@@ -2201,7 +2256,7 @@ PhPilotMphfCreateInternal(
     }
 
 #if defined(PH_USE_CUDA) && defined(_PERFECT_HASH_INTERNAL_BUILD)
-    if (IsCudaPilotMphfEnabled()) {
+    if (!UseAes && IsCudaPilotMphfEnabled()) {
         Result = CuCreatePilotMphf(Keys,
                                     NumberOfKeys,
                                     sizeof(KeyType),
@@ -2261,6 +2316,8 @@ PhPilotMphfCreateInternal(
     if (!Table) {
         return E_OUTOFMEMORY;
     }
+    Table->UseAes = UseAes;
+    Table->HardwareAes = UseAes && PhAesAvailable();
     Table->TotalBuckets = TotalBuckets;
     Table->RemapCount = (uint32_t)RemapSlots;
     Result = PhPilotAllocateTableData(Table, PagePolicy);
@@ -2278,6 +2335,7 @@ PhPilotMphfCreateInternal(
 
     memset(&Shared, 0, sizeof(Shared));
     Shared.Keys = Keys;
+    Shared.Table = Table;
     Shared.NumberOfKeys = NumberOfKeys;
     Shared.NumParts = NumParts;
     Shared.BucketsPerPart = BucketsPerPart;
@@ -2313,7 +2371,10 @@ PhPilotMphfCreateInternal(
         const uint64_t GlobalSeed =
             PhPilotMix64(SeedCursor + (uint64_t)Attempt * 0x9E3779B97F4A7C15ULL);
 
-        Shared.GlobalSeed = GlobalSeed;
+        Table->GlobalSeed = GlobalSeed;
+        if (UseAes) {
+            PhAesDeriveKeys(GlobalSeed, &Table->AesKeys);
+        }
         Shared.NextPart = 0;
         Shared.AbortFlag = 0;
         Shared.FirstError = S_OK;
@@ -2328,7 +2389,7 @@ PhPilotMphfCreateInternal(
                 break;
             }
             for (Index = 0; Index < NumberOfKeys; Index++) {
-                AllPartHx[Index] = PhPilotMix64(Keys[Index] ^ GlobalSeed);
+                AllPartHx[Index] = PhPilotHashKey(Table, Keys[Index]);
             }
             PhPilotRecordWorkerProcessorGroup(&Shared);
             Result = PhPilotSolvePart<true>(Tasks,
@@ -2358,8 +2419,21 @@ PhPilotMphfCreateInternal(
             Table->ObservedGroupMask =
                 (uint64_t)(uint32_t)Shared.ObservedGroupMaskLo |
                 ((uint64_t)(uint32_t)Shared.ObservedGroupMaskHi << 32);
-            Table->GlobalSeed = GlobalSeed;
             Table->Attempts = Attempt;
+            break;
+        }
+        if (UseAes && sizeof(KeyType) <= 8 &&
+            Result == PH_E_DUPLICATE_KEYS_DETECTED) {
+            //
+            // A 64-bit projection collision need not mean duplicate
+            // input. Retry with new round keys before the exact check.
+            //
+
+            if (Attempt == 1u) {
+                Result = S_FALSE;
+                continue;
+            }
+            Result = S_FALSE;
             break;
         }
         if (Result != S_FALSE) {
@@ -2372,7 +2446,12 @@ PhPilotMphfCreateInternal(
         goto Error;
     }
     if (Result == S_FALSE) {
-        Result = PhPilotDiagnoseFailure<KeyType>(&Shared);
+        if constexpr (sizeof(KeyType) == sizeof(PH_KEY128)) {
+            // Let the full-width planner distinguish repeated pairs.
+            Result = PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED;
+        } else {
+            Result = PhPilotDiagnoseFailure<KeyType>(&Shared);
+        }
     }
     if (Result != S_OK) {
         goto Error;
@@ -2427,6 +2506,7 @@ PhPilotMphfCreate32(
                                      MaximumConcurrency,
                                      BaseSeed,
                                      PhPilotPagesAuto,
+                                     FALSE,
                                      TablePointer);
 }
 
@@ -2444,6 +2524,7 @@ PhPilotMphfCreate64(
                                      MaximumConcurrency,
                                      BaseSeed,
                                      PhPilotPagesAuto,
+                                     FALSE,
                                      TablePointer);
 }
 
@@ -2455,15 +2536,26 @@ PhPilotMphfCreateEx(
     _In_ uint32_t MaximumConcurrency,
     _In_ uint64_t BaseSeed,
     _In_ PH_PILOT_PAGE_POLICY PagePolicy,
+    _In_ BOOLEAN UseAes,
     _Outptr_ PPH_PILOT_MPHF_TABLE *TablePointer
     )
 {
+    if (UseAes && KeySizeInBytes == sizeof(PH_KEY128)) {
+        return PhPilotMphfCreateInternal((const PH_KEY128 *)Keys,
+                                         NumberOfKeys,
+                                         MaximumConcurrency,
+                                         BaseSeed,
+                                         PagePolicy,
+                                         TRUE,
+                                         TablePointer);
+    }
     if (KeySizeInBytes == sizeof(uint32_t)) {
         return PhPilotMphfCreateInternal((const uint32_t *)Keys,
                                          NumberOfKeys,
                                          MaximumConcurrency,
                                          BaseSeed,
                                          PagePolicy,
+                                         UseAes,
                                          TablePointer);
     }
     if (KeySizeInBytes == sizeof(uint64_t)) {
@@ -2472,6 +2564,7 @@ PhPilotMphfCreateEx(
                                          MaximumConcurrency,
                                          BaseSeed,
                                          PagePolicy,
+                                         UseAes,
                                          TablePointer);
     }
     if (TablePointer) {
@@ -2551,11 +2644,16 @@ PhPilotIndexBatch(
     // otherwise force reloads of the 32-bit table fields for each key.
     //
 
-    const PH_PILOT_MPHF_TABLE Snapshot = *Source;
+    PH_PILOT_MPHF_TABLE Snapshot;
     const PH_PILOT_MPHF_TABLE *Table = &Snapshot;
     PH_PILOT_RING_ENTRY Ring[PH_PILOT_PREFETCH_DISTANCE];
     size_t MainLimit;
     size_t Index;
+
+    memcpy(&Snapshot, Source, offsetof(PH_PILOT_MPHF_TABLE, AesKeys));
+    if (Snapshot.UseAes) {
+        Snapshot.AesKeys = Source->AesKeys;
+    }
 
     if (!Prefetch || Count < PH_PILOT_PREFETCH_DISTANCE * 2u) {
         for (Index = 0; Index < Count; Index++) {
@@ -2644,6 +2742,17 @@ PhPilotMphfIndex64(
     )
 {
     return PhPilotLookupCore(Table, Key);
+}
+
+VOID
+PhPilotMphfIndex128Batch(
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_reads_(Count) const PH_KEY128 *Keys,
+    _In_ size_t Count,
+    _Out_writes_(Count) uint32_t *Indexes
+    )
+{
+    PhPilotIndexKeys(Table, Keys, Count, Indexes, true);
 }
 
 VOID

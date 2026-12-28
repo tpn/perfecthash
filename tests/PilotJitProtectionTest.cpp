@@ -22,6 +22,7 @@ Abstract:
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <initializer_list>
 #include <memory>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -180,16 +181,25 @@ CheckGuardedPilotBatch(
     size_t NumberOfKeys,
     PH_ONLINE_JIT_MAX_ISA Isa,
     Create NewTable,
-    Scalar Reference
+    Scalar Reference,
+    uint32_t Flags = 0
     )
 {
     SCOPED_TRACE(sizeof(Key));
     SCOPED_TRACE(NumberOfKeys);
     SCOPED_TRACE(Isa);
-    constexpr uint64_t Step = 0x9E3779B97F4A7C15ULL;
+    SCOPED_TRACE(Flags);
+    const auto MakeKey = [](uint64_t Index) {
+        constexpr uint64_t Step = 0x9E3779B97F4A7C15ULL;
+        if constexpr (sizeof(Key) == 16) {
+            return Key{Index * Step, (Index + 7) * 0xBF58476D1CE4E5B9ULL};
+        } else {
+            return Key(Index * Step);
+        }
+    };
     constexpr size_t Counts[] = {
-        0, 1, 2, 3, 7, 8, 15, 16, 17, 31, 32, 33, 47, 48, 49, 63, 64, 65,
-        127, 128, 511, 512, 513, 4096
+        0, 1, 2, 3, 4, 7, 8, 15, 16, 17, 31, 32, 33, 47, 48, 49, 63, 64, 65,
+        127, 128, 511, 512, 513, 519, 4096
     };
     PH_ONLINE_JIT_TABLE *Table = nullptr;
     std::vector<Key> Keys(NumberOfKeys);
@@ -197,21 +207,24 @@ CheckGuardedPilotBatch(
     std::array<uint32_t, 4096> Expected;
 
     for (size_t Index = 0; Index < Keys.size(); ++Index) {
-        Keys[Index] = Key(Index * Step);
+        Keys[Index] = MakeKey(Index);
     }
     ASSERT_EQ(NewTable(Context, PhOnlineJitHashMultiplyShiftR, Keys.data(),
-                       Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT,
-                       &Table), S_OK);
+                       Keys.size(), PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT |
+                                    Flags, &Table), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_TABLE, decltype(&PhOnlineJitReleaseTable)>
         Owner(Table, PhOnlineJitReleaseTable);
     ASSERT_NE(Table->PilotTable, nullptr);
     ASSERT_EQ(Table->PilotTable->NumParts == 1,
               NumberOfKeys < PH_PILOT_MULTI_SHARD_MIN_KEYS);
+    ASSERT_EQ(Table->PilotTable->KeySizeInBytes, sizeof(Key));
     for (size_t Index = 0; Index < Probes.size(); ++Index) {
-        Probes[Index] = Index % 2 ? Key((NumberOfKeys + Index) * Step) :
+        Probes[Index] = Index % 2 ? MakeKey(NumberOfKeys + Index) :
                                    Keys[(Index / 2) % NumberOfKeys];
     }
-    Reference(Table->PilotTable, Probes.data(), Probes.size(), Expected.data());
+    auto Software = *Table->PilotTable;
+    Software.HardwareAes = 0;
+    Reference(&Software, Probes.data(), Probes.size(), Expected.data());
 
     //
     // End each array at an inaccessible page, including zero-length arrays.
@@ -244,6 +257,9 @@ CheckGuardedPilotBatch(
     static_assert(DeepWords <= PH_PILOT_BATCH_SCRATCH_QWORDS);
     constexpr auto Deep = PH_ONLINE_JIT_COMPILE_FLAG_DEEP_PREFETCH_BATCH;
     for (auto Flag : {PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH, Deep}) {
+        if (Isa == PhOnlineJitMaxIsaAvx && Flag == Deep) {
+            continue;
+        }
         SCOPED_TRACE(Flag);
         ASSERT_EQ(PhOnlineJitCompileTableEx(
             Context, Table, PhOnlineJitBackendRawDogJit, 16, Isa, Flag,
@@ -270,6 +286,28 @@ CheckGuardedPilotBatch(
             EXPECT_TRUE(Has(0xFFE0E01Fu, 0xC4608000u)); // prfb pldl1keep
             EXPECT_TRUE(Has(0xFFE0E000u, 0xC440C000u)); // ld1b gather
             EXPECT_TRUE(Has(0xFFFFE000u, 0x04D30000u)); // umulh
+            if (Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES) {
+                EXPECT_TRUE(Has(0xFFFFFC00u, 0x4E284800u)); // aese
+                EXPECT_TRUE(Has(0xFFFFFC00u, 0x4E286800u)); // aesmc
+                EXPECT_FALSE(Has(0xFFE0E000u, 0xC5E0C000u)); // ld1d gather
+            }
+        }
+#elif defined(__x86_64__)
+        if (Flags & PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES) {
+            auto *Code = reinterpret_cast<const uint8_t *>(Table->PilotBatch);
+            auto *Limit = Code + Table->PilotCodeSize;
+            const auto Has = [&](std::initializer_list<uint8_t> Bytes) {
+                return std::search(Code, Limit, Bytes.begin(), Bytes.end()) !=
+                       Limit;
+            };
+            EXPECT_TRUE(Has({0x66, 0x0F, 0x38, 0xDC})); // scalar aesenc
+            if (Isa == PhOnlineJitMaxIsaAvx || !PhAesVaesAvailable()) {
+                EXPECT_TRUE(Has({0xC4, 0xE2, 0x79, 0xDC})); // vaesenc xmm
+            } else if (Isa == PhOnlineJitMaxIsaAvx2) {
+                EXPECT_TRUE(Has({0xC4, 0xE2, 0x7D, 0xDC})); // vaesenc ymm
+            } else {
+                EXPECT_TRUE(Has({0x62, 0xF2, 0x7D, 0x48, 0xDC})); // zmm
+            }
         }
 #endif
         for (size_t Count : Counts) {
@@ -312,6 +350,9 @@ TEST(PerfectHashOnlineJitTests, PilotGuardedPrefetchEntries)
         Isas.push_back(PhOnlineJitMaxIsaSve2);
     }
 #elif defined(__x86_64__)
+    if (__builtin_cpu_supports("avx") && PhAesAvailable()) {
+        Isas.push_back(PhOnlineJitMaxIsaAvx);
+    }
     if (__builtin_cpu_supports("avx2")) {
         Isas.push_back(PhOnlineJitMaxIsaAvx2);
         if (__builtin_cpu_supports("avx512f") &&
@@ -321,7 +362,7 @@ TEST(PerfectHashOnlineJitTests, PilotGuardedPrefetchEntries)
     }
 #endif
     if (Isas.empty()) {
-        GTEST_SKIP() << "No native CompactPilot D32 ISA";
+        GTEST_SKIP() << "No native CompactPilot prefetch ISA";
     }
     ASSERT_EQ(PhOnlineJitOpen(&Context), S_OK);
     std::unique_ptr<PH_ONLINE_JIT_CONTEXT, decltype(&PhOnlineJitClose)>
@@ -329,10 +370,24 @@ TEST(PerfectHashOnlineJitTests, PilotGuardedPrefetchEntries)
     ASSERT_EQ(PhOnlineJitSetDeterministicRngSeed(Context, 123456789, 1), S_OK);
     for (auto Isa : Isas) {
         for (size_t Count : {31ULL, PH_PILOT_MULTI_SHARD_MIN_KEYS}) {
-            CheckGuardedPilotBatch<uint32_t>(Context, Count, Isa,
-                PhOnlineJitCreateTable32Ex, PhPilotMphfIndex32BatchScalar);
-            CheckGuardedPilotBatch<uint64_t>(Context, Count, Isa,
-                PhOnlineJitCreateTable64Ex, PhPilotMphfIndex64BatchScalar);
+            if (Isa != PhOnlineJitMaxIsaAvx) {
+                CheckGuardedPilotBatch<uint32_t>(Context, Count, Isa,
+                    PhOnlineJitCreateTable32Ex, PhPilotMphfIndex32BatchScalar);
+                CheckGuardedPilotBatch<uint64_t>(Context, Count, Isa,
+                    PhOnlineJitCreateTable64Ex, PhPilotMphfIndex64BatchScalar);
+            }
+            if (PhAesAvailable()) {
+                constexpr auto Aes = PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES;
+                CheckGuardedPilotBatch<uint32_t>(Context, Count, Isa,
+                    PhOnlineJitCreateTable32Ex,
+                    PhPilotMphfIndex32BatchScalar, Aes);
+                CheckGuardedPilotBatch<uint64_t>(Context, Count, Isa,
+                    PhOnlineJitCreateTable64Ex,
+                    PhPilotMphfIndex64BatchScalar, Aes);
+                CheckGuardedPilotBatch<PH_KEY128>(Context, Count, Isa,
+                    PhOnlineJitCreateTable128Ex,
+                    PhPilotMphfIndex128Batch, Aes);
+            }
         }
     }
 }

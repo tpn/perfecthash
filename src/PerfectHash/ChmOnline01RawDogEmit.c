@@ -1,6 +1,7 @@
 /*++
 
 Copyright (c) 2026 Trent Nelson <trent@trent.me>
+SPDX-License-Identifier: Apache-2.0
 
 Module Name:
 
@@ -766,6 +767,17 @@ static const ULONGLONG RawDogPilotLut[] = {
 #undef RAWDOG_PILOT_QUARTET
 #undef RAWDOG_PILOT_COEFF
 #undef RAWDOG_PILOT_PRODUCT
+
+static
+BOOLEAN
+RawDogPilotTableless(
+    _In_ const PH_PILOT_MPHF_TABLE *Table
+    )
+{
+    return Table->UseAes != 0;
+}
+
+#define RAWDOG_PILOT_MULTIPLIER 0x9E3779B97F4A7C15ULL
 
 #if defined(PH_RAWDOG_X64)
 
@@ -3371,12 +3383,17 @@ X64EmitPilotBroadcast(
     } else {
         //
         // vmovq xmm, rax
-        // vpbroadcastq ymm, xmm
+        // vpunpcklqdq xmm, xmm, xmm or vpbroadcastq ymm, xmm
         //
         X64EmitVex3(Buf, 1, 1, 0, 0, 1, Reg, X64_RAX);
         X64_PILOT_BYTES(0x6E, (BYTE)(0xC0 | (Reg << 3)));
-        X64EmitVex3(Buf, 2, 0, 0, 1, 1, Reg, Reg);
-        X64_PILOT_BYTES(0x59, (BYTE)(0xC0 | (Reg << 3) | Reg));
+        if (Width == 4) {
+            X64EmitVex3(Buf, 1, 0, Reg, 0, 1, Reg, Reg);
+            X64_PILOT_BYTES(0x6C, (BYTE)(0xC0 | (Reg << 3) | Reg));
+        } else {
+            X64EmitVex3(Buf, 2, 0, 0, 1, 1, Reg, Reg);
+            X64_PILOT_BYTES(0x59, (BYTE)(0xC0 | (Reg << 3) | Reg));
+        }
     }
 }
 
@@ -3394,7 +3411,7 @@ X64EmitPilotAddSub(
     if (Width == 16) {
         X64EmitEvex512(Buf, 1, 1, Left, 1, Dest, Right);
     } else {
-        X64EmitVex3(Buf, 1, 0, Left, 1, 1, Dest, Right);
+        X64EmitVex3(Buf, 1, 0, Left, Width == 8, 1, Dest, Right);
     }
     RawDogEmitU8(Buf, (BYTE)(Subtract ? 0xFB : 0xD4)); // vpsubq / vpaddq
     RawDogEmitU8(Buf, (BYTE)(0xC0 | (Dest << 3) | Right));
@@ -3452,10 +3469,149 @@ X64EmitPilotScratchStore(
     if (Width == 16) {
         X64_PILOT_BYTES(0x62, 0xF1, 0xFE, 0x48, 0x7F); // vmovdqu64
     } else {
-        X64_PILOT_BYTES(0xC5, 0xFE, 0x7F);             // vmovdqu
+        // vmovdqu xmm or ymm
+        X64_PILOT_BYTES(0xC5, (BYTE)(Width == 4 ? 0xFA : 0xFE), 0x7F);
     }
     RawDogEmitU8(Buf, (BYTE)(0x81 | (Reg << 3)));
     RawDogEmitU32(Buf, Offset);
+}
+
+static
+VOID
+X64EmitPilotLoad(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG KeyBytes,
+    _In_ ULONG Width
+    )
+{
+    if (Width == 16) {
+        if (KeyBytes == 4) {
+            X64_PILOT_BYTES(0x62, 0xD2, 0x7D, 0x48, 0x35, 0); // vpmovzxdq
+        } else {
+            X64_PILOT_BYTES(0x62, 0xD1, 0xFE, 0x48, 0x6F, 0); // vmovdqu64
+        }
+    } else if (KeyBytes == 4) {
+        X64_PILOT_BYTES(0xC4, 0xC2, 0x7D, 0x35, 0); // vpmovzxdq ymm0, [r8]
+    } else {
+        X64_PILOT_BYTES(0xC4, 0xC1, 0x7E, 0x6F, 0); // vmovdqu ymm0, [r8]
+    }
+}
+
+//
+// Each AES state contains one key. Unpack both halves from pairs of
+// independent states, then fold them into one hash per qword.
+//
+
+static
+VOID
+X64EmitPilotUnpack(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ ULONG Width,
+    _In_ ULONG Dest,
+    _In_ ULONG Left,
+    _In_ ULONG Right,
+    _In_ BOOLEAN High
+    )
+{
+    if (Width == 16) {
+        X64EmitEvex512(Buf, 1, 1, Left, 1, Dest, Right);
+    } else {
+        X64EmitVex3(Buf, 1, 0, Left, Width == 8, 1, Dest, Right);
+    }
+    RawDogEmitU8(Buf, (BYTE)(High ? 0x6D : 0x6C)); // vpunpckhqdq/lqdq
+    RawDogEmitU8(Buf, (BYTE)(0xC0 | (Dest << 3) | Right));
+}
+
+static
+VOID
+X64EmitPilotAesVector(
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
+    _In_ ULONG Width,
+    _In_ BOOLEAN Vaes
+    )
+{
+    const ULONG Bytes = Table->KeySizeInBytes;
+    const ULONG AesWidth = Vaes ? Width : 4;
+    const ULONG States = Vaes ? 2 : Width / 2;
+    ULONG Reg;
+    ULONG Round;
+    ULONG Left = 0;
+
+    X64EmitMovImm64(Buf, X64_RAX, (ULONG_PTR)&Table->AesKeys);
+    if (!Vaes) {
+        //
+        // AES-NI and AVX support VEX.128 VAESENC. Handle two states
+        // for AVX, or four in XMM0..3 for the AVX2 bucket math.
+        //
+
+        for (Reg = 0; Reg < States; Reg++) {
+            // vmovd / vmovq / vmovdqu xmm, [r8+offset]
+            X64EmitVex3(Buf, 1, 0, 0, 0, Bytes == 4 ? 1 : 2, Reg, X64_R8);
+            X64_PILOT_BYTES((BYTE)(Bytes == 4 ? 0x6E :
+                                   Bytes == 8 ? 0x7E : 0x6F),
+                            (BYTE)(0x40 | (Reg << 3)),
+                            (BYTE)(Reg * Bytes));
+        }
+    } else {
+        X64EmitPilotLoad(Buf, Bytes, Width);
+        if (Bytes < 16) {
+            // Interleave even and odd keys separately with zero.
+            X64EmitVecXor(Buf, 2, 2, 2, Width);
+            X64EmitPilotUnpack(Buf, Width, 1, 0, 2, TRUE);
+            X64EmitPilotUnpack(Buf, Width, 0, 0, 2, FALSE);
+        } else if (Width == 16) {
+            // vmovdqu64 zmm1, [r8+64]
+            X64_PILOT_BYTES(0x62, 0xD1, 0xFE, 0x48, 0x6F, 0x48, 1);
+        } else {
+            // vmovdqu ymm1, [r8+32]
+            X64_PILOT_BYTES(0xC4, 0xC1, 0x7E, 0x6F, 0x48, 32);
+        }
+    }
+
+    for (Round = 0; Round < 3; Round++) {
+        if (AesWidth == 16) {
+            // vbroadcasti32x4 zmm4, [rax+16*Round] (scaled disp8)
+            X64_PILOT_BYTES(0x62, 0xF2, 0x7D, 0x48, 0x5A, 0x60, (BYTE)Round);
+        } else if (AesWidth == 8) {
+            // vbroadcasti128 ymm4, [rax+16*Round]
+            X64_PILOT_BYTES(0xC4, 0xE2, 0x7D, 0x5A, 0x60, (BYTE)(16 * Round));
+        } else {
+            // vmovdqu xmm4, [rax+16*Round]
+            X64_PILOT_BYTES(0xC5, 0xFA, 0x6F, 0x60, (BYTE)(16 * Round));
+        }
+        for (Reg = 0; Reg < States; Reg++) {
+            if (Round == 0) {
+                X64EmitVecXor(Buf, Reg, Reg, 4, AesWidth);
+                continue;
+            }
+            if (AesWidth == 16) {
+                X64EmitEvex512(Buf, 2, 0, Reg, 1, Reg, 4);
+            } else {
+                X64EmitVex3(Buf, 2, 0, Reg, AesWidth == 8, 1, Reg, 4);
+            }
+            X64_PILOT_BYTES(0xDC, (BYTE)(0xC4 | (Reg << 3))); // vaesenc
+        }
+    }
+
+    if (Bytes == 16 && AesWidth == 16) {
+        // vshufi64x2 puts even states in zmm2 and odd states in zmm1.
+        X64_PILOT_BYTES(0x62, 0xF3, 0xFD, 0x48, 0x43, 0xD1, 0x88);
+        X64_PILOT_BYTES(0x62, 0xF3, 0xFD, 0x48, 0x43, 0xC9, 0xDD);
+        Left = 2;
+    }
+    for (Reg = 0; Reg < States; Reg += 2) {
+        X64EmitPilotUnpack(Buf, AesWidth, 4, Left + Reg, Reg + 1, TRUE);
+        X64EmitPilotUnpack(Buf, AesWidth, Reg, Left + Reg, Reg + 1, FALSE);
+        X64EmitVecXor(Buf, Reg, Reg, 4, AesWidth);
+    }
+    if (States == 4) {
+        // vinserti128 ymm0, ymm0, xmm2, 1
+        X64_PILOT_BYTES(0xC4, 0xE3, 0x7D, 0x38, 0xC2, 1);
+    } else if (Bytes == 16 && Width == 8) {
+        // vpermq ymm0, ymm0, 0xd8 restores key order 0,1,2,3.
+        X64_PILOT_BYTES(0xC4, 0xE3, 0xFD, 0x00, 0xC0, 0xD8);
+    }
 }
 
 static
@@ -3464,7 +3620,8 @@ X64EmitPilotVector(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
     _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ ULONG Width,
-    _In_ ULONG Index
+    _In_ ULONG Index,
+    _In_ BOOLEAN Vaes
     )
 {
     //
@@ -3472,32 +3629,21 @@ X64EmitPilotVector(
     // Each 64-bit lane handles one zero-extended or full-width key.
     //
 
-    if (Width == 16) {
-        if (Table->KeySizeInBytes == 4) {
-            X64_PILOT_BYTES(0x62, 0xD2, 0x7D, 0x48, 0x35, 0); // vpmovzxdq
-        } else {
-            X64_PILOT_BYTES(0x62, 0xD1, 0xFE, 0x48, 0x6F, 0); // vmovdqu64
-        }
-    } else if (Table->KeySizeInBytes == 4) {
-        X64_PILOT_BYTES(0xC4, 0xC2, 0x7D, 0x35, 0); // vpmovzxdq ymm0, [r8]
+    if (Table->UseAes) {
+        X64EmitPilotAesVector(Buf, Table, Width, Vaes);
     } else {
-        X64_PILOT_BYTES(0xC4, 0xC1, 0x7E, 0x6F, 0); // vmovdqu ymm0, [r8]
+        X64EmitPilotLoad(Buf, Table->KeySizeInBytes, Width);
+        X64EmitPilotBroadcast(Buf, 1, Table->GlobalSeed, Width);
+        X64EmitVecXor(Buf, 0, 0, 1, Width);
+        X64EmitVecSrli64(Buf, 1, 0, 30, Width);
+        X64EmitVecXor(Buf, 0, 0, 1, Width);
+        X64EmitPilotMultiply(Buf, 0xBF58476D1CE4E5B9ULL, Width);
+        X64EmitVecSrli64(Buf, 1, 0, 27, Width);
+        X64EmitVecXor(Buf, 0, 0, 1, Width);
+        X64EmitPilotMultiply(Buf, 0x94D049BB133111EBULL, Width);
+        X64EmitVecSrli64(Buf, 1, 0, 31, Width);
+        X64EmitVecXor(Buf, 0, 0, 1, Width);
     }
-
-    //
-    // Compute the 64-bit hash in register 0.
-    //
-
-    X64EmitPilotBroadcast(Buf, 1, Table->GlobalSeed, Width);
-    X64EmitVecXor(Buf, 0, 0, 1, Width);
-    X64EmitVecSrli64(Buf, 1, 0, 30, Width);
-    X64EmitVecXor(Buf, 0, 0, 1, Width);
-    X64EmitPilotMultiply(Buf, 0xBF58476D1CE4E5B9ULL, Width);
-    X64EmitVecSrli64(Buf, 1, 0, 27, Width);
-    X64EmitVecXor(Buf, 0, 0, 1, Width);
-    X64EmitPilotMultiply(Buf, 0x94D049BB133111EBULL, Width);
-    X64EmitVecSrli64(Buf, 1, 0, 31, Width);
-    X64EmitVecXor(Buf, 0, 0, 1, Width);
 
     //
     // Part and remainder from high32(Hash) * NumParts, then skew the
@@ -3539,31 +3685,51 @@ X64EmitPilotScalarBucket(
     _In_ BOOLEAN Scalar32
     )
 {
-    //
-    // The dedicated entry already zero-extended its key in EAX.
-    // Batch entries load the key through R8. Both leave the mixed
-    // hash in RCX.
-    //
+    if (Table->UseAes) {
+        //
+        // Use legacy AES-NI here so that even hosts without OS AVX
+        // state can run the scalar kernel. Round keys can be unaligned.
+        //
 
-    if (!Scalar32) {
-        X64_PILOT_BYTES((BYTE)(Table->KeySizeInBytes == 4 ? 0x41 : 0x49),
-                        0x8B, 0x00);                 // mov eax/rax, [r8]
+        X64EmitMovImm64(Buf, X64_RAX, (ULONG_PTR)&Table->AesKeys);
+        if (Table->KeySizeInBytes == 4) {
+            X64_PILOT_BYTES(0x66, 0x41, 0x0F, 0x6E, 0); // movd xmm0,[r8]
+        } else if (Table->KeySizeInBytes == 8) {
+            X64_PILOT_BYTES(0xF3, 0x41, 0x0F, 0x7E, 0); // movq xmm0,[r8]
+        } else {
+            X64_PILOT_BYTES(0xF3, 0x41, 0x0F, 0x6F, 0); // movdqu xmm0,[r8]
+        }
+        X64_PILOT_BYTES(0xF3, 0x0F, 0x6F, 0x08);     // movdqu xmm1, [rax]
+        X64_PILOT_BYTES(0x66, 0x0F, 0xEF, 0xC1);     // pxor xmm0, xmm1
+        X64_PILOT_BYTES(0xF3, 0x0F, 0x6F, 0x48, 16); // movdqu xmm1, [rax+16]
+        X64_PILOT_BYTES(0x66, 0x0F, 0x38, 0xDC, 0xC1); // aesenc xmm0, xmm1
+        X64_PILOT_BYTES(0xF3, 0x0F, 0x6F, 0x48, 32); // movdqu xmm1, [rax+32]
+        X64_PILOT_BYTES(0x66, 0x0F, 0x38, 0xDC, 0xC1); // aesenc xmm0, xmm1
+        X64_PILOT_BYTES(0x66, 0x0F, 0x70, 0xC8, 0x4E); // swap qwords
+        X64_PILOT_BYTES(0x66, 0x0F, 0xEF, 0xC1);       // pxor xmm0, xmm1
+        X64_PILOT_BYTES(0x66, 0x48, 0x0F, 0x7E, 0xC1); // movq rcx, xmm0
+    } else {
+        // The by-value entry has already zero-extended the key in EAX.
+        if (!Scalar32) {
+            X64_PILOT_BYTES((BYTE)(Table->KeySizeInBytes == 4 ? 0x41 : 0x49),
+                            0x8B, 0x00);                 // mov eax/rax, [r8]
+        }
+        X64EmitMovImm64(Buf, X64_RCX, Table->GlobalSeed);
+        X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
+        X64EmitMovReg64(Buf, X64_RAX, X64_RCX);
+        X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 30);           // shr rax, 30
+        X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
+        X64EmitMovImm64(Buf, X64_RAX, 0xBF58476D1CE4E5B9ULL);
+        X64_PILOT_BYTES(0x48, 0x0F, 0xAF, 0xC8);         // imul rcx, rax
+        X64EmitMovReg64(Buf, X64_RAX, X64_RCX);
+        X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 27);           // shr rax, 27
+        X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
+        X64EmitMovImm64(Buf, X64_RAX, 0x94D049BB133111EBULL);
+        X64_PILOT_BYTES(0x48, 0x0F, 0xAF, 0xC8);         // imul rcx, rax
+        X64EmitMovReg64(Buf, X64_RAX, X64_RCX);
+        X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 31);           // shr rax, 31
+        X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
     }
-    X64EmitMovImm64(Buf, X64_RCX, Table->GlobalSeed);
-    X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
-    X64EmitMovReg64(Buf, X64_RAX, X64_RCX);
-    X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 30);           // shr rax, 30
-    X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
-    X64EmitMovImm64(Buf, X64_RAX, 0xBF58476D1CE4E5B9ULL);
-    X64_PILOT_BYTES(0x48, 0x0F, 0xAF, 0xC8);         // imul rcx, rax
-    X64EmitMovReg64(Buf, X64_RAX, X64_RCX);
-    X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 27);           // shr rax, 27
-    X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
-    X64EmitMovImm64(Buf, X64_RAX, 0x94D049BB133111EBULL);
-    X64_PILOT_BYTES(0x48, 0x0F, 0xAF, 0xC8);         // imul rcx, rax
-    X64EmitMovReg64(Buf, X64_RAX, X64_RCX);
-    X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 31);           // shr rax, 31
-    X64_PILOT_BYTES(0x48, 0x31, 0xC1);               // xor rcx, rax
     X64EmitMovReg64(Buf, X64_RAX, X64_RCX);
     X64_PILOT_BYTES(0x48, 0xC1, 0xE8, 32);           // shr rax, 32
 
@@ -3646,13 +3812,19 @@ X64EmitPilotRelativeSlot(
     )
 {
     //
-    // Load an unsigned byte, then the corresponding odd coefficient
-    // from the constant pool.  MUL produces both halves without BMI2.
+    // Read exactly one pilot byte. MUL produces both halves without BMI2.
     //
 
     X64_PILOT_BYTES(0x41, 0x0F, 0xB6, 0x04, 0x02);   // movzx eax, [r10+rax]
-    X64EmitMovImm64(Buf, X64_RDX, (ULONG_PTR)RawDogPilotLut);
-    X64_PILOT_BYTES(0x48, 0x8B, 0x04, 0xC2);         // mov rax, [rdx+rax*8]
+    if (RawDogPilotTableless(Table)) {
+        X64EmitMovImm64(Buf, X64_RDX, RAWDOG_PILOT_MULTIPLIER);
+        X64_PILOT_BYTES(0xFF, 0xC0);                 // inc eax
+        X64EmitImulReg64Reg64(Buf, X64_RAX, X64_RDX);
+        X64_PILOT_BYTES(0x48, 0x83, 0xC8, 1);        // or rax, 1
+    } else {
+        X64EmitMovImm64(Buf, X64_RDX, (ULONG_PTR)RawDogPilotLut);
+        X64_PILOT_BYTES(0x48, 0x8B, 0x04, 0xC2);     // mov rax, [rdx+rax*8]
+    }
     if (Vector) {
         X64_PILOT_BYTES(0x48, 0x8B, 0x91); // mov rdx, [rcx+HashOffset]
         RawDogEmitU32(Buf, X64_PILOT_HASH_OFFSET(Index));
@@ -3797,16 +3969,22 @@ X64EmitPilotBuckets(
     _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ ULONG VectorWidth,
     _In_ ULONG Lanes,
+    _In_ BOOLEAN Vaes,
     _In_ BOOLEAN Prefetch
     )
 {
     ULONG Index;
     ULONG Lane;
+    const ULONG Advance = Lanes * Table->KeySizeInBytes;
 
     for (Index = 0; Index < VectorWidth; Index += Lanes) {
-        X64EmitPilotVector(Buf, Table, Lanes * 2, Index);
-        X64_PILOT_BYTES(0x49, 0x83, 0xC0,
-                        (BYTE)(Lanes * Table->KeySizeInBytes));
+        X64EmitPilotVector(Buf, Table, Lanes * 2, Index, Vaes);
+        if (Advance > 127) {
+            X64_PILOT_BYTES(0x49, 0x81, 0xC0); // add r8, imm32
+            RawDogEmitU32(Buf, Advance);
+        } else {
+            X64_PILOT_BYTES(0x49, 0x83, 0xC0, (BYTE)Advance);
+        }
         if (Prefetch) {
             for (Lane = Index; Lane < Index + Lanes; Lane++) {
                 //
@@ -3819,6 +3997,38 @@ X64EmitPilotBuckets(
             }
         }
     }
+}
+
+//
+// The legacy emitter accepts a direct ISA cap. Check OS support even
+// when the caller did not use RawDogPilotIsa's XCR0-gated selection.
+//
+
+static
+PERFECT_HASH_JIT_MAX_ISA_ID
+X64PilotAesIsa(
+    _In_ PERFECT_HASH_JIT_MAX_ISA_ID Isa
+    )
+{
+#ifdef PH_WINDOWS
+    const BOOL Avx = IsProcessorFeaturePresent(PF_AVX_INSTRUCTIONS_AVAILABLE);
+    const BOOL Avx2 = IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE);
+    const BOOL Avx512 =
+        IsProcessorFeaturePresent(PF_AVX512F_INSTRUCTIONS_AVAILABLE);
+#else
+    const int Avx = __builtin_cpu_supports("avx");
+    const int Avx2 = __builtin_cpu_supports("avx2");
+    const int Avx512 = __builtin_cpu_supports("avx512f");
+#endif
+
+    if (!Avx || Isa < PerfectHashJitMaxIsaAvx ||
+        Isa > PerfectHashJitMaxIsaAvx512) {
+        return PerfectHashJitMaxIsaAuto;
+    }
+    if (!Avx2 || Isa == PerfectHashJitMaxIsaAvx) {
+        return PerfectHashJitMaxIsaAvx;
+    }
+    return Avx512 ? Isa : PerfectHashJitMaxIsaAvx2;
 }
 
 _Use_decl_annotations_
@@ -3836,6 +4046,7 @@ RawDogEmitPilotBatchEx(
     RAWDOG_EMIT_BUFFER Buffer;
     PRAWDOG_EMIT_BUFFER Buf = &Buffer;
     ULONG Lanes = 1;
+    BOOLEAN Vaes;
     ULONG Index;
     SIZE_T LegacyTail = 0;
     SIZE_T Start;
@@ -3848,25 +4059,38 @@ RawDogEmitPilotBatchEx(
     ZeroStructPointerInline(Code);
     if (VectorWidth == 0 || VectorWidth > 16 ||
         (VectorWidth & (VectorWidth - 1)) ||
-        (Table->KeySizeInBytes != 4 && Table->KeySizeInBytes != 8) ||
+        (Table->KeySizeInBytes != 4 && Table->KeySizeInBytes != 8 &&
+         !(Table->UseAes && Table->KeySizeInBytes == 16)) ||
         Table->NumberOfKeys > UINT32_MAX || Table->TotalBuckets > UINT32_MAX) {
         return E_INVALIDARG;
     }
 
     //
     // A requested batch may consist of multiple native chunks.  The
-    // scalar path covers AVX1 and all short tails.  The vector path
-    // retains scalar byte loads for exact bounds, even for one pilot.
+    // scalar path covers short tails and AES-NI without AVX. The
+    // vector path retains exact byte loads, even for one pilot.
     //
 
-    if (VectorWidth >= 8 && Isa == PerfectHashJitMaxIsaAvx512) {
+    if (Table->UseAes) {
+        if (!Table->HardwareAes) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        Isa = X64PilotAesIsa(Isa);
+    }
+    Vaes = Table->UseAes && Isa >= PerfectHashJitMaxIsaAvx2 &&
+           PhAesVaesAvailable();
+    if (VectorWidth >= 8 && Isa == PerfectHashJitMaxIsaAvx512 &&
+        (!Table->UseAes || Vaes)) {
         Lanes = 8;
     } else if (VectorWidth >= 4 &&
                (Isa == PerfectHashJitMaxIsaAvx2 ||
                 Isa == PerfectHashJitMaxIsaAvx512)) {
         Lanes = 4;
+    } else if (Table->UseAes && VectorWidth >= 2 &&
+               Isa == PerfectHashJitMaxIsaAvx) {
+        Lanes = 2;
     }
-    if (DeepPrefetch && (Lanes == 1 || VectorWidth != 16)) {
+    if (DeepPrefetch && (Lanes < 4 || VectorWidth != 16)) {
         return PH_E_NOT_IMPLEMENTED;
     }
 
@@ -3928,7 +4152,7 @@ RawDogEmitPilotBatchEx(
             X64_PILOT_BYTES(0x48, 0x8D, 0x91); // lea rdx, [rcx+768]
             RawDogEmitU32(Buf, Stride * 2);
             Prime = Buf->Length;
-            X64EmitPilotBuckets(Buf, Table, VectorWidth, Lanes, TRUE);
+            X64EmitPilotBuckets(Buf, Table, VectorWidth, Lanes, Vaes, TRUE);
             X64_PILOT_BYTES(0x49, 0x83, 0xFB, 32); // cmp r11, 32
             Single = X64EmitJccRel32Placeholder(Buf, 0x82);
             X64_PILOT_BYTES(0x48, 0x81, 0xC1); // add rcx, 384
@@ -3938,7 +4162,7 @@ RawDogEmitPilotBatchEx(
             Start = Buf->Length;
             X64_PILOT_BYTES(0x49, 0x83, 0xFB, 48); // cmp r11, 48
             Drain = X64EmitJccRel32Placeholder(Buf, 0x82);
-            X64EmitPilotBuckets(Buf, Table, VectorWidth, Lanes, TRUE);
+            X64EmitPilotBuckets(Buf, Table, VectorWidth, Lanes, Vaes, TRUE);
             X64PatchRel32(Buf, Drain, Buf->Length);
             X64_PILOT_BYTES(0x48, 0x8D, 0x82); // lea rax, [rdx-768]
             RawDogEmitU32(Buf, 0u - Stride * 2);
@@ -3951,7 +4175,8 @@ RawDogEmitPilotBatchEx(
         } else {
             Start = Buf->Length;
             if (Lanes > 1) {
-                X64EmitPilotBuckets(Buf, Table, VectorWidth, Lanes, Prefetch);
+                X64EmitPilotBuckets(Buf, Table, VectorWidth, Lanes,
+                                    Vaes, Prefetch);
             }
         }
         for (Index = 0; Index < VectorWidth; Index++) {
@@ -3991,7 +4216,8 @@ RawDogEmitPilotBatchEx(
     X64PatchRel32(Buf, End, Buf->Length);
     X64_PILOT_BYTES(0xC3);                           // ret
 
-    if (Table->KeySizeInBytes == sizeof(uint32_t)) {
+    // AES tails read their key through R8. Keep their batch RET trailer.
+    if (!Table->UseAes && Table->KeySizeInBytes == sizeof(uint32_t)) {
         SIZE_T Offset;
         SIZE_T Limit;
 
@@ -5051,17 +5277,42 @@ static
 VOID
 A64EmitPilotBucket(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ BOOLEAN Wide
+    _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
-    // Load one original-width key and advance the input.
-    RawDogEmitU32(Buf, Wide ? 0xF840840Du : 0xB840440Du);
-    RawDogEmitU32(Buf, 0xCA0301ADu);  // eor x13, x13, x3
-    RawDogEmitU32(Buf, 0xCA4D79ADu);  // eor x13, x13, x13, lsr #30
-    RawDogEmitU32(Buf, 0x9B047DADu);  // mul x13, x13, x4
-    RawDogEmitU32(Buf, 0xCA4D6DADu);  // eor x13, x13, x13, lsr #27
-    RawDogEmitU32(Buf, 0x9B057DADu);  // mul x13, x13, x5
-    RawDogEmitU32(Buf, 0xCA4D7DADu);  // eor x13, x13, x13, lsr #31
+    if (Table->UseAes) {
+        //
+        // v24..v28 do not overlap the saved pairs or D32's d0.
+        // AESE takes the whitening key before substitution. Fold
+        // both halves, then apply the folded final key from v26.
+        //
+
+        if (Table->KeySizeInBytes == 16) {
+            RawDogEmitU32(Buf, 0x3CC1041Bu); // ldr q27, [x0], #16
+        } else if (Table->KeySizeInBytes == 8) {
+            RawDogEmitU32(Buf, 0xFC40841Bu); // ldr d27, [x0], #8
+        } else {
+            RawDogEmitU32(Buf, 0xBC40441Bu); // ldr s27, [x0], #4
+        }
+        RawDogEmitU32(Buf, 0x4E284B1Bu); // aese v27.16b, v24.16b
+        RawDogEmitU32(Buf, 0x4E286B7Bu); // aesmc v27.16b, v27.16b
+        RawDogEmitU32(Buf, 0x4E284B3Bu); // aese v27.16b, v25.16b
+        RawDogEmitU32(Buf, 0x4E286B7Bu); // aesmc v27.16b, v27.16b
+        RawDogEmitU32(Buf, 0x6E1B437Cu); // ext v28.16b, v27.16b, v27.16b, #8
+        RawDogEmitU32(Buf, 0x6E3C1F7Bu); // eor v27.16b, v27.16b, v28.16b
+        RawDogEmitU32(Buf, 0x6E3A1F7Bu); // eor v27.16b, v27.16b, v26.16b
+        RawDogEmitU32(Buf, 0x9E66036Du); // fmov x13, d27
+    } else {
+        // Load one original-width key and advance the input.
+        RawDogEmitU32(Buf, Table->KeySizeInBytes == 8 ?
+                           0xF840840Du : 0xB840440Du);
+        RawDogEmitU32(Buf, 0xCA0301ADu);  // eor x13, x13, x3
+        RawDogEmitU32(Buf, 0xCA4D79ADu);  // eor x13, x13, x13, lsr #30
+        RawDogEmitU32(Buf, 0x9B047DADu);  // mul x13, x13, x4
+        RawDogEmitU32(Buf, 0xCA4D6DADu);  // eor x13, x13, x13, lsr #27
+        RawDogEmitU32(Buf, 0x9B057DADu);  // mul x13, x13, x5
+        RawDogEmitU32(Buf, 0xCA4D7DADu);  // eor x13, x13, x13, lsr #31
+    }
     RawDogEmitU32(Buf, 0xD360FDAEu);  // lsr x14, x13, #32
     RawDogEmitU32(Buf, 0x9BA67DCFu);  // umull x15, w14, w6
     RawDogEmitU32(Buf, 0xD360FDEEu);  // lsr x14, x15, #32
@@ -5077,11 +5328,18 @@ A64EmitPilotBucket(
 static
 VOID
 A64EmitPilotSlot(
-    _Inout_ PRAWDOG_EMIT_BUFFER Buf
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
     RawDogEmitU32(Buf, 0x3870694Fu);  // ldrb w15, [x10, x16]
-    RawDogEmitU32(Buf, 0xF86F798Fu);  // ldr x15, [x12, x15, lsl #3]
+    if (RawDogPilotTableless(Table)) {
+        RawDogEmitU32(Buf, 0x910005EFu);  // add x15, x15, #1
+        RawDogEmitU32(Buf, 0x9B0C7DEFu);  // mul x15, x15, x12
+        RawDogEmitU32(Buf, 0xB24001EFu);  // orr x15, x15, #1
+    } else {
+        RawDogEmitU32(Buf, 0xF86F798Fu);  // ldr x15, [x12, x15, lsl #3]
+    }
     RawDogEmitU32(Buf, 0xCA0F01ADu);  // eor x13, x13, x15
     RawDogEmitU32(Buf, 0x9BCF7DB0u);  // umulh x16, x13, x15
     RawDogEmitU32(Buf, 0x9B0F7DADu);  // mul x13, x13, x15
@@ -5106,23 +5364,56 @@ static
 VOID
 A64EmitPilotSve2Locate(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ BOOLEAN Wide,
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ BOOLEAN Prefetch
     )
 {
     RawDogEmitU32(Buf, 0x25E21DA0u);  // whilelo p0.d, x13, x2
     RawDogEmitU32(Buf, 0x25024000u);  // and p0.b, p0/z, p0.b, p2.b
-    // LD1D or zero-extended LD1W, indexed by x13 in elements.
-    RawDogEmitU32(Buf, Wide ? 0xA5ED4000u : 0xA56D4000u);
-    RawDogEmitU32(Buf, 0x04B03000u);  // eor z0.d, z0.d, z16.d
-    RawDogEmitU32(Buf, 0x04E29401u);  // lsr z1.d, z0.d, #0x1e
-    RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
-    RawDogEmitU32(Buf, 0x04D00220u);  // mul z0.d, p0/m, z0.d, z17.d
-    RawDogEmitU32(Buf, 0x04E59401u);  // lsr z1.d, z0.d, #0x1b
-    RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
-    RawDogEmitU32(Buf, 0x04D00240u);  // mul z0.d, p0/m, z0.d, z18.d
-    RawDogEmitU32(Buf, 0x04E19401u);  // lsr z1.d, z0.d, #0x1f
-    RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
+    if (Table->UseAes) {
+        //
+        // p2 allows at most two keys. A predicated structure load
+        // deinterleaves full pairs, even at the one-key tail. Shorter
+        // keys have zero high halves in v28. Pack the two folded
+        // hashes into the active low 128 bits of z0.
+        //
+
+        if (Table->KeySizeInBytes == 16) {
+            RawDogEmitU32(Buf, 0x8B0D1005u); // add x5, x0, x13, lsl #4
+            RawDogEmitU32(Buf, 0xA5A0E0BBu); // ld2d {z27.d,z28.d}, p0/z, [x5]
+        } else {
+            // ld1d/ld1w z27.d, p0/z, [x0, x13, lsl #3/#2]
+            RawDogEmitU32(Buf, Table->KeySizeInBytes == 8 ?
+                               0xA5ED401Bu : 0xA56D401Bu);
+        }
+        RawDogEmitU32(Buf, 0x4EDC3B60u); // zip1 v0.2d, v27.2d, v28.2d
+        RawDogEmitU32(Buf, 0x4EDC7B61u); // zip2 v1.2d, v27.2d, v28.2d
+        RawDogEmitU32(Buf, 0x4E284B00u); // aese v0.16b, v24.16b
+        RawDogEmitU32(Buf, 0x4E286800u); // aesmc v0.16b, v0.16b
+        RawDogEmitU32(Buf, 0x4E284B01u); // aese v1.16b, v24.16b
+        RawDogEmitU32(Buf, 0x4E286821u); // aesmc v1.16b, v1.16b
+        RawDogEmitU32(Buf, 0x4E284B20u); // aese v0.16b, v25.16b
+        RawDogEmitU32(Buf, 0x4E286800u); // aesmc v0.16b, v0.16b
+        RawDogEmitU32(Buf, 0x4E284B21u); // aese v1.16b, v25.16b
+        RawDogEmitU32(Buf, 0x4E286821u); // aesmc v1.16b, v1.16b
+        RawDogEmitU32(Buf, 0x4EC1181Bu); // uzp1 v27.2d, v0.2d, v1.2d
+        RawDogEmitU32(Buf, 0x4EC15800u); // uzp2 v0.2d, v0.2d, v1.2d
+        RawDogEmitU32(Buf, 0x6E3B1C00u); // eor v0.16b, v0.16b, v27.16b
+        RawDogEmitU32(Buf, 0x6E3A1C00u); // eor v0.16b, v0.16b, v26.16b
+    } else {
+        // LD1D or zero-extended LD1W, indexed by x13 in elements.
+        RawDogEmitU32(Buf, Table->KeySizeInBytes == 8 ?
+                           0xA5ED4000u : 0xA56D4000u);
+        RawDogEmitU32(Buf, 0x04B03000u);  // eor z0.d, z0.d, z16.d
+        RawDogEmitU32(Buf, 0x04E29401u);  // lsr z1.d, z0.d, #0x1e
+        RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
+        RawDogEmitU32(Buf, 0x04D00220u);  // mul z0.d, p0/m, z0.d, z17.d
+        RawDogEmitU32(Buf, 0x04E59401u);  // lsr z1.d, z0.d, #0x1b
+        RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
+        RawDogEmitU32(Buf, 0x04D00240u);  // mul z0.d, p0/m, z0.d, z18.d
+        RawDogEmitU32(Buf, 0x04E19401u);  // lsr z1.d, z0.d, #0x1f
+        RawDogEmitU32(Buf, 0x04A13000u);  // eor z0.d, z0.d, z1.d
+    }
 
     //
     // Multiply the top word of each hash by NumParts. The top word
@@ -5149,11 +5440,18 @@ A64EmitPilotSve2Locate(
 static
 VOID
 A64EmitPilotSve2Gather(
-    _Inout_ PRAWDOG_EMIT_BUFFER Buf
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
     RawDogEmitU32(Buf, 0xC447CD47u);  // ld1b {z7.d}, p3/z, [x10, z7.d]
-    RawDogEmitU32(Buf, 0xC5E7CD87u);  // ld1d {z7.d}, p3/z, [x12, z7.d, lsl #3]
+    if (RawDogPilotTableless(Table)) {
+        RawDogEmitU32(Buf, 0x25E0C027u); // add z7.d, z7.d, #1
+        RawDogEmitU32(Buf, 0x04D00EE7u); // mul z7.d, p3/m, z7.d, z23.d
+        RawDogEmitU32(Buf, 0x05020007u); // orr z7.d, z7.d, #1
+    } else {
+        RawDogEmitU32(Buf, 0xC5E7CD87u); // ld1d z7.d, p3/z, [x12,z7.d,lsl #3]
+    }
 }
 
 //
@@ -5192,12 +5490,13 @@ A64EmitPilotSve2Resolve(
 static
 VOID
 A64EmitPilotSve2Load(
-    _Inout_ PRAWDOG_EMIT_BUFFER Buf
+    _Inout_ PRAWDOG_EMIT_BUFFER Buf,
+    _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
-    // Start the dependent gathers while the new vector is located.
+    // Start the pilot gather while the new vector is located.
     RawDogEmitU32(Buf, 0xA5EF4C67u);  // ld1d {z7.d}, p3/z, [x3, x15, lsl #3]
-    A64EmitPilotSve2Gather(Buf);
+    A64EmitPilotSve2Gather(Buf, Table);
     RawDogEmitU32(Buf, 0xA5EF4E25u);  // ld1d {z5.d}, p3/z, [x17, x15, lsl #3]
     RawDogEmitU32(Buf, 0xA5EF4C86u);  // ld1d {z6.d}, p3/z, [x4, x15, lsl #3]
 }
@@ -5206,10 +5505,10 @@ static
 VOID
 A64EmitPilotSve2Fill(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ BOOLEAN Wide
+    _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
-    A64EmitPilotSve2Locate(Buf, Wide, TRUE);
+    A64EmitPilotSve2Locate(Buf, Table, TRUE);
     RawDogEmitU32(Buf, 0xE5EF4220u);  // st1d {z0.d}, p0, [x17, x15, lsl #3]
     RawDogEmitU32(Buf, 0xE5EF4082u);  // st1d {z2.d}, p0, [x4, x15, lsl #3]
     RawDogEmitU32(Buf, 0xE5EF4063u);  // st1d {z3.d}, p0, [x3, x15, lsl #3]
@@ -5220,7 +5519,7 @@ static
 VOID
 A64EmitPilotSve2D32(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ BOOLEAN Wide
+    _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
     SIZE_T NoScratch;
@@ -5244,7 +5543,7 @@ A64EmitPilotSve2D32(
     // Prime exactly 32 keys before the first pilot gather.
     Top = Buf->Length;
     RawDogEmitU32(Buf, 0x924011AFu);  // and x15, x13, #31
-    A64EmitPilotSve2Fill(Buf, Wide);
+    A64EmitPilotSve2Fill(Buf, Table);
     RawDogEmitU32(Buf, 0xF10081BFu);  // cmp x13, #32
     Branch = Buf->Length;
     RawDogEmitU32(Buf, 0x54000003u);  // b.lo Top
@@ -5257,8 +5556,8 @@ A64EmitPilotSve2D32(
 
     Top = Buf->Length;
     RawDogEmitU32(Buf, 0x924011AFu);  // and x15, x13, #31
-    A64EmitPilotSve2Load(Buf);
-    A64EmitPilotSve2Fill(Buf, Wide);
+    A64EmitPilotSve2Load(Buf, Table);
+    A64EmitPilotSve2Fill(Buf, Table);
     A64EmitPilotSve2Resolve(Buf);
     RawDogEmitU32(Buf, 0x8B0E0210u);  // add x16, x16, x14
     RawDogEmitU32(Buf, 0xEB0201BFu);  // cmp x13, x2
@@ -5271,7 +5570,7 @@ A64EmitPilotSve2D32(
     RawDogEmitU32(Buf, 0x9240120Fu);  // and x15, x16, #31
     RawDogEmitU32(Buf, 0x25E21E03u);  // whilelo p3.d, x16, x2
     RawDogEmitU32(Buf, 0x25024C63u);  // and p3.b, p3/z, p3.b, p2.b
-    A64EmitPilotSve2Load(Buf);
+    A64EmitPilotSve2Load(Buf, Table);
     A64EmitPilotSve2Resolve(Buf);
     RawDogEmitU32(Buf, 0x8B0E0210u);  // add x16, x16, x14
     RawDogEmitU32(Buf, 0xEB02021Fu);  // cmp x16, x2
@@ -5288,7 +5587,7 @@ static
 VOID
 A64EmitPilotSve2(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ BOOLEAN Wide,
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ ULONG Width,
     _In_ BOOLEAN Prefetch,
     _In_ BOOLEAN DeepPrefetch
@@ -5298,9 +5597,25 @@ A64EmitPilotSve2(
     SIZE_T Branch;
 
     RawDogEmitU32(Buf, 0xD280000Du);  // mov x13, #0x0
-    RawDogEmitU32(Buf, 0x05E03870u);  // mov z16.d, x3
-    RawDogEmitU32(Buf, 0x05E03891u);  // mov z17.d, x4
-    RawDogEmitU32(Buf, 0x05E038B2u);  // mov z18.d, x5
+    if (Table->UseAes) {
+        //
+        // AdvSIMD writes clear the upper bits of the corresponding
+        // SVE registers. Limit both the predicates and the loop step
+        // to the two hashes produced by the 128-bit AES instructions.
+        //
+
+        if (Width > 2) {
+            Width = 2;
+        }
+        RawDogEmitU32(Buf, 0x4F00E41Cu); // movi v28.16b, #0
+    } else {
+        RawDogEmitU32(Buf, 0x05E03870u);  // mov z16.d, x3
+        RawDogEmitU32(Buf, 0x05E03891u);  // mov z17.d, x4
+        RawDogEmitU32(Buf, 0x05E038B2u);  // mov z18.d, x5
+    }
+    if (RawDogPilotTableless(Table)) {
+        RawDogEmitU32(Buf, 0x05E03997u); // mov z23.d, x12
+    }
     RawDogEmitU32(Buf, 0x05A038D3u);  // mov z19.s, w6
     RawDogEmitU32(Buf, 0x05E038F4u);  // mov z20.d, x7
     RawDogEmitU32(Buf, 0x05E03915u);  // mov z21.d, x8
@@ -5323,7 +5638,7 @@ A64EmitPilotSve2(
     RawDogEmitU32(Buf, 0x9A8E31EEu);  // csel x14, x15, x14, lo
     RawDogEmitU32(Buf, 0x25EE1FE2u);  // whilelo p2.d, xzr, x14
     if (DeepPrefetch) {
-        A64EmitPilotSve2D32(Buf, Wide);
+        A64EmitPilotSve2D32(Buf, Table);
     }
 
     //
@@ -5333,7 +5648,7 @@ A64EmitPilotSve2(
     //
 
     Top = Buf->Length;
-    A64EmitPilotSve2Locate(Buf, Wide, Prefetch);
+    A64EmitPilotSve2Locate(Buf, Table, Prefetch);
     if (Prefetch) {
         Top = Buf->Length;
     }
@@ -5347,10 +5662,10 @@ A64EmitPilotSve2(
         RawDogEmitU32(Buf, 0xEB0201BFu);  // cmp x13, x2
         Branch = Buf->Length;
         RawDogEmitU32(Buf, 0x54000002u);  // b.hs Last
-        A64EmitPilotSve2Locate(Buf, Wide, TRUE);
+        A64EmitPilotSve2Locate(Buf, Table, TRUE);
         A64PatchImm19(Buf, Branch, Buf->Length);
     }
-    A64EmitPilotSve2Gather(Buf);
+    A64EmitPilotSve2Gather(Buf, Table);
     A64EmitPilotSve2Resolve(Buf);
     RawDogEmitU32(Buf, 0xEB0201BFu);  // cmp x13, x2
     Branch = Buf->Length;
@@ -5367,13 +5682,13 @@ static
 VOID
 A64EmitPilotPrefetchBlock(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ BOOLEAN Wide
+    _In_ const PH_PILOT_MPHF_TABLE *Table
     )
 {
     ULONG Index;
 
     for (Index = 0; Index < 16; Index++) {
-        A64EmitPilotBucket(Buf, Wide);
+        A64EmitPilotBucket(Buf, Table);
         RawDogEmitU32(Buf, 0xF8B06940u); // prfm pldl1keep, [x10,x16]
         RawDogEmitU32(Buf, 0xA900422Du | (Index << 16)); // stp x13,x16,[x17,#n]
     }
@@ -5390,7 +5705,7 @@ static
 VOID
 A64EmitPilotBatch(
     _Inout_ PRAWDOG_EMIT_BUFFER Buf,
-    _In_ BOOLEAN Wide,
+    _In_ const PH_PILOT_MPHF_TABLE *Table,
     _In_ ULONG Width,
     _In_ BOOLEAN UseNeon,
     _In_ BOOLEAN Prefetch,
@@ -5423,7 +5738,7 @@ A64EmitPilotBatch(
             RawDogEmitU32(Buf, 0x9108022Du); // add x13, x17, #512
             RawDogEmitU32(Buf, 0x9E6701A0u); // fmov d0, x13
             Prime = Buf->Length;
-            A64EmitPilotPrefetchBlock(Buf, Wide);
+            A64EmitPilotPrefetchBlock(Buf, Table);
             RawDogEmitU32(Buf, 0xF100805Fu); // cmp x2, #32
             Single = Buf->Length;
             RawDogEmitU32(Buf, 0x54000003u); // b.lo Single
@@ -5437,7 +5752,7 @@ A64EmitPilotBatch(
             RawDogEmitU32(Buf, 0xF100C05Fu); // cmp x2, #48
             Drain = Buf->Length;
             RawDogEmitU32(Buf, 0x54000003u); // b.lo Drain
-            A64EmitPilotPrefetchBlock(Buf, Wide);
+            A64EmitPilotPrefetchBlock(Buf, Table);
             A64PatchImm19(Buf, Drain, Buf->Length);
             RawDogEmitU32(Buf, 0x9E66000Du); // fmov x13, d0
             RawDogEmitU32(Buf, 0xD10801AEu); // sub x14, x13, #512
@@ -5448,9 +5763,9 @@ A64EmitPilotBatch(
         } else {
             Top = Buf->Length;
             for (Index = 0; Index < Width; Index++) {
-                A64EmitPilotBucket(Buf, Wide);
+                A64EmitPilotBucket(Buf, Table);
                 if (!UseNeon) {
-                    A64EmitPilotSlot(Buf);
+                    A64EmitPilotSlot(Buf, Table);
                     continue;
                 }
                 Reg = Index < 8 ? Index : Index + 8;
@@ -5473,7 +5788,7 @@ A64EmitPilotBatch(
             RawDogEmitU32(Buf, 0xD360FDAEu);  // lsr x14, x13, #32
             RawDogEmitU32(Buf, 0x9BA67DCFu);  // umull x15, w14, w6
             RawDogEmitU32(Buf, 0xD360FDEEu);  // lsr x14, x15, #32
-            A64EmitPilotSlot(Buf);
+            A64EmitPilotSlot(Buf, Table);
         }
         RawDogEmitU32(Buf, 0xD1000042u | (Width << 10)); // sub x2, x2, #width
         RawDogEmitU32(Buf, 0xF100005Fu | (Width << 10)); // cmp x2, #width
@@ -5489,8 +5804,8 @@ A64EmitPilotBatch(
     Tail = Buf->Length;
     RawDogEmitU32(Buf, 0xB4000002u); // cbz x2, Done
     Top = Buf->Length;
-    A64EmitPilotBucket(Buf, Wide);
-    A64EmitPilotSlot(Buf);
+    A64EmitPilotBucket(Buf, Table);
+    A64EmitPilotSlot(Buf, Table);
     RawDogEmitU32(Buf, 0xF1000442u); // subs x2, x2, #1
     Branch = Buf->Length;
     RawDogEmitU32(Buf, 0x54000001u); // b.ne Top
@@ -5512,7 +5827,6 @@ RawDogEmitPilotBatchEx(
     RAWDOG_EMIT_BUFFER Buffer;
     BYTE Storage[8192];
     SIZE_T Position;
-    BOOLEAN Wide;
     BOOLEAN UseNeon = FALSE;
 
     if (!ARGUMENT_PRESENT(Table) || !ARGUMENT_PRESENT(Code)) {
@@ -5521,7 +5835,8 @@ RawDogEmitPilotBatchEx(
     ZeroStructPointerInline(Code);
     if (VectorWidth == 0 || VectorWidth > 16 ||
         (VectorWidth & (VectorWidth - 1)) ||
-        (Table->KeySizeInBytes != 4 && Table->KeySizeInBytes != 8) ||
+        (Table->KeySizeInBytes != 4 && Table->KeySizeInBytes != 8 &&
+         !(Table->UseAes && Table->KeySizeInBytes == 16)) ||
         Table->NumberOfKeys > UINT32_MAX) {
         return E_INVALIDARG;
     }
@@ -5545,9 +5860,20 @@ RawDogEmitPilotBatchEx(
     if (DeepPrefetch) {
         RawDogEmitU32(&Buffer, 0xAA0303F1u); // mov x17, x3 (scratch)
     }
-    A64EmitMovImm64(&Buffer, 3, Table->GlobalSeed);
-    A64EmitMovImm64(&Buffer, 4, 0xBF58476D1CE4E5B9ULL);
-    A64EmitMovImm64(&Buffer, 5, 0x94D049BB133111EBULL);
+    if (Table->UseAes) {
+        if (!Table->HardwareAes) {
+            return PH_E_NOT_IMPLEMENTED;
+        }
+        A64EmitMovImm64(&Buffer, 3, (ULONG_PTR)&Table->AesKeys);
+        RawDogEmitU32(&Buffer, 0xAD406478u); // ldp q24, q25, [x3]
+        A64EmitMovImm64(&Buffer, 5, Table->AesKeys.Round[2][0] ^
+                                   Table->AesKeys.Round[2][1]);
+        RawDogEmitU32(&Buffer, 0x4E080CBAu); // dup v26.2d, x5
+    } else {
+        A64EmitMovImm64(&Buffer, 3, Table->GlobalSeed);
+        A64EmitMovImm64(&Buffer, 4, 0xBF58476D1CE4E5B9ULL);
+        A64EmitMovImm64(&Buffer, 5, 0x94D049BB133111EBULL);
+    }
     A64EmitMovImm32(&Buffer, 6, Table->NumParts);
     A64EmitMovImm32(&Buffer, 7, Table->BucketsPerPart);
     A64EmitMovImm32(&Buffer, 8, Table->SlotsPerPart);
@@ -5555,7 +5881,9 @@ RawDogEmitPilotBatchEx(
     A64EmitMovImm64(&Buffer, 10, (ULONG_PTR)Table->Pilots);
     A64EmitMovImm64(&Buffer, 11, (ULONG_PTR)Table->Remap);
 
-    A64EmitMovImm64(&Buffer, 12, (ULONG_PTR)RawDogPilotLut);
+    A64EmitMovImm64(&Buffer, 12, RawDogPilotTableless(Table) ?
+                                 RAWDOG_PILOT_MULTIPLIER :
+                                 (ULONG_PTR)RawDogPilotLut);
 
     //
     // Keep the loop at a stable offset when a newly compiled table reuses
@@ -5571,7 +5899,6 @@ RawDogEmitPilotBatchEx(
         RawDogEmitU32(&Buffer, 0xD503201Fu); // nop
     }
 
-    Wide = (Table->KeySizeInBytes == sizeof(ULONGLONG));
 #if defined(PH_HAS_ARM64_NEON)
     UseNeon = (Isa == PerfectHashJitMaxIsaNeon &&
                VectorWidth > 1 && GraphHasNeon());
@@ -5581,12 +5908,26 @@ RawDogEmitPilotBatchEx(
         return PH_E_NOT_IMPLEMENTED;
     }
     if (Isa == PerfectHashJitMaxIsaSve2) {
+        //
+        // A single key needs no predicates, gathers or prefetch
+        // pipeline. Both D32 entries share this check.
+        //
+
+        if (Table->UseAes) {
+            RawDogEmitU32(&Buffer, 0xF100045Fu); // cmp x2, #1
+            Position = Buffer.Length;
+            RawDogEmitU32(&Buffer, 0x54000001u); // b.ne Vector
+            A64EmitPilotBucket(&Buffer, Table);
+            A64EmitPilotSlot(&Buffer, Table);
+            RawDogEmitU32(&Buffer, 0xD65F03C0u); // ret
+            A64PatchImm19(&Buffer, Position, Buffer.Length);
+        }
         Prefetch = Prefetch || DeepPrefetch;
-        A64EmitPilotSve2(&Buffer, Wide, VectorWidth, Prefetch, DeepPrefetch);
+        A64EmitPilotSve2(&Buffer, Table, VectorWidth, Prefetch, DeepPrefetch);
     } else {
         Prefetch = Prefetch && UseNeon;
         A64EmitPilotBatch(&Buffer,
-                          Wide,
+                          Table,
                           VectorWidth,
                           UseNeon,
                           Prefetch,

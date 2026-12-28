@@ -1,6 +1,6 @@
 # C API: `PerfectHashOnlineJit.h` {#sec-api-c-online-jit}
 
-`PerfectHashOnlineJit.h` is the full online C surface. It builds a perfect hash table from keys in memory, compiles native lookup code for it, and exports the same table to CUDA. It covers 32-bit, 64-bit and 128-bit keys, two table families (CHM and [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}), two JIT backends, exact membership, and GPU source, PTX and device builds. `PerfectHashOnline.h` is an umbrella header that includes it.
+`PerfectHashOnlineJit.h` is the full online C surface. It builds a perfect hash table from keys in memory, compiles native lookup code for it, and exports portable tables to CUDA. It covers 32-bit, 64-bit and 128-bit keys, two table families (CHM and [CompactPilot]{.ph-term-tip data-ph-tip="compact-pilot"}), two JIT backends, exact membership, and GPU source, PTX and device builds. `PerfectHashOnline.h` is an umbrella header that includes it.
 
 The Python package and the Rust crates call this header. Anything they can do, a C caller can do here.
 
@@ -9,7 +9,7 @@ The Python package and the Rust crates call this header. Anything they can do, a
 | [Context lifecycle and solver tuning](#sec-jit-context) | `PhOnlineJitOpen`, `PhOnlineJitClose`, `PhOnlineJitSetMaxConcurrency`, `PhOnlineJitSetMaxSolveAttempts`, `PhOnlineJitSetFastRangeOptions`, `PhOnlineJitSetBestGraphOptions32`, `PhOnlineJitSetBestGraphOptions64`, `PhOnlineJitClearBestGraphOptions`, `PhOnlineJitSetDeterministicRngSeed`, `PhOnlineJitSetCreateSeeds`, `PhOnlineJitSetCudaSolveOptions` |
 | [Table creation](#sec-jit-create) | `PhOnlineJitCreateTable32`, `PhOnlineJitCreateTable32Ex`, `PhOnlineJitCreateTable64`, `PhOnlineJitCreateTable64Ex`, `PhOnlineJitCreateTable128`, `PhOnlineJitCreateTable128Ex`, `PhDownsizeKeys128`, `PhFoldKey128`, `PhOnlineJitGetDownsizePlan128`, `PhOnlineJitReleaseTable` |
 | [JIT compilation](#sec-jit-compile) | `PhOnlineJitCompileTable`, `PhOnlineJitCompileTableEx` |
-| [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming`, `PhOnlineJitGetScalarIndex32Function` |
+| [Unchecked lookups](#sec-jit-lookup) | `PhOnlineJitIndex32`, `PhOnlineJitIndex64`, `PhOnlineJitIndex32x2`, `PhOnlineJitIndex32x4`, `PhOnlineJitIndex32x8`, `PhOnlineJitIndex32x16`, `PhOnlineJitIndex32Batch`, `PhOnlineJitIndex64Batch`, `PhOnlineJitIndex128Batch`, `PhOnlineJitIndex32BatchPrefetch`, `PhOnlineJitIndex64BatchPrefetch`, `PhOnlineJitIndex32BatchStreaming`, `PhOnlineJitGetScalarIndex32Function` |
 | [Exact membership](#sec-jit-exact) | `PhOnlineJitFind64`, `PhOnlineJitFind128`, `PhOnlineJitFind128Batch`, `PhOnlineJitPrepareExactEntries`, `PhOnlineJitLookupExact32`, `PhOnlineJitLookupExact64` |
 | [Introspection and metrics](#sec-jit-introspection) | `PhOnlineJitGetHashAbiVersion`, `PhOnlineJitGetTableInfo`, `PhOnlineJitGetTableMetrics`, `PhOnlineJitQueryRecommendedCpuAffinityForSize`, `PhOnlineJitGetTableRecommendedCpuAffinity`, `PhOnlineGetRawTableMetrics`, `PhOnlineCreateRawTableWithConcurrency` |
 | [CUDA source, PTX and device tables](#sec-jit-cuda) | `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx`, `PhOnlineJitFreeCudaSource`, `PhOnlineJitGetCudaPtxSupportedFlags`, `PhOnlineJitGetCudaPtxEx`, `PhOnlineJitFreeCudaPtx`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitFreeCudaTableData`, `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitImportCompactPilot`, `PhOnlineJitCreateTableFromDeviceKeys32Ex`, `PhOnlineJitCreateTableFromDeviceKeys64Ex`, `PhOnlineJitCreateTableFromDeviceKeys128Ex`, `PhOnlineJitGetCudaDeviceTable`, `PhOnlineJitReleaseCudaTable` |
@@ -237,6 +237,8 @@ Creation solves the key set and returns a table that answers lookups immediately
 
 : `PH_ONLINE_JIT_HASH_FUNCTION`. [Hash functions](../hash-functions.qmd#sec-hash-functions) compares them. {#tbl-jit-hash}
 
+CompactPilot defaults to SplitMix64. For a CPU-only table, pass `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT | PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES` to a create function ending in `Ex`. This selects [two AES rounds and arithmetic pilot coefficients](../dev/solvers-and-locality.qmd#sec-solvers-pilot-aes). Rebuild any slot-ordered data when changing mappings. The table remains usable without hardware AES through a bit-identical software implementation.
+
 CompactPilot solves with its own bucket hash. A `COMPACT_PILOT` create still validates `HashFunction` and reports it back in `PhOnlineJitGetTableInfo`.
 
 ### Create flags {#sec-jit-create-flags}
@@ -259,6 +261,7 @@ CompactPilot solves with its own bucket hash. A `COMPACT_PILOT` create still val
 | `DISABLE_LARGE_PAGES` | 13 | Yes | 32/64-bit only | Request ordinary pages. |
 | `PILOT_TRY_LOW64` | 14 | No | 128-bit only | First try the low 64-bit limb as the projection. |
 | `PILOT_TRY_FOLD` | 15 | No | 128-bit only | First try `Key.Low ^ (Key.High * PH_ONLINE_JIT_PILOT_FOLD_MULTIPLIER)`. |
+| `PILOT_AES` | 16 | No | Yes | CPU-only mapping for 32-, 64- or 128-bit keys. |
 
 : Create flag matrix. Each name carries the `PH_ONLINE_JIT_CREATE_FLAG_` prefix. "Bit" `n` means `1u << n`. {#tbl-jit-create-flags}
 
@@ -272,6 +275,7 @@ These combinations return `E_INVALIDARG`:
 | `CACHE_SKEW` | Combined with `DISABLE_CACHE_SKEW`. |
 | `COMPACT_PILOT` | Combined with any flag marked "No" in its column, or while FastRange or best-graph options are active on the context. |
 | `CUDA_SOLVE` | Combined with `COMPACT_PILOT` or `DISABLE_LARGE_PAGES`, or with `CuConcurrency` above a nonzero `MaxConcurrency`. |
+| `PILOT_AES` | Used without `COMPACT_PILOT` or with either first-projection flag. |
 | `PILOT_TRY_LOW64`, `PILOT_TRY_FOLD` | Both are set, or either one is used outside `PhOnlineJitCreateTable128Ex` with `COMPACT_PILOT`. |
 | `LARGE_PAGES`, `DISABLE_LARGE_PAGES` | Either one is set on a 128-bit `COMPACT_PILOT` create. |
 
@@ -376,7 +380,7 @@ int32_t PhOnlineJitGetDownsizePlan128(PH_ONLINE_JIT_TABLE *Table,
                                       PH_DOWNSIZE_PLAN128 *Plan);
 ```
 
-A 128-bit table is an inner 32-bit or 64-bit table over an injective projection of the keys, plus the original keys in slot order for verification. `PH_KEY128` holds numeric limbs, least significant word first.
+By default a 128-bit table uses an injective projection onto 32 or 64 bits and keeps the original keys in slot order for verification. `PH_KEY128` holds numeric limbs, least significant word first.
 
 `PhDownsizeKeys128` plans a projection without building a table. Use it when you want the projected words yourself, or when a GPU builder needs the plan.
 
@@ -408,7 +412,9 @@ How to read a plan: extract the bits selected by `Mask.Low`, then `Mask.High`, i
 
 : 128-bit table layouts. {#tbl-jit-create128-layouts}
 
-Both layouts return `PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED` when the projection search fails before solving. RawDog compiles both. An explicit LLVM request is unsupported. The table owns the keys in slot order. `PhOnlineJitCompileTable`, `PhOnlineJitGetTableInfo` and the CUDA source and PTX exports act on the inner projected table.
+With `PILOT_AES`, CompactPilot first hashes each pair directly. This skips the sort and projection search. On a repeated hash, the planner checks the original pairs for duplicates and looks for a lossless projection. The projected words still use AES. A direct table reports a 16-byte key size and returns `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetDownsizePlan128`. All 128-bit tables verify membership against both original limbs.
+
+Both layouts return `PH_ONLINE_JIT_E_PROJECTION_EXHAUSTED` when the projection search fails before solving. RawDog compiles both. An explicit LLVM request is unsupported. For portable tables, `PhOnlineJitCompileTable`, `PhOnlineJitGetTableInfo` and the CUDA source and PTX exports act on the inner projected table.
 
 `PhOnlineJitGetDownsizePlan128` reports the projection that succeeded. It returns `E_INVALIDARG` for a table that was not created from 128-bit keys.
 
@@ -466,7 +472,7 @@ int32_t PhOnlineJitCompileTableEx(PH_ONLINE_JIT_CONTEXT *Context,
 
 : Compile flags. {#tbl-jit-compile-flags}
 
-RawDog writes machine code directly and has no dependencies. It supports every table this header can create. [LLVM JIT]{.ph-term-tip data-ph-tip="llvm-jit"} supports conventional, non-bipartite CHM tables with 32-bit or downsized 64-bit keys. `Auto` tries RawDog, then LLVM for CHM. An explicit request for a backend that is unavailable does not fall back.
+RawDog writes machine code directly and has no dependencies. Compiling a `PILOT_AES` table requires hardware AES. Without it, use uncompiled lookup or `Auto` without strict width or deep prefetch. [LLVM JIT]{.ph-term-tip data-ph-tip="llvm-jit"} supports conventional, non-bipartite CHM tables with 32-bit or downsized 64-bit keys. `Auto` tries RawDog, then LLVM for CHM. An explicit request for a backend that is unavailable does not fall back.
 
 `VectorWidth` is a logical batch size. A native batch can span several instructions or scalar probes.
 
@@ -541,6 +547,9 @@ int32_t PhOnlineJitIndex32Batch(PH_ONLINE_JIT_TABLE *Table,
 int32_t PhOnlineJitIndex64Batch(PH_ONLINE_JIT_TABLE *Table,
                                 const uint64_t *Keys, size_t NumberOfKeys,
                                 uint32_t *Indexes);
+int32_t PhOnlineJitIndex128Batch(PH_ONLINE_JIT_TABLE *Table,
+                                 const PH_KEY128 *Keys, size_t NumberOfKeys,
+                                 uint32_t *Indexes);
 int32_t PhOnlineJitIndex32BatchPrefetch(PH_ONLINE_JIT_TABLE *Table,
                                         const uint32_t *Keys,
                                         size_t NumberOfKeys,
@@ -558,6 +567,8 @@ int32_t PhOnlineJitIndex64BatchPrefetch(PH_ONLINE_JIT_TABLE *Table,
 | `Indexes` | `_Out_writes_opt_(NumberOfKeys)` | One slot per query, in query order. Must not overlap `Keys`. |
 
 : Batch parameters. {#tbl-jit-batch}
+
+`PhOnlineJitIndex128Batch` takes a table built from 128-bit keys and returns unchecked slots, including for direct AES tables. It returns `E_INVALIDARG` for other tables or a missing required buffer. Use `PhOnlineJitFind128Batch` when the input can contain misses. See `PilotAesStructuredInputs` in `tests/PerfectHashOnlineJitTests.cpp` for a complete permutation check.
 
 The plain batch calls use whatever the last compile installed and add prefetch when the compile asked for it or the table is large. The `BatchPrefetch` calls always request prefetch for that call, without changing installed code. Reach for them when one table serves both cache-resident and cache-missing workloads.
 
@@ -799,7 +810,7 @@ int32_t PhOnlineJitGetTableMetrics(PH_ONLINE_JIT_TABLE *Table,
 
 Reports table size and solver effort. Set `SizeOfStruct` to `sizeof(PH_ONLINE_JIT_TABLE_METRICS)` (or zero) before the call. A smaller nonzero size returns `E_INVALIDARG`. Divide `TableDataSizeInBytes * 8` by `NumberOfKeys` for bits per key.
 
-For CompactPilot tables, `AlgorithmId` is `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (`100u`), `Flags` is `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT`, `NumberOfSolutionsFound` is 1, and `NumberOfTableElements` is `TotalBuckets`. That last field differs from `PhOnlineJitGetTableInfo`, which reports the packed byte count.
+For CompactPilot tables, `AlgorithmId` is `PH_ONLINE_JIT_METRICS_ALGORITHM_PILOT_MPHF` (`100u`), `Flags` contains `PH_ONLINE_JIT_CREATE_FLAG_COMPACT_PILOT` and the optional `PH_ONLINE_JIT_CREATE_FLAG_PILOT_AES`, `NumberOfSolutionsFound` is 1, and `NumberOfTableElements` is `TotalBuckets`. That last field differs from `PhOnlineJitGetTableInfo`, which reports the packed byte count.
 
 ### CPU topology and worker placement {#sec-jit-cpu-affinity}
 
@@ -859,7 +870,9 @@ These two take raw `PERFECT_HASH_TABLE` and `PERFECT_HASH_ONLINE` interface poin
 
 ## CUDA source, PTX and device tables {#sec-jit-cuda}
 
-A table solved on the CPU can be queried on a GPU three ways. A fourth path builds the table on the device.
+`PILOT_AES` tables return `PH_E_NOT_IMPLEMENTED` from `PhOnlineJitGetCudaTableDescriptor`, `PhOnlineJitGetCudaTableData`, `PhOnlineJitGetCudaSource`, `PhOnlineJitGetCudaSourceEx` and `PhOnlineJitGetCudaPtxEx`. Omit this flag when the table must run on a GPU.
+
+A portable table solved on the CPU can be queried on a GPU three ways. A fourth path builds the table on the device.
 
 | Path | Call | Needs at run time | Reach for it when |
 |---|---|---|---|

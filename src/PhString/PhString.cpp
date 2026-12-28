@@ -9,13 +9,18 @@ Module Name:
 
 Abstract:
 
-    Select bytes by length, solve one bipartite CHM graph, and check
+    Select bytes or AES windows by length, solve a CHM graph, and check
     candidates against the original strings. Prefix lanes share the graph.
 
 --*/
 
 #include <PerfectHash/PhString.hpp>
 #include <PerfectHash/PerfectHashOnlineJit.h>
+
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
+#include "../PerfectHash/PhAes.h"
 
 #include <algorithm>
 #include <array>
@@ -186,7 +191,107 @@ struct Selection {
     Id Offset[8] = {};
     Id Base = Miss;
     std::array<unsigned char, 16> Shuffle{};
+    enum class Mode { Bytes, Single, Dual, Fold };
+    Mode Projection = Mode::Bytes;
 };
+
+// Every load, including the tail of a prefix, uses the stored length.
+// Query can extend far beyond it. Different round keys keep identical
+// windows from cancelling. This projection only selects candidates.
+static Id ProjectWindows(const Selection &S, const unsigned char *Bytes)
+{
+    struct Parameters {
+        PH_AES_KEYS First, Last;
+#ifdef PH_STRING_TEST_SOFTWARE
+        bool Hardware = false;
+#else
+        bool Hardware = PhAesAvailable() != 0;
+#endif
+
+        Parameters()
+        {
+            PhAesDeriveKeys(0x7068737472696e67ULL, &First);
+            PhAesDeriveKeys(0x7068707265666978ULL, &Last);
+        }
+    };
+    static const Parameters Params;
+    using Block = std::array<uint64_t, 2>;
+    const auto Load = [Bytes](Id Pos) {
+        Block Words;
+        std::memcpy(Words.data(), Bytes + Pos, 16);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        Words[0] = __builtin_bswap64(Words[0]);
+        Words[1] = __builtin_bswap64(Words[1]);
+#endif
+        return Words;
+    };
+    const auto Digest = [](Block Words, const PH_AES_KEYS &Keys) {
+        return Params.Hardware ?
+            PhAesHashHardware(&Keys, Words[0], Words[1]) :
+            PhAesHashSoftware(&Keys, Words[0], Words[1]);
+    };
+    const Id Tail = S.Length - 16;
+    auto First = Load(S.Base);
+    if (S.Projection == Selection::Mode::Fold) {
+        // Rotate before folding. Plain XOR loses changes at the same
+        // byte position in repeated fields, such as directory names.
+        for (Id Pos = S.Base + 16; Pos < Tail; Pos += 16) {
+            const auto Other = Load(Pos);
+            for (size_t I = 0; I < 2; ++I) {
+                First[I] = ((First[I] << 13) | (First[I] >> 51)) ^ Other[I];
+            }
+        }
+    }
+    auto Hash = Digest(First, Params.First);
+    if (S.Projection != Selection::Mode::Single) {
+        Hash ^= Digest(Load(Tail), Params.Last);
+    }
+    return Id(Hash) ^ Id(Hash >> 32) ^ S.Length;
+}
+
+// Locate the first and last varying bytes of a sample. A difference
+// outside the sample only adds verification work.
+static Selection SelectWindows(Id Length, const std::vector<Id> &Ids,
+                               const std::vector<View> &Keys)
+{
+    Selection S{Length};
+    const auto Key = Keys[Ids.front()];
+    const size_t Count = std::min<size_t>(Ids.size(), 64);
+    Id First = Length, End = 0;
+    for (size_t I = 1; I < Count; ++I) {
+        const auto Other = Keys[Ids[uint64_t(I) * Ids.size() / Count]];
+        Id Pos = 0;
+        while (Pos < First && Key[Pos] == Other[Pos]) {
+            ++Pos;
+        }
+        First = Pos;
+        Pos = Length;
+        while (Pos > End && Key[Pos - 1] == Other[Pos - 1]) {
+            --Pos;
+        }
+        End = Pos;
+    }
+    S.Base = std::min(First, Length - 16);
+    using Mode = Selection::Mode;
+    S.Projection = End > S.Base + 16 ? Mode::Dual : Mode::Single;
+    // Try the tail window first. Include the intervening blocks if
+    // a larger sample reveals that these two windows leave aliases.
+    if (S.Projection == Mode::Dual && S.Base + 16 < Length - 16) {
+        std::array<Id, 512> Sample;
+        const auto N = std::min(Sample.size(), Ids.size());
+        for (size_t I = 0; I < N; ++I) {
+            const auto Q = Keys[Ids[uint64_t(I) * Ids.size() / N]];
+            Sample[I] = ProjectWindows(S,
+                reinterpret_cast<const unsigned char *>(Q.data()));
+        }
+        const auto Stop = Sample.begin() + N;
+        std::sort(Sample.begin(), Stop);
+        if (std::adjacent_find(Sample.begin(), Stop) != Stop) {
+            S.Projection = Mode::Fold;
+        }
+    }
+    return S;
+}
 
 // Minimize pairs left indistinguishable within each remaining group.
 // Limit work per length on large inputs. Sampling affects bucket size
@@ -293,10 +398,16 @@ static Id Mix(Id X)
     return X ^ (X >> 16);
 }
 
+#if defined(_MSC_VER)
+__forceinline
+#endif
 static Id Project(const Selection &S, View Query)
 {
     uint64_t Tag = 0;
     const auto *Bytes = reinterpret_cast<const unsigned char *>(Query.data());
+    if (S.Base != Miss && S.Projection != Selection::Mode::Bytes) {
+        return ProjectWindows(S, Bytes);
+    }
 #if defined(__AVX2__) || defined(__AVX512F__)
     if (S.Base != Miss) {
         const auto Pack = _mm_loadu_si128(
@@ -425,8 +536,11 @@ struct _PH_STRING_TABLE {
     std::vector<Selection> Lengths;
     std::array<Id, 256> ByLength{};
 
-    explicit _PH_STRING_TABLE(const std::vector<View> &Keys)
+    _PH_STRING_TABLE(const std::vector<View> &Keys, uint32_t Flags)
     {
+        if (Flags & ~PH_STRING_CREATE_FLAG_AES) {
+            throw std::invalid_argument("Invalid string table flags");
+        }
         if (Keys.size() > INT32_MAX) {
             throw std::length_error("Too many keys");
         }
@@ -445,7 +559,10 @@ struct _PH_STRING_TABLE {
             if (Length < ByLength.size()) {
                 ByLength[Length] = Id(Lengths.size());
             }
-            Lengths.push_back(Select(Length, Ids, Keys));
+            const bool UseAes =
+                (Flags & PH_STRING_CREATE_FLAG_AES) && Length >= 16;
+            Lengths.push_back(UseAes ? SelectWindows(Length, Ids, Keys) :
+                                     Select(Length, Ids, Keys));
             for (Id I : Ids) {
                 Tags[I] = Project(Lengths.back(), Keys[I]);
             }
@@ -515,6 +632,12 @@ struct _PH_STRING_TABLE {
                    Codes.begin()) : Index.Slot(Code);
         return Slot < Codes.size() && Codes[Slot] == Code ?
             Verify(Id(Slot), Query.substr(0, S.Length)) : Miss;
+    }
+
+    bool HasWindows() const
+    {
+        return !Lengths.empty() &&
+               Lengths.back().Projection != Selection::Mode::Bytes;
     }
 
     Id Find(View Query) const
@@ -622,13 +745,39 @@ unsigned CandidateMask(const Graph &G, const Id *TableCodes,
 #endif
 }
 
+void Prefetch(PH_STRING_VIEW Query)
+{
+    if (Query.Data && Query.Length >= 16 && Query.Length <= UINT32_MAX) {
+#if defined(__GNUC__) || defined(__clang__)
+        __builtin_prefetch(Query.Data);
+        __builtin_prefetch(Query.Data + (Query.Length - 16));
+#elif defined(_M_X64)
+        _mm_prefetch(Query.Data, _MM_HINT_T0);
+        _mm_prefetch(Query.Data + (Query.Length - 16), _MM_HINT_T0);
+#endif
+    }
+}
+
+void Prefetch(View Query)
+{
+    Prefetch(PH_STRING_VIEW{Query.data(), Query.size()});
+}
+
 template<class Query, class Lookup>
-void Batch(const Query *Queries, size_t Count, Id *Results, Lookup Probe)
+void Batch(const Query *Queries, size_t Count, Id *Results, Lookup Probe,
+           bool PrefetchWindows = false)
 {
     if (!Results) {
         return;
     }
-    for (size_t Index = 0; Index < Count; ++Index) {
+    size_t Index = 0;
+    if (PrefetchWindows && Queries && Count > 8) {
+        for (; Index < Count - 8; ++Index) {
+            Prefetch(Queries[Index + 8]);
+            Results[Index] = Probe(Queries[Index]);
+        }
+    }
+    for (; Index < Count; ++Index) {
         Results[Index] = Queries ? Probe(Queries[Index]) : Miss;
     }
 }
@@ -747,7 +896,12 @@ Id _PH_STRING_TABLE::Prefix(View Query, bool Longest, bool Parallel) const
 namespace perfect_hash {
 
 PhString::PhString(const std::vector<View> &Keys)
-    : Table(std::make_unique<PH_STRING_TABLE>(Keys))
+    : PhString(Keys, 0)
+{
+}
+
+PhString::PhString(const std::vector<View> &Keys, uint32_t Flags)
+    : Table(std::make_unique<PH_STRING_TABLE>(Keys, Flags))
 {
 }
 
@@ -778,7 +932,7 @@ void PhString::FindBatch(const View *Queries, size_t Count,
 {
     Batch(Queries, Count, Results, [this](View Query) {
         return Find(Query);
-    });
+    }, Table->HasWindows());
 }
 
 void PhString::LongestBatch(const View *Queries, size_t Count,
@@ -818,6 +972,18 @@ std::vector<size_t> PhString::Offsets(size_t Length) const
     if (!S) {
         return {};
     }
+    if (S->Projection != Selection::Mode::Bytes) {
+        std::vector<size_t> Result(16);
+        std::iota(Result.begin(), Result.end(), S->Base);
+        if (S->Projection != Selection::Mode::Single) {
+            const auto Start = S->Projection == Selection::Mode::Fold ?
+                S->Base + 16 : std::max(S->Base + 16, S->Length - 16);
+            for (Id I = Start; I < S->Length; ++I) {
+                Result.push_back(I);
+            }
+        }
+        return Result;
+    }
     return {S->Offset, S->Offset + S->Count};
 }
 
@@ -836,6 +1002,18 @@ PhStringCreate(
     _In_ size_t Count
     )
 {
+    return PhStringCreateEx(Keys, Count, 0);
+}
+
+_Must_inspect_result_
+_Ret_maybenull_
+PPH_STRING_TABLE
+PhStringCreateEx(
+    _In_reads_opt_(Count) PCPH_STRING_VIEW Keys,
+    _In_ size_t Count,
+    _In_ uint32_t Flags
+    )
+{
     if ((!Keys && Count) || Count > INT32_MAX) {
         return nullptr;
     }
@@ -848,7 +1026,7 @@ PhStringCreate(
             }
             Views.push_back(Bytes(Keys[I]));
         }
-        return new PH_STRING_TABLE(Views);
+        return new PH_STRING_TABLE(Views, Flags);
     } catch (...) {
         return nullptr;
     }
@@ -902,7 +1080,7 @@ PhStringFindBatch(
 {
     Batch(Queries, Count, Results, [Table](PH_STRING_VIEW Query) {
         return PhStringFind(Table, Query);
-    });
+    }, Table && Table->HasWindows());
 }
 
 void

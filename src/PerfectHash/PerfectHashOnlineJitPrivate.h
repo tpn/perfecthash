@@ -117,6 +117,31 @@ PhAllocateChm01TableData(
 #if defined(__ELF__)
 __attribute__((visibility("hidden")))
 #endif
+HRESULT
+PhCreateOnlineJitTable(
+    _In_ PH_ONLINE_JIT_CONTEXT *Context,
+    _In_ PH_ONLINE_JIT_HASH_FUNCTION HashFunction,
+    _In_reads_bytes_(NumberOfKeys * KeySizeInBytes) const VOID *Keys,
+    _In_ ULONG KeySizeInBytes,
+    _In_ uint64_t NumberOfKeys,
+    _In_ uint32_t Flags,
+    _Outptr_ PH_ONLINE_JIT_TABLE **TablePointer
+    );
+
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
+VOID
+PhRunPilotBatch(
+    _In_ PH_ONLINE_JIT_TABLE *Table,
+    _In_ const void *Keys,
+    _Out_writes_(Count) uint32_t *Indexes,
+    _In_ size_t Count
+    );
+
+#if defined(__ELF__)
+__attribute__((visibility("hidden")))
+#endif
 int32_t
 PhIndex64BatchInternal(
     _In_ PH_ONLINE_JIT_TABLE *Table,
