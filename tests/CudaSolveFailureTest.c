@@ -1207,11 +1207,11 @@ LoadWithCoordinatorFailure(
     }
     if (Probe.Fault == TimedWinner) {
         //
-        // A deadline disables batching, but a single ordered worker
+        // A deadline allows batching, and a single ordered worker
         // still owns the Philox sequence for both configured workers.
         //
         if (!Context->Table->MaxSolveTimeInSeconds ||
-            Context->CuRuntimeContext->UseBatch ||
+            !Context->CuRuntimeContext->UseBatch ||
             Context->ActiveSolvingLoops != 1 ||
             Context->RemainingSolverLoops != 1) {
             return E_UNEXPECTED;
@@ -1223,7 +1223,7 @@ LoadWithCoordinatorFailure(
         return E_OUTOFMEMORY;
     }
     if (Probe.Fault == ExpireDuringLastLoad) {
-        if (Context->CuRuntimeContext->UseBatch ||
+        if (!!Context->CuRuntimeContext->UseBatch != (Call == 1) ||
             !Context->SolveDeadlineMilliseconds) {
             return E_UNEXPECTED;
         }

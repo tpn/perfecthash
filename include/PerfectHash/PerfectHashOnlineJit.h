@@ -1249,6 +1249,25 @@ PhOnlineJitIndex32BatchPrefetch(
     uint32_t *Indexes
     );
 
+//
+// Per-call streaming hint for asymmetric FastRange CHM with 32-bit keys.
+// Prefetch only Bank 2 at a 64-key lead, regardless of which bank is
+// larger. Shorter calls use direct loads. If rounding made the banks
+// equal, use PhOnlineJitIndex32BatchPrefetch instead. Unsupported layouts
+// and key widths return PH_E_NOT_IMPLEMENTED. A supported table accepts
+// null buffers when NumberOfKeys is zero. This call leaves the table's
+// batch policy unchanged. Measure before use, especially if keys repeat.
+//
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex32BatchStreaming(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    );
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex64BatchPrefetch(

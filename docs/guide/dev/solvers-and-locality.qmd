@@ -253,6 +253,7 @@ Batch software prefetch is a separate choice:
 
 - `PhOnlineJitSetFastRangeOptions` sets ratios or a preset on an online context before table creation. Three zeros after the context reset the options.
 - `PhOnlineJitIndex32BatchPrefetch` prefetches both vertices 32 keys ahead on supported CHM tables. Batches shorter than 64 keys use direct loads. `PH_ONLINE_JIT_COMPILE_FLAG_PREFETCH_BATCH` requests this portable pipeline for ordinary batch calls. To measure native RawDog batches, omit the flag and call `PhOnlineJitIndex32Batch`.
+- For a stream of mostly distinct 32-bit keys on asymmetric FastRange CHM, try [`PhOnlineJitIndex32BatchStreaming`](../api/c-online-jit.qmd#sec-jit-lookup-streaming). It prefetches only Bank 2, 64 keys ahead, even when Bank 1 is larger. Shorter batches use direct loads. Compare it with the default on your CPU. Repeated probes can favor the default.
 - The CHM exact-lookup block pipeline prefetches only Bank 2 when Bank 1 is smaller and at most 32 MiB and Bank 2 is at least 2 MiB. Otherwise it prefetches both.
 - The generated C++ `index_batch` uses a 32-key lookahead for Bank 2 when Bank 2 is larger than Bank 1 and at least 2 MiB.
 

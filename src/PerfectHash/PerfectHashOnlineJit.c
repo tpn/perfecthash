@@ -5527,6 +5527,174 @@ PhOnlineJitIndex32BatchPrefetch(
                                                Indexes);
 }
 
+//
+// Keep the default ring local to its existing loop. Sharing caller-owned
+// rings between the two paths changes register allocation there. Streaming
+// is opt-in and is only valid for asymmetric FastRange CHM tables.
+//
+
+#define PH_CHM_STREAM_DISTANCE 64u
+#define PH_CHM_STREAM_MASK (PH_CHM_STREAM_DISTANCE - 1u)
+
+FORCEINLINE
+HRESULT
+PhChm01Index32BatchStreamLoop(
+    _In_ PPERFECT_HASH_TABLE Table,
+    _In_reads_(NumberOfKeys) const uint32_t *Keys,
+    _In_ size_t NumberOfKeys,
+    _Out_writes_(NumberOfKeys) uint32_t *Indexes,
+    _In_ PERFECT_HASH_HASH_FUNCTION_ID HashId,
+    _In_ BOOLEAN Is16
+    )
+{
+    PTABLE_INFO_ON_DISK Info = Table->TableInfoOnDisk;
+    const uint16_t *Assigned16 = (const uint16_t *)Table->Assigned16;
+    const uint32_t *Assigned32 = (const uint32_t *)Table->Assigned;
+    const uint32_t IndexMask = Table->IndexMask;
+    const uint32_t Bank1Elements = Table->Bank1Elements;
+    const uint32_t Bank2Elements = Table->Bank2Elements;
+    const uint32_t Seed1 = Info->Seed1;
+    const uint32_t Seed2 = Info->Seed2;
+    const uint32_t Seed4 = Info->Seed4;
+    const uint32_t Seed5 = Info->Seed5;
+    const size_t MainLimit = NumberOfKeys - PH_CHM_STREAM_DISTANCE;
+    ULONG_BYTES Seed3;
+    uint32_t RingV1[PH_CHM_STREAM_DISTANCE];
+    uint32_t RingV2[PH_CHM_STREAM_DISTANCE];
+    size_t Index;
+
+    Seed3.AsULong = Info->Seed3;
+
+    //
+    // Each ring slot saves both vertices. V2 includes the Bank 1 offset.
+    //
+
+    for (Index = 0; Index < PH_CHM_STREAM_DISTANCE; Index++) {
+        uint32_t V1;
+        uint32_t V2;
+
+        PhChm01ComputeVerticesFastInline(
+            Keys[Index], HashId, TRUE, TRUE, Seed1, Seed2,
+            Seed3.Byte1 & 31u, Seed3.Byte2 & 31u, Seed3.Byte3 & 31u,
+            Seed4, Seed5, Bank2Elements, Bank1Elements, &V1, &V2
+        );
+        if (Is16) {
+            PH_JIT_PREFETCH_L1(&Assigned16[V2]);
+        } else {
+            PH_JIT_PREFETCH_L1(&Assigned32[V2]);
+        }
+        RingV1[Index] = V1;
+        RingV2[Index] = V2;
+    }
+
+    for (Index = 0; Index < MainLimit; Index++) {
+        const size_t Slot = Index & PH_CHM_STREAM_MASK;
+        const uint32_t CurV1 = RingV1[Slot];
+        const uint32_t CurV2 = RingV2[Slot];
+        uint32_t V1;
+        uint32_t V2;
+
+        PhChm01ComputeVerticesFastInline(
+            Keys[Index + PH_CHM_STREAM_DISTANCE], HashId, TRUE, TRUE,
+            Seed1, Seed2, Seed3.Byte1 & 31u, Seed3.Byte2 & 31u,
+            Seed3.Byte3 & 31u, Seed4, Seed5, Bank2Elements, Bank1Elements,
+            &V1, &V2
+        );
+        if (Is16) {
+            PH_JIT_PREFETCH_L1(&Assigned16[V2]);
+        } else {
+            PH_JIT_PREFETCH_L1(&Assigned32[V2]);
+        }
+        RingV1[Slot] = V1;
+        RingV2[Slot] = V2;
+        Indexes[Index] = (Is16 ? (uint32_t)Assigned16[CurV1] +
+                                  Assigned16[CurV2] :
+                                  Assigned32[CurV1] + Assigned32[CurV2]) &
+                         IndexMask;
+    }
+
+    for (Index = MainLimit; Index < NumberOfKeys; Index++) {
+        const size_t Slot = Index & PH_CHM_STREAM_MASK;
+        const uint32_t V1 = RingV1[Slot];
+        const uint32_t V2 = RingV2[Slot];
+
+        Indexes[Index] = (Is16 ? (uint32_t)Assigned16[V1] +
+                                  Assigned16[V2] :
+                                  Assigned32[V1] + Assigned32[V2]) &
+                         IndexMask;
+    }
+
+    return S_OK;
+}
+
+PH_ONLINE_JIT_API
+int32_t
+PhOnlineJitIndex32BatchStreaming(
+    PH_ONLINE_JIT_TABLE *Table,
+    const uint32_t *Keys,
+    size_t NumberOfKeys,
+    uint32_t *Indexes
+    )
+{
+    PPERFECT_HASH_TABLE InnerTable;
+    BOOLEAN Is16;
+
+    //
+    // Masking requires a power of two. The short path must fit
+    // entirely within the default loop's direct-load range.
+    //
+
+    C_ASSERT((PH_CHM_STREAM_DISTANCE & PH_CHM_STREAM_MASK) == 0u);
+    C_ASSERT(PH_CHM_STREAM_DISTANCE <= PH_CHM_PREFETCH_DISTANCE * 2u);
+
+    if (!Table || (NumberOfKeys && (!Keys || !Indexes))) {
+        return E_INVALIDARG;
+    }
+
+    InnerTable = Table->Table;
+    if (Table->PilotTable || Table->Count128 ||
+        !PhChm01SupportsPrefetchBatch(InnerTable) ||
+        !InnerTable->State.UsingFastRange ||
+        !InnerTable->State.UsingAsymmetricBipartite ||
+        InnerTable->TableInfoOnDisk->OriginalKeySizeInBytes !=
+            sizeof(uint32_t)) {
+        return PH_E_NOT_IMPLEMENTED;
+    }
+
+    if (NumberOfKeys < PH_CHM_STREAM_DISTANCE) {
+        return PhChm01Index32BatchPrefetchInternal(InnerTable,
+                                                   Keys,
+                                                   NumberOfKeys,
+                                                   Indexes);
+    }
+
+    //
+    // Specialize both the hash and assigned width outside the hot loop.
+    //
+
+    Is16 = (InnerTable->TableInfoOnDisk->AssignedElementSizeInBytes ==
+            sizeof(USHORT));
+
+#define PH_STREAM_HASH(Name)                              \
+    case PerfectHashHash##Name##FunctionId:               \
+        if (Is16) {                                       \
+            return PhChm01Index32BatchStreamLoop(         \
+                InnerTable, Keys, NumberOfKeys, Indexes,  \
+                PerfectHashHash##Name##FunctionId, TRUE); \
+        }                                                 \
+        return PhChm01Index32BatchStreamLoop(             \
+            InnerTable, Keys, NumberOfKeys, Indexes,      \
+            PerfectHashHash##Name##FunctionId, FALSE);
+
+    switch ((ULONG)InnerTable->HashFunctionId) {
+        PERFECT_HASH_GOOD_HASH_FUNCTION_TABLE_ENTRY(PH_STREAM_HASH)
+        default:
+            return PH_E_NOT_IMPLEMENTED;
+    }
+
+#undef PH_STREAM_HASH
+}
+
 PH_ONLINE_JIT_API
 int32_t
 PhOnlineJitIndex64BatchPrefetch(
