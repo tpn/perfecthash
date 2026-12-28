@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="../site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="../site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="../site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="../site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="../site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="../site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="../site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -114,6 +114,35 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <script src="../assets/ph-glossary-tips.js" defer=""></script>
 <script src="../assets/ph-url-state.js" defer=""></script>
 
+  <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
+  <script defer="" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
+
+<script type="text/javascript">
+const typesetMath = (el) => {
+  if (window.MathJax) {
+    // MathJax Typeset
+    window.MathJax.typeset([el]);
+  } else if (window.katex) {
+    // KaTeX Render
+    var mathElements = el.getElementsByClassName("math");
+    var macros = [];
+    for (var i = 0; i < mathElements.length; i++) {
+      var texText = mathElements[i].firstChild;
+      if (mathElements[i].tagName == "SPAN" && texText && texText.data) {
+        window.katex.render(texText.data, mathElements[i], {
+          displayMode: mathElements[i].classList.contains('display'),
+          throwOnError: false,
+          macros: macros,
+          fleqn: false
+        });
+      }
+    }
+  }
+}
+window.Quarto = {
+  typesetMath
+};
+</script>
 
 <link rel="stylesheet" href="../assets/comic-mono.css">
 <link rel="stylesheet" href="../assets/ph-tooltips.css">
@@ -2555,6 +2584,14 @@ Table&nbsp;24: Per-device launch geometry.
 </div>
 <p>A device in TCC mode reports no kernel runtime limit, and the solver then ignores the runtime target. <code>--AlwaysRespectCuKernelRuntimeLimit</code> keeps launches bounded on such devices, which have no watchdog.</p>
 </section>
+<section id="fixed-seed1-collision-contraction" class="level4">
+<h4 class="anchored" data-anchor-id="fixed-seed1-collision-contraction">Fixed-<code>Seed1</code> collision contraction</h4>
+<p><code>--UseFixedSeed1Contraction</code> enables a two-stage multi-GPU search in <code>Chm02</code> for hard classic power-of-two <code>MultiplyShiftRX</code> tables with <code>And</code> masking. Stage 1 scores odd <code>Seed1</code> candidates across all configured GPUs by pair-collision count <span class="math inline">\(c_2\)</span> and ranks finalists by exact equal-sum 4-cycle energy <span class="math inline">\(Q_2(\text{Seed1})\)</span>. Stage 2 contracts each colliding <code>Seed1</code> bucket into spanning-star pairs sorted by descending delta multiplicity, screens Weyl-strided <code>Seed2</code> multipliers with early-exit GPU Union-Find (automatically escaping to singly-even <code>Seed2</code> values when key <code>0x80000000</code> is present), verifies survivors against the full key set on GPU, and hands the winning seed triple to standard <code>Chm02</code> assignment, verification, and file generation.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> ./keys/msedge-283263.keys ./out Chm02 MultiplyShiftRX And 4 <span class="dt">\</span></span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    <span class="at">--CuConcurrency</span><span class="op">=</span>4 <span class="at">--CuDevices</span><span class="op">=</span>0,1,2,3 <span class="dt">\</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--UseFixedSeed1Contraction</span> <span class="at">--GraphImpl</span><span class="op">=</span>3 <span class="at">--BinaryOnly</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p><code>--UseFixedSeed1Contraction</code> requires <code>Chm02</code>, <code>MultiplyShiftRX</code>, <code>And</code> masking, 32-bit (or downsized 32-bit) non-zero keys, and first-winner mode. It rejects <code>--UseFastRange</code>, <code>--UseBipartiteGraph</code>, <code>--FindBestGraph</code>, <code>--TuneBestGraph</code>, <code>--DisableOddSeeds</code>, <code>--UseOriginalSeededHashRoutines</code>, <code>--Seeds</code>, <code>--MaxAttempts</code>, <code>--FixedAttempts</code>, weighted seed masks, and <code>--CuAttemptShard</code>.</p>
+</section>
 <section id="sharding-validation-and-seeding" class="level4">
 <h4 class="anchored" data-anchor-id="sharding-validation-and-seeding">Sharding, validation and seeding</h4>
 <p><code>--CuAttemptShard=R,W</code> splits one deterministic search across W processes or hosts. Process R, counted from 0, evaluates global attempts 1 + R + (L - 1) W for local attempts L = 1, 2, 3 and so on. No two processes test the same seed, and the union of all W shards equals the single-process search.</p>
@@ -2675,6 +2712,18 @@ Table&nbsp;26: CUDA settings that conflict, and their status codes.
 <td><code>--TuneBestGraph</code> with <code>Chm02</code></td>
 <td><a href="../api/errors.html#PH_E_NOT_IMPLEMENTED"><code>PH_E_NOT_IMPLEMENTED</code></a> (<code>0xE0040230</code>)</td>
 </tr>
+<tr class="odd">
+<td><code>--UseFixedSeed1Contraction</code> with <code>--UseFastRange</code>, <code>--UseBipartiteGraph</code>, <code>--FindBestGraph</code>, <code>--TuneBestGraph</code>, <code>--DisableOddSeeds</code>, or <code>--UseOriginalSeededHashRoutines</code> (checked during flag validation before algorithm dispatch)</td>
+<td><a href="../api/errors.html#PH_E_INVALID_TABLE_CREATE_FLAGS"><code>PH_E_INVALID_TABLE_CREATE_FLAGS</code></a> (<code>0xE004025C</code>)</td>
+</tr>
+<tr class="even">
+<td><code>--UseFixedSeed1Contraction</code> outside <code>Chm02 MultiplyShiftRX And</code>, with 64-bit keys, or with a key set containing <code>0</code></td>
+<td><a href="../api/errors.html#PH_E_NOT_IMPLEMENTED"><code>PH_E_NOT_IMPLEMENTED</code></a> (<code>0xE0040230</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>--UseFixedSeed1Contraction</code> with <code>--Seeds</code>, <code>--MaxAttempts</code>, <code>--FixedAttempts</code>, <code>--CuAttemptShard</code>, or weighted seed masks</td>
+<td><a href="../api/errors.html#PH_E_INVALID_TABLE_CREATE_PARAMETERS"><code>PH_E_INVALID_TABLE_CREATE_PARAMETERS</code></a> (<code>0xE0040360</code>)</td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -2724,14 +2773,14 @@ Table&nbsp;27: Requirements for <code>--CuAttemptShard</code>.
 </div>
 </figure>
 </div>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb7"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Shard 2 of 8. Run the same command with 0,8 through 7,8 on the other hosts.</span></span>
-<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> ./keys/Ids.keys ./out-shard2 Chm02 MultiplyShiftRX And 1 <span class="dt">\</span></span>
-<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="dt">\</span></span>
-<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--CuAttemptShard</span><span class="op">=</span>2,8 <span class="dt">\</span></span>
-<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">--SkipMemoryCoverageInFirstGraphWinsMode</span> <span class="dt">\</span></span>
-<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">--MaxSolveAttempts</span><span class="op">=</span>100000 <span class="dt">\</span></span>
-<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">--DisableCsvOutputFile</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>Chm02 evaluates up to 128 candidates per device in each wave and widens the wave after 1,024 failed attempts on graphs of at most 32,768 vertices. Details are in <a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md"><code>docs/chm02-cuda-mainline.md</code></a>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb8"><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Shard 2 of 8. Run the same command with 0,8 through 7,8 on the other hosts.</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">PerfectHashCreate</span> ./keys/Ids.keys ./out-shard2 Chm02 MultiplyShiftRX And 1 <span class="dt">\</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--CuConcurrency</span><span class="op">=</span>1 <span class="at">--CuDevices</span><span class="op">=</span>0 <span class="dt">\</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>    <span class="at">--CuAttemptShard</span><span class="op">=</span>2,8 <span class="dt">\</span></span>
+<span id="cb8-5"><a href="#cb8-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">--SkipMemoryCoverageInFirstGraphWinsMode</span> <span class="dt">\</span></span>
+<span id="cb8-6"><a href="#cb8-6" aria-hidden="true" tabindex="-1"></a>    <span class="at">--MaxSolveAttempts</span><span class="op">=</span>100000 <span class="dt">\</span></span>
+<span id="cb8-7"><a href="#cb8-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">--DisableCsvOutputFile</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>Chm02 evaluates up to 128 candidates per device in each wave and widens the wave after 1,024 failed attempts on graphs of at most 32,768 vertices. When <code>--MaxSolveTimeInSeconds</code> is set, Chm02 retains cooperative GPU batching while keeping waves capped at 32 candidates so solve deadlines trigger promptly. Details are in <a href="https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md"><code>docs/chm02-cuda-mainline.md</code></a>.</p>
 <p>The online API replaces all of these flags with one call. <code>PhOnlineJitSetCudaSolveOptions(Context, DeviceOrdinal, CuConcurrency, MaxSolveAttempts)</code> defaults to device 0, one worker and 128 attempts, and no CPU solvers take part.</p>
 </section>
 </section>

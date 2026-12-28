@@ -80,8 +80,8 @@ pre > code.sourceCode > span > a:first-child::before { text-decoration: underlin
 <link href="site_libs/quarto-html/quarto-syntax-highlighting-dark-b5c9c7f1689c731cf29fa213efa7ff24.css" rel="stylesheet" class="quarto-color-scheme quarto-color-alternate" id="quarto-text-highlighting-styles">
 <script src="site_libs/bootstrap/bootstrap.min.js"></script>
 <link href="site_libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="site_libs/bootstrap/bootstrap-824c642aff5e6e85003cd98f3da9f668.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
-<link href="site_libs/bootstrap/bootstrap-dark-5e8269cda49b86c9d2fd9fa2a490ebcd.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
+<link href="site_libs/bootstrap/bootstrap-2c33c3fa21f1492f8fce40901b0a4cec.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme" id="quarto-bootstrap" data-mode="light">
+<link href="site_libs/bootstrap/bootstrap-dark-c0f7821a382785351e7ace6f378cc88e.min.css" rel="stylesheet" append-hash="true" class="quarto-color-scheme quarto-color-alternate" id="quarto-bootstrap" data-mode="dark">
 <script id="quarto-search-options" type="application/json">{
   "location": "navbar",
   "copy-button": true,
@@ -640,7 +640,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <th>Dataset &amp; Layout</th>
 <th>Hash &amp; Search Mode</th>
 <th style="text-align: right;">Solve Ratio <span class="math inline">\(p\)</span></th>
-<th style="text-align: right;"><span class="math inline">\(E[N]\)</span></th>
+<th style="text-align: right;">Solve Odds</th>
 <th style="text-align: right;"><span class="math inline">\(N_{99.9\%}\)</span></th>
 <th>Measured GPU Solve</th>
 </tr>
@@ -650,7 +650,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
 <td><code>MultiplyShiftR</code> (raw seeds)</td>
 <td style="text-align: right;"><code>0.00044%</code></td>
-<td style="text-align: right;"><code>224,774</code></td>
+<td style="text-align: right;"><code>1 in 224,774</code></td>
 <td style="text-align: right;"><code>1,552,679</code></td>
 <td><code>5.31 s</code> / 20M (4x B300)</td>
 </tr>
@@ -658,7 +658,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
 <td><code>MultiplyShiftR</code> (odd seeds)</td>
 <td style="text-align: right;"><code>0.00169%</code></td>
-<td style="text-align: right;"><code>59,011</code></td>
+<td style="text-align: right;"><code>1 in 59,011</code></td>
 <td style="text-align: right;"><code>407,633</code></td>
 <td><code>3.81x</code> higher <span class="math inline">\(p\)</span></td>
 </tr>
@@ -666,7 +666,7 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
 <td><code>MultiplyShiftRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>0.00299%</code></td>
-<td style="text-align: right;"><code>33,453</code></td>
+<td style="text-align: right;"><code>1 in 33,453</code></td>
 <td style="text-align: right;"><code>231,082</code></td>
 <td><code>43 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
@@ -674,53 +674,85 @@ Table&nbsp;1: Curated PerfectHash functions (<code>GOOD_HASH_FUNCTIONS</code>).
 <td><code>HologramWorld-31016</code> (<code>And</code>, <span class="math inline">\(V=65{,}536\)</span>)</td>
 <td><code>MultiplyShiftRX</code> (<span class="math inline">\(c_2\)</span> sieve)</td>
 <td style="text-align: right;"><code>0.0601%</code></td>
-<td style="text-align: right;"><code>1,663</code></td>
+<td style="text-align: right;"><code>1 in 1,663</code></td>
 <td style="text-align: right;"><code>11,483</code></td>
-<td><code>1.28 s</code> for 315 winners (4x B300)</td>
+<td><code>1.28 s</code> / 315 winners (4x B300); <code>69 ms</code> <code>Chm02</code> contraction (4x B200)</td>
 </tr>
 <tr class="odd">
 <td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(B=32{,}576\)</span>)</td>
 <td><code>Mulshrolate4RX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>0.00053%</code></td>
-<td style="text-align: right;"><code>188,725</code></td>
+<td style="text-align: right;"><code>1 in 188,725</code></td>
 <td style="text-align: right;"><code>1,303,664</code></td>
 <td><code>0.43 s</code> (1x RTX 5080)</td>
 </tr>
 <tr class="even">
-<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(B=32{,}576\)</span>)</td>
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(1.05/1.05\)</span>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>26.85%</code></td>
-<td style="text-align: right;"><code>3.7</code></td>
+<td style="text-align: right;"><code>1 in 3.7</code></td>
 <td style="text-align: right;"><code>23</code></td>
 <td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="odd">
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(0.44/2.50\)</span>)</td>
+<td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>27.93%</code></td>
+<td style="text-align: right;"><code>1 in 3.6</code></td>
+<td style="text-align: right;"><code>22</code></td>
+<td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
+</tr>
+<tr class="even">
+<td><code>HologramWorld-31016</code> (<code>FastRange</code>, <span class="math inline">\(0.20/5.50\)</span>)</td>
+<td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>31.65%</code></td>
+<td style="text-align: right;"><code>1 in 3.2</code></td>
+<td style="text-align: right;"><code>19</code></td>
+<td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
+</tr>
+<tr class="odd">
 <td><code>msedge-283263</code> (<code>And</code>, <span class="math inline">\(V=1{,}048{,}576\)</span>)</td>
-<td><code>MultiplyShiftRX</code> (<span class="math inline">\(S_1\)</span> contracted)</td>
+<td><code>MultiplyShiftRX</code> (Fixed-<code>Seed1</code> contraction)</td>
 <td style="text-align: right;"><code>3.62e-10</code></td>
-<td style="text-align: right;"><code>2.76B</code></td>
+<td style="text-align: right;"><strong>1 in 2.76 billion</strong></td>
 <td style="text-align: right;"><code>19.1B</code></td>
-<td><strong>24.5-25.0 s</strong> (4x B200/B300, 7 winners)</td>
+<td><strong>26.4 s</strong> <code>Chm02</code> end-to-end (<code>24.5-25.0 s</code> sweep, 4x B200/B300)</td>
 </tr>
 <tr class="even">
 <td><code>msedge-283263</code> (<code>And</code>, <span class="math inline">\(V=1{,}048{,}576\)</span>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>58.10%</code></td>
-<td style="text-align: right;"><code>1.7</code></td>
+<td style="text-align: right;"><code>1 in 1.7</code></td>
 <td style="text-align: right;"><code>8</code></td>
 <td><code>22 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 <tr class="odd">
-<td><code>msedge-283263</code> (<code>FastRange</code>, <span class="math inline">\(B=297{,}440\)</span>)</td>
+<td><code>msedge-283263</code> (<code>FastRange</code>, <span class="math inline">\(1.05/1.05\)</span>)</td>
 <td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
 <td style="text-align: right;"><code>25.25%</code></td>
-<td style="text-align: right;"><code>4.0</code></td>
+<td style="text-align: right;"><code>1 in 4.0</code></td>
 <td style="text-align: right;"><code>24</code></td>
+<td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
+</tr>
+<tr class="even">
+<td><code>msedge-283263</code> (<code>FastRange</code>, <span class="math inline">\(0.44/2.50\)</span>)</td>
+<td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>25.91%</code></td>
+<td style="text-align: right;"><code>1 in 3.9</code></td>
+<td style="text-align: right;"><code>24</code></td>
+<td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
+</tr>
+<tr class="odd">
+<td><code>msedge-283263</code> (<code>FastRange</code>, <span class="math inline">\(0.20/5.50\)</span>)</td>
+<td><code>XorShiftMultiplyRX</code> (odd seeds)</td>
+<td style="text-align: right;"><code>29.78%</code></td>
+<td style="text-align: right;"><code>1 in 3.4</code></td>
+<td style="text-align: right;"><code>20</code></td>
 <td><code>20 ms</code> (1x RTX 5080 <code>Chm02</code>)</td>
 </tr>
 </tbody>
 </table>
-<p>For offline generation with multi-GPU Blackwell compute (or patience) where every tenth of a nanosecond matters, <code>MultiplyShiftRX</code> remains viable even on 283K-key clustered virtual-address corpora; adding <code>Chm02</code> GPU workers scales candidates per second without changing the underlying per-draw probability. Paying one extra right-xorshift (<code>XorShiftMultiplyRX</code>, <code>+2</code> native SIMD ops / <code>1-2</code> cycles per leg, <code>0.053</code> vs.&nbsp;<code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>) lifts solve probability by 4 to 9 orders of magnitude on these two corpora and unlocks tight <code>2.10N</code> and asymmetric FastRange banks (<code>p = 25.3%-31.7%</code>, <span class="math inline">\(N_{99.9\%} = 19\text{–}24\)</span>) without resizing, with <code>MultiplyXorShiftMultiplyRX</code> available when residual patterns persist. Both solve probabilities and lookup latency depend on the key set and target processor, so measure lookup speed on your deployment CPU.</p>
+<p>For offline generation with multi-GPU Blackwell compute (or patience) where every tenth of a nanosecond matters, <code>MultiplyShiftRX</code> remains viable even on 283K-key clustered virtual-address corpora via <code>Chm02 --UseFixedSeed1Contraction</code> (Fixed-<code>Seed1</code> collision contraction); adding <code>Chm02</code> GPU workers scales candidates per second without changing the underlying per-draw probability. Paying one extra right-xorshift (<code>XorShiftMultiplyRX</code>, <code>+2</code> native SIMD ops / <code>1-2</code> cycles per leg, <code>0.053</code> vs.&nbsp;<code>0.043 ns/key</code> AVX-512 <code>HashKeys</code>) lifts solve probability by 4 to 9 orders of magnitude on these two corpora and unlocks tight <code>2.10N</code> and asymmetric FastRange banks (<code>p = 25.3%-31.7%</code>, <span class="math inline">\(N_{99.9\%} = 19\text{–}24\)</span>) without resizing, with <code>MultiplyXorShiftMultiplyRX</code> available when residual patterns persist. Both solve probabilities and lookup latency depend on the key set and target processor, so measure lookup speed on your deployment CPU.</p>
 <p>PerfectHash chooses the dimensions once and never grows the table during a solve. Extra vertices would occupy space for the life of the table. Even with two-byte <code>Assigned16</code> entries, a larger array can push more lookups past L1, L2 or L3 and touch more pages than the data TLB covers.</p>
 </div>
 </div>
