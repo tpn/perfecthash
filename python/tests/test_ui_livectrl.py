@@ -496,9 +496,54 @@ def test_stale_viewer_and_server_shutdown() -> None:
             expected=409,
         )
         _api(server, "capture/stop", {}, session=session, expected=409)
+        _api(server, "export", {"format": "msvc"}, session=session, expected=409)
+        for path in ("capture/status", "epoch/0/spikes", "waterfall"):
+            _api(server, path, session=session, expected=409)
         status = controller.capture_status()
         assert status.active and status.pid == 202 and status.granularity == "entry"
     assert not controller.capture_status().active
+
+
+def test_target_exit_preserves_full_trace() -> None:
+    controller = _Controller()
+    with ScopeLiveServer(
+        ScopeArtifact([], []), controller=controller, rows=8
+    ) as server:
+        _api(server, "capture/start", {"pid": 101})
+        for i in range(2050):
+            server.push_epoch({0: i + 1})
+        controller.stop_capture()  # Target exited without a browser command.
+        assert not _api(server, "capture/status")["status"]["active"]
+        assert _api(server, "meta")["mode"] == "replay"
+        bulk, _ = _bulk(_get(server, "/api/waterfall"))
+        assert len(bulk["epochs"]) == 2050
+
+
+def test_reconnect_during_reattach(browser: Any) -> None:
+    controller = _Controller()
+    server = ScopeLiveServer(ScopeArtifact([], []), controller=controller, rows=32)
+    controller.start_capture(CaptureConfigRequest(101), server)
+    script = """
+        window.WebSocket = class extends WebSocket {
+            constructor(url) { super(url); window.stream = this; }
+        };
+    """
+    with _viewer(browser, server, script) as page:
+        page.locator("#target-status", has_text="render.exe").wait_for()
+        page.evaluate("stream.close()")
+        page.locator("#notice", has_text="reconnecting").wait_for()
+        _api(server, "capture/stop", {})
+        _api(server, "capture/start", {"pid": 202})
+        held: list[Any] = []
+        page.route("**/api/meta", held.append, times=1)
+        with page.expect_request("**/api/meta"):
+            page.select_option("#grouping", "hot")
+        page.locator("#live-controls").wait_for(state="hidden")
+        page.evaluate("document.querySelector('#detach').click()")
+        held[0].continue_()
+        page.locator("#target-status", has_text="worker.exe").wait_for()
+        page.locator("#spikes li", has_text="Function7").wait_for()
+        assert controller.capture_status().active
 
 
 def test_pause_during_snapshot(browser: Any) -> None:
@@ -507,7 +552,7 @@ def test_pause_during_snapshot(browser: Any) -> None:
     controller.start_capture(CaptureConfigRequest(202), server)
     with _viewer(browser, server) as page:
         page.locator("#spikes li", has_text="Function7").wait_for()
-        frozen = page.inner_text("#range")
+        page.get_by_text("1 epochs", exact=True).wait_for()
         pending: list[Any] = []
         page.route("**/api/waterfall?*", pending.append, times=1)
         with page.expect_request("**/api/waterfall?*"):
@@ -516,10 +561,9 @@ def test_pause_during_snapshot(browser: Any) -> None:
         controller.publish(server, 1)
         with page.expect_response("**/api/waterfall?*"):
             pending[0].continue_()
-        page.evaluate(
-            "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
-        )
-        assert page.inner_text("#range") == frozen
+        page.locator("#waterfall").hover(position={"x": 20, "y": 4})
+        page.locator("#readout", has_text="Function7 · 800 counts").wait_for()
+        assert page.inner_text("#range") == "1 epochs"
         page.click("#pause")
         page.get_by_text("2 epochs", exact=True).wait_for()
         _api(server, "capture/stop", {})
@@ -572,8 +616,12 @@ def test_live_controls_in_chromium(browser: Any, tmp_path: Path) -> None:
         page.click("#detach")
         page.locator('body[data-mode="replay"]').wait_for()
         assert not controller.capture_status().active
-        with page.expect_download() as download:
+        with (
+            page.expect_download() as download,
+            page.expect_request("**/api/export") as export,
+        ):
             page.click('[data-format="msvc"]')
+        assert export.value.headers["x-scope-session"] == "1"
         assert "RenderFrame" in Path(download.value.path()).read_text()
         page.click("#theme")
         page.screenshot(path=tmp_path / "replay.png")

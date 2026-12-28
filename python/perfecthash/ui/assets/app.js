@@ -21,7 +21,12 @@ let paused = false, dirty = true, socket, retry, generation = 0;
 let capabilities, capture, sessionId, rateSample, statusRevision = 0;
 const invalidate = () => { dirty = true; };
 
-async function request(url, options) {
+async function request(url, options = {}) {
+  // A paused or reconnecting viewer can miss a reset. Keep reads, exports
+  // and commands tied to the same session as the displayed waterfall.
+  if (sessionId != null) {
+    options.headers = {...options.headers, "X-Scope-Session": String(sessionId)};
+  }
   const response = await fetch(url, options);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -30,9 +35,9 @@ async function request(url, options) {
   return response;
 }
 
-async function api(url, body, headers) {
+async function api(url, body) {
   const response = await request(url, body && {
-    method: "POST", headers: {"Content-Type": "application/json", ...headers}, body: JSON.stringify(body),
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
   });
   return response.json();
 }
@@ -79,7 +84,10 @@ async function load(id, hello) {
   }
   const response = await request("/api/" + (diff ? "diff" : "waterfall") + "?" + params);
   const buffer = await response.arrayBuffer();
-  if (id !== generation || (hello && paused)) return;
+  if (id !== generation) return;
+  // A grouping change must still update the rows, but only for the
+  // frozen range if Pause overtook this live snapshot.
+  if (hello && paused) return load(id);
   const {meta, data} = unpack(buffer);
   labels = meta.row_labels;
   if (diff) compare(meta);
@@ -144,7 +152,7 @@ function connect() {
     const control = JSON.parse(data);
     if (control.type === "capture_status") {
       // A stop may overtake the new target's initial live metadata.
-      if (!control.status.active && pending) return connect();
+      if (sessionId == null || (!control.status.active && pending)) return connect();
       return receiveStatus(control.status);
     }
     if (control.type === "reset") {
@@ -153,18 +161,20 @@ function connect() {
       refreshAt = Infinity;
       awaitingActivity = false;
       clearSession();
-    } else if (control.type !== "hello") return;
+    } else if (control.type === "hello") {
+      if (sessionId !== control.session_id) clearSession();
+    } else return;
     const token = id;
     try {
-      if (capabilities || control.type === "reset" || control.session_id !== sessionId) {
+      if (sessionId == null || control.mode !== mode) {
         // A reset may have happened while disconnected, or while loading a
         // previous snapshot. Never replay pending columns across sessions.
         const revision = ++statusRevision;
         const meta = await api("/api/meta");
         if (token !== generation) return;
-        if (control.type === "hello" && sessionId !== meta.session_id) clearSession();
-        // A status broadcast can overtake an earlier HTTP snapshot.
-        if (revision !== statusRevision) meta.capture_status = capture;
+        if (control.type === "hello" && control.session_id !== meta.session_id) return connect();
+        // Only a newer status from this same session can supersede metadata.
+        if (sessionId === meta.session_id && revision !== statusRevision) meta.capture_status = capture;
         applyMeta(meta);
       }
       await load(token, mode === "live" && !paused ? control : null);
@@ -515,6 +525,7 @@ function pane(side) {
 async function download(button) {
   const payload = {format: button.dataset.format};
   const selector = $("#export-module");
+  if (sessionId == null) return;
   if (selector) payload.module_index = Number(selector.value);
   const res = await request("/api/export", {
     method: "POST", headers: {"Content-Type": "application/json"},
@@ -536,7 +547,7 @@ let target, searchTimer, processQuery = 0, busy = false;
 function updateSetup() {
   const hook = $("#backend").value === "hook";
   $("#counter-mode").disabled = $("#granularity").disabled = !hook;
-  $("#capture-start").disabled = busy || capture.active || !$("#backend").value ||
+  $("#capture-start").disabled = busy || sessionId == null || capture.active || !$("#backend").value ||
     !target || !$("#modules .include:checked") || !!$("#modules .associate:disabled");
 }
 
@@ -694,7 +705,7 @@ function receiveStatus(status, stats) {
 async function pollStatus() {
   const revision = statusRevision;
   try {
-    if (!busy && capture.active) {
+    if (!busy && sessionId != null && capture.active && socket?.readyState === WebSocket.OPEN) {
       const {status, top_durations} = await api("/api/capture/status");
       if (revision === statusRevision) receiveStatus(status, top_durations);
     }
@@ -706,14 +717,13 @@ async function pollStatus() {
 }
 
 async function command(action, body = {}) {
-  if (busy) return;
+  if (busy || sessionId == null) return;
   busy = true;
   const revision = ++statusRevision;
   notice("");
   renderStatus(action === "config" ? {...capture, ...body} : capture);
   try {
-    const headers = action === "start" ? {} : {"X-Scope-Session": String(sessionId)};
-    const {status} = await api("/api/capture/" + action, body, headers);
+    const {status} = await api("/api/capture/" + action, body);
     if (action === "start") dialog.close();
     else if (revision === statusRevision) receiveStatus(status);
   } catch (error) {
@@ -778,6 +788,7 @@ function setupController(meta) {
 
 function clearSession() {
   sessionId = null;
+  $("#capture-start").disabled = true;
   rateSample = view = selection = hover = drag = null;
   paused = false;
   origin = end = 0;

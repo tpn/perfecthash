@@ -28,7 +28,7 @@ from perfecthash._freethreading import (
 )
 
 from . import protocol
-from .controller import ScopeTargetController
+from .controller import LiveCaptureStatus, ScopeTargetController
 from .phscope_io import BandLayout, Counts, ScopeArtifact, diff_phscope
 
 _ASSETS = {
@@ -90,6 +90,10 @@ def _export(trace: ScopeArtifact, fmt: str, module_index: int) -> bytes:
         lines = symbols
     newline = "\r\n" if fmt == "msvc" else "\n"
     return "".join(line + newline for line in lines).encode()
+
+
+class _SessionChanged(RuntimeError):
+    """A browser request referred to an artifact that has been replaced."""
 
 
 class _Subscriber:
@@ -239,15 +243,27 @@ class ScopeLiveServer(ThreadingHTTPServer):
     ) -> None:
         self.stop()
 
-    def export(self, fmt: str, *, module_index: int | None = None) -> bytes:
+    def _snapshot(
+        self, session: str | None
+    ) -> tuple[ScopeArtifact, ScopeArtifact | None]:
+        # Pin the session check and artifact selection together. A paused
+        # viewer may have missed a reset, even when epoch indices overlap.
+        with self._registry:
+            if session is not None and session != str(self._session_id):
+                raise _SessionChanged("capture session changed")
+            return self.artifact, self.after
+
+    def export(
+        self, fmt: str, *, module_index: int | None = None, session: str | None = None
+    ) -> bytes:
         """Export a single image. A custom callback owns target selection."""
+        trace, _ = self._snapshot(session)
         if fmt not in _DOWNLOAD:
             raise ValueError("unsupported export format")
         if self._export_callback is not None:
             if module_index is not None:
                 raise ValueError("custom exporter owns module selection")
             return self._export_callback(fmt)
-        trace = self.artifact
         if module_index is None:
             if len(trace.modules) > 1:
                 raise ValueError("select a module for export")
@@ -353,6 +369,7 @@ class ScopeLiveServer(ThreadingHTTPServer):
                 client = _Subscriber(connection, anchor, layout)
                 hello = {
                     "type": "hello",
+                    "mode": self.mode,
                     "total_epochs": len(trace),
                     "rows": self.rows,
                     "anchor": end,
@@ -373,12 +390,25 @@ class ScopeLiveServer(ThreadingHTTPServer):
             client.disconnect()
             client.thread.join()
 
+    def _status(
+        self, status: LiveCaptureStatus, *, stopped: bool = False
+    ) -> dict[str, object]:
+        # Under _control, reconcile a target exiting on its own just like a
+        # successful detach. Replay must include epochs outside the live ring.
+        if not status.active and (self._owns_capture or stopped):
+            self._owns_capture = False
+            with self._publish, self._registry:
+                self.mode = "replay"
+        return asdict(status)
+
     def metadata(self) -> dict[str, object]:
         controller = self.controller
         with self._control:
             capabilities = controller.capabilities() if controller is not None else None
             status = (
-                asdict(controller.capture_status()) if controller is not None else None
+                self._status(controller.capture_status())
+                if controller is not None
+                else None
             )
             with self._registry:
                 trace, mode, session = self.artifact, self.mode, self._session_id
@@ -407,8 +437,15 @@ class ScopeLiveServer(ThreadingHTTPServer):
             },
         }
 
-    def waterfall(self, params: dict[str, str], rows: int, grouping: str) -> bytes:
-        trace = self.artifact
+    def waterfall(
+        self,
+        params: dict[str, str],
+        rows: int,
+        grouping: str,
+        *,
+        session: str | None = None,
+    ) -> bytes:
+        trace, _ = self._snapshot(session)
         n = len(trace)
         start, end = int(params.get("start", "0")), int(params.get("end", str(n)))
         anchor = int(params.get("anchor", str(end)))
@@ -427,9 +464,8 @@ class ScopeLiveServer(ThreadingHTTPServer):
         }
         return protocol.bulk(meta, rows, columns)
 
-    def diff(self, rows: int, grouping: str) -> bytes:
-        with self._registry:
-            first, second = self.artifact, self.after
+    def diff(self, rows: int, grouping: str, *, session: str | None = None) -> bytes:
+        first, second = self._snapshot(session)
         if second is None:
             raise ValueError("diff requires two captures")
         report = diff_phscope(
@@ -562,11 +598,7 @@ class _Handler(BaseHTTPRequestHandler):
             with self.server._control:
                 if self.server._closing:
                     raise RuntimeError("server shutting down")
-                # The browser pins commands to the session on screen. A
-                # delayed toggle or detach must never reach a second target.
-                session = self.headers.get("X-Scope-Session")
-                if session is not None and session != str(self.server._session_id):
-                    raise RuntimeError("capture session changed")
+                self.server._snapshot(self.headers.get("X-Scope-Session"))
                 result = self._command(controller, data, pdb[1] if pdb else None)
             self._reply(protocol.encode_json(result))
 
@@ -593,18 +625,15 @@ class _Handler(BaseHTTPRequestHandler):
             status = controller.start_capture(
                 protocol.capture_request(data), self.server
             )
-            self.server._owns_capture = status.active
-            return {"status": asdict(status)}
+            self.server._owns_capture = True
+            return {"status": self.server._status(status)}
         if self.path == "/api/capture/config":
             status = controller.update_live_config(**protocol.live_config(data))
         else:
             if data:
                 raise ValueError("stop takes no parameters")
             status = controller.stop_capture()
-            self.server._owns_capture = False
-            with self.server._publish, self.server._registry:
-                self.server.mode = "replay"
-        result = asdict(status)
+        result = self.server._status(status, stopped=self.path == "/api/capture/stop")
         self.server.broadcast_control({"type": "capture_status", "status": result})
         return {"status": result}
 
@@ -638,9 +667,14 @@ class _Handler(BaseHTTPRequestHandler):
             module = request.get("module_index")
             if module is not None and type(module) is not int:
                 raise ValueError
-            body = self.server.export(fmt, module_index=module)
+            body = self.server.export(
+                fmt, module_index=module, session=self.headers.get("X-Scope-Session")
+            )
         except (ValueError, RecursionError):
             self.send_error(400, "invalid export request")
+            return
+        except _SessionChanged as exc:
+            self._reply(protocol.encode_json({"error": str(exc)}), status=409)
             return
         except Exception:
             self.send_error(500, "export failed")
@@ -655,6 +689,7 @@ class _Handler(BaseHTTPRequestHandler):
     def _get(self) -> None:
         url = urlsplit(self.path)
         path = url.path
+        session = self.headers.get("X-Scope-Session")
         controller = self.server.controller
         modules = re.fullmatch(r"/api/process/([^/]+)/modules", path)
         if modules or path in ("/api/processes", "/api/capture/status"):
@@ -682,8 +717,9 @@ class _Handler(BaseHTTPRequestHandler):
                         "processes": [asdict(p) for p in controller.list_processes(q)]
                     }
                 else:
+                    self.server._snapshot(session)
                     result = {
-                        "status": asdict(controller.capture_status()),
+                        "status": self.server._status(controller.capture_status()),
                         "top_durations": _durations(controller),
                     }
             self._reply(protocol.encode_json(result))
@@ -708,12 +744,15 @@ class _Handler(BaseHTTPRequestHandler):
             return
         elif path == "/api/waterfall":
             self._reply(
-                self.server.waterfall(params, rows, grouping),
+                self.server.waterfall(params, rows, grouping, session=session),
                 "application/octet-stream",
             )
             return
         elif path == "/api/diff":
-            self._reply(self.server.diff(rows, grouping), "application/octet-stream")
+            self._reply(
+                self.server.diff(rows, grouping, session=session),
+                "application/octet-stream",
+            )
             return
         elif match := re.fullmatch(r"/api/epoch/(\d+)/spikes", path):
             index = int(match[1])
@@ -722,7 +761,8 @@ class _Handler(BaseHTTPRequestHandler):
             if side not in ("before", "after") or not 1 <= top <= 1024:
                 raise ValueError
             with self.server._control:
-                trace = self.server.after if side == "after" else self.server.artifact
+                before, after = self.server._snapshot(session)
+                trace = after if side == "after" else before
                 if trace is None:
                     raise ValueError
                 if index >= len(trace):
