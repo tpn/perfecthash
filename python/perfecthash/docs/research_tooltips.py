@@ -562,19 +562,21 @@ RESEARCH_TOOLTIPS: dict[str, dict[str, str]] = {
     },
     "c2-sieve": {
         "eyebrow": "PerfectHash Seed Algebra",
-        "title": "Sub-Poisson Pair-Collision Sieve (c\u2082) & S\u2081 Contraction",
+        "title": "Sub-Poisson Pair-Collision Sieve (c\u2082) & Fixed-Seed1 Contraction",
         "html": (
             "<p>Counts pair collisions <code>c_2 = &sum; binom(count[b], 2)</code> for"
             " a single hash leg inside a cache-resident bucket histogram. Decoupled"
             " <code>O(K1 + K2)</code> screening across both legs (or symmetric"
             " Leg-1 screening for <code>MultiplyShiftRX</code>) raises"
             " <code>HologramWorld-31016</code> <code>MultiplyShiftRX</code> solve"
-            " probability <strong>20.1x</strong> (<code>1 in 33,453 -&gt; 1 in"
-            " 1,663</code>, <code>N_99.9% = 11,483</code>). At 283K keys, contracting"
-            " a low-<code>Q_2</code> Leg-1 seed's colliding buckets into ~32K"
-            " spanning-star pairs catches 4-cycles in ~1,830 pairs per candidate,"
-            " reaching <code>24.7M graphs/s</code> on 4x B200 to find 7 verified"
-            " <code>msedge-283263</code> solutions.</p>"
+            " odds <strong>20.1x</strong> (<code>1 in 33,453 -&gt; 1 in"
+            " 1,663</code>, <code>N_99.9% = 11,483</code>). At 283K keys,"
+            " Fixed-<code>Seed1</code> collision contraction (<code>Chm02"
+            " --UseFixedSeed1Contraction</code>) contracts a low-<code>Q_2</code>"
+            " Leg-1 seed's colliding buckets into ~32K pairs to catch 4-cycles in"
+            " ~1,830 pairs per candidate, sustaining <code>24.9M graphs/s</code> on"
+            " 4x B200 to find 7 verified <code>msedge-283263</code> solutions"
+            " (<strong>1 in 2.76 billion</strong>).</p>"
         ),
     },
     "fastrange": {

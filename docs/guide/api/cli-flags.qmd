@@ -818,6 +818,18 @@ Three per-device parameters tune throughput for one device model. Each takes one
 
 A device in TCC mode reports no kernel runtime limit, and the solver then ignores the runtime target. `--AlwaysRespectCuKernelRuntimeLimit` keeps launches bounded on such devices, which have no watchdog.
 
+#### Fixed-`Seed1` collision contraction
+
+`--UseFixedSeed1Contraction` enables a two-stage multi-GPU search in `Chm02` for hard classic power-of-two `MultiplyShiftRX` tables with `And` masking. Stage 1 scores odd `Seed1` candidates across all configured GPUs by pair-collision count $c_2$ and ranks finalists by exact equal-sum 4-cycle energy $Q_2(\text{Seed1})$. Stage 2 contracts each colliding `Seed1` bucket into spanning-star pairs sorted by descending delta multiplicity, screens Weyl-strided `Seed2` multipliers with early-exit GPU Union-Find (automatically escaping to singly-even `Seed2` values when key `0x80000000` is present), verifies survivors against the full key set on GPU, and hands the winning seed triple to standard `Chm02` assignment, verification, and file generation.
+
+```bash
+PerfectHashCreate ./keys/msedge-283263.keys ./out Chm02 MultiplyShiftRX And 4 \
+    --CuConcurrency=4 --CuDevices=0,1,2,3 \
+    --UseFixedSeed1Contraction --GraphImpl=3 --BinaryOnly
+```
+
+`--UseFixedSeed1Contraction` requires `Chm02`, `MultiplyShiftRX`, `And` masking, 32-bit (or downsized 32-bit) non-zero keys, and first-winner mode without `--UseFastRange`, `--UseBipartiteGraph`, `--FindBestGraph`, `--DisableOddSeeds`, `--Seeds`, weighted seed masks, or `--CuAttemptShard`.
+
 #### Sharding, validation and seeding
 
 `--CuAttemptShard=R,W` splits one deterministic search across W processes or hosts. Process R, counted from 0, evaluates global attempts 1 + R + (L - 1) W for local attempts L = 1, 2, 3 and so on. No two processes test the same seed, and the union of all W shards equals the single-process search.
@@ -856,6 +868,9 @@ Tables of a few thousand keys belong on the CPU solver. The remaining cautions c
 | `--CuRng` with an unknown name | [`PH_E_INVALID_CU_RNG_NAME`](errors.qmd#PH_E_INVALID_CU_RNG_NAME) (`0xE00403B7`) |
 | `--WaitForGdb --WaitForCudaGdb` | Incompatible. Choose one debugger. |
 | `--TuneBestGraph` with `Chm02` | [`PH_E_NOT_IMPLEMENTED`](errors.qmd#PH_E_NOT_IMPLEMENTED) (`0xE0040230`) |
+| `--UseFixedSeed1Contraction` with `--UseFastRange`, `--UseBipartiteGraph`, `--FindBestGraph`, `--TuneBestGraph`, `--DisableOddSeeds`, or `--UseOriginalSeededHashRoutines` | [`PH_E_INVALID_TABLE_CREATE_FLAGS`](errors.qmd#PH_E_INVALID_TABLE_CREATE_FLAGS) (`0xE004025C`) |
+| `--UseFixedSeed1Contraction` outside `Chm02 MultiplyShiftRX And`, with 64-bit keys, or with a key set containing `0` | [`PH_E_NOT_IMPLEMENTED`](errors.qmd#PH_E_NOT_IMPLEMENTED) (`0xE0040230`) |
+| `--UseFixedSeed1Contraction` with `--Seeds`, `--MaxAttempts`, `--FixedAttempts`, `--CuAttemptShard`, or weighted seed masks | [`PH_E_INVALID_TABLE_CREATE_PARAMETERS`](errors.qmd#PH_E_INVALID_TABLE_CREATE_PARAMETERS) (`0xE0040360`) |
 
 : CUDA settings that conflict, and their status codes. {#tbl-flags-cuda-combinations}
 
@@ -881,7 +896,7 @@ PerfectHashCreate ./keys/Ids.keys ./out-shard2 Chm02 MultiplyShiftRX And 1 \
     --DisableCsvOutputFile
 ```
 
-Chm02 evaluates up to 128 candidates per device in each wave and widens the wave after 1,024 failed attempts on graphs of at most 32,768 vertices. Details are in [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md).
+Chm02 evaluates up to 128 candidates per device in each wave and widens the wave after 1,024 failed attempts on graphs of at most 32,768 vertices. When `--MaxSolveTimeInSeconds` is set, Chm02 retains cooperative GPU batching while keeping waves capped at 32 candidates so solve deadlines trigger promptly. Details are in [`docs/chm02-cuda-mainline.md`](https://github.com/tpn/perfecthash/blob/main/docs/chm02-cuda-mainline.md).
 
 The online API replaces all of these flags with one call. `PhOnlineJitSetCudaSolveOptions(Context, DeviceOrdinal, CuConcurrency, MaxSolveAttempts)` defaults to device 0, one worker and 128 attempts, and no CPU solvers take part.
 

@@ -59,21 +59,26 @@ like shaving the last tenth of a second off a Formula 1 lap, dropping the last
 `~0.05-0.10 ns/key` on clustered virtual-address corpora costs orders of
 magnitude more offline search:
 
-| Dataset & Layout | Hash & Search Mode | Solve Ratio $p$ | $E[N]$ | $N_{99.9\%}$ | Measured GPU Solve |
+| Dataset & Layout | Hash & Search Mode | Solve Ratio $p$ | Solve Odds | $N_{99.9\%}$ | Measured GPU Solve |
 |---|---|---:|---:|---:|---|
-| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftR` (raw seeds) | `0.00044%` | `224,774` | `1,552,679` | `5.31 s` / 20M (4x B300) |
-| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftR` (odd seeds) | `0.00169%` | `59,011` | `407,633` | `3.81x` higher $p$ |
-| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftRX` (odd seeds) | `0.00299%` | `33,453` | `231,082` | `43 ms` (1x RTX 5080 `Chm02`) |
-| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftRX` ($c_2$ sieve) | `0.0601%` | `1,663` | `11,483` | `1.28 s` for 315 winners (4x B300) |
-| `HologramWorld-31016` (`FastRange`, $B=32{,}576$) | `Mulshrolate4RX` (odd seeds) | `0.00053%` | `188,725` | `1,303,664` | `0.43 s` (1x RTX 5080) |
-| `HologramWorld-31016` (`FastRange`, $B=32{,}576$) | `XorShiftMultiplyRX` (odd seeds) | `26.85%` | `3.7` | `23` | `20 ms` (1x RTX 5080 `Chm02`) |
-| `msedge-283263` (`And`, $V=1{,}048{,}576$) | `MultiplyShiftRX` ($S_1$ contracted) | `3.62e-10` | `2.76B` | `19.1B` | **24.5-25.0 s** (4x B200/B300, 7 winners) |
-| `msedge-283263` (`And`, $V=1{,}048{,}576$) | `XorShiftMultiplyRX` (odd seeds) | `58.10%` | `1.7` | `8` | `22 ms` (1x RTX 5080 `Chm02`) |
-| `msedge-283263` (`FastRange`, $B=297{,}440$) | `XorShiftMultiplyRX` (odd seeds) | `25.25%` | `4.0` | `24` | `20 ms` (1x RTX 5080 `Chm02`) |
+| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftR` (raw seeds) | `0.00044%` | `1 in 224,774` | `1,552,679` | `5.31 s` / 20M (4x B300) |
+| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftR` (odd seeds) | `0.00169%` | `1 in 59,011` | `407,633` | `3.81x` higher $p$ |
+| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftRX` (odd seeds) | `0.00299%` | `1 in 33,453` | `231,082` | `43 ms` (1x RTX 5080 `Chm02`) |
+| `HologramWorld-31016` (`And`, $V=65{,}536$) | `MultiplyShiftRX` ($c_2$ sieve) | `0.0601%` | `1 in 1,663` | `11,483` | `1.28 s` / 315 winners (4x B300); `69 ms` `Chm02` contraction (4x B200) |
+| `HologramWorld-31016` (`FastRange`, $B=32{,}576$) | `Mulshrolate4RX` (odd seeds) | `0.00053%` | `1 in 188,725` | `1,303,664` | `0.43 s` (1x RTX 5080) |
+| `HologramWorld-31016` (`FastRange`, $1.05/1.05$) | `XorShiftMultiplyRX` (odd seeds) | `26.85%` | `1 in 3.7` | `23` | `20 ms` (1x RTX 5080 `Chm02`) |
+| `HologramWorld-31016` (`FastRange`, $0.44/2.50$) | `XorShiftMultiplyRX` (odd seeds) | `27.93%` | `1 in 3.6` | `22` | `20 ms` (1x RTX 5080 `Chm02`) |
+| `HologramWorld-31016` (`FastRange`, $0.20/5.50$) | `XorShiftMultiplyRX` (odd seeds) | `31.65%` | `1 in 3.2` | `19` | `20 ms` (1x RTX 5080 `Chm02`) |
+| `msedge-283263` (`And`, $V=1{,}048{,}576$) | `MultiplyShiftRX` (Fixed-`Seed1` contraction) | `3.62e-10` | **1 in 2.76 billion** | `19.1B` | **26.4 s** `Chm02` end-to-end (`24.5-25.0 s` sweep, 4x B200/B300) |
+| `msedge-283263` (`And`, $V=1{,}048{,}576$) | `XorShiftMultiplyRX` (odd seeds) | `58.10%` | `1 in 1.7` | `8` | `22 ms` (1x RTX 5080 `Chm02`) |
+| `msedge-283263` (`FastRange`, $1.05/1.05$) | `XorShiftMultiplyRX` (odd seeds) | `25.25%` | `1 in 4.0` | `24` | `20 ms` (1x RTX 5080 `Chm02`) |
+| `msedge-283263` (`FastRange`, $0.44/2.50$) | `XorShiftMultiplyRX` (odd seeds) | `25.91%` | `1 in 3.9` | `24` | `20 ms` (1x RTX 5080 `Chm02`) |
+| `msedge-283263` (`FastRange`, $0.20/5.50$) | `XorShiftMultiplyRX` (odd seeds) | `29.78%` | `1 in 3.4` | `20` | `20 ms` (1x RTX 5080 `Chm02`) |
 
 For offline generation with multi-GPU Blackwell compute (or patience) where
 every tenth of a nanosecond matters, `MultiplyShiftRX` remains viable even on
-283K-key clustered virtual-address corpora; adding `Chm02` GPU workers scales
+283K-key clustered virtual-address corpora via `Chm02 --UseFixedSeed1Contraction`
+(Fixed-`Seed1` collision contraction); adding `Chm02` GPU workers scales
 candidates per second without changing the underlying per-draw probability.
 Paying one extra right-xorshift (`XorShiftMultiplyRX`, `+2` native SIMD ops /
 `1-2` cycles per leg, `0.053` vs. `0.043 ns/key` AVX-512 `HashKeys`) lifts
